@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:ffi';
+import 'dart:isolate';
 import 'dart:nativewrappers';
 import 'dart:typed_data';
 
@@ -18,6 +19,9 @@ external void giveObjectToNative(Object someObject);
 
 @pragma('vm:external-name', 'SignalDone')
 external void signalDone();
+
+@pragma('vm:external-name', 'SignalExtraMessage')
+external void signalExtraMessage();
 
 @pragma('vm:entry-point')
 void callGiveObjectToNative() {
@@ -184,4 +188,34 @@ void callMyTestMethod() {
   if (myNative.myTestMethod(43) == 1277) {
     signalDone();
   }
+}
+
+// Test helpers for DartMessageHandler pause-on-start and pause-on-exit
+// resumption.
+
+int _embedderCallbackCount = 0;
+
+@pragma('vm:entry-point')
+void pauseOnStartMain() {
+  signalDone();
+}
+
+@pragma('vm:never-inline')
+int _embedderCallbackBody() => ++_embedderCallbackCount;
+
+@pragma('vm:entry-point')
+int embedderCallback() {
+  // Call a non-inlined helper so AOT's CheckStackOverflowElimination retains
+  // the prologue interrupt check that drains pending OOB messages.
+  return _embedderCallbackBody();
+}
+
+@pragma('vm:entry-point')
+void enqueueExtraMessage() {
+  late final RawReceivePort port;
+  port = RawReceivePort((Object? _) {
+    port.close();
+    signalExtraMessage();
+  });
+  port.sendPort.send(null);
 }

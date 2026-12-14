@@ -119,6 +119,7 @@ source_set("flutter_linux_sources") {
     "fl_accessible_node.cc",
     "fl_accessible_text_field.cc",
     "fl_application.cc",
+    "fl_at_spi_monitor.cc",
     "fl_basic_message_channel.cc",
     "fl_binary_codec.cc",
     "fl_binary_messenger.cc",
@@ -241,6 +242,7 @@ executable("flutter_linux_unittests") {
     "fl_accessible_node_test.cc",
     "fl_accessible_text_field_test.cc",
     "fl_application_test.cc",
+    "fl_at_spi_monitor_test.cc",
     "fl_basic_message_channel_test.cc",
     "fl_binary_codec_test.cc",
     "fl_binary_messenger_test.cc",
@@ -372,6 +374,13 @@ zip_bundle("flutter_gtk") {
     ":publish_headers_linux",
     "$dart_src/runtime/bin:gen_snapshot",
   ]
+  if (flutter_runtime_mode == "profile") {
+    deps += [ "//flutter/shell/vmservice:vmservice_snapshot" ]
+  } else if (flutter_runtime_mode == "debug" ||
+             flutter_runtime_mode == "debug_unopt") {
+    deps += [ "//flutter/shell/vmservice:vmservice_snapshot_dill" ]
+  }
+
   sources = get_target_outputs(":publish_headers_linux")
   tmp_files = []
   foreach(source, sources) {
@@ -392,5 +401,21 @@ zip_bundle("flutter_gtk") {
       destination = "gen_snapshot"
     },
   ]
+  if (flutter_runtime_mode == "profile") {
+    tmp_files += [
+      {
+        source = "$root_build_dir/libvmservice_snapshot.so"
+        destination = "libvmservice_snapshot.so"
+      },
+    ]
+  } else if (flutter_runtime_mode == "debug" ||
+             flutter_runtime_mode == "debug_unopt") {
+    tmp_files += [
+      {
+        source = "$root_build_dir/vmservice_snapshot.dill"
+        destination = "vmservice_snapshot.dill"
+      },
+    ]
+  }
   files = tmp_files
 }

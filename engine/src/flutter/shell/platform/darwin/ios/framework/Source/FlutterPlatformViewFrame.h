@@ -13,11 +13,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// The Flutter content painted above a platform view.
 ///
-/// The content is rendered to `layer`, which `IOSExternalViewEmbedder` creates.
-/// `FlutterPlatformViewsController` displays `layer` in a view the size of the Flutter view, inside
-/// a clipping view that clips it to `rect`. Resizing a layer's surface reallocates its textures, so
-/// the controller resizes the clipping view when `rect` changes and leaves `layer` the size of the
-/// Flutter view.
+/// The content is rendered to `layer`, which `IOSExternalViewEmbedder` creates on the raster
+/// thread. `FlutterPlatformViewsController` displays `layer` in a view the size of the Flutter
+/// view, inside a clipping view that clips it to `rect`. Resizing a layer's surface reallocates its
+/// textures, so the controller resizes the clipping view when `rect` changes and leaves `layer` the
+/// size of the Flutter view.
 @interface FlutterPlatformViewOverlay : NSObject
 
 /// The layer that the Flutter content is rendered to.

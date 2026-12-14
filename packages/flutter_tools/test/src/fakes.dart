@@ -21,6 +21,7 @@ import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/net.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
@@ -34,10 +35,12 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/context/android_context.dart';
 import 'package:flutter_tools/src/context/apple_context.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
+import 'package:flutter_tools/src/context/web_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/custom_devices/custom_devices_config.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
@@ -70,8 +73,12 @@ import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/runner/local_engine.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
+import 'package:flutter_tools/src/web/chrome.dart';
 import 'package:flutter_tools/src/web/web_runner.dart';
+import 'package:flutter_tools/src/web/workflow.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:flutter_tools/src/windows/windows_workflow.dart';
+import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -315,6 +322,8 @@ class MemoryStdout extends MemoryIOSink implements io.Stdout {
 
 /// A Stdio that collects stdout and supports simulated stdin.
 class FakeStdio extends Stdio {
+  FakeStdio({this.stdinHasTerminal = false});
+
   final _stdout = MemoryStdout()..terminalColumns = 80;
   final _stderr = MemoryIOSink();
   final _stdin = FakeStdin();
@@ -326,7 +335,7 @@ class FakeStdio extends Stdio {
   MemoryIOSink get stderr => _stderr;
 
   @override
-  Stream<List<int>> get stdin => _stdin;
+  FakeStdin get stdin => _stdin;
 
   void simulateStdin(String line) {
     _stdin.controller.add(utf8.encode('$line\n'));
@@ -334,6 +343,9 @@ class FakeStdio extends Stdio {
 
   @override
   bool hasTerminal = false;
+
+  @override
+  bool stdinHasTerminal;
 
   List<String> get writtenToStdout => _stdout.writes.map<String>(_stdout.encoding.decode).toList();
   List<String> get writtenToStderr => _stderr.writes.map<String>(_stderr.encoding.decode).toList();
@@ -600,9 +612,10 @@ class TestFeatureFlags implements FeatureFlags {
     this.isUISceneMigrationEnabled = false,
     this.isRiscv64SupportEnabled = false,
     this.isMacOSArm64OnlyEnabled = false,
-    this.isHcppEnabled = false,
+    bool? isHcppEnabled,
+    this.explicitHcppEnabled,
     this.isToolExtensionsEnabled = false,
-  });
+  }) : isHcppEnabled = isHcppEnabled ?? explicitHcppEnabled ?? false;
 
   @override
   final bool isLinuxEnabled;
@@ -664,8 +677,18 @@ class TestFeatureFlags implements FeatureFlags {
   @override
   final bool isHcppEnabled;
 
+  final bool? explicitHcppEnabled;
+
   @override
   final bool isToolExtensionsEnabled;
+
+  @override
+  bool? explicitSetting(Feature feature) {
+    return switch (feature) {
+      hcpp => explicitHcppEnabled,
+      _ => null,
+    };
+  }
 
   @override
   bool isEnabled(Feature feature) {
@@ -1008,6 +1031,14 @@ class FakeConfig extends Fake implements Config {
 class FakeFileSystemUtils extends Fake implements FileSystemUtils {}
 
 class FakeTerminal extends Fake implements AnsiTerminal {
+  FakeTerminal({this.stdinHasTerminal = false});
+
+  @override
+  bool stdinHasTerminal;
+
+  @override
+  bool usesTerminalUi = false;
+
   @override
   String get successMark => '✓';
   @override
@@ -1059,7 +1090,8 @@ class FakeXcode extends Fake implements Xcode {
   }) async => <String>[...xcrunCommand(), 'xcodebuild'];
 
   @override
-  Future<String> sdkLocation(EnvironmentType environmentType) async => '/fake/sdk/path';
+  Future<String> sdkLocation(XcodeSdk sdk) async =>
+      sdk == XcodeSdk.MacOSX ? '/fake/macos/sdk/path' : '/fake/sdk/path';
 
   @override
   List<String> xcrunCommand() => <String>['xcrun'];
@@ -1183,6 +1215,16 @@ class FakeIOSWorkflow extends Fake implements IOSWorkflow {
   bool get appliesToHostPlatform => false;
 }
 
+class FakeChromiumLauncher extends Fake implements ChromiumLauncher {
+  @override
+  bool canFindExecutable() => false;
+}
+
+class FakeWebWorkflow extends Fake implements WebWorkflow {
+  @override
+  bool get appliesToHostPlatform => false;
+}
+
 class FakeXCDevice extends Fake implements XCDevice {}
 
 class FakeBuildSystem extends Fake implements BuildSystem {}
@@ -1221,11 +1263,25 @@ class FakeWorkflow extends Fake implements Workflow {
 }
 
 class FakeEmulatorManager extends Fake implements EmulatorManager {
-  FakeEmulatorManager({this.createResult, this.emulators = const <Emulator>[]});
+  FakeEmulatorManager({
+    this.availableCreatePlatforms = const <String>[],
+    this.createResult,
+    this.emulators = const <Emulator>[],
+    this.extensionEmulatorSources = false,
+  });
 
+  final List<String> availableCreatePlatforms;
   final List<Emulator> emulators;
   final CreateEmulatorResult? createResult;
+  bool extensionEmulatorSources;
   String? lastCreatedName;
+  String? lastCreatedPlatform;
+
+  @override
+  Future<bool> hasExtensionEmulatorSources() async => extensionEmulatorSources;
+
+  @override
+  Future<List<String>> getAvailableCreatePlatforms() async => availableCreatePlatforms;
 
   @override
   Future<List<Emulator>> getAllAvailableEmulators() async => emulators;
@@ -1242,8 +1298,12 @@ class FakeEmulatorManager extends Fake implements EmulatorManager {
   }
 
   @override
-  Future<CreateEmulatorResult> createEmulator({String? name}) async {
+  Future<CreateEmulatorResult> createEmulator({
+    String? name,
+    String platform = EmulatorManager.androidPlatform,
+  }) async {
     lastCreatedName = name;
+    lastCreatedPlatform = platform;
     return createResult ?? CreateEmulatorResult('fake_emulator', success: true);
   }
 }
@@ -1251,6 +1311,15 @@ class FakeEmulatorManager extends Fake implements EmulatorManager {
 class FakeExtensionManager extends Fake implements ExtensionManager {
   @override
   void disable() {}
+
+  @override
+  void enableMachineMode() {}
+
+  @override
+  Future<void> ensureInitialized() async {}
+
+  @override
+  List<ConfigurationExtension> get configurationExtensions => const <ConfigurationExtension>[];
 }
 
 class _FakeAndroidBuilder extends Fake implements AndroidBuilder {}
@@ -1264,6 +1333,8 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
     this._analytics,
     this._androidBuilder,
     this._androidContext,
+    this._androidSdkLocator,
+    this._androidStudioLocator,
     this._androidWorkflow,
     this._appleContext,
     this._applicationPackageFactory,
@@ -1280,12 +1351,14 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
     this._extensionManager,
     this._featureFlags,
     this.flutterHookRunner,
+    this._javaLocator,
     this._macOSWorkflow,
     this._mdnsVmServiceDiscovery,
     this._pub,
-    this._templatePathProvider,
+    this._templateLocator,
     this._templateRenderer,
     this._toolContext,
+    this._webContext,
     this.webRunnerFactory,
     this._windowsWorkflow,
   });
@@ -1293,6 +1366,8 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   final Analytics? _analytics;
   final AndroidBuilder? _androidBuilder;
   final AndroidContext? _androidContext;
+  final AndroidSdkLocator? _androidSdkLocator;
+  final AndroidStudioLocator? _androidStudioLocator;
   final AndroidWorkflow? _androidWorkflow;
   final AppleContext? _appleContext;
   final ApplicationPackageFactory? _applicationPackageFactory;
@@ -1308,12 +1383,14 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   final ExtensionCleanManager? _extensionCleanManager;
   final ExtensionManager? _extensionManager;
   final FeatureFlags? _featureFlags;
+  final JavaLocator? _javaLocator;
   final MacOSWorkflow? _macOSWorkflow;
   final MDnsVmServiceDiscovery? _mdnsVmServiceDiscovery;
   final Pub? _pub;
-  final TemplatePathProvider? _templatePathProvider;
+  final TemplateLocator? _templateLocator;
   final TemplateRenderer? _templateRenderer;
   final ToolContext? _toolContext;
+  final WebContext? _webContext;
   final WindowsWorkflow? _windowsWorkflow;
 
   @override
@@ -1326,10 +1403,18 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   AndroidContext get androidContext => _androidContext ?? FakeAndroidContext();
 
   @override
+  late final AndroidSdkLocator androidSdkLocator =
+      _androidSdkLocator ?? AndroidSdkLocator(() => androidContext.androidSdk);
+
+  @override
+  late final AndroidStudioLocator androidStudioLocator =
+      _androidStudioLocator ?? AndroidStudioLocator(() => androidContext.androidStudio);
+
+  @override
   late final AndroidWorkflow androidWorkflow =
       _androidWorkflow ??
       AndroidWorkflow(
-        androidSdkBuilder: () => androidContext.androidSdk,
+        androidSdkBuilder: () => androidSdkLocator.androidSdk,
         featureFlags: featureFlags,
       );
 
@@ -1404,6 +1489,9 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   final FlutterHookRunner? flutterHookRunner;
 
   @override
+  late final JavaLocator javaLocator = _javaLocator ?? JavaLocator(() => androidContext.java);
+
+  @override
   late final MacOSWorkflow macOSWorkflow =
       _macOSWorkflow ?? MacOSWorkflow(featureFlags: featureFlags, platform: _platform);
 
@@ -1416,8 +1504,8 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   late final Pub pub = _pub ?? const ThrowingPub();
 
   @override
-  late final TemplatePathProvider templatePathProvider =
-      _templatePathProvider ?? TemplatePathProvider(flutterRoot: _cache.flutterRoot);
+  late final TemplateLocator templateLocator =
+      _templateLocator ?? TemplateLocator(flutterRoot: _cache.flutterRoot);
 
   @override
   TemplateRenderer get templateRenderer => _templateRenderer ?? _FakeTemplateRenderer();
@@ -1426,11 +1514,125 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   late final ToolContext toolContext = _toolContext ?? FakeToolContext();
 
   @override
+  late final WebContext webContext = _webContext ?? FakeWebContext();
+
+  @override
   final WebRunnerFactory? webRunnerFactory;
 
   @override
   late final WindowsWorkflow windowsWorkflow =
       _windowsWorkflow ?? WindowsWorkflow(featureFlags: featureFlags, platform: _platform);
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  BotDetector get botDetector => toolContext.botDetector;
+
+  @override
+  Cache get cache => toolContext.cache;
+
+  @override
+  CocoaPods get cocoaPods => appleContext.cocoaPods;
+
+  @override
+  CocoaPodsValidator get cocoapodsValidator => appleContext.cocoapodsValidator;
+
+  @override
+  Config get config => toolContext.config;
+
+  @override
+  CustomDevicesConfig get customDevicesConfig => toolContext.customDevicesConfig;
+
+  @override
+  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+
+  @override
+  FileSystem get fs => toolContext.fs;
+
+  @override
+  Git get git => toolContext.git;
+
+  @override
+  GradleUtils get gradleUtils => androidContext.gradleUtils;
+
+  @override
+  IOSSimulatorUtils get iosSimulatorUtils => appleContext.iosSimulatorUtils;
+
+  @override
+  IOSWorkflow get iosWorkflow => appleContext.iosWorkflow;
+
+  @override
+  LocalEngineLocator get localEngineLocator => toolContext.localEngineLocator;
+
+  @override
+  Logger get logger => toolContext.logger;
+
+  @override
+  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => toolContext.nativeAssetsBuilder;
+
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+
+  @override
+  OutputPreferences get outputPreferences => toolContext.outputPreferences;
+
+  @override
+  PersistentToolState get persistentToolState => toolContext.persistentToolState;
+
+  @override
+  Platform get platform => toolContext.platform;
+
+  @override
+  PlistParser get plistParser => appleContext.plistParser;
+
+  @override
+  PreRunValidator get preRunValidator => toolContext.preRunValidator;
+
+  @override
+  ProcessInfo get processInfo => toolContext.processInfo;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+
+  @override
+  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+
+  @override
+  Signals get signals => toolContext.signals;
+
+  @override
+  Stdio get stdio => toolContext.stdio;
+
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  UserMessages get userMessages => toolContext.userMessages;
+
+  @override
+  late final VisualStudio visualStudio = VisualStudio(toolContext: toolContext);
+
+  @override
+  XCDevice get xcdevice => appleContext.xcdevice;
+
+  @override
+  Xcode get xcode => appleContext.xcode;
+
+  @override
+  XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
 
   Cache get _cache => toolContext.cache;
   Logger get _logger => toolContext.logger;
@@ -1955,4 +2157,41 @@ class FakeAppleContext extends Fake implements AppleContext {
   @override
   late final XcodeProjectInterpreter xcodeProjectInterpreter =
       _xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter();
+}
+
+class FakeWebContext extends Fake implements WebContext {
+  FakeWebContext({this._chromiumLauncher, this.webFlutterDeviceBuilder, this._webWorkflow});
+
+  final ChromiumLauncher? _chromiumLauncher;
+  final WebWorkflow? _webWorkflow;
+
+  @override
+  late final ChromiumLauncher chromiumLauncher = _chromiumLauncher ?? FakeChromiumLauncher();
+
+  @override
+  final WebFlutterDeviceBuilder? webFlutterDeviceBuilder;
+
+  @override
+  late final WebWorkflow webWorkflow = _webWorkflow ?? FakeWebWorkflow();
+}
+
+mixin DefaultCreateFlutterDevice on Fake {
+  Future<FlutterDevice> createFlutterDevice({
+    required BuildInfo buildInfo,
+    required FlutterProject flutterProject,
+    required ToolContext toolContext,
+    DebuggingOptions? debuggingOptions,
+    Map<String, Object?> platformArgs = const <String, Object?>{},
+    ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
+    TargetModel? targetModelOverride,
+    UrlTunneller? urlTunneller,
+    String? userIdentifier,
+  }) => FlutterDevice.createDefault(
+    this as Device,
+    buildInfo: buildInfo,
+    residentCompilerFactory: residentCompilerFactory,
+    targetModelOverride: targetModelOverride,
+    toolContext: toolContext,
+    userIdentifier: userIdentifier,
+  );
 }

@@ -75,7 +75,7 @@ void main() {
         tryToDelete(tempDir);
       });
 
-      for (final buildMode in <BuildMode>[BuildMode.debug, BuildMode.release]) {
+      for (final buildMode in <BuildMode>[.debug, .profile, .release]) {
         group('build in ${buildMode.cliName} mode', () {
           late Directory outputPath;
           late Directory outputApp;
@@ -84,6 +84,8 @@ void main() {
           late File outputFlutterFrameworkBinary;
           late Directory outputAppFramework;
           late File outputAppFrameworkBinary;
+          late Directory outputVmServiceFramework;
+          late File outputVmServiceFrameworkBinary;
           late File outputRunnerBinary;
           late File outputRunnerBinaryDebugDylib;
           late File outputPluginFrameworkBinary;
@@ -117,6 +119,9 @@ void main() {
 
             outputAppFramework = frameworkDirectory.childDirectory('App.framework');
             outputAppFrameworkBinary = outputAppFramework.childFile('App');
+
+            outputVmServiceFramework = frameworkDirectory.childDirectory('VMService.framework');
+            outputVmServiceFrameworkBinary = outputVmServiceFramework.childFile('VMService');
 
             outputRunnerBinary = outputApp.childFile('Runner');
             outputRunnerBinaryDebugDylib = outputApp.childFile('Runner.debug.dylib');
@@ -170,6 +175,21 @@ void main() {
             expect(outputAppFrameworkBinary, exists);
             expect(outputAppFramework.childFile('Info.plist'), exists);
 
+            if (buildMode == .profile) {
+              expect(outputVmServiceFrameworkBinary, exists);
+              expect(outputVmServiceFramework.childFile('Info.plist'), exists);
+              final ProcessResult vmServiceArchs = processManager.runSync(<String>[
+                'file',
+                outputVmServiceFrameworkBinary.path,
+              ]);
+              expect(
+                vmServiceArchs.stdout,
+                contains('Mach-O 64-bit dynamically linked shared library arm64'),
+              );
+            } else {
+              expect(outputVmServiceFramework, isNot(exists));
+            }
+
             expect(buildAppFrameworkDsymBinary.existsSync(), buildMode != BuildMode.debug);
 
             final File vmSnapshot = fileSystem.file(
@@ -216,7 +236,7 @@ void main() {
             final bool bonjourServicesFound = (bonjourServices.stdout as String).contains(
               '_dartVmService._tcp',
             );
-            expect(bonjourServicesFound, buildMode == BuildMode.debug);
+            expect(bonjourServicesFound, buildMode != .release);
 
             final ProcessResult localNetworkUsage = processManager.runSync(<String>[
               'plutil',
@@ -228,7 +248,7 @@ void main() {
               infoPlistPath,
             ]);
             final localNetworkUsageFound = localNetworkUsage.exitCode == 0;
-            expect(localNetworkUsageFound, buildMode == BuildMode.debug);
+            expect(localNetworkUsageFound, buildMode != .release);
           });
 
           test('check symbols', () {
@@ -340,6 +360,30 @@ void main() {
       }
 
       for (final buildMode in <BuildMode>[BuildMode.debug, BuildMode.profile, BuildMode.release]) {
+        test('verify ${buildMode.cliName} artifacts.zip checksum is generated', () {
+          final String artifactDir = FlutterDarwinPlatform.ios.artifactName(buildMode);
+          final File checksumFile = fileSystem.file(
+            fileSystem.path.join(
+              flutterRoot,
+              'bin',
+              'cache',
+              'artifacts',
+              'engine',
+              artifactDir,
+              'artifacts.zip.checksum.json',
+            ),
+          );
+          expect(checksumFile, exists);
+
+          final Object? checksumJson = json.decode(checksumFile.readAsStringSync());
+          if (checksumJson case {'url': final String url, 'checksum': final String checksum}) {
+            expect(url, endsWith('/$artifactDir/${FlutterDarwinPlatform.ios.artifactZip}'));
+            expect(checksum, isNotNull);
+          } else {
+            fail('${checksumFile.path} is missing "url" or "checksum" key: $checksumJson');
+          }
+        });
+
         for (final arch in <String>['ios-arm64', 'ios-arm64_x86_64-simulator']) {
           test('verify ${buildMode.cliName} $arch Flutter.framework Info.plist', () {
             final String artifactDir;

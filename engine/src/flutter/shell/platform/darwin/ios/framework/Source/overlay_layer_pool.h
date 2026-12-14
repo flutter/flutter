@@ -44,10 +44,7 @@ struct OverlayLayer {
 
 /// @brief Storage for Overlay layers across frames.
 ///
-/// Note: this class does not synchronize access to its layers or any layer removal. As it
-/// is currently used, layers must be created on the platform thread but other methods of
-/// it are called on the raster thread. This is safe as overlay layers are only ever added
-/// while the raster thread is latched.
+/// This class does not synchronize access to its layers. It must only be used on the raster thread.
 class OverlayLayerPool {
  public:
   OverlayLayerPool() = default;
@@ -61,9 +58,8 @@ class OverlayLayerPool {
 
   /// @brief Create a new overlay layer.
   ///
-  /// This method can only be called on the Platform thread.
-  ///
-  /// `contents_scale` is the number of physical pixels per point.
+  /// `contents_scale` is the number of physical pixels per point. All layers in the pool must have
+  /// the same `pixel_format`.
   void CreateLayer(const std::shared_ptr<IOSContext>& ios_context,
                    CGFloat contents_scale,
                    MTLPixelFormat pixel_format);

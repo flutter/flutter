@@ -7,8 +7,8 @@ import { supportsDart2Wasm as defaultSupportsDart2Wasm } from './supports_dart2w
 /** @type {import("./types").WasmAllowList} */
 export const defaultWasmSupport = {
   "blink": true,
-  "gecko": false,
-  "webkit": false,
+  "gecko": true,
+  "webkit": true,
   "unknown": false,
 }
 

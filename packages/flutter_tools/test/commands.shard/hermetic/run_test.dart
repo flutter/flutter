@@ -15,6 +15,7 @@ import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/net.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
@@ -24,6 +25,7 @@ import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/daemon.dart';
 import 'package:flutter_tools/src/commands/run.dart';
+import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/context/apple_context.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/devfs.dart';
@@ -45,6 +47,7 @@ import 'package:unified_analytics/unified_analytics.dart' as analytics;
 import 'package:vm_service/vm_service.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -76,7 +79,7 @@ void main() {
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
       );
       expect(defaultCommand.argParser.options['track-widget-creation']?.hide, isFalse);
       expect(defaultCommand.argParser.options['native-null-assertions']?.hide, isTrue);
@@ -89,7 +92,7 @@ void main() {
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
       );
       expect(verboseCommand.argParser.options['track-widget-creation']?.hide, isFalse);
       expect(verboseCommand.argParser.options['native-null-assertions']?.hide, isFalse);
@@ -103,7 +106,7 @@ void main() {
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
       );
       final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
         ..addCommand(command);
@@ -134,7 +137,7 @@ void main() {
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
       );
       final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
         ..addCommand(command);
@@ -155,7 +158,7 @@ void main() {
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
       );
       final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
         ..addCommand(command);
@@ -173,7 +176,7 @@ void main() {
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
         ),
       );
     });
@@ -220,7 +223,9 @@ void main() {
         'prebuiltApplicationBinaryPath is set when --use-application-binary is provided',
         () async {
           testDeviceManager.devices = <Device>[FakeDevice()];
-          final RunCommand command = TestRunCommandThatOnlyValidates(toolContext: toolContext);
+          final RunCommand command = TestRunCommandThatOnlyValidates(
+            context: TestFlutterCommandContext(toolContext: toolContext),
+          );
           final CommandRunner<void> runner = TestFlutterCommandRunner(
             deviceManager: testDeviceManager,
             toolContext: toolContext,
@@ -235,7 +240,9 @@ void main() {
           'fails when --use-application-binary is provided with --release and --$flag for Android',
           () async {
             testDeviceManager.devices = <Device>[FakeDevice()];
-            final RunCommand command = TestRunCommandThatOnlyValidates(toolContext: toolContext);
+            final RunCommand command = TestRunCommandThatOnlyValidates(
+              context: TestFlutterCommandContext(toolContext: toolContext),
+            );
             final CommandRunner<void> runner = TestFlutterCommandRunner(
               deviceManager: testDeviceManager,
               toolContext: toolContext,
@@ -275,7 +282,9 @@ void main() {
 
       test('succeeds when --use-application-binary is provided with --release and engine config flags for iOS', () async {
         testDeviceManager.devices = <Device>[FakeDevice()];
-        final RunCommand command = TestRunCommandThatOnlyValidates(toolContext: toolContext);
+        final RunCommand command = TestRunCommandThatOnlyValidates(
+          context: TestFlutterCommandContext(toolContext: toolContext),
+        );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
           toolContext: toolContext,
@@ -293,7 +302,9 @@ void main() {
 
       test('succeeds when --use-application-binary is provided with --release and engine config flags for Windows', () async {
         testDeviceManager.devices = <Device>[FakeDevice()];
-        final RunCommand command = TestRunCommandThatOnlyValidates(toolContext: toolContext);
+        final RunCommand command = TestRunCommandThatOnlyValidates(
+          context: TestFlutterCommandContext(toolContext: toolContext),
+        );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
           toolContext: toolContext,
@@ -311,7 +322,9 @@ void main() {
 
       test('succeeds when --use-application-binary is provided with --release and engine config flags for macOS', () async {
         testDeviceManager.devices = <Device>[FakeDevice()];
-        final RunCommand command = TestRunCommandThatOnlyValidates(toolContext: toolContext);
+        final RunCommand command = TestRunCommandThatOnlyValidates(
+          context: TestFlutterCommandContext(toolContext: toolContext),
+        );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
           toolContext: toolContext,
@@ -334,7 +347,7 @@ void main() {
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
         );
         testDeviceManager.devices = <Device>[];
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -357,7 +370,7 @@ void main() {
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
         );
         final device = FakeDevice(isLocalEmulator: true);
         testDeviceManager
@@ -388,7 +401,9 @@ void main() {
 
         testDeviceManager.devices = <Device>[device];
 
-        final command = TestRunCommandThatOnlyValidates(toolContext: toolContext);
+        final command = TestRunCommandThatOnlyValidates(
+          context: TestFlutterCommandContext(toolContext: toolContext),
+        );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
           toolContext: toolContext,
@@ -406,7 +421,9 @@ void main() {
 
         testDeviceManager.devices = <Device>[device];
 
-        final command = TestRunCommandThatOnlyValidates(toolContext: toolContext);
+        final command = TestRunCommandThatOnlyValidates(
+          context: TestFlutterCommandContext(toolContext: toolContext),
+        );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
           toolContext: toolContext,
@@ -422,7 +439,7 @@ void main() {
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
         );
         final mockDevice = FakeDevice(
           targetPlatform: TargetPlatform.android_arm,
@@ -466,10 +483,13 @@ void main() {
         final deviceWithFlavorSupport = FakeDevice(supportsFlavors: true);
         testDeviceManager.devices = <Device>[deviceWithoutFlavorSupport, deviceWithFlavorSupport];
 
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          toolContext: toolContext,
-        )..addCommand(TestRunCommandThatOnlyValidates(toolContext: toolContext));
+        final CommandRunner<void> runner =
+            TestFlutterCommandRunner(deviceManager: testDeviceManager, toolContext: toolContext)
+              ..addCommand(
+                TestRunCommandThatOnlyValidates(
+                  context: TestFlutterCommandContext(toolContext: toolContext),
+                ),
+              );
         await runner.run(runCommand);
 
         expect(
@@ -489,7 +509,7 @@ void main() {
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
         );
         final mockDevice = FakeDevice(sdkNameAndVersion: 'iOS 13')..startAppSuccess = false;
 
@@ -521,7 +541,11 @@ void main() {
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(
+            analytics: fakeAnalytics,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
         final mockDevice = FakeDevice(sdkNameAndVersion: 'iOS 13')..startAppSuccess = false;
 
@@ -575,7 +599,11 @@ void main() {
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(
+            analytics: fakeAnalytics,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
         final mockDevice = FakeDevice(sdkNameAndVersion: 'iOS 13')..startAppSuccess = false;
 
@@ -625,7 +653,7 @@ void main() {
 
         test('can pass --device-user', () async {
           final command = DaemonCapturingRunCommand(
-            toolContext: machineToolContext,
+            context: TestFlutterCommandContext(toolContext: machineToolContext),
             appleContext: FakeAppleContext(),
           );
           final device = FakeDevice(platformType: PlatformType.android);
@@ -664,7 +692,7 @@ void main() {
               assetBundleFactory: _FakeAssetBundleFactory(),
               buildTargets: const BuildTargetsImpl(),
               devtoolsLauncher: FakeDevtoolsLauncher(),
-              toolContext: machineToolContext,
+              context: TestFlutterCommandContext(toolContext: machineToolContext),
               webRunnerFactory: fakeWebRunnerFactory,
             );
             final device = FakeDevice(
@@ -695,7 +723,7 @@ void main() {
 
         test('can disable devtools with --no-devtools', () async {
           final command = DaemonCapturingRunCommand(
-            toolContext: machineToolContext,
+            context: TestFlutterCommandContext(toolContext: machineToolContext),
             appleContext: FakeAppleContext(),
           );
           final device = FakeDevice();
@@ -729,8 +757,9 @@ void main() {
       setUp(() {
         fs = MemoryFileSystem.test();
         toolContext = FakeToolContext(fs: fs, logger: logger);
-        command = TestRunCommandWithFakeResidentRunner(toolContext: toolContext)
-          ..fakeResidentRunner = FakeResidentRunner();
+        command = TestRunCommandWithFakeResidentRunner(
+          context: TestFlutterCommandContext(toolContext: toolContext),
+        )..fakeResidentRunner = FakeResidentRunner();
       });
 
       test("doesn't fail if --fatal-warnings specified and no warnings occur", () async {
@@ -795,7 +824,10 @@ void main() {
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
           deviceManager: testDeviceManager,
-          toolContext: toolContext,
+          context: TestTargetDevicesCommandContext(
+            deviceManager: testDeviceManager,
+            toolContext: toolContext,
+          ),
         );
         TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
@@ -859,7 +891,10 @@ void main() {
             platformType: PlatformType.android,
           ),
         ];
-        final command = TestRunCommandForUsageValues(devices: devices, toolContext: toolContext);
+        final command = TestRunCommandForUsageValues(
+          devices: devices,
+          context: TestFlutterCommandContext(toolContext: toolContext),
+        );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
           featureFlags: FakeFeatureFlags(),
@@ -892,7 +927,10 @@ void main() {
 
       test('with only iOS usb device', () async {
         final devices = <Device>[FakeIOSDevice(sdkNameAndVersion: 'iOS 16.2')];
-        final command = TestRunCommandForUsageValues(devices: devices, toolContext: toolContext);
+        final command = TestRunCommandForUsageValues(
+          devices: devices,
+          context: TestFlutterCommandContext(toolContext: toolContext),
+        );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
           featureFlags: FakeFeatureFlags(),
@@ -931,7 +969,10 @@ void main() {
             sdkNameAndVersion: 'iOS 16.2',
           ),
         ];
-        final command = TestRunCommandForUsageValues(devices: devices, toolContext: toolContext);
+        final command = TestRunCommandForUsageValues(
+          devices: devices,
+          context: TestFlutterCommandContext(toolContext: toolContext),
+        );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
           featureFlags: FakeFeatureFlags(),
@@ -971,7 +1012,10 @@ void main() {
           ),
           FakeIOSDevice(sdkNameAndVersion: 'iOS 16.2'),
         ];
-        final command = TestRunCommandForUsageValues(devices: devices, toolContext: toolContext);
+        final command = TestRunCommandForUsageValues(
+          devices: devices,
+          context: TestFlutterCommandContext(toolContext: toolContext),
+        );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
           featureFlags: FakeFeatureFlags(),
@@ -1015,7 +1059,13 @@ void main() {
         final devices = <Device>[
           FakeDevice(targetPlatform: TargetPlatform.android, platformType: PlatformType.android),
         ];
-        final command = TestRunCommandForUsageValues(devices: devices, toolContext: toolContext);
+        final command = TestRunCommandForUsageValues(
+          devices: devices,
+          context: TestFlutterCommandContext(
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
+        );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
           featureFlags: FakeFeatureFlags(),
@@ -1057,7 +1107,13 @@ void main() {
         final devices = <Device>[
           FakeDevice(targetPlatform: TargetPlatform.android, platformType: PlatformType.android),
         ];
-        final command = TestRunCommandForUsageValues(devices: devices, toolContext: toolContext);
+        final command = TestRunCommandForUsageValues(
+          devices: devices,
+          context: TestFlutterCommandContext(
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
+        );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
           featureFlags: FakeFeatureFlags(),
@@ -1122,7 +1178,7 @@ void main() {
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           webRunnerFactory: fakeWebRunnerFactory,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -1147,7 +1203,7 @@ void main() {
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           webRunnerFactory: fakeWebRunnerFactory,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -1179,7 +1235,7 @@ void main() {
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           webRunnerFactory: fakeWebRunnerFactory,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -1208,7 +1264,7 @@ void main() {
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           webRunnerFactory: fakeWebRunnerFactory,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -1222,6 +1278,32 @@ void main() {
         );
       });
 
+      test('passes debuggingOptions with useWasm to device.createFlutterDevice', () async {
+        final device = FakeDevice(
+          isLocalEmulator: true,
+          platformType: PlatformType.web,
+          targetPlatform: TargetPlatform.web_javascript,
+        );
+        testDeviceManager.devices = <Device>[device];
+        final command = RunCommand(
+          appleContext: FakeAppleContext(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          assetBundleFactory: _FakeAssetBundleFactory(),
+          buildTargets: const BuildTargetsImpl(),
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          context: TestFlutterCommandContext(toolContext: toolContext),
+          webRunnerFactory: fakeWebRunnerFactory,
+        );
+        final CommandRunner<void> runner = TestFlutterCommandRunner(
+          deviceManager: testDeviceManager,
+          featureFlags: FakeFeatureFlags(),
+          toolContext: toolContext,
+        )..addCommand(command);
+        await runner.run(<String>['run', '--no-pub', '--no-hot', '--wasm']);
+
+        expect(device.lastCreateFlutterDeviceDebuggingOptions?.webConfig.useWasm, isTrue);
+      });
+
       test('throws a ToolExit when using the skwasm renderer without --wasm', () async {
         final command = RunCommand(
           appleContext: FakeAppleContext(),
@@ -1229,7 +1311,7 @@ void main() {
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           webRunnerFactory: fakeWebRunnerFactory,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -1255,7 +1337,7 @@ void main() {
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           webRunnerFactory: fakeWebRunnerFactory,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -1316,7 +1398,7 @@ server:
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           webRunnerFactory: fakeWebRunnerFactory,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -1343,7 +1425,7 @@ server:
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           webRunnerFactory: fakeWebRunnerFactory,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -1375,7 +1457,7 @@ server:
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           webRunnerFactory: fakeWebRunnerFactory,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -1415,7 +1497,7 @@ server:
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           webRunnerFactory: fakeWebRunnerFactory,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -1446,7 +1528,7 @@ server:
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           webRunnerFactory: fakeWebRunnerFactory,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -1490,7 +1572,7 @@ server:
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           webRunnerFactory: fakeWebRunnerFactory,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -1528,7 +1610,7 @@ server:
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           webRunnerFactory: fakeWebRunnerFactory,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -1589,7 +1671,7 @@ server:
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           webRunnerFactory: fakeWebRunnerFactory,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -1611,7 +1693,7 @@ server:
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           webRunnerFactory: fakeWebRunnerFactory,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -1632,7 +1714,7 @@ server:
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           webRunnerFactory: fakeWebRunnerFactory,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -1653,7 +1735,7 @@ server:
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           webRunnerFactory: fakeWebRunnerFactory,
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -1681,7 +1763,9 @@ server:
 
     test('Flutter run sets terminal singleCharMode to false on exit', () async {
       final residentRunner = FakeResidentRunner();
-      final command = TestRunCommandWithFakeResidentRunner(toolContext: toolContext);
+      final command = TestRunCommandWithFakeResidentRunner(
+        context: TestFlutterCommandContext(toolContext: toolContext),
+      );
       command.fakeResidentRunner = residentRunner;
       final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
         ..addCommand(command);
@@ -1699,7 +1783,9 @@ server:
       () async {
         fakeTerminal.hasStdin = false;
         final residentRunner = FakeResidentRunner();
-        final command = TestRunCommandWithFakeResidentRunner(toolContext: toolContext);
+        final command = TestRunCommandWithFakeResidentRunner(
+          context: TestFlutterCommandContext(toolContext: toolContext),
+        );
         command.fakeResidentRunner = residentRunner;
         final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
           ..addCommand(command);
@@ -1722,7 +1808,9 @@ server:
       RPCErrorKind.kServiceDisappeared.code,
       '',
     );
-    final command = TestRunCommandWithFakeResidentRunner(toolContext: toolContext);
+    final command = TestRunCommandWithFakeResidentRunner(
+      context: TestFlutterCommandContext(toolContext: toolContext),
+    );
     command.fakeResidentRunner = residentRunner;
     final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
       ..addCommand(command);
@@ -1752,7 +1840,9 @@ server:
       RPCErrorKind.kServiceDisappeared.code,
       '',
     );
-    final command = TestRunCommandWithFakeResidentRunner(toolContext: toolContext);
+    final command = TestRunCommandWithFakeResidentRunner(
+      context: TestFlutterCommandContext(toolContext: toolContext),
+    );
     command.fakeResidentRunner = residentRunner;
     final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
       ..addCommand(command);
@@ -1778,7 +1868,9 @@ server:
     final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
     final residentRunner = FakeResidentRunner();
     residentRunner.rpcError = RPCError('flutter._listViews', RPCErrorKind.kInvalidParams.code, '');
-    final command = TestRunCommandWithFakeResidentRunner(toolContext: toolContext);
+    final command = TestRunCommandWithFakeResidentRunner(
+      context: TestFlutterCommandContext(toolContext: toolContext),
+    );
     command.fakeResidentRunner = residentRunner;
     final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
       ..addCommand(command);
@@ -1794,7 +1886,7 @@ server:
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
     );
     final CommandRunner<void> runner = TestFlutterCommandRunner(
       featureFlags: FakeFeatureFlags(),
@@ -1817,7 +1909,7 @@ server:
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
     );
     final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
       ..addCommand(command);
@@ -1882,7 +1974,7 @@ server:
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
     );
     final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
       ..addCommand(command);
@@ -1901,7 +1993,7 @@ server:
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
     );
     final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
       ..addCommand(command);
@@ -1921,7 +2013,7 @@ server:
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
     );
     final CommandRunner<void> runner = TestFlutterCommandRunner(
       featureFlags: FakeFeatureFlags(),
@@ -1970,10 +2062,13 @@ server:
     // TODO(nshahan): Safe to remove after
     // https://github.com/flutter/flutter/issues/142060.
     test('no warning triggered when web hot reload flag not present', () async {
-      final CommandRunner<void> runner = TestFlutterCommandRunner(
-        deviceManager: testDeviceManager,
-        toolContext: toolContext,
-      )..addCommand(TestRunCommandThatOnlyValidates(toolContext: toolContext));
+      final CommandRunner<void> runner =
+          TestFlutterCommandRunner(deviceManager: testDeviceManager, toolContext: toolContext)
+            ..addCommand(
+              TestRunCommandThatOnlyValidates(
+                context: TestFlutterCommandContext(toolContext: toolContext),
+              ),
+            );
       await runner.run(<String>['run']);
       expect(logger.warningText, isEmpty);
     });
@@ -1981,10 +2076,13 @@ server:
     test(
       'warning triggered when web hot reload flag is passed (enabled)',
       () async {
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          toolContext: toolContext,
-        )..addCommand(TestRunCommandThatOnlyValidates(toolContext: toolContext));
+        final CommandRunner<void> runner =
+            TestFlutterCommandRunner(deviceManager: testDeviceManager, toolContext: toolContext)
+              ..addCommand(
+                TestRunCommandThatOnlyValidates(
+                  context: TestFlutterCommandContext(toolContext: toolContext),
+                ),
+              );
         await runner.run(<String>['run', '--web-experimental-hot-reload']);
         expect(
           logger.warningText,
@@ -2002,10 +2100,13 @@ server:
     test(
       'warning triggered when web hot reload flag is passed (disabled)',
       () async {
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          toolContext: toolContext,
-        )..addCommand(TestRunCommandThatOnlyValidates(toolContext: toolContext));
+        final CommandRunner<void> runner =
+            TestFlutterCommandRunner(deviceManager: testDeviceManager, toolContext: toolContext)
+              ..addCommand(
+                TestRunCommandThatOnlyValidates(
+                  context: TestFlutterCommandContext(toolContext: toolContext),
+                ),
+              );
         await runner.run(<String>['run', '--no-web-experimental-hot-reload']);
 
         expect(
@@ -2025,10 +2126,13 @@ server:
     );
 
     test('warning triggered when --build flag is passed', () async {
-      final CommandRunner<void> runner = TestFlutterCommandRunner(
-        deviceManager: testDeviceManager,
-        toolContext: toolContext,
-      )..addCommand(TestRunCommandThatOnlyValidates(toolContext: toolContext));
+      final CommandRunner<void> runner =
+          TestFlutterCommandRunner(deviceManager: testDeviceManager, toolContext: toolContext)
+            ..addCommand(
+              TestRunCommandThatOnlyValidates(
+                context: TestFlutterCommandContext(toolContext: toolContext),
+              ),
+            );
       await runner.run(<String>['run', '--build']);
 
       expect(
@@ -2041,10 +2145,13 @@ server:
     });
 
     test('warning triggered when --no-build flag is passed', () async {
-      final CommandRunner<void> runner = TestFlutterCommandRunner(
-        deviceManager: testDeviceManager,
-        toolContext: toolContext,
-      )..addCommand(TestRunCommandThatOnlyValidates(toolContext: toolContext));
+      final CommandRunner<void> runner =
+          TestFlutterCommandRunner(deviceManager: testDeviceManager, toolContext: toolContext)
+            ..addCommand(
+              TestRunCommandThatOnlyValidates(
+                context: TestFlutterCommandContext(toolContext: toolContext),
+              ),
+            );
       await runner.run(<String>['run', '--no-build']);
 
       expect(
@@ -2057,10 +2164,13 @@ server:
     });
 
     test('no warning triggered when --build or --no-build flag is not passed', () async {
-      final CommandRunner<void> runner = TestFlutterCommandRunner(
-        deviceManager: testDeviceManager,
-        toolContext: toolContext,
-      )..addCommand(TestRunCommandThatOnlyValidates(toolContext: toolContext));
+      final CommandRunner<void> runner =
+          TestFlutterCommandRunner(deviceManager: testDeviceManager, toolContext: toolContext)
+            ..addCommand(
+              TestRunCommandThatOnlyValidates(
+                context: TestFlutterCommandContext(toolContext: toolContext),
+              ),
+            );
       await runner.run(<String>['run']);
 
       expect(logger.warningText, isNot(contains('is deprecated')));
@@ -2074,7 +2184,7 @@ server:
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: FakeToolContext(),
+      context: TestFlutterCommandContext(toolContext: FakeToolContext()),
     );
 
     expect(command.argParser.options, contains('flavor'));
@@ -2097,7 +2207,7 @@ class TestDeviceManager extends DeviceManager {
   }
 }
 
-class FakeDevice extends Fake implements Device {
+class FakeDevice extends Fake with DefaultCreateFlutterDevice implements Device {
   FakeDevice({
     this._isLocalEmulator = false,
     this._targetPlatform = TargetPlatform.ios,
@@ -2184,6 +2294,33 @@ class FakeDevice extends Fake implements Device {
   PlatformType get platformType => _platformType;
 
   late bool startAppSuccess;
+  DebuggingOptions? lastCreateFlutterDeviceDebuggingOptions;
+
+  @override
+  Future<FlutterDevice> createFlutterDevice({
+    required BuildInfo buildInfo,
+    required FlutterProject flutterProject,
+    required ToolContext toolContext,
+    DebuggingOptions? debuggingOptions,
+    Map<String, Object?> platformArgs = const <String, Object?>{},
+    ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
+    TargetModel? targetModelOverride,
+    UrlTunneller? urlTunneller,
+    String? userIdentifier,
+  }) {
+    lastCreateFlutterDeviceDebuggingOptions = debuggingOptions;
+    return super.createFlutterDevice(
+      buildInfo: buildInfo,
+      debuggingOptions: debuggingOptions,
+      flutterProject: flutterProject,
+      platformArgs: platformArgs,
+      residentCompilerFactory: residentCompilerFactory,
+      targetModelOverride: targetModelOverride,
+      toolContext: toolContext,
+      urlTunneller: urlTunneller,
+      userIdentifier: userIdentifier,
+    );
+  }
 
   @override
   DevFSWriter? createDevFSWriter(ApplicationPackage? app, String? userIdentifier) {
@@ -2254,7 +2391,7 @@ class FakeIOSDevice extends Fake implements IOSDevice {
 
 class TestRunCommandForUsageValues extends RunCommand {
   TestRunCommandForUsageValues({
-    required super.toolContext,
+    required super.context,
     AppleContext? appleContext,
     List<Device>? devices,
   }) : super(
@@ -2285,7 +2422,7 @@ class TestRunCommandForUsageValues extends RunCommand {
 }
 
 class TestRunCommandWithFakeResidentRunner extends RunCommand {
-  TestRunCommandWithFakeResidentRunner({required super.toolContext, AppleContext? appleContext})
+  TestRunCommandWithFakeResidentRunner({required super.context, AppleContext? appleContext})
     : super(
         appleContext: appleContext ?? FakeAppleContext(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
@@ -2314,7 +2451,7 @@ class TestRunCommandWithFakeResidentRunner extends RunCommand {
 }
 
 class TestRunCommandThatOnlyValidates extends RunCommand {
-  TestRunCommandThatOnlyValidates({required super.toolContext, AppleContext? appleContext})
+  TestRunCommandThatOnlyValidates({required super.context, AppleContext? appleContext})
     : super(
         appleContext: appleContext ?? FakeAppleContext(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
@@ -2356,7 +2493,7 @@ class FakeResidentRunner extends Fake implements ResidentRunner {
 }
 
 class DaemonCapturingRunCommand extends RunCommand {
-  DaemonCapturingRunCommand({required super.toolContext, AppleContext? appleContext})
+  DaemonCapturingRunCommand({required super.context, AppleContext? appleContext})
     : super(
         appleContext: appleContext ?? FakeAppleContext(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
@@ -2384,7 +2521,7 @@ class CapturingAppDomain extends AppDomain {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: toolContext,
         ),
         assetBundleFactory: _FakeAssetBundleFactory(),

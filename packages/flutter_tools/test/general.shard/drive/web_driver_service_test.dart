@@ -307,9 +307,6 @@ void main() {
     );
   });
 
-  // TODO(bkonyi): Convert WebDriverService.start tests to plain `test` once
-  // FlutterDevice.create no longer reads ambient residentCompilerFactory,
-  // https://github.com/flutter/flutter/issues/47161.
   test('WebDriverService starts and stops an app', () async {
     final WebDriverService service = setUpDriverService(webRunnerFactory: FakeWebRunnerFactory());
     final device = FakeDevice();
@@ -463,7 +460,7 @@ void main() {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: toolContext,
         ),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -584,7 +581,7 @@ WebDriverService setUpDriverService({WebRunnerFactory? webRunnerFactory}) {
     applicationPackageFactory: FlutterApplicationPackageFactory(
       androidSdkBuilder: () => null,
       plistParserBuilder: FakePlistParser.new,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+      templateLocator: const TemplateLocator(flutterRoot: ''),
       toolContext: toolContext,
     ),
     assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -602,7 +599,7 @@ WebDriverService setUpDriverService({WebRunnerFactory? webRunnerFactory}) {
   );
 }
 
-class FakeDevice extends Fake implements Device {
+class FakeDevice extends Fake with DefaultCreateFlutterDevice implements Device {
   @override
   final PlatformType platformType = PlatformType.web;
 
