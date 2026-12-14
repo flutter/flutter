@@ -984,14 +984,14 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
 
   Future<void> ensureReadyForPlatformSpecificTooling({
     required PlistParser plistParser,
-    required TemplatePathProvider templatePathProvider,
+    required TemplateLocator templateLocator,
     required TemplateRenderer templateRenderer,
     required ToolContext toolContext,
   }) async {
     final Cache cache = toolContext.cache;
     await _regenerateModuleFromTemplateIfNeeded(
       plistParser: plistParser,
-      templatePathProvider: templatePathProvider,
+      templateLocator: templateLocator,
       templateRenderer: templateRenderer,
       toolContext: toolContext,
     );
@@ -1129,7 +1129,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
 
   Future<void> _regenerateModuleFromTemplateIfNeeded({
     required PlistParser plistParser,
-    required TemplatePathProvider templatePathProvider,
+    required TemplateLocator templateLocator,
     required TemplateRenderer templateRenderer,
     required ToolContext toolContext,
   }) async {
@@ -1151,7 +1151,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
       _fileSystem.path.join('module', 'ios', 'library'),
       ephemeralModuleDirectory,
       plistParser: plistParser,
-      templatePathProvider: templatePathProvider,
+      templateLocator: templateLocator,
       templateRenderer: templateRenderer,
       toolContext: toolContext,
     );
@@ -1161,7 +1161,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
         _fileSystem.path.join('module', 'ios', 'host_app_ephemeral'),
         ephemeralModuleDirectory,
         plistParser: plistParser,
-        templatePathProvider: templatePathProvider,
+        templateLocator: templateLocator,
         templateRenderer: templateRenderer,
         toolContext: toolContext,
       );
@@ -1170,7 +1170,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
           _fileSystem.path.join('module', 'ios', 'host_app_ephemeral_cocoapods'),
           ephemeralModuleDirectory,
           plistParser: plistParser,
-          templatePathProvider: templatePathProvider,
+          templateLocator: templateLocator,
           templateRenderer: templateRenderer,
           toolContext: toolContext,
         );
@@ -1229,7 +1229,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
     String path,
     Directory target, {
     required PlistParser plistParser,
-    required TemplatePathProvider templatePathProvider,
+    required TemplateLocator templateLocator,
     required TemplateRenderer templateRenderer,
     required ToolContext toolContext,
   }) async {
@@ -1245,7 +1245,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
       fileSystem: _fileSystem,
       templateManifest: null,
       logger: _logger,
-      templatePathProvider: templatePathProvider,
+      templateLocator: templateLocator,
       templateRenderer: templateRenderer,
     );
     final String iosBundleIdentifier =
@@ -1336,6 +1336,18 @@ class MacOSProject extends XcodeBasedProject {
   Future<void> ensureReadyForPlatformSpecificTooling({required ToolContext toolContext}) async {
     // TODO(stuartmorgan): Add create-from-template logic here.
     await _updateGeneratedXcodeConfigIfNeeded(toolContext: toolContext);
+    _ensureFileListsExist();
+  }
+
+  /// Xcode refuses to build the Flutter Assemble target when these file lists
+  /// are missing, so create them before the project is opened in Xcode.
+  /// See https://github.com/flutter/flutter/issues/115804.
+  void _ensureFileListsExist() {
+    for (final fileList in <File>[inputFileList, outputFileList]) {
+      if (!fileList.existsSync()) {
+        fileList.createSync(recursive: true);
+      }
+    }
   }
 
   Future<void> _updateGeneratedXcodeConfigIfNeeded({required ToolContext toolContext}) async {

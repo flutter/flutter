@@ -95,6 +95,9 @@ class MockGtk {
               g_object_set,
               (GObject * object, const gchar* property_name, gint value));
   MOCK_METHOD(gint, gtk_widget_get_scale_factor, (GtkWidget * widget));
+  MOCK_METHOD(GdkGLContext*,
+              gdk_window_create_gl_context,
+              (GdkWindow * window, GError** error));
 
   GThread* thread;
 };

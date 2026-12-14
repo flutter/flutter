@@ -55,7 +55,7 @@ void main() {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
         ),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
@@ -86,7 +86,7 @@ void main() {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
         ),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
@@ -117,7 +117,7 @@ void main() {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
         ),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
@@ -160,7 +160,7 @@ void main() {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
         ),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),

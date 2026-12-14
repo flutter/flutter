@@ -10,6 +10,7 @@
 
 #include "impeller/core/formats.h"
 #include "impeller/renderer/backend/vulkan/context_vk.h"
+#include "impeller/renderer/backend/vulkan/texture_source_vk.h"
 #include "impeller/renderer/backend/vulkan/vk.h"
 
 namespace impeller {
@@ -37,17 +38,27 @@ class RenderPassBuilderVK {
       vk::ImageLayout current_layout = vk::ImageLayout::eUndefined,
       bool is_swapchain = false);
 
-  RenderPassBuilderVK& SetDepthStencilAttachment(PixelFormat format,
-                                                 SampleCount sample_count,
-                                                 LoadAction load_action,
-                                                 StoreAction store_action);
+  /// `current_layout` is the attachment's layout before the pass, which a
+  /// loading pass must start from.
+  RenderPassBuilderVK& SetDepthStencilAttachment(
+      PixelFormat format,
+      SampleCount sample_count,
+      LoadAction load_action,
+      StoreAction store_action,
+      vk::ImageLayout current_layout = vk::ImageLayout::eUndefined);
 
-  RenderPassBuilderVK& SetStencilAttachment(PixelFormat format,
-                                            SampleCount sample_count,
-                                            LoadAction load_action,
-                                            StoreAction store_action);
+  RenderPassBuilderVK& SetStencilAttachment(
+      PixelFormat format,
+      SampleCount sample_count,
+      LoadAction load_action,
+      StoreAction store_action,
+      vk::ImageLayout current_layout = vk::ImageLayout::eUndefined);
 
   vk::UniqueRenderPass Build(const vk::Device& device) const;
+
+  /// The attachment descriptions `Build` creates the render pass from. Two
+  /// builders with equal descriptions build identical render passes.
+  RenderPassDescriptionVK GetDescription() const;
 
   // Visible for testing.
   const std::map<size_t, vk::AttachmentDescription>& GetColorAttachments()
