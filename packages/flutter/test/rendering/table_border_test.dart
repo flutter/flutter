@@ -308,11 +308,29 @@ void main() {
     expect(paintBorder, paintsExactlyCountTimes(#drawPath, 4));
   });
 
-  test('TableBorder.scale preserves borderRadius', () {
+  test('TableBorder.scale scales borderRadius', () {
     const radius = BorderRadius.all(Radius.circular(8.0));
     final border = TableBorder.all(borderRadius: radius);
 
-    expect(border.scale(2.0), TableBorder.all(width: 2.0, borderRadius: radius));
+    expect(border.scale(2.0), TableBorder.all(width: 2.0, borderRadius: radius * 2.0));
+    expect(border.scale(0.5), TableBorder.all(width: 0.5, borderRadius: radius * 0.5));
+    expect(border.scale(-1.0).borderRadius, BorderRadius.zero);
+  });
+
+  test('TableBorder.lerp from and to null scales borderRadius', () {
+    final border = TableBorder.all(
+      width: 2.0,
+      borderRadius: const BorderRadius.all(Radius.circular(8.0)),
+    );
+
+    expect(
+      TableBorder.lerp(null, border, 0.25)!.borderRadius,
+      const BorderRadius.all(Radius.circular(2.0)),
+    );
+    expect(
+      TableBorder.lerp(border, null, 0.25)!.borderRadius,
+      const BorderRadius.all(Radius.circular(6.0)),
+    );
   });
 
   test('TableBorder.lerp interpolates borderRadius', () {
