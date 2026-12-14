@@ -5,7 +5,7 @@
 import 'dart:async';
 import 'dart:ui';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class RasterCacheUseMemory extends StatefulWidget {
   const RasterCacheUseMemory({super.key});

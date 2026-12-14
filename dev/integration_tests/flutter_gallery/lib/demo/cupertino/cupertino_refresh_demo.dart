@@ -4,7 +4,7 @@
 
 import 'dart:math' show Random;
 
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../../gallery/demo.dart';
 

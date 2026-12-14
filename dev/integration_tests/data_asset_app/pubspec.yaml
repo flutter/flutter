@@ -12,6 +12,7 @@ resolution: workspace
 dependencies:
   flutter:
     sdk: flutter
+  material_ui: ^1.13.0
   hooks: ^2.2.0
   data_assets: ^0.20.0
   data_asset_package:

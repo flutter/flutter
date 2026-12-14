@@ -5,7 +5,7 @@
 /// @docImport 'feature_discovery.dart';
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Animations class to compute animation values for overlay widgets.
 ///

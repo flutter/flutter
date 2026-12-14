@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A custom widget wrapping a CustomPaint canvas to render text for the
 /// 'textTest' scenario, caching the laid-out TextPainter in state.

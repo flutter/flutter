@@ -20,6 +20,7 @@ resolution: workspace
 dependencies:
   flutter:
     sdk: flutter
+  material_ui: ^1.13.0
   # This integration test includes a watchOS pod. Add a Flutter plugin
   # to prompt the tool to run pod install.
   url_launcher: ^6.0.0

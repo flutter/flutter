@@ -4,7 +4,7 @@
 
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A custom widget displaying a colorful background canvas overlayed with a
 /// centered BackdropFilter Gaussian blur box.

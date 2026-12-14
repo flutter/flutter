@@ -11,6 +11,8 @@ resolution: workspace
 dependencies:
   flutter:
     sdk: flutter
+  cupertino_ui: ^1.1.8
+  material_ui: ^1.13.0
   flutter_localizations:
     sdk: flutter
   animations: any

@@ -5,7 +5,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Callback supported by headless tests to inject custom mock image textures.
 typedef ImageLoader = Future<ui.Image> Function();

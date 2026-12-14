@@ -10,6 +10,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  material_ui: ^1.13.0
   record_use_test_package:
     path: ../record_use_test_package
 

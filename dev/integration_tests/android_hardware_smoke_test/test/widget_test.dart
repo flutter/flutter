@@ -15,7 +15,7 @@ import 'package:android_hardware_smoke_test/pixel_exact_local_file_comparator.da
 import 'package:android_hardware_smoke_test/platform_view.dart';
 import 'package:android_hardware_smoke_test/text_drawing_canvas.dart';
 import 'package:android_hardware_smoke_test/vector_drawings_canvas.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;

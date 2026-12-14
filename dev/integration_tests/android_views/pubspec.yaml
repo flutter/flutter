@@ -11,6 +11,7 @@ resolution: workspace
 dependencies:
   flutter:
     sdk: flutter
+  material_ui: ^1.13.0
   flutter_driver:
     sdk: flutter
   path_provider: any

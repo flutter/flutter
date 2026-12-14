@@ -4,7 +4,7 @@
 
 import 'package:engine_integration_golden_test/primitive_shape_main.dart' as primitive_shape;
 import 'package:engine_integration_golden_test/text_main.dart' as text_main;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:integration_test/integration_test.dart';
