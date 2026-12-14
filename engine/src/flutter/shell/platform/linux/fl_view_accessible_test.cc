@@ -56,6 +56,56 @@ TEST_F(FlViewAccessibleTest, BuildTree) {
   EXPECT_EQ(atk_object_get_n_accessible_children(child2_object), 0);
 }
 
+// Checks the topmost child is found at a point when children overlap.
+TEST_F(FlViewAccessibleTest, HitTest) {
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+
+  // The dialog is last in traversal order but first in hit test order, as it
+  // is drawn over the page.
+  int32_t traversal_order[] = {111, 222};
+  int32_t hit_test_order[] = {222, 111};
+  FlutterSemanticsFlags flags = {};
+  FlutterSemanticsNode2 root_node = {
+      .id = 0,
+      .label = "root",
+      .rect = {0, 0, 100, 100},
+      .transform = {1, 0, 0, 0, 1, 0, 0, 0, 1},
+      .child_count = 2,
+      .children_in_traversal_order = traversal_order,
+      .children_in_hit_test_order = hit_test_order,
+      .flags2 = &flags};
+  FlutterSemanticsNode2 page_node = {.id = 111,
+                                     .label = "page",
+                                     .rect = {0, 0, 100, 100},
+                                     .transform = {1, 0, 0, 0, 1, 0, 0, 0, 1},
+                                     .flags2 = &flags};
+  FlutterSemanticsNode2 dialog_node = {.id = 222,
+                                       .label = "dialog",
+                                       .rect = {25, 25, 75, 75},
+                                       .transform = {1, 0, 0, 0, 1, 0, 0, 0, 1},
+                                       .flags2 = &flags};
+  FlutterSemanticsNode2* nodes[3] = {&root_node, &page_node, &dialog_node};
+  FlutterSemanticsUpdate2 update = {.node_count = 3, .nodes = nodes};
+  fl_view_accessible_handle_update_semantics(accessible, &update);
+
+  g_autoptr(AtkObject) root_object =
+      atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
+
+  g_autoptr(AtkObject) dialog_object = atk_component_ref_accessible_at_point(
+      ATK_COMPONENT(root_object), 50, 50, ATK_XY_PARENT);
+  ASSERT_NE(dialog_object, nullptr);
+  EXPECT_STREQ(atk_object_get_name(dialog_object), "dialog");
+
+  g_autoptr(AtkObject) page_object = atk_component_ref_accessible_at_point(
+      ATK_COMPONENT(root_object), 10, 10, ATK_XY_PARENT);
+  ASSERT_NE(page_object, nullptr);
+  EXPECT_STREQ(atk_object_get_name(page_object), "page");
+
+  EXPECT_EQ(atk_component_ref_accessible_at_point(ATK_COMPONENT(root_object),
+                                                  150, 150, ATK_XY_PARENT),
+            nullptr);
+}
+
 TEST_F(FlViewAccessibleTest, AddRemoveChildren) {
   g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
 
