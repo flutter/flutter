@@ -11,19 +11,10 @@ import 'dart:ui_web' as ui_web;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-@JS('document.createElement')
-external _HtmlElement _createElement(String tagName);
-
 extension type _HtmlElement(JSObject _) implements JSObject {
   external bool get isConnected;
   external int get offsetWidth;
   external int get offsetHeight;
-  external _CssStyleDeclaration get style;
-}
-
-extension type _CssStyleDeclaration(JSObject _) implements JSObject {
-  external String width;
-  external String height;
 }
 
 void main() {
@@ -43,24 +34,20 @@ void main() {
     addTearDown(() => ui_web.TestEnvironment.setUp(const ui_web.TestEnvironment.flutterTester()));
 
     late _HtmlElement createdDiv;
-    const viewType = 'live-binding-web-test-platform-view';
-    ui_web.platformViewRegistry.registerViewFactory(viewType, (int viewId) {
-      createdDiv = _createElement('div')
-        ..style.width = '100%'
-        ..style.height = '100%';
-      return createdDiv;
-    });
-
     await tester.pumpWidget(
-      const Directionality(
-        textDirection: TextDirection.ltr,
-        child: Stack(
-          children: <Widget>[
-            Center(
-              child: SizedBox(width: 100, height: 100, child: HtmlElementView(viewType: viewType)),
+      ColoredBox(
+        color: const Color(0xFF0000FF),
+        child: Center(
+          child: SizedBox(
+            width: 100,
+            height: 100,
+            child: HtmlElementView.fromTagName(
+              tagName: 'div',
+              onElementCreated: (Object element) {
+                createdDiv = element as _HtmlElement;
+              },
             ),
-            Text('Overlay picture'),
-          ],
+          ),
         ),
       ),
     );
@@ -71,8 +58,9 @@ void main() {
     expect(createdDiv.offsetHeight, 100);
 
     // Removing the platform view defers DOM removal until the pending render
-    // commits; pumpWidget should wait for that render and removal too.
-    await tester.pumpWidget(const SizedBox.shrink());
+    // commits; pumpWidget should wait for that render and removal too. Paint a
+    // visible widget so rasterization does not take the empty-picture fast path.
+    await tester.pumpWidget(const ColoredBox(color: Color(0xFF00FF00)));
     expect(createdDiv.isConnected, isFalse);
   });
 }
