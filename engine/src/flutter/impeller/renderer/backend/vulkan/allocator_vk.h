@@ -41,6 +41,10 @@ class AllocatorVK final : public Allocator {
       StorageMode mode,
       bool supports_memoryless_textures);
 
+  /// Invalidate all live VMA-backed textures and buffers and destroy the
+  /// underlying VmaPool and VmaAllocator while VkDevice is still valid.
+  void Invalidate();
+
  private:
   friend class ContextVK;
 
@@ -56,10 +60,6 @@ class AllocatorVK final : public Allocator {
   // TODO(jonahwilliams): figure out why CI can't create these buffer pools.
   bool created_buffer_pool_ = true;
   vk::PhysicalDeviceMemoryProperties memory_properties_;
-
-  /// Invalidate all live VMA-backed textures and buffers and destroy the
-  /// underlying VmaPool and VmaAllocator while VkDevice is still valid.
-  void Invalidate();
 
   /// Acquire a shared lifecycle lock if the tracker has not shut down and the
   /// VMA allocator is still valid. Returns an unlocked lock otherwise.

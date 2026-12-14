@@ -48,8 +48,12 @@ class ResourceTracker final {
     FML_DCHECK(invalidate_fn != nullptr);
     FML_DCHECK(!is_shutdown_);
     Lock lock(map_mutex_);
+#if FML_DCHECK_IS_ON
     const bool inserted = resources_.emplace(key, invalidate_fn).second;
     FML_DCHECK(inserted);
+#else
+    resources_.emplace(key, invalidate_fn);
+#endif
   }
 
   /// Unregister a live resource payload. Must be called while holding
@@ -57,8 +61,12 @@ class ResourceTracker final {
   void Unregister(void* key) {
     FML_DCHECK(!is_shutdown_);
     Lock lock(map_mutex_);
+#if FML_DCHECK_IS_ON
     size_t erased = resources_.erase(key);
     FML_DCHECK(erased == 1u);
+#else
+    resources_.erase(key);
+#endif
   }
 
   /// Mark the tracker shut down and invalidate all remaining live resources.

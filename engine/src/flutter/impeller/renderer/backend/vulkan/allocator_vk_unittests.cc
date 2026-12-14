@@ -573,16 +573,20 @@ TEST(AllocatorVKTest,
   }
 
   // Wait until every worker has completed at least one allocation before
-  // triggering teardown concurrently.
+  // invalidating the allocator concurrently.
   while (ready_workers.load(std::memory_order_acquire) < kWorkerCount) {
     std::this_thread::yield();
   }
-  context->Shutdown();
-  context.reset();
+  static_cast<AllocatorVK*>(allocator.get())->Invalidate();
   stop.store(true, std::memory_order_relaxed);
   for (auto& worker : workers) {
     worker.join();
   }
+
+  // Tear down the mock Vulkan context on the main thread so thread-local
+  // MockVulkanState is cleaned up on the thread that created it.
+  context->Shutdown();
+  context.reset();
 
   EXPECT_TRUE(device_holder_weak.expired());
   TextureDescriptor post_desc;

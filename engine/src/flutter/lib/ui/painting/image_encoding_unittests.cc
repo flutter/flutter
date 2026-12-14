@@ -690,7 +690,7 @@ TEST(ImageEncodingImpellerTest,
       .WillRepeatedly(Return(true));
   ImageEncodingImpeller::ConvertDlImageToSkImage(
       image,
-      [&](absl::StatusOr<sk_sp<SkImage>> result) {
+      [&](const absl::StatusOr<sk_sp<SkImage>>& result) {
         did_call = true;
         encode_status = result.status();
       },
