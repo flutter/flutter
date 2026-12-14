@@ -20,7 +20,5 @@ void setupHttpOverrides() {}
 /// This method is a noop on the web.
 void mockFlutterAssets() {}
 
-/// Completes [pendingFrame] once all in-flight web scene renders have settled.
-void completeFrameAfterRender(Completer<void> pendingFrame) {
-  unawaited(ui_web.debugWaitForPendingRenders().whenComplete(pendingFrame.complete));
-}
+/// Completes once all in-flight web scene renders have settled.
+FutureOr<void> waitForPendingRenders() => ui_web.debugWaitForPendingRenders();

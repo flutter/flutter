@@ -27,10 +27,8 @@ void setupHttpOverrides() {
   HttpOverrides.global = _MockHttpOverrides();
 }
 
-/// Completes [pendingFrame] immediately on non-web platforms.
-void completeFrameAfterRender(Completer<void> pendingFrame) {
-  pendingFrame.complete();
-}
+/// This method is a noop on non-web platforms.
+FutureOr<void> waitForPendingRenders() {}
 
 /// Setup mocking of platform assets if `UNIT_TEST_ASSETS` is defined.
 void mockFlutterAssets() {
