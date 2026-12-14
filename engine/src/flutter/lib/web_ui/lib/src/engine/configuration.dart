@@ -373,6 +373,22 @@ class FlutterConfiguration {
   bool get debugSkipFontRetryDelay => _configuration?.debugSkipFontRetryDelay ?? false;
 
   bool get forceSingleThreadedSkwasm => _configuration?.forceSingleThreadedSkwasm ?? false;
+
+  /// Overrides which browser engines are allowed to run WebAssembly builds.
+  Map<String, bool>? get wasmAllowList {
+    final JSObject? raw = _configuration?.wasmAllowList;
+    if (raw == null) {
+      return null;
+    }
+    final Object? dartified = raw.dartify();
+    if (dartified is! Map) {
+      return null;
+    }
+    return <String, bool>{
+      for (final MapEntry<Object?, Object?> entry in dartified.entries)
+        if (entry.key is String && entry.value is bool) entry.key! as String: entry.value! as bool,
+    };
+  }
 }
 
 @JS('window.flutterConfiguration')
@@ -395,6 +411,7 @@ extension type JsFlutterConfiguration._(JSObject _) implements JSObject {
     String? fontFallbackBaseUrl,
     bool? debugSkipFontRetryDelay,
     bool? forceSingleThreadedSkwasm,
+    JSObject? wasmAllowList,
   });
 
   external String? get assetBase;
@@ -412,6 +429,7 @@ extension type JsFlutterConfiguration._(JSObject _) implements JSObject {
   external String? get fontFallbackBaseUrl;
   external bool? get debugSkipFontRetryDelay;
   external bool? get forceSingleThreadedSkwasm;
+  external JSObject? get wasmAllowList;
 }
 
 /// A JavaScript entrypoint that allows developer to set rendering backend

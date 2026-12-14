@@ -76,6 +76,11 @@ export interface FlutterConfiguration {
    *  of the multi-threading constraints and cannot enable cross-origin
    *  isolation (e.g. in a browser extension or embedded environment). */
   suppressMultithreadingWarning?: boolean;
+  /** Overrides which browser engines are allowed to run WebAssembly builds.
+   *  By default, `blink`, `gecko`, and `webkit` are enabled (subject to runtime
+   *  WebAssembly feature detection), and `unknown` is disabled. Set an engine
+   *  to `false` to opt out and fall back to the JavaScript build on that
+   *  engine. */
   wasmAllowList?: WasmAllowList;
   /** When true, the Flutter Web loader prints a separate `console.warn`
    *  line for every candidate build it skipped — including cases where a

@@ -249,7 +249,7 @@ struct MouseState {
 }
 
 // TODO(cbracken): https://github.com/flutter/flutter/issues/154063
-// Remove this whole method override when we drop support for macOS 12 (Monterey).
+// Remove this method override once the minimum supported macOS version is 13.3.1 or later.
 - (void)mouseDown:(NSEvent*)event {
   if (@available(macOS 13.3.1, *)) {
     [super mouseDown:event];
@@ -269,7 +269,7 @@ struct MouseState {
 }
 
 // TODO(cbracken): https://github.com/flutter/flutter/issues/154063
-// Remove this workaround when we drop support for macOS 12 (Monterey).
+// Remove this method override once the minimum supported macOS version is 13.3.1 or later.
 - (void)mouseUp:(NSEvent*)event {
   if (@available(macOS 13.3.1, *)) {
     [super mouseUp:event];

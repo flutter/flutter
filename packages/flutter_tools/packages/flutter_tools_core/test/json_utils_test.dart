@@ -316,6 +316,47 @@ void main() {
       });
     });
 
+    group('fileUri', () {
+      test('extracts valid absolute file and Windows UNC URIs', () {
+        expect(
+          const <String, Object?>{fieldKey: 'file:///path/to/file.png'}.fileUri(fieldKey),
+          Uri.parse('file:///path/to/file.png'),
+        );
+        expect(
+          const <String, Object?>{fieldKey: 'file://server/share/file.png'}.fileUri(fieldKey),
+          Uri.parse('file://server/share/file.png'),
+        );
+      });
+
+      test('throws FormatException when key is missing, null, or not a String', () {
+        expect(() => const <String, Object?>{}.fileUri(fieldKey), throwsFormatException);
+        expect(
+          () => const <String, Object?>{fieldKey: null}.fileUri(fieldKey),
+          throwsFormatException,
+        );
+        expect(
+          () => const <String, Object?>{fieldKey: 42, secretKey: secretValue}.fileUri(fieldKey),
+          throwsFormatExceptionWith('Invalid "$fieldKey": expected String, got int.'),
+        );
+      });
+
+      test('throws FormatException for invalid file URIs without leaking map contents', () {
+        const invalidUris = <String>[
+          'relative/file.png',
+          'file:///path/to/dir/',
+          'http://example.com/file.png',
+          'file:///path/to/file.png?query=1',
+          'file:///path/to/file.png#frag',
+        ];
+        for (final invalidUri in invalidUris) {
+          expect(
+            () => <String, Object?>{fieldKey: invalidUri, secretKey: secretValue}.fileUri(fieldKey),
+            throwsFormatExceptionWith('Invalid "$fieldKey": expected absolute file: URI.'),
+          );
+        }
+      });
+    });
+
     group('stringSet', () {
       test('extracts unmodifiable set of unique strings', () {
         const json = <String, Object?>{
@@ -448,6 +489,78 @@ void main() {
       expect(decoded.stringIterable('tags'), const <String>['one', 'two']);
       expect(decoded.stringMap('defines'), const <String, String>{'FOO': 'bar'});
       expect(decoded.directoryUri('dir'), Uri.parse('file:///path/to/dir/'));
+    });
+
+    group('artifactUri and nullableArtifactUri', () {
+      const invalidArtifactUris = <String>[
+        'file:///',
+        'file:///C:/',
+        'file:///C:',
+        'file:///c:/',
+        'http://example.com/app.pkg',
+        'relative/app.pkg',
+        'file:///path/to/app.pkg?query=1',
+        'file:///path/to/app.pkg#frag',
+      ];
+
+      test('extracts non-root absolute file and directory URIs', () {
+        const fileJson = <String, Object?>{fieldKey: 'file:///path/to/app.pkg'};
+        const dirJson = <String, Object?>{fieldKey: 'file:///path/to/bundle/'};
+        expect(fileJson.artifactUri(fieldKey), Uri.parse('file:///path/to/app.pkg'));
+        expect(dirJson.artifactUri(fieldKey), Uri.parse('file:///path/to/bundle/'));
+        expect(fileJson.nullableArtifactUri(fieldKey), Uri.parse('file:///path/to/app.pkg'));
+        expect(dirJson.nullableArtifactUri(fieldKey), Uri.parse('file:///path/to/bundle/'));
+      });
+
+      test('handles missing and null values', () {
+        const emptyJson = <String, Object?>{};
+        const nullJson = <String, Object?>{fieldKey: null};
+        expect(() => emptyJson.artifactUri(fieldKey), throwsFormatException);
+        expect(() => nullJson.artifactUri(fieldKey), throwsFormatException);
+        expect(emptyJson.nullableArtifactUri(fieldKey), isNull);
+        expect(nullJson.nullableArtifactUri(fieldKey), isNull);
+      });
+
+      test('rejects non-String and invalid URIs without leaking map contents', () {
+        const wrongTypeJson = <String, Object?>{fieldKey: 42, secretKey: secretValue};
+        expect(
+          () => wrongTypeJson.artifactUri(fieldKey),
+          throwsFormatExceptionWith('Invalid "$fieldKey": expected String, got int.'),
+        );
+        expect(
+          () => wrongTypeJson.nullableArtifactUri(fieldKey),
+          throwsFormatExceptionWith('Invalid "$fieldKey": expected String?, got int.'),
+        );
+
+        for (final invalid in invalidArtifactUris) {
+          final json = <String, Object?>{fieldKey: invalid, secretKey: secretValue};
+          expect(
+            () => json.artifactUri(fieldKey),
+            throwsFormatExceptionWith(
+              'Invalid "$fieldKey": must be a non-root absolute "file:" URI.',
+            ),
+          );
+          expect(
+            () => json.nullableArtifactUri(fieldKey),
+            throwsFormatExceptionWith(
+              'Invalid "$fieldKey": must be a non-root absolute "file:" URI.',
+            ),
+          );
+          expect(Uri.parse(invalid).isValidArtifactUri, isFalse, reason: invalid);
+        }
+      });
+
+      test('isValidArtifactUri accepts non-root file, directory, and UNC URIs', () {
+        for (final valid in const <String>[
+          'file:///path/to/app.pkg',
+          'file:///path/to/bundle/',
+          'file:///C:/app',
+          'file:///C:/app/',
+          'file://server/share/app.pkg',
+        ]) {
+          expect(Uri.parse(valid).isValidArtifactUri, isTrue, reason: valid);
+        }
+      });
     });
   });
 }

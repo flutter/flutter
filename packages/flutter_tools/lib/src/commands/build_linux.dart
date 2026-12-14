@@ -2,31 +2,36 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:meta/meta.dart';
-
+import '../artifacts.dart';
 import '../base/analyze_size.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
+import '../base/terminal.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
-import '../context/tool_context.dart';
 import '../features.dart';
 import '../linux/build_linux.dart';
 import '../runner/flutter_command.dart';
 import 'build.dart';
 
+/// Dependencies required by [BuildLinuxCommand].
+abstract interface class BuildLinuxCommandContext
+    implements
+        ArtifactsProvider,
+        BuildSystemProvider,
+        ProcessManagerProvider,
+        ProcessUtilsProvider,
+        PubAndToolingCommandContext,
+        TerminalProvider {}
+
 /// A command to build a linux desktop target through a build shell script.
-class BuildLinuxCommand extends BuildSubCommand {
-  BuildLinuxCommand({
-    required this.buildSystem,
-    required super.toolContext,
-    required super.verboseHelp,
-    required this._featureFlags,
-  }) : super(logger: toolContext.logger, outputPreferences: toolContext.outputPreferences) {
-    final OperatingSystemUtils os = toolContext.os;
+class BuildLinuxCommand extends BuildSubCommand<BuildLinuxCommandContext> {
+  BuildLinuxCommand({required super.context, required super.verboseHelp}) {
+    final OperatingSystemUtils os = context.os;
     final TargetPlatform defaultTargetPlatform = switch (os.hostPlatform) {
       HostPlatform.linux_arm64 => TargetPlatform.linux_arm64,
       HostPlatform.linux_riscv64 => TargetPlatform.linux_riscv64,
@@ -62,17 +67,11 @@ class BuildLinuxCommand extends BuildSubCommand {
         'if the current host and target architectures are different.',
   );
 
-  final BuildSystem buildSystem;
-  final FeatureFlags _featureFlags;
-
-  @visibleForTesting
-  FeatureFlags get featureFlags => _featureFlags;
-
   @override
   final name = 'linux';
 
   @override
-  bool get hidden => !_featureFlags.isLinuxEnabled || !toolContext.platform.isLinux;
+  bool get hidden => !context.featureFlags.isLinuxEnabled || !context.platform.isLinux;
 
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async => <DevelopmentArtifact>{
@@ -86,18 +85,19 @@ class BuildLinuxCommand extends BuildSubCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(
+    final BuildLinuxCommandContext(
+      :FeatureFlags featureFlags,
       :FileSystem fs,
       :Logger logger,
       :OperatingSystemUtils os,
       :Platform platform,
-    ) = toolContext;
+    ) = context;
 
     final BuildInfo buildInfo = await getBuildInfo();
     final TargetPlatform targetPlatform = getValue(_targetPlatformOption);
     final needCrossBuild = os.hostPlatform.cpuArch != targetPlatform.cpuArch;
 
-    if (!_featureFlags.isLinuxEnabled) {
+    if (!featureFlags.isLinuxEnabled) {
       throwToolExit(
         '"build linux" is not currently supported. To enable, run "flutter config --enable-linux-desktop".',
       );
@@ -118,7 +118,7 @@ class BuildLinuxCommand extends BuildSubCommand {
     // Building for riscv64 (on a non-riscv64 host) is experimental
     if (os.hostPlatform != HostPlatform.linux_riscv64 &&
         targetPlatform == TargetPlatform.linux_riscv64 &&
-        !_featureFlags.isRiscv64SupportEnabled) {
+        !featureFlags.isRiscv64SupportEnabled) {
       throwToolExit(
         'Building for Linux riscv64 is currently an experimental feature. To enable, run "flutter config --enable-riscv64"',
       );
@@ -127,13 +127,13 @@ class BuildLinuxCommand extends BuildSubCommand {
       project.linux,
       buildInfo,
       analytics: analytics,
-      featureFlags: _featureFlags,
+      featureFlags: featureFlags,
       target: targetFile,
       sizeAnalyzer: SizeAnalyzer(fileSystem: fs, logger: logger, analytics: analytics),
       needCrossBuild: needCrossBuild,
       targetPlatform: targetPlatform,
       targetSysroot: getValue(_targetSysroot),
-      toolContext: toolContext,
+      toolContext: context.toolContext,
       configOnly: configOnly,
     );
     return FlutterCommandResult.success();

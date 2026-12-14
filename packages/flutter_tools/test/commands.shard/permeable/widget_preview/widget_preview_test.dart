@@ -41,7 +41,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../../src/common.dart';
-import '../../../src/context.dart';
+import '../../../src/contexts.dart';
 import '../../../src/fakes.dart';
 import '../../../src/test_build_system.dart';
 import '../../../src/test_flutter_command_runner.dart';
@@ -126,7 +126,9 @@ class FakeAnalysisServer extends Fake implements AnalysisServer {
   }
 }
 
-class FakeGoogleChromeDevice extends Fake implements GoogleChromeDevice {
+class FakeGoogleChromeDevice extends Fake
+    with DefaultCreateFlutterDevice
+    implements GoogleChromeDevice {
   @override
   Future<TargetPlatform> get targetPlatform async => TargetPlatform.web_javascript;
 
@@ -137,7 +139,9 @@ class FakeGoogleChromeDevice extends Fake implements GoogleChromeDevice {
   String get displayName => GoogleChromeDevice.kChromeDeviceName;
 }
 
-class FakeMicrosoftEdgeDevice extends Fake implements MicrosoftEdgeDevice {
+class FakeMicrosoftEdgeDevice extends Fake
+    with DefaultCreateFlutterDevice
+    implements MicrosoftEdgeDevice {
   @override
   Future<TargetPlatform> get targetPlatform async => TargetPlatform.web_javascript;
 
@@ -148,7 +152,9 @@ class FakeMicrosoftEdgeDevice extends Fake implements MicrosoftEdgeDevice {
   String get displayName => MicrosoftEdgeDevice.kEdgeDeviceName;
 }
 
-class FakeCustomBrowserDevice extends Fake implements ChromiumDevice {
+class FakeCustomBrowserDevice extends Fake
+    with DefaultCreateFlutterDevice
+    implements ChromiumDevice {
   @override
   Future<TargetPlatform> get targetPlatform async => TargetPlatform.web_javascript;
 
@@ -162,6 +168,7 @@ class FakeCustomBrowserDevice extends Fake implements ChromiumDevice {
 class FakeResidentRunner extends Fake implements ResidentRunner {
   FakeResidentRunner({this.waitForAppToFinishCompleter});
 
+  OperationResult Function(bool fullRestart)? onRestart;
   final Completer<int>? waitForAppToFinishCompleter;
   int restartCount = 0;
   int concurrentRestarts = 0;
@@ -200,7 +207,7 @@ class FakeResidentRunner extends Fake implements ResidentRunner {
       await currentRestartCompleter!.future;
     }
     concurrentRestarts--;
-    return OperationResult.ok;
+    return onRestart?.call(fullRestart) ?? OperationResult.ok;
   }
 
   @override
@@ -288,12 +295,54 @@ void main() {
     await fs.dispose();
   });
 
+  FakeToolContext createToolContext() => FakeToolContext(
+    artifacts: Artifacts.test(),
+    botDetector: botDetector,
+    cache: Cache.test(
+      flutterRoot: flutterRoot,
+      rootOverride: fs.directory(flutterRoot),
+      fileSystem: fs,
+      processManager: loggingProcessManager,
+      platform: platform,
+    ),
+    fs: fs,
+    logger: logger,
+    os: OperatingSystemUtils(
+      fileSystem: fs,
+      processManager: loggingProcessManager,
+      logger: logger,
+      platform: platform,
+    ),
+    platform: platform,
+    processManager: loggingProcessManager,
+    projectFactory: FlutterProjectFactory(logger: logger, fileSystem: fs, config: FakeConfig()),
+    shutdownHooks: shutdownHooks,
+    stdio: mockStdio,
+    terminal: FakeTerminal(),
+  );
+
+  Pub createPub() => Pub.test(
+    flutterRoot: flutterRoot,
+    fileSystem: fs,
+    logger: logger,
+    processManager: loggingProcessManager,
+    botDetector: botDetector,
+    platform: platform,
+    stdio: mockStdio,
+  );
+
   Future<Directory> createRootProject() async {
-    return fs.directory(await createProject(tempDir, arguments: <String>['--pub']));
+    return fs.directory(
+      await createProject(tempDir, arguments: <String>['--pub'], toolContext: createToolContext()),
+    );
   }
 
   WidgetPreviewCommand createWidgetPreviewCommand({
+    required Pub pub,
+    required FakeToolContext toolContext,
+    Analytics? analytics,
     DeviceManager? deviceManager,
+    FeatureFlags? featureFlags,
     Future<AnalysisServer> Function()? analysisServerFactoryOverride,
     ResidentRunnerFactory? residentRunnerFactoryOverride,
   }) {
@@ -307,36 +356,12 @@ void main() {
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       buildTargets: const BuildTargetsImpl(),
       deviceManager: deviceManager ?? fakeDeviceManager,
-      pub: Pub.test(
-        flutterRoot: flutterRoot,
-        fileSystem: fs,
-        logger: logger,
-        processManager: loggingProcessManager,
-        botDetector: botDetector,
-        platform: platform,
-        stdio: mockStdio,
-      ),
-      templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
-      toolContext: FakeToolContext(
-        artifacts: Artifacts.test(),
-        cache: Cache.test(
-          flutterRoot: flutterRoot,
-          processManager: loggingProcessManager,
-          platform: platform,
-        ),
-        fs: fs,
-        logger: logger,
-        os: OperatingSystemUtils(
-          fileSystem: fs,
-          processManager: loggingProcessManager,
-          logger: logger,
-          platform: platform,
-        ),
-        platform: platform,
-        processManager: loggingProcessManager,
-        projectFactory: FlutterProjectFactory(logger: logger, fileSystem: fs, config: FakeConfig()),
-        shutdownHooks: shutdownHooks,
-        terminal: FakeTerminal(),
+      pub: pub,
+      templateLocator: TemplateLocator(flutterRoot: flutterRoot),
+      context: TestFlutterCommandContext(
+        analytics: analytics,
+        featureFlags: featureFlags,
+        toolContext: toolContext,
       ),
       dtdServicesOverride: fakeDtdServices,
       analysisServerFactoryOverride:
@@ -347,13 +372,28 @@ void main() {
 
   Future<void> runWidgetPreviewCommand(
     List<String> arguments, {
+    FeatureFlags? featureFlags,
     Future<AnalysisServer> Function()? analysisServerFactoryOverride,
     ResidentRunnerFactory? residentRunnerFactoryOverride,
   }) async {
-    final runner = TestFlutterCommandRunner();
+    final FakeToolContext toolContext = createToolContext();
+    final Pub pub = createPub();
+    final FeatureFlags resolvedFeatureFlags = featureFlags ?? TestFeatureFlags(isWebEnabled: true);
+    final runner = TestFlutterCommandRunner(
+      analytics: fakeAnalytics,
+      deviceManager: fakeDeviceManager,
+      featureFlags: resolvedFeatureFlags,
+      pub: pub,
+      templateLocator: TemplateLocator(flutterRoot: flutterRoot),
+      toolContext: toolContext,
+    );
     runner.addCommand(
       createWidgetPreviewCommand(
+        analytics: fakeAnalytics,
         deviceManager: runner.deviceManager,
+        featureFlags: resolvedFeatureFlags,
+        pub: pub,
+        toolContext: toolContext,
         analysisServerFactoryOverride: analysisServerFactoryOverride,
         residentRunnerFactoryOverride: residentRunnerFactoryOverride,
       ),
@@ -384,19 +424,16 @@ void main() {
   Future<void> startWidgetPreview({
     required Directory? rootProject,
     List<String>? arguments,
-    bool legacyDetection = false,
+    FeatureFlags? featureFlags,
     Future<AnalysisServer> Function()? analysisServerFactoryOverride,
   }) async {
     // This might get changed during the test, so keep track of the original directory.
     final Directory current = fs.currentDirectory;
-    await runWidgetPreviewCommand(<String>[
-      'start',
-      if (legacyDetection) '--legacy-preview-detection',
-      ...?arguments,
-      '--no-launch-previewer',
-      '--verbose',
-      ?rootProject?.path,
-    ], analysisServerFactoryOverride: analysisServerFactoryOverride);
+    await runWidgetPreviewCommand(
+      <String>['start', ...?arguments, '--no-launch-previewer', '--verbose', ?rootProject?.path],
+      featureFlags: featureFlags,
+      analysisServerFactoryOverride: analysisServerFactoryOverride,
+    );
     final Directory projectDir = rootProject ?? current;
     final FlutterProject project = FlutterProjectFactory(
       logger: logger,
@@ -429,40 +466,22 @@ void main() {
 
   group('flutter widget-preview', () {
     group('start exits if', () {
-      testUsingContext(
-        'DTD fails to retrieve widget previews',
-        () async {
-          final Directory rootProject = await createRootProject();
-          fakeDtdServices.shouldThrow = true;
-          try {
-            await startWidgetPreview(rootProject: rootProject);
-            fail('Successfully executed despite DTD failure.');
-          } on ToolExit catch (e) {
-            expect(
-              e.message,
-              contains('Failed to retrieve widget previews from the Dart Tooling Daemon (DTD)'),
-            );
-          }
-          expectNoPreviewLaunchTimingEvents();
-        },
-        overrides: <Type, Generator>{
-          Analytics: () => fakeAnalytics,
-          DeviceManager: () => fakeDeviceManager,
-          FileSystem: () => fs,
-          ProcessManager: () => loggingProcessManager,
-          Pub: () => Pub.test(
-            flutterRoot: flutterRoot,
-            fileSystem: fs,
-            logger: logger,
-            processManager: loggingProcessManager,
-            botDetector: botDetector,
-            platform: platform,
-            stdio: mockStdio,
-          ),
-        },
-      );
+      test('DTD fails to retrieve widget previews', () async {
+        final Directory rootProject = await createRootProject();
+        fakeDtdServices.shouldThrow = true;
+        try {
+          await startWidgetPreview(rootProject: rootProject);
+          fail('Successfully executed despite DTD failure.');
+        } on ToolExit catch (e) {
+          expect(
+            e.message,
+            contains('Failed to retrieve widget previews from the Dart Tooling Daemon (DTD)'),
+          );
+        }
+        expectNoPreviewLaunchTimingEvents();
+      });
 
-      testUsingContext('given an invalid directory', () async {
+      test('given an invalid directory', () async {
         try {
           await runWidgetPreviewCommand(<String>['start', 'foo']);
           fail('Successfully executed with multiple project paths');
@@ -472,7 +491,7 @@ void main() {
         expectNoPreviewLaunchTimingEvents();
       });
 
-      testUsingContext('more than one project directory is provided', () async {
+      test('more than one project directory is provided', () async {
         try {
           await runWidgetPreviewCommand(<String>['start', tempDir.path, tempDir.path]);
           fail('Successfully executed with multiple project paths');
@@ -482,7 +501,7 @@ void main() {
         expectNoPreviewLaunchTimingEvents();
       });
 
-      testUsingContext('run outside of a Flutter project directory', () async {
+      test('run outside of a Flutter project directory', () async {
         try {
           await startWidgetPreview(rootProject: tempDir);
           fail('Successfully executed outside of a Flutter project directory');
@@ -492,45 +511,28 @@ void main() {
         expectNoPreviewLaunchTimingEvents();
       });
 
-      testUsingContext(
-        'Flutter Web is disabled',
-        () async {
-          try {
-            await startWidgetPreview(rootProject: await createRootProject());
-            fail('Successfully executed with Flutter Web disabled.');
-          } on ToolExit catch (e) {
-            expect(
-              e.message,
-              'Error: Widget Previews requires Flutter Web to be enabled. Please run '
-              "'flutter config --enable-web' to enable Flutter Web and try again.",
-            );
-          }
-          expectNoPreviewLaunchTimingEvents();
-        },
-        overrides: {
-          FeatureFlags: () => TestFeatureFlags(
-            // ignore: avoid_redundant_argument_values, readability
-            isWebEnabled: false,
-          ),
-          Pub: () => Pub.test(
-            flutterRoot: flutterRoot,
-            fileSystem: fs,
-            logger: logger,
-            processManager: loggingProcessManager,
-            botDetector: botDetector,
-            platform: platform,
-            stdio: mockStdio,
-          ),
-        },
-      );
+      test('Flutter Web is disabled', () async {
+        try {
+          await startWidgetPreview(
+            rootProject: await createRootProject(),
+            featureFlags: TestFeatureFlags(),
+          );
+          fail('Successfully executed with Flutter Web disabled.');
+        } on ToolExit catch (e) {
+          expect(
+            e.message,
+            'Error: Widget Previews requires Flutter Web to be enabled. Please run '
+            "'flutter config --enable-web' to enable Flutter Web and try again.",
+          );
+        }
+        expectNoPreviewLaunchTimingEvents();
+      });
     });
 
     group('workspaces', () {
-      testUsingContext(
-        'starts from workspace root when run from member package',
-        () async {
-          final File workspacePubspec = tempDir.childFile('pubspec.yaml');
-          workspacePubspec.writeAsStringSync('''
+      test('starts from workspace root when run from member package', () async {
+        final File workspacePubspec = tempDir.childFile('pubspec.yaml');
+        workspacePubspec.writeAsStringSync('''
 name: my_workspace
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -538,101 +540,49 @@ workspace:
   - my_app
 ''');
 
-          final String memberProjectPath = await createProject(
-            tempDir,
-            name: 'my_app',
-            arguments: <String>['--pub'],
-          );
-          final Directory memberProjectDir = fs.directory(memberProjectPath);
+        final String memberProjectPath = await createProject(
+          tempDir,
+          name: 'my_app',
+          arguments: <String>['--pub'],
+          toolContext: createToolContext(),
+        );
+        final Directory memberProjectDir = fs.directory(memberProjectPath);
 
-          final File memberPubspec = memberProjectDir.childFile('pubspec.yaml');
-          final String memberPubspecContent = memberPubspec.readAsStringSync();
-          memberPubspec.writeAsStringSync('''
+        final File memberPubspec = memberProjectDir.childFile('pubspec.yaml');
+        final String memberPubspecContent = memberPubspec.readAsStringSync();
+        memberPubspec.writeAsStringSync('''
 $memberPubspecContent
 resolution: workspace
 ''');
 
-          fs.currentDirectory = memberProjectDir;
+        fs.currentDirectory = memberProjectDir;
 
-          await startWidgetPreview(rootProject: null);
-          final Directory workspaceScaffoldDir = tempDir.childDirectory('.widget_preview');
-          final Directory memberScaffoldDir = memberProjectDir.childDirectory('.widget_preview');
+        await startWidgetPreview(rootProject: null);
+        final Directory workspaceScaffoldDir = tempDir.childDirectory('.widget_preview');
+        final Directory memberScaffoldDir = memberProjectDir.childDirectory('.widget_preview');
 
-          expect(workspaceScaffoldDir, exists);
-          expect(memberScaffoldDir, isNot(exists));
+        expect(workspaceScaffoldDir, exists);
+        expect(memberScaffoldDir, isNot(exists));
 
-          await cleanWidgetPreview(rootProject: tempDir);
-        },
-        overrides: <Type, Generator>{
-          Analytics: () => fakeAnalytics,
-          DeviceManager: () => fakeDeviceManager,
-          FileSystem: () => fs,
-          ProcessManager: () => loggingProcessManager,
-          FeatureFlags: () => TestFeatureFlags(isWebEnabled: true),
-          Pub: () => Pub.test(
-            flutterRoot: flutterRoot,
-            fileSystem: fs,
-            logger: logger,
-            processManager: loggingProcessManager,
-            botDetector: botDetector,
-            platform: platform,
-            stdio: mockStdio,
-          ),
-        },
-      );
+        await cleanWidgetPreview(rootProject: tempDir);
+      });
     });
 
-    testUsingContext(
-      'start succeeds when no .dart_tool/ directory exists',
-      () async {
-        // Regression test for https://github.com/flutter/flutter/issues/178052
-        final Directory rootProject = await createRootProject();
-        rootProject.childDirectory('.dart_tool').deleteSync(recursive: true);
-        await startWidgetPreview(rootProject: rootProject);
-        expectSinglePreviewLaunchTimingEvent();
-      },
-      overrides: <Type, Generator>{
-        Analytics: () => fakeAnalytics,
-        DeviceManager: () => fakeDeviceManager,
-        FileSystem: () => fs,
-        ProcessManager: () => loggingProcessManager,
-        Pub: () => Pub.test(
-          flutterRoot: flutterRoot,
-          fileSystem: fs,
-          logger: logger,
-          processManager: loggingProcessManager,
-          botDetector: botDetector,
-          platform: platform,
-          stdio: mockStdio,
-        ),
-      },
-    );
+    test('start succeeds when no .dart_tool/ directory exists', () async {
+      // Regression test for https://github.com/flutter/flutter/issues/178052
+      final Directory rootProject = await createRootProject();
+      rootProject.childDirectory('.dart_tool').deleteSync(recursive: true);
+      await startWidgetPreview(rootProject: rootProject);
+      expectSinglePreviewLaunchTimingEvent();
+    });
 
-    testUsingContext(
-      'start creates .widget_preview',
-      () async {
-        final Directory rootProject = await createRootProject();
-        await startWidgetPreview(rootProject: rootProject);
-        expectSinglePreviewLaunchTimingEvent();
-      },
-      overrides: <Type, Generator>{
-        Analytics: () => fakeAnalytics,
-        DeviceManager: () => fakeDeviceManager,
-        FileSystem: () => fs,
-        ProcessManager: () => loggingProcessManager,
-        Pub: () => Pub.test(
-          flutterRoot: flutterRoot,
-          fileSystem: fs,
-          logger: logger,
-          processManager: loggingProcessManager,
-          botDetector: botDetector,
-          platform: platform,
-          stdio: mockStdio,
-        ),
-      },
-    );
+    test('start creates .widget_preview', () async {
+      final Directory rootProject = await createRootProject();
+      await startWidgetPreview(rootProject: rootProject);
+      expectSinglePreviewLaunchTimingEvent();
+    });
 
-    testUsingContext(
+    test(
       'start copies host web directory to scaffold if it exists and removes stale files',
       () async {
         final Directory rootProject = await createRootProject();
@@ -669,78 +619,27 @@ resolution: workspace
         );
         expectNPreviewLaunchTimingEvents(2);
       },
-      overrides: <Type, Generator>{
-        Analytics: () => fakeAnalytics,
-        DeviceManager: () => fakeDeviceManager,
-        FileSystem: () => fs,
-        ProcessManager: () => loggingProcessManager,
-        Pub: () => Pub.test(
-          flutterRoot: flutterRoot,
-          fileSystem: fs,
-          logger: logger,
-          processManager: loggingProcessManager,
-          botDetector: botDetector,
-          platform: platform,
-          stdio: mockStdio,
-        ),
-      },
     );
 
-    testUsingContext(
-      'start waits for analysis to complete',
-      () async {
-        final Directory rootProject = await createRootProject();
-        final fakeAnalysisServer = FakeAnalysisServer();
+    test('start waits for analysis to complete', () async {
+      final Directory rootProject = await createRootProject();
+      final fakeAnalysisServer = FakeAnalysisServer();
 
-        await startWidgetPreview(
-          rootProject: rootProject,
-          analysisServerFactoryOverride: () async => fakeAnalysisServer,
-        );
+      await startWidgetPreview(
+        rootProject: rootProject,
+        analysisServerFactoryOverride: () async => fakeAnalysisServer,
+      );
 
-        expect(fakeAnalysisServer.waitForAnalysisCalled, isTrue);
-      },
-      overrides: <Type, Generator>{
-        Analytics: () => fakeAnalytics,
-        DeviceManager: () => fakeDeviceManager,
-        FileSystem: () => fs,
-        ProcessManager: () => loggingProcessManager,
-        Pub: () => Pub.test(
-          flutterRoot: flutterRoot,
-          fileSystem: fs,
-          logger: logger,
-          processManager: loggingProcessManager,
-          botDetector: botDetector,
-          platform: platform,
-          stdio: mockStdio,
-        ),
-      },
-    );
+      expect(fakeAnalysisServer.waitForAnalysisCalled, isTrue);
+    });
 
-    testUsingContext(
-      'start creates .widget_preview in the CWD',
-      () async {
-        final Directory rootProject = await createRootProject();
-        // Try to execute using the CWD.
-        fs.currentDirectory = rootProject;
-        await startWidgetPreview(rootProject: null);
-        expectSinglePreviewLaunchTimingEvent();
-      },
-      overrides: <Type, Generator>{
-        Analytics: () => fakeAnalytics,
-        DeviceManager: () => fakeDeviceManager,
-        FileSystem: () => fs,
-        ProcessManager: () => loggingProcessManager,
-        Pub: () => Pub.test(
-          flutterRoot: flutterRoot,
-          fileSystem: fs,
-          logger: logger,
-          processManager: loggingProcessManager,
-          botDetector: botDetector,
-          platform: platform,
-          stdio: mockStdio,
-        ),
-      },
-    );
+    test('start creates .widget_preview in the CWD', () async {
+      final Directory rootProject = await createRootProject();
+      // Try to execute using the CWD.
+      fs.currentDirectory = rootProject;
+      await startWidgetPreview(rootProject: null);
+      expectSinglePreviewLaunchTimingEvent();
+    });
 
     const samplePreviewFile = '''
 import 'package:flutter/widget_previews.dart';
@@ -771,7 +670,7 @@ List<_i1.WidgetPreview> previews() => [
 ''';
 
     group('LSP-based preview detection', () {
-      testUsingContext(
+      test(
         'start finds existing previews and injects them into ${PreviewCodeGenerator.getGeneratedPreviewFilePath(fs)}',
         () async {
           final Directory rootProject = await createRootProject();
@@ -813,22 +712,9 @@ List<_i1.WidgetPreview> previews() => [
           expect(generatedFile.readAsStringSync().stripScriptUris, expectedGeneratedFileContents);
           expectSinglePreviewLaunchTimingEvent();
         },
-        overrides: <Type, Generator>{
-          Analytics: () => fakeAnalytics,
-          DeviceManager: () => fakeDeviceManager,
-          Pub: () => Pub.test(
-            flutterRoot: flutterRoot,
-            fileSystem: fs,
-            logger: logger,
-            processManager: loggingProcessManager,
-            botDetector: botDetector,
-            platform: platform,
-            stdio: mockStdio,
-          ),
-        },
       );
 
-      testUsingContext(
+      test(
         'start finds existing previews in the CWD and injects them into ${PreviewCodeGenerator.getGeneratedPreviewFilePath(fs)}',
         () async {
           final Directory rootProject = await createRootProject();
@@ -872,24 +758,9 @@ List<_i1.WidgetPreview> previews() => [
           expect(generatedFile.readAsStringSync().stripScriptUris, expectedGeneratedFileContents);
           expectSinglePreviewLaunchTimingEvent();
         },
-        overrides: <Type, Generator>{
-          Analytics: () => fakeAnalytics,
-          DeviceManager: () => fakeDeviceManager,
-          FileSystem: () => fs,
-          ProcessManager: () => loggingProcessManager,
-          Pub: () => Pub.test(
-            flutterRoot: flutterRoot,
-            fileSystem: fs,
-            logger: logger,
-            processManager: loggingProcessManager,
-            botDetector: botDetector,
-            platform: platform,
-            stdio: mockStdio,
-          ),
-        },
       );
 
-      testUsingContext(
+      test(
         'start finds existing previews in the provided directory and injects them into ${PreviewCodeGenerator.getGeneratedPreviewFilePath(fs)}',
         () async {
           final Directory rootProject = await createRootProject();
@@ -925,394 +796,245 @@ List<_i1.WidgetPreview> previews() => [
           await startWidgetPreview(rootProject: rootProject);
           expectSinglePreviewLaunchTimingEvent();
         },
-        overrides: <Type, Generator>{
-          Analytics: () => fakeAnalytics,
-          DeviceManager: () => fakeDeviceManager,
-          Pub: () => Pub.test(
-            flutterRoot: flutterRoot,
-            fileSystem: fs,
-            logger: logger,
-            processManager: loggingProcessManager,
-            botDetector: botDetector,
-            platform: platform,
-            stdio: mockStdio,
-          ),
-        },
       );
     });
 
-    group('Legacy preview detection', () {
-      testUsingContext(
-        'start finds existing previews and injects them into ${PreviewCodeGenerator.getGeneratedPreviewFilePath(fs)}',
-        () async {
-          final Directory rootProject = await createRootProject();
-          rootProject
-              .childDirectory('lib')
-              .childFile('foo.dart')
-              .writeAsStringSync(samplePreviewFile);
+    test('invokes pub in online and offline modes', () async {
+      // Run pub online first in order to populate the pub cache.
+      final Directory rootProject = await createRootProject();
+      loggingProcessManager.clear();
 
-          await startWidgetPreview(rootProject: rootProject, legacyDetection: true);
+      final dartCommand = RegExp(r'dart-sdk[\\/]bin[\\/]dart');
 
-          final File generatedFile = rootProject
-              .childDirectory('.widget_preview')
-              .childFile(PreviewCodeGenerator.getGeneratedPreviewFilePath(fs));
-
-          expect(generatedFile.readAsStringSync().stripScriptUris, expectedGeneratedFileContents);
-          expectSinglePreviewLaunchTimingEvent();
-        },
-        overrides: <Type, Generator>{
-          Analytics: () => fakeAnalytics,
-          DeviceManager: () => fakeDeviceManager,
-          Pub: () => Pub.test(
-            flutterRoot: flutterRoot,
-            fileSystem: fs,
-            logger: logger,
-            processManager: loggingProcessManager,
-            botDetector: botDetector,
-            platform: platform,
-            stdio: mockStdio,
+      await startWidgetPreview(rootProject: rootProject);
+      expect(
+        loggingProcessManager.commands,
+        contains(
+          predicate(
+            (List<String> c) =>
+                dartCommand.hasMatch(c[0]) && c[1].contains('pub') && !c.contains('--offline'),
           ),
-        },
+        ),
       );
 
-      testUsingContext(
-        'start finds existing previews in the CWD and injects them into ${PreviewCodeGenerator.getGeneratedPreviewFilePath(fs)}',
-        () async {
-          final Directory rootProject = await createRootProject();
-          rootProject
-              .childDirectory('lib')
-              .childFile('foo.dart')
-              .writeAsStringSync(samplePreviewFile);
+      await cleanWidgetPreview(rootProject: rootProject);
 
-          // Try to execute using the CWD.
-          fs.currentDirectory = rootProject;
-          await startWidgetPreview(rootProject: null, legacyDetection: true);
+      // Run pub offline.
+      loggingProcessManager.clear();
+      await startWidgetPreview(rootProject: rootProject, arguments: <String>['--pub', '--offline']);
 
-          final File generatedFile = rootProject
-              .childDirectory('.widget_preview')
-              .childFile(PreviewCodeGenerator.getGeneratedPreviewFilePath(fs));
-
-          expect(generatedFile.readAsStringSync().stripScriptUris, expectedGeneratedFileContents);
-          expectSinglePreviewLaunchTimingEvent();
-        },
-        overrides: <Type, Generator>{
-          Analytics: () => fakeAnalytics,
-          DeviceManager: () => fakeDeviceManager,
-          FileSystem: () => fs,
-          ProcessManager: () => loggingProcessManager,
-          Pub: () => Pub.test(
-            flutterRoot: flutterRoot,
-            fileSystem: fs,
-            logger: logger,
-            processManager: loggingProcessManager,
-            botDetector: botDetector,
-            platform: platform,
-            stdio: mockStdio,
+      expect(
+        loggingProcessManager.commands,
+        contains(
+          predicate(
+            (List<String> c) =>
+                dartCommand.hasMatch(c[0]) && c[1].contains('pub') && c.contains('--offline'),
           ),
-        },
-      );
-
-      testUsingContext(
-        'start finds existing previews in the provided directory and injects them into ${PreviewCodeGenerator.getGeneratedPreviewFilePath(fs)}',
-        () async {
-          final Directory rootProject = await createRootProject();
-          rootProject
-              .childDirectory('lib')
-              .childFile('foo.dart')
-              .writeAsStringSync(samplePreviewFile);
-
-          await startWidgetPreview(rootProject: rootProject, legacyDetection: true);
-
-          final File generatedFile = rootProject
-              .childDirectory('.widget_preview')
-              .childFile(PreviewCodeGenerator.getGeneratedPreviewFilePath(fs));
-
-          expect(generatedFile.readAsStringSync().stripScriptUris, expectedGeneratedFileContents);
-          expectSinglePreviewLaunchTimingEvent();
-        },
-        overrides: <Type, Generator>{
-          Analytics: () => fakeAnalytics,
-          DeviceManager: () => fakeDeviceManager,
-          Pub: () => Pub.test(
-            flutterRoot: flutterRoot,
-            fileSystem: fs,
-            logger: logger,
-            processManager: loggingProcessManager,
-            botDetector: botDetector,
-            platform: platform,
-            stdio: mockStdio,
-          ),
-        },
+        ),
       );
     });
 
-    testUsingContext(
-      'invokes pub in online and offline modes',
-      () async {
-        // Run pub online first in order to populate the pub cache.
-        final Directory rootProject = await createRootProject();
-        loggingProcessManager.clear();
+    test('start exits if no web target is available.', () async {
+      // Regression test for https://github.com/flutter/flutter/issues/173960.
+      fakeDeviceManager.attachedDevices.clear();
+      final Directory rootProject = await createRootProject();
+      await expectToolExitLater(
+        startWidgetPreview(rootProject: rootProject),
+        contains(WidgetPreviewStartCommand.kBrowserNotFoundErrorMessage),
+      );
+    });
 
-        final dartCommand = RegExp(r'dart-sdk[\\/]bin[\\/]dart');
+    test('always starts with Chrome when available.', () async {
+      fakeDeviceManager
+        ..attachedDevices.clear()
+        ..addAttachedDevice(fakeMicrosoftEdgeDevice)
+        // Register the Chrome device second to ensure we're not just grabbing the first device.
+        ..addAttachedDevice(fakeGoogleChromeDevice);
+      final Directory rootProject = await createRootProject();
+      await startWidgetPreview(rootProject: rootProject);
+      expectDeviceSelected(fakeGoogleChromeDevice);
+    });
 
-        await startWidgetPreview(rootProject: rootProject);
-        expect(
-          loggingProcessManager.commands,
-          contains(
-            predicate(
-              (List<String> c) =>
-                  dartCommand.hasMatch(c[0]) && c[1].contains('pub') && !c.contains('--offline'),
-            ),
+    test('starts with Edge if Chrome is not available.', () async {
+      fakeDeviceManager
+        ..attachedDevices.clear()
+        ..addAttachedDevice(fakeMicrosoftEdgeDevice);
+      final Directory rootProject = await createRootProject();
+      await startWidgetPreview(rootProject: rootProject);
+      expectDeviceSelected(fakeMicrosoftEdgeDevice);
+    });
+
+    test('serializes, coalesces, and gates reloads across previewer lifecycle', () async {
+      final Directory rootProject = await createRootProject();
+      final fakeResidentRunner = FakeResidentRunner(waitForAppToFinishCompleter: Completer<int>());
+
+      final FakeToolContext toolContext = createToolContext();
+      final Pub pub = createPub();
+      final CommandRunner<void> runner = createTestCommandRunner(
+        createWidgetPreviewCommand(
+          pub: pub,
+          toolContext: toolContext,
+          residentRunnerFactoryOverride:
+              (
+                FlutterDevice device, {
+                required DebuggingOptions debuggingOptions,
+                required FlutterProject flutterProject,
+                required String projectRootPath,
+                required String target,
+              }) {
+                device.devFS = FakeDevFS();
+                return fakeResidentRunner;
+              },
+        ),
+        fakeAnalytics,
+        toolContext,
+        TestFeatureFlags(isWebEnabled: true),
+        pub,
+      );
+
+      final startCommand =
+          runner.commands['widget-preview']!.subcommands['start']! as WidgetPreviewStartCommand;
+
+      void triggerChange() {
+        startCommand.onChangeDetected(
+          FlutterWidgetPreviews(
+            namespaces: const <String, String>{},
+            previews: const <FlutterWidgetPreviewDetails>[],
+            scriptUris: <Uri>[Uri.file(fs.path.join(rootProject.path, 'lib', 'main.dart'))],
           ),
         );
+      }
 
-        await cleanWidgetPreview(rootProject: rootProject);
+      final Future<void> runFuture = runner.run(<String>[
+        'widget-preview',
+        'start',
+        rootProject.path,
+      ]);
 
-        // Run pub offline.
-        loggingProcessManager.clear();
-        await startWidgetPreview(
-          rootProject: rootProject,
-          arguments: <String>['--pub', '--offline'],
-        );
+      while (fakeResidentRunner.appStartedCompleter == null) {
+        await pumpEventQueue();
+      }
+      await fakeResidentRunner.appStartedCompleter!.future;
 
-        expect(
-          loggingProcessManager.commands,
-          contains(
-            predicate(
-              (List<String> c) =>
-                  dartCommand.hasMatch(c[0]) && c[1].contains('pub') && c.contains('--offline'),
-            ),
-          ),
-        );
-      },
-      overrides: <Type, Generator>{
-        Analytics: () => fakeAnalytics,
-        DeviceManager: () => fakeDeviceManager,
-        ProcessManager: () => loggingProcessManager,
-        Pub: () => Pub.test(
-          flutterRoot: flutterRoot,
-          fileSystem: fs,
-          logger: logger,
-          processManager: loggingProcessManager,
-          botDetector: botDetector,
-          platform: platform,
-          stdio: mockStdio,
+      // 1. Trigger a change while the previewer is still waiting for the debug
+      // connection. Reload must be gated until the connection is established.
+      triggerChange();
+      await pumpEventQueue();
+      expect(fakeResidentRunner.restartCount, 0);
+
+      fakeResidentRunner.connectionInfoCompleter!.complete(
+        DebugConnectionInfo(
+          wsUri: Uri.parse('ws://127.0.0.1:1234/ws'),
+          devToolsUri: Uri.parse('http://127.0.0.1:1234/devtools'),
         ),
-      },
-    );
+      );
+      await pumpEventQueue();
+      expect(fakeResidentRunner.restartCount, 1);
 
-    testUsingContext(
-      'start exits if no web target is available.',
-      () async {
-        // Regression test for https://github.com/flutter/flutter/issues/173960.
-        final Directory rootProject = await createRootProject();
-        await expectToolExitLater(
-          startWidgetPreview(rootProject: rootProject),
-          contains(WidgetPreviewStartCommand.kBrowserNotFoundErrorMessage),
-        );
-      },
-      overrides: <Type, Generator>{
-        Analytics: () => fakeAnalytics,
-        DeviceManager: () => fakeDeviceManager..attachedDevices.clear(),
-        FileSystem: () => fs,
-        ProcessManager: () => loggingProcessManager,
-        Pub: () => Pub.test(
-          flutterRoot: flutterRoot,
-          fileSystem: fs,
-          logger: logger,
-          processManager: loggingProcessManager,
-          botDetector: botDetector,
-          platform: platform,
-          stdio: mockStdio,
-        ),
-      },
-    );
+      // 2. Coalesce multiple rapid file changes while a reload is in flight.
+      final inFlightRestartCompleter = Completer<OperationResult>();
+      fakeResidentRunner.currentRestartCompleter = inFlightRestartCompleter;
 
-    testUsingContext(
-      'always starts with Chrome when available.',
-      () async {
-        final Directory rootProject = await createRootProject();
-        await startWidgetPreview(rootProject: rootProject);
-        expectDeviceSelected(fakeGoogleChromeDevice);
-      },
-      overrides: <Type, Generator>{
-        Analytics: () => fakeAnalytics,
-        DeviceManager: () => fakeDeviceManager
-          ..attachedDevices.clear()
-          ..addAttachedDevice(fakeMicrosoftEdgeDevice)
-          // Register the Chrome device second to ensure we're not just grabbing the first device.
-          ..addAttachedDevice(fakeGoogleChromeDevice),
-        FileSystem: () => fs,
-        ProcessManager: () => loggingProcessManager,
-        Pub: () => Pub.test(
-          flutterRoot: flutterRoot,
-          fileSystem: fs,
-          logger: logger,
-          processManager: loggingProcessManager,
-          botDetector: botDetector,
-          platform: platform,
-          stdio: mockStdio,
-        ),
-      },
-    );
+      triggerChange();
+      await pumpEventQueue();
+      expect(fakeResidentRunner.restartCount, 2);
+      expect(fakeResidentRunner.concurrentRestarts, 1);
 
-    testUsingContext(
-      'starts with Edge if Chrome is not available.',
-      () async {
-        final Directory rootProject = await createRootProject();
-        await startWidgetPreview(rootProject: rootProject);
-        expectDeviceSelected(fakeMicrosoftEdgeDevice);
-      },
-      overrides: <Type, Generator>{
-        Analytics: () => fakeAnalytics,
-        DeviceManager: () => fakeDeviceManager
-          ..attachedDevices.clear()
-          ..addAttachedDevice(fakeMicrosoftEdgeDevice),
-        FileSystem: () => fs,
-        ProcessManager: () => loggingProcessManager,
-        Pub: () => Pub.test(
-          flutterRoot: flutterRoot,
-          fileSystem: fs,
-          logger: logger,
-          processManager: loggingProcessManager,
-          botDetector: botDetector,
-          platform: platform,
-          stdio: mockStdio,
-        ),
-      },
-    );
+      for (var i = 0; i < 3; i++) {
+        triggerChange();
+      }
+      await pumpEventQueue();
+      expect(fakeResidentRunner.maxConcurrentRestarts, 1);
+      expect(fakeResidentRunner.restartCount, 2);
 
-    testUsingContext(
-      'serializes, coalesces, and gates reloads across previewer lifecycle',
-      () async {
-        final Directory rootProject = await createRootProject();
-        final fakeResidentRunner = FakeResidentRunner(
-          waitForAppToFinishCompleter: Completer<int>(),
-        );
+      fakeResidentRunner.currentRestartCompleter = null;
+      inFlightRestartCompleter.complete(OperationResult.ok);
+      await pumpEventQueue();
 
-        final CommandRunner<void> runner = createTestCommandRunner(
-          createWidgetPreviewCommand(
-            residentRunnerFactoryOverride:
-                (
-                  FlutterDevice device, {
-                  required DebuggingOptions debuggingOptions,
-                  required FlutterProject flutterProject,
-                  required String projectRootPath,
-                  required String target,
-                }) {
-                  device.devFS = FakeDevFS();
-                  return fakeResidentRunner;
-                },
-          ),
-        );
+      expect(fakeResidentRunner.restartCount, 3);
+      expect(fakeResidentRunner.maxConcurrentRestarts, 1);
+      expect(fakeResidentRunner.fullRestartRequests, <bool>[false, false, false]);
 
-        final startCommand =
-            runner.commands['widget-preview']!.subcommands['start']! as WidgetPreviewStartCommand;
+      // 3. Upgrade a queued hot reload to a hot restart without downgrading on
+      // a subsequent hot reload.
+      final secondInFlightCompleter = Completer<OperationResult>();
+      fakeResidentRunner.currentRestartCompleter = secondInFlightCompleter;
 
-        void triggerChange() {
-          startCommand.onChangeDetected(
-            FlutterWidgetPreviews(
-              namespaces: const <String, String>{},
-              previews: const <FlutterWidgetPreviewDetails>[],
-              scriptUris: <Uri>[Uri.file(fs.path.join(rootProject.path, 'lib', 'main.dart'))],
-            ),
+      triggerChange();
+      await pumpEventQueue();
+      expect(fakeResidentRunner.restartCount, 4);
+
+      triggerChange();
+      startCommand.onHotRestartRequest();
+      triggerChange();
+
+      fakeResidentRunner.currentRestartCompleter = null;
+      secondInFlightCompleter.complete(OperationResult.ok);
+      await pumpEventQueue();
+
+      expect(fakeResidentRunner.restartCount, 5);
+      expect(fakeResidentRunner.maxConcurrentRestarts, 1);
+      expect(fakeResidentRunner.fullRestartRequests, <bool>[false, false, false, false, true]);
+
+      // 4. A rejected hot reload falls back to a hot restart under the mutex,
+      // before any reload queued while the rejected reload was in flight.
+      const failedRecompileMessage = 'Failed to recompile application.';
+      var rejectNextHotReload = true;
+      fakeResidentRunner.onRestart = (bool fullRestart) {
+        if (!fullRestart && rejectNextHotReload) {
+          rejectNextHotReload = false;
+          return OperationResult(
+            1,
+            failedRecompileMessage,
+            updateFSReport: UpdateFSReport(hotReloadRejected: true),
           );
         }
+        return OperationResult.ok;
+      };
+      final rejectedReloadCompleter = Completer<OperationResult>();
+      fakeResidentRunner.currentRestartCompleter = rejectedReloadCompleter;
 
-        final Future<void> runFuture = runner.run(<String>[
-          'widget-preview',
-          'start',
-          rootProject.path,
-        ]);
+      triggerChange();
+      await pumpEventQueue();
+      triggerChange();
 
-        while (fakeResidentRunner.appStartedCompleter == null) {
-          await pumpEventQueue();
-        }
-        await fakeResidentRunner.appStartedCompleter!.future;
+      fakeResidentRunner.currentRestartCompleter = null;
+      rejectedReloadCompleter.complete(OperationResult.ok);
+      await pumpEventQueue();
 
-        // 1. Trigger a change while the previewer is still waiting for the debug
-        // connection. Reload must be gated until the connection is established.
-        triggerChange();
-        await pumpEventQueue();
-        expect(fakeResidentRunner.restartCount, 0);
+      final BufferLogger bufferLogger = asLogger<BufferLogger>(logger);
+      expect(fakeResidentRunner.restartCount, 8);
+      expect(fakeResidentRunner.maxConcurrentRestarts, 1);
+      expect(fakeResidentRunner.fullRestartRequests.skip(5), <bool>[false, true, false]);
+      expect(
+        bufferLogger.statusText,
+        contains(WidgetPreviewStartCommand.kHotReloadRejectedMessage),
+      );
 
-        fakeResidentRunner.connectionInfoCompleter!.complete(
-          DebugConnectionInfo(
-            wsUri: Uri.parse('ws://127.0.0.1:1234/ws'),
-            devToolsUri: Uri.parse('http://127.0.0.1:1234/devtools'),
-          ),
-        );
-        await pumpEventQueue();
-        expect(fakeResidentRunner.restartCount, 1);
+      // 5. Do not fall back to hot restart when hot reload fails without
+      // rejection.
+      bufferLogger.clear();
+      fakeResidentRunner.onRestart = (_) =>
+          OperationResult(1, failedRecompileMessage, updateFSReport: UpdateFSReport());
 
-        // 2. Coalesce multiple rapid file changes while a reload is in flight.
-        final inFlightRestartCompleter = Completer<OperationResult>();
-        fakeResidentRunner.currentRestartCompleter = inFlightRestartCompleter;
+      triggerChange();
+      await pumpEventQueue();
 
-        triggerChange();
-        await pumpEventQueue();
-        expect(fakeResidentRunner.restartCount, 2);
-        expect(fakeResidentRunner.concurrentRestarts, 1);
+      expect(fakeResidentRunner.restartCount, 9);
+      expect(fakeResidentRunner.fullRestartRequests.last, isFalse);
+      expect(
+        bufferLogger.statusText,
+        isNot(contains(WidgetPreviewStartCommand.kHotReloadRejectedMessage)),
+      );
+      fakeResidentRunner.onRestart = null;
 
-        for (var i = 0; i < 3; i++) {
-          triggerChange();
-        }
-        await pumpEventQueue();
-        expect(fakeResidentRunner.maxConcurrentRestarts, 1);
-        expect(fakeResidentRunner.restartCount, 2);
+      // 6. Ignore reload requests after the previewer has finished.
+      fakeResidentRunner.waitForAppToFinishCompleter!.complete(0);
+      await runFuture;
 
-        fakeResidentRunner.currentRestartCompleter = null;
-        inFlightRestartCompleter.complete(OperationResult.ok);
-        await pumpEventQueue();
-
-        expect(fakeResidentRunner.restartCount, 3);
-        expect(fakeResidentRunner.maxConcurrentRestarts, 1);
-        expect(fakeResidentRunner.fullRestartRequests, <bool>[false, false, false]);
-
-        // 3. Upgrade a queued hot reload to a hot restart without downgrading on
-        // a subsequent hot reload.
-        final secondInFlightCompleter = Completer<OperationResult>();
-        fakeResidentRunner.currentRestartCompleter = secondInFlightCompleter;
-
-        triggerChange();
-        await pumpEventQueue();
-        expect(fakeResidentRunner.restartCount, 4);
-
-        triggerChange();
-        startCommand.onHotRestartRequest();
-        triggerChange();
-
-        fakeResidentRunner.currentRestartCompleter = null;
-        secondInFlightCompleter.complete(OperationResult.ok);
-        await pumpEventQueue();
-
-        expect(fakeResidentRunner.restartCount, 5);
-        expect(fakeResidentRunner.maxConcurrentRestarts, 1);
-        expect(fakeResidentRunner.fullRestartRequests, <bool>[false, false, false, false, true]);
-
-        // 4. Ignore reload requests after the previewer has finished.
-        fakeResidentRunner.waitForAppToFinishCompleter!.complete(0);
-        await runFuture;
-
-        triggerChange();
-        await pumpEventQueue();
-        expect(fakeResidentRunner.restartCount, 5);
-      },
-      overrides: <Type, Generator>{
-        Analytics: () => fakeAnalytics,
-        DeviceManager: () => fakeDeviceManager,
-        FileSystem: () => fs,
-        ProcessManager: () => loggingProcessManager,
-        Pub: () => Pub.test(
-          flutterRoot: flutterRoot,
-          fileSystem: fs,
-          logger: logger,
-          processManager: loggingProcessManager,
-          botDetector: botDetector,
-          platform: platform,
-          stdio: mockStdio,
-        ),
-      },
-    );
+      triggerChange();
+      await pumpEventQueue();
+      expect(fakeResidentRunner.restartCount, 9);
+    });
   });
 }
