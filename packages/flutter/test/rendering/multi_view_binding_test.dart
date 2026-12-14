@@ -125,6 +125,12 @@ void main() {
     )..rootNode = renderView2;
     binding.rootPipelineOwner.adoptChild(owner1);
     binding.rootPipelineOwner.adoptChild(owner2);
+    addTearDown(() {
+      binding.rootPipelineOwner.dropChild(owner1);
+      binding.rootPipelineOwner.dropChild(owner2);
+      owner1.rootNode = null;
+      owner2.rootNode = null;
+    });
     binding.addRenderView(renderView1);
     binding.addRenderView(renderView2);
     renderView1.prepareInitialFrame();
@@ -180,6 +186,14 @@ void main() {
     binding.rootPipelineOwner.adoptChild(owner2);
     binding.addRenderView(renderView1);
     binding.addRenderView(renderView2);
+    addTearDown(() {
+      binding.removeRenderView(renderView1);
+      binding.removeRenderView(renderView2);
+      binding.rootPipelineOwner.dropChild(owner1);
+      binding.rootPipelineOwner.dropChild(owner2);
+      owner1.rootNode = null;
+      owner2.rootNode = null;
+    });
     renderView1.prepareInitialFrame();
     renderView2.prepareInitialFrame();
 
@@ -207,9 +221,6 @@ void main() {
 
     expect(flutterView1.renderedScenes, hasLength(1));
     expect(flutterView2.renderedScenes, hasLength(2));
-
-    binding.removeRenderView(renderView1);
-    binding.removeRenderView(renderView2);
   });
 
   test('hit-testing reaches the right view', () {
