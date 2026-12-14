@@ -224,7 +224,7 @@ class WebFlutterDevice extends FlutterDevice {
     );
 
     final ExpressionCompiler? expressionCompiler = _webConfig.enableExpressionEvaluation
-        ? WebExpressionCompiler(generator!, fileSystem: _fs)
+        ? WebExpressionCompiler(generator!)
         : null;
 
     _launchUrl = await _createAndStartWebDevFS(

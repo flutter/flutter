@@ -269,7 +269,7 @@ class ResidentWebRunner extends ResidentRunner {
         final ResidentCompiler? generator = flutterDevice!.generator;
         final ExpressionCompiler? expressionCompiler =
             webConfig.enableExpressionEvaluation && generator != null
-            ? WebExpressionCompiler(generator, fileSystem: fileSystem)
+            ? WebExpressionCompiler(generator)
             : null;
 
         flutterDevice!.developmentShaderCompiler.configureCompiler(TargetPlatform.web_javascript);
