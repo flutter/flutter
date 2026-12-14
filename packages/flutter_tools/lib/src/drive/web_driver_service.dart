@@ -10,6 +10,8 @@ import 'package:meta/meta.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:webdriver/async_io.dart' as async_io;
 
+import '../application_package.dart';
+import '../asset.dart';
 import '../base/common.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -22,9 +24,12 @@ import '../build_system/build_targets.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
 import '../device.dart';
+import '../features.dart' show FeatureFlags;
+import '../hook_runner.dart' show FlutterHookRunner;
 import '../project.dart';
 import '../resident_runner.dart';
 import '../web/chrome_constants.dart';
+import '../web/web_debug_config.dart';
 import '../web/web_runner.dart';
 import 'drive_service.dart';
 
@@ -32,16 +37,26 @@ import 'drive_service.dart';
 class WebDriverService extends DriverService {
   WebDriverService({
     required this._analytics,
+    required this._applicationPackageFactory,
+    required this._assetBundleFactory,
     required this.buildSystem,
     required this.buildTargets,
     required this._dartSdkPath,
+    required this._featureFlags,
     required super.toolContext,
+    this._flutterHookRunner,
+    this._webRunnerFactory,
   });
 
   final Analytics _analytics;
+  final ApplicationPackageFactory _applicationPackageFactory;
+  final AssetBundleFactory _assetBundleFactory;
   final BuildSystem buildSystem;
   final BuildTargets buildTargets;
   final String _dartSdkPath;
+  final FeatureFlags _featureFlags;
+  final FlutterHookRunner? _flutterHookRunner;
+  final WebRunnerFactory? _webRunnerFactory;
 
   late ResidentRunner _residentRunner;
   Uri? _webUri;
@@ -66,38 +81,47 @@ class WebDriverService extends DriverService {
     String? userIdentifier,
     String? mainPath,
     Map<String, Object> platformArgs = const <String, Object>{},
-    Map<String, String> webDefines = const <String, String>{},
   }) async {
-    final FlutterDevice flutterDevice = await FlutterDevice.create(
-      device,
-      toolContext: toolContext,
-      buildInfo: buildInfo,
-      target: mainPath,
-      userIdentifier: userIdentifier,
-    );
     final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
+    final FlutterProject flutterProject = projectFactory.fromDirectory(fs.currentDirectory);
     final webConfig = WebDebugConfig(
       devServerConfig: debuggingOptions.webConfig.devServerConfig,
       renderer: debuggingOptions.webConfig.renderer,
       useWasm: debuggingOptions.webConfig.useWasm,
+      webDefines: debuggingOptions.webConfig.webDefines,
     );
-    _residentRunner = webRunnerFactory!.createWebRunner(
-      flutterDevice,
-      target: mainPath,
-      debuggingOptions: buildInfo.isRelease
-          ? DebuggingOptions.disabled(buildInfo, webConfig: webConfig)
-          : DebuggingOptions.enabled(
-              buildInfo,
-              disablePortPublication: debuggingOptions.disablePortPublication,
-              webConfig: webConfig,
-            ),
+    final webDebuggingOptions = buildInfo.isRelease
+        ? DebuggingOptions.disabled(
+            buildInfo,
+            platformOptions: <PlatformDebuggingOptions>[webConfig],
+          )
+        : DebuggingOptions.enabled(
+            buildInfo,
+            disablePortPublication: debuggingOptions.disablePortPublication,
+            platformOptions: <PlatformDebuggingOptions>[webConfig],
+          );
+    final FlutterDevice flutterDevice = await device.createFlutterDevice(
+      buildInfo: buildInfo,
+      debuggingOptions: webDebuggingOptions,
+      flutterProject: flutterProject,
       platformArgs: platformArgs,
-      stayResident: true,
-      webDefines: webDefines,
-      flutterProject: projectFactory.fromDirectory(fs.currentDirectory),
+      toolContext: toolContext,
+      userIdentifier: userIdentifier,
+    );
+    _residentRunner = _webRunnerFactory!.createWebRunner(
+      flutterDevice,
       analytics: _analytics,
+      applicationPackageFactory: _applicationPackageFactory,
+      assetBundleFactory: _assetBundleFactory,
       buildSystem: buildSystem,
       buildTargets: buildTargets,
+      debuggingOptions: webDebuggingOptions,
+      featureFlags: _featureFlags,
+      flutterHookRunner: _flutterHookRunner,
+      flutterProject: flutterProject,
+      platformArgs: platformArgs,
+      stayResident: true,
+      target: mainPath,
       toolContext: toolContext,
     );
     final appStartedCompleter = Completer<void>.sync();

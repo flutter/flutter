@@ -50,6 +50,11 @@ void FontCollection::SetupDefaultFontManager(
   collection_->SetupDefaultFontManager(font_initialization_data);
 }
 
+void FontCollection::DeferDefaultFontManager(
+    uint32_t font_initialization_data) {
+  collection_->DeferDefaultFontManager(font_initialization_data);
+}
+
 // Font manifest yaml format:
 //
 // flutter:
@@ -151,8 +156,8 @@ void FontCollection::RegisterTestFonts() {
 void FontCollection::LoadFontFromList(Dart_Handle font_data_handle,
                                       Dart_Handle callback,
                                       const std::string& family_name) {
-  tonic::Uint8List font_data(font_data_handle);
   UIDartState::ThrowIfUIOperationsProhibited();
+  tonic::Uint8List font_data(font_data_handle);
   FontCollection& font_collection = UIDartState::Current()
                                         ->platform_configuration()
                                         ->client()

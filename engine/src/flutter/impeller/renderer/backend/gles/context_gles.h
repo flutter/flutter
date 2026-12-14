@@ -129,6 +129,9 @@ class ContextGLES final : public Context,
   bool AddTrackingFence(const std::shared_ptr<Texture>& texture) const override;
 
   // |Context|
+  std::shared_ptr<CompletionFence> CreateCompletionFence() const override;
+
+  // |Context|
   void ResetThreadLocalState() const override;
 
   // |Context|

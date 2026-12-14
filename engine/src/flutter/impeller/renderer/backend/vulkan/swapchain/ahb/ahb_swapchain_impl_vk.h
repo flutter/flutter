@@ -5,11 +5,14 @@
 #ifndef FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_SWAPCHAIN_AHB_AHB_SWAPCHAIN_IMPL_VK_H_
 #define FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_SWAPCHAIN_AHB_AHB_SWAPCHAIN_IMPL_VK_H_
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 
 #include "flutter/fml/closure.h"
+#include "flutter/fml/synchronization/waitable_event.h"
 #include "impeller/base/thread.h"
+#include "impeller/core/gpu_submission_tracker.h"
 #include "impeller/renderer/backend/vulkan/android/ahb_texture_source_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/ahb/ahb_texture_pool_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/ahb/external_semaphore_vk.h"
@@ -24,23 +27,32 @@ namespace impeller {
 
 using CreateTransactionCB = std::function<android::SurfaceTransaction()>;
 
-static constexpr const size_t kMaxPendingPresents = 2u;
+/// The maximum number of frames the GPU may still be rendering at once.
+static constexpr const size_t kMaxFramesInFlight = 2u;
+
+/// The maximum number of presented frames that may be waiting for their
+/// transaction to complete. When this limit is reached, new frames are skipped
+/// until a transaction completes.
+///
+/// This bounds the images allocated while transactions are not being applied,
+/// for example while the display is off.
+static constexpr const uint64_t kMaxOutstandingPresents = 10u;
 
 struct AHBFrameSynchronizerVK {
-  vk::UniqueFence acquire;
-  bool acquire_fence_pending = false;
+  std::shared_ptr<fml::ManualResetWaitableEvent> pending_frame_completion;
   vk::UniqueSemaphore render_ready = {};
   std::shared_ptr<ExternalSemaphoreVK> present_ready;
+  PendingGpuSubmission pending_submission;
   std::shared_ptr<CommandBuffer> final_cmd_buffer;
-  bool is_valid = false;
+  bool has_onscreen = false;
 
-  explicit AHBFrameSynchronizerVK(const vk::Device& device);
+  AHBFrameSynchronizerVK();
 
   ~AHBFrameSynchronizerVK();
 
-  bool IsValid() const;
+  void ResetOnscreenState();
 
-  bool WaitForFence(const vk::Device& device);
+  void WaitForFence();
 };
 
 //------------------------------------------------------------------------------
@@ -108,7 +120,8 @@ class AHBSwapchainImplVK final
   ///             swapchain.
   ///
   /// @return     A surface if one can be created. If one cannot be created, it
-  ///             is likely due to resource exhaustion.
+  ///             is likely due to resource exhaustion, or because
+  ///             `kMaxOutstandingPresents` presents are outstanding.
   ///
   std::unique_ptr<Surface> AcquireNextDrawable();
 
@@ -127,8 +140,10 @@ class AHBSwapchainImplVK final
   Mutex currently_displayed_texture_mutex_;
   std::shared_ptr<AHBTextureSourceVK> currently_displayed_texture_
       IPLR_GUARDED_BY(currently_displayed_texture_mutex_);
-  uint64_t last_completed_present_id_
-      IPLR_GUARDED_BY(currently_displayed_texture_mutex_) = 0;
+  // Only written while holding currently_displayed_texture_mutex_ (so it stays
+  // consistent with currently_displayed_texture_). Atomic so the raster thread
+  // can read it in AcquireNextDrawable without the lock.
+  std::atomic<uint64_t> last_completed_present_id_ = 0;
 
   std::vector<std::unique_ptr<AHBFrameSynchronizerVK>> frame_data_;
   size_t frame_index_ = 0;
@@ -143,7 +158,8 @@ class AHBSwapchainImplVK final
       const ISize& size,
       bool enable_msaa);
 
-  bool Present(const std::shared_ptr<AHBTextureSourceVK>& texture);
+  bool Present(const std::shared_ptr<AHBTextureSourceVK>& texture,
+               size_t frame_index);
 
   void WaitIdle() const;
 
@@ -155,7 +171,8 @@ class AHBSwapchainImplVK final
       const std::shared_ptr<AHBTextureSourceVK>& texture);
 
   std::shared_ptr<ExternalSemaphoreVK> SubmitSignalForPresentReady(
-      const std::shared_ptr<AHBTextureSourceVK>& texture) const;
+      const std::shared_ptr<AHBTextureSourceVK>& texture,
+      size_t frame_index) const;
 
   void OnTextureUpdatedOnSurfaceControl(
       std::shared_ptr<AHBTextureSourceVK> texture,

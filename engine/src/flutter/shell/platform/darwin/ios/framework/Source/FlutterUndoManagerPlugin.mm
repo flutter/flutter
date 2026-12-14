@@ -4,6 +4,10 @@
 
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterUndoManagerPlugin.h"
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+
+FLUTTER_ASSERT_ARC
+
 #pragma mark - UndoManager channel method names.
 static NSString* const kSetUndoStateMethod = @"UndoManager.setUndoState";
 
