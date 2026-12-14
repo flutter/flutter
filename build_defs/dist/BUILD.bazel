@@ -12,6 +12,8 @@
 # package_framework.py action, and the xcframework over bundles, GN's
 # create_xcframework.py action).
 
+load("//build_defs/testing:checkout_script_test.bzl", "checkout_script_test")
+
 package(default_visibility = ["//visibility:public"])
 
 exports_files([
@@ -31,3 +33,14 @@ exports_files([
     # the pass an install makes over what it laid.
     "modes.py",
 ])
+
+# archive_checksum.py's unit tests: the file is the tool's encoding of the
+# URL and the archive's SHA-256, byte for byte.
+checkout_script_test(
+    name = "archive_checksum_test",
+    srcs = [
+        "archive_checksum.py",
+        "archive_checksum_test.py",
+    ],
+    script = "archive_checksum_test.py",
+)
