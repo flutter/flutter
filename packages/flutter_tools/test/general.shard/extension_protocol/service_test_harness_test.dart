@@ -7,6 +7,8 @@ import 'dart:async';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:flutter_tools_extension/testing.dart';
+import 'package:json_rpc_2/error_code.dart' as error_code;
+import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 
 import '../../src/common.dart';
 
@@ -21,6 +23,9 @@ final class _FakeService extends ToolExtensionService {
 
   @override
   Future<Map<String, ExtensionRpcHandler>> initialize() async => <String, ExtensionRpcHandler>{};
+
+  Future<Object?> callHostRequest(String method, Map<String, Object?> params) =>
+      sendHostRequest(method, params);
 
   @override
   Future<void> shutdown() {
@@ -116,19 +121,25 @@ void main() {
     });
 
     test('dispose captures logs and notifications during shutdown before detaching', () async {
+      Map<String, Object?>? configDuringShutdown;
       final service = _FakeService(
         onShutdown: (_FakeService s) async {
+          configDuringShutdown = await s.getConfigurationValues();
           s
             ..log('shutting down')
             ..sendNotification('custom.shutdown', const <String, Object?>{'ok': true});
         },
       );
-      final harness = ServiceTestHarness<_FakeService>(service);
+      final harness = ServiceTestHarness<_FakeService>(
+        service,
+        configurationValues: const <String, Object?>{'mode': 'test'},
+      );
       addTearDown(harness.dispose);
 
       await harness.dispose();
 
       expect(service.shutdownCount, 1);
+      expect(configDuringShutdown, const <String, Object?>{'mode': 'test'});
       expect(harness.logs.map((ExtensionLogMessage m) => m.message), <String>['shutting down']);
       expect(harness.notifications, hasLength(1));
       expect(harness.notifications.single.method, 'custom.shutdown');
@@ -137,15 +148,20 @@ void main() {
         () => service.sendNotification('custom.event', const <String, Object?>{}),
         throwsStateError,
       );
+      await expectLater(service.getConfigurationValues(), throwsStateError);
 
       // Reattaching and repeating dispose on the old harness must be idempotent
       // and must not detach the new harness.
-      final reattached = ServiceTestHarness<_FakeService>(service);
+      final reattached = ServiceTestHarness<_FakeService>(
+        service,
+        configurationValues: const <String, Object?>{'mode': 'reattached'},
+      );
       addTearDown(reattached.dispose);
       await harness.dispose();
       expect(service.shutdownCount, 1);
       service.log('on reattached');
       expect(reattached.logs.map((ExtensionLogMessage m) => m.message), <String>['on reattached']);
+      expect(await service.getConfigurationValues(), const <String, Object?>{'mode': 'reattached'});
     });
 
     test('dispose detaches even when shutdown throws and remains idempotent', () async {
@@ -160,6 +176,7 @@ void main() {
         await expectLater(harness.dispose(), throwsStateError);
         expect(service.shutdownCount, 1);
         expect(() => service.log('after failed shutdown'), throwsStateError);
+        await expectLater(service.getConfigurationValues(), throwsStateError);
 
         // Subsequent dispose (e.g., from addTearDown) is a no-op.
         await harness.dispose();
@@ -197,6 +214,127 @@ void main() {
       expect(harness.logs.map((ExtensionLogMessage m) => m.message), <String>[
         'during shutdown',
         'shutdown complete',
+      ]);
+    });
+
+    test('provides default host-request responses when stubs are omitted', () async {
+      final service = _FakeService();
+      final harness = ServiceTestHarness<_FakeService>(service);
+      addTearDown(harness.dispose);
+
+      expect(await service.getConfigurationValues(), isEmpty);
+      final Matcher nonInteractiveError = throwsA(
+        isA<ToolExtensionException>()
+            .having(
+              (ToolExtensionException e) => e.code,
+              'code',
+              ToolExtensionException.domainErrorCode,
+            )
+            .having(
+              (ToolExtensionException e) => e.message,
+              'message',
+              'Cannot prompt for user input in a non-interactive terminal.',
+            ),
+      );
+      await expectLater(
+        service.promptForInput(message: 'Enter token', defaultValue: 'fallback'),
+        nonInteractiveError,
+      );
+      await expectLater(
+        service.promptForOption(
+          message: 'Select target',
+          options: const <String>['alpha', 'beta'],
+          defaultChoiceIndex: 0,
+        ),
+        nonInteractiveError,
+      );
+      await expectLater(
+        service.callHostRequest('unknown.method', const <String, Object?>{}),
+        throwsA(
+          isA<json_rpc.RpcException>().having(
+            (json_rpc.RpcException e) => e.code,
+            'code',
+            error_code.METHOD_NOT_FOUND,
+          ),
+        ),
+      );
+    });
+
+    test('forwards configurationValues and prompt stubs with isolated copies', () async {
+      final service = _FakeService();
+      final sourceConfig = <String, Object?>{'sdk-dir': '/opt/custom_os', 'enabled': true};
+      final inputCalls = <({bool echo, String message, String? defaultValue})>[];
+      final optionCalls = <Map<String, Object?>>[];
+      final inputResponses = <String?>['secret-token', '', null];
+      final optionResponses = <int?>[1, null];
+
+      final harness = ServiceTestHarness<_FakeService>(
+        service,
+        configurationValues: sourceConfig,
+        onPromptForInput: ({required bool echo, required String message, String? defaultValue}) {
+          inputCalls.add((echo: echo, message: message, defaultValue: defaultValue));
+          return inputResponses.removeAt(0);
+        },
+        onPromptForOption:
+            ({
+              required String message,
+              required List<String> options,
+              int? defaultChoiceIndex,
+            }) async {
+              optionCalls.add(<String, Object?>{
+                'message': message,
+                'options': options,
+                'defaultChoiceIndex': defaultChoiceIndex,
+              });
+              return optionResponses.removeAt(0);
+            },
+      );
+      addTearDown(harness.dispose);
+
+      sourceConfig['extra'] = 'ignored';
+      final Map<String, Object?> config = await service.getConfigurationValues();
+      expect(config, const <String, Object?>{'sdk-dir': '/opt/custom_os', 'enabled': true});
+      config['sdk-dir'] = 'mutated';
+      expect(await service.getConfigurationValues(), const <String, Object?>{
+        'sdk-dir': '/opt/custom_os',
+        'enabled': true,
+      });
+
+      expect(
+        await service.promptForInput(message: 'Enter PIN', defaultValue: '0000', echo: false),
+        'secret-token',
+      );
+      expect(await service.promptForInput(message: 'Enter label', defaultValue: 'keep'), '');
+      expect(await service.promptForInput(message: 'Enter host'), isNull);
+      expect(inputCalls, const <({bool echo, String message, String? defaultValue})>[
+        (echo: false, message: 'Enter PIN', defaultValue: '0000'),
+        (echo: true, message: 'Enter label', defaultValue: 'keep'),
+        (echo: true, message: 'Enter host', defaultValue: null),
+      ]);
+
+      expect(
+        await service.promptForOption(
+          message: 'Pick profile',
+          options: const <String>['dev', 'prod'],
+          defaultChoiceIndex: 0,
+        ),
+        1,
+      );
+      expect(
+        await service.promptForOption(message: 'Pick target', options: const <String>['a', 'b']),
+        isNull,
+      );
+      expect(optionCalls, const <Map<String, Object?>>[
+        <String, Object?>{
+          'message': 'Pick profile',
+          'options': <String>['dev', 'prod'],
+          'defaultChoiceIndex': 0,
+        },
+        <String, Object?>{
+          'message': 'Pick target',
+          'options': <String>['a', 'b'],
+          'defaultChoiceIndex': null,
+        },
       ]);
     });
   });
