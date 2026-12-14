@@ -8,11 +8,10 @@ library;
 import 'dart:async';
 import 'dart:ui' as ui;
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../driver_extension.dart';
@@ -58,8 +57,8 @@ mixin CreateFinderFactory {
   Finder _createByTooltipMessageFinder(ByTooltipMessage arguments) {
     return find.byElementPredicate((Element element) {
       final Widget widget = element.widget;
-      if (widget is Tooltip) {
-        return widget.message == arguments.text;
+      if (widget is RawTooltip) {
+        return widget.semanticsTooltip == arguments.text;
       }
       return false;
     }, description: 'widget with text tooltip "${arguments.text}"');
@@ -96,8 +95,10 @@ mixin CreateFinderFactory {
   Finder _createPageBackFinder() {
     return find.byElementPredicate(
       (Element element) => switch (element.widget) {
-        Tooltip(message: 'Back') => true,
-        CupertinoNavigationBarBackButton() => true,
+        RawTooltip(semanticsTooltip: 'Back') => true,
+        final Widget widget
+            when widget.runtimeType.toString() == 'CupertinoNavigationBarBackButton' =>
+          true,
         _ => false,
       },
       description: 'Material or Cupertino back button',
@@ -443,10 +444,6 @@ mixin CommandHandlerFactory {
     } else if (widget.runtimeType == RichText) {
       final richText = widget as RichText;
       text = richText.text.toPlainText(includeSemanticsLabels: false, includePlaceholders: false);
-    } else if (widget.runtimeType == TextField) {
-      text = (widget as TextField).controller?.text;
-    } else if (widget.runtimeType == TextFormField) {
-      text = (widget as TextFormField).controller?.text;
     } else if (widget.runtimeType == EditableText) {
       text = (widget as EditableText).controller.text;
     }

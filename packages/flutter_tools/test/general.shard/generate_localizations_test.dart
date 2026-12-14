@@ -3772,7 +3772,7 @@ String helloNameAndAge({required String name, required int age}) {
 
   // Regression tests for https://github.com/flutter/flutter/issues/191072.
   group('standalone UI packages', () {
-    test('defaults to flutter_localizations and GlobalMaterialLocalizations.delegates', () {
+    test('defaults to flutter_localizations and GlobalWidgetsLocalizations.delegate', () {
       setupLocalizations(<String, String>{'en': singleMessageArbFileString});
 
       final String localizationsFile = getGeneratedFileContent();
@@ -3784,7 +3784,7 @@ String helloNameAndAge({required String name, required int age}) {
         localizationsFile,
         containsIgnoringWhitespace('''
     delegate,
-    ...GlobalMaterialLocalizations.delegates,
+    GlobalWidgetsLocalizations.delegate,
   ];
 '''),
       );

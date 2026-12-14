@@ -1238,18 +1238,22 @@ class LocalizationsGenerator {
     final Set<String> dependencies = flutterManifest?.dependencies ?? const <String>{};
     final String localizationsPackageImport;
     final String defaultLocalizationsDelegates;
+    final String defaultLocalizationsDelegatesEntry;
     if (dependencies.contains(_kMaterialUiPackage)) {
       localizationsPackageImport =
           "import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;";
       defaultLocalizationsDelegates = 'GlobalMaterialLocalizations.delegates';
+      defaultLocalizationsDelegatesEntry = '...GlobalMaterialLocalizations.delegates';
     } else if (dependencies.contains(_kCupertinoUiPackage)) {
       localizationsPackageImport =
           "import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;";
       defaultLocalizationsDelegates = 'GlobalCupertinoLocalizations.delegates';
+      defaultLocalizationsDelegatesEntry = '...GlobalCupertinoLocalizations.delegates';
     } else {
       localizationsPackageImport =
           "import 'package:flutter_localizations/flutter_localizations.dart';";
-      defaultLocalizationsDelegates = 'GlobalMaterialLocalizations.delegates';
+      defaultLocalizationsDelegates = 'GlobalWidgetsLocalizations.delegate';
+      defaultLocalizationsDelegatesEntry = 'GlobalWidgetsLocalizations.delegate';
     }
 
     return fileTemplate
@@ -1275,6 +1279,7 @@ class LocalizationsGenerator {
         )
         .replaceAll('@(localizationsPackageImport)', localizationsPackageImport)
         .replaceAll('@(defaultLocalizationsDelegates)', defaultLocalizationsDelegates)
+        .replaceAll('@(defaultLocalizationsDelegatesEntry)', defaultLocalizationsDelegatesEntry)
         .replaceAll('@(canBeNullable)', usesNullableGetter ? '?' : '')
         .replaceAll('@(needsNullCheck)', usesNullableGetter ? '' : '!')
         // Removes all trailing whitespace from the generated file.

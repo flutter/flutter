@@ -13,7 +13,6 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show Card;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -207,24 +206,6 @@ const Matcher isOffstage = _IsOffstage();
 ///
 ///  * [isOffstage], the opposite.
 const Matcher isOnstage = _IsOnstage();
-
-/// Asserts that the [Finder] locates a single widget that has at
-/// least one [Card] widget ancestor.
-///
-/// See also:
-///
-///  * [isNotInCard], the opposite.
-const Matcher isInCard = _IsInCard();
-
-/// Asserts that the [Finder] locates a single widget that has no
-/// [Card] widget ancestors.
-///
-/// This is equivalent to `isNot(isInCard)`.
-///
-/// See also:
-///
-///  * [isInCard], the opposite.
-const Matcher isNotInCard = _IsNotInCard();
 
 /// Default threshold for [isSameColorAs] and [isSameColorSwatchAs].
 const double colorEpsilon = 0.004;
@@ -1411,10 +1392,6 @@ bool _hasAncestorMatching(Finder finder, bool Function(Widget widget) predicate)
   return result;
 }
 
-bool _hasAncestorOfType(Finder finder, Type targetType) {
-  return _hasAncestorMatching(finder, (Widget widget) => widget.runtimeType == targetType);
-}
-
 class _IsOffstage extends Matcher {
   const _IsOffstage();
 
@@ -1455,28 +1432,6 @@ class _IsOnstage extends Matcher {
 
   @override
   Description describe(Description description) => description.add('onstage');
-}
-
-class _IsInCard extends Matcher {
-  const _IsInCard();
-
-  @override
-  bool matches(covariant Finder finder, Map<dynamic, dynamic> matchState) =>
-      _hasAncestorOfType(finder, Card);
-
-  @override
-  Description describe(Description description) => description.add('in card');
-}
-
-class _IsNotInCard extends Matcher {
-  const _IsNotInCard();
-
-  @override
-  bool matches(covariant Finder finder, Map<dynamic, dynamic> matchState) =>
-      !_hasAncestorOfType(finder, Card);
-
-  @override
-  Description describe(Description description) => description.add('not in card');
 }
 
 class _IsSystemTextScaler extends Matcher {

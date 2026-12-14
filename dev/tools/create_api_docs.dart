@@ -777,8 +777,6 @@ class DartdocGenerator {
           .childDirectory('flutter_test')
           .childDirectory('WidgetTester')
           .childFile('pumpWidget.html'),
-      flutterDirectory.childDirectory('material').childFile('Material-class.html'),
-      flutterDirectory.childDirectory('material').childFile('Tooltip-class.html'),
       widgetsDirectory.childFile('Widget-class.html'),
       widgetsDirectory.childFile('Listener-class.html'),
     ];
@@ -801,7 +799,7 @@ class DartdocGenerator {
     // Check a "sample" example, any one will do.
     _sanityCheckExample(
       widgetsDirectory.childFile('showGeneralDialog.html').path,
-      r'\s*<pre\s+id="longSnippet1".*<code\s+class="language-dart">\s*import &#39;package:flutter&#47;material.dart&#39;;',
+      r'\s*<pre\s+id="longSnippet1".*<code\s+class="language-dart">\s*import &#39;package:flutter&#47;widgets.dart&#39;;',
     );
 
     // Check a "snippet" example, any one will do.

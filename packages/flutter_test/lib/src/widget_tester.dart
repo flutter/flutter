@@ -8,13 +8,12 @@
 /// @docImport 'package:test_api/hooks.dart';
 library;
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart' show Tooltip;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 import 'package:matcher/expect.dart' as matcher_expect;
 import 'package:meta/meta.dart';
@@ -921,12 +920,14 @@ class WidgetTester extends WidgetController implements HitTestDispatcher, Ticker
         totalNumber += 1; // optimistically assume we'll be able to describe it
 
         final Widget widget = element.widget;
-        if (widget is Tooltip) {
-          final String message = widget.message ?? widget.richMessage!.toPlainText();
-          final Iterable<Element> matches = find.byTooltip(message).evaluate();
-          if (matches.length == 1) {
-            printToConsole("  find.byTooltip('$message')");
-            continue;
+        if (widget is RawTooltip) {
+          final String? message = widget.semanticsTooltip;
+          if (message != null) {
+            final Iterable<Element> matches = find.byTooltip(message).evaluate();
+            if (matches.length == 1) {
+              printToConsole("  find.byTooltip('$message')");
+              continue;
+            }
           }
         }
 
@@ -1174,15 +1175,16 @@ class WidgetTester extends WidgetController implements HitTestDispatcher, Ticker
     });
   }
 
-  /// Makes an effort to dismiss the current page with a Material [Scaffold] or
-  /// a [CupertinoPageScaffold].
+  /// Makes an effort to dismiss the current page by tapping a back button.
   ///
   /// Will throw an error if there is no back button in the page.
   Future<void> pageBack() async {
     return TestAsyncUtils.guard<void>(() async {
       Finder backButton = find.byTooltip('Back');
       if (backButton.evaluate().isEmpty) {
-        backButton = find.byType(CupertinoNavigationBarBackButton);
+        backButton = find.byWidgetPredicate(
+          (Widget widget) => widget.runtimeType.toString() == 'CupertinoNavigationBarBackButton',
+        );
       }
 
       expectSync(backButton, findsOneWidget, reason: 'One back button expected on screen');

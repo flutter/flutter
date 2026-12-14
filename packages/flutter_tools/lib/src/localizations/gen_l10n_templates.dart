@@ -87,7 +87,7 @@ abstract class @(class) {
   /// of delegates is preferred or required.
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates = <LocalizationsDelegate<dynamic>>[
     delegate,
-    ...@(defaultLocalizationsDelegates),
+    @(defaultLocalizationsDelegatesEntry),
   ];
 
   /// A list of this localizations delegate's supported locales.

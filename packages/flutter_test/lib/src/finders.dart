@@ -10,7 +10,6 @@ library;
 import 'dart:ui';
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart' show Tooltip;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
@@ -382,7 +381,7 @@ class CommonFinders {
     );
   }
 
-  /// Finds [RawTooltip] or [Tooltip] widgets with the given `message`.
+  /// Finds [RawTooltip] widgets with the given `message`.
   ///
   /// ## Sample code
   ///
@@ -395,18 +394,6 @@ class CommonFinders {
   /// nodes that are [Offstage] or that are from inactive [Route]s.
   Finder byTooltip(Pattern message, {bool skipOffstage = true}) {
     return byWidgetPredicate((Widget widget) {
-      // Compare RawTooltip's semantics tooltip with the given message.
-      // However, Tooltip's message needs to be checked directly if:
-      // 1. Tooltip.excludeFromSemantics is true, since in this case Tooltip
-      //    provides no semantics tooltip to the underlying RawTooltip.
-      // 2. Tooltip.message and Tooltip.richMessage are empty, since in this
-      //    case no RawTooltip is created.
-      if (widget is Tooltip) {
-        final String tooltipMessage = widget.message ?? widget.richMessage!.toPlainText();
-        if ((widget.excludeFromSemantics ?? false) || tooltipMessage.isEmpty) {
-          return message is RegExp ? message.hasMatch(tooltipMessage) : tooltipMessage == message;
-        }
-      }
       return widget is RawTooltip &&
           (message is RegExp
               ? message.hasMatch(widget.semanticsTooltip ?? '')
