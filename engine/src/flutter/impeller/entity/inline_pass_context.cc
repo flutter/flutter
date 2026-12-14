@@ -46,7 +46,11 @@ bool InlinePassContext::EndPass(bool is_onscreen) {
   }
   FML_DCHECK(command_buffer_);
 
-  if (!pass_->EncodeCommands()) {
+  std::shared_ptr<RenderPass> pass = std::exchange(pass_, nullptr);
+  std::shared_ptr<CommandBuffer> command_buffer =
+      std::exchange(command_buffer_, nullptr);
+
+  if (!pass->EncodeCommands()) {
     VALIDATION_LOG << "Failed to encode and submit command buffer while ending "
                       "render pass.";
     return false;
@@ -56,18 +60,17 @@ bool InlinePassContext::EndPass(bool is_onscreen) {
       GetPassTarget().GetRenderTarget().GetRenderTargetTexture();
   if (target_texture->GetMipCount() > 1) {
     absl::Status mip_status = AddMipmapGeneration(
-        command_buffer_, renderer_.GetContext(), target_texture);
+        command_buffer, renderer_.GetContext(), target_texture);
     if (!mip_status.ok()) {
       return false;
     }
   }
 
-  pass_ = nullptr;
   if (is_onscreen) {
-    return renderer_.GetContext()->SubmitOnscreen(std::move(command_buffer_));
+    return renderer_.GetContext()->SubmitOnscreen(std::move(command_buffer));
   } else {
     return renderer_.GetContext()->EnqueueCommandBuffer(
-        std::move(command_buffer_));
+        std::move(command_buffer));
   }
 }
 
