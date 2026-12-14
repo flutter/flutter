@@ -668,6 +668,55 @@ void main() {
     );
     expect(renderObject.geometry!.paintOrigin, 10.0);
   });
+
+  testWidgets('SliverPadding does not shift the cache area of its child', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: CustomScrollView(
+          controller: controller,
+          scrollCacheExtent: const ScrollCacheExtent.pixels(250.0),
+          slivers: <Widget>[
+            SliverPadding(
+              padding: const EdgeInsets.only(top: 100.0),
+              sliver: SliverList.builder(
+                itemCount: 100,
+                itemBuilder: (BuildContext context, int index) {
+                  return SizedBox(height: 100.0, child: Text('$index'));
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final RenderSliver sliverList = tester.renderObject<RenderSliver>(find.byType(SliverList));
+
+    // The cache area before the viewport starts inside the padding.
+    controller.jumpTo(320.0);
+    await tester.pump();
+    expect(sliverList.constraints.scrollOffset, 220.0);
+    expect(sliverList.constraints.cacheOrigin, -220.0);
+    expect(sliverList.constraints.remainingCacheExtent, 1070.0);
+    expect(find.text('0', skipOffstage: false), findsOneWidget);
+    expect(find.text('10', skipOffstage: false), findsOneWidget);
+    expect(find.text('11', skipOffstage: false), findsNothing);
+
+    // The padding has been scrolled past by more than the cache extent.
+    controller.jumpTo(1100.0);
+    await tester.pump();
+    expect(sliverList.constraints.scrollOffset, 1000.0);
+    expect(sliverList.constraints.cacheOrigin, -250.0);
+    expect(sliverList.constraints.remainingCacheExtent, 1100.0);
+    expect(find.text('6', skipOffstage: false), findsNothing);
+    expect(find.text('7', skipOffstage: false), findsOneWidget);
+    expect(find.text('18', skipOffstage: false), findsOneWidget);
+    expect(find.text('19', skipOffstage: false), findsNothing);
+  });
 }
 
 void hitsText(HitTestResult hitTestResult, String text) {

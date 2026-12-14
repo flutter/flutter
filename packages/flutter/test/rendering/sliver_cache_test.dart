@@ -657,7 +657,7 @@ void main() {
     final RenderSliverToBoxAdapter firstPadded = adapters[0];
     expectSliverConstraints(
       sliver: firstPadded,
-      cacheOrigin: -200.0,
+      cacheOrigin: -250.0,
       remainingPaintExtent: 600.0,
       remainingCacheExtent: 250.0 + 600.0 + 250.0,
       scrollOffset: 5350.0,
@@ -681,7 +681,7 @@ void main() {
     final RenderSliverToBoxAdapter firstPreCachePadded = adapters[25];
     expectSliverConstraints(
       sliver: firstPreCachePadded,
-      cacheOrigin: -200.0,
+      cacheOrigin: -250.0,
       remainingPaintExtent: 600.0,
       remainingCacheExtent: 250.0 + 600.0 + 250.0,
       scrollOffset: 350.0,
