@@ -301,11 +301,11 @@ void fl_view_accessible_handle_update_semantics(
 
     fl_accessible_node_set_flags(atk_node, node->flags2);
     fl_accessible_node_set_actions(atk_node, node->actions);
-    gboolean announce = is_live_region_change(atk_node, node);
-    fl_accessible_node_set_name(atk_node, node->label);
-    if (announce) {
+    // Checked before the name is updated, as it compares against the old name.
+    if (is_live_region_change(atk_node, node)) {
       fl_view_accessible_send_announcement(self, node->label, FALSE);
     }
+    fl_accessible_node_set_name(atk_node, node->label);
     fl_accessible_node_set_extents(
         atk_node, node->rect.left + node->transform.transX,
         node->rect.top + node->transform.transY,
