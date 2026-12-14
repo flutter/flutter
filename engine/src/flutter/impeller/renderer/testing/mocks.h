@@ -250,6 +250,11 @@ class MockImpellerContext : public Context {
               (),
               (const, override));
 
+  MOCK_METHOD(std::shared_ptr<CompletionFence>,
+              CreateCompletionFence,
+              (),
+              (const, override));
+
   MOCK_METHOD(void,
               TrackPendingImageUpload,
               (const std::shared_ptr<CommandBufferSchedulingReceipt>& receipt),

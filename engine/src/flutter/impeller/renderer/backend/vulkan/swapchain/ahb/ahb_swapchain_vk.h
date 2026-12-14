@@ -17,6 +17,9 @@ namespace android::testing {
 FML_TEST_CLASS(AndroidAHBSwapchainTest, AHBSwapchainDtorCallsWaitIdle);
 FML_TEST_CLASS(AndroidAHBSwapchainTest,
                AHBSwapchainNoFenceWaitAfterAcquireNextImageFailure);
+FML_TEST_CLASS(AndroidAHBSwapchainTest, AHBSwapchainTracksOnscreenSubmissions);
+FML_TEST_CLASS(AndroidAHBSwapchainTest,
+               AHBSwapchainPresentFailureCompletesSubmission);
 FML_TEST_CLASS(AndroidAHBSwapchainTest,
                AHBSwapchainTeardownReleasesVulkanResourcesWithPendingCallback);
 FML_TEST_CLASS(AndroidAHBSwapchainTest,
@@ -73,6 +76,10 @@ class AHBSwapchainVK final : public SwapchainVK {
                   AHBSwapchainDtorCallsWaitIdle);
   FML_FRIEND_TEST(android::testing::AndroidAHBSwapchainTest,
                   AHBSwapchainNoFenceWaitAfterAcquireNextImageFailure);
+  FML_FRIEND_TEST(android::testing::AndroidAHBSwapchainTest,
+                  AHBSwapchainTracksOnscreenSubmissions);
+  FML_FRIEND_TEST(android::testing::AndroidAHBSwapchainTest,
+                  AHBSwapchainPresentFailureCompletesSubmission);
   FML_FRIEND_TEST(
       android::testing::AndroidAHBSwapchainTest,
       AHBSwapchainTeardownReleasesVulkanResourcesWithPendingCallback);

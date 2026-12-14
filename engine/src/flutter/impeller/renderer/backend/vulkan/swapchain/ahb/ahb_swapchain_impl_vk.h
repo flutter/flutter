@@ -11,7 +11,9 @@
 #include <vector>
 
 #include "flutter/fml/closure.h"
+#include "flutter/fml/synchronization/waitable_event.h"
 #include "impeller/base/thread.h"
+#include "impeller/core/gpu_submission_tracker.h"
 #include "impeller/renderer/backend/vulkan/android/ahb_texture_source_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/ahb/ahb_texture_pool_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/ahb/external_semaphore_vk.h"
@@ -38,20 +40,20 @@ static constexpr const size_t kMaxFramesInFlight = 2u;
 static constexpr const uint64_t kMaxOutstandingPresents = 10u;
 
 struct AHBFrameSynchronizerVK {
-  vk::UniqueFence acquire;
-  bool acquire_fence_pending = false;
+  std::shared_ptr<fml::ManualResetWaitableEvent> pending_frame_completion;
   vk::UniqueSemaphore render_ready = {};
   std::shared_ptr<ExternalSemaphoreVK> present_ready;
+  PendingGpuSubmission pending_submission;
   std::shared_ptr<CommandBuffer> final_cmd_buffer;
-  bool is_valid = false;
+  bool has_onscreen = false;
 
-  explicit AHBFrameSynchronizerVK(const vk::Device& device);
+  AHBFrameSynchronizerVK();
 
   ~AHBFrameSynchronizerVK();
 
-  bool IsValid() const;
+  void ResetOnscreenState();
 
-  bool WaitForFence(const vk::Device& device);
+  void WaitForFence();
 };
 
 //------------------------------------------------------------------------------
@@ -159,7 +161,8 @@ class AHBSwapchainImplVK final
       const ISize& size,
       bool enable_msaa);
 
-  bool Present(const std::shared_ptr<AHBTextureSourceVK>& texture);
+  bool Present(const std::shared_ptr<AHBTextureSourceVK>& texture,
+               size_t frame_index);
 
   void WaitIdle() const;
 
@@ -171,7 +174,8 @@ class AHBSwapchainImplVK final
       const std::shared_ptr<AHBTextureSourceVK>& texture);
 
   std::shared_ptr<ExternalSemaphoreVK> SubmitSignalForPresentReady(
-      const std::shared_ptr<AHBTextureSourceVK>& texture) const;
+      const std::shared_ptr<AHBTextureSourceVK>& texture,
+      size_t frame_index) const;
 
   void OnTextureUpdatedOnSurfaceControl(
       const std::weak_ptr<AHBTextureSourceVK>& weak_texture,
