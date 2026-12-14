@@ -10,6 +10,7 @@
 #include "flutter/flow/view_slicer.h"
 #include "flutter/fml/make_copyable.h"
 #include "flutter/fml/trace_event.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewFrame.h"
 #include "flutter/shell/platform/darwin/ios/framework/Source/overlay_layer_pool.h"
 #import "flutter/shell/platform/darwin/ios/ios_surface.h"
@@ -22,11 +23,14 @@ namespace flutter {
 IOSExternalViewEmbedder::IOSExternalViewEmbedder(
     __weak FlutterPlatformViewsController* platform_views_controller,
     const std::shared_ptr<IOSContext>& context,
+    fml::RefPtr<fml::TaskRunner> platform_task_runner,
     fml::RefPtr<fml::TaskRunner> raster_task_runner)
     : platform_views_controller_(platform_views_controller),
       ios_context_(context),
+      platform_task_runner_(std::move(platform_task_runner)),
       raster_task_runner_(std::move(raster_task_runner)) {
   FML_CHECK(ios_context_);
+  FML_CHECK(platform_task_runner_);
   FML_CHECK(raster_task_runner_);
 }
 
@@ -147,18 +151,15 @@ void IOSExternalViewEmbedder::SubmitFrame(std::unique_ptr<SurfaceFrame> backgrou
   TRACE_EVENT0("flutter", "PlatformViewsController::SubmitFrame");
   FlutterPlatformViewsController* controller = platform_views_controller_;
 
-  // No platform views to render.
-  if (controller.flutterView == nil || (composition_order_.empty() && !had_platform_views_)) {
-    // No platform views to render but the FlutterView may need to be resized.
-    if (controller.flutterView != nil) {
-      __weak FlutterPlatformViewsController* weak_controller = controller;
-      CGSize frame_size = CGSizeMake(frame_size_.width, frame_size_.height);
-      [controller.taskRunner runNowOrPostTask:^{
-        [weak_controller performResize:frame_size];
-      }];
-    }
+  // No platform views to render when neither this frame nor the previous one had any.
+  if (composition_order_.empty() && !had_platform_views_) {
+    // The Flutter view may still need to be resized.
+    __weak FlutterPlatformViewsController* weak_controller = controller;
+    CGSize frame_size = CGSizeMake(frame_size_.width, frame_size_.height);
+    fml::TaskRunner::RunNowOrPostTask(platform_task_runner_, [weak_controller, frame_size]() {
+      [weak_controller performResize:frame_size];
+    });
 
-    had_platform_views_ = false;
     background_frame->Submit();
     return;
   }
@@ -267,9 +268,8 @@ void IOSExternalViewEmbedder::SubmitFrame(std::unique_ptr<SurfaceFrame> backgrou
                                                  submit_surface_frames();
                                                }];
 
-  [controller.taskRunner runNowOrPostTask:^{
-    [controller presentFrame:frame];
-  }];
+  fml::TaskRunner::RunNowOrPostTask(platform_task_runner_,
+                                    [controller, frame]() { [controller presentFrame:frame]; });
 }
 
 void IOSExternalViewEmbedder::CreateMissingOverlays(size_t required_overlay_layers) {

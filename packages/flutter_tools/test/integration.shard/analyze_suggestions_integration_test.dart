@@ -20,6 +20,7 @@ import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/project_validator.dart';
 
 import '../src/common.dart';
+import '../src/contexts.dart';
 import '../src/fakes.dart';
 import '../src/test_flutter_command_runner.dart';
 import 'test_utils.dart';
@@ -74,7 +75,12 @@ void main() {
           ),
         ],
         suppressAnalytics: true,
-        toolContext: toolContext,
+        context: TestAnalyzeCommandContext(
+          artifacts: artifacts,
+          processManager: processManager,
+          terminal: toolContext.terminal,
+          toolContext: toolContext,
+        ),
       );
       final CommandRunner<void> runner = createTestCommandRunner(command);
 

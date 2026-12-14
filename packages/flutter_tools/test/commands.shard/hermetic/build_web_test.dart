@@ -20,6 +20,7 @@ import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -325,6 +326,60 @@ void main() {
     expect(logger.statusText, contains('deployment/web#web-content-hashing'));
   });
 
+  test('Warns about web/assets/ when --web-content-hash is used', () async {
+    final TestWebBuildCommand buildCommand = createBuildCommand();
+    final CommandRunner<void> runner = createTestCommandRunner(buildCommand);
+    setupFileSystemForEndToEndTest(fileSystem);
+    fileSystem
+        .file(fileSystem.path.join('web', 'assets', 'splash.png'))
+        .createSync(recursive: true);
+    await runner.run(<String>['build', 'web', '--no-pub', '--web-content-hash']);
+
+    expect(logger.warningText, contains('"web/assets/"'));
+    expect(logger.warningText, contains('splash.png'));
+    expect(logger.warningText, contains('without a content hash'));
+  });
+
+  test('Does not warn about web/assets/ without --web-content-hash', () async {
+    final TestWebBuildCommand buildCommand = createBuildCommand();
+    final CommandRunner<void> runner = createTestCommandRunner(buildCommand);
+    setupFileSystemForEndToEndTest(fileSystem);
+    fileSystem
+        .file(fileSystem.path.join('web', 'assets', 'splash.png'))
+        .createSync(recursive: true);
+    await runner.run(<String>['build', 'web', '--no-pub']);
+
+    expect(logger.warningText, isNot(contains('"web/assets/"')));
+  });
+
+  test('Does not warn when web/assets/ has no files', () async {
+    final TestWebBuildCommand buildCommand = createBuildCommand();
+    final CommandRunner<void> runner = createTestCommandRunner(buildCommand);
+    setupFileSystemForEndToEndTest(fileSystem);
+    fileSystem.directory(fileSystem.path.join('web', 'assets')).createSync(recursive: true);
+    await runner.run(<String>['build', 'web', '--no-pub', '--web-content-hash']);
+
+    expect(logger.warningText, isNot(contains('"web/assets/"')));
+  });
+
+  test('Does not warn about web/assets/ when build fails', () async {
+    final TestWebBuildCommand buildCommand = createBuildCommand(
+      buildSystem: TestBuildSystem.all(BuildResult(success: false)),
+    );
+    final CommandRunner<void> runner = createTestCommandRunner(buildCommand);
+    setupFileSystemForEndToEndTest(fileSystem);
+    fileSystem
+        .file(fileSystem.path.join('web', 'assets', 'splash.png'))
+        .createSync(recursive: true);
+
+    await expectLater(
+      runner.run(<String>['build', 'web', '--no-pub', '--web-content-hash']),
+      throwsToolExit(message: 'Failed to compile application for the Web.'),
+    );
+
+    expect(logger.warningText, isNot(contains('"web/assets/"')));
+  });
+
   test('Builds successfully without --web-define', () async {
     final TestWebBuildCommand buildCommand = createBuildCommand(
       buildSystem: TestBuildSystem.all(BuildResult(success: true), (
@@ -484,13 +539,15 @@ void main() {
   test('hidden if feature flag is not enabled', () async {
     expect(
       BuildWebCommand(
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        featureFlags: TestFeatureFlags(),
-        toolContext: FakeToolContext(
-          fs: fileSystem,
-          logger: BufferLogger.test(),
-          platform: fakePlatform,
-          processManager: processManager,
+        context: TestBuildCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          featureFlags: TestFeatureFlags(),
+          toolContext: FakeToolContext(
+            fs: fileSystem,
+            logger: BufferLogger.test(),
+            platform: fakePlatform,
+            processManager: processManager,
+          ),
         ),
         verboseHelp: false,
       ).hidden,
@@ -501,13 +558,15 @@ void main() {
   test('not hidden if feature flag is enabled', () async {
     expect(
       BuildWebCommand(
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        featureFlags: TestFeatureFlags(isWebEnabled: true),
-        toolContext: FakeToolContext(
-          fs: fileSystem,
-          logger: BufferLogger.test(),
-          platform: fakePlatform,
-          processManager: processManager,
+        context: TestBuildCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          featureFlags: TestFeatureFlags(isWebEnabled: true),
+          toolContext: FakeToolContext(
+            fs: fileSystem,
+            logger: BufferLogger.test(),
+            platform: fakePlatform,
+            processManager: processManager,
+          ),
         ),
         verboseHelp: false,
       ).hidden,
@@ -1150,7 +1209,7 @@ class UrlLauncherPlugin {}
       );
 }
 
-class TestWebBuildCommand extends FlutterCommand {
+class TestWebBuildCommand extends FlutterCommand<BuildWebCommandContext> {
   TestWebBuildCommand({
     required BuildSystem buildSystem,
     required FileSystem fileSystem,
@@ -1161,37 +1220,31 @@ class TestWebBuildCommand extends FlutterCommand {
     ToolContext? toolContext,
     bool verboseHelp = false,
   }) : this._(
-         buildSystem: buildSystem,
-         featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
-         toolContext:
-             toolContext ??
-             FakeToolContext(
-               cache: FakeCache(),
-               fs: fileSystem,
-               logger: logger ?? BufferLogger.test(),
-               platform:
-                   platform ?? FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/'}),
-               processManager: processManager ?? FakeProcessManager.any(),
-               projectFactory: FlutterProjectFactory(
-                 fileSystem: fileSystem,
+         context: TestBuildCommandContext(
+           buildSystem: buildSystem,
+           buildTargets: FakeBuildTargets(),
+           featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
+           toolContext:
+               toolContext ??
+               FakeToolContext(
+                 cache: FakeCache(),
+                 fs: fileSystem,
                  logger: logger ?? BufferLogger.test(),
-                 config: FakeConfig(),
+                 platform:
+                     platform ?? FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/'}),
+                 processManager: processManager ?? FakeProcessManager.any(),
+                 projectFactory: FlutterProjectFactory(
+                   fileSystem: fileSystem,
+                   logger: logger ?? BufferLogger.test(),
+                   config: FakeConfig(),
+                 ),
                ),
-             ),
+         ),
          verboseHelp: verboseHelp,
        );
 
-  TestWebBuildCommand._({
-    required BuildSystem buildSystem,
-    required FeatureFlags featureFlags,
-    required super.toolContext,
-    required bool verboseHelp,
-  }) : webCommand = BuildWebCommand(
-         buildSystem: buildSystem,
-         featureFlags: featureFlags,
-         toolContext: toolContext,
-         verboseHelp: verboseHelp,
-       ) {
+  TestWebBuildCommand._({required super.context, required bool verboseHelp})
+    : webCommand = BuildWebCommand(context: context, verboseHelp: verboseHelp) {
     addSubcommand(webCommand);
   }
 
@@ -1205,7 +1258,4 @@ class TestWebBuildCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async => FlutterCommandResult.fail();
-
-  @override
-  bool get shouldRunPub => false;
 }
