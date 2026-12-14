@@ -553,7 +553,7 @@ copy("copy_license") {
 shared_library("copy_and_verify_framework_module") {
   framework_search_path = rebase_path("$root_out_dir")
   visibility = [ ":*" ]
-  cflags_objc = [ "-F$framework_search_path" ]
+  cflags_objc = flutter_cflags_objc + [ "-F$framework_search_path" ]
   ldflags = [
     "-F$framework_search_path",
     "-Xlinker",
