@@ -9,8 +9,10 @@ import 'dart:ui'
         Display,
         FlutterView,
         Locale,
+        MarkAllViewsNeedRenderCallback,
         PlatformDispatcher,
         Size,
+        TextureFrameAvailableCallback,
         ViewFocusChangeCallback,
         ViewFocusDirection,
         ViewFocusEvent,
@@ -49,6 +51,44 @@ void main() {
     expect(fakePlatformDispatcher.resetInternalStateCalled, isFalse);
     testPlatformDispatcher.resetInternalState();
     expect(fakePlatformDispatcher.resetInternalStateCalled, isTrue);
+  });
+
+  test('TestPlatformDispatcher forwards onTextureFrameAvailable and onMarkAllViewsNeedRender', () {
+    final fakePlatformDispatcher = _FakePlatformDispatcher(
+      displays: const <Display>[],
+      views: const <FlutterView>[],
+    );
+    final testPlatformDispatcher = TestPlatformDispatcher(
+      platformDispatcher: fakePlatformDispatcher,
+    );
+
+    final textureIds = <int>[];
+    var markAllViewsCount = 0;
+    void onTextureFrameAvailable(int textureId) => textureIds.add(textureId);
+    void onMarkAllViewsNeedRender() => markAllViewsCount += 1;
+
+    expect(testPlatformDispatcher.onTextureFrameAvailable, isNull);
+    expect(testPlatformDispatcher.onMarkAllViewsNeedRender, isNull);
+
+    testPlatformDispatcher.onTextureFrameAvailable = onTextureFrameAvailable;
+    testPlatformDispatcher.onMarkAllViewsNeedRender = onMarkAllViewsNeedRender;
+
+    expect(fakePlatformDispatcher.onTextureFrameAvailable, same(onTextureFrameAvailable));
+    expect(fakePlatformDispatcher.onMarkAllViewsNeedRender, same(onMarkAllViewsNeedRender));
+    expect(testPlatformDispatcher.onTextureFrameAvailable, same(onTextureFrameAvailable));
+    expect(testPlatformDispatcher.onMarkAllViewsNeedRender, same(onMarkAllViewsNeedRender));
+
+    fakePlatformDispatcher.onTextureFrameAvailable!(42);
+    fakePlatformDispatcher.onMarkAllViewsNeedRender!();
+    expect(textureIds, <int>[42]);
+    expect(markAllViewsCount, 1);
+
+    testPlatformDispatcher.onTextureFrameAvailable = null;
+    testPlatformDispatcher.onMarkAllViewsNeedRender = null;
+    expect(fakePlatformDispatcher.onTextureFrameAvailable, isNull);
+    expect(fakePlatformDispatcher.onMarkAllViewsNeedRender, isNull);
+    expect(testPlatformDispatcher.onTextureFrameAvailable, isNull);
+    expect(testPlatformDispatcher.onMarkAllViewsNeedRender, isNull);
   });
 
   testWidgets('TestPlatformDispatcher can fake locale', (WidgetTester tester) async {
@@ -769,6 +809,12 @@ class _FakePlatformDispatcher extends Fake implements PlatformDispatcher {
 
   @override
   VoidCallback? onPlatformBrightnessChanged;
+
+  @override
+  TextureFrameAvailableCallback? onTextureFrameAvailable;
+
+  @override
+  MarkAllViewsNeedRenderCallback? onMarkAllViewsNeedRender;
 
   @override
   double get textScaleFactor => 1.0;
