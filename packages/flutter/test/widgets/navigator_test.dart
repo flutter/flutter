@@ -3780,6 +3780,80 @@ void main() {
     );
   });
 
+  group('Navigator with no routes', () {
+    final navigatorKey = GlobalKey<NavigatorState>();
+
+    Widget buildApp() {
+      return MaterialApp(
+        navigatorKey: navigatorKey,
+        home: Builder(
+          builder: (BuildContext context) {
+            return TextButton(onPressed: () => Navigator.pop(context), child: const Text('pop'));
+          },
+        ),
+      );
+    }
+
+    testWidgets('reports the call to Navigator.pop that removed the last route', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildApp());
+      await tester.tap(find.text('pop'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // Rebuild the Navigator, as a hot reload would.
+      await tester.pumpWidget(buildApp());
+
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.diagnostics.first.toString(), 'The Navigator has no routes to display.');
+      expect(error.toString(), contains('was removed by a call to Navigator.pop().'));
+      expect(error.toString(), contains('Navigator.maybePop()'));
+      expect(error.diagnostics.whereType<DiagnosticsStackTrace>(), hasLength(1));
+    });
+
+    testWidgets('allows popping the last route if another route is pushed before the next build', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildApp());
+      navigatorKey.currentState!.pop();
+      navigatorKey.currentState!.push(
+        MaterialPageRoute<void>(builder: (BuildContext context) => const Text('second')),
+      );
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(buildApp());
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('second'), findsOneWidget);
+    });
+
+    testWidgets('does not blame Navigator.pop when the last route was removed in another way', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildApp());
+      // Pop the only route, then recover by pushing a new one.
+      navigatorKey.currentState!.pop();
+      final secondRoute = MaterialPageRoute<void>(
+        builder: (BuildContext context) => const Text('second'),
+      );
+      navigatorKey.currentState!.push(secondRoute);
+      await tester.pumpAndSettle();
+
+      // Removing the current route rebuilds the Navigator.
+      navigatorKey.currentState!.removeRoute(secondRoute);
+      await tester.pumpAndSettle();
+
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.diagnostics.first.toString(), 'The Navigator has no routes to display.');
+      expect(error.toString(), isNot(contains('Navigator.pop()')));
+      expect(error.diagnostics.whereType<DiagnosticsStackTrace>(), isEmpty);
+    });
+  });
+
   group('Page api', () {
     Widget buildNavigator({
       required FlutterView view,

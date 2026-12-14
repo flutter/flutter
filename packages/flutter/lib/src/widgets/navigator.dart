@@ -3751,6 +3751,14 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
 
   bool _debugLocked = false; // used to prevent re-entrant calls to push, pop, and friends
 
+  // In debug mode, the route that the most recent call to [pop] removed when it
+  // left this navigator with no routes, and the stack trace of that call.
+  //
+  // Used by [build] to explain why the navigator has no routes. Cleared as soon
+  // as the navigator has a route again.
+  Route<dynamic>? _debugLastRoutePoppedRoute;
+  StackTrace? _debugLastRoutePoppedStack;
+
   HeroController? _heroControllerFromScope;
 
   late List<NavigatorObserver> _effectiveObservers;
@@ -4601,6 +4609,13 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     if (bucket != null) {
       _serializableHistory.update(_history);
     }
+    assert(() {
+      if (_history.any(_RouteEntry.willBePresentPredicate)) {
+        _debugLastRoutePoppedRoute = null;
+        _debugLastRoutePoppedStack = null;
+      }
+      return true;
+    }());
     _flushingHistory = false;
   }
 
@@ -5658,6 +5673,13 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     }
     assert(entry.currentState == _RouteLifecycle.idle || entry.route._popCompleter.isCompleted);
     assert(() {
+      // Popping the last route is allowed as long as a new route is added
+      // before the next build, so only record it here. [build] reports it if
+      // the navigator is still empty by then.
+      if (!_history.any(_RouteEntry.willBePresentPredicate)) {
+        _debugLastRoutePoppedRoute = entry.route;
+        _debugLastRoutePoppedStack = StackTrace.current;
+      }
       _debugLocked = false;
       return true;
     }());
@@ -5937,7 +5959,41 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
   @override
   Widget build(BuildContext context) {
     assert(!_debugLocked);
-    assert(_history.isNotEmpty);
+    assert(() {
+      if (_history.isEmpty) {
+        throw FlutterError.fromParts(<DiagnosticsNode>[
+          ErrorSummary('The Navigator has no routes to display.'),
+          ErrorDescription(
+            'A Navigator must always have at least one route, but every route '
+            'in this Navigator has been removed.',
+          ),
+          if (_debugLastRoutePoppedStack != null) ...<DiagnosticsNode>[
+            ErrorDescription(
+              'The last route, $_debugLastRoutePoppedRoute, was removed by a call '
+              'to Navigator.pop().',
+            ),
+            ErrorHint(
+              'This often happens when Navigator.pop() is called to close a route '
+              'that is not open, for example from the first screen of the app, '
+              'or with a BuildContext that belongs to a different Navigator than '
+              'the one that was intended. To pop only when there is a route to '
+              'go back to, use Navigator.maybePop(), or check Navigator.canPop() '
+              'first.',
+            ),
+            DiagnosticsStackTrace(
+              'The call to Navigator.pop() that removed the last route was',
+              _debugLastRoutePoppedStack,
+            ),
+          ] else
+            ErrorHint(
+              'Make sure that the last route is not removed without adding '
+              'another one, and that the pages passed to Navigator.pages are '
+              'never empty.',
+            ),
+        ]);
+      }
+      return true;
+    }());
 
     // Hides the HeroControllerScope for the widget subtree so that the other
     // nested navigator underneath will not pick up the hero controller above
