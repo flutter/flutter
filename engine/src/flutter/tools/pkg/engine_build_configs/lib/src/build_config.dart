@@ -395,7 +395,7 @@ final class BuildNinja extends BuildConfigBase {
 final class PostsubmitOverrides extends BuildConfigBase {
   factory PostsubmitOverrides.fromJson(Map<String, Object?> map) {
     final errors = <String>[];
-    for (final key in map.keys) {
+    for (final String key in map.keys) {
       if (!_supportedKeys.contains(key)) {
         errors.add('Unsupported field "$key" in postsubmit_overrides.');
       }
