@@ -101,6 +101,10 @@ static gboolean is_checked(FlutterSemanticsFlags flags) {
          flags.is_toggled == kFlutterTristateTrue;
 }
 
+static gboolean is_indeterminate(FlutterSemanticsFlags flags) {
+  return flags.is_checked == kFlutterCheckStateMixed;
+}
+
 // Returns TRUE if [flags] indicate this element is focusable.
 static gboolean is_focusable(FlutterSemanticsFlags flags) {
   return flags.is_focused != kFlutterTristateNone;
@@ -315,6 +319,9 @@ static AtkStateSet* fl_accessible_node_ref_state_set(AtkObject* accessible) {
   if (is_checked(priv->flags)) {
     atk_state_set_add_state(state_set, ATK_STATE_CHECKED);
   }
+  if (is_indeterminate(priv->flags)) {
+    atk_state_set_add_state(state_set, ATK_STATE_INDETERMINATE);
+  }
   if (is_focusable(priv->flags)) {
     atk_state_set_add_state(state_set, ATK_STATE_FOCUSABLE);
   }
@@ -483,6 +490,11 @@ static void fl_accessible_node_set_flags_impl(FlAccessibleNode* self,
   if (flag_changed(is_checked(old_flags), is_checked(priv->flags))) {
     atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_CHECKED,
                                    is_checked(priv->flags));
+  }
+  if (flag_changed(is_indeterminate(old_flags),
+                   is_indeterminate(priv->flags))) {
+    atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_INDETERMINATE,
+                                   is_indeterminate(priv->flags));
   }
   if (flag_changed(is_focusable(old_flags), is_focusable(priv->flags))) {
     atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_FOCUSABLE,
