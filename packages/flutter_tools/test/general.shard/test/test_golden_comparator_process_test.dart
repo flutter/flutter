@@ -103,6 +103,34 @@ Other JSON data after the initial data
         '{"imageFile":"test_image_file","key":"file://golden_key/","update":false}\n',
       );
     });
+
+    test('generateBootstrap encodes testUri and testConfigFile URI literals', () {
+      final fileSystem = MemoryFileSystem.test();
+      final Directory dir = fileSystem.directory(r"/tmp/dir'with$chars")
+        ..createSync(recursive: true);
+      dir.childFile('flutter_test_config.dart').createSync();
+      final File testFile = dir.childFile("sample'test.dart")..createSync();
+      final Uri testUri = Uri.parse(r"file:///tmp/dir'with$chars/sample');print($x);('.dart");
+
+      final String bootstrap = TestGoldenComparatorProcess.generateBootstrap(
+        testFile,
+        testUri,
+        logger: BufferLogger.test(),
+      );
+
+      expect(
+        bootstrap,
+        contains(
+          r'''import "file:///tmp/dir'with\$chars/flutter_test_config.dart" as test_config;''',
+        ),
+      );
+      expect(
+        bootstrap,
+        contains(
+          r'''LocalFileComparator(Uri.parse("file:///tmp/dir'with\$chars/sample');print(\$x);('.dart"));''',
+        ),
+      );
+    });
   });
 }
 

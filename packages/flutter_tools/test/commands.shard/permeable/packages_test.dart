@@ -21,6 +21,7 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/packages.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
+import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -28,6 +29,7 @@ import 'package:yaml/yaml.dart';
 
 import '../../integration.shard/test_utils.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -140,22 +142,43 @@ void main() {
       List<String>? globalArgs,
     }) async {
       final ToolContext toolContext = createLocalToolContext();
+      final gradleUtils = GradleUtils(
+        cache: localCache,
+        logger: logger,
+        operatingSystemUtils: toolContext.os,
+        platform: localPlatform,
+      );
+      final pub = Pub.test(
+        botDetector: fakeBotDetector,
+        cache: localCache,
+        fileSystem: localFs,
+        flutterRoot: localCache.flutterRoot,
+        logger: logger,
+        platform: localPlatform,
+        processManager: localProcessManager,
+        stdio: mockStdio,
+      );
       final command = PackagesCommand(
-        buildSystem: FlutterBuildSystem(
-          fileSystem: localFs,
-          logger: logger,
-          platform: localPlatform,
+        context: TestPackagesCommandContext(
+          analytics: fakeAnalytics,
+          artifacts: localArtifacts,
+          botDetector: fakeBotDetector,
+          buildSystem: FlutterBuildSystem(
+            fileSystem: localFs,
+            logger: logger,
+            platform: localPlatform,
+          ),
+          gradleUtils: gradleUtils,
+          processManager: localProcessManager,
+          pub: pub,
+          terminal: toolContext.terminal,
+          toolContext: toolContext,
         ),
-        toolContext: toolContext,
       );
       final CommandRunner<void> runner = TestFlutterCommandRunner(
         analytics: fakeAnalytics,
-        gradleUtils: GradleUtils(
-          cache: localCache,
-          logger: logger,
-          operatingSystemUtils: toolContext.os,
-          platform: localPlatform,
-        ),
+        gradleUtils: gradleUtils,
+        pub: pub,
         toolContext: toolContext,
       )..addCommand(command);
       await runner.run(<String>[
@@ -674,7 +697,7 @@ flutter:
   });
 
   group('packages test/pub', () {
-    PackagesCommand createCommand({
+    CommandRunner<void> createRunner({
       required FileSystem fs,
       required bool isBot,
       required ProcessManager processManager,
@@ -683,22 +706,24 @@ flutter:
       final platform = FakePlatform(environment: <String, String>{});
       final stdio = FakeStdio()..stdout.terminalColumns = 80;
       final cache = Cache.test(
-        flutterRoot: '',
+        flutterRoot: '/',
         fileSystem: fs,
         logger: logger,
         platform: platform,
         processManager: processManager,
       );
-      return PackagesCommand(
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: FakeToolContext(
-          botDetector: FakeBotDetector(isBot),
-          cache: cache,
-          fs: fs,
-          logger: logger,
-          platform: platform,
-          processManager: processManager,
-          stdio: stdio,
+      return createTestCommandRunner(
+        PackagesCommand(
+          context: TestPackagesCommandContext(
+            botDetector: FakeBotDetector(isBot),
+            buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+            cache: cache,
+            fs: fs,
+            logger: logger,
+            platform: platform,
+            processManager: processManager,
+            stdio: stdio,
+          ),
         ),
       );
     }
@@ -719,8 +744,10 @@ flutter:
           ],
         ),
       );
-      await createTestCommandRunner(
-        createCommand(fs: fs, isBot: false, processManager: processManager),
+      await createRunner(
+        fs: fs,
+        isBot: false,
+        processManager: processManager,
       ).run(<String>['packages', 'test']);
 
       expect(processManager, hasNoRemainingExpectations);
@@ -742,8 +769,10 @@ flutter:
           ],
         ),
       );
-      await createTestCommandRunner(
-        createCommand(fs: fs, isBot: true, processManager: processManager),
+      await createRunner(
+        fs: fs,
+        isBot: true,
+        processManager: processManager,
       ).run(<String>['packages', 'test']);
 
       expect(processManager, hasNoRemainingExpectations);
@@ -765,10 +794,13 @@ flutter:
             'bar',
           ],
           stdin: stdin,
+          processStartMode: ProcessStartMode.inheritStdio,
         ),
       );
-      await createTestCommandRunner(
-        createCommand(fs: fs, isBot: true, processManager: processManager),
+      await createRunner(
+        fs: fs,
+        isBot: true,
+        processManager: processManager,
       ).run(<String>['packages', '--verbose', 'pub', 'run', '--foo', 'bar']);
 
       expect(processManager, hasNoRemainingExpectations);
@@ -789,10 +821,13 @@ flutter:
             'list',
           ],
           stdin: stdin,
+          processStartMode: ProcessStartMode.inheritStdio,
         ),
       );
-      await createTestCommandRunner(
-        createCommand(fs: fs, isBot: true, processManager: processManager),
+      await createRunner(
+        fs: fs,
+        isBot: true,
+        processManager: processManager,
       ).run(<String>['packages', '--verbose', 'pub', 'token', 'list']);
 
       expect(processManager, hasNoRemainingExpectations);
@@ -810,10 +845,13 @@ flutter:
             '-h',
           ],
           stdin: IOSink(StreamController<List<int>>().sink),
+          processStartMode: ProcessStartMode.inheritStdio,
         ),
       );
-      await createTestCommandRunner(
-        createCommand(fs: MemoryFileSystem.test(), isBot: true, processManager: processManager),
+      await createRunner(
+        fs: MemoryFileSystem.test(),
+        isBot: true,
+        processManager: processManager,
       ).run(<String>['pub', 'upgrade', '-h']);
 
       expect(processManager, hasNoRemainingExpectations);

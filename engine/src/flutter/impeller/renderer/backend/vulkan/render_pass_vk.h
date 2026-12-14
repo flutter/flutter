@@ -8,6 +8,7 @@
 #include "impeller/core/buffer_view.h"
 #include "impeller/renderer/backend/vulkan/context_vk.h"
 #include "impeller/renderer/backend/vulkan/pipeline_vk.h"
+#include "impeller/renderer/backend/vulkan/render_pass_builder_vk.h"
 #include "impeller/renderer/backend/vulkan/shared_object_vk.h"
 #include "impeller/renderer/command_buffer.h"
 #include "impeller/renderer/render_pass.h"
@@ -50,6 +51,8 @@ class RenderPassVK final : public RenderPass {
   bool has_index_buffer_ = false;
   bool has_label_ = false;
   PipelineRef pipeline_ = PipelineRef(nullptr);
+  // The pipeline bound on the command buffer, which persists across draws.
+  vk::Pipeline bound_pipeline_;
   bool pipeline_uses_input_attachments_ = false;
   std::shared_ptr<SamplerVK> immutable_sampler_;
 
@@ -132,11 +135,12 @@ class RenderPassVK final : public RenderPass {
   // |RenderPass|
   bool OnEncodeCommands(const Context& context) const override;
 
+  void ConfigureRenderPassBuilder(RenderPassBuilderVK& builder,
+                                  bool is_swapchain) const;
+
   SharedHandleVK<vk::RenderPass> CreateVKRenderPass(
       const ContextVK& context,
-      const SharedHandleVK<vk::RenderPass>& recycled_renderpass,
-      const std::shared_ptr<CommandBufferVK>& command_buffer,
-      bool is_swapchain) const;
+      const RenderPassBuilderVK& builder) const;
 
   SharedHandleVK<vk::Framebuffer> CreateVKFramebuffer(
       const ContextVK& context,

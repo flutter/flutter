@@ -9,6 +9,15 @@
 
 @interface FlutterTouchInterceptingView (Tests)
 - (id)accessibilityContainer;
+
+// Replaces the forwarding gesture recognizer with a new one.
+- (void)forceResetForwardingGestureRecognizerState;
+
+// Returns whether `view` or any of its descendants is a web view.
+- (BOOL)containsWebView:(UIView*)view;
+
+// Resets the touch events gesture recognizers of the web views in `view`'s hierarchy.
+- (void)searchAndFixWebView:(UIView*)view;
 @end
 
 #endif  // FLUTTER_SHELL_PLATFORM_DARWIN_IOS_FRAMEWORK_SOURCE_FLUTTERTOUCHINTERCEPTINGVIEW_TEST_H_

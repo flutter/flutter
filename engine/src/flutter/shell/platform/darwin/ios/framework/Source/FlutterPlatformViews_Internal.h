@@ -12,68 +12,11 @@
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterChannels.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterPlugin.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewLayer.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewResponder.h"
 
-// A UIView that acts as a clipping mask for the |ChildClippingView|.
-//
-// On the [UIView drawRect:] method, this view performs a series of clipping operations and sets the
-// alpha channel to the final resulting area to be 1; it also sets the "clipped out" area's alpha
-// channel to be 0.
-//
-// When a UIView sets a |FlutterClippingMaskView| as its `maskView`, the alpha channel of the UIView
-// is replaced with the alpha channel of the |FlutterClippingMaskView|.
-@interface FlutterClippingMaskView : UIView
+@class FlutterPlatformViewsController;
 
-- (instancetype)initWithFrame:(CGRect)frame devicePixelRatio:(CGFloat)devicePixelRatio;
-
-- (void)reset;
-
-// Adds a clip rect operation to the queue.
-//
-// The `clipRect` is transformed with the `matrix` before adding to the queue.
-- (void)clipRect:(CGRect)clipRect matrix:(CATransform3D)matrix;
-
-// Adds a clip rrect operation to the queue.
-//
-// The rounded rect described by `clipRect` and `radii` is transformed with the `matrix` before
-// adding to the queue.
-- (void)clipRRect:(CGRect)clipRect
-            radii:(FlutterPlatformViewCornerRadii)radii
-           matrix:(CATransform3D)matrix;
-
-// Adds a clip path operation to the queue.
-//
-// The `path` is transformed with the `matrix` before adding to the queue.
-- (void)clipPath:(CGPathRef)path matrix:(CATransform3D)matrix;
-
-@end
-
-// A pool that provides |FlutterClippingMaskView|s.
-//
-// The pool has a capacity that can be set in the initializer.
-// When requesting a FlutterClippingMaskView, the pool will first try to reuse an available maskView
-// in the pool. If there are none available, a new FlutterClippingMaskView is constructed. If the
-// capacity is reached, the newly constructed FlutterClippingMaskView is not added to the pool.
-//
-// Call |insertViewToPoolIfNeeded:| to return a maskView to the pool.
-@interface FlutterClippingMaskViewPool : NSObject
-
-// Initialize the pool with `capacity`. When the `capacity` is reached, a FlutterClippingMaskView is
-// constructed when requested, and it is not added to the pool.
-- (instancetype)initWithCapacity:(NSInteger)capacity;
-
-// Reuse a maskView from the pool, or allocate a new one.
-//
-// `devicePixelRatio` is the number of physical pixels per point that the mask view converts its
-// clips with.
-- (FlutterClippingMaskView*)getMaskViewWithFrame:(CGRect)frame
-                                devicePixelRatio:(CGFloat)devicePixelRatio;
-
-// Insert the `maskView` into the pool.
-- (void)insertViewToPoolIfNeeded:(FlutterClippingMaskView*)maskView;
-
-@end
+NS_ASSUME_NONNULL_BEGIN
 
 // An object represents a blur filter.
 //
@@ -117,11 +60,12 @@
 //
 // Note: if the implementation of UIVisualEffectView changes in a way that affects the
 // implementation in `PlatformViewFilter`, this method will return nil.
-- (instancetype)initWithFrame:(CGRect)frame
-                   blurRadius:(CGFloat)blurRadius
-                 cornerRadius:(CGFloat)cornerRadius
-        isRoundedSuperellipse:(BOOL)isRoundedSuperellipse
-             visualEffectView:(UIVisualEffectView*)visualEffectView NS_DESIGNATED_INITIALIZER;
+- (nullable instancetype)initWithFrame:(CGRect)frame
+                            blurRadius:(CGFloat)blurRadius
+                          cornerRadius:(CGFloat)cornerRadius
+                 isRoundedSuperellipse:(BOOL)isRoundedSuperellipse
+                      visualEffectView:(UIVisualEffectView*)visualEffectView
+    NS_DESIGNATED_INITIALIZER;
 
 @end
 
@@ -154,45 +98,28 @@
 - (void)blockGesture;
 
 // Get embedded view
-- (UIView*)embeddedView;
+- (nullable UIView*)embeddedView;
 
 // Sets flutterAccessibilityContainer as this view's accessibilityContainer.
-@property(nonatomic, retain) id flutterAccessibilityContainer;
+@property(nonatomic, retain, nullable) id flutterAccessibilityContainer;
 @property(nonatomic, readonly) FlutterPlatformViewGestureRecognizersBlockingPolicy blockingPolicy;
 @end
 
-/// The views that make up an embedded platform view. These consist of the plugin-provided view,
-/// the touch interceptor wrapper view, and the clipping view at the root of the hierarchy.
-///
-/// Instances must only be accessed on the platform thread.
-@interface FlutterPlatformViewInfo : NSObject
+// Returns the result of `-[FlutterPlatformViewFactory createWithFrame:viewIdentifier:arguments:]`.
+// It's declared nonnull, but some plugins return nil.
+NS_INLINE NSObject<FlutterPlatformView>* _Nullable FlutterPlatformViewFactoryCreate(
+    NSObject<FlutterPlatformViewFactory>* factory,
+    int64_t viewId,
+    id _Nullable arguments) {
+  return [factory createWithFrame:CGRectZero viewIdentifier:viewId arguments:arguments];
+}
 
-- (instancetype)init NS_UNAVAILABLE;
-- (instancetype)initWithView:(NSObject<FlutterPlatformView>*)view
-            touchInterceptor:(FlutterTouchInterceptingView*)touchInterceptor
-                    rootView:(UIView*)rootView NS_DESIGNATED_INITIALIZER;
-
-@property(nonatomic, readonly) NSObject<FlutterPlatformView>* view;
-@property(nonatomic, readonly) FlutterTouchInterceptingView* touchInterceptor;
-@property(nonatomic, readonly) UIView* rootView;
-
-/// The layer that this platform view was last composited with.
-///
-/// `FlutterPlatformViewsController` composites the platform view in `presentFrame:` only if its
-/// layer in the frame differs from this one.
-///
-/// This value is nil for a new platform view. The controller also sets it to nil in the following
-/// cases, so that the platform view is composited in the next frame that includes it:
-/// * when the platform view is removed from the Flutter view
-/// * when the Flutter view changes
-@property(nonatomic, strong) FlutterPlatformViewLayer* lastCompositedLayer;
-
-@end
-
-@interface UIView (FirstResponder)
-// Returns YES if a view or any of its descendant view is the first responder. Returns NO otherwise.
-@property(nonatomic, readonly) BOOL flt_hasFirstResponderInViewHierarchySubtree;
-@end
+// Returns the result of `-[FlutterPlatformView view]`. It's declared nonnull, but some plugins
+// return nil.
+NS_INLINE UIView* _Nullable FlutterPlatformViewGetView(
+    NSObject<FlutterPlatformView>* platformView) {
+  return [platformView view];
+}
 
 // This recognizer delays touch events from being dispatched to the responder chain until it failed
 // recognizing a gesture.
@@ -213,7 +140,7 @@
 @property(nonatomic) UIGestureRecognizer* forwardingRecognizer;
 
 - (instancetype)initWithTarget:(id)target
-                        action:(SEL)action
+                        action:(nullable SEL)action
           forwardingRecognizer:(UIGestureRecognizer*)forwardingRecognizer;
 @end
 
@@ -229,16 +156,10 @@
 // directly to the FlutterView.
 @interface ForwardingGestureRecognizer : UIGestureRecognizer <UIGestureRecognizerDelegate>
 - (instancetype)initWithTarget:(id)target
-       platformViewsController:(FlutterPlatformViewsController*)platformViewsController;
+       platformViewsController:(nullable FlutterPlatformViewsController*)platformViewsController;
 - (ForwardingGestureRecognizer*)recreateRecognizerWithTarget:(id)target;
 @end
 
-@interface PendingRRectClip : NSObject
-@property(nonatomic) CGFloat topLeftRadius;
-@property(nonatomic) CGFloat topRightRadius;
-@property(nonatomic) CGFloat bottomRightRadius;
-@property(nonatomic) CGFloat bottomLeftRadius;
-@property(nonatomic) BOOL isRoundedSuperellipse;
-@end
+NS_ASSUME_NONNULL_END
 
 #endif  // FLUTTER_SHELL_PLATFORM_DARWIN_IOS_FRAMEWORK_SOURCE_FLUTTERPLATFORMVIEWS_INTERNAL_H_

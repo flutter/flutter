@@ -44,16 +44,19 @@ import '../web/web_runner.dart';
 import 'daemon.dart';
 
 /// Shared logic between `flutter run` and `flutter drive` commands.
-abstract class RunCommandBase extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
+abstract class RunCommandBase<C extends FlutterCommandContext> extends FlutterCommand<C>
+    with
+        PubAndToolingCommandMixin<C>,
+        TargetDevicesCommandMixin<C>,
+        DeviceBasedDevelopmentArtifacts<C> {
   RunCommandBase({
     required this.assetBundleFactory,
     required this.buildSystem,
     required this.buildTargets,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
     super.applicationPackages,
     super.outputPreferences,
-    super.deviceManager,
   }) {
     registerOptionBundles(const <OptionBundle>[
       BuildModeOptionsBundle(defaultToRelease: false),
@@ -105,6 +108,9 @@ abstract class RunCommandBase extends FlutterCommand with DeviceBasedDevelopment
       DebuggingOptionDescriptors.iosProfileDebugger,
     ], verboseHelp: verboseHelp);
   }
+
+  @protected
+  ToolContext get toolContext => context.toolContext;
 
   late final _startPaused = FlagOptionDescriptor(
     name: 'start-paused',
@@ -339,14 +345,14 @@ abstract class RunCommandBase extends FlutterCommand with DeviceBasedDevelopment
   }
 }
 
-class RunCommand extends RunCommandBase {
+class RunCommand extends RunCommandBase<FlutterCommandContext> {
   RunCommand({
     required this.appleContext,
     required super.assetBundleFactory,
     required super.buildSystem,
     required super.buildTargets,
     required this._devtoolsLauncher,
-    required super.toolContext,
+    required super.context,
     this._androidContext,
     this._androidWorkflow,
     super.applicationPackages,
@@ -354,7 +360,7 @@ class RunCommand extends RunCommandBase {
     this._flutterHookRunner,
     this._webRunnerFactory,
     super.verboseHelp = false,
-  }) : super(deviceManager: deviceManager) {
+  }) {
     requiresPubspecYaml();
     registerOptionBundles(const <OptionBundle>[
       FilesystemOptionsBundle(),
@@ -841,13 +847,16 @@ class RunCommand extends RunCommandBase {
       }
     }
 
+    final DebuggingOptions debuggingOptions = await createDebuggingOptions(
+      webDevServerConfig: webDevServerConfig,
+    );
     final flutterDevices = <FlutterDevice>[
       for (final Device device in devices!)
-        await FlutterDevice.create(
-          device,
+        await device.createFlutterDevice(
           buildInfo: buildInfo,
+          debuggingOptions: debuggingOptions,
+          flutterProject: project,
           residentCompilerFactory: residentCompilerFactory,
-          target: targetFile,
           toolContext: toolContext,
           userIdentifier: userIdentifier,
         ),
