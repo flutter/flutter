@@ -41,7 +41,6 @@ final List<String> allowedExternalPackages = <String>[
   'leak_tracker_testing',
   'listen',
   'matcher',
-  'material_color_utilities',
   'meta',
   'path',
   'sky_engine',

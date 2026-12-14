@@ -60,7 +60,6 @@ workspace:
   - dev/tools
   - dev/tools/android_driver_extensions
   - dev/tools/gen_keycodes
-  - dev/tools/vitool
   - dev/tracing_tests
   - examples/flutter_view
   - examples/hello_world
@@ -78,8 +77,6 @@ workspace:
   - packages/flutter_test
   - packages/flutter_web_plugins
   - packages/flutter/examples/api
-  - packages/flutter/test_private
-  - packages/flutter/test_private/test
   - packages/fuchsia_remote_debug_protocol
   - packages/integration_test
   - packages/integration_test/example

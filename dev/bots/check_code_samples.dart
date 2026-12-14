@@ -35,9 +35,7 @@ final String _dartUIDirectoryPath = path.join(
 
 final List<String> _knownUnlinkedExamples = <String>[
   // These are template files that aren't expected to be linked.
-  'examples/api/lib/sample_templates/cupertino.0.dart',
   'examples/api/lib/sample_templates/widgets.0.dart',
-  'examples/api/lib/sample_templates/material.0.dart',
 ];
 
 void main(List<String> args) {

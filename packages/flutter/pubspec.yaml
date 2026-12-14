@@ -15,9 +15,6 @@ dependencies:
   characters: ^1.4.1
   collection: ^1.19.1
   listen: ^1.0.1
-  # This is not unpinned currently.
-  # See https://github.com/flutter/flutter/issues/185017
-  material_color_utilities: 0.13.0
   meta: ^1.19.0
   vector_math: ^2.4.4
   sky_engine:

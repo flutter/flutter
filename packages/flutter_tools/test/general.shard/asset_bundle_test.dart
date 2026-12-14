@@ -1018,20 +1018,6 @@ flutter:
               'flutter',
               'lib',
               'src',
-              'material',
-              'shaders',
-              'ink_sparkle.frag',
-            ),
-          )
-          .createSync(recursive: true);
-      fileSystem
-          .file(
-            fileSystem.path.join(
-              flutterRoot,
-              'packages',
-              'flutter',
-              'lib',
-              'src',
               'widgets',
               'shaders',
               'stretch_effect.frag',
@@ -1039,15 +1025,6 @@ flutter:
           )
           .createSync(recursive: true);
 
-      final String materialShaderDir = fileSystem.path.join(
-        flutterRoot,
-        'packages',
-        'flutter',
-        'lib',
-        'src',
-        'material',
-        'shaders',
-      );
       final String widgetsShaderDir = fileSystem.path.join(
         flutterRoot,
         'packages',
@@ -1059,24 +1036,6 @@ flutter:
       );
 
       final processManager = FakeProcessManager.list(<FakeCommand>[
-        FakeCommand(
-          command: <String>[
-            impellerc,
-            '--sksl',
-            '--iplr',
-            '--json',
-            '--sl=${fileSystem.path.join(output.path, 'shaders', 'ink_sparkle.frag')}',
-            '--spirv=${fileSystem.path.join(output.path, 'shaders', 'ink_sparkle.frag.spirv')}',
-            '--input=${fileSystem.path.join(materialShaderDir, 'ink_sparkle.frag')}',
-            '--input-type=frag',
-            '--include=$materialShaderDir',
-            '--include=$shaderLibDir',
-          ],
-          onRun: (_) {
-            fileSystem.file(outputPath).createSync(recursive: true);
-            fileSystem.file('$outputPath.spirv').createSync(recursive: true);
-          },
-        ),
         FakeCommand(
           command: <String>[
             impellerc,

@@ -219,21 +219,6 @@ Future<void> frameworkTestsRunner() async {
     );
   }
 
-  Future<void> runPrivateTests() async {
-    final args = <String>['run', 'bin/test_private.dart'];
-    final environment = <String, String>{
-      'FLUTTER_ROOT': flutterRoot,
-      if (Directory(pubCache).existsSync()) 'PUB_CACHE': pubCache,
-    };
-    adjustEnvironmentToEnableFlutterAsserts(environment);
-    await runCommand(
-      dart,
-      args,
-      workingDirectory: path.join(flutterRoot, 'packages', 'flutter', 'test_private'),
-      environment: environment,
-    );
-  }
-
   // Tests that take longer than average to run. This is usually because they
   // need to compile something large or make use of the analyzer for the test.
   // These tests need to be platform agnostic as they are only run on a linux
@@ -247,8 +232,6 @@ Future<void> frameworkTestsRunner() async {
     await runFixTests('flutter_test');
     await runFixTests('integration_test');
     await runFixTests('flutter_driver');
-    await runFixTests('flutter_localizations');
-    await runPrivateTests();
 
     // Run java unit tests for integration_test
     //
@@ -302,7 +285,6 @@ Future<void> frameworkTestsRunner() async {
     await runFlutterTest(path.join(flutterRoot, 'dev', 'integration_tests', 'ui'));
     await runFlutterTest(path.join(flutterRoot, 'dev', 'manual_tests'));
     await runFlutterTest(path.join(flutterRoot, 'dev', 'tools'));
-    await runFlutterTest(path.join(flutterRoot, 'dev', 'tools', 'vitool'));
     await runFlutterTest(path.join(flutterRoot, 'dev', 'tools', 'gen_keycodes'));
     await runFlutterTest(path.join(flutterRoot, 'dev', 'benchmarks', 'test_apps', 'stocks'));
     await runFlutterTest(
