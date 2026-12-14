@@ -90,6 +90,17 @@ void fl_accessible_node_set_children(FlAccessibleNode* node,
                                      GPtrArray* children);
 
 /**
+ * fl_accessible_node_set_children_in_hit_test_order:
+ * @node: an #FlAccessibleNode.
+ * @children: (transfer none) (element-type AtkObject): a list of #AtkObject,
+ * topmost first.
+ *
+ * Sets the order children are checked when finding the child at a point.
+ */
+void fl_accessible_node_set_children_in_hit_test_order(FlAccessibleNode* node,
+                                                       GPtrArray* children);
+
+/**
  * fl_accessible_node_set_name:
  * @node: an #FlAccessibleNode.
  * @name: a node name.
@@ -184,6 +195,15 @@ void fl_accessible_node_set_heading_level(FlAccessibleNode* node,
  */
 void fl_accessible_node_set_identifier(FlAccessibleNode* node,
                                        const gchar* identifier);
+
+/**
+ * fl_accessible_node_set_defunct:
+ * @node: an #FlAccessibleNode.
+ *
+ * Marks this node as removed from the semantics tree, so assistive
+ * technologies holding a reference to it know it is no longer valid.
+ */
+void fl_accessible_node_set_defunct(FlAccessibleNode* node);
 
 /**
  * fl_accessible_node_perform_action:

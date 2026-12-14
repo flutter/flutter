@@ -389,6 +389,31 @@ TEST_F(FlAccessibleNodeTest, GetRole) {
   EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_HEADER);
 }
 
+TEST_F(FlAccessibleNodeTest, LabelRole) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+  FlutterSemanticsFlags flags = {};
+  fl_accessible_node_set_flags(node, &flags);
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_PANEL);
+
+  fl_accessible_node_set_name(node, "Hello");
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_LABEL);
+
+  // Nodes with children are containers.
+  g_autoptr(FlAccessibleNode) child = fl_accessible_node_new(engine, 123, 1);
+  g_autoptr(GPtrArray) children = g_ptr_array_new();
+  g_ptr_array_add(children, child);
+  fl_accessible_node_set_children(node, children);
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_PANEL);
+}
+
+TEST_F(FlAccessibleNodeTest, ScrollPaneRole) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+  FlutterSemanticsFlags flags = {};
+  flags.has_implicit_scrolling = true;
+  fl_accessible_node_set_flags(node, &flags);
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_SCROLL_PANE);
+}
+
 // Checks the heading level is exposed as a role and "level" attribute.
 TEST_F(FlAccessibleNodeTest, HeadingLevel) {
   g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
