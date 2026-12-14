@@ -34,8 +34,8 @@ const kAllCreatePlatforms = <String>[
 ];
 
 /// Provides the path where templates used by flutter_tools are stored.
-class TemplatePathProvider {
-  const TemplatePathProvider({required this._flutterRoot});
+class TemplateLocator {
+  const TemplateLocator({required this._flutterRoot});
 
   final String _flutterRoot;
 
@@ -159,12 +159,12 @@ class Template {
     required FileSystem fileSystem,
     required Logger logger,
     required Set<Uri>? templateManifest,
-    required TemplatePathProvider templatePathProvider,
+    required TemplateLocator templateLocator,
     required TemplateRenderer templateRenderer,
   }) async {
     // All named templates are placed in the 'templates' directory
-    final Directory templateDir = templatePathProvider.directoryInPackage(name, fileSystem);
-    final Directory imageDir = await templatePathProvider.imageDirectory(name, fileSystem, logger);
+    final Directory templateDir = templateLocator.directoryInPackage(name, fileSystem);
+    final Directory imageDir = await templateLocator.imageDirectory(name, fileSystem, logger);
     return Template._(
       <Directory>[templateDir],
       <Directory>[imageDir],
@@ -181,18 +181,18 @@ class Template {
     required FileSystem fileSystem,
     required Logger logger,
     required Set<Uri> templateManifest,
-    required TemplatePathProvider templatePathProvider,
+    required TemplateLocator templateLocator,
     required TemplateRenderer templateRenderer,
   }) async {
     // All named templates are placed in the 'templates' directory
     return Template._(
       <Directory>[
-        for (final String name in names) templatePathProvider.directoryInPackage(name, fileSystem),
+        for (final String name in names) templateLocator.directoryInPackage(name, fileSystem),
       ],
       <Directory>[
         for (final String name in names)
-          if ((await templatePathProvider.imageDirectory(name, fileSystem, logger)).existsSync())
-            await templatePathProvider.imageDirectory(name, fileSystem, logger),
+          if ((await templateLocator.imageDirectory(name, fileSystem, logger)).existsSync())
+            await templateLocator.imageDirectory(name, fileSystem, logger),
       ],
       fileSystem: fileSystem,
       logger: logger,
@@ -472,7 +472,7 @@ String escapeYamlString(String value) {
   return result.toString();
 }
 
-/// Provides access to [TemplatePathProvider].
-abstract interface class TemplatePathProviderProvider {
-  TemplatePathProvider get templatePathProvider;
+/// Provides access to [TemplateLocator].
+abstract interface class TemplateLocatorProvider {
+  TemplateLocator get templateLocator;
 }

@@ -80,6 +80,13 @@ class EmbedderRenderTarget {
   virtual DlISize GetRenderTargetSize() const = 0;
 
   //----------------------------------------------------------------------------
+  /// @brief      Called once the engine has rendered a layer into this render
+  ///             target and submitted that work, before the layer is handed to
+  ///             the present callback.
+  ///
+  virtual void DidRender() {}
+
+  //----------------------------------------------------------------------------
   /// @brief      The embedder backing store descriptor. This is the descriptor
   ///             that was given to the engine by the embedder. This descriptor
   ///             may contain context the embedder can use to associate it

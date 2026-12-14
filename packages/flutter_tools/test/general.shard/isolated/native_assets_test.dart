@@ -957,7 +957,7 @@ environment:
         :Map<String, Map<String, Object?>> results,
         :DartHooksResult buildResult,
       ) = await runFlutterSpecificBuildHooks(
-        androidSdkProvider: null,
+        androidSdkLocator: null,
         environmentDefines: <String, String>{kBuildMode: BuildMode.debug.cliName},
         buildRunner: buildRunner,
         targetPlatform: TargetPlatform.web_javascript,

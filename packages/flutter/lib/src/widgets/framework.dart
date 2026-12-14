@@ -2240,7 +2240,7 @@ typedef ConditionalElementVisitor = bool Function(Element element);
 /// In particular, this means that within a build method, the build context of
 /// the widget which has the build method is not the same as the build context
 /// of the widgets returned by the build method. This can lead to some tricky cases.
-/// For example, [Theme.of(context)] looks for the nearest enclosing [Theme] of
+/// For example, [Theme.of] looks for the nearest enclosing [Theme] of
 /// the given build context. If a build method for a widget Q includes a [Theme]
 /// within its returned widget tree, and attempts to use [Theme.of] passing its
 /// own context, the build method for Q will not find that [Theme] object. It

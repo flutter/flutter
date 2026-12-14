@@ -164,7 +164,7 @@ class ToolDependencies
         SignalsProvider,
         StdioProvider,
         SystemClockProvider,
-        TemplatePathProviderProvider,
+        TemplateLocatorProvider,
         TemplateRendererProvider,
         TerminalProvider,
         ToolContextProvider,
@@ -201,7 +201,7 @@ class ToolDependencies
     required this.macOSWorkflow,
     required this.mdnsVmServiceDiscovery,
     required Pub pub,
-    required this.templatePathProvider,
+    required this.templateLocator,
     required this.templateRenderer,
     required this.toolContext,
     required this.webContext,
@@ -261,7 +261,7 @@ class ToolDependencies
     required this.mdnsVmServiceDiscovery,
     required this._plistParserBuilder,
     required this._pubBuilder,
-    required this.templatePathProvider,
+    required this.templateLocator,
     required this.templateRenderer,
     required this.toolContext,
     required this._visualStudioBuilder,
@@ -311,7 +311,7 @@ class ToolDependencies
       mdnsVmServiceDiscovery = other.mdnsVmServiceDiscovery,
       _plistParserBuilder = (() => other.plistParser),
       _pubBuilder = (() => other.pub),
-      templatePathProvider = other.templatePathProvider,
+      templateLocator = other.templateLocator,
       templateRenderer = other.templateRenderer,
       toolContext = other.toolContext,
       _visualStudioBuilder = (() => other.visualStudio),
@@ -541,7 +541,7 @@ class ToolDependencies
 
   /// Resolves filesystem paths for Flutter project templates and template images.
   @override
-  final TemplatePathProvider templatePathProvider;
+  final TemplateLocator templateLocator;
 
   /// Renderer for mustache project and platform templates.
   @override
@@ -652,7 +652,7 @@ class ToolDependencies
     Signals? signals,
     Stdio? stdio,
     SystemClock? systemClock,
-    TemplatePathProvider? templatePathProvider,
+    TemplateLocator? templateLocator,
     AnsiTerminal? terminal,
     UserMessages? userMessages,
     VisualStudio? visualStudio,
@@ -774,8 +774,8 @@ class ToolDependencies
           userMessages: finalUserMessages,
         );
 
-    final TemplatePathProvider finalTemplatePathProvider =
-        templatePathProvider ?? TemplatePathProvider(flutterRoot: finalFlutterRoot);
+    final TemplateLocator finalTemplateLocator =
+        templateLocator ?? TemplateLocator(flutterRoot: finalFlutterRoot);
 
     // FeatureFlags depends on FlutterVersion, which depends on Cache, which
     // depends on FlutterProjectFactory. The project factory resolves feature
@@ -816,6 +816,7 @@ class ToolDependencies
           isLocalEngineBuilder: () => finalArtifacts.localEngineInfo != null,
           logger: finalLogger,
           platform: finalPlatform,
+          processManager: finalProcessManager,
           osUtils: finalOS,
           projectFactory: finalProjectFactory,
           pub: () => toolDependencies.pub,
@@ -1080,7 +1081,7 @@ class ToolDependencies
           FlutterApplicationPackageFactory(
             androidSdkBuilder: () => toolDependencies.androidSdkLocator.androidSdk,
             plistParserBuilder: () => toolDependencies.plistParser,
-            templatePathProvider: finalTemplatePathProvider,
+            templateLocator: finalTemplateLocator,
             toolContext: finalToolContext,
           ),
       assetBundleFactory: finalAssetBundleFactory,
@@ -1198,7 +1199,7 @@ class ToolDependencies
       mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
       plistParserBuilder: () => finalPlistParser,
       pubBuilder: () => pub ?? Pub(featureFlags: finalFeatureFlags, toolContext: finalToolContext),
-      templatePathProvider: finalTemplatePathProvider,
+      templateLocator: finalTemplateLocator,
       templateRenderer: templateRenderer,
       toolContext: finalToolContext,
       visualStudioBuilder: visualStudio != null ? () => visualStudio : null,
@@ -1219,7 +1220,7 @@ class ToolDependencies
             ),
             mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
             plistParser: toolDependencies.plistParser,
-            templatePathProvider: finalTemplatePathProvider,
+            templateLocator: finalTemplateLocator,
             templateRenderer: templateRenderer,
             toolContext: finalToolContext,
             xcode: toolDependencies.xcode,
