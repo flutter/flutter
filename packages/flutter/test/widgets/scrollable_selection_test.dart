@@ -799,10 +799,11 @@ void main() {
   });
 
   group('lazy list moved between SelectionArea and SelectionContainer.disabled', () {
-    final GlobalKey listKey = GlobalKey();
+    late GlobalKey listKey;
     late ScrollController controller;
 
     setUp(() {
+      listKey = GlobalKey();
       controller = ScrollController();
     });
 
