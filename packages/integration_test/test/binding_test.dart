@@ -4,7 +4,7 @@
 
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/common.dart';
 import 'package:integration_test/integration_test.dart';
@@ -31,7 +31,7 @@ Future<void> main() async {
     });
 
     testWidgets('Run Integration app', (WidgetTester tester) async {
-      runApp(const MaterialApp(home: Text('Test')));
+      runApp(const Directionality(textDirection: TextDirection.ltr, child: Text('Test')));
       expect(tester.binding, binding);
       binding.reportData = <String, dynamic>{'answer': 42};
       await tester.pump();
@@ -40,8 +40,9 @@ Future<void> main() async {
     testWidgets('hitTesting works when using setSurfaceSize', (WidgetTester tester) async {
       var invocations = 0;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Center(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
             child: GestureDetector(
               onTap: () {
                 invocations++;
@@ -70,7 +71,12 @@ Future<void> main() async {
     });
 
     testWidgets('setSurfaceSize works', (WidgetTester tester) async {
-      await tester.pumpWidget(const MaterialApp(home: Center(child: Text('Test'))));
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(child: Text('Test')),
+        ),
+      );
 
       final Size viewCenter = tester.view.physicalSize / tester.view.devicePixelRatio / 2;
       final double viewCenterX = viewCenter.width;
