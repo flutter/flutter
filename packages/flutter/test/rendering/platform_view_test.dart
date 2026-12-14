@@ -301,7 +301,7 @@ void main() {
     });
   });
 
-  test('RenderAndroidView marks needs paint when a frame is available for its texture', () async {
+  test('RenderAndroidView marks RenderView for compositing without scheduling a frame when a texture frame is available', () async {
     final renderBox = RenderAndroidView(
       viewController: FakeAndroidViewController(0),
       hitTestBehavior: PlatformViewHitTestBehavior.opaque,
@@ -311,7 +311,9 @@ void main() {
 
     binding.handleTextureFrameAvailable(0);
 
-    expect(renderBox.debugNeedsPaint, isTrue);
+    expect(renderBox.debugNeedsPaint, isFalse);
+    expect(binding.renderView.needsCompositeFrame, isTrue);
+    expect(binding.hasScheduledFrame, isFalse);
   });
 
   test('RenderAndroidView ignores frames for other textures', () async {
@@ -325,6 +327,8 @@ void main() {
     binding.handleTextureFrameAvailable(1);
 
     expect(renderBox.debugNeedsPaint, isFalse);
+    expect(binding.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
   });
 
   test('RenderAndroidView unregisters texture frame callback on detach', () async {
@@ -335,12 +339,21 @@ void main() {
     );
     await _layoutAndPaintRenderAndroidView(renderBox);
 
-    layout(RenderCustomPaint(painter: _EmptyPainter()));
+    layout(RenderCustomPaint(painter: _EmptyPainter()), phase: EnginePhase.composite);
+    // Run through EnginePhase.composite so RenderView.compositeFrame() clears
+    // needsCompositeFrame, and use pumpCompleteFrame() so handleBeginFrame/handleDrawFrame
+    // clears binding.hasScheduledFrame.
+    binding.phase = EnginePhase.composite;
+    binding.pumpCompleteFrame();
     expect(renderBox.attached, isFalse);
+    expect(binding.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
 
     binding.handleTextureFrameAvailable(0);
 
     expect(renderBox.debugNeedsPaint, isFalse);
+    expect(binding.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
   });
 
   test('RenderAndroidView ignores texture frames when view composition is required', () async {
@@ -354,6 +367,8 @@ void main() {
     binding.handleTextureFrameAvailable(0);
 
     expect(renderBox.debugNeedsPaint, isFalse);
+    expect(binding.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
   });
 
   test('markNeedsPaint does not get called on a disposed RO', () async {
@@ -817,10 +832,18 @@ ui.PointerData _pointerData(
 }
 
 Future<void> _layoutAndPaintRenderAndroidView(RenderAndroidView renderBox) async {
-  layout(renderBox, phase: EnginePhase.paint);
+  layout(renderBox, phase: EnginePhase.composite);
   await null;
-  pumpFrame(phase: EnginePhase.paint);
+  final TestRenderingFlutterBinding binding = TestRenderingFlutterBinding.instance;
+  // Explicitly set phase to EnginePhase.composite so drawFrame() runs
+  // RenderView.compositeFrame() and clears needsCompositeFrame.
+  // Use pumpCompleteFrame() so handleBeginFrame/handleDrawFrame are called and
+  // clear hasScheduledFrame.
+  binding.phase = EnginePhase.composite;
+  binding.pumpCompleteFrame();
   expect(renderBox.debugNeedsPaint, isFalse);
+  expect(binding.renderView.needsCompositeFrame, isFalse);
+  expect(binding.hasScheduledFrame, isFalse);
 }
 
 class _EmptyPainter extends CustomPainter {

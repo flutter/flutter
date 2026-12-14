@@ -1449,10 +1449,10 @@ void Shell::OnPlatformViewMarkTextureFrameAvailable(int64_t texture_id) {
       });
 
   // Notify the framework that a texture has new content available.
-  // This marks the texture render object as needing paint, ensuring the view
-  // containing the texture is recomposited even if no other render objects
-  // are dirty. Also schedule a new frame without having to rebuild the layer
-  // tree.
+  // This marks the view containing the texture as needing a composite frame
+  // (without scheduling a full Dart frame), ensuring it is recomposited if a
+  // Dart frame runs even when no render objects in that view are dirty. Also
+  // schedule a new frame without having to rebuild the layer tree.
   fml::TaskRunner::RunNowOrPostTask(
       task_runners_.GetUITaskRunner(),
       [engine = engine_->GetWeakPtr(), texture_id]() {

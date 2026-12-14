@@ -54,14 +54,18 @@ void main() {
     binding.removeRenderView(renderView);
   }
 
-  test('TextureBox becomes dirty when its textureId fires', () {
+  test('TextureBox marks its RenderView for compositing without scheduling a frame', () {
     final _TextureScene scene = buildScene(textureId: 42);
     addTearDown(() => tearDownScene(scene.renderView));
 
     expect(scene.owner.needsPaint, isFalse);
+    expect(scene.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
 
     binding.handleTextureFrameAvailable(42);
-    expect(scene.owner.needsPaint, isTrue);
+    expect(scene.owner.needsPaint, isFalse);
+    expect(scene.renderView.needsCompositeFrame, isTrue);
+    expect(binding.hasScheduledFrame, isFalse);
   });
 
   test('TextureBox ignores frames for other textures', () {
@@ -69,9 +73,13 @@ void main() {
     addTearDown(() => tearDownScene(scene.renderView));
 
     expect(scene.owner.needsPaint, isFalse);
+    expect(scene.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
 
     binding.handleTextureFrameAvailable(99);
     expect(scene.owner.needsPaint, isFalse);
+    expect(scene.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
   });
 
   test('Changing textureId re-targets the handler', () {
@@ -83,26 +91,35 @@ void main() {
     binding.handleBeginFrame(Duration.zero);
     binding.handleDrawFrame();
     expect(scene.owner.needsPaint, isFalse);
+    expect(scene.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
 
     binding.handleTextureFrameAvailable(1);
-    expect(scene.owner.needsPaint, isFalse);
+    expect(scene.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
 
     binding.handleTextureFrameAvailable(2);
-    expect(scene.owner.needsPaint, isTrue);
+    expect(scene.owner.needsPaint, isFalse);
+    expect(scene.renderView.needsCompositeFrame, isTrue);
+    expect(binding.hasScheduledFrame, isFalse);
   });
 
-  test('Multiple TextureBoxes sharing an id are all dirtied', () {
+  test('Multiple TextureBoxes sharing an id mark all RenderViews for compositing', () {
     final _TextureScene scene1 = buildScene(textureId: 99);
     addTearDown(() => tearDownScene(scene1.renderView));
     final _TextureScene scene2 = buildScene(textureId: 99);
     addTearDown(() => tearDownScene(scene2.renderView));
 
-    expect(scene1.owner.needsPaint, isFalse);
-    expect(scene2.owner.needsPaint, isFalse);
+    expect(scene1.renderView.needsCompositeFrame, isFalse);
+    expect(scene2.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
 
     binding.handleTextureFrameAvailable(99);
-    expect(scene1.owner.needsPaint, isTrue);
-    expect(scene2.owner.needsPaint, isTrue);
+    expect(scene1.owner.needsPaint, isFalse);
+    expect(scene2.owner.needsPaint, isFalse);
+    expect(scene1.renderView.needsCompositeFrame, isTrue);
+    expect(scene2.renderView.needsCompositeFrame, isTrue);
+    expect(binding.hasScheduledFrame, isFalse);
   });
 
   test('handleTextureFrameAvailable triggers a rendered scene end-to-end', () {
@@ -114,13 +131,44 @@ void main() {
     binding.handleBeginFrame(Duration.zero);
     binding.handleDrawFrame();
     expect(scene.flutterView.renderedScenes, hasLength(1));
+    expect(binding.hasScheduledFrame, isFalse);
 
     binding.handleTextureFrameAvailable(100);
-    expect(scene.owner.needsPaint, isTrue);
+    expect(scene.owner.needsPaint, isFalse);
+    expect(scene.renderView.needsCompositeFrame, isTrue);
+    expect(binding.hasScheduledFrame, isFalse);
 
     binding.handleBeginFrame(Duration.zero);
     binding.handleDrawFrame();
     expect(scene.flutterView.renderedScenes, hasLength(2));
+    expect(scene.renderView.needsCompositeFrame, isFalse);
+  });
+
+  test('TextureBox falls back to markNeedsPaint when rootNode is not a RenderView', () {
+    var visualUpdateRequested = false;
+    final owner = PipelineOwner(
+      onNeedVisualUpdate: () {
+        visualUpdateRequested = true;
+      },
+    );
+    final textureBox = TextureBox(textureId: 55);
+    final rootLayer = OffsetLayer()..attach(owner);
+    owner.rootNode = textureBox;
+    textureBox.layout(const BoxConstraints.tightFor(width: 100, height: 100));
+    textureBox.scheduleInitialPaint(rootLayer);
+    owner.flushCompositingBits();
+    owner.flushPaint();
+    visualUpdateRequested = false;
+    addTearDown(() {
+      owner.rootNode = null;
+      textureBox.dispose();
+    });
+
+    expect(owner.needsPaint, isFalse);
+
+    binding.handleTextureFrameAvailable(55);
+    expect(owner.needsPaint, isTrue);
+    expect(visualUpdateRequested, isTrue);
   });
 
   test('addTextureFrameAvailableCallback / removeTextureFrameAvailableCallback', () {

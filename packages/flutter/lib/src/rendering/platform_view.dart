@@ -18,6 +18,7 @@ import 'binding.dart';
 import 'box.dart';
 import 'layer.dart';
 import 'object.dart';
+import 'view.dart';
 
 /// How an embedded platform view behave during hit tests.
 enum PlatformViewHitTestBehavior {
@@ -270,7 +271,11 @@ class RenderAndroidView extends PlatformViewRenderBox {
       return;
     }
     if (textureId == _viewController.textureId) {
-      markNeedsPaint();
+      if (owner?.rootNode case final RenderView renderView) {
+        renderView.markNeedsCompositeFrame();
+      } else {
+        markNeedsPaint();
+      }
     }
   }
 

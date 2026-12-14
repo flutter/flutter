@@ -8,6 +8,7 @@ import 'binding.dart';
 import 'box.dart';
 import 'layer.dart';
 import 'object.dart';
+import 'view.dart';
 
 /// A rectangle upon which a backend texture is mapped.
 ///
@@ -69,7 +70,11 @@ class TextureBox extends RenderBox {
 
   void _handleTextureFrameAvailable(int textureId) {
     if (!_freeze && textureId == _textureId) {
-      markNeedsPaint();
+      if (owner?.rootNode case final RenderView renderView) {
+        renderView.markNeedsCompositeFrame();
+      } else {
+        markNeedsPaint();
+      }
     }
   }
 

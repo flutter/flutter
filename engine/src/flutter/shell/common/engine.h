@@ -668,9 +668,9 @@ class Engine final : public RuntimeDelegate {
   ///
   ///             This is called when the platform marks a texture as having new
   ///             content via `MarkTextureFrameAvailable`. The framework uses
-  ///             this to mark the corresponding texture render object as
-  ///             needing paint, ensuring the view containing the texture is
-  ///             recomposited even if no other render objects are dirty.
+  ///             this to mark the view containing the texture as needing a
+  ///             composite frame, ensuring it is recomposited if a Dart frame
+  ///             runs even when no render objects in that view are dirty.
   ///
   /// @param[in]  texture_id  The ID of the texture that has a new frame.
   ///

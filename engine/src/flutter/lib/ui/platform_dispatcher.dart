@@ -671,8 +671,8 @@ class PlatformDispatcher {
   /// raise this notification is platform-specific and part of the embedder
   /// API. The callback receives the ID of the texture that has a new frame.
   ///
-  /// The framework uses this to mark texture render objects as needing paint
-  /// when their backing texture has new content.
+  /// The framework uses this to mark views containing the texture as needing to
+  /// be composited on the next Dart frame without scheduling a frame itself.
   ///
   /// See also:
   ///

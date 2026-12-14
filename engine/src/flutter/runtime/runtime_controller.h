@@ -381,7 +381,7 @@ class RuntimeController : public PlatformConfigurationClient,
   ///
   ///             This is called by the shell when the platform marks a texture
   ///             as having new content. The framework uses this to mark the
-  ///             corresponding texture render object as needing paint.
+  ///             view containing the texture as needing a composite frame.
   ///
   /// @param[in]  texture_id  The ID of the texture that has a new frame.
   ///
