@@ -530,12 +530,22 @@ class ManifestAssetBundle implements AssetBundle {
     }
     final List<HookAsset> dataAssets = flutterHookResult?.dataAssets ?? const <HookAsset>[];
     if (dataAssets.isNotEmpty) {
-      // The source file can differ even when both assets have the same bundle path.
-      final pubspecAssetPaths = <String>{
-        for (final asset in assetVariants.keys) asset.entryUri.path,
-        for (final variants in assetVariants.values)
-          for (final variant in variants) variant.entryUri.path,
-      };
+      // _Asset.== also compares baseDir and relativeUri, so assetVariants.containsKey
+      // would miss different source files with the same bundle path (entryUri.path).
+      final pubspecAssetPaths = <String>{};
+      for (final variantMap in <Map<_Asset, List<_Asset>>>[
+        assetVariants,
+        ...deferredComponentsAssetVariants.values,
+      ]) {
+        for (final MapEntry(key: asset, value: variants) in variantMap.entries) {
+          pubspecAssetPaths.add(asset.entryUri.path);
+          for (final variant in variants) {
+            pubspecAssetPaths.add(variant.entryUri.path);
+          }
+        }
+      }
+
+      // Distinct hook asset names like 'a.txt' and './a.txt' can normalize to the same path.
       final hookAssetPaths = <String>{};
       for (final dataAsset in dataAssets) {
         final Package package = packageConfig[dataAsset.package]!;
@@ -543,7 +553,9 @@ class ManifestAssetBundle implements AssetBundle {
         final asset = _Asset(
           baseDir: _fileSystem.path.dirname(filePath),
           relativeUri: Uri(path: _fileSystem.path.basename(filePath)),
-          entryUri: Uri.parse('packages/${dataAsset.package}/${dataAsset.name}'),
+          entryUri: Uri(
+            pathSegments: <String>['packages', dataAsset.package, ...dataAsset.name.split('/')],
+          ),
           package: package,
         );
         final String bundlePath = asset.entryUri.path;

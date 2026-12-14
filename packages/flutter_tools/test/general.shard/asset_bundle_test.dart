@@ -1239,25 +1239,86 @@ flutter:
     final platform = FakePlatform(
       operatingSystem: style == FileSystemStyle.windows ? 'windows' : 'linux',
     );
-    for (final assetName in <String>['assets/image.png', 'assets/2x/image.png']) {
-      test(
-        'rejects a hook asset that targets $assetName on ${platform.operatingSystem}',
-        () async {
-          final fs = MemoryFileSystem.test(style: style);
-          final logger = BufferLogger.test();
-          writePackageConfigFiles(
-            directory: fs.currentDirectory,
-            mainLibName: 'my_app',
-            packages: <String, String>{'foo': 'foo'},
-          );
-          fs.file('pubspec.yaml').writeAsStringSync('''
+    group('Hook assets on ${platform.operatingSystem}', () {
+      late FileSystem fs;
+      late BufferLogger logger;
+      late File packageConfig;
+      late File packagePubspec;
+      late ManifestAssetBundle bundle;
+
+      setUp(() {
+        fs = MemoryFileSystem.test(style: style);
+        logger = BufferLogger.test();
+        packageConfig = writePackageConfigFiles(
+          directory: fs.currentDirectory,
+          mainLibName: 'my_app',
+          packages: <String, String>{'foo': 'foo'},
+        );
+        fs.file('pubspec.yaml').writeAsStringSync('''
 name: my_app
 dependencies:
   foo: any
 ''');
-          fs.file(fs.path.join('foo', 'pubspec.yaml'))
-            ..createSync(recursive: true)
-            ..writeAsStringSync('''
+        packagePubspec = fs.file(fs.path.join('foo', 'pubspec.yaml'))
+          ..createSync(recursive: true)
+          ..writeAsStringSync('name: foo');
+        bundle = ManifestAssetBundle(
+          logger: logger,
+          fileSystem: fs,
+          platform: platform,
+          flutterRoot: Cache.defaultFlutterRoot(
+            platform: platform,
+            fileSystem: fs,
+            userMessages: UserMessages(),
+          ),
+          splitDeferredAssets: true,
+        );
+      });
+
+      Future<int> buildWithHookAssets(
+        List<String> names, {
+        bool deferredComponentsEnabled = false,
+      }) {
+        final dataAssets = <HookAsset>[];
+        for (final (index, name) in names.indexed) {
+          final File file = fs.file(fs.path.join('.dart_tool', 'generated$index'))..createSync();
+          dataAssets.add(HookAsset(file: file.uri, name: name, package: 'foo'));
+        }
+        final DateTime timestamp = packageConfig.lastModifiedSync();
+        return bundle.build(
+          packageConfigPath: packageConfig.path,
+          targetPlatform: TargetPlatform.tester,
+          deferredComponentsEnabled: deferredComponentsEnabled,
+          flutterHookResult: FlutterHookResult(
+            buildStart: timestamp,
+            buildEnd: timestamp,
+            dataAssets: dataAssets,
+            dependencies: const <Uri>[],
+          ),
+        );
+      }
+
+      test('uses forward slashes in bundle entries and the asset manifest', () async {
+        expect(await buildWithHookAssets(<String>['data/file.txt']), 0);
+
+        const path = 'packages/foo/data/file.txt';
+        expect(bundle.entries.keys, contains(path));
+        final List<int> bytes = await bundle.entries['AssetManifest.bin']!.contentsAsBytes();
+        expect(
+          const StandardMessageCodec().decodeMessage(
+            ByteData.sublistView(Uint8List.fromList(bytes)),
+          ),
+          <Object?, Object?>{
+            path: <Object?>[
+              <Object?, Object?>{'asset': path},
+            ],
+          },
+        );
+      });
+
+      for (final assetName in <String>['assets/image.png', 'assets/2x/image.png']) {
+        test('rejects a collision with the package asset $assetName', () async {
+          packagePubspec.writeAsStringSync('''
 name: foo
 flutter:
   assets:
@@ -1265,78 +1326,69 @@ flutter:
 ''');
           fs.file(fs.path.join('foo', 'assets', 'image.png')).createSync(recursive: true);
           fs.file(fs.path.join('foo', 'assets', '2x', 'image.png')).createSync(recursive: true);
-          final File generatedAsset = fs.file(fs.path.join('.dart_tool', 'generated.png'))
-            ..createSync();
-          final DateTime timestamp = generatedAsset.lastModifiedSync();
-          final bundle = ManifestAssetBundle(
-            logger: logger,
-            fileSystem: fs,
-            platform: platform,
-            flutterRoot: getFlutterRoot(),
+
+          expect(await buildWithHookAssets(<String>[assetName]), 1);
+          expect(
+            logger.errorText,
+            contains('Conflicting assets: The asset "asset: packages/foo/$assetName"'),
           );
+        });
+
+        test('rejects a collision with the split deferred asset $assetName', () async {
+          fs.file('pubspec.yaml').writeAsStringSync('''
+name: my_app
+dependencies:
+  foo: any
+flutter:
+  deferred-components:
+    - name: component1
+      assets:
+        - packages/foo/assets/image.png
+''');
+          fs.file(fs.path.join('foo', 'lib', 'assets', 'image.png')).createSync(recursive: true);
+          fs
+              .file(fs.path.join('foo', 'lib', 'assets', '2x', 'image.png'))
+              .createSync(recursive: true);
 
           expect(
-            await bundle.build(
-              packageConfigPath: fs.path.join('.dart_tool', 'package_config.json'),
-              targetPlatform: TargetPlatform.tester,
-              flutterHookResult: FlutterHookResult(
-                buildStart: timestamp,
-                buildEnd: timestamp,
-                dataAssets: <HookAsset>[
-                  HookAsset(file: generatedAsset.uri, name: assetName, package: 'foo'),
-                ],
-                dependencies: const <Uri>[],
-              ),
-            ),
+            await buildWithHookAssets(<String>[assetName], deferredComponentsEnabled: true),
             1,
           );
           expect(
             logger.errorText,
             contains('Conflicting assets: The asset "asset: packages/foo/$assetName"'),
           );
-        },
-      );
-    }
+        });
+      }
 
-    test(
-      'rejects two hook files with the same bundle path on ${platform.operatingSystem}',
-      () async {
-        final fs = MemoryFileSystem.test(style: style);
-        final logger = BufferLogger.test();
-        writePackageConfigFiles(directory: fs.currentDirectory, mainLibName: 'my_app');
-        fs.file('pubspec.yaml').writeAsStringSync('name: my_app');
-        final File first = fs.file('first.txt')..createSync();
-        final File second = fs.file('second.txt')..createSync();
-        final bundle = ManifestAssetBundle(
-          logger: logger,
-          fileSystem: fs,
-          platform: platform,
-          flutterRoot: getFlutterRoot(),
-        );
+      for (final fileName in <String>['a#b.txt', 'a%41.txt', if (!platform.isWindows) 'a?b.txt']) {
+        test('rejects a collision with $fileName from a wildcard directory', () async {
+          packagePubspec.writeAsStringSync('''
+name: foo
+flutter:
+  assets:
+    - assets/
+''');
+          fs.file(fs.path.join('foo', 'assets', fileName)).createSync(recursive: true);
 
-        final int result = await bundle.build(
-          packageConfigPath: fs.path.join('.dart_tool', 'package_config.json'),
-          targetPlatform: TargetPlatform.tester,
-          flutterHookResult: FlutterHookResult(
-            buildStart: first.lastModifiedSync(),
-            buildEnd: second.lastModifiedSync(),
-            dataAssets: <HookAsset>[
-              HookAsset(file: first.uri, name: 'shared.txt', package: 'my_app'),
-              HookAsset(file: second.uri, name: 'shared.txt', package: 'my_app'),
-            ],
-            dependencies: const <Uri>[],
-          ),
-        );
+          expect(await buildWithHookAssets(<String>['assets/$fileName']), 1);
+          expect(
+            logger.errorText,
+            contains(
+              'Conflicting assets: The asset "asset: packages/foo/assets/${Uri.encodeComponent(fileName)}"',
+            ),
+          );
+        });
+      }
 
-        expect(result, 1);
+      test('rejects distinct hook asset IDs that normalize to the same bundle path', () async {
+        expect(await buildWithHookAssets(<String>['shared.txt', './shared.txt']), 1);
         expect(
           logger.errorText,
-          contains(
-            'Multiple hook assets target the same bundle path: "packages/my_app/shared.txt"',
-          ),
+          contains('Multiple hook assets target the same bundle path: "packages/foo/shared.txt"'),
         );
-      },
-    );
+      });
+    });
   }
 
   test('reports package that causes asset bundle error when it is '
