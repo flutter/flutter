@@ -50,13 +50,13 @@ import 'run.dart';
 /// the application is stopped and the command exits. If all these steps are
 /// successful the exit code will be `0`. Otherwise, you will see a non-zero
 /// exit code.
-class DriveCommand extends RunCommandBase {
+class DriveCommand extends RunCommandBase<FlutterCommandContext> {
   DriveCommand({
     required super.assetBundleFactory,
     required super.buildSystem,
     required super.buildTargets,
     required this._devtoolsLauncher,
-    required super.toolContext,
+    required super.context,
     super.applicationPackages,
     this._flutterHookRunner,
     @visibleForTesting this._flutterDriverFactory,
@@ -260,7 +260,10 @@ class DriveCommand extends RunCommandBase {
   String? get applicationBinaryPath => getValue(CommonOptions.useApplicationBinary);
 
   Future<Device?> get targetedDevice async {
-    return findTargetDevice(includeDevicesUnsupportedByProject: applicationBinaryPath == null);
+    return findTargetDevice(
+      includeDevicesUnsupportedByProject:
+          applicationBinaryPath != null || getValue(_useExistingApp) != null,
+    );
   }
 
   // Wireless iOS devices need `publish-port` to be enabled because it requires mDNS.
