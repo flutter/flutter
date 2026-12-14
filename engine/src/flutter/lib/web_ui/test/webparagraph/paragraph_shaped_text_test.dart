@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
 import 'package:test/bootstrap/browser.dart';
@@ -537,4 +538,88 @@ Future<void> testMain() async {
         ? 'Requires a browser supporting both ShapedText and legacy TextCluster APIs'
         : null,
   );
+
+  // Verifies _NativeShapedText uses ShapedText font metrics directly when exposed and falls back
+  // to measureText('') when either metric is missing.
+  test('ShapedText reads fontBoundingBox metrics directly and falls back when missing', () {
+    final bool originalShapedText = browserSupportsShapedText;
+    final DomHTMLCanvasElement canvas = createDomCanvasElement(width: 100, height: 100);
+    final DomCanvasRenderingContext2D context = canvas.context2D;
+    context.font = '24px Roboto';
+
+    final DomTextMetrics expectedMetrics = context.measureText('');
+    final JSFunction realMeasureText = context.getProperty<JSFunction>('measureText'.toJS);
+    final JSFunction? realShapeText = originalShapedText
+        ? context.getProperty<JSFunction>('shapeText'.toJS)
+        : null;
+
+    final measuredTexts = <String>[];
+    double? stubAscent;
+    double? stubDescent;
+
+    // Omitting value defines an own undefined property, matching pre-CL-8845845 Blink and
+    // shadowing any prototype getter on newer Chromium builds.
+    DomPropertyDataDescriptor metricDescriptor(double? value) => value != null
+        ? DomPropertyDataDescriptor(value: value, configurable: true)
+        : const <String, Object?>{'configurable': true}.jsify()! as DomPropertyDataDescriptor;
+
+    context.setProperty(
+      'measureText'.toJS,
+      ((JSString text) {
+        measuredTexts.add(text.toDart);
+        return realMeasureText.callAsFunction(context, text);
+      }).toJS,
+    );
+    context.setProperty(
+      'shapeText'.toJS,
+      ((JSString text) {
+        final shaped = realShapeText != null
+            ? realShapeText.callAsFunction(context, text)! as JSObject
+            : <String, Object?>{'width': 42.0}.jsify()! as JSObject;
+        objectConstructor.defineProperty(
+          shaped,
+          'fontBoundingBoxAscent',
+          metricDescriptor(stubAscent),
+        );
+        objectConstructor.defineProperty(
+          shaped,
+          'fontBoundingBoxDescent',
+          metricDescriptor(stubDescent),
+        );
+        return shaped;
+      }).toJS,
+    );
+
+    try {
+      browserSupportsShapedText = true;
+
+      // Both metrics present: use ShapedText directly without calling measureText('').
+      stubAscent = 12.5;
+      stubDescent = 4.25;
+      measuredTexts.clear();
+      final direct = ShapedText.shape(context, 'Hello');
+      expect(measuredTexts, isEmpty);
+      expect(direct.fontBoundingBoxAscent, 12.5);
+      expect(direct.fontBoundingBoxDescent, 4.25);
+      expect(direct.width, greaterThan(0));
+
+      // Missing metrics (both null or only one present): fall back to measureText('').
+      for (final (double? ascent, double? descent) in const <(double?, double?)>[
+        (null, null),
+        (12.5, null),
+        (null, 4.25),
+      ]) {
+        stubAscent = ascent;
+        stubDescent = descent;
+        measuredTexts.clear();
+        final fallback = ShapedText.shape(context, 'Hello');
+        expect(measuredTexts, const <String>['']);
+        expect(fallback.fontBoundingBoxAscent, expectedMetrics.fontBoundingBoxAscent);
+        expect(fallback.fontBoundingBoxDescent, expectedMetrics.fontBoundingBoxDescent);
+        expect(fallback.width, greaterThan(0));
+      }
+    } finally {
+      browserSupportsShapedText = originalShapedText;
+    }
+  });
 }

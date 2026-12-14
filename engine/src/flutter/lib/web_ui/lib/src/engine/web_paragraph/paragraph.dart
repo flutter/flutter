@@ -775,7 +775,12 @@ abstract class ShapedText {
 class _NativeShapedText implements ShapedText {
   factory _NativeShapedText(DomCanvasRenderingContext2D context, String text) {
     final DomShapedText shapedText = context.shapeText(text);
-    // TODO(jlavrova): Read font bounding box from ShapedText once Chromium CL 8845845 lands.
+    final double? ascent = shapedText.fontBoundingBoxAscent;
+    final double? descent = shapedText.fontBoundingBoxDescent;
+    if (ascent != null && descent != null) {
+      return _NativeShapedText._(shapedText, ascent, descent);
+    }
+    // TODO(jlavrova): Remove this fallback once Chromium CL 8845845 ships.
     // Blink computes fontBoundingBoxAscent/Descent from the primary font and baseline only, so
     // measuring an empty string avoids shaping the span text a second time.
     final DomTextMetrics fontMetrics = context.measureText('');

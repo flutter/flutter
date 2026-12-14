@@ -1740,6 +1740,10 @@ extension type DomTextMetrics._(JSObject _) implements JSObject {
 extension type DomShapedText._(JSObject _) implements JSObject {
   external double get width;
 
+  // Only available after Chromium CL 8845845.
+  external double? get fontBoundingBoxAscent;
+  external double? get fontBoundingBoxDescent;
+
   @JS('glyphClusters')
   external JSArray<DomGlyphRun> _glyphClusters();
   List<DomGlyphRun> glyphClusters() => _glyphClusters().toDart;
