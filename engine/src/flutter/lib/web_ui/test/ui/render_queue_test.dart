@@ -8,6 +8,7 @@ import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
+import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
 import '../common/test_initialization.dart';
 
@@ -1157,6 +1158,192 @@ void testMain() {
       await Future<void>.delayed(Duration.zero);
       expect(newContent.parentNode, host);
       expect(contentManager.knowsViewId(viewId), isTrue);
+    });
+  });
+
+  group('debugWaitForPendingRenders', () {
+    Future<void> renderFrame(EngineFlutterView view) {
+      final ui.Scene scene = ui.SceneBuilder().build();
+      addTearDown(scene.dispose);
+      return renderer.renderScene(scene, view, size: view.physicalSize);
+    }
+
+    test('completes immediately when no renders are in flight', () async {
+      await expectLater(ui_web.debugWaitForPendingRenders(), completes);
+    });
+
+    test('waits for in-flight renders and ignores later ones', () async {
+      final EngineFlutterView view = EnginePlatformDispatcher.instance.implicitView!;
+      final HoldingRasterizer rasterizer = createAndInstallHoldingRasterizer(view);
+
+      final (scene: _, done: Future<void> firstRender, release: void Function() releaseFirst) =
+          await renderHeldFrame(rasterizer, view);
+
+      var settled = false;
+      final Future<void> waitFirst = ui_web.debugWaitForPendingRenders().then((_) {
+        settled = true;
+      });
+
+      // A render started after debugWaitForPendingRenders() must not block it.
+      final Future<void> secondRender = renderFrame(view);
+      final holdSecond = Completer<void>();
+
+      await Future<void>.delayed(Duration.zero);
+      expect(settled, isFalse);
+
+      releaseFirst();
+      rasterizer.rasterizeCompleter = holdSecond;
+      await firstRender;
+      await waitFirst;
+      expect(settled, isTrue);
+
+      // A new debugWaitForPendingRenders() call waits for the still-pending second render.
+      var secondSettled = false;
+      final Future<void> waitSecond = ui_web.debugWaitForPendingRenders().then((_) {
+        secondSettled = true;
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(secondSettled, isFalse);
+
+      holdSecond.complete();
+      await secondRender;
+      await waitSecond;
+      expect(secondSettled, isTrue);
+    });
+
+    test('settles normally when a render fails', () async {
+      final EngineFlutterView view = EnginePlatformDispatcher.instance.implicitView!;
+      final HoldingRasterizer rasterizer = createAndInstallHoldingRasterizer(view);
+      final started = Completer<void>();
+      final hold = Completer<void>();
+      rasterizer.rasterizeStarted = started;
+      rasterizer.rasterizeCompleter = hold;
+
+      final Future<void> renderFuture = renderFrame(view);
+      await started.future;
+
+      final Future<void> waitFuture = ui_web.debugWaitForPendingRenders();
+      rasterizer.rasterizeStarted = null;
+      rasterizer.rasterizeCompleter = null;
+      hold.completeError(StateError('render failed'));
+
+      await expectLater(renderFuture, throwsStateError);
+      await expectLater(waitFuture, completes);
+    });
+
+    test('follows dropped renderQueue.next replacement without starving on later renders', () async {
+      final EngineFlutterView view = EnginePlatformDispatcher.instance.implicitView!;
+      final HoldingRasterizer rasterizer = createAndInstallHoldingRasterizer(view);
+
+      // First render is in flight (renderQueue.current); second is queued (renderQueue.next).
+      final (scene: _, done: Future<void> firstRender, release: void Function() releaseFirst) =
+          await renderHeldFrame(rasterizer, view);
+      final Future<void> secondRender = renderFrame(view);
+
+      var waitSettled = false;
+      final Future<void> waitFuture = ui_web.debugWaitForPendingRenders().then((_) {
+        waitSettled = true;
+      });
+
+      // Third and fourth renders drop the queued render while the first is still rasterizing.
+      final Future<void> thirdRender = renderFrame(view);
+      await expectLater(secondRender, completes);
+      final Future<void> fourthRender = renderFrame(view);
+      await expectLater(thirdRender, completes);
+      expect(waitSettled, isFalse);
+
+      // Once the first render finishes, the replacement (fourth) moves to current and is awaited.
+      final fourthStarted = Completer<void>();
+      final holdFourth = Completer<void>();
+      releaseFirst();
+      rasterizer.rasterizeStarted = fourthStarted;
+      rasterizer.rasterizeCompleter = holdFourth;
+      await firstRender;
+      await fourthStarted.future;
+      expect(waitSettled, isFalse);
+
+      // A fifth render queued behind the replacement does not drop it and must not starve the wait.
+      final holdFifth = Completer<void>();
+      final Future<void> fifthRender = renderFrame(view);
+
+      rasterizer.rasterizeStarted = null;
+      rasterizer.rasterizeCompleter = holdFifth;
+      holdFourth.complete();
+      await fourthRender;
+      await waitFuture;
+      expect(waitSettled, isTrue);
+
+      holdFifth.complete();
+      await fifthRender;
+    });
+
+    test('settles normally when a dropped render replacement fails', () async {
+      final EngineFlutterView view = EnginePlatformDispatcher.instance.implicitView!;
+      final HoldingRasterizer rasterizer = createAndInstallHoldingRasterizer(view);
+
+      final (scene: _, done: Future<void> firstRender, release: void Function() releaseFirst) =
+          await renderHeldFrame(rasterizer, view);
+      final Future<void> secondRender = renderFrame(view);
+      final Future<void> waitFuture = ui_web.debugWaitForPendingRenders();
+
+      final Future<void> thirdRender = renderFrame(view);
+      await expectLater(secondRender, completes);
+
+      final thirdStarted = Completer<void>();
+      final holdThird = Completer<void>();
+      releaseFirst();
+      rasterizer.rasterizeStarted = thirdStarted;
+      rasterizer.rasterizeCompleter = holdThird;
+      await firstRender;
+      await thirdStarted.future;
+
+      rasterizer.rasterizeStarted = null;
+      rasterizer.rasterizeCompleter = null;
+      holdThird.completeError(StateError('replacement failed'));
+      await expectLater(thirdRender, throwsStateError);
+      await expectLater(waitFuture, completes);
+    });
+
+    test('settles when a view with a queued render is disposed', () async {
+      final view = EngineFlutterView(EnginePlatformDispatcher.instance, createDomHTMLDivElement());
+      EnginePlatformDispatcher.instance.viewManager.registerView(view);
+      addTearDown(
+        () => EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view.viewId),
+      );
+      view.debugPhysicalSizeOverride = const ui.Size(100, 100);
+      view.debugForceResize();
+
+      renderer.rasterizers[view.viewId]?.dispose();
+      final rasterizer = HoldingRasterizer(
+        view,
+        DisplayCanvasFactory<DisplayCanvas>(createCanvas: () => FakeDisplayCanvas()),
+      );
+      renderer.rasterizers[view.viewId] = rasterizer;
+
+      final (scene: _, done: Future<void> firstRender, release: void Function() releaseFirst) =
+          await renderHeldFrame(rasterizer, view);
+      var released = false;
+      addTearDown(() {
+        if (!released) {
+          releaseFirst();
+        }
+      });
+
+      final Future<void> queuedRender = renderFrame(view);
+      var waitSettled = false;
+      final Future<void> waitFuture = ui_web.debugWaitForPendingRenders().then((_) {
+        waitSettled = true;
+      });
+
+      EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view.viewId);
+      await expectLater(queuedRender, completes);
+      expect(waitSettled, isFalse);
+
+      released = true;
+      releaseFirst();
+      await firstRender;
+      await expectLater(waitFuture, completes);
+      expect(waitSettled, isTrue);
     });
   });
 }
