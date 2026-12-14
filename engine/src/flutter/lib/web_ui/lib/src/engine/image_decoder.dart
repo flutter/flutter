@@ -265,6 +265,10 @@ ImageType tryDetectImageType(Uint8List data, String debugSource) {
   return imageType;
 }
 
+void _cancelQuietly(Future<void> cancelFuture) {
+  unawaited(cancelFuture.catchError((Object _) {}));
+}
+
 /// Duplicates the network response stream to enable parallel progress tracking
 /// and native image decoding.
 ///
@@ -303,7 +307,7 @@ Future<DomReadableStream> handleProgressAndGetStream(
 
   final DomStreamReader reader = progressStream.getReader();
   onDisposeCallbacks?.add(() {
-    unawaited(reader.cancel().catchError((Object _) {}));
+    _cancelQuietly(reader.cancel());
   });
 
   unawaited(() async {
@@ -566,8 +570,8 @@ Future<({String? mimeType, DomReadableStream stream})> sniffImageStream(
     // Cancel both tee branches without awaiting: `stream` may itself be a tee
     // branch (e.g. from `handleProgressAndGetStream`), whose cancel promise
     // cannot settle until the caller cancels its sibling branch.
-    unawaited(reader.cancel().catchError((Object _) {}));
-    unawaited(dataStream.cancel().catchError((Object _) {}));
+    _cancelQuietly(reader.cancel());
+    _cancelQuietly(dataStream.cancel());
     rethrow;
   }
 
@@ -577,7 +581,7 @@ Future<({String? mimeType, DomReadableStream stream})> sniffImageStream(
   // returned cancelPromise does not settle until branch2 (dataStream) is also
   // cancelled or closed. Awaiting it here would deadlock because the caller
   // has not started consuming dataStream yet.
-  unawaited(reader.cancel().catchError((Object _) {}));
+  _cancelQuietly(reader.cancel());
 
   return (mimeType: mimeType, stream: dataStream);
 }
@@ -659,7 +663,7 @@ Future<ui.Codec> engineInstantiateImageCodecFromUrl(
       await decoder.initialize();
     } catch (e) {
       decoder.dispose();
-      unawaited(sniffed.stream.cancel().catchError((Object _) {}));
+      _cancelQuietly(sniffed.stream.cancel());
       rethrow;
     }
     return EngineCodec.browser(decoder);
