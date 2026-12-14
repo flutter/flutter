@@ -19,14 +19,11 @@ final class ExtensionTemplateType {
   /// A standard Flutter application (`flutter create -t app`).
   static const app = ExtensionTemplateType._('app');
 
-  /// A Flutter FFI plugin (`flutter create -t plugin_ffi`).
-  static const ffiPlugin = ExtensionTemplateType._('ffiPlugin');
-
   /// A Flutter platform channel plugin (`flutter create -t plugin`).
   static const plugin = ExtensionTemplateType._('plugin');
 
   /// Standard project template archetypes supported by `flutter create`.
-  static const values = <ExtensionTemplateType>[.app, .ffiPlugin, .plugin];
+  static const values = <ExtensionTemplateType>[.app, .plugin];
 
   /// Wire identifier for this template archetype.
   final String name;

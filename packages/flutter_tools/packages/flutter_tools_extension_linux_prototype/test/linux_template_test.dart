@@ -18,7 +18,6 @@ void main() {
           equals(const <String>{LinuxTemplateService.customLinuxPlatformName}),
         );
         expect(service.supportedPlatforms(.plugin), isEmpty);
-        expect(service.supportedPlatforms(.ffiPlugin), isEmpty);
 
         final ExtensionPlatformTemplate? appTemplate = await service.resolvePlatformTemplate(
           platform: LinuxTemplateService.customLinuxPlatformName,

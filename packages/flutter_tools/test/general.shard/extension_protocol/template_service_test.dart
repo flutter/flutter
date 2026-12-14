@@ -277,7 +277,6 @@ void main() {
         expect(appPlatforms, equals(const <String>{LinuxTemplateService.customLinuxPlatformName}));
         expect(templateManager.cachedPlatforms(.app), same(appPlatforms));
         expect(await templateManager.getSupportedPlatforms(.plugin), isEmpty);
-        expect(await templateManager.getSupportedPlatforms(.ffiPlugin), isEmpty);
 
         final ExtensionPlatformTemplate? resolved = await templateManager.resolvePlatformTemplate(
           platform: LinuxTemplateService.customLinuxPlatformName,

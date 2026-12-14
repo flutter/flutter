@@ -8,10 +8,7 @@ import 'package:test/test.dart';
 void main() {
   group('ExtensionTemplateType', () {
     test('exposes canonical constants and resolves wire names via tryFromName', () {
-      expect(
-        ExtensionTemplateType.values,
-        equals(const <ExtensionTemplateType>[.app, .ffiPlugin, .plugin]),
-      );
+      expect(ExtensionTemplateType.values, equals(const <ExtensionTemplateType>[.app, .plugin]));
       for (final ExtensionTemplateType value in ExtensionTemplateType.values) {
         expect(ExtensionTemplateType.tryFromName(value.name), same(value));
         expect(value.toString(), equals('ExtensionTemplateType.${value.name}'));

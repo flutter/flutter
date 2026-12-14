@@ -11,7 +11,7 @@ Future<void> main() async {
       // Test that Dart-only plugins are supported.
       PluginTest('apk', <String>['--platforms=android'], dartOnlyPlugin: true).call,
       // Test that FFI plugins are supported.
-      PluginTest('apk', <String>['--platforms=android'], template: 'plugin_ffi').call,
+      PluginTest('apk', <String>['--platforms=android'], ffiPlugin: true).call,
     ]),
   );
 }

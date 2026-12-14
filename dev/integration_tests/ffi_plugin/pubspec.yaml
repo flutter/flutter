@@ -1,0 +1,29 @@
+name: ffi_plugin
+description: A checked-in legacy FFI plugin fixture for build tests.
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: ^3.14.0-0
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        ffiPlugin: true
+      ios:
+        ffiPlugin: true
+      linux:
+        ffiPlugin: true
+      macos:
+        ffiPlugin: true
+      windows:
+        ffiPlugin: true
+
+# PUBSPEC CHECKSUM: h86dcv

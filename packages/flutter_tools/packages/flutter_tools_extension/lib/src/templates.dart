@@ -11,7 +11,7 @@ import 'package:json_rpc_2/json_rpc_2.dart';
 import 'protocol_base/service.dart';
 
 /// The service responsible for adding custom platform support to
-/// `flutter create` for `app`, `plugin`, and `plugin_ffi` projects.
+/// `flutter create` for `app` and `plugin` projects.
 ///
 /// Extensions implement [supportedPlatforms] to advertise custom `--platforms`
 /// identifiers and [resolvePlatformTemplate] to resolve the template directory

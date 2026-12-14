@@ -184,8 +184,9 @@ mixin CreateBase<C extends FlutterCommandContext> on FlutterCommand<C> {
       return FlutterTemplateType.app;
     }
     // Since we can't really be definitive on nearly-empty directories, err on
-    // the side of prudence and just say we don't know.
-    return null;
+    // the side of prudence and return any removed template type recorded in
+    // metadata (or null).
+    return projectMetadata.removedProjectType;
   }
 
   /// Determines the organization.
@@ -341,7 +342,6 @@ mixin CreateBase<C extends FlutterCommandContext> on FlutterCommand<C> {
     String? gradleVersion,
     bool withPlatformChannelPluginHook = false,
     bool withSwiftPackageManager = false,
-    bool withFfiPluginHook = false,
     bool withFfiPackage = false,
     bool withPackage = false,
     bool withEmptyMain = false,
@@ -398,13 +398,10 @@ mixin CreateBase<C extends FlutterCommandContext> on FlutterCommand<C> {
       'pluginClassCapitalSnakeCase': pluginClassCapitalSnakeCase,
       'pluginDartClass': projectNameUpperCamelCase,
       'pluginProjectUUID': const Uuid().v4().toUpperCase(),
-      'withFfi': withFfiPluginHook || withFfiPackage,
-      'withFfiPackage': withFfiPackage,
-      'withFfiPluginHook': withFfiPluginHook,
+      'withFfi': withFfiPackage,
       'withPlatformChannelPluginHook': withPlatformChannelPluginHook,
       'withSwiftPackageManager': withSwiftPackageManager,
-      'withPluginHook':
-          withFfiPluginHook || withFfiPackage || withPlatformChannelPluginHook || withPackage,
+      'withPluginHook': withFfiPackage || withPlatformChannelPluginHook || withPackage,
       'withPackage': withPackage,
       'withEmptyMain': withEmptyMain,
       'withJava': androidLanguage == 'java',

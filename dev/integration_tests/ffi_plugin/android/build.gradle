@@ -1,6 +1,10 @@
+// Copyright 2014 The Flutter Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
 // The Android Gradle Plugin builds the native code with the Android NDK.
 
-group = "{{androidIdentifier}}"
+group = "io.flutter.devicelab.ffi_plugin"
 version = "1.0"
 
 buildscript {
@@ -11,7 +15,7 @@ buildscript {
 
     dependencies {
         // The Android Gradle Plugin knows how to build native code with the NDK.
-        classpath("com.android.tools.build:gradle:{{agpVersion}}")
+        classpath("com.android.tools.build:gradle:9.3.1")
     }
 }
 
@@ -25,11 +29,11 @@ rootProject.allprojects {
 apply plugin: "com.android.library"
 
 android {
-    namespace = "{{androidIdentifier}}"
+    namespace = "io.flutter.devicelab.ffi_plugin"
 
     // Bumping the plugin compileSdk version requires all clients of this plugin
     // to bump the version in their app.
-    compileSdk = {{compileSdkVersion}}
+    compileSdk = 36
 
     // Use the NDK version
     // declared in /android/app/build.gradle file of the Flutter project.
@@ -58,6 +62,6 @@ android {
     }
 
     defaultConfig {
-        minSdk = {{minSdkVersion}}
+        minSdk = 24
     }
 }
