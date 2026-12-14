@@ -774,7 +774,14 @@ validation tests compare a framework's embedded revision with the stamp
 of the same download (they differ if the facsimile
 stamps HEAD). The tree's facsimile stamps the revision its build carries
 (`@engine_version`: HEAD in a stamped build, `--config=stamp`, and forty
-zeros otherwise), which is what it built.
+zeros otherwise), which is what it built. On a Mac it also lays the file
+the cache writes beside a Darwin archive it has unpacked,
+`framework.zip.checksum.json` in `darwin-x64*` and
+`artifacts.zip.checksum.json` in `ios*` (the URL and the Swift package
+checksum; the content validation tests look for it): for the build's
+archive, with the URL the tool would have had for that revision
+(`archive_checksum`). Under the prebuilt engine the files are
+bin/cache's own, written by the tool's download.
 The prebuilt Mac host
 engine's `FlutterMacOS.xcframework` is assembled with its links made
 again (the repository's globs follow the bundle's directory links,

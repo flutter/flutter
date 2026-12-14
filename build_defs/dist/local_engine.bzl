@@ -285,10 +285,64 @@ bundle_directory = rule(
             allow_files = True,
             doc = "Files the cache writes into the directory besides the archives' contents, each to its " +
                   "path there: the repository's LICENSE the tool copies into the iOS engine directories " +
-                  "after unpacking (EngineCachedArtifact.updateInner, getLicenseDirs).",
+                  "after unpacking (EngineCachedArtifact.updateInner, getLicenseDirs), a Darwin archive's " +
+                  "checksum file (archive_checksum).",
         ),
         "_assemble": attr.label(
             default = "//build_defs/dist:assemble_directory.py",
+            allow_single_file = True,
+        ),
+    },
+)
+
+def _archive_checksum_impl(ctx):
+    archive = ctx.file.archive
+
+    # A zip_bundle's archive is zip_archives/<output> in its package, and
+    # <output> is its path under the engine revision's directory in the
+    # bucket: the recipe uploads it there.
+    directory = paths.join(archive.owner.package, "zip_archives")
+    if not archive.short_path.startswith(directory + "/"):
+        fail("%s: %s is not a zip_bundle's archive (zip_archives/<output> in its package)" % (ctx.label, archive.short_path))
+    output = ctx.actions.declare_file(ctx.label.name + ".json")
+    run_python(
+        ctx,
+        script = ctx.file._checksum,
+        arguments = [
+            archive.path,
+            ctx.attr.url_base + "/" + archive.short_path[len(directory) + 1:],
+            output.path,
+        ],
+        inputs = [archive],
+        outputs = [output],
+        mnemonic = "ArchiveChecksum",
+        progress_message = "Recording the checksum of %s" % archive.short_path,
+    )
+    return [DefaultInfo(files = depset([output]))]
+
+archive_checksum = rule(
+    implementation = _archive_checksum_impl,
+    doc = "The file the flutter tool's cache writes, on a Mac, beside a Darwin archive it has downloaded " +
+          "and unpacked -- `framework.zip.checksum.json` in darwin-x64*, `artifacts.zip.checksum.json` in " +
+          "ios* (flutter_cache.dart, SwiftPackageChecksumArtifact): the URL it downloaded and the archive's " +
+          "Swift package checksum, the file's SHA-256 -- for an archive of the build, with the URL the " +
+          "tool would have had: a bundle_directory's `files` lay it in the tests' facsimile " +
+          "(archive_checksum.py).",
+    attrs = PYTHON_ATTRS | {
+        "archive": attr.label(
+            mandatory = True,
+            allow_single_file = True,
+            doc = "The archive, a zip_bundle. Its path under zip_archives/, the zip_bundle's `output`, is its " +
+                  "path under the engine revision's directory in the bucket (`darwin-x64-profile/framework.zip`), " +
+                  "as the recipe uploads it.",
+        ),
+        "url_base": attr.string(
+            mandatory = True,
+            doc = "The URL of the engine revision's directory in the bucket, without a closing slash: " +
+                  "the cache's `<storage base>/flutter_infra_release/flutter/<engine.stamp>`.",
+        ),
+        "_checksum": attr.label(
+            default = "//build_defs/dist:archive_checksum.py",
             allow_single_file = True,
         ),
     },
