@@ -520,14 +520,20 @@ flutter::TaskRunners MakeTaskRunners(FlutterShell* shell) {
     XCTAssertNotNil(weakPlatformRunner);
     XCTAssertNotNil(weakRasterRunner);
 
-    fml::AutoResetWaitableEvent latch;
-    fml::AutoResetWaitableEvent* latchPtr = &latch;
+    fml::AutoResetWaitableEvent proceed;
+    fml::AutoResetWaitableEvent* proceedPtr = &proceed;
+    __block BOOL wrapperSetDuringTeardown = NO;
     [shell.rasterTaskRunner postTask:^{
-      latchPtr->Signal();
+      proceedPtr->Wait();
+      wrapperSetDuringTeardown = shell.rasterTaskRunner != nil;
     }];
-    latch.Wait();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC),
+                   dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+                     proceedPtr->Signal();
+                   });
 
     [shell destroyShell];
+    XCTAssertTrue(wrapperSetDuringTeardown);
   }
 
   XCTAssertNil(weakPlatformRunner);
