@@ -1574,6 +1574,8 @@ class _LinearProgressIndicatorDefaultsM3Year2023 extends ProgressIndicatorThemeD
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 class _CircularProgressIndicatorDefaultsM3 extends ProgressIndicatorThemeData {

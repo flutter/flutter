@@ -96,7 +96,7 @@ In general the flow chart for team assignment is as follows, stopping as soon as
   - if it's specific to a single platform, also add that platform's `fyi-*` label.
   - if it's specific to text fields or text input, also add `a: text input`.
   - if it's specific to text selection or selectable region also add `f: selection`.
-- If it's specific to a single platform, add that platform's team (`team-android`, `team-ios`, `team-linux`, `team-macos`, `team-web`, or `team-windows`). And:
+- If it's specific to a single platform, but not about the pigeon package, add that platform's team (`team-android`, `team-ios`, `team-linux`, `team-macos`, `team-web`, or `team-windows`). And:
   - if the issue is about a first-party package, also add `fyi-ecosystem`.
 - If it's about the Flutter engine, add `team-engine`.
 - If it's about the Flutter framework, add `team-framework`.
@@ -284,6 +284,7 @@ In addition, consider these issues that fall under another team's triage, but ar
 - [P0 list](https://github.com/flutter/flutter/issues?q=is%3Aissue%20is%3Aopen%20label%3Ateam-framework%20label%3AP0%20sort%3Aupdated-desc)
 - [Framework PR list](https://github.com/flutter/flutter/pulls?q=is%3Aopen+is%3Apr+label%3Aframework+-label%3A%22a%3A+text+input%22+draft%3Afalse+sort%3Aupdated-desc)
 - [Framework-owned Core Package PR list](https://github.com/flutter/core-packages/pulls?q=sort%3Aupdated-desc+is%3Aopen+is%3Apr+label%3A%22triage-framework%22+draft%3Afalse)
+- [Tests PR list](https://github.com/flutter/tests/pulls?q=is%3Aopen+is%3Apr+draft%3Afalse+sort%3Aupdated-desc)
 - [Incoming issue list](https://github.com/flutter/flutter/issues?q=is%3Aissue%20is%3Aopen%20label%3Ateam-framework%2Cfyi-framework%20-label%3Atriaged-framework%20-label%3A%22will%20need%20additional%20triage%22%20-label%3A%22waiting%20for%20response%22%20sort%3Aupdated-desc)
 
 ### Infrastructure team (`team-infra`)

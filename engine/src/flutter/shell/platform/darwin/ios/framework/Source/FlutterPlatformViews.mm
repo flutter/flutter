@@ -7,6 +7,7 @@
 #import <WebKit/WebKit.h>
 
 #include "flutter/fml/platform/darwin/cf_utils.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/ios_surface.h"
 
 FLUTTER_ASSERT_ARC
@@ -136,6 +137,12 @@ static BOOL _preparedOnce = NO;
     }
   }
   return NO;
+}
+
+// This view only positions and clips the platform view, so it never takes a touch itself.
+- (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {
+  UIView* view = [super hitTest:point withEvent:event];
+  return view == self ? nil : view;
 }
 
 - (void)applyBlurBackdropFilters:(NSArray<PlatformViewFilter*>*)filters {
@@ -449,35 +456,6 @@ static BOOL AreAllCornersSame(FlutterPlatformViewCornerRadii radii) {
 
 @end
 
-@implementation FlutterPlatformViewInfo
-
-- (instancetype)initWithView:(NSObject<FlutterPlatformView>*)view
-            touchInterceptor:(FlutterTouchInterceptingView*)touchInterceptor
-                    rootView:(UIView*)rootView {
-  if (self = [super init]) {
-    _view = view;
-    _touchInterceptor = touchInterceptor;
-    _rootView = rootView;
-  }
-  return self;
-}
-
-@end
-
-@implementation UIView (FirstResponder)
-- (BOOL)flt_hasFirstResponderInViewHierarchySubtree {
-  if (self.isFirstResponder) {
-    return YES;
-  }
-  for (UIView* subview in self.subviews) {
-    if (subview.flt_hasFirstResponderInViewHierarchySubtree) {
-      return YES;
-    }
-  }
-  return NO;
-}
-@end
-
 @interface FlutterTouchInterceptingView ()
 @property(nonatomic, weak, readonly) UIView* embeddedView;
 @property(nonatomic, weak, readonly) UIViewController<FlutterViewResponder>* flutterViewController;
@@ -593,12 +571,12 @@ static BOOL AreAllCornersSame(FlutterPlatformViewCornerRadii radii) {
   }
   CGPoint pointInFlutterView = [self convertPoint:point toView:self.flutterViewController.view];
   // Consult the framework on if the touch should be handled by the platform view.
-  // If NO, the touch is handled by a Flutter widget and should be blocked (by returning self).
+  // If NO, Flutter UI covers the platform view at this point, so hit-testing continues behind it.
   // If YES, the touch should continue to the standard hit-testing (through super), allowing the
   // touch to be delivered to the underlying native platform view or one of its subviews.
   if (![self.flutterViewController
           platformViewShouldAcceptTouchAtTouchBeganLocation:pointInFlutterView]) {
-    return self;
+    return nil;
   }
 
   return [super hitTest:point withEvent:event];
@@ -651,10 +629,11 @@ static BOOL AreAllCornersSame(FlutterPlatformViewCornerRadii radii) {
         // we want to set the state of the `DelayingGesureRecognizer` to
         // `UIGestureRecognizerStateEnded` as soon as possible.
         self.delayingRecognizer.state = UIGestureRecognizerStateEnded;
-      } else {
-        // If touchesEnded of the `DelayingGesureRecognizer` has not been invoked,
-        // We will set a flag to notify the `DelayingGesureRecognizer` to set the state to
-        // `UIGestureRecognizerStateEnded` when touchesEnded is called.
+      } else if (self.delayingRecognizer.numberOfTouches > 0) {
+        // A touch is in progress, so we set a flag to notify the `DelayingGesureRecognizer` to set
+        // the state to `UIGestureRecognizerStateEnded` when touchesEnded is called.
+        // TODO(cbracken): Remove this check once the framework stops rejecting touches that the
+        // platform view never received. https://github.com/flutter/flutter/issues/198280
         self.delayingRecognizer.shouldEndInNextTouchesEnded = YES;
       }
       break;
@@ -844,7 +823,4 @@ static BOOL AreAllCornersSame(FlutterPlatformViewCornerRadii radii) {
         (UIGestureRecognizer*)otherGestureRecognizer {
   return YES;
 }
-@end
-
-@implementation PendingRRectClip
 @end
