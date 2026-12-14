@@ -36,6 +36,7 @@ import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_project_metadata.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -49,6 +50,7 @@ import 'package:uuid/uuid.dart';
 import 'package:yaml/yaml.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_http_client.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -4906,6 +4908,7 @@ Future<void> _createProject(
   List<String> unexpectedPaths = const <String>[],
 }) async {
   final CreateCommand command = createCreateCommand(
+    analytics: analytics,
     featureFlags: featureFlags,
     httpClientFactory: httpClientFactory,
     toolContext: _createToolContext(platform: platform),
@@ -5013,18 +5016,12 @@ bool _getBooleanValueFromPlist({required File plistFile, String? key}) {
 
 CommandRunner<void> _createCommandRunner(CreateCommand command, {Analytics? analytics}) {
   return TestFlutterCommandRunner(
-    analytics: analytics,
-    androidContext: command.androidContext,
-    cocoaPods: command.appleContext.cocoaPods,
-    featureFlags: command.featureFlags,
-    pub: command.pub,
-    templatePathProvider: command.templatePathProvider,
-    templateRenderer: command.templateRenderer,
-    toolContext: command.toolContext,
+    context: TestFlutterCommandRunnerContext.from(command.context, analytics: analytics),
   )..addCommand(command);
 }
 
 CreateCommand createCreateCommand({
+  Analytics? analytics,
   AndroidContext? androidContext,
   AppleContext? appleContext,
   FeatureFlags? featureFlags,
@@ -5040,32 +5037,35 @@ CreateCommand createCreateCommand({
   final FeatureFlags resolvedFeatureFlags = featureFlags ?? TestFeatureFlags();
   final ToolContext(:Cache cache, :Logger logger, :OperatingSystemUtils os, :Platform platform) =
       resolvedToolContext;
+  final CocoaPods resolvedCocoaPods =
+      appleContext?.cocoaPods ??
+      CocoaPods(
+        analytics: const NoOpAnalytics(),
+        toolContext: resolvedToolContext,
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+      );
+  final GradleUtils resolvedGradleUtils =
+      androidContext?.gradleUtils ??
+      GradleUtils(cache: cache, logger: logger, operatingSystemUtils: os, platform: platform);
+  final PlistParser resolvedPlistParser = appleContext?.plistParser ?? FakePlistParser();
+  final resolvedTemplateLocator = TemplateLocator(flutterRoot: cache.flutterRoot);
+  final TemplateRenderer resolvedTemplateRenderer =
+      templateRenderer ?? const MustacheTemplateRenderer();
+  final Pub resolvedPub =
+      pub ?? Pub(featureFlags: resolvedFeatureFlags, toolContext: resolvedToolContext);
   return CreateCommand(
-    androidContext:
-        androidContext ??
-        FakeAndroidContext(
-          gradleUtils: GradleUtils(
-            cache: cache,
-            logger: logger,
-            operatingSystemUtils: os,
-            platform: platform,
-          ),
-          javaBuilder: () => java,
-        ),
-    appleContext:
-        appleContext ??
-        FakeAppleContext(
-          cocoaPods: CocoaPods(
-            analytics: const NoOpAnalytics(),
-            toolContext: resolvedToolContext,
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          ),
-        ),
-    featureFlags: resolvedFeatureFlags,
-    pub: pub ?? Pub(featureFlags: resolvedFeatureFlags, toolContext: resolvedToolContext),
-    templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
-    templateRenderer: templateRenderer ?? const MustacheTemplateRenderer(),
-    toolContext: resolvedToolContext,
+    context: TestCreateCommandContext(
+      analytics: analytics,
+      cocoaPods: resolvedCocoaPods,
+      featureFlags: resolvedFeatureFlags,
+      gradleUtils: resolvedGradleUtils,
+      java: java ?? androidContext?.java,
+      plistParser: resolvedPlistParser,
+      pub: resolvedPub,
+      templateLocator: resolvedTemplateLocator,
+      templateRenderer: resolvedTemplateRenderer,
+      toolContext: resolvedToolContext,
+    ),
     net: net ?? Net(httpClientFactory: httpClientFactory, logger: logger, platform: platform),
     verboseHelp: verboseHelp,
   );

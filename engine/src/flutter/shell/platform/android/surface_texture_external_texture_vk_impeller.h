@@ -84,6 +84,10 @@ class SurfaceTextureExternalTextureVKImpeller final
                  const SkRect& bounds,
                  const DlImageSampling sampling) const override;
 
+  // |SurfaceTextureExternalTexture|
+  bool NeedsReprocess(const PaintContext& context,
+                      const SkRect& bounds) const override;
+
   std::shared_ptr<impeller::AHBTextureSourceVK> GetCachedTextureSource(
       const std::shared_ptr<impeller::Context>& context,
       const impeller::ISize& size);

@@ -56,11 +56,16 @@ TEST_F(FlViewRendererSoftwareTest, RealizeSchedulesFrame) {
 }
 
 TEST_F(FlViewRendererSoftwareTest, PresentLayersAfterDestroy) {
-  // Create a renderer and destroy it.
+  // Create a realized renderer and destroy it. The raster thread keeps a
+  // reference while presenting, so the renderer can be presented to after it is
+  // destroyed.
   FlViewRendererSoftware* renderer =
       fl_view_renderer_software_new(engine, FALSE);
-  g_object_ref_sink(renderer);
-  fl_gtk_widget_destroy(GTK_WIDGET(renderer));
+  GtkWidget* window = gtk_offscreen_window_new();
+  gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(renderer));
+  gtk_widget_show_all(window);
+  g_object_ref(renderer);
+  fl_gtk_widget_destroy(window);
 
   // Present a frame on a destroyed widget.
   fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), nullptr, 0);

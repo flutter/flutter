@@ -460,7 +460,7 @@ void main() {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: toolContext,
         ),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -581,7 +581,7 @@ WebDriverService setUpDriverService({WebRunnerFactory? webRunnerFactory}) {
     applicationPackageFactory: FlutterApplicationPackageFactory(
       androidSdkBuilder: () => null,
       plistParserBuilder: FakePlistParser.new,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+      templateLocator: const TemplateLocator(flutterRoot: ''),
       toolContext: toolContext,
     ),
     assetBundleFactory: AssetBundleFactory.defaultInstance(

@@ -25,6 +25,7 @@ import 'package:meta/meta.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -739,6 +740,40 @@ class CleanWorkspaceCall {
   String toString() => '{$workspacePath, $scheme, $verbose}';
 }
 
+class _TestCleanCommandContext extends TestFlutterCommandContext implements CleanCommandContext {
+  _TestCleanCommandContext({
+    required this.processUtils,
+    required this.terminal,
+    required this.xcode,
+    required this.xcodeProjectInterpreter,
+    this._extensionCleanManager,
+    super.toolContext,
+  });
+
+  final ExtensionCleanManager? _extensionCleanManager;
+
+  @override
+  late final ExtensionCleanManager extensionCleanManager =
+      _extensionCleanManager ??
+      ExtensionCleanManager(
+        extensionManager: FakeExtensionManager(),
+        featureFlags: featureFlags,
+        logger: logger,
+      );
+
+  @override
+  final ProcessUtils processUtils;
+
+  @override
+  final AnsiTerminal terminal;
+
+  @override
+  final Xcode xcode;
+
+  @override
+  final XcodeProjectInterpreter xcodeProjectInterpreter;
+}
+
 CleanCommand createCleanCommand({
   ExtensionCleanManager? extensionCleanManager,
   FileSystem? fs,
@@ -758,26 +793,34 @@ CleanCommand createCleanCommand({
   final Platform resolvedPlatform = platform ?? FakePlatform();
   final ProcessManager resolvedProcessManager = processManager ?? FakeProcessManager.any();
   final Logger resolvedLogger = logger ?? BufferLogger.test();
+  final ProcessUtils resolvedProcessUtils =
+      processUtils ?? ProcessUtils(processManager: resolvedProcessManager, logger: resolvedLogger);
+  final AnsiTerminal resolvedTerminal =
+      terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform);
   return CleanCommand(
-    extensionCleanManager: extensionCleanManager,
-    toolContext: FakeToolContext(
-      fs: resolvedFs,
-      logger: resolvedLogger,
-      platform: resolvedPlatform,
-      processManager: resolvedProcessManager,
-      processUtils:
-          processUtils ??
-          ProcessUtils(processManager: resolvedProcessManager, logger: resolvedLogger),
-      systemClock: systemClock ?? const SystemClock(),
-      terminal: terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform),
-      userMessages: userMessages ?? UserMessages(),
-      config: config ?? Config.test(directory: resolvedFs.directory('/')),
-      stdio: FakeStdio(),
+    context: _TestCleanCommandContext(
+      extensionCleanManager: extensionCleanManager,
+      processUtils: resolvedProcessUtils,
+      terminal: resolvedTerminal,
+      toolContext: FakeToolContext(
+        fs: resolvedFs,
+        logger: resolvedLogger,
+        platform: resolvedPlatform,
+        processManager: resolvedProcessManager,
+        processUtils: resolvedProcessUtils,
+        systemClock: systemClock ?? const SystemClock(),
+        terminal: resolvedTerminal,
+        userMessages: userMessages ?? UserMessages(),
+        config: config ?? Config.test(directory: resolvedFs.directory('/')),
+        stdio: FakeStdio(),
+      ),
+      xcode:
+          xcode ??
+          Xcode.test(
+            toolContext: FakeToolContext.macosHost(processManager: resolvedProcessManager),
+          ),
+      xcodeProjectInterpreter: xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter(),
     ),
     verbose: verbose,
-    xcode:
-        xcode ??
-        Xcode.test(toolContext: FakeToolContext.macosHost(processManager: resolvedProcessManager)),
-    xcodeProjectInterpreter: xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter(),
   );
 }

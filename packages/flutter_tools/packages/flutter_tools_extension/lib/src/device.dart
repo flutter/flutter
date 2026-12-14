@@ -33,6 +33,7 @@ abstract base class DeviceService extends ToolExtensionService {
   static const String _stopAppRpcMethod = 'stopApp';
   static const String _startLogStreamRpcMethod = 'startLogStream';
   static const String _stopLogStreamRpcMethod = 'stopLogStream';
+  static const String _takeScreenshotRpcMethod = 'takeScreenshot';
 
   /// RPC method identifier to query contributed target devices.
   static const String getDevicesMethod = '$serviceNamespace.$_getDevicesRpcMethod';
@@ -82,6 +83,9 @@ abstract base class DeviceService extends ToolExtensionService {
   /// RPC method identifier to stop streaming log output for a target device.
   static const String stopLogStreamMethod = '$serviceNamespace.$_stopLogStreamRpcMethod';
 
+  /// RPC method identifier to capture a screenshot from a target device.
+  static const String takeScreenshotMethod = '$serviceNamespace.$_takeScreenshotRpcMethod';
+
   /// JSON-RPC 2.0 notification method emitted by the extension for each device
   /// log line.
   static const String logEntryNotificationMethod = '$serviceNamespace.logEntry';
@@ -90,7 +94,7 @@ abstract base class DeviceService extends ToolExtensionService {
   static const String deviceIdParam = 'deviceId';
 
   /// RPC parameter key for the application package identifier (used for
-  /// install/uninstall checks and optional log filtering).
+  /// launch/stop, install/uninstall checks, and optional log filtering).
   static const String appIdParam = 'appId';
 
   /// RPC parameter key for the serialized [ExtensionFlutterProject].
@@ -116,6 +120,9 @@ abstract base class DeviceService extends ToolExtensionService {
 
   /// RPC parameter key for debugging options.
   static const String debuggingOptionsParam = 'debuggingOptions';
+
+  /// RPC parameter key for the screenshot output file URI.
+  static const String outputFileUriParam = 'outputFileUri';
 
   /// RPC response key for the VM service URI.
   static const String vmServiceUriKey = 'vmServiceUri';
@@ -231,16 +238,25 @@ abstract base class DeviceService extends ToolExtensionService {
     throw UnsupportedError('Checking app installation status is not supported on $deviceId.');
   }
 
-  /// Launches the application at [executableUri] on the device with [deviceId]
-  /// using the given [debuggingOptions].
+  /// Installs and launches the compiled [executableUri] for [appId] on
+  /// [deviceId] using the specified [debuggingOptions].
   ///
-  /// [executableUri] is guaranteed to be an absolute `file:` URI pointing to
-  /// the built application binary or bundle. Returns `true` once the
-  /// application process has been started, or `false` if launching failed.
-  Future<bool> launchApp({
+  /// [executableUri] is guaranteed to be a non-root absolute `file:` URI
+  /// pointing to the built application binary or bundle directory. When
+  /// [prebuiltApplication] is `true`, [executableUri] points to a prebuilt
+  /// package or bundle supplied by the user (for example via
+  /// `--use-application-binary`) rather than an output from an in-session
+  /// build.
+  ///
+  /// Implementations must throw [ToolExtensionException] if installation or
+  /// process startup fails so the host fails the launch immediately instead of
+  /// waiting on [getVmServiceUri].
+  Future<void> launchApp({
+    required String appId,
     required ExtensionDebuggingOptions debuggingOptions,
     required String deviceId,
     required Uri executableUri,
+    bool prebuiltApplication = false,
   });
 
   /// Returns the VM Service URI for a running application on [deviceId].
@@ -251,11 +267,15 @@ abstract base class DeviceService extends ToolExtensionService {
   /// or return `null` if the process exits or VM Service discovery fails.
   Future<Uri?> getVmServiceUri({required String deviceId});
 
-  /// Stops any running application on [deviceId].
+  /// Stops the running application and tears down any associated port
+  /// forwarding for [deviceId].
   ///
-  /// Returns `true` if a running application was stopped, or `false` if no
-  /// application was running on [deviceId] or stopping it failed.
-  Future<bool> stopApp({required String deviceId});
+  /// When [appId] is non-null, stops that specific application; when [appId] is
+  /// `null`, stops the active or most recently launched Flutter application on
+  /// [deviceId]. Returns normally when no matching application is running on
+  /// [deviceId], and throws [ToolExtensionException] only if stopping a running
+  /// application fails.
+  Future<void> stopApp({required String deviceId, String? appId});
 
   /// Starts streaming log output for the device identified by [deviceId].
   ///
@@ -272,6 +292,16 @@ abstract base class DeviceService extends ToolExtensionService {
   ///
   /// Invoked by the host tool when the device log reader is disposed.
   Future<void> stopLogStream({required String deviceId}) async {}
+
+  /// Captures a screenshot of the device identified by [deviceId] and writes
+  /// the image file to [outputFileUri].
+  ///
+  /// [outputFileUri] is guaranteed to be an absolute `file:` URI pointing to
+  /// the output path requested by the host tool. Extensions that set
+  /// [TargetDevice.supportsScreenshot] to `true` must override this method.
+  Future<void> takeScreenshot({required String deviceId, required Uri outputFileUri}) async {
+    throw UnsupportedError('Screenshots are not supported on $deviceId.');
+  }
 
   /// Sends a [logEntryNotificationMethod] JSON-RPC notification containing a
   /// single log [line] (excluding any trailing newline) from [deviceId] to the
@@ -302,6 +332,7 @@ abstract base class DeviceService extends ToolExtensionService {
       _stopAppRpcMethod: _stopAppRpc,
       _startLogStreamRpcMethod: _startLogStreamRpc,
       _stopLogStreamRpcMethod: _stopLogStreamRpc,
+      _takeScreenshotRpcMethod: _takeScreenshotRpc,
     };
   }
 
@@ -335,13 +366,9 @@ abstract base class DeviceService extends ToolExtensionService {
   }
 
   Future<Object?> _launchEmulatorRpc(Map<String, Object?> params) async {
-    final String emulatorId;
+    final String emulatorId = _parseNonEmptyString(params, emulatorIdParam);
     final bool coldBoot;
     try {
-      emulatorId = params.requiredField<String>(emulatorIdParam);
-      if (emulatorId.isEmpty) {
-        throw const FormatException('Invalid "$emulatorIdParam": must not be empty.');
-      }
       coldBoot = params.optionalField<bool>(coldBootParam, defaultValue: false);
     } on FormatException catch (e) {
       throw RpcException.invalidParams(e.message);
@@ -420,33 +447,44 @@ abstract base class DeviceService extends ToolExtensionService {
     return value;
   }
 
-  Future<bool> _launchAppRpc(Map<String, Object?> params) async {
-    final String deviceId = _parseNonEmptyString(params, deviceIdParam);
-    final String executableUriStr;
-    final Map<String, Object?> optionsMap;
+  static String? _parseOptionalNonEmptyString(Map<String, Object?> params, String key) {
+    final String? value;
     try {
-      executableUriStr = params.requiredField<String>(executableUriParam);
-      optionsMap = params.requiredField<Map<String, Object?>>(debuggingOptionsParam);
+      value = params.nullableField<String>(key);
     } on FormatException catch (e) {
       throw RpcException.invalidParams(e.message);
     }
-    final Uri executableUri = _parseExecutableUri(executableUriStr);
+    if (value != null && value.isEmpty) {
+      throw RpcException.invalidParams('Parameter "$key" must not be empty.');
+    }
+    return value;
+  }
+
+  Future<Object?> _launchAppRpc(Map<String, Object?> params) async {
+    final String deviceId = _parseNonEmptyString(params, deviceIdParam);
+    final String appId = _parseNonEmptyString(params, appIdParam);
+    final Uri executableUri;
+    final Map<String, Object?> optionsMap;
+    final bool prebuiltApplication;
+    try {
+      executableUri = params.artifactUri(executableUriParam);
+      optionsMap = params.requiredField<Map<String, Object?>>(debuggingOptionsParam);
+      prebuiltApplication = params.optionalField<bool>(
+        prebuiltApplicationParam,
+        defaultValue: false,
+      );
+    } on FormatException catch (e) {
+      throw RpcException.invalidParams(e.message);
+    }
     final ExtensionDebuggingOptions debuggingOptions = _parseDebuggingOptions(optionsMap);
-    return launchApp(
+    await launchApp(
+      appId: appId,
       debuggingOptions: debuggingOptions,
       deviceId: deviceId,
       executableUri: executableUri,
+      prebuiltApplication: prebuiltApplication,
     );
-  }
-
-  static Uri _parseExecutableUri(String executableUriStr) {
-    final Uri? uri = Uri.tryParse(executableUriStr);
-    if (uri == null || !uri.isValidFileUri) {
-      throw RpcException.invalidParams(
-        'Invalid "$executableUriParam" parameter for $launchAppMethod: must be an absolute "file:" URI.',
-      );
-    }
-    return uri;
+    return null;
   }
 
   static ExtensionDebuggingOptions _parseDebuggingOptions(Map<String, Object?> options) {
@@ -465,28 +503,36 @@ abstract base class DeviceService extends ToolExtensionService {
     return <String, Object?>{vmServiceUriKey: uri?.toString()};
   }
 
-  Future<bool> _stopAppRpc(Map<String, Object?> params) async {
-    final String deviceId = _parseNonEmptyString(params, deviceIdParam);
-    return stopApp(deviceId: deviceId);
+  Future<Object?> _stopAppRpc(Map<String, Object?> params) async {
+    await stopApp(
+      appId: _parseOptionalNonEmptyString(params, appIdParam),
+      deviceId: _parseNonEmptyString(params, deviceIdParam),
+    );
+    return null;
   }
 
   Future<Object?> _startLogStreamRpc(Map<String, Object?> params) async {
-    final String deviceId = _parseNonEmptyString(params, deviceIdParam);
-    final String? appId;
-    try {
-      appId = params.nullableField<String>(appIdParam);
-    } on FormatException catch (e) {
-      throw RpcException.invalidParams(e.message);
-    }
-    if (appId != null && appId.isEmpty) {
-      throw RpcException.invalidParams('Parameter "$appIdParam" must not be empty.');
-    }
-    await startLogStream(deviceId: deviceId, appId: appId);
+    await startLogStream(
+      deviceId: _parseNonEmptyString(params, deviceIdParam),
+      appId: _parseOptionalNonEmptyString(params, appIdParam),
+    );
     return null;
   }
 
   Future<Object?> _stopLogStreamRpc(Map<String, Object?> params) async {
     await stopLogStream(deviceId: _parseNonEmptyString(params, deviceIdParam));
+    return null;
+  }
+
+  Future<Object?> _takeScreenshotRpc(Map<String, Object?> params) async {
+    final String deviceId = _parseNonEmptyString(params, deviceIdParam);
+    final Uri outputFileUri;
+    try {
+      outputFileUri = params.fileUri(outputFileUriParam);
+    } on FormatException catch (e) {
+      throw RpcException.invalidParams(e.message);
+    }
+    await takeScreenshot(deviceId: deviceId, outputFileUri: outputFileUri);
     return null;
   }
 }
