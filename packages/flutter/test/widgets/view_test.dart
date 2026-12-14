@@ -668,6 +668,131 @@ void main() {
     expect(nodeB.hasPrimaryFocus, isFalse);
   });
 
+  group('When the platform answers the view focus request', () {
+    late FocusNode nodeA;
+    late FocusNode nodeB;
+
+    void sendViewFocusEvent(
+      WidgetTester tester,
+      ViewFocusState state,
+      ViewFocusDirection direction,
+    ) {
+      tester.platformDispatcher.notifyViewFocusChanged(
+        ViewFocusEvent(viewId: tester.view.viewId, state: state, direction: direction),
+      );
+    }
+
+    // Builds two focusable nodes, a then b, and moves the focus out of the
+    // view, as the platform does when something outside the view takes focus.
+    Future<void> pumpUnfocusedView(WidgetTester tester) async {
+      nodeA = FocusNode(debugLabel: 'a');
+      addTearDown(nodeA.dispose);
+      nodeB = FocusNode(debugLabel: 'b');
+      addTearDown(nodeB.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: <Widget>[
+              Focus(focusNode: nodeA, child: const Text('a')),
+              Focus(focusNode: nodeB, child: const Text('b')),
+            ],
+          ),
+        ),
+      );
+      sendViewFocusEvent(tester, ViewFocusState.unfocused, ViewFocusDirection.undefined);
+      await tester.pump();
+    }
+
+    // The web engine answers the view's request with a focused event with a
+    // forward direction, from inside PlatformDispatcher.requestViewFocusChange.
+    // Here it is sent after the request.
+    testWidgets('the answer keeps the focused child', (WidgetTester tester) async {
+      await pumpUnfocusedView(tester);
+      tester.binding.platformDispatcher.resetFocusedViewTestValues();
+
+      nodeB.requestFocus();
+      await tester.pump();
+      expect(tester.binding.platformDispatcher.testFocusEvents, hasLength(1));
+
+      sendViewFocusEvent(tester, ViewFocusState.focused, ViewFocusDirection.forward);
+      await tester.pump();
+
+      expect(nodeB.hasPrimaryFocus, isTrue);
+      expect(nodeA.hasPrimaryFocus, isFalse);
+    });
+
+    testWidgets('an answer before the first layout does not throw', (WidgetTester tester) async {
+      // Regression test for https://github.com/flutter/flutter/issues/187939.
+      final autofocusNode = FocusNode(debugLabel: 'autofocus');
+      addTearDown(autofocusNode.dispose);
+      tester.binding.platformDispatcher.resetFocusedViewTestValues();
+
+      // At startup, a node takes focus after the first build and before the
+      // first layout.
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Focus(
+            focusNode: autofocusNode,
+            autofocus: true,
+            child: const Column(
+              children: <Widget>[
+                Focus(child: Text('a')),
+                Focus(child: Text('b')),
+              ],
+            ),
+          ),
+        ),
+        phase: EnginePhase.build,
+      );
+      expect(autofocusNode.hasPrimaryFocus, isTrue);
+      expect(tester.binding.platformDispatcher.testFocusEvents, hasLength(1));
+
+      sendViewFocusEvent(tester, ViewFocusState.focused, ViewFocusDirection.forward);
+      expect(tester.takeException(), isNull);
+
+      await tester.pump();
+      expect(autofocusNode.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('an event after the view was unfocused is not taken as the answer', (
+      WidgetTester tester,
+    ) async {
+      await pumpUnfocusedView(tester);
+
+      // The view asks for focus, but the platform does not answer.
+      nodeB.requestFocus();
+      await tester.pump();
+
+      // Focus leaves the view and comes back, in the same task.
+      sendViewFocusEvent(tester, ViewFocusState.unfocused, ViewFocusDirection.undefined);
+      sendViewFocusEvent(tester, ViewFocusState.focused, ViewFocusDirection.forward);
+      await tester.pump();
+
+      expect(nodeA.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('an event after focus left the view is not taken as the answer', (
+      WidgetTester tester,
+    ) async {
+      await pumpUnfocusedView(tester);
+
+      // The view asks for focus, but the platform does not answer.
+      nodeB.requestFocus();
+      await tester.pump();
+
+      // Focus leaves the view without a view focus event.
+      FocusManager.instance.rootScope.requestScopeFocus();
+      await tester.pump();
+
+      sendViewFocusEvent(tester, ViewFocusState.focused, ViewFocusDirection.forward);
+      await tester.pump();
+
+      expect(nodeA.hasPrimaryFocus, isTrue);
+    });
+  });
+
   testWidgets(
     'View notifies engine that a view should have focus when a widget focus change occurs.',
     (WidgetTester tester) async {
