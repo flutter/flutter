@@ -3101,6 +3101,7 @@ public func RegisterGeneratedPlugins(registry: FlutterPluginRegistry) {
                   'TargetFile': 'lib/main.dart',
                   'TargetPlatform': 'darwin',
                   'DarwinArchs': 'x86_64 arm64',
+                  'SdkRoot': _macosSdkRoot,
                   'BuildMode': 'profile',
                   'DartObfuscation': 'false',
                   'TrackWidgetCreation': 'false',
