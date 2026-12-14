@@ -16,7 +16,6 @@ import 'src/base/process.dart';
 import 'src/base/signals.dart';
 import 'src/base/terminal.dart';
 import 'src/base/time.dart';
-import 'src/build_system/build_targets.dart';
 import 'src/build_system/targets/hook_runner_native.dart' show FlutterHookRunnerNative;
 import 'src/commands/analyze.dart';
 import 'src/commands/assemble.dart';
@@ -53,8 +52,6 @@ import 'src/context/android_context.dart';
 import 'src/context/apple_context.dart';
 import 'src/context/tool_context.dart';
 import 'src/context/tool_dependencies.dart';
-import 'src/experimental/extension_artifact_manager.dart';
-import 'src/experimental/extension_build_manager.dart';
 import 'src/experimental/extension_discovery.dart';
 import 'src/features.dart';
 import 'src/hook_runner.dart';
@@ -77,8 +74,9 @@ abstract interface class GenerateCommandsContext
         AndroidContextProvider,
         AndroidWorkflowProvider,
         AppleContextProvider,
+        AssembleCommandContext,
         AssetBundleFactoryProvider,
-        BuildTargetsProvider,
+        BuildCommandContext,
         ChannelCommandContext,
         CleanCommandContext,
         ConfigCommandContext,
@@ -89,8 +87,6 @@ abstract interface class GenerateCommandsContext
         DoctorCommandContext,
         DowngradeCommandContext,
         EmulatorsCommandContext,
-        ExtensionArtifactManagerProvider,
-        ExtensionBuildManagerProvider,
         FlutterHookRunnerProvider,
         GenerateLocalizationsCommandContext,
         InstallCommandContext,
@@ -226,16 +222,7 @@ List<FlutterCommand> generateCommands({
       suppressAnalytics: !context.analytics.okToSend,
       verboseHelp: verboseHelp,
     ),
-    AssembleCommand(
-      androidContext: context.androidContext,
-      buildSystem: context.buildSystem,
-      extensionArtifactManager: context.extensionArtifactManager,
-      extensionBuildManager: context.extensionBuildManager,
-      featureFlags: featureFlags,
-      context: context,
-      verboseHelp: verboseHelp,
-      xcode: context.appleContext.xcode,
-    ),
+    AssembleCommand(context: context, verboseHelp: verboseHelp),
     AttachCommand(
       applicationPackages: context.applicationPackageFactory,
       assetBundleFactory: context.assetBundleFactory,
@@ -247,19 +234,7 @@ List<FlutterCommand> generateCommands({
       xcode: context.appleContext.xcode,
       verboseHelp: verboseHelp,
     ),
-    BuildCommand(
-      androidBuilder: context.androidBuilder,
-      androidContext: context.androidContext,
-      appleContext: context.appleContext,
-      buildSystem: context.buildSystem,
-      extensionArtifactManager: context.extensionArtifactManager,
-      extensionBuildManager: context.extensionBuildManager,
-      featureFlags: featureFlags,
-      templateLocator: context.templateLocator,
-      templateRenderer: const MustacheTemplateRenderer(),
-      context: context,
-      verboseHelp: verboseHelp,
-    ),
+    BuildCommand(context: context, verboseHelp: verboseHelp),
     ChannelCommand(verboseHelp: verboseHelp, context: context),
     CleanCommand(verbose: verbose, context: context),
     ConfigCommand(verboseHelp: verboseHelp, context: context),

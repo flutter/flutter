@@ -222,6 +222,72 @@ const float kFloatCompareEpsilon = 0.001;
   XCTAssertTrue(bridge->observations[0].action == flutter::SemanticsAction::kShowOnScreen);
 }
 
+- (void)testAccessibilityIncrementSetsIncreasedValue {
+  auto mock_bridge = std::make_unique<flutter::testing::MockAccessibilityBridge>();
+  fml::WeakPtrFactory<flutter::testing::MockAccessibilityBridge> factory(mock_bridge.get());
+  fml::WeakPtr<flutter::testing::MockAccessibilityBridge> bridge = factory.GetWeakPtr();
+  SemanticsObject* object = [[SemanticsObject alloc] initWithBridge:bridge uid:3];
+
+  flutter::SemanticsNode node;
+  node.id = 3;
+  node.actions = static_cast<int32_t>(flutter::SemanticsAction::kIncrease);
+  node.value = "50%";
+  node.increasedValue = "60%";
+  node.decreasedValue = "40%";
+  [object setSemanticsNode:&node];
+
+  [object accessibilityIncrement];
+
+  // The object has the increased value before the framework sends an update.
+  XCTAssertEqualObjects(object.accessibilityValue, @"60%");
+  XCTAssertTrue(bridge->observations.size() == 1);
+  XCTAssertTrue(bridge->observations[0].id == 3);
+  XCTAssertTrue(bridge->observations[0].action == flutter::SemanticsAction::kIncrease);
+}
+
+- (void)testAccessibilityDecrementSetsDecreasedValue {
+  auto mock_bridge = std::make_unique<flutter::testing::MockAccessibilityBridge>();
+  fml::WeakPtrFactory<flutter::testing::MockAccessibilityBridge> factory(mock_bridge.get());
+  fml::WeakPtr<flutter::testing::MockAccessibilityBridge> bridge = factory.GetWeakPtr();
+  SemanticsObject* object = [[SemanticsObject alloc] initWithBridge:bridge uid:3];
+
+  flutter::SemanticsNode node;
+  node.id = 3;
+  node.actions = static_cast<int32_t>(flutter::SemanticsAction::kDecrease);
+  node.value = "50%";
+  node.increasedValue = "60%";
+  node.decreasedValue = "40%";
+  [object setSemanticsNode:&node];
+
+  [object accessibilityDecrement];
+
+  // The object has the decreased value before the framework sends an update.
+  XCTAssertEqualObjects(object.accessibilityValue, @"40%");
+  XCTAssertTrue(bridge->observations.size() == 1);
+  XCTAssertTrue(bridge->observations[0].id == 3);
+  XCTAssertTrue(bridge->observations[0].action == flutter::SemanticsAction::kDecrease);
+}
+
+- (void)testAccessibilityIncrementAndDecrementDoNothingWithoutTheirActions {
+  auto mock_bridge = std::make_unique<flutter::testing::MockAccessibilityBridge>();
+  fml::WeakPtrFactory<flutter::testing::MockAccessibilityBridge> factory(mock_bridge.get());
+  fml::WeakPtr<flutter::testing::MockAccessibilityBridge> bridge = factory.GetWeakPtr();
+  SemanticsObject* object = [[SemanticsObject alloc] initWithBridge:bridge uid:3];
+
+  flutter::SemanticsNode node;
+  node.id = 3;
+  node.value = "50%";
+  node.increasedValue = "60%";
+  node.decreasedValue = "40%";
+  [object setSemanticsNode:&node];
+
+  [object accessibilityIncrement];
+  [object accessibilityDecrement];
+
+  XCTAssertEqualObjects(object.accessibilityValue, @"50%");
+  XCTAssertTrue(bridge->observations.empty());
+}
+
 - (void)testFlutterScrollableSemanticsObjectIsNotAccessibilityElementWhenVoiceOverIsRunning {
   flutter::testing::MockAccessibilityBridge* mock = new flutter::testing::MockAccessibilityBridge();
   mock->isVoiceOverRunningValue = true;

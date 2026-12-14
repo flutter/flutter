@@ -165,7 +165,7 @@ void main() {
 
   JsonRpcLoopback useLoopback({
     String? devToolsUri,
-    Future<void> Function(String method, Map<String, Object?>? params)? onMethod,
+    Future<Map<String, Object?>?> Function(String method, Map<String, Object?>? params)? onMethod,
   }) {
     final JsonRpcLoopback loopback = createJsonRpcLoopback(
       uri: _kDefaultWsUri,
@@ -697,7 +697,73 @@ void main() {
       },
     );
 
-    test('guards performRestart and reloadDeviceSources on vmService == null mid-attach', () async {
+    for (final fullRestart in <bool>[false, true]) {
+      test(
+        'waits for in-flight attach during ${fullRestart ? 'hot restart' : 'hot reload'}',
+        () async {
+          final pauseAttach = Completer<void>();
+          final reachedServiceStream = Completer<void>();
+          final calledMethods = <String>[];
+          final JsonRpcLoopback loopback = useLoopback(
+            onMethod: (String method, Map<String, Object?>? params) async {
+              calledMethods.add(method);
+              if (method == 'streamListen' && params?['streamId'] == 'Service') {
+                reachedServiceStream.complete();
+                await pauseAttach.future;
+              }
+              return switch (method) {
+                'getVM' => fakeVM.toJson(),
+                kReloadSourcesServiceName => <String, Object>{
+                  'type': 'ReloadReport',
+                  'success': true,
+                },
+                '_flutter.listViews' => listViews.jsonResponse,
+                _ => null,
+              };
+            },
+          );
+          final (HotRunner runner, WebFlutterDevice webDevice) = createWebHotRunner();
+          final connectionInfoCompleter = Completer<DebugConnectionInfo>();
+          final Future<int> runFuture = runner.run(
+            connectionInfoCompleter: connectionInfoCompleter,
+          );
+
+          // Wait until _connectDebug has resolved and attachDeferredConnection is mid-await
+          // before vmService is assigned.
+          await reachedServiceStream.future;
+          expect(webDevice.vmService, isNull);
+
+          var operationCompleted = false;
+          final Future<OperationResult> midAttachOperation = runner
+              .restart(fullRestart: fullRestart)
+              .whenComplete(() => operationCompleted = true);
+          await pumpEventQueue();
+          expect(operationCompleted, isFalse);
+
+          pauseAttach.complete();
+          final OperationResult result = await midAttachOperation;
+          await connectionInfoCompleter.future;
+          expect(result.isOk, isTrue);
+          expect(result.noClientsConnected, isFalse);
+          expect(webDevice.vmService, isNotNull);
+          expect(appConnection.ranMain, isTrue);
+          if (fullRestart) {
+            expect(calledMethods, contains(kHotRestartServiceName));
+          } else {
+            expect(
+              calledMethods,
+              containsAllInOrder(<String>[kReloadSourcesServiceName, 'ext.flutter.reassemble']),
+            );
+          }
+
+          await runner.exit();
+          expect(await runFuture, 0);
+          await loopback.close();
+        },
+      );
+    }
+
+    test('unblocks waiting reloads when disposed mid-attach', () async {
       final pauseAttach = Completer<void>();
       final reachedServiceStream = Completer<void>();
       final JsonRpcLoopback loopback = useLoopback(
@@ -706,28 +772,27 @@ void main() {
             reachedServiceStream.complete();
             await pauseAttach.future;
           }
+          return null;
         },
       );
       final (HotRunner runner, WebFlutterDevice webDevice) = createWebHotRunner();
-      final connectionInfoCompleter = Completer<DebugConnectionInfo>();
-      final Future<int> runFuture = runner.run(connectionInfoCompleter: connectionInfoCompleter);
+      final Future<int> runFuture = runner.run();
 
-      // Wait until _connectDebug has resolved and attachDeferredConnection is mid-await
-      // before vmService is assigned.
       await reachedServiceStream.future;
-      expect(webDevice.vmService, isNull);
+      var reloadCompleted = false;
+      final Future<OperationResult> midAttachReload = runner.restart().whenComplete(
+        () => reloadCompleted = true,
+      );
+      await pumpEventQueue();
+      expect(reloadCompleted, isFalse);
 
-      final OperationResult midAttachReload = await runner.restart();
-      expect(midAttachReload.isOk, isTrue);
-      expect(midAttachReload.noClientsConnected, isTrue);
-      final OperationResult midAttachRestart = await runner.restart(fullRestart: true);
-      expect(midAttachRestart.isOk, isTrue);
-      expect(midAttachRestart.noClientsConnected, isTrue);
+      await webDevice.dispose();
+
+      final OperationResult reloadResult = await midAttachReload;
+      expect(reloadResult.isOk, isTrue);
+      expect(reloadResult.noClientsConnected, isTrue);
 
       pauseAttach.complete();
-      await connectionInfoCompleter.future;
-      expect(webDevice.vmService, isNotNull);
-
       await runner.exit();
       expect(await runFuture, 0);
       await loopback.close();
@@ -747,6 +812,7 @@ void main() {
             reachedServiceStream.complete();
             await pauseAttach.future;
           }
+          return null;
         },
       );
       final (HotRunner runner, WebFlutterDevice webDevice) = createWebHotRunner();
