@@ -87,7 +87,7 @@ TEST_F(FlViewAccessibleTest, HitTest) {
                                        .flags2 = &flags};
   FlutterSemanticsNode2* nodes[3] = {&root_node, &page_node, &dialog_node};
   FlutterSemanticsUpdate2 update = {.node_count = 3, .nodes = nodes};
-  fl_view_accessible_handle_update_semantics(accessible, &update);
+  fl_view_accessible_handle_update_semantics(accessible, &update, 1);
 
   g_autoptr(AtkObject) root_object =
       atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
@@ -409,7 +409,7 @@ TEST_F(FlViewAccessibleTest, RemovedNodesAreDefunct) {
   FlutterSemanticsNode2 child_node = {.id = 111, .flags2 = &flags};
   FlutterSemanticsNode2* nodes[2] = {&root_node, &child_node};
   FlutterSemanticsUpdate2 update = {.node_count = 2, .nodes = nodes};
-  fl_view_accessible_handle_update_semantics(accessible, &update);
+  fl_view_accessible_handle_update_semantics(accessible, &update, 1);
 
   g_autoptr(AtkObject) root_object =
       atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
@@ -423,7 +423,7 @@ TEST_F(FlViewAccessibleTest, RemovedNodesAreDefunct) {
   FlutterSemanticsUpdate2 update2 = {.node_count = 1, .nodes = nodes2};
   EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
                             child_object, ATK_STATE_DEFUNCT, TRUE));
-  fl_view_accessible_handle_update_semantics(accessible, &update2);
+  fl_view_accessible_handle_update_semantics(accessible, &update2, 1);
 
   g_autoptr(AtkStateSet) removed_state_set =
       atk_object_ref_state_set(child_object);
