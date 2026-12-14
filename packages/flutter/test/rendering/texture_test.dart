@@ -45,12 +45,12 @@ void main() {
   }
 
   void tearDownScene(RenderView renderView) {
-    renderView.child = null;
     final PipelineOwner? owner = renderView.owner;
     if (owner != null) {
       binding.rootPipelineOwner.dropChild(owner);
       owner.rootNode = null;
     }
+    renderView.child = null;
     binding.removeRenderView(renderView);
   }
 
