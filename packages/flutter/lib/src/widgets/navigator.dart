@@ -3751,12 +3751,18 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
 
   bool _debugLocked = false; // used to prevent re-entrant calls to push, pop, and friends
 
-  // In debug mode, the route that the most recent call to [pop] removed when it
-  // left this navigator with no routes, and the stack trace of that call.
-  //
-  // Used by [build] to explain why the navigator has no routes. Cleared as soon
-  // as the navigator has a route again.
+  /// In debug mode, the route that the most recent call to [pop] removed when it
+  /// left this navigator with no routes.
+  ///
+  /// Used by [build] to explain why the navigator has no routes. Cleared as soon
+  /// as the navigator has a route again.
   Route<dynamic>? _debugLastRoutePoppedRoute;
+
+  /// In debug mode, the stack trace of the call to [pop] that removed
+  /// [_debugLastRoutePoppedRoute].
+  ///
+  /// Null when the navigator has a route, or when its last route was removed
+  /// by something other than [pop].
   StackTrace? _debugLastRoutePoppedStack;
 
   HeroController? _heroControllerFromScope;
