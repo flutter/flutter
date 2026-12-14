@@ -1030,23 +1030,6 @@ public class FlutterRendererTest {
   }
 
   @Test
-  public void itDoesNotScheduleFramesOnADetachedFlutterJNI() {
-    // Setup the test.
-    FlutterRenderer flutterRenderer = engineRule.getFlutterEngine().getRenderer();
-
-    // While attached the frame request is forwarded.
-    flutterRenderer.scheduleEngineFrame();
-    verify(fakeFlutterJNI, times(1)).scheduleFrame();
-
-    // Execute the behavior under test.
-    engineRule.setJniIsAttached(false);
-    flutterRenderer.scheduleEngineFrame();
-
-    // Verify the behavior under test: still only the call made while attached.
-    verify(fakeFlutterJNI, times(1)).scheduleFrame();
-  }
-
-  @Test
   public void ImageReaderSurfaceProducerDoesNotScheduleFrameWhenDetached() throws Exception {
     // Regression test for https://github.com/flutter/flutter/issues/188300.
     FlutterRenderer flutterRenderer = engineRule.getFlutterEngine().getRenderer();

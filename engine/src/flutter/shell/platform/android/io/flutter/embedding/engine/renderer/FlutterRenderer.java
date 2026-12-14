@@ -1385,18 +1385,6 @@ public class FlutterRenderer implements TextureRegistry {
     flutterJNI.registerImageTexture(textureId, imageTexture, resetOnBackground);
   }
 
-  @VisibleForTesting
-  /* package */ void scheduleEngineFrame() {
-    if (!flutterJNI.isAttached()) {
-      // Texture producers deliver frames asynchronously, so a frame can arrive after the engine
-      // has been detached (for example, an ImageReader callback that was already queued on the
-      // platform thread when the Activity was destroyed). There is no engine left to draw the
-      // frame, and asking a detached FlutterJNI to schedule one throws, so drop the request.
-      return;
-    }
-    flutterJNI.scheduleFrame();
-  }
-
   private void unregisterTexture(long textureId) {
     flutterJNI.unregisterTexture(textureId);
   }
