@@ -91,6 +91,22 @@ TEST(ToolkitAndroidTest, CanApplySurfaceTransaction) {
   event.Wait();
 }
 
+TEST(ToolkitAndroidTest, OwnedSurfaceTransactionWithOnCommitFiresCallbacks) {
+  if (!SurfaceTransaction::IsAvailableOnPlatform() ||
+      !GetProcTable().ASurfaceTransaction_setOnCommit.IsAvailable()) {
+    GTEST_SKIP()
+        << "SurfaceTransaction OnCommit is not supported on this platform.";
+  }
+  fml::AutoResetWaitableEvent on_commit;
+  SurfaceTransaction transaction([&on_commit]() { on_commit.Signal(); });
+  ASSERT_TRUE(transaction.IsValid());
+  fml::AutoResetWaitableEvent on_complete;
+  ASSERT_TRUE(
+      transaction.Apply([&on_complete](auto) { on_complete.Signal(); }));
+  on_commit.Wait();
+  on_complete.Wait();
+}
+
 TEST(ToolkitAndroidTest,
      BorrowedSurfaceTransactionInvokesPublishCallbackAndFiresOnComplete) {
   if (!SurfaceTransaction::IsAvailableOnPlatform()) {

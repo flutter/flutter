@@ -10,10 +10,16 @@
 
 namespace impeller::android {
 
-SurfaceTransaction::SurfaceTransaction()
+SurfaceTransaction::SurfaceTransaction() : SurfaceTransaction(nullptr) {}
+
+SurfaceTransaction::SurfaceTransaction(OnCommitCallback on_commit_callback)
     : transaction_(WrappedSurfaceTransaction{
           GetProcTable().ASurfaceTransaction_create(), /*owned=*/true,
-          /*publish_callback=*/nullptr}) {}
+          /*publish_callback=*/nullptr}) {
+  if (transaction_.is_valid()) {
+    on_commit_callback_ = std::move(on_commit_callback);
+  }
+}
 
 SurfaceTransaction::SurfaceTransaction(ASurfaceTransaction* transaction,
                                        std::function<void()> publish_callback)
@@ -28,6 +34,10 @@ bool SurfaceTransaction::IsValid() const {
 
 struct TransactionInFlightData {
   SurfaceTransaction::OnCompleteCallback callback;
+};
+
+struct TransactionCommitData {
+  SurfaceTransaction::OnCommitCallback callback;
 };
 
 bool SurfaceTransaction::Apply(OnCompleteCallback callback) {
@@ -65,9 +75,26 @@ bool SurfaceTransaction::Apply(OnCompleteCallback callback) {
     return true;
   }
 
+  if (on_commit_callback_ &&
+      proc_table.ASurfaceTransaction_setOnCommit.IsAvailable()) {
+    auto commit_data = std::make_unique<TransactionCommitData>();
+    commit_data->callback = std::move(on_commit_callback_);
+    proc_table.ASurfaceTransaction_setOnCommit(
+        transaction_.get().tx,  //
+        commit_data.release(),  //
+        [](void* context, ASurfaceTransactionStats* stats) -> void {
+          auto data = reinterpret_cast<TransactionCommitData*>(context);
+          data->callback();
+          delete data;
+        });
+  }
+
   proc_table.ASurfaceTransaction_apply(transaction_.get().tx);
 
-  // Transactions may not be applied over and over.
+  // Transactions may not be applied over and over. Also clear any unregistered
+  // on-commit callback (e.g. when ASurfaceTransaction_setOnCommit is
+  // unavailable on API < 31) so any RAII guard it holds runs promptly.
+  on_commit_callback_ = nullptr;
   transaction_.reset();
   return true;
 }

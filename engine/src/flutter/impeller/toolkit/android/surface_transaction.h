@@ -59,7 +59,21 @@ class SurfaceTransaction {
   ///
   static bool IsAvailableOnPlatform();
 
+  using OnCommitCallback = std::function<void()>;
+
   SurfaceTransaction();
+
+  //----------------------------------------------------------------------------
+  /// @brief      Creates a natively owned transaction with an optional commit
+  ///             callback invoked via `ASurfaceTransaction_setOnCommit` once
+  ///             SurfaceFlinger has committed the applied transaction.
+  ///
+  ///             If the transaction cannot be created, is destroyed without
+  ///             being applied, or `ASurfaceTransaction_setOnCommit` is
+  ///             unavailable (API < 31), the callback is destroyed without
+  ///             being invoked so any RAII guard it holds can clean up.
+  ///
+  explicit SurfaceTransaction(OnCommitCallback on_commit_callback);
 
   ~SurfaceTransaction();
 
@@ -165,6 +179,7 @@ class SurfaceTransaction {
 
   fml::UniqueObject<WrappedSurfaceTransaction, UniqueASurfaceTransactionTraits>
       transaction_;
+  OnCommitCallback on_commit_callback_;
 };
 
 }  // namespace impeller::android

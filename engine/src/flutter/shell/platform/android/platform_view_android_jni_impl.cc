@@ -91,7 +91,10 @@ static jfieldID g_jni_shell_holder_field = nullptr;
     "(IIIIIIILio/flutter/embedding/engine/mutatorsstack/"                     \
     "FlutterMutatorsStack;)V")                                                \
   V(g_hide_platform_view2_method, hidePlatformView2, "(I)V")                  \
+  V(g_on_begin_frame2_method, beginFrame2, "(Z)V")                            \
   V(g_on_end_frame2_method, endFrame2, "()V")                                 \
+  V(g_on_direct_transactions_committed_method, onDirectTransactionsCommitted, \
+    "()V")                                                                    \
   V(g_show_overlay_surface2_method, showOverlaySurface2, "()V")               \
   V(g_hide_overlay_surface2_method, hideOverlaySurface2, "()V")               \
   V(g_get_scaled_font_size_method, getScaledFontSize, "(FI)F")                \
@@ -607,6 +610,13 @@ static void ScheduleFrame(JNIEnv* env, jobject jcaller, jlong shell_holder) {
   ANDROID_SHELL_HOLDER->GetPlatformView()->ScheduleFrame();
 }
 
+static void OnEndFrameTransactionCommitted(JNIEnv* env,
+                                           jobject jcaller,
+                                           jlong shell_holder,
+                                           jint count) {
+  ANDROID_SHELL_HOLDER->GetPlatformView()->OnPlatformFramesCommitted(count);
+}
+
 static void InvokePlatformMessageResponseCallback(JNIEnv* env,
                                                   jobject jcaller,
                                                   jlong shell_holder,
@@ -889,6 +899,11 @@ bool RegisterApi(JNIEnv* env) {
           .name = "nativeScheduleFrame",
           .signature = "(J)V",
           .fnPtr = reinterpret_cast<void*>(&ScheduleFrame),
+      },
+      {
+          .name = "nativeOnEndFrameTransactionCommitted",
+          .signature = "(JI)V",
+          .fnPtr = reinterpret_cast<void*>(&OnEndFrameTransactionCommitted),
       },
       {
           .name = "nativeUnregisterTexture",
@@ -2421,6 +2436,22 @@ void PlatformViewAndroidJNIImpl::hidePlatformView2(int32_t view_id) {
   }
 
   env->CallVoidMethod(java_object.obj(), g_hide_platform_view2_method, view_id);
+
+  FML_CHECK(fml::jni::CheckException(env));
+}
+
+void PlatformViewAndroidJNIImpl::onBeginFrame2(bool wait_for_direct_commit) {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return;
+  }
+
+  env->CallVoidMethod(java_object.obj(), g_on_begin_frame2_method,
+                      static_cast<jboolean>(wait_for_direct_commit));
+
+  FML_CHECK(fml::jni::CheckException(env));
 }
 
 void PlatformViewAndroidJNIImpl::onEndFrame2() {
@@ -2432,6 +2463,20 @@ void PlatformViewAndroidJNIImpl::onEndFrame2() {
   }
 
   env->CallVoidMethod(java_object.obj(), g_on_end_frame2_method);
+
+  FML_CHECK(fml::jni::CheckException(env));
+}
+
+void PlatformViewAndroidJNIImpl::onDirectTransactionsCommitted() {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return;
+  }
+
+  env->CallVoidMethod(java_object.obj(),
+                      g_on_direct_transactions_committed_method);
 
   FML_CHECK(fml::jni::CheckException(env));
 }
