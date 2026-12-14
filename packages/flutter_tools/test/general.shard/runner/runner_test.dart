@@ -33,6 +33,7 @@ import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/persistent_tool_state.dart';
 import 'package:flutter_tools/src/reporting/crash_reporting.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
+import 'package:flutter_tools/src/web/web_runner.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/testing.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -65,6 +66,7 @@ Future<ExecutableToolDependencies> _bootstrapForTest({
   io.Stdio? stdio,
   AnsiTerminal? terminal,
   UserMessages? userMessages,
+  WebRunnerFactory? webRunnerFactory,
   XCDevice? xcdevice,
   Xcode? xcode,
 }) async {
@@ -112,6 +114,7 @@ Future<ExecutableToolDependencies> _bootstrapForTest({
       templateRenderer: FakeTemplateRenderer(),
       terminal: resolvedTerminal,
       userMessages: userMessages ?? UserMessages(),
+      webRunnerFactory: webRunnerFactory,
       xcdevice: xcdevice,
       xcode: xcode,
       xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),

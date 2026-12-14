@@ -40,6 +40,23 @@ TEST(AllocatorVKTest, ToVKImageUsageFlags) {
                 /*supports_memoryless_textures=*/true),
             vk::ImageUsageFlagBits::eDepthStencilAttachment |
                 vk::ImageUsageFlagBits::eTransientAttachment);
+
+  // A transient attachment can't also be sampled or used as storage.
+  EXPECT_EQ(AllocatorVK::ToVKImageUsageFlags(
+                PixelFormat::kD24UnormS8Uint,
+                TextureUsage::kRenderTarget | TextureUsage::kShaderRead,
+                StorageMode::kDeviceTransient,
+                /*supports_memoryless_textures=*/true),
+            vk::ImageUsageFlagBits::eDepthStencilAttachment |
+                vk::ImageUsageFlagBits::eSampled);
+  EXPECT_EQ(AllocatorVK::ToVKImageUsageFlags(
+                PixelFormat::kR8G8B8A8UNormInt,
+                TextureUsage::kRenderTarget | TextureUsage::kShaderWrite,
+                StorageMode::kDeviceTransient,
+                /*supports_memoryless_textures=*/true),
+            vk::ImageUsageFlagBits::eInputAttachment |
+                vk::ImageUsageFlagBits::eColorAttachment |
+                vk::ImageUsageFlagBits::eStorage);
 }
 
 TEST(AllocatorVKTest, MemoryTypeSelectionSingleHeap) {
