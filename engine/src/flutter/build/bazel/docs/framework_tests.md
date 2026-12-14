@@ -68,7 +68,8 @@ with a version every `flutter:` constraint allows, the SDK packages under
 `assembled_directory`), the Gradle wrapper `flutter create` copies -- and
 a `pub_cache` of the hosted packages the project reaches, laid in the
 runfiles tree as `.pub-cache` with `PUB_CACHE` pointing at it; pub still
-asks pub.dev which versions exist, so such a test has the network (`network`),
+asks pub.dev which versions exist, so such a test has the network (`network`:
+`True` for a suite, or the files of it that may reach the network by name),
 and downloads nothing it finds there. `large` names the files that run the
 real pub or the analyzer over whole projects (a 15-minute timeout); `sizes`
 gives a file a size of its own. A test that runs *the tool itself*
@@ -943,21 +944,33 @@ reported to ResultDB. On a Linux bot the shard builds with `--config=rbe`
 kernel compiles on Flutter's RBE workers, 200 at a time, cached there for
 the next build of the same inputs; a Mac builds locally, the workers being
 Linux x64). The headless tests run on the workers as well -- the
-framework's under `flutter_tester` and the pure-Dart packages' -- and the
+framework's under `flutter_tester`, the pure-Dart packages' and the tool's
+unit tests (its general shard and the hermetic half of its commands
+shard: from a workstation the two suites' 342 tests, compiled and run, in
+88 s there, in 275 s on the machine with the compiles 16 and the tests 8
+at a time) -- and the
 bot downloads their logs and results alone (`--remote_download_toplevel`,
 the default, leaves a test's runfiles where they are); `build:rbe` also
 lays no runfiles symlink forest for them (`--nobuild_runfile_links`; one
 is laid when a local test needs it). A test stays on the bot by tag:
 `flutter_tests`' `network = True` suites and its Impeller runs (on a Linux
 host `flutter_tester` renders them through the machine's Vulkan driver,
-which a worker does not have), and `dart_tests`' `network`,
+which a worker does not have), and `dart_tests`' `network` (`True` for a
+suite, or its files that may reach the network by name: of the tool's
+general shard cache_test, whose China warning looks up
+storage.googleapis.com, and ios_device_start_prebuilt_test, whose mDNS
+client sends to the multicast group, which a worker refuses; of the
+hermetic half of its commands shard regress_176018_test, whose pub asks
+pub.dev which versions exist),
 `browser`, `browser_driver`, `browser_files`, `display`, `tools`,
 `unsandboxed` and `host` (a per-file list: dev/tools' engine-version tests
-run `git` and its update_dart_sdk_test `curl` and `unzip`, which a worker's
+run `git` and its update_dart_sdk_test `curl` and `unzip`, the tool's
+os_utils_test `unzip`, which a worker's
 image lacks; devicelab's runner_test starts thirty VMs against a minute),
-which is every shard of the tool's and five pure-Dart files. A `dart_test`
+which is the tool's other shards, four files of its unit shards and five
+pure-Dart files. A `dart_test`
 that stays on the bot compiles there too (the tag is the target's, the
-compile one of its actions), so the tool's shards compile their tests'
+compile one of its actions), so those shards compile their tests'
 kernels where they run them; a framework test's kernel is a target of its
 own, compiled on the workers whatever the test's tags, and a test that
 stays on the bot downloads it.

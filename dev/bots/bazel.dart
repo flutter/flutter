@@ -240,13 +240,15 @@ void disableBazelRbe() {
 /// against the prebuilt platform -- run on the workers, 200 at a time, and
 /// stay in the instance's cache for every later build of the same inputs
 /// (a retry, a rebase that touches nothing of theirs); so do the headless
-/// tests, the framework's under flutter_tester and the pure-Dart packages',
-/// of which the bot then downloads the logs and the results, not the
-/// kernels. The tests tagged no-remote-exec stay on the bot (dart_test.bzl,
-/// flutter_test.bzl: those that may reach the network, drive a browser or
-/// a display, or run a tool of the host -- every shard of the tool's), and
-/// a dart_test's compile stays with it, the tag being the target's: the
-/// tool's shards compile their tests' kernels on the bot.
+/// tests, the framework's under flutter_tester, the pure-Dart packages' and
+/// the tool's unit tests (its general shard and the hermetic half of its
+/// commands shard, but for the four files their suites name), of which the
+/// bot then downloads the logs and the results, not the kernels. The tests
+/// tagged no-remote-exec stay on the bot (dart_test.bzl, flutter_test.bzl:
+/// those that may reach the network, drive a browser or a display, or run
+/// a tool of the host -- the tool's other shards), and a dart_test's
+/// compile stays with it, the tag being the target's: those shards compile
+/// their tests' kernels on the bot.
 /// Never on another host: the workers are Linux x64. Otherwise as the flags
 /// say ([rbe]: `--bazel-rbe` / `--no-bazel-rbe`), else on a bot unless
 /// [kBazelRbeEnvironmentVariable] says `0` -- [kBazelRbeOnBots] -- and never
@@ -726,7 +728,9 @@ class _PartSuite {
 /// validator checks (analyze_suggestions_integration_test's General Info) --
 /// and the ones two shards build with, whose builders have a JDK and an SDK
 /// of their own (android_java17_tool_integration_tests,
-/// android_preview_tool_integration_tests).
+/// android_preview_tool_integration_tests). The tool's unit tests that run
+/// on a remote worker get the names as well; nothing is at those paths
+/// there, and the tests, which run against fakes, pass with them.
 const List<String> bazelToolEnvironment = <String>['JAVA_HOME', 'ANDROID_HOME', 'ANDROID_SDK_ROOT'];
 
 class BazelShard {

@@ -444,11 +444,20 @@ dart_package_tests(
     cache_files = _CACHE_FILES,
     # Fixtures the tests read relative to this directory.
     data = glob(["test/data/**"]),
+    # os_utils_test unpacks archives with the host's `unzip`, which a
+    # remote worker's image lacks.
+    host = ["test/general.shard/base/os_utils_test.dart"],
     imports = _IMPORTS,
     # Two tests reach the network: cache_test's China warning looks up
     # storage.googleapis.com, ios_device_start_prebuilt_test's mDNS client
-    # sends to the multicast group.
-    network = True,
+    # sends to the multicast group (a worker refuses it: "Invalid
+    # argument"). These three files stay on the machine; the shard's others
+    # are hermetic, and under build:rbe they and their compiles run on the
+    # workers.
+    network = [
+        "test/general.shard/cache_test.dart",
+        "test/general.shard/ios/ios_device_start_prebuilt_test.dart",
+    ],
     package = "flutter_tools",
     packages = _PACKAGES,
     tests = glob(["test/general.shard/**/*_test.dart"]),
@@ -467,10 +476,11 @@ dart_package_tests(
     # on the SDK's packages with the real pub.
     data = glob(["test/data/**"]) + ["//dev/integration_tests/flutter_gallery:project"] + _SDK_PACKAGES,
     imports = _IMPORTS,
-    # update_packages_test fetches the coverage data from storage.googleapis.com;
-    # pub asks pub.dev which versions exist (the packages themselves are in the
-    # cache).
-    network = True,
+    # regress_176018_test's pub asks pub.dev which versions exist (the
+    # packages themselves are in the cache): it stays on the machine, with
+    # the network. The shard's other files are hermetic, and under build:rbe
+    # they and their compiles run on the workers.
+    network = ["test/commands.shard/hermetic/widget_preview/regress_176018_test.dart"],
     package = "flutter_tools",
     packages = _PACKAGES,
     pub_cache = ":framework_pub_cache",

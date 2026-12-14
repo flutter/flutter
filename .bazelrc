@@ -203,19 +203,21 @@ test:ci --test_output=errors --keep_going --test_summary=short
 # cache (the bots' service account included), only a worker can, so a build
 # that only reads the cache (--remote_cache alone) finds nothing of its own.
 # The tests run on the workers too, the headless ones: the framework's
-# under flutter_tester and the pure-Dart packages', which is most of a
-# framework shard -- what a bot then downloads of a test is its logs and
-# its results, not its kernel (50 MB each, 40 GB a shard). What stays on
-# the machine: the wrapped GN builds (gn_build.bzl's no-remote-exec: their
-# inputs are a synced tree, and they take an hour), the tests tagged
-# no-remote-exec (dart_test.bzl, flutter_test.bzl: those that may reach the
-# network, drive a browser or a display, or run a tool of the host -- the
-# workers have no network and nothing of the host; every one of the tool's
-# shards), and the engine's suites (run_tests.py keeps them on the machine:
-# a display, a GPU, a device). A dart_test that stays on the machine
-# compiles there too, the tag being the target's and the compile one of
-# its actions: the tool's shards compile their tests' kernels where they
-# run them. A framework test's kernel is a target of its own
+# under flutter_tester, the pure-Dart packages' and the tool's unit tests
+# (its general shard and the hermetic half of its commands shard, but for
+# the four files their suites name), which is most of a framework shard --
+# what a bot then downloads of a test is its logs and its results, not its
+# kernel (50 MB each, 40 GB a shard). What stays on the machine: the
+# wrapped GN builds (gn_build.bzl's no-remote-exec: their inputs are a
+# synced tree, and they take an hour), the tests tagged no-remote-exec
+# (dart_test.bzl, flutter_test.bzl: those that may reach the network,
+# drive a browser or a display, or run a tool of the host -- the workers
+# have no network and nothing of the host; the tool's other shards), and
+# the engine's suites (run_tests.py keeps them on the machine: a display,
+# a GPU, a device). A dart_test that stays on the machine compiles there
+# too, the tag being the target's and the compile one of its actions:
+# those shards of the tool's compile their tests' kernels where they run
+# them. A framework test's kernel is a target of its own
 # (flutter_test_kernel), compiled on the workers whatever the test's tags;
 # a test that stays on the machine downloads it. Linux hosts only: the
 # workers are Linux x64 and so must the execution platform be; bazel_ci.py

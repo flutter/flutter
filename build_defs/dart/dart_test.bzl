@@ -774,6 +774,43 @@ dart_test = rule(
     } | SDK_FACSIMILE_ATTRS | KERNEL_TOOL_ATTRS,
 )
 
+def dart_test_tags(test, tags = [], network = False, local = False, unsandboxed = [], host = []):
+    """The tags of one test file of a dart_tests suite: where it runs, and whether it has the network.
+
+    Off the remote workers (build:rbe), which have no network, no browser's
+    display and nothing of the host: a test that may reach the network,
+    drives a browser or a display, runs a tool of the host, or runs outside
+    the sandbox (`no-remote-exec`). The rest -- the hermetic Dart tests --
+    run there. A test that may not reach the network is `block-network`
+    wherever it runs.
+
+    Args:
+      test: the test file.
+      tags: the suite's tags.
+      network: dart_tests' `network`: True for every file of the suite, or
+        the list of the files that may reach the network.
+      local: whether every file of the suite stays on the machine for what
+        the suite gives its tests: a browser, a display, tools of the host.
+      unsandboxed: dart_tests' `unsandboxed` files.
+      host: dart_tests' `host` files.
+
+    Returns:
+      the file's tags, the suite's own first.
+    """
+    suite_network = network == True
+    on_network = suite_network or (type(network) == type([]) and test in network)
+    suite_local = local or suite_network
+    result = list(tags)
+    if suite_local:
+        result.append("no-remote-exec")
+    if not on_network:
+        result.append("block-network")
+    if test in unsandboxed:
+        result.append("no-sandbox")
+    if not suite_local and (on_network or test in unsandboxed or test in host):
+        result.append("no-remote-exec")
+    return result
+
 def dart_tests(name, tests, size = "medium", tags = [], network = False, large = [], sizes = {}, flaky = [], cases = {}, unsandboxed = [], resolved_tmpdir = [], host = [], runner_args = [], suffix = "", **kwargs):
     """One dart_test per test file, and a test_suite of them.
 
@@ -782,7 +819,10 @@ def dart_tests(name, tests, size = "medium", tags = [], network = False, large =
       tests: the test files (a glob of `*_test.dart`).
       size: each test's size.
       tags: each test's tags.
-      network: whether the tests may reach the network; `block-network` otherwise.
+      network: whether the tests may reach the network; `block-network`
+        otherwise. True for every file of the suite, or the list of the
+        files that may: only those stay on the machine (`no-remote-exec`)
+        and unblocked, the suite's other files are hermetic.
       large: test files given the large size (a 15-minute timeout rather
         than medium's 5) whatever `size` says: the few that run the real
         pub or the analyzer over whole projects.
@@ -818,22 +858,21 @@ def dart_tests(name, tests, size = "medium", tags = [], network = False, large =
       **kwargs: dart_test's attributes, the same for every file.
     """
 
-    # Off the remote workers (build:rbe), which have no network, no
-    # browser's display and nothing of the host: a test that may reach the
-    # network, drives a browser or a display, runs a tool of the host, or
-    # runs outside the sandbox. The rest -- the hermetic Dart tests -- run
-    # there.
-    local = network or any([kwargs.get(key) for key in ("browser", "browser_driver", "browser_files", "display", "tools")])
-    test_tags = list(tags) + (["no-remote-exec"] if local else []) + ([] if network else ["block-network"])
+    for test in (network if type(network) == type([]) else []):
+        if test not in tests:
+            fail("dart_tests %s: `network` names %s, which is not one of the suite's tests" % (name, test))
+
+    # A suite whose tests drive a browser or a display, or run tools of the
+    # host, stays off the remote workers whole (dart_test_tags).
+    local = any([kwargs.get(key) for key in ("browser", "browser_driver", "browser_files", "display", "tools")])
     targets = []
     for test in tests:
         test_name = test.removesuffix(".dart").replace("/", "_") + suffix
-        own_tags = (["no-sandbox"] if test in unsandboxed else []) + (["no-remote-exec"] if not local and (test in unsandboxed or test in host) else [])
         dart_test(
             name = test_name,
             test = test,
             size = sizes.get(test, "large" if test in large else size),
-            tags = test_tags + own_tags,
+            tags = dart_test_tags(test, tags, network, local, unsandboxed, host),
             flaky = test in flaky,
             resolved_tmpdir = test in resolved_tmpdir,
             host_tools = test in host,
