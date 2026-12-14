@@ -212,7 +212,7 @@ const dateFormatIntl4xTemplate = '''
 ''';
 
 const pluralVariableIntl4xTemplate = '''
-    String @(varName) = @(explicitPluralCases)intl_plural.PluralRules(locale: intlLocale).select(
+    String @(varName) = @(explicitPluralCases)_cardinalRules.select(
       @(count),
 @(pluralLogicArgs)
     );''';
@@ -239,6 +239,9 @@ import '@(fileName)';
 /// The translations for @(language) (`@(localeName)`).
 class @(class) extends @(baseClass) {
   @(class)([String locale = '@(localeName)']) : super(locale);
+
+  // ignore: unused_field
+  late final intl_plural.PluralRules _cardinalRules = intl_plural.PluralRules(locale: intlLocale);
 
 @(methods)
 }

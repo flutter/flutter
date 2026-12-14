@@ -477,7 +477,7 @@ format: false
     );
     expect(outputFile.existsSync(), isTrue);
     final String content = outputFile.readAsStringSync();
-    expect(content, contains('intl_plural.PluralRules(locale: intlLocale).select('));
+    expect(content, contains('_cardinalRules.select('));
     expect(content, contains('count == 0'));
   });
 

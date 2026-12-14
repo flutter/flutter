@@ -152,138 +152,111 @@ List<String> generateMethodParameters(
       'd' => (type: regular, expr: 'intl_datetime.DateTimeFormat.day(locale: intlLocale)'),
       'E' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.weekday(locale: intlLocale, length: intl_datetime.DateTimeLength.short)',
+        expr: 'intl_datetime.DateTimeFormat.weekday(locale: intlLocale, length: intl_datetime.DateTimeLength.short)',
       ),
       'EEEE' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.weekday(locale: intlLocale, length: intl_datetime.DateTimeLength.long)',
+        expr: 'intl_datetime.DateTimeFormat.weekday(locale: intlLocale, length: intl_datetime.DateTimeLength.long)',
       ),
       'M' => (
         type: standalone,
-        expr:
-            'intl_datetime.DateTimeFormat.month(locale: intlLocale, length: intl_datetime.DateTimeLength.short)',
+        expr: 'intl_datetime.DateTimeFormat.month(locale: intlLocale, length: intl_datetime.DateTimeLength.short)',
       ),
       'LLL' || 'MMM' => (
         type: standalone,
-        expr:
-            'intl_datetime.DateTimeFormat.month(locale: intlLocale, length: intl_datetime.DateTimeLength.medium)',
+        expr: 'intl_datetime.DateTimeFormat.month(locale: intlLocale, length: intl_datetime.DateTimeLength.medium)',
       ),
       'LLLL' || 'MMMM' => (
         type: standalone,
-        expr:
-            'intl_datetime.DateTimeFormat.month(locale: intlLocale, length: intl_datetime.DateTimeLength.long)',
+        expr: 'intl_datetime.DateTimeFormat.month(locale: intlLocale, length: intl_datetime.DateTimeLength.long)',
       ),
       'Md' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.monthDay(locale: intlLocale, length: intl_datetime.DateTimeLength.short)',
+        expr: 'intl_datetime.DateTimeFormat.monthDay(locale: intlLocale, length: intl_datetime.DateTimeLength.short)',
       ),
       'MMMd' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.monthDay(locale: intlLocale, length: intl_datetime.DateTimeLength.medium)',
+        expr: 'intl_datetime.DateTimeFormat.monthDay(locale: intlLocale, length: intl_datetime.DateTimeLength.medium)',
       ),
       'MMMMd' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.monthDay(locale: intlLocale, length: intl_datetime.DateTimeLength.long)',
+        expr: 'intl_datetime.DateTimeFormat.monthDay(locale: intlLocale, length: intl_datetime.DateTimeLength.long)',
       ),
       'MEd' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.monthDayWeekday(locale: intlLocale, length: intl_datetime.DateTimeLength.short)',
+        expr: 'intl_datetime.DateTimeFormat.monthDayWeekday(locale: intlLocale, length: intl_datetime.DateTimeLength.short)',
       ),
       'MMMEd' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.monthDayWeekday(locale: intlLocale, length: intl_datetime.DateTimeLength.medium)',
+        expr: 'intl_datetime.DateTimeFormat.monthDayWeekday(locale: intlLocale, length: intl_datetime.DateTimeLength.medium)',
       ),
       'MMMMEEEEd' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.monthDayWeekday(locale: intlLocale, length: intl_datetime.DateTimeLength.long)',
+        expr: 'intl_datetime.DateTimeFormat.monthDayWeekday(locale: intlLocale, length: intl_datetime.DateTimeLength.long)',
       ),
       'y' => (
         type: standalone,
-        expr:
-            'intl_datetime.DateTimeFormat.year(locale: intlLocale, yearStyle: intl_datetime.YearStyle.full)',
+        expr: 'intl_datetime.DateTimeFormat.year(locale: intlLocale, yearStyle: intl_datetime.YearStyle.full)',
       ),
       'yM' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.yearMonth(locale: intlLocale, length: intl_datetime.DateTimeLength.short)',
+        expr: 'intl_datetime.DateTimeFormat.yearMonth(locale: intlLocale, length: intl_datetime.DateTimeLength.short)',
       ),
       'yMMM' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.yearMonth(locale: intlLocale, length: intl_datetime.DateTimeLength.medium)',
+        expr: 'intl_datetime.DateTimeFormat.yearMonth(locale: intlLocale, length: intl_datetime.DateTimeLength.medium)',
       ),
       'yMMMM' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.yearMonth(locale: intlLocale, length: intl_datetime.DateTimeLength.long)',
+        expr: 'intl_datetime.DateTimeFormat.yearMonth(locale: intlLocale, length: intl_datetime.DateTimeLength.long)',
       ),
       'yMd' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.yearMonthDay(locale: intlLocale, length: intl_datetime.DateTimeLength.short)',
+        expr: 'intl_datetime.DateTimeFormat.yearMonthDay(locale: intlLocale, length: intl_datetime.DateTimeLength.short)',
       ),
       'yMMMd' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.yearMonthDay(locale: intlLocale, length: intl_datetime.DateTimeLength.medium)',
+        expr: 'intl_datetime.DateTimeFormat.yearMonthDay(locale: intlLocale, length: intl_datetime.DateTimeLength.medium)',
       ),
       'yMMMMd' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.yearMonthDay(locale: intlLocale, length: intl_datetime.DateTimeLength.long)',
+        expr: 'intl_datetime.DateTimeFormat.yearMonthDay(locale: intlLocale, length: intl_datetime.DateTimeLength.long)',
       ),
       'yMEd' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.yearMonthDayWeekday(locale: intlLocale, length: intl_datetime.DateTimeLength.short)',
+        expr: 'intl_datetime.DateTimeFormat.yearMonthDayWeekday(locale: intlLocale, length: intl_datetime.DateTimeLength.short)',
       ),
       'yMMMEd' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.yearMonthDayWeekday(locale: intlLocale, length: intl_datetime.DateTimeLength.medium)',
+        expr: 'intl_datetime.DateTimeFormat.yearMonthDayWeekday(locale: intlLocale, length: intl_datetime.DateTimeLength.medium)',
       ),
       'yMMMMEEEEd' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.yearMonthDayWeekday(locale: intlLocale, length: intl_datetime.DateTimeLength.long)',
+        expr: 'intl_datetime.DateTimeFormat.yearMonthDayWeekday(locale: intlLocale, length: intl_datetime.DateTimeLength.long)',
       ),
       'H' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.time(locale: intlLocale.withClockStyle(intl_datetime.ClockStyle.zeroToTwentyThree), timePrecision: intl_datetime.TimePrecision.hour)',
+        expr: 'intl_datetime.DateTimeFormat.time(locale: intlLocale.withClockStyle(intl_datetime.ClockStyle.zeroToTwentyThree), timePrecision: intl_datetime.TimePrecision.hour)',
       ),
       'Hm' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.time(locale: intlLocale.withClockStyle(intl_datetime.ClockStyle.zeroToTwentyThree), timePrecision: intl_datetime.TimePrecision.minute)',
+        expr: 'intl_datetime.DateTimeFormat.time(locale: intlLocale.withClockStyle(intl_datetime.ClockStyle.zeroToTwentyThree), timePrecision: intl_datetime.TimePrecision.minute)',
       ),
       'Hms' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.time(locale: intlLocale.withClockStyle(intl_datetime.ClockStyle.zeroToTwentyThree), timePrecision: intl_datetime.TimePrecision.second)',
+        expr: 'intl_datetime.DateTimeFormat.time(locale: intlLocale.withClockStyle(intl_datetime.ClockStyle.zeroToTwentyThree), timePrecision: intl_datetime.TimePrecision.second)',
       ),
       'j' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.time(locale: intlLocale, timePrecision: intl_datetime.TimePrecision.hour)',
+        expr: 'intl_datetime.DateTimeFormat.time(locale: intlLocale, timePrecision: intl_datetime.TimePrecision.hour)',
       ),
       'jm' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.time(locale: intlLocale, timePrecision: intl_datetime.TimePrecision.minute)',
+        expr: 'intl_datetime.DateTimeFormat.time(locale: intlLocale, timePrecision: intl_datetime.TimePrecision.minute)',
       ),
       'jms' => (
         type: regular,
-        expr:
-            'intl_datetime.DateTimeFormat.time(locale: intlLocale, timePrecision: intl_datetime.TimePrecision.second)',
+        expr: 'intl_datetime.DateTimeFormat.time(locale: intlLocale, timePrecision: intl_datetime.TimePrecision.second)',
       ),
       _ => null,
     };
@@ -1657,6 +1630,8 @@ class LocalizationsGenerator {
 
           case ST.pluralExpr:
             final pluralLogicArgs = <String, String>{};
+            // Generated expressions for the CLDR categories, keyed by category.
+            final pluralCategoryExpressions = <String, String>{};
             // Explicit values in reverse source order, keyed by their integer value.
             final explicitPluralArgs = <int, String>{};
             // Recall that pluralExpr are of the form
@@ -1685,14 +1660,10 @@ class LocalizationsGenerator {
                 pluralCase = pluralPart.children[0].value!;
                 pluralMessage = pluralPart.children[2];
               }
-              // package:intl4x PluralRules.select dispatches only on CLDR
-              // categories, so always emit explicit numeric checks for '=N'
-              // cases when useIntl4x is enabled.
-              final bool emitExplicitPluralValues = useExplicitPluralValues || useIntl4x;
-              final int? explicitValue = emitExplicitPluralValues && isExplicitValue
+              final int? explicitValue = useExplicitPluralValues && isExplicitValue
                   ? int.tryParse(pluralCase)
                   : null;
-              if (emitExplicitPluralValues && isExplicitValue && explicitValue == null) {
+              if (useExplicitPluralValues && isExplicitValue && explicitValue == null) {
                 throw L10nParserException(
                   '''
 The plural case "=$pluralCase" is too large to be represented as an integer.''',
@@ -1722,6 +1693,7 @@ The plural cases must be one of "=0", "=1", "=2", "zero", "one", "two", "few", "
                 }
                 pluralLogicArgs[transformedPluralCase] =
                     '      ${pluralCases[pluralCase]}: $pluralPartExpression,';
+                pluralCategoryExpressions[transformedPluralCase] = pluralPartExpression;
               } else if (!suppressWarnings) {
                 logger.printWarning('''
 [${_inputFileNames[locale]}:${message.resourceId}] ICU Syntax Warning: The plural part specified below is overridden by a later plural part.
@@ -1729,21 +1701,44 @@ The plural cases must be one of "=0", "=1", "=2", "zero", "one", "two", "few", "
     ${Parser.indentForError(pluralPart.positionInMessage)}''');
               }
             }
+            final String count = identifier.value!;
+            // Intl.pluralLogic falls back from a missing two case to the few
+            // case before falling back to other. PluralRules.select falls back
+            // to other directly, so pass the few case as the two case.
+            if (useIntl4x && !pluralCategoryExpressions.containsKey('two')) {
+              if (pluralCategoryExpressions['few'] case final String fewExpression) {
+                pluralLogicArgs['two'] = '      two: $fewExpression,';
+              }
+            }
+            final exactChecks = <MapEntry<num, String>>[
+              ...explicitPluralArgs.entries.toList().reversed,
+              // Intl.pluralLogic returns the zero, one and two cases for the
+              // exact numbers 0, 1 and 2 before applying the CLDR plural rules.
+              // package:intl4x PluralRules.select only applies the CLDR rules,
+              // so emit the same checks to keep the output identical.
+              if (useIntl4x)
+                for (final (int value, String category) in const <(int, String)>[
+                  (0, 'zero'),
+                  (1, 'one'),
+                  (2, 'two'),
+                ])
+                  if (pluralCategoryExpressions[category] case final String expression
+                      when !explicitPluralArgs.containsKey(value))
+                    MapEntry<num, String>(value, expression),
+            ];
             final String tempVarName = getTempVariableName();
             tempVariables.add(
               (useIntl4x ? pluralVariableIntl4xTemplate : pluralVariableTemplate)
                   .replaceAll('@(varName)', tempVarName)
-                  .replaceAll('@(count)', identifier.value!)
+                  .replaceAll('@(count)', count)
                   .replaceAll('@(pluralLogicArgs)', pluralLogicArgs.values.join('\n'))
                   // Must run last and only once, so message text is never rewritten.
                   .replaceFirst(
                     '@(explicitPluralCases)',
-                    explicitPluralArgs.entries
-                        .toList()
-                        .reversed
+                    exactChecks
                         .map(
-                          (MapEntry<int, String> entry) =>
-                              '${identifier.value!} == ${entry.key}\n        ? ${entry.value}\n        : ',
+                          (MapEntry<num, String> entry) =>
+                              '$count == ${entry.key}\n        ? ${entry.value}\n        : ',
                         )
                         .join(),
                   ),

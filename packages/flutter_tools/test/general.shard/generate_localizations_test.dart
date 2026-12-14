@@ -3976,14 +3976,8 @@ flutter:
       expect(baseContent, contains("import 'package:intl4x/locale.dart' as intl_locale;"));
       expect(baseContent, isNot(contains("import 'package:intl/intl.dart'")));
       expect(baseContent, contains('final intl_locale.Locale intlLocale;'));
-      expect(
-        baseContent,
-        contains("intl_locale.Locale.parse(locale.replaceAll('_', '-'))"),
-      );
-      expect(
-        baseContent,
-        contains("localeName = intlLocale.toLanguageTag().replaceAll('-', '_')"),
-      );
+      expect(baseContent, contains("intl_locale.Locale.parse(locale.replaceAll('_', '-'))"));
+      expect(baseContent, contains("localeName = intlLocale.toLanguageTag().replaceAll('-', '_')"));
 
       final String enContent = getGeneratedFileContent(locale: 'en');
       expect(enContent, contains("import 'package:intl4x/datetime_format.dart' as intl_datetime;"));
@@ -3992,11 +3986,103 @@ flutter:
       expect(enContent, isNot(contains("import 'package:intl/intl.dart'")));
     });
 
-    test('generates PluralRules and always emits explicit checks for =N cases', () {
+    test('caches PluralRules per class and keeps package:intl plural semantics by default', () {
       const arb = '''
 {
-  "itemCount": "{count, plural, =0{no items} =1{exactly one} one{{count} item} other{{count} items}}",
+  "itemCount": "{count, plural, =0{no items} =1{one item} other{{count} items}}",
   "@itemCount": {
+    "placeholders": {
+      "count": {}
+    }
+  },
+  "dayCount": "{count, plural, zero{no days} other{{count} days}}",
+  "@dayCount": {
+    "placeholders": {
+      "count": {}
+    }
+  }
+}''';
+      setupLocalizations(<String, String>{
+        'en': arb,
+        'en_US': '{"itemCount": "{count, plural, =1{one item} other{{count} items}}"}',
+      }, useIntl4x: true);
+
+      final String content = getGeneratedFileContent(locale: 'en');
+      expect(
+        content,
+        contains(
+          'late final intl_plural.PluralRules _cardinalRules = '
+          'intl_plural.PluralRules(locale: intlLocale);',
+        ),
+      );
+      expect('_cardinalRules ='.allMatches(content), hasLength(1));
+      expect(content, isNot(contains('intl_plural.PluralRules(locale: intlLocale).select(')));
+      expect(content, isNot(contains('intl.Intl.pluralLogic')));
+
+      // As with Intl.pluralLogic, =0 and =1 map to the zero and one categories,
+      // and those categories also match the exact numbers 0, 1 and 2 first.
+      expect(
+        content,
+        contains(
+          'String _temp0 = count == 0\n'
+          "        ? 'no items'\n"
+          '        : count == 1\n'
+          "        ? 'one item'\n"
+          '        : _cardinalRules.select(',
+        ),
+      );
+      expect(content, contains("zero: 'no items',"));
+      expect(content, contains("one: 'one item',"));
+      expect(content, contains(r"other: '$count items',"));
+
+      // The zero keyword also matches 0 in English, where CLDR has no zero category.
+      expect(
+        content,
+        contains(
+          'String _temp0 = count == 0\n'
+          "        ? 'no days'\n"
+          '        : _cardinalRules.select(',
+        ),
+      );
+    });
+
+    test('emits exact checks for =N cases with use-explicit-plural-values', () {
+      const arb = '''
+{
+  "itemCount": "{count, plural, =1{exactly one} =5{exactly five} one{{count} item} other{{count} items}}",
+  "@itemCount": {
+    "placeholders": {
+      "count": {}
+    }
+  }
+}''';
+      setupLocalizations(
+        <String, String>{'en': arb},
+        useIntl4x: true,
+        useExplicitPluralValues: true,
+      );
+
+      final String content = getGeneratedFileContent(locale: 'en');
+      expect(
+        content,
+        contains(
+          'String _temp0 = count == 1\n'
+          "        ? 'exactly one'\n"
+          '        : count == 5\n'
+          "        ? 'exactly five'\n"
+          '        : _cardinalRules.select(',
+        ),
+      );
+      expect(content, contains(r"one: '$count item',"));
+      expect(content, contains(r"other: '$count items',"));
+      expect('count == 1'.allMatches(content), hasLength(1));
+    });
+
+    test('falls back from a missing two case to the few case like Intl.pluralLogic', () {
+      const arb = '''
+{
+  "fileCount": "{count, plural, one{{count} file} few{{count} files (few)} other{{count} files}}",
+  "@fileCount": {
     "placeholders": {
       "count": {}
     }
@@ -4005,12 +4091,18 @@ flutter:
       setupLocalizations(<String, String>{'en': arb}, useIntl4x: true);
 
       final String content = getGeneratedFileContent(locale: 'en');
-      expect(content, contains('count == 0'));
-      expect(content, contains('count == 1'));
-      expect(content, contains('intl_plural.PluralRules(locale: intlLocale).select('));
-      expect(content, contains(r"one: '$count item',"));
-      expect(content, contains(r"other: '$count items',"));
-      expect(content, isNot(contains('intl.Intl.pluralLogic')));
+      expect(content, contains(r"two: '$count files (few)',"));
+      expect(content, contains(r"few: '$count files (few)',"));
+      expect(content, isNot(contains('count == 2')));
+    });
+
+    test('does not add PluralRules cache to package:intl output', () {
+      setupLocalizations(<String, String>{
+        'en': '{"itemCount": "{count, plural, =1{one item} other{{count} items}}"}',
+      });
+      final String content = getGeneratedFileContent(locale: 'en');
+      expect(content, isNot(contains('_cardinalRules')));
+      expect(content, contains('intl.Intl.pluralLogic('));
     });
 
     test('generates Dart switch expression for select messages', () {
