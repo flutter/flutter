@@ -59,6 +59,16 @@ static FlAccessibleNode* create_node(FlViewAccessible* self,
   return fl_accessible_node_new(engine, self->view_id, semantics->id);
 }
 
+// Returns TRUE if updating [node] with [semantics] should be announced, i.e.
+// a live region such as a snackbar has appeared or changed.
+static gboolean is_live_region_change(FlAccessibleNode* node,
+                                      FlutterSemanticsNode2* semantics) {
+  return semantics->flags2->is_live_region && semantics->label != nullptr &&
+         semantics->label[0] != '\0' &&
+         g_strcmp0(atk_object_get_name(ATK_OBJECT(node)), semantics->label) !=
+             0;
+}
+
 static FlAccessibleNode* lookup_node(FlViewAccessible* self, int32_t id) {
   return FL_ACCESSIBLE_NODE(
       g_hash_table_lookup(self->semantics_nodes_by_id, GINT_TO_POINTER(id)));
@@ -291,11 +301,7 @@ void fl_view_accessible_handle_update_semantics(
 
     fl_accessible_node_set_flags(atk_node, node->flags2);
     fl_accessible_node_set_actions(atk_node, node->actions);
-    // Announce changes to live regions, e.g. a snackbar appearing.
-    gboolean announce =
-        node->flags2->is_live_region && node->label != nullptr &&
-        node->label[0] != '\0' &&
-        g_strcmp0(atk_object_get_name(ATK_OBJECT(atk_node)), node->label) != 0;
+    gboolean announce = is_live_region_change(atk_node, node);
     fl_accessible_node_set_name(atk_node, node->label);
     if (announce) {
       fl_view_accessible_send_announcement(self, node->label, FALSE);
