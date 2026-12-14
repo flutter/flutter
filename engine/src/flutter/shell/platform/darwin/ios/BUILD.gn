@@ -78,11 +78,13 @@ source_set("InternalFlutterSwift") {
     "framework/Source/DisplayLinkManager.swift",
     "framework/Source/KeyboardInsetManager.swift",
     "framework/Source/LaunchEngine.swift",
+    "framework/Source/PlatformViewInfo.swift",
     "framework/Source/PlatformViewMutator.swift",
     "framework/Source/PlatformViewsController.swift",
     "framework/Source/SplashScreenManager.swift",
     "framework/Source/TranslateViewController.swift",
     "framework/Source/UIPressProxy.swift",
+    "framework/Source/UIView+FirstResponder.swift",
     "framework/Source/VSyncClient.swift",
   ]
   public = _flutter_framework_headers + framework_common_headers + [

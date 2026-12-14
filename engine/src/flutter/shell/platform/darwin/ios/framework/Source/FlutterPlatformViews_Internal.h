@@ -165,34 +165,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) FlutterPlatformViewGestureRecognizersBlockingPolicy blockingPolicy;
 @end
 
-/// The views that make up an embedded platform view. These consist of the plugin-provided view,
-/// the touch interceptor wrapper view, and the clipping view at the root of the hierarchy.
-///
-/// Instances must only be accessed on the platform thread.
-@interface FlutterPlatformViewInfo : NSObject
-
-- (instancetype)init NS_UNAVAILABLE;
-- (instancetype)initWithView:(NSObject<FlutterPlatformView>*)view
-            touchInterceptor:(FlutterTouchInterceptingView*)touchInterceptor
-                    rootView:(UIView*)rootView NS_DESIGNATED_INITIALIZER;
-
-@property(nonatomic, readonly) NSObject<FlutterPlatformView>* view;
-@property(nonatomic, readonly) FlutterTouchInterceptingView* touchInterceptor;
-@property(nonatomic, readonly) UIView* rootView;
-
-/// The layer that this platform view was last composited with.
-///
-/// `FlutterPlatformViewsController` composites the platform view in `presentFrame:` only if its
-/// layer in the frame differs from this one.
-///
-/// This value is nil for a new platform view. The controller also sets it to nil in the following
-/// cases, so that the platform view is composited in the next frame that includes it:
-/// * when the platform view is removed from the Flutter view
-/// * when the Flutter view changes
-@property(nonatomic, strong, nullable) FlutterPlatformViewLayer* lastCompositedLayer;
-
-@end
-
 // Returns the result of `-[FlutterPlatformViewFactory createWithFrame:viewIdentifier:arguments:]`.
 // It's declared nonnull, but some plugins return nil.
 NS_INLINE NSObject<FlutterPlatformView>* _Nullable FlutterPlatformViewFactoryCreate(
@@ -208,11 +180,6 @@ NS_INLINE UIView* _Nullable FlutterPlatformViewGetView(
     NSObject<FlutterPlatformView>* platformView) {
   return [platformView view];
 }
-
-@interface UIView (FirstResponder)
-// Returns YES if a view or any of its descendant view is the first responder. Returns NO otherwise.
-@property(nonatomic, readonly) BOOL flt_hasFirstResponderInViewHierarchySubtree;
-@end
 
 // This recognizer delays touch events from being dispatched to the responder chain until it failed
 // recognizing a gesture.

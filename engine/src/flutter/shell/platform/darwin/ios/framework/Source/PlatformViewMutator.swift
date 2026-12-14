@@ -42,7 +42,7 @@ final class PlatformViewMutator {
   /// It divides by `devicePixelRatio` to convert the layer from physical pixels to points.
   func apply(
     _ layer: FlutterPlatformViewLayer,
-    to platformView: FlutterPlatformViewInfo,
+    to platformView: PlatformViewInfo,
     flutterView: UIView?,
     devicePixelRatio: CGFloat
   ) {

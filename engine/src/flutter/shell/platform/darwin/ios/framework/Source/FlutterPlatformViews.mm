@@ -456,35 +456,6 @@ static BOOL AreAllCornersSame(FlutterPlatformViewCornerRadii radii) {
 
 @end
 
-@implementation FlutterPlatformViewInfo
-
-- (instancetype)initWithView:(NSObject<FlutterPlatformView>*)view
-            touchInterceptor:(FlutterTouchInterceptingView*)touchInterceptor
-                    rootView:(UIView*)rootView {
-  if (self = [super init]) {
-    _view = view;
-    _touchInterceptor = touchInterceptor;
-    _rootView = rootView;
-  }
-  return self;
-}
-
-@end
-
-@implementation UIView (FirstResponder)
-- (BOOL)flt_hasFirstResponderInViewHierarchySubtree {
-  if (self.isFirstResponder) {
-    return YES;
-  }
-  for (UIView* subview in self.subviews) {
-    if (subview.flt_hasFirstResponderInViewHierarchySubtree) {
-      return YES;
-    }
-  }
-  return NO;
-}
-@end
-
 @interface FlutterTouchInterceptingView ()
 @property(nonatomic, weak, readonly) UIView* embeddedView;
 @property(nonatomic, weak, readonly) UIViewController<FlutterViewResponder>* flutterViewController;
