@@ -27,7 +27,6 @@ import 'package:flutter/semantics.dart';
 import 'binding.dart';
 import 'debug.dart';
 import 'layer.dart';
-import 'view.dart';
 
 export 'package:flutter/foundation.dart'
     show
