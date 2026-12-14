@@ -13,11 +13,10 @@ void main() {
 void testMain() {
   late _MockFinalizer mockFinalizer;
   final Finalizer originalFinalizer = UniqueRef.finalizer;
-  late bool originalInstrumentationEnabled;
+  final bool originalInstrumentationEnabled = Instrumentation.enabled;
 
   setUp(() {
     UniqueRef.finalizer = mockFinalizer = _MockFinalizer();
-    originalInstrumentationEnabled = Instrumentation.enabled;
   });
 
   tearDown(() {
