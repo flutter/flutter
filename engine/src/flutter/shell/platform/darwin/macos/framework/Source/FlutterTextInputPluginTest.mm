@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterViewController.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterDartProject_Internal.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterEngineTestUtils.h"
@@ -16,6 +17,8 @@
 
 #include <cstdint>
 #include "flutter/common/constants.h"
+
+FLUTTER_ASSERT_ARC
 
 @interface FlutterTextField (Testing)
 - (void)setPlatformNode:(flutter::FlutterTextPlatformNode*)node;

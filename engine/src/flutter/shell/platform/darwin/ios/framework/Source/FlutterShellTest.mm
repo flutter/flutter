@@ -11,10 +11,10 @@
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/runtime/dart_vm_lifecycle.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterDartProject_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner+FML.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterShell.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterShell_Internal.h"
 
@@ -231,7 +231,6 @@ flutter::TaskRunners MakeTaskRunners(FlutterShell* shell) {
   XCTAssertNotEqual(shell.threadHost, nullptr);
   XCTAssertTrue([shell.threadLabel hasPrefix:@"foo."]);
   XCTAssertEqual(delegate.recreateCount, 1u);
-  XCTAssertNotNil(delegate.platformViewsController.taskRunner);
   XCTAssertFalse(shell.isShellRunning);
   XCTAssertEqual(shell.platformView, nullptr);
   XCTAssertNil(shell.platformTaskRunner);
@@ -373,7 +372,6 @@ flutter::TaskRunners MakeTaskRunners(FlutterShell* shell) {
   XCTAssertEqual(child.threadHost, parent.threadHost);
   XCTAssertEqualObjects(child.threadLabel, parent.threadLabel);
   XCTAssertEqual(childDelegate.recreateCount, 1u);
-  XCTAssertNotNil(childDelegate.platformViewsController.taskRunner);
   XCTAssertFalse(child.isShellRunning);
 
   [child adoptShell:std::move(spawned)];
