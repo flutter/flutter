@@ -272,7 +272,7 @@ Future<void> testMain() async {
     var detectorCalled = false;
     debugImageTypeDetector = (Uint8List bytes) {
       detectorCalled = true;
-      expect(bytes.length, lessThanOrEqualTo(19));
+      expect(bytes.length, lessThanOrEqualTo(kImageHeaderSniffLength));
       return null;
     };
     addTearDown(() => debugImageTypeDetector = null);

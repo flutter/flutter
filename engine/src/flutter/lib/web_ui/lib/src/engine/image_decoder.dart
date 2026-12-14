@@ -518,16 +518,11 @@ String? parseMimeType(String? contentTypeHeader) {
   return contentTypeHeader.trim().toLowerCase();
 }
 
-/// The maximum number of leading bytes inspected by [detectImageType] to
-/// identify an image's MIME type (`isAvif` scans for a 4-byte `'ftyp'` marker
-/// starting within the first 16 bytes, requiring at most 19 bytes).
-const int _kImageHeaderSniffLength = 19;
-
 /// Peeks at the leading bytes of [stream] to detect the actual image format
 /// without consuming the stream returned to the caller.
 ///
 /// Splits [stream] via `ReadableStream.tee()`, reads at most
-/// [_kImageHeaderSniffLength] bytes from one branch to sniff the file header,
+/// [kImageHeaderSniffLength] bytes from one branch to sniff the file header,
 /// and immediately cancels that branch so the browser does not buffer the rest
 /// of the response for sniffing. Returns the detected MIME type (or `null` if
 /// unrecognized) along with the intact data stream for decoding.
@@ -539,11 +534,11 @@ Future<({String? mimeType, DomReadableStream stream})> sniffImageStream(
   final DomReadableStream dataStream = streams[1];
 
   final DomStreamReader reader = sniffStream.getReader();
-  final headerBuffer = Uint8List(_kImageHeaderSniffLength);
+  final headerBuffer = Uint8List(kImageHeaderSniffLength);
   var bytesCollected = 0;
 
   try {
-    while (bytesCollected < _kImageHeaderSniffLength) {
+    while (bytesCollected < kImageHeaderSniffLength) {
       final DomStreamChunk chunk = await reader.read();
       if (chunk.done) {
         break;
@@ -555,7 +550,7 @@ Future<({String? mimeType, DomReadableStream stream})> sniffImageStream(
         if (chunkLength == 0) {
           continue;
         }
-        final int bytesToCopy = math.min(chunkLength, _kImageHeaderSniffLength - bytesCollected);
+        final int bytesToCopy = math.min(chunkLength, kImageHeaderSniffLength - bytesCollected);
         final Uint8List dartBytes = (array.subarray(0, bytesToCopy) as JSUint8Array).toDart;
         headerBuffer.setRange(bytesCollected, bytesCollected + bytesToCopy, dartBytes);
         bytesCollected += bytesToCopy;
@@ -578,7 +573,7 @@ Future<({String? mimeType, DomReadableStream stream})> sniffImageStream(
   // has not started consuming dataStream yet.
   unawaited(reader.cancel().catchError((Object _) {}));
 
-  final headerBytes = bytesCollected == _kImageHeaderSniffLength
+  final headerBytes = bytesCollected == kImageHeaderSniffLength
       ? headerBuffer
       : Uint8List.sublistView(headerBuffer, 0, bytesCollected);
   return (mimeType: detectImageType(headerBytes)?.mimeType, stream: dataStream);
