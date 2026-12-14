@@ -86,7 +86,10 @@ TEST(WindowsCcToolchain, NoExceptionsNoRtti) {
 #if defined(__cpp_exceptions) || defined(_CPPUNWIND)
   FAIL() << "GN builds without /EH";
 #endif
-#if defined(__cpp_rtti) || defined(_CPPRTTI)
+  // /GR- is clang-cl's -fno-rtti-data: the RTTI data goes, and _CPPRTTI
+  // with it. typeid and dynamic_cast stay in the language, so __cpp_rtti is
+  // defined in GN's build as it is here.
+#if defined(_CPPRTTI)
   FAIL() << "GN builds with /GR-";
 #endif
 }

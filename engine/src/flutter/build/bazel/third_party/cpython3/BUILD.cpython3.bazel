@@ -43,7 +43,7 @@ filegroup(
     name = "runtime",
     srcs = glob(
         # The interpreter, on every host (python3 and python3.X; on Windows
-        # python3.exe and its DLL).
+        # python3.exe and its own two DLLs, python3.dll and python3XY.dll).
         ["bin/python3*"],
         exclude = ["bin/*-config"],
     ) + glob(
@@ -60,8 +60,9 @@ filegroup(
             "lib/python3.*/turtledemo/**",
         ],
     ) + glob(
-        # The Windows package's: the DLLs beside the interpreter, the
-        # extension modules and the standard library.
+        # The Windows package's: the other DLLs beside the interpreter (its
+        # own two are the first pattern's, and a file named twice in a list
+        # is an error), the extension modules and the standard library.
         [
             "bin/*.dll",
             "bin/DLLs/**",
@@ -69,6 +70,7 @@ filegroup(
         ],
         allow_empty = True,
         exclude = [
+            "bin/python3*",
             "**/__pycache__/**",
             "bin/Lib/ensurepip/**",
             "bin/Lib/idlelib/**",
