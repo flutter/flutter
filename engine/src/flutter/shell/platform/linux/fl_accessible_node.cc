@@ -774,8 +774,8 @@ static void fl_accessible_node_text_interface_init(AtkTextIface* iface) {
 
 // Gets the flags of the nth child.
 static FlutterSemanticsFlags* get_child_flags(FlAccessibleNodePrivate* priv,
-                                              guint i) {
-  if (i >= priv->children->len) {
+                                              gint i) {
+  if (i < 0 || static_cast<guint>(i) >= priv->children->len) {
     return nullptr;
   }
   gpointer child = g_ptr_array_index(priv->children, i);
@@ -787,6 +787,9 @@ static FlutterSemanticsFlags* get_child_flags(FlAccessibleNodePrivate* priv,
 
 // Gets the index of the nth selected child, or -1.
 static gint get_selected_child_index(FlAccessibleNodePrivate* priv, gint n) {
+  if (n < 0) {
+    return -1;
+  }
   for (guint i = 0; i < priv->children->len; i++) {
     FlutterSemanticsFlags* flags = get_child_flags(priv, i);
     if (flags != nullptr && is_selected(*flags)) {
