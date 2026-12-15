@@ -6,10 +6,10 @@ import 'package:args/command_runner.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:test/test.dart';
 
-import '../../../src/fakes.dart';
+import '../../../src/contexts.dart';
 
-class DummyCommand extends FlutterCommand {
-  DummyCommand() : super(toolContext: FakeToolContext()) {
+class DummyCommand extends FlutterCommand<FlutterCommandContext> {
+  DummyCommand() : super(context: TestFlutterCommandContext()) {
     registerOptionBundles(<OptionBundle>[const BuildInfoOptionsBundle()]);
   }
 
