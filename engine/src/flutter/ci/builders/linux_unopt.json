@@ -114,6 +114,15 @@
                     "name": "Tests of tools/gn",
                     "language": "python3",
                     "script": "flutter/tools/gn_test.py"
+                },
+                {
+                    "name": "Tests of the Bazel rules and scripts",
+                    "language": "python3",
+                    "script": "flutter/build/bazel/bazel_ci.py",
+                    "parameters": [
+                        "test",
+                        "//build_defs:tests"
+                    ]
                 }
             ],
             "timeout": 240

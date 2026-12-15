@@ -11096,7 +11096,7 @@ shared_library("so") {
 {"builds": [
   ${build('ci/host_debug', '--target-dir ci/host_debug --runtime-mode debug --prebuilt-dart-sdk --no-lto --rbe --no-goma', <String>['flutter/build/archives:artifacts', 'flutter/tools/font_subset', 'sky_engine', 'flutter', 'flutter:unittests'], archives: <String>['out/ci/host_debug/zip_archives/linux-x64/artifacts.zip'])},
   ${build('ci/host_release', '--target-dir ci/host_release --runtime-mode=release --prebuilt-dart-sdk --no-lto', <String>['flutter/build/archives:flutter_patched_sdk'])},
-  ${build('ci/host_debug_test', '--target-dir ci/host_debug_test --runtime-mode debug --prebuilt-dart-sdk --no-lto', <String>['flutter:unittests'], tests: '${runTests('Host Tests', 'dart,dart-host,engine,impeller-golden')}, {"name": "Lint", "language": "bash", "script": "flutter/ci/lint.sh", "parameters": [], "contexts": []}, {"name": "Tests of tools/gn", "language": "python3", "script": "flutter/tools/gn_test.py", "parameters": [], "contexts": []}')},
+  ${build('ci/host_debug_test', '--target-dir ci/host_debug_test --runtime-mode debug --prebuilt-dart-sdk --no-lto', <String>['flutter:unittests'], tests: '${runTests('Host Tests', 'dart,dart-host,engine,impeller-golden')}, {"name": "Lint", "language": "bash", "script": "flutter/ci/lint.sh", "parameters": [], "contexts": []}, {"name": "Tests of tools/gn", "language": "python3", "script": "flutter/tools/gn_test.py", "parameters": [], "contexts": []}, {"name": "Tests of the rules", "language": "python3", "script": "flutter/build/bazel/bazel_ci.py", "parameters": ["test", "//build_defs:tests"], "contexts": []}')},
   ${build('ci/host_debug_unopt', '--runtime-mode debug --unoptimized --asan --dart-debug', <String>['flutter/tools/font_subset', 'flutter/fml:fml_unittests'])},
   ${build('ci/host_profile_lto', '--runtime-mode profile --prebuilt-dart-sdk', <String>['flutter/tools/font_subset'])},
   ${build('ci/host_release_thin_lto', '--runtime-mode release --prebuilt-dart-sdk --thin-lto', <String>['flutter/tools/font_subset'])},
@@ -11517,13 +11517,15 @@ install(
         ),
       );
       // A step that runs a script of the checkout with a Bazel test of its
-      // own (checkoutScriptTests) joins the suite; one without is on record.
+      // own (checkoutScriptTests) joins the suite, and so do the labels of a
+      // step that is a run of Bazel tests (bazelCiTestLabels); a step that
+      // is neither is on record.
       expect(
         buildFile,
         contains(
           'flutter_linux_unittests (engine).\n'
           "# ci/host_debug_test's steps that run a script of the checkout, as Bazel tests: "
-          '//engine/src/flutter:gn_test.\n'
+          '//engine/src/flutter:gn_test, //build_defs:tests.\n'
           '# Other steps, scripts of the checkout: Lint.\n',
         ),
       );
@@ -11535,6 +11537,7 @@ test_suite(
     name = "host_debug_test_tests",
     tags = ["manual"],
     tests = [
+        "//build_defs:tests",
         "//engine/src/flutter:dart_host_tests",
         "//engine/src/flutter:gn_test",
         "//engine/src/flutter/fml:fml_unittests",
@@ -11806,6 +11809,39 @@ test_suite(
       expect(unopt.isEverythingInstalled, isTrue);
       expect(unopt.testTypes, <String>['dart', 'engine']);
       expect(bazelBuildErrors(builds), isEmpty);
+    });
+
+    test('a step that runs Bazel tests is its labels', () {
+      // `bazel_ci.py test [options] <labels>`: the labels, whatever
+      // options stand before or between them.
+      expect(bazelCiTestLabels(bazelCiScript, <String>['test', '//build_defs:tests']), <String>[
+        '//build_defs:tests',
+      ]);
+      expect(
+        bazelCiTestLabels(bazelCiScript, <String>[
+          'test',
+          '--rbe',
+          '--prebuilt-engine=web',
+          '//engine/src/flutter/lib/web_ui:firefox_tests',
+          '--keep_going',
+          '//build_defs:tests',
+        ]),
+        <String>['//engine/src/flutter/lib/web_ui:firefox_tests', '//build_defs:tests'],
+      );
+      // Not the module's other command, not a run without a label, and not
+      // another script with the same words.
+      expect(bazelCiTestLabels(bazelCiScript, <String>['install', 'out/ci/host_debug']), isNull);
+      expect(bazelCiTestLabels(bazelCiScript, <String>['test', '--rbe']), isNull);
+      expect(bazelCiTestLabels(bazelCiScript, <String>[]), isNull);
+      expect(
+        bazelCiTestLabels('flutter/testing/run_tests.py', <String>['test', '//build_defs:tests']),
+        isNull,
+      );
+      // The builder file that has such a step names the module by this path.
+      final String builder = File(
+        p.join(Directory.current.path, '..', '..', 'ci', 'builders', 'linux_unopt.json'),
+      ).readAsStringSync();
+      expect(builder, contains('"script": "$bazelCiScript"'));
     });
 
     test('the engine type names executables run_tests.py runs', () {

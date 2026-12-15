@@ -421,7 +421,8 @@ const Map<String, List<String>> runTestsTypeSuites = <String, List<String>>{
 /// tools/gn's unit tests, the GeneratedPluginRegistrant.java ban and its
 /// test, the builder files' check, the VM service protocol test over
 /// flutter_tester. A step whose script is not here is listed in the
-/// generated file as a step the Bazel build has no test for.
+/// generated file as a step the Bazel build has no test for -- unless the
+/// step is itself a run of Bazel tests (bazelCiTestLabels).
 const Map<String, String> checkoutScriptTests = <String, String>{
   'flutter/tools/gn_test.py': '//engine/src/flutter:gn_test',
   'flutter/ci/ban_generated_plugin_registrant_java.sh':
@@ -437,6 +438,24 @@ const Map<String, String> checkoutScriptTests = <String, String>{
   'flutter/testing/ios_scenario_app/run_ios_tests.sh':
       '//engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests',
 };
+
+/// The script of a step that runs Bazel tests of no build directory, as a
+/// builder file writes it: build/bazel/bazel_ci.py's `test`.
+const String bazelCiScript = 'flutter/build/bazel/bazel_ci.py';
+
+/// The labels a test step runs when it is `bazel_ci.py test [options]
+/// <labels>` -- the step is those Bazel tests, whatever the build -- or null
+/// for any other step, and for one that names no label.
+List<String>? bazelCiTestLabels(String script, List<String> parameters) {
+  if (script != bazelCiScript || parameters.isEmpty || parameters.first != 'test') {
+    return null;
+  }
+  final labels = <String>[
+    for (final String parameter in parameters.skip(1))
+      if (parameter.startsWith('//')) parameter,
+  ];
+  return labels.isEmpty ? null : labels;
+}
 
 /// The parameter of a test step that asks for the iOS embedder API. With
 /// it `testing/run_tests.py --type objc` and
@@ -856,6 +875,16 @@ final class BuilderBuild {
       if (scriptTest != null) {
         if (!scriptTests.contains(scriptTest)) {
           scriptTests.add(scriptTest);
+        }
+        continue;
+      }
+      // A step that is itself a run of Bazel tests: its labels.
+      final List<String>? labels = bazelCiTestLabels(test.script, test.parameters);
+      if (labels != null) {
+        for (final String label in labels) {
+          if (!scriptTests.contains(label)) {
+            scriptTests.add(label);
+          }
         }
         continue;
       }

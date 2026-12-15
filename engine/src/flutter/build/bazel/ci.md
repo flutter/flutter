@@ -209,6 +209,15 @@ task as a script of the checkout with its parameters, so a builder file's
 global test can be such a task: the web engine's suites are
 (`docs/web_tests.md`).
 
+A build's test step can be one as well, and one is: `ci/host_debug_unopt`
+of `linux_unopt.json` ends with "Tests of the Bazel rules and scripts",
+`bazel_ci.py test //build_defs:tests` -- the unit tests of the rules
+(Starlark's own, and those of the scripts the rules run) and of the
+scripts these steps run, this module's and the Windows probe's among them.
+They build nothing of the engine and belong to no `--type` of
+run_tests.py, so nothing else on a bot would run them; they run on the bot
+itself, with the output root and caches the build's commands left.
+
 ### The sequence by hand
 
 What a bot does, from `engine/src` of a synced checkout

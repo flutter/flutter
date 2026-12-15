@@ -1475,7 +1475,8 @@
             "//engine/src/flutter/ci:ban_generated_plugin_registrant_java_test",
             "//engine/src/flutter/shell/testing/vm_service:service_protocol_test",
             "//engine/src/flutter/tools/pkg/engine_build_configs:check_build_configs",
-            "//engine/src/flutter:gn_test"
+            "//engine/src/flutter:gn_test",
+            "//build_defs:tests"
           ],
           "missing": []
         }
