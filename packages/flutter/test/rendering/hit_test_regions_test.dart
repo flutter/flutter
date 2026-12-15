@@ -1889,6 +1889,283 @@ void main() {
         ]),
       );
     });
+
+    test('an absorbing AbsorbPointer wrapping an overflowing platform view clips its own claim '
+        'to ancestor hit bounds without clipping the platform view', () {
+      const overStackOverflowPv = Rect.fromLTWH(130, 20, 60, 40);
+      const overOverflowBoxPv = Rect.fromLTWH(130, 170, 60, 40);
+      const overAbsorberChildOverflowPv = Rect.fromLTWH(130, 320, 60, 40);
+      final RenderBox outerTargetOverStackPv = _hitTarget();
+      final RenderStack root = _stack(<RenderBox>[
+        // Non-clipping stack at (0, 0)-(100, 100) containing an overflowing
+        // 220x100 AbsorbPointer wrapping PV1.
+        _at(
+          const Rect.fromLTWH(0, 0, 100, 100),
+          _stack(<RenderBox>[
+            _at(const Rect.fromLTWH(0, 0, 220, 100), RenderAbsorbPointer(child: _platformView(1))),
+          ], clipBehavior: Clip.none),
+        ),
+        _at(overStackOverflowPv, outerTargetOverStackPv),
+        // OverflowBox at (0, 150)-(100, 250) containing an overflowing
+        // 220x100 AbsorbPointer wrapping PV2.
+        _at(
+          const Rect.fromLTWH(0, 150, 100, 100),
+          _overflowBox(const Size(220, 100), RenderAbsorbPointer(child: _platformView(2))),
+        ),
+        _at(overOverflowBoxPv, _hitTarget()),
+        // 100x100 AbsorbPointer at (0, 300)-(100, 400) wrapping an
+        // OverflowBox whose child PV3 overflows to (0, 300)-(220, 400).
+        _at(
+          const Rect.fromLTWH(0, 300, 100, 100),
+          RenderAbsorbPointer(child: _overflowBox(const Size(220, 100), _platformView(3))),
+        ),
+        _at(overAbsorberChildOverflowPv, _hitTarget()),
+      ]);
+
+      expect(
+        regionsFor(root),
+        _payload(<(int, List<Rect>)>[
+          (1, <Rect>[const Rect.fromLTRB(0, 0, 100, 100), overStackOverflowPv]),
+          (2, <Rect>[const Rect.fromLTRB(0, 150, 100, 250), overOverflowBoxPv]),
+          (3, <Rect>[const Rect.fromLTRB(0, 300, 100, 400), overAbsorberChildOverflowPv]),
+        ]),
+      );
+
+      // Matches RenderBox.hitTest: inside (0, 0)-(100, 100) the absorber
+      // swallows the hit; over the overflowing PV portion outside the stack,
+      // the outer sibling wins, and an uncovered overflow point is not hit.
+      expect(root.hitTest(BoxHitTestResult(), position: const Offset(50, 50)), isTrue);
+      final outerHit = BoxHitTestResult();
+      root.hitTest(outerHit, position: const Offset(150, 40));
+      expect(
+        outerHit.path.map((HitTestEntry entry) => entry.target),
+        contains(outerTargetOverStackPv),
+      );
+      expect(root.hitTest(BoxHitTestResult(), position: const Offset(150, 80)), isFalse);
+    });
+
+    test('RenderClipRect with Clip.none clips Flutter claims to its hit bounds without '
+        'paint-clipping platform views', () {
+      const overClipNonePv = Rect.fromLTWH(110, 20, 40, 40);
+      const overLeftOverflowWithinPaintClip = Rect.fromLTWH(25, 170, 20, 20);
+      final RenderBox clipNoneTarget = _hitTarget();
+      final RenderStack root = _stack(<RenderBox>[
+        // RenderClipRect(Clip.none) at (0, 0)-(100, 100) returns null from
+        // describeApproximatePaintClip, so PV1 shifted to (60, 0)-(160, 100)
+        // is not paint-clipped, while the identically shifted Flutter target
+        // is hit-clipped to (60, 0)-(100, 100).
+        _at(
+          const Rect.fromLTWH(0, 0, 100, 100),
+          RenderClipRect(
+            clipBehavior: Clip.none,
+            child: RenderTransform(
+              transform: Matrix4.translationValues(60, 0, 0),
+              child: _platformView(1),
+            ),
+          ),
+        ),
+        _at(
+          const Rect.fromLTWH(0, 0, 100, 100),
+          RenderClipRect(
+            clipBehavior: Clip.none,
+            child: RenderTransform(
+              transform: Matrix4.translationValues(60, 0, 0),
+              child: clipNoneTarget,
+            ),
+          ),
+        ),
+        _at(overClipNonePv, _hitTarget()),
+        // Outer hard-clipped RenderClipRect at (0, 150)-(150, 250) sets
+        // paintClip on the right (x <= 150); inner Clip.none RenderClipRect
+        // shifted to (50, 150)-(200, 250) tightens hitClip on the left
+        // (x >= 50). PV2 at (20, 150)-(170, 250) keeps (20, 150)-(150, 250),
+        // while the inner Flutter target clips on both sides to (50, 150)-(150, 250).
+        _at(
+          const Rect.fromLTWH(0, 150, 150, 100),
+          RenderClipRect(
+            child: RenderTransform(
+              transform: Matrix4.translationValues(50, 0, 0),
+              child: RenderClipRect(
+                clipBehavior: Clip.none,
+                child: RenderTransform(
+                  transform: Matrix4.translationValues(-30, 0, 0),
+                  child: _stack(<RenderBox>[
+                    _at(const Rect.fromLTWH(0, 0, 150, 100), _platformView(2)),
+                    _at(const Rect.fromLTWH(0, 0, 150, 100), _hitTarget()),
+                  ], clipBehavior: Clip.none),
+                ),
+              ),
+            ),
+          ),
+        ),
+        _at(overLeftOverflowWithinPaintClip, _hitTarget()),
+        // Outside the outer hard-edge paintClip (x > 150): claims nothing.
+        _at(const Rect.fromLTWH(155, 170, 20, 20), _hitTarget()),
+      ]);
+
+      expect(
+        regionsFor(root),
+        _payload(<(int, List<Rect>)>[
+          (1, <Rect>[const Rect.fromLTRB(60, 0, 100, 100), overClipNonePv]),
+          (2, <Rect>[const Rect.fromLTRB(50, 150, 150, 250), overLeftOverflowWithinPaintClip]),
+        ]),
+      );
+
+      final insideClipNoneHit = BoxHitTestResult();
+      root.hitTest(insideClipNoneHit, position: const Offset(80, 80));
+      expect(
+        insideClipNoneHit.path.map((HitTestEntry entry) => entry.target),
+        contains(clipNoneTarget),
+      );
+      final outsideClipNoneHit = BoxHitTestResult();
+      root.hitTest(outsideClipNoneHit, position: const Offset(120, 80));
+      expect(
+        outsideClipNoneHit.path.map((HitTestEntry entry) => entry.target),
+        isNot(contains(clipNoneTarget)),
+      );
+    });
+
+    test(
+      'separate paint clips and RenderBox hit bounds scale consistently with devicePixelRatio',
+      () {
+        binding.renderView.configuration = _viewConfiguration(devicePixelRatio: 2.0);
+        const overOverflowingPv = Rect.fromLTWH(150, 30, 60, 50);
+        const overVisibleHardClipPv = Rect.fromLTWH(40, 220, 50, 40);
+        final Float64List? regions = regionsFor(
+          _stack(<RenderBox>[
+            // Non-clipping stack at logical (20, 20)-(120, 120): PV1 overflows to
+            // (20, 20)-(240, 120) unclipped, while its overflowing Flutter
+            // children clip to (20, 20)-(120, 120).
+            _at(
+              const Rect.fromLTWH(20, 20, 100, 100),
+              _stack(<RenderBox>[
+                _at(const Rect.fromLTWH(0, 0, 220, 100), _platformView(1)),
+                _at(const Rect.fromLTWH(60, 10, 100, 40), _hitTarget()),
+                _at(const Rect.fromLTWH(50, 60, 100, 60), RenderAbsorbPointer()),
+              ], clipBehavior: Clip.none),
+            ),
+            _at(overOverflowingPv, _hitTarget()),
+            // RenderTransform translates a target outside its own logical bounds
+            // (20, 40)-(70, 80) onto PV1's overflowing region (140, 40)-(190, 80).
+            _at(
+              const Rect.fromLTWH(20, 40, 50, 40),
+              RenderTransform(transform: Matrix4.translationValues(120, 0, 0), child: _hitTarget()),
+            ),
+            // Hard-clipped stack at logical (20, 200)-(120, 300): PV2's overflow
+            // is paint-clipped, so only the visible sibling claims.
+            _at(
+              const Rect.fromLTWH(20, 200, 100, 100),
+              _stack(<RenderBox>[_at(const Rect.fromLTWH(0, 0, 220, 100), _platformView(2))]),
+            ),
+            _at(const Rect.fromLTWH(150, 220, 60, 40), _hitTarget()),
+            _at(overVisibleHardClipPv, _hitTarget()),
+          ]),
+        );
+
+        expect(
+          regions,
+          _payload(<(int, List<Rect>)>[
+            (
+              1,
+              <Rect>[
+                const Rect.fromLTRB(80, 30, 120, 70),
+                const Rect.fromLTRB(70, 80, 120, 120),
+                overOverflowingPv,
+                const Rect.fromLTWH(140, 40, 50, 40),
+              ],
+            ),
+            (2, <Rect>[overVisibleHardClipPv]),
+          ], scale: 2.0),
+        );
+      },
+    );
+
+    test(
+      'negative scales preserve RenderBox hit bounds and non-finite transforms skip subtrees',
+      () {
+        const overMirroredOverflowPv = Rect.fromLTWH(50, 190, 40, 40);
+        final RenderBox mirroredTarget = _hitTarget();
+        final RenderStack mirroredRoot = _stack(<RenderBox>[
+          _at(const Rect.fromLTWH(0, 0, 500, 150), _platformView(1)),
+          // Horizontal mirror around local x = 0 at (200, 20)-(300, 120): the
+          // inner 100x100 stack maps to (100, 20)-(200, 120) outside the
+          // RenderTransform's own layout box, and its overflowing child at local
+          // (60, 10)-(160, 50) maps to (40, 30)-(140, 70), hit-clipped to
+          // (100, 30)-(140, 70).
+          _at(
+            const Rect.fromLTWH(200, 20, 100, 100),
+            RenderTransform(
+              transform: Matrix4.diagonal3Values(-1, 1, 1),
+              child: _stack(<RenderBox>[
+                _at(const Rect.fromLTWH(60, 10, 100, 40), mirroredTarget),
+              ], clipBehavior: Clip.none),
+            ),
+          ),
+          // Mirrored overflowing platform view maps to (40, 180)-(200, 260) while
+          // its non-clipping stack maps to (100, 180)-(200, 280); the sibling
+          // over the mirrored overflow still claims.
+          _at(
+            const Rect.fromLTWH(200, 180, 100, 100),
+            RenderTransform(
+              transform: Matrix4.diagonal3Values(-1, 1, 1),
+              child: _stack(<RenderBox>[
+                _at(const Rect.fromLTWH(0, 0, 160, 80), _platformView(2)),
+              ], clipBehavior: Clip.none),
+            ),
+          ),
+          _at(overMirroredOverflowPv, _hitTarget()),
+        ]);
+
+        expect(
+          regionsFor(mirroredRoot),
+          _payload(<(int, List<Rect>)>[
+            (1, <Rect>[const Rect.fromLTRB(100, 30, 140, 70)]),
+            (2, <Rect>[overMirroredOverflowPv]),
+          ]),
+        );
+
+        final insideMirroredHit = BoxHitTestResult();
+        mirroredRoot.hitTest(insideMirroredHit, position: const Offset(120, 50));
+        expect(
+          insideMirroredHit.path.map((HitTestEntry entry) => entry.target),
+          contains(mirroredTarget),
+        );
+        final overflowMirroredHit = BoxHitTestResult();
+        mirroredRoot.hitTest(overflowMirroredHit, position: const Offset(70, 50));
+        expect(
+          overflowMirroredHit.path.map((HitTestEntry entry) => entry.target),
+          isNot(contains(mirroredTarget)),
+        );
+
+        // Non-finite translations skip their subtrees cleanly without producing
+        // groups or non-finite claims.
+        final RenderStack nonFiniteRoot = _stack(<RenderBox>[
+          _at(const Rect.fromLTWH(0, 0, 400, 400), _platformView(1)),
+          _at(
+            const Rect.fromLTWH(20, 20, 80, 80),
+            RenderTransform(
+              transform: Matrix4.translationValues(double.infinity, 0, 0),
+              child: _stack(<RenderBox>[
+                _at(const Rect.fromLTWH(0, 0, 80, 80), _platformView(2)),
+                _at(const Rect.fromLTWH(0, 0, 80, 80), _hitTarget()),
+              ], clipBehavior: Clip.none),
+            ),
+          ),
+          _at(
+            const Rect.fromLTWH(120, 20, 80, 80),
+            RenderTransform(
+              transform: Matrix4.translationValues(double.nan, 0, 0),
+              child: _stack(<RenderBox>[
+                _at(const Rect.fromLTWH(0, 0, 80, 80), _platformView(3)),
+                _at(const Rect.fromLTWH(0, 0, 80, 80), _hitTarget()),
+              ], clipBehavior: Clip.none),
+            ),
+          ),
+        ]);
+        layout(nonFiniteRoot);
+        expect(computeHitTestRegions(nonFiniteRoot), _payload(<(int, List<Rect>)>[(1, <Rect>[])]));
+      },
+    );
   });
 
   group('claim rules', () {
