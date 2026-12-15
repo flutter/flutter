@@ -14,8 +14,8 @@
 # defaults are the host build's values (tools/gn's host block and skia.gni's
 # defaults on Linux), so that nothing changes for a build that names none of
 # the variants; where skia.gni's own default differs on another OS the
-# setting says so (_OFF_ON_APPLE below). The two arguments that are compiler
-# flags in GN
+# setting says so (_OFF_WITHOUT_FREETYPE below). The two arguments that are
+# compiler flags in GN
 # (wasm_use_workers, wasm_prioritize_size) are features of the emscripten
 # toolchain instead, and enable_lto its `lto` feature.
 
@@ -66,14 +66,15 @@ _SETTINGS = [
 # is_canvaskit`, and the two custom font managers that follow it
 # (`skia_enable_fontmgr_custom_embedded = skia_use_freetype`,
 # `skia_enable_fontmgr_custom_empty = skia_use_freetype && !is_canvaskit`).
-# On a Mac and on iOS Skia has CoreText and no FreeType, and GN's builds
-# there compile none of it. A flag cannot carry that: its default is the
-# Linux host's, which is Android's too, and a Mac's own tools are built for
-# a Mac under every target. So for these three, `_on` holds only off the
-# Apple platforms, and `_off` on them as well as where the flag is off.
-# (Windows, where skia.gni gives no FreeType either, and Fuchsia, whose
-# values //flutter/skia/BUILD.gn sets itself, have no Bazel platform yet.)
-_OFF_ON_APPLE = [
+# On a Mac and on iOS Skia has CoreText and no FreeType, on Windows
+# DirectWrite and no FreeType, and GN's builds there compile none of it. A
+# flag cannot carry that: its default is the Linux host's, which is
+# Android's too, and a Mac's or a Windows host's own tools are built for
+# that host under every target. So for these three, `_on` holds only off
+# the Apple platforms and Windows, and `_off` on them as well as where the
+# flag is off. (Fuchsia, whose values //flutter/skia/BUILD.gn sets itself,
+# has no Bazel platform yet.)
+_OFF_WITHOUT_FREETYPE = [
     "skia_use_freetype",
     "skia_enable_fontmgr_custom_embedded",
     "skia_enable_fontmgr_custom_empty",
@@ -88,7 +89,7 @@ _OFF_ON_APPLE = [
         flag_values = {":" + name: "True"},
     )
     for name, _ in _SETTINGS
-    if name not in _OFF_ON_APPLE
+    if name not in _OFF_WITHOUT_FREETYPE
 ]
 
 [
@@ -97,7 +98,7 @@ _OFF_ON_APPLE = [
         flag_values = {":" + name: "False"},
     )
     for name, _ in _SETTINGS
-    if name not in _OFF_ON_APPLE
+    if name not in _OFF_WITHOUT_FREETYPE
 ]
 
 [
@@ -105,7 +106,7 @@ _OFF_ON_APPLE = [
         name = name + "_flag_on",
         flag_values = {":" + name: "True"},
     )
-    for name in _OFF_ON_APPLE
+    for name in _OFF_WITHOUT_FREETYPE
 ]
 
 [
@@ -113,7 +114,7 @@ _OFF_ON_APPLE = [
         name = name + "_flag_off",
         flag_values = {":" + name: "False"},
     )
-    for name in _OFF_ON_APPLE
+    for name in _OFF_WITHOUT_FREETYPE
 ]
 
 [
@@ -123,9 +124,10 @@ _OFF_ON_APPLE = [
             ":" + name + "_flag_on",
             "//engine/src/flutter/build/bazel:not_mac",
             "//engine/src/flutter/build/bazel:not_ios",
+            "//engine/src/flutter/build/bazel:not_win",
         ],
     )
-    for name in _OFF_ON_APPLE
+    for name in _OFF_WITHOUT_FREETYPE
 ]
 
 [
@@ -135,16 +137,17 @@ _OFF_ON_APPLE = [
             ":" + name + "_flag_off",
             "@platforms//os:macos",
             "@platforms//os:ios",
+            "@platforms//os:windows",
         ],
     )
-    for name in _OFF_ON_APPLE
+    for name in _OFF_WITHOUT_FREETYPE
 ]
 
 # skia.gni's `skia_enable_fontmgr_custom_directory = skia_use_freetype &&
 # !is_canvaskit`, which tools/gn passes as false for the web build and no
 # wasm toolchain sets again, so it has no flag: it holds where Skia has
 # FreeType and the build is not the web's. Linux and Android, then; not a
-# Mac or iOS (above).
+# Mac, iOS or Windows (above).
 selects.config_setting_group(
     name = "skia_enable_fontmgr_custom_directory_on",
     match_all = [

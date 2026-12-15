@@ -196,6 +196,15 @@ final class ConvertedFile {
 /// `is_ios` did, and this set goes.
 const Set<String> windowsPort = <String>{
   '//flutter/fml',
+  '//flutter/impeller/base',
+  '//flutter/impeller/compiler',
+  '//flutter/impeller/compiler/shader_lib',
+  '//flutter/impeller/compiler/shader_lib/flutter',
+  '//flutter/impeller/compiler/shader_lib/impeller',
+  '//flutter/impeller/core',
+  '//flutter/impeller/geometry',
+  '//flutter/impeller/runtime_stage',
+  '//flutter/impeller/shader_bundle',
   '//flutter/testing',
   '//flutter/tools/font_subset',
 };
@@ -207,9 +216,25 @@ const Set<String> windowsPort = <String>{
 /// condition, as the files of [windowsPort] are; a tree enters whole, and
 /// on a file's terms.
 const Set<String> windowsPortTrees = <String>{
+  // Skia's GN files are the engine's (flutter/skia), over Skia's tree.
+  '//flutter/skia',
+  '//flutter/third_party/expat',
+  '//flutter/third_party/flatbuffers',
   '//flutter/third_party/freetype2',
   '//flutter/third_party/harfbuzz',
+  '//flutter/third_party/json',
+  '//flutter/third_party/libjpeg-turbo',
   '//flutter/third_party/libpng',
+  '//flutter/third_party/libwebp',
+  '//flutter/third_party/re2',
+  '//flutter/third_party/skia',
+  '//flutter/third_party/vulkan-deps/glslang/src',
+  '//flutter/third_party/vulkan-deps/spirv-headers/src',
+  '//flutter/third_party/vulkan-deps/spirv-tools/src',
+  '//flutter/third_party/wuffs',
+  '//third_party/inja',
+  '//third_party/shaderc_flutter',
+  '//third_party/spirv_cross_flutter',
 };
 
 /// Whether the Windows port has reached the GN directory [gnPackage]: a file
