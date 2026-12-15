@@ -41,7 +41,9 @@ struct _FlAccessibleNodeClass {
                       gint width,
                       gint height);
   void (*set_flags)(FlAccessibleNode* node, FlutterSemanticsFlags* flags);
-  void (*set_actions)(FlAccessibleNode* node, FlutterSemanticsAction actions);
+  void (*set_actions)(FlAccessibleNode* node,
+                      FlutterSemanticsAction actions,
+                      GPtrArray* custom_actions);
   void (*set_value)(FlAccessibleNode* node, const gchar* value);
   void (*set_text_selection)(FlAccessibleNode* node, gint base, gint extent);
   void (*set_text_direction)(FlAccessibleNode* node,
@@ -139,25 +141,15 @@ void fl_accessible_node_set_flags(FlAccessibleNode* node,
  * fl_accessible_node_set_actions:
  * @node: an #FlAccessibleNode.
  * @actions: the actions this node can perform.
+ * @custom_actions: (element-type FlutterSemanticsCustomAction2) (allow-none):
+ * the custom actions this node can perform, including those that describe
+ * standard actions.
  *
  * Sets the actions that this node can perform.
  */
 void fl_accessible_node_set_actions(FlAccessibleNode* node,
-                                    FlutterSemanticsAction actions);
-
-/**
- * fl_accessible_node_set_custom_actions:
- * @node: an #FlAccessibleNode.
- * @actions: the custom actions this node can perform.
- * @actions_length: the number of custom actions.
- *
- * Sets the custom actions that this node can perform, including those that
- * describe standard actions.
- */
-void fl_accessible_node_set_custom_actions(
-    FlAccessibleNode* node,
-    const FlutterSemanticsCustomAction2* const* actions,
-    size_t actions_length);
+                                    FlutterSemanticsAction actions,
+                                    GPtrArray* custom_actions);
 
 /**
  * fl_accessible_node_set_value:

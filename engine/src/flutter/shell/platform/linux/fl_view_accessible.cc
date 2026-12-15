@@ -318,7 +318,6 @@ void fl_view_accessible_handle_update_semantics(
     FlAccessibleNode* atk_node = get_node(self, node);
 
     fl_accessible_node_set_flags(atk_node, node->flags2);
-    fl_accessible_node_set_actions(atk_node, node->actions);
     g_autoptr(GPtrArray) custom_actions = g_ptr_array_new();
     for (size_t j = 0; j < node->custom_accessibility_actions_count; j++) {
       gpointer action = g_hash_table_lookup(
@@ -328,11 +327,7 @@ void fl_view_accessible_handle_update_semantics(
         g_ptr_array_add(custom_actions, action);
       }
     }
-    fl_accessible_node_set_custom_actions(
-        atk_node,
-        reinterpret_cast<const FlutterSemanticsCustomAction2* const*>(
-            custom_actions->pdata),
-        custom_actions->len);
+    fl_accessible_node_set_actions(atk_node, node->actions, custom_actions);
     fl_accessible_node_set_name(atk_node, node->label);
     fl_accessible_node_set_extents(
         atk_node, node->rect.left + node->transform.transX,

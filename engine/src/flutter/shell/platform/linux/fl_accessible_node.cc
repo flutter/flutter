@@ -633,9 +633,9 @@ static void fl_accessible_node_set_flags_impl(FlAccessibleNode* self,
 }
 
 // Implements FlAccessibleNode::set_actions.
-static void fl_accessible_node_set_actions_impl(
-    FlAccessibleNode* self,
-    FlutterSemanticsAction actions) {
+static void fl_accessible_node_set_actions_impl(FlAccessibleNode* self,
+                                                FlutterSemanticsAction actions,
+                                                GPtrArray* custom_actions) {
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
 
   // NOTE(robert-ancell): It appears that AtkAction doesn't have a method of
@@ -648,6 +648,21 @@ static void fl_accessible_node_set_actions_impl(
     if (has_action(actions, action_mapping[i].action)) {
       g_ptr_array_add(priv->actions, &action_mapping[i]);
     }
+  }
+
+  g_ptr_array_remove_range(priv->custom_actions, 0, priv->custom_actions->len);
+  for (guint i = 0; custom_actions != nullptr && i < custom_actions->len; i++) {
+    const FlutterSemanticsCustomAction2* action =
+        static_cast<const FlutterSemanticsCustomAction2*>(
+            g_ptr_array_index(custom_actions, i));
+    FlutterSemanticsCustomAction2* copy =
+        g_new0(FlutterSemanticsCustomAction2, 1);
+    copy->struct_size = sizeof(FlutterSemanticsCustomAction2);
+    copy->id = action->id;
+    copy->override_action = action->override_action;
+    copy->label = g_strdup(action->label != nullptr ? action->label : "");
+    copy->hint = g_strdup(action->hint);
+    g_ptr_array_add(priv->custom_actions, copy);
   }
 }
 
@@ -1036,31 +1051,12 @@ void fl_accessible_node_set_flags(FlAccessibleNode* self,
 }
 
 void fl_accessible_node_set_actions(FlAccessibleNode* self,
-                                    FlutterSemanticsAction actions) {
+                                    FlutterSemanticsAction actions,
+                                    GPtrArray* custom_actions) {
   g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
 
-  return FL_ACCESSIBLE_NODE_GET_CLASS(self)->set_actions(self, actions);
-}
-
-void fl_accessible_node_set_custom_actions(
-    FlAccessibleNode* self,
-    const FlutterSemanticsCustomAction2* const* actions,
-    size_t actions_length) {
-  g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
-
-  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
-  g_ptr_array_remove_range(priv->custom_actions, 0, priv->custom_actions->len);
-  for (size_t i = 0; i < actions_length; i++) {
-    FlutterSemanticsCustomAction2* action =
-        g_new0(FlutterSemanticsCustomAction2, 1);
-    action->struct_size = sizeof(FlutterSemanticsCustomAction2);
-    action->id = actions[i]->id;
-    action->override_action = actions[i]->override_action;
-    action->label =
-        g_strdup(actions[i]->label != nullptr ? actions[i]->label : "");
-    action->hint = g_strdup(actions[i]->hint);
-    g_ptr_array_add(priv->custom_actions, action);
-  }
+  return FL_ACCESSIBLE_NODE_GET_CLASS(self)->set_actions(self, actions,
+                                                         custom_actions);
 }
 
 void fl_accessible_node_set_value(FlAccessibleNode* self, const gchar* value) {
