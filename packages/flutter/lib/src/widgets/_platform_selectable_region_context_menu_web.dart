@@ -150,12 +150,18 @@ class PlatformSelectableRegionContextMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.passthrough,
-      children: <Widget>[
-        const Positioned.fill(child: HtmlElementView(viewType: _viewType)),
-        child,
-      ],
+    // Keep the selectable label on the parent of the HTML view. On the web,
+    // a non-interactive leaf semantics node would intercept right clicks
+    // before they could reach the view that sets the browser selection.
+    return Semantics(
+      container: true,
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: <Widget>[
+          const Positioned.fill(child: HtmlElementView(viewType: _viewType)),
+          child,
+        ],
+      ),
     );
   }
 }
