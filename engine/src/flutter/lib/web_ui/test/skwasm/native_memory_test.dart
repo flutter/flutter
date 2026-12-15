@@ -12,6 +12,7 @@ import 'package:ui/src/engine.dart';
 import 'package:ui/src/engine/skwasm/skwasm_impl.dart';
 import 'package:ui/ui.dart' as ui;
 
+import '../common/fake_asset_manager.dart';
 import '../common/test_initialization.dart';
 import '../ui/utils.dart';
 
@@ -29,6 +30,7 @@ int _liveObjectCount(int index) => withStackScope((StackScope scope) {
 });
 
 int _liveTextStyleCount() => _liveObjectCount(7);
+int _liveTypefaceCount() => _liveObjectCount(15);
 int _liveImageCount() => _liveObjectCount(17);
 int _livePaintCount() => _liveObjectCount(18);
 int _livePictureCount() => _liveObjectCount(20);
@@ -343,6 +345,124 @@ void testMain() {
       },
     );
 
+    test('SkwasmTypeface skips finalizer registration, disposes idempotently, and asserts after disposal', () async {
+      final _MockFinalizer mockFinalizer = _installMockFinalizer();
+      final skwasmRenderer = renderer as SkwasmRenderer;
+      final Uint8List ahemBytes = (await httpFetchByteBuffer(ahemFontUrl)).asUint8List();
+      final int baseline = _liveTypefaceCount();
+
+      expect(await skwasmRenderer.skwasmFontCollection.createTypeface(Uint8List(0)), isNull);
+      expect(_liveTypefaceCount(), baseline);
+
+      final typeface =
+          (await skwasmRenderer.skwasmFontCollection.createTypeface(ahemBytes))! as SkwasmTypeface;
+      try {
+        expect(mockFinalizer.attachHistory, isEmpty);
+        expect(_liveTypefaceCount(), baseline + 1);
+        expect(typeface.familyName, 'Ahem');
+      } finally {
+        typeface.dispose();
+      }
+      expect(_liveTypefaceCount(), baseline);
+
+      // Second dispose must be a no-op and not underflow the native counter.
+      typeface.dispose();
+      expect(_liveTypefaceCount(), baseline);
+
+      expect(() => typeface.handle, throwsA(isA<AssertionError>()));
+      expect(() => typeface.familyName, throwsA(isA<AssertionError>()));
+      final int stringsBefore = _liveStringCount();
+      expect(
+        () => skwasmRenderer.skwasmFontCollection.registerTypeface(typeface, 'DisposedFamily'),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(_liveStringCount(), stringsBefore);
+
+      expect(
+        await skwasmRenderer.fontCollection.loadFontFromBytes(
+          ahemBytes,
+          fontFamily: 'NativeMemoryTestAhem',
+        ),
+        isTrue,
+      );
+      expect(await skwasmRenderer.fontCollection.loadFontFromBytes(ahemBytes), isTrue);
+      expect(mockFinalizer.attachHistory, isEmpty);
+      expect(_liveTypefaceCount(), baseline);
+    });
+
+    test('SkwasmNativeTextStyle skips finalizer registration, disposes idempotently, and asserts after disposal', () {
+      final _MockFinalizer mockFinalizer = _installMockFinalizer();
+      final int baseline = _liveTextStyleCount();
+      final defaultStyle = SkwasmNativeTextStyle.defaultTextStyle();
+      SkwasmNativeTextStyle? copiedStyle;
+      SkwasmNativeTextStyle? childCopy;
+      try {
+        copiedStyle = defaultStyle.copy();
+        expect(mockFinalizer.attachHistory, isEmpty);
+        expect(_liveTextStyleCount(), baseline + 2);
+
+        // Disposing the parent leaves its copied child alive and copyable.
+        defaultStyle.dispose();
+        expect(_liveTextStyleCount(), baseline + 1);
+        expect(() => defaultStyle.handle, throwsA(isA<AssertionError>()));
+        expect(defaultStyle.copy, throwsA(isA<AssertionError>()));
+
+        childCopy = copiedStyle.copy();
+        expect(_liveTextStyleCount(), baseline + 2);
+
+        copiedStyle.dispose();
+        expect(_liveTextStyleCount(), baseline + 1);
+
+        // Second dispose must be a no-op and not underflow the native counter.
+        copiedStyle.dispose();
+        expect(_liveTextStyleCount(), baseline + 1);
+        expect(() => copiedStyle!.handle, throwsA(isA<AssertionError>()));
+        expect(copiedStyle.copy, throwsA(isA<AssertionError>()));
+        expect(mockFinalizer.attachHistory, isEmpty);
+      } finally {
+        childCopy?.dispose();
+        copiedStyle?.dispose();
+        defaultStyle.dispose();
+      }
+      expect(_liveTextStyleCount(), baseline);
+    });
+
+    test('ParagraphBuilder skips text style finalizers and frees scratch text styles', () {
+      final _MockFinalizer mockFinalizer = _installMockFinalizer();
+      final skwasmRenderer = renderer as SkwasmRenderer;
+      final int baseline = _liveTextStyleCount();
+
+      final rawBuilder = SkwasmParagraphBuilder(
+        const EngineParagraphStyle(fontSize: 16),
+        skwasmRenderer.skwasmFontCollection,
+      );
+      try {
+        rawBuilder.pushStyle(EngineTextStyle(fontSize: 20));
+        rawBuilder.addText('hello');
+        final SkwasmParagraph rawParagraph = rawBuilder.build();
+        rawParagraph.dispose();
+      } finally {
+        rawBuilder.dispose();
+      }
+      expect(mockFinalizer.attachHistory, isEmpty);
+      expect(_liveTextStyleCount(), baseline);
+
+      final builder = EngineParagraphBuilder(const EngineParagraphStyle(fontSize: 16));
+      expect(mockFinalizer.attachHistory, hasLength(1));
+      expect(mockFinalizer.attachHistory.single.target, same(builder));
+
+      builder.pushStyle(EngineTextStyle(fontSize: 20));
+      expect(mockFinalizer.attachHistory, hasLength(1));
+      builder.addText('hello');
+      final EngineParagraph paragraph = builder.build();
+      paragraph.dispose();
+      expect(
+        mockFinalizer.attachHistory.where((pair) => pair.target is SkwasmNativeTextStyle),
+        isEmpty,
+      );
+      expect(_liveTextStyleCount(), baseline);
+    });
+
     test('SkwasmParagraphBuilder disposes scratch native text style when style throws', () {
       final SkwasmFontCollection collection = (renderer as SkwasmRenderer).skwasmFontCollection;
       final ({int textStyles, int paints, int strings}) baseline = _liveStyleResourceCounts();
@@ -395,6 +515,14 @@ void testMain() {
   });
 }
 
+_MockFinalizer _installMockFinalizer() {
+  final Finalizer originalFinalizer = UniqueRef.finalizer;
+  final mockFinalizer = _MockFinalizer();
+  UniqueRef.finalizer = mockFinalizer;
+  addTearDown(() => UniqueRef.finalizer = originalFinalizer);
+  return mockFinalizer;
+}
+
 class _ThrowingParagraphStyle extends EngineParagraphStyle {
   const _ThrowingParagraphStyle({this.textStyle, this.throwOnGetTextStyle = false});
 
@@ -433,11 +561,19 @@ class _ThrowingFontVariation extends ui.FontVariation {
 
 class _MockFinalizer extends NativeMemoryFinalizer {
   _MockFinalizer() : super((_) {});
+
+  /// Append-only history of every [attach] call, even after [detach], so tests
+  /// can assert zero transient finalizer registrations.
+  final List<({Object target, Object value, Object? detach})> attachHistory =
+      <({Object target, Object value, Object? detach})>[];
+
+  /// Active finalizer registrations that have not yet been detached.
   final List<({Object target, Object value, Object? detach})> registeredPairs =
       <({Object target, Object value, Object? detach})>[];
 
   @override
   void attach(Object target, Object value, {Object? detach}) {
+    attachHistory.add((target: target, value: value, detach: detach));
     registeredPairs.add((target: target, value: value, detach: detach));
   }
 
