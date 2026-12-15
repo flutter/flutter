@@ -8,6 +8,7 @@ import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
+import '../application_package.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -18,6 +19,7 @@ import '../context/apple_context.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
 import '../desktop_device.dart';
+import '../devfs.dart';
 import '../device.dart';
 import '../features.dart';
 import '../project.dart';
@@ -66,6 +68,15 @@ class MacOSDevice extends DesktopDevice {
   final AppleContext _appleContext;
   final FeatureFlags _featureFlags;
   final TemplateRenderer _templateRenderer;
+
+  @override
+  DevFSWriter? createDevFSWriter(ApplicationPackage? app, String? userIdentifier) {
+    // Sandboxed macOS apps place their DevFS directory inside their App Sandbox
+    // container, which macOS blocks other processes from writing to directly.
+    // Returning null uses the VM service HTTP DevFS writer so the app writes
+    // into its own container.
+    return null;
+  }
 
   @override
   Future<bool> isSupported() async => true;

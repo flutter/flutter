@@ -13,8 +13,8 @@ import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
-import '../context/android_context.dart';
-import '../context/tool_context.dart';
+import '../base/process.dart';
+import '../base/terminal.dart';
 import '../convert.dart';
 import '../experimental/config.dart';
 import '../experimental/extension_arg_parser.dart';
@@ -27,28 +27,31 @@ import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart';
 import '../version.dart';
 
-class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
-  ConfigCommand({
-    required this._androidContext,
-    required super.toolContext,
-    required this.featureFlags,
-    this._verboseHelp = false,
-    this._extensionManager,
-  }) : _toolContext = toolContext;
+/// Dependencies required by [ConfigCommand].
+abstract interface class ConfigCommandContext
+    implements
+        AndroidSdkLocatorProvider,
+        AndroidStudioLocatorProvider,
+        ExtensionManagerProvider,
+        FlutterCommandContext,
+        JavaLocatorProvider,
+        ProcessManagerProvider,
+        ProcessUtilsProvider,
+        TerminalProvider {}
 
-  final AndroidContext _androidContext;
-  final ToolContext _toolContext;
-  final FeatureFlags featureFlags;
-  final ExtensionManager? _extensionManager;
+class ConfigCommand extends FlutterCommand<ConfigCommandContext>
+    with ExtensionArgParserMixin<ConfigCommandContext> {
+  ConfigCommand({required super.context, this._verboseHelp = false});
+
   final bool _verboseHelp;
 
-  @override
-  ToolContext get toolContext => _toolContext;
+  FeatureFlags get featureFlags => context.featureFlags;
 
   List<ExtensionSettingsGroup>? _extensionSettingsGroups;
   final _acceptedExtensionFlags = <({String extensionName, FeatureFlag flag})>[];
   final _acceptedExtensionOptions =
       <({String extensionName, ConfigOption option, List<String> aliases})>[];
+  final _acceptedExtensionActions = <({ConfigAction action, ExtensionSettingsGroup group})>[];
 
   @override
   ArgParser createBaseArgParser() {
@@ -103,7 +106,7 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
       if (configSetting == null) {
         continue;
       }
-      final String channel = _toolContext.flutterVersion.channel;
+      final String channel = context.flutterVersion.channel;
       parser.addFlag(
         configSetting,
         help: feature.generateHelpMessage(),
@@ -123,16 +126,12 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
       return cached;
     }
     if (featureFlags.isToolExtensionsEnabled) {
-      if (_extensionManager case final extensionManager?) {
-        await extensionManager.ensureInitialized();
-        final List<ConfigurationExtension> extensions = extensionManager.configurationExtensions;
-        if (extensions.isNotEmpty) {
-          final config = ExtensionConfiguration(
-            extensions: extensions,
-            logger: _toolContext.logger,
-          );
-          return _extensionSettingsGroups = await config.fetchExtensionSettings();
-        }
+      final ExtensionManager extensionManager = context.extensionManager;
+      await extensionManager.ensureInitialized();
+      final List<ConfigurationExtension> extensions = extensionManager.configurationExtensions;
+      if (extensions.isNotEmpty) {
+        final config = ExtensionConfiguration(extensions: extensions, logger: context.logger);
+        return _extensionSettingsGroups = await config.fetchExtensionSettings();
       }
     }
     return _extensionSettingsGroups = const <ExtensionSettingsGroup>[];
@@ -147,9 +146,10 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
 
   @override
   ArgParser buildDynamicArgParser(ArgParser dynamicParser) {
-    final Logger logger = _toolContext.logger;
+    final Logger logger = context.logger;
     _acceptedExtensionFlags.clear();
     _acceptedExtensionOptions.clear();
+    _acceptedExtensionActions.clear();
     // Maps registered option/alias names to their owning extension identifier,
     // or `null` for built-in ConfigCommand / global FlutterCommandRunner options
     // and reserved settings keys.
@@ -161,12 +161,13 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
       ])
         for (final String name in <String>[option.name, ...option.aliases]) name: null,
     };
-    for (final ExtensionSettingsGroup(:extensionName, :displayTitle, :featureFlags, :configOptions)
+    for (final ExtensionSettingsGroup group
         in _extensionSettingsGroups ?? const <ExtensionSettingsGroup>[]) {
+      final String extensionName = group.extensionName;
       var addedSeparator = false;
       void ensureSeparator() {
         if (!addedSeparator) {
-          dynamicParser.addSeparator(displayTitle);
+          dynamicParser.addSeparator(group.displayTitle);
           addedSeparator = true;
         }
       }
@@ -190,19 +191,25 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
         return false;
       }
 
-      for (final flag in featureFlags) {
+      List<String> claimAliases(String kind, String parentName, List<String> aliases) => <String>[
+        for (final String alias in aliases)
+          if (claimName(kind, alias, aliasFor: parentName)) alias,
+      ];
+
+      for (final FeatureFlag flag in group.featureFlags) {
         if (claimName('feature flag', flag.name)) {
           ensureSeparator();
           dynamicParser.addFlag(flag.name, help: flag.help, defaultsTo: flag.enabledByDefault);
           _acceptedExtensionFlags.add((extensionName: extensionName, flag: flag));
         }
       }
-      for (final option in configOptions) {
+      for (final ConfigOption option in group.configOptions) {
         if (claimName('config option', option.name)) {
-          final availableAliases = <String>[
-            for (final String alias in option.aliases)
-              if (claimName('config option', alias, aliasFor: option.name)) alias,
-          ];
+          final List<String> availableAliases = claimAliases(
+            'config option',
+            option.name,
+            option.aliases,
+          );
           ensureSeparator();
           dynamicParser.addOption(
             option.name,
@@ -215,6 +222,23 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
             option: option,
             aliases: availableAliases,
           ));
+        }
+      }
+      for (final ConfigAction action in group.configActions) {
+        if (claimName('config action', action.name)) {
+          final List<String> availableAliases = claimAliases(
+            'config action',
+            action.name,
+            action.aliases,
+          );
+          ensureSeparator();
+          dynamicParser.addFlag(
+            action.name,
+            help: action.help,
+            aliases: availableAliases,
+            negatable: false,
+          );
+          _acceptedExtensionActions.add((action: action, group: group));
         }
       }
     }
@@ -265,9 +289,7 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final Logger logger = _toolContext.logger;
-    final Config config = _toolContext.config;
-    final FileSystem fs = _toolContext.fs;
+    final ConfigCommandContext(:Config config, :FileSystem fs, :Logger logger) = context;
 
     final List<String> rest = argResults!.rest;
     if (rest.isNotEmpty) {
@@ -314,7 +336,7 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
 
     if (argResults!.wasParsed('analytics')) {
       final bool value = boolArg('analytics');
-      if (isDashAnalyticsSuppressionRequested(_toolContext.platform.environment)) {
+      if (isDashAnalyticsSuppressionRequested(context.platform.environment)) {
         // `analytics` is a no-op, so `setTelemetry` would silently do nothing.
         logger.printWarning(dashSuppressedTelemetryChangeMessage(enable: value));
       } else {
@@ -345,9 +367,9 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
         plistParser: PlistParser(
           fileSystem: fs,
           logger: logger,
-          processManager: _toolContext.processManager,
+          processManager: context.processManager,
         ),
-        toolContext: _toolContext,
+        toolContext: context.toolContext,
       );
 
       await settings.selectSettings();
@@ -391,24 +413,38 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
     for (final (:String extensionName, :ConfigOption option, :List<String> aliases)
         in _acceptedExtensionOptions) {
       if (argResults!.wasParsed(option.name)) {
-        final String? keyValue = stringArg(option.name);
-        if (keyValue == null || keyValue.isEmpty) {
-          ExtensionConfiguration.removeSettingValue(
-            config,
-            option.name,
-            extensionName: extensionName,
-            aliases: aliases,
+        _updateExtensionSetting(
+          option.name,
+          stringArg(option.name),
+          extensionName: extensionName,
+          aliases: aliases,
+        );
+      }
+    }
+    for (final (:ConfigAction action, :ExtensionSettingsGroup group) in _acceptedExtensionActions) {
+      if (argResults!.wasParsed(action.name)) {
+        final aliasesByOptionName = <String, List<String>>{
+          for (final (:String extensionName, :ConfigOption option, :List<String> aliases)
+              in _acceptedExtensionOptions)
+            if (extensionName == group.extensionName) option.name: aliases,
+        };
+        try {
+          final Map<String, String?> updates = await ExtensionConfiguration.runConfigAction(
+            action: action,
+            aliasesByOptionName: aliasesByOptionName,
+            config: config,
+            group: group,
           );
-          logger.printStatus('Removing "${option.name}" value.');
-        } else {
-          ExtensionConfiguration.setSettingValue(
-            config,
-            option.name,
-            keyValue,
-            extensionName: extensionName,
-            aliases: aliases,
-          );
-          logger.printStatus('Setting "${option.name}" value to "$keyValue".');
+          for (final MapEntry(:key, :value) in updates.entries) {
+            _updateExtensionSetting(
+              key,
+              value,
+              extensionName: group.extensionName,
+              aliases: aliasesByOptionName[key] ?? const <String>[],
+            );
+          }
+        } on ToolExtensionException catch (error) {
+          throwToolExit(error.message);
         }
       }
     }
@@ -423,23 +459,23 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
   }
 
   Future<void> handleMachine() async {
-    final Config config = _toolContext.config;
-    final Logger logger = _toolContext.logger;
+    final Config config = context.config;
+    final Logger logger = context.logger;
     // Get all the current values.
     final results = <String, Object?>{
       for (final String key in config.keys) key: config.getValue(key),
     };
 
     // Ensure we send any calculated ones, if overrides don't exist.
-    final AndroidStudio? androidStudio = _androidContext.androidStudio;
+    final AndroidStudio? androidStudio = context.androidStudioLocator.androidStudio;
     if (results['android-studio-dir'] == null && androidStudio != null) {
       results['android-studio-dir'] = androidStudio.directory;
     }
-    final AndroidSdk? androidSdk = _androidContext.androidSdk;
+    final AndroidSdk? androidSdk = context.androidSdkLocator.androidSdk;
     if (results['android-sdk'] == null && androidSdk != null) {
       results['android-sdk'] = androidSdk.directory.path;
     }
-    final Java? java = _androidContext.java;
+    final Java? java = context.javaLocator.java;
     if (results['jdk-dir'] == null && java != null) {
       results['jdk-dir'] = java.javaHome;
     }
@@ -448,8 +484,8 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
   }
 
   void _updateConfig(String keyName, String? keyValue) {
-    final Config config = _toolContext.config;
-    final Logger logger = _toolContext.logger;
+    final Config config = context.config;
+    final Logger logger = context.logger;
     if (keyValue == null || keyValue.isEmpty) {
       config.removeValue(keyName);
       logger.printStatus('Removing "$keyName" value.');
@@ -459,14 +495,41 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
     }
   }
 
+  void _updateExtensionSetting(
+    String keyName,
+    String? keyValue, {
+    required String extensionName,
+    List<String> aliases = const <String>[],
+  }) {
+    final ConfigCommandContext(:Config config, :Logger logger) = context;
+    if (keyValue == null || keyValue.isEmpty) {
+      ExtensionConfiguration.removeSettingValue(
+        config,
+        keyName,
+        extensionName: extensionName,
+        aliases: aliases,
+      );
+      logger.printStatus('Removing "$keyName" value.');
+    } else {
+      ExtensionConfiguration.setSettingValue(
+        config,
+        keyName,
+        keyValue,
+        extensionName: extensionName,
+        aliases: aliases,
+      );
+      logger.printStatus('Setting "$keyName" value to "$keyValue".');
+    }
+  }
+
   /// List all config settings. for feature flags, include whether they are available.
   Future<String> get settingsText async {
-    final Config config = _toolContext.config;
-    final Map<String, String> environment = _toolContext.platform.environment;
+    final Config config = context.config;
+    final Map<String, String> environment = context.platform.environment;
     final featuresByName = <String, Feature>{
       for (final feature in featureFlags.allFeatures) ?feature.configSetting: feature,
     };
-    final String channel = _toolContext.flutterVersion.channel;
+    final String channel = context.flutterVersion.channel;
     final keys = <String>{
       ...featureFlags.allFeatures.map((Feature e) => e.configSetting).whereType<String>(),
       for (final String key in config.keys)
@@ -500,6 +563,7 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
             :extensionName,
             :featureFlags,
             :configOptions,
+            :actionOnlySettingsKeys,
             :hasDisplayableSettings,
           )
           in groups) {
@@ -527,6 +591,16 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
               '(Not set)';
           buffer.writeln('    ${option.name}: $val');
         }
+        for (final key in actionOnlySettingsKeys) {
+          final Object val =
+              ExtensionConfiguration.lookupSettingValue(
+                config,
+                key,
+                extensionName: extensionName,
+              ) ??
+              '(Not set)';
+          buffer.writeln('    $key: $val');
+        }
       }
     }
 
@@ -551,7 +625,7 @@ class ConfigCommand extends FlutterCommand with ExtensionArgParserMixin {
 
   /// List the status of the analytics reporting.
   String get analyticsUsage {
-    if (_toolContext.flutterVersion.channel == kUserBranch) {
+    if (context.flutterVersion.channel == kUserBranch) {
       return 'Analytics reporting is currently disabled when running from a feature branch.';
     }
     return 'Analytics reporting is currently ${analytics.telemetryEnabled ? 'enabled' : 'disabled'}.';
