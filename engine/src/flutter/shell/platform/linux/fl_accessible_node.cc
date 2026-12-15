@@ -633,9 +633,11 @@ static void fl_accessible_node_set_flags_impl(FlAccessibleNode* self,
 }
 
 // Implements FlAccessibleNode::set_actions.
-static void fl_accessible_node_set_actions_impl(FlAccessibleNode* self,
-                                                FlutterSemanticsAction actions,
-                                                GPtrArray* custom_actions) {
+static void fl_accessible_node_set_actions_impl(
+    FlAccessibleNode* self,
+    FlutterSemanticsAction actions,
+    const FlutterSemanticsCustomAction2* const* custom_actions,
+    size_t custom_actions_length) {
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
 
   // NOTE(robert-ancell): It appears that AtkAction doesn't have a method of
@@ -651,10 +653,8 @@ static void fl_accessible_node_set_actions_impl(FlAccessibleNode* self,
   }
 
   g_ptr_array_remove_range(priv->custom_actions, 0, priv->custom_actions->len);
-  for (guint i = 0; custom_actions != nullptr && i < custom_actions->len; i++) {
-    const FlutterSemanticsCustomAction2* action =
-        static_cast<const FlutterSemanticsCustomAction2*>(
-            g_ptr_array_index(custom_actions, i));
+  for (size_t i = 0; i < custom_actions_length; i++) {
+    const FlutterSemanticsCustomAction2* action = custom_actions[i];
     FlutterSemanticsCustomAction2* copy =
         g_new0(FlutterSemanticsCustomAction2, 1);
     copy->struct_size = sizeof(FlutterSemanticsCustomAction2);
@@ -1050,13 +1050,15 @@ void fl_accessible_node_set_flags(FlAccessibleNode* self,
   return FL_ACCESSIBLE_NODE_GET_CLASS(self)->set_flags(self, flags);
 }
 
-void fl_accessible_node_set_actions(FlAccessibleNode* self,
-                                    FlutterSemanticsAction actions,
-                                    GPtrArray* custom_actions) {
+void fl_accessible_node_set_actions(
+    FlAccessibleNode* self,
+    FlutterSemanticsAction actions,
+    const FlutterSemanticsCustomAction2* const* custom_actions,
+    size_t custom_actions_length) {
   g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
 
-  return FL_ACCESSIBLE_NODE_GET_CLASS(self)->set_actions(self, actions,
-                                                         custom_actions);
+  return FL_ACCESSIBLE_NODE_GET_CLASS(self)->set_actions(
+      self, actions, custom_actions, custom_actions_length);
 }
 
 void fl_accessible_node_set_value(FlAccessibleNode* self, const gchar* value) {

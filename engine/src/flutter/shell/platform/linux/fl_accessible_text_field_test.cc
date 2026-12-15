@@ -165,7 +165,7 @@ TEST_F(FlAccessibleTextFieldTest, PerformAction) {
           kFlutterSemanticsActionMoveCursorBackwardByCharacter |
           kFlutterSemanticsActionMoveCursorForwardByWord |
           kFlutterSemanticsActionMoveCursorBackwardByWord),
-      nullptr);
+      nullptr, 0);
 
   g_autoptr(FlValue) expand_selection = fl_value_new_bool(false);
 

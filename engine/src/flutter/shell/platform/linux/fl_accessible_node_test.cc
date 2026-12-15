@@ -537,7 +537,7 @@ TEST_F(FlAccessibleNodeTest, SetActions) {
       node,
       static_cast<FlutterSemanticsAction>(kFlutterSemanticsActionTap |
                                           kFlutterSemanticsActionLongPress),
-      nullptr);
+      nullptr, 0);
 
   EXPECT_EQ(atk_action_get_n_actions(ATK_ACTION(node)), 2);
   EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 0), "Tap");
@@ -577,15 +577,13 @@ TEST_F(FlAccessibleNodeTest, SetCustomActions) {
       .id = 8,
       .override_action = static_cast<FlutterSemanticsAction>(-1),
       .label = "Archive"};
-  g_autoptr(GPtrArray) custom_actions = g_ptr_array_new();
-  g_ptr_array_add(custom_actions, &pin);
-  g_ptr_array_add(custom_actions, &archive);
+  const FlutterSemanticsCustomAction2* custom_actions[] = {&pin, &archive};
   fl_accessible_node_set_actions(
       node,
       static_cast<FlutterSemanticsAction>(kFlutterSemanticsActionTap |
                                           kFlutterSemanticsActionLongPress |
                                           kFlutterSemanticsActionCustomAction),
-      custom_actions);
+      custom_actions, 2);
 
   // Overrides describe the standard action, rather than adding an action.
   EXPECT_EQ(atk_action_get_n_actions(ATK_ACTION(node)), 3);
@@ -615,7 +613,7 @@ TEST_F(FlAccessibleNodeTest, SurvivesEngineDestruction) {
   FlEngine* local_engine = fl_engine_new(project);
   g_autoptr(FlAccessibleNode) node =
       fl_accessible_node_new(local_engine, 123, 0);
-  fl_accessible_node_set_actions(node, kFlutterSemanticsActionTap, nullptr);
+  fl_accessible_node_set_actions(node, kFlutterSemanticsActionTap, nullptr, 0);
 
   // Destroy the engine while the node is still alive.
   g_object_unref(local_engine);

@@ -318,16 +318,21 @@ void fl_view_accessible_handle_update_semantics(
     FlAccessibleNode* atk_node = get_node(self, node);
 
     fl_accessible_node_set_flags(atk_node, node->flags2);
-    g_autoptr(GPtrArray) custom_actions = g_ptr_array_new();
+    g_autofree const FlutterSemanticsCustomAction2** custom_actions =
+        g_new0(const FlutterSemanticsCustomAction2*,
+               node->custom_accessibility_actions_count);
+    size_t custom_actions_length = 0;
     for (size_t j = 0; j < node->custom_accessibility_actions_count; j++) {
-      gpointer action = g_hash_table_lookup(
-          self->custom_actions_by_id,
-          GINT_TO_POINTER(node->custom_accessibility_actions[j]));
+      const FlutterSemanticsCustomAction2* action =
+          static_cast<const FlutterSemanticsCustomAction2*>(g_hash_table_lookup(
+              self->custom_actions_by_id,
+              GINT_TO_POINTER(node->custom_accessibility_actions[j])));
       if (action != nullptr) {
-        g_ptr_array_add(custom_actions, action);
+        custom_actions[custom_actions_length++] = action;
       }
     }
-    fl_accessible_node_set_actions(atk_node, node->actions, custom_actions);
+    fl_accessible_node_set_actions(atk_node, node->actions, custom_actions,
+                                   custom_actions_length);
     fl_accessible_node_set_name(atk_node, node->label);
     fl_accessible_node_set_extents(
         atk_node, node->rect.left + node->transform.transX,
