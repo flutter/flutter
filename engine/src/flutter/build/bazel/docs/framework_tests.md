@@ -652,7 +652,11 @@ bazelisk test --config=prebuilt_engine //packages/flutter_tools:web_long_running
   (`_WEB_LONG_RUNNING_PARTS` in `packages/flutter_tools/BUILD.bazel`), and
   whatever the list gains runs: a longer list makes the first parts two
   runs. The suite cannot fall behind the list, and nothing of a run is
-  written a second time in a build file.
+  written a second time in a build file. A part's number is its run's
+  place in the list as the script shuffles it (with a fixed seed), not as
+  the file has it, and the list is the checkout's: off a presubmit, with
+  the CDN run in it, a number names another run than it does on a
+  presubmit's bot. A part's log says which run it was.
 - The script is `test.dart` compiled by the build (`//dev/bots:test_kernel`,
   laid as `dev/bots/test.dill`): it takes the repository's root from its
   own place, which among a test's files is the facsimile's; from source it
@@ -683,8 +687,11 @@ bazelisk test --config=prebuilt_engine //packages/flutter_tools:web_long_running
   test so marked): a part that hangs -- a browser or a chromedriver that
   never answers -- would otherwise take its builder's whole step with it
   and leave no log. Bazel prints the log of an attempt that failed or
-  overran, and reports the part as FLAKY when a later attempt passes; a
-  part that fails every attempt fails the build.
+  overran, with the part's verdict, and reports the part as FLAKY when a
+  later attempt passes; a part that fails every attempt fails the build.
+  One retry is what fits: two attempts of fifteen minutes are a builder's
+  thirty, so a part that hangs twice in a row is still ended by the step,
+  without a log.
 
 test.dart routes the shard on a Linux host (`webLongRunningTestsRunner`):
 it asks Bazel for the suite's tests, and a numbered subshard takes its

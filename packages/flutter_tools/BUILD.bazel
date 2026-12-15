@@ -1619,10 +1619,11 @@ _WEB_LONG_RUNNING_NAMES = {
         # step: the longest part takes three minutes on a bot, and one that
         # hangs (a browser or a chromedriver that never answers) would
         # otherwise take its builder's whole step with it and leave no log.
-        # At the limit Bazel prints the part's log and, the part being
-        # marked flaky, runs it again; a part that fails every attempt
-        # fails the build as before, and one that passes on a later attempt
-        # is reported as FLAKY.
+        # At the limit Bazel ends the attempt and, the part being marked
+        # flaky, runs it again; with the part's verdict it prints the log
+        # of every attempt that failed or was ended. A part that passes on
+        # a later attempt is reported as FLAKY; one that fails every
+        # attempt fails the build as before.
         timeout = "long",
         browser = ":chrome",
         # `flutter drive` connects to the `chromedriver` dev/bots starts by
