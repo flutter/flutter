@@ -79,13 +79,15 @@ class WindowsDevices extends PollingDeviceDiscovery {
   WindowsDevices({
     required this._analytics,
     required this._featureFlags,
-    required ToolContext super.toolContext,
+    required this._toolContext,
     required this._windowsWorkflow,
   }) : super('windows devices');
 
   final Analytics _analytics;
   final FeatureFlags _featureFlags;
+  final ToolContext _toolContext;
   final WindowsWorkflow _windowsWorkflow;
+  ToolContext get toolContext => _toolContext;
 
   @override
   bool get supportsPlatform => _windowsWorkflow.appliesToHostPlatform;

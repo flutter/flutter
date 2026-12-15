@@ -67,6 +67,7 @@ flutter:
 
     final command = BuildAarCommand(
       context: TestBuildCommandContext(
+        analytics: fakeAnalytics,
         androidBuilder: FakeAndroidBuilder(),
         androidContext: androidContext,
         toolContext: toolContext,

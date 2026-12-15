@@ -213,6 +213,7 @@ flutter:
 
     final command = BuildAppBundleCommand(
       context: TestBuildCommandContext(
+        analytics: fakeAnalytics,
         androidBuilder: fakeBuilder,
         androidContext: androidContext,
         templateLocator: const TemplateLocator(flutterRoot: ''),

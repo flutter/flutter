@@ -28,11 +28,11 @@ class DummyFlutterCommand extends FlutterCommand<TargetDevicesCommandContext>
     this.fileSystemScheme,
     this.fileSystemRoots = const <String>[],
     TargetDevicesCommandContext? context,
-    ToolContext? toolContext,
     Analytics? analytics,
     DeviceManager? deviceManager,
     Doctor? doctor,
     FeatureFlags? featureFlags,
+    ToolContext? toolContext,
   }) : super(
          context:
              context ??

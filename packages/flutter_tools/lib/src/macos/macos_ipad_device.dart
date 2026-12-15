@@ -117,11 +117,13 @@ class MacOSDesignedForIPadDevices extends PollingDeviceDiscovery {
   MacOSDesignedForIPadDevices({
     required this._iosWorkflow,
     required this._mdnsVmServiceDiscovery,
-    required ToolContext super.toolContext,
+    required this._toolContext,
   }) : super('Mac designed for iPad devices');
 
   final IOSWorkflow _iosWorkflow;
   final MDnsVmServiceDiscovery _mdnsVmServiceDiscovery;
+  final ToolContext _toolContext;
+  ToolContext get toolContext => _toolContext;
 
   @override
   bool get supportsPlatform => toolContext.platform.isMacOS;

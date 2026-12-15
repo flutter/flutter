@@ -185,6 +185,7 @@ flutter:
 
     final command = BuildApkCommand(
       context: TestBuildCommandContext(
+        analytics: fakeAnalytics,
         androidBuilder: fakeBuilder,
         androidContext: androidContext,
         toolContext: toolContext,
