@@ -1339,16 +1339,16 @@ class WebReleaseBundle extends Target {
     final buildMode = BuildMode.fromCliName(buildModeEnvironment);
 
     createVersionFile(environment, environment.defines);
-    final Directory outputDirectory = outputDir.childDirectory('assets');
-    if (outputDirectory.existsSync()) {
-      outputDirectory.deleteSync(recursive: true);
+    final Directory assetsDirectory = outputDir.childDirectory('assets');
+    if (assetsDirectory.existsSync()) {
+      assetsDirectory.deleteSync(recursive: true);
     }
-    outputDirectory.createSync(recursive: true);
+    assetsDirectory.createSync(recursive: true);
 
     final DartHooksResult dartHookResult = await LinkHooks.loadHookResult(environment);
     final Depfile depfile = await copyAssets(
       environment,
-      outputDirectory,
+      assetsDirectory,
       dartHookResult: dartHookResult,
       targetPlatform: TargetPlatform.web_javascript,
       flavor: environment.defines[kFlavor],
@@ -1362,7 +1362,7 @@ class WebReleaseBundle extends Target {
       (Dart2WebTarget t) => t.compilerConfig.webContentHash,
     );
     if (webContentHash) {
-      final WebAssetHashResult hashResult = hashWebAssets(outputDirectory);
+      final WebAssetHashResult hashResult = hashWebAssets(assetsDirectory);
       final Map<String, File> renamedOutputs = hashResult.renamedFiles;
       final List<File> updatedOutputs = bundledDepfile.outputs.map((File f) {
         final String normalizedPath = environment.fileSystem.path.normalize(f.path);
@@ -1380,28 +1380,44 @@ class WebReleaseBundle extends Target {
       );
     }
 
-    _copyWebResources(environment, outputDirectory, resources);
+    _copyWebResources(environment, assetsDirectory, resources);
   }
 
-  /// Copies non-templated web resources into the build output directory,
-  /// throwing a [ToolExit] before copying if any file would overwrite a
-  /// generated Flutter asset.
+  /// Copies web resources and records their inputs and outputs, even for an empty bundle.
   void _copyWebResources(
+    Environment environment,
+    Directory assetsDirectory,
+    List<WebResource> resources,
+  ) {
+    if (resources.isNotEmpty) {
+      _checkForAssetCollisions(environment, assetsDirectory, resources);
+    }
+
+    final inputs = <File>[];
+    final outputs = <File>[];
+    final Directory outputDir = environment.resolvedOutputDir;
+    for (final resource in resources) {
+      final File output = environment.fileSystem.file(resource.outputPath(outputDir));
+      output.parent.createSync(recursive: true);
+      resource.file.copySync(output.path);
+      inputs.add(resource.file);
+      outputs.add(output);
+    }
+    environment.depFileService.writeToFile(
+      Depfile(inputs, outputs),
+      environment.buildDir.childFile('web_resources.d'),
+      writeEmpty: true,
+    );
+  }
+
+  /// Report all generated assets that would be overwritten before copying any files.
+  void _checkForAssetCollisions(
     Environment environment,
     Directory assetsDirectory,
     List<WebResource> resources,
   ) {
     final FileSystem fileSystem = environment.fileSystem;
     final Directory outputDir = environment.resolvedOutputDir;
-    if (resources.isEmpty) {
-      environment.depFileService.writeToFile(
-        const Depfile(<File>[], <File>[]),
-        environment.buildDir.childFile('web_resources.d'),
-        writeEmpty: true,
-      );
-      return;
-    }
-
     final String Function(String) normalizeKey =
         (environment.platform.isWindows || environment.platform.isMacOS)
         ? (String path) => path.toLowerCase()
@@ -1433,23 +1449,6 @@ class WebReleaseBundle extends Target {
         'Rename or remove these files in web/ and rebuild.',
       );
     }
-
-    final copiedInputResourceFiles = <File>[];
-    final outputResourcesFiles = <File>[];
-    for (final resource in resources) {
-      final File outputFile = fileSystem.file(
-        fileSystem.path.joinAll(<String>[outputDir.path, ...resource.relativePath.split('/')]),
-      );
-      outputFile.parent.createSync(recursive: true);
-      copiedInputResourceFiles.add(resource.file);
-      outputResourcesFiles.add(outputFile);
-      resource.file.copySync(outputFile.path);
-    }
-    environment.depFileService.writeToFile(
-      Depfile(copiedInputResourceFiles, outputResourcesFiles),
-      environment.buildDir.childFile('web_resources.d'),
-      writeEmpty: true,
-    );
   }
 
   /// Removes obsolete resources before the precache manifest is generated.
@@ -1475,8 +1474,7 @@ class WebReleaseBundle extends Target {
     }
 
     final currentResourcePaths = <String>{
-      for (final WebResource resource in resources)
-        fileSystem.path.joinAll(<String>[outputDir.path, ...resource.relativePath.split('/')]),
+      for (final WebResource resource in resources) resource.outputPath(outputDir),
     };
     final Depfile previousResources = environment.depFileService.parse(previousResourcesFile);
     for (final File previousOutput in previousResources.outputs) {

@@ -542,33 +542,7 @@ class WebAssetServer implements AssetReader {
     }
 
     if (!file.existsSync()) {
-      final Directory webDirectory = fs.currentDirectory.childDirectory('web');
-      for (final Directory root in getWebResourceSearchRoots(
-        webDirectory: webDirectory,
-        flavor: _flavor,
-      )) {
-        final Uri? candidate = resolveRequestPathUnder(
-          root.uri,
-          requestPath,
-          fileSystem: fs,
-          windows: platform.isWindows,
-        );
-        if (candidate == null) {
-          continue;
-        }
-        final File candidateFile = fs.file(candidate);
-        if (fs.path.equals(root.path, webDirectory.path)) {
-          final String relativePath = fs.path.relative(candidateFile.path, from: webDirectory.path);
-          final String firstSegment = fs.path.split(relativePath).first;
-          if (isWebFlavorsDirectory(webDirectory, webDirectory.childDirectory(firstSegment))) {
-            continue;
-          }
-        }
-        if (candidateFile.existsSync()) {
-          file = candidateFile;
-          break;
-        }
-      }
+      file = _resolveWebResourceRequest(requestPath) ?? file;
     }
 
     if (!file.existsSync()) {
@@ -725,6 +699,40 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
       encoding: utf8,
       headers: <String, String>{HttpHeaders.contentTypeHeader: 'text/html'},
     );
+  }
+
+  /// Searches each web resource root using the resolved request path.
+  File? _resolveWebResourceRequest(String requestPath) {
+    final ToolContext(:FileSystem fs, :Platform platform) = _toolContext;
+    final Directory webDirectory = fs.currentDirectory.childDirectory('web');
+    for (final Directory root in getWebResourceSearchRoots(
+      webDirectory: webDirectory,
+      flavor: _flavor,
+    )) {
+      final Uri? candidate = resolveRequestPathUnder(
+        root.uri,
+        requestPath,
+        fileSystem: fs,
+        windows: platform.isWindows,
+      );
+      if (candidate == null) {
+        continue;
+      }
+      final File candidateFile = fs.file(candidate);
+      // Only the shared root reserves flavors/. A flavor can provide its
+      // own public flavors/ directory.
+      if (fs.path.equals(root.path, webDirectory.path)) {
+        final String relativePath = fs.path.relative(candidateFile.path, from: webDirectory.path);
+        final String firstSegment = fs.path.split(relativePath).first;
+        if (isWebFlavorsDirectory(webDirectory, webDirectory.childDirectory(firstSegment))) {
+          continue;
+        }
+      }
+      if (candidateFile.existsSync()) {
+        return candidateFile;
+      }
+    }
+    return null;
   }
 
   /// File extensions that may legitimately be requested from the project and

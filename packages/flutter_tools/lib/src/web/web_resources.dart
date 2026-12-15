@@ -30,16 +30,19 @@ class WebResource {
   /// The file that provides this resource, either in `web/` or in a flavor
   /// directory.
   final File file;
+
+  /// Where this resource is copied in the built web app.
+  String outputPath(Directory outputDirectory) {
+    return outputDirectory.fileSystem.path.joinAll(<String>[
+      outputDirectory.path,
+      ...relativePath.split('/'),
+    ]);
+  }
 }
 
-String _getRelativeResourcePath(
-  FileSystem fileSystem,
-  FileSystemEntity entity,
-  Directory directory,
-) {
-  return fileSystem.path
-      .relative(entity.path, from: directory.path)
-      .replaceAll(fileSystem.path.separator, '/');
+String _resourcePath(FileSystemEntity entity, {required Directory relativeTo}) {
+  final FileSystem fs = relativeTo.fileSystem;
+  return fs.path.relative(entity.path, from: relativeTo.path).replaceAll(fs.path.separator, '/');
 }
 
 /// Resolves the resource directory for [flavor], or returns null when unset.
@@ -85,58 +88,33 @@ List<WebResource> resolveWebResources({required Directory webDirectory, String? 
   if (!webDirectory.existsSync()) {
     return const <WebResource>[];
   }
-  final FileSystem fileSystem = webDirectory.fileSystem;
-
   final resources = <String, WebResource>{};
-  final sharedPaths = <String, String>{};
-
-  void addSharedResource(FileSystemEntity entity) {
-    final String path = _getRelativeResourcePath(fileSystem, entity, webDirectory);
-    sharedPaths[path.toLowerCase()] = path;
+  // Include directories so we can detect file/directory conflicts before copying.
+  final sharedPathsByLowerCase = <String, String>{};
+  for (final FileSystemEntity entity in _sharedEntries(webDirectory)) {
+    final String path = _resourcePath(entity, relativeTo: webDirectory);
+    sharedPathsByLowerCase[path.toLowerCase()] = path;
     if (entity is File) {
       resources[path] = WebResource(relativePath: path, file: entity);
     }
   }
 
-  for (final FileSystemEntity entity in webDirectory.listSync()) {
-    if (entity is Directory) {
-      if (isWebFlavorsDirectory(webDirectory, entity)) {
-        continue;
-      }
-      entity.listSync(recursive: true).forEach(addSharedResource);
-    }
-    addSharedResource(entity);
-  }
-
-  // Add overrides last so the selected flavor wins over shared resources.
+  // Apply the selected flavor last so its files replace shared files.
   final Directory? flavorDirectory = _resolveWebFlavorDirectory(
     webDirectory: webDirectory,
     flavor: flavor,
   );
   if (flavorDirectory != null && flavorDirectory.existsSync()) {
-    for (final FileSystemEntity entity in flavorDirectory.listSync(recursive: true)) {
-      String path = _getRelativeResourcePath(fileSystem, entity, flavorDirectory);
-      final String? sharedPath = sharedPaths[path.toLowerCase()];
-      if (sharedPath != null) {
-        final String candidate = fileSystem.path.joinAll(<String>[
-          webDirectory.path,
-          ...path.split('/'),
-        ]);
-        final FileSystemEntityType type = fileSystem.typeSync(candidate);
-        if ((entity is File && type == FileSystemEntityType.directory) ||
-            (entity is Directory && type == FileSystemEntityType.file)) {
-          throwToolExit(
-            'Conflicting web resources: "$candidate" and "${entity.path}". '
-            'One is a file and the other is a directory.',
-          );
-        }
-        // Preserve the shared spelling only if the filesystem matches both names.
-        if (type == FileSystemEntityType.file && !resources.containsKey(path)) {
-          path = sharedPath;
-        }
-      }
-      if (entity is File) {
-        resources[path] = WebResource(relativePath: path, file: entity);
+    for (final FileSystemEntity entry in flavorDirectory.listSync(recursive: true)) {
+      final String path = _resourcePath(entry, relativeTo: flavorDirectory);
+      final String outputPath = _resolveOverridePath(
+        entry,
+        webDirectory: webDirectory,
+        path: path,
+        sharedPath: resources.containsKey(path) ? path : sharedPathsByLowerCase[path.toLowerCase()],
+      );
+      if (entry is File) {
+        resources[outputPath] = WebResource(relativePath: outputPath, file: entry);
       }
     }
   }
@@ -144,6 +122,45 @@ List<WebResource> resolveWebResources({required Directory webDirectory, String? 
   final List<WebResource> result = resources.values.toList()
     ..sort((WebResource a, WebResource b) => a.relativePath.compareTo(b.relativePath));
   return result;
+}
+
+/// Skip the reserved directory before recursing so we never scan other flavors.
+Iterable<FileSystemEntity> _sharedEntries(Directory webDirectory) sync* {
+  for (final FileSystemEntity entry in webDirectory.listSync()) {
+    if (entry is Directory) {
+      if (isWebFlavorsDirectory(webDirectory, entry)) {
+        continue;
+      }
+      yield* entry.listSync(recursive: true);
+    }
+    yield entry;
+  }
+}
+
+/// Keep the shared spelling when the filesystem treats both paths as the same file.
+String _resolveOverridePath(
+  FileSystemEntity entry, {
+  required Directory webDirectory,
+  required String path,
+  required String? sharedPath,
+}) {
+  if (sharedPath == null) {
+    return path;
+  }
+
+  // A case-insensitive lookup only suggests a match. Check the flavor's
+  // spelling on disk so that distinct files on case-sensitive volumes survive.
+  final FileSystem fs = webDirectory.fileSystem;
+  final String candidate = fs.path.joinAll(<String>[webDirectory.path, ...path.split('/')]);
+  final FileSystemEntityType type = fs.typeSync(candidate);
+  if ((entry is File && type == FileSystemEntityType.directory) ||
+      (entry is Directory && type == FileSystemEntityType.file)) {
+    throwToolExit(
+      'Conflicting web resources: "$candidate" and "${entry.path}". '
+      'One is a file and the other is a directory.',
+    );
+  }
+  return type == FileSystemEntityType.file ? sharedPath : path;
 }
 
 /// Resolves a single web resource with the relative path [relativePath].
