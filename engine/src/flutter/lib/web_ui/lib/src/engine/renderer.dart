@@ -442,6 +442,7 @@ abstract class Renderer {
     // to window.render(), so this protects child picture layers from being
     // disposed prematurely before rasterization completes.
     _pinScene(scene);
+    final request = RenderRequest(scene, size, recorder);
     if (renderQueue.current != null) {
       // If a scene is already queued up, drop it and queue this one up instead
       // so that the scene view always displays the most recently requested scene.
@@ -450,14 +451,12 @@ abstract class Renderer {
         _unpinScene(dropped.scene);
         dropped.completer.complete();
       }
-      final completer = Completer<void>();
-      renderQueue.next = (scene: scene, size: size, completer: completer, recorder: recorder);
-      return completer.future;
+      renderQueue.next = request;
+    } else {
+      renderQueue.current = request;
+      unawaited(_kickRenderLoop(rasterizer));
     }
-    final completer = Completer<void>();
-    renderQueue.current = (scene: scene, size: size, completer: completer, recorder: recorder);
-    unawaited(_kickRenderLoop(rasterizer));
-    return completer.future;
+    return request.completer.future;
   }
 
   /// Whether any view has a scene that is waiting to be rendered or is being
@@ -483,12 +482,15 @@ abstract class Renderer {
   }
 
   Future<void> _waitForQueuedScenes(RenderQueue queue) async {
+    final RenderRequest current = queue.current!;
     final hasNext = queue.next != null;
-    await _waitForScene(queue.current!);
+    await _waitForScene(current);
     // `_kickRenderLoop` moves `next` into `current` synchronously after
     // completing `current`, so if a scene was queued, it's `current` now
     // (or the newer scene that replaced it).
-    if (hasNext && queue.current != null) {
+    // If initialization delayed submission, the replacement may have arrived
+    // after this wait started. The superseded scene never reached the DOM.
+    if ((hasNext || current.superseded) && queue.current != null) {
       await _waitForScene(queue.current!);
     }
   }
@@ -505,7 +507,14 @@ abstract class Renderer {
     final RenderQueue renderQueue = rasterizer.queue;
     final RenderRequest current = renderQueue.current!;
     try {
-      await _renderScene(current.scene, current.size, rasterizer, current.recorder);
+      await rasterizer.draw(
+        (current.scene as LayerScene).layerTree,
+        current.size,
+        current.recorder,
+      );
+      if (!current.superseded) {
+        current.recorder?.submitTimings();
+      }
       current.completer.complete();
     } catch (error, stackTrace) {
       current.completer.completeError(error, stackTrace);
@@ -519,16 +528,6 @@ abstract class Renderer {
     } else {
       return _kickRenderLoop(rasterizer);
     }
-  }
-
-  Future<void> _renderScene(
-    ui.Scene scene,
-    ui.Size size,
-    ViewRasterizer rasterizer,
-    FrameTimingRecorder? recorder,
-  ) async {
-    await rasterizer.draw((scene as LayerScene).layerTree, size, recorder);
-    recorder?.submitTimings();
   }
 
   /// Dumps debug information about the current state of the renderer.
