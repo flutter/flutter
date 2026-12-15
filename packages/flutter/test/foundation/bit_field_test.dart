@@ -45,7 +45,7 @@ void main() {
     final field1 = BitField<_TestEnum>.filled(8, true);
 
     for (final _TestEnum enumInstance in _TestEnum.values) {
-      expect(field1[enumInstance], true);
+      expect(field1[enumInstance], isTrue);
     }
 
     final field2 = BitField<_TestEnum>.filled(8, false);
