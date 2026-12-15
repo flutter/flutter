@@ -39,6 +39,8 @@ MockGtk::MockGtk() {
       .WillByDefault(::testing::Return(100));
   ON_CALL(*this, gdk_window_get_height(::testing::_))
       .WillByDefault(::testing::Return(100));
+  ON_CALL(*this, gtk_widget_get_scale_factor(::testing::_))
+      .WillByDefault(::testing::Return(1));
 }
 
 MockGtk::~MockGtk() {
@@ -276,7 +278,10 @@ struct wl_surface* gdk_wayland_window_get_wl_surface(GdkWindow* window) {
 
 gint gtk_widget_get_scale_factor(GtkWidget* widget) {
   check_thread();
-  return 1;
+  if (mock == nullptr) {
+    return 1;
+  }
+  return mock->gtk_widget_get_scale_factor(widget);
 }
 
 void gtk_widget_realize(GtkWidget* widget) {
