@@ -1837,36 +1837,25 @@ void _paragraphTests() {
       v8BreakIterator = Object().toJSBox; // Any non-null value.
       intlSegmenter = Object().toJSBox; // Any non-null value.
       browserSupportsImageDecoder = true;
-
-      final bool originalShapedText = browserSupportsShapedText;
-      final bool originalTextCluster = browserSupportsTextCluster;
+      browserSupportsTextCluster = true;
 
       debugOverrideJsConfiguration(
         <String, Object?>{'preferWebParagraph': true}.jsify() as JsFlutterConfiguration?,
       );
 
       try {
-        for (final (bool shapedText, bool textCluster) in <(bool, bool)>[
-          (true, false),
-          (false, true),
-          (true, true),
-        ]) {
-          browserSupportsShapedText = shapedText;
-          browserSupportsTextCluster = textCluster;
-          expect(getCanvasKitJsFileNames(CanvasKitVariant.full), <String>[
-            'webparagraph/canvaskit.js',
-          ]);
-          expect(getCanvasKitJsFileNames(CanvasKitVariant.chromium), <String>[
-            'webparagraph/canvaskit.js',
-          ]);
-          expect(getCanvasKitJsFileNames(CanvasKitVariant.auto), <String>[
-            'webparagraph/canvaskit.js',
-          ]);
-        }
+        expect(getCanvasKitJsFileNames(CanvasKitVariant.full), <String>[
+          'webparagraph/canvaskit.js',
+        ]);
+        expect(getCanvasKitJsFileNames(CanvasKitVariant.chromium), <String>[
+          'webparagraph/canvaskit.js',
+        ]);
+        expect(getCanvasKitJsFileNames(CanvasKitVariant.auto), <String>[
+          'webparagraph/canvaskit.js',
+        ]);
       } finally {
         debugOverrideJsConfiguration(null);
-        browserSupportsShapedText = originalShapedText;
-        browserSupportsTextCluster = originalTextCluster;
+        browserSupportsTextCluster = false;
       }
     });
 
@@ -1874,10 +1863,6 @@ void _paragraphTests() {
       v8BreakIterator = Object().toJSBox; // Any non-null value.
       intlSegmenter = Object().toJSBox; // Any non-null value.
       browserSupportsImageDecoder = true;
-
-      final bool originalShapedText = browserSupportsShapedText;
-      final bool originalTextCluster = browserSupportsTextCluster;
-      browserSupportsShapedText = false; // Not supported!
       browserSupportsTextCluster = false; // Not supported!
 
       debugOverrideJsConfiguration(
@@ -1895,8 +1880,6 @@ void _paragraphTests() {
         ]);
       } finally {
         debugOverrideJsConfiguration(null);
-        browserSupportsShapedText = originalShapedText;
-        browserSupportsTextCluster = originalTextCluster;
       }
     });
   });
