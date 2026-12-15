@@ -29,6 +29,7 @@ import '../build_system/targets/macos.dart';
 import '../build_system/targets/windows.dart';
 import '../cache.dart';
 import '../convert.dart';
+import '../experimental/extension_artifact_manager.dart';
 import '../experimental/extension_build_manager.dart';
 import '../macos/xcode.dart';
 import '../project.dart';
@@ -109,6 +110,7 @@ abstract interface class AssembleCommandContext
         AndroidSdkLocatorProvider,
         ArtifactsProvider,
         BuildSystemProvider,
+        ExtensionArtifactManagerProvider,
         ExtensionBuildManagerProvider,
         FlutterCommandContext,
         ProcessManagerProvider,
@@ -245,6 +247,7 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
     };
     if (argumentResults.rest.any((String targetName) => !targetMap.containsKey(targetName))) {
       final ExtensionBuildManager extensionBuildManager = context.extensionBuildManager;
+      final extensionTargets = <String, (ExtensionAssembleTarget, String)>{};
       for (final ExtensionAssembleTarget target
           in await extensionBuildManager.getAssembleTargets()) {
         final String extensionName = extensionBuildManager.extensionNameForAssembleTarget(
@@ -256,6 +259,33 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
           );
           continue;
         }
+        extensionTargets[target.name] = (target, extensionName);
+      }
+
+      final reachableNames = <String>{};
+      final pending = <String>[...argumentResults.rest];
+      while (pending.isNotEmpty) {
+        final String current = pending.removeLast();
+        if (extensionTargets[current] case (final ExtensionAssembleTarget target, _)
+            when reachableNames.add(current)) {
+          pending.addAll(target.dependencies);
+        }
+      }
+
+      final ExtensionArtifactManager? artifactManager = context.extensionArtifactManager;
+      for (final targetName in reachableNames) {
+        final (ExtensionAssembleTarget target, String extensionName) =
+            extensionTargets[targetName]!;
+        final (:Set<String> artifactNames, :Set<String>? targetPlatforms) =
+            customArtifactRequestsForAssembleTarget(target);
+        final Map<String, ResolvedExtensionArtifact> extensionArtifacts =
+            artifactManager != null && artifactNames.isNotEmpty
+            ? await artifactManager.ensureArtifactsDownloaded(
+                artifactNames: artifactNames,
+                extensionName: extensionName,
+                targetPlatforms: targetPlatforms,
+              )
+            : const <String, ResolvedExtensionArtifact>{};
         targetMap[target.name] = ExtensionTarget(
           assembleTarget: target,
           buildManager: extensionBuildManager,
@@ -268,6 +298,7 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
             }
             return dependency;
           },
+          extensionArtifacts: extensionArtifacts,
         );
       }
     }

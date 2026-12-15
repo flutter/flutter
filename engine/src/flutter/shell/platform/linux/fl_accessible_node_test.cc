@@ -56,6 +56,29 @@ TEST_F(FlAccessibleNodeTest, SetName) {
   EXPECT_STREQ(atk_object_get_name(ATK_OBJECT(node)), "test");
 }
 
+static void name_changed_cb(AtkObject* object,
+                            AtkPropertyValues* values,
+                            int* count) {
+  (*count)++;
+}
+
+// Checks name changes are notified.
+TEST_F(FlAccessibleNodeTest, NameChanged) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+
+  int changed_count = 0;
+  g_signal_connect(node, "property-change::accessible-name",
+                   G_CALLBACK(name_changed_cb), &changed_count);
+
+  fl_accessible_node_set_name(node, "1 item");
+  EXPECT_EQ(changed_count, 0);
+  fl_accessible_node_set_name(node, "1 item");
+  EXPECT_EQ(changed_count, 0);
+  fl_accessible_node_set_name(node, "2 items");
+  EXPECT_EQ(changed_count, 1);
+  EXPECT_STREQ(atk_object_get_name(ATK_OBJECT(node)), "2 items");
+}
+
 // Checks node extents are exposed to ATK.
 TEST_F(FlAccessibleNodeTest, SetExtents) {
   g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
@@ -460,6 +483,43 @@ TEST_F(FlAccessibleNodeTest, LiveRegion) {
   atk_attribute_set_free(attributes);
 }
 
+// Checks the identifier is exposed as an "id" attribute.
+TEST_F(FlAccessibleNodeTest, Identifier) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+
+  fl_accessible_node_set_identifier(node, "submit-button");
+  AtkAttributeSet* attributes = atk_object_get_attributes(ATK_OBJECT(node));
+  ASSERT_EQ(g_slist_length(attributes), 1u);
+  AtkAttribute* attribute = static_cast<AtkAttribute*>(attributes->data);
+  EXPECT_STREQ(attribute->name, "id");
+  EXPECT_STREQ(attribute->value, "submit-button");
+  atk_attribute_set_free(attributes);
+
+  fl_accessible_node_set_identifier(node, "");
+  EXPECT_EQ(atk_object_get_attributes(ATK_OBJECT(node)), nullptr);
+
+  fl_accessible_node_set_identifier(node, nullptr);
+  EXPECT_EQ(atk_object_get_attributes(ATK_OBJECT(node)), nullptr);
+}
+
+// Checks images are exposed through the AtkImage interface.
+TEST_F(FlAccessibleNodeTest, Image) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+  fl_accessible_node_set_name(node, "Flutter logo");
+  fl_accessible_node_set_extents(node, 10, 20, 30, 40);
+
+  AtkImage* image = ATK_IMAGE(node);
+  EXPECT_STREQ(atk_image_get_image_description(image), "Flutter logo");
+  gint width, height;
+  atk_image_get_image_size(image, &width, &height);
+  EXPECT_EQ(width, 30);
+  EXPECT_EQ(height, 40);
+  gint x, y;
+  atk_image_get_image_position(image, &x, &y, ATK_XY_PARENT);
+  EXPECT_EQ(x, 10);
+  EXPECT_EQ(y, 20);
+}
+
 // Checks the node's name is exposed through the AtkText interface so that
 // screen readers can read the text content of objects such as headings.
 TEST_F(FlAccessibleNodeTest, ExposesTextViaAtkText) {
@@ -562,7 +622,9 @@ TEST_F(FlAccessibleNodeTest, SurvivesParentDestruction) {
 TEST_F(FlAccessibleNodeTest, ParentCoordinatesDoNotAddAncestorOrigin) {
   g_autoptr(FlAccessibleNode) parent = fl_accessible_node_new(engine, 456, 0);
   g_autoptr(FlAccessibleNode) child = fl_accessible_node_new(engine, 456, 1);
-  fl_accessible_node_set_extents(parent, 70, 90, 300, 200);
+  fl_accessible_node_set_extents(parent, 0, 0, 300, 200);
+  FlutterTransformation parent_transform = {1, 0, 70, 0, 1, 90, 0, 0, 1};
+  fl_accessible_node_set_transform(parent, &parent_transform);
   fl_accessible_node_set_extents(child, 11, 13, 60, 40);
   fl_accessible_node_set_parent(child, ATK_OBJECT(parent), 0);
   gint x, y, width, height;
@@ -572,4 +634,43 @@ TEST_F(FlAccessibleNodeTest, ParentCoordinatesDoNotAddAncestorOrigin) {
   EXPECT_EQ(y, 13);
   EXPECT_EQ(width, 60);
   EXPECT_EQ(height, 40);
+}
+
+// Checks that a parent's rect origin does not offset child extents, while
+// parent transforms do.
+TEST_F(FlAccessibleNodeTest, ParentRectOriginDoesNotOffsetChildExtents) {
+  g_autoptr(FlAccessibleNode) parent = fl_accessible_node_new(engine, 123, 0);
+  fl_accessible_node_set_extents(parent, 10, 50, 200, 200);
+  FlutterTransformation parent_transform = {1, 0, 0, 0, 1, 100, 0, 0, 1};
+  fl_accessible_node_set_transform(parent, &parent_transform);
+
+  g_autoptr(FlAccessibleNode) child = fl_accessible_node_new(engine, 123, 1);
+  fl_accessible_node_set_extents(child, 0, 0, 200, 100);
+  FlutterTransformation child_transform = {1, 0, 0, 0, 1, 100, 0, 0, 1};
+  fl_accessible_node_set_transform(child, &child_transform);
+  fl_accessible_node_set_parent(child, ATK_OBJECT(parent), 0);
+
+  gint x = 0, y = 0, width = 0, height = 0;
+  atk_component_get_extents(ATK_COMPONENT(parent), &x, &y, &width, &height,
+                            ATK_XY_WINDOW);
+  EXPECT_EQ(x, 10);
+  EXPECT_EQ(y, 150);
+  EXPECT_EQ(width, 200);
+  EXPECT_EQ(height, 200);
+
+  atk_component_get_extents(ATK_COMPONENT(child), &x, &y, &width, &height,
+                            ATK_XY_WINDOW);
+  EXPECT_EQ(x, 0);
+  EXPECT_EQ(y, 200);
+  EXPECT_EQ(width, 200);
+  EXPECT_EQ(height, 100);
+
+  // ATK_XY_PARENT returns coordinates relative to the immediate parent's
+  // bounding box origin: child (0, 200) minus parent (10, 150).
+  atk_component_get_extents(ATK_COMPONENT(child), &x, &y, &width, &height,
+                            ATK_XY_PARENT);
+  EXPECT_EQ(x, -10);
+  EXPECT_EQ(y, 50);
+  EXPECT_EQ(width, 200);
+  EXPECT_EQ(height, 100);
 }

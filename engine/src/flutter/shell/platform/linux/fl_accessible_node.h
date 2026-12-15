@@ -40,6 +40,8 @@ struct _FlAccessibleNodeClass {
                       gint y,
                       gint width,
                       gint height);
+  void (*set_transform)(FlAccessibleNode* node,
+                        const FlutterTransformation* transform);
   void (*set_flags)(FlAccessibleNode* node, FlutterSemanticsFlags* flags);
   void (*set_actions)(FlAccessibleNode* node, FlutterSemanticsAction actions);
   void (*set_value)(FlAccessibleNode* node, const gchar* value);
@@ -112,8 +114,8 @@ void fl_accessible_node_set_name(FlAccessibleNode* node, const gchar* name);
 /**
  * fl_accessible_node_set_extents:
  * @node: an #FlAccessibleNode.
- * @x: x co-ordinate of this node relative to its parent.
- * @y: y co-ordinate of this node relative to its parent.
+ * @x: x co-ordinate of this node in its local coordinate space.
+ * @y: y co-ordinate of this node in its local coordinate space.
  * @width: width of this node in pixels.
  * @height: height of this node in pixels.
  *
@@ -124,6 +126,17 @@ void fl_accessible_node_set_extents(FlAccessibleNode* node,
                                     gint y,
                                     gint width,
                                     gint height);
+
+/**
+ * fl_accessible_node_set_transform:
+ * @node: an #FlAccessibleNode.
+ * @transform: the transformation matrix from this node's coordinate space to
+ *             its parent's coordinate space.
+ *
+ * Sets the transform of this node.
+ */
+void fl_accessible_node_set_transform(FlAccessibleNode* node,
+                                      const FlutterTransformation* transform);
 
 /**
  * fl_accessible_node_set_flags:
@@ -185,6 +198,16 @@ void fl_accessible_node_set_text_direction(FlAccessibleNode* node,
  */
 void fl_accessible_node_set_heading_level(FlAccessibleNode* node,
                                           int32_t heading_level);
+
+/**
+ * fl_accessible_node_set_identifier:
+ * @node: an #FlAccessibleNode.
+ * @identifier: (allow-none): an identifier for this node, or %NULL.
+ *
+ * Sets the identifier of this node, used by test automation tools.
+ */
+void fl_accessible_node_set_identifier(FlAccessibleNode* node,
+                                       const gchar* identifier);
 
 /**
  * fl_accessible_node_set_defunct:

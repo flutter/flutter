@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 #include "flutter/fml/closure.h"
 #include "flutter/fml/synchronization/waitable_event.h"
@@ -135,8 +136,8 @@ class AHBSwapchainImplVK final
   std::shared_ptr<AHBTexturePoolVK> pool_;
   std::shared_ptr<SwapchainTransientsVK> transients_;
 
-  // In C++20, this mutex can be replaced by the shared pointer specialization
-  // of std::atomic.
+  // Guards `currently_displayed_texture_`, `last_completed_present_id_`, and
+  // `in_flight_textures_`.
   Mutex currently_displayed_texture_mutex_;
   std::shared_ptr<AHBTextureSourceVK> currently_displayed_texture_
       IPLR_GUARDED_BY(currently_displayed_texture_mutex_);
@@ -144,6 +145,8 @@ class AHBSwapchainImplVK final
   // consistent with currently_displayed_texture_). Atomic so the raster thread
   // can read it in AcquireNextDrawable without the lock.
   std::atomic<uint64_t> last_completed_present_id_ = 0;
+  std::vector<std::shared_ptr<AHBTextureSourceVK>> in_flight_textures_
+      IPLR_GUARDED_BY(currently_displayed_texture_mutex_);
 
   std::vector<std::unique_ptr<AHBFrameSynchronizerVK>> frame_data_;
   size_t frame_index_ = 0;
@@ -175,7 +178,7 @@ class AHBSwapchainImplVK final
       size_t frame_index) const;
 
   void OnTextureUpdatedOnSurfaceControl(
-      std::shared_ptr<AHBTextureSourceVK> texture,
+      const std::weak_ptr<AHBTextureSourceVK>& weak_texture,
       ASurfaceTransactionStats* stats,
       uint64_t present_id);
 };
