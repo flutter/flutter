@@ -752,15 +752,9 @@ class Rasterizer final : public SnapshotDelegate,
         !context->IsValid()) {
       return nullptr;
     }
-    if (!headless_vulkan_context_) {
-      auto headless = std::make_shared<impeller::AiksContext>(
-          context, impeller::TypographerContextSkia::Make());
-      if (!headless->IsValid()) {
-        return nullptr;
-      }
-      headless_vulkan_context_ = std::move(headless);
-    }
-    return headless_vulkan_context_;
+    auto headless = std::make_shared<impeller::AiksContext>(
+        context, impeller::TypographerContextSkia::Make());
+    return headless->IsValid() ? headless : nullptr;
 #else
     return nullptr;
 #endif
@@ -831,9 +825,6 @@ class Rasterizer final : public SnapshotDelegate,
   Delegate& delegate_;
   [[maybe_unused]] MakeGpuImageBehavior gpu_image_behavior_;
   std::shared_ptr<impeller::ImpellerContextFuture> impeller_context_;
-#if IMPELLER_SUPPORTS_RENDERING
-  mutable std::shared_ptr<impeller::AiksContext> headless_vulkan_context_;
-#endif
   std::unique_ptr<Surface> surface_;
   std::unique_ptr<SnapshotSurfaceProducer> snapshot_surface_producer_;
   std::unique_ptr<flutter::CompositorContext> compositor_context_;
