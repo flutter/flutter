@@ -767,7 +767,20 @@ interface class SkiaGoldClient {
   /// Returns a list of arguments for initializing a tryjob based on the testing
   /// environment.
   List<String> _getCIArguments() {
-    final String jobId = _environment['LOGDOG_STREAM_PREFIX']!.split('/').last;
+    // TODO(mdebbar): Read the build ID from a dedicated environment variable.
+    // https://github.com/flutter/flutter/issues/198502
+    //
+    // LUCI sets LOGDOG_STREAM_PREFIX to `buildbucket/<host>/<build ID>`,
+    // optionally followed by more path segments.
+    final String logdogPrefix = _environment['LOGDOG_STREAM_PREFIX']!;
+    final RegExpMatch? buildId = RegExp(r'^buildbucket/[^/]+/(\d+)(?:/|$)')
+        .firstMatch(logdogPrefix);
+    if (buildId == null) {
+      throw StateError(
+        'Could not find the Buildbucket build ID in LOGDOG_STREAM_PREFIX: $logdogPrefix',
+      );
+    }
+    final String jobId = buildId.group(1)!;
     final List<String> refs = _environment['GOLD_TRYJOB']!.split('/');
     final String pullRequest = refs[refs.length - 2];
 

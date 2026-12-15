@@ -10,6 +10,7 @@ import 'package:flutter_tools/src/commands/ide_config.dart';
 import 'package:flutter_tools/src/template.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -85,11 +86,11 @@ void main() {
       List<String> unexpectedPaths = const <String>[],
     }) async {
       dir ??= tempDir;
-      final toolContext = FakeToolContext(
+      final context = TestFlutterCommandContext(
         cache: FakeCache(fileSystem: fs, flutterRoot: tempDir.absolute.path),
         fs: fs,
       );
-      final command = IdeConfigCommand(toolContext: toolContext);
+      final command = IdeConfigCommand(context: context);
       final CommandRunner<void> runner = createTestCommandRunner(command);
       await runner.run(<String>['ide-config', ...args]);
 

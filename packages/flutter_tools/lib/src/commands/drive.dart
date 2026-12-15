@@ -27,7 +27,6 @@ import '../runner/flutter_command.dart';
 import '../web/devfs_config.dart';
 import '../web/web_device.dart';
 import '../web/web_options.dart';
-import '../web/web_runner.dart';
 import 'run.dart';
 
 /// Runs integration (a.k.a. end-to-end) tests.
@@ -50,20 +49,19 @@ import 'run.dart';
 /// the application is stopped and the command exits. If all these steps are
 /// successful the exit code will be `0`. Otherwise, you will see a non-zero
 /// exit code.
-class DriveCommand extends RunCommandBase {
+class DriveCommand extends RunCommandBase<FlutterCommandContext> {
   DriveCommand({
     required super.assetBundleFactory,
     required super.buildSystem,
     required super.buildTargets,
     required this._devtoolsLauncher,
-    required super.toolContext,
+    required super.context,
     super.applicationPackages,
     this._flutterHookRunner,
     @visibleForTesting this._flutterDriverFactory,
     @visibleForTesting
     this.signalsToHandle = const <ProcessSignal>{ProcessSignal.sigint, ProcessSignal.sigterm},
     super.verboseHelp = false,
-    this._webRunnerFactory,
   }) {
     requiresPubspecYaml();
 
@@ -225,7 +223,6 @@ class DriveCommand extends RunCommandBase {
   final DevtoolsLauncher _devtoolsLauncher;
   FlutterDriverFactory? _flutterDriverFactory;
   final FlutterHookRunner? _flutterHookRunner;
-  final WebRunnerFactory? _webRunnerFactory;
 
   Timer? timeoutTimer;
   Map<ProcessSignal, Object>? screenshotTokens;
@@ -359,9 +356,7 @@ class DriveCommand extends RunCommandBase {
       logger.printError('Screenshot not supported for ${device.displayName}.');
     }
 
-    final WebDevServerConfig? webDevServerConfig =
-        // TODO(kevmoo): Not sure why we're not just checking `WebDevice` here
-        (device is WebServerDevice || device is ChromiumDevice)
+    final WebDevServerConfig? webDevServerConfig = device is WebDevice
         ? await webDevServerConfigCore()
         : null;
 
@@ -378,7 +373,6 @@ class DriveCommand extends RunCommandBase {
       featureFlags: runner!.featureFlags,
       flutterHookRunner: _flutterHookRunner,
       toolContext: toolContext,
-      webRunnerFactory: _webRunnerFactory,
     );
     final File packageConfigFile = findPackageConfigFileOrDefault(fs.currentDirectory);
 
