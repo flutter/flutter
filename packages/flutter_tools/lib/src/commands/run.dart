@@ -27,6 +27,8 @@ import '../context/android_context.dart';
 import '../context/apple_context.dart';
 import '../context/tool_context.dart';
 import '../device.dart';
+import '../experimental/extension_device_manager.dart';
+import '../experimental/extension_manager.dart';
 import '../features.dart';
 import '../hook_runner.dart' show FlutterHookRunner;
 import '../ios/devices.dart';
@@ -461,6 +463,11 @@ class RunCommand extends RunCommandBase<FlutterCommandContext> {
   @override
   bool get startPausedDefault => false;
 
+  Future<String> _analyticsTargetPlatformName(Device device) async =>
+      device is ExtensionBackedDevice
+      ? kExtensionAnalyticsName
+      : (await device.targetPlatform).getName();
+
   @override
   Future<String?> get usagePath async {
     final String? command = await super.usagePath;
@@ -471,7 +478,7 @@ class RunCommand extends RunCommandBase<FlutterCommandContext> {
     if (devices!.length > 1) {
       return '$command/all';
     }
-    return '$command/${(await devices![0].targetPlatform).getName()}';
+    return '$command/${await _analyticsTargetPlatformName(devices![0])}';
   }
 
   @override
@@ -508,20 +515,28 @@ class RunCommand extends RunCommandBase<FlutterCommandContext> {
       isEmulator = false;
     } else if (devices!.length == 1) {
       final Device device = devices![0];
-      final TargetPlatform platform = await device.targetPlatform;
-      anyAndroidDevices = platform == TargetPlatform.android;
-      anyIOSDevices = platform == TargetPlatform.ios;
-      if (device is IOSDevice && device.isWirelesslyConnected) {
-        anyWirelessIOSDevices = true;
+      if (device is ExtensionBackedDevice) {
+        deviceType = kExtensionAnalyticsName;
+        deviceOsVersion = kExtensionAnalyticsName;
+      } else {
+        final TargetPlatform platform = await device.targetPlatform;
+        anyAndroidDevices = platform == TargetPlatform.android;
+        anyIOSDevices = platform == TargetPlatform.ios;
+        if (device is IOSDevice && device.isWirelesslyConnected) {
+          anyWirelessIOSDevices = true;
+        }
+        deviceType = platform.getName();
+        deviceOsVersion = await device.sdkNameAndVersion;
       }
-      deviceType = platform.getName();
-      deviceOsVersion = await device.sdkNameAndVersion;
       isEmulator = await device.isLocalEmulator;
     } else {
       deviceType = 'multiple';
       deviceOsVersion = 'multiple';
       isEmulator = false;
       for (final Device device in devices!) {
+        if (device is ExtensionBackedDevice) {
+          continue;
+        }
         final TargetPlatform platform = await device.targetPlatform;
         anyAndroidDevices = anyAndroidDevices || (platform == TargetPlatform.android);
         anyIOSDevices = anyIOSDevices || (platform == TargetPlatform.ios);
@@ -911,7 +926,7 @@ class RunCommand extends RunCommandBase<FlutterCommandContext> {
       timingLabelParts: <String?>[
         if (hotMode) 'hot' else 'cold',
         getBuildMode().cliName,
-        if (devices!.length == 1) (await devices![0].targetPlatform).getName() else 'multiple',
+        if (devices!.length == 1) await _analyticsTargetPlatformName(devices![0]) else 'multiple',
         if (devices!.length == 1 && await devices![0].isLocalEmulator) 'emulator' else null,
       ],
       endTimeOverride: appStartedTime,

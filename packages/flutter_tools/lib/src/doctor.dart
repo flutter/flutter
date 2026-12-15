@@ -358,6 +358,24 @@ class Doctor {
   // https://github.com/flutter/flutter/issues/111686
   static const doctorDuration = Duration(minutes: 4, seconds: 30);
 
+  void _sendValidatorResultEvent(
+    DoctorValidator validator,
+    ValidationResult result, {
+    required int doctorInvocationId,
+    required bool partOfGroupedValidator,
+  }) {
+    final isExtension = validator is ExtensionDoctorValidator;
+    _analytics.send(
+      Event.doctorValidatorResult(
+        validatorName: isExtension ? kExtensionAnalyticsName : validator.title,
+        result: result.typeStr,
+        statusInfo: isExtension ? null : result.statusInfo,
+        partOfGroupedValidator: partOfGroupedValidator,
+        doctorInvocationId: doctorInvocationId,
+      ),
+    );
+  }
+
   /// Print information about the state of installed tooling.
   ///
   /// To exclude personally identifiable information like device names and
@@ -430,25 +448,19 @@ class Doctor {
               continue;
             }
 
-            _analytics.send(
-              Event.doctorValidatorResult(
-                validatorName: subValidator.title,
-                result: subResult.typeStr,
-                statusInfo: subResult.statusInfo,
-                partOfGroupedValidator: true,
-                doctorInvocationId: analyticsTimestamp,
-              ),
+            _sendValidatorResultEvent(
+              subValidator,
+              subResult,
+              doctorInvocationId: analyticsTimestamp,
+              partOfGroupedValidator: true,
             );
           }
         } else {
-          _analytics.send(
-            Event.doctorValidatorResult(
-              validatorName: validator.title,
-              result: result.typeStr,
-              statusInfo: result.statusInfo,
-              partOfGroupedValidator: false,
-              doctorInvocationId: analyticsTimestamp,
-            ),
+          _sendValidatorResultEvent(
+            validator,
+            result,
+            doctorInvocationId: analyticsTimestamp,
+            partOfGroupedValidator: false,
           );
         }
       }

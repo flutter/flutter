@@ -23,6 +23,8 @@ import 'compile.dart';
 import 'convert.dart';
 import 'devfs.dart';
 import 'device.dart';
+import 'experimental/extension_device_manager.dart';
+import 'experimental/extension_manager.dart';
 import 'resident_runner.dart';
 import 'vmservice.dart';
 
@@ -167,9 +169,14 @@ class HotRunner extends ResidentRunner {
       case 1:
         final Device device = flutterDevices.first.device!;
         final TargetPlatform targetPlatform = await device.targetPlatform;
-        _targetPlatformName = targetPlatform.getName();
         _targetPlatforms.add(targetPlatform);
-        _sdkName = await device.sdkNameAndVersion;
+        if (device is ExtensionBackedDevice) {
+          _targetPlatformName = kExtensionAnalyticsName;
+          _sdkName = kExtensionAnalyticsName;
+        } else {
+          _targetPlatformName = targetPlatform.getName();
+          _sdkName = await device.sdkNameAndVersion;
+        }
         _emulator = await device.isLocalEmulator;
       case > 1:
         _targetPlatformName = 'multiple';

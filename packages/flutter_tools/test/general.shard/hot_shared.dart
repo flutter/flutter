@@ -113,7 +113,7 @@ class FakeFlutterDevice extends Fake implements FlutterDevice {
   late Future<UpdateFSReport> Function() updateDevFSReportCallback;
 
   @override
-  final FakeDevice device;
+  final Device device;
 
   @override
   Future<void> stopEchoingDeviceLog() async {
@@ -194,7 +194,10 @@ class FakeFlutterDevice extends Fake implements FlutterDevice {
   }
 
   @override
-  TargetPlatform get targetPlatform => device._targetPlatform;
+  TargetPlatform get targetPlatform => switch (device) {
+    final FakeDevice fakeDevice => fakeDevice._targetPlatform,
+    _ => .unsupported,
+  };
 }
 
 class TestFlutterDevice extends FlutterDevice {
