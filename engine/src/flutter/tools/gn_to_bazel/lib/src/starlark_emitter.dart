@@ -3028,7 +3028,9 @@ final class _Emitter {
 
       switch (target.rule) {
         case 'executable':
+          // The platform's file: Windows' has `.exe` after the name.
           outputs['$buildDirRoot/${name()}'] = label;
+          outputs['$buildDirRoot/${name()}.exe'] = label;
         case 'shared_library':
           // The platform's file: .so off the Apple platforms, .dylib on
           // them (flutter_shared_library declares both under GN's name).

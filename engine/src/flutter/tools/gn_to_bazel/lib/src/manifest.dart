@@ -194,15 +194,37 @@ final class ConvertedFile {
 /// and what it generates for Windows has been built there. When every file
 /// has, `is_win` leaves the generation's assumptions, as `is_mac` and
 /// `is_ios` did, and this set goes.
-const Set<String> windowsPort = <String>{'//flutter/fml', '//flutter/testing'};
+const Set<String> windowsPort = <String>{
+  '//flutter/fml',
+  '//flutter/testing',
+  '//flutter/tools/font_subset',
+};
+
+/// The synced trees the Windows port has reached, each by the GN directory
+/// of its root: trees whose repositories are converted when they are
+/// fetched (build_defs/repositories), so that no generated file of theirs
+/// is checked in. Every GN file of such a tree is read with `is_win` a
+/// condition, as the files of [windowsPort] are; a tree enters whole, and
+/// on a file's terms.
+const Set<String> windowsPortTrees = <String>{
+  '//flutter/third_party/freetype2',
+  '//flutter/third_party/harfbuzz',
+  '//flutter/third_party/libpng',
+};
+
+/// Whether the Windows port has reached the GN directory [gnPackage]: a file
+/// of [windowsPort], or a directory of a tree of [windowsPortTrees].
+bool inWindowsPort(String gnPackage) =>
+    windowsPort.contains(gnPackage) ||
+    windowsPortTrees.any((String root) => gnPackage == root || gnPackage.startsWith('$root/'));
 
 /// The assumptions the file of a GN directory is evaluated under: the
 /// run's, with `is_win` a condition again where the Windows port has
-/// reached ([windowsPort]), and the file's own ([ConvertedFile.assume]) on
+/// reached ([inWindowsPort]), and the file's own ([ConvertedFile.assume]) on
 /// top. The conversion of a file and the reading of it for what it hands
 /// its dependents (dependency_resolver.dart) both evaluate it so.
 Assumptions fileAssumptions(Assumptions assumptions, String gnPackage, ConvertedFile? manifest) {
-  final Assumptions reached = windowsPort.contains(gnPackage)
+  final Assumptions reached = inWindowsPort(gnPackage)
       ? assumptions.without(const <String>{'is_win'})
       : assumptions;
   return manifest == null || manifest.assume.isEmpty
@@ -1513,6 +1535,10 @@ checkout_script_test(
         "//engine/src/flutter/common:platform_linux_arm64": {
             ":font-subset": "",
             ":font_subset": "zip_archives/linux-arm64",
+        },
+        "//engine/src/flutter/common:platform_windows_x64": {
+            ":font-subset": "",
+            ":font_subset": "zip_archives/windows-x64",
         },
         "//conditions:default": {
             ":font-subset": "",

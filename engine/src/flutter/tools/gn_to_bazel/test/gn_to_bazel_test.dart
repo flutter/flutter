@@ -3987,6 +3987,56 @@ executable("font_subset_bin") {
       );
     });
 
+    test("an executable's file is its name with .exe where is_win holds", () async {
+      // tools/font_subset names the file its executable leaves in the build
+      // directory by the platform -- `font-subset.exe` under is_win --, and
+      // packs it under that name: both files are the executable's, and with
+      // the OS open the archive's entry is a select().
+      const gn = r'''
+import("//flutter/build/zip_bundle.gni")
+executable("_font-subset") {
+  output_name = "font-subset"
+  sources = [ "main.cc" ]
+}
+zip_bundle("font_subset") {
+  output = "font-subset.zip"
+  font_subset_bin = "font-subset"
+  if (is_win) {
+    font_subset_bin = "${font_subset_bin}.exe"
+  }
+  files = [
+    {
+      source = "$root_build_dir/$font_subset_bin"
+      destination = font_subset_bin
+    },
+  ]
+  deps = [ ":_font-subset" ]
+}
+''';
+      final open = Assumptions(const <String, GnValue>{
+        'is_android': GnBoolValue(false),
+        'is_fuchsia': GnBoolValue(false),
+        'is_ios': GnBoolValue(false),
+        'is_mac': GnBoolValue(false),
+        'is_qnx': GnBoolValue(false),
+      });
+      final String output = await convert(gn, assumptions: open, templates: <String>{'zip_bundle'});
+      expect(
+        output,
+        contains(
+          '    files = select({\n'
+          '        "@platforms//os:windows": {"font-subset.exe": ":_font-subset"},\n'
+          '        "//conditions:default": {"font-subset": ":_font-subset"},\n'
+          '    }),\n',
+        ),
+      );
+      // Where Windows is ruled out the entry is the one file's.
+      expect(
+        await convert(gn, templates: <String>{'zip_bundle'}),
+        contains('    files = {"font-subset": ":_font-subset"},\n'),
+      );
+    });
+
     test('a disjunction inside a conjunction is a match_any group inside the match_all', () async {
       // impeller/tools/component.gni: `impeller_supports_rendering &&
       // enable_unittests`, the former the disjunction of the three backends.
@@ -12368,7 +12418,12 @@ flutter_dart_tests(
     test('reads is_win as a condition in the files it has reached, as false elsewhere', () {
       final Assumptions generation = generationAssumptions();
       expect(generation['is_win'], const GnBoolValue(false));
-      for (final String gnPackage in windowsPort) {
+      for (final gnPackage in <String>[
+        ...windowsPort,
+        ...windowsPortTrees,
+        // A tree enters whole: a directory under its root.
+        '${windowsPortTrees.first}/src',
+      ]) {
         final Assumptions reached = fileAssumptions(
           generation,
           gnPackage,
@@ -12384,7 +12439,9 @@ flutter_dart_tests(
         expect(reached['is_fuchsia'], const GnBoolValue(false), reason: gnPackage);
       }
       const elsewhere = '//flutter/display_list';
-      expect(windowsPort, isNot(contains(elsewhere)));
+      expect(inWindowsPort(elsewhere), isFalse);
+      // A directory whose name a tree's begins is none of the tree's.
+      expect(inWindowsPort('${windowsPortTrees.first}_other'), isFalse);
       final Assumptions deferred = fileAssumptions(generation, elsewhere, manifestEntry(elsewhere));
       expect(deferred.apply(const ConditionVariable('is_win')), Condition.never);
     });
@@ -12414,6 +12471,18 @@ flutter_dart_tests(
 
     test('names generated files only', () {
       expect(convertedFiles.map((ConvertedFile file) => file.gnPackage), containsAll(windowsPort));
+    });
+
+    test('names as trees none that has a generated file checked in', () {
+      for (final String root in windowsPortTrees) {
+        expect(
+          convertedFiles
+              .map((ConvertedFile file) => file.gnPackage)
+              .where((String gnPackage) => gnPackage == root || gnPackage.startsWith('$root/')),
+          isEmpty,
+          reason: root,
+        );
+      }
     });
 
     test('Assumptions.without drops what it is told to and no build invariant', () {

@@ -71,7 +71,10 @@ selects.config_setting_group(
 
 zip_bundle(
     name = "font_subset",
-    files = {"font-subset": ":_font-subset"} | select({
+    files = select({
+        "@platforms//os:windows": {"font-subset.exe": ":_font-subset"},
+        "//conditions:default": {"font-subset": ":_font-subset"},
+    }) | select({
         "@platforms//os:macos": {"without_entitlements.txt": ":font_subset_without_entitlements.txt"},
         "//conditions:default": {},
     }),
@@ -88,9 +91,14 @@ zip_bundle(
         "//engine/src/flutter/common:platform_linux_arm64": "linux-arm64/font-subset.zip",
         "//engine/src/flutter/common:platform_linux_x64": "linux-x64/font-subset.zip",
         "//engine/src/flutter/common:platform_wasm_wasm": "wasm-wasm/font-subset.zip",
+        "//engine/src/flutter/common:platform_windows_arm64": "windows-arm64/font-subset.zip",
+        "//engine/src/flutter/common:platform_windows_x64": "windows-x64/font-subset.zip",
         "//conditions:default": None,
     }),
-    sources = {"font-subset": "font-subset"} | select({
+    sources = select({
+        "@platforms//os:windows": {"font-subset.exe": "font-subset.exe"},
+        "//conditions:default": {"font-subset": "font-subset"},
+    }) | select({
         "@platforms//os:macos": {"without_entitlements.txt": "gen/flutter/tools/font_subset/font_subset_without_entitlements.txt"},
         "//conditions:default": {},
     }),
@@ -124,6 +132,10 @@ checkout_script_test(
         "//engine/src/flutter/common:platform_linux_arm64": {
             ":font-subset": "",
             ":font_subset": "zip_archives/linux-arm64",
+        },
+        "//engine/src/flutter/common:platform_windows_x64": {
+            ":font-subset": "",
+            ":font_subset": "zip_archives/windows-x64",
         },
         "//conditions:default": {
             ":font-subset": "",
