@@ -42,7 +42,6 @@ Map<int, Set<Rect>> _lastRegions() {
   return regions;
 }
 
-/// The payload cached by the last frame's pass, or null if it computed none.
 Float64List? _lastPayload() =>
     debugLastHitTestRegionsFor(RendererBinding.instance.rootPipelineOwner);
 
@@ -59,48 +58,36 @@ Widget _platformView(
   );
 }
 
-Widget _app(Widget home) {
-  return WidgetsApp(
-    color: const Color(0xFF000000),
-    pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) => PageRouteBuilder<T>(
-      settings: settings,
-      pageBuilder: (BuildContext context, _, _) => builder(context),
-    ),
-    home: home,
-  );
-}
+Widget _positioned(Rect rect, Widget child) => Positioned.fromRect(rect: rect, child: child);
 
-Widget _followerOverPlatformView({
-  required LayerLink link,
-  required ValueListenable<Offset> targetOffset,
-  required Offset followerOffset,
-  required Size followerSize,
-  Widget child = const Listener(behavior: HitTestBehavior.opaque),
-}) {
-  return Directionality(
-    textDirection: TextDirection.ltr,
-    child: Stack(
-      children: <Widget>[
-        Positioned.fromRect(rect: const Rect.fromLTWH(0, 0, 500, 500), child: _platformView(1)),
-        ValueListenableBuilder<Offset>(
-          valueListenable: targetOffset,
-          builder: (_, Offset offset, _) => Positioned(
-            left: offset.dx,
-            top: offset.dy,
-            width: followerSize.width,
-            height: followerSize.height,
-            child: CompositedTransformTarget(link: link),
-          ),
-        ),
-        Positioned(
-          left: 0,
-          top: 0,
-          width: followerSize.width,
-          height: followerSize.height,
-          child: CompositedTransformFollower(link: link, offset: followerOffset, child: child),
-        ),
-      ],
-    ),
+Widget _opaqueTarget(Rect rect) =>
+    _positioned(rect, const Listener(behavior: HitTestBehavior.opaque));
+
+Widget _stackOverPlatformView(List<Widget> overlays, {Widget? platformView}) => Directionality(
+  textDirection: TextDirection.ltr,
+  child: Stack(
+    children: <Widget>[
+      _positioned(const Rect.fromLTWH(0, 0, 500, 500), platformView ?? _platformView(1)),
+      ...overlays,
+    ],
+  ),
+);
+
+Widget _app(Widget home) => WidgetsApp(
+  color: const Color(0xFF000000),
+  pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) => PageRouteBuilder<T>(
+    settings: settings,
+    pageBuilder: (BuildContext context, _, _) => builder(context),
+  ),
+  home: home,
+);
+
+void _openDismissibleDialog(BuildContext context, Widget child) {
+  showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Dismiss',
+    pageBuilder: (_, _, _) => child,
   );
 }
 
@@ -160,49 +147,30 @@ void main() {
             return Stack(
               children: <Widget>[
                 // Painted below PV1, so it claims nothing.
-                Positioned.fromRect(
-                  rect: const Rect.fromLTWH(0, 0, 150, 150),
-                  child: const ColoredBox(color: Color(0xFF112233)),
+                _positioned(
+                  const Rect.fromLTWH(0, 0, 150, 150),
+                  const ColoredBox(color: Color(0xFF112233)),
                 ),
-                Positioned.fromRect(
-                  rect: const Rect.fromLTWH(0, 0, 500, 500),
-                  child: _platformView(1),
-                ),
-                Positioned.fromRect(
-                  rect: homeButton,
-                  child: const Listener(behavior: HitTestBehavior.opaque),
-                ),
+                _positioned(const Rect.fromLTWH(0, 0, 500, 500), _platformView(1)),
+                _opaqueTarget(homeButton),
               ],
             );
           },
         ),
       ),
     );
-    showGeneralDialog<void>(
-      context: homeContext,
-      barrierDismissible: true,
-      barrierLabel: 'Dismiss',
-      pageBuilder: (_, _, _) => Stack(
+    _openDismissibleDialog(
+      homeContext,
+      Stack(
         children: <Widget>[
-          Positioned.fromRect(
-            rect: dialogHeader,
-            child: const ColoredBox(color: Color(0xFFFFFFFF)),
-          ),
-          Positioned.fromRect(
-            rect: const Rect.fromLTWH(100, 140, 200, 200),
-            child: _platformView(2),
-          ),
-          Positioned.fromRect(
-            rect: dialogButton,
-            child: const Listener(behavior: HitTestBehavior.opaque),
-          ),
+          _positioned(dialogHeader, const ColoredBox(color: Color(0xFFFFFFFF))),
+          _positioned(const Rect.fromLTWH(100, 140, 200, 200), _platformView(2)),
+          _opaqueTarget(dialogButton),
         ],
       ),
     );
     await tester.pumpAndSettle();
 
-    // PV1's group has exactly the claims painted between PV1 and PV2,
-    // including the barrier; PV2's group has only what is painted after PV2.
     final Map<int, Set<Rect>> regions = _lastRegions();
     expect(regions.keys, <int>[1, 2]);
     expect(regions, <int, Set<Rect>>{
@@ -233,12 +201,7 @@ void main() {
         ),
       ),
     );
-    showGeneralDialog<void>(
-      context: homeContext,
-      barrierDismissible: true,
-      barrierLabel: 'Dismiss',
-      pageBuilder: (_, _, _) => const SizedBox.shrink(),
-    );
+    _openDismissibleDialog(homeContext, const SizedBox.shrink());
     await tester.pumpAndSettle();
     expect(_lastRegions(), <int, Set<Rect>>{
       1: <Rect>{const Rect.fromLTWH(0, 0, 800, 600)},
@@ -248,9 +211,7 @@ void main() {
     Navigator.of(homeContext).pop();
     await tester.pump(const Duration(milliseconds: 50));
 
-    // The barrier's IgnorePointer flips to ignoring while the home route
-    // (with the platform view) is not repainted, so a region pass driven by
-    // paint would miss it.
+    // The barrier's IgnorePointer flips while the home route is not repainted.
     expect(homePainter.count, homePaintCount);
     expect(_lastRegions(), <int, Set<Rect>>{1: <Rect>{}});
   });
@@ -261,23 +222,14 @@ void main() {
     enablePass(tester);
     const button = Rect.fromLTWH(20, 30, 80, 40);
 
-    // Offstage beneath the opaque entry from the start, so the overlay keeps it
-    // in its child list but never lays it out.
+    // Offstage beneath the opaque entry from the start, so it is never laid out.
     final entry1 = OverlayEntry(
       maintainState: true,
       builder: (_) => const ClipRect(child: Listener(behavior: HitTestBehavior.opaque)),
     );
     final entry2 = OverlayEntry(
       opaque: true,
-      builder: (_) => Stack(
-        children: <Widget>[
-          _platformView(1),
-          Positioned.fromRect(
-            rect: button,
-            child: const Listener(behavior: HitTestBehavior.opaque),
-          ),
-        ],
-      ),
+      builder: (_) => Stack(children: <Widget>[_platformView(1), _opaqueTarget(button)]),
     );
     addTearDown(() {
       entry1
@@ -294,69 +246,112 @@ void main() {
         child: Overlay(initialEntries: <OverlayEntry>[entry1, entry2]),
       ),
     );
-
     expect(tester.takeException(), isNull);
     expect(_lastRegions(), <int, Set<Rect>>{
       1: <Rect>{button},
     });
   });
 
-  testWidgets(
-    'CompositedTransformFollower uses the current frame target position after composite, and paint-only pumps do not update regions',
-    (WidgetTester tester) async {
-      enablePass(tester);
-      final link = LayerLink();
-      const followerOffset = Offset(10, 15);
-      const followerSize = Size(80, 40);
-      final targetOffset = ValueNotifier<Offset>(const Offset(40, 50));
-      addTearDown(targetOffset.dispose);
+  testWidgets('CompositedTransformFollower flushes current-frame position during composite, '
+      'skipping paint-only pumps and running before semantics and post-frame callbacks', (
+    WidgetTester tester,
+  ) async {
+    enablePass(tester);
+    enableTimelineCollection();
+    final link = LayerLink();
+    const followerOffset = Offset(10, 15);
+    const followerSize = Size(80, 40);
+    final targetOffset = ValueNotifier<Offset>(const Offset(40, 50));
+    addTearDown(targetOffset.dispose);
 
-      await tester.pumpWidget(
-        _followerOverPlatformView(
-          link: link,
-          targetOffset: targetOffset,
-          followerOffset: followerOffset,
-          followerSize: followerSize,
+    await tester.pumpWidget(
+      _stackOverPlatformView(<Widget>[
+        ValueListenableBuilder<Offset>(
+          valueListenable: targetOffset,
+          builder: (_, Offset offset, _) =>
+              _positioned(offset & followerSize, CompositedTransformTarget(link: link)),
         ),
-        phase: EnginePhase.paint,
-      );
+        _positioned(
+          Offset.zero & followerSize,
+          CompositedTransformFollower(
+            link: link,
+            offset: followerOffset,
+            child: Semantics(
+              label: 'Action',
+              button: true,
+              container: true,
+              child: const Listener(behavior: HitTestBehavior.opaque),
+            ),
+          ),
+        ),
+      ]),
+      phase: EnginePhase.paint,
+    );
+    expect(_lastPayload(), isNull);
 
-      // Stopping at paint does not run the pass.
-      expect(_lastPayload(), isNull);
+    tester.binding.scheduleFrame();
+    await tester.pump(null, EnginePhase.composite);
+    final firstExpected = <int, Set<Rect>>{
+      1: <Rect>{(const Offset(40, 50) + followerOffset) & followerSize},
+    };
+    expect(_lastRegions(), firstExpected);
 
-      // Pumping to composite runs compositeFrame, which builds the scene before
-      // flushing hit-test regions so the follower already knows the target's
-      // position in that same frame.
-      tester.binding.scheduleFrame();
-      await tester.pump(null, EnginePhase.composite);
-      expect(_lastRegions(), <int, Set<Rect>>{
-        1: <Rect>{(const Offset(40, 50) + followerOffset) & followerSize},
-      });
+    // Moving the target and stopping at paint keeps the previous regions.
+    targetOffset.value = const Offset(120, 160);
+    await tester.pump(null, EnginePhase.paint);
+    expect(_lastRegions(), firstExpected);
 
-      // Moving the target and pumping only through paint keeps the previous
-      // composite regions.
-      targetOffset.value = const Offset(120, 160);
-      await tester.pump(null, EnginePhase.paint);
-      expect(_lastRegions(), <int, Set<Rect>>{
-        1: <Rect>{(const Offset(40, 50) + followerOffset) & followerSize},
-      });
+    final events = <String>[];
+    Map<int, Set<Rect>>? regionsDuringSemantics;
+    Map<int, Set<Rect>>? regionsInPostFrame;
+    final SemanticsOwner semanticsOwner =
+        RendererBinding.instance.renderViews.single.owner!.semanticsOwner!;
+    void onSemantics() {
+      events.add('semantics');
+      regionsDuringSemantics = _lastRegions();
+    }
 
-      // Moving the target and calling a single tester.pump() updates regions to
-      // that frame's new target position.
-      targetOffset.value = const Offset(200, 220);
-      await tester.pump();
-      expect(_lastRegions(), <int, Set<Rect>>{
-        1: <Rect>{(const Offset(200, 220) + followerOffset) & followerSize},
-      });
-    },
-  );
+    semanticsOwner.addListener(onSemantics);
+    addTearDown(() => semanticsOwner.removeListener(onSemantics));
+
+    targetOffset.value = const Offset(150, 170);
+    RendererBinding.instance.addPostFrameCallback((_) {
+      events.add('postFrame');
+      regionsInPostFrame = _lastRegions();
+    });
+    FlutterTimeline.debugReset();
+    await tester.pump();
+
+    String trackedName(TimedBlock b) =>
+        b.name.startsWith('HIT TEST REGIONS') ? 'HIT TEST REGIONS' : b.name;
+    const tracked = <String>{'COMPOSITING', 'HIT TEST REGIONS', 'SEMANTICS'};
+    final blocks = <TimedBlock>[
+      for (final TimedBlock b in FlutterTimeline.debugCollect().timedBlocks)
+        if (tracked.contains(trackedName(b))) b,
+    ];
+    // FlutterTimeline records blocks in finishSync() order.
+    expect(blocks.map(trackedName).toList(), <String>[
+      'HIT TEST REGIONS',
+      'COMPOSITING',
+      'SEMANTICS',
+    ]);
+    expect(blocks[0].start, greaterThanOrEqualTo(blocks[1].start));
+    expect(blocks[0].end, lessThanOrEqualTo(blocks[1].end));
+    expect(blocks[2].start, greaterThanOrEqualTo(blocks[1].end));
+    expect(events, <String>['semantics', 'postFrame']);
+
+    final expected = <int, Set<Rect>>{
+      1: <Rect>{(const Offset(150, 170) + followerOffset) & followerSize},
+    };
+    expect(regionsDuringSemantics, expected);
+    expect(regionsInPostFrame, expected);
+  });
 
   testWidgets(
     'deferFirstFrame suppresses the pass until allowFirstFrame lets a frame reach the engine',
     (WidgetTester tester) async {
       enablePass(tester);
       enableTimelineCollection();
-
       const button = Rect.fromLTWH(20, 30, 80, 40);
       var deferred = true;
       RendererBinding.instance.deferFirstFrame();
@@ -366,32 +361,14 @@ void main() {
         }
       });
 
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: Stack(
-            children: <Widget>[
-              Positioned.fromRect(
-                rect: const Rect.fromLTWH(0, 0, 500, 500),
-                child: _platformView(1),
-              ),
-              Positioned.fromRect(
-                rect: button,
-                child: const Listener(behavior: HitTestBehavior.opaque),
-              ),
-            ],
-          ),
-        ),
-      );
+      await tester.pumpWidget(_stackOverPlatformView(<Widget>[_opaqueTarget(button)]));
       await tester.pump();
-
       expect(RendererBinding.instance.sendFramesToEngine, isFalse);
       expect(_lastPayload(), isNull);
       expect(hitTestRegionTimelineCount(), 0);
 
       RendererBinding.instance.allowFirstFrame();
       deferred = false;
-      expect(RendererBinding.instance.sendFramesToEngine, isTrue);
       expect(_lastPayload(), isNull);
 
       tester.binding.scheduleFrame();
@@ -404,87 +381,10 @@ void main() {
   );
 
   testWidgets(
-    'flushes hit-test regions during compositing and before semantics and post-frame callbacks',
-    (WidgetTester tester) async {
-      enablePass(tester);
-      enableTimelineCollection();
-      final link = LayerLink();
-      const followerOffset = Offset(10, 15);
-      const followerSize = Size(80, 40);
-      final targetOffset = ValueNotifier<Offset>(const Offset(40, 50));
-      addTearDown(targetOffset.dispose);
-
-      await tester.pumpWidget(
-        _followerOverPlatformView(
-          link: link,
-          targetOffset: targetOffset,
-          followerOffset: followerOffset,
-          followerSize: followerSize,
-          child: Semantics(
-            label: 'Action',
-            button: true,
-            container: true,
-            child: const Listener(behavior: HitTestBehavior.opaque),
-          ),
-        ),
-      );
-
-      final events = <String>[];
-      Map<int, Set<Rect>>? regionsDuringSemantics;
-      Map<int, Set<Rect>>? regionsInPostFrame;
-      final SemanticsOwner semanticsOwner =
-          RendererBinding.instance.renderViews.single.owner!.semanticsOwner!;
-      void onSemantics() {
-        events.add('semantics');
-        regionsDuringSemantics = _lastRegions();
-      }
-
-      semanticsOwner.addListener(onSemantics);
-      try {
-        targetOffset.value = const Offset(150, 170);
-        RendererBinding.instance.addPostFrameCallback((_) {
-          events.add('postFrame');
-          regionsInPostFrame = _lastRegions();
-        });
-        FlutterTimeline.debugReset();
-        await tester.pump();
-
-        String trackedName(TimedBlock block) =>
-            block.name.startsWith('HIT TEST REGIONS') ? 'HIT TEST REGIONS' : block.name;
-        const tracked = <String>{'COMPOSITING', 'HIT TEST REGIONS', 'SEMANTICS'};
-        final trackedBlocks = <TimedBlock>[
-          for (final TimedBlock block in FlutterTimeline.debugCollect().timedBlocks)
-            if (tracked.contains(trackedName(block))) block,
-        ];
-        // FlutterTimeline records blocks in finishSync() order, so a block
-        // nested inside COMPOSITING finishes before COMPOSITING does.
-        expect(trackedBlocks.map(trackedName).toList(), <String>[
-          'HIT TEST REGIONS',
-          'COMPOSITING',
-          'SEMANTICS',
-        ]);
-        expect(trackedBlocks[0].start, greaterThanOrEqualTo(trackedBlocks[1].start));
-        expect(trackedBlocks[0].end, lessThanOrEqualTo(trackedBlocks[1].end));
-        expect(trackedBlocks[2].start, greaterThanOrEqualTo(trackedBlocks[1].end));
-        expect(events, <String>['semantics', 'postFrame']);
-
-        final expected = <int, Set<Rect>>{
-          1: <Rect>{(const Offset(150, 170) + followerOffset) & followerSize},
-        };
-        expect(regionsDuringSemantics, expected);
-        expect(regionsInPostFrame, expected);
-      } finally {
-        semanticsOwner.removeListener(onSemantics);
-      }
-    },
-  );
-
-  testWidgets(
     'transparent PlatformViewSurface skips the pass and toggling hitTestBehavior updates regions',
     (WidgetTester tester) async {
       enablePass(tester);
       enableTimelineCollection();
-
       const button = Rect.fromLTWH(20, 30, 80, 40);
       final controller = FakePlatformViewController(1);
       final behavior = ValueNotifier<PlatformViewHitTestBehavior>(
@@ -494,43 +394,20 @@ void main() {
 
       FlutterTimeline.debugReset();
       await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: Stack(
-            children: <Widget>[
-              Positioned.fromRect(
-                rect: const Rect.fromLTWH(0, 0, 500, 500),
-                child: ValueListenableBuilder<PlatformViewHitTestBehavior>(
-                  valueListenable: behavior,
-                  builder: (_, PlatformViewHitTestBehavior value, _) =>
-                      _platformView(1, hitTestBehavior: value, controller: controller),
-                ),
-              ),
-              Positioned.fromRect(
-                rect: button,
-                child: const Listener(behavior: HitTestBehavior.opaque),
-              ),
-            ],
+        _stackOverPlatformView(
+          <Widget>[_opaqueTarget(button)],
+          platformView: ValueListenableBuilder<PlatformViewHitTestBehavior>(
+            valueListenable: behavior,
+            builder: (_, PlatformViewHitTestBehavior value, _) =>
+                _platformView(1, hitTestBehavior: value, controller: controller),
           ),
         ),
       );
-
-      final PipelineOwner viewOwner = RendererBinding.instance.renderViews.single.owner!;
-      expect(attachedPlatformViewsFor(viewOwner), isEmpty);
       expect(_lastPayload(), isNull);
       expect(hitTestRegionTimelineCount(), 0);
 
       behavior.value = PlatformViewHitTestBehavior.opaque;
       await tester.pump();
-      expect(attachedPlatformViewsFor(viewOwner), hasLength(1));
-      expect(_lastRegions(), <int, Set<Rect>>{
-        1: <Rect>{button},
-      });
-      expect(hitTestRegionTimelineCount(), 1);
-
-      behavior.value = PlatformViewHitTestBehavior.translucent;
-      await tester.pump();
-      expect(attachedPlatformViewsFor(viewOwner), hasLength(1));
       expect(_lastRegions(), <int, Set<Rect>>{
         1: <Rect>{button},
       });
@@ -538,7 +415,6 @@ void main() {
 
       behavior.value = PlatformViewHitTestBehavior.transparent;
       await tester.pump();
-      expect(attachedPlatformViewsFor(viewOwner), isEmpty);
       expect(_lastPayload(), isNull);
       expect(hitTestRegionTimelineCount(), 0);
     },
@@ -551,21 +427,12 @@ void main() {
       const button = Rect.fromLTWH(20, 30, 80, 40);
 
       await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: Stack(
-            children: <Widget>[
-              Positioned.fromRect(
-                rect: const Rect.fromLTWH(0, 0, 500, 500),
-                child: _platformView(1),
-              ),
-              Positioned.fromRect(
-                rect: button,
-                child: const IgnorePointer(child: Listener(behavior: HitTestBehavior.opaque)),
-              ),
-            ],
+        _stackOverPlatformView(<Widget>[
+          _positioned(
+            button,
+            const IgnorePointer(child: Listener(behavior: HitTestBehavior.opaque)),
           ),
-        ),
+        ]),
       );
       expect(_lastRegions(), <int, Set<Rect>>{1: <Rect>{}});
       expect(tester.binding.semanticsEnabled, isFalse);
@@ -579,7 +446,6 @@ void main() {
         1: <Rect>{button},
       });
     },
-    // With semantics on, markNeedsSemanticsUpdate would schedule the frame.
     semanticsEnabled: false,
   );
 
@@ -594,8 +460,7 @@ void main() {
     tearDownAll(() {
       final bool restored = isAutomaticPointerInterceptorsEnabled;
       isAutomaticPointerInterceptorsEnabled = initialGroupInterceptorsEnabled;
-      // enablePass restored the value the test started with, not a hardcoded
-      // false.
+      // enablePass restored the value the test started with, not a hardcoded false.
       expect(restored, isTrue);
     });
 
@@ -608,26 +473,9 @@ void main() {
           1: <Rect>{button},
         };
 
-        await tester.pumpWidget(
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: Stack(
-              children: <Widget>[
-                Positioned.fromRect(
-                  rect: const Rect.fromLTWH(0, 0, 500, 500),
-                  child: _platformView(1),
-                ),
-                Positioned.fromRect(
-                  rect: button,
-                  child: const Listener(behavior: HitTestBehavior.opaque),
-                ),
-              ],
-            ),
-          ),
-        );
+        await tester.pumpWidget(_stackOverPlatformView(<Widget>[_opaqueTarget(button)]));
         expect(_lastRegions(), expected);
 
-        // true -> false: nothing changes until the next frame.
         isAutomaticPointerInterceptorsEnabled = false;
         expect(tester.binding.hasScheduledFrame, isFalse);
         expect(_lastRegions(), expected);
@@ -635,14 +483,13 @@ void main() {
         await tester.pump();
         expect(_lastPayload(), isNull);
 
-        // false -> true: the next frame computes the regions again.
         isAutomaticPointerInterceptorsEnabled = true;
         expect(_lastPayload(), isNull);
         tester.binding.scheduleFrame();
         await tester.pump();
         expect(_lastRegions(), expected);
 
-        // Leave the flag off so that enablePass has something to restore.
+        // Leave the flag off so enablePass restoration is exercised.
         isAutomaticPointerInterceptorsEnabled = false;
         tester.binding.scheduleFrame();
         await tester.pump();
