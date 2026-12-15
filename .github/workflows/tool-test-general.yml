@@ -12,13 +12,13 @@ on:
       - 'engine/**'
       - 'DEPS'
   push:
-    branches: [master, assigned, labeled]
+    branches: [master]
 
 jobs:
   Linux_tool-tests-general:
     permissions:
       contents: read
-    runs-on: linux-xarm90
+    runs-on: ubuntu-latest
 
     steps:
       # Note: we must check out the tree for the composite action to be available
