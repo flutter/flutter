@@ -24,6 +24,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import 'package:watcher/watcher.dart';
 
 import '../../../src/common.dart';
+import '../../../src/contexts.dart';
 import '../../../src/fake_process_manager.dart';
 import '../../../src/fakes.dart';
 import '../../../src/test_flutter_command_runner.dart';
@@ -541,17 +542,19 @@ workspace:
         fs.currentDirectory = linksDir;
 
         final cleanCommand = WidgetPreviewCleanCommand(
-          toolContext: FakeToolContext(
-            fs: fs,
-            logger: logger,
-            platform: FakePlatform(),
-            processManager: FakeProcessManager.any(),
-            projectFactory: FlutterProjectFactory(
-              config: FakeConfig(),
-              fileSystem: fs,
+          context: TestFlutterCommandContext(
+            toolContext: FakeToolContext(
+              fs: fs,
               logger: logger,
+              platform: FakePlatform(),
+              processManager: FakeProcessManager.any(),
+              projectFactory: FlutterProjectFactory(
+                config: FakeConfig(),
+                fileSystem: fs,
+                logger: logger,
+              ),
+              signals: FakeSignals(),
             ),
-            signals: FakeSignals(),
           ),
         );
         await createTestCommandRunner(cleanCommand)

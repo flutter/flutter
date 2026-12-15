@@ -11,6 +11,7 @@ import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:json_rpc_2/error_code.dart' as error_code;
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:meta/meta.dart';
+import 'package:path/path.dart' show Style; // flutter_ignore: package_path_import
 
 import '../application_package.dart';
 import '../artifacts.dart';
@@ -283,41 +284,30 @@ final class ExtensionDeviceClient extends DeviceService {
   }
 
   @override
-  Future<bool> launchApp({
+  Future<void> launchApp({
+    required String appId,
     required ExtensionDebuggingOptions debuggingOptions,
     required String deviceId,
     required Uri executableUri,
+    bool prebuiltApplication = false,
   }) async {
     _logger.printTrace(
-      'ExtensionDeviceClient launching app "$executableUri" on "$deviceId" via RPC '
+      'ExtensionDeviceClient launching app "$appId" ("$executableUri") on "$deviceId" via RPC '
       '("${DeviceService.launchAppMethod}")...',
     );
-    try {
-      final Object? rawResult = await connection.sendRequest(
-        DeviceService.launchAppMethod,
-        params: <String, Object?>{
-          DeviceService.debuggingOptionsParam: debuggingOptions.toMap(),
-          DeviceService.deviceIdParam: deviceId,
-          DeviceService.executableUriParam: executableUri.toString(),
-        },
-        // TODO(bkonyi): Support heartbeat / liveness monitoring for long-running RPCs,
-        // https://github.com/flutter/flutter/issues/193955.
-        timeout: null,
-      );
-      if (rawResult case final bool launched) {
-        return launched;
-      }
-      _logger.printError(
-        'ExtensionDeviceClient received invalid response for "${DeviceService.launchAppMethod}": '
-        'expected bool, got ${rawResult.runtimeType}.',
-      );
-    } on ToolExtensionException catch (err) {
-      _logger.printError('Extension "${connection.extensionName}": ${err.message}');
-    } on Object catch (err, stack) {
-      _logger.printError('ExtensionDeviceClient failed to launch app on "$deviceId": $err');
-      _logger.printTrace('$stack');
-    }
-    return false;
+    await connection.sendRequest(
+      DeviceService.launchAppMethod,
+      params: <String, Object?>{
+        DeviceService.appIdParam: appId,
+        DeviceService.debuggingOptionsParam: debuggingOptions.toMap(),
+        DeviceService.deviceIdParam: deviceId,
+        DeviceService.executableUriParam: executableUri.toString(),
+        if (prebuiltApplication) DeviceService.prebuiltApplicationParam: prebuiltApplication,
+      },
+      // Launching an application may install a bundle or wait on target
+      // startup, so do not apply a fixed timeout.
+      timeout: null,
+    );
   }
 
   @override
@@ -363,30 +353,21 @@ final class ExtensionDeviceClient extends DeviceService {
   }
 
   @override
-  Future<bool> stopApp({required String deviceId}) async {
+  Future<void> stopApp({required String deviceId, String? appId}) async {
     _logger.printTrace(
       'ExtensionDeviceClient stopping app on "$deviceId" via RPC '
       '("${DeviceService.stopAppMethod}")...',
     );
-    try {
-      final Object? rawResult = await connection.sendRequest(
-        DeviceService.stopAppMethod,
-        params: <String, Object?>{DeviceService.deviceIdParam: deviceId},
-      );
-      if (rawResult case final bool stopped) {
-        return stopped;
-      }
-      _logger.printError(
-        'ExtensionDeviceClient received invalid response for "${DeviceService.stopAppMethod}": '
-        'expected bool, got ${rawResult.runtimeType}.',
-      );
-    } on ToolExtensionException catch (err) {
-      _logger.printError('Extension "${connection.extensionName}": ${err.message}');
-    } on Object catch (err, stack) {
-      _logger.printError('ExtensionDeviceClient failed to stop app on "$deviceId": $err');
-      _logger.printTrace('$stack');
-    }
-    return false;
+    await connection.sendRequest(
+      DeviceService.stopAppMethod,
+      params: <String, Object?>{
+        DeviceService.appIdParam: ?appId,
+        DeviceService.deviceIdParam: deviceId,
+      },
+      // Stopping an application may await process shutdown and port forwarding
+      // teardown, so do not apply a fixed timeout.
+      timeout: null,
+    );
   }
 
   @override
@@ -861,8 +842,19 @@ class ExtensionBackedDevice extends Device {
 
     if (applicationBinary != null) {
       final Uri resolvedBundleUri = bundleUri!;
+      final FileSystemEntity? artifactEntity = _resolveArtifactEntity(
+        _fileSystem,
+        resolvedBundleUri,
+      );
+      if (artifactEntity == null) {
+        logger.printError(
+          'Extension "${connection.extensionName}" returned an unsupported bundle URI '
+          'for "$id": $resolvedBundleUri',
+        );
+        return null;
+      }
       return PrebuiltExtensionBackedApplicationPackage(
-        applicationPackage: _resolveArtifactEntity(_fileSystem, resolvedBundleUri),
+        applicationPackage: artifactEntity,
         bundleUri: resolvedBundleUri,
         id: appId,
         name: applicationBinary.basename,
@@ -913,11 +905,18 @@ class ExtensionBackedDevice extends Device {
   Uri? installBundleUri(ApplicationPackage app) {
     final Uri? bundleUri = app is ExtensionBackedApplicationPackage ? app.bundleUri : null;
     final String? bundlePath = bundleUri != null && bundleUri.isValidArtifactUri
-        ? _fileSystem.path.fromUri(bundleUri)
+        ? _tryFromFileUri(_fileSystem, bundleUri)
         : null;
     if (bundlePath != null &&
         (_fileSystem.isFileSync(bundlePath) || _fileSystem.isDirectorySync(bundlePath))) {
       return bundleUri;
+    }
+    if (app is PrebuiltApplicationPackage) {
+      logger.printError(
+        'The path passed to "--use-application-binary" does not exist'
+        '${bundlePath != null ? ': $bundlePath.' : '.'}',
+      );
+      return null;
     }
     final String? buildTarget = _targetDevice.buildTarget;
     final buildHint = buildTarget != null
@@ -930,6 +929,13 @@ class ExtensionBackedDevice extends Device {
     return null;
   }
 
+  // `isValidArtifactUri` permits Windows UNC `file:` URIs (`file://server/share/...`),
+  // which `package:path`'s POSIX `fromUri` silently strips of their host authority
+  // (turning `file://server/share/app.pkg` into `/share/app.pkg`). Reject
+  // host-bearing URIs on non-Windows hosts instead of resolving the wrong path.
+  static String? _tryFromFileUri(FileSystem fs, Uri uri) =>
+      uri.host.isNotEmpty && fs.path.style != Style.windows ? null : fs.path.fromUri(uri);
+
   static Uri _resolveArtifactUri(FileSystem fs, File entity) {
     final String normalizedPath = fs.path.normalize(entity.absolute.path);
     return fs.isDirectorySync(normalizedPath)
@@ -937,8 +943,11 @@ class ExtensionBackedDevice extends Device {
         : fs.file(normalizedPath).uri;
   }
 
-  static FileSystemEntity _resolveArtifactEntity(FileSystem fs, Uri uri) {
-    final String path = fs.path.fromUri(uri);
+  static FileSystemEntity? _resolveArtifactEntity(FileSystem fs, Uri uri) {
+    final String? path = _tryFromFileUri(fs, uri);
+    if (path == null) {
+      return null;
+    }
     if (uri.path.endsWith('/') || fs.isDirectorySync(path)) {
       return fs.directory(path);
     }
@@ -946,11 +955,7 @@ class ExtensionBackedDevice extends Device {
   }
 
   String _formatDeviceError(String summary, Object error) {
-    final String detail = switch (error) {
-      ToolExtensionException(:final String message) ||
-      json_rpc.RpcException(:final String message) => message.trim(),
-      _ => '$error'.trim(),
-    };
+    final String detail = _extractErrorDetail(error);
     return detail.isEmpty
         ? '$summary ("${connection.extensionName}").'
         : '$summary ("${connection.extensionName}"): $detail';
@@ -983,7 +988,7 @@ class ExtensionBackedDevice extends Device {
 
   @override
   Future<LaunchResult> startApp(
-    ApplicationPackage? package, {
+    ApplicationPackage package, {
     required DebuggingOptions debuggingOptions,
     bool ipv6 = false,
     String? mainPath,
@@ -992,21 +997,70 @@ class ExtensionBackedDevice extends Device {
     String? route,
     String? userIdentifier,
   }) async {
-    // TODO(bkonyi): Forward additional BuildInfo and DebuggingOptions fields
-    // (e.g. dartDefines, flavor), https://github.com/flutter/flutter/issues/190753.
-    final BuildMode buildMode = debuggingOptions.buildInfo.mode;
-
-    if (prebuiltApplication) {
-      logger.printError(
-        'Prebuilt application bundles are not supported yet for tool extension devices.',
-      );
+    // Only skip the extension build for a prebuilt package: callers such as
+    // FlutterDriverService set [prebuiltApplication] on launch retries, but
+    // non-prebuilt packages are not guaranteed to have a known bundle URI.
+    final isPrebuilt = package is PrebuiltExtensionBackedApplicationPackage;
+    final Uri? executableUri = isPrebuilt
+        ? installBundleUri(package)
+        : await _buildApplicationExecutableUri(
+            buildMode: debuggingOptions.buildInfo.mode,
+            mainPath: mainPath,
+          );
+    if (executableUri == null) {
       return LaunchResult.failed();
     }
 
+    final bool debuggingEnabled = debuggingOptions.debuggingEnabled;
+    final traceStartup = platformArgs?['trace-startup'] == true;
+    try {
+      await _deviceService.launchApp(
+        appId: package.id,
+        debuggingOptions: ExtensionDebuggingOptions(
+          buildMode: debuggingOptions.buildInfo.mode,
+          dartEntrypointArgs: debuggingOptions.dartEntrypointArgs,
+          debuggingEnabled: debuggingEnabled,
+          deviceVmServicePort: debuggingOptions.deviceVmServicePort,
+          engineSwitches: debuggingOptions.computeFlutterEngineSwitches(
+            route: route,
+            traceStartup: traceStartup,
+          ),
+          hostVmServicePort: debuggingOptions.hostVmServicePort,
+          route: route,
+          uninstallFirst: debuggingOptions.uninstallFirst,
+        ),
+        deviceId: id,
+        executableUri: executableUri,
+        prebuiltApplication: isPrebuilt,
+      );
+    } on Object catch (e, stack) {
+      logger.printError(_formatDeviceError('Failed to launch application on $name', e));
+      logger.printTrace('$stack');
+      return LaunchResult.failed();
+    }
+
+    if (debuggingEnabled) {
+      final Uri? vmServiceUri = await _deviceService.getVmServiceUri(deviceId: id);
+      if (vmServiceUri == null) {
+        logger.printError('Error waiting for a debug connection.');
+        return LaunchResult.failed();
+      }
+      return LaunchResult.succeeded(vmServiceUri: vmServiceUri);
+    }
+
+    return LaunchResult.succeeded();
+  }
+
+  // TODO(bkonyi): Forward additional BuildInfo fields (e.g. dartDefines,
+  // flavor), https://github.com/flutter/flutter/issues/190753.
+  Future<Uri?> _buildApplicationExecutableUri({
+    required BuildMode buildMode,
+    required String? mainPath,
+  }) async {
     final String? buildTargetName = _targetDevice.buildTarget;
     if (buildTargetName == null) {
       logger.printError('Device $name does not specify a buildTarget for launching applications.');
-      return LaunchResult.failed();
+      return null;
     }
 
     final String targetMainPath = mainPath ?? 'lib/main.dart';
@@ -1018,7 +1072,7 @@ class ExtensionBackedDevice extends Device {
         .firstOrNull;
     if (target == null) {
       logger.printError('No tool extension provides build target "$buildTargetName" for $name.');
-      return LaunchResult.failed();
+      return null;
     }
 
     final Directory projectDir = _fileSystem.currentDirectory;
@@ -1064,40 +1118,16 @@ class ExtensionBackedDevice extends Device {
             ? 'Build failed: $errorMessage'
             : 'Build failed.',
       );
-      return LaunchResult.failed();
+      return null;
     }
-    final Uri? executableUri = result.executableUri;
-    if (executableUri == null || !executableUri.isValidFileUri) {
+    final Uri? builtExecutableUri = result.executableUri;
+    if (builtExecutableUri == null || !builtExecutableUri.isValidArtifactUri) {
       logger.printError(
         'Extension build target "$buildTargetName" did not return a valid executableUri.',
       );
-      return LaunchResult.failed();
+      return null;
     }
-
-    final bool debuggingEnabled = debuggingOptions.debuggingEnabled;
-    final bool launched = await _deviceService.launchApp(
-      debuggingOptions: ExtensionDebuggingOptions(
-        buildMode: buildMode,
-        debuggingEnabled: debuggingEnabled,
-      ),
-      deviceId: id,
-      executableUri: executableUri,
-    );
-    if (!launched) {
-      logger.printError('Failed to launch application on $name.');
-      return LaunchResult.failed();
-    }
-
-    if (debuggingEnabled) {
-      final Uri? vmServiceUri = await _deviceService.getVmServiceUri(deviceId: id);
-      if (vmServiceUri == null) {
-        logger.printError('Error waiting for a debug connection.');
-        return LaunchResult.failed();
-      }
-      return LaunchResult.succeeded(vmServiceUri: vmServiceUri);
-    }
-
-    return LaunchResult.succeeded();
+    return builtExecutableUri;
   }
 
   @override
@@ -1120,7 +1150,15 @@ class ExtensionBackedDevice extends Device {
 
   @override
   Future<bool> stopApp(ApplicationPackage? app, {String? userIdentifier}) async {
-    return _deviceService.stopApp(deviceId: id);
+    final String? appId = app != null && app.id.isNotEmpty ? app.id : null;
+    try {
+      await _deviceService.stopApp(appId: appId, deviceId: id);
+      return true;
+    } on Object catch (e, stack) {
+      logger.printError(_formatDeviceError('Failed to stop application on $name', e));
+      logger.printTrace('$stack');
+      return false;
+    }
   }
 
   @override
@@ -1191,7 +1229,7 @@ class ExtensionEmulator extends Emulator {
     } on Object catch (err, stack) {
       _logger.printTrace('$stack');
       final String prefix = ExtensionEmulators._extensionErrorPrefix(_deviceService);
-      final String detail = ExtensionEmulators._extractErrorDetail(err);
+      final String detail = _extractErrorDetail(err);
       throwToolExit(
         detail.isEmpty
             ? '${prefix}Failed to launch emulator "$id".'
@@ -1223,12 +1261,6 @@ class ExtensionEmulators extends EmulatorDiscovery {
   static String _extensionErrorPrefix(DeviceService service) => switch (_extensionNameOf(service)) {
     final String extensionName => 'Extension "$extensionName": ',
     null => '',
-  };
-
-  static String _extractErrorDetail(Object error) => switch (error) {
-    ToolExtensionException(:final String message) ||
-    json_rpc.RpcException(:final String message) => message.trim(),
-    _ => '$error'.trim(),
   };
 
   List<DeviceService> _sortedDeviceServices() => _extensionManager.deviceExtensions.sortedBy(
@@ -1397,3 +1429,9 @@ class ExtensionEmulators extends EmulatorDiscovery {
     return providers;
   }
 }
+
+String _extractErrorDetail(Object error) => switch (error) {
+  ToolExtensionException(:final String message) ||
+  json_rpc.RpcException(:final String message) => message.trim(),
+  _ => '$error'.trim(),
+};
