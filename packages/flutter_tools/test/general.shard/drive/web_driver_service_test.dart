@@ -6,7 +6,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
 
-import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -14,22 +13,25 @@ import 'package:flutter_tools/src/base/net.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
-import 'package:flutter_tools/src/build_system/build_targets.dart';
+import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
+import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
+import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/drive/drive_service.dart';
 import 'package:flutter_tools/src/drive/web_driver_service.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
-import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
+import 'package:flutter_tools/src/run_cold.dart';
+import 'package:flutter_tools/src/run_hot.dart';
 import 'package:flutter_tools/src/template.dart';
+import 'package:flutter_tools/src/vmservice.dart';
 import 'package:flutter_tools/src/web/chrome_constants.dart';
 import 'package:flutter_tools/src/web/devfs_config.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
-import 'package:flutter_tools/src/web/web_runner.dart';
+import 'package:flutter_tools/src/web/web_device.dart';
 import 'package:package_config/package_config.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -61,8 +63,6 @@ final kChromeArgs = <String>[
 ];
 
 void main() {
-  late FakeWebRunnerFactory fakeWebRunnerFactory;
-
   test('getDesiredCapabilities Chrome with headless on', () {
     final expected = <String, dynamic>{
       'acceptInsecureCerts': true,
@@ -307,22 +307,47 @@ void main() {
     );
   });
 
-  test('WebDriverService starts and stops an app', () async {
-    final WebDriverService service = setUpDriverService(webRunnerFactory: FakeWebRunnerFactory());
-    final device = FakeDevice();
+  test('WebDriverService starts and stops a debug hot app', () async {
+    FakeWebDriverFlutterDevice? lastDevice;
+    final WebDriverService service = setUpDriverService();
+    final WebServerDevice device = _createWebServerDevice(
+      onCreated: (FakeWebDriverFlutterDevice created) => lastDevice = created,
+    );
+    await service.start(
+      BuildInfo.debug,
+      device,
+      DebuggingOptions.enabled(BuildInfo.debug, ipv6: true),
+    );
+    await service.stop();
+    expect(lastDevice!.callLog, <String>[
+      'runHot',
+      'attachDeferredConnection',
+      'exitApps',
+      'dispose',
+    ]);
+  });
+
+  test('WebDriverService starts and stops a cold app', () async {
+    FakeWebDriverFlutterDevice? lastDevice;
+    final WebDriverService service = setUpDriverService();
+    final WebServerDevice device = _createWebServerDevice(
+      onCreated: (FakeWebDriverFlutterDevice created) => lastDevice = created,
+    );
     await service.start(
       BuildInfo.profile,
       device,
       DebuggingOptions.enabled(BuildInfo.profile, ipv6: true),
     );
     await service.stop();
-    expect(FakeResidentRunner.instance.callLog, <String>['run', 'exitApp', 'cleanupAtFinish']);
+    expect(lastDevice!.callLog, <String>['runCold', 'exitApps', 'dispose']);
   });
 
-  test('WebDriverService forwards platform args to the web runner', () async {
-    fakeWebRunnerFactory = FakeWebRunnerFactory();
-    final WebDriverService service = setUpDriverService(webRunnerFactory: fakeWebRunnerFactory);
-    final device = FakeDevice();
+  test('WebDriverService forwards platform args to web device builder', () async {
+    FakeWebDriverFlutterDevice? lastDevice;
+    final WebDriverService service = setUpDriverService();
+    final WebServerDevice device = _createWebServerDevice(
+      onCreated: (FakeWebDriverFlutterDevice created) => lastDevice = created,
+    );
     await service.start(
       BuildInfo.profile,
       device,
@@ -330,13 +355,15 @@ void main() {
       platformArgs: <String, Object>{'no-launch-chrome': true},
     );
     await service.stop();
-    expect(fakeWebRunnerFactory.lastPlatformArgs, <String, Object?>{'no-launch-chrome': true});
+    expect(lastDevice!.platformArgs, <String, Object?>{'no-launch-chrome': true});
   });
 
-  test('WebDriverService forwards web-defines to the web runner', () async {
-    fakeWebRunnerFactory = FakeWebRunnerFactory();
-    final WebDriverService service = setUpDriverService(webRunnerFactory: fakeWebRunnerFactory);
-    final device = FakeDevice();
+  test('WebDriverService forwards web-defines to web device builder', () async {
+    FakeWebDriverFlutterDevice? lastDevice;
+    final WebDriverService service = setUpDriverService();
+    final WebServerDevice device = _createWebServerDevice(
+      onCreated: (FakeWebDriverFlutterDevice created) => lastDevice = created,
+    );
     await service.start(
       BuildInfo.profile,
       device,
@@ -349,12 +376,12 @@ void main() {
       ),
     );
     await service.stop();
-    expect(fakeWebRunnerFactory.lastWebDefines, <String, String>{'VERSION': 'v1.2.3'});
+    expect(lastDevice!.webConfig.webDefines, <String, String>{'VERSION': 'v1.2.3'});
   });
 
   test('WebDriverService can start an app with a launch url provided', () async {
-    final WebDriverService service = setUpDriverService(webRunnerFactory: FakeWebRunnerFactory());
-    final device = FakeDevice();
+    final WebDriverService service = setUpDriverService();
+    final WebServerDevice device = _createWebServerDevice();
     const testUrl = 'http://localhost:1234/test';
     await service.start(
       BuildInfo.profile,
@@ -370,8 +397,11 @@ void main() {
   });
 
   test('WebDriverService starts an app with provided web headers', () async {
-    final WebDriverService service = setUpDriverService(webRunnerFactory: FakeWebRunnerFactory());
-    final device = FakeDevice();
+    FakeWebDriverFlutterDevice? lastDevice;
+    final WebDriverService service = setUpDriverService();
+    final WebServerDevice device = _createWebServerDevice(
+      onCreated: (FakeWebDriverFlutterDevice created) => lastDevice = created,
+    );
     final webHeaders = <String, String>{'test-header': 'test-value'};
     final webDevServerConfig = WebDevServerConfig(headers: webHeaders);
     await service.start(
@@ -387,14 +417,14 @@ void main() {
     );
     await service.stop();
     expect(
-      FakeResidentRunner.instance.debuggingOptions.webConfig.devServerConfig?.headers,
+      lastDevice!.lastDebuggingOptions?.webConfig.devServerConfig?.headers,
       equals(webHeaders),
     );
   });
 
   test('WebDriverService will throw when an invalid launch url is provided', () async {
-    final WebDriverService service = setUpDriverService(webRunnerFactory: FakeWebRunnerFactory());
-    final device = FakeDevice();
+    final WebDriverService service = setUpDriverService();
+    final WebServerDevice device = _createWebServerDevice();
     const invalidTestUrl = '::INVALID_URL::';
     await expectLater(
       service.start(
@@ -413,10 +443,8 @@ void main() {
   });
 
   test('WebDriverService forwards exception when run future fails before app starts', () async {
-    final WebDriverService service = setUpDriverService(
-      webRunnerFactory: FakeWebRunnerFactory(doResolveToError: true),
-    );
-    final Device device = FakeDevice();
+    final WebDriverService service = setUpDriverService();
+    final WebServerDevice device = _createWebServerDevice(doResolveToError: true);
     await expectLater(
       service.start(
         BuildInfo.profile,
@@ -491,90 +519,156 @@ void main() {
   );
 }
 
-class FakeWebRunnerFactory implements WebRunnerFactory {
-  FakeWebRunnerFactory({this.doResolveToError = false});
-
-  final bool doResolveToError;
-  Map<String, Object?>? lastPlatformArgs;
-  Map<String, String>? lastWebDefines;
-
-  @override
-  ResidentRunner createWebRunner(
-    FlutterDevice device, {
-    required Analytics analytics,
-    required ApplicationPackageFactory applicationPackageFactory,
-    required AssetBundleFactory assetBundleFactory,
-    required BuildSystem buildSystem,
-    required BuildTargets buildTargets,
-    required DebuggingOptions debuggingOptions,
-    required FeatureFlags featureFlags,
-    required FlutterProject flutterProject,
-    required bool stayResident,
-    required ToolContext toolContext,
-    FlutterHookRunner? flutterHookRunner,
-    bool machine = false,
-    Map<String, Object?> platformArgs = const <String, Object?>{},
-    String? target,
-    UrlTunneller? urlTunneller,
-  }) {
-    expect(stayResident, isTrue);
-    lastPlatformArgs = platformArgs;
-    lastWebDefines = debuggingOptions.webConfig.webDefines;
-    return FakeResidentRunner(
-      doResolveToError: doResolveToError,
-      debuggingOptions: debuggingOptions,
-    );
-  }
+WebServerDevice _createWebServerDevice({
+  bool doResolveToError = false,
+  void Function(FakeWebDriverFlutterDevice device)? onCreated,
+}) {
+  return WebServerDevice(
+    logger: BufferLogger.test(),
+    webFlutterDeviceBuilder:
+        (
+          Device device, {
+          required BuildInfo buildInfo,
+          required DevelopmentShaderCompiler developmentShaderCompiler,
+          required FlutterProject flutterProject,
+          required ResidentCompiler? generator,
+          required TargetPlatform targetPlatform,
+          required ToolContext toolContext,
+          Map<String, Object?> platformArgs = const <String, Object?>{},
+          UrlTunneller? urlTunneller,
+          String? userIdentifier,
+          WebDebugConfig webConfig = const WebDebugConfig(),
+        }) {
+          final created = FakeWebDriverFlutterDevice(
+            device,
+            buildInfo: buildInfo,
+            developmentShaderCompiler: developmentShaderCompiler,
+            doResolveToError: doResolveToError,
+            platformArgs: platformArgs,
+            targetPlatform: targetPlatform,
+            toolContext: toolContext,
+            webConfig: webConfig,
+          );
+          onCreated?.call(created);
+          return created;
+        },
+  );
 }
 
-class FakeResidentRunner extends Fake implements ResidentRunner {
-  FakeResidentRunner({required this.doResolveToError, required this.debuggingOptions}) {
-    instance = this;
+class FakeDriverDevFS extends Fake implements DevFS {
+  @override
+  DateTime? lastCompiled;
+
+  @override
+  PackageConfig? lastPackageConfig;
+
+  @override
+  List<Uri> sources = const <Uri>[];
+
+  @override
+  Uri get baseUri => Uri.parse('http://localhost:8080/');
+
+  @override
+  Future<void> destroy() async {}
+}
+
+class FakeWebDriverFlutterDevice extends FlutterDevice {
+  FakeWebDriverFlutterDevice(
+    super.device, {
+    required super.buildInfo,
+    required super.developmentShaderCompiler,
+    required this.doResolveToError,
+    required this.platformArgs,
+    required super.targetPlatform,
+    required super.toolContext,
+    required this.webConfig,
+  }) : super(generator: null) {
+    devFS = FakeDriverDevFS();
   }
 
-  static late FakeResidentRunner instance;
-
   final bool doResolveToError;
-  @override
-  final DebuggingOptions debuggingOptions;
-  final _exitCompleter = Completer<int>();
+  final Map<String, Object?> platformArgs;
+  final WebDebugConfig webConfig;
   final callLog = <String>[];
+  DebuggingOptions? lastDebuggingOptions;
 
   @override
-  Uri get uri => Uri();
+  bool get defersServiceProtocolConnection => true;
 
   @override
-  Future<int> run({
-    Completer<DebugConnectionInfo>? connectionInfoCompleter,
-    Completer<void>? appStartedCompleter,
-    bool enableDevTools = false,
-    String? route,
-  }) async {
-    callLog.add('run');
+  bool get supportsDebugRuntime => !webConfig.useWasm;
 
+  @override
+  bool get supportsProfileServiceProtocol => false;
+
+  @override
+  bool get usesSharedDartPluginRegistry => false;
+
+  @override
+  bool usesHotRunner({required bool hotMode}) => buildInfo.isDebug && !webConfig.useWasm;
+
+  @override
+  Future<UpdateFSReport> updateDevFS({
+    required Uri mainUri,
+    String? target,
+    AssetBundle? bundle,
+    bool bundleFirstUpload = false,
+    bool bundleDirty = false,
+    bool fullRestart = false,
+    required String pathToReload,
+    required String dillOutputPath,
+    required List<Uri> invalidatedFiles,
+    required PackageConfig packageConfig,
+  }) async => UpdateFSReport(success: true);
+
+  @override
+  Future<int> runHot({required HotRunner hotRunner, String? route}) async {
+    expect(hotRunner.stayResident, isTrue);
+    callLog.add('runHot');
+    lastDebuggingOptions = hotRunner.debuggingOptions;
     if (doResolveToError) {
       return Future<int>.error('This is a test error');
     }
-
-    appStartedCompleter?.complete();
-    // Emulate stayResident by completing after exitApp is called.
-    return _exitCompleter.future;
+    return 0;
   }
 
   @override
-  Future<void> exitApp() async {
-    callLog.add('exitApp');
-    _exitCompleter.complete(0);
+  void attachDeferredConnection({
+    required HotRunner hotRunner,
+    required void Function(DebugConnectionInfo) onConnected,
+    required void Function() onDisconnected,
+    ReloadSources? reloadSources,
+  }) {
+    callLog.add('attachDeferredConnection');
+    onConnected(DebugConnectionInfo(wsUri: Uri.parse('ws://localhost:8080/ws')));
   }
 
   @override
-  Future<void> cleanupAtFinish() async {
-    callLog.add('cleanupAtFinish');
+  Future<int> runCold({required ColdRunner coldRunner, String? route}) async {
+    expect(coldRunner.stayResident, isTrue);
+    callLog.add('runCold');
+    lastDebuggingOptions = coldRunner.debuggingOptions;
+    if (doResolveToError) {
+      return Future<int>.error('This is a test error');
+    }
+    return 0;
+  }
+
+  @override
+  Future<void> exitApps({Duration timeoutDelay = const Duration(seconds: 10)}) async {
+    callLog.add('exitApps');
+    await super.exitApps(timeoutDelay: timeoutDelay);
+  }
+
+  @override
+  Future<void> dispose() async {
+    callLog.add('dispose');
+    await super.dispose();
   }
 }
 
-WebDriverService setUpDriverService({WebRunnerFactory? webRunnerFactory}) {
-  final ToolContext toolContext = FakeToolContext();
+WebDriverService setUpDriverService() {
+  final toolContext = FakeToolContext();
   final ToolContext(:FileSystem fs, :Logger logger, :Platform platform) = toolContext;
   return WebDriverService(
     analytics: const NoOpAnalytics(),
@@ -586,7 +680,7 @@ WebDriverService setUpDriverService({WebRunnerFactory? webRunnerFactory}) {
     ),
     assetBundleFactory: AssetBundleFactory.defaultInstance(
       fileSystem: fs,
-      flutterRoot: getFlutterRoot(),
+      flutterRoot: '',
       logger: logger,
       platform: platform,
     ),
@@ -595,14 +689,5 @@ WebDriverService setUpDriverService({WebRunnerFactory? webRunnerFactory}) {
     dartSdkPath: 'dart',
     featureFlags: TestFeatureFlags(isWebEnabled: true),
     toolContext: toolContext,
-    webRunnerFactory: webRunnerFactory,
   );
-}
-
-class FakeDevice extends Fake with DefaultCreateFlutterDevice implements Device {
-  @override
-  final PlatformType platformType = PlatformType.web;
-
-  @override
-  Future<TargetPlatform> get targetPlatform async => TargetPlatform.android_arm;
 }
