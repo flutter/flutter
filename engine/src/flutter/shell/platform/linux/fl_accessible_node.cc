@@ -41,6 +41,35 @@ static ActionData action_mapping[] = {
     {kFlutterSemanticsActionCollapse, "Collapse"},
     {static_cast<FlutterSemanticsAction>(0), nullptr}};
 
+// An action this node can perform.
+typedef struct {
+  // Flutter action to perform.
+  FlutterSemanticsAction action;
+  // ID of the custom action if action is kFlutterSemanticsActionCustomAction.
+  int32_t custom_action_id;
+  gchar* name;
+  gchar* description;
+} NodeAction;
+
+static NodeAction* node_action_new(FlutterSemanticsAction action,
+                                   int32_t custom_action_id,
+                                   const gchar* name,
+                                   const gchar* description) {
+  NodeAction* self = g_new0(NodeAction, 1);
+  self->action = action;
+  self->custom_action_id = custom_action_id;
+  self->name = g_strdup(name);
+  self->description = g_strdup(description);
+  return self;
+}
+
+static void node_action_free(gpointer data) {
+  NodeAction* self = static_cast<NodeAction*>(data);
+  g_free(self->name);
+  g_free(self->description);
+  g_free(self);
+}
+
 struct FlAccessibleNodePrivate {
   AtkObject parent_instance;
 
@@ -58,7 +87,6 @@ struct FlAccessibleNodePrivate {
   gint index;
   gint x, y, width, height;
   GPtrArray* actions;
-  GPtrArray* custom_actions;
   GPtrArray* children;
   GPtrArray* children_in_hit_test_order;
   FlutterSemanticsFlags flags;
@@ -143,65 +171,16 @@ static gboolean has_action(FlutterSemanticsAction actions,
 }
 
 // Gets the nth action.
-static ActionData* get_action(FlAccessibleNodePrivate* priv, gint index) {
+static NodeAction* get_action(FlAccessibleNodePrivate* priv, gint index) {
   if (index < 0 || static_cast<guint>(index) >= priv->actions->len) {
     return nullptr;
   }
-  return static_cast<ActionData*>(g_ptr_array_index(priv->actions, index));
+  return static_cast<NodeAction*>(g_ptr_array_index(priv->actions, index));
 }
 
 // Checks if [action] overrides a standard action rather than adding one.
 static gboolean is_override(const FlutterSemanticsCustomAction2* action) {
   return action->override_action != static_cast<FlutterSemanticsAction>(-1);
-}
-
-// Gets the nth custom action, which follow the standard actions.
-static FlutterSemanticsCustomAction2* get_custom_action(
-    FlAccessibleNodePrivate* priv,
-    gint index) {
-  if (index < 0) {
-    return nullptr;
-  }
-  guint custom_index = index;
-  if (custom_index < priv->actions->len) {
-    return nullptr;
-  }
-  custom_index -= priv->actions->len;
-  for (guint i = 0; i < priv->custom_actions->len; i++) {
-    FlutterSemanticsCustomAction2* action =
-        static_cast<FlutterSemanticsCustomAction2*>(
-            g_ptr_array_index(priv->custom_actions, i));
-    // Overrides describe a standard action.
-    if (is_override(action)) {
-      continue;
-    }
-    if (custom_index == 0) {
-      return action;
-    }
-    custom_index--;
-  }
-  return nullptr;
-}
-
-// Gets the hint of the custom action that overrides [action], or nullptr.
-static const gchar* get_override_hint(FlAccessibleNodePrivate* priv,
-                                      FlutterSemanticsAction action) {
-  for (guint i = 0; i < priv->custom_actions->len; i++) {
-    FlutterSemanticsCustomAction2* custom_action =
-        static_cast<FlutterSemanticsCustomAction2*>(
-            g_ptr_array_index(priv->custom_actions, i));
-    if (is_override(custom_action) &&
-        custom_action->override_action == action) {
-      return custom_action->hint;
-    }
-  }
-  return nullptr;
-}
-
-static void custom_action_free(FlutterSemanticsCustomAction2* action) {
-  g_free(const_cast<gchar*>(action->label));
-  g_free(const_cast<gchar*>(action->hint));
-  g_free(action);
 }
 
 // Checks if [object] is in [children].
@@ -244,7 +223,6 @@ static void fl_accessible_node_dispose(GObject* object) {
   g_clear_pointer(&priv->name, g_free);
   g_clear_pointer(&priv->identifier, g_free);
   g_clear_pointer(&priv->actions, g_ptr_array_unref);
-  g_clear_pointer(&priv->custom_actions, g_ptr_array_unref);
   g_clear_pointer(&priv->children, g_ptr_array_unref);
   g_clear_pointer(&priv->children_in_hit_test_order, g_ptr_array_unref);
 
@@ -472,53 +450,34 @@ static gboolean fl_accessible_node_do_action(AtkAction* action, gint i) {
     return FALSE;
   }
 
-  FlutterSemanticsCustomAction2* custom_action = get_custom_action(priv, i);
-  if (custom_action != nullptr) {
-    g_autoptr(FlValue) id = fl_value_new_int(custom_action->id);
-    g_autoptr(FlStandardMessageCodec) codec = fl_standard_message_codec_new();
-    g_autoptr(GBytes) message =
-        fl_message_codec_encode_message(FL_MESSAGE_CODEC(codec), id, nullptr);
-    fl_accessible_node_perform_action(FL_ACCESSIBLE_NODE(action),
-                                      kFlutterSemanticsActionCustomAction,
-                                      message);
-    return TRUE;
-  }
-
-  ActionData* data = get_action(priv, i);
+  NodeAction* data = get_action(priv, i);
   if (data == nullptr) {
     return FALSE;
   }
 
+  g_autoptr(GBytes) message = nullptr;
+  if (data->action == kFlutterSemanticsActionCustomAction) {
+    g_autoptr(FlValue) id = fl_value_new_int(data->custom_action_id);
+    g_autoptr(FlStandardMessageCodec) codec = fl_standard_message_codec_new();
+    message =
+        fl_message_codec_encode_message(FL_MESSAGE_CODEC(codec), id, nullptr);
+  }
   fl_accessible_node_perform_action(FL_ACCESSIBLE_NODE(action), data->action,
-                                    nullptr);
+                                    message);
   return TRUE;
 }
 
 // Implements AtkAction::get_n_actions.
 static gint fl_accessible_node_get_n_actions(AtkAction* action) {
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(action);
-  gint n_actions = priv->actions->len;
-  for (guint i = 0; i < priv->custom_actions->len; i++) {
-    FlutterSemanticsCustomAction2* custom_action =
-        static_cast<FlutterSemanticsCustomAction2*>(
-            g_ptr_array_index(priv->custom_actions, i));
-    if (!is_override(custom_action)) {
-      n_actions++;
-    }
-  }
-  return n_actions;
+  return priv->actions->len;
 }
 
 // Implements AtkAction::get_name.
 static const gchar* fl_accessible_node_get_name(AtkAction* action, gint i) {
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(action);
 
-  FlutterSemanticsCustomAction2* custom_action = get_custom_action(priv, i);
-  if (custom_action != nullptr) {
-    return custom_action->label;
-  }
-
-  ActionData* data = get_action(priv, i);
+  NodeAction* data = get_action(priv, i);
   if (data == nullptr) {
     return nullptr;
   }
@@ -531,17 +490,12 @@ static const gchar* fl_accessible_node_get_description(AtkAction* action,
                                                        gint i) {
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(action);
 
-  FlutterSemanticsCustomAction2* custom_action = get_custom_action(priv, i);
-  if (custom_action != nullptr) {
-    return custom_action->label;
-  }
-
-  ActionData* data = get_action(priv, i);
+  NodeAction* data = get_action(priv, i);
   if (data == nullptr) {
     return nullptr;
   }
 
-  return get_override_hint(priv, data->action);
+  return data->description;
 }
 
 // Implements FlAccessibleNode::set_name.
@@ -646,22 +600,34 @@ static void fl_accessible_node_set_actions_impl(
   // if we can resolve this in another way.
   g_ptr_array_remove_range(priv->actions, 0, priv->actions->len);
   for (int i = 0; action_mapping[i].name != nullptr; i++) {
-    if (has_action(actions, action_mapping[i].action)) {
-      g_ptr_array_add(priv->actions, &action_mapping[i]);
+    if (!has_action(actions, action_mapping[i].action)) {
+      continue;
     }
+
+    // Overrides describe a standard action.
+    const gchar* description = nullptr;
+    for (size_t j = 0; j < custom_actions_length; j++) {
+      if (is_override(custom_actions[j]) &&
+          custom_actions[j]->override_action == action_mapping[i].action) {
+        description = custom_actions[j]->hint;
+      }
+    }
+
+    g_ptr_array_add(priv->actions,
+                    node_action_new(action_mapping[i].action, 0,
+                                    action_mapping[i].name, description));
   }
 
-  g_ptr_array_remove_range(priv->custom_actions, 0, priv->custom_actions->len);
   for (size_t i = 0; i < custom_actions_length; i++) {
-    const FlutterSemanticsCustomAction2* action = custom_actions[i];
-    FlutterSemanticsCustomAction2* copy =
-        g_new0(FlutterSemanticsCustomAction2, 1);
-    copy->struct_size = sizeof(FlutterSemanticsCustomAction2);
-    copy->id = action->id;
-    copy->override_action = action->override_action;
-    copy->label = g_strdup(action->label != nullptr ? action->label : "");
-    copy->hint = g_strdup(action->hint);
-    g_ptr_array_add(priv->custom_actions, copy);
+    if (is_override(custom_actions[i])) {
+      continue;
+    }
+
+    const gchar* label =
+        custom_actions[i]->label != nullptr ? custom_actions[i]->label : "";
+    g_ptr_array_add(priv->actions,
+                    node_action_new(kFlutterSemanticsActionCustomAction,
+                                    custom_actions[i]->id, label, label));
   }
 }
 
@@ -950,9 +916,7 @@ static void fl_accessible_node_init(FlAccessibleNode* self) {
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
   g_weak_ref_init(&priv->engine, nullptr);
   g_weak_ref_init(&priv->parent, nullptr);
-  priv->actions = g_ptr_array_new();
-  priv->custom_actions = g_ptr_array_new_with_free_func(
-      reinterpret_cast<GDestroyNotify>(custom_action_free));
+  priv->actions = g_ptr_array_new_with_free_func(node_action_free);
   priv->children = g_ptr_array_new_with_free_func(g_object_unref);
   priv->children_in_hit_test_order =
       g_ptr_array_new_with_free_func(g_object_unref);
