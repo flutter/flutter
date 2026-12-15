@@ -360,8 +360,17 @@ TEST_P(AiksTest, DrawVerticesImageSourceWithTextureCoordinates) {
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
 }
 
+// Regression test for https://github.com/flutter/flutter/issues/193893.
+//
+// drawVertices with an image shader used to ignore the paint's color filter.
+//
+// Expected result: a triangle textured with part of kalimba.jpg, with its red
+// and blue channels swapped, so the orange wood looks blue. Orange wood means
+// the color filter was dropped. (This uses kalimba.jpg rather than
+// embarcadero.jpg because embarcadero.jpg is grayscale, which a red/blue swap
+// doesn't change.)
 TEST_P(AiksTest, DrawVerticesImageSourceWithColorFilter) {
-  auto texture = CreateTextureForFixture("embarcadero.jpg");
+  auto texture = CreateTextureForFixture("kalimba.jpg");
   auto dl_image = DlImageImpeller::Make(texture);
   std::vector<DlPoint> positions = {
       DlPoint(100, 300),
@@ -390,6 +399,8 @@ TEST_P(AiksTest, DrawVerticesImageSourceWithColorFilter) {
       0, 0, 0, 1, 0,  //
   };
 
+  // A triangle with texture coordinates and no vertex colors, filled from the
+  // image shader, with the red/blue swap filter applied.
   paint.setColorSource(image_source);
   paint.setColorFilter(flutter::DlColorFilter::MakeMatrix(swap_red_and_blue));
   builder.DrawVertices(vertices, flutter::DlBlendMode::kSrcOver, paint);

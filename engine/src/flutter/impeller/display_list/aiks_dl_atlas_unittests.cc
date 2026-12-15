@@ -120,17 +120,31 @@ TEST_P(AiksTest, DrawAtlasWithOpacity) {
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
 }
 
+// Regression test for https://github.com/flutter/flutter/issues/195816.
+//
+// The display list doesn't reset the shader for ops that don't use one, such
+// as drawAtlas. So after a draw with an image shader, a later drawAtlas's
+// paint still carries that image color source, and its color filter used to
+// be dropped.
+//
+// Expected result: bay_bridge.jpg, reassembled from its four quadrants, with
+// only its green channel showing. Normal colors mean the color filter was
+// dropped.
 TEST_P(AiksTest, DrawAtlasColorFilterAppliesAfterImageShaderDraw) {
   DisplayListBuilder builder;
   auto [texture_coordinates, transforms, atlas] = CreateTestData(this);
 
   builder.Scale(GetContentScale().x, GetContentScale().y);
 
+  // An image shader draw, which leaves an image color source in the display
+  // list's paint state. The atlas below covers it, so it isn't visible.
   DlPaint shader_paint;
   shader_paint.setColorSource(
       DlColorSource::MakeImage(atlas, DlTileMode::kClamp, DlTileMode::kClamp));
   builder.DrawRect(DlRect::MakeXYWH(0, 0, 10, 10), shader_paint);
 
+  // The whole image, drawn as four atlas quadrants, with a color filter that
+  // modulates it by green so only the green channel is left.
   DlPaint paint;
   paint.setColorFilter(
       DlColorFilter::MakeBlend(DlColor::kGreen(), DlBlendMode::kModulate));
