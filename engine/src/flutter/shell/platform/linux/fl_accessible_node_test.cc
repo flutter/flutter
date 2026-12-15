@@ -412,7 +412,7 @@ TEST_F(FlAccessibleNodeTest, GetRole) {
   FlutterSemanticsFlags flags5 = {};
   flags5.is_text_field = true;
   fl_accessible_node_set_flags(node, &flags5);
-  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_TEXT);
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_ENTRY);
 
   FlutterSemanticsFlags flags6 = {};
   flags6.is_text_field = true;

@@ -262,7 +262,7 @@ static AtkRole fl_accessible_node_get_role(AtkObject* accessible) {
     return ATK_ROLE_PASSWORD_TEXT;
   }
   if (priv->flags.is_text_field) {
-    return ATK_ROLE_TEXT;
+    return ATK_ROLE_ENTRY;
   }
   if (priv->heading_level > 0) {
     return ATK_ROLE_HEADING;
