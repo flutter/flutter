@@ -394,6 +394,10 @@ base class RenderPass extends NativeFieldWrapperClass1
   /// the entire bitmask.
   int _maxBoundVertexSlot = -1;
 
+  /// The number of indices the bound index buffer holds, or -1 if none is
+  /// bound. Checked by [drawIndexed].
+  int _boundIndexCount = -1;
+
   final CommandBuffer _commandBuffer;
 
   /// The call that ended this pass, or null while it is recording.
@@ -521,6 +525,7 @@ base class RenderPass extends NativeFieldWrapperClass1
         'bindVertexBuffer slot must be in [0, $_kMaxVertexBufferSlots)',
       );
     }
+    _checkBufferView(bufferView);
     _boundVertexSlotsMask |= 1 << slot;
     if (slot > _maxBoundVertexSlot) {
       _maxBoundVertexSlot = slot;
@@ -539,6 +544,12 @@ base class RenderPass extends NativeFieldWrapperClass1
   /// is passed separately, to [drawIndexed].
   void bindIndexBuffer(BufferView bufferView, IndexType indexType) {
     _checkNotEnded();
+    _checkBufferView(bufferView);
+    final int indexSize = switch (indexType) {
+      IndexType.int16 => 2,
+      IndexType.int32 => 4,
+    };
+    _boundIndexCount = bufferView.lengthInBytes ~/ indexSize;
     bufferView.buffer._bindAsIndexBuffer(
       this,
       bufferView.offsetInBytes,
@@ -636,6 +647,7 @@ base class RenderPass extends NativeFieldWrapperClass1
     _clearBindings();
     _boundVertexSlotsMask = 0;
     _maxBoundVertexSlot = -1;
+    _boundIndexCount = -1;
   }
 
   void setColorBlendEnable(bool enable, {int colorAttachmentIndex = 0}) {
@@ -808,9 +820,32 @@ base class RenderPass extends NativeFieldWrapperClass1
     if (indexCount == 0 || instanceCount == 0) {
       return;
     }
+    if (_boundIndexCount >= 0 && indexCount > _boundIndexCount) {
+      throw RangeError.range(
+        indexCount,
+        0,
+        _boundIndexCount,
+        'indexCount',
+        'drawIndexed reads past the end of the bound index buffer',
+      );
+    }
     _validateVertexBindings();
     if (!_drawIndexed(indexCount, instanceCount)) {
       throw Exception("Failed to append drawIndexed");
+    }
+  }
+
+  /// Throws a [RangeError] when [view] does not lie within its buffer.
+  static void _checkBufferView(BufferView view) {
+    RangeError.checkNotNegative(view.offsetInBytes, 'offsetInBytes');
+    RangeError.checkNotNegative(view.lengthInBytes, 'lengthInBytes');
+    final int size = view.buffer.sizeInBytes;
+    // Compared without adding, so a huge offset cannot wrap past the check.
+    if (view.lengthInBytes > size - view.offsetInBytes) {
+      throw RangeError(
+        'BufferView (offsetInBytes: ${view.offsetInBytes}, lengthInBytes: '
+        '${view.lengthInBytes}) ends past the end of its $size byte buffer',
+      );
     }
   }
 

@@ -74,16 +74,29 @@ source_set("InternalFlutterSwift") {
   ]
   sources = [
     "framework/Source/AccessibilityFeatures.swift",
+    "framework/Source/ClippingMaskView.swift",
     "framework/Source/ConnectionCollection.swift",
     "framework/Source/DisplayLinkManager.swift",
     "framework/Source/KeyboardInsetManager.swift",
     "framework/Source/LaunchEngine.swift",
+    "framework/Source/PlatformViewInfo.swift",
+    "framework/Source/PlatformViewMutator.swift",
+    "framework/Source/PlatformViewsController.swift",
     "framework/Source/SplashScreenManager.swift",
     "framework/Source/TranslateViewController.swift",
     "framework/Source/UIPressProxy.swift",
+    "framework/Source/UIView+FirstResponder.swift",
     "framework/Source/VSyncClient.swift",
   ]
-  public = _flutter_framework_headers + framework_common_headers
+  public = _flutter_framework_headers + framework_common_headers + [
+             # Imported by the bridging header. These are defined in
+             # :flutter_framework_source.
+             "framework/Source/FlutterPlatformViewFrame.h",
+             "framework/Source/FlutterPlatformViewLayer.h",
+             "framework/Source/FlutterPlatformViews_Internal.h",
+             "framework/Source/FlutterView.h",
+             "framework/Source/FlutterViewResponder.h",
+           ]
 }
 
 source_set("flutter_framework_source") {
@@ -119,6 +132,7 @@ source_set("flutter_framework_source") {
     "framework/Source/FlutterEngineGroup.mm",
     "framework/Source/FlutterEngine_Internal.h",
     "framework/Source/FlutterHeadlessDartRunner.mm",
+    "framework/Source/FlutterIOSPointerEvent.h",
     "framework/Source/FlutterKeyPrimaryResponder.h",
     "framework/Source/FlutterKeySecondaryResponder.h",
     "framework/Source/FlutterKeyboardManager.h",
@@ -132,8 +146,6 @@ source_set("flutter_framework_source") {
     "framework/Source/FlutterPlatformViewLayer.h",
     "framework/Source/FlutterPlatformViewLayer.m",
     "framework/Source/FlutterPlatformViews.mm",
-    "framework/Source/FlutterPlatformViewsController.h",
-    "framework/Source/FlutterPlatformViewsController.mm",
     "framework/Source/FlutterPlatformViews_Internal.h",
     "framework/Source/FlutterPluginAppLifeCycleDelegate.mm",
     "framework/Source/FlutterRestorationPlugin.h",
@@ -201,6 +213,8 @@ source_set("flutter_framework_source") {
     "platform_view_ios.mm",
     "platform_view_layer_conversion.h",
     "platform_view_layer_conversion.mm",
+    "pointer_event_conversion.h",
+    "pointer_event_conversion.mm",
     "rendering_api_selection.h",
     "rendering_api_selection.mm",
   ]
@@ -248,6 +262,8 @@ if (enable_ios_unittests) {
   source_set("flutter_engine_bindings_test_helpers") {
     testonly = true
     visibility = [ ":*" ]
+    cflags_objc = flutter_cflags_objc
+    cflags_objcc = flutter_cflags_objcc
     configs += [ "//flutter/shell/platform/darwin/common:test_config" ]
     sources = [
       "framework/Source/FlutterFMLTaskRunnerTestHelper.h",
@@ -256,6 +272,7 @@ if (enable_ios_unittests) {
     deps = [
       ":flutter_engine_bindings",
       "//flutter/fml",
+      "//flutter/shell/platform/darwin/common:flutter_engine_bindings",
     ]
   }
 
@@ -269,14 +286,23 @@ if (enable_ios_unittests) {
       "//flutter/shell/platform/darwin/ios/framework",
     ]
     bridge_header = "FlutterTests-Bridging-Header.h"
+    public = [
+      # Imported by the bridging header. This is defined in :ios_test_flutter.
+      "framework/Source/FlutterTouchInterceptingView+Test.h",
+    ]
     sources = [
       "framework/Source/AccessibilityFeaturesTests.swift",
+      "framework/Source/ClippingMaskViewTests.swift",
       "framework/Source/ConnectionCollectionTests.swift",
       "framework/Source/DisplayLinkManagerTests.swift",
       "framework/Source/FakeUIPressProxy.swift",
       "framework/Source/LaunchEngineTests.swift",
+      "framework/Source/PlatformViewMutatorTests.swift",
+      "framework/Source/PlatformViewsControllerTests.swift",
       "framework/Source/SplashScreenManagerTests.swift",
       "framework/Source/TaskRunnerTests.swift",
+      "framework/Source/TouchInterceptingViewTests.swift",
+      "framework/Source/UIView+FirstResponderTests.swift",
       "framework/Source/VSyncClientTests.swift",
     ]
     frameworks = [ "Testing.framework" ]
@@ -323,7 +349,6 @@ if (enable_ios_unittests) {
       "framework/Source/FlutterKeyboardManagerTest.mm",
       "framework/Source/FlutterMetalLayerTest.mm",
       "framework/Source/FlutterPlatformPluginTest.mm",
-      "framework/Source/FlutterPlatformViewsControllerObjCTest.m",
       "framework/Source/FlutterPlatformViewsTest.mm",
       "framework/Source/FlutterPlatformViewsTestHelper.h",
       "framework/Source/FlutterPlatformViewsTestHelper.mm",
@@ -340,6 +365,7 @@ if (enable_ios_unittests) {
       "framework/Source/FlutterUndoManagerPluginTest.mm",
       "framework/Source/FlutterViewControllerTest.mm",
       "framework/Source/FlutterViewTest.mm",
+      "framework/Source/SemanticsNodeTestBuilder.h",
       "framework/Source/SemanticsObjectTest.mm",
       "framework/Source/SemanticsObjectTestMocks.h",
       "framework/Source/UIViewController_FlutterScreenAndSceneIfLoadedTest.mm",
@@ -349,6 +375,7 @@ if (enable_ios_unittests) {
       "platform_message_handler_ios_test.mm",
       "platform_view_ios_test.mm",
       "platform_view_layer_conversion_test.mm",
+      "pointer_event_conversion_test.mm",
     ]
     deps = [
       ":InternalFlutterSwift",
@@ -410,7 +437,15 @@ shared_library("create_flutter_framework_dylib") {
 
   output_name = "Flutter"
 
-  ldflags = [ "-Wl,-install_name,@rpath/Flutter.framework/Flutter" ]
+  inputs = [ "//flutter/shell/platform/darwin/common/unexported_symbols.sym" ]
+
+  ldflags = [
+    "-Wl,-install_name,@rpath/Flutter.framework/Flutter",
+    "-Xlinker",
+    "-unexported_symbols_list",
+    "-Xlinker",
+    rebase_path(inputs[0], root_build_dir),
+  ]
 
   public = _flutter_framework_headers
 
@@ -520,7 +555,7 @@ copy("copy_license") {
 shared_library("copy_and_verify_framework_module") {
   framework_search_path = rebase_path("$root_out_dir")
   visibility = [ ":*" ]
-  cflags_objc = [ "-F$framework_search_path" ]
+  cflags_objc = flutter_cflags_objc + [ "-F$framework_search_path" ]
   ldflags = [
     "-F$framework_search_path",
     "-Xlinker",
