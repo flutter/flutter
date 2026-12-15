@@ -1065,7 +1065,7 @@ void main() {
   });
 
   testWidgets(
-    'Material3 - Checkbox visual density cannot be overriden by ThemeData.visualDensity',
+    'Material3 - Checkbox visual density cannot be overridden by ThemeData.visualDensity',
     (WidgetTester tester) async {
       const key = Key('test');
       Widget buldCheckbox() {
