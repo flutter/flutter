@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
@@ -23,6 +24,7 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/bundle.dart';
 import 'package:flutter_tools/src/compile.dart';
+import 'package:flutter_tools/src/desktop_device.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
@@ -43,7 +45,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../src/common.dart';
-import '../src/fake_process_manager.dart';
+import '../src/fake_process_manager.dart' hide FakeProcess;
 import '../src/fake_vm_services.dart';
 import '../src/fakes.dart';
 import '../src/package_config.dart';
@@ -1289,6 +1291,41 @@ flutter:
       expect(await result, 0);
     },
   );
+
+  test('FlutterDevice routes app stderr without changing tool error status', () async {
+    final stdout = StreamController<List<int>>();
+    final stderr = StreamController<List<int>>();
+    final reader = DesktopLogReader();
+    device.logReader = reader;
+    final echoingDevice = FlutterDevice(
+      device,
+      buildInfo: BuildInfo.debug,
+      context: TestFlutterDeviceContext(toolContext: toolContext),
+      developmentShaderCompiler: const FakeShaderCompiler(),
+      generator: FakeResidentCompiler(),
+      targetPlatform: .linux_x64,
+    );
+    final options = DebuggingOptions.enabled(BuildInfo.debug);
+    addTearDown(echoingDevice.stopEchoingDeviceLog);
+    reader.listenToProcessOutput(FakeProcess(stdout: stdout.stream, stderr: stderr.stream));
+
+    await echoingDevice.startEchoingDeviceLog(options);
+    stdout.add(utf8.encode('stdout line\n'));
+    stderr.add(utf8.encode('stderr line\n'));
+    await pumpEventQueue();
+
+    expect(logger.statusText, 'stdout line\n');
+    expect(logger.errorText, 'stderr line\n');
+    expect(logger.hadErrorOutput, isFalse);
+
+    logger.hadErrorOutput = true;
+    stderr.add(utf8.encode('another stderr line\n'));
+    await stdout.close();
+    await stderr.close();
+    await pumpEventQueue();
+    expect(logger.errorText, 'stderr line\nanother stderr line\n');
+    expect(logger.hadErrorOutput, isTrue);
+  });
 
   test('FlutterDevice can exit from a release mode isolate with no VmService', () async {
     final flutterDevice = TestFlutterDevice(device);

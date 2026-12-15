@@ -37,6 +37,7 @@ import 'build_system/tools/shader_compiler.dart';
 import 'bundle.dart';
 import 'cache.dart';
 import 'compile.dart';
+import 'desktop_device.dart';
 import 'devfs.dart';
 import 'device.dart';
 import 'experimental/extension_device_manager.dart';
@@ -218,7 +219,7 @@ class FlutterDevice {
   FlutterVmService? vmService;
   DevFS? devFS;
   ApplicationPackage? package;
-  StreamSubscription<String>? _loggingSubscription;
+  StreamSubscription<DesktopLogEntry>? _loggingSubscription;
 
   /// Whether this device is waiting for a VM Service URI.
   bool get isWaitingForVmService => vmService == null && vmServiceUri != null;
@@ -413,23 +414,36 @@ class FlutterDevice {
     if (_loggingSubscription != null) {
       return;
     }
-    final Stream<String> logStream;
+    final DeviceLogReader logReader;
     if (device is IOSDevice) {
-      logStream = (device! as IOSDevice)
-          .getLogReader(app: package as IOSApp?, usingCISystem: debuggingOptions.usingCISystem)
-          .logLines;
+      logReader = (device! as IOSDevice).getLogReader(
+        app: package as IOSApp?,
+        usingCISystem: debuggingOptions.usingCISystem,
+      );
     } else if (device is AndroidDevice) {
-      logStream = (await (device! as AndroidDevice).getLogReader(
+      logReader = await (device! as AndroidDevice).getLogReader(
         app: package,
         adbLogFiltering: debuggingOptions.adbLogFiltering,
-      )).logLines;
+      );
     } else {
-      logStream = (await device!.getLogReader(app: package)).logLines;
+      logReader = await device!.getLogReader(app: package);
     }
-    _loggingSubscription = logStream.listen(
-      (String line) {
-        if (!line.contains(kVMServiceMessageRegExp)) {
-          logger.printStatus(line, wrap: false);
+
+    final Stream<DesktopLogEntry> logEntries = logReader is DesktopLogReader
+        ? logReader.logEntries
+        : logReader.logLines.map((String line) => (line: line, isStderr: false));
+    _loggingSubscription = logEntries.listen(
+      (DesktopLogEntry entry) {
+        if (entry.isStderr) {
+          // App stderr must not count as a tool error for --fatal-warnings.
+          final bool hadErrorOutput = logger.hadErrorOutput;
+          try {
+            logger.printError(entry.line, wrap: false);
+          } finally {
+            logger.hadErrorOutput = hadErrorOutput;
+          }
+        } else if (!entry.line.contains(kVMServiceMessageRegExp)) {
+          logger.printStatus(entry.line, wrap: false);
         }
       },
       onError: (Object error, StackTrace stackTrace) {
