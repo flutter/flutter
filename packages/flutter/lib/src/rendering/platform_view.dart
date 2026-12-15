@@ -790,23 +790,30 @@ class PlatformViewRenderBox extends RenderBox with _PlatformViewGestureMixin {
     context.addLayer(PlatformViewLayer(rect: offset & size, viewId: _controller.viewId));
   }
 
-  bool get _tracksHitTestRegions =>
-      (kIsWeb || kDebugMode) && _hitTestBehavior != PlatformViewHitTestBehavior.transparent;
+  // Gate on (kIsWeb || kDebugMode) rather than hitTestRegionsSupportedOnPlatform
+  // so enabling debugEnableHitTestRegionsOnAllPlatforms after attach still sees
+  // already-attached views in debug builds, while non-web release/profile builds
+  // tree-shake tracking completely.
+  static bool _shouldTrackHitTestRegions(PlatformViewHitTestBehavior? behavior) =>
+      (kIsWeb || kDebugMode) && behavior != PlatformViewHitTestBehavior.transparent;
+
+  bool get _tracksHitTestRegions => _shouldTrackHitTestRegions(_hitTestBehavior);
 
   @override
   set hitTestBehavior(PlatformViewHitTestBehavior value) {
-    final bool wasTracked = _tracksHitTestRegions;
-    final bool shouldTrack =
-        (kIsWeb || kDebugMode) && value != PlatformViewHitTestBehavior.transparent;
     // Constructors and detached callers may assign hitTestBehavior before
     // attach(), when owner is null and _hitTestBehavior may still be null.
     // Update owner registration before super.hitTestBehavior triggers
     // markNeedsPaint() / requestVisualUpdate().
-    if (attached && wasTracked != shouldTrack) {
-      if (shouldTrack) {
-        registerAttachedPlatformView(owner!, this);
-      } else {
-        unregisterAttachedPlatformView(owner!, this);
+    if (attached) {
+      final bool wasTracked = _tracksHitTestRegions;
+      final bool shouldTrack = _shouldTrackHitTestRegions(value);
+      if (wasTracked != shouldTrack) {
+        if (shouldTrack) {
+          registerAttachedPlatformView(owner!, this);
+        } else {
+          unregisterAttachedPlatformView(owner!, this);
+        }
       }
     }
     super.hitTestBehavior = value;

@@ -6,7 +6,7 @@
 /// that accepts pointer events paints on top of platform views.
 ///
 /// This library is not exported from `package:flutter/rendering.dart`. The
-/// pass only runs while the internal `isAutomaticPointerInterceptorsEnabled`
+/// pass only runs while the internal [isAutomaticPointerInterceptorsEnabled]
 /// feature flag (in `package:flutter/src/foundation/_features.dart`) is on,
 /// and only on the web (or in tests that enable
 /// [debugEnableHitTestRegionsOnAllPlatforms]).
@@ -52,24 +52,38 @@ bool get hitTestRegionsSupportedOnPlatform {
   return supported;
 }
 
+const Object _finalizerToken = Object();
+
 // The interceptable (non-transparent) platform views attached to each
 // pipeline owner, not counting those attached to its child pipeline owners.
 final Expando<Set<PlatformViewRenderBox>> _attachedPlatformViews =
     Expando<Set<PlatformViewRenderBox>>('attached platform views');
 
-// Fast-path count of live registrations across all owners so
+// Fast-path count of pipeline owners with non-empty registrations so
 // [hasAttachedPlatformViews] avoids an Expando (JS WeakMap) lookup when no
-// interceptable platform view is attached.
-int _attachedPlatformViewCount = 0;
+// interceptable platform view is attached. Paired with a [Finalizer] so an
+// owner collected without detaching its platform views does not leak the count.
+int _attachedPlatformViewOwnerCount = 0;
+final Finalizer<Object> _attachedPlatformViewsFinalizer = Finalizer<Object>((_) {
+  if (_attachedPlatformViewOwnerCount > 0) {
+    _attachedPlatformViewOwnerCount -= 1;
+  }
+});
 
 // The payload computed by the most recent pass over each root render object
 // (the RenderView in production), or null if it was cleared.
 final Expando<Float64List> _lastHitTestRegions = Expando<Float64List>('hit-test regions');
 
 // Fast-path count of cached non-null payloads so [_flushHitTestRegionsForRoot]
-// avoids writing null into the Expando (JS WeakMap.set) on every frame while
-// the pass is disabled or idle.
+// and [clearHitTestRegionsForRoot] avoid touching the Expando (JS WeakMap) on
+// every frame while the pass is disabled or idle. Paired with a [Finalizer] so
+// a root collected without detaching does not leak the count.
 int _cachedHitTestRegionCount = 0;
+final Finalizer<Object> _lastHitTestRegionsFinalizer = Finalizer<Object>((_) {
+  if (_cachedHitTestRegionCount > 0) {
+    _cachedHitTestRegionCount -= 1;
+  }
+});
 
 /// Records that [platformView], which is not
 /// [PlatformViewHitTestBehavior.transparent], is attached to [owner].
@@ -78,13 +92,15 @@ int _cachedHitTestRegionCount = 0;
 /// being transparent while attached. It must not already be registered.
 @internal
 void registerAttachedPlatformView(PipelineOwner owner, PlatformViewRenderBox platformView) {
-  final Set<PlatformViewRenderBox> platformViews = _attachedPlatformViews[owner] ??=
-      HashSet<PlatformViewRenderBox>.identity();
+  Set<PlatformViewRenderBox>? platformViews = _attachedPlatformViews[owner];
+  if (platformViews == null) {
+    platformViews = HashSet<PlatformViewRenderBox>.identity();
+    _attachedPlatformViews[owner] = platformViews;
+    _attachedPlatformViewOwnerCount += 1;
+    _attachedPlatformViewsFinalizer.attach(owner, _finalizerToken, detach: owner);
+  }
   final bool added = platformViews.add(platformView);
   assert(added, '$platformView is already registered with $owner.');
-  if (added) {
-    _attachedPlatformViewCount += 1;
-  }
 }
 
 /// Records that [platformView] is no longer an interceptable platform view
@@ -98,11 +114,10 @@ void unregisterAttachedPlatformView(PipelineOwner owner, PlatformViewRenderBox p
   final Set<PlatformViewRenderBox>? platformViews = _attachedPlatformViews[owner];
   final bool removed = platformViews?.remove(platformView) ?? false;
   assert(removed, '$platformView is not registered with $owner.');
-  if (removed) {
-    _attachedPlatformViewCount -= 1;
-  }
   if (platformViews != null && platformViews.isEmpty) {
     _attachedPlatformViews[owner] = null;
+    _attachedPlatformViewsFinalizer.detach(owner);
+    _attachedPlatformViewOwnerCount -= 1;
   }
 }
 
@@ -110,7 +125,7 @@ void unregisterAttachedPlatformView(PipelineOwner owner, PlatformViewRenderBox p
 /// [owner] (not counting those attached to its child pipeline owners).
 @internal
 bool hasAttachedPlatformViews(PipelineOwner? owner) {
-  if (owner == null || _attachedPlatformViewCount == 0) {
+  if (owner == null || _attachedPlatformViewOwnerCount == 0) {
     return false;
   }
   return _attachedPlatformViews[owner]?.isNotEmpty ?? false;
@@ -124,7 +139,7 @@ bool hasAttachedPlatformViews(PipelineOwner? owner) {
 /// otherwise needing a new frame (for example, toggling
 /// [RenderIgnorePointer.ignoring] or [RenderAbsorbPointer.absorbing]).
 ///
-/// Does nothing if the internal `isAutomaticPointerInterceptorsEnabled` feature
+/// Does nothing if the internal [isAutomaticPointerInterceptorsEnabled] feature
 /// flag is off, if the hit-test region pass is not supported on the current
 /// platform, or if no interceptable platform view is attached to [owner].
 @internal
@@ -145,6 +160,19 @@ Iterable<PlatformViewRenderBox> attachedPlatformViewsFor(PipelineOwner owner) {
     return const <PlatformViewRenderBox>[];
   }
   return UnmodifiableSetView<PlatformViewRenderBox>(platformViews);
+}
+
+/// Clears any cached hit-test regions for [root].
+///
+/// Called by [RenderView.detach] so unmounted or reused views do not retain
+/// stale payloads or prevent the idle fast path from short-circuiting.
+@internal
+void clearHitTestRegionsForRoot(RenderObject root) {
+  if (_cachedHitTestRegionCount > 0 && _lastHitTestRegions[root] != null) {
+    _lastHitTestRegions[root] = null;
+    _lastHitTestRegionsFinalizer.detach(root);
+    _cachedHitTestRegionCount -= 1;
+  }
 }
 
 // Recomputes (or clears) the cached payload for [root], which belongs to
@@ -169,11 +197,11 @@ void _flushHitTestRegionsForRoot(PipelineOwner owner, RenderObject? root) {
   if (regions != null) {
     if (_lastHitTestRegions[root] == null) {
       _cachedHitTestRegionCount += 1;
+      _lastHitTestRegionsFinalizer.attach(root, _finalizerToken, detach: root);
     }
     _lastHitTestRegions[root] = regions;
-  } else if (_cachedHitTestRegionCount > 0 && _lastHitTestRegions[root] != null) {
-    _lastHitTestRegions[root] = null;
-    _cachedHitTestRegionCount -= 1;
+  } else {
+    clearHitTestRegionsForRoot(root);
   }
 }
 
@@ -187,7 +215,7 @@ void _flushHitTestRegionsForRoot(PipelineOwner owner, RenderObject? root) {
 /// now; a follow-up change attaches the computed regions to it.
 ///
 /// Clears the cached payload instead if the internal
-/// `isAutomaticPointerInterceptorsEnabled` feature flag is off, if no
+/// [isAutomaticPointerInterceptorsEnabled] feature flag is off, if no
 /// interceptable platform view is attached to [owner], or if
 /// [computeHitTestRegions] returns null. Does nothing if [owner] is null, and
 /// does not recurse into child pipeline owners (each view flushes its own).
@@ -284,6 +312,20 @@ bool _hasInvertiblePaintTransform(Matrix4 transform) {
       s[4] * (s[1] * s[15] - s[13] * s[3]) +
       s[12] * (s[1] * s[7] - s[5] * s[3]);
   return det2d != 0.0 && det2d.isFinite;
+}
+
+// Intersects [currentClip] with [localClip] transformed by [transform].
+//
+// Empty local rects short-circuit to [Rect.zero] before transforming: rotating
+// a degenerate zero-width or zero-height rect (such as Size(0, 100)) yields a
+// diagonal segment whose axis-aligned bounding box inflates into a non-empty
+// rect.
+Rect _intersectLocalClip(Rect? currentClip, Matrix4 transform, Rect localClip) {
+  if (localClip.isEmpty) {
+    return Rect.zero;
+  }
+  final Rect globalClip = MatrixUtils.transformRect(transform, localClip);
+  return currentClip == null ? globalClip : currentClip.intersect(globalClip);
 }
 
 // Flattens [groups] into [viewId, rectCount, left0, top0, right0, bottom0, ...].
@@ -396,10 +438,10 @@ Float64List _encodeHitTestRegionGroups(List<_PlatformViewHitTestGroup> groups) {
 Float64List? computeHitTestRegions(RenderObject root) {
   final groups = <_PlatformViewHitTestGroup>[];
 
-  // Records [node]'s bounds as a hit-test region if they cover a platform
-  // view that has already been painted.
-  void addClaimedRect(RenderBox node, Matrix4 transform, Rect? paintClip, Rect? hitClip) {
-    Rect claimedRect = MatrixUtils.transformRect(transform, Offset.zero & node.size);
+  // Records [globalBounds] as a hit-test region if, after clipping, it covers
+  // a platform view that has already been painted.
+  void addClaimedRect(Rect globalBounds, Rect? paintClip, Rect? hitClip) {
+    var claimedRect = globalBounds;
     if (paintClip != null) {
       claimedRect = claimedRect.intersect(paintClip);
     }
@@ -411,19 +453,15 @@ Float64List? computeHitTestRegions(RenderObject root) {
     }
     // Only content that covers a platform view needs a region; everywhere
     // else Flutter already receives the pointer events.
-    var overlapsAnyPlatformView = false;
     for (final group in groups) {
       final Rect platformViewRect = group.platformViewRect;
       if (platformViewRect.isFinite &&
           !platformViewRect.isEmpty &&
           claimedRect.overlaps(platformViewRect)) {
-        overlapsAnyPlatformView = true;
-        break;
+        // Attribute the region to the topmost platform view painted so far.
+        groups.last.rects.add(claimedRect);
+        return;
       }
-    }
-    if (overlapsAnyPlatformView) {
-      // Attribute the region to the topmost platform view painted so far.
-      groups.last.rects.add(claimedRect);
     }
   }
 
@@ -450,13 +488,6 @@ Float64List? computeHitTestRegions(RenderObject root) {
     if (!_hasInvertiblePaintTransform(transform)) {
       return;
     }
-
-    // Pointer events reach [node]'s children only if they reach [node] and
-    // [node] passes them on. A render object that stops them from reaching its
-    // children (an ignoring RenderIgnorePointer or an absorbing
-    // RenderAbsorbPointer) may still claim its own bounds, but nothing in its
-    // subtree does.
-    final bool childrenCanClaim = canClaim && _hitTestsChildrenFor(node);
 
     // A non-transparent platform view starts a new group. Everything visited
     // after this point paints on top of it. Platform views that do not hit-test
@@ -493,6 +524,7 @@ Float64List? computeHitTestRegions(RenderObject root) {
     // render objects that pointer events cannot reach never claim a region.
     // An absorbing AbsorbPointer claims its bounds after its subtree has been
     // visited (see below), so it is skipped here.
+    Rect? globalBounds;
     if (groups.isNotEmpty &&
         canClaim &&
         node is RenderBox &&
@@ -500,36 +532,50 @@ Float64List? computeHitTestRegions(RenderObject root) {
         !node.size.isEmpty &&
         // ignore: invalid_use_of_protected_member
         node.hitTestSelf(node.size.center(Offset.zero))) {
-      addClaimedRect(node, transform, paintClip, hitClip);
+      globalBounds = MatrixUtils.transformRect(transform, Offset.zero & node.size);
+      addClaimedRect(globalBounds, paintClip, hitClip);
     }
 
-    // Standard RenderBox.hitTest checks size.contains(position) before
-    // descending into children, so Flutter descendants cannot receive pointer
-    // events outside this box's bounds unless this box overrides hitTest to
-    // skip that check.
+    // Pointer events reach [node]'s children only if they reach [node] and
+    // [node] passes them on. A render object that stops them from reaching its
+    // children (an ignoring RenderIgnorePointer or an absorbing
+    // RenderAbsorbPointer) may still claim its own bounds, but nothing in its
+    // subtree does.
+    final bool childrenCanClaim = canClaim && _hitTestsChildrenFor(node);
     var childHitClip = hitClip;
-    if (node is RenderBox && !_hitTestsChildrenOutsideBoundsFor(node)) {
-      final Rect nodeBounds = node.size.isEmpty
-          ? Rect.zero
-          : MatrixUtils.transformRect(transform, Offset.zero & node.size);
-      childHitClip = childHitClip == null ? nodeBounds : childHitClip.intersect(nodeBounds);
-    }
-
+    bool computedChildHitClip = !childrenCanClaim;
     node.visitChildren((RenderObject child) {
-      // A box that has never been laid out (for example, an overlay entry
-      // that has been offstage since it was inserted) is not painted, and
-      // computing its clip or its children's transforms may read its size.
-      if (child is RenderBox && !child.hasSize) {
+      // Offstage subtrees and boxes that have never been laid out (for
+      // example, an overlay entry that has been offstage since it was
+      // inserted) are neither painted nor hit tested, and computing clips or
+      // transforms may read size.
+      if ((child is RenderOffstage && child.offstage) || (child is RenderBox && !child.hasSize)) {
         return;
       }
-      var childPaintClip = paintClip;
-      final Rect? localClip = node.describeApproximatePaintClip(child);
-      if (localClip != null) {
-        final Rect globalClip = localClip.isEmpty
-            ? Rect.zero
-            : MatrixUtils.transformRect(transform, localClip);
-        childPaintClip = childPaintClip == null ? globalClip : childPaintClip.intersect(globalClip);
+      if (!computedChildHitClip) {
+        computedChildHitClip = true;
+        // Standard RenderBox.hitTest checks size.contains(position) before
+        // descending into children, so Flutter descendants cannot receive
+        // pointer events outside this box's bounds unless this box overrides
+        // hitTest to skip that check.
+        if (node is RenderBox && !_hitTestsChildrenOutsideBoundsFor(node)) {
+          if (node.size.isEmpty) {
+            // Avoid transforming an empty size: rotating a degenerate rect such
+            // as Size(0, 100) inflates into a non-empty axis-aligned bounding box.
+            childHitClip = Rect.zero;
+          } else if (globalBounds != null) {
+            childHitClip = childHitClip == null
+                ? globalBounds
+                : childHitClip!.intersect(globalBounds);
+          } else {
+            childHitClip = _intersectLocalClip(childHitClip, transform, Offset.zero & node.size);
+          }
+        }
       }
+      final Rect? localClip = node.describeApproximatePaintClip(child);
+      final Rect? childPaintClip = localClip == null
+          ? paintClip
+          : _intersectLocalClip(paintClip, transform, localClip);
       final Matrix4 childTransform = transform.clone();
       node.applyPaintTransform(child, childTransform);
       visit(child, childTransform, childPaintClip, childHitClip, canClaim: childrenCanClaim);
@@ -546,7 +592,11 @@ Float64List? computeHitTestRegions(RenderObject root) {
         node is RenderAbsorbPointer &&
         node.absorbing &&
         !node.size.isEmpty) {
-      addClaimedRect(node, transform, paintClip, hitClip);
+      addClaimedRect(
+        MatrixUtils.transformRect(transform, Offset.zero & node.size),
+        paintClip,
+        hitClip,
+      );
     }
   }
 

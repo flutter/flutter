@@ -389,6 +389,18 @@ class RenderView extends RenderObject with RenderObjectWithChildMixin<RenderBox>
     }
   }
 
+  @override
+  void detach() {
+    // Gate on (kIsWeb || kDebugMode) rather than hitTestRegionsSupportedOnPlatform
+    // so debug/test teardowns that reset debugEnableHitTestRegionsOnAllPlatforms
+    // before detaching still clear cached regions, while non-web release/profile
+    // builds tree-shake this call completely.
+    if (kIsWeb || kDebugMode) {
+      clearHitTestRegionsForRoot(this);
+    }
+    super.detach();
+  }
+
   /// Sends the provided [ui.SemanticsUpdate] to the [ui.FlutterView] associated with
   /// this [RenderView].
   ///

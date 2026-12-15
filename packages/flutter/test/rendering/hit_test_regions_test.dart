@@ -62,6 +62,12 @@ RenderBox _hitTarget({HitTestBehavior behavior = HitTestBehavior.opaque}) {
   return RenderPointerListener(behavior: behavior);
 }
 
+Iterable<HitTestTarget> _hitTargetsAt(RenderBox box, Offset position) {
+  final result = BoxHitTestResult();
+  box.hitTest(result, position: position);
+  return result.path.map((HitTestEntry entry) => entry.target);
+}
+
 /// The payload expected for [groups], given in paint order as
 /// `(platformViewId, claimedRects)`: for each group, the ID, the number of
 /// rects, and then each rect's left, top, right and bottom multiplied by
@@ -1305,10 +1311,24 @@ void main() {
       expect(standaloneRenders, 1);
 
       // Detach the RenderView (and its platform view) from standaloneOwner.
+      // Detaching clears the view's cached hit-test regions even if
+      // debugEnableHitTestRegionsOnAllPlatforms is already false.
+      debugEnableHitTestRegionsOnAllPlatforms = false;
       standaloneView.child = null;
       standaloneOwner.rootNode = null;
+      debugEnableHitTestRegionsOnAllPlatforms = true;
       expect(attachedPlatformViewsFor(standaloneOwner), isEmpty);
       expect(standaloneView.owner, isNull);
+
+      // Reattaching the detached RenderView to another owner without
+      // compositing must not expose stale regions from before detach.
+      final reattachedOwner = PipelineOwner();
+      reattachedOwner.rootNode = standaloneView;
+      expect(debugLastHitTestRegionsFor(reattachedOwner), isNull);
+      reattachedOwner.rootNode = null;
+      reattachedOwner.dispose();
+      // Clearing an already-cleared root is a safe no-op.
+      clearHitTestRegionsForRoot(standaloneView);
 
       // Flushing a view without an owner does nothing.
       final ui.Scene detachedScene = standaloneView.debugLayer!.buildScene(
@@ -1816,18 +1836,8 @@ void main() {
         ]),
       );
 
-      final directHit = BoxHitTestResult();
-      root.hitTest(directHit, position: const Offset(130, 30));
-      expect(
-        directHit.path.map((HitTestEntry entry) => entry.target),
-        contains(directTransformTarget),
-      );
-      final wrappedHit = BoxHitTestResult();
-      root.hitTest(wrappedHit, position: const Offset(130, 250));
-      expect(
-        wrappedHit.path.map((HitTestEntry entry) => entry.target),
-        isNot(contains(wrappedTransformTarget)),
-      );
+      expect(_hitTargetsAt(root, const Offset(130, 30)), contains(directTransformTarget));
+      expect(_hitTargetsAt(root, const Offset(130, 250)), isNot(contains(wrappedTransformTarget)));
     });
 
     test('zero-sized RenderBox ancestors block Flutter claims even under rotation, '
@@ -1935,12 +1945,7 @@ void main() {
       // swallows the hit; over the overflowing PV portion outside the stack,
       // the outer sibling wins, and an uncovered overflow point is not hit.
       expect(root.hitTest(BoxHitTestResult(), position: const Offset(50, 50)), isTrue);
-      final outerHit = BoxHitTestResult();
-      root.hitTest(outerHit, position: const Offset(150, 40));
-      expect(
-        outerHit.path.map((HitTestEntry entry) => entry.target),
-        contains(outerTargetOverStackPv),
-      );
+      expect(_hitTargetsAt(root, const Offset(150, 40)), contains(outerTargetOverStackPv));
       expect(root.hitTest(BoxHitTestResult(), position: const Offset(150, 80)), isFalse);
     });
 
@@ -2011,18 +2016,8 @@ void main() {
         ]),
       );
 
-      final insideClipNoneHit = BoxHitTestResult();
-      root.hitTest(insideClipNoneHit, position: const Offset(80, 80));
-      expect(
-        insideClipNoneHit.path.map((HitTestEntry entry) => entry.target),
-        contains(clipNoneTarget),
-      );
-      final outsideClipNoneHit = BoxHitTestResult();
-      root.hitTest(outsideClipNoneHit, position: const Offset(120, 80));
-      expect(
-        outsideClipNoneHit.path.map((HitTestEntry entry) => entry.target),
-        isNot(contains(clipNoneTarget)),
-      );
+      expect(_hitTargetsAt(root, const Offset(80, 80)), contains(clipNoneTarget));
+      expect(_hitTargetsAt(root, const Offset(120, 80)), isNot(contains(clipNoneTarget)));
     });
 
     test(
@@ -2124,18 +2119,8 @@ void main() {
           ]),
         );
 
-        final insideMirroredHit = BoxHitTestResult();
-        mirroredRoot.hitTest(insideMirroredHit, position: const Offset(120, 50));
-        expect(
-          insideMirroredHit.path.map((HitTestEntry entry) => entry.target),
-          contains(mirroredTarget),
-        );
-        final overflowMirroredHit = BoxHitTestResult();
-        mirroredRoot.hitTest(overflowMirroredHit, position: const Offset(70, 50));
-        expect(
-          overflowMirroredHit.path.map((HitTestEntry entry) => entry.target),
-          isNot(contains(mirroredTarget)),
-        );
+        expect(_hitTargetsAt(mirroredRoot, const Offset(120, 50)), contains(mirroredTarget));
+        expect(_hitTargetsAt(mirroredRoot, const Offset(70, 50)), isNot(contains(mirroredTarget)));
 
         // Non-finite translations skip their subtrees cleanly without producing
         // groups or non-finite claims.

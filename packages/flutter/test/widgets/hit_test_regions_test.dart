@@ -408,78 +408,73 @@ void main() {
     (WidgetTester tester) async {
       enablePass(tester);
       enableTimelineCollection();
-      final SemanticsHandle semantics = tester.ensureSemantics();
-      try {
-        final link = LayerLink();
-        const followerOffset = Offset(10, 15);
-        const followerSize = Size(80, 40);
-        final targetOffset = ValueNotifier<Offset>(const Offset(40, 50));
-        addTearDown(targetOffset.dispose);
+      final link = LayerLink();
+      const followerOffset = Offset(10, 15);
+      const followerSize = Size(80, 40);
+      final targetOffset = ValueNotifier<Offset>(const Offset(40, 50));
+      addTearDown(targetOffset.dispose);
 
-        await tester.pumpWidget(
-          _followerOverPlatformView(
-            link: link,
-            targetOffset: targetOffset,
-            followerOffset: followerOffset,
-            followerSize: followerSize,
-            child: Semantics(
-              label: 'Action',
-              button: true,
-              container: true,
-              child: const Listener(behavior: HitTestBehavior.opaque),
-            ),
+      await tester.pumpWidget(
+        _followerOverPlatformView(
+          link: link,
+          targetOffset: targetOffset,
+          followerOffset: followerOffset,
+          followerSize: followerSize,
+          child: Semantics(
+            label: 'Action',
+            button: true,
+            container: true,
+            child: const Listener(behavior: HitTestBehavior.opaque),
           ),
-        );
+        ),
+      );
 
-        final events = <String>[];
-        Map<int, Set<Rect>>? regionsDuringSemantics;
-        Map<int, Set<Rect>>? regionsInPostFrame;
-        final SemanticsOwner semanticsOwner =
-            RendererBinding.instance.renderViews.single.owner!.semanticsOwner!;
-        void onSemantics() {
-          events.add('semantics');
-          regionsDuringSemantics = _lastRegions();
-        }
+      final events = <String>[];
+      Map<int, Set<Rect>>? regionsDuringSemantics;
+      Map<int, Set<Rect>>? regionsInPostFrame;
+      final SemanticsOwner semanticsOwner =
+          RendererBinding.instance.renderViews.single.owner!.semanticsOwner!;
+      void onSemantics() {
+        events.add('semantics');
+        regionsDuringSemantics = _lastRegions();
+      }
 
-        semanticsOwner.addListener(onSemantics);
-        try {
-          targetOffset.value = const Offset(150, 170);
-          RendererBinding.instance.addPostFrameCallback((_) {
-            events.add('postFrame');
-            regionsInPostFrame = _lastRegions();
-          });
-          FlutterTimeline.debugReset();
-          await tester.pump();
+      semanticsOwner.addListener(onSemantics);
+      try {
+        targetOffset.value = const Offset(150, 170);
+        RendererBinding.instance.addPostFrameCallback((_) {
+          events.add('postFrame');
+          regionsInPostFrame = _lastRegions();
+        });
+        FlutterTimeline.debugReset();
+        await tester.pump();
 
-          String trackedName(TimedBlock block) =>
-              block.name.startsWith('HIT TEST REGIONS') ? 'HIT TEST REGIONS' : block.name;
-          const tracked = <String>{'COMPOSITING', 'HIT TEST REGIONS', 'SEMANTICS'};
-          final trackedBlocks = <TimedBlock>[
-            for (final TimedBlock block in FlutterTimeline.debugCollect().timedBlocks)
-              if (tracked.contains(trackedName(block))) block,
-          ];
-          // FlutterTimeline records blocks in finishSync() order, so a block
-          // nested inside COMPOSITING finishes before COMPOSITING does.
-          expect(trackedBlocks.map(trackedName).toList(), <String>[
-            'HIT TEST REGIONS',
-            'COMPOSITING',
-            'SEMANTICS',
-          ]);
-          expect(trackedBlocks[0].start, greaterThanOrEqualTo(trackedBlocks[1].start));
-          expect(trackedBlocks[0].end, lessThanOrEqualTo(trackedBlocks[1].end));
-          expect(trackedBlocks[2].start, greaterThanOrEqualTo(trackedBlocks[1].end));
-          expect(events, <String>['semantics', 'postFrame']);
+        String trackedName(TimedBlock block) =>
+            block.name.startsWith('HIT TEST REGIONS') ? 'HIT TEST REGIONS' : block.name;
+        const tracked = <String>{'COMPOSITING', 'HIT TEST REGIONS', 'SEMANTICS'};
+        final trackedBlocks = <TimedBlock>[
+          for (final TimedBlock block in FlutterTimeline.debugCollect().timedBlocks)
+            if (tracked.contains(trackedName(block))) block,
+        ];
+        // FlutterTimeline records blocks in finishSync() order, so a block
+        // nested inside COMPOSITING finishes before COMPOSITING does.
+        expect(trackedBlocks.map(trackedName).toList(), <String>[
+          'HIT TEST REGIONS',
+          'COMPOSITING',
+          'SEMANTICS',
+        ]);
+        expect(trackedBlocks[0].start, greaterThanOrEqualTo(trackedBlocks[1].start));
+        expect(trackedBlocks[0].end, lessThanOrEqualTo(trackedBlocks[1].end));
+        expect(trackedBlocks[2].start, greaterThanOrEqualTo(trackedBlocks[1].end));
+        expect(events, <String>['semantics', 'postFrame']);
 
-          final expected = <int, Set<Rect>>{
-            1: <Rect>{(const Offset(150, 170) + followerOffset) & followerSize},
-          };
-          expect(regionsDuringSemantics, expected);
-          expect(regionsInPostFrame, expected);
-        } finally {
-          semanticsOwner.removeListener(onSemantics);
-        }
+        final expected = <int, Set<Rect>>{
+          1: <Rect>{(const Offset(150, 170) + followerOffset) & followerSize},
+        };
+        expect(regionsDuringSemantics, expected);
+        expect(regionsInPostFrame, expected);
       } finally {
-        semantics.dispose();
+        semanticsOwner.removeListener(onSemantics);
       }
     },
   );
