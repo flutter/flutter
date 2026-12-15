@@ -36,6 +36,11 @@ IOSExternalViewEmbedder::IOSExternalViewEmbedder(
 
 IOSExternalViewEmbedder::~IOSExternalViewEmbedder() = default;
 
+void IOSExternalViewEmbedder::SetFlutterViewPixelFormat(MTLPixelFormat pixel_format) {
+  FML_DCHECK(raster_task_runner_->RunsTasksOnCurrentThread());
+  flutter_view_pixel_format_ = pixel_format;
+}
+
 // |ExternalViewEmbedder|
 DlCanvas* IOSExternalViewEmbedder::GetRootCanvas() {
   // On iOS, the root surface is created from the on-screen render target. Only the surfaces for the
@@ -280,9 +285,8 @@ void IOSExternalViewEmbedder::CreateMissingOverlays(size_t required_overlay_laye
   }
   size_t missing_layer_count = required_overlay_layers - layer_pool_.size();
 
-  MTLPixelFormat pixel_format = [platform_views_controller_ flutterViewPixelFormat];
   for (size_t i = 0; i < missing_layer_count; i++) {
-    layer_pool_.CreateLayer(ios_context_, device_pixel_ratio_, pixel_format);
+    layer_pool_.CreateLayer(ios_context_, device_pixel_ratio_, flutter_view_pixel_format_);
   }
 }
 
