@@ -1319,7 +1319,9 @@ class WindowsHostTest(unittest.TestCase):
         run.return_value.returncode = 0
         os.environ['PATH'] = 'later' + os.pathsep + os.path.dirname(shell)
         self.assertEqual(bazel_ci.test_labels(self.engine_src, ['//a:tests']), 0)
-      command, environment = run.call_args.args[0], run.call_args.kwargs['env']
+      # The first of a bot's two commands; its server's shutdown follows.
+      test = run.call_args_list[0]
+      command, environment = test.args[0], test.kwargs['env']
       self.assertEqual(command[-3:], options + ['//a:tests'])
       self.assertEqual(
           environment['PATH'], os.pathsep.join([runtime, 'later',
@@ -1374,6 +1376,48 @@ class WindowsHostTest(unittest.TestCase):
       self.assertFalse(os.path.exists(home))
       with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
         self.assertIsNotNone(bazel_ci.write_wrap_rbe_env(home=home, environ=environ))
+
+  def test_a_windows_bots_test_command_ends_with_a_shutdown(self):
+    # A bot's Bazel state is in the task's directory, which Windows cannot
+    # remove under a server that idles there with its files open.
+    shell = self.touch('git', 'bin', 'bash.exe')
+    bot = self.environ(
+        os.path.dirname(shell), LUCI_CONTEXT='luci_context.json', TMPDIR=self.tmp.name
+    )
+
+    def commands_of(status, environ, shutdown=None):
+      results = [
+          unittest.mock.Mock(returncode=status), shutdown or unittest.mock.Mock(returncode=0)
+      ]
+      with unittest.mock.patch.dict(os.environ, environ, clear=True), \
+          unittest.mock.patch.object(bazel_ci, 'find_bazelisk', return_value='bazelisk'), \
+          unittest.mock.patch.object(bazel_ci.subprocess, 'run', side_effect=results) as run, \
+          contextlib.redirect_stderr(io.StringIO()):
+        self.assertEqual(bazel_ci.test_labels(self.engine_src, ['//a:tests']), status)
+      return run.call_args_list
+
+    home = os.path.join(self.tmp.name, 'bazel_ci')
+    started = [
+        'bazelisk', '--output_user_root=' + os.path.join(home, 'output'), '--max_idle_secs=300'
+    ]
+    # Whatever the tests' status: the shutdown follows, with the command's
+    # startup options, directory and environment, and a time limit.
+    for status in (0, 3):
+      test, shutdown = commands_of(status, bot)
+      self.assertEqual(test.args[0][:4], started + ['test'])
+      self.assertEqual(shutdown.args[0], started + ['shutdown'])
+      self.assertEqual(shutdown.kwargs['cwd'], test.kwargs['cwd'])
+      self.assertEqual(shutdown.kwargs['env'], test.kwargs['env'])
+      self.assertEqual(shutdown.kwargs['timeout'], bazel_ci.SERVER_SHUTDOWN_LIMIT_SECS)
+    # A shutdown that cannot be started, or does not end, decides nothing.
+    for failure in (OSError('no bazelisk'), subprocess.TimeoutExpired('bazelisk', 1)):
+      self.assertEqual(len(commands_of(3, bot, shutdown=failure)), 2)
+    # A developer's Windows machine keeps its server, under the checkout.
+    developer = self.environ(os.path.dirname(shell))
+    self.assertEqual(len(commands_of(0, developer)), 1)
+    # And a Linux or a Mac bot: its directory goes from under the server.
+    with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
+      self.assertEqual(len(commands_of(0, bot)), 1)
 
   def test_a_command_line_is_quoted_for_windows(self):
     words = ['C:\\a b\\python3.exe', 'C:\\x\\bazel_ci.py', 'install', 'C:\\out\\ci\\host_debug']

@@ -704,7 +704,11 @@ checkout without the package, a developer's with an installed Visual
 Studio, gets none of the three. A Windows bot's commands have no `TMPDIR`
 of their own: Bazel hands its actions `TMP` there, and has no sandbox to
 keep them to it. Nor does a Windows bot get the file for the wrapped GN
-builds in its home directory: no build wraps one there. The commands are
+builds in its home directory: no build wraps one there. And a Windows
+bot's test command ends with its server's shutdown (`end_server`): the
+bot's Bazel state is in the task's directory, which the machine removes
+with the task, and Windows removes no file that a process has open, as the
+server would for five more minutes. The commands are
 printed, and written into `build.ninja`,
 as Windows splits a command line, and a failed test's log is found from
 Bazel's `file:///C:/` URI. `bazel_ci_test.py` runs these branches on every

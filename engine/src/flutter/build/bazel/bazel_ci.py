@@ -478,6 +478,38 @@ def startup_options(engine_src):
   return options
 
 
+# How long a Windows bot's command waits for its server to shut down
+# (end_server); a server answers within seconds.
+SERVER_SHUTDOWN_LIMIT_SECS = 120
+
+
+def end_server(description):
+  """Shuts the Bazel server down after a Windows bot's command; nothing on any other host.
+
+  A bot's Bazel state is the task's (bazel_home), and the machine removes
+  the task's directory with the task. Windows removes no file that a
+  process has open, and the server idles for BOT_SERVER_IDLE_SECS after
+  its last command with its output base open in that directory -- where a
+  Linux or a Mac bot's directory goes from under the idling server, which
+  then exits. So a Windows bot's command ends with the server's shutdown,
+  and the build's next command starts a server again. What becomes of the
+  shutdown decides nothing: it is printed.
+  """
+  if not (on_windows() and on_bot()):
+    return
+  command = [description['bazelisk']] + list(description['startup_options']) + ['shutdown']
+  try:
+    subprocess.run(
+        command,
+        cwd=description['repo_root'],
+        env=command_environment(description),
+        check=False,
+        timeout=SERVER_SHUTDOWN_LIMIT_SECS,
+    )
+  except (OSError, subprocess.SubprocessError):
+    traceback.print_exc()
+
+
 # The cap on the disk cache under .bazel_ci (Bazel's idle server collects
 # the cache down to it): room for the builders' configurations' exec
 # closures and a build's worth of objects.
@@ -1088,7 +1120,8 @@ def _run_test_command(description, command_with, logs_dir=None, who='run_tests.p
   `command_with(options)` is the command with `options` among its own: with
   a `logs_dir`, the two that write the build events from which the logs of
   the runs that did not pass are copied there (copy_failed_test_logs).
-  `who` names the caller in what is printed.
+  `who` names the caller in what is printed. On a Windows bot the server is
+  shut down after the command, whatever its status (end_server).
   """
   options = []
   events = None
@@ -1124,6 +1157,7 @@ def _run_test_command(description, command_with, logs_dir=None, who='run_tests.p
         os.remove(events)
       except OSError:
         pass
+    end_server(description)
   return result.returncode
 
 
