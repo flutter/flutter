@@ -720,20 +720,30 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
         continue;
       }
       final File candidateFile = fs.file(candidate);
-      // Only the shared root reserves flavors/. A flavor can provide its
-      // own public flavors/ directory.
-      if (fs.path.equals(root.path, webDirectory.path)) {
-        final String relativePath = fs.path.relative(candidateFile.path, from: webDirectory.path);
-        final String? firstSegment = fs.path.split(relativePath).firstOrNull;
-        if (firstSegment != null && isWebFlavorsDirectory(webDirectory, webDirectory.childDirectory(firstSegment))) {
-          continue;
-        }
+      if (_isReservedWebResource(webDirectory, root, candidateFile)) {
+        continue;
       }
       if (candidateFile.existsSync()) {
         return candidateFile;
       }
     }
     return null;
+  }
+
+  bool _isReservedWebResource(Directory webDirectory, Directory root, File file) {
+    final FileSystem fs = webDirectory.fileSystem;
+    // Only the shared root reserves flavors/. A flavor can provide its own public flavors/.
+    if (!fs.path.equals(root.path, webDirectory.path)) {
+      return false;
+    }
+
+    final String relativePath = fs.path.relative(file.path, from: webDirectory.path);
+    final String? firstSegment = fs.path.split(relativePath).firstOrNull;
+    if (firstSegment == null) {
+      return false;
+    }
+    final Directory topLevelDirectory = webDirectory.childDirectory(firstSegment);
+    return isWebFlavorsDirectory(webDirectory, topLevelDirectory);
   }
 
   /// File extensions that may legitimately be requested from the project and

@@ -104,7 +104,8 @@ List<WebResource> resolveWebResources({required Directory webDirectory, String? 
     webDirectory: webDirectory,
     flavor: flavor,
   );
-  if (flavorDirectory != null && flavorDirectory.existsSync()) {
+  final bool hasOverrides = flavorDirectory != null && flavorDirectory.existsSync();
+  if (hasOverrides) {
     for (final FileSystemEntity entry in flavorDirectory.listSync(recursive: true)) {
       final String path = _resourcePath(entry, relativeTo: flavorDirectory);
       final String outputPath = _resolveOverridePath(
@@ -153,8 +154,9 @@ String _resolveOverridePath(
   final FileSystem fs = webDirectory.fileSystem;
   final String candidate = fs.path.joinAll(<String>[webDirectory.path, ...path.split('/')]);
   final FileSystemEntityType type = fs.typeSync(candidate);
-  if ((entry is File && type == FileSystemEntityType.directory) ||
-      (entry is Directory && type == FileSystemEntityType.file)) {
+  final bool fileReplacesDirectory = entry is File && type == FileSystemEntityType.directory;
+  final bool directoryReplacesFile = entry is Directory && type == FileSystemEntityType.file;
+  if (fileReplacesDirectory || directoryReplacesFile) {
     throwToolExit(
       'Conflicting web resources: "$candidate" and "${entry.path}". '
       'One is a file and the other is a directory.',

@@ -287,14 +287,17 @@ class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
     );
   }
 
+  bool _usesLegacyEntrypoint(String content) {
+    return content.contains('main.dart.js') || content.contains('loadEntrypoint');
+  }
+
   void _validateIndexHtmlForContentHash(
     String indexHtmlPath,
     String indexHtmlContent, {
     File? bootstrapJsFile,
   }) {
     final String uncommentedContent = stripHtmlAndJsComments(indexHtmlContent);
-    if (uncommentedContent.contains('main.dart.js') ||
-        uncommentedContent.contains('loadEntrypoint')) {
+    if (_usesLegacyEntrypoint(uncommentedContent)) {
       throwToolExit(
         'Cannot build with "--web-content-hash" because $indexHtmlPath contains '
         'direct references to "main.dart.js" or the deprecated "FlutterLoader.loadEntrypoint" API.\n'
@@ -303,9 +306,11 @@ class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
         'Please update $indexHtmlPath or run "flutter create . --platforms web" to migrate.',
       );
     }
-    if (!uncommentedContent.contains('flutter_bootstrap.js') &&
-        !uncommentedContent.contains('{{flutter_bootstrap_js}}') &&
-        !uncommentedContent.contains('{{flutter_build_config}}')) {
+    final bool hasBootstrap =
+        uncommentedContent.contains('flutter_bootstrap.js') ||
+        uncommentedContent.contains('{{flutter_bootstrap_js}}') ||
+        uncommentedContent.contains('{{flutter_build_config}}');
+    if (!hasBootstrap) {
       throwToolExit(
         'Cannot build with "--web-content-hash" because $indexHtmlPath does not '
         'reference "flutter_bootstrap.js", "{{flutter_bootstrap_js}}", or "{{flutter_build_config}}".\n'
@@ -321,8 +326,7 @@ class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
       );
       final String bootstrapContent = bootstrapJsFile.readAsStringSync();
       final String uncommentedBootstrap = stripHtmlAndJsComments(bootstrapContent);
-      if (uncommentedBootstrap.contains('main.dart.js') ||
-          uncommentedBootstrap.contains('loadEntrypoint')) {
+      if (_usesLegacyEntrypoint(uncommentedBootstrap)) {
         throwToolExit(
           'Cannot build with "--web-content-hash" because $bootstrapJsPath contains '
           'direct references to "main.dart.js" or the deprecated "FlutterLoader.loadEntrypoint" API.\n'

@@ -1473,30 +1473,40 @@ class WebReleaseBundle extends Target {
       return;
     }
 
-    final currentResourcePaths = <String>{
-      for (final WebResource resource in resources)
-        fileSystem.path.canonicalize(resource.outputPath(outputDir)),
-    };
+    final currentResourcePaths = <String>{};
+    for (final resource in resources) {
+      final String outputPath = resource.outputPath(outputDir);
+      currentResourcePaths.add(fileSystem.path.canonicalize(outputPath));
+    }
+
     final String canonicalOutputDir = fileSystem.path.canonicalize(outputDir.path);
     final Depfile previousResources = environment.depFileService.parse(previousResourcesFile);
     for (final File previousOutput in previousResources.outputs) {
-      final String canonicalPreviousOutput = fileSystem.path.canonicalize(previousOutput.path);
-      if (!fileSystem.path.isWithin(canonicalOutputDir, canonicalPreviousOutput) ||
-          currentResourcePaths.contains(canonicalPreviousOutput) ||
-          !previousOutput.existsSync()) {
+      final String previousPath = fileSystem.path.canonicalize(previousOutput.path);
+      final bool insideOutputDir = fileSystem.path.isWithin(canonicalOutputDir, previousPath);
+      final bool stillInUse = currentResourcePaths.contains(previousPath);
+      if (!insideOutputDir || stillInUse) {
+        continue;
+      }
+      if (!previousOutput.existsSync()) {
         continue;
       }
 
       ErrorHandlingFileSystem.deleteIfExists(previousOutput);
-      _removeEmptyParentDirectories(previousOutput.parent, outputDir);
+      _removeEmptyParentDirectories(previousOutput.parent, canonicalOutputDir);
     }
   }
 
-  /// Removes empty parent directories without deleting [outputDir] itself.
-  void _removeEmptyParentDirectories(Directory directory, Directory outputDir) {
+  /// Stops at the first non-empty directory or the build output directory.
+  void _removeEmptyParentDirectories(Directory directory, String canonicalOutputDir) {
     final FileSystem fileSystem = directory.fileSystem;
-    while (fileSystem.path.isWithin(outputDir.path, directory.path)) {
-      if (!directory.existsSync() || directory.listSync().isNotEmpty) {
+    while (directory.existsSync()) {
+      final String directoryPath = fileSystem.path.canonicalize(directory.path);
+      final bool insideOutputDir = fileSystem.path.isWithin(canonicalOutputDir, directoryPath);
+      if (!insideOutputDir) {
+        return;
+      }
+      if (directory.listSync().isNotEmpty) {
         return;
       }
       ErrorHandlingFileSystem.deleteIfExists(directory);
