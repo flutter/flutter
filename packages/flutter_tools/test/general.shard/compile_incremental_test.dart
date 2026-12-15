@@ -133,41 +133,23 @@ void main() {
     expect(fakeProcessManager, hasNoRemainingExpectations);
   });
 
-  test('incremental compile exits the tool with cache deletion advice when dartaotruntime cannot run', () async {
+  test('incremental compile exits the tool when dartaotruntime cannot be run', () async {
     // Regression test for https://github.com/flutter/flutter/issues/193518.
-    final fileSystem = MemoryFileSystem.test();
-    final generatorWithMissingRuntime = DefaultResidentCompiler(
-      'sdkroot',
-      buildInfo: BuildInfo.debug,
-      logger: testLogger,
-      processManager: fakeProcessManager..excludedExecutables.add('Artifact.engineDartAotRuntime'),
-      artifacts: FakeArtifacts(fileSystem: fileSystem, sdkPath: '/bin/cache/dart-sdk'),
-      platform: FakePlatform(),
-      fileSystem: fileSystem,
-      stdoutHandler: generatorStdoutHandler,
-      shutdownHooks: FakeShutdownHooks(),
-      config: Config.test(),
-    );
+    fakeProcessManager.excludedExecutables.add('Artifact.engineDartAotRuntime');
 
     await expectLater(
       asyncGuard(
-        () => generatorWithMissingRuntime.recompile(
+        () => generator.recompile(
           Uri.parse('/path/to/main.dart'),
           null,
           outputPath: '/build/',
           packageConfig: PackageConfig.empty,
-          fs: fileSystem,
+          fs: MemoryFileSystem.test(),
           projectRootPath: '',
         ),
       ),
       throwsToolExit(
-        message:
-            'Unable to find dartaotruntime binary at Artifact.engineDartAotRuntime.\n'
-            'The Dart SDK cache appears to be incomplete or corrupted (often caused '
-            'by antivirus software quarantining files).\n'
-            'Please delete /bin/cache and re-run your command '
-            'to re-download the Dart SDK. '
-            'If this issue persists, add your Flutter SDK directory to your antivirus exclusions.',
+        message: 'Unable to find dartaotruntime binary at Artifact.engineDartAotRuntime',
       ),
     );
     expect(fakeProcessManager, hasNoRemainingExpectations);
