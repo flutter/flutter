@@ -28,6 +28,9 @@ struct _FlViewAccessible {
 
   // Flag to track when root node is created.
   gboolean root_node_created;
+
+  // GTK scaling factor associated with the latest semantics update.
+  gint scale_factor;
 };
 
 static void fl_view_accessible_component_interface_init(
@@ -276,6 +279,7 @@ static void fl_view_accessible_init(FlViewAccessible* self) {
   self->custom_actions_by_id = g_hash_table_new_full(
       g_direct_hash, g_direct_equal, nullptr,
       reinterpret_cast<GDestroyNotify>(custom_action_free));
+  self->scale_factor = 1;
 }
 
 FlViewAccessible* fl_view_accessible_new(FlEngine* engine,
@@ -289,8 +293,12 @@ FlViewAccessible* fl_view_accessible_new(FlEngine* engine,
 
 void fl_view_accessible_handle_update_semantics(
     FlViewAccessible* self,
-    const FlutterSemanticsUpdate2* update) {
+    const FlutterSemanticsUpdate2* update,
+    gint scale_factor) {
   g_return_if_fail(FL_IS_VIEW_ACCESSIBLE(self));
+  g_return_if_fail(scale_factor > 0);
+
+  self->scale_factor = scale_factor;
 
   g_autoptr(GHashTable) pending_children =
       g_hash_table_new_full(g_direct_hash, g_direct_equal, nullptr,
@@ -334,10 +342,10 @@ void fl_view_accessible_handle_update_semantics(
     fl_accessible_node_set_actions(atk_node, node->actions, custom_actions,
                                    custom_actions_length);
     fl_accessible_node_set_name(atk_node, node->label);
-    fl_accessible_node_set_extents(
-        atk_node, node->rect.left + node->transform.transX,
-        node->rect.top + node->transform.transY,
-        node->rect.right - node->rect.left, node->rect.bottom - node->rect.top);
+    fl_accessible_node_set_extents(atk_node, node->rect.left, node->rect.top,
+                                   node->rect.right - node->rect.left,
+                                   node->rect.bottom - node->rect.top);
+    fl_accessible_node_set_transform(atk_node, &node->transform);
     fl_accessible_node_set_value(atk_node, node->value);
     fl_accessible_node_set_text_selection(atk_node, node->text_selection_base,
                                           node->text_selection_extent);
@@ -411,6 +419,11 @@ void fl_view_accessible_handle_update_semantics(
   if (data.children_removed) {
     remove_unreachable_nodes(self);
   }
+}
+
+gint fl_view_accessible_get_scale_factor(FlViewAccessible* self) {
+  g_return_val_if_fail(FL_IS_VIEW_ACCESSIBLE(self), 1);
+  return self->scale_factor;
 }
 
 void fl_view_accessible_send_announcement(FlViewAccessible* self,

@@ -135,9 +135,6 @@ class RenderPassVK final : public RenderPass {
   // |RenderPass|
   bool OnEncodeCommands(const Context& context) const override;
 
-  void ConfigureRenderPassBuilder(RenderPassBuilderVK& builder,
-                                  bool is_swapchain) const;
-
   SharedHandleVK<vk::RenderPass> CreateVKRenderPass(
       const ContextVK& context,
       const RenderPassBuilderVK& builder) const;
