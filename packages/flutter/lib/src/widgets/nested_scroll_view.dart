@@ -1502,7 +1502,6 @@ class _NestedBallisticGroup {
       final _NestedCoordinatedSimulation? previous = previousGroup?._simulations[body];
       final bool bodyOnly = previous?.outerFinished ?? false;
       _simulations[body] = _NestedCoordinatedSimulation(
-        coordinator,
         outer,
         body,
         bodyOnly ? previous!._velocity : velocity,
@@ -1537,12 +1536,7 @@ class _NestedBallisticGroup {
   // True when no trajectory needs a header phase, either at construction or
   // after the shared fling ends. Bodies then advance independently.
   late bool _independent;
-  // True once the leader releases the waiting bodies at the header boundary,
-  // or when the group finishes without a header phase.
-  bool _released = false;
   double _time = 0.0;
-  Simulation? _outerOnly;
-  double _outerEpoch = 0.0;
 
   void replacePosition(_NestedScrollPosition previous, _NestedScrollPosition replacement) {
     if (identical(outer, previous)) {
@@ -1555,15 +1549,16 @@ class _NestedBallisticGroup {
     for (final _NestedCoordinatedSimulation simulation in _simulations.values) {
       simulation.replacePosition(previous, replacement);
     }
-    if (_leader != null && !_simulations.containsValue(_leader)) {
+    if (_leader?._independentOuter ?? false) {
       _leader!.replacePosition(previous, replacement);
     }
+    // New header physics can decline the fling. Release the parked bodies
+    // before layout can restart them with the leader's terminal body velocity.
+    _releaseBodies();
   }
 
   bool updateDimensions() {
-    if (_leader != null &&
-        !_simulations.containsValue(_leader) &&
-        !_leader!.tryUpdateDimensions()) {
+    if ((_leader?._independentOuter ?? false) && !_leader!.tryUpdateDimensions()) {
       // A detached leader can still own the header. Restart only its outer-only
       // segment so a resize does not transfer its velocity to settled bodies.
       outer.correctPixelsIfOutOfRange();
@@ -1580,7 +1575,6 @@ class _NestedBallisticGroup {
       return true;
     }
     if (_independent ||
-        _released ||
         (_leader?._independentOuter ?? false) ||
         failed.every((position) => _simulations[position]!.outerFinished)) {
       // These bodies no longer need a header handoff. Restart only the
@@ -1589,7 +1583,6 @@ class _NestedBallisticGroup {
       for (final position in failed) {
         final _NestedCoordinatedSimulation previous = _simulations[position]!;
         final replacement = _NestedCoordinatedSimulation(
-          coordinator,
           outer,
           position,
           previous._velocity,
@@ -1619,7 +1612,6 @@ class _NestedBallisticGroup {
       final bool oppositeDirection =
           previous._velocity != 0.0 && (previous._velocity < 0.0) != _reverse;
       final replacement = _NestedCoordinatedSimulation(
-        coordinator,
         outer,
         position,
         previous._velocity,
@@ -1651,39 +1643,21 @@ class _NestedBallisticGroup {
     if (time <= _time) {
       return;
     }
-    final double previousVelocity =
-        _leader?._velocity ??
-        _simulations.values.fold<double>(
-          0.0,
-          (velocity, simulation) =>
-              velocity.abs() > simulation._velocity.abs() ? velocity : simulation._velocity,
-        );
     _simulations.removeWhere((position, _) => !coordinator._innerPositions.contains(position));
-    if (_simulations.isEmpty) {
-      if (_outerOnly == null) {
-        _outerEpoch = _time;
-        _outerOnly = outer.physics.createBallisticSimulation(outer, previousVelocity);
+    if (_movingHeader && !_leader!._independentOuter && !_simulations.containsValue(_leader)) {
+      // Only an active header phase survives detachment. A recovering body's
+      // velocity belongs to its spring, even when it was the last body.
+      final _NestedCoordinatedSimulation? next = _participants.firstOrNull;
+      if (next == null) {
+        _leader!._detachBody();
+      } else {
+        final double velocity = _leader!._velocity;
+        _leader = next;
+        next._outerPixels = outer.pixels;
+        next._innerPixels = next.inner.pixels;
+        next._pixels = outer.pixels + (next.inner.pixels - next.inner.minScrollExtent);
+        next._resumeOuter(_time, velocity);
       }
-      _time = time;
-      return;
-    }
-    if (_leader != null && !_simulations.containsValue(_leader)) {
-      // Rebuild from the remaining positions after the header's owning body
-      // detaches. Newly attached positions do not join an existing fling.
-      final double velocity = _leader!._velocity;
-      final Iterable<_NestedCoordinatedSimulation> candidates = _participants;
-      if (_released) {
-        _leader = _simulations.values.first;
-      } else if (candidates.isNotEmpty) {
-        _leader = candidates.first;
-        _leader!._outerPixels = outer.pixels;
-        _leader!._innerPixels = _leader!.inner.pixels;
-        _leader!._pixels = outer.pixels + _leader!.inner.pixels - _leader!.inner.minScrollExtent;
-        _leader!._resumeOuter(_time, velocity);
-      }
-      // With only settled bodies remaining, the detached leader's trajectory
-      // switches to outer-only motion in _advance. Do not revive a body to
-      // provide the header's remaining motion.
     }
     if (_independent) {
       for (final _NestedCoordinatedSimulation simulation in _simulations.values) {
@@ -1723,23 +1697,26 @@ class _NestedBallisticGroup {
       }
       if (!_waiting && !_independent) {
         _leader!._advance(time);
-        final ({double time, double velocity})? arrival = _leader!._outerArrival;
-        if (arrival != null && !_released) {
-          for (final _NestedCoordinatedSimulation simulation in _simulations.values) {
-            if (simulation != _leader && !simulation.outerFinished) {
-              simulation._resumeBody(arrival.time, arrival.velocity, _leader!._outerPixels);
-            }
-          }
-          _released = true;
-        }
+        _releaseBodies();
         for (final _NestedCoordinatedSimulation simulation in _simulations.values) {
-          if (simulation != _leader && (_released || simulation.outerFinished)) {
+          if (simulation != _leader && simulation.outerFinished) {
             simulation._advance(time);
           }
         }
       }
     }
     _time = time;
+  }
+
+  void _releaseBodies() {
+    final ({double time, double velocity})? arrival = _leader?._outerArrival;
+    if (!_movingHeader || arrival == null) {
+      return;
+    }
+    for (final _NestedCoordinatedSimulation simulation in _participants) {
+      simulation._resumeBody(arrival.time, arrival.velocity, _leader!._outerPixels);
+    }
+    _independent = true;
   }
 
   // Include bodies that stopped before their header phase: they must still
@@ -1770,27 +1747,20 @@ class _NestedBallisticGroup {
     }
     _waiting = false;
     _independent = true;
-    _released = true;
   }
 
   // The leader controls completion while the shared header is moving.
-  bool get _movingHeader => !_independent && !_waiting && !_released;
+  bool get _movingHeader => !_independent && !_waiting;
 
   double offset(_NestedScrollPosition position) {
     if (position == outer) {
-      if (_simulations.isEmpty) {
-        return _outerOnly?.x(_time - _outerEpoch) ?? outer.pixels;
-      }
-      return _leader == null ? outer.pixels : _leader!.outerOffset;
+      return _leader?.outerOffset ?? outer.pixels;
     }
     return _simulations[position]!.innerOffset;
   }
 
   double velocity(_NestedScrollPosition position) {
     if (position == outer) {
-      if (_simulations.isEmpty) {
-        return _outerOnly?.dx(_time - _outerEpoch) ?? 0.0;
-      }
       return _waiting || _independent || _leader!.outerFinished ? 0.0 : _leader!._velocity;
     }
     final _NestedCoordinatedSimulation simulation = _simulations[position]!;
@@ -1804,9 +1774,6 @@ class _NestedBallisticGroup {
 
   bool done(_NestedScrollPosition position) {
     if (position == outer) {
-      if (_simulations.isEmpty) {
-        return _outerOnly?.isDone(_time - _outerEpoch) ?? true;
-      }
       return _independent || (!_waiting && (_leader!._done || _leader!.outerFinished));
     }
     final _NestedCoordinatedSimulation simulation = _simulations[position]!;
@@ -1869,18 +1836,13 @@ class _NestedGroupedBallisticActivity extends BallisticScrollActivity {
   @override
   bool applyMoveTo(double value) {
     final _NestedScrollPosition position = simulation.position;
-    // Once all bodies detach, a bouncing outer simulation can run past the
-    // fixed header extent. Stop it on the first overshooting frame.
-    final double target = identical(position, group.outer)
-        ? clampDouble(value, position.minScrollExtent, position.maxScrollExtent)
-        : value;
-    final bool applied = super.applyMoveTo(target);
+    final bool applied = super.applyMoveTo(value);
     if (!position._isCurrentActivity(this)) {
       // An offset listener took over the position while applying the move.
       return true;
     }
     position.context.setIgnorePointer(shouldIgnorePointer);
-    return applied && (target - value).abs() <= precisionErrorTolerance;
+    return applied;
   }
 
   @override
@@ -1974,7 +1936,6 @@ class _NestedPhase {
 /// handle participant removal before advancing their trajectories.
 class _NestedCoordinatedSimulation {
   _NestedCoordinatedSimulation(
-    this.coordinator,
     this.outer,
     this.inner,
     double velocity, {
@@ -2108,7 +2069,6 @@ class _NestedCoordinatedSimulation {
     _pixels = pixels;
   }
 
-  final _NestedScrollCoordinator coordinator;
   // Set when this trajectory's body detaches and it continues driving only the
   // outer position. Other attached bodies may already have settled.
   bool _independentOuter = false;
@@ -2319,7 +2279,7 @@ class _NestedCoordinatedSimulation {
     _segmentStartVelocity = _velocity;
     _coherentSegments.clear();
     _segment = _createSegment(_phase);
-    if (_segment == null && _phases[_phase].outer) {
+    if (_segment == null && _phases[_phase].outer && !_independentOuter) {
       // A stationary header need not prevent the body from moving or settling.
       // Release this body's wait, and let a group's leader release its peers
       // just as it would after completing a moving header phase.
@@ -2348,39 +2308,36 @@ class _NestedCoordinatedSimulation {
     }
   }
 
+  void _detachBody() {
+    assert(_phases[_phase].outer);
+    final double shift = outer.pixels - _pixels;
+    _independentOuter = true;
+    _pixels = outer.pixels;
+    _outerPixels = outer.pixels;
+    _phases
+      ..clear()
+      ..add(const _NestedPhase.outerOnly());
+    _phase = 0;
+    _coherentSegments.clear();
+    final Simulation? continuation = _createSegment(
+      _phase,
+      pixels: _segmentStartPixels + shift,
+      velocity: _segmentStartVelocity,
+    );
+    final double elapsed = _time - _segmentEpoch;
+    if (continuation != null && _matchesState(continuation, elapsed)) {
+      _segment = continuation;
+      _segmentStartPixels += shift;
+    } else {
+      _startSegment();
+    }
+  }
+
   void _advance(double time) {
     // Ballistic activities can read x, dx and isDone repeatedly for a frame.
     // Never query the underlying (possibly stateful) simulation backwards.
     if (time <= _time || _done || _waitingForOuter) {
       return;
-    }
-    if (!_independentOuter && !coordinator._innerPositions.contains(inner)) {
-      // Stop waiting for the detached participant without replacing the outer
-      // clock. Newly attached bodies retain their existing idle activities.
-      final bool wasOuter = _phases[_phase].outer;
-      final double shift = outer.pixels - _pixels;
-      _independentOuter = true;
-      _pixels = outer.pixels;
-      _outerPixels = outer.pixels;
-      _phases
-        ..clear()
-        ..add(const _NestedPhase.outerOnly());
-      _phase = 0;
-      _coherentSegments.clear();
-      final Simulation? continuation = wasOuter
-          ? _createSegment(
-              _phase,
-              pixels: _segmentStartPixels + shift,
-              velocity: _segmentStartVelocity,
-            )
-          : null;
-      final double elapsed = _time - _segmentEpoch;
-      if (continuation != null && _matchesState(continuation, elapsed)) {
-        _segment = continuation;
-        _segmentStartPixels += shift;
-      } else {
-        _startSegment();
-      }
     }
     while (_time < time && !_done) {
       final nextTime = time;
@@ -2458,13 +2415,13 @@ class _NestedCoordinatedSimulation {
       if (!restarted) {
         _time = nextTime;
         _moveTo(nextPixels);
-        // Snapping physics can reverse direction and cross the header bound
-        // opposite the handoff. Stop there without flinging the body.
-        if (_phases[_phase].outer &&
-            !_independentOuter &&
-            (_outerPixels - outerOffset).abs() > precisionErrorTolerance) {
+        // A detached header can bounce beyond its extent. Snapping physics
+        // can also reverse direction and cross the opposite bound.
+        if (_phases[_phase].outer && (_outerPixels - outerOffset).abs() > precisionErrorTolerance) {
           _outerPixels = outerOffset;
-          _pixels = _outerPixels + (_innerPixels - innerMetrics.minScrollExtent);
+          _pixels = _independentOuter
+              ? _outerPixels
+              : _outerPixels + (_innerPixels - innerMetrics.minScrollExtent);
           _velocity = 0.0;
           _done = true;
           return;
