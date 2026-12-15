@@ -1442,7 +1442,7 @@ class WebParagraphBuilder implements ui.ParagraphBuilder {
 
   @override
   void pop() {
-    // Don't pop the the first style node that represents `paragraphStyle`.
+    // Don't pop the first style node that represents `paragraphStyle`.
     if (_styleStack.length > 1) {
       _styleStack.removeLast();
     }
