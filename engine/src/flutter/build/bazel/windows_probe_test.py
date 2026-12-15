@@ -254,7 +254,13 @@ class HelpersTest(ProbeTestCase):
       self.assertGreater(limit, 0)
       if name == 'shutdown':
         continue
-      self.assertIn('--lockfile_mode=off', arguments, name)
+      # No command rewrites the lock file: one reads it and fails where it
+      # is not current, the others leave it out.
+      modes = [item for item in arguments if item.startswith('--lockfile_mode=')]
+      self.assertEqual(
+          modes, ['--lockfile_mode=error' if name == 'mod_deps_lock' else '--lockfile_mode=off'],
+          name
+      )
       self.assertIn('--repo_contents_cache=', arguments, name)
       caches = [item for item in arguments if item.startswith('--repository_cache=')]
       self.assertEqual(len(caches), 1, name)
@@ -590,25 +596,36 @@ class BazelStageTest(ProbeTestCase):
     self.assertNotIn('EXCEPTION', report)
     self.assertIn('-- ci_step: exit 0', report)
     self.assertIn('-- ci_step_engine_test: exit 0', report)
+    self.assertIn('-- ci_step_font_subset: exit 0', report)
+    self.assertIn('-- ci_step_impellerc: exit 0', report)
     commands = self.commands()
-    # Twice -- the build's own tests, then the engine's suite -- bazelisk's
-    # download of Bazel is asked for and the tests are run: each time with
-    # bazel_ci.py's state under the stage's home, where bazelisk's download
-    # is the stage's own, and without the bot's metadata server.
-    started = 'home=%s ci=%s metadata=none' % (os.path.join(self.home, 'bazelisk'), self.home)
-    self.assertEqual(len(commands), 8, commands)
-    self.assertEqual([commands[0], commands[4]], ['--version', '--version'])
-    self.assertEqual(commands[1::2], [started] * 4)
+    # Four times -- the build's own tests, the engine's first suite, the
+    # font subsetter, the shader compiler -- bazelisk's download of Bazel is
+    # asked for and the tests are run: each time with bazel_ci.py's state
+    # under the stage's home, where bazelisk's download is the stage's own,
+    # and with the task's environment as it is.
+    started = 'home=%s ci=%s metadata=127.0.0.1:38553' % (
+        os.path.join(self.home, 'bazelisk'), self.home
+    )
+    self.assertEqual(len(commands), 16, commands)
+    self.assertEqual(commands[0::4], ['--version'] * 4)
+    self.assertEqual(commands[1::2], [started] * 8)
     ci_root = os.path.join(self.home, windows_probe.CI_OUTPUT_ROOT)
     # The checkout and the home directory are left as they are; the labels
     # are the ones of a Linux bot's step, then the suite as the stage built
-    # it.
+    # it, then the port's newer targets, the long build last and beside a
+    # test that is built by then.
     kept_out = (
         ' --lockfile_mode=off --repository_cache=%s --experimental_convenience_symlinks=ignore ' %
         os.path.join(output_root, 'cache', 'repos', 'v1')
     )
-    for command, labels in ((commands[2], '--keep_going //build_defs:tests'),
-                            (commands[6], '-c dbg ' + windows_probe.ENGINE_TEST)):
+    labels_of = (
+        '--keep_going //build_defs:tests',
+        '-c dbg ' + windows_probe.ENGINE_TEST,
+        '-c dbg --keep_going ' + ' '.join(windows_probe.FONT_SUBSET),
+        '-c dbg --keep_going %s %s' % (windows_probe.ENGINE_TEST, windows_probe.IMPELLERC),
+    )
+    for command, labels in zip(commands[2::4], labels_of):
       self.assertTrue(
           command.startswith('--output_user_root=%s test --config=ci ' % ci_root), command
       )
@@ -706,10 +723,9 @@ class BazelStageTest(ProbeTestCase):
     # Once as the root .bazelrc alone has it.
     self.assertEqual([word for word in by_name['test_toolchain_strict'] if 'action_env' in word],
                      [])
-    # No command but a build names the disk cache; every one keeps the lock file as it is.
-    for name, arguments in by_name.items():
-      if name != 'shutdown':
-        self.assertIn('--lockfile_mode=off', arguments, name)
+    # No command but a build names the disk cache; none rewrites the lock
+    # file (test_repository_commands_leave_the_checkout_alone has the modes).
+    self.assertEqual(by_name['mod_deps_lock'][-2:], ['--lockfile_mode=error', 'deps'])
     self.assertEqual(commands[-1][0], 'shutdown')
 
   def test_response_files_and_a_last_line(self):

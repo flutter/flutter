@@ -29,8 +29,9 @@ the GN build, in the same checkout, and reports
     itself gets (its modules, its repositories, its packages, and the
     Windows toolchain's own test, built and run), with tests at the end as
     a step of CI would run them -- the build's own rules' and scripts',
-    then the engine's first suite -- through bazel_ci.py, which makes its
-    commands by itself.
+    the engine's first suite, then the targets the port has reached since:
+    the font subsetter and Impeller's shader compiler -- through
+    bazel_ci.py, which makes its commands by itself.
 
 Every stage and every command has a time limit, a watchdog ends the script
 when the stages have not, and the exit status is always 0: a probe that
@@ -70,8 +71,9 @@ EXE = '.exe' if IS_WINDOWS else ''
 PREFIX = 'windows_probe_'
 
 # Seconds for all the stages together; the watchdog ends the script that much
-# later than this at the latest.
-BUDGET_SECS = 30 * 60
+# later than this at the latest. The last command of the Bazel stage builds
+# Impeller's shader compiler with Skia, on the machine's own cores.
+BUDGET_SECS = 45 * 60
 WATCHDOG_GRACE_SECS = 3 * 60
 
 # The environment variables whose values are reported. Every other variable
@@ -1498,6 +1500,13 @@ def repository_commands(output_root, action_path=None):
       ('info', ['info'] + kept_out + ['release'], 180, 40),
       ('info_output_path', ['info'] + kept_out + ['output_path'], 180, 4),
       ('mod_graph', ['mod'] + kept_out + ['graph', '--depth=1'], 300, 40),
+      # Whether the lock file is current on this host: `error` reads it, and
+      # fails where the default, `update`, would rewrite it. A step of CI
+      # runs with the default.
+      (
+          'mod_deps_lock', ['mod'] + [word for word in kept_out if word != '--lockfile_mode=off'] +
+          ['--lockfile_mode=error', 'deps'], 300, 20
+      ),
       ('query_host_platform', ['query'] + kept_out + ['@host_platform//:all'], 300, 12),
       ('query_engine_version', ['query'] + kept_out + ['@engine_version//:all'], 180, 12),
       # The same repository as a build of CI has it (the root .bazelrc's
@@ -1577,13 +1586,19 @@ def response_files(directory):
 # goes (ci.md).
 CI_TESTS = '//build_defs:tests'
 
+# The engine's next targets with Windows branches, after the first suite
+# (ENGINE_TEST): the font subsetter with its archive and its test, a Python
+# script that a batch file starts; and Impeller's shader compiler, which
+# takes Skia with it. The compiler is a build and no test, so its command
+# names the first suite beside it, built by then: `test` wants a test.
+FONT_SUBSET = [
+    '//engine/src/flutter/tools/font_subset:font_subset_test',
+    '//engine/src/flutter/tools/font_subset:font_subset',
+]
+IMPELLERC = '//engine/src/flutter/impeller/compiler:impellerc'
+
 # The directory under bazel_ci.py's home that is its output root.
 CI_OUTPUT_ROOT = 'output'
-
-# The variables of a bot's metadata server. With them bazel_ci.py writes a
-# file into the home directory, for the wrapped GN builds, which no Windows
-# build has: the probe's run of it goes without them.
-METADATA_VARIABLES = ('GCE_METADATA_HOST', 'GCE_METADATA_IP', 'GCE_METADATA_ROOT')
 
 
 def named_action_path(output):
@@ -1635,16 +1650,16 @@ def ci_step(probe, home, output_root, action_path):
   the stage's, under `output_root`. First the tests of the build's rules and
   scripts (CI_TESTS), with a word on the PATH the command names for the
   actions (path_held_against); then the engine's first suite (ENGINE_TEST),
-  built unoptimized as the stage built it.
+  built unoptimized as the stage built it; then the targets the port has
+  reached since and no Windows machine has built: the font subsetter
+  (FONT_SUBSET) and, last because it is the long one, Impeller's shader
+  compiler (IMPELLERC).
   """
   script = os.path.join(probe.engine_src, 'flutter', 'build', 'bazel', 'bazel_ci.py')
   if not os.path.isfile(script):
     probe.say('%s is not there: its step is not tried' % script)
     return
-  environment = {
-      name: value for name, value in os.environ.items() if name.upper() not in METADATA_VARIABLES
-  }
-  environment['BAZEL_CI_HOME'] = home
+  environment = dict(os.environ, BAZEL_CI_HOME=home)
   tests = [
       sys.executable, script, 'test', '--lockfile_mode=off',
       '--repository_cache=' + os.path.join(output_root, 'cache', 'repos', 'v1'),
@@ -1663,6 +1678,22 @@ def ci_step(probe, home, output_root, action_path):
       'ci_step_engine_test',
       tests + ['-c', 'dbg', ENGINE_TEST],
       1200,
+      cwd=probe.repo_root,
+      env=environment,
+      show=60
+  )
+  probe.run(
+      'ci_step_font_subset',
+      tests + ['-c', 'dbg', '--keep_going'] + FONT_SUBSET,
+      900,
+      cwd=probe.repo_root,
+      env=environment,
+      show=60
+  )
+  probe.run(
+      'ci_step_impellerc',
+      tests + ['-c', 'dbg', '--keep_going', ENGINE_TEST, IMPELLERC],
+      1500,
       cwd=probe.repo_root,
       env=environment,
       show=60
