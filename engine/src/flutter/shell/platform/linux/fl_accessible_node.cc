@@ -58,7 +58,6 @@ struct FlAccessibleNodePrivate {
   gint index;
   gint x, y, width, height;
   GPtrArray* actions;
-  gsize actions_length;
   GPtrArray* custom_actions;
   GPtrArray* children;
   GPtrArray* children_in_hit_test_order;
