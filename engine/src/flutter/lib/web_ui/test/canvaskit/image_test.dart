@@ -220,7 +220,7 @@ void testMain() {
 }
 ''';
       final Uint8List data = utf8.encode(textureShaderJson);
-      final program = CkFragmentProgram.fromBytes('texture_test', data);
+      final program = EngineFragmentProgram.fromBytes('texture_test', data);
       final fragmentShader = program.fragmentShader() as EngineFragmentShader;
 
       final ui.Image image = await _createBitmapTestImage();

@@ -33,8 +33,8 @@ using ::testing::ReturnArg;
 // Binds a MockJNIEnv to the shared MockJavaVM for the lifetime of a test.
 class ScopedMockJNIEnv {
  public:
-  ScopedMockJNIEnv() { MockJavaVM::SharedInstance().SetJNIEnv(&env_); }
-  ~ScopedMockJNIEnv() { MockJavaVM::SharedInstance().SetJNIEnv(nullptr); }
+  ScopedMockJNIEnv() { GetSharedMockJavaVM().SetJNIEnv(&env_); }
+  ~ScopedMockJNIEnv() { GetSharedMockJavaVM().SetJNIEnv(nullptr); }
 
   MockJNIEnv& env() { return env_; }
 

@@ -25,17 +25,6 @@ class MockJavaVM : public JavaVM {
 
   void SetJNIEnv(JNIEnv* env) { env_ = env; }
 
-  // Returns the process-wide MockJavaVM registered with fml::jni::InitJavaVM so
-  // multiple test suites in the same test binary can safely share a single JVM.
-  static MockJavaVM& SharedInstance() {
-    static MockJavaVM* instance = [] {
-      auto* vm = new MockJavaVM();
-      fml::jni::InitJavaVM(vm);
-      return vm;
-    }();
-    return *instance;
-  }
-
  private:
   static jint DoDestroyJavaVM(JavaVM* vm) { return JNI_OK; }
   static jint DoAttachCurrentThread(JavaVM* vm,
@@ -422,6 +411,18 @@ class MockJNIEnv : public MockableJNIEnv {
   MOCK_METHOD(jsize, GetStringLength, (jstring), (override));
   MOCK_METHOD(void, ReleaseStringChars, (jstring, const jchar*), (override));
 };
+
+/// Returns a `MockJavaVM` registered with `fml::jni::InitJavaVM`. Since
+/// `InitJavaVM` can only be called once per process, tests that need a
+/// `JavaVM` should share this one.
+inline MockJavaVM& GetSharedMockJavaVM() {
+  static MockJavaVM* jvm = [] {
+    auto* vm = new MockJavaVM();
+    fml::jni::InitJavaVM(vm);
+    return vm;
+  }();
+  return *jvm;
+}
 
 }  // namespace flutter
 

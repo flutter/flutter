@@ -99,9 +99,13 @@ config("common_linker_setup") {
   } else {
     ldflags += [ "/DYNAMICBASE" ]
   }
+}
 
-  # Delay loaded DLLs.
-  ldflags += [
+# Delay loaded DLLs. This is provided separately from common_linker_setup so
+# targets that link neither the CRT nor kernel32 (e.g. /NOENTRY data-only DLLs)
+# can remove it; lld-link pulls in the delay load helper for any /DELAYLOAD.
+config("delay_loads") {
+  ldflags = [
     "/DELAYLOAD:dbghelp.dll",
     "/DELAYLOAD:dwmapi.dll",
     "/DELAYLOAD:shell32.dll",
