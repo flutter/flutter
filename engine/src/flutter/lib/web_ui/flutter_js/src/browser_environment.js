@@ -55,11 +55,6 @@ const hasTextCluster = () => {
   return (typeof window.TextCluster !== "undefined");
 }
 
-const hasShapedText = () => {
-  return (typeof window.ShapedText !== "undefined") &&
-    (typeof window.GlyphRun !== "undefined");
-}
-
 const getFirefoxVersion = () => {
   const match = navigator.userAgent.match(/firefox\/(\d+)/i);
   return match ? parseInt(match[1], 10) : -1;
@@ -100,7 +95,6 @@ export const browserEnvironment = {
   hasImageCodecs: hasImageCodecs(),
   hasChromiumBreakIterators: hasChromiumBreakIterators(),
   hasTextCluster: hasTextCluster(),
-  hasShapedText: hasShapedText(),
   get supportsDart2Wasm() {
     return supportsDart2Wasm();
   },
