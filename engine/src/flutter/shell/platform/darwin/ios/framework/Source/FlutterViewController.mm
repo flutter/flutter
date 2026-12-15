@@ -1185,7 +1185,6 @@ static FlutterPointerDeviceKind DeviceKindFromTouchType(UITouch* touch) {
     FlutterIOSPointerEvent pointer_event{};
     pointer_event.base.struct_size = sizeof(FlutterPointerEvent);
 
-    constexpr int kMicrosecondsPerSecond = 1000 * 1000;
     pointer_event.base.timestamp = touch.timestamp * kMicrosecondsPerSecond;
 
     pointer_event.base.phase =
