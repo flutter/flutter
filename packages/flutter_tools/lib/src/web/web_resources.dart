@@ -51,13 +51,13 @@ Directory? _resolveWebFlavorDirectory({required Directory webDirectory, String? 
     return null;
   }
   final bool hasInvalidName = flavor.isEmpty || flavor == '.' || flavor == '..';
-  final bool hasPathCharacters =
-      flavor.contains('/') || flavor.contains(r'\') || flavor.contains(':');
+  final bool hasInvalidCharacters = flavor.contains(RegExp(r'[<>:"/\\|?*]'));
   final bool hasControlCharacters = flavor.codeUnits.any((int code) => code < 32 || code == 127);
 
-  if (hasInvalidName || hasPathCharacters || hasControlCharacters) {
+  if (hasInvalidName || hasInvalidCharacters || hasControlCharacters) {
     throwToolExit(
-      'Invalid web flavor "$flavor". Use a single directory name without path separators, colons, or control characters.',
+      'Invalid web flavor "$flavor". Use a single directory name without control characters '
+      r'or any of these characters: < > : " / \ | ? *',
     );
   }
   return webDirectory.childDirectory(_kWebFlavorsDirectoryName).childDirectory(flavor);

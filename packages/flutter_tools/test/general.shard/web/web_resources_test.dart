@@ -169,6 +169,12 @@ void main() {
         r'a\b',
         '',
         'C:foo',
+        'bad<name',
+        'bad>name',
+        'bad"name',
+        'bad|name',
+        'bad?name',
+        'bad*name',
         'bad\nname',
         'bad\u007fname',
       ]) {
