@@ -13,6 +13,7 @@
 #include "impeller/core/allocator.h"
 #include "impeller/core/formats.h"
 #include "impeller/geometry/size.h"
+#include "third_party/abseil-cpp/absl/status/status.h"
 
 namespace impeller {
 
@@ -77,7 +78,7 @@ class RenderTarget final {
 
   bool IsValid() const;
 
-  void SetupDepthStencilAttachments(
+  absl::Status SetupDepthStencilAttachments(
       const Context& context,
       Allocator& allocator,
       ISize size,
