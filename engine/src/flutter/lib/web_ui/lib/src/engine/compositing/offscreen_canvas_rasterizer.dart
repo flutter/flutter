@@ -48,6 +48,14 @@ class OffscreenCanvasViewRasterizer extends ViewRasterizer {
   Future<void> prepareToDraw() => Future<void>.value();
 
   @override
+  Future<void>? get pendingSurfaceInitialization {
+    if (!FlutterConfiguration.flutterWebUseSkwasm) {
+      return null;
+    }
+    return rasterizer.offscreenSurface.pendingInitialization;
+  }
+
+  @override
   Future<void> rasterize(
     List<DisplayCanvas> displayCanvases,
     List<ui.Picture> pictures,
