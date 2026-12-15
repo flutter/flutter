@@ -38,6 +38,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -108,6 +109,15 @@ def host_os():
   if sys.platform.startswith('linux'):
     return 'linux'
   raise BazelCiError(f'tools/gn --bazel runs on Linux and macOS hosts; this is {sys.platform}')
+
+
+def on_windows():
+  """Whether this host is Windows.
+
+  No builder file's build is Bazel's there yet (host_os); the tests of no
+  build directory run there (test_labels), with what windows_settings adds.
+  """
+  return sys.platform.startswith('win')
 
 
 def repo_root(engine_src):
@@ -219,14 +229,20 @@ def match_build(builds, flags):
 
 
 def find_bazelisk(engine_src):
-  """bazelisk: DEPS' (download_bazelisk; third_party/bazelisk), else the one on PATH."""
-  exe = 'bazelisk.exe' if sys.platform.startswith('win') else 'bazelisk'
-  synced = os.path.join(engine_src, 'flutter', 'third_party', 'bazelisk', exe)
-  if os.path.isfile(synced):
-    return synced
+  """bazelisk: DEPS' (download_bazelisk; third_party/bazelisk), else the one on PATH.
+
+  DEPS' package names its program `bazelisk` on every host: a Windows
+  checkout's has no `.exe` either, and Windows starts it by its path as it
+  is.
+  """
+  directory = os.path.join(engine_src, 'flutter', 'third_party', 'bazelisk')
+  for name in ('bazelisk.exe', 'bazelisk') if on_windows() else ('bazelisk',):
+    if os.path.isfile(os.path.join(directory, name)):
+      return os.path.join(directory, name)
   on_path = shutil.which('bazelisk')
   if on_path:
     return on_path
+  synced = os.path.join(directory, 'bazelisk')
   raise BazelCiError(
       'tools/gn --bazel needs bazelisk: sync with the gclient variable download_bazelisk '
       f'set (DEPS puts it at {synced}) or install it on PATH '
@@ -272,6 +288,128 @@ def bazel_home(engine_src):
 # (bazel_environment).
 BOT_ACTIONS_TMP = 'tmp'
 
+# The DLLs of the Visual C++ runtime that Bazel's own Windows programs load:
+# its client, its test wrapper, the launchers of its script rules. Windows
+# has them where a redistributable was installed -- one bot's system
+# directory does, the next one's does not -- and the Visual Studio package
+# that depot_tools unpacks into a checkout brings them in its runtime
+# directories (GN's environment files put the first of those on PATH).
+VC_RUNTIME_DLLS = ('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
+
+
+def vc_runtime_directory(engine_src):
+  """The directory of the checkout's Visual Studio package that has VC_RUNTIME_DLLS, or None.
+
+  depot_tools records the package in a file beside it (win_toolchain's
+  data.json: the build's @win_toolchain reads it, and GN's vs_toolchain.py
+  a copy of it): its `runtime_dirs`, the x64 programs' first.
+  """
+  record = os.path.join(
+      engine_src, 'flutter', 'third_party', 'depot_tools', 'win_toolchain', 'data.json'
+  )
+  try:
+    with open(record, encoding='utf-8') as data:
+      directories = json.load(data).get('runtime_dirs')
+  except (OSError, ValueError, AttributeError):
+    return None
+  for directory in directories if isinstance(directories, list) else []:
+    if isinstance(directory, str) and all(
+        os.path.isfile(os.path.join(directory, name)) for name in VC_RUNTIME_DLLS):
+      return directory
+  return None
+
+
+def windows_system_root(environ):
+  """Windows' own directory, as Bazel takes it: SYSTEMROOT's, else C:\\Windows."""
+  return environ.get('SYSTEMROOT') or 'C:\\Windows'
+
+
+def windows_shell(environ=None):
+  """The bash of a Windows host's Bazel commands: BAZEL_SH's, else the first `bash.exe` on PATH.
+
+  None when there is neither. Not the system directory's, which starts the
+  Windows Subsystem for Linux. Left to itself Bazel looks for a shell in
+  more places -- an MSYS2 or a Git installation the registry knows, then
+  PATH -- and its sh toolchain looks again: windows_settings names this one
+  to all of them.
+  """
+  environ = os.environ if environ is None else environ
+  if environ.get('BAZEL_SH'):
+    return environ['BAZEL_SH']
+
+  def same(directory):
+    return os.path.normcase(os.path.normpath(directory))
+
+  system = same(os.path.join(windows_system_root(environ), 'System32'))
+  for directory in environ.get('PATH', '').split(os.pathsep):
+    directory = directory.strip('"')
+    if directory and same(directory) != system:
+      if os.path.isfile(os.path.join(directory, 'bash.exe')):
+        return os.path.join(directory, 'bash.exe')
+  return None
+
+
+def windows_action_path(shell, runtime, environ=None):
+  """The PATH of a Windows host's actions: `runtime`, then what Bazel gives them by itself.
+
+  Under the strict action environment (the root .bazelrc's) Bazel makes an
+  action's PATH from the directory of its shell, the other one of an MSYS
+  root's `usr\\bin` and `bin` beside it, and three directories of Windows'
+  own -- nothing of this process's PATH. `runtime`, the directory with the
+  C++ runtime's DLLs (vc_runtime_directory), goes before them: the programs
+  Bazel brings for an action load those DLLs as its client does.
+  """
+  environ = os.environ if environ is None else environ
+  directory = os.path.dirname(os.path.normpath(shell))
+  directories = [runtime, directory]
+  parent, name = os.path.split(directory)
+  if name.lower() == 'bin' and os.path.basename(parent).lower() == 'usr':
+    directories.append(os.path.join(os.path.dirname(parent), 'bin'))
+  elif name.lower() == 'bin':
+    directories.append(os.path.join(parent, 'usr', 'bin'))
+  system = windows_system_root(environ)
+  directories += [
+      system,
+      os.path.join(system, 'System32'),
+      os.path.join(system, 'System32', 'WindowsPowerShell', 'v1.0'),
+  ]
+  return os.pathsep.join(directories)
+
+
+def windows_settings(engine_src, environ=None):
+  """What a Windows host's Bazel commands add: `path`, `environment` and `options`.
+
+  All three empty unless the checkout has the Visual Studio package's
+  runtime directory (vc_runtime_directory): a developer's machine with an
+  installed Visual Studio has the DLLs where Windows finds them, and Bazel
+  runs there as it does without this module. With the directory:
+
+  * `path`, what goes before the commands' PATH (command_environment), is
+    that directory: Bazel's client loads the DLLs.
+  * `environment` names the shell in BAZEL_SH (windows_shell), when there
+    is one: the client then looks for none, and the server and the sh
+    toolchain take the same.
+  * `options`, with a shell, name the actions' PATH (windows_action_path),
+    for the build's actions and for the tools it builds to run.
+  """
+  environ = os.environ if environ is None else environ
+  settings = {'path': [], 'environment': {}, 'options': []}
+  runtime = vc_runtime_directory(engine_src)
+  if not runtime:
+    return settings
+  settings['path'] = [runtime]
+  shell = windows_shell(environ)
+  if shell:
+    path = windows_action_path(shell, runtime, environ)
+    settings['environment'] = {'BAZEL_SH': shell}
+    settings['options'] = ['--action_env=PATH=' + path, '--host_action_env=PATH=' + path]
+  return settings
+
+
+def bazel_path(engine_src):
+  """What goes before the Bazel commands' PATH: a Windows host's `path` (windows_settings)."""
+  return windows_settings(engine_src)['path'] if on_windows() else []
+
 
 def bazel_environment(engine_src):
   """The environment variables the Bazel commands set.
@@ -292,10 +430,16 @@ def bazel_environment(engine_src):
   at all ("Exec failed due to IOException: .../.uuid.LCK (No such file or
   directory)"; from the workers "Invalid input file tree"). Off a bot the
   output root is under the checkout, where the sandbox lets nothing write.
+
+  A Windows host has no TMPDIR to set -- Bazel hands its actions the TMP it
+  was started with there, and has no sandbox that could keep them to it --
+  and names its shell instead (windows_settings).
   """
   home = bazel_home(engine_src)
   environment = {'BAZELISK_HOME': os.path.join(home, 'bazelisk')}
-  if on_bot():
+  if on_windows():
+    environment.update(windows_settings(engine_src)['environment'])
+  elif on_bot():
     environment['TMPDIR'] = os.path.join(home, BOT_ACTIONS_TMP)
   return environment
 
@@ -304,12 +448,19 @@ def command_environment(description):
   """The environment of a description's Bazel command: this process's, with the description's.
 
   A TMPDIR among the description's (a bot's) is made first: Bazel does not
-  make the directory it hands its local actions.
+  make the directory it hands its local actions. The directories of the
+  description's `path` (a Windows host's, bazel_path) go before this
+  process's PATH, whatever it is when the command runs.
   """
   tmp = description['environment'].get('TMPDIR')
   if tmp:
     os.makedirs(tmp, exist_ok=True)
-  return {**os.environ, **description['environment']}
+  environment = {**os.environ, **description['environment']}
+  before = list(description.get('path') or [])
+  if before:
+    path = os.environ.get('PATH')
+    environment['PATH'] = os.pathsep.join(before + ([path] if path else []))
+  return environment
 
 
 # How long a bot's Bazel server outlives its last command. The recipe's
@@ -380,11 +531,15 @@ def build_options(engine_src, rbe=None):
   flags say so (rbe_options; `rbe` is the flags' say, rbe_flag).
   """
   if on_bot():
-    return rbe_options(rbe) + bot_sandbox_options() + bot_cache_options(engine_src)
-  return rbe_options(rbe) + [
-      '--disk_cache=' + os.path.join(bazel_home(engine_src), 'disk_cache'),
-      '--experimental_disk_cache_gc_max_size=' + DISK_CACHE_GC_MAX_SIZE,
-  ]
+    options = rbe_options(rbe) + bot_sandbox_options() + bot_cache_options(engine_src)
+  else:
+    options = rbe_options(rbe) + [
+        '--disk_cache=' + os.path.join(bazel_home(engine_src), 'disk_cache'),
+        '--experimental_disk_cache_gc_max_size=' + DISK_CACHE_GC_MAX_SIZE,
+    ]
+  if on_windows():
+    options += windows_settings(engine_src)['options']
+  return options
 
 
 # A Bazel build runs its actions on Flutter's RBE instance when its flags
@@ -506,6 +661,19 @@ def shell_quote(text):
   return "'" + text.replace("'", "'\\''") + "'"
 
 
+def command_line(words):
+  """A command's words as one line, this host's way: for a POSIX shell, or for Windows.
+
+  Windows starts a program from one string, which the program splits by the
+  C runtime's rules (subprocess.list2cmdline quotes for them); a POSIX
+  shell's quotes mean nothing there -- ninja hands its command to Windows as
+  it is.
+  """
+  if on_windows():
+    return subprocess.list2cmdline(words)
+  return ' '.join(shell_quote(word) for word in words)
+
+
 def described_command(description, command, arguments):
   """A Bazel command of a build directory's description (bazel.json).
 
@@ -617,7 +785,7 @@ def run_install(out_dir):
     )
     return 1
   command = install_command(description)
-  print(' '.join(shell_quote(w) for w in command), flush=True)
+  print(command_line(command), flush=True)
   write_wrap_rbe_env()
   if not ensure_bazel(description):
     return 1
@@ -638,7 +806,7 @@ def ninja_file(engine_src, build, out_dir, bazelisk):
   """The build.ninja that runs the build's install: one edge, a phony per ninja target."""
   del engine_src, bazelisk  # In bazel.json, which the edge's command reads.
   run = [sys.executable or 'python3', os.path.abspath(__file__), 'install', out_dir]
-  command = ' '.join(shell_quote(w) for w in run)
+  command = command_line(run)
   lines = [
       f"# Written by flutter/tools/gn --bazel for {build['file']}'s {build['name']}: `ninja -C",
       f'# {out_dir} <targets>` runs the Bazel build of the configuration',
@@ -698,6 +866,9 @@ def write_build_directory(engine_src, build, out_dir, bazelisk, rbe=None):
       'environment': bazel_environment(engine_src),
       'out_dir': out_dir,
   }
+  before_path = bazel_path(engine_src)
+  if before_path:
+    description['path'] = before_path
   json_path = os.path.join(out_dir, BAZEL_JSON)
   with open(json_path, 'w', encoding='utf-8') as out:
     json.dump(description, out, indent=2)
@@ -758,6 +929,23 @@ def test_suites(description, types, embedder_api=False):
   return suites
 
 
+def local_file(uri):
+  """The file a file:// URI names on this host, or None for a URI of any other kind.
+
+  Bazel writes a Windows path after a slash (file:///C:/b/out/test.log is
+  C:\\b\\out\\test.log): that slash is no part of the path.
+  """
+  parts = urllib.parse.urlsplit(uri)
+  if parts.scheme != 'file':
+    return None
+  path = urllib.parse.unquote(parts.path)
+  if on_windows():
+    if re.match('/[A-Za-z]:', path):
+      path = path[1:]
+    path = path.replace('/', '\\')
+  return path
+
+
 def failed_test_logs(events):
   """The logs of the test runs that did not pass, from Bazel's build events.
 
@@ -784,9 +972,8 @@ def failed_test_logs(events):
         if 'testSummary' not in event['id'] or not isinstance(summary, dict):
           continue
         for failed in summary.get('failed') or []:
-          uri = urllib.parse.urlsplit(failed.get('uri', '') if isinstance(failed, dict) else '')
-          log = urllib.parse.unquote(uri.path)
-          if uri.scheme == 'file' and log not in logs:
+          log = local_file(failed.get('uri', '') if isinstance(failed, dict) else '')
+          if log is not None and log not in logs:
             logs.append(log)
   except OSError:
     return []
@@ -821,10 +1008,13 @@ def copy_test_log(log, destination):
   read-only, and a copy that takes their mode (shutil.copy) cannot be
   written a second time -- the recipe runs a failed step up to three times,
   into one logs directory. A file already there is removed first for the
-  same reason.
+  same reason (Windows removes no read-only file: there it is made writable
+  before).
   """
   try:
     if os.path.lexists(destination):
+      if on_windows():
+        os.chmod(destination, stat.S_IWRITE)
       os.remove(destination)
     shutil.copyfile(log, destination)
   except OSError as error:
@@ -906,7 +1096,7 @@ def _run_test_command(description, command_with, logs_dir=None, who='run_tests.p
         '--build_event_json_file_path_conversion=false',
     ]
   command = command_with(options)
-  print(f'{who}: ' + ' '.join(shell_quote(w) for w in command), file=sys.stderr)
+  print(f'{who}: ' + command_line(command), file=sys.stderr)
   sys.stderr.flush()
   write_wrap_rbe_env()
   try:
@@ -994,8 +1184,7 @@ def precache(repo, artifacts, environment):
   command = [os.path.join(repo, 'bin', 'flutter'), 'precache'] + ['--' + a for a in artifacts]
   given = ''.join(f' {name}={value}' for name, value in sorted(environment.items()))
   print(
-      'bazel_ci.py: ' + ' '.join(shell_quote(w) for w in command) +
-      (' with' + given if given else ''),
+      'bazel_ci.py: ' + command_line(command) + (' with' + given if given else ''),
       file=sys.stderr,
       flush=True
   )
@@ -1010,13 +1199,17 @@ def labels_description(engine_src, rbe=None):
   The keys of a build directory's description (write_build_directory) that
   are the checkout's and the host's.
   """
-  return {
+  description = {
       'bazelisk': find_bazelisk(engine_src),
       'repo_root': repo_root(engine_src),
       'startup_options': startup_options(engine_src),
       'build_options': build_options(engine_src, rbe),
       'environment': bazel_environment(engine_src),
   }
+  before_path = bazel_path(engine_src)
+  if before_path:
+    description['path'] = before_path
+  return description
 
 
 # The web engine's screenshots on a bot (`test --screenshots`). The tests
@@ -1065,7 +1258,7 @@ def send_screenshots(description, options):
     )
     return info.returncode or 1
   run = command('run', [SCREENSHOT_SENDER, '--', '--testlogs=' + testlogs[0]])
-  print('bazel_ci.py: ' + ' '.join(shell_quote(w) for w in run), file=sys.stderr)
+  print('bazel_ci.py: ' + command_line(run), file=sys.stderr)
   sys.stderr.flush()
   return subprocess.run(run, cwd=description['repo_root'], env=environment, check=False).returncode
 

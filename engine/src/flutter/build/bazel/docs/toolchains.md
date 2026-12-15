@@ -554,8 +554,8 @@ states every flag itself, the mechanical ones included
 - the Visual Studio package depot_tools unpacks into a Windows checkout
   (`@win_toolchain`, `build_defs/repositories/win_toolchain.bzl`):
   Microsoft's compiler headers and libraries and the Windows SDK, found
-  through depot_tools' `win_toolchain/data.json` as GN's
-  `vs_toolchain.py` finds it. The repository's root is the package's, and
+  through depot_tools' `win_toolchain/data.json`, a copy of which GN's
+  `vs_toolchain.py` reads. The repository's root is the package's, and
   the tools take it as `/winsysroot`, as GN's compiles do. GN's links get
   the libraries from `LIB`, in an environment file its link wrapper
   reads; a Bazel action has no such file, and lld-link's `/winsysroot:`

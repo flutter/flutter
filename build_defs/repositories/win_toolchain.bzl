@@ -9,8 +9,9 @@ the compiler's (MSVC) and the Windows SDK's -- from the package depot_tools
 unpacks into the checkout (DEPS' hook, under DEPOT_TOOLS_WIN_TOOLCHAIN:
 third_party/depot_tools/win_toolchain/vs_files/<hash>), and names it
 `/winsysroot<package>` on every compile. depot_tools records where the
-package is in a file beside it, data.json, which GN's vs_toolchain.py
-reads; so does this rule.
+package is in a file beside it, data.json, and hands GN's vs_toolchain.py
+a copy of it (build/new_win_toolchain.json); this rule reads the record
+itself.
 
 On a Windows host with that file the repository's root is the package's
 own, entry by entry (`VC`, `Windows Kits`, ...), under the overlay BUILD

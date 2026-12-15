@@ -669,6 +669,30 @@ no convenience links. The build's `download_bazelisk` brings bazelisk, as
 on the other hosts. The step goes when the first Windows build under Bazel
 takes its place.
 
+`bazel_ci.py test <labels>` runs on a Windows host (`tools/gn --bazel` does
+not yet: no builder file's Windows build is Bazel's). In a checkout with
+the Visual Studio package -- depot_tools records it in
+`win_toolchain/data.json`, which the build's `@win_toolchain` reads, and
+GN's `vs_toolchain.py` a copy of it -- the module adds three things to its
+commands (`windows_settings`): the package's runtime directory before
+`PATH`, for Bazel's own program; `BAZEL_SH`, the first `bash.exe` on `PATH`
+outside the system directory unless the variable is set already, so that
+Bazel's client, its server and its sh toolchain take one shell where each
+would look for itself; and `--action_env=PATH=` with
+`--host_action_env=PATH=`, the runtime directory followed by what Bazel
+gives an action by itself under the strict action environment: the shell's
+directory, the other one of an MSYS root's `usr\bin` and `bin`, and three
+directories of Windows' own. The programs Bazel brings for an action -- its
+test wrapper, a script rule's launcher -- load the runtime as its client
+does, and one bot has it in its system directory where the next has not. A
+checkout without the package, a developer's with an installed Visual
+Studio, gets none of the three. A Windows bot's commands have no `TMPDIR`
+of their own: Bazel hands its actions `TMP` there, and has no sandbox to
+keep them to it. The commands are printed, and written into `build.ninja`,
+as Windows splits a command line, and a failed test's log is found from
+Bazel's `file:///C:/` URI. `bazel_ci_test.py` runs these branches on every
+host: the module takes the host's word from one function.
+
 What its runs have shown (12 December 2026). The machine: Windows 10 on 16
 processors with 64 GB; an account that can make symbolic links, hard links
 and junctions, and long paths enabled; an MSYS bash, no Java, no `cl.exe`

@@ -15,8 +15,10 @@ import contextlib
 import io
 import json
 import os
+import pathlib
 import re
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -194,6 +196,13 @@ def shutil_usage(total):
   return collections.namedtuple('usage', 'total used free')(total, 0, total)
 
 
+def host_is(test, windows):
+  """For a test of what one kind of host does, on any host: Windows, or a Linux or Mac one."""
+  patcher = unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=windows)
+  patcher.start()
+  test.addCleanup(patcher.stop)
+
+
 class BuildDirectoryTest(unittest.TestCase):
 
   def setUp(self):
@@ -210,10 +219,8 @@ class BuildDirectoryTest(unittest.TestCase):
     # The edge runs the install through this module (which closes the
     # inherited descriptors: the Bazel server would hold ninja's pipe open
     # otherwise), from the description beside the file.
-    self.assertIn(
-        f'\n  command = {sys.executable} {os.path.abspath(bazel_ci.__file__)} install {out_dir}\n',
-        text
-    )
+    run = [sys.executable, os.path.abspath(bazel_ci.__file__), 'install', out_dir]
+    self.assertIn('\n  command = ' + bazel_ci.command_line(run) + '\n', text)
     self.assertIn(
         '  description = bazel run --config=ci_host_debug_unopt '
         f'//engine/src/flutter/ci/builders:ci_host_debug_unopt -- {out_dir}\n', text
@@ -229,17 +236,19 @@ class BuildDirectoryTest(unittest.TestCase):
   def test_install_command_from_the_description(self):
     out_dir = os.path.join(self.engine_src, 'out', 'ci', 'host_debug_unopt')
     bazel_ci.write_build_directory(self.engine_src, HOST_DEBUG_UNOPT, out_dir, '/tools/bazelisk')
-    root = os.path.join(self.tmp.name, 'checkout')
+    home = os.path.join(self.tmp.name, 'checkout', '.bazel_ci')
     description = bazel_ci.read_build_directory(out_dir)
     self.assertEqual(
         bazel_ci.install_command(description), [
-            '/tools/bazelisk', f'--output_user_root={root}/.bazel_ci/output', 'run', '--config=ci',
-            f'--disk_cache={root}/.bazel_ci/disk_cache',
+            '/tools/bazelisk', '--output_user_root=' + os.path.join(home, 'output'), 'run',
+            '--config=ci', '--disk_cache=' + os.path.join(home, 'disk_cache'),
             '--experimental_disk_cache_gc_max_size=40G', '--config=ci_host_debug_unopt',
             '//engine/src/flutter/ci/builders:ci_host_debug_unopt', '--', out_dir
         ]
     )
-    self.assertEqual(description['environment'], {'BAZELISK_HOME': f'{root}/.bazel_ci/bazelisk'})
+    self.assertEqual(description['environment'], {'BAZELISK_HOME': os.path.join(home, 'bazelisk')})
+    # Nothing goes before PATH but on a Windows host with its runtime.
+    self.assertNotIn('path', description)
 
   def test_the_builds_options_reach_both_commands(self):
     # The recipe's --no-lto on a build whose flags lack it: LTO off in the
@@ -276,12 +285,16 @@ class BuildDirectoryTest(unittest.TestCase):
     # task, the disk cache with it -- the root .bazelrc's is in the home
     # directory, which on a bot outlives the task and nothing bounds -- and
     # the repo contents cache, which is in the home directory too, is off.
+    # (A Linux or a Mac bot's: what a Windows one does is WindowsHostTest's.)
+    host_is(self, windows=False)
     root = os.path.join(self.tmp.name, 'checkout')
     out_dir = os.path.join(self.engine_src, 'out', 'ci', 'host_debug_unopt')
-    caches = ['--disk_cache=/b/s/w/ir/tmp/t/bazel_ci/disk_cache', '--repo_contents_cache=']
+    # The task's temporary directory: /b/s/w/ir/tmp/t.
+    task = os.path.abspath(os.path.join(os.sep, 'b', 's', 'w', 'ir', 'tmp', 't'))
+    home = os.path.join(task, 'bazel_ci')
+    caches = ['--disk_cache=' + os.path.join(home, 'disk_cache'), '--repo_contents_cache=']
     with unittest.mock.patch.dict(
-        os.environ,
-        {'LUCI_CONTEXT': '/b/s/w/ir/tmp/t/luci_context.json', 'TMPDIR': '/b/s/w/ir/tmp/t'}):
+        os.environ, {'LUCI_CONTEXT': os.path.join(task, 'luci_context.json'), 'TMPDIR': task}):
       bazel_ci.write_build_directory(
           self.engine_src, HOST_DEBUG_UNOPT, out_dir, '/tools/bazelisk', rbe=True
       )
@@ -321,7 +334,7 @@ class BuildDirectoryTest(unittest.TestCase):
         self.assertFalse([option for option in local if 'rbe' in option])
     self.assertEqual(
         description['startup_options'],
-        ['--output_user_root=/b/s/w/ir/tmp/t/bazel_ci/output', '--max_idle_secs=300']
+        ['--output_user_root=' + os.path.join(home, 'output'), '--max_idle_secs=300']
     )
     # A developer's build has no RBE unless asked (--bazel-rbe), and then a
     # Linux host's is build:rbe_dev: build:rbe with the links on the machine.
@@ -343,12 +356,12 @@ class BuildDirectoryTest(unittest.TestCase):
     # TMPDIR writable, and the task's holds the output root.
     self.assertEqual(
         description['environment'], {
-            'BAZELISK_HOME': '/b/s/w/ir/tmp/t/bazel_ci/bazelisk',
-            'TMPDIR': '/b/s/w/ir/tmp/t/bazel_ci/tmp',
+            'BAZELISK_HOME': os.path.join(home, 'bazelisk'),
+            'TMPDIR': os.path.join(home, 'tmp'),
         }
     )
     output_root = description['startup_options'][0].split('=', 1)[1]
-    self.assertFalse(output_root.startswith(description['environment']['TMPDIR'] + '/'))
+    self.assertFalse(output_root.startswith(description['environment']['TMPDIR'] + os.sep))
     # The sandboxes go to the tmpfs when it is there and large enough.
     with unittest.mock.patch.object(bazel_ci.os.path, 'isdir', return_value=True), \
         unittest.mock.patch.object(bazel_ci.shutil, 'disk_usage') as usage:
@@ -359,18 +372,19 @@ class BuildDirectoryTest(unittest.TestCase):
     with unittest.mock.patch.object(bazel_ci.os.path, 'isdir', return_value=False):
       self.assertEqual(bazel_ci.bot_sandbox_options(), [])
     with unittest.mock.patch.dict(os.environ,
-                                  {'LUCI_CONTEXT': '/b/s/w/ir/tmp/t/luci_context.json'}):
+                                  {'LUCI_CONTEXT': os.path.join(task, 'luci_context.json')}):
       os.environ.pop('TMPDIR', None)
-      self.assertEqual(bazel_ci.bazel_home(self.engine_src), '/b/s/w/ir/tmp/t/bazel_ci')
+      self.assertEqual(bazel_ci.bazel_home(self.engine_src), home)
     with unittest.mock.patch.dict(os.environ, {'BAZEL_CI_HOME': '/elsewhere'}):
       self.assertEqual(bazel_ci.bazel_home(self.engine_src), '/elsewhere')
     # A developer: under the checkout, with the disk cache.
     with unittest.mock.patch.dict(os.environ):
       os.environ.pop('LUCI_CONTEXT', None)
       os.environ.pop('BAZEL_CI_HOME', None)
-      self.assertEqual(bazel_ci.bazel_home(self.engine_src), f'{root}/.bazel_ci')
+      self.assertEqual(bazel_ci.bazel_home(self.engine_src), os.path.join(root, '.bazel_ci'))
       self.assertEqual(
-          bazel_ci.build_options(self.engine_src)[0], f'--disk_cache={root}/.bazel_ci/disk_cache'
+          bazel_ci.build_options(self.engine_src)[0],
+          '--disk_cache=' + os.path.join(root, '.bazel_ci', 'disk_cache')
       )
 
   def test_shell_quoting_of_a_path_with_a_space(self):
@@ -547,14 +561,19 @@ class TestSuitesTest(unittest.TestCase):
     self.assertEqual(run.call_args.kwargs['cwd'], '/checkout')
 
 
+def file_uri(path):
+  """A file's URI as Bazel writes it: file:///tmp/a%20b, and file:///C:/a%20b on Windows."""
+  return pathlib.Path(path).as_uri()
+
+
 def summary_event(label, status, failed=(), passed=()):
   """A testSummary line of --build_event_json_file (path conversion off)."""
   return json.dumps({
       'id': {'testSummary': {'label': label, 'configuration': {'id': 'c0'}}},
       'testSummary': {
           'overallStatus': status,
-          'failed': [{'uri': 'file://' + path} for path in failed],
-          'passed': [{'uri': 'file://' + path} for path in passed],
+          'failed': [{'uri': file_uri(path)} for path in failed],
+          'passed': [{'uri': file_uri(path)} for path in passed],
       },
   })
 
@@ -612,15 +631,8 @@ class FailedTestLogsTest(unittest.TestCase):
 
   def test_a_path_with_a_space_comes_back_from_its_uri(self):
     failed = self.log('engine/a b/fails/test.log')
-    self.write_events(
-        json.dumps({
-            'id': {'testSummary': {'label': '//engine/a b:fails'}},
-            'testSummary': {
-                'overallStatus': 'FAILED',
-                'failed': [{'uri': 'file://' + failed.replace(' ', '%20')}]
-            },
-        })
-    )
+    self.assertIn('/a%20b/', file_uri(failed))
+    self.write_events(summary_event('//engine/a b:fails', 'FAILED', failed=[failed]))
     self.assertEqual(bazel_ci.failed_test_logs(self.events), [failed])
 
   def test_no_events_file_names_no_log(self):
@@ -931,6 +943,8 @@ class TestLabelsTest(LabelsTestCase):
     self.assertEqual(run.call_args.kwargs['env']['BAZELISK_HOME'], os.path.join(home, 'bazelisk'))
 
   def test_a_bots_commands_get_a_tmpdir_beside_the_output_root(self):
+    # A Linux or a Mac bot's: Bazel on Windows hands its actions no TMPDIR.
+    host_is(self, windows=False)
     task = os.path.join(self.tmp.name, 'task')
     os.makedirs(task)
     environ = {'LUCI_CONTEXT': self.context('flutter:try'), 'TMPDIR': task}
@@ -1111,6 +1125,284 @@ class ScreenshotsTest(LabelsTestCase):
     self.assertEqual(status, 0)
     self.assertEqual(run.call_count, 1)
     self.assertNotIn('--//build_defs/web:record_screenshots', run.call_args.args[0])
+
+
+class WindowsHostTest(unittest.TestCase):
+  """What a Windows host does, on any host: the module takes the host's word from on_windows.
+
+  The paths are this host's own (its separators, its PATH's), as the module
+  makes them: on Windows they are the ones a bot has.
+  """
+
+  def setUp(self):
+    host_is(self, windows=True)
+    bazel_at_hand(self)
+    self.tmp = tempfile.TemporaryDirectory()
+    self.addCleanup(self.tmp.cleanup)
+    self.engine_src = os.path.join(self.tmp.name, 'checkout', 'engine', 'src')
+    os.makedirs(self.engine_src)
+    self.toolchain = os.path.join(
+        self.engine_src, 'flutter', 'third_party', 'depot_tools', 'win_toolchain'
+    )
+    self.windows = os.path.join(self.tmp.name, 'Windows')
+
+  def touch(self, *parts):
+    """An empty file under the temporary directory; its path."""
+    path = os.path.join(self.tmp.name, *parts)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8'):
+      pass
+    return path
+
+  def runtime(self, name='sys64', dlls=bazel_ci.VC_RUNTIME_DLLS):
+    """A runtime directory of the checkout's Visual Studio package with `dlls`; its path."""
+    directory = os.path.join(self.toolchain, 'vs_files', '27370823e7', name)
+    os.makedirs(directory)
+    for dll in dlls:
+      self.touch(directory, dll)
+    return directory
+
+  def record(self, data):
+    """depot_tools' record of the package: data.json beside it."""
+    os.makedirs(self.toolchain, exist_ok=True)
+    with open(os.path.join(self.toolchain, 'data.json'), 'w', encoding='utf-8') as record:
+      record.write(data if isinstance(data, str) else json.dumps(data))
+
+  def environ(self, *path, **more):
+    """A Windows environment whose PATH has the directories `path`."""
+    return {'PATH': os.pathsep.join(path), 'SYSTEMROOT': self.windows, **more}
+
+  def system_directories(self):
+    return [
+        self.windows,
+        os.path.join(self.windows, 'System32'),
+        os.path.join(self.windows, 'System32', 'WindowsPowerShell', 'v1.0'),
+    ]
+
+  def test_bazelisk_with_or_without_its_extension(self):
+    directory = os.path.join(self.engine_src, 'flutter', 'third_party', 'bazelisk')
+    with unittest.mock.patch.object(bazel_ci.shutil, 'which', return_value=None):
+      with self.assertRaises(bazel_ci.BazelCiError) as raised:
+        bazel_ci.find_bazelisk(self.engine_src)
+      self.assertIn(os.path.join(directory, 'bazelisk') + ')', str(raised.exception))
+      # DEPS' package has `bazelisk` on Windows too.
+      plain = self.touch(directory, 'bazelisk')
+      self.assertEqual(bazel_ci.find_bazelisk(self.engine_src), plain)
+      with_extension = self.touch(directory, 'bazelisk.exe')
+      self.assertEqual(bazel_ci.find_bazelisk(self.engine_src), with_extension)
+      # No other host looks for the extension.
+      os.remove(plain)
+      with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
+        with self.assertRaises(bazel_ci.BazelCiError):
+          bazel_ci.find_bazelisk(self.engine_src)
+
+  def test_the_runtime_directory_is_the_one_depot_tools_records(self):
+    # No record: a checkout that builds with an installed Visual Studio.
+    self.assertIsNone(bazel_ci.vc_runtime_directory(self.engine_src))
+    incomplete = self.runtime('sys64', dlls=bazel_ci.VC_RUNTIME_DLLS[:2])
+    complete = self.runtime('sysarm64')
+    self.record({'path': os.path.dirname(complete), 'runtime_dirs': [incomplete, complete]})
+    # The first that has every DLL.
+    self.assertEqual(bazel_ci.vc_runtime_directory(self.engine_src), complete)
+    self.touch(incomplete, bazel_ci.VC_RUNTIME_DLLS[2])
+    self.assertEqual(bazel_ci.vc_runtime_directory(self.engine_src), incomplete)
+    # A record that names none, or is none.
+    for data in ({'path': 'x'}, {'runtime_dirs': 'sys64'}, {'runtime_dirs': [7, None]}, [],
+                 'not json'):
+      self.record(data)
+      self.assertIsNone(bazel_ci.vc_runtime_directory(self.engine_src), data)
+
+  def test_the_shell_is_bazel_shs_or_the_first_bash_on_path(self):
+    empty = os.path.join(self.tmp.name, 'empty')
+    os.makedirs(empty)
+    git = self.touch('git', 'bin', 'bash.exe')
+    msys = self.touch('msys64', 'usr', 'bin', 'bash.exe')
+    wsl = self.touch('Windows', 'System32', 'bash.exe')
+    directory = os.path.dirname
+    self.assertEqual(
+        bazel_ci.windows_shell(self.environ(empty, directory(git), directory(msys))), git
+    )
+    # A quoted directory, as PATH may have one; an empty entry.
+    self.assertEqual(
+        bazel_ci.windows_shell(self.environ('', '"' + directory(msys) + '"', directory(git))), msys
+    )
+    # The system directory's bash is the Windows Subsystem for Linux's.
+    self.assertEqual(bazel_ci.windows_shell(self.environ(directory(wsl), directory(git))), git)
+    self.assertIsNone(bazel_ci.windows_shell(self.environ(directory(wsl), empty)))
+    self.assertIsNone(bazel_ci.windows_shell({}))
+    # BAZEL_SH has the say, as it has with Bazel.
+    named = self.environ(directory(git), BAZEL_SH='C:/tools/msys64/usr/bin/bash.exe')
+    self.assertEqual(bazel_ci.windows_shell(named), 'C:/tools/msys64/usr/bin/bash.exe')
+
+  def test_the_actions_path_is_the_runtime_then_bazels_own(self):
+    root = os.path.join(self.tmp.name, 'tools')
+    environ = self.environ()
+
+    def path(*shell):
+      return bazel_ci.windows_action_path(os.path.join(root, *shell), 'RUNTIME',
+                                          environ).split(os.pathsep)
+
+    # A shell in `bin`: its directory, then `usr\bin` beside it (a bot's git).
+    self.assertEqual(
+        path('git', 'bin', 'bash.exe'), [
+            'RUNTIME',
+            os.path.join(root, 'git', 'bin'),
+            os.path.join(root, 'git', 'usr', 'bin'), *self.system_directories()
+        ]
+    )
+    # A shell in `usr\bin`: then the root's `bin` (an MSYS2 installation).
+    self.assertEqual(
+        path('msys64', 'usr', 'bin', 'bash.exe'), [
+            'RUNTIME',
+            os.path.join(root, 'msys64', 'usr', 'bin'),
+            os.path.join(root, 'msys64', 'bin'), *self.system_directories()
+        ]
+    )
+    # Windows tells no `Bin` from `bin`.
+    self.assertEqual(
+        path('Git', 'Bin', 'bash.exe')[1:3],
+        [os.path.join(root, 'Git', 'Bin'),
+         os.path.join(root, 'Git', 'usr', 'bin')]
+    )
+    # A shell anywhere else: its directory alone.
+    self.assertEqual(
+        path('portable', 'bash.exe'),
+        ['RUNTIME', os.path.join(root, 'portable'), *self.system_directories()]
+    )
+    # Without SYSTEMROOT Bazel takes C:\Windows.
+    system = os.pathsep.join([
+        'C:\\Windows',
+        os.path.join('C:\\Windows', 'System32'),
+        os.path.join('C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0'),
+    ])
+    self.assertEqual(
+        bazel_ci.windows_action_path(os.path.join(root, 'portable', 'bash.exe'), 'RUNTIME', {}),
+        os.pathsep.join(['RUNTIME', os.path.join(root, 'portable'), system])
+    )
+
+  def test_it_names_its_runtime_its_shell_and_the_actions_path(self):
+    runtime = self.runtime()
+    self.record({'path': os.path.dirname(runtime), 'runtime_dirs': [runtime]})
+    shell = self.touch('git', 'bin', 'bash.exe')
+    actions = os.pathsep.join([
+        runtime,
+        os.path.dirname(shell),
+        os.path.join(self.tmp.name, 'git', 'usr', 'bin'), *self.system_directories()
+    ])
+    options = ['--action_env=PATH=' + actions, '--host_action_env=PATH=' + actions]
+    environ = self.environ(os.path.dirname(shell), LUCI_CONTEXT='luci_context.json')
+    with unittest.mock.patch.dict(os.environ, environ):
+      os.environ.pop('BAZEL_SH', None)
+      os.environ.pop('BAZEL_CI_HOME', None)
+      os.environ.pop('GCE_METADATA_HOST', None)
+      os.environ['TMPDIR'] = self.tmp.name
+      self.assertEqual(
+          bazel_ci.windows_settings(self.engine_src),
+          {'path': [runtime], 'environment': {'BAZEL_SH': shell}, 'options': options}
+      )
+      # A bot's commands: the shell named, and no TMPDIR of their own (Bazel
+      # on Windows hands its actions TMP).
+      home = os.path.join(self.tmp.name, 'bazel_ci')
+      self.assertEqual(
+          bazel_ci.bazel_environment(self.engine_src),
+          {'BAZELISK_HOME': os.path.join(home, 'bazelisk'), 'BAZEL_SH': shell}
+      )
+      self.assertEqual(bazel_ci.build_options(self.engine_src)[-2:], options)
+      self.assertEqual(bazel_ci.bazel_path(self.engine_src), [runtime])
+      # The command of `bazel_ci.py test`: the options before the labels, the
+      # runtime before whatever PATH the command is started with.
+      with unittest.mock.patch.object(bazel_ci, 'find_bazelisk', return_value='bazelisk'), \
+          unittest.mock.patch.object(bazel_ci.subprocess, 'run') as run, \
+          contextlib.redirect_stderr(io.StringIO()):
+        run.return_value.returncode = 0
+        os.environ['PATH'] = 'later' + os.pathsep + os.path.dirname(shell)
+        self.assertEqual(bazel_ci.test_labels(self.engine_src, ['//a:tests']), 0)
+      command, environment = run.call_args.args[0], run.call_args.kwargs['env']
+      self.assertEqual(command[-3:], options + ['//a:tests'])
+      self.assertEqual(
+          environment['PATH'], os.pathsep.join([runtime, 'later',
+                                                os.path.dirname(shell)])
+      )
+      self.assertEqual(environment['BAZEL_SH'], shell)
+      self.assertEqual(environment['TMPDIR'], self.tmp.name)
+      # Without a shell on PATH: the runtime for Bazel's own program, and the
+      # actions' PATH left to Bazel.
+      os.environ['PATH'] = self.tmp.name
+      self.assertEqual(
+          bazel_ci.windows_settings(self.engine_src),
+          {'path': [runtime], 'environment': {}, 'options': []}
+      )
+      # Any other host adds none of it.
+      with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
+        self.assertEqual(bazel_ci.bazel_path(self.engine_src), [])
+        self.assertFalse([
+            option for option in bazel_ci.build_options(self.engine_src) if 'action_env' in option
+        ])
+        self.assertNotIn('BAZEL_SH', bazel_ci.bazel_environment(self.engine_src))
+
+  def test_a_checkout_without_the_package_runs_bazel_as_it_is(self):
+    shell = self.touch('git', 'bin', 'bash.exe')
+    with unittest.mock.patch.dict(os.environ, self.environ(os.path.dirname(shell))):
+      os.environ.pop('LUCI_CONTEXT', None)
+      os.environ.pop('BAZEL_CI_HOME', None)
+      self.assertEqual(
+          bazel_ci.windows_settings(self.engine_src),
+          {'path': [], 'environment': {}, 'options': []}
+      )
+      home = os.path.join(self.tmp.name, 'checkout', '.bazel_ci')
+      self.assertEqual(
+          bazel_ci.bazel_environment(self.engine_src),
+          {'BAZELISK_HOME': os.path.join(home, 'bazelisk')}
+      )
+      with unittest.mock.patch.object(bazel_ci, 'find_bazelisk', return_value='bazelisk'):
+        description = bazel_ci.labels_description(self.engine_src)
+      self.assertNotIn('path', description)
+      self.assertEqual(bazel_ci.command_environment(description)['PATH'], os.path.dirname(shell))
+
+  def test_a_command_line_is_quoted_for_windows(self):
+    words = ['C:\\a b\\python3.exe', 'C:\\x\\bazel_ci.py', 'install', 'C:\\out\\ci\\host_debug']
+    self.assertEqual(
+        bazel_ci.command_line(words),
+        '"C:\\a b\\python3.exe" C:\\x\\bazel_ci.py install C:\\out\\ci\\host_debug'
+    )
+    self.assertEqual(bazel_ci.command_line(words), subprocess.list2cmdline(words))
+    # ninja starts the edge's command without a shell there.
+    text = bazel_ci.ninja_file(self.engine_src, HOST_DEBUG_UNOPT, words[-1], 'bazelisk')
+    self.assertIn(' install C:\\out\\ci\\host_debug\n', text)
+    self.assertNotIn("'C:", text)
+    # For a POSIX shell on any other host.
+    with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
+      self.assertEqual(bazel_ci.command_line(['/a b/python3', 'x=1']), "'/a b/python3' x=1")
+
+  def test_a_windows_file_uri_names_a_windows_path(self):
+    # Bazel's URI of C:\b\out\a b\test.log.
+    uri = 'file:///C:/b/out/a%20b/test.log'
+    self.assertEqual(bazel_ci.local_file(uri), 'C:\\b\\out\\a b\\test.log')
+    self.assertIsNone(bazel_ci.local_file('bytestream://cas/blobs/1/2'))
+    self.assertIsNone(bazel_ci.local_file(''))
+    events = self.touch('events.json')
+    with open(events, 'w', encoding='utf-8') as lines:
+      lines.write(
+          json.dumps({
+              'id': {'testSummary': {'label': '//a:fails'}},
+              'testSummary': {'overallStatus': 'FAILED', 'failed': [{'uri': uri}]},
+          }) + '\n'
+      )
+    self.assertEqual(bazel_ci.failed_test_logs(events), ['C:\\b\\out\\a b\\test.log'])
+    with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
+      self.assertEqual(bazel_ci.local_file('file:///b/out/a%20b/test.log'), '/b/out/a b/test.log')
+
+  def test_a_read_only_copy_is_made_writable_before_it_is_removed(self):
+    # Windows removes no read-only file.
+    log = self.touch('test.log')
+    copy = self.touch('logs', 'a.test.log')
+    with unittest.mock.patch.object(bazel_ci.os, 'chmod') as chmod:
+      self.assertTrue(bazel_ci.copy_test_log(log, copy))
+      chmod.assert_called_once_with(copy, stat.S_IWRITE)
+      chmod.reset_mock()
+      with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
+        self.assertTrue(bazel_ci.copy_test_log(log, copy))
+      chmod.assert_not_called()
 
 
 class RealTableTest(unittest.TestCase):
