@@ -19,14 +19,20 @@ extension type JsFlutterViewOptions._(JSObject _) implements JSObject {
   external JsViewConstraints? get viewConstraints;
   external JSAny? get initialData;
 
+  static final Expando<JsFlutterViewOptions> _jsOptionsExpando = Expando<JsFlutterViewOptions>(
+    '_jsViewOptions',
+  );
+
   /// Converts this JS options object to a Dart [ui_web.FlutterViewOptions].
   ui_web.FlutterViewOptions toDart() {
     assert(hostElement != null, '`hostElement` passed to addView cannot be null.');
-    return ui_web.FlutterViewOptions(
+    final result = ui_web.FlutterViewOptions(
       hostElement: hostElement!,
       viewConstraints: viewConstraints?.toDart(),
       initialData: initialData,
     );
+    _jsOptionsExpando[result] = this;
+    return result;
   }
 
   /// Converts a Dart [ui_web.FlutterViewOptions] to a [JsFlutterViewOptions].
@@ -34,13 +40,14 @@ extension type JsFlutterViewOptions._(JSObject _) implements JSObject {
     if (options == null) {
       return null;
     }
-    return JsFlutterViewOptions(
-      hostElement: options.hostDomElement,
-      viewConstraints: options.viewConstraints != null
-          ? JsViewConstraints.fromDart(options.viewConstraints!)
-          : null,
-      initialData: options.initialData,
-    );
+    return _jsOptionsExpando[options] ??
+        JsFlutterViewOptions(
+          hostElement: options.hostDomElement,
+          viewConstraints: options.viewConstraints != null
+              ? JsViewConstraints.fromDart(options.viewConstraints!)
+              : null,
+          initialData: options.initialData,
+        );
   }
 }
 

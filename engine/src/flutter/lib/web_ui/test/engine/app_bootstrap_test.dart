@@ -21,6 +21,11 @@ void testMain() {
   var initCalled = 0;
   var runCalled = 0;
 
+  setUpAll(() async {
+    await initializeEngineServices();
+    await initializeEngineUi();
+  });
+
   setUp(() {
     callOrder = 1;
     initCalled = 0;
@@ -94,18 +99,17 @@ void testMain() {
         JsFlutterConfiguration(multiViewEnabled: true),
       );
       final FlutterApp app = await appInitializer.runApp();
-      final int viewId = app.addView(
-        JsFlutterViewOptions(
-          hostElement: createDomElement('div'),
-          viewConstraints: JsViewConstraints(
-            minWidth: 100.0,
-            maxWidth: 500.0,
-            minHeight: 150.0,
-            maxHeight: 600.0,
-          ),
-          initialData: initialData,
+      final jsOptions = JsFlutterViewOptions(
+        hostElement: createDomElement('div'),
+        viewConstraints: JsViewConstraints(
+          minWidth: 100.0,
+          maxWidth: 500.0,
+          minHeight: 150.0,
+          maxHeight: 600.0,
         ),
+        initialData: initialData,
       );
+      final int viewId = app.addView(jsOptions);
       final EngineFlutterView? view = bootstrap.viewManager[viewId];
       expect(view, isNotNull);
       expect(
@@ -121,12 +125,7 @@ void testMain() {
       expect(views.getInitialData(viewId), initialData);
 
       final JsFlutterViewOptions? removedOptions = app.removeView(viewId);
-      expect(removedOptions, isNotNull);
-      expect(removedOptions!.viewConstraints?.minWidth, 100.0);
-      expect(removedOptions.viewConstraints?.maxWidth, 500.0);
-      expect(removedOptions.viewConstraints?.minHeight, 150.0);
-      expect(removedOptions.viewConstraints?.maxHeight, 600.0);
-      expect(removedOptions.initialData, initialData);
+      expect(removedOptions, jsOptions);
       expect(bootstrap.viewManager[viewId], isNull);
     });
   });

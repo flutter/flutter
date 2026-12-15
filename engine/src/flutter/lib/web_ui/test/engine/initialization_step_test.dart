@@ -13,8 +13,17 @@ void main() {
 
 void testMain() {
   test('initializeAssetManager sets ui_web.assetManager', () {
+    // Calling with no argument when unset creates a default AssetManager.
+    ui_web.initializeAssetManager();
+    expect(ui_web.assetManager, isNotNull);
+
+    // Calling with an explicit manager replaces it.
     final customManager = ui_web.AssetManager(assetsDir: 'custom_assets');
     ui_web.initializeAssetManager(customManager);
+    expect(ui_web.assetManager, customManager);
+
+    // Calling with no argument when already set is a no-op.
+    ui_web.initializeAssetManager();
     expect(ui_web.assetManager, customManager);
   });
 
@@ -23,6 +32,11 @@ void testMain() {
     () async {
       // Reset the engine
       engine.debugResetEngineInitializationState();
+      engine.debugResetConfiguration();
+      addTearDown(() {
+        engine.debugResetEngineInitializationState();
+        engine.debugResetConfiguration();
+      });
 
       expect(engine.initializationState, engine.DebugEngineInitializationState.uninitialized);
 

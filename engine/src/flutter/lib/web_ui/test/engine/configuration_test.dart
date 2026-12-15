@@ -14,6 +14,9 @@ import 'package:ui/ui_web/src/ui_web.dart' show CanvasKitVariant, WebEngineConfi
 
 import '../common/matchers.dart';
 
+@JS('window.flutterConfiguration')
+external set _windowFlutterConfiguration(JsFlutterConfiguration? value);
+
 void main() {
   internalBootstrapBrowserTest(() => testMain);
 }
@@ -50,12 +53,11 @@ void testMain() {
         expect(config.canvasKitVariant, CanvasKitVariant.auto);
       });
 
-      test('value - converts to CanvasKitVariant enum (or throw)', () {
-        expect(
-          () => (<String, Object?>{'canvasKitVariant': 'foo'}.jsify()! as JsFlutterConfiguration)
-              .toDart(),
-          throwsArgumentError,
-        );
+      test('value - converts to CanvasKitVariant enum (or falls back to auto)', () {
+        final WebEngineConfiguration unknownConfig =
+            (<String, Object?>{'canvasKitVariant': 'foo'}.jsify()! as JsFlutterConfiguration)
+                .toDart();
+        expect(unknownConfig.canvasKitVariant, CanvasKitVariant.auto);
 
         final WebEngineConfiguration autoConfig =
             (<String, Object?>{'canvasKitVariant': 'auto'}.jsify()! as JsFlutterConfiguration)
@@ -92,12 +94,23 @@ void testMain() {
       expect(configuration.canvasKitBaseUrl, '/one_more_url/');
     });
 
-    test('throws assertion error if already initialized from JS', () async {
-      FlutterConfiguration.setUserConfiguration(
-        FlutterConfiguration.legacy(
+    test('throws assertion error if window.flutterConfiguration is set', () async {
+      _windowFlutterConfiguration =
           <String, Object?>{'canvasKitBaseUrl': '/some_other_url/'}.jsify()!
-              as JsFlutterConfiguration,
-        ),
+              as JsFlutterConfiguration;
+      addTearDown(() => _windowFlutterConfiguration = null);
+
+      expect(() {
+        FlutterConfiguration.setUserConfiguration(
+          const WebEngineConfiguration(canvasKitBaseUrl: '/yet_another_url/'),
+        );
+      }, throwsAssertionError);
+    });
+
+    test('throws assertion error if already initialized from JS', () async {
+      FlutterConfiguration.legacy(
+        <String, Object?>{'canvasKitBaseUrl': '/some_other_url/'}.jsify()!
+            as JsFlutterConfiguration,
       );
 
       expect(() {

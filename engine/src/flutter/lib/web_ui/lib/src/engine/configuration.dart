@@ -89,36 +89,49 @@ void debugOverrideJsConfiguration(JsFlutterConfiguration? newConfig) {
 void debugResetConfiguration() {
   _configuration = null;
   _debugConfiguration = null;
+  debugJsConfiguration = null;
+  FlutterConfiguration._usedLegacyConfigStyle = false;
+}
+
+/// The most recent [JsFlutterConfiguration] passed to [JsFlutterConfiguration.toDart],
+/// stored in debug mode for testing.
+@visibleForTesting
+JsFlutterConfiguration? debugJsConfiguration;
+
+ui_web.CanvasKitVariant? _parseCanvasKitVariant(String? variant) {
+  if (variant == null) {
+    return null;
+  }
+  for (final ui_web.CanvasKitVariant value in ui_web.CanvasKitVariant.values) {
+    if (value.name == variant) {
+      return value;
+    }
+  }
+  domWindow.console.warn('Unknown canvasKitVariant "$variant". Falling back to "auto".');
+  return ui_web.CanvasKitVariant.auto;
 }
 
 extension FlutterConfiguration on ui_web.WebEngineConfiguration {
   static ui_web.WebEngineConfiguration legacy(JsFlutterConfiguration? config) {
-    // Warn the user of the deprecated behavior.
-    assert(() {
-      if (config != null) {
-        domWindow.console.warn(
-          'window.flutterConfiguration is now deprecated.\n'
-          'Use engineInitializer.initializeEngine(config) instead.\n'
-          'See: https://docs.flutter.dev/development/platform-integration/web/initialization',
-        );
-      }
-
-      if (_requestedRendererType != null) {
-        domWindow.console.warn(
-          'window.flutterWebRenderer is now deprecated.\n'
-          'Use engineInitializer.initializeEngine(config) instead.\n'
-          'See: https://docs.flutter.dev/development/platform-integration/web/initialization',
-        );
-      }
-      return true;
-    }());
-
     if (config == null) {
       return const ui_web.WebEngineConfiguration();
     }
 
+    // Warn the user of the deprecated behavior.
+    assert(() {
+      domWindow.console.warn(
+        'window.flutterConfiguration is now deprecated.\n'
+        'Use engineInitializer.initializeEngine(config) instead.\n'
+        'See: https://docs.flutter.dev/development/platform-integration/web/initialization',
+      );
+      return true;
+    }());
+
+    _usedLegacyConfigStyle = true;
     return config.toDart();
   }
+
+  static bool _usedLegacyConfigStyle = false;
 
   // Static constant parameters.
   //
@@ -153,7 +166,7 @@ extension FlutterConfiguration on ui_web.WebEngineConfiguration {
     }
 
     assert(
-      _configuration?.jsConfiguration == null && _jsConfiguration == null,
+      !_usedLegacyConfigStyle && _jsConfiguration == null,
       'Use engineInitializer.initializeEngine(config) only. '
       'Using the (deprecated) window.flutterConfiguration and initializeEngine '
       'configuration simultaneously is not supported.',
@@ -172,23 +185,11 @@ extension FlutterConfiguration on ui_web.WebEngineConfiguration {
     return hostElement as DomElement?;
   }
 
-  static final Expando<JsFlutterConfiguration> _jsConfigExpando = Expando<JsFlutterConfiguration>(
-    '_jsConfig',
-  );
-
-  /// The original [JsFlutterConfiguration] from which this configuration was
-  /// created via [JsFlutterConfiguration.toDart], if any.
-  @visibleForTesting
-  JsFlutterConfiguration? get jsConfiguration => _jsConfigExpando[this];
-
   ui_web.WebEngineConfiguration _withJsOverrides(JsFlutterConfiguration overrides) {
-    final result = ui_web.WebEngineConfiguration(
+    return ui_web.WebEngineConfiguration(
       assetBase: overrides.assetBase ?? assetBase,
       canvasKitBaseUrl: overrides.canvasKitBaseUrl ?? canvasKitBaseUrl,
-      canvasKitVariant: switch (overrides.canvasKitVariant) {
-        String variant => ui_web.CanvasKitVariant.values.byName(variant),
-        null => canvasKitVariant,
-      },
+      canvasKitVariant: _parseCanvasKitVariant(overrides.canvasKitVariant) ?? canvasKitVariant,
       canvasKitForceCpuOnly: overrides.canvasKitForceCpuOnly ?? canvasKitForceCpuOnly,
       canvasKitForceMultiSurfaceRasterizer:
           overrides.canvasKitForceMultiSurfaceRasterizer ?? canvasKitForceMultiSurfaceRasterizer,
@@ -201,10 +202,6 @@ extension FlutterConfiguration on ui_web.WebEngineConfiguration {
       nonce: overrides.nonce ?? nonce,
       fontFallbackBaseUrl: overrides.fontFallbackBaseUrl ?? fontFallbackBaseUrl,
     );
-    if (jsConfiguration case final JsFlutterConfiguration originalJsConfig) {
-      _jsConfigExpando[result] = originalJsConfig;
-    }
-    return result;
   }
 }
 
@@ -224,7 +221,6 @@ extension type JsFlutterConfiguration._(JSObject _) implements JSObject {
     DomElement? hostElement,
     bool? multiViewEnabled,
     String? nonce,
-    String? renderer,
     String? fontFallbackBaseUrl,
   });
 
@@ -239,19 +235,14 @@ extension type JsFlutterConfiguration._(JSObject _) implements JSObject {
   external DomElement? get hostElement;
   external bool? get multiViewEnabled;
   external String? get nonce;
-  external String? get renderer;
   external String? get fontFallbackBaseUrl;
 
   /// Converts this JS configuration object to a Dart [ui_web.WebEngineConfiguration].
   ui_web.WebEngineConfiguration toDart() {
-    final ui_web.WebEngineConfiguration result = const ui_web.WebEngineConfiguration()
-        ._withJsOverrides(this);
-    FlutterConfiguration._jsConfigExpando[result] = this;
-    return result;
+    assert(() {
+      debugJsConfiguration = this;
+      return true;
+    }());
+    return const ui_web.WebEngineConfiguration()._withJsOverrides(this);
   }
 }
-
-/// A JavaScript entrypoint that allows developer to set rendering backend
-/// at runtime before launching the application.
-@JS('window.flutterWebRenderer')
-external String? get _requestedRendererType;

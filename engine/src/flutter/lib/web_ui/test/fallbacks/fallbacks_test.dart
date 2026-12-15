@@ -54,7 +54,7 @@ Future<void> testMain() async {
       ui_web.BrowserEngine.firefox => 'gecko',
       ui_web.BrowserEngine.webkit => 'webkit',
     };
-    final JsFlutterConfiguration? jsConfig = configuration.jsConfiguration;
+    final JsFlutterConfiguration? jsConfig = debugJsConfiguration;
     final wasmAllowList = jsConfig?.wasmAllowList.dartify() as Map<Object?, Object?>?;
     final wasmDisabled = wasmAllowList?[jsBrowserEngine] == false;
     if (wasmDisabled) {

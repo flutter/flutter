@@ -46,8 +46,9 @@ class FlutterViewManagerProxy {
 
   /// Adds a view to the application, embedding it into the host element specified in [options].
   ///
-  /// [WebEngineConfiguration.multiViewEnabled] must be `true`; otherwise this
-  /// throws an [AssertionError] in debug mode.
+  /// The engine must be fully initialized (for example, after
+  /// [bootstrapEngineUi] completes) and [WebEngineConfiguration.multiViewEnabled]
+  /// must be `true`; otherwise this throws an [AssertionError] in debug mode.
   ///
   /// This registers an embedded view within the DOM element provided in
   /// [FlutterViewOptions.hostElement]. The newly created view will participate in
@@ -59,6 +60,10 @@ class FlutterViewManagerProxy {
   ///
   /// To unmount and destroy the view, call [removeView] with the returned `viewId`.
   int addView(FlutterViewOptions options) {
+    assert(
+      initializationState == DebugEngineInitializationState.initialized,
+      'Cannot addView before the engine is initialized.',
+    );
     assert(configuration.multiViewEnabled, 'Cannot addView when multiView is not enabled');
     return _viewManager.createAndRegisterView(options).viewId;
   }
