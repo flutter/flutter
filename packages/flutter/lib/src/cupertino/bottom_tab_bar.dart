@@ -82,7 +82,7 @@ class CupertinoTabBar extends StatelessWidget implements PreferredSizeWidget {
   /// The interactive items laid out within the bottom navigation bar.
   final List<BottomNavigationBarItem> items;
 
-  /// The callback that is called when a item is tapped.
+  /// The callback that is called when an item is tapped.
   ///
   /// The widget creating the bottom navigation bar needs to keep track of the
   /// current index and call `setState` to rebuild it with the newly provided
