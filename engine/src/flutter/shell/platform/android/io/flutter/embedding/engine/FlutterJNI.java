@@ -8,6 +8,8 @@ import static io.flutter.Build.API_LEVELS;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.graphics.Bitmap;
 import android.graphics.SurfaceTexture;
@@ -24,6 +26,7 @@ import androidx.annotation.Nullable;
 import androidx.annotation.UiThread;
 import androidx.annotation.VisibleForTesting;
 import com.getkeepsafe.relinker.ReLinker;
+import com.getkeepsafe.relinker.ReLinkerInstance;
 import io.flutter.Log;
 import io.flutter.embedding.engine.FlutterEngine.EngineLifecycleListener;
 import io.flutter.embedding.engine.dart.PlatformMessageHandler;
@@ -145,22 +148,89 @@ public class FlutterJNI {
     if (FlutterJNI.loadLibraryCalled) {
       Log.w(TAG, "FlutterJNI.loadLibrary called more than once");
     }
-    // ReLinker's fallback path works around older loader bugs by copying the library out of the
-    // APK and modifying its file permissions. That is incompatible with the safer dynamic code
-    // loading requirements introduced in Android 17 (API 37), which require libraries loaded via
-    // System.load() to be read-only. On API 37+ the platform loader is used directly and ReLinker
-    // is not needed. See https://github.com/flutter/flutter/issues/184861.
+    // Try the platform loader directly first so the normal path avoids querying PackageManager or
+    // instantiating ReLinker. ReLinker's fallback path works around older loader bugs by copying
+    // the library out of the APK and modifying its file permissions. That is incompatible with the
+    // safer dynamic code loading requirements introduced in Android 17 (API 37), which require
+    // libraries loaded via System.load() to be read-only. On API 37+ the platform loader is used
+    // directly and ReLinker is not needed. See https://github.com/flutter/flutter/issues/184861.
     if (Build.VERSION.SDK_INT >= API_LEVELS.API_37) {
       loadFlutterLibraryWithSystemLinker();
     } else {
-      loadFlutterLibraryWithReLinker(context);
+      try {
+        loadFlutterLibraryWithSystemLinker();
+      } catch (UnsatisfiedLinkError e) {
+        loadFlutterLibraryWithReLinker(context, ReLinkerVersionHelper.getLibraryVersion(context));
+      }
     }
     FlutterJNI.loadLibraryCalled = true;
   }
 
+  // Kept in a separate static class so @Keep on FlutterJNI does not force R8 to retain these
+  // fallback-only helpers un-obfuscated.
   @VisibleForTesting
-  void loadFlutterLibraryWithReLinker(@NonNull Context context) {
-    ReLinker.log(msg -> Log.d(TAG, msg)).loadLibrary(context, "flutter");
+  static final class ReLinkerVersionHelper {
+    private ReLinkerVersionHelper() {}
+
+    // Returns "<longVersionCode>-<lastUpdateTime>" (matching ResourceExtractor) so ReLinker
+    // invalidates cached app_lib/libflutter.so* copies across upgrades, data-preserving reinstalls,
+    // and backup/restore, or null if PackageInfo cannot be read.
+    @Nullable
+    static String getLibraryVersion(@Nullable Context context) {
+      if (context == null) {
+        return null;
+      }
+      try {
+        PackageManager packageManager = context.getPackageManager();
+        String packageName = context.getPackageName();
+        if (packageManager == null || packageName == null || packageName.isEmpty()) {
+          return null;
+        }
+        PackageInfo packageInfo = getPackageInfo(packageManager, packageName);
+        if (packageInfo == null) {
+          return null;
+        }
+        return getLongVersionCode(packageInfo) + "-" + packageInfo.lastUpdateTime;
+      } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+        Log.w(TAG, "Could not determine package version for ReLinker", e);
+        return null;
+      }
+    }
+
+    @Nullable
+    @SuppressWarnings("deprecation")
+    private static PackageInfo getPackageInfo(
+        @NonNull PackageManager packageManager, @NonNull String packageName)
+        throws PackageManager.NameNotFoundException {
+      if (Build.VERSION.SDK_INT >= API_LEVELS.API_33) {
+        return packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0));
+      }
+      return packageManager.getPackageInfo(packageName, 0);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static long getLongVersionCode(@NonNull PackageInfo packageInfo) {
+      if (Build.VERSION.SDK_INT >= API_LEVELS.API_28) {
+        return packageInfo.getLongVersionCode();
+      }
+      return packageInfo.versionCode;
+    }
+  }
+
+  @VisibleForTesting
+  void loadFlutterLibraryWithReLinker(@NonNull Context context, @Nullable String version) {
+    loadFlutterLibraryWithReLinker(ReLinker.log(msg -> Log.d(TAG, msg)), context, version);
+  }
+
+  @VisibleForTesting
+  void loadFlutterLibraryWithReLinker(
+      @NonNull ReLinkerInstance reLinker, @NonNull Context context, @Nullable String version) {
+    if (version == null) {
+      // If the install version cannot be determined, force re-extraction rather than reusing a
+      // potentially stale unversioned app_lib/libflutter.so.
+      reLinker.force();
+    }
+    reLinker.loadLibrary(context, "flutter", version);
   }
 
   @VisibleForTesting
