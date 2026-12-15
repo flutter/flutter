@@ -36,6 +36,7 @@ import io.flutter.embedding.engine.renderer.SurfaceTextureWrapper;
 import io.flutter.embedding.engine.systemchannels.SettingsChannel;
 import io.flutter.plugin.common.StandardMessageCodec;
 import io.flutter.plugin.localization.LocalizationPlugin;
+import io.flutter.plugin.platform.HybridImageStore;
 import io.flutter.plugin.platform.PlatformViewsController;
 import io.flutter.plugin.platform.PlatformViewsController2;
 import io.flutter.util.Preconditions;
@@ -113,6 +114,7 @@ public class FlutterJNI {
   // a message response.  Typically accessing the shell holder happens on the
   // platform thread and doesn't require locking.
   private ReentrantReadWriteLock shellHolderLock = new ReentrantReadWriteLock();
+  private final HybridImageStore hybridImageStore = new HybridImageStore();
 
   // Prefer using the FlutterJNI.Factory so it's easier to test.
   public FlutterJNI() {
@@ -517,6 +519,7 @@ public class FlutterJNI {
       nativeShellHolderId = null;
     } finally {
       shellHolderLock.writeLock().unlock();
+      hybridImageStore.releaseAll();
     }
   }
 
@@ -810,6 +813,28 @@ public class FlutterJNI {
     ensureRunningOnMainThread();
     this.platformViewsController = platformViewsController;
   }
+
+  @UiThread
+  public void updateHybridCompositionState(
+      boolean hcViewsAlive,
+      boolean synchronizeToNativeViewHierarchy,
+      boolean rootSurfaceTransparent) {
+    ensureRunningOnMainThread();
+    if (!isAttached()) {
+      return;
+    }
+    nativeUpdateHybridCompositionState(
+        nativeShellHolderId,
+        hcViewsAlive,
+        synchronizeToNativeViewHierarchy,
+        rootSurfaceTransparent);
+  }
+
+  private native void nativeUpdateHybridCompositionState(
+      long nativeShellHolderId,
+      boolean hcViewsAlive,
+      boolean synchronizeToNativeViewHierarchy,
+      boolean rootSurfaceTransparent);
 
   @UiThread
   public void setPlatformViewsController2(
@@ -1294,64 +1319,100 @@ public class FlutterJNI {
 
   @SuppressWarnings("unused")
   @UiThread
-  public void onDisplayOverlaySurface(int id, int x, int y, int width, int height) {
-    ensureRunningOnMainThread();
-    if (platformViewsController == null) {
-      throw new RuntimeException(
-          "platformViewsController must be set before attempting to position an overlay surface");
-    }
-    platformViewsController.onDisplayOverlaySurface(id, x, y, width, height);
-  }
-
-  @SuppressWarnings("unused")
-  @UiThread
-  public void onBeginFrame() {
-    ensureRunningOnMainThread();
-    if (platformViewsController == null) {
-      throw new RuntimeException(
-          "platformViewsController must be set before attempting to begin the frame");
-    }
-    platformViewsController.onBeginFrame();
-  }
-
-  @SuppressWarnings("unused")
-  @UiThread
-  public void onEndFrame() {
-    ensureRunningOnMainThread();
-    if (platformViewsController == null) {
-      throw new RuntimeException(
-          "platformViewsController must be set before attempting to end the frame");
-    }
-    platformViewsController.onEndFrame();
-  }
-
-  @SuppressWarnings("unused")
-  @UiThread
-  public FlutterOverlaySurface createOverlaySurface() {
-    ensureRunningOnMainThread();
-    if (platformViewsController == null) {
-      throw new RuntimeException(
-          "platformViewsController must be set before attempting to position an overlay surface");
-    }
-    return platformViewsController.createOverlaySurface();
-  }
-
-  @SuppressWarnings("unused")
-  @UiThread
-  public void destroyOverlaySurfaces() {
-    ensureRunningOnMainThread();
-    if (platformViewsController == null) {
-      throw new RuntimeException(
-          "platformViewsController must be set before attempting to destroy an overlay surface");
-    }
-    platformViewsController.destroyOverlaySurfaces();
-  }
-
-  @SuppressWarnings("unused")
-  @UiThread
   public void maybeResizeSurfaceView(int width, int height) {
     for (FlutterUiResizeListener listener : flutterUiResizeListeners) {
       listener.resizeEngineView(width, height);
+    }
+  }
+
+  // ----- Hybrid Composition Frame Packets (raster-thread ImageReader store & UI presentation) ----
+
+  @SuppressWarnings("unused")
+  @Nullable
+  public FlutterOverlaySurface createHybridSurface(int width, int height) {
+    return hybridImageStore.createSurface(width, height);
+  }
+
+  @SuppressWarnings("unused")
+  public long acquireHybridImage(int readerId) {
+    return hybridImageStore.acquireLatestImage(readerId);
+  }
+
+  @SuppressWarnings("unused")
+  public void releaseHybridImage(long imageId) {
+    hybridImageStore.releaseImage(imageId);
+  }
+
+  @SuppressWarnings("unused")
+  public void retireHybridSurface(int readerId) {
+    hybridImageStore.retireSurface(readerId);
+  }
+
+  @SuppressWarnings("unused")
+  @UiThread
+  public void onBeginHybridFrame(long backgroundImageId) {
+    ensureRunningOnMainThread();
+    final HybridImageStore.AcquiredImage bg = hybridImageStore.takeImage(backgroundImageId);
+    if (platformViewsController == null) {
+      if (bg != null) {
+        bg.release();
+      }
+      return;
+    }
+    platformViewsController.onBeginHybridFrame(
+        bg != null ? bg.image : null, bg != null ? bg::release : null);
+  }
+
+  @SuppressWarnings("unused")
+  @UiThread
+  public void onDisplayHybridPlatformView(
+      int viewId,
+      int x,
+      int y,
+      int width,
+      int height,
+      int viewWidth,
+      int viewHeight,
+      @NonNull FlutterMutatorsStack mutatorsStack) {
+    ensureRunningOnMainThread();
+    if (platformViewsController != null) {
+      platformViewsController.onDisplayHybridPlatformView(
+          viewId, x, y, width, height, viewWidth, viewHeight, mutatorsStack);
+    }
+  }
+
+  @SuppressWarnings("unused")
+  @UiThread
+  public void onDisplayHybridOverlaySurface(
+      int id, int x, int y, int width, int height, long imageId) {
+    ensureRunningOnMainThread();
+    final HybridImageStore.AcquiredImage img = hybridImageStore.takeImage(imageId);
+    if (img == null) {
+      return;
+    }
+    if (platformViewsController == null) {
+      img.release();
+      return;
+    }
+    platformViewsController.onDisplayHybridOverlaySurface(
+        id, x, y, width, height, img.image, img::release);
+  }
+
+  @SuppressWarnings("unused")
+  @UiThread
+  public void onEndHybridFrame(boolean isExitFrame, boolean removeBackgroundAfterTraversal) {
+    ensureRunningOnMainThread();
+    if (platformViewsController != null) {
+      platformViewsController.onEndHybridFrame(isExitFrame, removeBackgroundAfterTraversal);
+    }
+  }
+
+  @SuppressWarnings("unused")
+  @UiThread
+  public void teardownHybridComposition() {
+    ensureRunningOnMainThread();
+    if (platformViewsController != null) {
+      platformViewsController.teardownHybridCompositionViews(false);
     }
   }
   // ----- End Engine Lifecycle Support ----
@@ -1677,26 +1738,6 @@ public class FlutterJNI {
       int loadingUnitId, @NonNull String error, boolean isTransient);
 
   // ----- End Deferred Components Support ----
-
-  // @SuppressWarnings("unused")
-  @UiThread
-  public void onDisplayPlatformView(
-      int viewId,
-      int x,
-      int y,
-      int width,
-      int height,
-      int viewWidth,
-      int viewHeight,
-      FlutterMutatorsStack mutatorsStack) {
-    ensureRunningOnMainThread();
-    if (platformViewsController == null) {
-      throw new RuntimeException(
-          "platformViewsController must be set before attempting to position a platform view");
-    }
-    platformViewsController.onDisplayPlatformView(
-        viewId, x, y, width, height, viewWidth, viewHeight, mutatorsStack);
-  }
 
   @UiThread
   public Bitmap getBitmap() {
