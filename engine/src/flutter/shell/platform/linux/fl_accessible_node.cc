@@ -59,7 +59,6 @@ struct FlAccessibleNodePrivate {
   gint x, y, width, height;
   GPtrArray* actions;
   gsize actions_length;
-  // Custom actions as FlutterSemanticsCustomAction2.
   GPtrArray* custom_actions;
   GPtrArray* children;
   GPtrArray* children_in_hit_test_order;
