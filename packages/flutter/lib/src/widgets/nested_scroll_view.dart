@@ -2119,11 +2119,18 @@ class _NestedCoordinatedSimulation {
   double? _settledRecoveryTime;
 
   void _resumeOuter(double time, double velocity) {
+    // An immediate handoff can continue the matching header simulation.
+    // After a wait its clock no longer matches the group's.
+    final Simulation? continuing = time == _time ? _coherentSegments.remove(_phase) : null;
     _time = time;
     _velocity = velocity;
     _waitingForOuter = false;
     _holdBeforeOuter = false;
-    _startSegment();
+    if (continuing != null) {
+      _segment = continuing;
+    } else {
+      _startSegment();
+    }
   }
 
   void _resumeBody(double time, double velocity, double outerPixels) {
@@ -2311,7 +2318,11 @@ class _NestedCoordinatedSimulation {
     _velocity = _segment!.dx(0.0);
     _done = _segment!.isDone(0.0);
     for (int phase = _phase + 1; phase < _phases.length; phase += 1) {
-      final Simulation? candidate = _createSegment(phase);
+      final Simulation? candidate = _createSegment(
+        phase,
+        pixels: _segmentStartPixels,
+        velocity: _segmentStartVelocity,
+      );
       if (candidate != null && _matchesState(candidate, 0.0)) {
         _coherentSegments[phase] = candidate;
       }

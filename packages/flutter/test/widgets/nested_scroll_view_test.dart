@@ -6499,6 +6499,26 @@ void _testBallisticCoordination() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('A reverse fling keeps matching physics across the body to header handoff', (
+    WidgetTester tester,
+  ) async {
+    final key = GlobalKey<NestedScrollViewState>();
+    const physics = _TimedPhysics(0.3, velocityFactor: 0.5);
+    await tester.pumpWidget(_buildBallisticTestWidget(key, physics: physics, bodyPhysics: physics));
+    final ScrollPosition outer = key.currentState!.outerController.position;
+    final ScrollPosition inner = key.currentState!.innerController.position;
+    inner.jumpTo(50);
+    _flingBallisticBody(inner, -1000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    // At 500 px/s the first 50 pixels drain the body and the next 25 open
+    // the header. Restarting the same physics would halve the speed again.
+    expect(inner.pixels, inner.minScrollExtent);
+    expect(outer.pixels, outer.maxScrollExtent - 25);
+    expect(outer.activity!.velocity, -500);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('NestedScrollView carries boundary velocity through a long frame', (
     WidgetTester tester,
   ) async {
