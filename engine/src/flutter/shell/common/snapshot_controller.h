@@ -32,8 +32,8 @@ class SnapshotController {
     /// Gets an AiksContext, creating a snapshot surface if necessary.
     virtual std::shared_ptr<impeller::AiksContext> GetAiksContext() const = 0;
 
-    /// Creates a headless Vulkan AiksContext when no onscreen surface is
-    /// available. Returns nullptr when a usable Vulkan backend is unavailable.
+    /// Gets the cached headless Vulkan AiksContext, creating it on first use.
+    /// Returns nullptr when a usable Vulkan backend is unavailable.
     virtual std::shared_ptr<impeller::AiksContext> CreateHeadlessAiksContext()
         const = 0;
 
