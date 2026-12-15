@@ -11,24 +11,19 @@
 #include <memory>
 
 #include "flutter/common/constants.h"
-#include "flutter/fml/message_loop.h"
-#include "flutter/fml/platform/darwin/platform_version.h"
-#include "flutter/fml/trace_event.h"
 #include "flutter/runtime/ptrace_check.h"
-#include "flutter/shell/common/engine.h"
 #include "flutter/shell/common/platform_view.h"
+#include "flutter/shell/common/run_configuration.h"
 #include "flutter/shell/common/shell.h"
-#include "flutter/shell/common/switches.h"
 #include "flutter/shell/common/variable_refresh_rate_display.h"
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
-#import "flutter/shell/platform/darwin/common/command_line.h"
 #import "flutter/shell/platform/darwin/common/framework/Source/FlutterBinaryMessengerRelay.h"
 #import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterDartProject_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterDartVMServicePublisher.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterIndirectScribbleDelegate.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformPlugin.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSharedApplication.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterShell.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterShell_Internal.h"
@@ -42,6 +37,7 @@
 #import "flutter/shell/platform/darwin/ios/framework/Source/platform_message_response_darwin.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/vsync_waiter_ios.h"
 #import "flutter/shell/platform/darwin/ios/platform_view_ios.h"
+#include "flutter/shell/platform/darwin/ios/pointer_event_conversion.h"
 
 FLUTTER_ASSERT_ARC
 
@@ -386,6 +382,16 @@ NSString* const kFlutterApplicationRegistrarKey = @"io.flutter.flutter.applicati
   if (vsync_waiter_ios) {
     vsync_waiter_ios->SetDispatchingEvent(false);
   }
+}
+
+- (void)dispatchPointerEvents:(const FlutterIOSPointerEvent*)events count:(size_t)count {
+  FML_DCHECK(events != nullptr || count == 0);
+  if (events == nullptr || count == 0) {
+    return;
+  }
+  // Do not inline: test fakes intercept this call.
+  [self
+      dispatchPointerDataPacket:flutter::ConvertIOSPointerEventsToPointerDataPacket(events, count)];
 }
 
 - (BOOL)platformViewShouldAcceptTouchAtTouchBeganLocation:(flutter::PointData)location

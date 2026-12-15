@@ -508,6 +508,39 @@ name: my_app
         );
         expect(testingConfig.updateDevFSCompleteCalled, true);
       });
+
+      test('attaches UpdateFSReport when hot reload is rejected', () async {
+        final device = FakeDevice();
+        final fakeFlutterDevice = FakeFlutterDevice(device);
+        final devices = <FlutterDevice>[fakeFlutterDevice];
+        fakeFlutterDevice.updateDevFSReportCallback = () async =>
+            UpdateFSReport(hotReloadRejected: true);
+
+        final OperationResult result = await createHotRunner(
+          devices,
+          debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
+          target: 'main.dart',
+          toolContext: toolContext,
+          analytics: fakeAnalytics,
+          hotRunnerConfig: testingConfig,
+        ).restart();
+
+        expect(result.code, 1);
+        expect(result.updateFSReport?.hotReloadRejected, isTrue);
+        expect(
+          fakeAnalytics.sentEvents,
+          contains(
+            Event.hotRunnerInfo(
+              label: 'reload-reject',
+              targetPlatform: 'flutter-tester',
+              sdkName: 'Tester',
+              emulator: false,
+              fullRestart: false,
+            ),
+          ),
+        );
+        expect(testingConfig.updateDevFSCompleteCalled, true);
+      });
     });
   });
 
@@ -785,6 +818,35 @@ name: my_app
         ),
       );
     });
+
+    test(
+      'attach throws ToolExit for a device with a deferred service protocol connection',
+      () async {
+        final fs = MemoryFileSystem.test();
+        final toolContext = FakeToolContext(
+          artifacts: Artifacts.test(),
+          cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
+          fs: fs,
+        );
+        final deferredDevice = _DeferredFlutterDevice(FakeDevice(), events: <String>[]);
+        final HotRunner runner = createHotRunner(
+          <FlutterDevice>[deferredDevice],
+          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+          stayResident: false,
+          target: 'lib/main.dart',
+          toolContext: toolContext,
+        );
+
+        await expectLater(
+          runner.attach(),
+          throwsToolExit(
+            message:
+                'Attaching to a device with a deferred service protocol connection is not yet '
+                'supported.',
+          ),
+        );
+      },
+    );
   });
 }
 

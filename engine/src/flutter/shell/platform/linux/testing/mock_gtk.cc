@@ -152,15 +152,19 @@ void gdk_window_set_cursor(GdkWindow* window, GdkCursor* cursor) {
 
 GdkGLContext* gdk_window_create_gl_context(GdkWindow* window, GError** error) {
   check_thread();
-  return nullptr;
+  if (mock == nullptr) {
+    return nullptr;
+  }
+  return mock->gdk_window_create_gl_context(window, error);
 }
 
 void gdk_cairo_set_source_rgba(cairo_t* cr, const GdkRGBA* rgba) {
   check_thread();
 }
 
-void gdk_gl_context_realize(GdkGLContext* context) {
+gboolean gdk_gl_context_realize(GdkGLContext* context, GError** error) {
   check_thread();
+  return TRUE;
 }
 
 void gdk_gl_context_clear_current(GdkGLContext* context) {

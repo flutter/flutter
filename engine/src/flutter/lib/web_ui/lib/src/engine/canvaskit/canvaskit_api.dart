@@ -1691,14 +1691,14 @@ extension type SkCanvas(JSObject _) implements JSObject {
   @JS('drawImageNine')
   external void _drawImageNine(
     SkImage image,
-    JSFloat32Array center,
+    JSInt32Array center,
     JSFloat32Array dst,
     SkFilterMode filterMode,
     SkPaint paint,
   );
   void drawImageNine(
     SkImage image,
-    Float32List center,
+    Int32List center,
     Float32List dst,
     SkFilterMode filterMode,
     SkPaint paint,

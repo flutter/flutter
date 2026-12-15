@@ -142,7 +142,11 @@ static void remove_unreachable_nodes(FlViewAccessible* self) {
       self->semantics_nodes_by_id,
       [](gpointer key, gpointer value, gpointer user_data) -> gboolean {
         GHashTable* reachable = static_cast<GHashTable*>(user_data);
-        return !g_hash_table_contains(reachable, value);
+        if (g_hash_table_contains(reachable, value)) {
+          return FALSE;
+        }
+        fl_accessible_node_set_defunct(FL_ACCESSIBLE_NODE(value));
+        return TRUE;
       },
       reachable);
 }
@@ -278,6 +282,9 @@ void fl_view_accessible_handle_update_semantics(
   g_autoptr(GHashTable) pending_children =
       g_hash_table_new_full(g_direct_hash, g_direct_equal, nullptr,
                             reinterpret_cast<GDestroyNotify>(fl_value_unref));
+  g_autoptr(GHashTable) pending_hit_test_children =
+      g_hash_table_new_full(g_direct_hash, g_direct_equal, nullptr,
+                            reinterpret_cast<GDestroyNotify>(fl_value_unref));
   for (size_t i = 0; i < update->node_count; i++) {
     FlutterSemanticsNode2* node = update->nodes[i];
     FlAccessibleNode* atk_node = get_node(self, node);
@@ -294,16 +301,24 @@ void fl_view_accessible_handle_update_semantics(
                                           node->text_selection_extent);
     fl_accessible_node_set_text_direction(atk_node, node->text_direction);
     fl_accessible_node_set_heading_level(atk_node, node->heading_level);
+    fl_accessible_node_set_identifier(atk_node, node->identifier);
 
     FlValue* children = fl_value_new_int32_list(
         node->children_in_traversal_order, node->child_count);
     g_hash_table_insert(pending_children, atk_node, children);
+    FlValue* hit_test_children =
+        fl_value_new_int32_list(node->children_in_hit_test_order != nullptr
+                                    ? node->children_in_hit_test_order
+                                    : node->children_in_traversal_order,
+                                node->child_count);
+    g_hash_table_insert(pending_hit_test_children, atk_node, hit_test_children);
   }
 
   struct UpdateChildrenData {
     FlViewAccessible* self;
+    GHashTable* pending_hit_test_children;
     gboolean children_removed;
-  } data = {self, FALSE};
+  } data = {self, pending_hit_test_children, FALSE};
   g_hash_table_foreach_remove(
       pending_children,
       [](gpointer key, gpointer value, gpointer user_data) -> gboolean {
@@ -331,6 +346,21 @@ void fl_view_accessible_handle_update_semantics(
           data->children_removed = TRUE;
         }
         fl_accessible_node_set_children(parent, children);
+
+        FlValue* hit_test_value = static_cast<FlValue*>(
+            g_hash_table_lookup(data->pending_hit_test_children, parent));
+        const int32_t* children_in_hit_test_order =
+            fl_value_get_int32_list(hit_test_value);
+        g_autoptr(GPtrArray) hit_test_children = g_ptr_array_new();
+        for (size_t i = 0; i < child_count; i++) {
+          FlAccessibleNode* child =
+              lookup_node(self, children_in_hit_test_order[i]);
+          if (child != nullptr) {
+            g_ptr_array_add(hit_test_children, child);
+          }
+        }
+        fl_accessible_node_set_children_in_hit_test_order(parent,
+                                                          hit_test_children);
 
         return TRUE;
       },
