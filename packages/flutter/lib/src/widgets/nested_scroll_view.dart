@@ -805,38 +805,24 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
         velocity == 0.0 && bodies.every((position) => !position.outOfRange)
         ? _outerPosition!.physics.createBallisticSimulation(_outerPosition!, 0.0)
         : null;
-    if (bodies.length > 1) {
-      final group = _NestedBallisticGroup(
-        this,
-        _outerPosition!,
-        bodies,
-        velocity,
-        previousGroup: previousGroup,
-      );
-      beginActivity(
-        group.done(_outerPosition!)
-            ? _outerPosition!.createBallisticScrollActivity(headerSettlement)
-            : _NestedGroupedBallisticActivity(group, _outerPosition!),
-        (_NestedScrollPosition position) {
-          final _NestedCoordinatedSimulation? simulation = group._simulations[position];
-          return simulation == null ||
-                  (group.done(position) && !simulation._needsInitialRecoveryUpdate)
-              ? _createIdleScrollActivity(position)
-              : _NestedGroupedBallisticActivity(group, position);
-        },
-      );
-      return;
-    }
-    final simulation = _NestedCoordinatedSimulation(this, _outerPosition!, bodies.single, velocity);
+    final group = _NestedBallisticGroup(
+      this,
+      _outerPosition!,
+      bodies,
+      velocity,
+      previousGroup: previousGroup,
+    );
     beginActivity(
-      simulation._done || simulation.outerFinished
+      group.done(_outerPosition!)
           ? _outerPosition!.createBallisticScrollActivity(headerSettlement)
-          : _NestedCoordinatedBallisticActivity(this, _outerPosition!, simulation, true),
-      (_NestedScrollPosition position) =>
-          !identical(position, simulation.inner) ||
-              (simulation._done && !simulation._needsInitialRecoveryUpdate)
-          ? _createIdleScrollActivity(position)
-          : _NestedCoordinatedBallisticActivity(this, position, simulation, false),
+          : _NestedGroupedBallisticActivity(group, _outerPosition!),
+      (_NestedScrollPosition position) {
+        final _NestedCoordinatedSimulation? simulation = group._simulations[position];
+        return simulation == null ||
+                (group.done(position) && !simulation._needsInitialRecoveryUpdate)
+            ? _createIdleScrollActivity(position)
+            : _NestedGroupedBallisticActivity(group, position);
+      },
     );
   }
 
@@ -1219,7 +1205,6 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
     if (other is _NestedScrollPosition) {
       // A position may already be idle while its partner still reads the shared
       // simulation. Rebind through absorption, not only an active delegate.
-      final simulations = <_NestedCoordinatedSimulation>{};
       final groups = <_NestedBallisticGroup>{};
       final _NestedScrollPosition? outer = coordinator._outerPosition;
       for (final position in <_NestedScrollPosition>[
@@ -1228,14 +1213,9 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
         ...coordinator._innerPositions,
       ]) {
         final ScrollActivity? current = position.activity;
-        if (current is _NestedCoordinatedBallisticActivity) {
-          simulations.add(current.simulation);
-        } else if (current is _NestedGroupedBallisticActivity) {
+        if (current is _NestedGroupedBallisticActivity) {
           groups.add(current.group);
         }
-      }
-      for (final simulation in simulations) {
-        simulation.replacePosition(other, this);
       }
       for (final group in groups) {
         group.replacePosition(other, this);
@@ -1985,15 +1965,14 @@ class _NestedPhase {
 /// Both advance monotonically. The fine bracket's time and velocity are linearly
 /// interpolated; the component offsets are placed exactly at the boundary.
 ///
-/// Activities (or the group) call x, dx, and isDone with their animation time.
-/// [_advance] caches the newest time, while each segment sees time relative to
+/// The group advances each trajectory once per frame, with time relative to
 /// its epoch. Position absorption retains that clock: replacing the active
 /// owner restarts its segment at the current state; replacing an inactive owner
 /// discards only that owner's candidates. Dimension updates retain a trajectory
 /// only if it reproduces the current state. If the trajectory keeps driving the
 /// header after its body detaches, it switches to outer-only coordinates. Groups
 /// handle participant removal before advancing their trajectories.
-class _NestedCoordinatedSimulation extends Simulation {
+class _NestedCoordinatedSimulation {
   _NestedCoordinatedSimulation(
     this.coordinator,
     this.outer,
@@ -2552,83 +2531,6 @@ class _NestedCoordinatedSimulation extends Simulation {
   }
 
   double get innerOffset => _innerPixels;
-
-  @override
-  double x(double time) {
-    _advance(time);
-    return _pixels;
-  }
-
-  @override
-  double dx(double time) {
-    _advance(time);
-    return _velocity;
-  }
-
-  @override
-  bool isDone(double time) {
-    _advance(time);
-    return _done;
-  }
-}
-
-/// Applies the header or body component of a shared single-body trajectory.
-///
-/// Both activities retain their animation clocks when their positions absorb
-/// replacements. The header may become idle before the body; ending it locally
-/// must not cancel the body's activity. A stationary header during recovery
-/// also must not block pointer input intended to interrupt the body.
-class _NestedCoordinatedBallisticActivity extends BallisticScrollActivity {
-  _NestedCoordinatedBallisticActivity(
-    this.coordinator,
-    _NestedScrollPosition position,
-    this.simulation,
-    this.isOuter,
-  ) : super(position, simulation, position.vsync, position.shouldIgnorePointer);
-
-  final _NestedScrollCoordinator coordinator;
-  final _NestedCoordinatedSimulation simulation;
-  final bool isOuter;
-
-  @override
-  double get velocity =>
-      simulation._phases[simulation._phase].outer == isOuter ? super.velocity : 0.0;
-
-  @override
-  bool get shouldIgnorePointer => !(isOuter && simulation._recovering) && super.shouldIgnorePointer;
-
-  @override
-  bool applyMoveTo(double value) {
-    final double target = isOuter ? simulation.outerOffset : simulation.innerOffset;
-    final bool applied = super.applyMoveTo(target);
-    final position = delegate as _NestedScrollPosition;
-    // Offset listeners may synchronously replace this activity.
-    if (!position._isCurrentActivity(this)) {
-      return true;
-    }
-    position.context.setIgnorePointer(shouldIgnorePointer);
-    if (applied && isOuter && simulation.outerFinished) {
-      // End this position's activity without cancelling the body's fling.
-      position.beginActivity(IdleScrollActivity(position));
-      return true;
-    }
-    return applied &&
-        !(isOuter &&
-            simulation._independentOuter &&
-            (target - value).abs() > precisionErrorTolerance);
-  }
-
-  @override
-  void resetActivity() {
-    coordinator.goBallistic(simulation._velocity);
-  }
-
-  @override
-  void applyNewDimensions() {
-    if (!simulation.tryUpdateDimensions()) {
-      coordinator.goBallistic(simulation._velocity);
-    }
-  }
 }
 
 /// Handle to provide to a [SliverOverlapAbsorber], a [SliverOverlapInjector],
