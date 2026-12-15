@@ -65,6 +65,41 @@ const Duration kTransientBlurSettleDelay = Duration(milliseconds: 100);
 
 void _emptyCallback(dynamic _) {}
 
+/// The smallest font size that does not make iOS zoom the page.
+///
+/// iOS zooms when it focuses an editable element whose font size is below this,
+/// and leaves the page zoomed afterwards.
+///
+/// See:
+/// * https://github.com/flutter/flutter/issues/192327
+/// * https://github.com/flutter/flutter/issues/196959
+const double iosMinimumEditableFontSize = 16.0;
+
+/// Raises [element]'s font size to [iosMinimumEditableFontSize] on iOS when
+/// [frameworkFontSize] is smaller than that, or absent.
+///
+/// iOS zooms the whole page when it focuses an editable element below the
+/// threshold, and leaves it zoomed. The element is invisible, so enlarging a
+/// small size changes nothing the user sees, and a larger framework size is kept
+/// as it is.
+///
+/// Called both at element creation (when no framework style has arrived yet and
+/// the element would fall back to the browser default, 11px on iOS) and from
+/// [EditableTextStyle.applyToDomElement] after the inline `font` shorthand is
+/// written, because the framework font size may be below the threshold.
+///
+/// Assigning `font-size` as a longhand after that inline `font` shorthand
+/// overrides only the size and leaves the rest of the shorthand alone. It also
+/// has to be set on the element rather than in the global stylesheet, because an
+/// inline declaration outranks any stylesheet rule.
+void applyIosMinimumFontSize(DomHTMLElement element, double? frameworkFontSize) {
+  if (!isIosSafari) {
+    return;
+  }
+  final double effectiveFontSize = math.max(iosMinimumEditableFontSize, frameworkFontSize ?? 0.0);
+  element.style.fontSize = '${effectiveFontSize}px';
+}
+
 /// These style attributes are constant throughout the life time of an input
 /// element.
 ///
@@ -95,6 +130,11 @@ void _setStaticStyleAttributes(DomHTMLElement domElement) {
     ..textShadow = 'none'
     ..overflow = 'hidden'
     ..transformOrigin = '0 0 0';
+
+  // Seed the iOS font-size floor so focusing the element before the first
+  // [EditableTextStyle] arrives cannot fall back to WebKit's 11px default and
+  // zoom the page.
+  applyIosMinimumFontSize(domElement, null);
 
   if (browserHasAutofillOverlay()) {
     domElement.classList.add(transparentTextEditingClass);
@@ -2992,6 +3032,7 @@ class EditableTextStyle {
       ..letterSpacing = letterSpacing != null ? '${letterSpacing}px' : ''
       ..wordSpacing = wordSpacing != null ? '${wordSpacing}px' : ''
       ..lineHeight = lineHeight != null ? '${lineHeight}px' : 'normal';
+    applyIosMinimumFontSize(domElement, fontSize);
   }
 }
 

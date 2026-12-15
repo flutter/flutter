@@ -43,6 +43,7 @@ import 'package:flutter_tools/src/custom_devices/custom_devices_config.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
+import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/features.dart';
@@ -1449,6 +1450,7 @@ class TestAssembleCommandContext extends TestFlutterCommandContext
     AndroidSdkLocator? androidSdkLocator,
     this._artifacts,
     this._buildSystem,
+    this.extensionArtifactManager,
     this._extensionBuildManager,
     this._processManager,
     this._visualStudio,
@@ -1506,6 +1508,9 @@ class TestAssembleCommandContext extends TestFlutterCommandContext
   late final BuildSystem buildSystem = _buildSystem ?? FakeBuildSystem();
 
   @override
+  final ExtensionArtifactManager? extensionArtifactManager;
+
+  @override
   late final ExtensionBuildManager extensionBuildManager =
       _extensionBuildManager ??
       ExtensionBuildManager(
@@ -1537,6 +1542,7 @@ class TestBuildCommandContext extends TestPubAndToolingCommandContext
     this._botDetector,
     this._buildSystem,
     this._buildTargets,
+    this.extensionArtifactManager,
     this._extensionBuildManager,
     this._processManager,
     this._processUtils,
@@ -1628,6 +1634,9 @@ class TestBuildCommandContext extends TestPubAndToolingCommandContext
 
   @override
   late final BuildTargets buildTargets = _buildTargets ?? const BuildTargetsImpl();
+
+  @override
+  final ExtensionArtifactManager? extensionArtifactManager;
 
   @override
   late final ExtensionBuildManager extensionBuildManager =
