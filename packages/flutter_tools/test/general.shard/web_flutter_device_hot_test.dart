@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:dds/dds.dart';
 import 'package:dwds/dwds.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
@@ -35,6 +36,7 @@ import 'package:vm_service/vm_service.dart' as vm_service;
 import '../src/common.dart';
 import '../src/fake_vm_services.dart';
 import '../src/fakes.dart' show FakeFlutterVersion, FakeStopwatchFactory, TestFeatureFlags;
+import '../src/package_config.dart';
 import '../src/test_build_system.dart';
 import 'resident_runner_helpers.dart' show fakeVM, listViews;
 import 'web_flutter_device_test_helpers.dart';
@@ -119,9 +121,11 @@ void main() {
   });
 
   (HotRunner, WebFlutterDevice) createWebHotRunner({
+    AssetBundleFactory? assetBundleFactory,
     DebuggingOptions? debuggingOptions,
     Device? device,
     Map<String, Object?> platformArgs = const <String, Object?>{},
+    String? projectRootPath,
     bool stayResident = true,
     String? target,
     WebDebugConfig? webConfig,
@@ -142,11 +146,12 @@ void main() {
       <FlutterDevice>[harness.webDevice],
       analytics: fakeAnalytics,
       applicationPackageFactory: harness.packageFactory,
-      assetBundleFactory: harness.assetBundleFactory,
+      assetBundleFactory: assetBundleFactory ?? harness.assetBundleFactory,
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       buildTargets: const BuildTargetsImpl(),
       debuggingOptions: options,
       featureFlags: TestFeatureFlags(),
+      projectRootPath: projectRootPath,
       stayResident: stayResident,
       stopwatchFactory: FakeStopwatchFactory(),
       target: target ?? fileSystem.path.join('lib', 'main.dart'),
@@ -165,7 +170,7 @@ void main() {
 
   JsonRpcLoopback useLoopback({
     String? devToolsUri,
-    Future<void> Function(String method, Map<String, Object?>? params)? onMethod,
+    Future<Map<String, Object?>?> Function(String method, Map<String, Object?>? params)? onMethod,
   }) {
     final JsonRpcLoopback loopback = createJsonRpcLoopback(
       uri: _kDefaultWsUri,
@@ -414,6 +419,42 @@ void main() {
           await webDevice.dispose();
         }
       }
+    });
+
+    test('passes project manifest and flavor to assetBundle outside project cwd', () async {
+      fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachExpectations.toList());
+      final Directory projectDir = fileSystem.currentDirectory.childDirectory('other_project')
+        ..createSync();
+      projectDir.childFile('pubspec.yaml').writeAsStringSync('name: other_project\n');
+      final File targetFile = projectDir.childDirectory('lib').childFile('main.dart')
+        ..createSync(recursive: true);
+      writePackageConfigFiles(directory: projectDir, mainLibName: 'other_project');
+      final options = DebuggingOptions.enabled(
+        BuildInfo(
+          .debug,
+          'staging',
+          treeShakeIcons: false,
+          packageConfigPath: projectDir
+              .childDirectory('.dart_tool')
+              .childFile('package_config.json')
+              .path,
+        ),
+      );
+      final (HotRunner runner, _) = createWebHotRunner(
+        assetBundleFactory: _FakeAssetBundleFactory(),
+        debuggingOptions: options,
+        projectRootPath: projectDir.path,
+        stayResident: false,
+        target: targetFile.path,
+      );
+
+      expect(fileSystem.currentDirectory.path, isNot(projectDir.path));
+      expect(await runner.run(), 0);
+      final assetBundle = runner.assetBundle as _FakeCapturingAssetBundle;
+      final String manifestPath = projectDir.childFile('pubspec.yaml').path;
+      expect(assetBundle.lastNeedsBuildManifestPath, manifestPath);
+      expect(assetBundle.lastBuildManifestPath, manifestPath);
+      expect(assetBundle.lastBuildFlavor, 'staging');
     });
   });
 
@@ -697,7 +738,73 @@ void main() {
       },
     );
 
-    test('guards performRestart and reloadDeviceSources on vmService == null mid-attach', () async {
+    for (final fullRestart in <bool>[false, true]) {
+      test(
+        'waits for in-flight attach during ${fullRestart ? 'hot restart' : 'hot reload'}',
+        () async {
+          final pauseAttach = Completer<void>();
+          final reachedServiceStream = Completer<void>();
+          final calledMethods = <String>[];
+          final JsonRpcLoopback loopback = useLoopback(
+            onMethod: (String method, Map<String, Object?>? params) async {
+              calledMethods.add(method);
+              if (method == 'streamListen' && params?['streamId'] == 'Service') {
+                reachedServiceStream.complete();
+                await pauseAttach.future;
+              }
+              return switch (method) {
+                'getVM' => fakeVM.toJson(),
+                kReloadSourcesServiceName => <String, Object>{
+                  'type': 'ReloadReport',
+                  'success': true,
+                },
+                '_flutter.listViews' => listViews.jsonResponse,
+                _ => null,
+              };
+            },
+          );
+          final (HotRunner runner, WebFlutterDevice webDevice) = createWebHotRunner();
+          final connectionInfoCompleter = Completer<DebugConnectionInfo>();
+          final Future<int> runFuture = runner.run(
+            connectionInfoCompleter: connectionInfoCompleter,
+          );
+
+          // Wait until _connectDebug has resolved and attachDeferredConnection is mid-await
+          // before vmService is assigned.
+          await reachedServiceStream.future;
+          expect(webDevice.vmService, isNull);
+
+          var operationCompleted = false;
+          final Future<OperationResult> midAttachOperation = runner
+              .restart(fullRestart: fullRestart)
+              .whenComplete(() => operationCompleted = true);
+          await pumpEventQueue();
+          expect(operationCompleted, isFalse);
+
+          pauseAttach.complete();
+          final OperationResult result = await midAttachOperation;
+          await connectionInfoCompleter.future;
+          expect(result.isOk, isTrue);
+          expect(result.noClientsConnected, isFalse);
+          expect(webDevice.vmService, isNotNull);
+          expect(appConnection.ranMain, isTrue);
+          if (fullRestart) {
+            expect(calledMethods, contains(kHotRestartServiceName));
+          } else {
+            expect(
+              calledMethods,
+              containsAllInOrder(<String>[kReloadSourcesServiceName, 'ext.flutter.reassemble']),
+            );
+          }
+
+          await runner.exit();
+          expect(await runFuture, 0);
+          await loopback.close();
+        },
+      );
+    }
+
+    test('unblocks waiting reloads when disposed mid-attach', () async {
       final pauseAttach = Completer<void>();
       final reachedServiceStream = Completer<void>();
       final JsonRpcLoopback loopback = useLoopback(
@@ -706,28 +813,27 @@ void main() {
             reachedServiceStream.complete();
             await pauseAttach.future;
           }
+          return null;
         },
       );
       final (HotRunner runner, WebFlutterDevice webDevice) = createWebHotRunner();
-      final connectionInfoCompleter = Completer<DebugConnectionInfo>();
-      final Future<int> runFuture = runner.run(connectionInfoCompleter: connectionInfoCompleter);
+      final Future<int> runFuture = runner.run();
 
-      // Wait until _connectDebug has resolved and attachDeferredConnection is mid-await
-      // before vmService is assigned.
       await reachedServiceStream.future;
-      expect(webDevice.vmService, isNull);
+      var reloadCompleted = false;
+      final Future<OperationResult> midAttachReload = runner.restart().whenComplete(
+        () => reloadCompleted = true,
+      );
+      await pumpEventQueue();
+      expect(reloadCompleted, isFalse);
 
-      final OperationResult midAttachReload = await runner.restart();
-      expect(midAttachReload.isOk, isTrue);
-      expect(midAttachReload.noClientsConnected, isTrue);
-      final OperationResult midAttachRestart = await runner.restart(fullRestart: true);
-      expect(midAttachRestart.isOk, isTrue);
-      expect(midAttachRestart.noClientsConnected, isTrue);
+      await webDevice.dispose();
+
+      final OperationResult reloadResult = await midAttachReload;
+      expect(reloadResult.isOk, isTrue);
+      expect(reloadResult.noClientsConnected, isTrue);
 
       pauseAttach.complete();
-      await connectionInfoCompleter.future;
-      expect(webDevice.vmService, isNotNull);
-
       await runner.exit();
       expect(await runFuture, 0);
       await loopback.close();
@@ -747,6 +853,7 @@ void main() {
             reachedServiceStream.complete();
             await pauseAttach.future;
           }
+          return null;
         },
       );
       final (HotRunner runner, WebFlutterDevice webDevice) = createWebHotRunner();
@@ -947,4 +1054,39 @@ class FakeResidentCompiler extends Fake implements ResidentCompiler {
   Future<CompilerOutput> reject() async => const CompilerOutput('foo.dill', 0, <Uri>[]);
   @override
   void addFileSystemRoot(String root) => addedFileSystemRoots.add(root);
+}
+
+class _FakeCapturingAssetBundle extends Fake implements AssetBundle {
+  String? lastNeedsBuildManifestPath;
+  String? lastBuildManifestPath;
+  String? lastBuildFlavor;
+
+  @override
+  bool wasBuiltOnce() => false;
+
+  @override
+  bool needsBuild({String manifestPath = defaultManifestPath}) {
+    lastNeedsBuildManifestPath = manifestPath;
+    return true;
+  }
+
+  @override
+  Future<int> build({
+    required String packageConfigPath,
+    required TargetPlatform targetPlatform,
+    bool deferredComponentsEnabled = false,
+    String? flavor,
+    FlutterHookResult? flutterHookResult,
+    bool includeAssetsFromDevDependencies = false,
+    String manifestPath = defaultManifestPath,
+  }) async {
+    lastBuildManifestPath = manifestPath;
+    lastBuildFlavor = flavor;
+    return 0;
+  }
+}
+
+class _FakeAssetBundleFactory implements AssetBundleFactory {
+  @override
+  AssetBundle createBundle() => _FakeCapturingAssetBundle();
 }

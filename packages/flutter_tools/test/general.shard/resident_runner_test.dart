@@ -15,18 +15,22 @@ import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart' as io;
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/net.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/bundle.dart';
 import 'package:flutter_tools/src/compile.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
+import 'package:flutter_tools/src/isolated/web_flutter_device.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_cold.dart';
@@ -1238,11 +1242,15 @@ flutter:
   });
 
   test('ResidentRunner printHelpDetails hides v on web in profile mode', () async {
-    final FlutterDevice flutterDevice = await WebServerDevice(logger: logger).createFlutterDevice(
-      buildInfo: BuildInfo.profile,
-      flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
-    );
+    final FlutterDevice flutterDevice =
+        await WebServerDevice(
+          logger: logger,
+          webFlutterDeviceBuilder: _buildWebFlutterDevice,
+        ).createFlutterDevice(
+          buildInfo: BuildInfo.profile,
+          flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+          toolContext: FakeToolContext(artifacts: Artifacts.test()),
+        );
 
     final ResidentRunner residentRunner = createHotRunner(
       <FlutterDevice>[flutterDevice],
@@ -1932,7 +1940,10 @@ flutter:
 
   test('HotRunner evicts a changed .shaderbundle asset generically on web', () async {
     final FlutterDevice webFlutterDevice =
-        await WebServerDevice(logger: logger).createFlutterDevice(
+        await WebServerDevice(
+            logger: logger,
+            webFlutterDeviceBuilder: _buildWebFlutterDevice,
+          ).createFlutterDevice(
             buildInfo: BuildInfo.debug,
             flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
             toolContext: FakeToolContext(artifacts: Artifacts.test()),
@@ -2416,88 +2427,6 @@ flutter:
         );
       });
     }
-
-    test(
-      'WebDevice.createFlutterDevice returns WebCapabilityFlutterDevice with web overrides',
-      () async {
-        final fs = MemoryFileSystem.test();
-        final logger = BufferLogger.test();
-        final toolContext = FakeToolContext(
-          artifacts: Artifacts.test(),
-          cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
-          fs: fs,
-          logger: logger,
-        );
-        const debugBuildInfo = BuildInfo(
-          BuildMode.debug,
-          '',
-          treeShakeIcons: false,
-          packageConfigPath: '.dart_tool/package_config.json',
-        );
-        final webServer = WebServerDevice(logger: logger);
-        final FlutterProject flutterProject = FlutterProject.fromDirectoryTest(fs.currentDirectory);
-
-        final FlutterDevice profileDevice = await webServer.createFlutterDevice(
-          buildInfo: BuildInfo.profile,
-          debuggingOptions: DebuggingOptions.enabled(BuildInfo.profile),
-          flutterProject: flutterProject,
-          toolContext: toolContext,
-        );
-        expect(profileDevice, isA<WebCapabilityFlutterDevice>());
-        expect(profileDevice.supportsProfileServiceProtocol, false);
-        expect(profileDevice.launchDevToolsInBrowser(), false);
-
-        final FlutterDevice wasmDevice = await webServer.createFlutterDevice(
-          buildInfo: debugBuildInfo,
-          debuggingOptions: DebuggingOptions.enabled(
-            debugBuildInfo,
-            platformOptions: const <PlatformDebuggingOptions>[WebDebugConfig(useWasm: true)],
-          ),
-          flutterProject: flutterProject,
-          toolContext: toolContext,
-        );
-        expect(wasmDevice, isA<WebCapabilityFlutterDevice>());
-        expect(wasmDevice.supportsDebugRuntime, false);
-        expect(wasmDevice.supportsRestart(hotMode: true), false);
-        expect(wasmDevice.launchDevToolsInBrowser(), false);
-
-        final jsDevice = WebCapabilityFlutterDevice(
-          webServer,
-          buildInfo: debugBuildInfo,
-          developmentShaderCompiler: const FakeShaderCompiler(),
-          generator: FakeResidentCompiler(),
-          targetPlatform: TargetPlatform.web_javascript,
-          toolContext: toolContext,
-        );
-        expect(jsDevice.supportsPerformanceOverlay, false);
-        expect(jsDevice.supportsVmServiceScreenshot, true);
-        expect(jsDevice.supportsDebugRuntime, true);
-        expect(jsDevice.supportsRestart(hotMode: true), true);
-        expect(jsDevice.supportsProfileServiceProtocol, false);
-        expect(jsDevice.usesSharedDartPluginRegistry, false);
-        expect(jsDevice.supportsShaderReload, false);
-        expect(jsDevice.launchDevToolsInBrowser(), true);
-        expect(
-          jsDevice.extraFrontEndOptionsForCache(debugBuildInfo),
-          ddcFrontEndOptions(debugBuildInfo),
-        );
-
-        final vmServiceHost = FakeVmServiceHost(
-          requests: <VmServiceExpectation>[
-            const FakeVmServiceRequest(
-              method: 'ext.flutter.connectedVmServiceUri',
-              args: <String, Object>{'value': 'ws://localhost:1234/ws'},
-            ),
-          ],
-        );
-        jsDevice.vmService = vmServiceHost.vmService;
-        await jsDevice.invokeExtensionRpcOnFirstView(
-          'ext.flutter.connectedVmServiceUri',
-          params: <String, Object?>{'value': 'ws://localhost:1234/ws'},
-        );
-        expect(vmServiceHost.hasRemainingExpectations, false);
-      },
-    );
   });
 
   test('FlutterDevice.runHot and runCold report targetPlatformDisplayName when ExtensionBackedDevice package is null', () async {
@@ -2575,6 +2504,33 @@ class _FakeResidentCompilerFactory implements ResidentCompilerFactory {
     return _compiler;
   }
 }
+
+FlutterDevice _buildWebFlutterDevice(
+  Device device, {
+  required BuildInfo buildInfo,
+  required DevelopmentShaderCompiler developmentShaderCompiler,
+  required FlutterProject flutterProject,
+  required ResidentCompiler? generator,
+  required TargetPlatform targetPlatform,
+  required ToolContext toolContext,
+  Map<String, Object?> platformArgs = const <String, Object?>{},
+  UrlTunneller? urlTunneller,
+  String? userIdentifier,
+  WebDebugConfig webConfig = const WebDebugConfig(),
+}) => WebFlutterDevice(
+  device,
+  buildInfo: buildInfo,
+  developmentShaderCompiler: developmentShaderCompiler,
+  flutterProject: flutterProject,
+  generator: generator,
+  targetPlatform: targetPlatform,
+  templateRenderer: FakeTemplateRenderer(),
+  toolContext: toolContext,
+  platformArgs: platformArgs,
+  urlTunneller: urlTunneller,
+  userIdentifier: userIdentifier,
+  webConfig: webConfig,
+);
 
 class _LifecycleFakeFlutterDevice extends FakeFlutterDevice {
   _LifecycleFakeFlutterDevice(Device rawDevice, {this.onConfirmAssetDirectory, this.onExitApps}) {

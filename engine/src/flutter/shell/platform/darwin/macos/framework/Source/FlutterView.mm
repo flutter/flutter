@@ -7,8 +7,11 @@
 #import <QuartzCore/QuartzCore.h>
 
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterSurfaceManager.h"
+
+FLUTTER_ASSERT_ARC
 
 @interface FlutterView () <FlutterSurfaceManagerDelegate> {
   FlutterViewIdentifier _viewIdentifier;
