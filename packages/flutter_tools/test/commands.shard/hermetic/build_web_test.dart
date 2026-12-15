@@ -396,6 +396,32 @@ void main() {
     expect(logger.warningText, contains('without a content hash'));
   });
 
+  test('Warns only about resolved assets for the selected web flavor', () async {
+    final CommandRunner<void> runner = createTestCommandRunner(createBuildCommand());
+    setupFileSystemForEndToEndTest(fileSystem);
+    for (final path in <String>[
+      'web/assets/shared.png',
+      'web/flavors/staging/assets/shared.png',
+      'web/flavors/staging/assets/icons/staging.png',
+      'web/flavors/production/assets/production.png',
+    ]) {
+      fileSystem.file(path).createSync(recursive: true);
+    }
+    await runner.run(<String>[
+      'build',
+      'web',
+      '--no-pub',
+      '--flavor',
+      'staging',
+      '--web-content-hash',
+    ]);
+
+    expect(logger.warningText, contains('Found 2 file(s)'));
+    expect(logger.warningText, contains('web/flavors/staging/assets/icons/staging.png'));
+    expect(logger.warningText, contains('web/flavors/staging/assets/shared.png'));
+    expect(logger.warningText, isNot(contains('production.png')));
+  });
+
   test('Does not warn about web/assets/ without --web-content-hash', () async {
     final TestWebBuildCommand buildCommand = createBuildCommand();
     final CommandRunner<void> runner = createTestCommandRunner(buildCommand);

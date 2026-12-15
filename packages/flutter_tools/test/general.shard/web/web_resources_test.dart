@@ -7,6 +7,7 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/web/web_resources.dart';
 
 import '../../src/common.dart';
+import '../../src/fakes.dart';
 
 void main() {
   late MemoryFileSystem fileSystem;
@@ -114,6 +115,17 @@ void main() {
       '.well-known/assetlinks.json',
     ]);
   });
+
+  for (final sharedIsFile in <bool>[true, false]) {
+    test('rejects a shared ${sharedIsFile ? 'file' : 'directory'} conflicting with a flavor', () {
+      writeFile(sharedIsFile ? 'icons/logo' : 'icons/logo/a.png');
+      writeFile(sharedIsFile ? 'flavors/staging/icons/logo/a.png' : 'flavors/staging/icons/logo');
+      expect(
+        () => resolveWebResources(webDirectory: webDirectory, flavor: 'staging'),
+        throwsToolExit(message: '"/app/web/icons/logo" and "/app/web/flavors/staging/icons/logo"'),
+      );
+    });
+  }
 
   test('other flavor directories are never included', () {
     writeFile('index.html');
@@ -239,5 +251,67 @@ void main() {
       ),
       isNull,
     );
+  });
+
+  group('local filesystem', () {
+    final localFileSystem = LocalFileSystem.test(signals: FakeSignals());
+
+    setUp(() {
+      final Directory tempDirectory = localFileSystem.systemTempDirectory.createTempSync(
+        'web_resources.',
+      );
+      addTearDown(() => tempDirectory.deleteSync(recursive: true));
+      webDirectory = tempDirectory.childDirectory('web')..createSync();
+    });
+
+    test('excludes a differently cased reserved directory on a case-insensitive filesystem', () {
+      webDirectory.childFile('FLAVORS/staging/private.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('staging');
+      webDirectory.childFile('FLAVORS/production/private.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('production');
+      if (!webDirectory.childDirectory('flavors').existsSync()) {
+        markTestSkipped('Requires a case-insensitive filesystem.');
+        return;
+      }
+      expect(resolveWebResources(webDirectory: webDirectory), isEmpty);
+      final List<WebResource> resources = resolveWebResources(
+        webDirectory: webDirectory,
+        flavor: 'staging',
+      );
+      expect(resources.map((WebResource resource) => resource.relativePath), <String>[
+        'private.txt',
+      ]);
+      expect(resources.single.file.readAsStringSync(), 'staging');
+    });
+
+    for (final (String sharedName, String flavorName) in <(String, String)>[
+      ('robots.txt', 'ROBOTS.txt'),
+      ('ROBOTS.txt', 'robots.txt'),
+      ('icons/Logo.png', 'ICONS/logo.PNG'),
+    ]) {
+      test(
+        'preserves override precedence for $sharedName and $flavorName on a case-insensitive filesystem',
+        () {
+          webDirectory.childFile(sharedName)
+            ..createSync(recursive: true)
+            ..writeAsStringSync('shared');
+          if (!webDirectory.childFile(flavorName).existsSync()) {
+            markTestSkipped('Requires a case-insensitive filesystem.');
+            return;
+          }
+          webDirectory.childDirectory('flavors').childDirectory('staging').childFile(flavorName)
+            ..createSync(recursive: true)
+            ..writeAsStringSync('staging');
+          final List<WebResource> resources = resolveWebResources(
+            webDirectory: webDirectory,
+            flavor: 'staging',
+          );
+          expect(resources.single.relativePath, sharedName);
+          expect(resources.single.file.readAsStringSync(), 'staging');
+        },
+      );
+    }
   });
 }

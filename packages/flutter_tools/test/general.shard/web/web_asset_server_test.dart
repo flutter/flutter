@@ -860,7 +860,7 @@ void main() {
           fs: fileSystem,
           flutterVersion: FakeFlutterVersion(),
           logger: BufferLogger.test(),
-          platform: platform,
+          platform: FakePlatform(operatingSystem: 'macos'),
         ),
         webConfig: const WebDebugConfig(
           useSseForDebugBackend: false,
@@ -885,6 +885,15 @@ void main() {
         expect(response.statusCode, HttpStatus.ok, reason: path);
         expect(await response.readAsString(), contains('hello'), reason: path);
       }
+
+      // A case-sensitive macOS volume can have a distinct public directory.
+      fileSystem.file('web/FLAVORS/public.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('public');
+      final Response response = await server.handleRequest(
+        Request('GET', Uri.parse('http://localhost:8080/FLAVORS/public.txt')),
+      );
+      expect(await response.readAsString(), 'public');
     });
 
     test('serves the flavor version of a web resource at the shared path', () async {

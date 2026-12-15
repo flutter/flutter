@@ -558,14 +558,9 @@ class WebAssetServer implements AssetReader {
         }
         final File candidateFile = fs.file(candidate);
         if (fs.path.equals(root.path, webDirectory.path)) {
-          // Compare resolved paths so encoded segments, dot segments, and the
-          // filesystem's casing cannot expose the reserved source directory.
-          final String flavorsPath = webDirectory.childDirectory(kWebFlavorsDirectoryName).path;
-          final String candidatePath = fs.path.normalize(candidateFile.path);
-          final bool caseInsensitive = platform.isWindows || platform.isMacOS;
-          final String reserved = caseInsensitive ? flavorsPath.toLowerCase() : flavorsPath;
-          final String resolved = caseInsensitive ? candidatePath.toLowerCase() : candidatePath;
-          if (fs.path.equals(reserved, resolved) || fs.path.isWithin(reserved, resolved)) {
+          final String relativePath = fs.path.relative(candidateFile.path, from: webDirectory.path);
+          final String firstSegment = fs.path.split(relativePath).first;
+          if (isWebFlavorsDirectory(webDirectory, webDirectory.childDirectory(firstSegment))) {
             continue;
           }
         }

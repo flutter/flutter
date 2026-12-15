@@ -9,7 +9,15 @@ import '../base/file_system.dart';
 ///
 /// This directory is reserved. It is never copied to the build output and it is
 /// never served by the development server.
-const String kWebFlavorsDirectoryName = 'flavors';
+const String _kWebFlavorsDirectoryName = 'flavors';
+
+/// Whether [directory] is the reserved flavors directory on this filesystem.
+bool isWebFlavorsDirectory(Directory webDirectory, Directory directory) {
+  final Directory flavors = webDirectory.childDirectory(_kWebFlavorsDirectoryName);
+  return flavors.existsSync() &&
+      directory.existsSync() &&
+      webDirectory.fileSystem.identicalSync(directory.path, flavors.path);
+}
 
 /// A web resource together with the path it is served at.
 class WebResource {
@@ -24,9 +32,13 @@ class WebResource {
   final File file;
 }
 
-String _getRelativeResourcePath(FileSystem fileSystem, File file, Directory directory) {
+String _getRelativeResourcePath(
+  FileSystem fileSystem,
+  FileSystemEntity entity,
+  Directory directory,
+) {
   return fileSystem.path
-      .relative(file.path, from: directory.path)
+      .relative(entity.path, from: directory.path)
       .replaceAll(fileSystem.path.separator, '/');
 }
 
@@ -35,23 +47,17 @@ Directory? _resolveWebFlavorDirectory({required Directory webDirectory, String? 
   if (flavor == null) {
     return null;
   }
-  final FileSystem fileSystem = webDirectory.fileSystem;
-  final Directory flavorsDirectory = webDirectory.childDirectory(kWebFlavorsDirectoryName);
-  final Directory directory = flavorsDirectory.childDirectory(flavor);
   final bool hasInvalidName = flavor.isEmpty || flavor == '.' || flavor == '..';
   final bool hasPathCharacters =
       flavor.contains('/') || flavor.contains(r'\') || flavor.contains(':');
   final bool hasControlCharacters = flavor.codeUnits.any((int code) => code < 32 || code == 127);
 
-  if (hasInvalidName ||
-      hasPathCharacters ||
-      hasControlCharacters ||
-      !fileSystem.path.isWithin(flavorsDirectory.path, directory.path)) {
+  if (hasInvalidName || hasPathCharacters || hasControlCharacters) {
     throwToolExit(
       'Invalid web flavor "$flavor". Use a single directory name without path separators, colons, or control characters.',
     );
   }
-  return directory;
+  return webDirectory.childDirectory(_kWebFlavorsDirectoryName).childDirectory(flavor);
 }
 
 /// Returns the directories searched for web resources, in precedence order.
@@ -82,45 +88,24 @@ List<WebResource> resolveWebResources({required Directory webDirectory, String? 
   final FileSystem fileSystem = webDirectory.fileSystem;
 
   final resources = <String, WebResource>{};
-  final sharedResourcePaths = <String, String>{};
+  final sharedPaths = <String, String>{};
 
-  void addFile(File file, Directory relativeTo) {
-    String relativePath = _getRelativeResourcePath(fileSystem, file, relativeTo);
-    final bool isShared = fileSystem.path.equals(relativeTo.path, webDirectory.path);
-    if (!isShared && !resources.containsKey(relativePath)) {
-      final String? sharedPath = sharedResourcePaths[relativePath.toLowerCase()];
-      final File sharedFile = webDirectory.childFile(
-        fileSystem.path.joinAll(relativePath.split('/')),
-      );
-      // Preserve the shared spelling when the filesystem resolves both names
-      // to the same path. On a case-sensitive filesystem they stay distinct.
-      if (sharedPath != null && sharedFile.existsSync()) {
-        relativePath = sharedPath;
-      }
-    }
-    resources[relativePath] = WebResource(relativePath: relativePath, file: file);
-    if (isShared) {
-      sharedResourcePaths[relativePath.toLowerCase()] = relativePath;
-    }
-  }
-
-  void addDirectory(Directory directory, Directory relativeTo) {
-    for (final File file in directory.listSync(recursive: true).whereType<File>()) {
-      addFile(file, relativeTo);
-    }
-  }
-
-  final Directory flavorsDirectory = webDirectory.childDirectory(kWebFlavorsDirectoryName);
-  final bool hasFlavorsDirectory = flavorsDirectory.existsSync();
-  for (final FileSystemEntity entity in webDirectory.listSync()) {
+  void addSharedResource(FileSystemEntity entity) {
+    final String path = _getRelativeResourcePath(fileSystem, entity, webDirectory);
+    sharedPaths[path.toLowerCase()] = path;
     if (entity is File) {
-      addFile(entity, webDirectory);
-    } else if (entity is Directory &&
-        (!hasFlavorsDirectory || !fileSystem.identicalSync(entity.path, flavorsDirectory.path))) {
-      // Compare directory identity so differently cased names cannot expose
-      // the reserved sources on a case-insensitive filesystem.
-      addDirectory(entity, webDirectory);
+      resources[path] = WebResource(relativePath: path, file: entity);
     }
+  }
+
+  for (final FileSystemEntity entity in webDirectory.listSync()) {
+    if (entity is Directory) {
+      if (isWebFlavorsDirectory(webDirectory, entity)) {
+        continue;
+      }
+      entity.listSync(recursive: true).forEach(addSharedResource);
+    }
+    addSharedResource(entity);
   }
 
   // Add overrides last so the selected flavor wins over shared resources.
@@ -129,7 +114,31 @@ List<WebResource> resolveWebResources({required Directory webDirectory, String? 
     flavor: flavor,
   );
   if (flavorDirectory != null && flavorDirectory.existsSync()) {
-    addDirectory(flavorDirectory, flavorDirectory);
+    for (final FileSystemEntity entity in flavorDirectory.listSync(recursive: true)) {
+      String path = _getRelativeResourcePath(fileSystem, entity, flavorDirectory);
+      final String? sharedPath = sharedPaths[path.toLowerCase()];
+      if (sharedPath != null) {
+        final String candidate = fileSystem.path.joinAll(<String>[
+          webDirectory.path,
+          ...path.split('/'),
+        ]);
+        final FileSystemEntityType type = fileSystem.typeSync(candidate);
+        if ((entity is File && type == FileSystemEntityType.directory) ||
+            (entity is Directory && type == FileSystemEntityType.file)) {
+          throwToolExit(
+            'Conflicting web resources: "$candidate" and "${entity.path}". '
+            'One is a file and the other is a directory.',
+          );
+        }
+        // Preserve the shared spelling only if the filesystem matches both names.
+        if (type == FileSystemEntityType.file && !resources.containsKey(path)) {
+          path = sharedPath;
+        }
+      }
+      if (entity is File) {
+        resources[path] = WebResource(relativePath: path, file: entity);
+      }
+    }
   }
 
   final List<WebResource> result = resources.values.toList()

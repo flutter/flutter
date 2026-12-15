@@ -209,7 +209,11 @@ class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
           relativePath: 'flutter_bootstrap.js',
           flavor: buildInfo.flavor,
         );
-        _validateIndexHtmlForContentHash(indexHtmlFile, bootstrapJsFile: bootstrapJsFile);
+        _validateIndexHtmlForContentHash(
+          indexHtmlPath,
+          indexHtmlContent,
+          bootstrapJsFile: bootstrapJsFile,
+        );
       }
     }
     final String? outputDirectoryPath = getValue(CommonOptions.outputDir);
@@ -241,31 +245,21 @@ class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
         'Other files, including everything under "canvaskit/", are not content-hashed and should not be served with "immutable" caching.\n'
         'See https://docs.flutter.dev/deployment/web#web-content-hashing for caching guidance.',
       );
-      _warnOnUnhashedWebAssets(project.web.directory.childDirectory('assets'));
+      _warnOnUnhashedWebAssets(buildInfo.flavor);
     }
     return FlutterCommandResult.success();
   }
 
-  /// Warns when `web/assets/` contains files.
-  ///
-  /// Files under `web/` are copied verbatim into the output directory after
-  /// `build/web/assets/` is content-hashed, so files in `web/assets/` keep
-  /// their original names next to hashed files that are safe to serve with
-  /// `immutable` caching.
-  void _warnOnUnhashedWebAssets(Directory webAssetsDir) {
-    if (!webAssetsDir.existsSync()) {
-      return;
-    }
-    final List<String> relativePaths =
-        webAssetsDir
-            .listSync(recursive: true)
-            .whereType<File>()
-            .map(
-              (File file) =>
-                  webAssetsDir.fileSystem.path.relative(file.path, from: webAssetsDir.path),
-            )
-            .toList()
-          ..sort();
+  /// Warns about web resources copied into assets/ after content hashing.
+  void _warnOnUnhashedWebAssets(String? flavor) {
+    final relativePaths = <String>[
+      for (final WebResource resource in resolveWebResources(
+        webDirectory: project.web.directory,
+        flavor: flavor,
+      ))
+        if (resource.relativePath.startsWith('assets/'))
+          context.fs.path.relative(resource.file.path, from: project.directory.path),
+    ];
     if (relativePaths.isEmpty) {
       return;
     }
@@ -275,7 +269,7 @@ class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
         ? '\n  ...and ${relativePaths.length - maxListed} more'
         : '';
     logger.printWarning(
-      '\nFound ${relativePaths.length} file(s) in "web/assets/":\n'
+      '\nFound ${relativePaths.length} file(s) copied to "build/web/assets/":\n'
       '$listed$more\n'
       'With "--web-content-hash", these are copied into "build/web/assets/" without a content hash, '
       'next to hashed files that are safe to serve with "immutable" caching. '
@@ -285,12 +279,11 @@ class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
     );
   }
 
-  void _validateIndexHtmlForContentHash(File indexHtmlFile, {File? bootstrapJsFile}) {
-    final String indexHtmlPath = context.fs.path.relative(
-      indexHtmlFile.path,
-      from: context.fs.currentDirectory.path,
-    );
-    final String indexHtmlContent = indexHtmlFile.readAsStringSync();
+  void _validateIndexHtmlForContentHash(
+    String indexHtmlPath,
+    String indexHtmlContent, {
+    File? bootstrapJsFile,
+  }) {
     final String uncommentedContent = stripHtmlAndJsComments(indexHtmlContent);
     if (uncommentedContent.contains('main.dart.js') ||
         uncommentedContent.contains('loadEntrypoint')) {
@@ -316,7 +309,7 @@ class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
     if (bootstrapJsFile != null) {
       final String bootstrapJsPath = context.fs.path.relative(
         bootstrapJsFile.path,
-        from: context.fs.currentDirectory.path,
+        from: project.directory.path,
       );
       final String bootstrapContent = bootstrapJsFile.readAsStringSync();
       final String uncommentedBootstrap = stripHtmlAndJsComments(bootstrapContent);
