@@ -1810,14 +1810,14 @@ When developing new features in Flutter packages, follow the philosophy:
 
 > Only expose the APIs that are necessities to the features.
 
-package-private APIs are discouraged in general rather than banned. Prefer
+Package-private APIs are discouraged in general rather than banned. Prefer
 library-private (`_`) declarations first; when package-private APIs are needed,
 annotate them with `@internal` according to the rules below.
 
 ### Package-private APIs (`@internal`)
 
-Package-private APIs remain discouraged in general. Unexported files and
-package-private declarations in `lib/src/` are permitted only in the following cases:
+Unexported files and package-private declarations in `lib/src/` are permitted only in
+the following cases:
 
 * Web and I/O conditional imports (see [Cross-platform APIs](#cross-platform-apis)).
 * Internal-facing APIs shared across files within the same layer (`lib/src/<layer>/`).
@@ -1833,7 +1833,10 @@ modifying, renaming, or removing them is not a breaking change (see
 
 * `@internal` APIs must be used internally. An `@internal` API that is referenced
   nowhere in the package's non-test code (outside `test/`, `integration_test/`, and other
-  test directories) should be removed. References from tests do not count as uses.
+  test directories) should be removed. References from tests do not count as uses;
+  test-only access is what `@visibleForTesting` is for (though `@visibleForTesting` is
+  also discouraged; see
+  [Avoid using `@visibleForTesting`](#avoid-using-visiblefortesting)).
 * `@internal` must not be used on APIs meant to be removed; use `@Deprecated` instead.
   Converting an existing public API to `@internal` must follow the standard deprecation
   policy first (see [Tree Hygiene](Tree-hygiene.md#handling-breaking-changes)).
