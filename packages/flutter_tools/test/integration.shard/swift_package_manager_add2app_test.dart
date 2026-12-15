@@ -307,7 +307,7 @@ void main() {
   }
 
   test(
-    'Generate and embed ephemeral Flutter module in native iOS app using SwiftPM',
+    'Generate and embed Flutter module in native iOS app using SwiftPM',
     () async {
       const FlutterDarwinPlatform targetPlatform = .ios;
       final Directory workingDirectory = fileSystem.systemTempDirectory.createTempSync(
@@ -315,7 +315,7 @@ void main() {
       )..createSync(recursive: true);
       final String workingDirectoryPath = workingDirectory.path;
       try {
-        // Create an ephemeral module
+        // Create an app
         final String appDirectoryPath = await SwiftPackageManagerUtils.createApp(
           flutterBin,
           workingDirectoryPath,
@@ -323,9 +323,6 @@ void main() {
           options: <String>['--template=module'],
           name: appName,
         );
-        final Directory appDir = fileSystem.directory(appDirectoryPath);
-        SwiftPackageManagerUtils.convertToLegacyEphemeralModule(appDirectoryPath: appDirectoryPath);
-
         await _addPlugins(
           platform: targetPlatform.name,
           workingDirectoryPath: workingDirectoryPath,
@@ -358,8 +355,7 @@ void main() {
         }
 
         // Verify file structure
-        expect(appDir.childDirectory('.ios'), exists);
-        expect(appDir.childDirectory('ios'), isNot(exists));
+        final Directory appDir = fileSystem.directory(appDirectoryPath);
         final Directory buildDir = appDir
             .childDirectory('build')
             .childDirectory(targetPlatform.name)

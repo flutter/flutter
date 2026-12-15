@@ -130,9 +130,9 @@ class MacOSDesignedForIPadDevices extends PollingDeviceDiscovery {
   /// and discovery is allowed for this command.
   @override
   bool get canListAnything =>
-      _iosWorkflow.canListDevices &&
+      allowDiscovery &&
       toolContext.os.hostPlatform == HostPlatform.darwin_arm64 &&
-      allowDiscovery;
+      _iosWorkflow.canListDevices;
 
   /// Set to show ARM macOS as an iOS device target.
   static bool allowDiscovery = false;
