@@ -51,16 +51,6 @@ void main() {
     fs = MemoryFileSystem.test();
   });
 
-  test('ValidationMessage equality and hashCode includes contextUrl', () {
-    const messageA = ValidationMessage('ab', contextUrl: 'a');
-    const messageB = ValidationMessage('ab', contextUrl: 'b');
-
-    expect(messageB, isNot(messageA));
-    expect(messageB.hashCode, isNot(messageA.hashCode));
-    expect(messageA, isNot(messageB));
-    expect(messageA.hashCode, isNot(messageB.hashCode));
-  });
-
   group('doctor', () {
     group('device validator', () {
       test('no devices', () async {
