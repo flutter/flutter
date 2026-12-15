@@ -2106,8 +2106,8 @@ typedef struct {
   /// must be single-sample, single-mip, match `FlutterBackingStoreConfig.size`,
   /// include `VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT`, and use
   /// `VK_FORMAT_R8G8B8A8_UNORM` or `VK_FORMAT_B8G8R8A8_UNORM`. The engine
-  /// currently hands the image back in `VK_IMAGE_LAYOUT_GENERAL` (Skia leaves
-  /// it in `VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL`).
+  /// hands the image back in `presentation_layout` (Skia leaves it in
+  /// `VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL`).
   const FlutterVulkanImage* image;
   /// A baton that is not interpreted by the engine in any way. It will be given
   /// back to the embedder in the destruction callback below. Embedder resources
@@ -2120,6 +2120,37 @@ typedef struct {
   /// than in `FlutterCompositor.collect_backing_store_callback`, and relative
   /// callback ordering between the two is unspecified.
   VoidCallback destruction_callback;
+  /// The `VkImageLayout` the image is in once the engine has rendered the
+  /// layer, before the present callback. Only Impeller honors it; when
+  /// Impeller is disabled (Skia), the engine ignores this field without
+  /// validating it and always leaves the image in
+  /// `VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL`.
+  ///
+  /// `FlutterVulkanBackingStore.struct_size` (not just
+  /// `FlutterBackingStore.struct_size`) must be set to
+  /// `sizeof(FlutterVulkanBackingStore)` for this field to take effect.
+  /// `VK_IMAGE_LAYOUT_UNDEFINED` (0), or a `struct_size` that does not cover
+  /// this field, means `VK_IMAGE_LAYOUT_GENERAL`. Otherwise it must be one of
+  /// `VK_IMAGE_LAYOUT_GENERAL`, `VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL`,
+  /// `VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL`,
+  /// `VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL` or
+  /// `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR`; for any other layout, backing store
+  /// creation fails and both `collect_backing_store_callback` and
+  /// `destruction_callback` are invoked.
+  ///
+  /// The image must have been created with the usage the layout needs
+  /// (`VK_IMAGE_USAGE_SAMPLED_BIT` for `SHADER_READ_ONLY_OPTIMAL`,
+  /// `VK_IMAGE_USAGE_TRANSFER_SRC_BIT` for `TRANSFER_SRC_OPTIMAL`), and
+  /// `PRESENT_SRC_KHR` is meant for an image the embedder will present. For
+  /// anything other than `VK_IMAGE_LAYOUT_GENERAL`, the engine submits the
+  /// layout transition after the layer's rendering, and any subsequent
+  /// embedder barrier must use `presentation_layout` as `oldLayout`. For
+  /// `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR`, the embedder must still synchronize
+  /// `vkQueuePresentKHR` with a queue-ordered `VkSemaphore` or host wait, as
+  /// the engine does not expose a completion semaphore. If the layout
+  /// transition submit fails, the engine logs an error and the image may
+  /// remain in `VK_IMAGE_LAYOUT_GENERAL`.
+  uint32_t presentation_layout;
 } FlutterVulkanBackingStore;
 
 typedef enum {
