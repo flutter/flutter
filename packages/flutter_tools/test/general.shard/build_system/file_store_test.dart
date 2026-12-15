@@ -18,7 +18,11 @@ void main() {
   test('FileStore initializes file cache', () {
     final FileSystem fileSystem = MemoryFileSystem.test();
     final File cacheFile = fileSystem.file(FileStore.kFileCache);
-    final fileCache = FileStore(cacheFile: cacheFile, logger: BufferLogger.test());
+    final fileCache = FileStore(
+      cacheFile: cacheFile,
+      logger: BufferLogger.test(),
+      platform: FakePlatform(),
+    );
     fileCache.initialize();
     fileCache.persist();
 
@@ -37,6 +41,7 @@ void main() {
     final fileCache = FileStore(
       cacheFile: cacheFile,
       logger: BufferLogger.test(),
+      platform: FakePlatform(),
       strategy: FileStoreStrategy.timestamp,
     );
     fileCache.initialize();
@@ -64,7 +69,11 @@ void main() {
   test('FileStore saves and restores to file cache', () async {
     final FileSystem fileSystem = MemoryFileSystem.test();
     final File cacheFile = fileSystem.file(FileStore.kFileCache);
-    final fileCache = FileStore(cacheFile: cacheFile, logger: BufferLogger.test());
+    final fileCache = FileStore(
+      cacheFile: cacheFile,
+      logger: BufferLogger.test(),
+      platform: FakePlatform(),
+    );
     final File file = fileSystem.file('foo.dart')
       ..createSync()
       ..writeAsStringSync('hello');
@@ -79,7 +88,11 @@ void main() {
     expect(fileStorage.files.single.hash, currentHash);
     expect(fileStorage.files.single.path, file.path);
 
-    final newfileCache = FileStore(cacheFile: cacheFile, logger: BufferLogger.test());
+    final newfileCache = FileStore(
+      cacheFile: cacheFile,
+      logger: BufferLogger.test(),
+      platform: FakePlatform(),
+    );
     newfileCache.initialize();
     expect(newfileCache.currentAssetKeys, isEmpty);
     expect(newfileCache.previousAssetKeys['foo.dart'], currentHash);
@@ -153,13 +166,28 @@ void main() {
       expect(store.diffFileList(<File>[file]), <File>[file]);
     });
 
-    test('rehashes an incremental entry at the change-time boundary', () {
-      final DateTime tick = file.statSync().changed;
-      store = initialize(clock: SystemClock.fixed(tick.add(const Duration(seconds: 2))));
-      store.diffFileList(<File>[file]);
+    void expectChangeTimeCacheBehavior(Duration age, int expectedOpens) {
+      final DateTime changed = file.statSync().changed;
+      file.setLastModifiedSync(changed.subtract(const Duration(seconds: 1)));
+      final FileStat stat = file.statSync();
+      final DateTime tick = stat.changed;
+      expect(stat.modified.isBefore(tick), isTrue);
+
+      store = initialize(clock: SystemClock.fixed(tick.add(age)));
+      expect(store.diffFileList(<File>[file]), <File>[file]);
+      expect(opens, 1);
       store.persistIncremental();
+
       expect(store.diffFileList(<File>[file]), isEmpty);
-      expect(opens, 2);
+      expect(opens, expectedOpens);
+    }
+
+    test('rehashes an incremental entry at the change-time boundary', () {
+      expectChangeTimeCacheBehavior(const Duration(seconds: 2), 2);
+    });
+
+    test('reuses an incremental hash one microsecond past the change-time boundary', () {
+      expectChangeTimeCacheBehavior(const Duration(seconds: 2, microseconds: 1), 1);
     });
 
     test('rehashes same-size edits and refreshes metadata after a touch', () {
@@ -290,7 +318,11 @@ void main() {
       ..writeAsStringSync(
         '{"version":1,"files":[{"path_old":"foo.dart","hash_old":"f95b70fdc3088560732a5ac135644506"}]}',
       );
-    final fileCache = FileStore(cacheFile: cacheFile, logger: BufferLogger.test());
+    final fileCache = FileStore(
+      cacheFile: cacheFile,
+      logger: BufferLogger.test(),
+      platform: FakePlatform(),
+    );
 
     fileCache.initialize();
     expect(cacheFile, isNot(exists));
@@ -300,7 +332,11 @@ void main() {
     final FileSystem fileSystem = MemoryFileSystem.test();
     final File cacheFile = fileSystem.directory('example').childFile(FileStore.kFileCache)
       ..createSync(recursive: true);
-    final fileCache = FileStore(cacheFile: cacheFile, logger: BufferLogger.test());
+    final fileCache = FileStore(
+      cacheFile: cacheFile,
+      logger: BufferLogger.test(),
+      platform: FakePlatform(),
+    );
     final File file = fileSystem.file('foo.dart')
       ..createSync()
       ..writeAsStringSync('hello');
@@ -316,7 +352,11 @@ void main() {
   test('FileStore handles hashing missing files', () async {
     final FileSystem fileSystem = MemoryFileSystem.test();
     final File cacheFile = fileSystem.file(FileStore.kFileCache);
-    final fileCache = FileStore(cacheFile: cacheFile, logger: BufferLogger.test());
+    final fileCache = FileStore(
+      cacheFile: cacheFile,
+      logger: BufferLogger.test(),
+      platform: FakePlatform(),
+    );
     fileCache.initialize();
 
     final List<File> results = fileCache.diffFileList(<File>[fileSystem.file('hello.dart')]);
@@ -334,7 +374,7 @@ void main() {
     final File cacheFile = fileSystem.file('foo')..createSync();
     handler.addError(cacheFile, FileSystemOp.write, const FileSystemException('Out of space!'));
 
-    final fileCache = FileStore(cacheFile: cacheFile, logger: logger);
+    final fileCache = FileStore(cacheFile: cacheFile, logger: logger, platform: FakePlatform());
 
     fileCache.initialize();
     fileCache.persist();
@@ -350,7 +390,7 @@ void main() {
     final File cacheFile = fileSystem.file('foo')..createSync();
     handler.addError(cacheFile, FileSystemOp.read, const FileSystemException('Out of space!'));
 
-    final fileCache = FileStore(cacheFile: cacheFile, logger: logger);
+    final fileCache = FileStore(cacheFile: cacheFile, logger: logger, platform: FakePlatform());
 
     fileCache.initialize();
 
@@ -361,7 +401,11 @@ void main() {
     final FileSystem fileSystem = MemoryFileSystem.test();
     final File cacheFile = fileSystem.directory('example').childFile(FileStore.kFileCache)
       ..createSync(recursive: true);
-    final fileCache = FileStore(cacheFile: cacheFile, logger: BufferLogger.test());
+    final fileCache = FileStore(
+      cacheFile: cacheFile,
+      logger: BufferLogger.test(),
+      platform: FakePlatform(),
+    );
     final File file = fileSystem.file('foo.dart')
       ..createSync()
       ..writeAsStringSync('hello');

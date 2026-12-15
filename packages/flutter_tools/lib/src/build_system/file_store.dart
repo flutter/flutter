@@ -112,8 +112,8 @@ class FileStore {
   FileStore({
     required this._cacheFile,
     required this._logger,
+    required this._platform,
     this._strategy = FileStoreStrategy.hash,
-    this._platform = const LocalPlatform(),
     this._clock = const SystemClock(),
   });
 
@@ -257,6 +257,8 @@ class FileStore {
   @visibleForTesting
   static const int minCachedHashSize = 1024 * 1024;
 
+  static const _kMetadataSettleTime = Duration(seconds: 2);
+
   static _FileMetadata _metadataFor(FileStat stat) => (
     size: stat.size,
     modified: stat.modified.microsecondsSinceEpoch,
@@ -297,13 +299,9 @@ class FileStore {
     // Do not cache a freshly written file: a same-size rewrite can land in
     // the same timestamp tick even after the post-read stat. Allow for the
     // two-second granularity of FAT modification times.
-    final bool canCache;
-    if (metadata == null) {
-      canCache = false;
-    } else {
-      final DateTime cutoff = _clock.ago(const Duration(seconds: 2));
-      canCache = stat.modified.isBefore(cutoff) && stat.changed.isBefore(cutoff);
-    }
+    final DateTime cutoff = _clock.ago(_kMetadataSettleTime);
+    final bool canCache =
+        metadata != null && stat.modified.isBefore(cutoff) && stat.changed.isBefore(cutoff);
     final hash = Md5Hash();
     RandomAccessFile? openFile;
     var bytes = 0;
@@ -328,7 +326,7 @@ class FileStore {
     currentAssetKeys[absolutePath] = currentHash;
     // Only trust the metadata for future builds if the file stayed stable
     // while its contents were being read.
-    if (canCache && metadata != null && bytes == fileBytes) {
+    if (canCache && bytes == fileBytes) {
       final FileStat after = file.statSync();
       if (after.type == FileSystemEntityType.file && _metadataFor(after) == metadata) {
         _currentMetadata[absolutePath] = metadata;

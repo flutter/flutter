@@ -835,6 +835,7 @@ class FlutterBuildSystem extends BuildSystem {
       fileCache = FileStore(
         cacheFile: cacheFile,
         logger: _logger,
+        platform: _platform,
         strategy: FileStoreStrategy.timestamp,
       )..initialize();
     } else {
