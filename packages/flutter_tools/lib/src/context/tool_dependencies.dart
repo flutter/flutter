@@ -82,7 +82,6 @@ import '../runner/local_engine.dart';
 import '../template.dart';
 import '../version.dart';
 import '../web/chrome.dart';
-import '../web/web_runner.dart';
 import '../web/workflow.dart';
 import '../windows/visual_studio.dart';
 import '../windows/windows_workflow.dart';
@@ -172,7 +171,6 @@ class ToolDependencies
         UserMessagesProvider,
         VisualStudioProvider,
         WebContextProvider,
-        WebRunnerFactoryProvider,
         WindowsWorkflowProvider,
         XCDeviceProvider,
         XcodeProjectInterpreterProvider,
@@ -209,7 +207,6 @@ class ToolDependencies
     required this.windowsWorkflow,
     this.flutterHookRunner,
     this._visualStudioBuilder,
-    this.webRunnerFactory,
   }) : _androidBuilderBuilder = (() => androidBuilder),
        androidSdkLocator = androidSdkLocator ?? AndroidSdkLocator(() => androidContext.androidSdk),
        androidStudioLocator =
@@ -267,7 +264,6 @@ class ToolDependencies
     required this.toolContext,
     required this._visualStudioBuilder,
     required this.webContext,
-    required this.webRunnerFactory,
     required this.windowsWorkflow,
     required this._xcdeviceBuilder,
     required this._xcodeBuilder,
@@ -317,7 +313,6 @@ class ToolDependencies
       toolContext = other.toolContext,
       _visualStudioBuilder = (() => other.visualStudio),
       webContext = other.webContext,
-      webRunnerFactory = other.webRunnerFactory,
       windowsWorkflow = other.windowsWorkflow,
       _xcdeviceBuilder = (() => other.xcdevice),
       _xcodeBuilder = (() => other.xcode),
@@ -568,10 +563,6 @@ class ToolDependencies
   @override
   final WebContext webContext;
 
-  /// Factory for creating web resident runners when supported by the embedder.
-  @override
-  final WebRunnerFactory? webRunnerFactory;
-
   /// Evaluates host readiness and toolchain requirements for Windows workflows.
   @override
   final WindowsWorkflow windowsWorkflow;
@@ -658,7 +649,6 @@ class ToolDependencies
     VisualStudio? visualStudio,
     WebContext? webContext,
     WebFlutterDeviceBuilder? webFlutterDeviceBuilder,
-    WebRunnerFactory? webRunnerFactory,
     XCDevice? xcdevice,
     Xcode? xcode,
     XcodeProjectInterpreter? xcodeProjectInterpreter,
@@ -1213,7 +1203,6 @@ class ToolDependencies
       toolContext: finalToolContext,
       visualStudioBuilder: visualStudio != null ? () => visualStudio : null,
       webContext: finalWebContext,
-      webRunnerFactory: webRunnerFactory,
       windowsWorkflow: finalWindowsWorkflow,
       xcdeviceBuilder: () =>
           xcdevice ??
