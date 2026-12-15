@@ -698,7 +698,9 @@ does, and one bot has it in its system directory where the next has not. A
 checkout without the package, a developer's with an installed Visual
 Studio, gets none of the three. A Windows bot's commands have no `TMPDIR`
 of their own: Bazel hands its actions `TMP` there, and has no sandbox to
-keep them to it. The commands are printed, and written into `build.ninja`,
+keep them to it. Nor does a Windows bot get the file for the wrapped GN
+builds in its home directory: no build wraps one there. The commands are
+printed, and written into `build.ninja`,
 as Windows splits a command line, and a failed test's log is found from
 Bazel's `file:///C:/` URI. `bazel_ci_test.py` runs these branches on every
 host: the module takes the host's word from one function.
