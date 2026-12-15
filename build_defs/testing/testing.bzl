@@ -12,6 +12,7 @@ load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("//build_defs/cc:sanitizers.bzl", "SANITIZER_ATTRS", "sanitizer_launcher_lines")
 load("//build_defs/dart:kernel.bzl", "SOURCE_URI_SCHEME", _dart_kernel = "dart_kernel")
 load("//build_defs/dart:snapshot.bzl", "aot_snapshot")
+load(":batch_launcher.bzl", "batch_launcher", "batch_path")
 
 # Where tests run from: the runfiles directory of the main repository. Paths
 # below are relative to it, so nothing absolute is compiled into a test. The
@@ -589,10 +590,11 @@ source_tree_files = rule(
 # than one.
 #
 # A Windows test (`@platforms//os:windows`) is started by a batch file, not
-# a shell script: the same runner under the same Python, through the same
-# wrapper written in Python (testing/gtest_parallel_run.py), named by their
-# runfiles paths, which holds where a Windows build lays a runfiles tree
-# (the root .bazelrc's --enable_runfiles for a Windows host).
+# a shell script (batch_launcher.bzl): the same runner under the same
+# Python, through the same wrapper written in Python
+# (testing/gtest_parallel_run.py), named by their runfiles paths, which holds
+# where a Windows build lays a runfiles tree (the root .bazelrc's
+# --enable_runfiles for a Windows host).
 _GTEST_PARALLEL_WORKERS = 8
 
 _GTEST_PARALLEL_ATTRS = {
@@ -641,30 +643,18 @@ def _gtest_parallel_words(ctx):
 def _is_windows(ctx):
     return ctx.target_platform_has_constraint(ctx.attr._windows[platform_common.ConstraintValueInfo])
 
-def _batch_word(word):
-    # A word of a batch file's command: in quotes, which cmd.exe takes off a
-    # program's name and passes on with an argument. It has no way to carry
-    # a quote inside them, and expands %name%.
-    if "\"" in word or "%" in word:
-        fail("a word of a Windows test launcher can hold neither a quote nor a percent sign: %r" % word)
-    return "\"" + word + "\""
-
-def _batch_path(path):
-    # A runfiles path as cmd.exe wants a program's: backslashes.
-    return path.replace("/", "\\")
-
 def _gtest_parallel_batch_launcher(ctx):
     """The Windows launcher of a suite -- Python, the wrapper, Python, the runner, its options, the binary -- and its runfiles."""
     runner = [f for f in ctx.files._gtest_parallel if f.basename == "gtest-parallel"]
     if len(runner) != 1:
         fail("%s: @gtest_parallel//:gtest_parallel should hold the gtest-parallel script" % ctx.label)
-    python = _batch_path(ctx.file._python.short_path)
-    words = [python, "-B", _batch_path(ctx.file._gtest_parallel_wrapper_windows.short_path), python, _batch_path(runner[0].short_path)]
-    words += ctx.attr.runner_args + [_batch_path(ctx.executable.binary.short_path), "--"]
+    python = batch_path(ctx.file._python.short_path)
+    words = [python, "-B", batch_path(ctx.file._gtest_parallel_wrapper_windows.short_path), python, batch_path(runner[0].short_path)]
+    words += ctx.attr.runner_args + [batch_path(ctx.executable.binary.short_path), "--"]
 
     # One command, as the shell launcher's one `exec` line: the words, then
     # the test's own arguments; the batch file ends with its exit code.
-    content = "@echo off\r\n" + " ".join([_batch_word(w) for w in words]) + " %*\r\nexit /b %ERRORLEVEL%\r\n"
+    content = batch_launcher(words)
     runfiles = ctx.runfiles(
         files = [ctx.file._gtest_parallel_wrapper_windows, ctx.file._python] + ctx.files._gtest_parallel,
         transitive_files = ctx.attr._python_runtime[DefaultInfo].files,

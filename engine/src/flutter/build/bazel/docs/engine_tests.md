@@ -309,6 +309,19 @@ runfiles trees (`build:windows --enable_runfiles` in the root `.bazelrc`),
 as copies where the account may not make symbolic links. The other hosts'
 suites still go through the shell wrapper.
 
+A script's test (`checkout_script_test`, below) is started the same way
+there: its batch file (`build_defs/testing/batch_launcher.bzl` writes both)
+runs `build_defs/testing/checkout_script_run.py` under the same Python, and
+that program does what the shell launcher's opening does on the other
+hosts -- the writable view of the runfiles, with symbolic links where the
+account may make them and junctions, hard links or copies where it may
+not; or, for a test that runs in the checkout, the script's own directory
+there, found through the runfiles' link or in the runfiles manifest. Its
+unit tests, `//build_defs/testing:checkout_script_run_test`, run on every
+host, and `//build_defs/testing:batch_launcher_test` holds the batch
+file's form and the words written into it. A bash script's test is not
+compatible with a Windows build.
+
 `impeller_unittests` goes through the runner as well, though the list does
 not have it on Linux: `run_tests.py` runs it with `--repeat=2` under its
 `impeller` type there (`host_debug_unopt_impeller_tests`,

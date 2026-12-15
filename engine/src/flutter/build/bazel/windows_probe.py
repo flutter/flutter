@@ -1441,6 +1441,17 @@ TOOLCHAIN_TEST = '//engine/src/flutter/build/bazel/toolchains/tests:windows_cc_t
 # as testing/run_tests.py runs a suite, through gtest-parallel.
 ENGINE_TEST = '//engine/src/flutter/fml:fml_unittests'
 
+# The script tests that build nothing of the engine, besides the probe's
+# own: on Windows a batch file starts each through checkout_script_run.py,
+# whose unit tests and the batch file's are the first of them
+# (build_defs/testing); then the unit tests of three scripts of the build.
+SCRIPT_TESTS = [
+    '//build_defs/testing:all',
+    '//build_defs/dist:archive_checksum_test',
+    '//engine/src/flutter/testing:gtest_parallel_run_test',
+    '//engine/src/flutter/build/bazel:bazel_ci_test',
+]
+
 
 def repository_commands(output_root, action_path=None):
   """The Bazel commands tried in the repository itself: name, arguments, time limit, lines shown.
@@ -1476,7 +1487,8 @@ def repository_commands(output_root, action_path=None):
   toolchain_type = '@bazel_tools//tools/cpp:toolchain_type'
   tested = ['--test_output=all', TOOLCHAIN_TEST]
   # This script's own unit tests as the build runs them: a Python script of
-  # the checkout under the synced interpreter, started by a shell launcher.
+  # the checkout under the synced interpreter, started on Windows by a batch
+  # file through checkout_script_run.py.
   probe_test = '//engine/src/flutter/build/bazel:windows_probe_test'
   return [
       ('info', ['info'] + kept_out + ['release'], 180, 40),
@@ -1521,6 +1533,10 @@ def repository_commands(output_root, action_path=None):
       ('analysis_fml', ['build'] + built + ['--nobuild', '//engine/src/flutter/fml:fml'], 300, 40),
       ('analysis_probe_test', ['build'] + built + ['--nobuild', probe_test], 300, 40),
       ('test_probe_test', ['test'] + built + named + ['--test_output=errors', probe_test], 420, 40),
+      (
+          'test_script_tests', ['test'] + built + named + ['--test_output=errors'] + SCRIPT_TESTS,
+          600, 60
+      ),
       ('shutdown', ['shutdown'], 90, 40),
   ]
 
