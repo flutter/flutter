@@ -216,9 +216,18 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
       return <_ImageAssetFileKey, String>{};
     }
     final File contentsJsonFile = contentsJsonDirectory.childFile('Contents.json');
-    final Map<String, dynamic> contents =
-        json.decode(contentsJsonFile.readAsStringSync()) as Map<String, dynamic>? ??
-        <String, dynamic>{};
+    final Map<String, dynamic> contents;
+    try {
+      contents =
+          json.decode(contentsJsonFile.readAsStringSync()) as Map<String, dynamic>? ??
+          <String, dynamic>{};
+    } on FormatException {
+      logger.printWarning(
+        'Invalid JSON in "${contentsJsonFile.path}". '
+        'Fix the JSON syntax to validate this asset.',
+      );
+      return <_ImageAssetFileKey, String>{};
+    }
     final List<dynamic> images = contents['images'] as List<dynamic>? ?? <dynamic>[];
     final Map<String, dynamic> info =
         contents['info'] as Map<String, dynamic>? ?? <String, dynamic>{};
