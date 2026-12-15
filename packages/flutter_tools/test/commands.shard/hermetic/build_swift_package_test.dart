@@ -18,10 +18,10 @@ import 'package:flutter_tools/src/commands/build_swift_package.dart';
 import 'package:flutter_tools/src/commands/darwin_add_to_app.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/darwin/darwin.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
+import 'package:flutter_tools/src/macos/swift_package_manager.dart';
 import 'package:flutter_tools/src/macos/swift_packages.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/platform_plugins.dart';
@@ -33,6 +33,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../integration.shard/test_utils.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -79,26 +80,28 @@ void main() {
     Platform? platform,
   }) {
     return BuildSwiftPackage(
-      analytics: FakeAnalytics(),
-      buildSystem: FakeBuildSystem(),
-      cocoaPods: cocoaPods ?? FakeCocoaPods(),
       codesign: FakeDarwinAddToAppCodesigning(),
-      featureFlags: FakeFeatureFlags(),
-      templateLocator: TemplateLocator(flutterRoot: getFlutterRoot()),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: FakeToolContext(
-        artifacts: FakeArtifacts(_engineArtifactPath),
-        cache: FakeCache(fs, _flutterRoot),
-        config: Config.test(),
-        flutterVersion: FakeFlutterVersion(engineRevision: _engineVersion),
-        fs: fs,
-        logger: logger,
-        platform: platform ?? FakePlatform(),
-        processManager: processManager,
-        signals: FakeSignals(),
+      context: TestBuildCommandContext(
+        analytics: FakeAnalytics(),
+        buildSystem: FakeBuildSystem(),
+        cocoaPods: cocoaPods ?? FakeCocoaPods(),
+        featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
+        templateLocator: TemplateLocator(flutterRoot: getFlutterRoot()),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: FakeToolContext(
+          artifacts: FakeArtifacts(_engineArtifactPath),
+          cache: FakeCache(fs, _flutterRoot),
+          config: Config.test(),
+          flutterVersion: FakeFlutterVersion(engineRevision: _engineVersion),
+          fs: fs,
+          logger: logger,
+          platform: platform ?? FakePlatform(),
+          processManager: processManager,
+          signals: FakeSignals(),
+        ),
+        xcode: FakeXcode(),
       ),
       verboseHelp: false,
-      xcode: FakeXcode(),
     );
   }
 
@@ -115,7 +118,7 @@ void main() {
         );
 
         final runner = TestFlutterCommandRunner(
-          toolContext: command.toolContext,
+          toolContext: command.context.toolContext,
           verboseHelp: true,
         );
         runner.addCommand(command);
@@ -143,7 +146,7 @@ void main() {
         );
 
         final runner = TestFlutterCommandRunner(
-          toolContext: command.toolContext,
+          toolContext: command.context.toolContext,
           verboseHelp: true,
         );
         runner.addCommand(command);
@@ -174,7 +177,7 @@ void main() {
           );
 
           final runner = TestFlutterCommandRunner(
-            toolContext: command.toolContext,
+            toolContext: command.context.toolContext,
             verboseHelp: true,
           );
           runner.addCommand(command);
@@ -217,7 +220,7 @@ void main() {
 
           final runner = TestFlutterCommandRunner(
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: command.toolContext,
+            toolContext: command.context.toolContext,
             verboseHelp: true,
           );
           runner.addCommand(command);
@@ -258,7 +261,7 @@ void main() {
 
           final runner = TestFlutterCommandRunner(
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: command.toolContext,
+            toolContext: command.context.toolContext,
             verboseHelp: true,
           );
           runner.addCommand(command);
@@ -282,6 +285,57 @@ void main() {
             reason: 'Directory should exist at /custom_output/.cache',
           );
         });
+      });
+
+      test('module layout validation warns when targeting iOS with an ephemeral module', () async {
+        final fs = MemoryFileSystem.test();
+        final logger = BufferLogger.test();
+        final processManager = FakeProcessManager.list([]);
+        final BuildSwiftPackage command = createCommand(
+          fs: fs,
+          logger: logger,
+          processManager: processManager,
+        );
+
+        final Directory projectDir = fs.directory('/project')..createSync(recursive: true);
+        fs.currentDirectory = projectDir;
+        projectDir.childDirectory('.ios').createSync();
+        projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: my_module
+flutter:
+  module:
+    iosBundleIdentifier: com.example.my_module
+''');
+        projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
+
+        final runner = TestFlutterCommandRunner(
+          templateRenderer: const MustacheTemplateRenderer(),
+          toolContext: command.context.toolContext,
+          verboseHelp: true,
+        );
+        runner.addCommand(command);
+
+        await expectLater(
+          () => runner.run(<String>[
+            'swift-package',
+            '--platform',
+            'ios',
+            '--target',
+            '/project/lib/main.dart',
+            '--no-pub',
+          ]),
+          throwsToolExit(),
+        );
+
+        expect(
+          logger.warningText,
+          contains(
+            "When integrating into a native app with Swift Package Manager, it's recommended to "
+            'convert the ephemeral iOS module to use a standard iOS project. Migrating to a standard '
+            'project will make it incompatible with legacy CocoaPods integration.\n\n'
+            '$kConvertIOSEphemeralModule',
+          ),
+        );
       });
     });
 
@@ -3557,7 +3611,8 @@ class FakeCache extends Fake implements Cache {
 }
 
 class FakeFlutterProject extends Fake implements FlutterProject {
-  FakeFlutterProject({required this.directory, this.isModule = false});
+  FakeFlutterProject({required this.directory, this.isModule = false, bool? isEphemeralModule})
+    : _isEphemeralModule = isEphemeralModule ?? isModule;
 
   @override
   final Directory directory;
@@ -3565,23 +3620,25 @@ class FakeFlutterProject extends Fake implements FlutterProject {
   @override
   final bool isModule;
 
+  final bool _isEphemeralModule;
+
   @override
   Directory get dartTool => directory.childDirectory('.dart_tool');
 
   @override
-  late final ios = FakeIosProject(directory: directory, isModule: isModule);
+  late final ios = FakeIosProject(directory: directory, isEphemeralModule: _isEphemeralModule);
 
   @override
   late final macos = FakeMacosProject(directory: directory);
 }
 
 class FakeIosProject extends Fake implements IosProject {
-  FakeIosProject({required this.directory, this.isModule = false});
+  FakeIosProject({required this.directory, this.isEphemeralModule = false});
 
   final Directory directory;
 
   @override
-  final bool isModule;
+  final bool isEphemeralModule;
 
   @override
   Directory get hostAppRoot {
@@ -3617,14 +3674,14 @@ class FakeIosProject extends Fake implements IosProject {
 
   @override
   Directory get pluginRegistrantHost {
-    return isModule
+    return isEphemeralModule
         ? hostAppRoot.childDirectory('Flutter').childDirectory('FlutterPluginRegistrant')
         : hostAppRoot.childDirectory('Runner');
   }
 
   @override
   File get pluginRegistrantHeader {
-    final Directory registryDirectory = isModule
+    final Directory registryDirectory = isEphemeralModule
         ? pluginRegistrantHost.childDirectory('Classes')
         : pluginRegistrantHost;
     return registryDirectory.childFile('GeneratedPluginRegistrant.h');
@@ -3632,7 +3689,7 @@ class FakeIosProject extends Fake implements IosProject {
 
   @override
   File get pluginRegistrantImplementation {
-    final Directory registryDirectory = isModule
+    final Directory registryDirectory = isEphemeralModule
         ? pluginRegistrantHost.childDirectory('Classes')
         : pluginRegistrantHost;
     return registryDirectory.childFile('GeneratedPluginRegistrant.m');
@@ -3698,18 +3755,6 @@ class FakePlugin extends Fake implements Plugin {
   bool supportSwiftPackageManagerForPlatform(FileSystem fileSystem, String platform) {
     return supportsSwiftPM;
   }
-}
-
-class FakeFeatureFlags extends Fake implements FeatureFlags {
-  @override
-  bool get isSwiftPackageManagerEnabled => true;
-
-  // Queried by getBuildInfo.
-  @override
-  bool get isHcppEnabled => false;
-
-  @override
-  bool get isToolExtensionsEnabled => false;
 }
 
 class CocoaPodPluginDependenciesSkipPodProcessing extends CocoaPodPluginDependencies {

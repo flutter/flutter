@@ -2,6 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <unistd.h>
+
+#include <algorithm>
 #include <vector>
 
 #include "fml/synchronization/count_down_latch.h"
@@ -9,9 +12,11 @@
 
 #include "impeller/renderer/backend/vulkan/android/android_test_utils.h"
 #include "impeller/renderer/backend/vulkan/command_buffer_vk.h"
+#include "impeller/renderer/backend/vulkan/fence_waiter_vk.h"
 #include "impeller/renderer/backend/vulkan/gpu_tracer_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/ahb/ahb_swapchain_vk.h"
 #include "impeller/renderer/backend/vulkan/test/mock_vulkan.h"
+#include "impeller/renderer/backend/vulkan/texture_vk.h"
 #include "impeller/renderer/render_pass.h"
 #include "impeller/toolkit/android/proc_table.h"
 #include "impeller/toolkit/android/surface_control.h"
@@ -23,11 +28,13 @@ using impeller::testing::MockVulkanContextBuilder;
 
 class FakeSurfaceControl : public SurfaceControl {
  public:
-  bool IsValid() const override { return true; }
+  bool IsValid() const override { return valid; }
 
   ASurfaceControl* GetHandle() const override { return nullptr; }
 
   bool RemoveFromParent() const override { return true; }
+
+  bool valid = true;
 };
 
 // The completion callback registered on a fake transaction.
@@ -57,7 +64,11 @@ class ScopedFakeSurfaceTransactions {
       return reinterpret_cast<ASurfaceTransaction*>(0x1);
     };
     table_.ASurfaceTransaction_delete.proc = [](ASurfaceTransaction*) {};
-    table_.ASurfaceTransaction_setBuffer.proc = [](auto*, auto*, auto*, auto) {
+    table_.ASurfaceTransaction_setBuffer.proc = [](auto*, auto*, auto*,
+                                                   int acquire_fence_fd) {
+      if (acquire_fence_fd >= 0) {
+        ::close(acquire_fence_fd);
+      }
     };
     table_.ASurfaceTransaction_setOnComplete.proc =
         [](ASurfaceTransaction*, void* ctx, ASurfaceTransaction_OnComplete fn) {
@@ -89,6 +100,8 @@ class ScopedFakeSurfaceTransactions {
   ScopedFakeSurfaceTransactions& operator=(
       const ScopedFakeSurfaceTransactions&) = delete;
 
+  bool HasPendingTransactions() const { return !pending_.empty(); }
+
   void CompletePendingTransactions() {
     std::vector<TransactionCallback> pending;
     pending.swap(pending_);
@@ -114,6 +127,25 @@ class ScopedFakeSurfaceTransactions {
   std::vector<TransactionCallback> pending_;
 };
 
+std::weak_ptr<const TextureSourceVK> AcquireAndPresentFrame(
+    const std::shared_ptr<ContextVK>& context,
+    const std::shared_ptr<AHBSwapchainVK>& swapchain,
+    bool expect_present = true) {
+  auto surface = swapchain->AcquireNextDrawable();
+  EXPECT_TRUE(surface);
+  if (!surface) {
+    return {};
+  }
+  std::weak_ptr<const TextureSourceVK> weak_texture =
+      TextureVK::Cast(*surface->GetRenderTarget().GetRenderTargetTexture())
+          .GetTextureSource();
+  auto cmd_buffer = context->CreateCommandBuffer();
+  EXPECT_TRUE(cmd_buffer);
+  swapchain->AddFinalCommandBuffer(std::move(cmd_buffer));
+  EXPECT_EQ(surface->Present(), expect_present);
+  surface.reset();
+  return weak_texture;
+}
 TEST(AndroidAHBSwapchainTest,
      AHBSwapchainNoFenceWaitAfterAcquireNextImageFailure) {
   bool wait_for_fences_called = false;
@@ -344,6 +376,217 @@ TEST(AndroidAHBSwapchainTest, KeepsAcquiringWhilePresentsComplete) {
   for (size_t i = 0; i < 2 * kMaxOutstandingPresents; ++i) {
     ASSERT_TRUE(RenderAndPresentFrame(context, *swapchain));
   }
+}
+
+TEST(AndroidAHBSwapchainTest,
+     AHBSwapchainTeardownReleasesVulkanResourcesWithPendingCallback) {
+  ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/false);
+
+  auto context = MockVulkanContextBuilder()
+                     .SetDeviceExtensions(kAndroidDeviceExtensions)
+                     .Build();
+  const vk::Device device = context->GetDevice();
+
+  auto ahb_swapchain = std::shared_ptr<AHBSwapchainVK>(new AHBSwapchainVK(
+      context, std::make_shared<FakeSurfaceControl>(), {}, {100, 100}, false));
+
+  auto weak_texture = AcquireAndPresentFrame(context, ahb_swapchain);
+
+  ASSERT_TRUE(transactions.HasPendingTransactions());
+  ASSERT_FALSE(weak_texture.expired());
+
+  // Destroy the swapchain before SurfaceFlinger invokes the transaction
+  // completion callback. All Vulkan child objects owned by AHBTextureSourceVK
+  // must be destroyed before vkDestroyDevice runs during context shutdown.
+  ahb_swapchain.reset();
+  EXPECT_TRUE(weak_texture.expired());
+
+  context->Shutdown();
+
+  auto called_functions = GetMockVulkanFunctions(device);
+  EXPECT_EQ(std::count(called_functions->begin(), called_functions->end(),
+                       "vkDestroyImage"),
+            2);
+  EXPECT_EQ(std::count(called_functions->begin(), called_functions->end(),
+                       "vkDestroyImageView"),
+            3);
+
+  context.reset();
+
+  // Invoking the retained completion callback after swapchain and context
+  // teardown should safely no-op.
+  transactions.CompletePendingTransactions();
+  EXPECT_FALSE(transactions.HasPendingTransactions());
+}
+
+TEST(AndroidAHBSwapchainTest,
+     AHBSwapchainRecyclesTextureWhenCallbackCompletes) {
+  ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/false);
+
+  auto context = MockVulkanContextBuilder()
+                     .SetDeviceExtensions(kAndroidDeviceExtensions)
+                     .Build();
+  const vk::Device device = context->GetDevice();
+
+  auto ahb_swapchain = std::shared_ptr<AHBSwapchainVK>(new AHBSwapchainVK(
+      context, std::make_shared<FakeSurfaceControl>(), {}, {100, 100}, false));
+
+  // Present two frames and fire each completion callback while the swapchain is
+  // alive. The second completion displaces the first texture from
+  // currently_displayed_texture_ and recycles it into the pool.
+  for (int i = 0; i < 2; ++i) {
+    AcquireAndPresentFrame(context, ahb_swapchain);
+
+    ASSERT_TRUE(transactions.HasPendingTransactions());
+    transactions.CompletePendingTransactions();
+  }
+
+  auto called_before = GetMockVulkanFunctions(device);
+  const auto create_image_count_before =
+      std::count(called_before->begin(), called_before->end(), "vkCreateImage");
+
+  auto recycled_surface = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_TRUE(recycled_surface);
+
+  auto called_after = GetMockVulkanFunctions(device);
+  const auto create_image_count_after =
+      std::count(called_after->begin(), called_after->end(), "vkCreateImage");
+  EXPECT_EQ(create_image_count_after, create_image_count_before);
+
+  recycled_surface.reset();
+  ahb_swapchain.reset();
+  context->Shutdown();
+}
+
+TEST(AndroidAHBSwapchainTest,
+     AHBSwapchainResizeReleasesOldTexturesWithPendingCallback) {
+  ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/false);
+
+  auto context = MockVulkanContextBuilder()
+                     .SetDeviceExtensions(kAndroidDeviceExtensions)
+                     .Build();
+
+  auto ahb_swapchain = std::shared_ptr<AHBSwapchainVK>(new AHBSwapchainVK(
+      context, std::make_shared<FakeSurfaceControl>(), {}, {100, 100}, false));
+
+  auto weak_texture = AcquireAndPresentFrame(context, ahb_swapchain);
+
+  ASSERT_TRUE(transactions.HasPendingTransactions());
+  ASSERT_FALSE(weak_texture.expired());
+
+  // Resizing replaces the swapchain impl and must release the old impl's
+  // in-flight AHB texture immediately, even with the callback still pending.
+  ahb_swapchain->UpdateSurfaceSize({200, 200});
+  EXPECT_TRUE(weak_texture.expired());
+
+  ahb_swapchain.reset();
+  context->Shutdown();
+  context.reset();
+
+  transactions.CompletePendingTransactions();
+  EXPECT_FALSE(transactions.HasPendingTransactions());
+}
+
+TEST(AndroidAHBSwapchainTest, AHBSwapchainFailedApplyRemovesInFlightTexture) {
+  ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/false);
+
+  auto context = MockVulkanContextBuilder()
+                     .SetDeviceExtensions(kAndroidDeviceExtensions)
+                     .Build();
+
+  auto ahb_swapchain = std::shared_ptr<AHBSwapchainVK>(new AHBSwapchainVK(
+      context, std::make_shared<FakeSurfaceControl>(),
+      []() { return SurfaceTransaction(nullptr, {}); }, {100, 100}, false));
+
+  auto weak_texture =
+      AcquireAndPresentFrame(context, ahb_swapchain, /*expect_present=*/false);
+
+  EXPECT_TRUE(weak_texture.expired());
+
+  ahb_swapchain.reset();
+  context->Shutdown();
+}
+
+TEST(AndroidAHBSwapchainTest, AHBSwapchainTracksOnscreenSubmissions) {
+  ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/true);
+  const auto context = MockVulkanContextBuilder()
+                           .SetDeviceExtensions(kAndroidDeviceExtensions)
+                           .Build();
+  auto tracker = context->GetSubmissionTracker();
+  ASSERT_NE(tracker, nullptr);
+  EXPECT_EQ(tracker->LatestSubmission(), 0u);
+  EXPECT_EQ(tracker->CompletedThrough(), 0u);
+
+  auto ahb_swapchain = std::shared_ptr<AHBSwapchainVK>(new AHBSwapchainVK(
+      context, std::make_shared<FakeSurfaceControl>(), {}, {100, 100}, false));
+  ASSERT_TRUE(ahb_swapchain->IsValid());
+
+  // Frame 0: AddFinalCommandBuffer + Present() exercises
+  // SubmitSignalForPresentReady and FenceWaiterVK async completion.
+  auto frame0 = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame0, nullptr);
+  auto cmd0 = context->CreateCommandBuffer();
+  ASSERT_NE(cmd0, nullptr);
+  ahb_swapchain->AddFinalCommandBuffer(cmd0);
+  EXPECT_EQ(tracker->LatestSubmission(), 1u);
+  EXPECT_EQ(tracker->CompletedThrough(), 0u);
+  EXPECT_TRUE(frame0->Present());
+
+  // Presenting without AddFinalCommandBuffer while FenceWaiterVK is still
+  // active must fail rather than reusing a stale final_cmd_buffer.
+  auto frame1 = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame1, nullptr);
+  EXPECT_FALSE(frame1->Present());
+
+  // Terminate drains all pending FenceWaiterVK callbacks deterministically.
+  context->GetFenceWaiter()->Terminate();
+  EXPECT_EQ(tracker->CompletedThrough(), 1u);
+
+  // After FenceWaiterVK terminates, Present() fails cleanly and completes the
+  // pending submission immediately.
+  auto frame2 = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame2, nullptr);
+  auto cmd2 = context->CreateCommandBuffer();
+  ASSERT_NE(cmd2, nullptr);
+  ahb_swapchain->AddFinalCommandBuffer(cmd2);
+  EXPECT_EQ(tracker->LatestSubmission(), 2u);
+  EXPECT_EQ(tracker->CompletedThrough(), 1u);
+  EXPECT_FALSE(frame2->Present());
+  EXPECT_EQ(tracker->CompletedThrough(), 2u);
+
+  // Destroying the swapchain before Present() completes any pending submission.
+  auto frame3 = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame3, nullptr);
+  ahb_swapchain->AddFinalCommandBuffer(context->CreateCommandBuffer());
+  EXPECT_EQ(tracker->LatestSubmission(), 3u);
+  EXPECT_EQ(tracker->CompletedThrough(), 2u);
+  ahb_swapchain.reset();
+  EXPECT_EQ(tracker->CompletedThrough(), 3u);
+}
+
+TEST(AndroidAHBSwapchainTest, AHBSwapchainPresentFailureCompletesSubmission) {
+  const auto context = MockVulkanContextBuilder()
+                           .SetDeviceExtensions(kAndroidDeviceExtensions)
+                           .Build();
+  auto tracker = context->GetSubmissionTracker();
+  ASSERT_NE(tracker, nullptr);
+
+  auto surface_control = std::make_shared<FakeSurfaceControl>();
+  auto ahb_swapchain = std::shared_ptr<AHBSwapchainVK>(
+      new AHBSwapchainVK(context, surface_control, {}, {100, 100}, false));
+  ASSERT_TRUE(ahb_swapchain->IsValid());
+
+  auto frame0 = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame0, nullptr);
+  ahb_swapchain->AddFinalCommandBuffer(context->CreateCommandBuffer());
+  EXPECT_EQ(tracker->LatestSubmission(), 1u);
+  EXPECT_EQ(tracker->CompletedThrough(), 0u);
+
+  // Invalidating the surface control makes Present() fail before Queue::Submit,
+  // which must immediately complete the pending submission.
+  surface_control->valid = false;
+  EXPECT_FALSE(frame0->Present());
+  EXPECT_EQ(tracker->CompletedThrough(), 1u);
 }
 
 }  // namespace impeller::android::testing

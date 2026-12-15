@@ -3,7 +3,12 @@
 // found in the LICENSE file.
 
 #include "flutter/shell/platform/linux/fl_accessible_node.h"
+
+#include <algorithm>
+#include <cmath>
+
 #include "flutter/shell/platform/linux/fl_engine_private.h"
+#include "flutter/shell/platform/linux/fl_view_accessible.h"
 
 // Maps Flutter semantics actions to ATK actions.
 typedef struct {
@@ -57,11 +62,15 @@ struct FlAccessibleNodePrivate {
   gchar* name;
   gint index;
   gint x, y, width, height;
+  FlutterTransformation transform;
   GPtrArray* actions;
   gsize actions_length;
   GPtrArray* children;
+  GPtrArray* children_in_hit_test_order;
   FlutterSemanticsFlags flags;
   int32_t heading_level;
+  gchar* identifier;
+  gboolean defunct;
 };
 
 enum { PROP_0, PROP_ENGINE, PROP_VIEW_ID, PROP_ID, PROP_LAST };
@@ -74,6 +83,7 @@ static void fl_accessible_node_component_interface_init(
     AtkComponentIface* iface);
 static void fl_accessible_node_action_interface_init(AtkActionIface* iface);
 static void fl_accessible_node_text_interface_init(AtkTextIface* iface);
+static void fl_accessible_node_image_interface_init(AtkImageIface* iface);
 static void fl_accessible_node_selection_interface_init(
     AtkSelectionIface* iface);
 
@@ -81,13 +91,15 @@ G_DEFINE_TYPE_WITH_CODE(
     FlAccessibleNode,
     fl_accessible_node,
     ATK_TYPE_OBJECT,
-    G_ADD_PRIVATE(FlAccessibleNode)
-        G_IMPLEMENT_INTERFACE(ATK_TYPE_COMPONENT,
-                              fl_accessible_node_component_interface_init)
-            G_IMPLEMENT_INTERFACE(ATK_TYPE_ACTION,
-                                  fl_accessible_node_action_interface_init)
-                G_IMPLEMENT_INTERFACE(ATK_TYPE_TEXT,
-                                      fl_accessible_node_text_interface_init)
+    G_ADD_PRIVATE(FlAccessibleNode) G_IMPLEMENT_INTERFACE(
+        ATK_TYPE_COMPONENT,
+        fl_accessible_node_component_interface_init)
+        G_IMPLEMENT_INTERFACE(ATK_TYPE_ACTION,
+                              fl_accessible_node_action_interface_init)
+            G_IMPLEMENT_INTERFACE(ATK_TYPE_TEXT,
+                                  fl_accessible_node_text_interface_init)
+                G_IMPLEMENT_INTERFACE(ATK_TYPE_IMAGE,
+                                      fl_accessible_node_image_interface_init)
                     G_IMPLEMENT_INTERFACE(
                         ATK_TYPE_SELECTION,
                         fl_accessible_node_selection_interface_init))
@@ -192,8 +204,10 @@ static void fl_accessible_node_dispose(GObject* object) {
   g_weak_ref_clear(&priv->engine);
   g_weak_ref_clear(&priv->parent);
   g_clear_pointer(&priv->name, g_free);
+  g_clear_pointer(&priv->identifier, g_free);
   g_clear_pointer(&priv->actions, g_ptr_array_unref);
   g_clear_pointer(&priv->children, g_ptr_array_unref);
+  g_clear_pointer(&priv->children_in_hit_test_order, g_ptr_array_unref);
 
   G_OBJECT_CLASS(fl_accessible_node_parent_class)->dispose(object);
 }
@@ -271,6 +285,14 @@ static AtkRole fl_accessible_node_get_role(AtkObject* accessible) {
   if (priv->flags.is_image) {
     return ATK_ROLE_IMAGE;
   }
+  if (priv->flags.has_implicit_scrolling) {
+    return ATK_ROLE_SCROLL_PANE;
+  }
+  // Nodes with only text, e.g. from a Text widget.
+  if (priv->children->len == 0 && priv->name != nullptr &&
+      priv->name[0] != '\0') {
+    return ATK_ROLE_LABEL;
+  }
 
   return ATK_ROLE_PANEL;
 }
@@ -288,6 +310,13 @@ static AtkAttributeSet* fl_accessible_node_get_attributes(
     attributes = g_slist_prepend(attributes, level);
   }
 
+  if (priv->identifier != nullptr && priv->identifier[0] != '\0') {
+    AtkAttribute* id = g_new(AtkAttribute, 1);
+    id->name = g_strdup("id");
+    id->value = g_strdup(priv->identifier);
+    attributes = g_slist_prepend(attributes, id);
+  }
+
   return attributes;
 }
 
@@ -296,6 +325,11 @@ static AtkStateSet* fl_accessible_node_ref_state_set(AtkObject* accessible) {
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(accessible);
 
   AtkStateSet* state_set = atk_state_set_new();
+
+  if (priv->defunct) {
+    atk_state_set_add_state(state_set, ATK_STATE_DEFUNCT);
+    return state_set;
+  }
 
   if (!priv->flags.is_obscured) {
     atk_state_set_add_state(state_set, ATK_STATE_SHOWING);
@@ -344,6 +378,138 @@ static AtkStateSet* fl_accessible_node_ref_state_set(AtkObject* accessible) {
   return state_set;
 }
 
+// Applies 2D projective `transform` to the axis-aligned rectangle `[left, top,
+// right, bottom]` and stores the resulting axis-aligned bounding box.
+static void transform_rect(gdouble* left,
+                           gdouble* top,
+                           gdouble* right,
+                           gdouble* bottom,
+                           const FlutterTransformation& transform) {
+  const gdouble xs[4] = {*left, *right, *left, *right};
+  const gdouble ys[4] = {*top, *top, *bottom, *bottom};
+  gdouble min_x = 0;
+  gdouble min_y = 0;
+  gdouble max_x = 0;
+  gdouble max_y = 0;
+  for (int i = 0; i < 4; i++) {
+    const gdouble w =
+        transform.pers0 * xs[i] + transform.pers1 * ys[i] + transform.pers2;
+    const gdouble tx = (transform.scaleX * xs[i] + transform.skewX * ys[i] +
+                        transform.transX) /
+                       (w != 0 ? w : 1.0);
+    const gdouble ty = (transform.skewY * xs[i] + transform.scaleY * ys[i] +
+                        transform.transY) /
+                       (w != 0 ? w : 1.0);
+    if (i == 0) {
+      min_x = max_x = tx;
+      min_y = max_y = ty;
+    } else {
+      min_x = std::min(min_x, tx);
+      min_y = std::min(min_y, ty);
+      max_x = std::max(max_x, tx);
+      max_y = std::max(max_y, ty);
+    }
+  }
+  *left = min_x;
+  *top = min_y;
+  *right = max_x;
+  *bottom = max_y;
+}
+
+static gint clamp_to_gint(gdouble value) {
+  if (std::isnan(value)) {
+    return 0;
+  }
+  const gdouble rounded = std::round(value);
+  if (rounded <= static_cast<gdouble>(G_MININT)) {
+    return G_MININT;
+  }
+  if (rounded >= static_cast<gdouble>(G_MAXINT)) {
+    return G_MAXINT;
+  }
+  return static_cast<gint>(rounded);
+}
+
+static gint clamp_i64_to_gint(gint64 value) {
+  if (value <= G_MININT) {
+    return G_MININT;
+  }
+  if (value >= G_MAXINT) {
+    return G_MAXINT;
+  }
+  return static_cast<gint>(value);
+}
+
+// Computes the axis-aligned bounding box of `node` relative to the root view's
+// origin in GTK logical coordinates by transforming through ancestor
+// `FlAccessibleNode` transforms and dividing by the owning `FlViewAccessible`'s
+// scale factor. If `top_parent_out` is non-null and the walk stops at a
+// non-`FlAccessibleNode` parent, transfers a reference to it into
+// `*top_parent_out`.
+static void get_view_extents(FlAccessibleNode* node,
+                             gdouble* left_out,
+                             gdouble* top_out,
+                             gdouble* right_out,
+                             gdouble* bottom_out,
+                             AtkObject** top_parent_out) {
+  if (top_parent_out != nullptr) {
+    *top_parent_out = nullptr;
+  }
+
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(node);
+
+  gdouble left = priv->x;
+  gdouble top = priv->y;
+  gdouble right = left + priv->width;
+  gdouble bottom = top + priv->height;
+  gint scale_factor = 1;
+
+  // Walk up the ancestor chain applying each node's transform without adding
+  // ancestors' rect origins, since Flutter child coordinates are relative to
+  // the parent's (0, 0) origin.
+  g_autoptr(AtkObject) current_ref = nullptr;
+  FlAccessibleNode* current = node;
+  while (current != nullptr) {
+    FlAccessibleNodePrivate* current_priv =
+        FL_ACCESSIBLE_NODE_GET_PRIVATE(current);
+    transform_rect(&left, &top, &right, &bottom, current_priv->transform);
+
+    g_autoptr(AtkObject) parent =
+        ATK_OBJECT(g_weak_ref_get(&current_priv->parent));
+    if (parent == nullptr) {
+      break;
+    }
+    if (FL_IS_ACCESSIBLE_NODE(parent)) {
+      g_clear_object(&current_ref);
+      current_ref = static_cast<AtkObject*>(g_steal_pointer(&parent));
+      current = FL_ACCESSIBLE_NODE(current_ref);
+    } else {
+      if (FL_IS_VIEW_ACCESSIBLE(parent)) {
+        scale_factor =
+            fl_view_accessible_get_scale_factor(FL_VIEW_ACCESSIBLE(parent));
+      }
+      if (top_parent_out != nullptr) {
+        *top_parent_out = static_cast<AtkObject*>(g_steal_pointer(&parent));
+      }
+      break;
+    }
+  }
+
+  // Flutter semantics coordinates in root space are in physical pixels, while
+  // ATK/GTK reports extents in logical window coordinates.
+  if (scale_factor > 1) {
+    left /= scale_factor;
+    top /= scale_factor;
+    right /= scale_factor;
+    bottom /= scale_factor;
+  }
+
+  *left_out = left;
+  *top_out = top;
+  *right_out = right;
+  *bottom_out = bottom;
+}
+
 // Implements AtkComponent::get_extents.
 static void fl_accessible_node_get_extents(AtkComponent* component,
                                            gint* x,
@@ -351,20 +517,89 @@ static void fl_accessible_node_get_extents(AtkComponent* component,
                                            gint* width,
                                            gint* height,
                                            AtkCoordType coord_type) {
-  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(component);
+  FlAccessibleNode* self = FL_ACCESSIBLE_NODE(component);
+  gdouble left = 0;
+  gdouble top = 0;
+  gdouble right = 0;
+  gdouble bottom = 0;
+  g_autoptr(AtkObject) top_parent = nullptr;
+  get_view_extents(self, &left, &top, &right, &bottom,
+                   coord_type == ATK_XY_PARENT ? nullptr : &top_parent);
 
-  *x = 0;
-  *y = 0;
-  g_autoptr(AtkObject) parent = ATK_OBJECT(g_weak_ref_get(&priv->parent));
-  if (coord_type != ATK_XY_PARENT && parent != nullptr) {
-    atk_component_get_extents(ATK_COMPONENT(parent), x, y, nullptr, nullptr,
-                              coord_type);
+  gint out_x = clamp_to_gint(left);
+  gint out_y = clamp_to_gint(top);
+  const gint out_width =
+      clamp_i64_to_gint(static_cast<gint64>(clamp_to_gint(right)) - out_x);
+  const gint out_height =
+      clamp_i64_to_gint(static_cast<gint64>(clamp_to_gint(bottom)) - out_y);
+
+  if (coord_type == ATK_XY_PARENT) {
+    FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
+    g_autoptr(AtkObject) parent = ATK_OBJECT(g_weak_ref_get(&priv->parent));
+    if (parent != nullptr && FL_IS_ACCESSIBLE_NODE(parent)) {
+      gdouble parent_left = 0;
+      gdouble parent_top = 0;
+      gdouble parent_right = 0;
+      gdouble parent_bottom = 0;
+      get_view_extents(FL_ACCESSIBLE_NODE(parent), &parent_left, &parent_top,
+                       &parent_right, &parent_bottom, nullptr);
+      out_x = clamp_i64_to_gint(static_cast<gint64>(out_x) -
+                                clamp_to_gint(parent_left));
+      out_y = clamp_i64_to_gint(static_cast<gint64>(out_y) -
+                                clamp_to_gint(parent_top));
+    }
+  } else if (top_parent != nullptr && ATK_IS_COMPONENT(top_parent)) {
+    gint parent_x = 0;
+    gint parent_y = 0;
+    gint parent_width = -1;
+    gint parent_height = -1;
+    atk_component_get_extents(ATK_COMPONENT(top_parent), &parent_x, &parent_y,
+                              &parent_width, &parent_height, coord_type);
+    if (parent_x == G_MININT || parent_y == G_MININT) {
+      // GTK sets x/y to G_MININT when the widget is offscreen or not drawable.
+      out_x = G_MININT;
+      out_y = G_MININT;
+    } else if (parent_width >= 0 && parent_height >= 0) {
+      // ATK sets extents to -1 when they cannot be obtained (for example, an
+      // unparented FlViewAccessible).
+      out_x = clamp_i64_to_gint(static_cast<gint64>(out_x) + parent_x);
+      out_y = clamp_i64_to_gint(static_cast<gint64>(out_y) + parent_y);
+    }
   }
 
-  *x += priv->x;
-  *y += priv->y;
-  *width = priv->width;
-  *height = priv->height;
+  if (x != nullptr) {
+    *x = out_x;
+  }
+  if (y != nullptr) {
+    *y = out_y;
+  }
+  if (width != nullptr) {
+    *width = out_width;
+  }
+  if (height != nullptr) {
+    *height = out_height;
+  }
+}
+
+// Implements AtkComponent::ref_accessible_at_point.
+static AtkObject* fl_accessible_node_ref_accessible_at_point(
+    AtkComponent* component,
+    gint x,
+    gint y,
+    AtkCoordType coord_type) {
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(component);
+
+  // Check children in hit test order, so the topmost child is found when
+  // children overlap.
+  for (guint i = 0; i < priv->children_in_hit_test_order->len; i++) {
+    AtkObject* child =
+        ATK_OBJECT(g_ptr_array_index(priv->children_in_hit_test_order, i));
+    if (atk_component_contains(ATK_COMPONENT(child), x, y, coord_type)) {
+      return ATK_OBJECT(g_object_ref(child));
+    }
+  }
+
+  return nullptr;
 }
 
 // Implements AtkComponent::get_layer.
@@ -413,8 +648,16 @@ static const gchar* fl_accessible_node_get_name(AtkAction* action, gint i) {
 static void fl_accessible_node_set_name_impl(FlAccessibleNode* self,
                                              const gchar* name) {
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
+  if (g_strcmp0(priv->name, name) == 0) {
+    return;
+  }
+  // Like ATK, don't notify when the name is first set.
+  gboolean notify = priv->name != nullptr;
   g_free(priv->name);
   priv->name = g_strdup(name);
+  if (notify) {
+    g_object_notify(G_OBJECT(self), "accessible-name");
+  }
 }
 
 // Implements FlAccessibleNode::set_extents.
@@ -428,6 +671,14 @@ static void fl_accessible_node_set_extents_impl(FlAccessibleNode* self,
   priv->y = y;
   priv->width = width;
   priv->height = height;
+}
+
+// Implements FlAccessibleNode::set_transform.
+static void fl_accessible_node_set_transform_impl(
+    FlAccessibleNode* self,
+    const FlutterTransformation* transform) {
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
+  priv->transform = *transform;
 }
 
 // Check two boolean flags are different, in a way that handles true values
@@ -566,6 +817,8 @@ static void fl_accessible_node_class_init(FlAccessibleNodeClass* klass) {
   FL_ACCESSIBLE_NODE_CLASS(klass)->set_name = fl_accessible_node_set_name_impl;
   FL_ACCESSIBLE_NODE_CLASS(klass)->set_extents =
       fl_accessible_node_set_extents_impl;
+  FL_ACCESSIBLE_NODE_CLASS(klass)->set_transform =
+      fl_accessible_node_set_transform_impl;
   FL_ACCESSIBLE_NODE_CLASS(klass)->set_flags =
       fl_accessible_node_set_flags_impl;
   FL_ACCESSIBLE_NODE_CLASS(klass)->set_actions =
@@ -599,10 +852,41 @@ static void fl_accessible_node_class_init(FlAccessibleNodeClass* klass) {
                                    G_PARAM_STATIC_STRINGS)));
 }
 
+// Implements AtkImage::get_image_description.
+static const gchar* fl_accessible_node_get_image_description(AtkImage* image) {
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(image);
+  return priv->name;
+}
+
+// Implements AtkImage::get_image_size.
+static void fl_accessible_node_get_image_size(AtkImage* image,
+                                              gint* width,
+                                              gint* height) {
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(image);
+  *width = priv->width;
+  *height = priv->height;
+}
+
+// Implements AtkImage::get_image_position.
+static void fl_accessible_node_get_image_position(AtkImage* image,
+                                                  gint* x,
+                                                  gint* y,
+                                                  AtkCoordType coord_type) {
+  atk_component_get_extents(ATK_COMPONENT(image), x, y, nullptr, nullptr,
+                            coord_type);
+}
+
+static void fl_accessible_node_image_interface_init(AtkImageIface* iface) {
+  iface->get_image_description = fl_accessible_node_get_image_description;
+  iface->get_image_size = fl_accessible_node_get_image_size;
+  iface->get_image_position = fl_accessible_node_get_image_position;
+}
+
 static void fl_accessible_node_component_interface_init(
     AtkComponentIface* iface) {
   iface->get_extents = fl_accessible_node_get_extents;
   iface->get_layer = fl_accessible_node_get_layer;
+  iface->ref_accessible_at_point = fl_accessible_node_ref_accessible_at_point;
 }
 
 static void fl_accessible_node_action_interface_init(AtkActionIface* iface) {
@@ -864,8 +1148,11 @@ static void fl_accessible_node_init(FlAccessibleNode* self) {
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
   g_weak_ref_init(&priv->engine, nullptr);
   g_weak_ref_init(&priv->parent, nullptr);
+  priv->transform = {1, 0, 0, 0, 1, 0, 0, 0, 1};
   priv->actions = g_ptr_array_new();
   priv->children = g_ptr_array_new_with_free_func(g_object_unref);
+  priv->children_in_hit_test_order =
+      g_ptr_array_new_with_free_func(g_object_unref);
 }
 
 FlAccessibleNode* fl_accessible_node_new(FlEngine* engine,
@@ -884,6 +1171,18 @@ void fl_accessible_node_set_parent(FlAccessibleNode* self,
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
   g_weak_ref_set(&priv->parent, parent);
   priv->index = index;
+}
+
+void fl_accessible_node_set_children_in_hit_test_order(FlAccessibleNode* self,
+                                                       GPtrArray* children) {
+  g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
+
+  g_ptr_array_set_size(priv->children_in_hit_test_order, 0);
+  for (guint i = 0; i < children->len; i++) {
+    g_ptr_array_add(priv->children_in_hit_test_order,
+                    g_object_ref(g_ptr_array_index(children, i)));
+  }
 }
 
 void fl_accessible_node_set_children(FlAccessibleNode* self,
@@ -940,6 +1239,14 @@ void fl_accessible_node_set_extents(FlAccessibleNode* self,
                                                          height);
 }
 
+void fl_accessible_node_set_transform(FlAccessibleNode* self,
+                                      const FlutterTransformation* transform) {
+  g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
+  g_return_if_fail(transform != nullptr);
+
+  return FL_ACCESSIBLE_NODE_GET_CLASS(self)->set_transform(self, transform);
+}
+
 void fl_accessible_node_set_flags(FlAccessibleNode* self,
                                   FlutterSemanticsFlags* flags) {
   g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
@@ -983,6 +1290,26 @@ void fl_accessible_node_set_heading_level(FlAccessibleNode* self,
 
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
   priv->heading_level = heading_level;
+}
+
+void fl_accessible_node_set_identifier(FlAccessibleNode* self,
+                                       const gchar* identifier) {
+  g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
+
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
+  g_free(priv->identifier);
+  priv->identifier = g_strdup(identifier);
+}
+
+void fl_accessible_node_set_defunct(FlAccessibleNode* self) {
+  g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
+
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
+  if (priv->defunct) {
+    return;
+  }
+  priv->defunct = TRUE;
+  atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_DEFUNCT, TRUE);
 }
 
 void fl_accessible_node_perform_action(FlAccessibleNode* self,
