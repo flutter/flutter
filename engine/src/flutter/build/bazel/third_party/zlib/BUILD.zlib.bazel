@@ -13,6 +13,8 @@
 # portable zlib -- CPU_NO_SIMD, the plain inflate.c, no SIMD source sets --
 # as the web build has it). x86-64 on iOS, the simulator's slice, is the
 # portable zlib too: BUILD.gn turns use_x86_x64_optimizations off there.
+# x86-64 on Windows has the optimizations of the other hosts, and asks the
+# CPU for its features Windows' way (X86_WINDOWS).
 # The select()s have no default, so a build for another CPU fails at
 # analysis rather than silently producing a zlib without its SIMD paths.
 
@@ -89,6 +91,7 @@ selects.config_setting_group(
         "ios",
         "linux",
         "macos",
+        "windows",
     ]
 ]
 
@@ -98,6 +101,7 @@ selects.config_setting_group(
         ":x86_64_android",
         ":x86_64_linux",
         ":x86_64_macos",
+        ":x86_64_windows",
     ],
 )
 
@@ -114,17 +118,22 @@ _ZLIB_WARNINGS = [
 ]
 
 # The public_configs of the SIMD source sets, which apply to them and to
-# the zlib target that depends on them.
+# the zlib target that depends on them. config("zlib_adler32_simd_config")
+# also says how an x86 CPU is asked for its features: Windows' way under
+# is_win (X86_WINDOWS), cpuid.h's elsewhere.
 _ADLER32_SIMD_DEFINES = select({
-    _X86_64: [
-        "ADLER32_SIMD_SSSE3",
-        "X86_NOT_WINDOWS",
-    ],
+    _X86_64: ["ADLER32_SIMD_SSSE3"],
     _AARCH64: ["ADLER32_SIMD_NEON"],
     _ARMV7: ["ADLER32_SIMD_NEON"],
     _WASM32: [],
     _RISCV64: [],
     _X86_64_IOS: [],
+}) + select({
+    ":x86_64_android": ["X86_NOT_WINDOWS"],
+    ":x86_64_linux": ["X86_NOT_WINDOWS"],
+    ":x86_64_macos": ["X86_NOT_WINDOWS"],
+    ":x86_64_windows": ["X86_WINDOWS"],
+    "//conditions:default": [],
 })
 
 _CRC32_SIMD_DEFINES = select({
