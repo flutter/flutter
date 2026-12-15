@@ -29,12 +29,11 @@ class SemanticPlatformView extends SemanticRole {
         preferredLabelRepresentation: LabelRepresentation.ariaLabel,
       );
 
-  /// Ignores pointer events on all platform view nodes.
-  ///
-  /// This is so that the platform views are not obscured by semantic elements
-  /// and can be reached by inspecting the web page.
+  /// Passes pointer events through under `SemanticsHitTestBehavior.defer`
+  /// so the underlying platform view element is not obscured by semantic
+  /// elements and can be reached by hit testing.
   @override
-  bool get acceptsPointerEvents => false;
+  SemanticPointerEvents inferPointerEvents() => SemanticPointerEvents.none;
 
   @override
   void update() {
