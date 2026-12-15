@@ -4,9 +4,12 @@
 
 package io.flutter.embedding.engine.loader;
 
+import static io.flutter.Build.API_LEVELS;
+
 import android.app.ActivityManager;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.hardware.display.DisplayManager;
@@ -14,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import androidx.annotation.NonNull;
@@ -134,6 +138,7 @@ public class FlutterLoader {
   @Nullable private Settings settings;
   private long initStartTimestampMillis;
   private FlutterApplicationInfo flutterApplicationInfo;
+  @Nullable private Long initialVersionCode;
   private FlutterJNI flutterJNI;
   private ExecutorService executorService;
 
@@ -187,6 +192,9 @@ public class FlutterLoader {
       this.settings = settings;
 
       initStartTimestampMillis = SystemClock.uptimeMillis();
+      // Read before ApplicationInfoLoader.load so initialVersionCode <= appInfo_start if a
+      // concurrent --dont-kill update runs on API 24-32.
+      initialVersionCode = getVersionCodeBeforeApi33(appContext);
       flutterApplicationInfo = ApplicationInfoLoader.load(appContext);
 
       final DisplayManager dm =
@@ -351,6 +359,8 @@ public class FlutterLoader {
               .getPackageManager()
               .getApplicationInfo(
                   applicationContext.getPackageName(), PackageManager.GET_META_DATA);
+      // Read after getApplicationInfo so appInfo_fresh <= freshVersionCode on API 24-32.
+      @Nullable Long freshVersionCode = getVersionCodeBeforeApi33(applicationContext);
       Bundle applicationMetaData = applicationInfo.metaData;
       boolean oldGenHeapSizeSet = false;
       boolean isLeakVMSet = false;
@@ -542,21 +552,8 @@ public class FlutterLoader {
             FlutterEngineFlags.ISOLATE_SNAPSHOT_DATA.engineArgument
                 + flutterApplicationInfo.isolateSnapshotData);
       } else {
-        // Add default AOT shared library name arg. Note that if a different library
-        // is set in the manifest, that value will take precedence and the default
-        // libraries will be used as fallbacks in the order that they are added.
-        shellArgs.add(
-            FlutterEngineFlags.AOT_SHARED_LIBRARY_NAME.engineArgument
-                + flutterApplicationInfo.aotSharedLibraryName);
-
-        // Some devices cannot load the AOT shared library based on the library name
-        // with no directory path. So, we provide a fully qualified path to the default library
-        // as a workaround for devices where that fails.
-        shellArgs.add(
-            FlutterEngineFlags.AOT_SHARED_LIBRARY_NAME.engineArgument
-                + flutterApplicationInfo.nativeLibraryDir
-                + File.separator
-                + flutterApplicationInfo.aotSharedLibraryName);
+        addDefaultAotSharedLibraryNameArgs(
+            applicationInfo, shouldAllowFreshAotFallbacks(freshVersionCode), shellArgs);
 
         // In profile mode, provide a separate library containing a snapshot for
         // launching the Dart VM service isolate.
@@ -615,6 +612,139 @@ public class FlutterLoader {
       Log.e(TAG, "Flutter initialization failed.", e);
       throw new RuntimeException(e);
     }
+  }
+
+  @Nullable
+  @VisibleForTesting
+  @SuppressWarnings("deprecation")
+  static Long getVersionCodeBeforeApi33(@NonNull Context context) {
+    // Android 13+ blocks INSTALL_DONT_KILL_APP on full-app installs (CVE-2022-20005) and enforces
+    // matching versionCode on inherit-existing split installs, so skip the lookup on API 33+.
+    // Keep getApplicationInfo separate so AOSP's maybeAdjustApplicationInfo still adjusts
+    // nativeLibraryDir for multiArch secondary-ABI processes.
+    if (Build.VERSION.SDK_INT >= API_LEVELS.API_33) {
+      return null;
+    }
+    try {
+      PackageManager packageManager = context.getPackageManager();
+      String packageName = context.getPackageName();
+      if (packageManager == null || packageName == null) {
+        return null;
+      }
+      PackageInfo packageInfo = packageManager.getPackageInfo(packageName, 0);
+      if (packageInfo == null) {
+        return null;
+      }
+      // Inline rather than calling ResourceExtractor.getVersionCode to avoid triggering
+      // ResourceExtractor's static initializer on the main thread in release builds.
+      return Build.VERSION.SDK_INT >= API_LEVELS.API_28
+          ? packageInfo.getLongVersionCode()
+          : packageInfo.versionCode;
+    } catch (PackageManager.NameNotFoundException e) {
+      return null;
+    }
+  }
+
+  @VisibleForTesting
+  boolean shouldAllowFreshAotFallbacks(@Nullable Long freshVersionCode) {
+    if (Build.VERSION.SDK_INT >= API_LEVELS.API_33) {
+      return true;
+    }
+    return initialVersionCode != null && initialVersionCode.equals(freshVersionCode);
+  }
+
+  @VisibleForTesting
+  void addDefaultAotSharedLibraryNameArgs(
+      @NonNull ApplicationInfo applicationInfo,
+      boolean allowFreshFallbacks,
+      @NonNull List<String> shellArgs) {
+    String libraryName = flutterApplicationInfo.aotSharedLibraryName;
+    String argPrefix = FlutterEngineFlags.AOT_SHARED_LIBRARY_NAME.engineArgument;
+
+    // Add default AOT shared library name arg. Note that if a different library
+    // is set in the manifest, that value will take precedence and the default
+    // libraries will be used as fallbacks in the order that they are added.
+    shellArgs.add(argPrefix + libraryName);
+
+    // Some devices cannot load the AOT shared library based on the library name
+    // with no directory path. So, we provide a fully qualified path to the default library
+    // as a workaround for devices where that fails.
+    String cachedNativeLibDir = flutterApplicationInfo.nativeLibraryDir;
+    if (cachedNativeLibDir != null && !cachedNativeLibDir.isEmpty()) {
+      shellArgs.add(argPrefix + cachedNativeLibDir + File.separator + libraryName);
+    }
+
+    // After a same-version INSTALL_DONT_KILL_APP split install, once the previous install directory
+    // is removed, the linker namespace can still reference the deleted path while PackageManager
+    // reports the updated directory and APK paths. Append those as fallbacks; the engine stops at
+    // the first candidate that resolves the snapshot symbols, so they are unused on normal
+    // launches. Skip them if the version code changed between startInitialization and
+    // ensureInitializationComplete (possible on non-Play --dont-kill updates on API 24-32) so we do
+    // not load a mismatched version's AOT library.
+    if (!allowFreshFallbacks || !isSimpleLibraryFileName(libraryName)) {
+      return;
+    }
+
+    String freshNativeLibDir = applicationInfo.nativeLibraryDir;
+    if (freshNativeLibDir != null
+        && !freshNativeLibDir.isEmpty()
+        && !freshNativeLibDir.equals(cachedNativeLibDir)) {
+      shellArgs.add(argPrefix + freshNativeLibDir + File.separator + libraryName);
+    }
+
+    List<String> splitPaths = new ArrayList<>();
+    if (applicationInfo.splitSourceDirs != null) {
+      for (String splitSourceDir : applicationInfo.splitSourceDirs) {
+        if (splitSourceDir != null && !splitSourceDir.isEmpty()) {
+          splitPaths.add(splitSourceDir);
+        }
+      }
+    }
+    String sourceDir =
+        applicationInfo.sourceDir != null && !applicationInfo.sourceDir.isEmpty()
+            ? applicationInfo.sourceDir
+            : null;
+    if (splitPaths.isEmpty() && sourceDir == null) {
+      return;
+    }
+    for (String abi : getSupportedAbis()) {
+      if (abi == null || abi.isEmpty()) {
+        continue;
+      }
+      String suffix = "!/lib/" + abi + "/" + libraryName;
+      String expectedAbiSplitName = "split_config." + abi.replace('-', '_') + ".apk";
+      List<String> otherSplits = new ArrayList<>();
+      for (String splitPath : splitPaths) {
+        if (expectedAbiSplitName.equals(new File(splitPath).getName())) {
+          shellArgs.add(argPrefix + splitPath + suffix);
+        } else {
+          otherSplits.add(splitPath);
+        }
+      }
+      if (sourceDir != null) {
+        shellArgs.add(argPrefix + sourceDir + suffix);
+      }
+      for (String splitPath : otherSplits) {
+        shellArgs.add(argPrefix + splitPath + suffix);
+      }
+    }
+  }
+
+  private static boolean isSimpleLibraryFileName(@Nullable String libraryName) {
+    return libraryName != null
+        && !libraryName.isEmpty()
+        && !libraryName.equals(".")
+        && !libraryName.equals("..")
+        && libraryName.indexOf('/') == -1
+        && libraryName.indexOf('\\') == -1
+        && libraryName.indexOf('\0') == -1;
+  }
+
+  @NonNull
+  @VisibleForTesting
+  String[] getSupportedAbis() {
+    String[] abis = Process.is64Bit() ? Build.SUPPORTED_64_BIT_ABIS : Build.SUPPORTED_32_BIT_ABIS;
+    return abis != null ? abis : new String[0];
   }
 
   /**
