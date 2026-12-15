@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:ui' as ui;
+///
 /// @docImport 'package:flutter/material.dart';
 ///
 /// @docImport 'app.dart';
@@ -347,7 +349,7 @@ typedef ImageErrorWidgetBuilder = Widget Function(
 ///  * [Ink.image], which is the preferred way to show an image in a
 ///    material application (especially if the image is in a [Material] and will
 ///    have an [InkWell] on top of it).
-///  * [Image](dart-ui/Image-class.html), the class in the [dart:ui] library.
+///  * [ui.Image], the class in the dart:[ui] library.
 ///  * Cookbook: [Display images from the internet](https://docs.flutter.dev/cookbook/images/network-image)
 ///  * Cookbook: [Fade in images with a placeholder](https://docs.flutter.dev/cookbook/images/fading-in-images)
 class Image extends StatefulWidget {
@@ -756,7 +758,7 @@ class Image extends StatefulWidget {
   /// {@macro flutter.painting.imageInfo.scale}
   ///
   /// This only accepts compressed image formats (e.g. PNG). Uncompressed
-  /// formats like rawRgba (the default format of [dart:ui.Image.toByteData])
+  /// formats like rawRgba (the default format of [ui.Image.toByteData])
   /// will lead to exceptions.
   ///
   /// Either the [width] and [height] arguments should be specified, or the
