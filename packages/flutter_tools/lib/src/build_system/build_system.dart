@@ -943,6 +943,19 @@ void _deleteStaleOutputs({
   required Set<String> preservedOutputFilePaths,
   required Iterable<String> previousOutputs,
 }) {
+  // A file from the previous build may now be a directory holding new outputs.
+  bool containsCurrentOutput(String path) {
+    if (!fileSystem.isDirectorySync(path)) {
+      return false;
+    }
+    for (final String outputPath in currentOutputs.keys) {
+      if (fileSystem.path.isWithin(path, outputPath)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   final String sharedHooksPath = fileSystem.path.canonicalize(
     fileSystem.path.join(
       environment.resolvedProjectDir.path,
@@ -955,12 +968,7 @@ void _deleteStaleOutputs({
     if (currentOutputs.containsKey(previousOutput)) {
       continue;
     }
-    // A previous file can become a directory containing current outputs when
-    // switching configurations. Keep it along with the new files inside it.
-    if (fileSystem.isDirectorySync(previousOutput) &&
-        currentOutputs.keys.any(
-          (String output) => fileSystem.path.isWithin(previousOutput, output),
-        )) {
+    if (containsCurrentOutput(previousOutput)) {
       continue;
     }
     final File previousFile = fileSystem.file(previousOutput);

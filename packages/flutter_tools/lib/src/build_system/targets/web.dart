@@ -1802,16 +1802,18 @@ $supportsDart2WasmLine''';
         for (final String stem in target.buildPatternStems) Source.pattern('{BUILD_DIR}/$stem'),
     Source.fromEnvironment((Environment environment) {
       final Directory webDirectory = environment.resolvedProjectDir.childDirectory('web');
-      return <Source>[
-        for (final name in _kTemplatedWebResources)
-          if (resolveWebResourceFile(
-                webDirectory: webDirectory,
-                relativePath: name,
-                flavor: environment.defines[kFlavor],
-              )
-              case final File file)
-            _createWebResourceSource(environment, file),
-      ];
+      final sources = <Source>[];
+      for (final String name in _kTemplatedWebResources) {
+        final File? template = resolveWebResourceFile(
+          webDirectory: webDirectory,
+          relativePath: name,
+          flavor: environment.defines[kFlavor],
+        );
+        if (template != null) {
+          sources.add(_createWebResourceSource(environment, template));
+        }
+      }
+      return sources;
     }),
   ];
 

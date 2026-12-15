@@ -705,10 +705,11 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
   File? _resolveWebResourceRequest(String requestPath) {
     final ToolContext(:FileSystem fs, :Platform platform) = _toolContext;
     final Directory webDirectory = fs.currentDirectory.childDirectory('web');
-    for (final Directory root in getWebResourceSearchRoots(
+    final List<Directory> searchRoots = getWebResourceSearchRoots(
       webDirectory: webDirectory,
       flavor: _flavor,
-    )) {
+    );
+    for (final root in searchRoots) {
       final Uri? candidate = resolveRequestPathUnder(
         root.uri,
         requestPath,

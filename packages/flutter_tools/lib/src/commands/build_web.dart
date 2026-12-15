@@ -252,24 +252,32 @@ class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
 
   /// Warns about web resources copied into assets/ after content hashing.
   void _warnOnUnhashedWebAssets(String? flavor) {
-    final relativePaths = <String>[
-      for (final WebResource resource in resolveWebResources(
-        webDirectory: project.web.directory,
-        flavor: flavor,
-      ))
-        if (resource.relativePath.startsWith('assets/'))
-          context.fs.path.relative(resource.file.path, from: project.directory.path),
-    ];
-    if (relativePaths.isEmpty) {
+    final List<WebResource> resources = resolveWebResources(
+      webDirectory: project.web.directory,
+      flavor: flavor,
+    );
+    final sourcePaths = <String>[];
+    for (final resource in resources) {
+      if (!resource.relativePath.startsWith('assets/')) {
+        continue;
+      }
+      final String sourcePath = context.fs.path.relative(
+        resource.file.path,
+        from: project.directory.path,
+      );
+      sourcePaths.add(sourcePath);
+    }
+
+    if (sourcePaths.isEmpty) {
       return;
     }
     const maxListed = 5;
-    final String listed = relativePaths.take(maxListed).map((String p) => '  $p').join('\n');
-    final more = relativePaths.length > maxListed
-        ? '\n  ...and ${relativePaths.length - maxListed} more'
+    final String listed = sourcePaths.take(maxListed).map((String path) => '  $path').join('\n');
+    final more = sourcePaths.length > maxListed
+        ? '\n  ...and ${sourcePaths.length - maxListed} more'
         : '';
     logger.printWarning(
-      '\nFound ${relativePaths.length} file(s) copied to "build/web/assets/":\n'
+      '\nFound ${sourcePaths.length} file(s) copied to "build/web/assets/":\n'
       '$listed$more\n'
       'With "--web-content-hash", these are copied into "build/web/assets/" without a content hash, '
       'next to hashed files that are safe to serve with "immutable" caching. '

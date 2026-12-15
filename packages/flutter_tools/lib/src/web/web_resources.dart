@@ -177,10 +177,11 @@ File? resolveWebResourceFile({
 }) {
   final FileSystem fileSystem = webDirectory.fileSystem;
   final List<String> segments = relativePath.split('/');
-  for (final Directory root in getWebResourceSearchRoots(
+  final List<Directory> searchRoots = getWebResourceSearchRoots(
     webDirectory: webDirectory,
     flavor: flavor,
-  )) {
+  );
+  for (final root in searchRoots) {
     final File candidate = fileSystem.file(
       fileSystem.path.joinAll(<String>[root.path, ...segments]),
     );
