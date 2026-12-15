@@ -193,6 +193,11 @@ abstract class ViewRasterizer {
     }
   }
 
+  /// An outstanding surface initialization that must finish before submission.
+  ///
+  /// Only queried when the optimized composition has pictures to rasterize.
+  Future<void>? get pendingSurfaceInitialization => null;
+
   /// Do some initialization to prepare to draw a frame.
   Future<void> prepareToDraw();
 
@@ -284,14 +289,17 @@ abstract class DisplayCanvas {
 }
 
 /// Encapsulates a request to render a [ui.Scene] at a given physical [size].
-/// Contains the scene to render and a [Completer] which completes when the
-/// scene has been rendered.
-typedef RenderRequest = ({
-  ui.Scene scene,
-  ui.Size size,
-  Completer<void> completer,
-  FrameTimingRecorder? recorder,
-});
+class RenderRequest {
+  RenderRequest(this.scene, this.size, this.recorder);
+
+  final ui.Scene scene;
+  final ui.Size size;
+  final FrameTimingRecorder? recorder;
+  final Completer<void> completer = Completer<void>();
+
+  /// A newer request replaced this one before it reached the raster thread.
+  bool superseded = false;
+}
 
 /// A per-view queue of render requests. Only contains the current render
 /// request and the next render request. If a new render request is made before
@@ -302,4 +310,17 @@ class RenderQueue {
 
   RenderRequest? current;
   RenderRequest? next;
+
+  /// Only called while the current frame is still waiting for a surface.
+  /// A zero-sized replacement would be ignored by [ViewRasterizer.draw].
+  bool supersedeCurrentIfNeeded() {
+    final RenderRequest? replacement = next;
+    if (replacement == null ||
+        replacement.size.isEmpty ||
+        BitmapSize.fromSize(replacement.size).isEmpty) {
+      return false;
+    }
+    current!.superseded = true;
+    return true;
+  }
 }
