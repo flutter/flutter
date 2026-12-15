@@ -652,8 +652,12 @@ static gboolean fl_accessible_node_grab_focus(AtkComponent* component) {
 static gboolean fl_accessible_node_scroll_to(AtkComponent* component,
                                              AtkScrollType type) {
   // Flutter doesn't support positioning, so all types are the same.
-  return perform_supported_action(FL_ACCESSIBLE_NODE(component),
-                                  kFlutterSemanticsActionShowOnScreen);
+  // Flutter handles this action even if the node doesn't advertise it, by
+  // forwarding it to a scrollable ancestor.
+  fl_accessible_node_perform_action(FL_ACCESSIBLE_NODE(component),
+                                    kFlutterSemanticsActionShowOnScreen,
+                                    nullptr);
+  return TRUE;
 }
 
 // Implements AtkImage::get_image_description.

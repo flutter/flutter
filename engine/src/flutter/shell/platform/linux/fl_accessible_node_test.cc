@@ -558,22 +558,20 @@ TEST_F(FlAccessibleNodeTest, GrabFocusAndScrollTo) {
 
   g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
 
-  // Unsupported.
+  // Focus is unsupported, but show on screen is always sent as Flutter
+  // forwards it to a scrollable ancestor.
   EXPECT_FALSE(atk_component_grab_focus(ATK_COMPONENT(node)));
-  EXPECT_FALSE(
-      atk_component_scroll_to(ATK_COMPONENT(node), ATK_SCROLL_ANYWHERE));
-  EXPECT_TRUE(actions.empty());
-
-  fl_accessible_node_set_actions(
-      node,
-      static_cast<FlutterSemanticsAction>(kFlutterSemanticsActionFocus |
-                                          kFlutterSemanticsActionShowOnScreen));
-  EXPECT_TRUE(atk_component_grab_focus(ATK_COMPONENT(node)));
   EXPECT_TRUE(
       atk_component_scroll_to(ATK_COMPONENT(node), ATK_SCROLL_ANYWHERE));
   EXPECT_EQ(actions, (std::vector<FlutterSemanticsAction>{
-                         kFlutterSemanticsActionFocus,
                          kFlutterSemanticsActionShowOnScreen}));
+
+  actions.clear();
+  fl_accessible_node_set_actions(node, kFlutterSemanticsActionFocus);
+  EXPECT_TRUE(atk_component_grab_focus(ATK_COMPONENT(node)));
+  EXPECT_EQ(
+      actions,
+      (std::vector<FlutterSemanticsAction>{kFlutterSemanticsActionFocus}));
 }
 // NOLINTEND(clang-analyzer-core.StackAddressEscape)
 
