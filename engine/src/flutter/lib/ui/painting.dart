@@ -4251,7 +4251,7 @@ class ColorFilter implements ImageFilter {
       case _kTypeSrgbToLinearGamma:
         return 'ColorFilter.srgbToLinearGamma()';
       default:
-        return 'unknow ColorFilter';
+        return 'unknown ColorFilter';
     }
   }
 
