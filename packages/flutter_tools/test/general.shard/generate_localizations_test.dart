@@ -2498,26 +2498,34 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
         );
       });
 
-      test('undefined plural cases throws syntax error', () {
-        try {
-          setupLocalizations(<String, String>{
+      test('undefined plural cases preserve the caret position during code generation', () {
+        logger = BufferLogger.test(
+          outputPreferences: OutputPreferences.test(wrapText: true, wrapColumn: 40),
+        );
+        expect(
+          () => setupLocalizations(<String, String>{
             'en': '''
 {
   "count": "{count,plural, =0{None} =1{One} =2{Two} =3{Undefined Behavior!} other{Hmm...}}"
 }''',
-          });
-        } on L10nException catch (error) {
-          expect(error.message, contains('Found syntax errors.'));
-          expect(logger.hadErrorOutput, isTrue);
-          expect(
-            logger.errorText,
-            contains('''
+          }),
+          throwsA(
+            isA<L10nException>().having(
+              (L10nException error) => error.message,
+              'message',
+              contains('Found syntax errors.'),
+            ),
+          ),
+        );
+        expect(logger.hadErrorOutput, isTrue);
+        expect(
+          logger.errorText,
+          contains('''
 [app_en.arb:count] The plural cases must be one of "=0", "=1", "=2", "zero", "one", "two", "few", "many", or "other.
     3 is not a valid plural case.
     {count,plural, =0{None} =1{One} =2{Two} =3{Undefined Behavior!} other{Hmm...}}
                                             ^'''),
-          );
-        }
+        );
       });
 
       test('explicit plural values are mapped to plural categories by default', () {
@@ -2923,7 +2931,7 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
     // All error handling for messages should collect errors on a per-error
     // basis and log them out individually. Then, it will throw an L10nException.
     group('error handling tests', () {
-      test('syntax and code generation errors preserve caret positions', () {
+      test('parser errors preserve caret positions', () {
         logger = BufferLogger.test(
           outputPreferences: OutputPreferences.test(wrapText: true, wrapColumn: 40),
         );

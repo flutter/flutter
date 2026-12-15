@@ -197,7 +197,7 @@ wrapped.'''),
 
     test('preserves long indentation when wrapping is disabled', () {
       final pointer = '${' ' * 50}^';
-      expect(wrapText(pointer, columnWidth: 40, shouldWrap: false), pointer);
+      expect(wrapText(pointer, columnWidth: 40, shouldWrap: false), equals(pointer));
     });
 
     test('does not wrap short lines.', () {
