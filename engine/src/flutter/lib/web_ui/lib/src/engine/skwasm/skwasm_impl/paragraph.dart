@@ -76,8 +76,8 @@ class SkwasmParagraph implements BackendParagraph {
   }
 
   @override
-  void layout(double width) {
-    paragraphLayout(handle, width);
+  void layout(double width, double maxHeight) {
+    paragraphLayout(handle, width, maxHeight);
   }
 
   @override

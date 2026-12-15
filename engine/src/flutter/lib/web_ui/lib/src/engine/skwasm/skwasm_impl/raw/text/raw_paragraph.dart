@@ -60,8 +60,8 @@ external double paragraphGetIdeographicBaseline(ParagraphHandle handle);
 @Native<Bool Function(ParagraphHandle)>(symbol: 'paragraph_getDidExceedMaxLines', isLeaf: true)
 external bool paragraphGetDidExceedMaxLines(ParagraphHandle handle);
 
-@Native<Void Function(ParagraphHandle, Float)>(symbol: 'paragraph_layout', isLeaf: true)
-external void paragraphLayout(ParagraphHandle handle, double width);
+@Native<Void Function(ParagraphHandle, Float, Float)>(symbol: 'paragraph_layout', isLeaf: true)
+external void paragraphLayout(ParagraphHandle handle, double width, double maxHeight);
 
 @Native<Int32 Function(ParagraphHandle, Float, Float, Pointer<Int32>)>(
   symbol: 'paragraph_getPositionForOffset',

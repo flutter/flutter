@@ -649,7 +649,7 @@ class EngineParagraph implements ui.Paragraph {
 
   BackendParagraph get backendParagraph => _ref.nativeObject;
 
-  double _lastLayoutConstraints = double.negativeInfinity;
+  ui.ParagraphConstraints? _lastLayoutConstraints;
   bool _hasCheckedForMissingCodePoints = false;
 
   @override
@@ -766,12 +766,12 @@ class EngineParagraph implements ui.Paragraph {
   @override
   void layout(ui.ParagraphConstraints constraints) {
     assert(!_ref.isDisposed, 'Paragraph has been disposed.');
-    if (_lastLayoutConstraints == constraints.width) {
+    if (_lastLayoutConstraints == constraints) {
       return;
     }
 
-    backendParagraph.layout(constraints.width);
-    _lastLayoutConstraints = constraints.width;
+    backendParagraph.layout(constraints.width, constraints.maxHeight);
+    _lastLayoutConstraints = constraints;
 
     if (!ui_web.TestEnvironment.instance.disableFontFallbacks && !_hasCheckedForMissingCodePoints) {
       _hasCheckedForMissingCodePoints = true;

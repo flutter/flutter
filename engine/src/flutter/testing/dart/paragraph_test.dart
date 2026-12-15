@@ -402,4 +402,55 @@ void main() {
     final Paragraph paragraph = builder.build()..layout(const ParagraphConstraints(width: 1000));
     expect(paragraph.height, fontSize);
   });
+
+  // Regression test for https://github.com/flutter/flutter/issues/167466
+  test('ParagraphConstraints.maxHeight keeps the lines that fit', () {
+    // Each Ahem word is 30 wide and each line 10 high, so at a width of 50 the
+    // text wraps to one word per line: 7 lines, 70 high.
+    Paragraph build({String? ellipsis, int? maxLines}) {
+      final builder = ParagraphBuilder(
+        ParagraphStyle(fontFamily: 'Ahem', fontSize: 10, ellipsis: ellipsis, maxLines: maxLines),
+      );
+      builder.addText('aaa bbb ccc ddd eee fff ggg');
+      return builder.build();
+    }
+
+    // With an ellipsis and no maxLines, and with more maxLines than fit.
+    for (final maxLines in <int?>[null, 100]) {
+      final Paragraph paragraph = build(ellipsis: '\u2026', maxLines: maxLines)
+        ..layout(const ParagraphConstraints(width: 50, maxHeight: 25));
+      expect(paragraph.height, 20, reason: 'maxLines: $maxLines');
+      expect(paragraph.computeLineMetrics(), hasLength(2), reason: 'maxLines: $maxLines');
+      expect(paragraph.didExceedMaxLines, isTrue, reason: 'maxLines: $maxLines');
+    }
+
+    // Without a height limit, an ellipsis and no maxLines keep one line.
+    final Paragraph paragraph = build(ellipsis: '\u2026')
+      ..layout(const ParagraphConstraints(width: 50));
+    expect(paragraph.height, 10);
+
+    // A new layout with another maxHeight lays the lines out again.
+    paragraph.layout(const ParagraphConstraints(width: 50, maxHeight: 70));
+    expect(paragraph.height, 70);
+    expect(paragraph.didExceedMaxLines, isFalse);
+
+    // Without an ellipsis, the lines that do not fit are left out.
+    final Paragraph noEllipsis = build()
+      ..layout(const ParagraphConstraints(width: 50, maxHeight: 25));
+    expect(noEllipsis.height, 20);
+    expect(noEllipsis.didExceedMaxLines, isTrue);
+  });
+
+  test('ParagraphConstraints equality includes maxHeight', () {
+    expect(const ParagraphConstraints(width: 50), const ParagraphConstraints(width: 50));
+    expect(
+      const ParagraphConstraints(width: 50, maxHeight: 25),
+      isNot(const ParagraphConstraints(width: 50)),
+    );
+    expect(
+      const ParagraphConstraints(width: 50, maxHeight: 25).toString(),
+      'ParagraphConstraints(width: 50.0, maxHeight: 25.0)',
+    );
+    expect(const ParagraphConstraints(width: 50).toString(), 'ParagraphConstraints(width: 50.0)');
+  });
 }

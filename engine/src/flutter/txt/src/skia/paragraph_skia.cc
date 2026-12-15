@@ -291,10 +291,10 @@ bool ParagraphSkia::DidExceedMaxLines() {
   return paragraph_->didExceedMaxLines();
 }
 
-void ParagraphSkia::Layout(double width) {
+void ParagraphSkia::Layout(double width, double max_height) {
   line_metrics_.reset();
   line_metrics_styles_.clear();
-  paragraph_->layout(width);
+  paragraph_->layout(width, max_height);
 }
 
 bool ParagraphSkia::Paint(DisplayListBuilder* builder, double x, double y) {

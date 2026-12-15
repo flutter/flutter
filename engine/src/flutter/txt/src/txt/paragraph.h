@@ -132,7 +132,12 @@ class Paragraph {
 
   // Layout calculates the positioning of all the glyphs. Must call this method
   // before Painting and getting any statistics from this class.
-  virtual void Layout(double width) = 0;
+  //
+  // Only the lines that fit within max_height are laid out (always at least
+  // one). When text is left out, DidExceedMaxLines() returns true and, if the
+  // paragraph style has an ellipsis, the last line ends with it. Pass infinity
+  // for no height limit.
+  virtual void Layout(double width, double max_height) = 0;
 
   // Paints the laid out text onto the supplied DisplayListBuilder at
   // (x, y) offset from the origin. Only valid after Layout() is called.

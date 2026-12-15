@@ -430,14 +430,19 @@ class _TextPainterLayoutCacheWithOffset {
     this.textAlignment,
     this.layoutMaxWidth,
     this.contentWidth,
+    this.layoutMaxHeight,
   ) : assert(textAlignment >= 0.0 && textAlignment <= 1.0),
       assert(!layoutMaxWidth.isNaN),
-      assert(!contentWidth.isNaN);
+      assert(!contentWidth.isNaN),
+      assert(!layoutMaxHeight.isNaN);
 
   final _TextLayout layout;
 
   // The input width used to lay out the paragraph.
   final double layoutMaxWidth;
+
+  // The input max height used to lay out the paragraph.
+  final double layoutMaxHeight;
 
   // The content width the text painter should report in TextPainter.width.
   // This is also used to compute `paintOffset`.
@@ -464,14 +469,37 @@ class _TextPainterLayoutCacheWithOffset {
 
   ui.Paragraph get paragraph => layout._paragraph;
 
+  // Whether laying out the paragraph again with the given max height would
+  // keep the same lines.
+  bool _keepsLinesAtMaxHeight(double maxHeight) {
+    if (maxHeight == layoutMaxHeight) {
+      return true;
+    }
+    // With an ellipsis and no maxLines, a paragraph laid out with no height
+    // limit keeps only one line, while one laid out with a finite max height
+    // keeps all the lines that fit.
+    final TextPainter painter = layout._painter;
+    if (painter.ellipsis != null &&
+        painter.maxLines == null &&
+        maxHeight.isFinite != layoutMaxHeight.isFinite) {
+      return false;
+    }
+    // Otherwise, if no line was left out and all the lines still fit, the
+    // lines stay the same.
+    return !paragraph.didExceedMaxLines && paragraph.height <= maxHeight;
+  }
+
   // Try to resize the contentWidth to fit the new input constraints, by just
   // adjusting the paint offset (so no line-breaking changes needed).
   //
   // Returns false if the new constraints require the text layout library to
   // re-compute the line breaks.
-  bool _resizeToFit(double minWidth, double maxWidth, TextWidthBasis widthBasis) {
+  bool _resizeToFit(double minWidth, double maxWidth, double maxHeight, TextWidthBasis widthBasis) {
     assert(layout.maxIntrinsicLineExtent.isFinite);
     assert(minWidth <= maxWidth);
+    if (!_keepsLinesAtMaxHeight(maxHeight)) {
+      return false;
+    }
     // The assumption here is that if a Paragraph's width is already >= its
     // maxIntrinsicWidth, further increasing the input width does not change its
     // layout (but may change the paint offset if it's not left-aligned). This is
@@ -964,6 +992,10 @@ class TextPainter {
   /// constraint, if [maxLines] is null. The width constraint is the `maxWidth`
   /// passed to [layout].
   ///
+  /// If the `maxHeight` passed to [layout] is finite, the ellipsis is instead
+  /// applied to the last line that fits within it, if more lines follow (or to
+  /// the last line allowed by [maxLines], if that comes first).
+  ///
   /// After this is set, you must call [layout] before the next call to [paint].
   ///
   /// The higher layers of the system, such as the [Text] widget, represent
@@ -1263,18 +1295,31 @@ class TextPainter {
   /// [TextWidthBasis.parent]) as possible while still being greater than or
   /// equal to `minWidth` and less than or equal to `maxWidth`.
   ///
+  /// If `maxHeight` is finite, only the lines that fit within it are laid out
+  /// (always at least one line). When lines are left out, [didExceedMaxLines]
+  /// is true and, if [ellipsis] is not null, the last line that fits ends with
+  /// it. This also applies when [maxLines] is null: an [ellipsis] then no
+  /// longer limits the text to a single line. See
+  /// [ui.ParagraphConstraints.maxHeight].
+  ///
   /// The [text] and [textDirection] properties must be non-null before this is
   /// called.
-  void layout({double minWidth = 0.0, double maxWidth = double.infinity}) {
+  void layout({
+    double minWidth = 0.0,
+    double maxWidth = double.infinity,
+    double maxHeight = double.infinity,
+  }) {
     assert(!maxWidth.isNaN);
     assert(!minWidth.isNaN);
+    assert(!maxHeight.isNaN);
     assert(() {
       _debugNeedsRelayout = false;
       return true;
     }());
 
     final _TextPainterLayoutCacheWithOffset? cachedLayout = _layoutCache;
-    if (cachedLayout != null && cachedLayout._resizeToFit(minWidth, maxWidth, textWidthBasis)) {
+    if (cachedLayout != null &&
+        cachedLayout._resizeToFit(minWidth, maxWidth, maxHeight, textWidthBasis)) {
       return;
     }
 
@@ -1309,7 +1354,7 @@ class TextPainter {
     // 2. the user could be measuring the text layout so `paint` will never be
     //    called.
     final ui.Paragraph paragraph = (cachedLayout?.paragraph ?? _createParagraph(text))
-      ..layout(ui.ParagraphConstraints(width: layoutMaxWidth));
+      ..layout(ui.ParagraphConstraints(width: layoutMaxWidth, maxHeight: maxHeight));
     final layout = _TextLayout._(paragraph, textDirection, this);
     final double contentWidth = layout._contentWidthFor(minWidth, maxWidth, textWidthBasis);
 
@@ -1320,12 +1365,13 @@ class TextPainter {
     if (adjustedMaxWidth == null && minWidth.isFinite) {
       assert(maxWidth.isInfinite);
       final double newInputWidth = layout.maxIntrinsicLineExtent;
-      paragraph.layout(ui.ParagraphConstraints(width: newInputWidth));
+      paragraph.layout(ui.ParagraphConstraints(width: newInputWidth, maxHeight: maxHeight));
       newLayoutCache = _TextPainterLayoutCacheWithOffset(
         layout,
         paintOffsetAlignment,
         newInputWidth,
         contentWidth,
+        maxHeight,
       );
     } else {
       newLayoutCache = _TextPainterLayoutCacheWithOffset(
@@ -1333,6 +1379,7 @@ class TextPainter {
         paintOffsetAlignment,
         layoutMaxWidth,
         contentWidth,
+        maxHeight,
       );
     }
     _layoutCache = newLayoutCache;
@@ -1392,7 +1439,12 @@ class TextPainter {
       // and re-laid out.
       assert(!layoutCache.layoutMaxWidth.isNaN);
       layoutCache.layout._paragraph = _createParagraph(text!)
-        ..layout(ui.ParagraphConstraints(width: layoutCache.layoutMaxWidth));
+        ..layout(
+          ui.ParagraphConstraints(
+            width: layoutCache.layoutMaxWidth,
+            maxHeight: layoutCache.layoutMaxHeight,
+          ),
+        );
       assert(paragraph.width == layoutCache.layout._paragraph.width);
       paragraph.dispose();
       assert(debugSize == size);

@@ -15,6 +15,23 @@ import 'rendering_tester.dart';
 const String _kText =
     "I polished up that handle so carefullee\nThat now I am the Ruler of the Queen's Navee!";
 
+// Lays out the paragraph at most `maxWidth` wide, with no height limit.
+//
+// The constraints that [layout] gives its box are bounded by the size of the
+// test view, so this removes the height limit with a
+// [RenderConstraintsTransformBox].
+void _layoutWithUnboundedHeight(RenderParagraph paragraph, {required double maxWidth}) {
+  layout(
+    RenderConstraintsTransformBox(
+      alignment: Alignment.topLeft,
+      textDirection: TextDirection.ltr,
+      constraintsTransform: ConstraintsTransformBox.heightUnconstrained,
+      child: paragraph,
+    ),
+    constraints: BoxConstraints(maxWidth: maxWidth),
+  );
+}
+
 void _applyParentData(List<RenderBox> inlineRenderBoxes, InlineSpan span) {
   var index = 0;
   RenderBox? previousBox;
@@ -345,6 +362,158 @@ void main() {
     expect(paragraph.debugHasOverflowShader, isFalse);
   });
 
+  group('ellipsizeAtMaxHeight', () {
+    // Regression tests for https://github.com/flutter/flutter/issues/167466
+    // Each 3 character word is 30px wide in the 10px test font, so at a width
+    // of 50 the text wraps to one word per line: 7 lines, 70px high.
+    const lineHeight = 10.0;
+    RenderParagraph createParagraph({
+      int? maxLines,
+      bool softWrap = true,
+      TextOverflow overflow = TextOverflow.ellipsis,
+      bool ellipsizeAtMaxHeight = true,
+    }) {
+      return RenderParagraph(
+        const TextSpan(text: 'aaa bbb ccc ddd eee fff ggg', style: TextStyle(fontSize: 10.0)),
+        textDirection: TextDirection.ltr,
+        maxLines: maxLines,
+        softWrap: softWrap,
+        overflow: overflow,
+        ellipsizeAtMaxHeight: ellipsizeAtMaxHeight,
+      );
+    }
+
+    RenderParagraph layoutParagraph({
+      int? maxLines,
+      bool softWrap = true,
+      TextOverflow overflow = TextOverflow.ellipsis,
+      bool ellipsizeAtMaxHeight = true,
+      required double maxHeight,
+    }) {
+      final RenderParagraph paragraph = createParagraph(
+        maxLines: maxLines,
+        softWrap: softWrap,
+        overflow: overflow,
+        ellipsizeAtMaxHeight: ellipsizeAtMaxHeight,
+      );
+      layout(paragraph, constraints: BoxConstraints(maxWidth: 50.0, maxHeight: maxHeight));
+      return paragraph;
+    }
+
+    test('defaults to false', () {
+      final paragraph = RenderParagraph(
+        const TextSpan(text: 'aaa'),
+        textDirection: TextDirection.ltr,
+      );
+      expect(paragraph.ellipsizeAtMaxHeight, isFalse);
+    });
+
+    test('when false, the height does not limit the lines', () {
+      // With maxLines null, the ellipsis keeps a single line.
+      RenderParagraph paragraph = layoutParagraph(
+        ellipsizeAtMaxHeight: false,
+        maxHeight: 2.5 * lineHeight,
+      );
+      expect(paragraph.textSize.height, lineHeight);
+      expect(paragraph.didExceedMaxLines, isTrue);
+
+      // With maxLines set, the ellipsis is at the last allowed line, even if
+      // that line does not fit.
+      paragraph = layoutParagraph(
+        maxLines: 3,
+        ellipsizeAtMaxHeight: false,
+        maxHeight: 2.5 * lineHeight,
+      );
+      expect(paragraph.textSize.height, 3 * lineHeight);
+      expect(paragraph.didExceedMaxLines, isTrue);
+    });
+
+    test('ellipsizes the last line that fits when maxLines is null', () {
+      final RenderParagraph paragraph = layoutParagraph(maxHeight: 2.5 * lineHeight);
+      expect(paragraph.textSize.height, 2 * lineHeight);
+      expect(paragraph.size.height, 2 * lineHeight);
+      expect(paragraph.didExceedMaxLines, isTrue);
+    });
+
+    test('ellipsizes the last line that fits when maxLines is larger', () {
+      final RenderParagraph paragraph = layoutParagraph(maxLines: 100, maxHeight: 2.5 * lineHeight);
+      expect(paragraph.textSize.height, 2 * lineHeight);
+      expect(paragraph.didExceedMaxLines, isTrue);
+    });
+
+    test('ellipsizes at maxLines when fewer lines than fit', () {
+      final RenderParagraph paragraph = layoutParagraph(maxLines: 1, maxHeight: 10 * lineHeight);
+      expect(paragraph.textSize.height, lineHeight);
+      expect(paragraph.didExceedMaxLines, isTrue);
+    });
+
+    test('keeps all the lines when they fit', () {
+      final RenderParagraph paragraph = layoutParagraph(maxHeight: 10 * lineHeight);
+      expect(paragraph.textSize.height, 7 * lineHeight);
+      expect(paragraph.didExceedMaxLines, isFalse);
+    });
+
+    test('keeps the first line when no line fits', () {
+      final RenderParagraph paragraph = layoutParagraph(maxHeight: lineHeight / 2);
+      expect(paragraph.textSize.height, lineHeight);
+      expect(paragraph.size.height, lineHeight / 2);
+      expect(paragraph.didExceedMaxLines, isTrue);
+    });
+
+    test('keeps one line when maxLines is null and the height is unbounded', () {
+      final RenderParagraph paragraph = createParagraph();
+      _layoutWithUnboundedHeight(paragraph, maxWidth: 50.0);
+      expect(paragraph.textSize.height, lineHeight);
+      expect(paragraph.didExceedMaxLines, isTrue);
+    });
+
+    test('keeps one line when softWrap is false', () {
+      final RenderParagraph paragraph = layoutParagraph(
+        softWrap: false,
+        maxHeight: 10 * lineHeight,
+      );
+      expect(paragraph.textSize.height, lineHeight);
+    });
+
+    test('does not apply to other overflows', () {
+      final RenderParagraph paragraph = layoutParagraph(
+        overflow: TextOverflow.clip,
+        maxHeight: 2.5 * lineHeight,
+      );
+      // The lines that do not fit are still laid out, to be clipped.
+      expect(paragraph.textSize.height, 7 * lineHeight);
+      expect(paragraph.size.height, 2.5 * lineHeight);
+    });
+
+    test('changing it lays out the text again', () {
+      final RenderParagraph paragraph = layoutParagraph(
+        ellipsizeAtMaxHeight: false,
+        maxHeight: 2.5 * lineHeight,
+      );
+      expect(paragraph.textSize.height, lineHeight);
+
+      paragraph.ellipsizeAtMaxHeight = true;
+      expect(paragraph.debugNeedsLayout, isTrue);
+      pumpFrame();
+      expect(paragraph.textSize.height, 2 * lineHeight);
+
+      paragraph.ellipsizeAtMaxHeight = false;
+      expect(paragraph.debugNeedsLayout, isTrue);
+      pumpFrame();
+      expect(paragraph.textSize.height, lineHeight);
+    });
+
+    test('dry layout matches layout and leaves the intrinsics unchanged', () {
+      final RenderParagraph paragraph = createParagraph();
+      layout(paragraph, constraints: const BoxConstraints(maxWidth: 50.0));
+      const constraints = BoxConstraints(maxWidth: 50.0, maxHeight: 2.5 * lineHeight);
+      expect(paragraph.getDryLayout(constraints).height, 2 * lineHeight);
+      // The intrinsics have no height limit, so they keep one line.
+      expect(paragraph.getMaxIntrinsicHeight(50.0), lineHeight);
+      expect(paragraph.getMinIntrinsicHeight(50.0), lineHeight);
+    });
+  });
+
   test('maxLines', () {
     final paragraph = RenderParagraph(
       const TextSpan(
@@ -473,6 +642,7 @@ void main() {
     RenderParagraph createRenderParagraph({
       int? maxLines,
       TextOverflow overflow = TextOverflow.clip,
+      bool ellipsizeAtMaxHeight = false,
     }) {
       return RenderParagraph(
         const TextSpan(
@@ -481,6 +651,7 @@ void main() {
         ),
         textDirection: TextDirection.ltr,
         overflow: overflow,
+        ellipsizeAtMaxHeight: ellipsizeAtMaxHeight,
         maxLines: maxLines,
       );
     }
@@ -501,6 +672,24 @@ void main() {
       final RenderParagraph paragraph = createRenderParagraph(overflow: TextOverflow.ellipsis);
       layout(paragraph, constraints: const BoxConstraints(maxWidth: 100.0));
       expect(paragraph.didExceedMaxLines, true);
+    });
+
+    test('limited by ellipsis and height', () {
+      final RenderParagraph paragraph = createRenderParagraph(
+        overflow: TextOverflow.ellipsis,
+        ellipsizeAtMaxHeight: true,
+      );
+      layout(paragraph, constraints: const BoxConstraints(maxWidth: 100.0, maxHeight: 15.0));
+      expect(paragraph.didExceedMaxLines, true);
+    });
+
+    test('not limited by ellipsis when all the lines fit the height', () {
+      final RenderParagraph paragraph = createRenderParagraph(
+        overflow: TextOverflow.ellipsis,
+        ellipsizeAtMaxHeight: true,
+      );
+      layout(paragraph, constraints: const BoxConstraints(maxWidth: 100.0));
+      expect(paragraph.didExceedMaxLines, false);
     });
   });
 

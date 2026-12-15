@@ -2051,8 +2051,9 @@ class ParagraphStyle {
   ///   number are silently dropped. For example, if `maxLines` is 1, then only
   ///   one line is rendered. If `maxLines` is null, but `ellipsis` is not null,
   ///   then lines after the first one that overflows the width constraints are
-  ///   dropped. The width constraints are those set in the
-  ///   [ParagraphConstraints] object passed to the [Paragraph.layout] method.
+  ///   dropped, unless [ParagraphConstraints.maxHeight] is finite. The width
+  ///   constraints are those set in the [ParagraphConstraints] object passed to
+  ///   the [Paragraph.layout] method.
   ///
   /// * `fontFamily`: The name of the font family to apply when painting the text,
   ///   in the absence of a `textStyle` being attached to the span.
@@ -2090,8 +2091,11 @@ class ParagraphStyle {
   ///   null, then the `ellipsis` is applied to the first line that overflows
   ///   the width constraints, and subsequent lines are dropped. The width
   ///   constraints are those set in the [ParagraphConstraints] object passed to
-  ///   the [Paragraph.layout] method. The empty string and the null value are
-  ///   considered equivalent and turn off this behavior.
+  ///   the [Paragraph.layout] method. If [ParagraphConstraints.maxHeight] is
+  ///   finite, the `ellipsis` is instead applied to the last line that fits
+  ///   within it (or the last line allowed by `maxLines`, if that comes
+  ///   first). The empty string and the null value are considered equivalent
+  ///   and turn off this behavior.
   ///
   /// * `locale`: The locale used to select region-specific glyphs.
   ///
@@ -2746,7 +2750,7 @@ class ParagraphConstraints {
   /// Creates constraints for laying out a paragraph.
   ///
   /// The [width] argument must not be null.
-  const ParagraphConstraints({required this.width});
+  const ParagraphConstraints({required this.width, this.maxHeight = double.infinity});
 
   /// The width the paragraph should use whey computing the positions of glyphs.
   ///
@@ -2767,19 +2771,33 @@ class ParagraphConstraints {
   /// [Paragraph] with a [ParagraphBuilder].
   final double width;
 
+  /// The maximum height of the laid out lines, from the top of the first line
+  /// to the bottom of the last one.
+  ///
+  /// Only the lines that fit within this height are laid out. The first line
+  /// is always laid out, even if it is taller than [maxHeight]. When lines are
+  /// left out, [Paragraph.didExceedMaxLines] is true and, if the paragraph has
+  /// an ellipsis (see [ParagraphStyle.new]), the last line that fits ends with
+  /// it.
+  ///
+  /// Defaults to [double.infinity], which places no limit on the height.
+  final double maxHeight;
+
   @override
   bool operator ==(Object other) {
     if (other.runtimeType != runtimeType) {
       return false;
     }
-    return other is ParagraphConstraints && other.width == width;
+    return other is ParagraphConstraints && other.width == width && other.maxHeight == maxHeight;
   }
 
   @override
-  int get hashCode => width.hashCode;
+  int get hashCode => Object.hash(width, maxHeight);
 
   @override
-  String toString() => 'ParagraphConstraints(width: $width)';
+  String toString() => maxHeight.isFinite
+      ? 'ParagraphConstraints(width: $width, maxHeight: $maxHeight)'
+      : 'ParagraphConstraints(width: $width)';
 }
 
 /// Defines various ways to vertically bound the boxes returned by
@@ -3093,7 +3111,8 @@ abstract class Paragraph {
   double get ideographicBaseline;
 
   /// True if there is more vertical content, but the text was truncated, either
-  /// because we reached `maxLines` lines of text or because the `maxLines` was
+  /// because we reached `maxLines` lines of text, because the next line did not
+  /// fit within [ParagraphConstraints.maxHeight], or because the `maxLines` was
   /// null, `ellipsis` was not null, and one of the lines exceeded the width
   /// constraint.
   ///
@@ -3103,7 +3122,8 @@ abstract class Paragraph {
 
   /// Computes the size and position of each glyph in the paragraph.
   ///
-  /// The [ParagraphConstraints] control how wide the text is allowed to be.
+  /// The [ParagraphConstraints] control how wide the text is allowed to be,
+  /// and how many lines fit.
   void layout(ParagraphConstraints constraints);
 
   /// Returns a list of text boxes that enclose the given text range.
@@ -3274,15 +3294,15 @@ base class _NativeParagraph extends NativeFieldWrapperClass1 implements Paragrap
 
   @override
   void layout(ParagraphConstraints constraints) {
-    _layout(constraints.width);
+    _layout(constraints.width, constraints.maxHeight);
     assert(() {
       _needsLayout = false;
       return true;
     }());
   }
 
-  @Native<Void Function(Pointer<Void>, Double)>(symbol: 'Paragraph::layout', isLeaf: true)
-  external void _layout(double width);
+  @Native<Void Function(Pointer<Void>, Double, Double)>(symbol: 'Paragraph::layout', isLeaf: true)
+  external void _layout(double width, double maxHeight);
 
   List<TextBox> _decodeTextBoxes(Float32List encoded) {
     final int count = encoded.length ~/ 5;

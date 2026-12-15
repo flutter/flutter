@@ -2137,6 +2137,102 @@ void main() {
     // guaranteed; engine/src/flutter/lib/web_ui/test/ui/text_test.dart covers web.
     skip: kIsWeb,
   );
+
+  group('layout maxHeight', () {
+    // Each 3 character word is 30 wide in the 10px test font, so at a width of
+    // 50 the text wraps to one word per line: 7 lines of 10, 70 high.
+    const text = 'aaa bbb ccc ddd eee fff ggg';
+    const lineHeight = 10.0;
+    TextPainter createPainter({String? ellipsis, int? maxLines}) {
+      final painter = TextPainter(
+        text: const TextSpan(text: text, style: TextStyle(fontSize: 10)),
+        textDirection: TextDirection.ltr,
+        ellipsis: ellipsis,
+        maxLines: maxLines,
+      );
+      addTearDown(painter.dispose);
+      return painter;
+    }
+
+    test('keeps the lines that fit, with an ellipsis and no maxLines', () {
+      // Regression test for https://github.com/flutter/flutter/issues/167466
+      final TextPainter painter = createPainter(ellipsis: '\u2026')
+        ..layout(maxWidth: 50, maxHeight: 2.5 * lineHeight);
+      expect(painter.height, 2 * lineHeight);
+      expect(painter.didExceedMaxLines, isTrue);
+      expect(painter.computeLineMetrics(), hasLength(2));
+
+      // Without a height limit, an ellipsis and no maxLines keep one line.
+      painter.layout(maxWidth: 50);
+      expect(painter.height, lineHeight);
+      expect(painter.didExceedMaxLines, isTrue);
+
+      painter.layout(maxWidth: 50, maxHeight: 10 * lineHeight);
+      expect(painter.height, 7 * lineHeight);
+      expect(painter.didExceedMaxLines, isFalse);
+
+      // A height that still fits all the lines keeps them.
+      painter.layout(maxWidth: 50, maxHeight: 7 * lineHeight);
+      expect(painter.height, 7 * lineHeight);
+      expect(painter.didExceedMaxLines, isFalse);
+
+      painter.layout(maxWidth: 50, maxHeight: 3.5 * lineHeight);
+      expect(painter.height, 3 * lineHeight);
+      expect(painter.didExceedMaxLines, isTrue);
+    });
+
+    test('keeps the lines that fit, with an ellipsis and more maxLines than fit', () {
+      final TextPainter painter = createPainter(ellipsis: '\u2026', maxLines: 100)
+        ..layout(maxWidth: 50, maxHeight: 2.5 * lineHeight);
+      expect(painter.height, 2 * lineHeight);
+      expect(painter.didExceedMaxLines, isTrue);
+
+      painter.layout(maxWidth: 50);
+      expect(painter.height, 7 * lineHeight);
+      expect(painter.didExceedMaxLines, isFalse);
+    });
+
+    test('maxLines still applies when fewer lines than fit', () {
+      final TextPainter painter = createPainter(ellipsis: '\u2026', maxLines: 2)
+        ..layout(maxWidth: 50, maxHeight: 5 * lineHeight);
+      expect(painter.height, 2 * lineHeight);
+      expect(painter.didExceedMaxLines, isTrue);
+    });
+
+    test('keeps the first line even if it does not fit', () {
+      final TextPainter painter = createPainter(ellipsis: '\u2026')
+        ..layout(maxWidth: 50, maxHeight: lineHeight / 2);
+      expect(painter.height, lineHeight);
+      expect(painter.didExceedMaxLines, isTrue);
+    });
+
+    test('drops the lines that do not fit without an ellipsis', () {
+      final TextPainter painter = createPainter()
+        ..layout(maxWidth: 50, maxHeight: 2.5 * lineHeight);
+      expect(painter.height, 2 * lineHeight);
+      expect(painter.didExceedMaxLines, isTrue);
+
+      painter.layout(maxWidth: 50);
+      expect(painter.height, 7 * lineHeight);
+      expect(painter.didExceedMaxLines, isFalse);
+    });
+
+    test('is kept when the paragraph is rebuilt for paint', () {
+      final TextPainter painter = createPainter(ellipsis: '\u2026')
+        ..layout(maxWidth: 50, maxHeight: 2.5 * lineHeight);
+      // A color change only rebuilds the paragraph for paint.
+      painter.text = const TextSpan(
+        text: text,
+        style: TextStyle(fontSize: 10, color: Color(0xFFFF0000)),
+      );
+      painter.layout(maxWidth: 50, maxHeight: 2.5 * lineHeight);
+      final recorder = ui.PictureRecorder();
+      painter.paint(Canvas(recorder), Offset.zero);
+      recorder.endRecording().dispose();
+      expect(painter.height, 2 * lineHeight);
+      expect(painter.didExceedMaxLines, isTrue);
+    });
+  });
 }
 
 class MockCanvas extends Fake implements Canvas {}

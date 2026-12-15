@@ -349,11 +349,15 @@ class CkParagraph implements BackendParagraph {
   }
 
   @override
-  void layout(double width) {
+  void layout(double width, double maxHeight) {
     // TODO(het): CanvasKit throws an exception when laid out with
     // a font that wasn't registered.
     try {
-      skiaObject.layout(width);
+      if (maxHeight.isFinite) {
+        skiaObject.layoutWithMaxHeight(width, maxHeight);
+      } else {
+        skiaObject.layout(width);
+      }
       _alphabeticBaseline = skiaObject.getAlphabeticBaseline();
       _didExceedMaxLines = skiaObject.didExceedMaxLines();
       _height = skiaObject.getHeight();

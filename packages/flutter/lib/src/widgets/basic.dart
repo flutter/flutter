@@ -6573,6 +6573,7 @@ class RichText extends MultiChildRenderObjectWidget {
     this.textDirection,
     this.softWrap = true,
     this.overflow = TextOverflow.clip,
+    this.ellipsizeAtMaxHeight = false,
     @Deprecated(
       'Use textScaler instead. '
       'Use of textScaleFactor was deprecated in preparation for the upcoming nonlinear text scaling support. '
@@ -6639,6 +6640,9 @@ class RichText extends MultiChildRenderObjectWidget {
 
   /// How visual overflow should be handled.
   final TextOverflow overflow;
+
+  /// {@macro flutter.rendering.RenderParagraph.ellipsizeAtMaxHeight}
+  final bool ellipsizeAtMaxHeight;
 
   /// Deprecated. Will be removed in a future version of Flutter. Use
   /// [textScaler] instead.
@@ -6724,6 +6728,7 @@ class RichText extends MultiChildRenderObjectWidget {
       textDirection: textDirection ?? Directionality.of(context),
       softWrap: softWrap,
       overflow: overflow,
+      ellipsizeAtMaxHeight: ellipsizeAtMaxHeight,
       textScaler: textScaler,
       maxLines: maxLines,
       strutStyle: strutStyle,
@@ -6746,6 +6751,7 @@ class RichText extends MultiChildRenderObjectWidget {
       ..textDirection = textDirection ?? Directionality.of(context)
       ..softWrap = softWrap
       ..overflow = overflow
+      ..ellipsizeAtMaxHeight = ellipsizeAtMaxHeight
       ..textScaler = textScaler
       ..maxLines = maxLines
       ..strutStyle = strutStyle
@@ -6774,6 +6780,13 @@ class RichText extends MultiChildRenderObjectWidget {
     );
     properties.add(
       EnumProperty<TextOverflow>('overflow', overflow, defaultValue: TextOverflow.clip),
+    );
+    properties.add(
+      FlagProperty(
+        'ellipsizeAtMaxHeight',
+        value: ellipsizeAtMaxHeight,
+        ifTrue: 'ellipsize at max height',
+      ),
     );
     properties.add(
       DiagnosticsProperty<TextScaler>('textScaler', textScaler, defaultValue: TextScaler.noScaling),

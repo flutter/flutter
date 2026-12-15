@@ -4,6 +4,8 @@
 
 #include "impeller/toolkit/interop/paragraph_builder.h"
 
+#include <limits>
+
 #include "flutter/txt/src/skia/paragraph_builder_skia.h"
 #include "impeller/base/validation.h"
 #include "impeller/toolkit/interop/paragraph.h"
@@ -36,7 +38,7 @@ ScopedObject<Paragraph> ParagraphBuilder::Build(Scalar width) const {
   if (!txt_paragraph) {
     return nullptr;
   }
-  txt_paragraph->Layout(width);
+  txt_paragraph->Layout(width, std::numeric_limits<double>::infinity());
   return Create<Paragraph>(std::move(txt_paragraph));
 }
 

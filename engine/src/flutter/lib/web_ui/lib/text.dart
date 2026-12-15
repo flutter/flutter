@@ -626,22 +626,25 @@ class TextRange {
 }
 
 class ParagraphConstraints {
-  const ParagraphConstraints({required this.width});
+  const ParagraphConstraints({required this.width, this.maxHeight = double.infinity});
   final double width;
+  final double maxHeight;
 
   @override
   bool operator ==(Object other) {
     if (other.runtimeType != runtimeType) {
       return false;
     }
-    return other is ParagraphConstraints && other.width == width;
+    return other is ParagraphConstraints && other.width == width && other.maxHeight == maxHeight;
   }
 
   @override
-  int get hashCode => width.hashCode;
+  int get hashCode => Object.hash(width, maxHeight);
 
   @override
-  String toString() => '$runtimeType(width: $width)';
+  String toString() => maxHeight.isFinite
+      ? '$runtimeType(width: $width, maxHeight: $maxHeight)'
+      : '$runtimeType(width: $width)';
 }
 
 enum BoxHeightStyle {

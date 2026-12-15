@@ -41,6 +41,47 @@ void testMain() {
       }
     });
 
+    // Regression test for https://github.com/flutter/flutter/issues/167466
+    test(
+      'layout with maxHeight keeps the lines that fit',
+      () {
+        ui.Paragraph build({String? ellipsis, int? maxLines}) {
+          final builder = ui.ParagraphBuilder(
+            ui.ParagraphStyle(fontSize: 16, ellipsis: ellipsis, maxLines: maxLines),
+          );
+          builder.addText('word word word word word word word word word word');
+          return builder.build();
+        }
+
+        final ui.Paragraph unlimited = build()..layout(const ui.ParagraphConstraints(width: 60));
+        final List<ui.LineMetrics> lines = unlimited.computeLineMetrics();
+        expect(lines.length, greaterThan(3));
+        final double lineBottom2 = lines[1].baseline + lines[1].descent;
+        final double lineBottom3 = lines[2].baseline + lines[2].descent;
+        final double maxHeight = (lineBottom2 + lineBottom3) / 2;
+
+        // With an ellipsis and no maxLines, and with more maxLines than fit.
+        for (final maxLines in <int?>[null, 100]) {
+          final ui.Paragraph paragraph = build(ellipsis: '\u2026', maxLines: maxLines)
+            ..layout(ui.ParagraphConstraints(width: 60, maxHeight: maxHeight));
+          expect(paragraph.computeLineMetrics(), hasLength(2), reason: 'maxLines: $maxLines');
+          expect(paragraph.didExceedMaxLines, isTrue, reason: 'maxLines: $maxLines');
+          expect(paragraph.height, lessThanOrEqualTo(maxHeight), reason: 'maxLines: $maxLines');
+        }
+
+        // Without a height limit, an ellipsis and no maxLines keep one line.
+        final ui.Paragraph oneLine = build(ellipsis: '\u2026')
+          ..layout(const ui.ParagraphConstraints(width: 60));
+        expect(oneLine.computeLineMetrics(), hasLength(1));
+
+        // A new layout with another maxHeight lays the lines out again.
+        oneLine.layout(ui.ParagraphConstraints(width: 60, maxHeight: maxHeight));
+        expect(oneLine.computeLineMetrics(), hasLength(2));
+      },
+      // The experimental WebParagraph does not support maxHeight yet.
+      skip: isWebParagraphEnabled,
+    );
+
     // Regression test for https://github.com/flutter/flutter/issues/78550
     test('getBoxesForRange works for LTR text in an RTL paragraph', () {
       // Create builder for an RTL paragraph.

@@ -34,7 +34,7 @@ class Paragraph : public RefCountedDartWrappable<Paragraph> {
   double ideographicBaseline();
   bool didExceedMaxLines();
 
-  void layout(double width);
+  void layout(double width, double maxHeight);
   void paint(Canvas* canvas, double x, double y);
 
   tonic::Float32List getRectsForRange(unsigned start,

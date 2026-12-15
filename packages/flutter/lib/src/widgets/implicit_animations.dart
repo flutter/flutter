@@ -2080,9 +2080,9 @@ class _SliverAnimatedOpacityState extends ImplicitlyAnimatedWidgetState<SliverAn
 /// without explicit style) over a given duration whenever the given style
 /// changes.
 ///
-/// The [textAlign], [softWrap], [overflow], [maxLines], [textWidthBasis]
-/// and [textHeightBehavior] properties are not animated and take effect
-/// immediately when changed.
+/// The [textAlign], [softWrap], [overflow], [ellipsizeAtMaxHeight],
+/// [maxLines], [textWidthBasis] and [textHeightBehavior] properties are not
+/// animated and take effect immediately when changed.
 ///
 /// Here's an illustration of what using this widget looks like, using a [curve]
 /// of [Curves.elasticInOut].
@@ -2104,6 +2104,7 @@ class AnimatedDefaultTextStyle extends ImplicitlyAnimatedWidget {
     this.textAlign,
     this.softWrap = true,
     this.overflow = TextOverflow.clip,
+    this.ellipsizeAtMaxHeight = false,
     this.maxLines,
     this.textWidthBasis = TextWidthBasis.parent,
     this.textHeightBehavior,
@@ -2140,6 +2141,14 @@ class AnimatedDefaultTextStyle extends ImplicitlyAnimatedWidget {
   /// This property takes effect immediately when changed, it is not animated.
   final TextOverflow overflow;
 
+  /// Whether an ellipsis is placed at the last line that fits the incoming
+  /// height constraints.
+  ///
+  /// This property takes effect immediately when changed, it is not animated.
+  ///
+  /// See [DefaultTextStyle.ellipsizeAtMaxHeight] for more details.
+  final bool ellipsizeAtMaxHeight;
+
   /// An optional maximum number of lines for the text to span, wrapping if necessary.
   ///
   /// This property takes effect immediately when changed, it is not animated.
@@ -2174,6 +2183,13 @@ class AnimatedDefaultTextStyle extends ImplicitlyAnimatedWidget {
       ),
     );
     properties.add(EnumProperty<TextOverflow>('overflow', overflow, defaultValue: null));
+    properties.add(
+      FlagProperty(
+        'ellipsizeAtMaxHeight',
+        value: ellipsizeAtMaxHeight,
+        ifTrue: 'ellipsize at max height',
+      ),
+    );
     properties.add(IntProperty('maxLines', maxLines, defaultValue: null));
     properties.add(
       EnumProperty<TextWidthBasis>(
@@ -2211,6 +2227,7 @@ class _AnimatedDefaultTextStyleState extends AnimatedWidgetBaseState<AnimatedDef
       textAlign: widget.textAlign,
       softWrap: widget.softWrap,
       overflow: widget.overflow,
+      ellipsizeAtMaxHeight: widget.ellipsizeAtMaxHeight,
       maxLines: widget.maxLines,
       textWidthBasis: widget.textWidthBasis,
       textHeightBehavior: widget.textHeightBehavior,
