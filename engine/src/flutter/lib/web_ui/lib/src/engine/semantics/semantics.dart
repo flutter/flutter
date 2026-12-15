@@ -746,7 +746,9 @@ abstract class SemanticRole {
 
   /// The CSS `pointer-events` value to apply to the semantics [element].
   ///
-  /// The behavior is determined by [ui.SemanticsHitTestBehavior]:
+  /// The behavior is determined by [ui.SemanticsHitTestBehavior] (except for
+  /// [SemanticPlatformView], which always returns [SemanticPointerEvents.none]
+  /// so semantic elements never obscure the underlying platform view):
   /// - `opaque`: [SemanticPointerEvents.all] (absorbs pointer events, blocking
   ///   elements behind).
   /// - `transparent`: [SemanticPointerEvents.none] (passes pointer events
@@ -765,8 +767,8 @@ abstract class SemanticRole {
   ///
   /// Pointer events are assigned in three tiers:
   ///  * `all`:  interactive nodes (tappable behaviors, text fields, sliders).
-  ///  * `none`: containers with children, empty structural roles, platform
-  ///            views, and payload-free generic leaves.
+  ///  * `none`: containers with children, empty structural roles, and
+  ///            payload-free generic leaves.
   ///  * `auto`: non-interactive content leaves — delegate to the browser's
   ///            z-index hit testing so higher-z-index overlays (e.g.
   ///            `OverlayPortal` content) correctly intercept events.

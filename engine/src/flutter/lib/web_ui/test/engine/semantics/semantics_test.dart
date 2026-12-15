@@ -2331,47 +2331,33 @@ void _testContainer() {
       );
     });
 
-    test('platform view leaf passes pointer events through under defer and transparent', () async {
-      for (final behavior in <ui.SemanticsHitTestBehavior>[
-        ui.SemanticsHitTestBehavior.defer,
-        ui.SemanticsHitTestBehavior.transparent,
-      ]) {
-        final builder = ui.SemanticsUpdateBuilder();
-        updateNode(
-          builder,
-          platformViewId: 99,
-          hitTestBehavior: behavior,
-          rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
-        );
+    test(
+      'platform view leaf passes pointer events through regardless of hitTestBehavior',
+      () async {
+        for (final ui.SemanticsHitTestBehavior behavior in ui.SemanticsHitTestBehavior.values) {
+          final builder = ui.SemanticsUpdateBuilder();
+          updateNode(
+            builder,
+            platformViewId: 99,
+            hitTestBehavior: behavior,
+            rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+          );
 
-        owner().updateSemantics(builder.build());
+          owner().updateSemantics(builder.build());
 
-        final DomElement element = owner().semanticsHost.querySelector(
-          '#${kFlutterSemanticNodePrefix}0',
-        )!;
-        expect(
-          element.style.pointerEvents,
-          'none',
-          reason:
-              'Platform view semantics nodes under $behavior should let events pass through '
-              'to the native element',
-        );
-      }
-
-      // Explicit opaque still overrides platform view.
-      final opaqueBuilder = ui.SemanticsUpdateBuilder();
-      updateNode(
-        opaqueBuilder,
-        platformViewId: 99,
-        hitTestBehavior: ui.SemanticsHitTestBehavior.opaque,
-        rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
-      );
-      owner().updateSemantics(opaqueBuilder.build());
-      final DomElement element = owner().semanticsHost.querySelector(
-        '#${kFlutterSemanticNodePrefix}0',
-      )!;
-      expect(element.style.pointerEvents, 'all');
-    });
+          final DomElement element = owner().semanticsHost.querySelector(
+            '#${kFlutterSemanticNodePrefix}0',
+          )!;
+          expect(
+            element.style.pointerEvents,
+            'none',
+            reason:
+                'Platform view semantics nodes under $behavior should let events pass through '
+                'to the native element',
+          );
+        }
+      },
+    );
 
     test('content leaf child gets auto while container parent gets none', () async {
       final builder = ui.SemanticsUpdateBuilder();
