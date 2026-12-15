@@ -127,8 +127,7 @@ typedef NestedScrollViewHeaderSliversBuilder = List<Widget> Function(
 /// This simple example shows a [NestedScrollView] whose header contains a
 /// floating [SliverAppBar]. By using the [floatHeaderSlivers] property, the
 /// floating behavior during a drag is coordinated between the outer and inner
-/// [Scrollable]s. This does not change the order of ballistic scrolling: a
-/// reverse fling scrolls the body to its start before expanding the header.
+/// [Scrollable]s.
 ///
 /// ** See code in examples/api/lib/widgets/nested_scroll_view/nested_scroll_view.1.dart **
 /// {@end-tool}
@@ -271,7 +270,6 @@ class NestedScrollView extends StatefulWidget {
   /// shared ancestor [ScrollConfiguration] can configure the default physics
   /// of both scroll views. Explicit settings on either scroll view, or a closer
   /// [ScrollConfiguration] inside the body, can make their physics differ.
-  /// During a fling, each phase uses the physics of the position it moves.
   ///
   /// The [ScrollPhysics] also determine whether or not the [NestedScrollView]
   /// can accept input from the user to change the scroll offset. For example,
@@ -307,9 +305,11 @@ class NestedScrollView extends StatefulWidget {
   /// pointer-signal scroll.
   ///
   /// This is useful for an outer scrollable containing a [SliverAppBar] that
-  /// is expected to float. It does not change the ballistic phase order:
-  /// a reverse fling scrolls the participating bodies to their starts before
-  /// expanding the header.
+  /// is expected to float.
+  ///
+  // See https://github.com/flutter/flutter/issues/79067
+  /// Currently, [NestedScrollView] does not float the header during a fling.
+  /// A reverse fling scrolls the bodies to their starts before expanding it.
   final bool floatHeaderSlivers;
 
   /// {@macro flutter.material.Material.clipBehavior}
@@ -328,9 +328,10 @@ class NestedScrollView extends StatefulWidget {
   /// {@macro flutter.widgets.scrollable.scrollBehavior}
   ///
   /// This property applies only to the outer scroll view. Its
-  /// [ScrollBehavior.getScrollPhysics] supplies the outer physics when
-  /// [physics] is null. If both properties are null, the outer physics comes
-  /// from [ScrollConfiguration.of]. The outer position remains clamped to its
+  /// [ScrollBehavior.getScrollPhysics] supplies whatever [physics] does not
+  /// override, and all of the outer physics when [physics] is null. If
+  /// [scrollBehavior] is null, the outer view uses the behavior from
+  /// [ScrollConfiguration.of]. The outer position remains clamped to its
   /// scroll extents regardless of which behavior supplies its physics.
   ///
   /// This behavior is not installed as a [ScrollConfiguration] for the [body].
