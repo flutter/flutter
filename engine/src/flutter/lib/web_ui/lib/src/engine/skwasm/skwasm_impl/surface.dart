@@ -288,6 +288,9 @@ class SkwasmSurface extends OffscreenSurface {
   Future<void> get initialized => _initializedCompleter.future;
 
   @override
+  Future<void>? get pendingInitialization => _initializedCompleter.isCompleted ? null : initialized;
+
+  @override
   Future<void> triggerContextLoss() async {
     _handledContextLostEvent = Completer<void>();
     final int callbackId = surfaceTriggerContextLoss(handle);
