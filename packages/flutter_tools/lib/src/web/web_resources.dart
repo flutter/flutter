@@ -11,6 +11,8 @@ import '../base/file_system.dart';
 /// never served by the development server.
 const String _kWebFlavorsDirectoryName = 'flavors';
 
+final RegExp _invalidWebFlavorCharacters = RegExp(r'[<>:"/\\|?*\x00-\x1f\x7f]');
+
 /// Whether [directory] is the reserved flavors directory on this filesystem.
 bool isWebFlavorsDirectory(Directory webDirectory, Directory directory) {
   final Directory flavors = webDirectory.childDirectory(_kWebFlavorsDirectoryName);
@@ -51,10 +53,9 @@ Directory? _resolveWebFlavorDirectory({required Directory webDirectory, String? 
     return null;
   }
   final bool hasInvalidName = flavor.isEmpty || flavor == '.' || flavor == '..';
-  final bool hasInvalidCharacters = flavor.contains(RegExp(r'[<>:"/\\|?*]'));
-  final bool hasControlCharacters = flavor.codeUnits.any((int code) => code < 32 || code == 127);
+  final bool hasInvalidCharacters = _invalidWebFlavorCharacters.hasMatch(flavor);
 
-  if (hasInvalidName || hasInvalidCharacters || hasControlCharacters) {
+  if (hasInvalidName || hasInvalidCharacters) {
     throwToolExit(
       'Invalid web flavor "$flavor". Use a single directory name without control characters '
       r'or any of these characters: < > : " / \ | ? *',
@@ -104,8 +105,7 @@ List<WebResource> resolveWebResources({required Directory webDirectory, String? 
     webDirectory: webDirectory,
     flavor: flavor,
   );
-  final bool hasOverrides = flavorDirectory != null && flavorDirectory.existsSync();
-  if (hasOverrides) {
+  if (flavorDirectory != null && flavorDirectory.existsSync()) {
     for (final FileSystemEntity entry in flavorDirectory.listSync(recursive: true)) {
       final String path = _resourcePath(entry, relativeTo: flavorDirectory);
       final String outputPath = _resolveOverridePath(

@@ -738,10 +738,7 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
     }
 
     final String relativePath = fs.path.relative(file.path, from: webDirectory.path);
-    final String? firstSegment = fs.path.split(relativePath).firstOrNull;
-    if (firstSegment == null) {
-      return false;
-    }
+    final String firstSegment = fs.path.split(relativePath).first;
     final Directory topLevelDirectory = webDirectory.childDirectory(firstSegment);
     return isWebFlavorsDirectory(webDirectory, topLevelDirectory);
   }
