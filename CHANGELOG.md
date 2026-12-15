@@ -32,6 +32,10 @@ docs/releases/Hotfix-Documentation-Best-Practices.md
 
 ## Flutter 3.50 Changes
 
+### [3.51.0](https://github.com/flutter/flutter/releases/tag/3.51.0)
+
+- This is a test
+
 ### [3.50.3](https://github.com/flutter/flutter/releases/tag/3.50.3)
 
 - [flutter/197706](https://github.com/flutter/flutter/issues/197706) When an Android build fails and the Gradle `distributionUrl` has a hyphen in its host or path, Flutter reports a false Java/Gradle incompatibility instead of the real error.
