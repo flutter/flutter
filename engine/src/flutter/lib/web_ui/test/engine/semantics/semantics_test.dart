@@ -1756,127 +1756,119 @@ void _testContainer() {
 
     test('empty structural roles pass pointer events through under defer', () async {
       final structuralCases =
-          <({String name, ui.SemanticsRole role, ui.SemanticsFlags flags, String label})>[
+          <({EngineSemanticsRole expectedKind, ui.SemanticsRole role, ui.SemanticsFlags flags})>[
             (
-              name: 'scrollable',
+              expectedKind: EngineSemanticsRole.scrollable,
               role: ui.SemanticsRole.none,
               flags: const ui.SemanticsFlags(hasImplicitScrolling: true),
-              label: 'Feed',
             ),
             (
-              name: 'route',
+              expectedKind: EngineSemanticsRole.route,
               role: ui.SemanticsRole.none,
-              flags: const ui.SemanticsFlags(scopesRoute: true, namesRoute: true),
-              label: 'Home',
+              flags: const ui.SemanticsFlags(scopesRoute: true),
             ),
             (
-              name: 'dialog',
+              expectedKind: EngineSemanticsRole.header,
+              role: ui.SemanticsRole.none,
+              flags: const ui.SemanticsFlags(isHeader: true),
+            ),
+            (
+              expectedKind: EngineSemanticsRole.dialog,
               role: ui.SemanticsRole.dialog,
               flags: ui.SemanticsFlags.none,
-              label: 'Dialog',
             ),
             (
-              name: 'alertDialog',
+              expectedKind: EngineSemanticsRole.alertDialog,
               role: ui.SemanticsRole.alertDialog,
               flags: ui.SemanticsFlags.none,
-              label: 'Alert',
             ),
             (
-              name: 'radioGroup',
+              expectedKind: EngineSemanticsRole.radioGroup,
               role: ui.SemanticsRole.radioGroup,
               flags: ui.SemanticsFlags.none,
-              label: 'Choices',
             ),
             (
-              name: 'list',
+              expectedKind: EngineSemanticsRole.list,
               role: ui.SemanticsRole.list,
               flags: ui.SemanticsFlags.none,
-              label: 'Items',
             ),
             (
-              name: 'listBox',
+              expectedKind: EngineSemanticsRole.listBox,
               role: ui.SemanticsRole.listBox,
               flags: ui.SemanticsFlags.none,
-              label: '',
             ),
             (
-              name: 'tabList',
+              expectedKind: EngineSemanticsRole.tabList,
               role: ui.SemanticsRole.tabBar,
               flags: ui.SemanticsFlags.none,
-              label: 'Tabs',
             ),
             (
-              name: 'tabPanel',
+              expectedKind: EngineSemanticsRole.tabPanel,
               role: ui.SemanticsRole.tabPanel,
               flags: ui.SemanticsFlags.none,
-              label: 'Panel',
             ),
             (
-              name: 'table',
+              expectedKind: EngineSemanticsRole.table,
               role: ui.SemanticsRole.table,
               flags: ui.SemanticsFlags.none,
-              label: 'Data',
             ),
-            (name: 'row', role: ui.SemanticsRole.row, flags: ui.SemanticsFlags.none, label: ''),
             (
-              name: 'menu',
+              expectedKind: EngineSemanticsRole.row,
+              role: ui.SemanticsRole.row,
+              flags: ui.SemanticsFlags.none,
+            ),
+            (
+              expectedKind: EngineSemanticsRole.menu,
               role: ui.SemanticsRole.menu,
               flags: ui.SemanticsFlags.none,
-              label: 'File',
             ),
             (
-              name: 'menuBar',
+              expectedKind: EngineSemanticsRole.menuBar,
               role: ui.SemanticsRole.menuBar,
               flags: ui.SemanticsFlags.none,
-              label: 'Menu',
             ),
             (
-              name: 'complementary',
+              expectedKind: EngineSemanticsRole.complementary,
               role: ui.SemanticsRole.complementary,
               flags: ui.SemanticsFlags.none,
-              label: 'Aside',
             ),
             (
-              name: 'contentInfo',
+              expectedKind: EngineSemanticsRole.contentInfo,
               role: ui.SemanticsRole.contentInfo,
               flags: ui.SemanticsFlags.none,
-              label: 'Footer',
             ),
             (
-              name: 'main',
+              expectedKind: EngineSemanticsRole.main,
               role: ui.SemanticsRole.main,
               flags: ui.SemanticsFlags.none,
-              label: 'Main',
             ),
             (
-              name: 'navigation',
+              expectedKind: EngineSemanticsRole.navigation,
               role: ui.SemanticsRole.navigation,
               flags: ui.SemanticsFlags.none,
-              label: 'Nav',
             ),
             (
-              name: 'region',
+              expectedKind: EngineSemanticsRole.region,
               role: ui.SemanticsRole.region,
               flags: ui.SemanticsFlags.none,
-              label: 'Section',
             ),
             (
-              name: 'form',
+              expectedKind: EngineSemanticsRole.form,
               role: ui.SemanticsRole.form,
               flags: ui.SemanticsFlags.none,
-              label: 'Login',
             ),
           ];
 
       for (final structuralCase in structuralCases) {
         final builder = ui.SemanticsUpdateBuilder();
-        updateNode(
-          builder,
-          role: structuralCase.role,
-          flags: structuralCase.flags,
-          label: structuralCase.label,
-        );
+        updateNode(builder, role: structuralCase.role, flags: structuralCase.flags);
         owner().updateSemantics(builder.build());
+
+        expect(
+          owner().semanticsTree[0]!.semanticRole!.kind,
+          structuralCase.expectedKind,
+          reason: 'Expected ${structuralCase.expectedKind} role',
+        );
 
         final DomElement element = owner().semanticsHost.querySelector(
           '#${kFlutterSemanticNodePrefix}0',
@@ -1884,7 +1876,8 @@ void _testContainer() {
         expect(
           element.style.pointerEvents,
           'none',
-          reason: 'Empty structural role ${structuralCase.name} should get pointer-events: none',
+          reason:
+              'Empty structural role ${structuralCase.expectedKind.name} should get pointer-events: none',
         );
       }
 
@@ -1896,10 +1889,121 @@ void _testContainer() {
         hitTestBehavior: ui.SemanticsHitTestBehavior.opaque,
       );
       owner().updateSemantics(opaqueBuilder.build());
+      expect(owner().semanticsTree[0]!.semanticRole!.kind, EngineSemanticsRole.dialog);
       final DomElement dialog = owner().semanticsHost.querySelector(
         '#${kFlutterSemanticNodePrefix}0',
       )!;
       expect(dialog.style.pointerEvents, 'all');
+    });
+
+    test('labeled or focusable structural leaf roles defer to browser hit testing', () async {
+      final cases =
+          <
+            ({
+              String name,
+              EngineSemanticsRole expectedKind,
+              ui.SemanticsRole role,
+              ui.SemanticsFlags flags,
+              String label,
+              String value,
+            })
+          >[
+            (
+              name: 'labeled tabPanel',
+              expectedKind: EngineSemanticsRole.tabPanel,
+              role: ui.SemanticsRole.tabPanel,
+              flags: ui.SemanticsFlags.none,
+              label: 'Tab content',
+              value: '',
+            ),
+            (
+              name: 'labeled region',
+              expectedKind: EngineSemanticsRole.region,
+              role: ui.SemanticsRole.region,
+              flags: ui.SemanticsFlags.none,
+              label: 'Section',
+              value: '',
+            ),
+            (
+              name: 'labeled list',
+              expectedKind: EngineSemanticsRole.list,
+              role: ui.SemanticsRole.list,
+              flags: ui.SemanticsFlags.none,
+              label: 'No items',
+              value: '',
+            ),
+            (
+              name: 'header with value',
+              expectedKind: EngineSemanticsRole.header,
+              role: ui.SemanticsRole.none,
+              flags: const ui.SemanticsFlags(isHeader: true),
+              label: '',
+              value: 'Banner',
+            ),
+            (
+              name: 'focusable scrollable',
+              expectedKind: EngineSemanticsRole.scrollable,
+              role: ui.SemanticsRole.none,
+              flags: const ui.SemanticsFlags(
+                hasImplicitScrolling: true,
+                isFocused: ui.Tristate.isFalse,
+              ),
+              label: '',
+              value: '',
+            ),
+            (
+              name: 'focusable dialog',
+              expectedKind: EngineSemanticsRole.dialog,
+              role: ui.SemanticsRole.dialog,
+              flags: const ui.SemanticsFlags(isFocused: ui.Tristate.isFalse),
+              label: '',
+              value: '',
+            ),
+          ];
+
+      for (final testCase in cases) {
+        final builder = ui.SemanticsUpdateBuilder();
+        updateNode(
+          builder,
+          role: testCase.role,
+          flags: testCase.flags,
+          label: testCase.label,
+          value: testCase.value,
+        );
+        owner().updateSemantics(builder.build());
+
+        expect(
+          owner().semanticsTree[0]!.semanticRole!.kind,
+          testCase.expectedKind,
+          reason: 'Case ${testCase.name} should resolve to ${testCase.expectedKind}',
+        );
+
+        final DomElement element = owner().semanticsHost.querySelector(
+          '#${kFlutterSemanticNodePrefix}0',
+        )!;
+        expect(
+          element.style.pointerEvents,
+          'auto',
+          reason: 'Structural leaf ${testCase.name} with payload should get pointer-events: auto',
+        );
+      }
+
+      // A labeled structural container with children still passes pointer events through.
+      final containerBuilder = ui.SemanticsUpdateBuilder();
+      updateNode(
+        containerBuilder,
+        role: ui.SemanticsRole.tabPanel,
+        label: 'Tab content',
+        childrenInTraversalOrder: Int32List.fromList(<int>[1]),
+        childrenInHitTestOrder: Int32List.fromList(<int>[1]),
+      );
+      updateNode(containerBuilder, id: 1, label: 'Child');
+      owner().updateSemantics(containerBuilder.build());
+      expect(owner().semanticsTree[0]!.semanticRole!.kind, EngineSemanticsRole.tabPanel);
+      final DomElement container = owner().semanticsHost.querySelector(
+        '#${kFlutterSemanticNodePrefix}0',
+      )!;
+      expect(container.style.pointerEvents, 'none');
     });
 
     test('non-interactive content leaf roles defer to browser hit testing', () async {
@@ -1907,6 +2011,7 @@ void _testContainer() {
           <
             ({
               String name,
+              EngineSemanticsRole expectedKind,
               ui.SemanticsRole role,
               ui.SemanticsFlags flags,
               int actions,
@@ -1917,6 +2022,7 @@ void _testContainer() {
           >[
             (
               name: 'heading',
+              expectedKind: EngineSemanticsRole.heading,
               role: ui.SemanticsRole.none,
               flags: ui.SemanticsFlags.none,
               actions: 0,
@@ -1925,7 +2031,8 @@ void _testContainer() {
               value: '',
             ),
             (
-              name: 'header',
+              name: 'labeled empty header as heading',
+              expectedKind: EngineSemanticsRole.heading,
               role: ui.SemanticsRole.none,
               flags: const ui.SemanticsFlags(isHeader: true),
               actions: 0,
@@ -1935,6 +2042,7 @@ void _testContainer() {
             ),
             (
               name: 'image',
+              expectedKind: EngineSemanticsRole.image,
               role: ui.SemanticsRole.none,
               flags: const ui.SemanticsFlags(isImage: true),
               actions: 0,
@@ -1944,6 +2052,7 @@ void _testContainer() {
             ),
             (
               name: 'disabled button',
+              expectedKind: EngineSemanticsRole.button,
               role: ui.SemanticsRole.none,
               flags: const ui.SemanticsFlags(isButton: true, isEnabled: ui.Tristate.isFalse),
               actions: ui.SemanticsAction.tap.index,
@@ -1953,6 +2062,7 @@ void _testContainer() {
             ),
             (
               name: 'disabled checkable',
+              expectedKind: EngineSemanticsRole.checkable,
               role: ui.SemanticsRole.none,
               flags: const ui.SemanticsFlags(
                 isChecked: ui.CheckedState.isTrue,
@@ -1965,6 +2075,7 @@ void _testContainer() {
             ),
             (
               name: 'non-tappable link',
+              expectedKind: EngineSemanticsRole.link,
               role: ui.SemanticsRole.none,
               flags: const ui.SemanticsFlags(isLink: true),
               actions: 0,
@@ -1974,6 +2085,7 @@ void _testContainer() {
             ),
             (
               name: 'progressBar',
+              expectedKind: EngineSemanticsRole.progressBar,
               role: ui.SemanticsRole.progressBar,
               flags: ui.SemanticsFlags.none,
               actions: 0,
@@ -1983,6 +2095,7 @@ void _testContainer() {
             ),
             (
               name: 'loadingSpinner',
+              expectedKind: EngineSemanticsRole.loadingSpinner,
               role: ui.SemanticsRole.loadingSpinner,
               flags: ui.SemanticsFlags.none,
               actions: 0,
@@ -1992,6 +2105,7 @@ void _testContainer() {
             ),
             (
               name: 'alert',
+              expectedKind: EngineSemanticsRole.alert,
               role: ui.SemanticsRole.alert,
               flags: ui.SemanticsFlags.none,
               actions: 0,
@@ -2001,6 +2115,7 @@ void _testContainer() {
             ),
             (
               name: 'status',
+              expectedKind: EngineSemanticsRole.status,
               role: ui.SemanticsRole.status,
               flags: ui.SemanticsFlags.none,
               actions: 0,
@@ -2010,6 +2125,7 @@ void _testContainer() {
             ),
             (
               name: 'cell',
+              expectedKind: EngineSemanticsRole.cell,
               role: ui.SemanticsRole.cell,
               flags: ui.SemanticsFlags.none,
               actions: 0,
@@ -2019,6 +2135,7 @@ void _testContainer() {
             ),
             (
               name: 'columnHeader',
+              expectedKind: EngineSemanticsRole.columnHeader,
               role: ui.SemanticsRole.columnHeader,
               flags: ui.SemanticsFlags.none,
               actions: 0,
@@ -2028,6 +2145,7 @@ void _testContainer() {
             ),
             (
               name: 'listItem',
+              expectedKind: EngineSemanticsRole.listItem,
               role: ui.SemanticsRole.listItem,
               flags: ui.SemanticsFlags.none,
               actions: 0,
@@ -2037,6 +2155,7 @@ void _testContainer() {
             ),
             (
               name: 'non-tappable tab',
+              expectedKind: EngineSemanticsRole.tab,
               role: ui.SemanticsRole.tab,
               flags: ui.SemanticsFlags.none,
               actions: 0,
@@ -2046,6 +2165,7 @@ void _testContainer() {
             ),
             (
               name: 'non-tappable option',
+              expectedKind: EngineSemanticsRole.option,
               role: ui.SemanticsRole.option,
               flags: ui.SemanticsFlags.none,
               actions: 0,
@@ -2055,6 +2175,7 @@ void _testContainer() {
             ),
             (
               name: 'non-tappable menuItem',
+              expectedKind: EngineSemanticsRole.menuItem,
               role: ui.SemanticsRole.menuItem,
               flags: ui.SemanticsFlags.none,
               actions: 0,
@@ -2064,6 +2185,7 @@ void _testContainer() {
             ),
             (
               name: 'menuItemCheckbox',
+              expectedKind: EngineSemanticsRole.menuItemCheckbox,
               role: ui.SemanticsRole.menuItemCheckbox,
               flags: const ui.SemanticsFlags(isChecked: ui.CheckedState.isTrue),
               actions: 0,
@@ -2073,6 +2195,7 @@ void _testContainer() {
             ),
             (
               name: 'menuItemRadio',
+              expectedKind: EngineSemanticsRole.menuItemRadio,
               role: ui.SemanticsRole.menuItemRadio,
               flags: const ui.SemanticsFlags(
                 isChecked: ui.CheckedState.isTrue,
@@ -2097,6 +2220,12 @@ void _testContainer() {
           value: contentCase.value,
         );
         owner().updateSemantics(builder.build());
+
+        expect(
+          owner().semanticsTree[0]!.semanticRole!.kind,
+          contentCase.expectedKind,
+          reason: 'Case ${contentCase.name} should resolve to ${contentCase.expectedKind}',
+        );
 
         final DomElement element = owner().semanticsHost.querySelector(
           '#${kFlutterSemanticNodePrefix}0',

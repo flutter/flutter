@@ -657,7 +657,8 @@ enum EngineSemanticsRole {
     EngineSemanticsRole.main ||
     EngineSemanticsRole.navigation ||
     EngineSemanticsRole.region ||
-    EngineSemanticsRole.form => true,
+    EngineSemanticsRole.form ||
+    EngineSemanticsRole.header => true,
     EngineSemanticsRole.textField ||
     EngineSemanticsRole.incrementable ||
     EngineSemanticsRole.slider ||
@@ -669,7 +670,6 @@ enum EngineSemanticsRole {
     EngineSemanticsRole.listItem ||
     EngineSemanticsRole.option ||
     EngineSemanticsRole.heading ||
-    EngineSemanticsRole.header ||
     EngineSemanticsRole.tab ||
     EngineSemanticsRole.cell ||
     EngineSemanticsRole.columnHeader ||
@@ -767,8 +767,8 @@ abstract class SemanticRole {
   ///
   /// Pointer events are assigned in three tiers:
   ///  * `all`:  interactive nodes (tappable behaviors, text fields, sliders).
-  ///  * `none`: containers with children, empty structural roles, and
-  ///            payload-free generic leaves.
+  ///  * `none`: containers with children, and payload-free structural or
+  ///            generic leaves.
   ///  * `auto`: non-interactive content leaves — delegate to the browser's
   ///            z-index hit testing so higher-z-index overlays (e.g.
   ///            `OverlayPortal` content) correctly intercept events.
@@ -786,8 +786,17 @@ abstract class SemanticRole {
       }
     }
 
-    if (semanticsObject.hasChildren || kind.isStructural) {
+    if (semanticsObject.hasChildren) {
       return SemanticPointerEvents.none;
+    }
+
+    if (kind.isStructural || kind == EngineSemanticsRole.generic) {
+      // Payload-free structural and generic leaves (such as empty
+      // OverlayPortal traversal wrappers or bare container nodes) carry no
+      // accessible content to hit-test and must not intercept pointer events
+      // meant for elements underneath.
+      final bool hasPayload = (labelAndValue?.hasContent ?? false) || semanticsObject.isFocusable;
+      return hasPayload ? SemanticPointerEvents.auto : SemanticPointerEvents.none;
     }
 
     return SemanticPointerEvents.auto;
@@ -1222,19 +1231,6 @@ final class GenericRole extends SemanticRole {
     // Call super.update last so the role is established before applying
     // specific behaviors.
     super.update();
-  }
-
-  @override
-  SemanticPointerEvents inferPointerEvents() {
-    final SemanticPointerEvents base = super.inferPointerEvents();
-    if (base != SemanticPointerEvents.auto) {
-      return base;
-    }
-    // Payload-free generic leaves (such as empty OverlayPortal traversal
-    // wrappers or bare container nodes) carry no accessible content to hit-test
-    // and must not intercept pointer events meant for elements underneath.
-    final bool hasPayload = labelAndValue!.hasContent || semanticsObject.isFocusable;
-    return hasPayload ? SemanticPointerEvents.auto : SemanticPointerEvents.none;
   }
 
   @override
