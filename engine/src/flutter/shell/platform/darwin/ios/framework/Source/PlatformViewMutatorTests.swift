@@ -8,11 +8,9 @@ import UIKit
 @testable import InternalFlutterSwift
 
 // The Swift names of the types under test that are still implemented in Objective-C.
-private typealias PlatformViewInfo = FlutterPlatformViewInfo
 private typealias PlatformViewLayer = FlutterPlatformViewLayer
 private typealias PlatformViewMutationInfo = FlutterPlatformViewMutationInfo
 private typealias TouchInterceptingView = FlutterTouchInterceptingView
-private typealias ClippingMaskView = FlutterClippingMaskView
 
 /// A platform view that returns a plain view.
 private final class FakePlatformView: NSObject, FlutterPlatformView {

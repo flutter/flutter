@@ -14,7 +14,6 @@
 #include "flutter/shell/common/shell_io_manager.h"
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
 #import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewController_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/vsync_waiter_ios.h"
 
@@ -134,6 +133,7 @@ std::unique_ptr<Surface> PlatformViewIOS::CreateRenderingSurface() {
 // |PlatformView|
 std::shared_ptr<ExternalViewEmbedder> PlatformViewIOS::CreateExternalViewEmbedder() {
   return std::make_shared<IOSExternalViewEmbedder>(platform_views_controller_, ios_context_,
+                                                   task_runners_.GetPlatformTaskRunner(),
                                                    task_runners_.GetRasterTaskRunner());
 }
 
