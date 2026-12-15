@@ -5,6 +5,7 @@
 #import <OCMock/OCMock.h>
 #import <XCTest/XCTest.h>
 
+#include <initializer_list>
 #include <utility>
 
 #import "flutter/fml/message_loop.h"
@@ -16,11 +17,14 @@
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSemanticsScrollView.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewController_Internal.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/SemanticsNodeTestBuilder.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/TextInputSemanticsObject.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/accessibility_bridge.h"
 #import "flutter/shell/platform/darwin/ios/platform_view_ios.h"
 
 FLUTTER_ASSERT_ARC
+
+using flutter::testing::SemanticsNodeBuilder;
 
 @class MockPlatformView;
 __weak static MockPlatformView* gMockPlatformView = nil;
@@ -157,14 +161,19 @@ void StubLoadedView(id viewController, id view) {
   OCMStub([viewController viewIfLoaded]).andReturn(view);
 }
 
-void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label = "root") {
-  flutter::SemanticsNodeUpdates nodes;
-  flutter::SemanticsNode semantics_node;
-  semantics_node.id = kRootNodeId;
-  semantics_node.label = std::move(label);
-  nodes[kRootNodeId] = semantics_node;
+// Sends `nodes` to `bridge` in one semantics update.
+void UpdateSemantics(flutter::AccessibilityBridge* bridge,
+                     std::initializer_list<flutter::SemanticsNode> nodes) {
+  flutter::SemanticsNodeUpdates updates;
+  for (const flutter::SemanticsNode& node : nodes) {
+    updates[node.id] = node;
+  }
   flutter::CustomAccessibilityActionUpdates actions;
-  bridge->UpdateSemantics(/*nodes=*/nodes, /*actions=*/actions);
+  bridge->UpdateSemantics(/*nodes=*/updates, /*actions=*/actions);
+}
+
+void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label = "root") {
+  UpdateSemantics(bridge, {SemanticsNodeBuilder(kRootNodeId).Label(std::move(label)).Build()});
 }
 }  // namespace
 
@@ -429,13 +438,7 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
                                }
                              }]]);
 
-  flutter::SemanticsNodeUpdates nodes;
-  flutter::SemanticsNode semantics_node;
-  semantics_node.id = kRootNodeId;
-  semantics_node.label = label;
-  nodes[kRootNodeId] = semantics_node;
-  flutter::CustomAccessibilityActionUpdates actions;
-  bridge->UpdateSemantics(/*nodes=*/nodes, /*actions=*/actions);
+  UpdateSemantics(bridge.get(), {SemanticsNodeBuilder(kRootNodeId).Label(label).Build()});
   OCMVerifyAll(mockFlutterView);
 }
 
@@ -1054,32 +1057,18 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
                                                      /*platform_views_controller=*/nil,
                                                      /*ios_delegate=*/std::move(ios_delegate));
 
-  flutter::CustomAccessibilityActionUpdates actions;
-  flutter::SemanticsNodeUpdates nodes;
-
-  flutter::SemanticsNode node1;
-  node1.id = 1;
-  node1.label = "node1";
-  node1.flags.scopesRoute = true;
-  node1.childrenInTraversalOrder = {2, 3};
-  node1.childrenInHitTestOrder = {2, 3};
-  nodes[node1.id] = node1;
-  flutter::SemanticsNode node2;
-  node2.id = 2;
-  node2.label = "node2";
-  nodes[node2.id] = node2;
-  flutter::SemanticsNode node3;
-  node3.id = 3;
-  node3.flags.namesRoute = true;
-  node3.label = "node3";
-  nodes[node3.id] = node3;
-  flutter::SemanticsNode root_node;
-  root_node.id = kRootNodeId;
-  root_node.flags.scopesRoute = true;
-  root_node.childrenInTraversalOrder = {1};
-  root_node.childrenInHitTestOrder = {1};
-  nodes[root_node.id] = root_node;
-  bridge->UpdateSemantics(/*nodes=*/nodes, /*actions=*/actions);
+  UpdateSemantics(
+      bridge.get(),
+      {
+          SemanticsNodeBuilder(1)
+              .Label("node1")
+              .Flags({.scopesRoute = true})
+              .Children({2, 3})
+              .Build(),
+          SemanticsNodeBuilder(2).Label("node2").Build(),
+          SemanticsNodeBuilder(3).Label("node3").Flags({.namesRoute = true}).Build(),
+          SemanticsNodeBuilder(kRootNodeId).Flags({.scopesRoute = true}).Children({1}).Build(),
+      });
 
   XCTAssertEqual([accessibility_notifications count], 1ul);
   XCTAssertEqualObjects(accessibility_notifications[0][@"argument"], @"node3");

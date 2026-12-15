@@ -382,36 +382,35 @@ class DomCanvasParagraphPainter {
   }
 
   static void _fillBlockText(TextLayout layout, TextBlock block) {
-    for (final (WebCluster clusterText, bool isLtr) in block.getTextClustersInVisualOrder(layout)) {
-      _fillTextCluster(clusterText, isLtr);
-    }
+    final List<DomGlyphRun> runs = _blockGlyphRuns(layout, block);
+    _paintContext.fillStyle = block.style.getForegroundColor().toCssString();
+    block.span.fillGlyphRuns(_paintContext, runs, 0, 0);
   }
 
+  // Draws each shadow under the whole block before the next shadow, matching
+  // SkParagraph TextLine::paintShadow order across both shaping APIs.
   static void _fillBlockShadows(TextLayout layout, TextBlock block) {
     if (!block.style.hasElement(StyleElements.shadows) || block.style.shadows == null) {
       return;
     }
 
-    for (final (WebCluster clusterText, bool isLtr) in block.getTextClustersInVisualOrder(layout)) {
-      for (final ui.Shadow shadow in clusterText.style.shadows!) {
-        _fillShadowCluster(clusterText, shadow, isLtr);
-      }
+    final List<DomGlyphRun> runs = _blockGlyphRuns(layout, block);
+    for (final ui.Shadow shadow in block.style.shadows!) {
+      _paintContext.shadowColor = shadow.color.toCssString();
+      _paintContext.shadowBlur = shadow.blurRadius;
+      _paintContext.shadowOffsetX = shadow.offset.dx;
+      _paintContext.shadowOffsetY = shadow.offset.dy;
+      block.span.fillGlyphRuns(_paintContext, runs, 0, 0);
     }
   }
 
-  static void _fillTextCluster(WebCluster webTextCluster, bool isDefaultLtr) {
-    final WebTextStyle style = webTextCluster.style;
-    _paintContext.fillStyle = style.getForegroundColor().toCssString();
-    webTextCluster.addToContext(_paintContext, 0, 0);
-  }
-
-  static void _fillShadowCluster(WebCluster webTextCluster, ui.Shadow shadow, bool isDefaultLtr) {
-    // It's not clear how to draw the shadow directly on ui.Canvas without going through canvas2d.
-    _paintContext.shadowColor = shadow.color.toCssString();
-    _paintContext.shadowBlur = shadow.blurRadius;
-    _paintContext.shadowOffsetX = shadow.offset.dx;
-    _paintContext.shadowOffsetY = shadow.offset.dy;
-
-    webTextCluster.addToContext(_paintContext, 0, 0);
+  static List<DomGlyphRun> _blockGlyphRuns(TextLayout layout, TextBlock block) {
+    final runs = <DomGlyphRun>[];
+    for (final (WebCluster cluster, bool _) in block.getTextClustersInVisualOrder(layout)) {
+      runs.add((cluster as TextCluster).glyphRun);
+    }
+    // Every TextBlock and EllipsisBlock added to visualBlocks has a non-empty clusterRange.
+    assert(runs.isNotEmpty);
+    return runs;
   }
 }
