@@ -260,6 +260,7 @@ static bool IsRendererValid(const FlutterRendererConfig* config) {
   return false;
 }
 
+#ifdef SHELL_ENABLE_GL
 #if FML_OS_LINUX || FML_OS_WIN
 static void* DefaultGLProcResolver(const char* name) {
   static fml::RefPtr<fml::NativeLibrary> proc_library =
@@ -273,7 +274,6 @@ static void* DefaultGLProcResolver(const char* name) {
 }
 #endif  // FML_OS_LINUX || FML_OS_WIN
 
-#ifdef SHELL_ENABLE_GL
 // Auxiliary function used to translate rectangles of type SkIRect to
 // FlutterRect.
 static FlutterRect DlIRectToFlutterRect(const flutter::DlIRect& dl_rect) {
