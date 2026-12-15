@@ -1615,6 +1615,15 @@ _WEB_LONG_RUNNING_NAMES = {
     flutter_tool_test(
         name = name,
         size = "enormous",
+        # A time limit of its own, well under a builder's for the whole
+        # step: the longest part takes three minutes on a bot, and one that
+        # hangs (a browser or a chromedriver that never answers) would
+        # otherwise take its builder's whole step with it and leave no log.
+        # At the limit Bazel prints the part's log and, the part being
+        # marked flaky, runs it again; a part that fails every attempt
+        # fails the build as before, and one that passes on a later attempt
+        # is reported as FLAKY.
+        timeout = "long",
         browser = ":chrome",
         # `flutter drive` connects to the `chromedriver` dev/bots starts by
         # name.
@@ -1643,6 +1652,8 @@ _WEB_LONG_RUNNING_NAMES = {
             "//packages/integration_test/example:project",
             "//packages/integration_test/test:web_extension_test",
         ],
+        # See `timeout` above.
+        flaky = True,
         # The script names every project from the repository's root.
         project = ".",
         pub_cache = ":workspace_pub_cache",
