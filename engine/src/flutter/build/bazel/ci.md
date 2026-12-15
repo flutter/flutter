@@ -645,7 +645,9 @@ tests again under the root `.bazelrc`'s strict action environment, as it is
 and with the package's runtime directory named for the actions, and with
 links for runfiles; one action on the Windows workers of the RBE instance);
 and how far the repository itself gets: its modules, the repositories a
-Windows build reads first, its packages, an analysis, the probe's own unit
+Windows build reads first (the version's once more as a build of CI stamps
+it, from git and the checkout's PowerShell script), its packages, an
+analysis, the probe's own unit
 tests as a Bazel test and the other script tests that build nothing of the
 engine (the unit tests of the launcher that starts them there first,
 `//build_defs/testing:all`), the Windows toolchain's own test,
@@ -653,7 +655,12 @@ built unoptimized and optimized with the checkout's clang-cl against the
 package, and run,
 and the first engine suite with Windows branches in its BUILD files,
 `fml_unittests`, built and run through gtest-parallel as on the other
-hosts. The report is the step's output; the files too
+hosts. Last, tests go the way a step of CI goes -- `bazel_ci.py test`,
+which makes its commands by itself (below): the build's own rules' and
+scripts' (`//build_defs:tests`, a Linux bot's step), then `fml_unittests`
+again -- and the probe holds the `PATH` the first command names for the
+actions against the one it read from a build. The report is
+the step's output; the files too
 large for it go to `FLUTTER_LOGS_DIR`, which the recipe uploads as public
 logs -- so the probe prints the environment's names and a fixed few of its
 values, and of the reclient configuration, a file of an internal package,
@@ -664,8 +671,11 @@ host. The machine's home directory outlives the task, and what a build
 leaves in the checkout the next build has to clear away; so the Bazel
 commands in the repository leave both as they were: they do not rewrite
 `MODULE.bazel.lock`, keep their downloads in the task's temporary directory
-instead of the caches the root `.bazelrc` names, use no disk cache and make
-no convenience links. The build's `download_bazelisk` brings bazelisk, as
+instead of the caches the root `.bazelrc` names, use no disk cache but one
+in that directory and make no convenience links; `bazel_ci.py` is started
+without the variables of the bot's metadata server, with which it would
+write its file for the wrapped GN builds into the home directory. The
+build's `download_bazelisk` brings bazelisk, as
 on the other hosts. The step goes when the first Windows build under Bazel
 takes its place.
 

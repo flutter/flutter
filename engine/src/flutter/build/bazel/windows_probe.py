@@ -27,7 +27,10 @@ the GN build, in the same checkout, and reports
     root .bazelrc's strict action environment and with links for runfiles,
     a remote action on the Windows workers), and how far the repository
     itself gets (its modules, its repositories, its packages, and the
-    Windows toolchain's own test, built and run).
+    Windows toolchain's own test, built and run), with tests at the end as
+    a step of CI would run them -- the build's own rules' and scripts',
+    then the engine's first suite -- through bazel_ci.py, which makes its
+    commands by itself.
 
 Every stage and every command has a time limit, a watchdog ends the script
 when the stages have not, and the exit status is always 0: a probe that
@@ -47,6 +50,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import signal
 import stat
@@ -1496,6 +1500,15 @@ def repository_commands(output_root, action_path=None):
       ('mod_graph', ['mod'] + kept_out + ['graph', '--depth=1'], 300, 40),
       ('query_host_platform', ['query'] + kept_out + ['@host_platform//:all'], 300, 12),
       ('query_engine_version', ['query'] + kept_out + ['@engine_version//:all'], 180, 12),
+      # The same repository as a build of CI has it (the root .bazelrc's
+      # --config=stamp, which --config=ci asks for): its rule then reads git
+      # and runs the checkout's content hash script -- on Windows the
+      # PowerShell one. Its files are the answer: the package has no rule.
+      (
+          'query_engine_version_stamped',
+          ['query'] + kept_out + ['--repo_env=FLUTTER_BAZEL_STAMP=1', '@engine_version//:*'], 300,
+          12
+      ),
       ('query_cpython3', ['query'] + kinds + ['@cpython3//:all'], 300, 12),
       ('query_clang', ['query'] + kinds + ['kind(filegroup, @clang_windows_x64//:all)'], 300, 12),
       ('query_dart_sdk', ['query'] + kinds + ['@dart_sdk_windows_x64//:all'], 300, 20),
@@ -1559,6 +1572,103 @@ def response_files(directory):
   return sorted(found)
 
 
+# The step a Linux bot runs after its build: the tests of the build's own
+# rules and scripts, through bazel_ci.py, the way every Bazel step of CI
+# goes (ci.md).
+CI_TESTS = '//build_defs:tests'
+
+# The directory under bazel_ci.py's home that is its output root.
+CI_OUTPUT_ROOT = 'output'
+
+# The variables of a bot's metadata server. With them bazel_ci.py writes a
+# file into the home directory, for the wrapped GN builds, which no Windows
+# build has: the probe's run of it goes without them.
+METADATA_VARIABLES = ('GCE_METADATA_HOST', 'GCE_METADATA_IP', 'GCE_METADATA_ROOT')
+
+
+def named_action_path(output):
+  """The PATH that a command bazel_ci.py printed names for the actions, or None.
+
+  `output` is the file with what bazel_ci.py said. The option is followed by
+  the one for the tools the build runs; Windows' quotes are around each when
+  the value has a space.
+  """
+  try:
+    with open(output, encoding='utf-8', errors='replace') as stream:
+      match = re.search(r'--action_env=PATH=(.*?)"? "?--host_action_env=PATH=', stream.read())
+  except OSError:
+    return None
+  return match.group(1) if match else None
+
+
+def path_held_against(probe, output, action_path):
+  """Says the PATH a command of bazel_ci.py names for the actions, and whether it is `action_path`.
+
+  `output` is the file with what bazel_ci.py said; `action_path` the PATH
+  read from a build of the scratch workspace, with the runtime before it.
+  """
+  named = named_action_path(output)
+  if named is None:
+    probe.say('bazel_ci.py named no PATH for the actions')
+    return
+  probe.say('the PATH bazel_ci.py named for the actions: %s' % bounded(named, 1200))
+  if not action_path:
+    probe.say('no PATH was read in the scratch workspace to hold it against')
+  elif named == action_path:
+    probe.say('it is the one read in the scratch workspace, with the runtime before it')
+  elif named.lower() == action_path.lower():
+    probe.say('it is the one read in the scratch workspace but for the case of its letters')
+  else:
+    probe.say('it is NOT the one read in the scratch workspace: %s' % bounded(action_path, 1200))
+
+
+def ci_step(probe, home, output_root, action_path):
+  """Tests through bazel_ci.py, as a step of CI runs them: the build's own, then the engine's.
+
+  bazel_ci.py makes its commands by itself -- bazelisk, the directory of the
+  C++ runtime before PATH, the shell, the actions' PATH -- from this
+  process's environment as the task gave it: nothing the stage worked out
+  is handed to it. Its state goes under `home` (BAZEL_CI_HOME: bazelisk's
+  download is the stage's own, the output root and the disk cache are new
+  ones beside the stage's), and the options that leave the checkout and the
+  home directory as they are go before the labels; the repository cache is
+  the stage's, under `output_root`. First the tests of the build's rules and
+  scripts (CI_TESTS), with a word on the PATH the command names for the
+  actions (path_held_against); then the engine's first suite (ENGINE_TEST),
+  built unoptimized as the stage built it.
+  """
+  script = os.path.join(probe.engine_src, 'flutter', 'build', 'bazel', 'bazel_ci.py')
+  if not os.path.isfile(script):
+    probe.say('%s is not there: its step is not tried' % script)
+    return
+  environment = {
+      name: value for name, value in os.environ.items() if name.upper() not in METADATA_VARIABLES
+  }
+  environment['BAZEL_CI_HOME'] = home
+  tests = [
+      sys.executable, script, 'test', '--lockfile_mode=off',
+      '--repository_cache=' + os.path.join(output_root, 'cache', 'repos', 'v1'),
+      '--experimental_convenience_symlinks=ignore'
+  ]
+  _, output = probe.run(
+      'ci_step',
+      tests + ['--keep_going', CI_TESTS],
+      600,
+      cwd=probe.repo_root,
+      env=environment,
+      show=80
+  )
+  path_held_against(probe, output, action_path)
+  probe.run(
+      'ci_step_engine_test',
+      tests + ['-c', 'dbg', ENGINE_TEST],
+      1200,
+      cwd=probe.repo_root,
+      env=environment,
+      show=60
+  )
+
+
 def bazel(probe, home):
   """Bazel's first steps: the release, a scratch workspace, the repository."""
   environment = dict(os.environ)
@@ -1586,6 +1696,7 @@ def bazel(probe, home):
   # commands shown name their response files only.
   if output_path and os.path.isdir(output_path):
     probe.archive('toolchain_params', response_files(output_path)[:400], root=output_path)
+  ci_step(probe, home, output_root, action_path)
 
 
 def is_bazel_server(process_id):
@@ -1645,12 +1756,29 @@ def end_servers(probe, output_root):
 
 
 def writable_then_retry(function, path, _):
-  """shutil.rmtree's handler: Bazel's outputs are read-only, which stops a removal on Windows."""
+  """shutil.rmtree's handler: Bazel's outputs are read-only, which stops a removal on Windows.
+
+  `function` is what failed on `path`. Not every one takes a path alone
+  (os.open): such a one is not tried again here.
+  """
   try:
     os.chmod(path, 0o700)
     function(path)
-  except OSError:
+  except (OSError, TypeError):
     pass
+
+
+def remove_tree(path):
+  """Removes a directory with what Bazel left read-only in it.
+
+  In two passes: Windows removes no read-only file, which the handler makes
+  writable and removes; any other host removes no file of a read-only
+  directory, which the handler leaves writable when the first pass cannot
+  remove it, for the second.
+  """
+  for _ in range(2):
+    if os.path.lexists(path):
+      shutil.rmtree(path, onerror=writable_then_retry)
 
 
 def main(argv):
@@ -1690,8 +1818,11 @@ def main(argv):
       continue
     probe.stage(name, function, *parameters)
   probe.finish()
-  end_servers(probe, os.path.join(home, 'o'))
-  shutil.rmtree(probe.scratch, onerror=writable_then_retry)
+  # The stage's own server, and the one bazel_ci.py started (ci_step), which
+  # nobody has shut down.
+  for output_root in ('o', CI_OUTPUT_ROOT):
+    end_servers(probe, os.path.join(home, output_root))
+  remove_tree(probe.scratch)
   return 0
 
 
