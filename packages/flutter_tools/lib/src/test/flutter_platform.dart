@@ -41,6 +41,29 @@ import 'test_time_recorder.dart';
 import 'test_wrapper.dart';
 import 'watcher.dart';
 
+/// The build subdirectory holding compiled assets for `flutter test`.
+const kUnitTestAssetsDirectory = 'unit_test_assets';
+
+/// Returns the most specific workspace project in [project] (including
+/// [project] itself and nested workspace members) whose directory contains
+/// [testPath], or [project] if no workspace member matches.
+FlutterProject resolveTestProject(FlutterProject project, String testPath) {
+  final FileSystem fs = project.directory.fileSystem;
+  final String target = fs.path.canonicalize(testPath);
+  FlutterProject? best;
+  String? bestDir;
+  for (final FlutterProject member in project.workspaceProjects) {
+    final String dir = fs.path.canonicalize(member.directory.path);
+    // Prefer the deeper nested member when workspace entries overlap
+    // (for example, `child` and `child/example`).
+    if (fs.path.isWithin(dir, target) && (bestDir == null || fs.path.isWithin(bestDir, dir))) {
+      best = member;
+      bestDir = dir;
+    }
+  }
+  return best == null ? project : resolveTestProject(best, testPath);
+}
+
 /// The address at which our WebSocket server resides and at which the sky_shell
 /// processes will host the VmService server.
 final _kHosts = <InternetAddressType, InternetAddress>{
@@ -488,7 +511,7 @@ class FlutterPlatform extends PlatformPlugin {
     throw Exception('Failed to compile $expression');
   }
 
-  TestDevice _createTestDevice(int ourTestCount) {
+  TestDevice _createTestDevice(int ourTestCount, String testPath) {
     if (_isIntegrationTest) {
       return IntegrationTestTestDevice(
         applicationPackageFactory: _applicationPackageFactory!,
@@ -501,6 +524,17 @@ class FlutterPlatform extends PlatformPlugin {
         vmServiceConnector: _vmServiceConnector,
       );
     }
+    // Resolve the test's enclosing workspace member once so each test gets
+    // its own member asset bundle (when assets are enabled) and its own
+    // `APP_NAME` (used by `package:flutter_test` to strip `packages/<name>/`
+    // when a package loads its own assets).
+    final FlutterProject? testProject = flutterProject == null
+        ? null
+        : resolveTestProject(flutterProject!, testPath);
+    final String? resolvedTestAssetDirectory =
+        testAssetDirectory != null && testProject != null && testProject != flutterProject
+        ? testProject.buildDirectory.childDirectory(kUnitTestAssetsDirectory).path
+        : testAssetDirectory;
     return FlutterTesterTestDevice(
       id: ourTestCount,
       toolContext: _toolContext,
@@ -509,12 +543,13 @@ class FlutterPlatform extends PlatformPlugin {
       machine: machine,
       debuggingOptions: debuggingOptions,
       host: host,
-      testAssetDirectory: testAssetDirectory,
+      testAssetDirectory: resolvedTestAssetDirectory,
       flutterProject: flutterProject,
       icudtlPath: icudtlPath,
       compileExpression: _compileExpressionService,
       fontConfigManager: _fontConfigManager,
       nativeAssetsBuilder: nativeAssetsBuilder,
+      appName: testProject?.manifest.appName,
     );
   }
 
@@ -690,7 +725,7 @@ class FlutterPlatform extends PlatformPlugin {
       }
 
       logger.printTrace('test $ourTestCount: starting test device');
-      final TestDevice testDevice = _createTestDevice(ourTestCount);
+      final TestDevice testDevice = _createTestDevice(ourTestCount, testPath);
       final Stopwatch? testTimeRecorderStopwatch = testTimeRecorder?.start(TestTimePhases.Run);
       final remoteChannelCompleter = Completer<StreamChannel<String>>();
       unawaited(

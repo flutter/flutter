@@ -40,6 +40,7 @@ class FlutterTesterTestDevice extends TestDevice {
     required this.compileExpression,
     required this.fontConfigManager,
     required this.nativeAssetsBuilder,
+    this.appName,
   }) : assert(!debuggingOptions.startPaused || enableVmService),
        _gotProcessVmServiceUri = enableVmService
            ? Completer<Uri?>()
@@ -58,6 +59,12 @@ class FlutterTesterTestDevice extends TestDevice {
   final CompileExpression? compileExpression;
   final FontConfigManager fontConfigManager;
   final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
+
+  /// Overrides [flutterProject]'s manifest `appName` when running tests for a
+  /// workspace member from another directory (such as the workspace root), so
+  /// `APP_NAME` matches the member package while [flutterProject] stays the
+  /// workspace root for native assets `PATH` lookup.
+  final String? appName;
 
   late final _ddsLauncher = DartDevelopmentService(logger: toolContext.logger);
   final Completer<Uri?> _gotProcessVmServiceUri;
@@ -136,7 +143,7 @@ class FlutterTesterTestDevice extends TestDevice {
       'FLUTTER_TEST': flutterTest,
       'FONTCONFIG_FILE': fontConfigManager.fontConfigFile.path,
       'SERVER_PORT': _server!.port.toString(),
-      'APP_NAME': flutterProject?.manifest.appName ?? '',
+      'APP_NAME': appName ?? flutterProject?.manifest.appName ?? '',
       if (debuggingOptions.enableImpeller == ImpellerStatus.enabled)
         'FLUTTER_TEST_IMPELLER': 'true',
       'UNIT_TEST_ASSETS': ?testAssetDirectory,
@@ -183,7 +190,7 @@ class FlutterTesterTestDevice extends TestDevice {
             artifacts: artifacts,
             appName:
                 'Kind: Flutter - Device: flutter tester - '
-                'Package: ${flutterProject?.manifest.appName ?? 'unknown'}',
+                'Package: ${appName ?? flutterProject?.manifest.appName ?? 'unknown'}',
             debuggingOptions: debuggingOptions,
           );
           forwardingUri = _ddsLauncher.uri;
