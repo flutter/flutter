@@ -321,6 +321,18 @@ if (enable_unittests) {
         "//flutter/shell/gpu:gpu_surface_gl",
       ]
     }
+
+    if (impeller_enable_vulkan && !is_fuchsia) {
+      sources += [ "impeller_vulkan_without_surface_unittests.cc" ]
+
+      deps += [
+        "//flutter/impeller/entity:entity_shaders",
+        "//flutter/impeller/entity:framebuffer_blend_entity_shaders",
+        "//flutter/impeller/entity:modern_entity_shaders",
+        "//flutter/impeller/renderer:compute_shaders",
+        "//flutter/third_party/swiftshader/src/Vulkan:swiftshader_libvulkan_static",
+      ]
+    }
   }
 
   source_set("display_list_deferred_image_unittests") {
