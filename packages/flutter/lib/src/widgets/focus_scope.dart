@@ -711,11 +711,17 @@ class _FocusState extends State<Focus> {
 
   void _reparent() {
     _focusAttachment!.reparent(parent: widget.parentNode);
+    // Reparenting already depends on the inherited scope for an implicit parent.
+    // An explicit parent can put this node in a different focus subtree.
+    final _FocusInheritedScope? parentScope = context
+        .getInheritedWidgetOfExactType<_FocusInheritedScope>();
+    final bool ancestorsAllowFocus =
+        parentScope != null && identical(parentScope.notifier, focusNode.parent)
+        ? parentScope.descendantsAreFocusable
+        : focusNode.ancestors.every((FocusNode ancestor) => ancestor.descendantsAreFocusable);
+
     // Ancestor changes can affect focusability without notifying this node.
     // Keep changes to the node itself on the usual focus notification path.
-    final bool ancestorsAllowFocus = focusNode.ancestors.every(
-      (FocusNode ancestor) => ancestor.descendantsAreFocusable,
-    );
     if (_ancestorsAllowFocus != ancestorsAllowFocus) {
       _ancestorsAllowFocus = ancestorsAllowFocus;
       _couldRequestFocus = focusNode.canRequestFocus;

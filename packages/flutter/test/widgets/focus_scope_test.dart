@@ -499,6 +499,42 @@ void main() {
       expect(insertedNode.hasFocus, isFalse);
     });
 
+    testWidgets('Focus semantics follow an explicit parent outside the widget ancestry', (
+      WidgetTester tester,
+    ) async {
+      final parent = FocusNode(descendantsAreFocusable: false);
+      final child = FocusNode();
+      addTearDown(parent.dispose);
+      addTearDown(child.dispose);
+
+      Future<SemanticsData> pumpWithParent(FocusNode? parentNode) async {
+        await tester.pumpWidget(
+          FocusScope(
+            child: Column(
+              children: <Widget>[
+                Focus.withExternalFocusNode(focusNode: parent, child: const SizedBox()),
+                Focus.withExternalFocusNode(
+                  focusNode: child,
+                  parentNode: parentNode,
+                  child: const Text('Target', textDirection: TextDirection.ltr),
+                ),
+              ],
+            ),
+          ),
+        );
+        return tester.getSemantics(find.text('Target')).getSemanticsData();
+      }
+
+      expect((await pumpWithParent(null)).hasAction(SemanticsAction.focus), isTrue);
+
+      final SemanticsData excluded = await pumpWithParent(parent);
+      expect(child.canRequestFocus, isFalse);
+      expect(excluded.flagsCollection.isFocused, Tristate.none);
+      expect(excluded.hasAction(SemanticsAction.focus), isFalse);
+
+      expect((await pumpWithParent(null)).hasAction(SemanticsAction.focus), isTrue);
+    });
+
     testWidgets('Setting parentNode determines focus scope tree hierarchy.', (
       WidgetTester tester,
     ) async {
