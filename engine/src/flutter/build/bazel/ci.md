@@ -627,7 +627,9 @@ The port to Windows has no Windows machine but CI's. So `Windows
 windows_unopt` runs one more test step after its GN build,
 `build/bazel/windows_probe.py`, which always passes, and whose report is
 what the port is written from: a toolchain so far, and a test of it
-(`docs/toolchains.md`, "The Windows toolchain"). It reports the machine
+(`docs/toolchains.md`, "The Windows toolchain"). It is the first of the
+builder's tests: a failing host test of the GN build ends the build, and
+one round's report was lost that way. It reports the machine
 (its tools, what a process may do there: symbolic links, long paths), the
 Visual Studio package depot_tools keeps in the checkout
 (`third_party/depot_tools/win_toolchain/vs_files`),
@@ -658,7 +660,10 @@ and the first engine suite with Windows branches in its BUILD files,
 hosts. Last, tests go the way a step of CI goes -- `bazel_ci.py test`,
 which makes its commands by itself (below): the build's own rules' and
 scripts' (`//build_defs:tests`, a Linux bot's step), then `fml_unittests`
-again -- and the probe holds the `PATH` the first command names for the
+again, then what the port has reached since and no Windows machine has
+built -- the font subsetter with its archive and its test, and Impeller's
+shader compiler with Skia, the long build, last -- and the probe holds the
+`PATH` the first command names for the
 actions against the one it read from a build. The report is
 the step's output; the files too
 large for it go to `FLUTTER_LOGS_DIR`, which the recipe uploads as public
@@ -672,9 +677,9 @@ leaves in the checkout the next build has to clear away; so the Bazel
 commands in the repository leave both as they were: they do not rewrite
 `MODULE.bazel.lock`, keep their downloads in the task's temporary directory
 instead of the caches the root `.bazelrc` names, use no disk cache but one
-in that directory and make no convenience links; `bazel_ci.py` is started
-without the variables of the bot's metadata server, with which it would
-write its file for the wrapped GN builds into the home directory. The
+in that directory and make no convenience links (one command only reads
+the lock file, and fails where a step of CI, with Bazel's default, would
+rewrite it). The
 build's `download_bazelisk` brings bazelisk, as
 on the other hosts. The step goes when the first Windows build under Bazel
 takes its place.
