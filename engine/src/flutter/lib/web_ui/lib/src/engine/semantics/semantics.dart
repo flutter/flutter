@@ -2159,7 +2159,9 @@ class SemanticsObject {
     // Trivial case: previous list was empty => just populate the container.
     if (_currentChildrenInRenderOrder == null || _currentChildrenInRenderOrder!.isEmpty) {
       for (final child in childrenInRenderOrder) {
-        element.append(child.element);
+        // The child may already be attached to another parent, e.g. when a new
+        // node is inserted above it. See https://github.com/flutter/flutter/issues/195289.
+        element.insertOrMoveBefore(child.element, null);
         owner._attachObject(parent: this, child: child);
       }
       _currentChildrenInRenderOrder = childrenInRenderOrder;
@@ -2242,11 +2244,7 @@ class SemanticsObject {
     for (int i = childCount - 1; i >= 0; i -= 1) {
       final SemanticsObject child = childrenInRenderOrder[i];
       if (!stationaryIds.contains(child.id)) {
-        if (refNode == null) {
-          element.append(child.element);
-        } else {
-          element.insertBefore(child.element, refNode);
-        }
+        element.insertOrMoveBefore(child.element, refNode);
         owner._attachObject(parent: this, child: child);
       } else {
         assert(child._parent == this);
@@ -2745,6 +2743,12 @@ class SemanticsObject {
 
   /// Recursively visits the tree rooted at `this` node in depth-first fashion
   /// in traversal order but can skip a subtree.
+  ///
+  /// Calls [searchSubtree] for `this` node, then for all of its descendants.
+  /// If [searchSubtree] returns false for a node, that node's descendants are
+  /// skipped, but the traversal continues with the node's siblings. This is
+  /// different from [_visitDepthFirstInTraversalOrder], which stops the entire
+  /// traversal as soon as the callback returns false.
   void _visitDepthFirstInTraversalOrderCanSkipSubtree(
     bool Function(SemanticsObject) searchSubtree,
   ) {
@@ -2770,7 +2774,11 @@ class SemanticsObject {
         'SemanticsNode created at the time this method was called.',
       );
 
-      child!._visitDepthFirstInTraversalOrder(searchSubtree);
+      // Recurse with the subtree-skipping variant. Recursing with
+      // _visitDepthFirstInTraversalOrder would turn a "skip this subtree" into
+      // "stop visiting this node's remaining siblings" for every node that is
+      // two or more levels below `this`.
+      child!._visitDepthFirstInTraversalOrderCanSkipSubtree(searchSubtree);
     }
 
     return;
@@ -2959,7 +2967,7 @@ class EngineSemantics {
         return;
       } else {
         // Running a real app. Auto-enable engine semantics.
-        semanticsHelper.dispose(); // placeholder no longer needed
+        semanticsHelper.retirePlaceholders(); // placeholder no longer needed
         semanticsEnabled = true;
       }
     }

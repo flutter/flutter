@@ -789,6 +789,7 @@ mixin WidgetInspectorService {
   /// normal interactions. Otherwise the previously selected widget is
   /// highlighted but the application can be interacted with normally.
   @visibleForTesting
+  // ignore: avoid_setters_without_getters
   set isSelectMode(bool enabled) {
     _changeWidgetSelectionMode(enabled);
   }
@@ -4429,7 +4430,7 @@ class InspectorSerializationDelegate implements DiagnosticsSerializationDelegate
   /// contain live object ids.
   ///
   /// Object ids returned as part of the json will remain live at least until
-  /// [WidgetInspectorService.disposeGroup()] is called on [groupName].
+  /// [WidgetInspectorService.disposeGroup] is called on [groupName].
   final String? groupName;
 
   /// Whether the tree should only include nodes created by the local project.

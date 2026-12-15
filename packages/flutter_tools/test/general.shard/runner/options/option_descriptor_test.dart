@@ -9,16 +9,16 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 
 import '../../../src/common.dart';
-import '../../../src/context.dart';
+import '../../../src/contexts.dart';
 import '../../../src/test_flutter_command_runner.dart';
 
-class _FakeCommand extends FlutterCommand {
+class _FakeCommand extends FlutterCommand<FlutterCommandContext> {
   _FakeCommand({
     required this.name,
     required this.description,
     super.verboseHelp = false,
     List<OptionBundle> bundles = const <OptionBundle>[],
-  }) {
+  }) : super(context: TestFlutterCommandContext()) {
     registerOptionBundles(bundles);
   }
 
@@ -482,7 +482,7 @@ void main() {
   });
 
   group('OptionBundle and Command Integration', () {
-    testUsingContext('registers options and provides typed values via SafeArgResults', () async {
+    test('registers options and provides typed values via SafeArgResults', () async {
       const flagOpt = FlagOptionDescriptor(name: 'fast', defaultsTo: true, help: 'Fast mode');
       const triFlagOpt = NullableFlagOptionDescriptor(name: 'optimize', help: 'Optimize');
       const stringOpt = StringOptionDescriptor(name: 'name', defaultsTo: 'app', help: 'App name');
@@ -509,7 +509,7 @@ void main() {
       expect(command.wasProvided(stringOpt), isTrue);
     });
 
-    testUsingContext('converts FormatException from IntOptionDescriptor into ToolExit', () async {
+    test('converts FormatException from IntOptionDescriptor into ToolExit', () async {
       const intOpt = IntOptionDescriptor(name: 'port', help: 'Server port');
       const bundle = _SimpleBundle(descriptors: <OptionDescriptor<Object?>>[intOpt]);
       final command = _FakeCommand(
@@ -527,7 +527,7 @@ void main() {
       );
     });
 
-    testUsingContext('renders section separator titles in command usage', () {
+    test('renders section separator titles in command usage', () {
       const bundle = _TitledBundle();
       final command = _FakeCommand(
         name: 'build',
@@ -540,7 +540,7 @@ void main() {
       expect(command.usage, contains('--[no-]titled-flag'));
     });
 
-    testUsingContext('auto-wires verboseHelp to dynamically hide or show verboseOnly options', () {
+    test('auto-wires verboseHelp to dynamically hide or show verboseOnly options', () {
       const verboseFlag = FlagOptionDescriptor(
         name: 'internal-flag',
         verboseOnly: true,
@@ -578,7 +578,7 @@ void main() {
       expect(verboseCommand.usage, contains('public-flag'));
     });
 
-    testUsingContext('AndroidGradleOptionsBundle registers Gradle options with verbose hiding', () {
+    test('AndroidGradleOptionsBundle registers Gradle options with verbose hiding', () {
       final normalCommand = _FakeCommand(
         name: 'apk',
         description: 'Build APK',
@@ -614,7 +614,7 @@ void main() {
       }
     });
 
-    testUsingContext('AndroidBuildOptionsBundle registers Android and Gradle options', () {
+    test('AndroidBuildOptionsBundle registers Android and Gradle options', () {
       final command = _FakeCommand(
         name: 'apk',
         description: 'Build APK',
@@ -650,7 +650,7 @@ void main() {
       }
     });
 
-    testUsingContext('AppleBuildOptionsBundle registers Apple build options', () {
+    test('AppleBuildOptionsBundle registers Apple build options', () {
       final command = _FakeCommand(
         name: 'ios',
         description: 'Build iOS',
@@ -667,6 +667,7 @@ void main() {
         BuildInfoOptions.performanceMeasurementFile,
         BuildInfoOptions.analyzeSize,
         BuildInfoOptions.codeSizeDirectory,
+        BuildInfoOptions.trackWidgetCreation,
       ];
 
       for (final descriptor in allOptions) {
@@ -678,32 +679,29 @@ void main() {
       }
     });
 
-    testUsingContext(
-      'DarwinCodeSignXCFrameworksOptionsBundle registers codesign and codesign-identity',
-      () {
-        final command = _FakeCommand(
-          name: 'ios-framework',
-          description: 'Build iOS Framework',
-          bundles: const <OptionBundle>[DarwinCodeSignXCFrameworksOptionsBundle()],
+    test('DarwinCodeSignXCFrameworksOptionsBundle registers codesign and codesign-identity', () {
+      final command = _FakeCommand(
+        name: 'ios-framework',
+        description: 'Build iOS Framework',
+        bundles: const <OptionBundle>[DarwinCodeSignXCFrameworksOptionsBundle()],
+      );
+      createTestCommandRunner(command);
+
+      const allOptions = <OptionDescriptor<Object?>>[
+        BuildInfoOptions.codesign,
+        BuildInfoOptions.codesignIdentity,
+      ];
+
+      for (final descriptor in allOptions) {
+        expect(
+          command.argParser.options.containsKey(descriptor.name),
+          isTrue,
+          reason: 'Option ${descriptor.name} should be registered',
         );
-        createTestCommandRunner(command);
+      }
+    });
 
-        const allOptions = <OptionDescriptor<Object?>>[
-          BuildInfoOptions.codesign,
-          BuildInfoOptions.codesignIdentity,
-        ];
-
-        for (final descriptor in allOptions) {
-          expect(
-            command.argParser.options.containsKey(descriptor.name),
-            isTrue,
-            reason: 'Option ${descriptor.name} should be registered',
-          );
-        }
-      },
-    );
-
-    testUsingContext(
+    test(
       'DarwinAddToAppOptionsBundle registers shared Darwin Add-to-App options and subBundles',
       () {
         final command = _FakeCommand(
@@ -739,7 +737,7 @@ void main() {
       },
     );
 
-    testUsingContext('BuildModeOptionsBundle configures defaultBuildMode and respects excludeDebug and excludeRelease', () {
+    test('BuildModeOptionsBundle configures defaultBuildMode and respects excludeDebug and excludeRelease', () {
       final debugDefaultCommand = _FakeCommand(
         name: 'run',
         description: 'Run app',
@@ -790,85 +788,86 @@ void main() {
       );
     });
 
-    testUsingContext(
-      'DeviceDiscoveryOptionsBundle, FilesystemOptionsBundle, VmServicePortOptionsBundle, '
-      'DdsAndDevToolsOptionsBundle, ResidentCompilerOptionsBundle, and EngineRenderingFlagsBundle register expected options',
-      () async {
-        final command = _FakeCommand(
-          name: 'run',
-          description: 'Run app',
-          bundles: const <OptionBundle>[
-            DeviceDiscoveryOptionsBundle(includeDeviceUser: true),
-            FilesystemOptionsBundle(),
-            VmServicePortOptionsBundle(),
-            DdsAndDevToolsOptionsBundle(),
-            ResidentCompilerOptionsBundle(
-              includeFrontendServerStarterPath: true,
-              includeExtraDartFlags: true,
-            ),
-            EngineRenderingFlagsBundle(includeTestFlag: true),
-          ],
-        );
-        final CommandRunner<void> runner = createTestCommandRunner(command);
-        await runner.run(<String>[
-          'run',
-          '--device-timeout=15',
-          '--device-connection=attached',
-          '--device-user=10',
-          '--host-vmservice-port=8181',
-          '--device-vmservice-port=8282',
-          '--no-dds',
-          '--ipv6',
-        ]);
+    test('DeviceDiscoveryOptionsBundle, FilesystemOptionsBundle, VmServicePortOptionsBundle, '
+        'DdsAndDevToolsOptionsBundle, ResidentCompilerOptionsBundle, and EngineRenderingFlagsBundle register expected options', () async {
+      final command = _FakeCommand(
+        name: 'run',
+        description: 'Run app',
+        bundles: const <OptionBundle>[
+          DeviceDiscoveryOptionsBundle(includeDeviceUser: true),
+          FilesystemOptionsBundle(),
+          VmServicePortOptionsBundle(),
+          DdsAndDevToolsOptionsBundle(),
+          ResidentCompilerOptionsBundle(
+            includeFrontendServerStarterPath: true,
+            includeExtraDartFlags: true,
+          ),
+          EngineRenderingFlagsBundle(includeTestFlag: true),
+        ],
+      );
+      final CommandRunner<void> runner = createTestCommandRunner(command);
+      await runner.run(<String>[
+        'run',
+        '--device-timeout=15',
+        '--device-connection=attached',
+        '--device-user=10',
+        '--host-vmservice-port=8181',
+        '--device-vmservice-port=8282',
+        '--no-dds',
+        '--ipv6',
+      ]);
 
-        expect(command.deviceDiscoveryTimeout, const Duration(seconds: 15));
-        expect(command.getValue(CommonOptions.deviceUser), '10');
-        expect(command.hostVmservicePort, 8181);
-        expect(command.deviceVmservicePort, 8282);
-        expect(command.ipv6, isTrue);
+      expect(command.deviceDiscoveryTimeout, const Duration(seconds: 15));
+      expect(command.getValue(CommonOptions.deviceUser), '10');
+      expect(command.hostVmservicePort, 8181);
+      expect(command.deviceVmservicePort, 8282);
+      expect(command.ipv6, isTrue);
 
-        const expectedDescriptors = <OptionDescriptor<Object?>>[
-          CommonOptions.deviceTimeout,
-          CommonOptions.deviceConnection,
-          CommonOptions.deviceUser,
-          BuildInfoOptions.outputDill,
-          BuildInfoOptions.fileSystemRoot,
-          BuildInfoOptions.fileSystemScheme,
-          DebuggingOptionDescriptors.vmServicePort,
-          DebuggingOptionDescriptors.deviceVmservicePort,
-          DebuggingOptionDescriptors.hostVmservicePort,
-          DebuggingOptionDescriptors.ipv6,
-          DebuggingOptionDescriptors.ddsPort,
-          DebuggingOptionDescriptors.dds,
-          DebuggingOptionDescriptors.disableDds,
-          DebuggingOptionDescriptors.enableDevTools,
-          DebuggingOptionDescriptors.devToolsServerAddressOption,
-          BuildInfoOptions.initializeFromDill,
-          BuildInfoOptions.assumeInitializeFromDillUpToDate,
-          BuildInfoOptions.nativeAssetsYamlFile,
-          BuildInfoOptions.frontendServerStarterPath,
-          BuildInfoOptions.extraFrontEndOptions,
-          BuildInfoOptions.extraGenSnapshotOptions,
-          DebuggingOptionDescriptors.enableImpeller,
-          DebuggingOptionDescriptors.enableFlutterGpu,
-          DebuggingOptionDescriptors.enableHcpp,
-          DebuggingOptionDescriptors.enableVulkanValidation,
-          DebuggingOptionDescriptors.enableEmbedderApi,
-          DebuggingOptionDescriptors.testFlag,
-        ];
+      const expectedDescriptors = <OptionDescriptor<Object?>>[
+        CommonOptions.deviceTimeout,
+        CommonOptions.deviceConnection,
+        CommonOptions.deviceUser,
+        BuildInfoOptions.outputDill,
+        BuildInfoOptions.fileSystemRoot,
+        BuildInfoOptions.fileSystemScheme,
+        DebuggingOptionDescriptors.vmServicePort,
+        DebuggingOptionDescriptors.deviceVmservicePort,
+        DebuggingOptionDescriptors.hostVmservicePort,
+        DebuggingOptionDescriptors.ipv6,
+        DebuggingOptionDescriptors.ddsPort,
+        DebuggingOptionDescriptors.dds,
+        DebuggingOptionDescriptors.disableDds,
+        DebuggingOptionDescriptors.enableDevTools,
+        DebuggingOptionDescriptors.devToolsServerAddress,
+        BuildInfoOptions.initializeFromDill,
+        BuildInfoOptions.assumeInitializeFromDillUpToDate,
+        BuildInfoOptions.nativeAssetsYamlFile,
+        BuildInfoOptions.frontendServerStarterPath,
+        BuildInfoOptions.extraFrontEndOptions,
+        BuildInfoOptions.extraGenSnapshotOptions,
+        DebuggingOptionDescriptors.enableImpeller,
+        DebuggingOptionDescriptors.enableFlutterGpu,
+        DebuggingOptionDescriptors.enableHcpp,
+        DebuggingOptionDescriptors.enableVulkanValidation,
+        DebuggingOptionDescriptors.enableEmbedderApi,
+        DebuggingOptionDescriptors.testFlag,
+      ];
 
-        expect(
-          command.argParser.options.keys,
-          containsAll(expectedDescriptors.map((OptionDescriptor<Object?> d) => d.name)),
-        );
-      },
-    );
+      expect(
+        command.argParser.options.keys,
+        containsAll(expectedDescriptors.map((OptionDescriptor<Object?> d) => d.name)),
+      );
+    });
 
-    testUsingContext('OptionBundle.register supports verboseHelp and hideOverride overrides for FlutterCommand helpers', () async {
+    test('OptionBundle.register supports verboseHelp and hide overrides', () async {
       final command = _FakeCommand(name: 'helper-test', description: 'Helper delegation test');
-      command.usesFilesystemOptions(hide: false);
-      command.usesPortOptions(verboseHelp: true);
-      command.addBuildModeFlags(verboseHelp: true, defaultToRelease: false, excludeRelease: true);
+      const FilesystemOptionsBundle().register(command, command.argParser, hide: false);
+      const VmServicePortOptionsBundle(includeIpv6: false)
+          .register(command, command.argParser, verboseHelp: true);
+      const BuildModeOptionsBundle(
+        defaultToRelease: false,
+        excludeRelease: true,
+      ).register(command, command.argParser, verboseHelp: true);
 
       expect(command.argParser.options['output-dill']!.hide, isFalse);
       expect(command.argParser.options['vm-service-port']!.hide, isFalse);
@@ -882,10 +881,69 @@ void main() {
         hiddenCommand,
         hiddenCommand.argParser,
         verboseHelp: true,
-        hideOverride: true,
+        hide: true,
       );
       expect(hiddenCommand.argParser.options['output-dill']!.hide, isTrue);
     });
+
+    test('SafeArgResults.hasOption checks descriptor identity on argParser', () async {
+      final commandWithCustomFatalWarnings = _FakeCommand(
+        name: 'custom-fatal-warnings',
+        description: 'Registers a custom --fatal-warnings flag',
+      );
+      commandWithCustomFatalWarnings.argParser.addFlag(
+        'fatal-warnings',
+        defaultsTo: true,
+        help: 'Treat warning level issues as fatal.',
+      );
+      expect(commandWithCustomFatalWarnings.hasOption(CommonOptions.fatalWarnings), isFalse);
+
+      final commandWithCommonFatalWarnings = _FakeCommand(
+        name: 'common-fatal-warnings',
+        description: 'Registers CommonOptions.fatalWarnings',
+      );
+      CommonOptions.fatalWarnings.addTo(commandWithCommonFatalWarnings.argParser);
+      expect(commandWithCommonFatalWarnings.hasOption(CommonOptions.fatalWarnings), isTrue);
+    });
+
+    test(
+      'addTo and addDescriptor help overrides customize usage while preserving descriptor identity',
+      () async {
+        const descriptor = StringOptionDescriptor(
+          name: 'custom-help-opt',
+          help: 'Default help text.',
+        );
+        final parser = ArgParser();
+        parser.addDescriptor(descriptor, help: 'Command-specific help text.');
+
+        expect(parser.options['custom-help-opt']!.help, 'Command-specific help text.');
+        expect(descriptor.isRegisteredOnParser(parser), isTrue);
+
+        expect(
+          const DdsAndDevToolsOptionsBundle().descriptors,
+          contains(DebuggingOptionDescriptors.devToolsServerAddress),
+        );
+        expect(
+          const DdsAndDevToolsOptionsBundle(includeDevTools: false).descriptors,
+          isNot(contains(DebuggingOptionDescriptors.devToolsServerAddress)),
+        );
+
+        final command = _FakeCommand(
+          name: 'dds-only',
+          description: 'Registers addDdsOptions without --devtools',
+          verboseHelp: true,
+        )..addDdsOptions(verboseHelp: true);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
+        await runner.run(<String>['dds-only', '--devtools-server-address=http://127.0.0.1:9100']);
+
+        expect(
+          command.argParser.options[FlutterCommand.kDevToolsServerAddress]!.help,
+          DebuggingOptionDescriptors.devToolsServerAddressBaseHelp,
+        );
+        expect(command.hasOption(DebuggingOptionDescriptors.devToolsServerAddress), isTrue);
+        expect(command.devToolsServerAddress, Uri.parse('http://127.0.0.1:9100'));
+      },
+    );
   });
 }
 

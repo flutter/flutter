@@ -8,9 +8,10 @@ import 'package:meta/meta.dart';
 import 'package:package_config/package_config_types.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
+import '../android/gradle_utils.dart';
 import '../application_package.dart';
 import '../base/common.dart';
-import '../base/context.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart' as io;
 import '../base/io.dart';
@@ -18,6 +19,7 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/signals.dart';
+import '../base/template.dart';
 import '../base/terminal.dart';
 import '../base/time.dart';
 import '../base/user_messages.dart';
@@ -30,18 +32,22 @@ import '../convert.dart';
 import '../dart/package_map.dart';
 import '../dart/pub.dart';
 import '../device.dart';
+import '../doctor.dart';
 import '../features.dart';
-import '../globals.dart' as globals;
-import '../persistent_tool_state.dart';
+import '../flutter_plugins.dart';
+import '../ios/plist_parser.dart';
+import '../macos/cocoapods.dart';
+import '../package_graph.dart';
 import '../pre_run_validator.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import '../reporting/unified_analytics.dart';
+import '../template.dart';
 import '../version.dart';
 import '../web/web_options.dart';
 import 'flutter_command_runner.dart';
 import 'options/common_options.dart';
 import 'options/option_bundle.dart';
-import 'options/option_descriptor.dart';
 import 'options/safe_arg_results.dart';
 import 'target_devices.dart';
 
@@ -179,41 +185,79 @@ abstract final class FlutterCommandCategory {
   static const tools = 'Tools & Devices';
 }
 
-abstract class FlutterCommand extends Command<void> {
-  FlutterCommand({this.verboseHelp = false, ToolContext? toolContext, this._outputPreferences})
-    : _explicitToolContext = toolContext;
+/// The base set of services required by every [FlutterCommand].
+abstract interface class FlutterCommandContext
+    implements
+        AnalyticsProvider,
+        CacheProvider,
+        ConfigProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        FlutterProjectFactoryProvider,
+        FlutterVersionProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        OutputPreferencesProvider,
+        PlatformProvider,
+        PreRunValidatorProvider,
+        ProcessInfoProvider,
+        SignalsProvider,
+        StdioProvider,
+        SystemClockProvider,
+        ToolContextProvider,
+        UserMessagesProvider {}
+
+/// Services required by commands using [PubAndToolingCommandMixin].
+abstract interface class PubAndToolingCommandContext
+    implements
+        CocoaPodsProvider,
+        FlutterCommandContext,
+        GradleUtilsProvider,
+        PlistParserProvider,
+        PubProvider,
+        TemplateLocatorProvider,
+        TemplateRendererProvider {}
+
+/// Services required by commands using [DeviceBasedDevelopmentArtifacts].
+abstract interface class DeviceBasedDevelopmentArtifactsContext
+    implements DeviceManagerProvider, FlutterCommandContext {}
+
+/// Services required by commands using [TargetDevicesCommandMixin].
+abstract interface class TargetDevicesCommandContext
+    implements DeviceBasedDevelopmentArtifactsContext, DoctorProvider {}
+
+abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<void> {
+  FlutterCommand({
+    required this.context,
+    this._applicationPackages,
+    this.verboseHelp = false,
+    this._outputPreferences,
+  });
 
   /// Whether this command was invoked with verbose help enabled.
   final bool verboseHelp;
 
-  final ToolContext? _explicitToolContext;
+  /// The typed context providing explicit dependency injection for this command.
+  @protected
+  @visibleForTesting
+  final C context;
+
   final OutputPreferences? _outputPreferences;
 
-  /// The [ToolContext] providing explicit dependency injection for this command.
-  ToolContext? get toolContext => _explicitToolContext ?? runner?.toolContext;
-
-  SystemClock get _clock => toolContext?.systemClock ?? globals.systemClock;
-  Logger get _logger => toolContext?.logger ?? globals.logger;
-  Signals get _signals => toolContext?.signals ?? globals.signals;
-  UserMessages get _userMessages => toolContext?.userMessages ?? globals.userMessages;
-  PreRunValidator get _preRunValidator => toolContext?.preRunValidator ?? globals.preRunValidator;
-  OperatingSystemUtils get _os => toolContext?.os ?? globals.os;
-  PersistentToolState? get _persistentToolState =>
-      toolContext?.persistentToolState ?? globals.persistentToolState;
-  Platform get _platform => toolContext?.platform ?? globals.platform;
-  FileSystem get _fs => toolContext?.fs ?? globals.fs;
-  FlutterProjectFactory get _projectFactory =>
-      toolContext?.projectFactory ?? globals.projectFactory;
-  Analytics get _analytics => runner?.analytics ?? globals.analytics;
-  Cache get _cache => toolContext?.cache ?? globals.cache;
-  FlutterVersion get _flutterVersion => toolContext?.flutterVersion ?? globals.flutterVersion;
-  FileSystemUtils get _fsUtils => toolContext?.fileSystemUtils ?? globals.fsUtils;
-
-  /// The currently executing command (or sub-command).
-
-  ///
-  /// Will be `null` until the top-most command has begun execution.
-  static FlutterCommand? get current => context.get<FlutterCommand>();
+  SystemClock get _clock => context.systemClock;
+  Logger get _logger => context.logger;
+  Signals get _signals => context.signals;
+  UserMessages get _userMessages => context.userMessages;
+  PreRunValidator get _preRunValidator => context.preRunValidator;
+  OperatingSystemUtils get _os => context.os;
+  Platform get _platform => context.platform;
+  FileSystem get _fs => context.fs;
+  FlutterProjectFactory get _projectFactory => context.projectFactory;
+  Analytics get _analytics => context.analytics;
+  Cache get _cache => context.cache;
+  FlutterVersion get _flutterVersion => context.flutterVersion;
+  FileSystemUtils get _fsUtils => context.fileSystemUtils;
 
   /// The option name for a custom VM Service port.
   static const vmServicePortOption = 'vm-service-port';
@@ -266,12 +310,14 @@ abstract class FlutterCommand extends Command<void> {
   ArgParser get argParser => _argParser ??= ArgParser(usageLineLength: _usageLineLength);
   ArgParser? _argParser;
 
+  /// The base [ArgParser] created by [FlutterCommand], before any subclass
+  /// overrides [argParser] (for example, to copy and hide options).
+  @internal
+  ArgParser? get baseArgParser => _argParser;
+
   int? get _usageLineLength {
-    final OutputPreferences? prefs = _outputPreferences ?? toolContext?.outputPreferences;
-    if (prefs != null) {
-      return prefs.wrapText ? prefs.wrapColumn : null;
-    }
-    return null;
+    final OutputPreferences prefs = _outputPreferences ?? context.outputPreferences;
+    return prefs.wrapText ? prefs.wrapColumn : null;
   }
 
   @override
@@ -279,45 +325,7 @@ abstract class FlutterCommand extends Command<void> {
 
   var _requiresPubspecYaml = false;
 
-  /// Whether this command uses the 'target' option.
-  var _usesTargetOption = false;
-
-  /// Enables the target option flag behavior on this command.
-  void enableUsesTargetOption() {
-    _usesTargetOption = true;
-  }
-
-  var _usesPubOption = false;
-
-  /// Enables the pub option flag behavior on this command.
-  void enableUsesPubOption() {
-    _usesPubOption = true;
-  }
-
-  var _usesPortOption = false;
-
-  /// Enables the VM service port option behavior on this command.
-  void enableUsesPortOption() {
-    _usesPortOption = true;
-  }
-
-  var _usesIpv6Flag = false;
-
-  /// Enables the IPv6 flag behavior on this command.
-  void enableUsesIpv6Flag() {
-    _usesIpv6Flag = true;
-  }
-
-  var _usesFatalWarnings = false;
-
-  /// Enables the fatal warnings flag behavior on this command.
-  void enableUsesFatalWarnings() {
-    _usesFatalWarnings = true;
-  }
-
   DeprecationBehavior get deprecationBehavior => DeprecationBehavior.none;
-
-  bool get shouldRunPub => _usesPubOption && getValue(CommonOptions.pub);
 
   bool get outputMachineFormat => getValue(CommonOptions.machine);
 
@@ -325,12 +333,7 @@ abstract class FlutterCommand extends Command<void> {
 
   bool get deprecated => false;
 
-  ProcessInfo get processInfo => toolContext?.processInfo ?? globals.processInfo;
-
-  /// When the command runs and this is true, trigger an async process to
-  /// discover devices from discoverers that support wireless devices for an
-  /// extended amount of time and refresh the device cache with the results.
-  bool get refreshWirelessDevices => false;
+  ProcessInfo get processInfo => context.processInfo;
 
   @override
   bool get hidden => deprecated;
@@ -356,49 +359,24 @@ abstract class FlutterCommand extends Command<void> {
   /// Registers multiple [OptionBundle] instances with this command.
   void registerOptionBundles(List<OptionBundle> bundles) => bundles.forEach(registerOptionBundle);
 
+  // TODO(kevmoo): Remove after migrating Google3 G3DebugAdapterCommand.
+  void usesIpv6Flag({required bool verboseHelp}) {
+    DebuggingOptionDescriptors.ipv6.addTo(argParser, verboseHelp: verboseHelp);
+  }
+
+  // TODO(kevmoo): Remove after migrating Google3 G3DebugAdapterCommand.
+  void addDdsOptions({required bool verboseHelp}) {
+    DebuggingOptionDescriptors.dds.addTo(argParser);
+    DebuggingOptionDescriptors.ddsPort.addTo(argParser, verboseHelp: verboseHelp);
+    DebuggingOptionDescriptors.devToolsServerAddress.addTo(
+      argParser,
+      verboseHelp: verboseHelp,
+      help: DebuggingOptionDescriptors.devToolsServerAddressBaseHelp,
+    );
+  }
+
   void requiresPubspecYaml() {
     _requiresPubspecYaml = true;
-  }
-
-  void usesWebOptions({required bool verboseHelp}) {
-    argParser.addDescriptors(const <OptionDescriptor<Object?>>[
-      WebOptions.webHeader,
-      WebOptions.webHostname,
-      WebOptions.webPort,
-      WebOptions.webTlsCertPath,
-      WebOptions.webTlsCertKeyPath,
-      WebOptions.webServerDebugProtocol,
-      WebOptions.webServerDebugBackendProtocol,
-      WebOptions.webServerDebugInjectedClientProtocol,
-      WebOptions.webAllowExposeUrl,
-      WebOptions.webRunHeadless,
-      WebOptions.webBrowserDebugPort,
-      WebOptions.webEnableExpressionEvaluation,
-      WebOptions.webLaunchUrl,
-      WebOptions.webBrowserFlags,
-      WebOptions.crossOriginIsolation,
-    ], verboseHelp: verboseHelp);
-    usesBaseHrefOption();
-  }
-
-  void usesBaseHrefOption() {
-    argParser.addDescriptor(WebOptions.baseHref);
-  }
-
-  /// Adds the `--[no-]deprecated-js-interop` flag, which is forwarded to the
-  /// web compilers through [BuildInfo.deprecatedJsInterop].
-  void usesDeprecatedJsInteropFlag({required bool verboseHelp}) {
-    argParser.addDescriptor(WebOptions.deprecatedJsInterop, verboseHelp: verboseHelp);
-  }
-
-  void usesTargetOption() {
-    CommonOptions.target.addTo(argParser);
-    _usesTargetOption = true;
-  }
-
-  void usesFatalWarningsOption({required bool verboseHelp}) {
-    CommonOptions.fatalWarnings.addTo(argParser, verboseHelp: verboseHelp);
-    _usesFatalWarnings = true;
   }
 
   String get targetFile {
@@ -409,11 +387,11 @@ abstract class FlutterCommand extends Command<void> {
     if (rest != null && rest.isNotEmpty) {
       return rest.first;
     }
-    return toolContext?.fs.path.join('lib', 'main.dart') ?? bundle.defaultMainPath;
+    return bundle.defaultMainPath(_fs);
   }
 
   /// Indicates if the current command running has a terminal attached.
-  bool get hasTerminal => toolContext?.stdio.hasTerminal ?? globals.stdio.hasTerminal;
+  bool get hasTerminal => context.stdio.hasTerminal;
 
   /// Path to the Dart's package config file.
   ///
@@ -443,47 +421,6 @@ abstract class FlutterCommand extends Command<void> {
   List<String>? get fileSystemRoots =>
       hasOption(BuildInfoOptions.fileSystemRoot) ? getValue(BuildInfoOptions.fileSystemRoot) : null;
 
-  void usesPubOption({bool hide = false}) {
-    CommonOptions.pub.addTo(argParser, hideOverride: hide);
-    _usesPubOption = true;
-  }
-
-  /// Adds flags for using a specific filesystem root and scheme.
-  ///
-  /// The `hide` argument indicates whether or not to hide these options when
-  /// the user asks for help.
-  void usesFilesystemOptions({required bool hide}) {
-    const FilesystemOptionsBundle().register(this, argParser, hideOverride: hide);
-  }
-
-  /// Adds options for connecting to the Dart VM Service port.
-  void usesPortOptions({required bool verboseHelp}) {
-    const VmServicePortOptionsBundle(includeIpv6: false)
-        .register(this, argParser, verboseHelp: verboseHelp);
-  }
-
-  /// Add option values for output directory of artifacts
-  void usesOutputDir() {
-    CommonOptions.outputDir.addTo(argParser);
-  }
-
-  void addDevToolsOptions({required bool verboseHelp, bool includeEnableDevTools = true}) {
-    if (includeEnableDevTools) {
-      argParser.addDescriptor(DebuggingOptionDescriptors.enableDevTools, verboseHelp: verboseHelp);
-    }
-    argParser.addDescriptor(
-      DebuggingOptionDescriptors.devToolsServerAddress(
-        includeEnableDevTools: includeEnableDevTools,
-      ),
-      verboseHelp: verboseHelp,
-    );
-  }
-
-  void addDdsOptions({required bool verboseHelp}) {
-    const DdsAndDevToolsOptionsBundle(includeDevTools: false)
-        .register(this, argParser, verboseHelp: verboseHelp);
-  }
-
   late final bool enableDds = getValue(DebuggingOptionDescriptors.dds);
 
   bool get _hostVmServicePortProvided =>
@@ -512,10 +449,8 @@ abstract class FlutterCommand extends Command<void> {
   }
 
   Uri? get devToolsServerAddress {
-    if (wasParsed(DebuggingOptionDescriptors.devToolsServerAddressOption)) {
-      final Uri? uri = Uri.tryParse(
-        getValue(DebuggingOptionDescriptors.devToolsServerAddressOption)!,
-      );
+    if (wasParsed(DebuggingOptionDescriptors.devToolsServerAddress)) {
+      final Uri? uri = Uri.tryParse(getValue(DebuggingOptionDescriptors.devToolsServerAddress)!);
       if (uri != null && uri.host.isNotEmpty && uri.port != 0) {
         return uri;
       }
@@ -531,7 +466,7 @@ abstract class FlutterCommand extends Command<void> {
   ///
   /// If no port is set, returns null.
   int? get hostVmservicePort {
-    if (!_usesPortOption || !_hostVmServicePortProvided) {
+    if (!_hostVmServicePortProvided) {
       return null;
     }
     if (wasParsed(DebuggingOptionDescriptors.vmServicePort) &&
@@ -554,8 +489,11 @@ abstract class FlutterCommand extends Command<void> {
   ///
   /// If no port is set, returns null.
   int? get deviceVmservicePort {
+    if (!hasOption(DebuggingOptionDescriptors.deviceVmservicePort)) {
+      return null;
+    }
     final String? devicePort = getValue(DebuggingOptionDescriptors.deviceVmservicePort);
-    if (!_usesPortOption || devicePort == null) {
+    if (devicePort == null) {
       return null;
     }
     try {
@@ -565,70 +503,11 @@ abstract class FlutterCommand extends Command<void> {
     }
   }
 
-  void addPublishPort({bool enabledByDefault = true, bool verboseHelp = false}) {
-    argParser.addDescriptor(
-      DebuggingOptionDescriptors.publishPortOption(enabledByDefault: enabledByDefault),
-      verboseHelp: verboseHelp,
-    );
-  }
-
   Future<bool> get disablePortPublication async =>
       !getValue(DebuggingOptionDescriptors.publishPort);
 
-  void usesIpv6Flag({required bool verboseHelp}) {
-    argParser.addDescriptor(DebuggingOptionDescriptors.ipv6, verboseHelp: verboseHelp);
-    _usesIpv6Flag = true;
-  }
-
-  bool? get ipv6 => _usesIpv6Flag ? getValue(DebuggingOptionDescriptors.ipv6) : null;
-
-  void usesBuildNumberOption() {
-    CommonOptions.buildNumber.addTo(argParser);
-  }
-
-  void usesBuildNameOption() {
-    CommonOptions.buildName.addTo(argParser);
-  }
-
-  void usesDartDefineOption() {
-    CommonOptions.dartDefines.addTo(argParser);
-    _usesDartDefineFromFileOption();
-  }
-
-  void usesWebDefineOption() {
-    WebOptions.webDefines.addTo(argParser);
-  }
-
-  void _usesDartDefineFromFileOption() {
-    CommonOptions.dartDefineFromFile.addTo(argParser);
-  }
-
-  void usesWebResourcesCdnFlag() {
-    WebOptions.webResourcesCdn.addTo(argParser);
-  }
-
-  void usesDeviceUserOption() {
-    CommonOptions.deviceUser.addTo(argParser);
-  }
-
-  void usesDeviceTimeoutOption() {
-    CommonOptions.deviceTimeout.addTo(argParser);
-  }
-
-  void usesDeviceConnectionOption() {
-    CommonOptions.deviceConnection.addTo(argParser);
-  }
-
-  void usesAdbLogFilteringOption({required bool hide}) {
-    argParser.addDescriptor(DebuggingOptionDescriptors.adbLogFiltering, hideOverride: hide);
-  }
-
-  void usesApplicationBinaryOption() {
-    CommonOptions.useApplicationBinary.addTo(argParser);
-  }
-
-  /// Whether it is safe for this command to use a cached pub invocation.
-  bool get cachePubGet => true;
+  bool? get ipv6 =>
+      hasOption(DebuggingOptionDescriptors.ipv6) ? getValue(DebuggingOptionDescriptors.ipv6) : null;
 
   late final Duration? deviceDiscoveryTimeout = () {
     if (wasParsed(CommonOptions.deviceTimeout)) {
@@ -654,13 +533,6 @@ abstract class FlutterCommand extends Command<void> {
     return null;
   }
 
-  late final _targetDevices = TargetDevices(
-    deviceManager: globals.deviceManager!,
-    doctor: globals.doctor!,
-    toolContext: toolContext!,
-    deviceConnectionInterface: deviceConnectionInterface,
-  );
-
   /// Configures the default build mode and excluded build modes for this command.
   void configureBuildModes({
     bool defaultToRelease = true,
@@ -673,78 +545,6 @@ abstract class FlutterCommand extends Command<void> {
     _excludeDebug = excludeDebug;
     _excludeRelease = excludeRelease;
     defaultBuildMode = defaultToRelease ? BuildMode.release : BuildMode.debug;
-  }
-
-  void addBuildModeFlags({
-    required bool verboseHelp,
-    bool defaultToRelease = true,
-    bool excludeDebug = false,
-    bool excludeRelease = false,
-  }) {
-    BuildModeOptionsBundle(
-      defaultToRelease: defaultToRelease,
-      excludeDebug: excludeDebug,
-      excludeRelease: excludeRelease,
-    ).register(this, argParser, verboseHelp: verboseHelp);
-  }
-
-  void addSplitDebugInfoOption() {
-    BuildInfoOptions.splitDebugInfo.addTo(argParser);
-  }
-
-  void addDartObfuscationOption() {
-    BuildInfoOptions.obfuscate.addTo(argParser);
-  }
-
-  void addTreeShakeIconsFlag({bool? enabledByDefault}) {
-    CommonOptions.treeShakeIcons.addTo(argParser, hideOverride: enabledByDefault == false);
-  }
-
-  void usesFrontendServerStarterPathOption({required bool verboseHelp}) {
-    BuildInfoOptions.frontendServerStarterPath.addTo(argParser, verboseHelp: verboseHelp);
-  }
-
-  /// Enables support for the hidden options --extra-front-end-options and
-  /// --extra-gen-snapshot-options.
-  void usesExtraDartFlagOptions({required bool verboseHelp}) {
-    BuildInfoOptions.extraFrontEndOptions.addTo(argParser, verboseHelp: verboseHelp);
-    BuildInfoOptions.extraGenSnapshotOptions.addTo(argParser, verboseHelp: verboseHelp);
-  }
-
-  void usesFuchsiaOptions({bool hide = false}) {
-    argParser.addDescriptors(const <OptionDescriptor<Object?>>[
-      DebuggingOptionDescriptors.fuchsiaTargetModel,
-      DebuggingOptionDescriptors.fuchsiaModule,
-    ], hideOverride: hide);
-  }
-
-  void addEnableExperimentation({required bool hide}) {
-    CommonOptions.enableExperiment.addTo(argParser, hideOverride: hide);
-  }
-
-  void addBuildPerformanceFile({bool hide = false}) {
-    BuildInfoOptions.performanceMeasurementFile.addTo(argParser, hideOverride: hide);
-  }
-
-  void addAndroidSpecificBuildOptions({bool hide = false}) {
-    const AndroidGradleOptionsBundle().register(this, argParser, hideOverride: hide);
-  }
-
-  void addNativeNullAssertions({bool hide = false}) {
-    CommonOptions.nativeNullAssertions.addTo(argParser, hideOverride: hide);
-  }
-
-  void usesInitializeFromDillOption({required bool hide}) {
-    BuildInfoOptions.initializeFromDill.addTo(argParser, hideOverride: hide);
-    BuildInfoOptions.assumeInitializeFromDillUpToDate.addTo(argParser, hideOverride: hide);
-  }
-
-  void usesNativeAssetsOption({required bool hide}) {
-    BuildInfoOptions.nativeAssetsYamlFile.addTo(argParser, hideOverride: hide);
-  }
-
-  void addIgnoreDeprecationOption({bool hide = false}) {
-    BuildInfoOptions.ignoreDeprecation.addTo(argParser, hideOverride: hide);
   }
 
   /// The build mode that this command will use if no build mode is
@@ -783,50 +583,6 @@ abstract class FlutterCommand extends Command<void> {
     return defaultBuildMode;
   }
 
-  void usesFlavorOption() {
-    BuildInfoOptions.flavor.addTo(argParser);
-  }
-
-  void usesTrackWidgetCreation({bool hasEffect = true, required bool verboseHelp}) {
-    BuildInfoOptions.trackWidgetCreation.addTo(
-      argParser,
-      verboseHelp: verboseHelp,
-      hideOverride: !hasEffect && !verboseHelp,
-    );
-  }
-
-  void usesAnalyzeSizeFlag() {
-    BuildInfoOptions.analyzeSize.addTo(argParser);
-    BuildInfoOptions.codeSizeDirectory.addTo(argParser);
-  }
-
-  void addEnableImpellerFlag({required bool verboseHelp}) {
-    argParser.addDescriptor(DebuggingOptionDescriptors.enableImpeller, verboseHelp: verboseHelp);
-  }
-
-  void addEnableFlutterGpuFlag({required bool verboseHelp}) {
-    argParser.addDescriptor(DebuggingOptionDescriptors.enableFlutterGpu, verboseHelp: verboseHelp);
-  }
-
-  void addEnableVulkanValidationFlag({required bool verboseHelp}) {
-    argParser.addDescriptor(
-      DebuggingOptionDescriptors.enableVulkanValidation,
-      verboseHelp: verboseHelp,
-    );
-  }
-
-  void addEnableEmbedderApiFlag({required bool verboseHelp}) {
-    argParser.addDescriptor(DebuggingOptionDescriptors.enableEmbedderApi, verboseHelp: verboseHelp);
-  }
-
-  void addMachineOutputFlag({required bool verboseHelp}) {
-    CommonOptions.machine.addTo(argParser, verboseHelp: verboseHelp);
-  }
-
-  void addEnableHcppFlag({required bool verboseHelp}) {
-    argParser.addDescriptor(DebuggingOptionDescriptors.enableHcpp, verboseHelp: verboseHelp);
-  }
-
   /// The explicit `--[no-]enable-hcpp` value, or null when the flag was not
   /// passed (or the command does not define it).
   ///
@@ -849,10 +605,44 @@ abstract class FlutterCommand extends Command<void> {
   /// This is only a default. Gradle injects it when the merged manifest does
   /// not set `io.flutter.embedding.android.EnableHcpp` at all, so an entry in
   /// the manifest wins over it. [explicitEnableHcpp] in turn wins over both.
-  bool get enableHcpp => explicitEnableHcpp ?? runner?.featureFlags?.isHcppEnabled ?? false;
+  bool get enableHcpp => explicitEnableHcpp ?? context.featureFlags.isHcppEnabled;
 
-  void addTestFlag({required bool verboseHelp}) {
-    argParser.addDescriptor(DebuggingOptionDescriptors.testFlag, verboseHelp: verboseHelp);
+  /// Returns an [Event.flutterBuildInfo] event capturing the winning explicit
+  /// HCPP intent in precedence order (`--[no-]enable-hcpp` >
+  /// `AndroidManifest.xml` > `enable-hcpp` feature config), or `hcpp-default`
+  /// when none was explicitly set.
+  @protected
+  Event hcppIntentBuildInfoEvent(AndroidProject androidProject) {
+    if (explicitEnableHcpp case final bool value?) {
+      return Event.flutterBuildInfo(
+        label: value ? 'hcpp-enabled' : 'hcpp-disabled',
+        buildType: 'android',
+        command: name,
+        settings: 'flag',
+      );
+    }
+    if (androidProject.computeManifestHcppSetting() case final ManifestBoolSetting setting?) {
+      final String label = switch (setting) {
+        ManifestBoolSetting.enabled => 'hcpp-enabled',
+        ManifestBoolSetting.disabled => 'hcpp-disabled',
+        ManifestBoolSetting.unknown => 'hcpp-unknown',
+      };
+      return Event.flutterBuildInfo(
+        label: label,
+        buildType: 'android',
+        command: name,
+        settings: 'manifest',
+      );
+    }
+    if (context.featureFlags.explicitSetting(hcpp) case final bool value?) {
+      return Event.flutterBuildInfo(
+        label: value ? 'hcpp-enabled' : 'hcpp-disabled',
+        buildType: 'android',
+        command: name,
+        settings: 'config',
+      );
+    }
+    return Event.flutterBuildInfo(label: 'hcpp-default', buildType: 'android', command: name);
   }
 
   /// Returns a [FlutterProject] view of the current directory or a ToolExit error,
@@ -917,7 +707,10 @@ abstract class FlutterCommand extends Command<void> {
       final String? customDir = getValue(BuildInfoOptions.codeSizeDirectory);
       final Directory directory = (customDir != null)
           ? _fs.directory(customDir)
-          : _fsUtils.getUniqueDirectory(_fs.directory(getBuildDirectory()), 'flutter_size');
+          : _fsUtils.getUniqueDirectory(
+              _fs.directory(getBuildDirectory(context.config, _fs)),
+              'flutter_size',
+            );
       directory.createSync(recursive: true);
       codeSizeDirectory = directory.path;
     }
@@ -1073,10 +866,7 @@ abstract class FlutterCommand extends Command<void> {
       );
     }
 
-    final FeatureFlags? flags = runner?.featureFlags;
-    if (flags == null) {
-      return;
-    }
+    final FeatureFlags flags = context.featureFlags;
 
     final String enabledFeatureFlags = flags.allFeatures
         .where((Feature feature) => flags.isEnabled(feature))
@@ -1117,41 +907,35 @@ abstract class FlutterCommand extends Command<void> {
   /// and [runCommand] to execute the command
   /// so that this method can record and report the overall time to analytics.
   @override
-  Future<void> run() {
+  Future<void> run() async {
     final DateTime startTime = _clock.now();
 
-    return context.run<void>(
-      name: 'command',
-      overrides: <Type, Generator>{FlutterCommand: () => this},
-      body: () async {
-        if (_usesFatalWarnings) {
-          _logger.fatalWarnings = getValue(CommonOptions.fatalWarnings);
-        }
-        _printDeprecationWarning();
-        final String? commandPath = await usagePath;
-        if (commandPath != null) {
-          _registerSignalHandlers(commandPath, startTime);
-        }
-        var commandResult = FlutterCommandResult.fail();
-        try {
-          commandResult = await verifyThenRunCommand(commandPath);
-        } finally {
-          final DateTime endTime = _clock.now();
-          _logger.printTrace(
-            _userMessages.flutterElapsedTime(
-              name,
-              getElapsedAsMilliseconds(endTime.difference(startTime)),
-            ),
-          );
-          if (commandPath != null) {
-            _sendPostUsage(commandPath, commandResult, startTime, endTime);
-          }
-          if (_usesFatalWarnings) {
-            _logger.checkForFatalLogs();
-          }
-        }
-      },
-    );
+    if (hasOption(CommonOptions.fatalWarnings)) {
+      _logger.fatalWarnings = getValue(CommonOptions.fatalWarnings);
+    }
+    _printDeprecationWarning();
+    final String? commandPath = await usagePath;
+    if (commandPath != null) {
+      _registerSignalHandlers(commandPath, startTime);
+    }
+    var commandResult = FlutterCommandResult.fail();
+    try {
+      commandResult = await verifyThenRunCommand(commandPath);
+    } finally {
+      final DateTime endTime = _clock.now();
+      _logger.printTrace(
+        _userMessages.flutterElapsedTime(
+          name,
+          getElapsedAsMilliseconds(endTime.difference(startTime)),
+        ),
+      );
+      if (commandPath != null) {
+        _sendPostUsage(commandPath, commandResult, startTime, endTime);
+      }
+      if (hasOption(CommonOptions.fatalWarnings)) {
+        _logger.checkForFatalLogs();
+      }
+    }
   }
 
   @override
@@ -1237,10 +1021,7 @@ abstract class FlutterCommand extends Command<void> {
       }
 
       try {
-        // Fix json convert Object value :type '_InternalLinkedHashMap<String, dynamic>' is not a subtype of type 'Map<String, Object>' in type cast
-        (json.decode(configJsonRaw) as Map<String, dynamic>).forEach((String key, Object? value) {
-          dartDefineConfigJsonMap[key] = value;
-        });
+        dartDefineConfigJsonMap.addAll(json.decode(configJsonRaw) as Map<String, Object?>);
       } on FormatException catch (err) {
         throwToolExit(
           'Unable to parse the file at path "$path" due to a formatting error. '
@@ -1443,35 +1224,27 @@ abstract class FlutterCommand extends Command<void> {
       }
     }
 
-    final PersistentToolState? persistentToolState = _persistentToolState;
-    if (_os.hostPlatform == HostPlatform.darwin_x64 &&
-        (persistentToolState?.shouldShowIntelMacWarning ?? true)) {
+    if (_os.hostPlatform == .darwin_x64) {
+      // This is about the host machine rather than the project, so it should
+      // not fail commands that treat warnings as fatal.
       _logger.printWarning(
         'Flutter is deprecating support for Intel-based Macs. '
         'A future version of Flutter will require an Apple Silicon Mac to build applications.',
+        fatal: false,
       );
-      persistentToolState?.shouldShowIntelMacWarning = false;
     }
 
-    if (refreshWirelessDevices) {
-      _targetDevices.startExtendedWirelessDeviceDiscovery(
-        deviceDiscoveryTimeout: deviceDiscoveryTimeout,
-      );
-    }
+    beforeVerify();
 
     final FlutterProject project;
     try {
-      project = await _updateCacheAndRunPubGet();
+      project = await _updateCacheAndValidate();
+      await afterCacheUpdateInsideLock(project);
     } finally {
       _cache.releaseLock();
     }
 
-    if (regeneratePlatformSpecificToolingDuringVerify) {
-      await regeneratePlatformSpecificToolingIfApplicable(
-        project,
-        releaseMode: getBuildMode().isRelease,
-      );
-    }
+    await afterCacheLockReleased(project);
 
     if (commandPath != null) {
       _analytics.send(await unifiedAnalyticsUsageValues(commandPath));
@@ -1480,8 +1253,28 @@ abstract class FlutterCommand extends Command<void> {
     return runCommand();
   }
 
-  Future<FlutterProject> _updateCacheAndRunPubGet() async {
-    // Populate the cache. We call this before pub get below so that the
+  /// Synchronous hook called during [verifyThenRunCommand] after pre-run
+  /// validation and initial warnings, before updating the cache and running
+  /// [validateCommand].
+  @protected
+  @mustCallSuper
+  void beforeVerify() {}
+
+  /// Hook called after the cache is updated and [validateCommand] succeeds,
+  /// while the cache lock is still held.
+  @protected
+  @mustCallSuper
+  Future<void> afterCacheUpdateInsideLock(FlutterProject project) async {}
+
+  /// Hook called after the cache lock has been released, before analytics are
+  /// sent and [runCommand] executes.
+  @protected
+  @mustCallSuper
+  Future<void> afterCacheLockReleased(FlutterProject project) async {}
+
+  Future<FlutterProject> _updateCacheAndValidate() async {
+    // Populate the cache before pub get runs in
+    // PubAndToolingCommandMixin.afterCacheUpdateInsideLock so that the
     // sky_engine package is available in the flutter cache for pub to find.
     if (shouldUpdateCache) {
       // First always update universal artifacts, as some of these (e.g.
@@ -1497,15 +1290,105 @@ abstract class FlutterCommand extends Command<void> {
     final FlutterProject project = _projectFactory.fromDirectory(_fs.currentDirectory);
     project.checkForDeprecation(deprecationBehavior: deprecationBehavior);
 
-    if (shouldRunPub) {
-      await pub.get(
-        context: PubContext.getVerifyContext(name),
-        project: project,
-        checkUpToDate: cachePubGet,
-      );
-    }
     return project;
   }
+
+  /// The set of development artifacts required for this command.
+  ///
+  /// Defaults to an empty set. Including [DevelopmentArtifact.universal] is
+  /// not required as it is always updated.
+  Future<Set<DevelopmentArtifact>> get requiredArtifacts async => const <DevelopmentArtifact>{};
+
+  /// Subclasses must implement this to execute the command.
+  /// Optionally provide a [FlutterCommandResult] to send more details about the
+  /// execution for analytics.
+  Future<FlutterCommandResult> runCommand();
+
+  @protected
+  @mustCallSuper
+  Future<void> validateCommand() async {
+    if (_requiresPubspecYaml && !wasParsed(CommonOptions.packages)) {
+      // Don't expect a pubspec.yaml file if the user passed in an explicit package_config.json file path.
+
+      // If there is no pubspec in the current directory, look in the parent
+      // until one can be found.
+      final String? path = findProjectRoot(_fs, _fs.currentDirectory.path);
+      if (path == null) {
+        throwToolExit(_userMessages.flutterNoPubspec);
+      }
+      if (path != _fs.currentDirectory.path) {
+        _fs.currentDirectory = path;
+        _logger.printStatus('Changing current working directory to: ${_fs.currentDirectory.path}');
+      }
+    }
+
+    if (hasOption(CommonOptions.target)) {
+      final String targetPath = targetFile;
+      if (!_fs.isFileSync(targetPath)) {
+        throwToolExit(_userMessages.flutterTargetFileMissing(targetPath));
+      }
+    }
+  }
+
+  @override
+  String get usage {
+    final String usageWithoutDescription = super.usage.substring(
+      // The description plus two newlines.
+      description.length + 2,
+    );
+    final String help = <String>[
+      if (deprecated)
+        '${_logger.terminal.warningMark} Deprecated. This command will be removed in a future version of Flutter.',
+      description,
+      '',
+      'Global options:',
+      '${runner?.argParser.usage}',
+      '',
+      usageWithoutDescription,
+    ].join('\n');
+    return help;
+  }
+
+  ApplicationPackageFactory get applicationPackages =>
+      _applicationPackages ?? runner!.applicationPackageFactory;
+  set applicationPackages(ApplicationPackageFactory? value) {
+    _applicationPackages = value;
+  }
+
+  ApplicationPackageFactory? _applicationPackages;
+
+  /// Gets the parsed command-line flag named [name] as a `bool`.
+  ///
+  /// If no flag named [name] was added to the [ArgParser], an [ArgumentError]
+  /// will be thrown.
+  bool boolArg(String name, {bool global = false}) {
+    return (global ? globalResults : argResults)!.flag(name);
+  }
+
+  /// Gets the parsed command-line option named [name] as a `String`.
+  ///
+  /// If no option named [name] was added to the [ArgParser], an [ArgumentError]
+  /// will be thrown.
+  String? stringArg(String name, {bool global = false}) {
+    return (global ? globalResults : argResults)!.option(name);
+  }
+
+  /// Gets the parsed command-line option named [name] as `List<String>`.
+  List<String> stringsArg(String name, {bool global = false}) {
+    return (global ? globalResults : argResults)!.multiOption(name);
+  }
+}
+
+/// A mixin for [FlutterCommand]s that run `pub get` and regenerate
+/// platform-specific project tooling during [verifyThenRunCommand].
+///
+/// Any command registering [CommonOptions.pub] must mix this in; otherwise
+/// `--pub` will be silently ignored.
+mixin PubAndToolingCommandMixin<C extends FlutterCommandContext> on FlutterCommand<C> {
+  bool get shouldRunPub => hasOption(CommonOptions.pub) && getValue(CommonOptions.pub);
+
+  /// Whether it is safe for this command to use a cached pub invocation.
+  bool get cachePubGet => true;
 
   /// Whether to run [FlutterProject.regeneratePlatformSpecificTooling] in [verifyThenRunCommand].
   ///
@@ -1514,6 +1397,33 @@ abstract class FlutterCommand extends Command<void> {
   /// calling [FlutterProject.regeneratePlatformSpecificTooling] manually when applicable.
   @visibleForOverriding
   bool get regeneratePlatformSpecificToolingDuringVerify => true;
+
+  @override
+  Future<void> afterCacheUpdateInsideLock(FlutterProject project) async {
+    await super.afterCacheUpdateInsideLock(project);
+    if (shouldRunPub) {
+      final Pub pub = switch (context) {
+        final PubProvider provider => provider.pub,
+        _ => runner!.pub,
+      };
+      await pub.get(
+        context: PubContext.getVerifyContext(name),
+        project: project,
+        checkUpToDate: cachePubGet,
+      );
+    }
+  }
+
+  @override
+  Future<void> afterCacheLockReleased(FlutterProject project) async {
+    await super.afterCacheLockReleased(project);
+    if (regeneratePlatformSpecificToolingDuringVerify) {
+      await regeneratePlatformSpecificToolingIfApplicable(
+        project,
+        releaseMode: getBuildMode().isRelease,
+      );
+    }
+  }
 
   /// Runs [FlutterProject.regeneratePlatformSpecificTooling] for [project] with appropriate configuration.
   ///
@@ -1536,19 +1446,92 @@ abstract class FlutterCommand extends Command<void> {
     if (!shouldRunPub) {
       return;
     }
-    await project.regeneratePlatformSpecificTooling(releaseMode: releaseMode);
+    await regeneratePlatformSpecificTooling(project, releaseMode: releaseMode);
   }
 
-  /// The set of development artifacts required for this command.
-  ///
-  /// Defaults to an empty set. Including [DevelopmentArtifact.universal] is
-  /// not required as it is always updated.
-  Future<Set<DevelopmentArtifact>> get requiredArtifacts async => const <DevelopmentArtifact>{};
+  /// Runs [FlutterProject.regeneratePlatformSpecificTooling] for [project] using
+  /// this command's dependencies.
+  @protected
+  Future<void> regeneratePlatformSpecificTooling(
+    FlutterProject project, {
+    DeprecationBehavior deprecationBehavior = DeprecationBehavior.none,
+    required bool releaseMode,
+    PubspecCache? pubspecCache,
+    PackageGraph? packageGraph,
+    PackageConfig? packageConfig,
+  }) {
+    final FlutterCommandRunner? commandRunner = runner;
+    final CocoaPods cocoaPods = switch (context) {
+      final CocoaPodsProvider provider => provider.cocoaPods,
+      _ => commandRunner!.cocoaPods,
+    };
+    final GradleUtils gradleUtils = switch (context) {
+      final GradleUtilsProvider provider => provider.gradleUtils,
+      _ => commandRunner!.gradleUtils,
+    };
+    final PlistParser plistParser = switch (context) {
+      final PlistParserProvider provider => provider.plistParser,
+      _ => commandRunner!.plistParser,
+    };
+    final TemplateLocator templateLocator = switch (context) {
+      final TemplateLocatorProvider provider => provider.templateLocator,
+      _ => commandRunner!.templateLocator,
+    };
+    final TemplateRenderer templateRenderer = switch (context) {
+      final TemplateRendererProvider provider => provider.templateRenderer,
+      _ => commandRunner!.templateRenderer,
+    };
+    return project.regeneratePlatformSpecificTooling(
+      toolContext: context.toolContext,
+      analytics: _analytics,
+      cocoaPods: cocoaPods,
+      deprecationBehavior: deprecationBehavior,
+      featureFlags: context.featureFlags,
+      gradleUtils: gradleUtils,
+      plistParser: plistParser,
+      releaseMode: releaseMode,
+      pubspecCache: pubspecCache,
+      packageGraph: packageGraph,
+      packageConfig: packageConfig,
+      templateLocator: templateLocator,
+      templateRenderer: templateRenderer,
+    );
+  }
+}
 
-  /// Subclasses must implement this to execute the command.
-  /// Optionally provide a [FlutterCommandResult] to send more details about the
-  /// execution for analytics.
-  Future<FlutterCommandResult> runCommand();
+/// A mixin for [FlutterCommand]s that discover target [Device]s.
+mixin TargetDevicesCommandMixin<C extends FlutterCommandContext> on FlutterCommand<C> {
+  /// When the command runs and this is true, trigger an async process to
+  /// discover devices from discoverers that support wireless devices for an
+  /// extended amount of time and refresh the device cache with the results.
+  bool get refreshWirelessDevices => false;
+
+  DeviceManager get _deviceManager => switch (context) {
+    final DeviceManagerProvider provider => provider.deviceManager,
+    _ => runner!.deviceManager,
+  };
+
+  Doctor get _doctor => switch (context) {
+    final DoctorProvider provider => provider.doctor,
+    _ => runner!.doctor,
+  };
+
+  late final _targetDevices = TargetDevices(
+    deviceManager: _deviceManager,
+    doctor: _doctor,
+    toolContext: context.toolContext,
+    deviceConnectionInterface: deviceConnectionInterface,
+  );
+
+  @override
+  void beforeVerify() {
+    super.beforeVerify();
+    if (refreshWirelessDevices) {
+      _targetDevices.startExtendedWirelessDeviceDiscovery(
+        deviceDiscoveryTimeout: deviceDiscoveryTimeout,
+      );
+    }
+  }
 
   /// Find and return all target [Device]s based upon currently connected
   /// devices and criteria entered by the user on the command line.
@@ -1586,106 +1569,36 @@ abstract class FlutterCommand extends Command<void> {
     }
     if (deviceList.length > 1) {
       _logger.printStatus(_userMessages.flutterSpecifyDevice);
-      final List<Device> allDevices = await globals.deviceManager!.getAllDevices();
+      final List<Device> allDevices = await _deviceManager.getAllDevices();
       _logger.printStatus('');
       await Device.printDevices(allDevices, _logger);
       return null;
     }
     return deviceList.single;
   }
-
-  @protected
-  @mustCallSuper
-  Future<void> validateCommand() async {
-    if (_requiresPubspecYaml && !wasParsed(CommonOptions.packages)) {
-      // Don't expect a pubspec.yaml file if the user passed in an explicit package_config.json file path.
-
-      // If there is no pubspec in the current directory, look in the parent
-      // until one can be found.
-      final String? path = findProjectRoot(_fs, _fs.currentDirectory.path);
-      if (path == null) {
-        throwToolExit(_userMessages.flutterNoPubspec);
-      }
-      if (path != _fs.currentDirectory.path) {
-        _fs.currentDirectory = path;
-        _logger.printStatus('Changing current working directory to: ${_fs.currentDirectory.path}');
-      }
-    }
-
-    if (_usesTargetOption) {
-      final String targetPath = targetFile;
-      if (!_fs.isFileSync(targetPath)) {
-        throwToolExit(_userMessages.flutterTargetFileMissing(targetPath));
-      }
-    }
-  }
-
-  @override
-  String get usage {
-    final String usageWithoutDescription = super.usage.substring(
-      // The description plus two newlines.
-      description.length + 2,
-    );
-    final String help = <String>[
-      if (deprecated)
-        '${_logger.terminal.warningMark} Deprecated. This command will be removed in a future version of Flutter.',
-      description,
-      '',
-      'Global options:',
-      '${runner?.argParser.usage}',
-      '',
-      usageWithoutDescription,
-    ].join('\n');
-    return help;
-  }
-
-  // TODO(bkonyi): Remove once commands using ApplicationPackageFactory are migrated to explicit dependency injection, https://github.com/flutter/flutter/issues/47161.
-  ApplicationPackageFactory? get applicationPackages =>
-      _applicationPackages ?? ApplicationPackageFactory.instance;
-  set applicationPackages(ApplicationPackageFactory? value) {
-    _applicationPackages = value;
-  }
-
-  ApplicationPackageFactory? _applicationPackages;
-
-  /// Gets the parsed command-line flag named [name] as a `bool`.
-  ///
-  /// If no flag named [name] was added to the [ArgParser], an [ArgumentError]
-  /// will be thrown.
-  bool boolArg(String name, {bool global = false}) {
-    return (global ? globalResults : argResults)!.flag(name);
-  }
-
-  /// Gets the parsed command-line option named [name] as a `String`.
-  ///
-  /// If no option named [name] was added to the [ArgParser], an [ArgumentError]
-  /// will be thrown.
-  String? stringArg(String name, {bool global = false}) {
-    return (global ? globalResults : argResults)!.option(name);
-  }
-
-  /// Gets the parsed command-line option named [name] as `List<String>`.
-  List<String> stringsArg(String name, {bool global = false}) {
-    return (global ? globalResults : argResults)!.multiOption(name);
-  }
 }
 
 /// A mixin which applies an implementation of [requiredArtifacts] that only
 /// downloads artifacts corresponding to potentially connected devices.
-mixin DeviceBasedDevelopmentArtifacts on FlutterCommand {
+mixin DeviceBasedDevelopmentArtifacts<C extends FlutterCommandContext> on FlutterCommand<C> {
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async {
     // If there are no devices, use the default configuration.
     // Otherwise, only add development artifacts corresponding to
     // potentially connected devices. We might not be able to determine if a
     // device is connected yet, so include it in case it becomes connected.
-    final List<Device> devices = await globals.deviceManager!.getDevices(
+    final DeviceManager deviceManager = switch (context) {
+      final DeviceManagerProvider provider => provider.deviceManager,
+      _ => runner!.deviceManager,
+    };
+    final List<Device> devices = await deviceManager.getDevices(
       filter: DeviceDiscoveryFilter(excludeDisconnected: false),
     );
     if (devices.isEmpty) {
       return super.requiredArtifacts;
     }
     final artifacts = <DevelopmentArtifact>{DevelopmentArtifact.universal};
+    final FeatureFlags featureFlags = context.featureFlags;
     for (final device in devices) {
       final TargetPlatform targetPlatform = await device.targetPlatform;
       final DevelopmentArtifact? developmentArtifact = artifactFromTargetPlatform(

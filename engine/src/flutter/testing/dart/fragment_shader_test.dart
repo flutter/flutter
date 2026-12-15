@@ -491,6 +491,16 @@ void main() async {
         colorRgba[3].set(color.a);
         await _expectShaderRendersColor(shader, color);
       });
+
+      test('getUniformFloatArray slots match getUniformFloat', () {
+        final FragmentShader shader = shaderMap[UniformArray<UniformFloatSlot>]!;
+        final UniformArray<UniformFloatSlot> colorRgba = shader.getUniformFloatArray('color_array');
+        for (var i = 0; i < colorRgba.length; ++i) {
+          final UniformFloatSlot expected = shader.getUniformFloat('color_array', i);
+          expect(colorRgba[i].index, expected.index);
+          expect(colorRgba[i].shaderIndex, expected.shaderIndex);
+        }
+      });
     });
 
     group('vec2 array', () {
@@ -1321,7 +1331,7 @@ void main() async {
         isA<AssertionError>().having(
           (AssertionError e) => e.message,
           'message',
-          contains('Tried to accesss uniforms on a disposed Shader'),
+          contains('Tried to access uniforms on a disposed Shader'),
         ),
       ),
     );

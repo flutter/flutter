@@ -1020,6 +1020,12 @@ class WidgetsApp extends StatefulWidget {
   /// omitted.
   /// {@endtemplate}
   ///
+  /// If the app doesn't set [supportedLocales], [locale],
+  /// [localeResolutionCallback], or [localeListResolutionCallback], its locale
+  /// is always the default `en_US`. In that case text widgets don't pass the
+  /// locale to the text engine, so the platform's default locale is used for
+  /// font fallback. See [Localizations.isDefaultLocale].
+  ///
   /// See also:
   ///
   ///  * [MaterialApp.supportedLocales], which sets the `supportedLocales`
@@ -1040,6 +1046,11 @@ class WidgetsApp extends StatefulWidget {
 
   /// Turns on an overlay that shows the accessibility information
   /// reported by the framework.
+  ///
+  /// See also:
+  ///
+  ///  * [WidgetsBinding.debugShowSemanticsDebuggerOverride], which shows the
+  ///    same overlay in debug mode without a code change.
   final bool showSemanticsDebugger;
 
   /// Turns on an overlay that enables inspecting the widget tree.
@@ -1677,7 +1688,25 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
     }
   }
 
+  // Whether the app left its locale configuration at the defaults, so the
+  // resolved locale is always the default en_US rather than a locale the app
+  // chose for its content.
+  //
+  // The default supportedLocales of WidgetsApp, MaterialApp, and CupertinoApp
+  // is a const list, so it is canonicalized and can be detected with
+  // identical().
+  bool get _usesDefaultLocale {
+    return widget.locale == null &&
+        widget.localeListResolutionCallback == null &&
+        widget.localeResolutionCallback == null &&
+        identical(widget.supportedLocales, const <Locale>[Locale('en', 'US')]);
+  }
+
   // BUILDER
+
+  // Keeps the app's state when the semantics debugger is toggled through
+  // WidgetsBinding.debugShowSemanticsDebuggerOverride. Only used in debug mode.
+  late final GlobalKey _debugAppKey = GlobalKey(debugLabel: 'WidgetsApp content');
 
   @override
   Widget build(BuildContext context) {
@@ -1751,6 +1780,24 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
     }
 
     assert(() {
+      if (!widget.showSemanticsDebugger) {
+        final ValueNotifier<bool> showSemanticsDebugger =
+            WidgetsBinding.instance.debugShowSemanticsDebuggerOverrideNotifier;
+        // Not a ValueListenableBuilder<bool>: tests find the widget inspector's
+        // builder below by that type.
+        result = ListenableBuilder(
+          listenable: showSemanticsDebugger,
+          builder: (BuildContext context, Widget? child) {
+            if (showSemanticsDebugger.value) {
+              return SemanticsDebugger(child: child!);
+            }
+            return child!;
+          },
+          // The GlobalKey moves the app, instead of recreating it, when the
+          // semantics debugger is added or removed above it.
+          child: KeyedSubtree(key: _debugAppKey, child: result),
+        );
+      }
       if (!WidgetsBinding.instance.debugExcludeRootWidgetInspector) {
         result = ValueListenableBuilder<bool>(
           valueListenable: WidgetsBinding.instance.debugShowWidgetInspectorOverrideNotifier,
@@ -1839,6 +1886,7 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
                         builder: (BuildContext context, _) {
                           return Localizations(
                             isApplicationLevel: true,
+                            isDefaultLocale: _usesDefaultLocale,
                             locale: _localizationsResolver.locale,
                             delegates: _localizationsResolver.localizationsDelegates.toList(),
                             child: title ?? result,

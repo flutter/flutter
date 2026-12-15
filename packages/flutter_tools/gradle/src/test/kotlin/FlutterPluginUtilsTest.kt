@@ -35,6 +35,7 @@ import org.gradle.api.internal.project.ProjectInternal
 import org.gradle.api.invocation.Gradle
 import org.gradle.api.logging.Logger
 import org.gradle.api.plugins.PluginManager
+import org.gradle.api.plugins.UnknownPluginException
 import org.gradle.api.provider.Provider
 import org.gradle.api.provider.ProviderFactory
 import org.gradle.kotlin.dsl.support.serviceOf
@@ -1818,8 +1819,8 @@ class FlutterPluginUtilsTest {
                         val appPluginManager = testProject.appPluginManager
                         val plugin1Manager = testProject.plugin1Manager
 
-                        every { appPluginManager.apply("kotlin-android") } throws Exception("KGP not on classpath")
-                        every { plugin1Manager.apply("kotlin-android") } throws Exception("KGP not on classpath")
+                        every { appPluginManager.apply("kotlin-android") } throws UnknownPluginException("KGP not on classpath")
+                        every { plugin1Manager.apply("kotlin-android") } throws UnknownPluginException("KGP not on classpath")
 
                         executeDetectApplyingKotlinGradlePlugin(testProject)
 
@@ -1835,6 +1836,36 @@ class FlutterPluginUtilsTest {
                                         it.contains(BUILT_IN_KOTLIN_DOCS)
                                 }
                             )
+                        }
+                    }
+
+                    @Test
+                    fun `propagates a KGP failure that is not a missing plugin`(
+                        @TempDir tempDir: Path
+                    ) {
+                        val testProject =
+                            setupTest(
+                                tempDir = tempDir,
+                                agpVersion = templateAgpVersion,
+                                builtInKotlin = "false",
+                                appConfig =
+                                    SubprojectConfig(
+                                        "app",
+                                        declarativelyAppliedPlugins = listOf("com.android.application")
+                                    ),
+                                pluginConfigs = emptyList()
+                            )
+                        val kgpFailure = GradleException("KGP rejected android.newDsl=true")
+                        every { testProject.appPluginManager.apply("kotlin-android") } throws kgpFailure
+
+                        val thrown =
+                            assertThrows<GradleException> {
+                                detectApplyingKotlinGradlePlugin(testProject.appProject)
+                            }
+
+                        assertEquals(kgpFailure, thrown)
+                        verify(exactly = 0) {
+                            mockLogger.quiet(match { it.contains("KGP was not found on the classpath") })
                         }
                     }
                 }
@@ -1930,8 +1961,8 @@ class FlutterPluginUtilsTest {
                         val appPluginManager = testProject.appPluginManager
                         val plugin1Manager = testProject.plugin1Manager
 
-                        every { appPluginManager.apply("kotlin-android") } throws Exception("KGP not on classpath")
-                        every { plugin1Manager.apply("kotlin-android") } throws Exception("KGP not on classpath")
+                        every { appPluginManager.apply("kotlin-android") } throws UnknownPluginException("KGP not on classpath")
+                        every { plugin1Manager.apply("kotlin-android") } throws UnknownPluginException("KGP not on classpath")
 
                         executeDetectApplyingKotlinGradlePlugin(testProject)
 
@@ -2048,6 +2079,52 @@ class FlutterPluginUtilsTest {
         verify(exactly = 0) { mockCmake.path = any() }
         verify(exactly = 0) { mockCmake.buildStagingDirectory = any() }
         verify(exactly = 0) { mockAndroidExtension.buildTypes }
+    }
+
+    @Test
+    fun `forceNdkDownload quotes the ndk package when sdkmanager is a batch file`(
+        @TempDir tempDir: Path
+    ) {
+        val project = mockk<ProjectInternal>()
+        val finalizeDslSlot = captureFinalizeDslAction(project)
+        val execActionSlot = slot<Action<ExecSpec>>()
+        val mockExecSpec = mockk<ExecSpec>()
+        val mockExecResult = mockk<ExecResult>()
+        val mockExecOperations = mockk<ExecOperations>()
+        val sdkManagerPath = """C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat"""
+        setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+        every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns sdkManagerPath
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns tempDir.toString()
+        every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
+        every { project.gradle.startParameter.taskNames } returns emptyList()
+        every { project.gradle.startParameter.isOffline } returns false
+        every { project.serviceOf<ExecOperations>() } returns mockExecOperations
+        every { mockExecOperations.exec(capture(execActionSlot)) } answers {
+            File(tempDir.toFile(), "ndk/29.0.13846066/source.properties").apply {
+                parentFile.mkdirs()
+                createNewFile()
+            }
+            mockExecResult
+        }
+        every { mockExecResult.assertNormalExitValue() } returns mockExecResult
+        every { mockExecSpec.commandLine(any<List<String>>()) } returns mockExecSpec
+
+        FlutterPluginUtils.forceNdkDownload(project, "/base/path")
+        finalizeDslSlot.captured.invoke(Any())
+        execActionSlot.captured.execute(mockExecSpec)
+
+        // cmd.exe splits unquoted arguments at ';', so a batch file would
+        // receive `ndk` and the version as two separate packages.
+        verify {
+            mockExecSpec.commandLine(
+                listOf(
+                    sdkManagerPath,
+                    "--sdk_root=$tempDir",
+                    "--install",
+                    "\"ndk;29.0.13846066\""
+                )
+            )
+        }
     }
 
     @Test

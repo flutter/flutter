@@ -154,7 +154,7 @@ void printSomething() {
   test('gets correct extra imports', () {
     // Root libraries.
     expect(getExtraImportsForLibrary('engine'), <String>[
-      "import 'dart:_skwasm_impl' if (dart.library.html) 'dart:_skwasm_stub';",
+      "import 'dart:_skwasm_stub' if (dart.library.ffi) 'dart:_skwasm_impl';",
       "import 'dart:ui_web' as ui_web;",
       "import 'dart:_web_test_fonts';",
       "import 'dart:_web_locale_keymap' as locale_keymap;",
@@ -183,6 +183,7 @@ void printSomething() {
     const source = '''
 import 'package:some_package/some_package.dart';
 import 'package:ui/src/engine/skwasm/skwasm_impl.dart'
+    // ignore: deprecated_web_configuration, https://github.com/dart-lang/sdk/issues/61464
     if (dart.library.html) 'package:ui/src/engine/skwasm/skwasm_stub.dart';
 import 'package:ui/src/engine/skwasm/skwasm_impl.dart'
     if (dart.library.js_interop) 'package:ui/src/engine/skwasm/skwasm_stub.dart';
