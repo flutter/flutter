@@ -1477,10 +1477,11 @@ class WebReleaseBundle extends Target {
       for (final WebResource resource in resources)
         fileSystem.path.canonicalize(resource.outputPath(outputDir)),
     };
+    final String canonicalOutputDir = fileSystem.path.canonicalize(outputDir.path);
     final Depfile previousResources = environment.depFileService.parse(previousResourcesFile);
     for (final File previousOutput in previousResources.outputs) {
       final String canonicalPreviousOutput = fileSystem.path.canonicalize(previousOutput.path);
-      if (!fileSystem.path.isWithin(outputDir.path, previousOutput.path) ||
+      if (!fileSystem.path.isWithin(canonicalOutputDir, canonicalPreviousOutput) ||
           currentResourcePaths.contains(canonicalPreviousOutput) ||
           !previousOutput.existsSync()) {
         continue;
