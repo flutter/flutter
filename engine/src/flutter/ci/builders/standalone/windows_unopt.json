@@ -56,6 +56,19 @@
             "name": "Tests of tools/gn",
             "language": "python3",
             "script": "flutter/tools/gn_test.py"
+        },
+        {
+            "name": "Bazel: fml_unittests, and impellerc built",
+            "language": "python3",
+            "script": "flutter/build/bazel/bazel_ci.py",
+            "parameters": [
+                "test",
+                "--experimental_convenience_symlinks=ignore",
+                "-c",
+                "dbg",
+                "//engine/src/flutter/fml:fml_unittests",
+                "//engine/src/flutter/impeller/compiler:impellerc"
+            ]
         }
     ]
 }

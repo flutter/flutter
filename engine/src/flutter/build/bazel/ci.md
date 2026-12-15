@@ -659,11 +659,12 @@ and the first engine suite with Windows branches in its BUILD files,
 `fml_unittests`, built and run through gtest-parallel as on the other
 hosts. Last, tests go the way a step of CI goes -- `bazel_ci.py test`,
 which makes its commands by itself (below): the build's own rules' and
-scripts' (`//build_defs:tests`, a Linux bot's step), then `fml_unittests`
-again, then what the port has reached since and no Windows machine has
-built -- the font subsetter with its archive and its test, and Impeller's
-shader compiler with Skia, the long build, last -- and the probe holds the
-`PATH` the first command names for the
+scripts' (`//build_defs:tests`, a Linux bot's step), then what the port has
+reached and has not passed on a Windows machine -- the font subsetter with
+its archive and its test, and the four suites that take no Dart VM (the
+testing library's, the geometry's, the assets' and the display list's)
+beside the tessellator's DLL, the long build, last -- and the probe holds
+the `PATH` the first command names for the
 actions against the one it read from a build. The report is
 the step's output; the files too
 large for it go to `FLUTTER_LOGS_DIR`, which the recipe uploads as public
@@ -683,6 +684,21 @@ rewrite it). The
 build's `download_bazelisk` brings bazelisk, as
 on the other hosts. The step goes when the first Windows build under Bazel
 takes its place.
+
+The builder's last test step is the port's first real one:
+`bazel_ci.py test --experimental_convenience_symlinks=ignore -c dbg` over
+`//engine/src/flutter/fml:fml_unittests` and
+`//engine/src/flutter/impeller/compiler:impellerc` -- the suite, built and
+run, and the shader compiler with Skia, built. It is the command that
+passed inside the probe on a bot first (12-15: the suite's 636 actions and
+its run in 101 seconds, the compiler's 1,675 actions in 322, all on the
+bot's own cores -- a Windows host has no RBE options yet). Unlike the
+probe, it fails the builder when it fails. It follows GN's tests, so that
+it cannot keep their result from a run. And it asks for no convenience
+links, as the probe's commands did: on Windows `bazel-bin` and its siblings
+are junctions, here into an output root that goes with the task, in a
+checkout that the bot's next task gets. A target enters this step when it
+has passed in the probe on a bot.
 
 `bazel_ci.py test <labels>` runs on a Windows host (`tools/gn --bazel` does
 not yet: no builder file's Windows build is Bazel's). In a checkout with
