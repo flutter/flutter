@@ -313,8 +313,8 @@ void main() {
         }
       },
       timeout: Timeout.none,
-      // TODO(mattkae): Enable on other platforms once nested popup activation is supported there.
-      skip: !Platform.isWindows,
+      // [intended] Regression test for Win32 popup dismissal: https://github.com/flutter/flutter/issues/193782.
+      skip: Platform.isWindows ? false : 'Nested popup activation is only tested on Windows.',
     );
   });
 }

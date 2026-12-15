@@ -51,12 +51,14 @@ EmbedderRenderTargetImpeller::EmbedderRenderTargetImpeller(
     std::unique_ptr<impeller::RenderTarget> impeller_target,
     fml::closure on_release,
     fml::closure framebuffer_destruction_callback,
+    fml::closure did_render,
     bool supports_direct_msaa4_rendering)
     : EmbedderRenderTarget(backing_store, std::move(on_release)),
       aiks_context_(std::move(aiks_context)),
       impeller_target_(std::move(impeller_target)),
       framebuffer_destruction_callback_(
-          std::move(framebuffer_destruction_callback)) {
+          std::move(framebuffer_destruction_callback)),
+      did_render_(std::move(did_render)) {
   FML_DCHECK(aiks_context_);
   FML_DCHECK(impeller_target_);
 #if defined(_WIN32) && defined(SHELL_ENABLE_GL)
@@ -92,6 +94,12 @@ EmbedderRenderTargetImpeller::GetAiksContext() const {
 DlISize EmbedderRenderTargetImpeller::GetRenderTargetSize() const {
   auto size = impeller_target_->GetRenderTargetSize();
   return DlISize(size);
+}
+
+void EmbedderRenderTargetImpeller::DidRender() {
+  if (did_render_) {
+    did_render_();
+  }
 }
 
 }  // namespace flutter

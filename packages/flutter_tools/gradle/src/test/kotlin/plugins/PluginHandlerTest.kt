@@ -225,7 +225,7 @@ class PluginHandlerTest {
     }
 
     @Test
-    fun `configurePlugins copies only library build type properties when the plugin project is a library`(
+    fun `configurePlugins copies only library build type properties onto plugin build types`(
         @TempDir tempDir: Path
     ) {
         val project = mockk<Project>()
@@ -240,7 +240,7 @@ class PluginHandlerTest {
         every { project.logger } returns mockk(relaxed = true)
 
         setupMockProjectDir(project, tempDir)
-        setupMockPluginProject(project, pluginProject, isAppPlugin = false)
+        setupMockPluginProject(project, pluginProject)
 
         val pluginProjectBuildTypes = mockk<NamedDomainObjectContainer<LibraryBuildType>>(relaxed = true)
         val mockLibraryExtension = setUpMockLibraryAndroidExtension(pluginProject)
@@ -288,33 +288,74 @@ class PluginHandlerTest {
     }
 
     @Test
-    fun `configurePlugins copies every build type property with initWith when the plugin project is an app`(
+    fun `configurePlugins warns when a plugin build type cannot copy isDebuggable`(
         @TempDir tempDir: Path
     ) {
+        val logger = configurePluginWithLibraryOnlyBuildType(tempDir, appBuildTypeIsDebuggable = true)
+
+        verify {
+            logger.quiet(
+                match {
+                    it.contains("camera") &&
+                        it.contains("qa") &&
+                        it.contains("debuggable") &&
+                        it.contains("https://github.com/flutter/flutter/issues/new/choose")
+                }
+            )
+        }
+    }
+
+    @Test
+    fun `configurePlugins does not warn when a non-debuggable build type cannot copy isDebuggable`(
+        @TempDir tempDir: Path
+    ) {
+        val logger = configurePluginWithLibraryOnlyBuildType(tempDir, appBuildTypeIsDebuggable = false)
+
+        // A plugin build type is non-debuggable by default, so no value is lost.
+        verify(exactly = 0) { logger.quiet(match { it.contains("debuggable") }) }
+    }
+
+    /**
+     * Copies an app build type named `qa` onto the camera plugin, whose build types
+     * implement only [LibraryBuildType] and so have no isDebuggable setter.
+     *
+     * Returns the app project's logger.
+     */
+    private fun configurePluginWithLibraryOnlyBuildType(
+        tempDir: Path,
+        appBuildTypeIsDebuggable: Boolean
+    ): Logger {
         val project = mockk<Project>()
         val pluginProject = mockk<Project>()
         val appBuildType =
             mockk<ApplicationBuildType> {
-                every { name } returns "staging"
-                every { isDebuggable } returns true
+                every { name } returns "qa"
+                every { isDebuggable } returns appBuildTypeIsDebuggable
+                every { matchingFallbacks } returns mutableListOf()
             }
-        every { project.logger } returns mockk(relaxed = true)
+        val mockLogger = mockk<Logger>(relaxed = true)
+        every { project.logger } returns mockLogger
 
         setupMockProjectDir(project, tempDir)
-        setupMockPluginProject(project, pluginProject, isAppPlugin = true)
+        setupMockPluginProject(project, pluginProject)
+        every { pluginProject.name } returns "camera"
 
-        val pluginProjectBuildTypes = mockk<NamedDomainObjectContainer<ApplicationBuildType>>(relaxed = true)
-        val mockAppExtension = setUpMockAndroidExtension(pluginProject)
-        every { mockAppExtension.buildTypes } returns pluginProjectBuildTypes
+        val pluginProjectBuildTypes = mockk<NamedDomainObjectContainer<LibraryBuildType>>(relaxed = true)
+        val mockLibraryExtension = setUpMockLibraryAndroidExtension(pluginProject)
+        every { mockLibraryExtension.buildTypes } returns pluginProjectBuildTypes
 
         setUpMockAndroidExtension(project, compileSdk = 35, buildTypes = listOf(appBuildType))
         setupMockPluginLoader(project, listOf(cameraDependency))
 
-        every { pluginProjectBuildTypes.findByName("staging") } returns null
-        val createdBuildType = mockk<ApplicationBuildType>(relaxed = true)
-        val createActionSlot = slot<Action<ApplicationBuildType>>()
+        every { pluginProjectBuildTypes.findByName("qa") } returns null
+        val createdBuildType =
+            mockk<LibraryBuildType>(relaxed = true) {
+                every { name } returns "qa"
+                every { matchingFallbacks } returns mutableListOf()
+            }
+        val createActionSlot = slot<Action<LibraryBuildType>>()
         every {
-            pluginProjectBuildTypes.create("staging", capture(createActionSlot))
+            pluginProjectBuildTypes.create("qa", capture(createActionSlot))
         } returns createdBuildType
 
         val pluginHandler = PluginHandler(project)
@@ -327,7 +368,7 @@ class PluginHandlerTest {
         capturePluginActionSlot.forEach { it.execute(pluginProject) }
 
         createActionSlot.captured.execute(createdBuildType)
-        verify { createdBuildType.initWith(appBuildType) }
+        return mockLogger
     }
 
     @Test
@@ -348,7 +389,7 @@ class PluginHandlerTest {
         every { project.logger } returns mockk(relaxed = true)
 
         setupMockProjectDir(project, tempDir)
-        setupMockPluginProject(project, pluginProject, isAppPlugin = false)
+        setupMockPluginProject(project, pluginProject)
 
         val pluginProjectBuildTypes = mockk<NamedDomainObjectContainer<LibraryBuildType>>(relaxed = true)
         val mockLibraryExtension = setUpMockLibraryAndroidExtension(pluginProject)
@@ -438,14 +479,10 @@ class PluginHandlerTest {
         project: Project,
         pluginProject: Project,
         pluginName: String = cameraDependency["name"] as String,
-        isAppPlugin: Boolean = false,
         dependencyProject: Project? = null
     ) {
         every { pluginProject.hasProperty("local-engine-repo") } returns false
         every { pluginProject.hasProperty("android") } returns true
-        val mockPluginContainer = mockk<org.gradle.api.plugins.PluginContainer>()
-        every { pluginProject.plugins } returns mockPluginContainer
-        every { mockPluginContainer.hasPlugin("com.android.application") } returns isAppPlugin
         every { project.rootProject.findProject(":$pluginName") } returns pluginProject
         if (dependencyProject != null) {
             every { project.rootProject.findProject(":${flutterPluginAndroidLifecycleDependency["name"]}") } returns dependencyProject

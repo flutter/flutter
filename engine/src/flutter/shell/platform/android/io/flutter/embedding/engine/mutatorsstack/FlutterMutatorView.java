@@ -10,7 +10,6 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
-import android.graphics.Paint;
 import android.graphics.Path;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -37,7 +36,6 @@ public class FlutterMutatorView extends FrameLayout {
 
   private final AndroidTouchProcessor androidTouchProcessor;
   private final PlatformViewGestureTracker gestureTracker = new PlatformViewGestureTracker();
-  private Paint paint;
 
   /**
    * Initialize the FlutterMutatorView. Use this to set the screenDensity, which will be used to
@@ -50,7 +48,6 @@ public class FlutterMutatorView extends FrameLayout {
     super(context, null);
     this.screenDensity = screenDensity;
     this.androidTouchProcessor = androidTouchProcessor;
-    this.paint = new Paint();
   }
 
   /** Initialize the FlutterMutatorView. */
@@ -110,6 +107,20 @@ public class FlutterMutatorView extends FrameLayout {
     layoutParams.topMargin = top;
     setLayoutParams(layoutParams);
     setWillNotDraw(false);
+    updateOpacity();
+  }
+
+  // Apply opacity via View.setAlpha rather than View.LAYER_TYPE_HARDWARE. Flutter's minSdk (24) is
+  // above API 23, where HWUI automatically uses a transient offscreen layer when 0 < alpha < 1 and
+  // hasOverlappingRendering() is true, and releases it once alpha returns to 1.0 (or skips drawing
+  // at 0.0). Guarding on getAlpha() avoids allocating View.TransformationInfo for opaque views.
+  private void updateOpacity() {
+    final float finalOpacity = mutatorsStack.getFinalOpacity();
+    final float clampedOpacity =
+        Float.isNaN(finalOpacity) ? 0.0f : Math.max(0.0f, Math.min(1.0f, finalOpacity));
+    if (getAlpha() != clampedOpacity) {
+      setAlpha(clampedOpacity);
+    }
   }
 
   @Override
@@ -126,13 +137,6 @@ public class FlutterMutatorView extends FrameLayout {
       Path pathCopy = new Path(path);
       pathCopy.offset(-left, -top);
       canvas.clipPath(pathCopy);
-    }
-
-    int newAlpha = (int) (255 * mutatorsStack.getFinalOpacity());
-    boolean shouldApplyOpacity = paint.getAlpha() != newAlpha;
-    if (shouldApplyOpacity) {
-      paint.setAlpha((int) (255 * mutatorsStack.getFinalOpacity()));
-      this.setLayerType(View.LAYER_TYPE_HARDWARE, paint);
     }
 
     super.draw(canvas);

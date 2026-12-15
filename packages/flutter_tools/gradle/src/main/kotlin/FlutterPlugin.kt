@@ -749,8 +749,26 @@ class FlutterPlugin : Plugin<Project> {
                     buildMode.set(flutterBuildModeFor(variant))
                     destinationDir.set(project.layout.buildDirectory.dir("outputs/flutter-apk"))
                 }
-            // The variant API has no provider for the assemble task, so match it by name.
-            // `configureEach` realizes no tasks; `tasks.named(Spec)` is @Incubating in our API.
+            // Why this matches the assemble task by name instead of using AGP's Variant API:
+            //
+            // Problem: This hooks `assemble<Variant>` by matching a hardcoded task-name string in
+            // `project.tasks.configureEach`. That is fragile if AGP ever renames assemble tasks.
+            // (`configureEach` is still lazy and does not realize tasks; `tasks.named(Spec)` and
+            // `variant.computeTaskName` are `@Incubating` in our minimum supported Gradle/AGP APIs.)
+            //
+            // Why we keep it for now: AGP's Variant API has no hook that guarantees a task finishes
+            // before `assemble<Variant>` completes. The closest public API (`SingleArtifact.APK`
+            // with `toListenTo`) wires a `finalizedBy` task onto the APK producer instead of a
+            // dependency of `assemble<Variant>`. Under `--configuration-cache` parallel execution,
+            // that allows user Gradle hooks attached to `assemble<Variant>` (`doLast`, `dependsOn`,
+            // or `finalizedBy`) to run before `copyFlutterApks<Variant>` finishes copying APKs into
+            // `build/outputs/flutter-apk/`.
+            //
+            // When to replace this: Remove this name-matching hook once either:
+            // 1. AGP exposes a stable public Variant API hook that runs before `assemble<Variant>`
+            //    completes (for example, a lifecycle hook for assemble), or
+            // 2. `flutter_tools` stops relying on `assemble<Variant>` to copy APKs and invokes
+            //    `copyFlutterApks<Variant>` directly.
             val assembleTaskName = "assemble${FlutterPluginUtils.capitalize(variant.name)}"
             project.tasks.configureEach {
                 if (name == assembleTaskName) {

@@ -246,7 +246,8 @@ TEST_P(CompositorOpenGLANGLETest, VerifyExternalBackdropFramebuffer) {
     return std::make_unique<EmbedderRenderTargetImpeller>(
         backing_store, gpu_surface->GetAiksContext(),
         std::make_unique<impeller::RenderTarget>(wrapped->GetRenderTarget()),
-        nullptr, nullptr, supports_direct_msaa4_rendering);
+        nullptr, nullptr, /*did_render=*/nullptr,
+        supports_direct_msaa4_rendering);
   };
   auto owned =
       wrap_store(store, compositor.SupportsDirectMSAA4Rendering(store));

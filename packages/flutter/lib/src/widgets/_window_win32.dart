@@ -41,6 +41,10 @@ const int _WM_CLOSE = 0x0010;
 
 const int _WA_INACTIVE = 0;
 
+/// Returns the activation state (e.g. [_WA_INACTIVE]) from the `wParam` of a
+/// `WM_ACTIVATE` message.
+int _getActivationState(int wParam) => wParam & 0xFFFF;
+
 const int _GW_OWNER = 4;
 
 const int _SW_RESTORE = 9;
@@ -978,7 +982,7 @@ class TooltipWindowControllerWin32 extends TooltipWindowController
         // Queue the destroy on a microtask to avoid destroying the window
         // while processing its message.
         scheduleMicrotask(destroy);
-      } else if (message == _WM_ACTIVATE && wParam == _WA_INACTIVE) {
+      } else if (message == _WM_ACTIVATE && _getActivationState(wParam) == _WA_INACTIVE) {
         // Tooltips should close when their parent window is deactivated.
         // Queue the destroy on a microtask to avoid destroying the window
         // while processing its message.
@@ -1154,7 +1158,7 @@ class PopupWindowControllerWin32 extends PopupWindowController
     int wParam,
     int lParam,
   ) {
-    if (message == _WM_ACTIVATE && (wParam & 0xFFFF) == _WA_INACTIVE) {
+    if (message == _WM_ACTIVATE && _getActivationState(wParam) == _WA_INACTIVE) {
       // If focus has changed for a window that is managed by this application
       // AND the new focus is neither the parent window nor the popup or one of
       // its descendants (e.g. a nested popup that it owns), close the popup.

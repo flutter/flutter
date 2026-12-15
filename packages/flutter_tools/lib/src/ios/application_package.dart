@@ -87,7 +87,7 @@ abstract class IOSApp extends ApplicationPackage {
   static Future<IOSApp?> fromIosProject(
     IosProject project,
     BuildInfo? buildInfo, {
-    required TemplatePathProvider templatePathProvider,
+    required TemplateLocator templateLocator,
     required ToolContext toolContext,
   }) async {
     final ToolContext(:Logger logger, :Platform platform) = toolContext;
@@ -110,7 +110,7 @@ abstract class IOSApp extends ApplicationPackage {
     return BuildableIOSApp.fromProject(
       project,
       buildInfo,
-      templatePathProvider: templatePathProvider,
+      templateLocator: templateLocator,
       toolContext: toolContext,
     );
   }
@@ -132,7 +132,7 @@ class BuildableIOSApp extends IOSApp {
     this.project,
     String projectBundleId,
     String? productName, {
-    required this._templatePathProvider,
+    required this._templateLocator,
     required this._toolContext,
   }) : _appProductName = productName,
        super(projectBundleId: projectBundleId);
@@ -140,7 +140,7 @@ class BuildableIOSApp extends IOSApp {
   static Future<BuildableIOSApp?> fromProject(
     IosProject project,
     BuildInfo? buildInfo, {
-    required TemplatePathProvider templatePathProvider,
+    required TemplateLocator templateLocator,
     required ToolContext toolContext,
   }) async {
     final String? productName = await project.productName(buildInfo);
@@ -150,7 +150,7 @@ class BuildableIOSApp extends IOSApp {
         project,
         projectBundleId,
         productName,
-        templatePathProvider: templatePathProvider,
+        templateLocator: templateLocator,
         toolContext: toolContext,
       );
     }
@@ -158,7 +158,7 @@ class BuildableIOSApp extends IOSApp {
   }
 
   final IosProject project;
-  final TemplatePathProvider _templatePathProvider;
+  final TemplateLocator _templateLocator;
   final ToolContext _toolContext;
 
   final String? _appProductName;
@@ -251,7 +251,7 @@ class BuildableIOSApp extends IOSApp {
   // Template asset's images are in flutter_template_images package.
   Future<String> _templateImageAssetDirNameForImages(String asset) async {
     final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
-    final Directory imageTemplate = await _templatePathProvider.imageDirectory(null, fs, logger);
+    final Directory imageTemplate = await _templateLocator.imageDirectory(null, fs, logger);
     return fs.path.join(imageTemplate.path, _templateImageAssetDirNameSuffix(asset));
   }
 

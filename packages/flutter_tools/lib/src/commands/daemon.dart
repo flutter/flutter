@@ -46,7 +46,6 @@ import '../run_hot.dart';
 import '../runner/flutter_command.dart';
 import '../vmservice.dart';
 import '../web/web_debug_config.dart';
-import '../web/web_runner.dart';
 
 const protocolVersion = '0.6.1';
 
@@ -56,21 +55,21 @@ const protocolVersion = '0.6.1';
 ///
 /// It can be shutdown with a `daemon.shutdown` command (or by killing the
 /// process).
-class DaemonCommand extends FlutterCommand {
+class DaemonCommand extends FlutterCommand<FlutterCommandContext> {
   DaemonCommand({
     required this._androidContext,
     required this._assetBundleFactory,
     required this._buildSystem,
     required this._buildTargets,
     required this._devtoolsLauncher,
-    required super.toolContext,
+    required super.context,
     required this._xcode,
     this._androidWorkflow,
     super.applicationPackages,
     this._deviceManager,
+    this._emulatorManager,
     this._flutterHookRunner,
     this.hidden = false,
-    this._webRunnerFactory,
   }) {
     argParser.addOption(
       'listen-on-tcp-port',
@@ -79,16 +78,18 @@ class DaemonCommand extends FlutterCommand {
     );
   }
 
+  ToolContext get toolContext => context.toolContext;
+
   final AndroidContext _androidContext;
   final AssetBundleFactory _assetBundleFactory;
   final BuildSystem _buildSystem;
   final BuildTargets _buildTargets;
   final DevtoolsLauncher _devtoolsLauncher;
   final FlutterHookRunner? _flutterHookRunner;
-  final WebRunnerFactory? _webRunnerFactory;
   final Xcode? _xcode;
   final AndroidWorkflow? _androidWorkflow;
   final DeviceManager? _deviceManager;
+  final EmulatorManager? _emulatorManager;
 
   AndroidSdk? get _androidSdk => _androidContext.androidSdk;
   Java? get _java => _androidContext.java;
@@ -132,6 +133,7 @@ class DaemonCommand extends FlutterCommand {
         buildTargets: _buildTargets,
         deviceManager: _deviceManager,
         devtoolsLauncher: _devtoolsLauncher,
+        emulatorManager: _emulatorManager,
         featureFlags: runner!.featureFlags,
         flutterHookRunner: _flutterHookRunner,
         java: _java,
@@ -143,7 +145,6 @@ class DaemonCommand extends FlutterCommand {
         notifyingLogger: asLogger<NotifyingLogger>(logger),
         port: port,
         toolContext: toolContext,
-        webRunnerFactory: _webRunnerFactory,
         xcode: _xcode,
       ).run();
       return FlutterCommandResult.success();
@@ -162,12 +163,12 @@ class DaemonCommand extends FlutterCommand {
       buildTargets: _buildTargets,
       deviceManager: _deviceManager,
       devtoolsLauncher: _devtoolsLauncher,
+      emulatorManager: _emulatorManager,
       featureFlags: runner!.featureFlags,
       flutterHookRunner: _flutterHookRunner,
       java: _java,
       notifyingLogger: asLogger<NotifyingLogger>(logger),
       toolContext: toolContext,
-      webRunnerFactory: _webRunnerFactory,
       xcode: _xcode,
     );
     logger.printStatus('Device daemon started.');
@@ -196,11 +197,11 @@ class DaemonServer {
     this.androidWorkflow,
     @visibleForTesting this._bind = ServerSocket.bind,
     this.deviceManager,
+    this.emulatorManager,
     this.flutterHookRunner,
     this.java,
     this.notifyingLogger,
     this.port,
-    this.webRunnerFactory,
   });
 
   final int? port;
@@ -211,7 +212,6 @@ class DaemonServer {
   final DevtoolsLauncher devtoolsLauncher;
   final FlutterHookRunner? flutterHookRunner;
   final ToolContext toolContext;
-  final WebRunnerFactory? webRunnerFactory;
   final Xcode? xcode;
 
   /// Stdout logger used to print general server-related errors.
@@ -222,6 +222,7 @@ class DaemonServer {
 
   final Analytics analytics;
   final DeviceManager? deviceManager;
+  final EmulatorManager? emulatorManager;
   final Java? java;
   final AndroidSdk? androidSdk;
   final FeatureFlags featureFlags;
@@ -268,12 +269,12 @@ class DaemonServer {
         buildTargets: buildTargets,
         deviceManager: deviceManager,
         devtoolsLauncher: devtoolsLauncher,
+        emulatorManager: emulatorManager,
         featureFlags: featureFlags,
         flutterHookRunner: flutterHookRunner,
         java: java,
         notifyingLogger: notifyingLogger,
         toolContext: toolContext,
-        webRunnerFactory: webRunnerFactory,
         xcode: xcode,
       );
       await daemon.onExit;
@@ -310,12 +311,12 @@ class Daemon {
     AndroidSdk? androidSdk,
     AndroidWorkflow? androidWorkflow,
     DeviceManager? deviceManager,
+    EmulatorManager? emulatorManager,
     FileTransfer fileTransfer = const FileTransfer(),
     FlutterHookRunner? flutterHookRunner,
     Java? java,
     this.logToStdout = false,
     this.notifyingLogger,
-    WebRunnerFactory? webRunnerFactory,
   }) {
     final Platform platform = _toolContext.platform;
     final AndroidWorkflow workflow =
@@ -337,7 +338,6 @@ class Daemon {
         buildTargets: buildTargets,
         featureFlags: featureFlags,
         flutterHookRunner: flutterHookRunner,
-        webRunnerFactory: webRunnerFactory,
         xcode: xcode,
       ),
     );
@@ -355,6 +355,7 @@ class Daemon {
         iosWorkflow: iosWorkflow,
         xcode: xcode,
         androidSdk: androidSdk,
+        emulatorManager: emulatorManager,
         java: java,
       ),
     );
@@ -386,9 +387,9 @@ class Daemon {
     AndroidSdk? androidSdk,
     AndroidWorkflow? androidWorkflow,
     DeviceManager? deviceManager,
+    EmulatorManager? emulatorManager,
     FlutterHookRunner? flutterHookRunner,
     Java? java,
-    WebRunnerFactory? webRunnerFactory,
   }) {
     final ToolContext(:Logger logger, :Stdio stdio) = toolContext;
     final daemon = Daemon(
@@ -405,6 +406,7 @@ class Daemon {
       buildTargets: buildTargets,
       deviceManager: deviceManager,
       devtoolsLauncher: devtoolsLauncher,
+      emulatorManager: emulatorManager,
       featureFlags: featureFlags,
       flutterHookRunner: flutterHookRunner,
       java: java,
@@ -413,7 +415,6 @@ class Daemon {
           ? logger
           : NotifyingLogger(verbose: logger.isVerbose, parent: logger),
       toolContext: toolContext,
-      webRunnerFactory: webRunnerFactory,
       xcode: xcode,
     );
     return daemon;
@@ -871,7 +872,6 @@ class AppDomain extends Domain {
     required this._featureFlags,
     required this._xcode,
     this._flutterHookRunner,
-    this._webRunnerFactory,
   }) : super(daemon, 'app') {
     registerHandler('restart', restart);
     registerHandler('callServiceExtension', callServiceExtension);
@@ -886,7 +886,6 @@ class AppDomain extends Domain {
   final BuildTargets _buildTargets;
   final FeatureFlags _featureFlags;
   final FlutterHookRunner? _flutterHookRunner;
-  final WebRunnerFactory? _webRunnerFactory;
   final Xcode? _xcode;
 
   static const _uuidGenerator = Uuid();
@@ -928,72 +927,54 @@ class AppDomain extends Domain {
     fs.currentDirectory = fs.directory(projectDirectory);
     final FlutterProject flutterProject = projectFactory.fromDirectory(fs.currentDirectory);
 
-    final FlutterDevice flutterDevice = await FlutterDevice.create(
-      device,
-      toolContext: toolContext,
+    final FlutterDevice flutterDevice = await device.createFlutterDevice(
       buildInfo: options.buildInfo,
-      target: target,
+      debuggingOptions: options,
+      flutterProject: flutterProject,
+      toolContext: toolContext,
+      urlTunneller: daemon.daemonDomain.exposeUrl,
       userIdentifier: userIdentifier,
     );
 
-    ResidentRunner runner;
-
-    if (await device.targetPlatform == TargetPlatform.web_javascript) {
-      runner = _webRunnerFactory!.createWebRunner(
-        flutterDevice,
-        analytics: _analytics,
-        applicationPackageFactory: _applicationPackageFactory,
-        assetBundleFactory: _assetBundleFactory,
-        buildSystem: _buildSystem,
-        buildTargets: _buildTargets,
-        debuggingOptions: options,
-        featureFlags: _featureFlags,
-        flutterHookRunner: _flutterHookRunner,
-        flutterProject: flutterProject,
-        machine: machine,
-        stayResident: true,
-        target: target,
-        toolContext: toolContext,
-        urlTunneller: options.webConfig.enableExposeUrl ? daemon.daemonDomain.exposeUrl : null,
-      );
-    } else if (enableHotReload) {
-      runner = HotRunner(
-        <FlutterDevice>[flutterDevice],
-        analytics: _analytics,
-        applicationBinary: applicationBinary,
-        applicationPackageFactory: _applicationPackageFactory,
-        assetBundleFactory: _assetBundleFactory,
-        buildSystem: _buildSystem,
-        buildTargets: _buildTargets,
-        dartBuilder: _flutterHookRunner,
-        debuggingOptions: options,
-        dillOutputPath: dillOutputPath,
-        featureFlags: _featureFlags,
-        hostIsIde: true,
-        machine: machine,
-        projectRootPath: projectRootPath,
-        target: target,
-        toolContext: toolContext,
-        xcode: _xcode,
-      );
-    } else {
-      runner = ColdRunner(
-        <FlutterDevice>[flutterDevice],
-        analytics: _analytics,
-        applicationBinary: applicationBinary,
-        applicationPackageFactory: _applicationPackageFactory,
-        assetBundleFactory: _assetBundleFactory,
-        buildSystem: _buildSystem,
-        buildTargets: _buildTargets,
-        dartBuilder: _flutterHookRunner,
-        debuggingOptions: options,
-        featureFlags: _featureFlags,
-        machine: machine,
-        target: target,
-        toolContext: toolContext,
-        xcode: _xcode,
-      );
-    }
+    final bool useHotRunner = flutterDevice.usesHotRunner(hotMode: enableHotReload);
+    final ResidentRunner runner = useHotRunner
+        ? HotRunner(
+            <FlutterDevice>[flutterDevice],
+            analytics: _analytics,
+            applicationBinary: applicationBinary,
+            applicationPackageFactory: _applicationPackageFactory,
+            assetBundleFactory: _assetBundleFactory,
+            buildSystem: _buildSystem,
+            buildTargets: _buildTargets,
+            dartBuilder: _flutterHookRunner,
+            debuggingOptions: options,
+            dillOutputPath: dillOutputPath,
+            featureFlags: _featureFlags,
+            hostIsIde: true,
+            hotMode: enableHotReload,
+            machine: machine,
+            projectRootPath: projectRootPath,
+            target: target,
+            toolContext: toolContext,
+            xcode: _xcode,
+          )
+        : ColdRunner(
+            <FlutterDevice>[flutterDevice],
+            analytics: _analytics,
+            applicationBinary: applicationBinary,
+            applicationPackageFactory: _applicationPackageFactory,
+            assetBundleFactory: _assetBundleFactory,
+            buildSystem: _buildSystem,
+            buildTargets: _buildTargets,
+            dartBuilder: _flutterHookRunner,
+            debuggingOptions: options,
+            featureFlags: _featureFlags,
+            machine: machine,
+            projectRootPath: projectRootPath,
+            target: target,
+            toolContext: toolContext,
+            xcode: _xcode,
+          );
 
     return launch(
       runner,

@@ -17,6 +17,7 @@
 #include "display_list/effects/dl_color_source.h"
 #include "display_list/effects/dl_image_filter.h"
 #include "display_list/image/dl_image.h"
+#include "flutter/fml/closure.h"
 #include "flutter/fml/logging.h"
 #include "flutter/fml/trace_event.h"
 #include "flutter/impeller/geometry/round_superellipse_param.h"
@@ -188,7 +189,7 @@ static const constexpr RenderTarget::AttachmentConfig kDefaultStencilConfig =
         .store_action = StoreAction::kDontCare,
 };
 
-static std::unique_ptr<EntityPassTarget> CreateRenderTarget(
+static absl::StatusOr<std::unique_ptr<EntityPassTarget>> CreateRenderTarget(
     ContentContext& renderer,
     ISize size,
     const Color& clear_color) {
@@ -228,6 +229,11 @@ static std::unique_ptr<EntityPassTarget> CreateRenderTarget(
         },                     // color_attachment_config
         kDefaultStencilConfig  //
     );
+  }
+
+  if (!target.HasColorAttachment(0u)) {
+    return absl::ResourceExhaustedError(
+        "Failed to allocate offscreen render target.");
   }
 
   return std::make_unique<EntityPassTarget>(
@@ -452,40 +458,38 @@ class Canvas::PathBlurShape : public BlurShape {
   std::optional<FillPathFromSourceGeometry> source_geometry_;
 };
 
-Canvas::Canvas(ContentContext& renderer,
-               const RenderTarget& render_target,
-               bool is_onscreen,
-               bool requires_readback)
-    : renderer_(renderer),
-      render_target_(render_target),
-      is_onscreen_(is_onscreen),
-      requires_readback_(requires_readback),
-      clip_coverage_stack_(EntityPassClipStack(
-          Rect::MakeSize(render_target.GetRenderTargetSize()))) {
-  Initialize(std::nullopt);
-  SetupRenderPass();
+absl::StatusOr<Canvas> Canvas::Create(ContentContext& renderer,
+                                      const RenderTarget& render_target,
+                                      bool is_onscreen,
+                                      bool requires_readback,
+                                      std::optional<Rect> cull_rect,
+                                      bool can_finish_on_external_target) {
+  Canvas canvas(renderer, render_target, is_onscreen, requires_readback,
+                can_finish_on_external_target);
+  canvas.Initialize(cull_rect);
+  absl::Status status = canvas.SetupRenderPass();
+  if (!status.ok()) {
+    return status;
+  }
+  return canvas;
+}
+
+absl::StatusOr<Canvas> Canvas::Create(ContentContext& renderer,
+                                      const RenderTarget& render_target,
+                                      bool is_onscreen,
+                                      bool requires_readback,
+                                      IRect32 cull_rect,
+                                      bool can_finish_on_external_target) {
+  return Create(renderer, render_target, is_onscreen, requires_readback,
+                Rect::MakeLTRB(cull_rect.GetLeft(), cull_rect.GetTop(),
+                               cull_rect.GetRight(), cull_rect.GetBottom()),
+                can_finish_on_external_target);
 }
 
 Canvas::Canvas(ContentContext& renderer,
                const RenderTarget& render_target,
                bool is_onscreen,
                bool requires_readback,
-               Rect cull_rect)
-    : renderer_(renderer),
-      render_target_(render_target),
-      is_onscreen_(is_onscreen),
-      requires_readback_(requires_readback),
-      clip_coverage_stack_(EntityPassClipStack(
-          Rect::MakeSize(render_target.GetRenderTargetSize()))) {
-  Initialize(cull_rect);
-  SetupRenderPass();
-}
-
-Canvas::Canvas(ContentContext& renderer,
-               const RenderTarget& render_target,
-               bool is_onscreen,
-               bool requires_readback,
-               IRect32 cull_rect,
                bool can_finish_on_external_target)
     : renderer_(renderer),
       render_target_(render_target),
@@ -493,11 +497,7 @@ Canvas::Canvas(ContentContext& renderer,
       requires_readback_(requires_readback),
       can_finish_on_external_target_(can_finish_on_external_target),
       clip_coverage_stack_(EntityPassClipStack(
-          Rect::MakeSize(render_target.GetRenderTargetSize()))) {
-  Initialize(Rect::MakeLTRB(cull_rect.GetLeft(), cull_rect.GetTop(),
-                            cull_rect.GetRight(), cull_rect.GetBottom()));
-  SetupRenderPass();
-}
+          Rect::MakeSize(render_target.GetRenderTargetSize()))) {}
 
 void Canvas::Initialize(std::optional<Rect> cull_rect) {
   initial_cull_rect_ = cull_rect;
@@ -1723,16 +1723,23 @@ void Canvas::DrawAtlas(const std::shared_ptr<AtlasContents>& atlas_contents,
 /// Compositor Functionality
 /////////////////////////////////////////
 
-void Canvas::SetupRenderPass() {
-  renderer_.GetRenderTargetCache()->Start();
+absl::Status Canvas::SetupRenderPass() {
+  if (!render_target_.IsValid()) {
+    return absl::InvalidArgumentError(
+        "Cannot setup root render pass with an invalid render target.");
+  }
+
   ColorAttachment color0 = render_target_.GetColorAttachment(0);
+  renderer_.GetRenderTargetCache()->Start();
+  fml::ScopedCleanupClosure end_cache(
+      [&]() { renderer_.GetRenderTargetCache()->End(); });
 
   auto& stencil_attachment = render_target_.GetStencilAttachment();
   auto& depth_attachment = render_target_.GetDepthAttachment();
   if (!stencil_attachment.has_value() || !depth_attachment.has_value()) {
     // Setup a new root stencil with an optimal configuration if one wasn't
     // provided by the caller.
-    render_target_.SetupDepthStencilAttachments(
+    absl::Status status = render_target_.SetupDepthStencilAttachments(
         *renderer_.GetContext(),
         *renderer_.GetContext()->GetResourceAllocator(),
         color0.texture->GetSize(),
@@ -1740,6 +1747,9 @@ void Canvas::SetupRenderPass() {
             color0.texture->GetTextureDescriptor().sample_count >
                 SampleCount::kCount1,
         "ImpellerOnscreen", kDefaultStencilConfig);
+    if (!status.ok()) {
+      return status;
+    }
   }
 
   // Set up the clear color of the root pass.
@@ -1752,12 +1762,16 @@ void Canvas::SetupRenderPass() {
   // a second save layer with the same dimensions as the onscreen. When
   // rendering is completed, we must blit this saveLayer to the onscreen.
   if (requires_readback_) {
-    auto entity_pass_target =
+    absl::StatusOr<std::unique_ptr<EntityPassTarget>> entity_pass_target =
         CreateRenderTarget(renderer_,                  //
                            color0.texture->GetSize(),  //
                            /*clear_color=*/Color::BlackTransparent());
+    if (!entity_pass_target.ok()) {
+      return absl::ResourceExhaustedError(
+          "Failed to allocate offscreen root render target for readback.");
+    }
     render_passes_.push_back(
-        LazyRenderingConfig(renderer_, std::move(entity_pass_target)));
+        LazyRenderingConfig(renderer_, std::move(*entity_pass_target)));
   } else {
     auto entity_pass_target = std::make_unique<EntityPassTarget>(
         render_target_,                                                    //
@@ -1767,6 +1781,9 @@ void Canvas::SetupRenderPass() {
     render_passes_.push_back(
         LazyRenderingConfig(renderer_, std::move(entity_pass_target)));
   }
+
+  end_cache.Release();
+  return absl::OkStatus();
 }
 
 void Canvas::SkipUntilMatchingRestore(size_t total_content_depth) {
@@ -1794,6 +1811,10 @@ void Canvas::Save(uint32_t total_content_depth) {
 }
 
 std::optional<Rect> Canvas::GetLocalCoverageLimit() const {
+  if (IsSkipping()) {
+    return std::nullopt;
+  }
+
   if (!clip_coverage_stack_.HasCoverage()) {
     // The current clip is empty. This means the pass texture won't be
     // visible, so skip it.
@@ -1898,6 +1919,8 @@ void Canvas::SaveLayer(const Paint& paint,
               subpass_coverage.GetLeftTop().y -
                   std::floor(subpass_coverage.GetLeftTop().y));
   }
+  const Rect adjusted_subpass_coverage =
+      subpass_coverage.Shift(-coverage_origin_adjustment);
   if (subpass_size.IsEmpty()) {
     return SkipUntilMatchingRestore(total_content_depth);
   }
@@ -1913,7 +1936,8 @@ void Canvas::SaveLayer(const Paint& paint,
   std::shared_ptr<FilterContents> backdrop_filter_contents;
   Point local_position = Point(0, 0);
   if (backdrop_filter) {
-    local_position = subpass_coverage.GetOrigin() - GetGlobalPassPosition();
+    local_position =
+        adjusted_subpass_coverage.GetOrigin() - GetGlobalPassPosition();
 
     std::shared_ptr<Texture> input_texture;
 
@@ -1960,7 +1984,7 @@ void Canvas::SaveLayer(const Paint& paint,
       );
       if (!input_texture) {
         // Validation failures are logged in FlipBackdrop.
-        return;
+        return SkipUntilMatchingRestore(total_content_depth);
       }
 
       if (will_cache_backdrop_texture) {
@@ -2023,19 +2047,27 @@ void Canvas::SaveLayer(const Paint& paint,
     }
   }
 
+  absl::StatusOr<std::unique_ptr<EntityPassTarget>> entity_pass_target =
+      CreateRenderTarget(renderer_,                 //
+                         subpass_size,              //
+                         Color::BlackTransparent()  //
+      );
+  if (!entity_pass_target.ok()) {
+    VALIDATION_LOG << "Failed to allocate render target for SaveLayer of "
+                      "size "
+                   << subpass_size << "; skipping layer.";
+    return SkipUntilMatchingRestore(total_content_depth);
+  }
+
   // When applying a save layer, absorb any pending distributed opacity.
   Paint paint_copy = paint;
   paint_copy.color.alpha *= transform_stack_.back().distributed_opacity;
   transform_stack_.back().distributed_opacity = 1.0;
 
   render_passes_.push_back(
-      LazyRenderingConfig(renderer_,                                    //
-                          CreateRenderTarget(renderer_,                 //
-                                             subpass_size,              //
-                                             Color::BlackTransparent()  //
-                                             )));
-  save_layer_state_.push_back(SaveLayerState{
-      paint_copy, subpass_coverage.Shift(-coverage_origin_adjustment)});
+      LazyRenderingConfig(renderer_, std::move(*entity_pass_target)));
+  save_layer_state_.push_back(
+      SaveLayerState{paint_copy, adjusted_subpass_coverage});
 
   CanvasStackEntry entry;
   entry.transform = transform_stack_.back().transform;
@@ -2107,6 +2139,8 @@ bool Canvas::Restore() {
 
     SaveLayerState save_layer_state = save_layer_state_.back();
     save_layer_state_.pop_back();
+    // Must be popped before FlipBackdrop, which replays the parent clips.
+    clip_coverage_stack_.PopSubpass();
     auto global_pass_position = GetGlobalPassPosition();
 
     std::shared_ptr<Contents> contents = CreateContentsForSubpassTarget(
@@ -2157,9 +2191,13 @@ bool Canvas::Restore() {
         // to the render target texture so far need to execute before it's bound
         // for blending (otherwise the blend pass will end up executing before
         // all the previous commands in the active pass).
-        auto input_texture = FlipBackdrop(GetGlobalPassPosition());
+        auto input_texture = FlipBackdrop(GetGlobalPassPosition(),  //
+                                          /*should_remove_texture=*/false,
+                                          /*should_use_onscreen=*/false,
+                                          /*post_depth_increment=*/true);
         if (!input_texture) {
-          return false;
+          transform_stack_.pop_back();
+          return true;
         }
 
         FilterInput::Vector inputs = {
@@ -2178,7 +2216,6 @@ bool Canvas::Restore() {
         renderer_,                                                      //
         *render_passes_.back().GetInlinePassContext()->GetRenderPass()  //
     );
-    clip_coverage_stack_.PopSubpass();
     transform_stack_.pop_back();
 
     // We don't need to restore clips if a saveLayer was performed, as the clip
@@ -2254,20 +2291,32 @@ bool Canvas::AttemptBlurredTextOptimization(
 // fidelity rendering. This is a somewhat arbitrary cutoff
 static constexpr Scalar kMaxTextScale = 250;
 
+std::optional<flutter::DlPath> Canvas::GetTextFramePath(
+    const TextFrame& text_frame,
+    const Matrix& transform) {
+  Scalar max_scale = transform.GetMaxBasisLengthXY();
+  if (max_scale * text_frame.GetRuns()[0].GetFont().GetMetrics().point_size <=
+      kMaxTextScale) {
+    return std::nullopt;
+  }
+  absl::StatusOr<flutter::DlPath> path = text_frame.GetPath();
+  if (!path.ok()) {
+    return std::nullopt;
+  }
+  return std::move(path).value();
+}
+
 void Canvas::DrawTextFrame(const std::shared_ptr<TextFrame>& text_frame,
                            Point position,
                            const Paint& paint) {
-  Scalar max_scale = GetCurrentTransform().GetMaxBasisLengthXY();
-  if (max_scale * text_frame->GetRuns()[0].GetFont().GetMetrics().point_size >
-      kMaxTextScale) {
-    absl::StatusOr<flutter::DlPath> path = text_frame->GetPath();
-    if (path.ok()) {
-      Save(1);
-      Concat(Matrix::MakeTranslation(position));
-      DrawPath(path.value(), paint);
-      Restore();
-      return;
-    }
+  std::optional<flutter::DlPath> path =
+      GetTextFramePath(*text_frame, GetCurrentTransform());
+  if (path.has_value()) {
+    Save(1);
+    Concat(Matrix::MakeTranslation(position));
+    DrawPath(path.value(), paint);
+    Restore();
+    return;
   }
 
   Entity entity;

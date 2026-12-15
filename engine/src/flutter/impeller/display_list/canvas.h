@@ -35,6 +35,8 @@
 #include "impeller/geometry/vector.h"
 #include "impeller/renderer/snapshot.h"
 #include "impeller/typographer/text_frame.h"
+#include "third_party/abseil-cpp/absl/status/status.h"
+#include "third_party/abseil-cpp/absl/status/statusor.h"
 
 namespace impeller {
 
@@ -123,23 +125,23 @@ class Canvas {
  public:
   static constexpr uint32_t kMaxDepth = 1 << 24;
 
-  Canvas(ContentContext& renderer,
-         const RenderTarget& render_target,
-         bool is_onscreen,
-         bool requires_readback);
+  static absl::StatusOr<Canvas> Create(
+      ContentContext& renderer,
+      const RenderTarget& render_target,
+      bool is_onscreen,
+      bool requires_readback,
+      std::optional<Rect> cull_rect = std::nullopt,
+      bool can_finish_on_external_target = false);
 
-  explicit Canvas(ContentContext& renderer,
-                  const RenderTarget& render_target,
-                  bool is_onscreen,
-                  bool requires_readback,
-                  Rect cull_rect);
+  static absl::StatusOr<Canvas> Create(
+      ContentContext& renderer,
+      const RenderTarget& render_target,
+      bool is_onscreen,
+      bool requires_readback,
+      IRect32 cull_rect,
+      bool can_finish_on_external_target = false);
 
-  explicit Canvas(ContentContext& renderer,
-                  const RenderTarget& render_target,
-                  bool is_onscreen,
-                  bool requires_readback,
-                  IRect32 cull_rect,
-                  bool can_finish_on_external_target = false);
+  Canvas(Canvas&&) = default;
 
   ~Canvas() = default;
 
@@ -247,6 +249,18 @@ class Canvas {
                      Point position,
                      const Paint& paint);
 
+  /// @brief Get the path that DrawTextFrame renders `text_frame` with instead
+  ///        of the glyph atlas.
+  ///
+  /// Text that is too large under `transform` is rendered as a path when one
+  /// is available. Such text doesn't need to be added to the glyph atlas.
+  ///
+  /// @return The path, or `std::nullopt` if `text_frame` is rendered with the
+  ///         glyph atlas.
+  static std::optional<flutter::DlPath> GetTextFramePath(
+      const TextFrame& text_frame,
+      const Matrix& transform);
+
   void DrawVertices(const std::shared_ptr<VerticesGeometry>& vertices,
                     BlendMode blend_mode,
                     const Paint& paint);
@@ -271,6 +285,11 @@ class Canvas {
 
   // Visible for testing.
   bool RequiresReadback() const { return requires_readback_; }
+
+  // Visible for testing.
+  Scalar GetDistributedOpacity() const {
+    return transform_stack_.back().distributed_opacity;
+  }
 
   // Whether the current device has the capabilities to blit an offscreen
   // texture into the onscreen.
@@ -308,7 +327,7 @@ class Canvas {
   RenderTarget render_target_;
   const bool is_onscreen_;
   bool requires_readback_;
-  const bool can_finish_on_external_target_ = false;
+  const bool can_finish_on_external_target_;
   EntityPassClipStack clip_coverage_stack_;
 
   std::deque<CanvasStackEntry> transform_stack_;
@@ -340,6 +359,12 @@ class Canvas {
 
   uint64_t current_depth_ = 0u;
 
+  Canvas(ContentContext& renderer,
+         const RenderTarget& render_target,
+         bool is_onscreen,
+         bool requires_readback,
+         bool can_finish_on_external_target);
+
   Point GetGlobalPassPosition() const;
 
   // clip depth of the previous save or 0.
@@ -352,7 +377,7 @@ class Canvas {
   /// @brief Skip all rendering/clipping entities until next restore.
   void SkipUntilMatchingRestore(size_t total_content_depth);
 
-  void SetupRenderPass();
+  absl::Status SetupRenderPass();
 
   /// @brief  Ends the current render pass, saving the result as a texture, and
   ///         thenrestart it with the backdrop cleared to the previous contents.
@@ -457,6 +482,8 @@ class Canvas {
   Canvas(const Canvas&) = delete;
 
   Canvas& operator=(const Canvas&) = delete;
+
+  Canvas& operator=(Canvas&&) = delete;
 };
 
 }  // namespace impeller
