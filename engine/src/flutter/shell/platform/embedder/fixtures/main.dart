@@ -407,8 +407,8 @@ Future<void> a11y_string_attributes() async {
       controlsNodes: null,
       inputType: SemanticsInputType.none,
       locale: null,
-      minValue: '0',
-      maxValue: '0',
+      minValue: '-10',
+      maxValue: '100',
     );
 
   PlatformDispatcher.instance.setSemanticsTreeEnabled(true);

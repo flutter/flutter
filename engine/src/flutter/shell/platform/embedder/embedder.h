@@ -1818,6 +1818,16 @@ typedef struct {
   /// This is usually used for UI testing with tools that work by querying the
   /// native accessibility, like UI Automator, XCUITest, or Appium.
   const char* identifier;
+  /// The minimum value of the node. Used in conjunction with `value` to define
+  /// the current value and range of a node. A typical usage is for progress
+  /// indicators, where `value` represents the current progress and `min_value`
+  /// defines the minimum possible value.
+  const char* min_value;
+  /// The maximum value of the node. Used in conjunction with `value` to define
+  /// the current value and range of a node. A typical usage is for progress
+  /// indicators, where `value` represents the current progress and `max_value`
+  /// defines the maximum possible value.
+  const char* max_value;
 } FlutterSemanticsNode2;
 
 /// `FlutterSemanticsCustomAction` ID used as a sentinel to signal the end of a

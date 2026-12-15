@@ -345,6 +345,8 @@ void EmbedderSemanticsUpdate2::AddNode(const SemanticsNode& node) {
       flags_.back().get(),
       node.headingLevel,
       node.identifier.c_str(),
+      node.minValue.c_str(),
+      node.maxValue.c_str(),
   });
 }
 
