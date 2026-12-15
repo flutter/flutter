@@ -902,6 +902,24 @@ STDERR STUFF
     ).run(const <String>['build', 'macos', '--debug', '--no-pub']);
   });
 
+  test('Matches a quoted host arch in EXCLUDED_ARCHS (debug)', () async {
+    createMinimalMockProjectFiles();
+
+    await createBuildRunner(
+      osUtils: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
+      processManager: FakeProcessManager.list(<FakeCommand>[
+        setUpFakeXcodeBuildHandler(
+          'Debug',
+          destination: 'platform=macOS',
+          additionalCommandArguments: <String>['EXCLUDED_ARCHS="arm64"'],
+        ),
+      ]),
+      xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
+        overrides: <String, String>{'EXCLUDED_ARCHS': '"arm64"'},
+      ),
+    ).run(const <String>['build', 'macos', '--debug', '--no-pub']);
+  });
+
   test('Build with generic destination in release mode', () async {
     createMinimalMockProjectFiles();
 

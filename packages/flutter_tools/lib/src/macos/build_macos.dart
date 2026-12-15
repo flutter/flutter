@@ -302,7 +302,7 @@ Future<void> buildMacOS({
     // excludes the host architecture through EXCLUDED_ARCHS, xcodebuild has no
     // destination for it, so only specify the platform and let Xcode pick an
     // architecture the project still builds for.
-    final bool hostArchExcluded = excludedArchs?.split(' ').contains(hostArch) ?? false;
+    final bool hostArchExcluded = excludedArchs?.contains(RegExp('\\b$hostArch\\b')) ?? false;
     destination = hostArchExcluded
         ? 'platform=${XcodeSdk.MacOSX.displayName}'
         : 'platform=${XcodeSdk.MacOSX.displayName},arch=$hostArch';
