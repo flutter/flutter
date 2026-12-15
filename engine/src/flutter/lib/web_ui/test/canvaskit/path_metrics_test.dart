@@ -217,11 +217,11 @@ void testMain() {
       'dispose deletes SkContourMeasure and asserts on double-dispose and post-dispose access',
       () {
         final CkContourMeasure measure = _createRectContourMeasure();
-        final SkContourMeasure skDeletable = measure.skiaObject;
-        expect(skDeletable.isDeleted(), isFalse);
+        final SkContourMeasure skContourMeasure = measure.skiaObject;
+        expect(skContourMeasure.isDeleted(), isFalse);
 
         measure.dispose();
-        expect(skDeletable.isDeleted(), isTrue);
+        expect(skContourMeasure.isDeleted(), isTrue);
         _expectDisposedMeasureAsserts(measure);
       },
     );
@@ -229,10 +229,10 @@ void testMain() {
     test('dispose skips native delete when SkContourMeasure is already deleted', () {
       final List<SkDeletable> deletedMeasures = _spyOnContourMeasureDelete();
       final CkContourMeasure measure = _createRectContourMeasure();
-      final SkContourMeasure skDeletable = measure.skiaObject;
+      final SkContourMeasure skContourMeasure = measure.skiaObject;
 
-      skDeletable.delete();
-      expect(skDeletable.isDeleted(), isTrue);
+      skContourMeasure.delete();
+      expect(skContourMeasure.isDeleted(), isTrue);
       expect(deletedMeasures, hasLength(1));
 
       measure.dispose();
