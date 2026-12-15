@@ -39,9 +39,14 @@ void DartWeakPersistentValue::Clear() {
     return;
   }
 
-  // The DartVM frees the handles during shutdown and calls the finalizers.
-  // Freeing handles during shutdown would fail.
-  if (!dart_state->IsShuttingDown()) {
+  // The DartVM frees handles during IsolateGroup shutdown and calls finalizers,
+  // where freeing handles from a finalizer would fail. However, while the
+  // owning isolate is still current inside Dart_IsolateShutdownCallback,
+  // deleting weak handles is safe and required when sibling isolates keep the
+  // IsolateGroup alive.
+  const bool is_current_isolate = Dart_CurrentIsolate() != nullptr &&
+                                  DartState::Current() == dart_state.get();
+  if (!dart_state->IsShuttingDown() || is_current_isolate) {
     if (Dart_CurrentIsolateGroup()) {
       Dart_DeleteWeakPersistentHandle(handle_);
     } else {
@@ -51,7 +56,8 @@ void DartWeakPersistentValue::Clear() {
       Dart_DeleteWeakPersistentHandle(handle_);
     }
   }
-  // If it's shutting down, the handle will be deleted already.
+  // If it's shutting down on another thread, the handle will be deleted by the
+  // VM during IsolateGroup shutdown.
 
   dart_state_.reset();
   handle_ = nullptr;
@@ -60,7 +66,9 @@ void DartWeakPersistentValue::Clear() {
 Dart_Handle DartWeakPersistentValue::Get() {
   auto dart_state = dart_state_.lock();
   TONIC_DCHECK(dart_state);
-  TONIC_DCHECK(!dart_state->IsShuttingDown());
+  TONIC_DCHECK(!dart_state->IsShuttingDown() ||
+               (Dart_CurrentIsolate() != nullptr &&
+                DartState::Current() == dart_state.get()));
   if (!handle_) {
     return nullptr;
   }

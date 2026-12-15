@@ -8,6 +8,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <mutex>
 
 #include "third_party/dart/runtime/include/dart_api.h"
 #include "tonic/common/macros.h"
@@ -18,6 +19,7 @@
 namespace tonic {
 class DartClassLibrary;
 class DartMessageHandler;
+class DartWrappable;
 class FileLoader;
 
 // DartState represents the state associated with a given Dart isolate. The
@@ -73,6 +75,12 @@ class DartState : public std::enable_shared_from_this<DartState> {
   void SetIsShuttingDown() { is_shutting_down_ = true; }
   bool IsShuttingDown() { return is_shutting_down_; }
 
+  // Detaches and releases all DartWrappable instances still associated with
+  // this isolate. Must be called from Dart_IsolateShutdownCallback while this
+  // isolate is still current so weak persistent handles can be deleted even
+  // when sibling isolates keep the IsolateGroup alive.
+  void ClearDartWrappables();
+
   virtual void DidSetIsolate();
 
   static Dart_Handle HandleLibraryTag(Dart_LibraryTag tag,
@@ -83,6 +91,12 @@ class DartState : public std::enable_shared_from_this<DartState> {
   Dart_Isolate isolate() const { return isolate_; }
 
  private:
+  friend class DartWrappable;
+
+  void RegisterDartWrappable(DartWrappable* wrappable);
+  bool UnregisterDartWrappable(DartWrappable* wrappable);
+  void UnlinkDartWrappableLocked(DartWrappable* wrappable);
+
   Dart_Isolate isolate_;
   DartPersistentValue private_constructor_name_;
   std::unique_ptr<DartClassLibrary> class_library_;
@@ -92,6 +106,8 @@ class DartState : public std::enable_shared_from_this<DartState> {
   std::function<void(uint32_t)> set_return_code_callback_;
   bool has_set_return_code_;
   std::atomic<bool> is_shutting_down_;
+  std::mutex wrappables_mutex_;
+  DartWrappable* wrappables_head_ = nullptr;
 
  protected:
   TONIC_DISALLOW_COPY_AND_ASSIGN(DartState);

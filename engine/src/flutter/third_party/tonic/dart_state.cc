@@ -7,6 +7,7 @@
 #include "tonic/converter/dart_converter.h"
 #include "tonic/dart_class_library.h"
 #include "tonic/dart_message_handler.h"
+#include "tonic/dart_wrappable.h"
 #include "tonic/file_loader/file_loader.h"
 
 namespace tonic {
@@ -30,7 +31,10 @@ DartState::DartState(int dirfd,
       has_set_return_code_(false),
       is_shutting_down_(false) {}
 
-DartState::~DartState() {}
+DartState::~DartState() {
+  std::scoped_lock lock(wrappables_mutex_);
+  TONIC_DCHECK(wrappables_head_ == nullptr);
+}
 
 void DartState::SetIsolate(Dart_Isolate isolate) {
   isolate_ = isolate;
@@ -75,6 +79,64 @@ void DartState::SetReturnCodeCallback(std::function<void(uint32_t)> callback) {
 }
 
 void DartState::DidSetIsolate() {}
+
+void DartState::RegisterDartWrappable(DartWrappable* wrappable) {
+  std::scoped_lock lock(wrappables_mutex_);
+  TONIC_DCHECK(!wrappable->is_tracked_);
+  wrappable->is_tracked_ = true;
+  wrappable->prev_wrappable_ = nullptr;
+  wrappable->next_wrappable_ = wrappables_head_;
+  if (wrappables_head_ != nullptr) {
+    wrappables_head_->prev_wrappable_ = wrappable;
+  }
+  wrappables_head_ = wrappable;
+}
+
+bool DartState::UnregisterDartWrappable(DartWrappable* wrappable) {
+  std::scoped_lock lock(wrappables_mutex_);
+  if (!wrappable->is_tracked_) {
+    return false;
+  }
+  UnlinkDartWrappableLocked(wrappable);
+  return true;
+}
+
+void DartState::UnlinkDartWrappableLocked(DartWrappable* wrappable) {
+  if (wrappable->prev_wrappable_ != nullptr) {
+    wrappable->prev_wrappable_->next_wrappable_ = wrappable->next_wrappable_;
+  } else {
+    TONIC_DCHECK(wrappables_head_ == wrappable);
+    wrappables_head_ = wrappable->next_wrappable_;
+  }
+  if (wrappable->next_wrappable_ != nullptr) {
+    wrappable->next_wrappable_->prev_wrappable_ = wrappable->prev_wrappable_;
+  }
+  wrappable->prev_wrappable_ = nullptr;
+  wrappable->next_wrappable_ = nullptr;
+  wrappable->is_tracked_ = false;
+}
+
+void DartState::ClearDartWrappables() {
+  while (true) {
+    DartWrappable* wrappable = nullptr;
+    {
+      std::scoped_lock lock(wrappables_mutex_);
+      wrappable = wrappables_head_;
+      if (wrappable == nullptr) {
+        break;
+      }
+      UnlinkDartWrappableLocked(wrappable);
+    }
+    // The unlocked window before Dart_DeleteWeakPersistentHandle() is safe:
+    // for non-auto-delete weak handles the VM clears the handle to Dart_Null()
+    // before invoking FinalizeDartWrapper() (which sees it already unlinked and
+    // returns early), and Dart_DeleteWeakPersistentHandle() transitions into VM
+    // state to synchronize with any in-progress GC safepoint before we release
+    // the Dart wrapper's reference.
+    DartApiScope api_scope;
+    wrappable->ClearDartWrapperOnIsolateShutdown();
+  }
+}
 
 Dart_Handle DartState::HandleLibraryTag(Dart_LibraryTag tag,
                                         Dart_Handle library,

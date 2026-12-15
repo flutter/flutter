@@ -12,6 +12,9 @@
 namespace tonic {
 
 DartWrappable::~DartWrappable() {
+  if (auto dart_state = dart_wrapper_.dart_state().lock()) {
+    dart_state->UnregisterDartWrappable(this);
+  }
   // Calls the destructor of dart_wrapper_ to delete WeakPersistentHandle.
 }
 
@@ -20,7 +23,14 @@ Dart_Handle DartWrappable::CreateDartWrapper(DartState* dart_state) {
   if (!dart_wrapper_.is_empty()) {
     // Any previously given out wrapper must have been GCed.
     TONIC_DCHECK(Dart_IsNull(dart_wrapper_.Get()));
+    bool was_tracked = false;
+    if (auto old_state = dart_wrapper_.dart_state().lock()) {
+      was_tracked = old_state->UnregisterDartWrappable(this);
+    }
     dart_wrapper_.Clear();
+    if (was_tracked) {
+      this->ReleaseDartWrappableReference();
+    }
   }
 
   const DartWrapperInfo& info = GetDartWrapperInfo();
@@ -37,7 +47,10 @@ Dart_Handle DartWrappable::CreateDartWrapper(DartState* dart_state) {
       wrapper, kPeerIndex, reinterpret_cast<intptr_t>(this));
   TONIC_DCHECK(!CheckAndHandleError(res));
 
-  this->RetainDartWrappableReference();  // Balanced in FinalizeDartWrapper.
+  // Balanced in FinalizeDartWrapper, ClearDartWrapper, or
+  // ClearDartWrapperOnIsolateShutdown.
+  this->RetainDartWrappableReference();
+  dart_state->RegisterDartWrappable(this);
   dart_wrapper_.Set(dart_state, wrapper, this, sizeof(*this),
                     &FinalizeDartWrapper);
 
@@ -48,7 +61,14 @@ void DartWrappable::AssociateWithDartWrapper(Dart_Handle wrapper) {
   if (!dart_wrapper_.is_empty()) {
     // Any previously given out wrapper must have been GCed.
     TONIC_DCHECK(Dart_IsNull(dart_wrapper_.Get()));
+    bool was_tracked = false;
+    if (auto old_state = dart_wrapper_.dart_state().lock()) {
+      was_tracked = old_state->UnregisterDartWrappable(this);
+    }
     dart_wrapper_.Clear();
+    if (was_tracked) {
+      this->ReleaseDartWrappableReference();
+    }
   }
 
   TONIC_CHECK(!CheckAndHandleError(wrapper));
@@ -56,25 +76,55 @@ void DartWrappable::AssociateWithDartWrapper(Dart_Handle wrapper) {
   TONIC_CHECK(!CheckAndHandleError(Dart_SetNativeInstanceField(
       wrapper, kPeerIndex, reinterpret_cast<intptr_t>(this))));
 
-  this->RetainDartWrappableReference();  // Balanced in FinalizeDartWrapper.
+  // Balanced in FinalizeDartWrapper, ClearDartWrapper, or
+  // ClearDartWrapperOnIsolateShutdown.
+  this->RetainDartWrappableReference();
 
   DartState* dart_state = DartState::Current();
+  dart_state->RegisterDartWrappable(this);
   dart_wrapper_.Set(dart_state, wrapper, this, sizeof(*this),
                     &FinalizeDartWrapper);
 }
 
 void DartWrappable::ClearDartWrapper() {
   TONIC_DCHECK(!dart_wrapper_.is_empty());
+  if (auto dart_state = dart_wrapper_.dart_state().lock()) {
+    if (!dart_state->UnregisterDartWrappable(this)) {
+      return;
+    }
+  }
   Dart_Handle wrapper = dart_wrapper_.Get();
-  TONIC_CHECK(!CheckAndHandleError(
-      Dart_SetNativeInstanceField(wrapper, kPeerIndex, 0)));
+  if (wrapper != nullptr && !Dart_IsNull(wrapper)) {
+    TONIC_CHECK(!CheckAndHandleError(
+        Dart_SetNativeInstanceField(wrapper, kPeerIndex, 0)));
+  }
   dart_wrapper_.Clear();
+  this->ReleaseDartWrappableReference();
+}
+
+void DartWrappable::ClearDartWrapperOnIsolateShutdown() {
+  if (!dart_wrapper_.is_empty()) {
+    Dart_Handle wrapper = dart_wrapper_.Get();
+    if (wrapper != nullptr && !Dart_IsNull(wrapper)) {
+      TONIC_CHECK(!CheckAndHandleError(
+          Dart_SetNativeInstanceField(wrapper, kPeerIndex, 0)));
+    }
+    dart_wrapper_.Clear();
+  }
   this->ReleaseDartWrappableReference();
 }
 
 void DartWrappable::FinalizeDartWrapper(void* isolate_callback_data,
                                         void* peer) {
   DartWrappable* wrappable = reinterpret_cast<DartWrappable*>(peer);
+  // If ClearDartWrapper() or DartState::ClearDartWrappables() already unlinked
+  // this wrappable, it owns deleting the weak handle and releasing the
+  // wrapper's reference; return early to avoid a double release.
+  if (auto dart_state = wrappable->dart_wrapper_.dart_state().lock()) {
+    if (!dart_state->UnregisterDartWrappable(wrappable)) {
+      return;
+    }
+  }
   wrappable->ReleaseDartWrappableReference();  // Balanced in CreateDartWrapper.
 }
 

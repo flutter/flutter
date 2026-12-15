@@ -1528,6 +1528,10 @@ void DartIsolate::OnShutdownCallback() {
   if (isolate_shutdown_callback) {
     isolate_shutdown_callback();
   }
+
+  if (state != nullptr) {
+    state->ClearDartWrappables();
+  }
 }
 
 Dart_Handle DartIsolate::OnDartLoadLibrary(intptr_t loading_unit_id) {

@@ -56,9 +56,15 @@ class DartWrappable {
       const tonic::DartWrapperInfo& wrapper_info);
 
  private:
+  friend class DartState;
+
   static void FinalizeDartWrapper(void* isolate_callback_data, void* peer);
+  void ClearDartWrapperOnIsolateShutdown();
 
   DartWeakPersistentValue dart_wrapper_;
+  DartWrappable* prev_wrappable_ = nullptr;
+  DartWrappable* next_wrappable_ = nullptr;
+  bool is_tracked_ = false;
 
   TONIC_DISALLOW_COPY_AND_ASSIGN(DartWrappable);
 };
