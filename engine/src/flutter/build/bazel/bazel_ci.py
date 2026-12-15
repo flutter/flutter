@@ -714,9 +714,13 @@ WRAP_RBE_ENV_METADATA = ('GCE_METADATA_HOST', 'GCE_METADATA_IP', 'GCE_METADATA_R
 
 
 def write_wrap_rbe_env(home=None, environ=None):
-  """Writes WRAP_RBE_ENV_FILE from a bot's environment; its path, or None without the server."""
+  """Writes WRAP_RBE_ENV_FILE from a bot's environment; its path, or None without the server.
+
+  None on a Windows host as well: no build wraps a GN build there
+  (rbe_config has nothing for the host), and nothing would read the file.
+  """
   environ = os.environ if environ is None else environ
-  if not on_bot() or not environ.get('GCE_METADATA_HOST'):
+  if on_windows() or not on_bot() or not environ.get('GCE_METADATA_HOST'):
     return None
   values = {name: environ[name] for name in WRAP_RBE_ENV_METADATA if environ.get(name)}
   values['RBE_use_gce_credentials'] = 'true'

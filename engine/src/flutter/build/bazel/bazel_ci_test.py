@@ -503,7 +503,9 @@ class TestSuitesTest(unittest.TestCase):
 
   def test_the_wrap_rbe_env_file_carries_the_bots_metadata_server(self):
     # On a bot with LUCI's emulated metadata server: the three names and the
-    # switch to GCE credentials; nothing off a bot, nothing without it.
+    # switch to GCE credentials; nothing off a bot, nothing without it. (A
+    # Linux or a Mac bot: a Windows one wraps no GN build, WindowsHostTest.)
+    host_is(self, windows=False)
     environ = {
         'LUCI_CONTEXT': '/b/s/w/ir/tmp/t/luci_context.json',
         'GCE_METADATA_HOST': '127.0.0.1:38553',
@@ -1358,6 +1360,20 @@ class WindowsHostTest(unittest.TestCase):
         description = bazel_ci.labels_description(self.engine_src)
       self.assertNotIn('path', description)
       self.assertEqual(bazel_ci.command_environment(description)['PATH'], os.path.dirname(shell))
+
+  def test_a_windows_bot_writes_no_file_for_wrapped_builds(self):
+    # No build wraps a GN build on Windows -- the host has no RBE options --
+    # so with the metadata server's variables a bot there writes nothing
+    # into its home directory.
+    with unittest.mock.patch.object(sys, 'platform', 'win32'):
+      self.assertEqual(bazel_ci.rbe_config(), [])
+    environ = {'LUCI_CONTEXT': 'luci_context.json', 'GCE_METADATA_HOST': '127.0.0.1:38553'}
+    home = os.path.join(self.tmp.name, 'home')
+    with unittest.mock.patch.dict(os.environ, environ):
+      self.assertIsNone(bazel_ci.write_wrap_rbe_env(home=home, environ=environ))
+      self.assertFalse(os.path.exists(home))
+      with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
+        self.assertIsNotNone(bazel_ci.write_wrap_rbe_env(home=home, environ=environ))
 
   def test_a_command_line_is_quoted_for_windows(self):
     words = ['C:\\a b\\python3.exe', 'C:\\x\\bazel_ci.py', 'install', 'C:\\out\\ci\\host_debug']
