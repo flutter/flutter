@@ -176,7 +176,7 @@ bool get browserSupportsCanvaskitChromium =>
 
 /// Whether the current browser supports the WebParagraph implementation.
 bool get browserSupportsWebParagraph =>
-    browserSupportsCanvaskitChromium && (browserSupportsShapedText || browserSupportsTextCluster);
+    browserSupportsCanvaskitChromium && browserSupportsTextCluster;
 
 /// Whether the current browser is Safari 17.4 or newer.
 ///

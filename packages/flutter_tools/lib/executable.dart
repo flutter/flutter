@@ -265,7 +265,11 @@ List<FlutterCommand> generateCommands({
     InstallCommand(context: context, verboseHelp: verboseHelp),
     LogsCommand(context: context),
     PackagesCommand(context: context, verboseHelp: verboseHelp),
-    PrecacheCommand(verboseHelp: verboseHelp, context: context),
+    PrecacheCommand(
+      context: context,
+      extensionArtifactManager: context.extensionArtifactManager,
+      verboseHelp: verboseHelp,
+    ),
     RunCommand(context: context, verboseHelp: verboseHelp),
     ScreenshotCommand(context: context),
     ShellCompletionCommand(context: context),
