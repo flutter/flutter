@@ -629,6 +629,25 @@ dependencies:
         expectExists(pluginRegistrantClasses.childFile('GeneratedPluginRegistrant.h'));
         expectExists(pluginRegistrantClasses.childFile('GeneratedPluginRegistrant.m'));
       });
+      _testInMemory('does not create iOS pod in non-ephemeral module', (
+        ToolContext toolContext,
+        _,
+      ) async {
+        final FlutterProject project = await aModuleProject(
+          toolContext: toolContext,
+          iosEphemeral: false,
+        );
+        await regeneratePlatformSpecificTooling(
+          project,
+          releaseMode: false,
+          toolContext: toolContext,
+        );
+        expect(project.ios.ephemeralModuleDirectory.existsSync(), isFalse);
+        expect(
+          project.ios.hostAppRoot.childDirectory('Flutter').childFile('podhelper.rb').existsSync(),
+          isFalse,
+        );
+      });
 
       test('Version.json info is correct', () {
         final fileSystem = MemoryFileSystem.test();
@@ -663,15 +682,26 @@ dependencies:
         final FlutterProject project = await aModuleProject(toolContext: toolContext);
         expect(project.isModule, isTrue);
         expect(project.android.isModule, isTrue);
-        expect(project.ios.isModule, isTrue);
+        expect(project.ios.isEphemeralModule, isTrue);
         expect(project.android.hostAppGradleRoot.basename, '.android');
         expect(project.ios.hostAppRoot.basename, '.ios');
+      });
+      _testInMemory('is known for non-ephemeral module', (ToolContext toolContext, _) async {
+        final FlutterProject project = await aModuleProject(
+          toolContext: toolContext,
+          iosEphemeral: false,
+        );
+        expect(project.isModule, isTrue);
+        expect(project.android.isModule, isTrue);
+        expect(project.ios.isEphemeralModule, isFalse);
+        expect(project.android.hostAppGradleRoot.basename, '.android');
+        expect(project.ios.hostAppRoot.basename, 'ios');
       });
       _testInMemory('is known for non-module', (ToolContext toolContext, _) async {
         final FlutterProject project = await someProject(toolContext: toolContext);
         expect(project.isModule, isFalse);
         expect(project.android.isModule, isFalse);
-        expect(project.ios.isModule, isFalse);
+        expect(project.ios.isEphemeralModule, isFalse);
         expect(project.android.hostAppGradleRoot.basename, 'android');
         expect(project.ios.hostAppRoot.basename, 'ios');
       });
@@ -2838,16 +2868,20 @@ class MyPlugin extends FluttPlugin { /* ... */ }
   return projectFactory.fromDirectory(directory);
 }
 
-Future<FlutterProject> aModuleProject({required ToolContext toolContext}) async {
+Future<FlutterProject> aModuleProject({
+  required ToolContext toolContext,
+  bool? iosEphemeral,
+}) async {
   final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
   final Directory directory = fs.directory('module_project');
   writePackageConfigFiles(mainLibName: 'my_module', directory: directory);
+  final iosEphemeralLine = iosEphemeral != null ? '    iosEphemeral: $iosEphemeral\n' : '';
   directory.childFile('pubspec.yaml').writeAsStringSync('''
 name: my_module
 flutter:
   module:
     androidPackage: com.example
-''');
+$iosEphemeralLine''');
   return projectFactory.fromDirectory(directory);
 }
 

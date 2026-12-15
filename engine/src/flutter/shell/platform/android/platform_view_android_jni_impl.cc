@@ -85,7 +85,7 @@ static jfieldID g_jni_shell_holder_field = nullptr;
   V(g_seal_frame_transactions_method, sealFrameTransactions, "()V")           \
   V(g_swap_transaction_method, swapTransactions, "()V")                       \
   V(g_create_overlay_surface2_method, createOverlaySurface2,                  \
-    "()Lio/flutter/embedding/engine/FlutterOverlaySurface;")                  \
+    "(II)Lio/flutter/embedding/engine/FlutterOverlaySurface;")                \
   V(g_destroy_overlay_surface2_method, destroyOverlaySurface2, "()V")         \
   V(g_on_display_platform_view2_method, onDisplayPlatformView2,               \
     "(IIIIIIILio/flutter/embedding/engine/mutatorsstack/"                     \
@@ -1910,10 +1910,11 @@ void PlatformViewAndroidJNIImpl::FlutterViewEndFrame() {
 
 namespace {
 
+template <typename CallCreateOverlayFn>
 std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata> CreateOverlaySurface(
     JNIEnv* env,
     const fml::jni::JavaObjectWeakGlobalRef& weak_java_object,
-    jmethodID create_overlay_method,
+    CallCreateOverlayFn&& call_create_overlay,
     const PlatformViewAndroidJNIImpl::NativeWindowFromSurfaceFn&
         native_window_from_surface) {
   auto java_object = weak_java_object.get(env);
@@ -1922,7 +1923,7 @@ std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata> CreateOverlaySurface(
   }
 
   fml::jni::ScopedJavaLocalRef<jobject> overlay(
-      env, env->CallObjectMethod(java_object.obj(), create_overlay_method));
+      env, call_create_overlay(env, java_object.obj()));
   FML_CHECK(fml::jni::CheckException(env));
 
   if (overlay.is_null()) {
@@ -1942,7 +1943,9 @@ std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata> CreateOverlaySurface(
   // AttachCurrentThread raster thread where local frames are not automatically
   // popped; see https://code.google.com/p/android/issues/detail?id=68174).
   fml::RefPtr<AndroidNativeWindow> overlay_window;
-  {
+  if (overlay_surface.is_null()) {
+    overlay_window = fml::MakeRefCounted<AndroidNativeWindow>(nullptr);
+  } else {
     fml::jni::ScopedJavaLocalFrame scoped_local_reference_frame(env);
     overlay_window = fml::MakeRefCounted<AndroidNativeWindow>(
         native_window_from_surface
@@ -1959,9 +1962,13 @@ std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata> CreateOverlaySurface(
 std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata>
 PlatformViewAndroidJNIImpl::FlutterViewCreateOverlaySurface() {
   JNIEnv* env = fml::jni::AttachCurrentThread();
-  return CreateOverlaySurface(env, java_object_,
-                              g_create_overlay_surface_method,
-                              native_window_from_surface_);
+  return CreateOverlaySurface(
+      env, java_object_,
+      [](JNIEnv* jni_env, jobject java_object) {
+        return jni_env->CallObjectMethod(java_object,
+                                         g_create_overlay_surface_method);
+      },
+      native_window_from_surface_);
 }
 
 void PlatformViewAndroidJNIImpl::FlutterViewDestroyOverlaySurfaces() {
@@ -2178,11 +2185,16 @@ void PlatformViewAndroidJNIImpl::swapTransaction() {
 }
 
 std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata>
-PlatformViewAndroidJNIImpl::createOverlaySurface2() {
+PlatformViewAndroidJNIImpl::createOverlaySurface2(int32_t width,
+                                                  int32_t height) {
   JNIEnv* env = fml::jni::AttachCurrentThread();
-  return CreateOverlaySurface(env, java_object_,
-                              g_create_overlay_surface2_method,
-                              native_window_from_surface_);
+  return CreateOverlaySurface(
+      env, java_object_,
+      [width, height](JNIEnv* jni_env, jobject java_object) {
+        return jni_env->CallObjectMethod(
+            java_object, g_create_overlay_surface2_method, width, height);
+      },
+      native_window_from_surface_);
 }
 
 void PlatformViewAndroidJNIImpl::destroyOverlaySurface2() {

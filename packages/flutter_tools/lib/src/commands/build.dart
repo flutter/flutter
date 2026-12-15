@@ -13,6 +13,7 @@ import '../base/logger.dart';
 import '../build_info.dart';
 import '../build_system/targets/extension.dart';
 import '../cache.dart';
+import '../experimental/extension_artifact_manager.dart';
 import '../experimental/extension_build_manager.dart';
 import '../runner/flutter_command.dart';
 import 'build_aar.dart';
@@ -126,7 +127,11 @@ abstract class BuildSubCommand<C extends PubAndToolingCommandContext> extends Fl
 
 /// Dependencies required by [ExtensionBuildSubCommand].
 abstract interface class ExtensionBuildSubCommandContext
-    implements ArtifactsProvider, ExtensionBuildManagerProvider, PubAndToolingCommandContext {}
+    implements
+        ArtifactsProvider,
+        ExtensionArtifactManagerProvider,
+        ExtensionBuildManagerProvider,
+        PubAndToolingCommandContext {}
 
 /// A dynamically registered `flutter build` subcommand backed by a tool extension.
 class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandContext> {
@@ -157,9 +162,19 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
       :Artifacts artifacts,
       :Cache cache,
       :Config config,
+      :ExtensionArtifactManager? extensionArtifactManager,
       :ExtensionBuildManager extensionBuildManager,
       :FileSystem fs,
     ) = context;
+    final String? targetPlatform = target.targetPlatform;
+    final Map<String, ResolvedExtensionArtifact> extensionArtifacts =
+        extensionArtifactManager != null
+        ? await extensionArtifactManager.ensureArtifactsDownloaded(
+            artifactNames: customArtifactNamesForBuildTarget(target),
+            extensionName: extensionBuildManager.extensionNameForBuildTarget(target.name),
+            targetPlatforms: targetPlatform != null ? <String>{targetPlatform} : null,
+          )
+        : const <String, ResolvedExtensionArtifact>{};
     final Directory projectDir = fs.currentDirectory;
     final BuildInfo buildInfo = await getBuildInfo();
     final Directory outputDir = resolveExtensionOutputDir(
@@ -172,6 +187,7 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
     final Map<String, String> resolvedArtifacts = resolveExtensionBuildTargetArtifacts(
       artifacts: artifacts,
       buildMode: buildInfo.mode,
+      extensionArtifacts: extensionArtifacts,
       target: target,
     );
 
