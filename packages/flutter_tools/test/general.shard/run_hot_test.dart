@@ -50,9 +50,12 @@ void main() {
     late Set<String> activeDevFileSystems;
     late String runDevFS;
 
-    _DevFSTrackingFlutterDevice createDevice() {
+    _DevFSTrackingFlutterDevice createDevice({FakeVmServiceRequest? postSyncListViews}) {
       final vmServiceHost = FakeVmServiceHost(
-        requests: <VmServiceExpectation>[runner_helpers.listViews, runner_helpers.listViews],
+        requests: <VmServiceExpectation>[
+          runner_helpers.listViews,
+          postSyncListViews ?? runner_helpers.listViews,
+        ],
       );
       addTearDown(vmServiceHost.vmService.dispose);
       return _DevFSTrackingFlutterDevice(activeDevFileSystems)
@@ -131,13 +134,46 @@ void main() {
       () async {
         final HotRunner attach = createRunner(<FlutterDevice>[
           createDevice(),
-          createDevice()..failDevFSSetup = true,
+          createDevice()..devFSSetupError = DevFSException('DevFS setup failed'),
         ]);
 
         expect(await attach.attach(), 3);
         expect(activeDevFileSystems, <String>{runDevFS});
       },
     );
+
+    test('An unexpected setup exception on a second device cleans up the first', () async {
+      final error = Exception('Unexpected DevFS setup error');
+      final HotRunner attach = createRunner(<FlutterDevice>[
+        createDevice(),
+        createDevice()..devFSSetupError = error,
+      ]);
+
+      await expectLater(attach.attach(), throwsA(same(error)));
+      expect(activeDevFileSystems, <String>{runDevFS});
+    });
+
+    test('An attach that fails to list Flutter views after sync cleans up DevFS', () async {
+      const errorMessage = 'Failed to list Flutter views';
+      final _DevFSTrackingFlutterDevice device = createDevice(
+        postSyncListViews: FakeVmServiceRequest(
+          method: runner_helpers.listViews.method,
+          error: FakeRPCError(
+            code: vm_service.RPCErrorKind.kInternalError.code,
+            error: errorMessage,
+          ),
+        ),
+      );
+      final HotRunner attach = createRunner(<FlutterDevice>[device]);
+
+      await expectLater(
+        attach.attach(),
+        throwsA(
+          isA<vm_service.RPCError>().having((error) => error.message, 'message', errorMessage),
+        ),
+      );
+      expect(activeDevFileSystems, <String>{runDevFS});
+    });
   });
 
   group('signal handling', () {
@@ -315,19 +351,26 @@ class _DevFSTrackingFlutterDevice extends runner_helpers.FakeFlutterDevice {
   _DevFSTrackingFlutterDevice(this.activeDevFileSystems);
 
   final Set<String> activeDevFileSystems;
-  bool failDevFSSetup = false;
+  Exception? devFSSetupError;
 
   @override
   DevFS? devFS;
 
   @override
   Future<Uri> setupDevFS(String fsName, Directory rootDirectory) async {
-    if (failDevFSSetup) {
-      throw DevFSException('DevFS setup failed');
+    if (devFSSetupError case final Exception error) {
+      throw error;
     }
     activeDevFileSystems.add(fsName);
     devFS = _TrackedDevFS(fsName, activeDevFileSystems);
     return Uri(path: '/$fsName/');
+  }
+
+  @override
+  Future<void> destroyDevFS() async {
+    final DevFS? currentDevFS = devFS;
+    devFS = null;
+    await currentDevFS?.destroy();
   }
 }
 

@@ -113,6 +113,7 @@ void main() {
       await flutterAttach.hotReload();
     });
 
+    // Regression test for https://github.com/flutter/flutter/issues/198085.
     test('flutter run can reload and restart after another session detaches', () async {
       await flutterRun.run(withDebugger: true);
       final FlutterVmService service = await connectToVmService(
