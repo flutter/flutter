@@ -60,38 +60,59 @@ TEST_F(FlViewAccessibleTest, BuildTree) {
 TEST_F(FlViewAccessibleTest, CustomActions) {
   g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
 
-  int32_t node_actions[] = {1, 2};
+  int32_t node_actions[] = {1, 2, 3};
   FlutterSemanticsFlags flags = {};
   FlutterSemanticsNode2 root_node = {
       .id = 0,
-      .actions = kFlutterSemanticsActionCustomAction,
+      .actions = static_cast<FlutterSemanticsAction>(
+          kFlutterSemanticsActionTap | kFlutterSemanticsActionCustomAction),
       .label = "Message",
-      .custom_accessibility_actions_count = 2,
+      .custom_accessibility_actions_count = 3,
       .custom_accessibility_actions = node_actions,
       .flags2 = &flags};
   FlutterSemanticsNode2* nodes[1] = {&root_node};
-  FlutterSemanticsCustomAction2 reply = {.id = 1, .label = "Reply"};
-  FlutterSemanticsCustomAction2 archive = {.id = 2, .label = "Archive"};
-  FlutterSemanticsCustomAction2* custom_actions[2] = {&reply, &archive};
+  // Matches what the engine sends for CustomSemanticsAction and
+  // CustomSemanticsAction.overridingAction.
+  FlutterSemanticsCustomAction2 open = {
+      .id = 1,
+      .override_action = kFlutterSemanticsActionTap,
+      .label = "",
+      .hint = "Open message"};
+  FlutterSemanticsCustomAction2 reply = {
+      .id = 2,
+      .override_action = static_cast<FlutterSemanticsAction>(-1),
+      .label = "Reply",
+      .hint = ""};
+  FlutterSemanticsCustomAction2 archive = {
+      .id = 3,
+      .override_action = static_cast<FlutterSemanticsAction>(-1),
+      .label = "Archive",
+      .hint = ""};
+  FlutterSemanticsCustomAction2* custom_actions[3] = {&open, &reply, &archive};
   FlutterSemanticsUpdate2 update = {.node_count = 1,
                                     .nodes = nodes,
-                                    .custom_action_count = 2,
+                                    .custom_action_count = 3,
                                     .custom_actions = custom_actions};
   fl_view_accessible_handle_update_semantics(accessible, &update);
 
   g_autoptr(AtkObject) root_object =
       atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
-  EXPECT_EQ(atk_action_get_n_actions(ATK_ACTION(root_object)), 2);
-  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(root_object), 0), "Reply");
-  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(root_object), 1), "Archive");
+  EXPECT_EQ(atk_action_get_n_actions(ATK_ACTION(root_object)), 3);
+  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(root_object), 0), "Tap");
+  EXPECT_STREQ(atk_action_get_description(ATK_ACTION(root_object), 0),
+               "Open message");
+  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(root_object), 1), "Reply");
+  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(root_object), 2), "Archive");
 
   // Custom actions are remembered from previous updates.
   FlutterSemanticsUpdate2 update2 = {.node_count = 1, .nodes = nodes};
-  node_actions[0] = 2;
+  node_actions[0] = 3;
   root_node.custom_accessibility_actions_count = 1;
   fl_view_accessible_handle_update_semantics(accessible, &update2);
-  EXPECT_EQ(atk_action_get_n_actions(ATK_ACTION(root_object)), 1);
-  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(root_object), 0), "Archive");
+  EXPECT_EQ(atk_action_get_n_actions(ATK_ACTION(root_object)), 2);
+  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(root_object), 0), "Tap");
+  EXPECT_EQ(atk_action_get_description(ATK_ACTION(root_object), 0), nullptr);
+  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(root_object), 1), "Archive");
 }
 
 // Checks the topmost child is found at a point when children overlap.

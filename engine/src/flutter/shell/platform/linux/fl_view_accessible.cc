@@ -246,6 +246,7 @@ static void fl_view_accessible_component_interface_init(
 
 static void custom_action_free(FlutterSemanticsCustomAction2* action) {
   g_free(const_cast<gchar*>(action->label));
+  g_free(const_cast<gchar*>(action->hint));
   g_free(action);
 }
 
@@ -307,6 +308,7 @@ void fl_view_accessible_handle_update_semantics(
     copy->id = action->id;
     copy->override_action = action->override_action;
     copy->label = g_strdup(action->label != nullptr ? action->label : "");
+    copy->hint = g_strdup(action->hint);
     g_hash_table_insert(self->custom_actions_by_id, GINT_TO_POINTER(copy->id),
                         copy);
   }

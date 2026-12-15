@@ -573,8 +573,12 @@ TEST_F(FlAccessibleNodeTest, SetCustomActions) {
   FlutterSemanticsCustomAction2 pin = {
       .id = 7,
       .override_action = kFlutterSemanticsActionLongPress,
-      .label = "Pin"};
-  FlutterSemanticsCustomAction2 archive = {.id = 8, .label = "Archive"};
+      .label = "",
+      .hint = "Pin"};
+  FlutterSemanticsCustomAction2 archive = {
+      .id = 8,
+      .override_action = static_cast<FlutterSemanticsAction>(-1),
+      .label = "Archive"};
   const FlutterSemanticsCustomAction2* custom_actions[] = {&pin, &archive};
   fl_accessible_node_set_custom_actions(node, custom_actions, 2);
 
