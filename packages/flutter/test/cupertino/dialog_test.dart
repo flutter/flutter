@@ -856,7 +856,7 @@ void main() {
   testWidgets('Action buttons shows pressed highlight as soon as the pointer is down', (
     WidgetTester tester,
   ) async {
-    // Verifies that the the pressed color is not delayed for some milliseconds,
+    // Verifies that the pressed color is not delayed for some milliseconds,
     // a symptom if the color relies on a tap gesture timing out.
     await tester.pumpWidget(
       createAppWithButtonThatLaunchesDialog(

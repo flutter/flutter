@@ -1506,7 +1506,7 @@ void main() {
     );
   });
 
-  // Verify that on a phone with the given `viewSize` and `viewPadding`, the the
+  // Verify that on a phone with the given `viewSize` and `viewPadding`, the
   // main sheet of a full-height action sheet will have a size of
   // `expectedSize`.
   //
@@ -1622,7 +1622,7 @@ void main() {
   testWidgets('Action buttons shows pressed color as soon as the pointer is down', (
     WidgetTester tester,
   ) async {
-    // Verifies that the the pressed color is not delayed for some milliseconds,
+    // Verifies that the pressed color is not delayed for some milliseconds,
     // a symptom if the color relies on a tap gesture timing out.
     await tester.pumpWidget(
       createAppWithButtonThatLaunchesActionSheet(
