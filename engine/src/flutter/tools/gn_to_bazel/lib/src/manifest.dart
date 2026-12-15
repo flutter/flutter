@@ -195,6 +195,10 @@ final class ConvertedFile {
 /// has, `is_win` leaves the generation's assumptions, as `is_mac` and
 /// `is_ios` did, and this set goes.
 const Set<String> windowsPort = <String>{
+  '//flutter/assets',
+  '//flutter/common',
+  '//flutter/display_list',
+  '//flutter/display_list/testing',
   '//flutter/fml',
   '//flutter/impeller/base',
   '//flutter/impeller/compiler',
@@ -202,11 +206,20 @@ const Set<String> windowsPort = <String>{
   '//flutter/impeller/compiler/shader_lib/flutter',
   '//flutter/impeller/compiler/shader_lib/impeller',
   '//flutter/impeller/core',
+  '//flutter/impeller/display_list',
+  '//flutter/impeller/entity',
   '//flutter/impeller/geometry',
+  '//flutter/impeller/renderer',
   '//flutter/impeller/runtime_stage',
+  '//flutter/impeller/shader_archive',
   '//flutter/impeller/shader_bundle',
+  '//flutter/impeller/tessellator',
+  '//flutter/impeller/typographer',
+  '//flutter/impeller/typographer/backends/skia',
+  '//flutter/shell/geometry',
   '//flutter/testing',
   '//flutter/tools/font_subset',
+  '//flutter/txt',
 };
 
 /// The synced trees the Windows port has reached, each by the GN directory

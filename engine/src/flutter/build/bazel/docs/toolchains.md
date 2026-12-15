@@ -626,7 +626,10 @@ CI's (`ci.md`, "Windows: a probe, and a port's first step") and compiled
 and linked from Linux as above: the generated
 BUILD files have Windows branches where the converter's port has reached
 (fml and testing, for `fml_unittests`; `tools/font_subset`; Impeller's
-compiler with Skia, for `impellerc`; `tools/gn_to_bazel/README.md`), and
+compiler with Skia, for `impellerc`; the display list, the text library
+and what they take of Impeller, for the `testing`, `geometry`, `assets`
+and `display_list` unit tests and the tessellator's DLL;
+`tools/gn_to_bazel/README.md`), and
 ICU's and zlib's overlays have their Windows flags; nothing assembles (GN
 runs the package's `ml64.exe`), nothing builds remotely, of the test
 rules' launchers the gtest-parallel one and the script tests' have a

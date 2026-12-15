@@ -5623,8 +5623,36 @@ impeller_shaders("entity_shaders") {
           message: 'no config_setting holds exactly when `!impeller_enable_vulkan` does',
         ),
       );
+      // A shared library's name may differ by is_win (the next test), and by
+      // nothing else: the macro has a word for Windows' file alone.
       await expectLater(
         convert('''
+shared_library("loader") {
+  if (is_mac) {
+    output_name = "vulkan.1"
+  } else {
+    output_name = "vulkan"
+  }
+  sources = [ "a.cc" ]
+}
+''', assumptions: Assumptions(const <String, GnValue>{})),
+        throwsGnError(
+          line: 3,
+          message:
+              'output_name of the shared library loader is converted when it is one string, '
+              'or one under is_win and another off it',
+        ),
+      );
+    });
+
+    test("a shared library's output_name under is_win is the macro's Windows name", () async {
+      // impeller/tessellator: GN's Windows tools put no `lib` before a
+      // library's name, so the file says libtessellator there and
+      // tessellator elsewhere, for one file name on every platform
+      // (libtessellator.dll, libtessellator.so), and an archive names the
+      // platform's file.
+      const gn = r'''
+import("//flutter/build/zip_bundle.gni")
 shared_library("tessellator_shared") {
   if (is_win) {
     output_name = "libtessellator"
@@ -5633,9 +5661,51 @@ shared_library("tessellator_shared") {
   }
   sources = [ "a.cc" ]
 }
-''', assumptions: Assumptions(const <String, GnValue>{})),
-        throwsGnError(line: 3, message: 'output_name must be a single unconditional string'),
+zip_bundle("artifacts") {
+  output = "artifacts.zip"
+  if (is_win) {
+    library = "libtessellator.dll"
+  } else {
+    library = "libtessellator.so"
+  }
+  files = [
+    {
+      source = "$root_build_dir/$library"
+      destination = library
+    },
+  ]
+  deps = [ ":tessellator_shared" ]
+}
+''';
+      final open = Assumptions(const <String, GnValue>{
+        'is_android': GnBoolValue(false),
+        'is_fuchsia': GnBoolValue(false),
+        'is_ios': GnBoolValue(false),
+        'is_mac': GnBoolValue(false),
+        'is_qnx': GnBoolValue(false),
+      });
+      final String output = await convert(gn, assumptions: open, templates: <String>{'zip_bundle'});
+      expect(
+        output,
+        contains(
+          '    output_name = "tessellator",\n'
+          '    windows_output_name = "libtessellator",\n',
+        ),
       );
+      expect(
+        output,
+        contains(
+          '    files = select({\n'
+          '        "@platforms//os:windows": {"libtessellator.dll": ":tessellator_shared"},\n'
+          '        "//conditions:default": {"libtessellator.so": ":tessellator_shared"},\n'
+          '    }),\n',
+        ),
+      );
+      // Where Windows is ruled out there is the one name, and the one file.
+      final String closed = await convert(gn, templates: <String>{'zip_bundle'});
+      expect(closed, contains('    output_name = "tessellator",\n'));
+      expect(closed, isNot(contains('windows_output_name')));
+      expect(closed, contains('    files = {"libtessellator.so": ":tessellator_shared"},\n'));
     });
 
     test("an executable's output_name names the rule, with an alias under the target's", () async {
@@ -12525,7 +12595,9 @@ flutter_dart_tests(
         // The platforms no port has reached stay ruled out.
         expect(reached['is_fuchsia'], const GnBoolValue(false), reason: gnPackage);
       }
-      const elsewhere = '//flutter/display_list';
+      // A file the port has not reached: the Android embedding's, which no
+      // Windows build takes.
+      const elsewhere = '//flutter/shell/platform/android';
       expect(inWindowsPort(elsewhere), isFalse);
       // A directory whose name a tree's begins is none of the tree's.
       expect(inWindowsPort('${windowsPortTrees.first}_other'), isFalse);
