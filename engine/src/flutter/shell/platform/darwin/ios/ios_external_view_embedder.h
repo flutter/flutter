@@ -27,20 +27,30 @@ class IOSExternalViewEmbedder : public ExternalViewEmbedder {
   // |ExternalViewEmbedder|
   virtual ~IOSExternalViewEmbedder() override;
 
+  // Sets the pixel format of the Flutter view's surface. Overlay layers created
+  // after this call use it.
+  //
+  // `PlatformViewIOS` calls this on the raster thread when it creates the
+  // Flutter view's surface.
+  void SetFlutterViewPixelFormat(MTLPixelFormat pixel_format);
+
  private:
   // The platform views controller.
   //
-  // Only accessed on the platform thread, except:
-  // * `CreateMissingOverlays` calls `flutterViewPixelFormat` on the raster
-  //   thread.
-  // * `SubmitFrame` reads this pointer on the raster thread to pass the
-  //   controller to the tasks it posts to the platform thread.
+  // Only accessed on the platform thread, except that `SubmitFrame` reads this
+  // pointer on the raster thread to pass the controller to the tasks it posts
+  // to the platform thread.
   __weak FlutterPlatformViewsController* platform_views_controller_;
 
   // The context that the overlay layers' surfaces are created with.
   //
   // Only accessed from the raster thread.
   std::shared_ptr<IOSContext> ios_context_;
+
+  // The pixel format of the Flutter view's surface. Overlay layers use it.
+  //
+  // Only accessed from the raster thread.
+  MTLPixelFormat flutter_view_pixel_format_ = MTLPixelFormatBGRA8Unorm;
 
   // The platform thread task runner.
   fml::RefPtr<fml::TaskRunner> platform_task_runner_;
