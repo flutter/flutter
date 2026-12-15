@@ -1904,6 +1904,55 @@ void main() {
   });
 
   group('ExcludeFocus', () {
+    // Regression tests for https://github.com/flutter/flutter/issues/195292.
+    testWidgets('Excluded descendants are not focusable in semantics on first build', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        const ExcludeFocus(
+          child: Focus(child: Text('Action', textDirection: TextDirection.ltr)),
+        ),
+      );
+
+      final SemanticsData data = tester.getSemantics(find.text('Action')).getSemanticsData();
+      expect(data.flagsCollection.isFocused, Tristate.none);
+      expect(data.hasAction(SemanticsAction.focus), isFalse);
+    });
+
+    testWidgets('Toggling exclusion updates focus semantics across a traversal group', (
+      WidgetTester tester,
+    ) async {
+      final node = FocusNode();
+      addTearDown(node.dispose);
+      // Reuse the subtree so that only changes to inherited focus state rebuild it.
+      final Widget child = FocusTraversalGroup(
+        child: Focus.withExternalFocusNode(
+          focusNode: node,
+          child: const Text('Action', textDirection: TextDirection.ltr),
+        ),
+      );
+
+      Future<SemanticsData> pump({required bool excluding}) async {
+        await tester.pumpWidget(ExcludeFocus(excluding: excluding, child: child));
+        await tester.pumpAndSettle();
+        return tester.getSemantics(find.text('Action')).getSemanticsData();
+      }
+
+      SemanticsData data = await pump(excluding: false);
+      expect(data.flagsCollection.isFocused, Tristate.isFalse);
+      expect(data.hasAction(SemanticsAction.focus), isTrue);
+
+      data = await pump(excluding: true);
+      expect(node.canRequestFocus, isFalse);
+      expect(data.flagsCollection.isFocused, Tristate.none);
+      expect(data.hasAction(SemanticsAction.focus), isFalse);
+
+      data = await pump(excluding: false);
+      expect(node.canRequestFocus, isTrue);
+      expect(data.flagsCollection.isFocused, Tristate.isFalse);
+      expect(data.hasAction(SemanticsAction.focus), isTrue);
+    });
+
     testWidgets("Descendants of ExcludeFocus aren't focusable.", (WidgetTester tester) async {
       final GlobalKey key1 = GlobalKey(debugLabel: '1');
       final GlobalKey key2 = GlobalKey(debugLabel: '2');
