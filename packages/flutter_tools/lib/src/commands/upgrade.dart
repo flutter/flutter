@@ -16,6 +16,7 @@ import '../base/utils.dart';
 import '../cache.dart';
 import '../context/tool_context.dart';
 import '../dart/pub.dart';
+import '../features.dart';
 import '../git.dart';
 import '../persistent_tool_state.dart';
 import '../project.dart';
@@ -26,12 +27,21 @@ import 'channel.dart';
 // The official docs to install Flutter.
 const _flutterInstallDocs = 'https://flutter.dev/setup';
 
-class UpgradeCommand extends FlutterCommand {
+/// Dependencies required by [UpgradeCommand] and [UpgradeCommandRunner].
+abstract interface class UpgradeCommandContext
+    implements
+        FlutterCommandContext,
+        GitProvider,
+        PersistentToolStateProvider,
+        ProcessUtilsProvider,
+        PubProvider {}
+
+class UpgradeCommand extends FlutterCommand<UpgradeCommandContext> {
   UpgradeCommand({
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
     @visibleForTesting UpgradeCommandRunner? commandRunner,
-  }) : _commandRunner = commandRunner ?? UpgradeCommandRunner(toolContext: toolContext) {
+  }) : _commandRunner = commandRunner ?? UpgradeCommandRunner(context: context) {
     argParser
       ..addFlag(
         'force',
@@ -101,14 +111,15 @@ class UpgradeCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() {
-    final ToolContext(
+    final UpgradeCommandContext(
       :Cache cache,
+      :FeatureFlags featureFlags,
       :FlutterVersion flutterVersion,
       :FileSystem fs,
       :Git git,
       :Logger logger,
       :Platform platform,
-    ) = toolContext;
+    ) = context;
     final String? workingDirectory = stringArg('working-directory');
     _commandRunner.workingDirectory = workingDirectory ?? cache.flutterRoot;
 
@@ -129,6 +140,7 @@ class UpgradeCommand extends FlutterCommand {
               flutterRoot: _commandRunner.workingDirectory!,
               fs: fs,
               git: git,
+              isOmitLegacyVersionFileEnabled: () => featureFlags.isOmitLegacyVersionFileEnabled,
               logger: logger,
               platform: platform,
             ),
@@ -158,9 +170,9 @@ final class _SecondHalf implements UpgradePhase {
 
 @visibleForTesting
 class UpgradeCommandRunner {
-  UpgradeCommandRunner({required this._toolContext});
+  UpgradeCommandRunner({required this._context});
 
-  final ToolContext _toolContext;
+  final UpgradeCommandContext _context;
 
   String? workingDirectory; // set in runCommand() above
 
@@ -172,7 +184,7 @@ class UpgradeCommandRunner {
     required FlutterVersion flutterVersion,
     required bool verifyOnly,
   }) async {
-    final ToolContext(:Logger logger, :SystemClock systemClock) = _toolContext;
+    final UpgradeCommandContext(:Logger logger, :SystemClock systemClock) = _context;
     switch (phase) {
       case _FirstHalf():
         await _runCommandFirstHalf(
@@ -201,7 +213,7 @@ class UpgradeCommandRunner {
     required bool testFlow,
     required bool verifyOnly,
   }) async {
-    final ToolContext(:Cache cache, :Git git, :Logger logger) = _toolContext;
+    final UpgradeCommandContext(:Cache cache, :Git git, :Logger logger) = _context;
     final FlutterVersion upstreamVersion = await fetchLatestVersion(localVersion: flutterVersion);
     // It's possible for a given framework revision to have multiple tags (i.e., due to a release
     // rollback). Verify the upstream version tag isn't newer than the current tag.
@@ -278,20 +290,17 @@ class UpgradeCommandRunner {
     if (channel == null) {
       return;
     }
-    _toolContext.persistentToolState.updateLastActiveVersion(
-      flutterVersion.frameworkRevision,
-      channel,
-    );
+    _context.persistentToolState.updateLastActiveVersion(flutterVersion.frameworkRevision, channel);
   }
 
   @visibleForTesting
   Future<void> flutterUpgradeContinue({required DateTime startedAt}) async {
-    final ToolContext(
+    final UpgradeCommandContext(
       :Cache cache,
       :FileSystem fs,
       :Platform platform,
       :ProcessUtils processUtils,
-    ) = _toolContext;
+    ) = _context;
     final int code = await processUtils.stream(
       [
         fs.path.join(workingDirectory ?? cache.flutterRoot, 'bin', 'flutter'),
@@ -312,10 +321,11 @@ class UpgradeCommandRunner {
   // This method should only be called if the upgrade command is invoked
   // re-entrantly with the `--continue` flag
   Future<void> _runCommandSecondHalf(FlutterVersion flutterVersion) async {
-    final ToolContext(:Logger logger, :PersistentToolState persistentToolState) = _toolContext;
+    final UpgradeCommandContext(:Logger logger, :PersistentToolState persistentToolState) =
+        _context;
     // Make sure the welcome message re-display is delayed until the end.
     persistentToolState.setShouldRedisplayWelcomeMessage(false);
-    await precacheArtifacts(toolContext: _toolContext, workingDirectory: workingDirectory);
+    await precacheArtifacts(toolContext: _context.toolContext, workingDirectory: workingDirectory);
     await updatePackages(flutterVersion);
     await runDoctor();
     // Force the welcome message to re-display following the upgrade.
@@ -342,7 +352,7 @@ class UpgradeCommandRunner {
   @visibleForTesting
   Future<bool> hasUncommittedChanges(FlutterVersion version) async {
     try {
-      final RunResult result = await _toolContext.git.run(
+      final RunResult result = await _context.git.run(
         ['status', '-s'],
         throwOnError: true,
         workingDirectory: workingDirectory,
@@ -389,8 +399,14 @@ class UpgradeCommandRunner {
   /// Exits tool if HEAD isn't pointing to a branch, or there is no upstream.
   @visibleForTesting
   Future<FlutterVersion> fetchLatestVersion({required FlutterVersion localVersion}) async {
-    final ToolContext(:Cache cache, :FileSystem fs, :Git git, :Logger logger, :Platform platform) =
-        _toolContext;
+    final UpgradeCommandContext(
+      :Cache cache,
+      :FeatureFlags featureFlags,
+      :FileSystem fs,
+      :Git git,
+      :Logger logger,
+      :Platform platform,
+    ) = _context;
     String revision;
     try {
       // Fetch upstream branch's commits and tags
@@ -441,6 +457,7 @@ class UpgradeCommandRunner {
       frameworkRevision: revision,
       fs: fs,
       git: git,
+      isOmitLegacyVersionFileEnabled: () => featureFlags.isOmitLegacyVersionFileEnabled,
       platform: platform,
       logger: logger,
     );
@@ -454,7 +471,7 @@ class UpgradeCommandRunner {
   @visibleForTesting
   Future<void> attemptReset(String newRevision) async {
     try {
-      await _toolContext.git.run(
+      await _context.git.run(
         ['reset', '--hard', newRevision],
         throwOnError: true,
         workingDirectory: workingDirectory,
@@ -467,14 +484,18 @@ class UpgradeCommandRunner {
   /// Update the user's packages.
   @protected
   Future<void> updatePackages(FlutterVersion flutterVersion) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        _toolContext;
+    final UpgradeCommandContext(
+      :FileSystem fs,
+      :Logger logger,
+      :FlutterProjectFactory projectFactory,
+      :Pub pub,
+    ) = _context;
     logger.printStatus('');
     logger.printStatus(flutterVersion.toString());
     final String? projectRoot = findProjectRoot(fs);
     if (projectRoot != null) {
       logger.printStatus('');
-      await Pub(toolContext: _toolContext, stdio: _toolContext.stdio).get(
+      await pub.get(
         context: PubContext.pubUpgrade,
         project: projectFactory.fromDirectory(fs.directory(projectRoot)),
         upgrade: true,
@@ -485,7 +506,8 @@ class UpgradeCommandRunner {
   /// Run flutter doctor in case requirements have changed.
   @protected
   Future<void> runDoctor() async {
-    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = _toolContext;
+    final UpgradeCommandContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) =
+        _context;
     logger.printStatus('');
     logger.printStatus('Running flutter doctor...');
     await processUtils.stream(

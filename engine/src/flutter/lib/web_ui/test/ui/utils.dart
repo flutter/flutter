@@ -5,10 +5,10 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
-import 'package:ui/src/engine/skwasm/skwasm_impl.dart'
-    // ignore: deprecated_web_configuration, https://github.com/dart-lang/sdk/issues/61464
-    if (dart.library.html) 'package:ui/src/engine/skwasm/skwasm_stub.dart';
+import 'package:ui/src/engine/skwasm/skwasm_stub.dart'
+    if (dart.library.ffi) 'package:ui/src/engine/skwasm/skwasm_impl.dart';
 import 'package:ui/ui.dart';
 
 import '../common/rendering.dart';
@@ -153,6 +153,153 @@ class PaintConsumers {
   }
 }
 
+/// A fake [BackendImage] from another renderer, rejected by backend canvases.
+class ForeignBackendImage implements BackendImage {
+  @override
+  void dispose() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ForeignBackendImageFilter implements BackendImageFilter {
+  @override
+  void dispose() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// An [EngineImageFilter] whose backend delegate belongs to another renderer.
+class ForeignImageFilter extends EngineImageFilter {
+  @override
+  BackendImageFilter getBackendFilter({required TileMode defaultBlurTileMode}) =>
+      _ForeignBackendImageFilter();
+}
+
+class _ForeignBackendPath implements BackendPath {
+  @override
+  void dispose() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// An [EnginePath] whose backend delegate belongs to another renderer.
+class ForeignPath implements EnginePath {
+  @override
+  BackendPath get backendPath => _ForeignBackendPath();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ForeignBackendVertices implements BackendVertices {
+  @override
+  void dispose() {}
+}
+
+/// An [EngineVertices] whose backend delegate belongs to another renderer.
+class ForeignVertices implements EngineVertices {
+  @override
+  bool get debugDisposed => false;
+
+  @override
+  BackendVertices? get delegate => _ForeignBackendVertices();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A [BackendPicture] that belongs to no renderer, so drawing it fails.
+class ForeignBackendPicture implements BackendPicture {
+  @override
+  void dispose() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A [BackendPicture] whose [toImageSync] throws, as a backend does when it
+/// fails to rasterize a picture.
+class ThrowingBackendPicture implements BackendPicture {
+  @override
+  BackendImage toImageSync(int width, int height, TargetPixelFormat targetFormat) {
+    throw StateError('toImageSync failed');
+  }
+
+  @override
+  void dispose() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A [BackendCanvas] whose [drawPath] throws after [translate] succeeds.
+class ThrowingBackendCanvas implements BackendCanvas {
+  @override
+  void translate(double dx, double dy) {}
+
+  @override
+  void drawPath(BackendPath path, BackendPaint paint) {
+    throw StateError('drawPath failed');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Creates a [width]x[height] [EngineImage] filled with opaque [color] and
+/// backed by an `ImageBitmap` [ImageSource], which pictures retain while they
+/// reference the image.
+Future<EngineImage> createImageBitmapImage({
+  int width = 4,
+  int height = 4,
+  Color color = const Color(0xFF00FF00),
+}) async {
+  final DomImageData data = createBlankDomImageData(width, height);
+  final int argb = color.toARGB32();
+  for (var i = 0; i < data.data.length; i += 4) {
+    data.data[i] = (argb >> 16) & 0xFF;
+    data.data[i + 1] = (argb >> 8) & 0xFF;
+    data.data[i + 2] = argb & 0xFF;
+    data.data[i + 3] = (argb >> 24) & 0xFF;
+  }
+  final image = renderer.createImageFromImageBitmap(await createImageBitmap(data)) as EngineImage;
+  assert(image.imageSource != null);
+  return image;
+}
+
+/// A [Finalizer] that records its attachments instead of registering them with
+/// the browser, so tests can simulate garbage collection with [collect].
+class RecordingFinalizer implements Finalizer {
+  /// The attachments that have not been detached yet.
+  final List<({Object target, Object value, Object? detach})> registeredPairs =
+      <({Object target, Object value, Object? detach})>[];
+
+  /// The attachments whose finalization target is [target].
+  List<({Object target, Object value, Object? detach})> pairsFor(Object target) =>
+      registeredPairs.where((pair) => identical(pair.target, target)).toList();
+
+  @override
+  void attach(Object target, Object value, {Object? detach}) {
+    registeredPairs.add((target: target, value: value, detach: detach));
+  }
+
+  @override
+  void detach(Object detach) {
+    registeredPairs.removeWhere((pair) => identical(pair.detach, detach));
+  }
+
+  /// Simulates garbage collection of [target] by collecting every [UniqueRef]
+  /// attached to it.
+  void collect(Object target) {
+    for (final ({Object target, Object value, Object? detach}) pair in pairsFor(target)) {
+      (pair.value as UniqueRef<Object?>).collect();
+    }
+  }
+}
+
 /// Draws the [Picture]. This is in preparation for a golden test.
 Future<void> drawPictureUsingCurrentRenderer(Picture picture) async {
   final sb = SceneBuilder();
@@ -183,6 +330,33 @@ Future<void> disposePlatformView(int id) {
     (dynamic _) => completer.complete(),
   );
   return completer.future;
+}
+
+/// Lays out [paragraph] within [width], renders it to a [width]x[height]
+/// [Image], disposes [paragraph] and its intermediate [Picture], and registers
+/// [Image.dispose] with [addTearDown].
+Future<({Image image, double width})> renderParagraph(
+  Paragraph paragraph, {
+  int width = 240,
+  int height = 100,
+}) async {
+  try {
+    paragraph.layout(ParagraphConstraints(width: width.toDouble()));
+    final double maxIntrinsicWidth = paragraph.maxIntrinsicWidth;
+    final bounds = Rect.fromLTRB(0, 0, width.toDouble(), height.toDouble());
+    final recorder = PictureRecorder();
+    Canvas(recorder, bounds).drawParagraph(paragraph, Offset.zero);
+    final Picture picture = recorder.endRecording();
+    try {
+      final Image image = await picture.toImage(width, height);
+      addTearDown(image.dispose);
+      return (image: image, width: maxIntrinsicWidth);
+    } finally {
+      picture.dispose();
+    }
+  } finally {
+    paragraph.dispose();
+  }
 }
 
 Future<bool> matchImage(Image left, Image right) async {

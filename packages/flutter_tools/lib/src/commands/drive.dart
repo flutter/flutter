@@ -8,7 +8,6 @@ import 'package:meta/meta.dart';
 import 'package:package_config/package_config_types.dart';
 
 import '../android/android_device.dart';
-import '../application_package.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
@@ -21,6 +20,7 @@ import '../device.dart';
 import '../drive/drive_service.dart';
 import '../drive/import_validator.dart';
 import '../drive/web_driver_service.dart' show Browser;
+import '../hook_runner.dart' show FlutterHookRunner;
 import '../ios/devices.dart';
 import '../resident_runner.dart';
 import '../runner/flutter_command.dart';
@@ -49,11 +49,15 @@ import 'run.dart';
 /// the application is stopped and the command exits. If all these steps are
 /// successful the exit code will be `0`. Otherwise, you will see a non-zero
 /// exit code.
-class DriveCommand extends RunCommandBase {
+class DriveCommand extends RunCommandBase<FlutterCommandContext> {
   DriveCommand({
+    required super.assetBundleFactory,
     required super.buildSystem,
     required super.buildTargets,
-    required super.toolContext,
+    required this._devtoolsLauncher,
+    required super.context,
+    super.applicationPackages,
+    this._flutterHookRunner,
     @visibleForTesting this._flutterDriverFactory,
     @visibleForTesting
     this.signalsToHandle = const <ProcessSignal>{ProcessSignal.sigint, ProcessSignal.sigterm},
@@ -216,7 +220,9 @@ class DriveCommand extends RunCommandBase {
     return true;
   }
 
+  final DevtoolsLauncher _devtoolsLauncher;
   FlutterDriverFactory? _flutterDriverFactory;
+  final FlutterHookRunner? _flutterHookRunner;
 
   Timer? timeoutTimer;
   Map<ProcessSignal, Object>? screenshotTokens;
@@ -251,7 +257,10 @@ class DriveCommand extends RunCommandBase {
   String? get applicationBinaryPath => getValue(CommonOptions.useApplicationBinary);
 
   Future<Device?> get targetedDevice async {
-    return findTargetDevice(includeDevicesUnsupportedByProject: applicationBinaryPath == null);
+    return findTargetDevice(
+      includeDevicesUnsupportedByProject:
+          applicationBinaryPath != null || getValue(_useExistingApp) != null,
+    );
   }
 
   // Wireless iOS devices need `publish-port` to be enabled because it requires mDNS.
@@ -347,9 +356,7 @@ class DriveCommand extends RunCommandBase {
       logger.printError('Screenshot not supported for ${device.displayName}.');
     }
 
-    final WebDevServerConfig? webDevServerConfig =
-        // TODO(kevmoo): Not sure why we're not just checking `WebDevice` here
-        (device is WebServerDevice || device is ChromiumDevice)
+    final WebDevServerConfig? webDevServerConfig = device is WebDevice
         ? await webDevServerConfigCore()
         : null;
 
@@ -357,11 +364,14 @@ class DriveCommand extends RunCommandBase {
 
     _flutterDriverFactory ??= FlutterDriverFactory(
       analytics: analytics,
-      applicationPackageFactory: ApplicationPackageFactory.instance!,
+      applicationPackageFactory: applicationPackages,
+      assetBundleFactory: assetBundleFactory,
       buildSystem: buildSystem,
       buildTargets: buildTargets,
       dartSdkPath: toolContext.artifacts.getArtifactPath(.engineDartBinary),
-      devtoolsLauncher: DevtoolsLauncher.instance!,
+      devtoolsLauncher: _devtoolsLauncher,
+      featureFlags: runner!.featureFlags,
+      flutterHookRunner: _flutterHookRunner,
       toolContext: toolContext,
     );
     final File packageConfigFile = findPackageConfigFileOrDefault(fs.currentDirectory);
@@ -396,7 +406,6 @@ class DriveCommand extends RunCommandBase {
             if (traceStartup) 'trace-startup': traceStartup,
             if (web) 'no-launch-chrome': true,
           },
-          webDefines: extractWebDefines(),
         );
       } else {
         final Uri? uri = Uri.tryParse(useExistingApp);
