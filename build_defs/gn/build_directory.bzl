@@ -13,7 +13,9 @@ build directory. A rule that knows where GN would put its files says so
 with BuildDirectoryInfo; `install` collects it over a target's dependency
 closure with `build_directory_aspect`, which also places an executable or
 shared library at the build root as GN's link tools leave it: stripped, with
-the binary as linked under exe.unstripped/ or lib.unstripped/.
+the binary as linked under exe.unstripped/ or lib.unstripped/ -- or, for a
+macOS, an iOS or a Windows target, as linked: GN's toolchains for those
+strip nothing.
 """
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
@@ -202,6 +204,10 @@ def _is_apple(ctx):
         ctx.target_platform_has_constraint(ctx.attr._ios[platform_common.ConstraintValueInfo])
     )
 
+def _is_windows(ctx):
+    """Whether the aspect's target is built for Windows."""
+    return ctx.target_platform_has_constraint(ctx.attr._windows[platform_common.ConstraintValueInfo])
+
 def _binary_entries(target, ctx):
     # GN's link tools write an executable to exe.unstripped/ and
     # `llvm-objcopy --strip-all` it into the build root, always; a shared
@@ -218,13 +224,18 @@ def _binary_entries(target, ctx):
     shared = ctx.rule.kind == "cc_shared_library" or getattr(ctx.rule.attr, "linkshared", False)
     android = ctx.target_platform_has_constraint(ctx.attr._android[platform_common.ConstraintValueInfo])
     apple = _is_apple(ctx)
+    windows = _is_windows(ctx)
     entries = []
     shipped = {}
     for binary in target[DefaultInfo].files.to_list():
         # GN's mac toolchain (build/toolchain/mac, iOS's too) links into the
         # build root as is and strips nothing: the frameworks' packaging
-        # strips and writes dSYMs.
-        if apple:
+        # strips and writes dSYMs. Its Windows toolchain (build/toolchain/
+        # win: link, solink) does the same, a binary's debug information
+        # being the .pdb beside it. So an archive or install of such a
+        # target ships the binary as linked, and no llvm-objcopy runs (on
+        # a Windows host the tool's file is llvm-objcopy.exe).
+        if apple or windows:
             entries.append((binary, binary.basename))
             continue
         if shared and android:
@@ -340,6 +351,7 @@ build_directory_aspect = aspect(
         "_android": attr.label(default = "@platforms//os:android"),
         "_macos": attr.label(default = "@platforms//os:macos"),
         "_ios": attr.label(default = "@platforms//os:ios"),
+        "_windows": attr.label(default = "@platforms//os:windows"),
         # The host's llvm-objcopy (@host_platform), whichever host builds.
         "_objcopy": attr.label(
             default = HOST_CLANG + "//:objcopy_files",
@@ -384,6 +396,8 @@ def binary_entries(target):
     The pairs are what GN's link tool leaves: the stripped binary at the
     build root and the one linked under exe.unstripped/ or lib.unstripped/
     (a shared library under `stripped` only; otherwise just the library).
+    For a macOS, an iOS or a Windows target: the binary as linked at the
+    build root, and nothing else.
 
     Args:
       target: a target the aspect ran on.
