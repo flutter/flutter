@@ -2008,13 +2008,6 @@ Under `lib/src`, for in-folder (same-layer) imports, use relative imports. For
 cross-folder (cross-layer) imports, import the target layer's top-level barrel file
 (`package:flutter/<layer>.dart`) rather than another layer's `lib/src/` files directly.
 
-The only exceptions to the cross-layer `lib/src/` import rule are:
-
-* `lib/src/web.dart` (permanent exception for the internal DOM and JS interop shim shared
-  across `foundation`, `painting`, and `widgets`).
-* `lib/src/painting/_web_image_info_io.dart` and `lib/src/painting/_web_image_info_web.dart`
-  (existing exception shared between `painting` and `widgets`, candidate for future cleanup).
-
 When importing the `rendering.dart` library into higher level libraries,
 if you are creating new
 `RenderObject` subclasses, import the entire library. If you are only
