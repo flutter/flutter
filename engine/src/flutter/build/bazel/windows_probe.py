@@ -1586,16 +1586,29 @@ def response_files(directory):
 # goes (ci.md).
 CI_TESTS = '//build_defs:tests'
 
-# The engine's next targets with Windows branches, after the first suite
-# (ENGINE_TEST): the font subsetter with its archive and its test, a Python
-# script that a batch file starts; and Impeller's shader compiler, which
-# takes Skia with it. The compiler is a build and no test, so its command
-# names the first suite beside it, built by then: `test` wants a test.
+# The engine's targets with Windows branches that have not passed on a
+# Windows machine. (The first suite, ENGINE_TEST, and Impeller's shader
+# compiler have, through bazel_ci.py in this script, and are a step of the
+# builder's own since: ci/builders/standalone/windows_unopt.json.) The font
+# subsetter with its archive and its test, a Python script that a batch
+# file starts ...
 FONT_SUBSET = [
     '//engine/src/flutter/tools/font_subset:font_subset_test',
     '//engine/src/flutter/tools/font_subset:font_subset',
 ]
-IMPELLERC = '//engine/src/flutter/impeller/compiler:impellerc'
+
+# ... and four suites that take no Dart VM -- the testing library's, the
+# geometry's, the assets' and the display list's, the last three with Skia
+# and with shaders that Impeller's compiler, built as a tool, compiles on
+# the way -- beside the tessellator's DLL, the first shared library of the
+# port.
+SUITES = [
+    '//engine/src/flutter/testing:testing_unittests',
+    '//engine/src/flutter/shell/geometry:geometry_unittests',
+    '//engine/src/flutter/assets:assets_unittests',
+    '//engine/src/flutter/display_list:display_list_unittests',
+    '//engine/src/flutter/impeller/tessellator:tessellator_shared',
+]
 
 # The directory under bazel_ci.py's home that is its output root.
 CI_OUTPUT_ROOT = 'output'
@@ -1638,7 +1651,7 @@ def path_held_against(probe, output, action_path):
 
 
 def ci_step(probe, home, output_root, action_path):
-  """Tests through bazel_ci.py, as a step of CI runs them: the build's own, then the engine's.
+  """Tests through bazel_ci.py, as a step of CI runs them: the build's own, then the port's.
 
   bazel_ci.py makes its commands by itself -- bazelisk, the directory of the
   C++ runtime before PATH, the shell, the actions' PATH -- from this
@@ -1649,11 +1662,11 @@ def ci_step(probe, home, output_root, action_path):
   home directory as they are go before the labels; the repository cache is
   the stage's, under `output_root`. First the tests of the build's rules and
   scripts (CI_TESTS), with a word on the PATH the command names for the
-  actions (path_held_against); then the engine's first suite (ENGINE_TEST),
-  built unoptimized as the stage built it; then the targets the port has
-  reached since and no Windows machine has built: the font subsetter
-  (FONT_SUBSET) and, last because it is the long one, Impeller's shader
-  compiler (IMPELLERC).
+  actions (path_held_against); then the targets that have not passed on a
+  Windows machine, built unoptimized: the font subsetter (FONT_SUBSET) and,
+  last because it is the long build -- Skia twice, for the tests and for
+  the shader compiler they run -- the suites without a Dart VM and the
+  tessellator's DLL (SUITES).
   """
   script = os.path.join(probe.engine_src, 'flutter', 'build', 'bazel', 'bazel_ci.py')
   if not os.path.isfile(script):
@@ -1675,14 +1688,6 @@ def ci_step(probe, home, output_root, action_path):
   )
   path_held_against(probe, output, action_path)
   probe.run(
-      'ci_step_engine_test',
-      tests + ['-c', 'dbg', ENGINE_TEST],
-      1200,
-      cwd=probe.repo_root,
-      env=environment,
-      show=60
-  )
-  probe.run(
       'ci_step_font_subset',
       tests + ['-c', 'dbg', '--keep_going'] + FONT_SUBSET,
       900,
@@ -1691,12 +1696,12 @@ def ci_step(probe, home, output_root, action_path):
       show=60
   )
   probe.run(
-      'ci_step_impellerc',
-      tests + ['-c', 'dbg', '--keep_going', ENGINE_TEST, IMPELLERC],
-      1500,
+      'ci_step_suites',
+      tests + ['-c', 'dbg', '--keep_going'] + SUITES,
+      1800,
       cwd=probe.repo_root,
       env=environment,
-      show=60
+      show=80
   )
 
 

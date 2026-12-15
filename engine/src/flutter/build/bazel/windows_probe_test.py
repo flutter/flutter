@@ -595,36 +595,38 @@ class BazelStageTest(ProbeTestCase):
     report = self.report()
     self.assertNotIn('EXCEPTION', report)
     self.assertIn('-- ci_step: exit 0', report)
-    self.assertIn('-- ci_step_engine_test: exit 0', report)
     self.assertIn('-- ci_step_font_subset: exit 0', report)
-    self.assertIn('-- ci_step_impellerc: exit 0', report)
+    self.assertIn('-- ci_step_suites: exit 0', report)
+    # The suite and the build that are a step of the builder's own are not
+    # the probe's any more.
+    self.assertNotIn('ci_step_engine_test', report)
+    self.assertNotIn('ci_step_impellerc', report)
     commands = self.commands()
-    # Four times -- the build's own tests, the engine's first suite, the
-    # font subsetter, the shader compiler -- bazelisk's download of Bazel is
-    # asked for and the tests are run: each time with bazel_ci.py's state
-    # under the stage's home, where bazelisk's download is the stage's own,
-    # and with the task's environment as it is.
+    # Three times -- the build's own tests, the font subsetter, the suites
+    # without a Dart VM -- bazelisk's download of Bazel is asked for and
+    # the tests are run: each time with bazel_ci.py's state under the
+    # stage's home, where bazelisk's download is the stage's own, and with
+    # the task's environment as it is.
     started = 'home=%s ci=%s metadata=127.0.0.1:38553' % (
         os.path.join(self.home, 'bazelisk'), self.home
     )
-    self.assertEqual(len(commands), 16, commands)
-    self.assertEqual(commands[0::4], ['--version'] * 4)
-    self.assertEqual(commands[1::2], [started] * 8)
+    self.assertEqual(len(commands), 12, commands)
+    self.assertEqual(commands[0::4], ['--version'] * 3)
+    self.assertEqual(commands[1::2], [started] * 6)
     ci_root = os.path.join(self.home, windows_probe.CI_OUTPUT_ROOT)
     # The checkout and the home directory are left as they are; the labels
-    # are the ones of a Linux bot's step, then the suite as the stage built
-    # it, then the port's newer targets, the long build last and beside a
-    # test that is built by then.
+    # are the ones of a Linux bot's step, then the port's targets that have
+    # not passed on a Windows machine, the long build last.
     kept_out = (
         ' --lockfile_mode=off --repository_cache=%s --experimental_convenience_symlinks=ignore ' %
         os.path.join(output_root, 'cache', 'repos', 'v1')
     )
     labels_of = (
         '--keep_going //build_defs:tests',
-        '-c dbg ' + windows_probe.ENGINE_TEST,
         '-c dbg --keep_going ' + ' '.join(windows_probe.FONT_SUBSET),
-        '-c dbg --keep_going %s %s' % (windows_probe.ENGINE_TEST, windows_probe.IMPELLERC),
+        '-c dbg --keep_going ' + ' '.join(windows_probe.SUITES),
     )
+    self.assertEqual(len(windows_probe.SUITES), 5)
     for command, labels in zip(commands[2::4], labels_of):
       self.assertTrue(
           command.startswith('--output_user_root=%s test --config=ci ' % ci_root), command
