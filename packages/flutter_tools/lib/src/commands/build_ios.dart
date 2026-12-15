@@ -216,15 +216,20 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
       return <_ImageAssetFileKey, String>{};
     }
     final File contentsJsonFile = contentsJsonDirectory.childFile('Contents.json');
-    final Map<String, dynamic> contents;
+    final Object? contents;
     try {
-      contents =
-          json.decode(contentsJsonFile.readAsStringSync()) as Map<String, dynamic>? ??
-          <String, dynamic>{};
+      contents = json.decode(contentsJsonFile.readAsStringSync());
     } on FormatException {
       logger.printWarning(
         'Invalid JSON in "${contentsJsonFile.path}". '
         'Fix the JSON syntax to validate this asset.',
+      );
+      return <_ImageAssetFileKey, String>{};
+    }
+    if (contents is! Map<String, dynamic>) {
+      logger.printWarning(
+        'Invalid JSON structure in "${contentsJsonFile.path}". '
+        'Expected a JSON object.',
       );
       return <_ImageAssetFileKey, String>{};
     }

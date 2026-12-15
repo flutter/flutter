@@ -1224,6 +1224,27 @@ void main() {
     });
   }
 
+  test('Warns when launch image Contents.json is a JSON array and exports the IPA', () async {
+    const contentsPath = 'ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json';
+    createMinimalMockProjectFiles();
+    fileSystem.file(contentsPath)
+      ..createSync(recursive: true)
+      ..writeAsStringSync('[]');
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
+
+    final BuildCommand command = createBuildCommand();
+    await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
+
+    expect(
+      logger.warningText,
+      contains('Invalid JSON structure in "$contentsPath". Expected a JSON object.'),
+    );
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
+
   test('Validate template app icons with conflicts', () async {
     const projectIconContentsJsonPath =
         'ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
