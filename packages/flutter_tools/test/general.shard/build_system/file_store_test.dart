@@ -9,6 +9,7 @@ import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/build_system/file_store.dart';
 
 import '../../src/common.dart';
@@ -97,11 +98,12 @@ void main() {
     late FileStore store;
     late int opens;
 
-    FileStore initialize({Platform? platform}) {
+    FileStore initialize({Platform? platform, SystemClock? clock}) {
       return FileStore(
         cacheFile: cacheFile,
         logger: BufferLogger.test(),
         platform: platform ?? FakePlatform(),
+        clock: clock ?? SystemClock.fixed(DateTime.utc(2030)),
       )..initialize();
     }
 
@@ -115,7 +117,7 @@ void main() {
         },
       );
       cacheFile = fs.file(FileStore.kFileCache);
-      file = fs.file('asset')..writeAsBytesSync(Uint8List(1024 * 1024));
+      file = fs.file('asset')..writeAsBytesSync(Uint8List(FileStore.minCachedHashSize));
       file.setLastModifiedSync(DateTime.utc(2025));
       opens = 0;
       store = initialize();
@@ -138,6 +140,28 @@ void main() {
       expect(opens, 1);
     });
 
+    test('rehashes a same-tick rewrite after persisting the cache', () {
+      final DateTime tick = file.statSync().modified;
+      store = initialize(clock: SystemClock.fixed(tick));
+      store.diffFileList(<File>[file]);
+      store.persist();
+      file
+        ..writeAsBytesSync(Uint8List(FileStore.minCachedHashSize)..[0] = 1)
+        ..setLastModifiedSync(tick);
+
+      store = initialize();
+      expect(store.diffFileList(<File>[file]), <File>[file]);
+    });
+
+    test('rehashes an incremental entry at the change-time boundary', () {
+      final DateTime tick = file.statSync().changed;
+      store = initialize(clock: SystemClock.fixed(tick.add(const Duration(seconds: 2))));
+      store.diffFileList(<File>[file]);
+      store.persistIncremental();
+      expect(store.diffFileList(<File>[file]), isEmpty);
+      expect(opens, 2);
+    });
+
     test('rehashes same-size edits and refreshes metadata after a touch', () {
       store.diffFileList(<File>[file]);
       store.persistIncremental();
@@ -152,7 +176,7 @@ void main() {
       store.persistIncremental();
 
       file
-        ..writeAsBytesSync(Uint8List(1024 * 1024)..[0] = 1)
+        ..writeAsBytesSync(Uint8List(FileStore.minCachedHashSize)..[0] = 1)
         ..setLastModifiedSync(DateTime.utc(2027));
       opens = 0;
       expect(store.diffFileList(<File>[file]), <File>[file]);
@@ -175,7 +199,9 @@ void main() {
       store.diffFileList(<File>[file]);
       store.persistIncremental();
       final FileStat original = file.statSync();
-      cacheFile.parent.childFile('replacement').writeAsBytesSync(Uint8List(1024 * 1024)..[0] = 1);
+      cacheFile.parent
+          .childFile('replacement')
+          .writeAsBytesSync(Uint8List(FileStore.minCachedHashSize)..[0] = 1);
       cacheFile.parent.childFile('replacement').copySync(file.path);
       file.setLastModifiedSync(original.modified);
       final FileStat replacement = file.statSync();
@@ -192,7 +218,7 @@ void main() {
       store.persist();
       final FileStat original = file.statSync();
       file
-        ..writeAsBytesSync(Uint8List(1024 * 1024)..[0] = 1)
+        ..writeAsBytesSync(Uint8List(FileStore.minCachedHashSize)..[0] = 1)
         ..setLastModifiedSync(original.modified);
       final FileStat edited = file.statSync();
       expect(edited.size, original.size);
@@ -206,7 +232,7 @@ void main() {
     });
 
     test('only reuses hashes for files at or above the size threshold', () {
-      file.writeAsBytesSync(Uint8List(1024 * 1024 - 1));
+      file.writeAsBytesSync(Uint8List(FileStore.minCachedHashSize - 1));
       opens = 0;
       store.diffFileList(<File>[file]);
       store.persistIncremental();
@@ -240,7 +266,7 @@ void main() {
       expect(store.currentAssetKeys, isEmpty);
 
       file
-        ..writeAsBytesSync(Uint8List(1024 * 1024))
+        ..writeAsBytesSync(Uint8List(FileStore.minCachedHashSize))
         ..setLastModifiedSync(DateTime.utc(2025));
       opens = 0;
       expect(store.diffFileList(<File>[file]), <File>[file]);

@@ -6,10 +6,12 @@ import 'dart:collection';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:meta/meta.dart';
 
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
+import '../base/time.dart';
 import '../base/utils.dart';
 import '../convert.dart';
 import 'hash.dart';
@@ -112,12 +114,14 @@ class FileStore {
     required this._logger,
     this._strategy = FileStoreStrategy.hash,
     this._platform = const LocalPlatform(),
+    this._clock = const SystemClock(),
   });
 
   final File _cacheFile;
   final Logger _logger;
   final FileStoreStrategy _strategy;
   final Platform _platform;
+  final SystemClock _clock;
 
   final previousAssetKeys = HashMap<String, String>();
   final currentAssetKeys = HashMap<String, String>();
@@ -250,7 +254,8 @@ class FileStore {
 
   // Keep hashing small files, where re-reading is cheap and same-size edits
   // within coarse timestamp resolution are more likely (e.g. Dart sources).
-  static const int _minCachedHashSize = 1024 * 1024;
+  @visibleForTesting
+  static const int minCachedHashSize = 1024 * 1024;
 
   static _FileMetadata _metadataFor(FileStat stat) => (
     size: stat.size,
@@ -276,9 +281,7 @@ class FileStore {
     // Use the status change time as well as the modification time so we can
     // detect files replaced or rewritten with a preserved modification time.
     // On Windows, FileStat.changed is creation time, so always hash instead.
-    // Even with a status change time, edits within the filesystem's timestamp
-    // resolution can produce indistinguishable metadata.
-    final _FileMetadata? metadata = !_platform.isWindows && fileBytes >= _minCachedHashSize
+    final _FileMetadata? metadata = !_platform.isWindows && fileBytes >= minCachedHashSize
         ? _metadataFor(stat)
         : null;
     if (useCachedHashes &&
@@ -291,6 +294,16 @@ class FileStore {
     }
 
     _currentMetadata.remove(absolutePath);
+    // Do not cache a freshly written file: a same-size rewrite can land in
+    // the same timestamp tick even after the post-read stat. Allow for the
+    // two-second granularity of FAT modification times.
+    final bool canCache;
+    if (metadata == null) {
+      canCache = false;
+    } else {
+      final DateTime cutoff = _clock.ago(const Duration(seconds: 2));
+      canCache = stat.modified.isBefore(cutoff) && stat.changed.isBefore(cutoff);
+    }
     final hash = Md5Hash();
     RandomAccessFile? openFile;
     var bytes = 0;
@@ -315,7 +328,7 @@ class FileStore {
     currentAssetKeys[absolutePath] = currentHash;
     // Only trust the metadata for future builds if the file stayed stable
     // while its contents were being read.
-    if (metadata != null && bytes == fileBytes) {
+    if (canCache && metadata != null && bytes == fileBytes) {
       final FileStat after = file.statSync();
       if (after.type == FileSystemEntityType.file && _metadataFor(after) == metadata) {
         _currentMetadata[absolutePath] = metadata;

@@ -14,6 +14,7 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/utils.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/exceptions.dart';
+import 'package:flutter_tools/src/build_system/file_store.dart';
 import 'package:flutter_tools/src/convert.dart';
 
 import '../../src/common.dart';
@@ -376,7 +377,7 @@ void main() {
     final producer =
         TestTarget((Environment environment) async {
             output
-              ..writeAsBytesSync(Uint8List(1024 * 1024)..[0] = value)
+              ..writeAsBytesSync(Uint8List(FileStore.minCachedHashSize)..[0] = value)
               ..setLastModifiedSync(modified);
           })
           ..name = 'producer'
