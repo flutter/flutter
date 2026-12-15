@@ -15,7 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../services/fake_platform_views.dart';
 import 'rendering_tester.dart';
 
-Rect _rect(double l, double t, double w, double h) => Rect.fromLTWH(l, t, w, h);
+Rect _ltwh(double l, double t, double w, double h) => Rect.fromLTWH(l, t, w, h);
 Rect _ltrb(double l, double t, double r, double b) => Rect.fromLTRB(l, t, r, b);
 
 /// Places [child] at [rect] inside a [RenderStack].
@@ -41,7 +41,7 @@ RenderStack _stack(List<RenderBox> children, {Clip clipBehavior = Clip.hardEdge}
     RenderStack(textDirection: TextDirection.ltr, clipBehavior: clipBehavior, children: children);
 
 RenderStack _pvStack(int viewId, List<RenderBox> overlays, {double size = 400}) =>
-    _stack([_pvAt(_rect(0, 0, size, size), viewId), ...overlays]);
+    _stack([_pvAt(_ltwh(0, 0, size, size), viewId), ...overlays]);
 
 RenderBox _translated(double dx, double dy, RenderBox child) =>
     RenderTransform(transform: Matrix4.translationValues(dx, dy, 0), child: child);
@@ -209,12 +209,12 @@ void main() {
   int hitTestRegionTimelineCount() =>
       FlutterTimeline.debugCollect().timedBlocks.where(isHitTestRegionBlock).length;
 
-  void flushOwner(PipelineOwner owner) {
+  void layoutAndFlushRegions(PipelineOwner owner) {
     owner.flushLayout();
     flushHitTestRegions(owner);
   }
 
-  void flushPipeline(PipelineOwner owner) {
+  void flushToPaint(PipelineOwner owner) {
     owner
       ..flushLayout()
       ..flushCompositingBits()
@@ -255,17 +255,15 @@ void main() {
   PipelineOwner createViewOwner(
     RenderBox child, {
     PipelineOwner? parent,
+    bool registerWithBinding = false,
     VoidCallback? onNeedVisualUpdate,
     void Function(ui.Scene scene)? onRender,
   }) {
     final owner = PipelineOwner(onNeedVisualUpdate: onNeedVisualUpdate);
     parent?.adoptChild(owner);
-    final registerWithBinding = parent == binding.rootPipelineOwner;
     final view = RenderView(
       configuration: _viewConfiguration(),
-      view: registerWithBinding || onRender != null || onNeedVisualUpdate != null
-          ? _FakeFlutterView(viewId: nextFakeViewId++, onRender: onRender)
-          : binding.platformDispatcher.views.single,
+      view: _FakeFlutterView(viewId: nextFakeViewId++, onRender: onRender),
     );
     owner.rootNode = view;
     if (registerWithBinding) {
@@ -291,11 +289,13 @@ void main() {
     int viewId,
     Rect claim, {
     PipelineOwner? parent,
+    bool registerWithBinding = false,
     PlatformViewRenderBox? pv,
     void Function(ui.Scene scene)? onRender,
   }) => createViewOwner(
-    _stack([_at(_rect(0, 0, 300, 300), pv ?? _platformView(viewId)), _targetAt(claim)]),
+    _stack([_at(_ltwh(0, 0, 300, 300), pv ?? _platformView(viewId)), _targetAt(claim)]),
     parent: parent,
+    registerWithBinding: registerWithBinding,
     onRender: onRender,
   );
 
@@ -318,7 +318,7 @@ void main() {
     test('pass is gated by feature and platform flags, and debugAssertAllRenderVarsUnset '
         'catches leaked debug flag', () {
       enableTimelineCollection();
-      final Rect claim = _rect(10, 20, 100, 50);
+      final Rect claim = _ltwh(10, 20, 100, 50);
       isAutomaticPointerInterceptorsEnabled = false;
       expect(regionsFor(_pvStack(1, [_targetAt(claim)])), isNull);
       expect(hitTestRegionTimelineCount(), 0);
@@ -352,7 +352,7 @@ void main() {
 
       const followerOffset = Offset(10, 15);
       const size = Size(80, 40);
-      final Rect extra = _rect(10, 20, 40, 20);
+      final Rect extra = _ltwh(10, 20, 40, 20);
       final (:RenderStack root, :RenderBox leader) = followerOverPlatformView();
       root.add(
         _at(
@@ -424,7 +424,7 @@ void main() {
         onRender: (_) => regionsAtRender.add(debugLastHitTestRegionsFor(owner)),
       );
       void composite() {
-        flushPipeline(owner);
+        flushToPaint(owner);
         (owner.rootNode! as RenderView).compositeFrame();
       }
 
@@ -443,7 +443,7 @@ void main() {
 
     test('custom drawFrame skipping super.drawFrame still flushes in compositeFrame', () {
       binding.skipSuperDrawFrame = true;
-      final Rect claim = _rect(10, 20, 100, 50);
+      final Rect claim = _ltwh(10, 20, 100, 50);
       final Float64List expected = _oneGroup(1, [claim]);
       layout(_pvStack(1, [_targetAt(claim)]), phase: EnginePhase.composite);
       binding.pumpCompleteFrame();
@@ -458,8 +458,8 @@ void main() {
     test('flushViewHitTestRegions scopes to one view, flushHitTestRegions recurses across nested '
         'owners, and detaching the last platform view clears cached regions', () {
       enableTimelineCollection();
-      final Rect claim1 = _rect(10, 20, 100, 50);
-      final Rect claim2 = _rect(30, 40, 70, 60);
+      final Rect claim1 = _ltwh(10, 20, 100, 50);
+      final Rect claim2 = _ltwh(30, 40, 70, 60);
 
       // Attach/detach lifecycle, raw payload encoding, and single-view scoping.
       final RenderStack parentRoot = _stack([_targetAt(claim1)]);
@@ -467,7 +467,7 @@ void main() {
       final PipelineOwner childOwner = createPvView(4, claim1, parent: parentOwner);
       void flushParentView() {
         final view = parentOwner.rootNode! as RenderView;
-        flushPipeline(parentOwner);
+        flushToPaint(parentOwner);
         withScene(view, (ui.Scene scene) => flushViewHitTestRegions(parentOwner, view, scene));
       }
 
@@ -475,7 +475,7 @@ void main() {
       expect(debugLastHitTestRegionsFor(parentOwner), isNull);
 
       final PlatformViewRenderBox pv7 = _platformView(7);
-      parentRoot.insert(_at(_rect(0, 0, 300, 300), pv7));
+      parentRoot.insert(_at(_ltwh(0, 0, 300, 300), pv7));
       FlutterTimeline.debugReset();
       flushParentView();
       expect(
@@ -558,17 +558,17 @@ void main() {
         expect((parentUpdates, childUpdates), (0, expectedChild));
       }
 
-      void toggleChild() {
-        cIgnorer.ignoring = !cIgnorer.ignoring;
-        cAbsorber.absorbing = !cAbsorber.absorbing;
+      void setChildPointers(bool value) {
+        cIgnorer.ignoring = value;
+        cAbsorber.absorbing = value;
       }
 
-      void probeChild() {
+      void probeChild(bool value) {
         requestHitTestRegionsUpdate(child);
-        toggleChild();
+        setChildPointers(value);
       }
 
-      expectUpdates(probeChild, 0);
+      expectUpdates(() => probeChild(true), 0);
 
       // Opaque PV on child enables updates only on child; same-value sets are no-ops.
       pv.hitTestBehavior = PlatformViewHitTestBehavior.opaque;
@@ -577,33 +577,32 @@ void main() {
         pAbsorber.absorbing = true;
         requestHitTestRegionsUpdate(parent);
       }, 0);
-      expectUpdates(probeChild, 3);
-      expect((cIgnorer.ignoring, cAbsorber.absorbing), (false, false));
-      expectUpdates(() {
-        cIgnorer.ignoring = false;
-        cAbsorber.absorbing = false;
-      }, 0);
+      expectUpdates(() => probeChild(false), 3);
+      expectUpdates(() => setChildPointers(false), 0);
 
       pv.hitTestBehavior = PlatformViewHitTestBehavior.translucent;
       expectUpdates(() => requestHitTestRegionsUpdate(child), 1);
 
       isAutomaticPointerInterceptorsEnabled = false;
-      expectUpdates(probeChild, 0);
+      expectUpdates(() => probeChild(true), 0);
       isAutomaticPointerInterceptorsEnabled = true;
 
       if (!kIsWeb) {
         debugEnableHitTestRegionsOnAllPlatforms = false;
-        expectUpdates(probeChild, 0);
+        expectUpdates(() => probeChild(false), 0);
+        // Restore state while disabled so subsequent assertions see identical
+        // state on both VM and Web.
+        setChildPointers(true);
         debugEnableHitTestRegionsOnAllPlatforms = true;
       }
 
       pv.hitTestBehavior = PlatformViewHitTestBehavior.transparent;
-      expectUpdates(probeChild, 0);
+      expectUpdates(() => probeChild(false), 0);
       pv.hitTestBehavior = PlatformViewHitTestBehavior.opaque;
       childRoot
         ..remove(cIgnorer)
         ..remove(cAbsorber);
-      expectUpdates(toggleChild, 0);
+      expectUpdates(() => setChildPointers(true), 0);
       childRoot.remove(pv);
       expectUpdates(() => requestHitTestRegionsUpdate(child), 0);
     });
@@ -634,7 +633,7 @@ void main() {
       final PlatformViewRenderBox pv = _platformView(2);
       final ignorer = RenderIgnorePointer(ignoring: false);
       final absorber = RenderAbsorbPointer(absorbing: false);
-      final RenderStack root = _stack([_at(_rect(0, 0, 200, 200), pv), ignorer, absorber]);
+      final RenderStack root = _stack([_at(_ltwh(0, 0, 200, 200), pv), ignorer, absorber]);
       final PipelineOwner owner = createViewOwner(
         root,
         onNeedVisualUpdate: () {
@@ -649,9 +648,9 @@ void main() {
         (PlatformViewHitTestBehavior.opaque, true),
       ]) {
         if (!pv.attached) {
-          root.insert(_at(_rect(0, 0, 200, 200), pv));
+          root.insert(_at(_ltwh(0, 0, 200, 200), pv));
         }
-        flushPipeline(owner);
+        flushToPaint(owner);
         bool? tracked;
         onUpdate = () {
           onUpdate = null;
@@ -663,8 +662,8 @@ void main() {
         expect(attachedPlatformViewsFor(owner), isEmpty);
       }
 
-      root.insert(_at(_rect(0, 0, 200, 200), pv));
-      flushPipeline(owner);
+      root.insert(_at(_ltwh(0, 0, 200, 200), pv));
+      flushToPaint(owner);
       int? updatesFromAbsorber;
       onUpdate = () {
         onUpdate = null;
@@ -681,17 +680,17 @@ void main() {
     test('transparent platform views are excluded from tracking and the pass, while opaque and '
         'translucent views are tracked dynamically', () {
       enableTimelineCollection();
-      final Rect claim = _rect(10, 20, 100, 50);
+      final Rect claim = _ltwh(10, 20, 100, 50);
       final PlatformViewRenderBox pv1 = _platformView(
         1,
         hitTestBehavior: PlatformViewHitTestBehavior.transparent,
       );
-      final RenderStack root = _stack([_at(_rect(0, 0, 300, 300), pv1), _targetAt(claim)]);
+      final RenderStack root = _stack([_at(_ltwh(0, 0, 300, 300), pv1), _targetAt(claim)]);
       final PipelineOwner owner = createViewOwner(root);
       final Float64List expected1 = _oneGroup(1, [claim]);
 
       FlutterTimeline.debugReset();
-      flushOwner(owner);
+      layoutAndFlushRegions(owner);
       expect(attachedPlatformViewsFor(owner), isEmpty);
       expect(debugLastHitTestRegionsFor(owner), isNull);
       expect(hitTestRegionTimelineCount(), 0);
@@ -699,7 +698,7 @@ void main() {
 
       pv1.hitTestBehavior = PlatformViewHitTestBehavior.opaque;
       FlutterTimeline.debugReset();
-      flushOwner(owner);
+      layoutAndFlushRegions(owner);
       expect(attachedPlatformViewsFor(owner), [pv1]);
       expect(debugLastHitTestRegionsFor(owner), expected1);
       expect(hitTestRegionTimelineCount(), 1);
@@ -709,14 +708,14 @@ void main() {
       final translucentResult = BoxHitTestResult();
       expect(pv1.hitTest(translucentResult, position: Offset.zero), isFalse);
       expect(translucentResult.path.map((HitTestEntry e) => e.target), [pv1]);
-      flushOwner(owner);
+      layoutAndFlushRegions(owner);
       expect(debugLastHitTestRegionsFor(owner), expected1);
 
       // Idempotent set keeps pv1 registered once; multiple PVs track by identity.
       pv1.hitTestBehavior = PlatformViewHitTestBehavior.opaque;
       pv1.hitTestBehavior = PlatformViewHitTestBehavior.opaque;
       final PlatformViewRenderBox pv2 = _platformView(2);
-      root.insert(_at(_rect(0, 0, 300, 300), pv2));
+      root.insert(_at(_ltwh(0, 0, 300, 300), pv2));
       expect(attachedPlatformViewsFor(owner).toSet(), {pv1, pv2});
 
       pv1.hitTestBehavior = PlatformViewHitTestBehavior.transparent;
@@ -727,7 +726,7 @@ void main() {
 
       root.remove(pv2);
       FlutterTimeline.debugReset();
-      flushOwner(owner);
+      layoutAndFlushRegions(owner);
       expect(attachedPlatformViewsFor(owner), isEmpty);
       expect(debugLastHitTestRegionsFor(owner), isNull);
       expect(hitTestRegionTimelineCount(), 0);
@@ -736,24 +735,24 @@ void main() {
     test('detaching, mutating hitTestBehavior, and reparenting across pipeline owners keeps '
         'tracking accurate', () {
       enableTimelineCollection();
-      final Rect claim = _rect(10, 20, 80, 40);
+      final Rect claim = _ltwh(10, 20, 80, 40);
       final PlatformViewRenderBox pv = _platformView(5);
-      final RenderStack root1 = _stack([_at(_rect(0, 0, 300, 300), pv), _targetAt(claim)]);
+      final RenderStack root1 = _stack([_at(_ltwh(0, 0, 300, 300), pv), _targetAt(claim)]);
       final RenderStack root2 = _stack([_targetAt(claim)]);
       final PipelineOwner owner1 = createViewOwner(root1);
       final PipelineOwner owner2 = createViewOwner(root2);
       final Float64List expected = _oneGroup(5, [claim]);
 
-      flushOwner(owner1);
+      layoutAndFlushRegions(owner1);
       expect(debugLastHitTestRegionsFor(owner1), expected);
 
       // Opaque -> detach -> transparent -> attach to owner2.
       root1.remove(pv);
       pv.hitTestBehavior = PlatformViewHitTestBehavior.transparent;
-      root2.insert(_at(_rect(0, 0, 300, 300), pv));
+      root2.insert(_at(_ltwh(0, 0, 300, 300), pv));
       FlutterTimeline.debugReset();
-      flushOwner(owner1);
-      flushOwner(owner2);
+      layoutAndFlushRegions(owner1);
+      layoutAndFlushRegions(owner2);
       expect(trackedOf([owner1, owner2]), [<PlatformViewRenderBox>[], <PlatformViewRenderBox>[]]);
       expect(regionsOf([owner1, owner2]), [null, null]);
       expect(hitTestRegionTimelineCount(), 0);
@@ -761,15 +760,15 @@ void main() {
       // Transparent -> detach -> opaque -> reattach to owner1; direct reparenting to owner2.
       root2.remove(pv);
       pv.hitTestBehavior = PlatformViewHitTestBehavior.opaque;
-      root1.insert(_at(_rect(0, 0, 300, 300), pv));
-      flushOwner(owner1);
+      root1.insert(_at(_ltwh(0, 0, 300, 300), pv));
+      layoutAndFlushRegions(owner1);
       expect(attachedPlatformViewsFor(owner1), [pv]);
       expect(debugLastHitTestRegionsFor(owner1), expected);
 
       root1.remove(pv);
-      root2.insert(_at(_rect(0, 0, 300, 300), pv));
-      flushOwner(owner1);
-      flushOwner(owner2);
+      root2.insert(_at(_ltwh(0, 0, 300, 300), pv));
+      layoutAndFlushRegions(owner1);
+      layoutAndFlushRegions(owner2);
       expect(trackedOf([owner1, owner2]), [
         <PlatformViewRenderBox>[],
         [pv],
@@ -778,13 +777,13 @@ void main() {
     });
 
     test('registration, RenderView.detach, and flushViewHitTestRegions enforce invariants', () {
-      final Rect claim = _rect(10, 20, 80, 40);
+      final Rect claim = _ltwh(10, 20, 80, 40);
       final PlatformViewRenderBox pv1 = _platformView(1);
       final PlatformViewRenderBox pv2 = _platformView(2);
       final PipelineOwner owner1 = createPvView(1, claim, pv: pv1);
       final PipelineOwner owner2 = createPvView(2, claim, pv: pv2);
       final view2 = owner2.rootNode! as RenderView;
-      flushPipeline(owner2);
+      flushToPaint(owner2);
       expect(hasAttachedPlatformViews(null), isFalse);
 
       withScene(view2, (ui.Scene scene) {
@@ -806,7 +805,7 @@ void main() {
         onRender: (_) => standaloneRenders += 1,
       );
       final standaloneView = standaloneOwner.rootNode! as RenderView;
-      flushPipeline(standaloneOwner);
+      flushToPaint(standaloneOwner);
       standaloneView.compositeFrame();
       expect(debugLastHitTestRegionsFor(standaloneOwner), _oneGroup(9, [claim]));
 
@@ -820,7 +819,8 @@ void main() {
       reattachedOwner
         ..rootNode = null
         ..dispose();
-      clearHitTestRegionsForRoot(standaloneView);
+      // Clearing an already-cleared root is a safe no-op.
+      expect(() => clearHitTestRegionsForRoot(standaloneView), returnsNormally);
 
       withScene(standaloneView, (ui.Scene scene) {
         expect(() => flushViewHitTestRegions(null, standaloneView, scene), returnsNormally);
@@ -846,8 +846,8 @@ void main() {
     });
 
     test('multi-view compositeFrame flushes independently on behavior swaps and flag toggles', () {
-      final Rect claim1 = _rect(10, 20, 50, 40);
-      final Rect claim2 = _rect(30, 40, 70, 60);
+      final Rect claim1 = _ltwh(10, 20, 50, 40);
+      final Rect claim2 = _ltwh(30, 40, 70, 60);
       final PlatformViewRenderBox pv1 = _platformView(
         1,
         hitTestBehavior: PlatformViewHitTestBehavior.transparent,
@@ -858,12 +858,14 @@ void main() {
         claim1,
         pv: pv1,
         parent: binding.rootPipelineOwner,
+        registerWithBinding: true,
       );
       final PipelineOwner owner2 = createPvView(
         2,
         claim2,
         pv: pv2,
         parent: binding.rootPipelineOwner,
+        registerWithBinding: true,
       );
       final Float64List expected1 = _oneGroup(1, [claim1]);
       final Float64List expected2 = _oneGroup(2, [claim2]);
@@ -903,22 +905,22 @@ void main() {
     test('only content painted after and overlapping a platform view claims, grouped under the '
         'most recent platform view in physical pixels', () {
       binding.renderView.configuration = _viewConfiguration(devicePixelRatio: 2.0);
-      final Rect buttonOverPv1 = _rect(20, 30, 80, 40);
-      final Rect overhangingClaim = _rect(0, 0, 800, 600);
-      final Rect dialogHeader = _rect(100, 100, 200, 40);
-      final Rect buttonOverPv2 = _rect(120, 160, 50, 30);
+      final Rect buttonOverPv1 = _ltwh(20, 30, 80, 40);
+      final Rect overhangingClaim = _ltwh(0, 0, 800, 600);
+      final Rect dialogHeader = _ltwh(100, 100, 200, 40);
+      final Rect buttonOverPv2 = _ltwh(120, 160, 50, 30);
       // Painted after PV2 but only overlaps PV1: still attributed to PV2.
-      final Rect onlyOverPv1 = _rect(320, 20, 40, 40);
+      final Rect onlyOverPv1 = _ltwh(320, 20, 40, 40);
       expect(
         regionsFor(
           _stack([
-            _targetAt(_rect(10, 20, 80, 40)), // Below PV1.
-            _pvAt(_rect(0, 0, 400, 400), 1),
-            _targetAt(_rect(450, 450, 50, 50)), // Beside PV1.
+            _targetAt(_ltwh(10, 20, 80, 40)), // Below PV1.
+            _pvAt(_ltwh(0, 0, 400, 400), 1),
+            _targetAt(_ltwh(450, 450, 50, 50)), // Beside PV1.
             _targetAt(buttonOverPv1),
             _targetAt(overhangingClaim), // Sent whole, not clipped to PV1.
             _targetAt(dialogHeader),
-            _pvAt(_rect(100, 140, 200, 200), 2),
+            _pvAt(_ltwh(100, 140, 200, 200), 2),
             _targetAt(buttonOverPv2),
             _targetAt(onlyOverPv1),
           ]),
@@ -937,11 +939,11 @@ void main() {
       expect(
         regionsFor(
           _stack([
-            _at(_rect(0, 0, 50, 50), clippedAway(_platformView(1))),
-            _targetAt(_rect(210, 210, 50, 50)),
-            _pvAt(_rect(0, 0, 300, 300), 2),
-            _at(_rect(10, 10, 50, 50), clippedAway(_hitTarget())),
-            _at(_rect(100, 100, 60, 60), RenderClipRect(child: _translated(30, 30, _hitTarget()))),
+            _at(_ltwh(0, 0, 50, 50), clippedAway(_platformView(1))),
+            _targetAt(_ltwh(210, 210, 50, 50)),
+            _pvAt(_ltwh(0, 0, 300, 300), 2),
+            _at(_ltwh(10, 10, 50, 50), clippedAway(_hitTarget())),
+            _at(_ltwh(100, 100, 60, 60), RenderClipRect(child: _translated(30, 30, _hitTarget()))),
           ]),
         ),
         _payload({
@@ -950,38 +952,38 @@ void main() {
         }),
       );
 
-      final RenderStack emptyRoot = _stack([_pvAt(Rect.zero, 1), _targetAt(_rect(0, 0, 100, 50))]);
+      final RenderStack emptyRoot = _stack([_pvAt(Rect.zero, 1), _targetAt(_ltwh(0, 0, 100, 50))]);
       expect(regionsFor(emptyRoot), isNull);
       emptyRoot
-        ..add(_pvAt(_rect(0, 0, 300, 300), 2))
-        ..add(_targetAt(_rect(50, 50, 0, 0)));
+        ..add(_pvAt(_ltwh(0, 0, 300, 300), 2))
+        ..add(_targetAt(_ltwh(50, 50, 0, 0)));
       expect(regionsAfterFrame(), _oneGroup(2, []));
 
-      final Rect claim = _rect(120, 120, 80, 40);
+      final Rect claim = _ltwh(120, 120, 80, 40);
       final Rect pvRect = _ltrb(100, 100, 300, 300);
-      for (final m in [
-        Matrix4.diagonal3Values(0, 1, 1),
-        Matrix4.diagonal3Values(1, 0, 1),
-        Matrix4.zero(),
-        Matrix4(1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1),
-        Matrix4(0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1),
-        Matrix4.translationValues(double.infinity, 0, 0),
-        Matrix4.translationValues(double.nan, 0, 0),
+      for (final (String label, Matrix4 matrix) in [
+        ('zero X scale', Matrix4.diagonal3Values(0, 1, 1)),
+        ('zero Y scale', Matrix4.diagonal3Values(1, 0, 1)),
+        ('zero matrix', Matrix4.zero()),
+        ('rank-deficient 2D shear', Matrix4(1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)),
+        ('90-degree Y rotation', Matrix4(0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1)),
+        ('infinite translation', Matrix4.translationValues(double.infinity, 0, 0)),
+        ('NaN translation', Matrix4.translationValues(double.nan, 0, 0)),
       ]) {
         final RenderStack sole = _stack([
-          _at(pvRect, RenderTransform(transform: m, child: _platformView(2))),
+          _at(pvRect, RenderTransform(transform: matrix, child: _platformView(2))),
         ]);
         layout(sole);
-        expect(computeHitTestRegions(sole), isNull);
+        expect(computeHitTestRegions(sole), isNull, reason: label);
 
         final RenderStack between = _stack([
           _pvAt(pvRect, 1),
-          _at(pvRect, RenderTransform(transform: m, child: _platformView(2))),
-          _at(claim, RenderTransform(transform: m, child: _hitTarget())),
+          _at(pvRect, RenderTransform(transform: matrix, child: _platformView(2))),
+          _at(claim, RenderTransform(transform: matrix, child: _hitTarget())),
           _targetAt(claim),
         ]);
         layout(between);
-        expect(computeHitTestRegions(between), _oneGroup(1, [claim]));
+        expect(computeHitTestRegions(between), _oneGroup(1, [claim]), reason: label);
       }
 
       // Edge- and corner-touching boxes do not overlap; 1px interior overlap does.
@@ -1017,68 +1019,78 @@ void main() {
 
     test('RenderBox hit bounds clip Flutter claims without clipping overflowing platform views '
         'across containers, clip modes, and devicePixelRatios', () {
-      RenderBox verifyCase(RenderBox root, Map<int, List<Rect>> expected, {double dpr = 1.0}) {
+      RenderBox verifyCase(
+        String label,
+        RenderBox root,
+        Map<int, List<Rect>> expected, {
+        double dpr = 1.0,
+      }) {
         binding.renderView.configuration = _viewConfiguration(devicePixelRatio: dpr);
-        expect(regionsFor(root), _payload(expected, scale: dpr));
+        expect(regionsFor(root), _payload(expected, scale: dpr), reason: label);
         return root;
       }
 
       verifyCase(
+        'overflowing children across Clip.none Stack, OverflowBox, and hardEdge Stack at 2x DPR',
         _stack([
           _at(
-            _rect(0, 0, 100, 100),
+            _ltwh(0, 0, 100, 100),
             _stack([
-              _pvAt(_rect(0, 0, 250, 100), 1),
-              _targetAt(_rect(50, 20, 120, 40)),
-              _targetAt(_rect(130, 20, 50, 40)),
-              _at(_rect(50, 60, 100, 60), RenderAbsorbPointer()),
+              _pvAt(_ltwh(0, 0, 250, 100), 1),
+              _targetAt(_ltwh(50, 20, 120, 40)),
+              _targetAt(_ltwh(130, 20, 50, 40)),
+              _at(_ltwh(50, 60, 100, 60), RenderAbsorbPointer()),
             ], clipBehavior: Clip.none),
           ),
-          _targetAt(_rect(150, 20, 60, 40)),
-          _at(_rect(0, 150, 100, 100), _overflowBox(250, 100, _platformView(2))),
-          _at(_rect(0, 150, 80, 60), _overflowBox(160, 60, _hitTarget())),
-          _at(_rect(0, 210, 80, 40), _overflowBox(160, 40, RenderAbsorbPointer())),
+          _targetAt(_ltwh(150, 20, 60, 40)),
+          _at(_ltwh(0, 150, 100, 100), _overflowBox(250, 100, _platformView(2))),
+          _at(_ltwh(0, 150, 80, 60), _overflowBox(160, 60, _hitTarget())),
+          _at(_ltwh(0, 210, 80, 40), _overflowBox(160, 40, RenderAbsorbPointer())),
           _at(
-            _rect(150, 150, 40, 40),
+            _ltwh(150, 150, 40, 40),
             _overflowBox(
               150,
               40,
               RenderPadding(padding: const EdgeInsets.only(left: 100), child: _hitTarget()),
             ),
           ),
-          _targetAt(_rect(150, 170, 60, 40)),
-          _at(_rect(0, 300, 100, 100), _stack([_pvAt(_rect(0, 0, 250, 100), 3)])),
-          _targetAt(_rect(150, 320, 60, 40)),
-          _targetAt(_rect(20, 320, 40, 40)),
+          _targetAt(_ltwh(150, 170, 60, 40)),
+          _at(_ltwh(0, 300, 100, 100), _stack([_pvAt(_ltwh(0, 0, 250, 100), 3)])),
+          _targetAt(_ltwh(150, 320, 60, 40)),
+          _targetAt(_ltwh(20, 320, 40, 40)),
         ]),
         {
-          1: [_ltrb(50, 20, 100, 60), _ltrb(50, 60, 100, 100), _rect(150, 20, 60, 40)],
-          2: [_ltrb(0, 150, 80, 210), _ltrb(0, 210, 80, 250), _rect(150, 170, 60, 40)],
-          3: [_rect(20, 320, 40, 40)],
+          1: [_ltrb(50, 20, 100, 60), _ltrb(50, 60, 100, 100), _ltwh(150, 20, 60, 40)],
+          2: [_ltrb(0, 150, 80, 210), _ltrb(0, 210, 80, 250), _ltwh(150, 170, 60, 40)],
+          3: [_ltwh(20, 320, 40, 40)],
         },
         dpr: 2.0,
       );
 
       final RenderBox absorbOverflowRoot = verifyCase(
+        'AbsorbPointer wrapping overflowing platform views',
         _stack([
           _at(
-            _rect(0, 0, 100, 100),
+            _ltwh(0, 0, 100, 100),
             _stack([
-              _at(_rect(0, 0, 220, 100), RenderAbsorbPointer(child: _platformView(1))),
+              _at(_ltwh(0, 0, 220, 100), RenderAbsorbPointer(child: _platformView(1))),
             ], clipBehavior: Clip.none),
           ),
-          _targetAt(_rect(130, 20, 60, 40)),
+          _targetAt(_ltwh(130, 20, 60, 40)),
           _at(
-            _rect(0, 150, 100, 100),
+            _ltwh(0, 150, 100, 100),
             RenderAbsorbPointer(child: _overflowBox(220, 100, _platformView(2))),
           ),
-          _targetAt(_rect(130, 170, 60, 40)),
+          _targetAt(_ltwh(130, 170, 60, 40)),
         ]),
         {
-          1: [_ltrb(0, 0, 100, 100), _rect(130, 20, 60, 40)],
-          2: [_ltrb(0, 150, 100, 250), _rect(130, 170, 60, 40)],
+          1: [_ltrb(0, 0, 100, 100), _ltwh(130, 20, 60, 40)],
+          2: [_ltrb(0, 150, 100, 250), _ltwh(130, 170, 60, 40)],
         },
       );
+      // Verify Flutter hit-testing matches: inside the absorber (50, 50) and
+      // over the sibling target (150, 40) hit, while the overflowing PV area
+      // outside the absorber's bounds (150, 80) misses.
       expect(
         absorbOverflowRoot.hitTest(BoxHitTestResult(), position: const Offset(50, 50)),
         isTrue,
@@ -1102,27 +1114,30 @@ void main() {
               -30,
               0,
               _stack([
-                _pvAt(_rect(0, 0, 150, 100), 2),
-                _targetAt(_rect(0, 0, 150, 100)),
+                _pvAt(_ltwh(0, 0, 150, 100), 2),
+                _targetAt(_ltwh(0, 0, 150, 100)),
               ], clipBehavior: Clip.none),
             ),
           ),
         ),
       );
       final RenderBox clipNoneRoot = verifyCase(
+        'Clip.none RenderClipRect and nested RenderClipRect',
         _stack([
-          _at(_rect(0, 0, 100, 100), clipNone(_translated(60, 0, _platformView(1)))),
-          _at(_rect(0, 0, 100, 100), clipNone(_translated(60, 0, _hitTarget()))),
-          _targetAt(_rect(110, 20, 40, 40)),
-          _at(_rect(0, 150, 150, 100), nestedClip),
-          _targetAt(_rect(25, 170, 20, 20)),
-          _targetAt(_rect(155, 170, 20, 20)),
+          _at(_ltwh(0, 0, 100, 100), clipNone(_translated(60, 0, _platformView(1)))),
+          _at(_ltwh(0, 0, 100, 100), clipNone(_translated(60, 0, _hitTarget()))),
+          _targetAt(_ltwh(110, 20, 40, 40)),
+          _at(_ltwh(0, 150, 150, 100), nestedClip),
+          _targetAt(_ltwh(25, 170, 20, 20)),
+          _targetAt(_ltwh(155, 170, 20, 20)),
         ]),
         {
-          1: [_ltrb(60, 0, 100, 100), _rect(110, 20, 40, 40)],
-          2: [_ltrb(50, 150, 150, 250), _rect(25, 170, 20, 20)],
+          1: [_ltrb(60, 0, 100, 100), _ltwh(110, 20, 40, 40)],
+          2: [_ltrb(50, 150, 150, 250), _ltwh(25, 170, 20, 20)],
         },
       );
+      // Inside the Clip.none RenderClipRect bounds (80, 80) hits; outside its
+      // own RenderBox bounds (120, 80) misses even though painting is unclipped.
       expect(clipNoneRoot.hitTest(BoxHitTestResult(), position: const Offset(80, 80)), isTrue);
       expect(clipNoneRoot.hitTest(BoxHitTestResult(), position: const Offset(120, 80)), isFalse);
     });
@@ -1141,41 +1156,43 @@ void main() {
           RenderTransform(transform: Matrix4.diagonal3Values(-1, 1, 1), child: child);
 
       final RenderStack root = _stack([
-        _pvAt(_rect(0, 0, 500, 350), 1),
-        _at(_rect(10, 10, 50, 40), _translated(100, 0, directTarget)),
+        _pvAt(_ltwh(0, 0, 500, 350), 1),
+        _at(_ltwh(10, 10, 50, 40), _translated(100, 0, directTarget)),
         _at(
-          _rect(10, 80, 50, 40),
+          _ltwh(10, 80, 50, 40),
           RenderFractionalTranslation(translation: const Offset(2, 0), child: _hitTarget()),
         ),
-        _at(_rect(110, 150, 50, 40), RenderLeaderLayer(link: link)),
+        _at(_ltwh(110, 150, 50, 40), RenderLeaderLayer(link: link)),
         _at(
-          _rect(10, 150, 50, 40),
+          _ltwh(10, 150, 50, 40),
           RenderFollowerLayer(link: link, offset: const Offset(20, 10), child: _hitTarget()),
         ),
-        _at(_rect(10, 220, 60, 40), tight60x40(_translated(100, 0, wrappedTarget))),
-        _at(_rect(10, 270, 60, 40), tight60x40(_translated(30, 0, _hitTarget()))),
+        _at(_ltwh(10, 220, 60, 40), tight60x40(_translated(100, 0, wrappedTarget))),
+        _at(_ltwh(10, 270, 60, 40), tight60x40(_translated(30, 0, _hitTarget()))),
+        // Mirroring around x=350 maps stack [0, 100] -> [250, 350] and child
+        // [60, 160] -> [190, 290]; stack hit bounds clip the claim to [250, 290].
         _at(
-          _rect(350, 20, 100, 100),
-          mirrorX(_stack([_at(_rect(60, 10, 100, 40), mirroredTarget)], clipBehavior: Clip.none)),
+          _ltwh(350, 20, 100, 100),
+          mirrorX(_stack([_at(_ltwh(60, 10, 100, 40), mirroredTarget)], clipBehavior: Clip.none)),
         ),
         _at(
-          _rect(200, 380, 100, 100),
-          mirrorX(_stack([_pvAt(_rect(0, 0, 160, 80), 2)], clipBehavior: Clip.none)),
+          _ltwh(200, 380, 100, 100),
+          mirrorX(_stack([_pvAt(_ltwh(0, 0, 160, 80), 2)], clipBehavior: Clip.none)),
         ),
-        _targetAt(_rect(50, 390, 40, 40)),
+        _targetAt(_ltwh(50, 390, 40, 40)),
       ]);
 
       expect(
         regionsFor(root),
         _payload({
           1: [
-            _rect(110, 10, 50, 40),
-            _rect(110, 80, 50, 40),
-            _rect(130, 160, 50, 40),
+            _ltwh(110, 10, 50, 40),
+            _ltwh(110, 80, 50, 40),
+            _ltwh(130, 160, 50, 40),
             _ltrb(40, 270, 70, 310),
             _ltrb(250, 30, 290, 70),
           ],
-          2: [_rect(50, 390, 40, 40)],
+          2: [_ltwh(50, 390, 40, 40)],
         }),
       );
       expect(_hitTargetsAt(root, const Offset(130, 30)), contains(directTarget));
@@ -1197,9 +1214,9 @@ void main() {
       expect(
         regionsFor(
           _pvStack(1, [
-            _at(_rect(50, 50, 0, 0), _overflowBox(80, 80, _hitTarget())),
-            _at(_rect(50, 150, 0, 0), _overflowBox(80, 80, RenderAbsorbPointer())),
-            _at(_rect(200, 100, 0, 100), rotatedZeroWidth(_overflowBox(100, 100, _hitTarget()))),
+            _at(_ltwh(50, 50, 0, 0), _overflowBox(80, 80, _hitTarget())),
+            _at(_ltwh(50, 150, 0, 0), _overflowBox(80, 80, RenderAbsorbPointer())),
+            _at(_ltwh(200, 100, 0, 100), rotatedZeroWidth(_overflowBox(100, 100, _hitTarget()))),
           ]),
         ),
         _oneGroup(1, []),
@@ -1207,18 +1224,18 @@ void main() {
       expect(
         regionsFor(
           _stack([
-            _at(_rect(20, 20, 0, 0), _overflowBox(120, 80, _platformView(2))),
-            _targetAt(_rect(40, 30, 50, 40)),
+            _at(_ltwh(20, 20, 0, 0), _overflowBox(120, 80, _platformView(2))),
+            _targetAt(_ltwh(40, 30, 50, 40)),
             _at(
-              _rect(200, 200, 0, 100),
+              _ltwh(200, 200, 0, 100),
               rotatedZeroWidth(_overflowBox(120, 120, _platformView(3))),
             ),
-            _targetAt(_rect(210, 290, 40, 40)),
+            _targetAt(_ltwh(210, 290, 40, 40)),
           ]),
         ),
         _payload({
-          2: [_rect(40, 30, 50, 40)],
-          3: [_rect(210, 290, 40, 40)],
+          2: [_ltwh(40, 30, 50, 40)],
+          3: [_ltwh(210, 290, 40, 40)],
         }),
       );
     });
@@ -1235,8 +1252,8 @@ void main() {
       expect(computeHitTestRegions(unlaidOutAbsorber), isNull);
       expect(computeHitTestRegions(unlaidOutIgnorer), isNull);
 
-      final Rect overlay = _rect(10, 20, 100, 50);
-      final Rect childlessAbsorber = _rect(20, 90, 80, 40);
+      final Rect overlay = _ltwh(10, 20, 100, 50);
+      final Rect childlessAbsorber = _ltwh(20, 90, 80, 40);
       expect(
         regionsFor(
           _pvStack(1, [
@@ -1244,11 +1261,11 @@ void main() {
             _targetAt(overlay, behavior: HitTestBehavior.translucent),
             _at(overlay, RenderOffstage(child: _hitTarget())),
             _at(overlay, RenderOffstage(child: _platformView(2))),
-            _at(_rect(50, 50, 0, 0), RenderAbsorbPointer()),
+            _at(_ltwh(50, 50, 0, 0), RenderAbsorbPointer()),
             _at(childlessAbsorber, RenderAbsorbPointer()),
-            _at(_rect(120, 20, 80, 40), RenderAbsorbPointer(absorbing: false)),
-            _at(_rect(120, 80, 80, 40), RenderIgnorePointer()),
-            _at(_rect(120, 140, 80, 40), RenderIgnorePointer(ignoring: false)),
+            _at(_ltwh(120, 20, 80, 40), RenderAbsorbPointer(absorbing: false)),
+            _at(_ltwh(120, 80, 80, 40), RenderIgnorePointer()),
+            _at(_ltwh(120, 140, 80, 40), RenderIgnorePointer(ignoring: false)),
           ]),
         ),
         _oneGroup(1, [childlessAbsorber]),
@@ -1256,10 +1273,10 @@ void main() {
     });
 
     test('IgnorePointer and AbsorbPointer nesting, post-order claims, and transforms', () {
-      final Rect absorber = _rect(100, 100, 200, 200);
-      final Rect barrier = _rect(0, 0, 800, 600);
+      final Rect absorber = _ltwh(100, 100, 200, 200);
+      final Rect barrier = _ltwh(0, 0, 800, 600);
       RenderAbsorbPointer absorbingOver(int viewId) => RenderAbsorbPointer(
-        child: _stack([_pvAt(_rect(0, 0, 200, 200), viewId), _targetAt(_rect(10, 10, 40, 40))]),
+        child: _stack([_pvAt(_ltwh(0, 0, 200, 200), viewId), _targetAt(_ltwh(10, 10, 40, 40))]),
       );
 
       // Absorbing AbsorbPointer over PV2/sole PV claims post-order; clipped/translated claims own bounds.
@@ -1274,13 +1291,13 @@ void main() {
 
       final RenderBox scaledPv = RenderTransform(
         transform: Matrix4.diagonal3Values(0.5, 0.5, 1),
-        child: _stack([_pvAt(_rect(0, 0, 200, 200), 2)]),
+        child: _stack([_pvAt(_ltwh(0, 0, 200, 200), 2)]),
       );
       expect(
         regionsFor(
           _pvStack(1, [
             _at(
-              _rect(50, 50, 200, 200),
+              _ltwh(50, 50, 200, 200),
               RenderClipRect(child: _translated(20, 30, RenderAbsorbPointer(child: scaledPv))),
             ),
           ]),
@@ -1296,28 +1313,28 @@ void main() {
         regionsFor(
           _stack([
             _at(
-              _rect(0, 0, 300, 300),
+              _ltwh(0, 0, 300, 300),
               RenderIgnorePointer(
                 child: _stack([
-                  _pvAt(_rect(0, 0, 300, 300), 1),
-                  _at(_rect(10, 10, 50, 50), RenderAbsorbPointer(child: _hitTarget())),
+                  _pvAt(_ltwh(0, 0, 300, 300), 1),
+                  _at(_ltwh(10, 10, 50, 50), RenderAbsorbPointer(child: _hitTarget())),
                   _at(
-                    _rect(70, 10, 50, 50),
+                    _ltwh(70, 10, 50, 50),
                     RenderAbsorbPointer(absorbing: false, child: _hitTarget()),
                   ),
                   _at(
-                    _rect(130, 10, 50, 50),
+                    _ltwh(130, 10, 50, 50),
                     RenderIgnorePointer(ignoring: false, child: _hitTarget()),
                   ),
-                  _at(_rect(120, 80, 60, 60), RenderAbsorbPointer(child: _platformView(2))),
+                  _at(_ltwh(120, 80, 60, 60), RenderAbsorbPointer(child: _platformView(2))),
                 ]),
               ),
             ),
             _at(
-              _rect(200, 200, 150, 150),
+              _ltwh(200, 200, 150, 150),
               RenderAbsorbPointer(
                 child: _stack([
-                  _at(_rect(10, 10, 50, 50), RenderAbsorbPointer(child: _hitTarget())),
+                  _at(_ltwh(10, 10, 50, 50), RenderAbsorbPointer(child: _hitTarget())),
                 ]),
               ),
             ),
@@ -1325,24 +1342,24 @@ void main() {
         ),
         _payload({
           1: [],
-          2: [_rect(200, 200, 150, 150)],
+          2: [_ltwh(200, 200, 150, 150)],
         }),
       );
     });
 
     test('toggling IgnorePointer.ignoring and AbsorbPointer.absorbing updates claims on the next '
         'frame', () {
-      final Rect outerRect = _rect(10, 10, 300, 300);
+      final Rect outerRect = _ltwh(10, 10, 300, 300);
       final outerAbsorber = RenderAbsorbPointer(
         absorbing: false,
         child: _stack([
-          _at(_rect(10, 10, 80, 40), RenderAbsorbPointer(child: _hitTarget())),
-          _at(_rect(100, 100, 120, 120), RenderAbsorbPointer(child: _platformView(2))),
+          _at(_ltwh(10, 10, 80, 40), RenderAbsorbPointer(child: _hitTarget())),
+          _at(_ltwh(100, 100, 120, 120), RenderAbsorbPointer(child: _platformView(2))),
         ]),
       );
       final Float64List innerExpected = _payload({
-        1: [_rect(20, 20, 80, 40)],
-        2: [_rect(110, 110, 120, 120)],
+        1: [_ltwh(20, 20, 80, 40)],
+        2: [_ltwh(110, 110, 120, 120)],
       });
       expect(regionsFor(_pvStack(1, [_at(outerRect, outerAbsorber)])), innerExpected);
       outerAbsorber.absorbing = true;
@@ -1356,12 +1373,12 @@ void main() {
       outerAbsorber.absorbing = false;
       expect(regionsAfterFrame(), innerExpected);
 
-      final Rect outerOverlay = _rect(250, 250, 100, 100);
+      final Rect outerOverlay = _ltwh(250, 250, 100, 100);
       final ignorer = RenderIgnorePointer(
         child: _stack([
-          _targetAt(_rect(10, 10, 60, 40)),
-          _pvAt(_rect(100, 100, 150, 150), 2),
-          _at(_rect(110, 110, 40, 40), RenderIgnorePointer(ignoring: false, child: _hitTarget())),
+          _targetAt(_ltwh(10, 10, 60, 40)),
+          _pvAt(_ltwh(100, 100, 150, 150), 2),
+          _at(_ltwh(110, 110, 40, 40), RenderIgnorePointer(ignoring: false, child: _hitTarget())),
         ]),
       );
       final Float64List ignoredExpected = _payload({
@@ -1371,7 +1388,7 @@ void main() {
       expect(
         regionsFor(
           _pvStack(1, [
-            _at(_rect(50, 50, 300, 300), RenderAbsorbPointer(absorbing: false, child: ignorer)),
+            _at(_ltwh(50, 50, 300, 300), RenderAbsorbPointer(absorbing: false, child: ignorer)),
             _targetAt(outerOverlay),
           ]),
         ),
@@ -1381,8 +1398,8 @@ void main() {
       expect(
         regionsAfterFrame(),
         _payload({
-          1: [_rect(60, 60, 60, 40)],
-          2: [_rect(160, 160, 40, 40), outerOverlay],
+          1: [_ltwh(60, 60, 60, 40)],
+          2: [_ltwh(160, 160, 40, 40), outerOverlay],
         }),
       );
       ignorer.ignoring = true;
@@ -1395,17 +1412,16 @@ void main() {
           _platformView(id, hitTestBehavior: PlatformViewHitTestBehavior.transparent);
 
       for (final (int id, bool nonHit) in [(1, false), (2, true)]) {
-        PlatformViewRenderBox makePv() => nonHit
-            ? _NonHitTestablePlatformViewRenderBox(id)
-            : _platformView(id, hitTestBehavior: PlatformViewHitTestBehavior.transparent);
+        PlatformViewRenderBox makePv() =>
+            nonHit ? _NonHitTestablePlatformViewRenderBox(id) : transparentPv(id);
         final PlatformViewRenderBox directRoot = makePv();
         layout(directRoot);
         expect(computeHitTestRegions(directRoot), isNull);
         for (final sole in <RenderBox>[
-          _stack([_at(_rect(0, 0, 200, 200), RenderAbsorbPointer(child: makePv()))]),
+          _stack([_at(_ltwh(0, 0, 200, 200), RenderAbsorbPointer(child: makePv()))]),
           _stack([
-            _at(_rect(0, 0, 300, 300), RenderIgnorePointer(child: makePv())),
-            _targetAt(_rect(20, 20, 80, 40)),
+            _at(_ltwh(0, 0, 300, 300), RenderIgnorePointer(child: makePv())),
+            _targetAt(_ltwh(20, 20, 80, 40)),
           ]),
         ]) {
           expect(regionsFor(sole), isNull);
@@ -1416,9 +1432,9 @@ void main() {
       layout(opaqueRoot);
       expect(computeHitTestRegions(opaqueRoot), _oneGroup(3, []));
 
-      final Rect claimOverPv1 = _rect(120, 10, 50, 50);
-      final Rect overlappingAbsorber = _rect(100, 100, 120, 80);
-      final Rect claimOverPv3 = _rect(10, 310, 50, 50);
+      final Rect claimOverPv1 = _ltwh(120, 10, 50, 50);
+      final Rect overlappingAbsorber = _ltwh(100, 100, 120, 80);
+      final Rect claimOverPv3 = _ltwh(10, 310, 50, 50);
       final PlatformViewRenderBox pv1 = _platformView(1);
       final PlatformViewRenderBox pv3 = _platformView(
         3,
@@ -1428,23 +1444,24 @@ void main() {
       final nonHit8 = _NonHitTestablePlatformViewRenderBox(8);
       final Float64List? regions = regionsFor(
         _stack([
-          _at(_rect(0, 0, 200, 200), pv1),
-          _at(_rect(100, 0, 300, 200), transparentPv(2)),
-          _at(_rect(100, 0, 300, 200), nonHit7),
+          _at(_ltwh(0, 0, 200, 200), pv1),
+          _at(_ltwh(100, 0, 300, 200), transparentPv(2)),
+          _at(_ltwh(100, 0, 300, 200), nonHit7),
           _targetAt(claimOverPv1),
-          _targetAt(_rect(250, 10, 50, 50)),
-          _at(_rect(250, 100, 100, 80), RenderAbsorbPointer(child: nonHit8)),
+          // Only over transparent/non-hit-testable PVs (outside pv1): no claim.
+          _targetAt(_ltwh(250, 10, 50, 50)),
+          _at(_ltwh(250, 100, 100, 80), RenderAbsorbPointer(child: nonHit8)),
           _at(
             overlappingAbsorber,
             RenderAbsorbPointer(
               child: _stack([
-                _at(_rect(0, 0, 120, 80), transparentPv(9)),
-                _targetAt(_rect(10, 10, 40, 40)),
+                _at(_ltwh(0, 0, 120, 80), transparentPv(9)),
+                _targetAt(_ltwh(10, 10, 40, 40)),
               ]),
             ),
           ),
-          _at(_rect(0, 0, 200, 200), RenderIgnorePointer(child: transparentPv(10))),
-          _at(_rect(0, 300, 200, 200), pv3),
+          _at(_ltwh(0, 0, 200, 200), RenderIgnorePointer(child: transparentPv(10))),
+          _at(_ltwh(0, 300, 200, 200), pv3),
           _targetAt(claimOverPv3),
         ]),
       );
