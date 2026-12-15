@@ -2,11 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
-/// @docImport 'material_localizations.dart';
-library;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
@@ -44,9 +39,9 @@ abstract class GlobalWidgetsLocalizations implements WidgetsLocalizations {
 
   /// A [LocalizationsDelegate] for [WidgetsLocalizations].
   ///
-  /// Most internationalized apps will use [GlobalMaterialLocalizations.delegates]
-  /// as the value of [MaterialApp.localizationsDelegates] to include
-  /// the localizations for both the material and widget libraries.
+  /// Most internationalized apps using Material or Cupertino will use the
+  /// localizations delegates provided by `package:material_ui` or
+  /// `package:cupertino_ui`, which include this delegate.
   static const LocalizationsDelegate<WidgetsLocalizations> delegate =
       _WidgetsLocalizationsDelegate();
 }

@@ -234,11 +234,6 @@ List<Validation> _getValidations({
       () => verifyNoBadImportsInFlutter(flutterRoot),
     ),
     Validation(
-      'internationalization',
-      'Internationalization...',
-      () => verifyInternationalizations(flutterRoot, dart),
-    ),
-    Validation(
       'stock-app-localizations',
       'Localization files of stocks app...',
       () => verifyStockAppLocalizations(flutterRoot),
@@ -653,8 +648,7 @@ Future<void> verifyNoBadImportsInFlutter(String workingDirectory) async {
     dependencyMap[directory] = await _findFlutterDependencies(path.join(srcPath, directory));
   }
   assert(
-    dependencyMap['material']!.contains('widgets') &&
-        dependencyMap['widgets']!.contains('rendering') &&
+    dependencyMap['widgets']!.contains('rendering') &&
         dependencyMap['rendering']!.contains('painting'),
   ); // to make sure we're convinced _findFlutterDependencies is finding some
   for (final String package in dependencyMap.keys) {
@@ -697,65 +691,6 @@ Future<void> verifyNoBadImportsInFlutter(String workingDirectory) async {
       else
         '${bold}Multiple errors were detected when looking at import dependencies within the Flutter package:$reset',
       ...errors,
-    ]);
-  }
-}
-
-Future<void> verifyInternationalizations(String workingDirectory, String dartExecutable) async {
-  final EvalResult materialGenResult = await _evalCommand(dartExecutable, <String>[
-    path.join('dev', 'tools', 'localization', 'bin', 'gen_localizations.dart'),
-    '--material',
-    '--remove-undefined',
-  ], workingDirectory: workingDirectory);
-  final EvalResult cupertinoGenResult = await _evalCommand(dartExecutable, <String>[
-    path.join('dev', 'tools', 'localization', 'bin', 'gen_localizations.dart'),
-    '--cupertino',
-    '--remove-undefined',
-  ], workingDirectory: workingDirectory);
-
-  final String materialLocalizationsFile = path.join(
-    workingDirectory,
-    'packages',
-    'flutter_localizations',
-    'lib',
-    'src',
-    'l10n',
-    'generated_material_localizations.dart',
-  );
-  final String cupertinoLocalizationsFile = path.join(
-    workingDirectory,
-    'packages',
-    'flutter_localizations',
-    'lib',
-    'src',
-    'l10n',
-    'generated_cupertino_localizations.dart',
-  );
-  final String expectedMaterialResult = await File(materialLocalizationsFile).readAsString();
-  final String expectedCupertinoResult = await File(cupertinoLocalizationsFile).readAsString();
-
-  if (materialGenResult.stdout.trim() != expectedMaterialResult.trim()) {
-    foundError(<String>[
-      '<<<<<<< $materialLocalizationsFile',
-      expectedMaterialResult.trim(),
-      '=======',
-      materialGenResult.stdout.trim(),
-      '>>>>>>> gen_localizations',
-      'The contents of $materialLocalizationsFile are different from that produced by gen_localizations.',
-      '',
-      'Did you forget to run gen_localizations.dart after updating a .arb file?',
-    ]);
-  }
-  if (cupertinoGenResult.stdout.trim() != expectedCupertinoResult.trim()) {
-    foundError(<String>[
-      '<<<<<<< $cupertinoLocalizationsFile',
-      expectedCupertinoResult.trim(),
-      '=======',
-      cupertinoGenResult.stdout.trim(),
-      '>>>>>>> gen_localizations',
-      'The contents of $cupertinoLocalizationsFile are different from that produced by gen_localizations.',
-      '',
-      'Did you forget to run gen_localizations.dart after updating a .arb file?',
     ]);
   }
 }

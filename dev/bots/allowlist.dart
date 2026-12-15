@@ -36,7 +36,6 @@ const Set<String> kCorePackageAllowList = <String>{
   'leak_tracker_testing',
   'listen',
   'matcher',
-  'material_color_utilities',
   'meta',
   'path',
   'platform',

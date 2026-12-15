@@ -805,29 +805,6 @@ class ManifestAssetBundle implements AssetBundle {
   List<_Asset> _getFrameworkShaders() {
     final result = <_Asset>[];
 
-    final String materialShaderPath = _fileSystem.path.join(
-      _flutterRoot,
-      'packages',
-      'flutter',
-      'lib',
-      'src',
-      'material',
-      'shaders',
-    );
-    if (_fileSystem.directory(materialShaderPath).existsSync()) {
-      // TODO(chunhtai): remove ink_sparkle.frag sideloading.
-      // https://github.com/flutter/flutter/issues/188545.
-      result.add(
-        _Asset(
-          baseDir: materialShaderPath,
-          relativeUri: Uri(path: 'ink_sparkle.frag'),
-          entryUri: _fileSystem.path.toUri('shaders/ink_sparkle.frag'),
-          package: null,
-          kind: AssetKind.shader,
-        ),
-      );
-    }
-
     final String widgetsShaderPath = _fileSystem.path.join(
       _flutterRoot,
       'packages',

@@ -63,19 +63,19 @@ void main() {
     }
 
     final String flutterRoot = getFlutterRoot();
-    final String inkSparklePath = fileSystem.path.join(
+    final String stretchEffectPath = fileSystem.path.join(
       flutterRoot,
       'packages',
       'flutter',
       'lib',
       'src',
-      'material',
+      'widgets',
       'shaders',
-      'ink_sparkle.frag',
+      'stretch_effect.frag',
     );
     final Directory tmpDir = fileSystem.systemTempDirectory.createTempSync('shader_compiler_test.');
     addTearDown(() => tryToDelete(tmpDir));
-    final String inkSparkleOutputPath = fileSystem.path.join(tmpDir.path, 'ink_sparkle.frag');
+    final String stretchEffectOutputPath = fileSystem.path.join(tmpDir.path, 'stretch_effect.frag');
 
     final shaderCompiler = ShaderCompiler(
       processManager: processManager,
@@ -85,11 +85,11 @@ void main() {
       platform: platform,
     );
     final bool compileResult = await shaderCompiler.compileShader(
-      input: fileSystem.file(inkSparklePath),
-      outputPath: inkSparkleOutputPath,
+      input: fileSystem.file(stretchEffectPath),
+      outputPath: stretchEffectOutputPath,
       targetPlatform: TargetPlatform.tester,
     );
-    final File resultFile = fileSystem.file(inkSparkleOutputPath);
+    final File resultFile = fileSystem.file(stretchEffectOutputPath);
 
     expect(compileResult, true);
     expect(resultFile.existsSync(), true);

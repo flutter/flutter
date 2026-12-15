@@ -301,19 +301,7 @@ flutter:
         expect(assetBundle.inputFiles.map((File f) => f.path), <String>[]);
       });
 
-      test('bundles material shaders on non-web platforms', () async {
-        final String inkSparklePath = fileSystem.path.join(
-          flutterRoot,
-          'packages',
-          'flutter',
-          'lib',
-          'src',
-          'material',
-          'shaders',
-          'ink_sparkle.frag',
-        );
-        fileSystem.file(inkSparklePath).createSync(recursive: true);
-
+      test('bundles framework shaders on non-web platforms', () async {
         final String stretchEffectPath = fileSystem.path.join(
           flutterRoot,
           'packages',
@@ -341,23 +329,10 @@ flutter:
           flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         );
 
-        expect(assetBundle.entries.keys, contains('shaders/ink_sparkle.frag'));
         expect(assetBundle.entries.keys, contains('shaders/stretch_effect.frag'));
       });
 
-      test('bundles material shaders on web platforms', () async {
-        final String inkSparklePath = fileSystem.path.join(
-          flutterRoot,
-          'packages',
-          'flutter',
-          'lib',
-          'src',
-          'material',
-          'shaders',
-          'ink_sparkle.frag',
-        );
-        fileSystem.file(inkSparklePath).createSync(recursive: true);
-
+      test('bundles framework shaders on web platforms', () async {
         final String stretchEffectPath = fileSystem.path.join(
           flutterRoot,
           'packages',
@@ -385,7 +360,6 @@ flutter:
           flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
         );
 
-        expect(assetBundle.entries.keys, contains('shaders/ink_sparkle.frag'));
         expect(assetBundle.entries.keys, contains('shaders/stretch_effect.frag'));
       });
 
