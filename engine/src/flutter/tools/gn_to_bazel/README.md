@@ -110,7 +110,8 @@ needs a `config_setting` for each variable involved (see `conditionSettings`).
 `is_win` is on its way from the first kind to the second, a file at a
 time: in the files the Windows port has reached (`windowsPort` in
 manifest.dart: `//flutter/fml`, `//flutter/testing`,
-`//flutter/tools/font_subset` and the Impeller packages of `impellerc` so
+`//flutter/tools/font_subset`, the Impeller packages of `impellerc` and
+the packages of the `geometry`, `assets` and `display_list` unit tests so
 far; and the synced trees of `windowsPortTrees`, each whole: freetype2,
 harfbuzz and libpng for font-subset, and the fourteen `impellerc` adds,
 Skia among them) it is a
@@ -161,8 +162,9 @@ including reassigned: its cases -- each value with the condition under
 which it is the last one written -- render as a `select()` on the
 attribute, with `None` where GN leaves the variable undefined. A boolean
 written that way is read back as one formula. A list may only be appended
-to in a branch, and a target's name cannot vary at all (`output_name` under
-`is_win`).
+to in a branch, and a target's name cannot vary -- but for a shared
+library's `output_name` under `is_win`, which its macro has a word for
+(`windows_output_name`).
 
 A GN argument whose default GN derives from the platform -- Impeller's
 `impeller_enable_{metal,opengles,vulkan}`, and `enable_unittests` -- is a
@@ -571,7 +573,10 @@ GN build files are programs; Bazel wants data. The converter has three layers:
    the `lib` unless the name starts with it, so SwiftShader's
    `libvk_swiftshader` is taken without; an `output_extension` under
    `is_linux`, the Khronos loader's `so.1`, is the macro's
-   `linux_output_extension`, a third file) with an
+   `linux_output_extension`, a third file; an `output_name` that is one
+   string under `is_win` and another off it -- the tessellator's
+   `libtessellator` there, where GN's tools add no `lib` -- is the macro's
+   `windows_output_name`, for `<name>.dll`) with an
    `alias` under the GN name -- an executable with an `output_name` of its
    own (`_font-subset`, producing `font-subset`) the same way, since a
    `cc_binary`'s file is its name -- the C++ runtime in a shared library's

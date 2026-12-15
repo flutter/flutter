@@ -45,6 +45,16 @@ file, `lib<output_name>.<extension>`, compatible with Linux alone
 (`linux_output_extension`); `lib<output_name>.so` is then the other
 non-Apple platforms'.
 
+On Windows the file is `<name>.dll`: GN's tools put no `lib` before a name
+there, and a GN target that wants one name everywhere says so by the
+platform (the tessellator's `libtessellator` under `is_win`, `tessellator`
+off it, for libtessellator.dll and libtessellator.so). `windows_output_name`
+is GN's name there where it is another one; the DLL is compatible with
+Windows alone, and `lib<output_name>.so` with the platforms that are neither
+Windows nor Apple's. A dependent's link on Windows takes a DLL's import
+library, which `<name>_import` does not carry: no target of the Windows
+port depends on a shared library yet.
+
 On Linux and on Android the link names the library in it, as GN's solink
 tool does for every ELF library (build/toolchain/gcc_toolchain.gni:
 `-Wl,-soname=` and the file's name, libflutter.so, libvulkan.so.1). A
@@ -74,7 +84,9 @@ _APPLE = [
 
 _LINUX = "@platforms//os:linux"
 
-def flutter_shared_library(name, output_name, linux_output_extension = None, apple_install_name = None, target_compatible_with = [], visibility = None, testonly = None, interface_deps = [], **kwargs):
+_WINDOWS = "@platforms//os:windows"
+
+def flutter_shared_library(name, output_name, linux_output_extension = None, windows_output_name = None, apple_install_name = None, target_compatible_with = [], visibility = None, testonly = None, interface_deps = [], **kwargs):
     """GN's shared_library(): see the file's docstring.
 
     Args:
@@ -83,6 +95,9 @@ def flutter_shared_library(name, output_name, linux_output_extension = None, app
         lib<output_name>.so or lib<output_name>.dylib.
       linux_output_extension: GN's output_extension where the target sets
         one for Linux: the library is lib<output_name>.<extension> there.
+      windows_output_name: GN's output_name on Windows where it is another
+        one than `output_name`: the library is <windows_output_name>.dll
+        there, <output_name>.dll without it.
       apple_install_name: the dylib's install name (`@rpath/lib<name>.dylib`),
         for a library the build's own targets link against and run with;
         by default the link names none.
@@ -101,6 +116,7 @@ def flutter_shared_library(name, output_name, linux_output_extension = None, app
     files = {os: dylib for os in _APPLE}
     if linux_output_extension:
         files[_LINUX] = "lib%s.%s" % (output_name, linux_output_extension)
+    files[_WINDOWS] = "%s.dll" % (windows_output_name or output_name)
     files["//conditions:default"] = "lib%s.so" % output_name
     for file in {file: None for file in files.values()}:
         attributes = dict(kwargs)

@@ -856,6 +856,63 @@ void _localizeOwnLabels(List<GnTarget> targets, String gnPackage) {
 /// `vk_swiftshader` would be.
 String libraryStem(String name) => name.startsWith('lib') ? name.substring(3) : name;
 
+/// A shared library's `output_name` by platform: the name off Windows and
+/// the name on it, each null where the target sets none. GN's Windows tools
+/// put no `lib` before a library's name, so a file that wants one file name
+/// everywhere says so twice: the tessellator's library is `libtessellator`
+/// under `is_win` and `tessellator` off it (libtessellator.dll,
+/// libtessellator.so). One string, or one under `is_win` and another off
+/// it, is what is converted; with [strict] off any other shape is no name
+/// at all, as for a reader that only wants the files it can know.
+({String? name, String? windowsName}) sharedLibraryOutputNames(
+  GnTarget target, {
+  bool strict = true,
+}) {
+  final GnVariable? variable = target.variables['output_name'];
+  if (variable == null) {
+    return (name: null, windowsName: null);
+  }
+  final GnLocation location = variable.assignments.first.location;
+  final List<GnScalarCase> cases;
+  try {
+    cases = variable.cases(location);
+  } on GnError {
+    if (strict) {
+      rethrow;
+    }
+    return (name: null, windowsName: null);
+  }
+  String? name;
+  String? windowsName;
+  var known = true;
+  for (final c in cases) {
+    final GnValue value = c.value;
+    if (value is! GnStringValue) {
+      known = false;
+    } else if (c.condition == Condition.always) {
+      name = value.value;
+      windowsName = value.value;
+    } else if (c.condition == const ConditionVariable('is_win')) {
+      windowsName = value.value;
+    } else if (c.condition == const ConditionNot(ConditionVariable('is_win'))) {
+      name = value.value;
+    } else {
+      known = false;
+    }
+  }
+  if (!known) {
+    if (strict) {
+      throw GnError(
+        location,
+        'output_name of the shared library ${target.name} is converted when it is one string, '
+        'or one under is_win and another off it, not $cases',
+      );
+    }
+    return (name: null, windowsName: null);
+  }
+  return (name: name, windowsName: windowsName);
+}
+
 /// The warning set GN compiles a target with. BUILDCONFIG.gn gives every
 /// target `chromium_code`, a third-party target trades it for
 /// `no_chromium_code`, and both end with default_warning_flags, -Werror
@@ -3033,9 +3090,17 @@ final class _Emitter {
           outputs['$buildDirRoot/${name()}.exe'] = label;
         case 'shared_library':
           // The platform's file: .so off the Apple platforms, .dylib on
-          // them (flutter_shared_library declares both under GN's name).
-          outputs['$buildDirRoot/lib${libraryStem(name())}.so'] = label;
-          outputs['$buildDirRoot/lib${libraryStem(name())}.dylib'] = label;
+          // them, and on Windows, whose tools put nothing before a name,
+          // <name>.dll (flutter_shared_library declares them under GN's
+          // name).
+          final ({String? name, String? windowsName}) names = sharedLibraryOutputNames(
+            target,
+            strict: false,
+          );
+          final String stem = libraryStem(names.name ?? name());
+          outputs['$buildDirRoot/lib$stem.so'] = label;
+          outputs['$buildDirRoot/lib$stem.dylib'] = label;
+          outputs['$buildDirRoot/${names.windowsName ?? name()}.dll'] = label;
         case 'static_library':
           final List<GnValue>? complete =
               target.variables['complete_static_lib']?.unconditionalItems;
@@ -3922,7 +3987,12 @@ final class _Emitter {
     // toolkit/android's `unittests`). A shared library keeps GN's name: the
     // macro names the platform's file (`lib<output_name>.so` or `.dylib`)
     // and aliases it.
-    final String? outputName = _singleString(target.variables['output_name']);
+    final ({String? name, String? windowsName}) libraryNames = shared
+        ? sharedLibraryOutputNames(target)
+        : (name: null, windowsName: null);
+    final String? outputName = shared
+        ? libraryNames.name
+        : _singleString(target.variables['output_name']);
     final String name = (kind == 'cc_binary' || kind == 'cc_test') && !shared && outputName != null
         ? outputName
         : target.name;
@@ -3930,6 +4000,12 @@ final class _Emitter {
     if (shared) {
       // The macro adds the `lib` itself ([libraryStem]).
       rule.scalars['output_name'] = '"${libraryStem(outputName ?? target.name)}"';
+      // GN's name on Windows where it is another one: no `lib` goes before
+      // a name there, and the macro's file for that platform is
+      // `<windows_output_name>.dll`.
+      if (libraryNames.windowsName != null && libraryNames.windowsName != outputName) {
+        rule.scalars['windows_output_name'] = '"${libraryNames.windowsName}"';
+      }
       // An output_extension GN sets for Linux (the Khronos loader's `so.1`:
       // libvulkan.so.1, the name its clients open): a third file of the
       // macro's, Linux's alone. Any other shape would rename the file on a

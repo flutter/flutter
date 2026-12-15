@@ -56,6 +56,7 @@ cc_library(
         ],
     }) + select({
         "@platforms//os:ios": [],
+        "@platforms//os:windows": [],
         "@platforms//os:macos": [],
         "//engine/src/flutter/impeller/tools:vulkan": [],
         "//conditions:default": [
@@ -98,6 +99,7 @@ flutter_objc_library(
         ],
     }) + select({
         "@platforms//os:ios": [],
+        "@platforms//os:windows": [],
         "@platforms//os:macos": [],
         "//engine/src/flutter/impeller/tools:vulkan": [],
         "//conditions:default": [
@@ -158,6 +160,7 @@ flutter_objc_library(
         "//engine/src/flutter/testing:testing_lib",
     ] + select({
         "@platforms//os:ios": [],
+        "@platforms//os:windows": [],
         "@platforms//os:macos": [],
         "//engine/src/flutter/impeller/tools:vulkan": [],
         "//conditions:default": [
@@ -205,6 +208,7 @@ cc_library(
         ],
     }) + select({
         "@platforms//os:ios": [],
+        "@platforms//os:windows": [],
         "@platforms//os:macos": [],
         "//engine/src/flutter/impeller/tools:vulkan": [],
         "//conditions:default": [
@@ -230,6 +234,7 @@ cc_library(
         ],
     }) + select({
         "@platforms//os:ios": [],
+        "@platforms//os:windows": [],
         "@platforms//os:macos": [],
         "//engine/src/flutter/impeller/tools:vulkan": [],
         "//conditions:default": [
@@ -276,6 +281,7 @@ cc_library(
         "//engine/src/flutter/testing:testing_lib",
     ] + select({
         "@platforms//os:ios": [],
+        "@platforms//os:windows": [],
         "@platforms//os:macos": [],
         "//engine/src/flutter/impeller/tools:vulkan": [],
         "//conditions:default": [

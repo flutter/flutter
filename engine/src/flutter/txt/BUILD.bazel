@@ -20,6 +20,14 @@ cc_library(
 
 cc_library(
     name = "allow_posix_names",
+    # POSIX names of many functions are marked deprecated by default;
+    # disable that since they are used for cross-platform compatibility.
+    defines = select({
+        "@platforms//os:windows": [
+            "_CRT_NONSTDC_NO_DEPRECATE",  # is_win && is_clang
+        ],
+        "//conditions:default": [],
+    }),
 )
 
 # The Objective-C(++) sources of txt, which cc_library takes none of
@@ -143,10 +151,16 @@ cc_library(
         ],
         "//conditions:default": [],
     }) + select({
+        "@platforms//os:windows": [
+            "src/txt/platform_windows.cc",  # !(is_mac || is_ios) && !(is_android) && !(is_linux) && !(is_fuchsia) && is_win
+        ],
+        "//conditions:default": [],
+    }) + select({
         "@platforms//os:macos": [],
         "@platforms//os:ios": [],
         "@platforms//os:android": [],
         "@platforms//os:linux": [],
+        "@platforms//os:windows": [],
         "//conditions:default": [
             "src/txt/platform.cc",  # !(is_mac || is_ios) && !(is_android) && !(is_linux) && !(is_fuchsia) && !(is_win)
         ],
@@ -298,7 +312,14 @@ flutter_cc_test(
         "-Wno-inconsistent-missing-override",  # from //flutter/testing:skia
     ],
     data = ["@icu//:icudata"],
-    local_defines = FLUTTER_LOCAL_DEFINES,
+    # POSIX names of many functions are marked deprecated by default;
+    # disable that since they are used for cross-platform compatibility.
+    local_defines = FLUTTER_LOCAL_DEFINES + select({
+        "@platforms//os:windows": [
+            "_CRT_NONSTDC_NO_DEPRECATE",  # is_win && is_clang
+        ],
+        "//conditions:default": [],
+    }),
     target_compatible_with = select({
         "//engine/src/flutter/testing:unittests_enabled": [],
         "//conditions:default": ["@platforms//:incompatible"],

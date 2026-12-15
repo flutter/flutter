@@ -67,6 +67,7 @@ flutter_shared_library(
     interface_deps = ["//engine/src/flutter/impeller:impeller_public_config"],
     local_defines = FLUTTER_LOCAL_DEFINES,
     output_name = "tessellator",
+    windows_output_name = "libtessellator",
     deps = [
         ":tessellator_libtess",
         "//engine/src:include_root",
