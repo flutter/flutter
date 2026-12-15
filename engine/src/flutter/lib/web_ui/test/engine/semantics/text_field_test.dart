@@ -1170,6 +1170,44 @@ void testMain() {
       expect(changes.last?.text, 'user@example.com');
     });
 
+    // See https://github.com/flutter/flutter/issues/196974
+    test('keeps a forwarded sibling autofill when the same field is reactivated', () {
+      final spy = PlatformMessagesSpy()..setUp();
+      try {
+        final (form: EngineAutofillForm form, textField: SemanticTextField textField) =
+            activateGroup();
+
+        // The browser autofills the non-focused password field and the value
+        // is forwarded to the framework.
+        final password = form.elements['field2']! as DomHTMLInputElement;
+        password.value = 'p4ssw0rd';
+        password.dispatchEvent(createDomEvent('Event', 'input'));
+        expect(
+          spy.messages.where((m) => m.methodName == 'TextInputClient.updateEditingStateWithTag'),
+          hasLength(1),
+        );
+
+        // The focused field's element is detached while the connection stays
+        // open, so the form goes dormant.
+        strategy.deactivate(textField);
+        expect(dormantForms[form.formIdentifier], same(form));
+
+        // The field is activated again. The form is built again with
+        // `copyWith` from the connection's config, whose password value ('')
+        // is older than the forwarded autofill.
+        strategy.activate(textField);
+        final EngineAutofillForm wakeForm = strategy.inputConfiguration.autofillGroup!;
+        expect(wakeForm, isNot(same(form)));
+        expect(wakeForm.formIdentifier, form.formIdentifier);
+
+        // The stale framework value must not clear the autofill.
+        expect(wakeForm.elements['field2'], same(password));
+        expect(password.value, 'p4ssw0rd');
+      } finally {
+        spy.tearDown();
+      }
+    });
+
     // See https://github.com/flutter/flutter/issues/195174
     test('hides synthetic autofill elements from assistive technology', () {
       final (form: EngineAutofillForm form, textField: SemanticTextField textField) =

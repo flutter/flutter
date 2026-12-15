@@ -233,7 +233,7 @@ class EngineAutofillForm {
   final Map<String, String> _lastFrameworkText = <String, String>{};
 
   /// The text of each field when the form last went dormant, for the fields
-  /// whose text the framework is known to have at that moment.
+  /// that held an autofill already sent to the framework.
   ///
   /// See [goDormant].
   final Map<String, String> _textWhenDormant = <String, String>{};
@@ -486,16 +486,28 @@ class EngineAutofillForm {
   /// [element] is the dormant form's element for the field described by
   /// [autofill], which is about to be replaced by the newly focused element.
   /// The rule is the same as for the non-focused fields in
-  /// [_updateFieldValues]: the DOM value is an autofill only when the
-  /// framework value has not changed since this form last saw it.
+  /// [_updateFieldValues], see [_isUnsentAutofill].
   EditingState? _dormantAutofillOf(DomHTMLElement element, AutofillInfo autofill) {
-    final String domText = EditingState.fromDomElement(element).text;
-    final String frameworkText = autofill.editingState.text;
-    final String lastFrameworkText = _lastFrameworkText[autofill.uniqueIdentifier] ?? frameworkText;
-    if (frameworkText != lastFrameworkText || domText.isEmpty || domText == frameworkText) {
+    final String domText = EditingState.textFromDomElement(element);
+    if (!_isUnsentAutofill(autofill.uniqueIdentifier, domText, autofill.editingState.text)) {
       return null;
     }
     return EditingState(text: domText, baseOffset: domText.length, extentOffset: domText.length);
+  }
+
+  /// Whether [domText], the DOM value of the field [id], is a browser
+  /// autofill that the framework has not seen.
+  ///
+  /// The DOM value and the framework value [frameworkText] can diverge in two
+  /// ways. When the browser autofills the field while the form is dormant, the
+  /// DOM holds a value the framework has not seen yet. Otherwise the framework
+  /// is the source of truth: either it just changed (a programmatic update) or
+  /// it is already in sync. The last framework value of the field tells them
+  /// apart: an autofill is an unchanged framework value next to a changed,
+  /// non-empty DOM value.
+  bool _isUnsentAutofill(String id, String domText, String frameworkText) {
+    final String lastFrameworkText = _lastFrameworkText[id] ?? frameworkText;
+    return frameworkText == lastFrameworkText && domText.isNotEmpty && domText != frameworkText;
   }
 
   /// Demotes a field that is losing focus in semantics mode back to a synthetic
@@ -570,22 +582,37 @@ class EngineAutofillForm {
 
     // Remember the text the framework has for each field, so that waking up
     // can tell a browser autofill while dormant apart from a later framework
-    // update. The connection was live until now, so the focused field is in
-    // sync with the framework. Another field is only known to be in sync when
-    // it holds the framework's value or an autofill already sent to it.
+    // update.
+    //
+    // The connection was live until now, so the focused field is in sync with
+    // the framework. Record its text here rather than in [_textWhenDormant]:
+    // when the same form instance wakes up again, for example after
+    // `TextInput.hide` and then `TextInput.show` on the same connection,
+    // [wakeUp] reuses this instance and does not read [_textWhenDormant]. A new
+    // form instance copies [_lastFrameworkText] in [wakeUp].
+    //
+    // The framework got the focused field's text through the connection, not
+    // through [_sendAutofillEditingState], so an older autofill sent to it is
+    // no longer what the framework holds. Forget it, so the same value is sent
+    // again if the browser autofills it later.
+    final DomHTMLElement? focusedElement = elements[focusedElementId];
+    if (focusedElement != null) {
+      final String focusedText = EditingState.textFromDomElement(focusedElement);
+      _lastFrameworkText[focusedElementId] = focusedText;
+      if (_lastSentAutofillText[focusedElementId] != focusedText) {
+        _lastSentAutofillText.remove(focusedElementId);
+      }
+    }
+    // Another field is in sync with the framework when it holds an autofill
+    // already sent to it. A field that holds its last framework value is
+    // already in [_lastFrameworkText].
     _textWhenDormant.clear();
     elements.forEach((String id, DomHTMLElement element) {
-      final String text = EditingState.fromDomElement(element).text;
-      if (id == focusedElementId ||
-          text == _lastFrameworkText[id] ||
-          text == _lastSentAutofillText[id]) {
+      final String text = EditingState.textFromDomElement(element);
+      if (text == _lastSentAutofillText[id]) {
         _textWhenDormant[id] = text;
       }
     });
-    final String? focusedText = _textWhenDormant[focusedElementId];
-    if (focusedText != null) {
-      _lastFrameworkText[focusedElementId] = focusedText;
-    }
 
     dormantForms[formIdentifier] = this;
     _styleAutofillElements(formElement!, isOffScreen: true);
@@ -666,23 +693,18 @@ class EngineAutofillForm {
       final AutofillInfo autofill = items[key]!.autofillInfo;
       // Focused elements are updated directly through `setEditingState`.
       if (key != focusedElementId) {
-        // A non-focused field's DOM value and the framework's stored value can
-        // diverge in two ways. When the browser autofills the field while the
-        // form is dormant, the DOM holds a value the framework has not seen yet,
-        // so it must be forwarded and kept. Otherwise the framework is the source
-        // of truth, either it just changed (a programmatic update) or it is
-        // already in sync. The last framework value per field tells them apart:
-        // an autofill is an unchanged framework value next to a changed DOM value.
+        // A browser autofill must be forwarded and kept. Otherwise the
+        // framework wins. See [_isUnsentAutofill].
         final domEditingState = EditingState.fromDomElement(element);
         final String frameworkText = autofill.editingState.text;
-        final String lastFrameworkText =
-            _lastFrameworkText[autofill.uniqueIdentifier] ?? frameworkText;
+        final bool isAutofill = _isUnsentAutofill(
+          autofill.uniqueIdentifier,
+          domEditingState.text,
+          frameworkText,
+        );
         _lastFrameworkText[autofill.uniqueIdentifier] = frameworkText;
 
-        final frameworkUnchanged = frameworkText == lastFrameworkText;
-        if (frameworkUnchanged &&
-            domEditingState.text.isNotEmpty &&
-            domEditingState.text != frameworkText) {
+        if (isAutofill) {
           // The browser autofilled this field. Forward the new value and keep it
           // instead of clearing it.
           if (domEditingState.text != _lastSentAutofillText[autofill.uniqueIdentifier]) {
@@ -1317,6 +1339,21 @@ class EditingState {
     }
   }
 
+  /// Reads only the text of [domElement], without its selection.
+  ///
+  /// See also:
+  ///
+  ///  * [applyTextToDomElement], which writes only the text.
+  static String textFromDomElement(DomHTMLElement domElement) {
+    if (domElement.isA<DomHTMLInputElement>()) {
+      return (domElement as DomHTMLInputElement).value;
+    } else if (domElement.isA<DomHTMLTextAreaElement>()) {
+      return (domElement as DomHTMLTextAreaElement).value;
+    } else {
+      throw UnsupportedError('Unsupported DOM element type');
+    }
+  }
+
   /// Applies the [text] to the [domElement].
   ///
   /// This is used by non-focused elements.
@@ -1940,23 +1977,32 @@ abstract class DefaultTextEditingStrategy
     if (autofill == null) {
       return;
     }
+    // The framework's text for this field when the form woke up. A later
+    // `TextInput.updateConfig` replaces [inputConfiguration], so read it now.
+    final String baseText = inputConfiguration.autofill?.editingState.text ?? '';
     _pendingDormantAutofill = autofill;
     scheduleMicrotask(() {
-      // The connection may have closed meanwhile.
+      // The connection may have closed, or closed and opened again, meanwhile.
+      // Only the latest connection's report is pending.
+      if (!identical(_pendingDormantAutofill, autofill)) {
+        return;
+      }
+      // Clear it even when the connection closed, so the value (possibly a
+      // password) is not kept. [SemanticsTextEditingStrategy.disable] does not
+      // call [disable], which would clear it.
+      _pendingDormantAutofill = null;
       if (isEnabled) {
-        _reportDormantAutofill();
+        _reportDormantAutofill(autofill, baseText);
       }
     });
   }
 
-  void _reportDormantAutofill() {
-    final EditingState? autofill = _pendingDormantAutofill;
-    _pendingDormantAutofill = null;
-    if (autofill == null) {
+  void _reportDormantAutofill(EditingState autofill, String baseText) {
+    if (inputConfiguration.readOnly) {
+      // The framework ignores text changes of a read-only field.
       return;
     }
-    final String oldText = lastEditingState?.text ?? '';
-    if (oldText != inputConfiguration.autofill?.editingState.text) {
+    if (lastEditingState != null && lastEditingState!.text != baseText) {
       // The framework changed the text meanwhile.
       return;
     }
@@ -1967,10 +2013,10 @@ abstract class DefaultTextEditingStrategy
       // The framework has not seen any part of the value, so report it as a
       // replacement of the whole text.
       deltaState = TextEditingDeltaState(
-        oldText: oldText,
+        oldText: baseText,
         deltaText: autofill.text,
         deltaStart: 0,
-        deltaEnd: oldText.length,
+        deltaEnd: baseText.length,
         baseOffset: autofill.baseOffset,
         extentOffset: autofill.extentOffset,
         composingOffset: -1,

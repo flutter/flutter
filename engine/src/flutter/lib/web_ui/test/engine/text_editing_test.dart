@@ -3138,6 +3138,7 @@ Future<void> testMain() async {
       String usernameText = '',
       String passwordText = '',
       bool enableDeltaModel = false,
+      bool readOnly = false,
       void Function()? afterShow,
     }) async {
       final setClient = MethodCall('TextInput.setClient', <Object?>[
@@ -3147,6 +3148,7 @@ Future<void> testMain() async {
           usernameText: usernameText,
           passwordText: passwordText,
           enableDeltaModel: enableDeltaModel,
+          readOnly: readOnly,
         ),
       ]);
       sendFrameworkMessage(codec.encodeMethodCall(setClient));
@@ -3610,7 +3612,137 @@ Future<void> testMain() async {
           },
         ]),
       );
+      final thirdPassword = activeElement;
+      closeConnection();
+
+      // The password manager fills the first account again. The framework got
+      // 'pw-bob' through the connection of the focused password field, so
+      // 'pw-alice' is new to it even though it was sent before.
+      secondUsername.value = 'alice';
+      thirdPassword.value = 'pw-alice';
+
+      spy.messages.clear();
+      await connectLoginField(
+        126,
+        focusedField: 'username',
+        usernameText: 'bob',
+        passwordText: 'pw-bob',
+      );
+
+      final fourthUsername = textEditing!.strategy.domElement! as DomHTMLInputElement;
+      expect(fourthUsername.value, 'alice');
+      expect(sentEditingStates().last, <Object?>[126, 'alice', 5, 5]);
+      expect(thirdPassword.value, 'pw-alice');
+      expect(
+        sentAutofillMessages().map((PlatformMessage message) => message.methodArguments),
+        anyElement(<Object?>[
+          0,
+          <String, Object?>{
+            'password': <String, Object?>{
+              'text': 'pw-alice',
+              'selectionBase': 8,
+              'selectionExtent': 8,
+              'composingBase': -1,
+              'composingExtent': -1,
+            },
+          },
+        ]),
+      );
     });
+
+    test(
+      'multiTextField Autofill reports a dormant autofill before the framework sends the text',
+      () async {
+        await connectLoginField(123, focusedField: 'username', usernameText: 'abc');
+        final usernameElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+
+        closeConnection();
+        usernameElement.value = 'user@example.com';
+
+        // The new connection is shown before any `TextInput.setEditingState`,
+        // so the engine has no editing state yet. The framework holds 'abc'.
+        spy.messages.clear();
+        final setClient = MethodCall('TextInput.setClient', <Object?>[
+          124,
+          createLoginFormConfig(focusedField: 'username', usernameText: 'abc'),
+        ]);
+        sendFrameworkMessage(codec.encodeMethodCall(setClient));
+        final MethodCall setSizeAndTransform = configureSetSizeAndTransformMethodCall(
+          150,
+          50,
+          Matrix4.translationValues(10.0, 20.0, 30.0).storage.toList(),
+        );
+        sendFrameworkMessage(codec.encodeMethodCall(setSizeAndTransform));
+        const show = MethodCall('TextInput.show');
+        sendFrameworkMessage(codec.encodeMethodCall(show));
+        await Future<void>.delayed(Duration.zero);
+
+        final activeElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+        expect(activeElement.value, 'user@example.com');
+        expect(sentEditingStates().last, <Object?>[124, 'user@example.com', 16, 16]);
+      },
+    );
+
+    test('multiTextField Autofill drops a dormant autofill when the app changes the text and config right after show', () async {
+      await connectLoginField(123, focusedField: 'username');
+      final usernameElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+
+      closeConnection();
+      usernameElement.value = 'user@example.com';
+
+      // The app sets its own text right after `show` returns, and a
+      // `TextInput.updateConfig` carrying that text arrives with it. The
+      // framework's text wins.
+      spy.messages.clear();
+      await connectLoginField(
+        124,
+        focusedField: 'username',
+        afterShow: () {
+          const setEditingState = MethodCall('TextInput.setEditingState', <String, Object?>{
+            'text': 'set by app',
+            'selectionBase': 10,
+            'selectionExtent': 10,
+            'composingBase': -1,
+            'composingExtent': -1,
+          });
+          sendFrameworkMessage(codec.encodeMethodCall(setEditingState));
+          final updateConfig = MethodCall(
+            'TextInput.updateConfig',
+            createLoginFormConfig(focusedField: 'username', usernameText: 'set by app'),
+          );
+          sendFrameworkMessage(codec.encodeMethodCall(updateConfig));
+        },
+      );
+
+      final activeElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+      expect(activeElement.value, 'set by app');
+      expect(
+        sentEditingStates().map((List<Object?> state) => state[1]),
+        isNot(contains('user@example.com')),
+      );
+    });
+
+    test(
+      'multiTextField Autofill does not report a dormant autofill to a read-only field',
+      () async {
+        await connectLoginField(123, focusedField: 'username');
+        final usernameElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+
+        closeConnection();
+        usernameElement.value = 'user@example.com';
+
+        // The framework ignores text changes of a read-only field.
+        spy.messages.clear();
+        await connectLoginField(124, focusedField: 'username', readOnly: true);
+
+        final activeElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+        expect(activeElement.value, '');
+        expect(
+          sentEditingStates().map((List<Object?> state) => state[1]),
+          isNot(contains('user@example.com')),
+        );
+      },
+    );
 
     test('Multi-line mode also works', () async {
       final setClient = MethodCall('TextInput.setClient', <dynamic>[123, flutterMultilineConfig]);
@@ -5531,6 +5663,7 @@ Map<String, Object?> createLoginFormConfig({
   String usernameText = '',
   String passwordText = '',
   bool enableDeltaModel = false,
+  bool readOnly = false,
 }) {
   Map<String, Object?> loginAutofillInfo(String uniqueId, String text) => <String, Object?>{
     'uniqueIdentifier': uniqueId,
@@ -5552,7 +5685,7 @@ Map<String, Object?> createLoginFormConfig({
   };
   return <String, Object?>{
     'inputType': <String, Object?>{'name': 'TextInputType.text'},
-    'readOnly': false,
+    'readOnly': readOnly,
     'obscureText': focusedField == 'password',
     'autocorrect': true,
     'inputAction': 'TextInputAction.done',
