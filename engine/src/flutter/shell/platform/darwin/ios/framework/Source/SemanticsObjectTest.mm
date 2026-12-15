@@ -9,11 +9,14 @@
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSemanticsScrollView.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTouchInterceptingView+Test.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/SemanticsNodeTestBuilder.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/SemanticsObject.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/SemanticsObjectTestMocks.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/TextInputSemanticsObject.h"
 
 FLUTTER_ASSERT_ARC
+
+using flutter::testing::SemanticsNodeBuilder;
 
 const float kFloatCompareEpsilon = 0.001;
 
@@ -134,28 +137,16 @@ const float kFloatCompareEpsilon = 0.001;
   object1.children = @[ object2, object3 ];
   object1.childrenInHitTestOrder = @[ object2, object3 ];
 
-  flutter::SemanticsNode node0;
-  node0.id = 0;
-  node0.rect = SkRect::MakeXYWH(0, 0, 200, 200);
-  node0.label = "0";
+  flutter::SemanticsNode node0 = SemanticsNodeBuilder(0).Rect(0, 0, 200, 200).Label("0").Build();
   [object0 setSemanticsNode:&node0];
 
-  flutter::SemanticsNode node1;
-  node1.id = 1;
-  node1.rect = SkRect::MakeXYWH(0, 0, 200, 200);
-  node1.label = "1";
+  flutter::SemanticsNode node1 = SemanticsNodeBuilder(1).Rect(0, 0, 200, 200).Label("1").Build();
   [object1 setSemanticsNode:&node1];
 
-  flutter::SemanticsNode node2;
-  node2.id = 2;
-  node2.rect = SkRect::MakeXYWH(0, 0, 100, 100);
-  node2.label = "2";
+  flutter::SemanticsNode node2 = SemanticsNodeBuilder(2).Rect(0, 0, 100, 100).Label("2").Build();
   [object2 setSemanticsNode:&node2];
 
-  flutter::SemanticsNode node3;
-  node3.id = 3;
-  node3.rect = SkRect::MakeXYWH(0, 0, 200, 200);
-  node3.label = "3";
+  flutter::SemanticsNode node3 = SemanticsNodeBuilder(3).Rect(0, 0, 200, 200).Label("3").Build();
   [object3 setSemanticsNode:&node3];
 
   CGPoint point = CGPointMake(10, 10);
@@ -178,24 +169,16 @@ const float kFloatCompareEpsilon = 0.001;
   object1.children = @[ object2, object3 ];
   object1.childrenInHitTestOrder = @[ object2, object3 ];
 
-  flutter::SemanticsNode node0;
-  node0.id = 0;
-  node0.rect = SkRect::MakeXYWH(0, 0, 200, 200);
+  flutter::SemanticsNode node0 = SemanticsNodeBuilder(0).Rect(0, 0, 200, 200).Build();
   [object0 setSemanticsNode:&node0];
 
-  flutter::SemanticsNode node1;
-  node1.id = 1;
-  node1.rect = SkRect::MakeXYWH(0, 0, 200, 200);
+  flutter::SemanticsNode node1 = SemanticsNodeBuilder(1).Rect(0, 0, 200, 200).Build();
   [object1 setSemanticsNode:&node1];
 
-  flutter::SemanticsNode node2;
-  node2.id = 2;
-  node2.rect = SkRect::MakeXYWH(0, 0, 100, 100);
+  flutter::SemanticsNode node2 = SemanticsNodeBuilder(2).Rect(0, 0, 100, 100).Build();
   [object2 setSemanticsNode:&node2];
 
-  flutter::SemanticsNode node3;
-  node3.id = 3;
-  node3.rect = SkRect::MakeXYWH(0, 0, 200, 200);
+  flutter::SemanticsNode node3 = SemanticsNodeBuilder(3).Rect(0, 0, 200, 200).Build();
   [object3 setSemanticsNode:&node3];
 
   CGPoint point = CGPointMake(10, 10);
@@ -220,6 +203,72 @@ const float kFloatCompareEpsilon = 0.001;
   XCTAssertTrue(bridge->observations.size() == 1);
   XCTAssertTrue(bridge->observations[0].id == 3);
   XCTAssertTrue(bridge->observations[0].action == flutter::SemanticsAction::kShowOnScreen);
+}
+
+- (void)testAccessibilityIncrementSetsIncreasedValue {
+  auto mock_bridge = std::make_unique<flutter::testing::MockAccessibilityBridge>();
+  fml::WeakPtrFactory<flutter::testing::MockAccessibilityBridge> factory(mock_bridge.get());
+  fml::WeakPtr<flutter::testing::MockAccessibilityBridge> bridge = factory.GetWeakPtr();
+  SemanticsObject* object = [[SemanticsObject alloc] initWithBridge:bridge uid:3];
+
+  flutter::SemanticsNode node;
+  node.id = 3;
+  node.actions = static_cast<int32_t>(flutter::SemanticsAction::kIncrease);
+  node.value = "50%";
+  node.increasedValue = "60%";
+  node.decreasedValue = "40%";
+  [object setSemanticsNode:&node];
+
+  [object accessibilityIncrement];
+
+  // The object has the increased value before the framework sends an update.
+  XCTAssertEqualObjects(object.accessibilityValue, @"60%");
+  XCTAssertTrue(bridge->observations.size() == 1);
+  XCTAssertTrue(bridge->observations[0].id == 3);
+  XCTAssertTrue(bridge->observations[0].action == flutter::SemanticsAction::kIncrease);
+}
+
+- (void)testAccessibilityDecrementSetsDecreasedValue {
+  auto mock_bridge = std::make_unique<flutter::testing::MockAccessibilityBridge>();
+  fml::WeakPtrFactory<flutter::testing::MockAccessibilityBridge> factory(mock_bridge.get());
+  fml::WeakPtr<flutter::testing::MockAccessibilityBridge> bridge = factory.GetWeakPtr();
+  SemanticsObject* object = [[SemanticsObject alloc] initWithBridge:bridge uid:3];
+
+  flutter::SemanticsNode node;
+  node.id = 3;
+  node.actions = static_cast<int32_t>(flutter::SemanticsAction::kDecrease);
+  node.value = "50%";
+  node.increasedValue = "60%";
+  node.decreasedValue = "40%";
+  [object setSemanticsNode:&node];
+
+  [object accessibilityDecrement];
+
+  // The object has the decreased value before the framework sends an update.
+  XCTAssertEqualObjects(object.accessibilityValue, @"40%");
+  XCTAssertTrue(bridge->observations.size() == 1);
+  XCTAssertTrue(bridge->observations[0].id == 3);
+  XCTAssertTrue(bridge->observations[0].action == flutter::SemanticsAction::kDecrease);
+}
+
+- (void)testAccessibilityIncrementAndDecrementDoNothingWithoutTheirActions {
+  auto mock_bridge = std::make_unique<flutter::testing::MockAccessibilityBridge>();
+  fml::WeakPtrFactory<flutter::testing::MockAccessibilityBridge> factory(mock_bridge.get());
+  fml::WeakPtr<flutter::testing::MockAccessibilityBridge> bridge = factory.GetWeakPtr();
+  SemanticsObject* object = [[SemanticsObject alloc] initWithBridge:bridge uid:3];
+
+  flutter::SemanticsNode node;
+  node.id = 3;
+  node.value = "50%";
+  node.increasedValue = "60%";
+  node.decreasedValue = "40%";
+  [object setSemanticsNode:&node];
+
+  [object accessibilityIncrement];
+  [object accessibilityDecrement];
+
+  XCTAssertEqualObjects(object.accessibilityValue, @"50%");
+  XCTAssertTrue(bridge->observations.empty());
 }
 
 - (void)testFlutterScrollableSemanticsObjectIsNotAccessibilityElementWhenVoiceOverIsRunning {
@@ -279,28 +328,16 @@ const float kFloatCompareEpsilon = 0.001;
   object1.children = @[ object2, object3 ];
   object1.childrenInHitTestOrder = @[ object2, object3 ];
 
-  flutter::SemanticsNode node0;
-  node0.id = 0;
-  node0.rect = SkRect::MakeXYWH(0, 0, 200, 200);
-  node0.label = "0";
+  flutter::SemanticsNode node0 = SemanticsNodeBuilder(0).Rect(0, 0, 200, 200).Label("0").Build();
   [object0 setSemanticsNode:&node0];
 
-  flutter::SemanticsNode node1;
-  node1.id = 1;
-  node1.rect = SkRect::MakeXYWH(0, 0, 200, 200);
-  node1.label = "1";
+  flutter::SemanticsNode node1 = SemanticsNodeBuilder(1).Rect(0, 0, 200, 200).Label("1").Build();
   [object1 setSemanticsNode:&node1];
 
-  flutter::SemanticsNode node2;
-  node2.id = 2;
-  node2.rect = SkRect::MakeXYWH(0, 0, 100, 100);
-  node2.label = "2";
+  flutter::SemanticsNode node2 = SemanticsNodeBuilder(2).Rect(0, 0, 100, 100).Label("2").Build();
   [object2 setSemanticsNode:&node2];
 
-  flutter::SemanticsNode node3;
-  node3.id = 3;
-  node3.rect = SkRect::MakeXYWH(0, 0, 200, 200);
-  node3.label = "3";
+  flutter::SemanticsNode node3 = SemanticsNodeBuilder(3).Rect(0, 0, 200, 200).Label("3").Build();
   [object3 setSemanticsNode:&node3];
 
   CGPoint point = CGPointMake(300, 300);
@@ -438,10 +475,8 @@ const float kFloatCompareEpsilon = 0.001;
   fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(
       new flutter::testing::MockAccessibilityBridge());
   fml::WeakPtr<flutter::AccessibilityBridgeIos> bridge = factory.GetWeakPtr();
-  flutter::SemanticsNode node;
-
-  node.flags.hasImplicitScrolling = true;
-  node.flags.isHidden = true;
+  flutter::SemanticsNode node =
+      SemanticsNodeBuilder(0).Flags({.isHidden = true, .hasImplicitScrolling = true}).Build();
   FlutterSemanticsObject* object = [[FlutterSemanticsObject alloc] initWithBridge:bridge uid:0];
   [object setSemanticsNode:&node];
   XCTAssertEqual(object.isAccessibilityElement, YES);
@@ -451,8 +486,8 @@ const float kFloatCompareEpsilon = 0.001;
   fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(
       new flutter::testing::MockAccessibilityBridge());
   fml::WeakPtr<flutter::AccessibilityBridgeIos> bridge = factory.GetWeakPtr();
-  flutter::SemanticsNode node;
-  node.flags.hasImplicitScrolling = true;
+  flutter::SemanticsNode node =
+      SemanticsNodeBuilder(0).Flags({.hasImplicitScrolling = true}).Build();
   FlutterSemanticsObject* object = [[FlutterSemanticsObject alloc] initWithBridge:bridge uid:0];
   [object setSemanticsNode:&node];
   XCTAssertEqual(object.isAccessibilityElement, NO);
@@ -487,10 +522,8 @@ const float kFloatCompareEpsilon = 0.001;
   fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(
       new flutter::testing::MockAccessibilityBridge());
   fml::WeakPtr<flutter::AccessibilityBridgeIos> bridge = factory.GetWeakPtr();
-  flutter::SemanticsNode node;
-  node.label = "foo";
-
-  node.flags.isButton = true;
+  flutter::SemanticsNode node =
+      SemanticsNodeBuilder(0).Label("foo").Flags({.isButton = true}).Build();
   FlutterSemanticsObject* object = [[FlutterSemanticsObject alloc] initWithBridge:bridge uid:0];
   [object setSemanticsNode:&node];
   XCTAssertEqual([object accessibilityTraits], UIAccessibilityTraitButton);
@@ -511,14 +544,15 @@ const float kFloatCompareEpsilon = 0.001;
   float scrollExtentMax = 500.0;
   float scrollPosition = 150.0;
 
-  flutter::SemanticsNode node;
-  node.flags.hasImplicitScrolling = true;
-  node.actions = flutter::kVerticalScrollSemanticsActions;
-  node.rect = SkRect::MakeXYWH(x, y, w, h);
-  node.scrollExtentMax = scrollExtentMax;
-  node.scrollPosition = scrollPosition;
-  node.transform = {
-      transformScale, 0, 0, 0, 0, transformScale, 0, 0, 0, 0, transformScale, 0, 0, 0, 0, 1.0};
+  flutter::SemanticsNode node =
+      SemanticsNodeBuilder(0)
+          .Flags({.hasImplicitScrolling = true})
+          .Actions({flutter::SemanticsAction::kScrollUp, flutter::SemanticsAction::kScrollDown})
+          .Rect(x, y, w, h)
+          .ScrollExtentMax(scrollExtentMax)
+          .ScrollPosition(scrollPosition)
+          .Transform(SkM44::Scale(transformScale, transformScale, transformScale))
+          .Build();
   FlutterScrollableSemanticsObject* scrollable =
       [[FlutterScrollableSemanticsObject alloc] initWithBridge:bridge uid:0];
   [scrollable setSemanticsNode:&node];
@@ -585,14 +619,15 @@ const float kFloatCompareEpsilon = 0.001;
   float scrollExtentMax = 500.0;
   float scrollPosition = 150.0;
 
-  flutter::SemanticsNode node;
-  node.flags.hasImplicitScrolling = true;
-  node.actions = flutter::kHorizontalScrollSemanticsActions;
-  node.rect = SkRect::MakeXYWH(x, y, w, h);
-  node.scrollExtentMax = scrollExtentMax;
-  node.scrollPosition = scrollPosition;
-  node.transform = {
-      transformScale, 0, 0, 0, 0, transformScale, 0, 0, 0, 0, transformScale, 0, 0, 0, 0, 1.0};
+  flutter::SemanticsNode node =
+      SemanticsNodeBuilder(0)
+          .Flags({.hasImplicitScrolling = true})
+          .Actions({flutter::SemanticsAction::kScrollLeft, flutter::SemanticsAction::kScrollRight})
+          .Rect(x, y, w, h)
+          .ScrollExtentMax(scrollExtentMax)
+          .ScrollPosition(scrollPosition)
+          .Transform(SkM44::Scale(transformScale, transformScale, transformScale))
+          .Build();
   FlutterScrollableSemanticsObject* scrollable =
       [[FlutterScrollableSemanticsObject alloc] initWithBridge:bridge uid:0];
   [scrollable setSemanticsNode:&node];
@@ -1452,11 +1487,14 @@ const float kFloatCompareEpsilon = 0.001;
   FlutterSemanticsObject* object = [[FlutterSemanticsObject alloc] initWithBridge:bridge uid:0];
 
   // Handle initial setting of node with header.
-  flutter::SemanticsNode node;
-  node.flags.isInMutuallyExclusiveGroup = true;
-  node.flags.isChecked = flutter::SemanticsCheckState::kFalse;
-  node.flags.isEnabled = flutter::SemanticsTristate::kTrue;
-  node.label = "foo";
+  flutter::SemanticsNode node = SemanticsNodeBuilder(0)
+                                    .Label("foo")
+                                    .Flags({
+                                        .isChecked = flutter::SemanticsCheckState::kFalse,
+                                        .isEnabled = flutter::SemanticsTristate::kTrue,
+                                        .isInMutuallyExclusiveGroup = true,
+                                    })
+                                    .Build();
   [object setSemanticsNode:&node];
   XCTAssertTrue((object.accessibilityTraits & UIAccessibilityTraitButton) > 0);
   XCTAssertNil(object.accessibilityValue);

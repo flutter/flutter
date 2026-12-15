@@ -74,6 +74,7 @@ source_set("InternalFlutterSwift") {
   ]
   sources = [
     "framework/Source/AccessibilityFeatures.swift",
+    "framework/Source/ClippingMaskView.swift",
     "framework/Source/ConnectionCollection.swift",
     "framework/Source/DisplayLinkManager.swift",
     "framework/Source/KeyboardInsetManager.swift",
@@ -364,6 +365,7 @@ if (enable_ios_unittests) {
       "framework/Source/FlutterUndoManagerPluginTest.mm",
       "framework/Source/FlutterViewControllerTest.mm",
       "framework/Source/FlutterViewTest.mm",
+      "framework/Source/SemanticsNodeTestBuilder.h",
       "framework/Source/SemanticsObjectTest.mm",
       "framework/Source/SemanticsObjectTestMocks.h",
       "framework/Source/UIViewController_FlutterScreenAndSceneIfLoadedTest.mm",
@@ -553,7 +555,7 @@ copy("copy_license") {
 shared_library("copy_and_verify_framework_module") {
   framework_search_path = rebase_path("$root_out_dir")
   visibility = [ ":*" ]
-  cflags_objc = [ "-F$framework_search_path" ]
+  cflags_objc = flutter_cflags_objc + [ "-F$framework_search_path" ]
   ldflags = [
     "-F$framework_search_path",
     "-Xlinker",

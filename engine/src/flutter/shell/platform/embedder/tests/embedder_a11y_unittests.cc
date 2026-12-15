@@ -166,6 +166,8 @@ TEST_F(EmbedderA11yTest, A11yTreeIsConsistentUsingV3Callbacks) {
           ASSERT_EQ(std::strncmp(kTooltip, node->tooltip, sizeof(kTooltip) - 1),
                     0);
           ASSERT_EQ(node->heading_level, 0);
+          ASSERT_NE(node->flags2, nullptr);
+          ASSERT_EQ(node->flags2->struct_size, sizeof(FlutterSemanticsFlags));
 
           if (node->id == 128) {
             ASSERT_EQ(0x3f3, node->platform_view_id);

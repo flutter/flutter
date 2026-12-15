@@ -25,7 +25,7 @@ final class PlatformViewMutator {
     var isRoundedSuperellipse: Bool
   }
 
-  private let maskViewPool = FlutterClippingMaskViewPool(
+  private let maskViewPool = ClippingMaskViewPool(
     capacity: PlatformViewMutator.maskViewPoolCapacity)
 
   /// Whether blurred backdrop filters can be applied.
@@ -76,8 +76,8 @@ final class PlatformViewMutator {
   /// and returns the mask view.
   private func installMaskViewIfNeeded(
     on clipView: UIView, flutterView: UIView, devicePixelRatio: CGFloat
-  ) -> FlutterClippingMaskView {
-    if let maskView = clipView.mask as? FlutterClippingMaskView {
+  ) -> ClippingMaskView {
+    if let maskView = clipView.mask as? ClippingMaskView {
       return maskView
     }
     let frame = CGRect(
@@ -90,7 +90,7 @@ final class PlatformViewMutator {
 
   /// Applies `mutations` to `embeddedView` and its superview, a `ChildClippingView`.
   ///
-  /// Clips are applied to the `ChildClippingView` using a `FlutterClippingMaskView`. Transforms are
+  /// Clips are applied to the `ChildClippingView` using a `ClippingMaskView`. Transforms are
   /// applied to `embeddedView`.
   ///
   /// This method is only called when `embeddedView` needs to be recomposited in the current frame.
@@ -111,7 +111,7 @@ final class PlatformViewMutator {
     }
 
     // Returns the clip view's mask view, installing it for the first clip.
-    func maskView() -> FlutterClippingMaskView {
+    func maskView() -> ClippingMaskView {
       installMaskViewIfNeeded(
         on: clipView, flutterView: flutterView, devicePixelRatio: devicePixelRatio)
     }
@@ -121,7 +121,7 @@ final class PlatformViewMutator {
     var pendingClipRRects: [PendingRoundedRectClip] = []
 
     if let mask = clipView.mask {
-      if let maskView = mask as? FlutterClippingMaskView {
+      if let maskView = mask as? ClippingMaskView {
         maskViewPool.insertView(toPoolIfNeeded: maskView)
       } else {
         assertionFailure("Platform view masks must be clipping mask views.")

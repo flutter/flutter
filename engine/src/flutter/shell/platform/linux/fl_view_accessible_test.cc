@@ -13,6 +13,7 @@
 #include "flutter/shell/platform/linux/fl_engine_private.h"
 #include "flutter/shell/platform/linux/fl_view_accessible.h"
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_engine.h"
+#include "flutter/shell/platform/linux/testing/mock_gtk.h"
 #include "flutter/shell/platform/linux/testing/mock_signal_handler.h"
 
 class FlViewAccessibleTest : public flutter::testing::LinuxTest {};
@@ -54,6 +55,56 @@ TEST_F(FlViewAccessibleTest, BuildTree) {
   EXPECT_EQ(atk_object_get_parent(child2_object), root_object);
   EXPECT_EQ(atk_object_get_index_in_parent(child2_object), 1);
   EXPECT_EQ(atk_object_get_n_accessible_children(child2_object), 0);
+}
+
+// Checks the topmost child is found at a point when children overlap.
+TEST_F(FlViewAccessibleTest, HitTest) {
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+
+  // The dialog is last in traversal order but first in hit test order, as it
+  // is drawn over the page.
+  int32_t traversal_order[] = {111, 222};
+  int32_t hit_test_order[] = {222, 111};
+  FlutterSemanticsFlags flags = {};
+  FlutterSemanticsNode2 root_node = {
+      .id = 0,
+      .label = "root",
+      .rect = {0, 0, 100, 100},
+      .transform = {1, 0, 0, 0, 1, 0, 0, 0, 1},
+      .child_count = 2,
+      .children_in_traversal_order = traversal_order,
+      .children_in_hit_test_order = hit_test_order,
+      .flags2 = &flags};
+  FlutterSemanticsNode2 page_node = {.id = 111,
+                                     .label = "page",
+                                     .rect = {0, 0, 100, 100},
+                                     .transform = {1, 0, 0, 0, 1, 0, 0, 0, 1},
+                                     .flags2 = &flags};
+  FlutterSemanticsNode2 dialog_node = {.id = 222,
+                                       .label = "dialog",
+                                       .rect = {25, 25, 75, 75},
+                                       .transform = {1, 0, 0, 0, 1, 0, 0, 0, 1},
+                                       .flags2 = &flags};
+  FlutterSemanticsNode2* nodes[3] = {&root_node, &page_node, &dialog_node};
+  FlutterSemanticsUpdate2 update = {.node_count = 3, .nodes = nodes};
+  fl_view_accessible_handle_update_semantics(accessible, &update);
+
+  g_autoptr(AtkObject) root_object =
+      atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
+
+  g_autoptr(AtkObject) dialog_object = atk_component_ref_accessible_at_point(
+      ATK_COMPONENT(root_object), 50, 50, ATK_XY_PARENT);
+  ASSERT_NE(dialog_object, nullptr);
+  EXPECT_STREQ(atk_object_get_name(dialog_object), "dialog");
+
+  g_autoptr(AtkObject) page_object = atk_component_ref_accessible_at_point(
+      ATK_COMPONENT(root_object), 10, 10, ATK_XY_PARENT);
+  ASSERT_NE(page_object, nullptr);
+  EXPECT_STREQ(atk_object_get_name(page_object), "page");
+
+  EXPECT_EQ(atk_component_ref_accessible_at_point(ATK_COMPONENT(root_object),
+                                                  150, 150, ATK_XY_PARENT),
+            nullptr);
 }
 
 TEST_F(FlViewAccessibleTest, AddRemoveChildren) {
@@ -341,6 +392,47 @@ TEST_F(FlViewAccessibleTest, RemovedNodesAreFreed) {
 
   EXPECT_EQ(child2_object, nullptr);
   EXPECT_EQ(child3_object, nullptr);
+}
+
+// Checks removed nodes are marked as defunct.
+TEST_F(FlViewAccessibleTest, RemovedNodesAreDefunct) {
+  ::testing::NiceMock<flutter::testing::MockGtk> mock_gtk;
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+
+  FlutterSemanticsFlags flags = {};
+  int32_t root_children[] = {111};
+  FlutterSemanticsNode2 root_node = {
+      .id = 0,
+      .child_count = 1,
+      .children_in_traversal_order = root_children,
+      .flags2 = &flags};
+  FlutterSemanticsNode2 child_node = {.id = 111, .flags2 = &flags};
+  FlutterSemanticsNode2* nodes[2] = {&root_node, &child_node};
+  FlutterSemanticsUpdate2 update = {.node_count = 2, .nodes = nodes};
+  fl_view_accessible_handle_update_semantics(accessible, &update);
+
+  g_autoptr(AtkObject) root_object =
+      atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
+  g_autoptr(AtkObject) child_object =
+      atk_object_ref_accessible_child(root_object, 0);
+  g_autoptr(AtkStateSet) state_set = atk_object_ref_state_set(child_object);
+  EXPECT_FALSE(atk_state_set_contains_state(state_set, ATK_STATE_DEFUNCT));
+
+  root_node.child_count = 0;
+  FlutterSemanticsNode2* nodes2[1] = {&root_node};
+  FlutterSemanticsUpdate2 update2 = {.node_count = 1, .nodes = nodes2};
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            child_object, ATK_STATE_DEFUNCT, TRUE));
+  fl_view_accessible_handle_update_semantics(accessible, &update2);
+
+  g_autoptr(AtkStateSet) removed_state_set =
+      atk_object_ref_state_set(child_object);
+  EXPECT_TRUE(
+      atk_state_set_contains_state(removed_state_set, ATK_STATE_DEFUNCT));
+  EXPECT_FALSE(
+      atk_state_set_contains_state(removed_state_set, ATK_STATE_VISIBLE));
+  g_autoptr(AtkStateSet) root_state_set = atk_object_ref_state_set(root_object);
+  EXPECT_FALSE(atk_state_set_contains_state(root_state_set, ATK_STATE_DEFUNCT));
 }
 
 // Screen readers find content by its location on screen. When at-spi2-atk
