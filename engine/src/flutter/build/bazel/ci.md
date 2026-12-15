@@ -637,8 +637,11 @@ and with the package's runtime directory named for the actions, and with
 links for runfiles; one action on the Windows workers of the RBE instance);
 and how far the repository itself gets: its modules, the repositories a
 Windows build reads first, its packages, an analysis, the probe's own unit
-tests as a Bazel test, the Windows toolchain's own test, built unoptimized
-and optimized with the checkout's clang-cl against the package, and run,
+tests as a Bazel test and the other script tests that build nothing of the
+engine (the unit tests of the launcher that starts them there first,
+`//build_defs/testing:all`), the Windows toolchain's own test,
+built unoptimized and optimized with the checkout's clang-cl against the
+package, and run,
 and the first engine suite with Windows branches in its BUILD files,
 `fml_unittests`, built and run through gtest-parallel as on the other
 hosts. The report is the step's output; the files too

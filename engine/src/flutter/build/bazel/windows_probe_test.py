@@ -348,8 +348,14 @@ class BazelStageTest(ProbeTestCase):
     directory = os.path.join(self.engine_src, 'flutter', 'third_party', 'bazelisk')
     os.makedirs(directory, exist_ok=True)
     path = os.path.join(directory, 'bazelisk')
+    # printf, not echo: a Mac's sh has an echo that rewrites backslash
+    # sequences, and the words recorded here are Windows paths.
     with open(path, 'w', encoding='utf-8') as stream:
-      stream.write('#!/bin/sh\necho "$@" >> "$WINDOWS_PROBE_TEST_RECORD"\n%s\n' % body)
+      stream.write(
+          '#!/bin/sh\n'
+          'printf \'%%s\\n\' "$*" >> "$WINDOWS_PROBE_TEST_RECORD"\n'
+          '%s\n' % body
+      )
     os.chmod(path, mode)
     return path
 
@@ -474,12 +480,21 @@ class BazelStageTest(ProbeTestCase):
     self.assertEqual(len(remote), 1)
     self.assertIn('--remote_default_exec_properties=container-image=', remote[0])
     self.assertNotIn('container-image=', report)
-    self.assertIn("(the platform's properties)", report)
+    # The command shown has words in their place -- at its end, which a
+    # long temporary directory (twice in the command) pushes past the
+    # length the probe shows of a command.
+    shown = [line for line in report.splitlines() if line.startswith('-- scratch_remote_genrule:')]
+    self.assertEqual(len(shown), 1, shown)
+    self.assertTrue(
+        shown[0].endswith("(the platform's properties) //:remote") or shown[0].endswith(' ...'),
+        shown[0]
+    )
     # The repository's commands ran in the repository: its repositories one
     # by one, then the Windows toolchain's test in both modes.
     self.assertIn('-- repository_query_win_toolchain: exit 0', report)
     self.assertIn('-- repository_test_toolchain: exit 0', report)
     self.assertIn('-- repository_test_probe_test: exit 0', report)
+    self.assertIn('-- repository_test_script_tests: exit 0', report)
     self.assertTrue(any('--lockfile_mode=off' in command for command in commands))
     toolchain = [command for command in commands if windows_probe.TOOLCHAIN_TEST in command]
     self.assertEqual(len(toolchain), 3)
@@ -518,11 +533,12 @@ class BazelStageTest(ProbeTestCase):
       self.assertTrue(os.path.isfile(os.path.join(workspace, name, 'nop.bat')), name)
 
   def test_the_tests_under_the_strict_action_environment(self):
-    # The stand-in's build of //:path leaves an action's PATH where Bazel would.
+    # The stand-in's build of //:path leaves an action's PATH where Bazel
+    # would -- with printf, as the stand-in records its arguments.
     strict = 'C:\\msys\\usr\\bin;C:\\Windows'
     bazelisk = self.bazelisk(
         'case "$*" in *//:path*) mkdir -p bazel-bin; '
-        "echo '%s' > bazel-bin/path.txt;; esac" % strict
+        "printf '%%s\\n' '%s' > bazel-bin/path.txt;; esac" % strict
     )
     workspace = os.path.join(self.home, 'ws')
     os.makedirs(workspace)
@@ -555,7 +571,7 @@ class BazelStageTest(ProbeTestCase):
         '--host_action_env=PATH=C:\\vs\\sys64;C:\\Windows'
     ]
     for name in ('test_toolchain', 'test_toolchain_optimized', 'test_engine_test',
-                 'test_probe_test'):
+                 'test_probe_test', 'test_script_tests'):
       self.assertEqual([word for word in by_name[name] if 'action_env' in word], named, name)
     # The engine's suite follows the toolchain's own test, and its analysis
     # precedes it.
@@ -563,6 +579,13 @@ class BazelStageTest(ProbeTestCase):
     self.assertLess(names.index('test_toolchain_strict'), names.index('analysis_engine_test'))
     self.assertLess(names.index('analysis_engine_test'), names.index('test_engine_test'))
     self.assertEqual(by_name['test_engine_test'][-1], windows_probe.ENGINE_TEST)
+    # The probe's own tests as a Bazel test, then the other script tests,
+    # the launcher's own first.
+    self.assertLess(names.index('test_probe_test'), names.index('test_script_tests'))
+    script_tests = by_name['test_script_tests'][-len(windows_probe.SCRIPT_TESTS):]
+    self.assertEqual(script_tests, windows_probe.SCRIPT_TESTS)
+    self.assertEqual(script_tests[0], '//build_defs/testing:all')
+    self.assertIn('--keep_going', by_name['test_script_tests'])
     # Once as the root .bazelrc alone has it.
     self.assertEqual([word for word in by_name['test_toolchain_strict'] if 'action_env' in word],
                      [])

@@ -27,6 +27,13 @@ the tree -- runs `in_checkout`: no view, the script's directory in the
 source tree itself is the working directory, and the test is local,
 unsandboxed and external (not cached: its inputs are not declared), as the
 plan's wrappers over whole-checkout checks are.
+
+A test built for Windows is started by a batch file (batch_launcher.bzl),
+which has no shell for the launcher's opening: its one command runs
+checkout_script_run.py under the same Python, and that program makes the
+view, or finds the script's directory in the checkout, and runs the script.
+A bash script has no Windows form: its test is not compatible with a
+Windows build.
 """
 
 load("//build_defs/cc:sanitizers.bzl", "SANITIZER_ATTRS", "sanitizer_launcher_lines")
@@ -38,6 +45,7 @@ load(
     "build_directory_variant",
     "checkout_view_prologue",
 )
+load(":batch_launcher.bzl", "batch_launcher", "batch_path")
 
 def script_argument(argument, variant):
     """A script argument as a word of the launcher: quoted, with the placeholders expanded at run time.
@@ -58,6 +66,34 @@ def script_argument(argument, variant):
     quoted = "'" + argument.replace("{variant}", variant).replace("'", "'\\''") + "'"
     return quoted.replace("{build_directory}", "'\"$FLUTTER_BUILD_DIRECTORY\"'").replace("{engine_src}", "'\"$tree/engine/src\"'")
 
+def checkout_script_batch_words(python, runner, script, build_directory, arguments, variant, in_checkout):
+    """The words of a Windows test's one command: Python, checkout_script_run.py and what it is told.
+
+    The program takes the script and the build directory by their runfiles
+    paths, with slashes, and the script's arguments after them; it expands
+    `{build_directory}` and `{engine_src}` itself, at run time, so only
+    `{variant}` is expanded here.
+
+    Args:
+      python: the interpreter's runfiles path.
+      runner: checkout_script_run.py's runfiles path.
+      script: the script's runfiles path.
+      build_directory: the build directory's runfiles path.
+      arguments: the arguments as written in script_args.
+      variant: the build directory's name.
+      in_checkout: whether the script runs in the checkout itself.
+
+    Returns:
+      the words, for batch_launcher.
+    """
+    words = [batch_path(python), "-B", batch_path(runner)]
+    if in_checkout:
+        words.append("--in-checkout")
+    return words + [script, build_directory] + [argument.replace("{variant}", variant) for argument in arguments]
+
+def _is_windows(ctx):
+    return ctx.target_platform_has_constraint(ctx.attr._windows[platform_common.ConstraintValueInfo])
+
 def _checkout_script_test_impl(ctx):
     script = ctx.file.script
     package = ctx.label.package
@@ -72,24 +108,43 @@ def _checkout_script_test_impl(ctx):
     symlinks = {}
     build_directory = build_directory_symlinks(ctx, symlinks)
     variant = build_directory_variant(ctx)
-    words = [script.basename] + [script_argument(arg, variant) for arg in ctx.attr.script_args]
-
-    # Not `<name>.sh`: a bash script's test is named after the script, and
-    # the launcher must not take the script's place in the runfiles.
-    launcher = ctx.actions.declare_file(ctx.label.name + ".launcher.sh")
+    if ctx.attr.in_checkout and ctx.attr.build_directory:
+        fail("%s: a test in the checkout has no build directory of the view" % ctx.label)
 
     # The sanitizer environment of a sanitized build (the script runs the
     # instrumented font-subset), after the prologue's cd: by $root.
     sanitizers, sanitizer_runfiles = sanitizer_launcher_lines(ctx, runfiles_root = "$root")
-    if ctx.attr.in_checkout:
-        if ctx.attr.build_directory:
-            fail("%s: a test in the checkout has no build directory of the view" % ctx.label)
+    launcher_files = []
+    if _is_windows(ctx):
+        if sanitizers:
+            fail("%s: a sanitized build's test launcher has no Windows form" % ctx.label)
+        if script.extension != "py":
+            fail("%s: a bash script has no Windows form (the macro marks its test incompatible)" % ctx.label)
 
-        # No view: the script's directory in the checkout itself, reached
-        # through the runfiles symlink to the source file, is the working
-        # directory. The test is tagged to run unsandboxed, where that
-        # symlink leads to the source tree.
-        prologue = """#!/bin/bash
+        # A batch file of one command: the view, or the script's directory
+        # in the checkout, is checkout_script_run.py's to make or find.
+        launcher = ctx.actions.declare_file(ctx.label.name + ".launcher.bat")
+        launcher_files.append(ctx.file._runner_windows)
+        content = batch_launcher(checkout_script_batch_words(
+            python = ctx.file._python.short_path,
+            runner = ctx.file._runner_windows.short_path,
+            script = script.short_path,
+            build_directory = build_directory,
+            arguments = ctx.attr.script_args,
+            variant = variant,
+            in_checkout = ctx.attr.in_checkout,
+        ))
+    else:
+        # Not `<name>.sh`: a bash script's test is named after the script,
+        # and the launcher must not take the script's place in the runfiles.
+        launcher = ctx.actions.declare_file(ctx.label.name + ".launcher.sh")
+        words = [script.basename] + [script_argument(arg, variant) for arg in ctx.attr.script_args]
+        if ctx.attr.in_checkout:
+            # No view: the script's directory in the checkout itself,
+            # reached through the runfiles symlink to the source file, is
+            # the working directory. The test is tagged to run unsandboxed,
+            # where that symlink leads to the source tree.
+            prologue = """#!/bin/bash
 set -euo pipefail
 root="$PWD"
 script="$(readlink -f "$root/{script}")"
@@ -102,26 +157,27 @@ mkdir -p "$HOME"
 # and a test's PATH under Bazel ends at /usr/local/bin.
 export PATH="${{PATH:-/bin:/usr/bin}}:/usr/sbin:/sbin"
 """.format(script = script.short_path)
-    else:
-        prologue = checkout_view_prologue(directory, build_directory)
-    interpreter = {
-        ".py": '"$root/%s"' % ctx.file._python.short_path,
-        ".sh": "/bin/bash",
-    }["." + script.extension]
-    ctx.actions.write(
-        output = launcher,
+        else:
+            prologue = checkout_view_prologue(directory, build_directory)
+        interpreter = {
+            ".py": '"$root/%s"' % ctx.file._python.short_path,
+            ".sh": "/bin/bash",
+        }["." + script.extension]
         content = prologue + "".join([line + "\n" for line in sanitizers]) + """
 export PYTHONDONTWRITEBYTECODE=1
 exec {interpreter} {words} "$@"
 """.format(
             interpreter = interpreter,
             words = " ".join(words),
-        ),
+        )
+    ctx.actions.write(
+        output = launcher,
+        content = content,
         is_executable = True,
     )
 
     runfiles = ctx.runfiles(
-        files = [script] + ctx.files.srcs + ctx.files.data + [ctx.file._python],
+        files = [script] + ctx.files.srcs + ctx.files.data + [ctx.file._python] + launcher_files,
         transitive_files = ctx.attr._python_runtime[DefaultInfo].files,
         symlinks = symlinks,
     )
@@ -174,6 +230,11 @@ _checkout_script_test = rule(
             cfg = "exec",
         ),
         "_python_runtime": attr.label(default = "@cpython3//:runtime"),
+        "_runner_windows": attr.label(
+            default = "//build_defs/testing:checkout_script_run.py",
+            allow_single_file = True,
+        ),
+        "_windows": attr.label(default = "@platforms//os:windows"),
     } | BUILD_DIRECTORY_ATTRS | SANITIZER_ATTRS,
 )
 
@@ -198,6 +259,14 @@ def checkout_script_test(name, script, srcs = None, size = "small", in_checkout 
         srcs = native.glob(["**"])
     if in_checkout:
         tags = tags + [t for t in ["local", "no-sandbox", "external"] if t not in tags]
+    if script.endswith(".sh"):
+        # A Windows test has no shell to run it under.
+        kwargs = kwargs | {
+            "target_compatible_with": kwargs.get("target_compatible_with", []) + select({
+                "@platforms//os:windows": ["@platforms//:incompatible"],
+                "//conditions:default": [],
+            }),
+        }
     _checkout_script_test(
         name = name,
         script = script,

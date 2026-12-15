@@ -5,8 +5,33 @@
 # The test rules: testing.bzl (the engine's C++ and Dart test macros, as
 # run_tests.py runs them: gtest-parallel, the Dart tests on flutter_tester,
 # the benchmarks), checkout_script_test.bzl (a checkout script run as a
-# test over the checkout-shaped runfiles tree, or the checkout itself) and
+# test over the checkout-shaped runfiles tree, or the checkout itself),
 # ios_xctest.bzl (an Xcode project's XCTest run on an iOS simulator against
-# the build directory: run_tests.py --type objc).
+# the build directory: run_tests.py --type objc) and batch_launcher.bzl (the
+# batch file that starts a test built for Windows).
+
+load(":batch_launcher_test.bzl", "batch_launcher_test_suite")
+load(":checkout_script_test.bzl", "checkout_script_test")
 
 package(default_visibility = ["//visibility:public"])
+
+# What a checkout_script_test built for Windows is started through: its
+# launcher's shell, in Python.
+exports_files(["checkout_script_run.py"])
+
+# A Windows test's batch file: its form, and the words checkout_script_test
+# writes into it.
+batch_launcher_test_suite(name = "batch_launcher_test")
+
+# checkout_script_run.py's unit tests, on every host: the view it makes with
+# and without symbolic links, the script's environment, arguments and exit
+# code, and the script's directory in the checkout found through a link or
+# the runfiles manifest.
+checkout_script_test(
+    name = "checkout_script_run_test",
+    srcs = [
+        "checkout_script_run.py",
+        "checkout_script_run_test.py",
+    ],
+    script = "checkout_script_run_test.py",
+)
