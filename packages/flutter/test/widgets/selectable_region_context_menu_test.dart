@@ -136,7 +136,7 @@ void main() {
     await tester.pumpAndSettle();
     final SemanticsNode view = tester.getSemantics(find.byType(PlatformViewSurface));
     expect(view.hitTestBehavior, SemanticsHitTestBehavior.transparent);
-    expect(view.parent!.label, 'Select this text');
+    expect(view.parent?.label, 'Select this text');
   }, variant: _browserContextMenuEnabledVariants);
 
   testWidgets('a tappable label in a selectable region keeps its tap action', (
