@@ -802,19 +802,56 @@ bool _canRunOn(List<String> droneDimensions, Platform platform) {
   return os == platform.operatingSystem;
 }
 
-final RegExp _droneDimensionPattern = RegExp(r'^[^\s=@|]+=[^\s=@|]+(?:\|[^\s=@|]+)*(?:@(\d+))?$');
+/// Swarming's `MaxCombinatorialAlternatives` limit (`swarming/server/model/filters.go`).
+const int _maxSwarmingCombinatorialAlternatives = 8;
+
+final RegExp _droneDimensionPattern = RegExp(
+  r'^(?<key>[^\s=@|]+)=(?<value>[^\s=@|]+(?:\|[^\s=@|]+)*)(?:@(?<expiration>\d+))?$',
+);
 
 void _validateDroneDimensions(List<String> droneDimensions, List<String> errors) {
+  var combinations = 1;
+  var combinationsExceeded = false;
+  final seenConstraints = <String>{};
+
   for (final dimension in droneDimensions) {
     final RegExpMatch? match = _droneDimensionPattern.firstMatch(dimension);
-    final String? expStr = match?.group(1);
+    final String? expStr = match?.namedGroup('expiration');
     final int? exp = expStr == null ? null : int.tryParse(expStr);
     if (match == null || (expStr != null && (exp == null || exp <= 0 || exp % 60 != 0))) {
       errors.add(
         'Malformed drone_dimension "$dimension": valid strings are '
         'key=value[@expiration_secs] (where expiration seconds is a positive multiple of 60).',
       );
+      continue;
     }
+
+    final String key = match.namedGroup('key')!;
+    final List<String> alternatives = match.namedGroup('value')!.split('|');
+    final uniqueAlternatives = <String>{...alternatives};
+    if (uniqueAlternatives.length != alternatives.length) {
+      errors.add('Malformed drone_dimension "$dimension": key "$key" has repeated values.');
+      continue;
+    }
+
+    final sorted = <String>[...uniqueAlternatives]..sort();
+    final canonicalConstraint = '$key=${sorted.join('|')}';
+    if (!seenConstraints.add(canonicalConstraint)) {
+      errors.add('Duplicate drone_dimension constraint "$dimension".');
+      continue;
+    }
+
+    if (combinations > _maxSwarmingCombinatorialAlternatives ~/ alternatives.length) {
+      combinationsExceeded = true;
+    }
+    combinations *= alternatives.length;
+  }
+
+  if (combinationsExceeded) {
+    errors.add(
+      'Too many Swarming dimension OR combinations ($combinations, max is '
+      '$_maxSwarmingCombinatorialAlternatives): reduce usage of "|" across drone_dimensions.',
+    );
   }
 }
 

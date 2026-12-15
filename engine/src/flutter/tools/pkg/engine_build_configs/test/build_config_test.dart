@@ -480,5 +480,134 @@ int main() {
       expect(globalTestConfig.tests[0].errors!.first, contains(expectedMessage));
     }
   });
+
+  test(
+    'Swarming OR combinations > 8 are flagged in Build, PostsubmitOverrides, and GlobalTest',
+    () {
+      // 3 * 3 = 9 > Swarming MaxCombinatorialAlternatives (8).
+      const tooManyCombinations = <String>[
+        'device_os=iOS|ignore_phone|none',
+        'os=Mac-15.7|Mac-26.6|Mac-26.7',
+        'cpu=arm64-64-Apple_M4_Pro@60',
+        'cpu=arm64',
+      ];
+
+      final buildConfig = BuilderConfig.fromJson(
+        path: 'test_config',
+        map: <String, Object?>{
+          'builds': <Object?>[
+            <String, Object?>{'name': 'ci/test', 'drone_dimensions': tooManyCombinations},
+          ],
+        },
+      );
+      expect(buildConfig.builds[0].valid, isFalse);
+      expect(
+        buildConfig.builds[0].errors,
+        contains(contains('Too many Swarming dimension OR combinations (9, max is 8)')),
+      );
+
+      final overrideConfig = BuilderConfig.fromJson(
+        path: 'test_config',
+        map: <String, Object?>{
+          'builds': <Object?>[
+            <String, Object?>{
+              'name': 'ci/test',
+              'postsubmit_overrides': <String, Object?>{'drone_dimensions': tooManyCombinations},
+            },
+          ],
+        },
+      );
+      expect(overrideConfig.builds[0].postsubmitOverrides.valid, isFalse);
+      expect(
+        overrideConfig.builds[0].postsubmitOverrides.errors,
+        contains(contains('Too many Swarming dimension OR combinations (9, max is 8)')),
+      );
+
+      final globalTestConfig = BuilderConfig.fromJson(
+        path: 'test_config',
+        map: <String, Object?>{
+          'tests': <Object?>[
+            <String, Object?>{'name': 'global test', 'drone_dimensions': tooManyCombinations},
+          ],
+        },
+      );
+      expect(globalTestConfig.tests[0].valid, isFalse);
+      expect(
+        globalTestConfig.tests[0].errors,
+        contains(contains('Too many Swarming dimension OR combinations (9, max is 8)')),
+      );
+
+      // Boundary check: 2 * 2 * 2 = 8 passes.
+      final atLimitConfig = BuilderConfig.fromJson(
+        path: 'test_config',
+        map: <String, Object?>{
+          'builds': <Object?>[
+            <String, Object?>{
+              'name': 'ci/test',
+              'drone_dimensions': <String>[
+                'os=Mac-26.6|Mac-26.7',
+                'device_os=iOS|none',
+                'cores=8|12',
+              ],
+            },
+          ],
+        },
+      );
+      expect(atLimitConfig.builds[0].valid, isTrue);
+    },
+  );
+
+  test('Repeated OR values and duplicate constraints in drone_dimensions are flagged', () {
+    final repeatedValueConfig = BuilderConfig.fromJson(
+      path: 'test_config',
+      map: <String, Object?>{
+        'builds': <Object?>[
+          <String, Object?>{
+            'name': 'ci/test',
+            'drone_dimensions': <String>['os=Mac-26.6|Mac-26.6'],
+          },
+        ],
+      },
+    );
+    expect(repeatedValueConfig.builds[0].valid, isFalse);
+    expect(
+      repeatedValueConfig.builds[0].errors,
+      contains(contains('key "os" has repeated values')),
+    );
+
+    final duplicateConstraintConfig = BuilderConfig.fromJson(
+      path: 'test_config',
+      map: <String, Object?>{
+        'builds': <Object?>[
+          <String, Object?>{
+            'name': 'ci/test',
+            'drone_dimensions': <String>['cpu=arm64@60', 'cpu=arm64'],
+          },
+        ],
+      },
+    );
+    expect(duplicateConstraintConfig.builds[0].valid, isFalse);
+    expect(
+      duplicateConstraintConfig.builds[0].errors,
+      contains(contains('Duplicate drone_dimension constraint')),
+    );
+
+    final reorderedDuplicateConfig = BuilderConfig.fromJson(
+      path: 'test_config',
+      map: <String, Object?>{
+        'builds': <Object?>[
+          <String, Object?>{
+            'name': 'ci/test',
+            'drone_dimensions': <String>['os=Mac-26.6|Mac-26.7', 'os=Mac-26.7|Mac-26.6'],
+          },
+        ],
+      },
+    );
+    expect(reorderedDuplicateConfig.builds[0].valid, isFalse);
+    expect(
+      reorderedDuplicateConfig.builds[0].errors,
+      contains(contains('Duplicate drone_dimension constraint')),
+    );
+  });
   return 0;
 }

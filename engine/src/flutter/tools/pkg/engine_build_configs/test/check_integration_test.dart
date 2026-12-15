@@ -277,7 +277,7 @@ void main() {
     );
   });
 
-  test('passes when postsubmit_overrides has valid expiring drone_dimensions', () {
+  test('fails if postsubmit_overrides exceeds Swarming OR combination limit', () {
     addConfig('mac_ios_engine', [
       {
         'name': 'ci/ios_debug',
@@ -286,6 +286,31 @@ void main() {
           'drone_dimensions': <String>[
             'device_os=iOS|ignore_phone|none',
             'os=Mac-15.7|Mac-26.6|Mac-26.7',
+            'cpu=arm64-64-Apple_M4_Pro@60',
+            'cpu=arm64',
+          ],
+        },
+      },
+    ]);
+
+    run(['--engine-src-path=${tmpFlutterEngineSrc.path}'], allowFailure: true);
+
+    expect(stderr.toString(), contains('❌ All configuration files are valid'));
+    expect(
+      stderr.toString(),
+      contains('Too many Swarming dimension OR combinations (9, max is 8)'),
+    );
+  });
+
+  test('passes when postsubmit_overrides has valid expiring drone_dimensions', () {
+    addConfig('mac_ios_engine', [
+      {
+        'name': 'ci/ios_debug',
+        'drone_dimensions': <String>['os=Mac-26.6', 'cpu=arm64'],
+        'postsubmit_overrides': {
+          'drone_dimensions': <String>[
+            'device_os=iOS|ignore_phone|none',
+            'os=Mac-26',
             'cpu=arm64-64-Apple_M4_Pro@60',
             'cpu=arm64',
           ],

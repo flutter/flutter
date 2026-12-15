@@ -365,7 +365,7 @@ Used to override top level build properties for postsubmit environments (`prod` 
    "name": "host_debug",
    "drone_dimensions": [
       "device_type=none",
-      "os=Mac-15.7|Mac-26.6",
+      "os=Mac-26.6",
       "cpu=arm64"
    ],
    "gn": [
@@ -378,7 +378,7 @@ Used to override top level build properties for postsubmit environments (`prod` 
    "postsubmit_overrides": {
      "drone_dimensions": [
         "device_os=iOS|ignore_phone|none",
-        "os=Mac-15.7|Mac-26.6|Mac-26.7",
+        "os=Mac-26",
         "cpu=arm64-64-Apple_M4_Pro@60",
         "cpu=arm64"
      ],
