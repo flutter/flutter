@@ -57,7 +57,8 @@ mixin RendererBinding
     platformDispatcher
       ..onMetricsChanged = handleMetricsChanged
       ..onTextScaleFactorChanged = handleTextScaleFactorChanged
-      ..onPlatformBrightnessChanged = handlePlatformBrightnessChanged;
+      ..onPlatformBrightnessChanged = handlePlatformBrightnessChanged
+      ..onAlwaysUse24HourFormatChanged = handleAlwaysUse24HourFormatChanged;
     addPersistentFrameCallback(_handlePersistentFrameCallback);
     initMouseTracker();
     if (kIsWeb) {
@@ -398,7 +399,7 @@ mixin RendererBinding
 
   /// Called when the system metrics change.
   ///
-  /// See [dart:ui.PlatformDispatcher.onMetricsChanged].
+  /// See [PlatformDispatcher.onMetricsChanged].
   @protected
   @visibleForTesting
   void handleMetricsChanged() {
@@ -414,7 +415,7 @@ mixin RendererBinding
 
   /// Called when the platform text scale factor changes.
   ///
-  /// See [dart:ui.PlatformDispatcher.onTextScaleFactorChanged].
+  /// See [PlatformDispatcher.onTextScaleFactorChanged].
   @protected
   void handleTextScaleFactorChanged() {}
 
@@ -441,9 +442,15 @@ mixin RendererBinding
   /// ```
   /// {@end-tool}
   ///
-  /// See [dart:ui.PlatformDispatcher.onPlatformBrightnessChanged].
+  /// See [PlatformDispatcher.onPlatformBrightnessChanged].
   @protected
   void handlePlatformBrightnessChanged() {}
+
+  /// Called when the [PlatformDispatcher.alwaysUse24HourFormat] setting changes.
+  ///
+  /// See [PlatformDispatcher.onAlwaysUse24HourFormatChanged].
+  @protected
+  void handleAlwaysUse24HourFormatChanged() {}
 
   /// Creates a [MouseTracker] which manages state about currently connected
   /// mice, for hover notification.
@@ -536,7 +543,10 @@ mixin RendererBinding
 
   void _handleWebFirstFrame(Duration _) {
     assert(kIsWeb);
-    const methodChannel = MethodChannel('flutter/service_worker');
+    // Best-effort notification: there may be no handler registered for this
+    // channel, so a missing handler is not an error. Other failures are still
+    // reported below.
+    const methodChannel = OptionalMethodChannel('flutter/service_worker');
     methodChannel
         .invokeMethod<void>('first-frame')
         .then(
@@ -653,7 +663,7 @@ mixin RendererBinding
   /// completed this frame.
   ///
   /// After [handleBeginFrame], [handleDrawFrame], which is registered with
-  /// [dart:ui.PlatformDispatcher.onDrawFrame], is called, which invokes all the
+  /// [PlatformDispatcher.onDrawFrame], is called, which invokes all the
   /// persistent frame callbacks, of which the most notable is this method,
   /// [drawFrame], which proceeds as follows:
   ///

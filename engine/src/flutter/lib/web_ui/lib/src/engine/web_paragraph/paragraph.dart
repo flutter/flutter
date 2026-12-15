@@ -37,6 +37,7 @@ class WebParagraphStyle implements ui.ParagraphStyle {
     ui.StrutStyle? strutStyle,
     this.textHeightBehavior,
     this.hyphens,
+    this.hyphenCharacter,
   }) : _strutStyle = strutStyle as WebStrutStyle?,
        _textStyle = WebTextStyle(
          fontFamily: fontFamily,
@@ -64,10 +65,13 @@ class WebParagraphStyle implements ui.ParagraphStyle {
 
   final ui.TextHeightBehavior? textHeightBehavior;
 
-  // TODO(dbebawy): honor hyphens in the pure-Dart line-breaker/painter (no
-  // soft-hyphen glyph emitted at a break yet). Accepted and stored for now.
-  // https://github.com/flutter/flutter/issues/193506
   final ui.Hyphens? hyphens;
+
+  final String? hyphenCharacter;
+
+  /// The string drawn at the end of a line that breaks at a soft hyphen
+  /// (U+00AD), or null if none is drawn.
+  String? get softHyphenString => hyphens == ui.Hyphens.hidden ? null : (hyphenCharacter ?? '-');
 
   WebStrutStyle? get strutStyle => _strutStyle;
   final WebStrutStyle? _strutStyle;
@@ -88,7 +92,8 @@ class WebParagraphStyle implements ui.ParagraphStyle {
         textHeightBehavior == other.textHeightBehavior &&
         _strutStyle == other._strutStyle &&
         _textStyle == other._textStyle &&
-        hyphens == other.hyphens;
+        hyphens == other.hyphens &&
+        hyphenCharacter == other.hyphenCharacter;
   }
 
   @override
@@ -102,6 +107,7 @@ class WebParagraphStyle implements ui.ParagraphStyle {
       _strutStyle,
       _textStyle,
       hyphens,
+      hyphenCharacter,
     );
   }
 
@@ -117,6 +123,7 @@ class WebParagraphStyle implements ui.ParagraphStyle {
           'ellipsis: $ellipsis, '
           'textHeightBehavior: $textHeightBehavior, '
           'hyphens: $hyphens, '
+          'hyphenCharacter: $hyphenCharacter, '
           'strutStyle: $_strutStyle, '
           'textAlign: $textAlign'
           'textStyle: $_textStyle'

@@ -9,49 +9,26 @@ import 'package:ui/ui.dart' as ui;
 /// A [Rasterizer] that uses a single GL context in an OffscreenCanvas to do
 /// all the rendering. It transfers bitmaps created in the OffscreenCanvas to
 /// one or many on-screen <canvas> elements to actually display the scene.
-class OffscreenCanvasRasterizer extends Rasterizer {
+class OffscreenCanvasRasterizer extends SurfaceRasterizer<OffscreenCanvasViewRasterizer> {
   OffscreenCanvasRasterizer(
     OffscreenSurface Function(OffscreenCanvasProvider) offscreenSurfaceCreateFn,
-  ) : _surfaceProvider = OffscreenSurfaceProvider(
+  ) : surfaceProvider = OffscreenSurfaceProvider(
         OffscreenCanvasProvider(),
         offscreenSurfaceCreateFn,
       );
 
-  final OffscreenSurfaceProvider _surfaceProvider;
-
   @override
+  @protected
   @visibleForTesting
-  SurfaceProvider get surfaceProvider => _surfaceProvider;
+  final OffscreenSurfaceProvider surfaceProvider;
 
   /// This is an SkSurface backed by an OffScreenCanvas. This single Surface is
   /// used to render to many RenderCanvases to produce the rendered scene.
-  late final OffscreenSurface offscreenSurface = _surfaceProvider.createSurface();
+  late final OffscreenSurface offscreenSurface = surfaceProvider.createSurface();
 
   @override
-  OffscreenCanvasViewRasterizer createViewRasterizer(EngineFlutterView view) {
-    return _viewRasterizers.putIfAbsent(view, () => OffscreenCanvasViewRasterizer(view, this));
-  }
-
-  final Map<EngineFlutterView, OffscreenCanvasViewRasterizer> _viewRasterizers =
-      <EngineFlutterView, OffscreenCanvasViewRasterizer>{};
-
-  @override
-  void setResourceCacheMaxBytes(int bytes) {
-    _surfaceProvider.setSkiaResourceCacheMaxBytes(bytes);
-  }
-
-  @override
-  void dispose() {
-    _surfaceProvider.dispose();
-    for (final OffscreenCanvasViewRasterizer viewRasterizer in _viewRasterizers.values) {
-      viewRasterizer.dispose();
-    }
-  }
-
-  @override
-  Surface createPictureToImageSurface() {
-    return _surfaceProvider.createSurface();
-  }
+  OffscreenCanvasViewRasterizer buildViewRasterizer(EngineFlutterView view) =>
+      OffscreenCanvasViewRasterizer(view, this);
 }
 
 class OffscreenCanvasViewRasterizer extends ViewRasterizer {
@@ -79,11 +56,14 @@ class OffscreenCanvasViewRasterizer extends ViewRasterizer {
     if (displayCanvases.length != pictures.length) {
       throw ArgumentError('Called rasterize() with a different number of canvases and pictures.');
     }
-    recorder?.recordRasterStart();
+    if (pictures.isEmpty) {
+      recorder?.recordRasterFinish();
+      return;
+    }
     if (browserSupportsCreateImageBitmap) {
       final List<DomImageBitmap> bitmaps = await rasterizer.offscreenSurface
           .rasterizeToImageBitmaps(currentFrameSize, pictures);
-      for (var i = 0; i < displayCanvases.length; i++) {
+      for (var i = 0; i < bitmaps.length; i++) {
         (displayCanvases[i] as RenderCanvas).render(bitmaps[i]);
       }
     } else {

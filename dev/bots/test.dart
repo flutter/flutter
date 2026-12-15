@@ -155,6 +155,8 @@ Future<void> main(List<String> args) async {
       'flutter_plugins': flutterPackagesRunner,
       'skp_generator': skpGeneratorTestsRunner,
       'customer_testing': customerTestingRunner,
+      'customer_testing_devtools': customerTestingDevtoolsRunner,
+      'customer_testing_flame': customerTestingFlameRunner,
       'analyze': analyzeRunner,
       'fuchsia_precache': fuchsiaPrecacheRunner,
       'snippets': _runSnippetsTests,
@@ -182,9 +184,16 @@ Future<void> main(List<String> args) async {
 final String _toolsPath = path.join(flutterRoot, 'packages', 'flutter_tools');
 
 Future<void> _runGeneralToolTests() async {
+  final subpackageTestPaths = <String>[
+    for (final Directory dir in Directory(
+      path.join(_toolsPath, 'packages'),
+    ).listSync().whereType<Directory>())
+      if (Directory(path.join(dir.path, 'test')).existsSync())
+        path.join('packages', path.basename(dir.path), 'test'),
+  ]..sort();
   await runDartTest(
     _toolsPath,
-    testPaths: <String>[path.join('test', 'general.shard')],
+    testPaths: <String>[path.join('test', 'general.shard'), ...subpackageTestPaths],
     enableFlutterToolAsserts: false,
 
     // Detect unit test time regressions (poor time delay handling, etc).
@@ -225,6 +234,12 @@ Future<void> _runIntegrationToolTests() async {
   }
   await runDartTest(_toolsPath, forceSingleCore: true, testPaths: testPaths, collectMetrics: true);
 
+  // Unlike the files above, every subshard would run all three of these.
+  // Run them in the first subshard only.
+  final String? subshard = Platform.environment[kSubshardKey];
+  if (subshard != null && !subshard.startsWith('1_')) {
+    return;
+  }
   await runFlutterTest(path.join(flutterRoot, 'dev', 'integration_tests', 'hook_user_defines'));
   await runFlutterTest(path.join(flutterRoot, 'dev', 'integration_tests', 'link_hook'));
   await runFlutterTest(
@@ -348,7 +363,12 @@ Future<void> runForbiddenFromReleaseTests() async {
     '--forbidden-type',
     'package:flutter/src/widgets/framework.dart::Widget',
   ];
-  await runCommand(dart, smokeTestArgs, workingDirectory: flutterRoot, expectNonZeroExit: true);
+  await runCommand(
+    dart,
+    smokeTestArgs,
+    workingDirectory: flutterRoot,
+    expectedExit: ExpectedExit.nonZero,
+  );
 
   // Actual test.
   final args = <String>[
@@ -688,17 +708,12 @@ bool _allTargetsCached(File performanceFile) {
   return targets.every((Map<String, Object?> element) => element['skipped'] == true);
 }
 
-Future<void> _flutterBuildDart2js(
-  String relativePathToApplication,
-  String target, {
-  bool expectNonZeroExit = false,
-}) async {
+Future<void> _flutterBuildDart2js(String relativePathToApplication, String target) async {
   printProgress('${green}Testing Dart2JS build$reset for $cyan$relativePathToApplication$reset...');
   await runCommand(
     flutter,
     <String>['build', 'web', '-v', '--target=$target'],
     workingDirectory: path.join(flutterRoot, relativePathToApplication),
-    expectNonZeroExit: expectNonZeroExit,
     environment: <String, String>{'FLUTTER_WEB': 'true'},
   );
 }

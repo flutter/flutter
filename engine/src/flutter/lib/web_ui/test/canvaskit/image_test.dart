@@ -11,7 +11,6 @@ import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
 
-import '../common/test_data.dart';
 import 'common.dart';
 
 void main() {
@@ -39,8 +38,7 @@ void testMain() {
     );
 
     // Instantiate the first CanvasKit-backed image using the shared imageSource.
-    final SkImage skImage1 =
-        ((await createImageFromBytes(k4x4PngImage)).backendImage as CkImageDelegate).skImage;
+    final SkImage skImage1 = _createTestSkImage();
     final image1 = EngineImage(
       CkImageDelegate(skImage1),
       skImage1.width().toInt(),
@@ -49,8 +47,7 @@ void testMain() {
     );
 
     // Instantiate a second separate CanvasKit image sharing the same imageSource.
-    final SkImage skImage2 =
-        ((await createImageFromBytes(k4x4PngImage)).backendImage as CkImageDelegate).skImage;
+    final SkImage skImage2 = _createTestSkImage();
     final image2 = EngineImage(
       CkImageDelegate(skImage2),
       skImage2.width().toInt(),
@@ -177,7 +174,7 @@ void testMain() {
     final canvas = ui.Canvas(recorder);
     canvas.drawImage(image, ui.Offset.zero, ui.Paint());
     final ui.Picture picture1 = recorder.endRecording();
-    final ui.Picture picture2 = (picture1 as CkPicture).clone();
+    final ui.Picture picture2 = (picture1 as EnginePicture).clone();
 
     image.dispose();
     expect(source.debugIsClosed, isFalse);
@@ -223,7 +220,7 @@ void testMain() {
 }
 ''';
       final Uint8List data = utf8.encode(textureShaderJson);
-      final program = CkFragmentProgram.fromBytes('texture_test', data);
+      final program = EngineFragmentProgram.fromBytes('texture_test', data);
       final fragmentShader = program.fragmentShader() as EngineFragmentShader;
 
       final ui.Image image = await _createBitmapTestImage();
@@ -252,41 +249,97 @@ void testMain() {
     },
   );
 
-  test('Abandoned CkPictureRecorder releases retained ImageSource via finalizer', () async {
-    final Finalizer originalFinalizer = CkPictureRecorder.finalizer;
-    final mockFinalizer = _MockFinalizer();
-    CkPictureRecorder.finalizer = mockFinalizer;
-    try {
-      final ui.Image image = await _createBitmapTestImage();
-      final ImageSource source = (image as EngineImage).imageSource!;
+  test('Abandoned PictureRecorder releases retained ImageSource via finalizer', () async {
+    final ui.Image image = await _createBitmapTestImage();
+    final ImageSource source = (image as EngineImage).imageSource!;
 
-      final recorder = CkPictureRecorder();
-      final CkCanvas canvas = recorder.beginRecording(ui.Rect.largest);
+    final Finalizer originalFinalizer = UniqueRef.finalizer;
+    final mockFinalizer = _MockFinalizer();
+    UniqueRef.finalizer = mockFinalizer;
+    try {
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder) as EngineCanvas;
+      final BackendCanvas backendCanvas = canvas.backendCanvas;
       canvas.drawImage(image, ui.Offset.zero, ui.Paint());
 
       image.dispose();
       // Image is retained by the unended recorder's tracker.
       expect(source.debugIsClosed, isFalse);
 
-      // Verify the recorder attached its tracker to the finalizer.
+      // Verify the recording registered a single finalizer on the backend canvas.
       expect(mockFinalizer.registeredPairs, hasLength(1));
-      expect(mockFinalizer.registeredPairs.single.target, same(recorder));
-      expect(mockFinalizer.registeredPairs.single.value, same(recorder.tracker));
+      final _MockPair pair = mockFinalizer.registeredPairs.single;
+      expect(pair.target, same(backendCanvas));
+      expect(pair.value, isA<UniqueRef<Object?>>());
 
-      // Simulate GC collection of the abandoned recorder.
-      mockFinalizer.trigger(recorder);
+      // Simulate GC collection of the abandoned recording.
+      (pair.value as UniqueRef<Object?>).collect();
       expect(source.debugIsClosed, isTrue);
     } finally {
-      CkPictureRecorder.finalizer = originalFinalizer;
+      UniqueRef.finalizer = originalFinalizer;
     }
   });
+
+  test('CkImageDelegate.dispose is idempotent', () {
+    final SkImage skImage = _createTestSkImage();
+    final delegate = CkImageDelegate(skImage);
+    delegate.dispose();
+    expect(skImage.isDeleted(), isTrue);
+    delegate.dispose();
+  });
+
+  test(
+    'Undisposed EngineImage and CkPicture release ImageSource and delete SkPicture when collected',
+    () async {
+      final Finalizer originalFinalizer = UniqueRef.finalizer;
+      final mockFinalizer = _MockFinalizer();
+      UniqueRef.finalizer = mockFinalizer;
+      try {
+        final image = await _createBitmapTestImage() as EngineImage;
+        final ImageSource source = image.imageSource!;
+
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder);
+        canvas.drawImage(image, ui.Offset.zero, ui.Paint());
+        final picture = recorder.endRecording() as EnginePicture;
+        final skPicture = (picture.backendPicture as CkPicture).skiaObject as SkDeletable;
+
+        // Simulate GC collection of the undisposed EngineImage while CkPicture is alive.
+        mockFinalizer.trigger(image.box);
+        expect(source.debugIsClosed, isFalse);
+        expect(skPicture.isDeleted(), isFalse);
+
+        // Simulate GC collection of the undisposed CkPicture's CountedRef.
+        expect(mockFinalizer.registeredPairs, hasLength(1));
+        mockFinalizer.trigger(mockFinalizer.registeredPairs.single.target);
+        expect(skPicture.isDeleted(), isTrue);
+        expect(source.debugIsClosed, isTrue);
+      } finally {
+        UniqueRef.finalizer = originalFinalizer;
+      }
+    },
+  );
+}
+
+SkImage _createTestSkImage() {
+  return canvasKit.MakeImage(
+    SkImageInfo(
+      alphaType: canvasKit.AlphaType.Premul,
+      colorType: canvasKit.ColorType.RGBA_8888,
+      colorSpace: SkColorSpaceSRGB,
+      width: 4,
+      height: 4,
+    ),
+    Uint8List(4 * 4 * 4),
+    4 * 4,
+  )!;
 }
 
 /// Creates a synthetic [EngineImage] backed by a genuine [SkImage] and an
 /// [ImageBitmapImageSource].
 ///
 /// In browser tests, creating an actual WebGL texture from a DOM ImageBitmap
-/// requires an asynchronous GPU upload pipeline. Pairing a valid 4x4 PNG
+/// requires an asynchronous GPU upload pipeline. Pairing a valid 4x4
 /// SkImage delegate with an [ImageBitmapImageSource] allows testing the
 /// reference-counting and disposal lifecycle of DOM image sources during canvas
 /// draw calls without relying on asynchronous WebGL texture creation.
@@ -294,8 +347,7 @@ Future<ui.Image> _createBitmapTestImage() async {
   final ImageSource imageSource = ImageBitmapImageSource(
     await createImageBitmap(createBlankDomImageData(4, 4)),
   );
-  final SkImage skImage =
-      ((await createImageFromBytes(k4x4PngImage)).backendImage as CkImageDelegate).skImage;
+  final SkImage skImage = _createTestSkImage();
   return EngineImage(
     CkImageDelegate(skImage),
     skImage.width().toInt(),
@@ -307,14 +359,13 @@ Future<ui.Image> _createBitmapTestImage() async {
 /// Creates a synthetic [EngineImage] backed by a genuine [SkImage] and an
 /// [ImageElementImageSource].
 ///
-/// Similar to [_createBitmapTestImage], this pairs a valid 4x4 PNG SkImage
+/// Similar to [_createBitmapTestImage], this pairs a valid 4x4 SkImage
 /// with an HTML <img> element source to test the DOM `src = ''` disposal lifecycle.
 Future<ui.Image> _createElementTestImage() async {
   final DomHTMLImageElement imageElement = createDomHTMLImageElement();
   imageElement.src = 'sample_image1.png';
   final ImageSource imageSource = ImageElementImageSource(imageElement);
-  final SkImage skImage =
-      ((await createImageFromBytes(k4x4PngImage)).backendImage as CkImageDelegate).skImage;
+  final SkImage skImage = _createTestSkImage();
   return EngineImage(
     CkImageDelegate(skImage),
     skImage.width().toInt(),
@@ -333,16 +384,16 @@ class _MockFinalizer implements Finalizer {
 
   @override
   void detach(Object detach) {
-    registeredPairs.removeWhere((pair) => pair.detach == detach);
+    registeredPairs.removeWhere((pair) => identical(pair.detach, detach));
   }
 
   void trigger(Object target) {
     final List<_MockPair> pairs = registeredPairs
-        .where((_MockPair pair) => pair.target == target)
+        .where((_MockPair pair) => identical(pair.target, target))
         .toList();
     for (final pair in pairs) {
-      if (pair.value is PictureImageTracker) {
-        (pair.value as PictureImageTracker).releaseAll();
+      if (pair.value is UniqueRef<Object?>) {
+        (pair.value as UniqueRef<Object?>).collect();
       }
     }
   }

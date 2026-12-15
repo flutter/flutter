@@ -63,6 +63,11 @@ std::shared_ptr<const IdleWaiter> SurfaceContextVK::GetIdleWaiter() const {
   return parent_->GetIdleWaiter();
 }
 
+std::shared_ptr<const GpuSubmissionTracker>
+SurfaceContextVK::GetSubmissionTracker() const {
+  return parent_->GetSubmissionTracker();
+}
+
 void SurfaceContextVK::Shutdown() {
   parent_->Shutdown();
 }
@@ -73,10 +78,18 @@ bool SurfaceContextVK::SetWindowSurface(vk::UniqueSurfaceKHR surface,
 }
 
 void SurfaceContextVK::TeardownSwapchain() {
-  // When background the application, tear down the swapchain to release memory
-  // from the images. When returning to the foreground, SetWindowSurface will be
-  // called which will re-create the swapchain.
+  // When backgrounding the application, tear down the swapchain to release
+  // memory from the images and persist any newly compiled pipelines so short
+  // sessions still warm the on-disk cache. When returning to the foreground,
+  // SetWindowSurface will be called which will re-create the swapchain.
   swapchain_.reset();
+  // The transients cached for this surface's images go with it. Another
+  // surface sharing the parent context keeps the sets it is using and
+  // re-warms the cache on its next frame.
+  parent_->ClearCachedTransients();
+  if (auto pipeline_library = parent_->GetPipelineLibrary()) {
+    PipelineLibraryVK::Cast(*pipeline_library).PersistPipelineCacheToDisk();
+  }
 }
 
 bool SurfaceContextVK::SetSwapchain(std::shared_ptr<SwapchainVK> swapchain) {
@@ -108,6 +121,11 @@ void SurfaceContextVK::MarkFrameEnd() {
 }
 
 void SurfaceContextVK::UpdateSurfaceSize(const ISize& size) const {
+  // The swapchain is null after |TeardownSwapchain| until a later
+  // |SetSwapchain| succeeds. A resize in that window has nothing to resize.
+  if (!swapchain_) {
+    return;
+  }
   swapchain_->UpdateSurfaceSize(size);
 }
 
@@ -117,6 +135,10 @@ const vk::Device& SurfaceContextVK::GetDevice() const {
 
 void SurfaceContextVK::InitializeCommonlyUsedShadersIfNeeded() const {
   parent_->InitializeCommonlyUsedShadersIfNeeded();
+}
+
+void SurfaceContextVK::ClearCachedTransients() {
+  parent_->ClearCachedTransients();
 }
 
 void SurfaceContextVK::DisposeThreadLocalCachedResources() {
