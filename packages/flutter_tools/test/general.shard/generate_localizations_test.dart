@@ -8,6 +8,7 @@ import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/localizations/gen_l10n.dart';
 import 'package:flutter_tools/src/localizations/gen_l10n_types.dart';
@@ -2475,6 +2476,9 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
       );
 
       test('warnings are generated when plural parts are repeated', () {
+        logger = BufferLogger.test(
+          outputPreferences: OutputPreferences.test(wrapText: true, wrapColumn: 40),
+        );
         setupLocalizations(<String, String>{
           'en': '''
 {
@@ -2919,11 +2923,12 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
     // All error handling for messages should collect errors on a per-error
     // basis and log them out individually. Then, it will throw an L10nException.
     group('error handling tests', () {
-      test('syntax/code-gen errors properly logs errors per message', () {
-        // TODO(thkim1011): Fix error handling so that long indents don't get truncated.
-        // See https://github.com/flutter/flutter/issues/120490.
-        try {
-          setupLocalizations(<String, String>{
+      test('syntax and code generation errors preserve caret positions', () {
+        logger = BufferLogger.test(
+          outputPreferences: OutputPreferences.test(wrapText: true, wrapColumn: 40),
+        );
+        expect(
+          () => setupLocalizations(<String, String>{
             'en': '''
 {
   "hello": "Hello { name",
@@ -2931,25 +2936,25 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
   "explanationWithLexingError": "The 'string above is incorrect as it forgets to close the brace",
   "pluralWithInvalidCase": "{ count, plural, woohoo{huh?} other{lol} }"
 }''',
-          }, useEscaping: true);
-        } on L10nException {
-          expect(
-            logger.errorText,
-            contains('''
+          }, useEscaping: true),
+          throwsA(isA<L10nException>()),
+        );
+        expect(
+          logger.errorText,
+          contains('''
 [app_en.arb:hello] ICU Syntax Error: Expected "}" but found no tokens.
     Hello { name
                  ^
 [app_en.arb:plural] ICU Syntax Error: Expected "}" but found no tokens.
     This is an incorrectly formatted plural: { count, plural, zero{No frog} one{One frog} other{{count} frogs}
-                                                                                          ^
+                                                                                                               ^
 [app_en.arb:explanationWithLexingError] ICU Lexing Error: Unmatched single quotes.
     The 'string above is incorrect as it forgets to close the brace
         ^
 [app_en.arb:pluralWithInvalidCase] ICU Syntax Error: Plural expressions case must be one of "zero", "one", "two", "few", "many", or "other".
     { count, plural, woohoo{huh?} other{lol} }
                      ^'''),
-          );
-        }
+        );
       });
 
       test('errors thrown in multiple languages are all shown', () {

@@ -434,7 +434,7 @@ class Message {
                 logger: logger,
               ).parse();
       } on L10nParserException catch (error) {
-        logger?.printError(error.toString());
+        logger?.printError(error.toString(), wrap: false);
         // Treat it as an untranslated message in case we can't parse.
         parsedMessages[bundle.locale] = null;
         hadErrors = true;
