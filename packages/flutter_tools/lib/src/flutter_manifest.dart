@@ -362,7 +362,8 @@ class FlutterManifest {
   bool? get iosEphemeralModule {
     if (isModule) {
       if (_flutterDescriptor case {'module': final YamlMap map}) {
-        return map['iosEphemeral'] as bool?;
+        final Object? iosEphemeral = map['iosEphemeral'];
+        return iosEphemeral is bool ? iosEphemeral : null;
       }
       return true;
     }
