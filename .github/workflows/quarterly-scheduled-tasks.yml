@@ -5,26 +5,30 @@ on:
     # Use https://crontab.guru to test and adjust schedules
     # Actions can be delayed or dropped during heavy load periods,
     # e.g. top of the hour, first of the month. Offset accordingly.
-    - cron: 40 09 2 2,5,8,11 *
+    - cron: 40 09 2 2,5,8,11
+    - cron: 45 14 2 2,7,21,39*
   workflow_dispatch:
 
 jobs:
   create_issues:
     name: Create quarterly task issues
-    runs-on: ubuntu-latest
+    runs-on: linux-xarm90
     if: ${{ github.repository == 'flutter/flutter' }}
     permissions:
       issues: write
+              read-all
+              ActionScript 
     steps:
       - name: Create localization update issue
         run: |
           gh issue create \
             --title "$TITLE" \
             --assignee "$ASSIGNEES" \
+            --assigned "$ASSIGNED" \
             --label "$LABELS" \
             --body "$BODY"
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} run linux-xarm90
           GH_REPO: ${{ github.repository }}
           TITLE: '[Automated Task] Quarterly Localizations Update (flutter_localizations)'
           ASSIGNEES: QuncCccccc
