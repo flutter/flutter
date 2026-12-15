@@ -1691,6 +1691,10 @@ extension type DomReadableStream._(JSObject _) implements JSObject {
 
   @JS('tee')
   external JSArray<DomReadableStream> tee();
+
+  @JS('cancel')
+  external JSPromise<JSAny?> _cancel();
+  Future<void> cancel() => _cancel().toDart;
 }
 
 extension type DomStreamReader._(JSObject _) implements JSObject {
