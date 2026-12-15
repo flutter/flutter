@@ -24,6 +24,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -130,6 +131,23 @@ class HelpersTest(ProbeTestCase):
     with open(path, 'w', encoding='utf-8'):
       pass
     return path
+
+  def test_a_tree_with_read_only_parts_is_removed(self):
+    # What Bazel leaves: read-only files, and read-only directories that
+    # hold files -- and directories.
+    tree = os.path.join(self.directory, 'tree')
+    held = os.path.join(tree, 'out', 'held')
+    os.makedirs(os.path.join(held, 'deeper'))
+    for path in (os.path.join(held, 'a.txt'), os.path.join(held, 'deeper', 'b.txt')):
+      with open(path, 'w', encoding='utf-8'):
+        pass
+      os.chmod(path, 0o444)
+    for directory in (os.path.join(held, 'deeper'), held):
+      os.chmod(directory, 0o555)
+    windows_probe.remove_tree(tree)
+    self.assertFalse(os.path.lexists(tree))
+    # A tree that is not there is left at that.
+    windows_probe.remove_tree(tree)
 
   def test_bazelisk_by_either_name(self):
     self.addCleanup(os.environ.__setitem__, 'PATH', os.environ.get('PATH', ''))
@@ -331,6 +349,50 @@ class RunTest(ProbeTestCase):
     self.assertNotIn('EXCEPTION', report)
 
 
+class CiStepTest(ProbeTestCase):
+  """The stage's last commands, bazel_ci.py's own: what the probe says of them."""
+
+  def test_the_path_a_printed_command_names_for_the_actions(self):
+    output = os.path.join(self.directory, 'output.txt')
+    plain = 'C:\\vs\\sys64;C:\\git\\bin;C:\\Windows'
+    spaced = 'C:\\vs\\sys64;C:\\Program Files\\Git\\bin;C:\\Windows'
+    cases = (
+        ('bazelisk test --config=ci --action_env=PATH=%s --host_action_env=PATH=%s //a:b', plain),
+        # Windows' quotes around a word with a space.
+        ('bazelisk test "--action_env=PATH=%s" "--host_action_env=PATH=%s" //a:b', spaced),
+    )
+    for command, named in cases:
+      with open(output, 'w', encoding='utf-8') as stream:
+        stream.write('before\nbazel_ci.py: ' + command % (named, named) + '\nafter\n')
+      self.assertEqual(windows_probe.named_action_path(output), named)
+    with open(output, 'w', encoding='utf-8') as stream:
+      stream.write('bazel_ci.py: bazelisk test --config=ci //a:b\n')
+    self.assertIsNone(windows_probe.named_action_path(output))
+    self.assertIsNone(windows_probe.named_action_path(os.path.join(self.directory, 'none.txt')))
+
+  def test_the_ci_step_holds_the_named_path_against_the_one_read(self):
+    # A stand-in for bazel_ci.py that prints a command as the real one does.
+    target = os.path.join(self.engine_src, 'flutter', 'build', 'bazel')
+    os.makedirs(target)
+    named = 'C:\\vs\\sys64;C:\\git\\bin;C:\\Windows'
+    command = 'bazelisk test --action_env=PATH=%s --host_action_env=PATH=%s //a:b' % (named, named)
+    with open(os.path.join(target, 'bazel_ci.py'), 'w', encoding='utf-8') as stream:
+      stream.write('print(%r)\n' % ('bazel_ci.py: ' + command))
+    probe = self.probe()
+    home = os.path.join(self.directory, 'home')
+    cases = (
+        (named, 'it is the one read in the scratch workspace, with the runtime before it'),
+        (named.upper(), 'it is the one read in the scratch workspace but for the case'),
+        ('C:\\Windows', 'it is NOT the one read in the scratch workspace: C:\\Windows'),
+        (None, 'no PATH was read in the scratch workspace to hold it against'),
+    )
+    for read, said in cases:
+      self.assertNotIn(said, self.report())
+      windows_probe.ci_step(probe, home, os.path.join(home, 'o'), read)
+      self.assertIn(said, self.report())
+    self.assertIn('the PATH bazel_ci.py named for the actions: ' + named, self.report())
+
+
 @unittest.skipIf(windows_probe.IS_WINDOWS, 'the stand-in for bazelisk is a shell script')
 class BazelStageTest(ProbeTestCase):
   """The Bazel stage's commands, with a stand-in for bazelisk that records them."""
@@ -495,6 +557,8 @@ class BazelStageTest(ProbeTestCase):
     self.assertIn('-- repository_test_toolchain: exit 0', report)
     self.assertIn('-- repository_test_probe_test: exit 0', report)
     self.assertIn('-- repository_test_script_tests: exit 0', report)
+    # The checkout of the test has no bazel_ci.py: its step waits for one.
+    self.assertIn('bazel_ci.py is not there: its step is not tried', report)
     self.assertTrue(any('--lockfile_mode=off' in command for command in commands))
     toolchain = [command for command in commands if windows_probe.TOOLCHAIN_TEST in command]
     self.assertEqual(len(toolchain), 3)
@@ -505,6 +569,52 @@ class BazelStageTest(ProbeTestCase):
       self.assertIn('--experimental_convenience_symlinks=ignore', command)
       # No PATH was read from the stand-in's build: none is named.
       self.assertNotIn('--action_env', command)
+
+  def test_the_ci_step_is_bazel_ci_s_own_command(self):
+    # The real bazel_ci.py in the stand-in checkout: it finds the stand-in
+    # for bazelisk there, which also records what it was started with.
+    target = os.path.join(self.engine_src, 'flutter', 'build', 'bazel')
+    os.makedirs(target)
+    shutil.copy(os.path.join(os.path.dirname(SCRIPT), 'bazel_ci.py'), target)
+    self.bazelisk(
+        'printf \'%s\\n\' "home=$BAZELISK_HOME ci=$BAZEL_CI_HOME '
+        'metadata=${GCE_METADATA_HOST:-none}" >> "$WINDOWS_PROBE_TEST_RECORD"'
+    )
+    probe = self.probe()
+    output_root = os.path.join(self.home, 'o')
+    with unittest.mock.patch.dict(os.environ, {'GCE_METADATA_HOST': '127.0.0.1:38553'}):
+      for name in ('LUCI_CONTEXT', 'FLUTTER_LOGS_DIR', 'BAZEL_CI_HOME'):
+        os.environ.pop(name, None)
+      probe.stage('ci', windows_probe.ci_step, probe, self.home, output_root, 'C:\\Windows')
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn('-- ci_step: exit 0', report)
+    self.assertIn('-- ci_step_engine_test: exit 0', report)
+    commands = self.commands()
+    # Twice -- the build's own tests, then the engine's suite -- bazelisk's
+    # download of Bazel is asked for and the tests are run: each time with
+    # bazel_ci.py's state under the stage's home, where bazelisk's download
+    # is the stage's own, and without the bot's metadata server.
+    started = 'home=%s ci=%s metadata=none' % (os.path.join(self.home, 'bazelisk'), self.home)
+    self.assertEqual(len(commands), 8, commands)
+    self.assertEqual([commands[0], commands[4]], ['--version', '--version'])
+    self.assertEqual(commands[1::2], [started] * 4)
+    ci_root = os.path.join(self.home, windows_probe.CI_OUTPUT_ROOT)
+    # The checkout and the home directory are left as they are; the labels
+    # are the ones of a Linux bot's step, then the suite as the stage built
+    # it.
+    kept_out = (
+        ' --lockfile_mode=off --repository_cache=%s --experimental_convenience_symlinks=ignore ' %
+        os.path.join(output_root, 'cache', 'repos', 'v1')
+    )
+    for command, labels in ((commands[2], '--keep_going //build_defs:tests'),
+                            (commands[6], '-c dbg ' + windows_probe.ENGINE_TEST)):
+      self.assertTrue(
+          command.startswith('--output_user_root=%s test --config=ci ' % ci_root), command
+      )
+      self.assertTrue(command.endswith(kept_out + labels), command)
+    # This host is no Windows one: bazel_ci.py names no PATH here.
+    self.assertIn('bazel_ci.py named no PATH for the actions', report)
 
   def test_the_c_plus_plus_commands_of_a_windows_machine(self):
     probe = self.probe()
@@ -576,6 +686,13 @@ class BazelStageTest(ProbeTestCase):
     # The engine's suite follows the toolchain's own test, and its analysis
     # precedes it.
     names = [name for name, _, _, _ in commands]
+    # The version's repository unstamped, then as a build of CI stamps it.
+    self.assertEqual(
+        names.index('query_engine_version_stamped'),
+        names.index('query_engine_version') + 1
+    )
+    self.assertIn('--repo_env=FLUTTER_BAZEL_STAMP=1', by_name['query_engine_version_stamped'])
+    self.assertNotIn('--repo_env=FLUTTER_BAZEL_STAMP=1', by_name['query_engine_version'])
     self.assertLess(names.index('test_toolchain_strict'), names.index('analysis_engine_test'))
     self.assertLess(names.index('analysis_engine_test'), names.index('test_engine_test'))
     self.assertEqual(by_name['test_engine_test'][-1], windows_probe.ENGINE_TEST)
