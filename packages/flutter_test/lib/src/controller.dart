@@ -2595,7 +2595,8 @@ abstract class WidgetController {
       // view would crash.
       final FlutterView? dragView = _maybeViewOf(view);
       TestGesture? gesture;
-      while (maxIteration > 0 && finder.evaluate().isEmpty) {
+      var dragCount = 0;
+      while (dragCount < maxIteration && finder.evaluate().isEmpty) {
         if (continuous) {
           gesture ??= await startGesture(getCenter(view, warnIfMissed: true), view: dragView);
           await gesture.moveBy(moveStep, view: dragView);
@@ -2603,9 +2604,17 @@ abstract class WidgetController {
           await drag(view, moveStep);
         }
         await pump(duration);
-        maxIteration -= 1;
+        dragCount += 1;
       }
       await gesture?.up(view: dragView);
+      if (finder.evaluate().isEmpty) {
+        throw StateError(
+          'Could not find any ${finder.describeMatch(finders.Plurality.zero)} '
+          'after $dragCount ${dragCount == 1 ? 'drag' : 'drags'} by $moveStep.\n'
+          'The widget might not exist, might be in the opposite direction, or '
+          'might be too far away to reach in that many drags.',
+        );
+      }
       await Scrollable.ensureVisible(element(finder));
     });
   }

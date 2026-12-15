@@ -877,12 +877,53 @@ void main() {
         ),
       );
 
-      try {
-        await tester.scrollUntilVisible(find.text('Item 55', skipOffstage: false), 100);
-      } on StateError catch (e) {
-        expect(e.message, 'No element');
-      }
+      await expectLater(
+        () => tester.scrollUntilVisible(find.text('Item 55', skipOffstage: false), 100),
+        throwsA(
+          isStateError.having(
+            (StateError error) => error.message,
+            'message',
+            allOf(
+              contains('Could not find any widgets with text "Item 55"'),
+              contains('after 50 drags by Offset(0.0, -100.0)'),
+            ),
+          ),
+        ),
+      );
     });
+
+    // Regression test for https://github.com/flutter/flutter/issues/89336.
+    for (final continuous in <bool>[false, true]) {
+      testWidgets('dragUntilVisible describes the missing widget (continuous: $continuous)', (
+        WidgetTester tester,
+      ) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ListView(children: const <Widget>[SizedBox(height: 2000), Text('target')]),
+          ),
+        );
+
+        await expectLater(
+          () => tester.dragUntilVisible(
+            find.text('missing'),
+            find.byType(ListView),
+            const Offset(0.0, -50.0),
+            maxIteration: 3,
+            continuous: continuous,
+          ),
+          throwsA(
+            isStateError.having(
+              (StateError error) => error.message,
+              'message',
+              allOf(
+                contains('Could not find any widgets with text "missing"'),
+                contains('after 3 drags by Offset(0.0, -50.0)'),
+              ),
+            ),
+          ),
+        );
+      });
+    }
 
     testWidgets('Drag Until Visible', (WidgetTester tester) async {
       // when there are two implicit [Scrollable], `scrollUntilVisible` is hard
