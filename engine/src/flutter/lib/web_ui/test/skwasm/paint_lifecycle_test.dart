@@ -22,7 +22,7 @@ void main() {
 ///
 /// The index matches `paintCount` in `SkwasmRenderer.dumpDebugInfo`.
 int _livePaintCount() => withStackScope((StackScope scope) {
-  final Pointer<Uint32> counts = scope.allocUint32Array(28);
+  final Pointer<Uint32> counts = scope.allocUint32Array(29);
   skwasmGetLiveObjectCounts(counts);
   return counts[18];
 });

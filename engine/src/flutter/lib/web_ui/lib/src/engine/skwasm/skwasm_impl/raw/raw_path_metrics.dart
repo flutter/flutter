@@ -50,10 +50,10 @@ external bool contourMeasureGetPosTan(
   RawPointArray outTangent,
 );
 
-@Native<PathHandle Function(ContourMeasureHandle, Float, Float, Bool)>(
+@Native<PathBuilderHandle Function(ContourMeasureHandle, Float, Float, Bool)>(
   symbol: 'contourMeasure_getSegment',
 )
-external PathHandle contourMeasureGetSegment(
+external PathBuilderHandle contourMeasureGetSegment(
   ContourMeasureHandle handle,
   double start,
   double stop,

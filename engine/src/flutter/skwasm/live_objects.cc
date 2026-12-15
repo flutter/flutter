@@ -26,6 +26,7 @@ uint32_t Skwasm::live_font_collection_count = 0;
 uint32_t Skwasm::live_image_count = 0;
 uint32_t Skwasm::live_paint_count = 0;
 uint32_t Skwasm::live_path_count = 0;
+uint32_t Skwasm::live_path_builder_count = 0;
 uint32_t Skwasm::live_picture_count = 0;
 uint32_t Skwasm::live_picture_recorder_count = 0;
 uint32_t Skwasm::live_shader_count = 0;
@@ -57,6 +58,7 @@ struct LiveObjectCounts {
   uint32_t image_count;
   uint32_t paint_count;
   uint32_t path_count;
+  uint32_t path_builder_count;
   uint32_t picture_count;
   uint32_t picture_recorder_count;
   uint32_t shader_count;
@@ -90,6 +92,7 @@ SKWASM_EXPORT void skwasm_getLiveObjectCounts(LiveObjectCounts* counts) {
   counts->image_count = Skwasm::live_image_count;
   counts->paint_count = Skwasm::live_paint_count;
   counts->path_count = Skwasm::live_path_count;
+  counts->path_builder_count = Skwasm::live_path_builder_count;
   counts->picture_count = Skwasm::live_picture_count;
   counts->picture_recorder_count = Skwasm::live_picture_recorder_count;
   counts->shader_count = Skwasm::live_shader_count;

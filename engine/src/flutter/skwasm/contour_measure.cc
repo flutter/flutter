@@ -10,11 +10,11 @@
 #include "third_party/skia/include/core/SkPathBuilder.h"
 
 SKWASM_EXPORT SkContourMeasureIter* contourMeasureIter_create(
-    SkPathBuilder* path,
+    const SkPath* path,
     bool force_closed,
     SkScalar res_scale) {
   Skwasm::live_contour_measure_iter_count++;
-  return new SkContourMeasureIter(path->snapshot(), force_closed, res_scale);
+  return new SkContourMeasureIter(*path, force_closed, res_scale);
 }
 
 SKWASM_EXPORT SkContourMeasure* contourMeasureIter_next(
@@ -62,6 +62,6 @@ SKWASM_EXPORT SkPathBuilder* contourMeasure_getSegment(
     delete out_path;
     return nullptr;
   }
-  Skwasm::live_path_count++;
+  Skwasm::live_path_builder_count++;
   return out_path;
 }

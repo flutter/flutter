@@ -234,7 +234,7 @@ class SkwasmRenderer extends Renderer {
   void dumpDebugInfo() {
     if (kDebugMode) {
       withStackScope((StackScope scope) {
-        final Pointer<Uint32> counts = scope.allocUint32Array(28);
+        final Pointer<Uint32> counts = scope.allocUint32Array(29);
         skwasmGetLiveObjectCounts(counts);
         final countsJson = <String, dynamic>{
           'lineBreakBufferCount': counts[0],
@@ -257,14 +257,15 @@ class SkwasmRenderer extends Renderer {
           'imageCount': counts[17],
           'paintCount': counts[18],
           'pathCount': counts[19],
-          'pictureCount': counts[20],
-          'pictureRecorderCount': counts[21],
-          'shaderCount': counts[22],
-          'runtimeEffectCount': counts[23],
-          'stringCount': counts[24],
-          'string16Count': counts[25],
-          'surfaceCount': counts[26],
-          'verticesCount': counts[27],
+          'pathBuilderCount': counts[20],
+          'pictureCount': counts[21],
+          'pictureRecorderCount': counts[22],
+          'shaderCount': counts[23],
+          'runtimeEffectCount': counts[24],
+          'stringCount': counts[25],
+          'string16Count': counts[26],
+          'surfaceCount': counts[27],
+          'verticesCount': counts[28],
         };
         downloadDebugInfo('live_object_counts', countsJson);
       });

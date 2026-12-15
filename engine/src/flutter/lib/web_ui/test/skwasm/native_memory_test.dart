@@ -23,7 +23,7 @@ void main() {
 ///
 /// Indices match the order in `SkwasmRenderer.dumpDebugInfo`.
 int _liveObjectCount(int index) => withStackScope((StackScope scope) {
-  final Pointer<Uint32> counts = scope.allocUint32Array(28);
+  final Pointer<Uint32> counts = scope.allocUint32Array(29);
   skwasmGetLiveObjectCounts(counts);
   return counts[index];
 });
@@ -31,11 +31,13 @@ int _liveObjectCount(int index) => withStackScope((StackScope scope) {
 int _liveTextStyleCount() => _liveObjectCount(7);
 int _liveImageCount() => _liveObjectCount(17);
 int _livePaintCount() => _liveObjectCount(18);
-int _livePictureCount() => _liveObjectCount(20);
-int _livePictureRecorderCount() => _liveObjectCount(21);
-int _liveShaderCount() => _liveObjectCount(22);
-int _liveRuntimeEffectCount() => _liveObjectCount(23);
-int _liveStringCount() => _liveObjectCount(24);
+int _livePathCount() => _liveObjectCount(19);
+int _livePathBuilderCount() => _liveObjectCount(20);
+int _livePictureCount() => _liveObjectCount(21);
+int _livePictureRecorderCount() => _liveObjectCount(22);
+int _liveShaderCount() => _liveObjectCount(23);
+int _liveRuntimeEffectCount() => _liveObjectCount(24);
+int _liveStringCount() => _liveObjectCount(25);
 
 ({int textStyles, int paints, int strings}) _liveStyleResourceCounts() =>
     (textStyles: _liveTextStyleCount(), paints: _livePaintCount(), strings: _liveStringCount());
@@ -391,6 +393,81 @@ void testMain() {
 
       expect(paragraph.maxIntrinsicWidth, greaterThan(0));
       expect(_liveStyleResourceCounts(), baseline);
+    });
+
+    test('SkwasmPath and SkwasmPathBuilder track live counts and isolate snapshots', () {
+      final int pathsBefore = _livePathCount();
+      final int buildersBefore = _livePathBuilderCount();
+
+      final builder = SkwasmPathBuilder()
+        ..fillType = ui.PathFillType.evenOdd
+        ..addRect(const ui.Rect.fromLTRB(0, 0, 10, 10));
+      expect(_livePathCount(), pathsBefore);
+      expect(_livePathBuilderCount(), buildersBefore + 1);
+
+      final SkwasmPath path = builder.build();
+      expect(_livePathCount(), pathsBefore + 1);
+      expect(_livePathBuilderCount(), buildersBefore + 1);
+      expect(path.fillType, ui.PathFillType.evenOdd);
+      expect(path.getBounds(), const ui.Rect.fromLTRB(0, 0, 10, 10));
+      expect(path.contains(const ui.Offset(5, 5)), isTrue);
+      expect(path.contains(const ui.Offset(15, 15)), isFalse);
+      expect(path.toSvgString(), isNotEmpty);
+
+      // Mutating the builder does not affect the already-built immutable path.
+      builder
+        ..fillType = ui.PathFillType.nonZero
+        ..addRect(const ui.Rect.fromLTRB(0, 0, 20, 20));
+      expect(path.fillType, ui.PathFillType.evenOdd);
+      expect(path.getBounds(), const ui.Rect.fromLTRB(0, 0, 10, 10));
+      expect(path.contains(const ui.Offset(15, 15)), isFalse);
+
+      final copyBuilder = SkwasmPathBuilder.from(path);
+      expect(_livePathBuilderCount(), buildersBefore + 2);
+      expect(copyBuilder.fillType, ui.PathFillType.evenOdd);
+      expect(copyBuilder.getBounds(), const ui.Rect.fromLTRB(0, 0, 10, 10));
+
+      final SkwasmPath largerPath = builder.build();
+      final SkwasmPathBuilder combinedBuilder = SkwasmPathBuilder.combine(
+        ui.PathOperation.union,
+        path,
+        largerPath,
+      );
+      expect(_livePathCount(), pathsBefore + 2);
+      expect(_livePathBuilderCount(), buildersBefore + 3);
+      expect(combinedBuilder.getBounds(), const ui.Rect.fromLTRB(0, 0, 20, 20));
+
+      final SkwasmPathMetricIterator metrics = path.computeMetrics();
+      expect(metrics.moveNext(), isTrue);
+      final BackendPathBuilder segmentBuilder = metrics.current.extractPath(0, 5);
+      expect(_livePathBuilderCount(), buildersBefore + 4);
+      expect(segmentBuilder.getBounds(), const ui.Rect.fromLTRB(0, 0, 5, 0));
+      metrics.current.dispose();
+      metrics.dispose();
+
+      // Disposing the source builder leaves the immutable path usable for canvas operations.
+      builder.dispose();
+      expect(_livePathBuilderCount(), buildersBefore + 3);
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder, const ui.Rect.fromLTRB(0, 0, 20, 20)) as EngineCanvas;
+      final BackendPaint paint = EnginePaint().createBackendPaint();
+      canvas.backendCanvas
+        ..save()
+        ..clipPath(path, true)
+        ..drawPath(path, paint)
+        ..drawShadow(path, const ui.Color(0xFF000000), 2.0, false, 1.0)
+        ..restore();
+      paint.dispose();
+      recorder.endRecording().dispose();
+      expect(_livePathCount(), pathsBefore + 2);
+
+      segmentBuilder.dispose();
+      combinedBuilder.dispose();
+      copyBuilder.dispose();
+      largerPath.dispose();
+      path.dispose();
+      expect(_livePathCount(), pathsBefore);
+      expect(_livePathBuilderCount(), buildersBefore);
     });
   });
 }

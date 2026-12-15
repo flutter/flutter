@@ -13,18 +13,10 @@ enum PathDirection { clockwise, counterClockwise }
 
 enum PathArcSize { small, large }
 
-ui.Rect _getPathBounds(Pointer<RawPath> handle) {
-  return withStackScope((StackScope s) {
-    final Pointer<Float> rectBuffer = s.allocFloatArray(4);
-    pathGetBounds(handle, rectBuffer);
-    return s.convertRectFromNative(rectBuffer);
-  });
-}
-
 class SkwasmPath implements BackendPath {
   SkwasmPath.fromHandle(this.handle);
 
-  final Pointer<RawPath> handle;
+  final PathHandle handle;
   bool _isDisposed = false;
 
   @override
@@ -40,7 +32,13 @@ class SkwasmPath implements BackendPath {
   ui.PathFillType get fillType => ui.PathFillType.values[pathGetFillType(handle)];
 
   @override
-  ui.Rect getBounds() => _getPathBounds(handle);
+  ui.Rect getBounds() {
+    return withStackScope((StackScope s) {
+      final Pointer<Float> rectBuffer = s.allocFloatArray(4);
+      pathGetBounds(handle, rectBuffer);
+      return s.convertRectFromNative(rectBuffer);
+    });
+  }
 
   @override
   SkwasmPathMetricIterator computeMetrics({bool forceClosed = false}) {
@@ -58,79 +56,79 @@ class SkwasmPath implements BackendPath {
 
 class SkwasmPathBuilder implements BackendPathBuilder {
   factory SkwasmPathBuilder() {
-    return SkwasmPathBuilder.fromHandle(pathCreate());
+    return SkwasmPathBuilder.fromHandle(pathBuilderCreate());
   }
 
   factory SkwasmPathBuilder.from(SkwasmPath source) {
-    return SkwasmPathBuilder.fromHandle(pathCopy(source.handle));
+    return SkwasmPathBuilder.fromHandle(pathBuilderFromPath(source.handle));
   }
 
   SkwasmPathBuilder.fromHandle(this.handle);
 
-  final Pointer<RawPath> handle;
+  final PathBuilderHandle handle;
   bool _isDisposed = false;
 
   @override
   SkwasmPath build() {
     assert(!_isDisposed, 'SkwasmPathBuilder has been disposed.');
-    return SkwasmPath.fromHandle(pathCopy(handle));
+    return SkwasmPath.fromHandle(pathBuilderBuild(handle));
   }
 
   @override
   void dispose() {
     assert(!_isDisposed, 'SkwasmPathBuilder has already been disposed.');
     if (!_isDisposed) {
-      pathDispose(handle);
+      pathBuilderDispose(handle);
       _isDisposed = true;
     }
   }
 
   @override
-  ui.PathFillType get fillType => ui.PathFillType.values[pathGetFillType(handle)];
+  ui.PathFillType get fillType => ui.PathFillType.values[pathBuilderGetFillType(handle)];
 
   @override
-  set fillType(ui.PathFillType fillType) => pathSetFillType(handle, fillType.index);
+  set fillType(ui.PathFillType fillType) => pathBuilderSetFillType(handle, fillType.index);
 
   @override
-  void moveTo(double x, double y) => pathMoveTo(handle, x, y);
+  void moveTo(double x, double y) => pathBuilderMoveTo(handle, x, y);
 
   @override
-  void relativeMoveTo(double x, double y) => pathRelativeMoveTo(handle, x, y);
+  void relativeMoveTo(double dx, double dy) => pathBuilderRelativeMoveTo(handle, dx, dy);
 
   @override
-  void lineTo(double x, double y) => pathLineTo(handle, x, y);
+  void lineTo(double x, double y) => pathBuilderLineTo(handle, x, y);
 
   @override
-  void relativeLineTo(double x, double y) => pathRelativeLineTo(handle, x, y);
+  void relativeLineTo(double dx, double dy) => pathBuilderRelativeLineTo(handle, dx, dy);
 
   @override
   void quadraticBezierTo(double x1, double y1, double x2, double y2) =>
-      pathQuadraticBezierTo(handle, x1, y1, x2, y2);
+      pathBuilderQuadraticBezierTo(handle, x1, y1, x2, y2);
 
   @override
   void relativeQuadraticBezierTo(double x1, double y1, double x2, double y2) =>
-      pathRelativeQuadraticBezierTo(handle, x1, y1, x2, y2);
+      pathBuilderRelativeQuadraticBezierTo(handle, x1, y1, x2, y2);
 
   @override
   void cubicTo(double x1, double y1, double x2, double y2, double x3, double y3) =>
-      pathCubicTo(handle, x1, y1, x2, y2, x3, y3);
+      pathBuilderCubicTo(handle, x1, y1, x2, y2, x3, y3);
 
   @override
   void relativeCubicTo(double x1, double y1, double x2, double y2, double x3, double y3) =>
-      pathRelativeCubicTo(handle, x1, y1, x2, y2, x3, y3);
+      pathBuilderRelativeCubicTo(handle, x1, y1, x2, y2, x3, y3);
 
   @override
   void conicTo(double x1, double y1, double x2, double y2, double w) =>
-      pathConicTo(handle, x1, y1, x2, y2, w);
+      pathBuilderConicTo(handle, x1, y1, x2, y2, w);
 
   @override
   void relativeConicTo(double x1, double y1, double x2, double y2, double w) =>
-      pathRelativeConicTo(handle, x1, y1, x2, y2, w);
+      pathBuilderRelativeConicTo(handle, x1, y1, x2, y2, w);
 
   @override
   void arcTo(ui.Rect rect, double startAngle, double sweepAngle, bool forceMoveTo) {
     withStackScope((StackScope s) {
-      pathArcToOval(
+      pathBuilderArcToOval(
         handle,
         s.convertRectToNative(rect),
         ui.toDegrees(startAngle),
@@ -152,7 +150,7 @@ class SkwasmPathBuilder implements BackendPathBuilder {
     final PathDirection pathDirection = clockwise
         ? PathDirection.clockwise
         : PathDirection.counterClockwise;
-    pathArcToRotated(
+    pathBuilderArcToRotated(
       handle,
       radius.x,
       radius.y,
@@ -176,7 +174,7 @@ class SkwasmPathBuilder implements BackendPathBuilder {
     final PathDirection pathDirection = clockwise
         ? PathDirection.clockwise
         : PathDirection.counterClockwise;
-    pathRelativeArcToRotated(
+    pathBuilderRelativeArcToRotated(
       handle,
       radius.x,
       radius.y,
@@ -191,21 +189,21 @@ class SkwasmPathBuilder implements BackendPathBuilder {
   @override
   void addRect(ui.Rect rect) {
     withStackScope((StackScope s) {
-      pathAddRect(handle, s.convertRectToNative(rect));
+      pathBuilderAddRect(handle, s.convertRectToNative(rect));
     });
   }
 
   @override
   void addOval(ui.Rect rect) {
     withStackScope((StackScope s) {
-      pathAddOval(handle, s.convertRectToNative(rect));
+      pathBuilderAddOval(handle, s.convertRectToNative(rect));
     });
   }
 
   @override
   void addArc(ui.Rect rect, double startAngle, double sweepAngle) {
     withStackScope((StackScope s) {
-      pathAddArc(
+      pathBuilderAddArc(
         handle,
         s.convertRectToNative(rect),
         ui.toDegrees(startAngle),
@@ -217,14 +215,14 @@ class SkwasmPathBuilder implements BackendPathBuilder {
   @override
   void addPolygon(List<ui.Offset> points, bool close) {
     withStackScope((StackScope s) {
-      pathAddPolygon(handle, s.convertPointArrayToNative(points), points.length, close);
+      pathBuilderAddPolygon(handle, s.convertPointArrayToNative(points), points.length, close);
     });
   }
 
   @override
   void addRRect(ui.RRect rrect) {
     withStackScope((StackScope s) {
-      pathAddRRect(handle, s.convertRRectToNative(rrect));
+      pathBuilderAddRRect(handle, s.convertRRectToNative(rrect));
     });
   }
 
@@ -252,18 +250,18 @@ class SkwasmPathBuilder implements BackendPathBuilder {
       );
       convertedMatrix[2] += offset.dx;
       convertedMatrix[5] += offset.dy;
-      pathAddPath(handle, (path as SkwasmPath).handle, convertedMatrix, extend);
+      pathBuilderAddPath(handle, (path as SkwasmPath).handle, convertedMatrix, extend);
     });
   }
 
   @override
-  void close() => pathClose(handle);
+  void close() => pathBuilderClose(handle);
 
   @override
-  void reset() => pathReset(handle);
+  void reset() => pathBuilderReset(handle);
 
   @override
-  bool contains(ui.Offset point) => pathContains(handle, point.dx, point.dy);
+  bool contains(ui.Offset point) => pathBuilderContains(handle, point.dx, point.dy);
 
   @override
   void shiftInPlace(ui.Offset offset) {
@@ -273,18 +271,25 @@ class SkwasmPathBuilder implements BackendPathBuilder {
   @override
   void transformInPlace(Float64List matrix4) {
     return withStackScope((StackScope s) {
-      pathTransform(handle, s.convertMatrix4toSkMatrix(matrix4));
+      pathBuilderTransform(handle, s.convertMatrix4toSkMatrix(matrix4));
     });
   }
 
   @override
-  ui.Rect getBounds() => _getPathBounds(handle);
+  ui.Rect getBounds() {
+    return withStackScope((StackScope s) {
+      final Pointer<Float> rectBuffer = s.allocFloatArray(4);
+      pathBuilderGetBounds(handle, rectBuffer);
+      return s.convertRectFromNative(rectBuffer);
+    });
+  }
 
   static SkwasmPathBuilder combine(
     ui.PathOperation operation,
     SkwasmPath path1,
     SkwasmPath path2,
-  ) => SkwasmPathBuilder.fromHandle(pathCombine(operation.index, path1.handle, path2.handle));
+  ) =>
+      SkwasmPathBuilder.fromHandle(pathBuilderCombine(operation.index, path1.handle, path2.handle));
 }
 
 class SkwasmPathConstructors implements BackendPathConstructors {

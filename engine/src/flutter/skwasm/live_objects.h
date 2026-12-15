@@ -29,6 +29,7 @@ extern uint32_t live_font_collection_count;
 extern uint32_t live_image_count;
 extern uint32_t live_paint_count;
 extern uint32_t live_path_count;
+extern uint32_t live_path_builder_count;
 extern uint32_t live_picture_count;
 extern uint32_t live_picture_recorder_count;
 extern uint32_t live_shader_count;

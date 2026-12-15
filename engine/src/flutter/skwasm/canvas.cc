@@ -13,7 +13,6 @@
 #include "flutter/skwasm/text/text_types.h"
 #include "flutter/skwasm/wrappers.h"
 #include "third_party/skia/include/core/SkPath.h"
-#include "third_party/skia/include/core/SkPathBuilder.h"
 #include "third_party/skia/modules/skparagraph/include/Paragraph.h"
 
 namespace {
@@ -199,10 +198,10 @@ SKWASM_EXPORT void canvas_clipRRect(flutter::DisplayListBuilder* canvas,
 }
 
 SKWASM_EXPORT void canvas_clipPath(flutter::DisplayListBuilder* canvas,
-                                   SkPathBuilder* path,
+                                   const SkPath* path,
                                    bool antialias) {
-  canvas->ClipPath(flutter::DlPath(path->snapshot()),
-                   flutter::DlClipOp::kIntersect, antialias);
+  canvas->ClipPath(flutter::DlPath(*path), flutter::DlClipOp::kIntersect,
+                   antialias);
 }
 
 SKWASM_EXPORT void canvas_drawColor(flutter::DisplayListBuilder* canvas,
@@ -274,20 +273,19 @@ SKWASM_EXPORT void canvas_drawArc(flutter::DisplayListBuilder* canvas,
 }
 
 SKWASM_EXPORT void canvas_drawPath(flutter::DisplayListBuilder* canvas,
-                                   SkPathBuilder* path,
+                                   const SkPath* path,
                                    flutter::DlPaint* paint) {
-  canvas->DrawPath(flutter::DlPath(path->snapshot()),
-                   paint ? *paint : flutter::DlPaint());
+  canvas->DrawPath(flutter::DlPath(*path), paint ? *paint : flutter::DlPaint());
 }
 
 SKWASM_EXPORT void canvas_drawShadow(flutter::DisplayListBuilder* canvas,
-                                     SkPathBuilder* path,
+                                     const SkPath* path,
                                      flutter::DlScalar elevation,
                                      flutter::DlScalar device_pixel_ratio,
                                      uint32_t color,
                                      bool transparent_occluder) {
-  canvas->DrawShadow(flutter::DlPath(path->snapshot()), flutter::DlColor(color),
-                     elevation, transparent_occluder, device_pixel_ratio);
+  canvas->DrawShadow(flutter::DlPath(*path), flutter::DlColor(color), elevation,
+                     transparent_occluder, device_pixel_ratio);
 }
 
 SKWASM_EXPORT void canvas_drawParagraph(flutter::DisplayListBuilder* canvas,
