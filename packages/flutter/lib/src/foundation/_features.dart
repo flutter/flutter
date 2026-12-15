@@ -33,7 +33,7 @@ bool isWindowingEnabled = debugEnabledFeatureFlags.contains('windowing');
 /// This currently only has an effect on the web. Changing the value takes
 /// effect on the next frame that is composited.
 ///
-/// See: packages/flutter/lib/src/rendering/hit_test_regions.dart.
+/// See: packages/flutter/lib/src/rendering/_hit_test_regions.dart.
 @internal
 bool isAutomaticPointerInterceptorsEnabled = debugEnabledFeatureFlags.contains(
   'automatic-pointer-interceptors',

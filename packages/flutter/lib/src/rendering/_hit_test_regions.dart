@@ -243,8 +243,10 @@ Float64List? debugLastHitTestRegionsFor(PipelineOwner owner) {
 /// * `viewId` is the [PlatformViewController.viewId] of the platform view, so
 ///   the engine can tell which platform view the regions sit on top of.
 /// * `platformViewRect` is the platform view's bounds in the root coordinate space,
-///   intersected with any ancestor paint clip. It is used to decide whether a
-///   render object painted later actually covers a platform view.
+///   intersected with any ancestor paint clip (but not ancestor [RenderBox]
+///   hit-test bounds, since the browser still delivers pointer events to the
+///   visible DOM element). It is used to decide whether a render object
+///   painted later actually covers a platform view.
 /// * `rects` are the bounds, in the root coordinate space, of the render
 ///   objects painted after this platform view (and before the next one) that
 ///   overlap a platform view and accept pointer events.
@@ -256,6 +258,15 @@ bool _hitTestsChildrenFor(RenderObject node) {
     RenderIgnorePointer() => !node.ignoring,
     RenderAbsorbPointer() => !node.absorbing,
     _ => true,
+  };
+}
+
+// Whether [node] overrides [RenderBox.hitTest] to hit-test its children
+// without first checking `size.contains(position)`.
+bool _hitTestsChildrenOutsideBoundsFor(RenderBox node) {
+  return switch (node) {
+    RenderTransform() || RenderFractionalTranslation() || RenderFollowerLayer() => true,
+    _ => false,
   };
 }
 
@@ -320,10 +331,21 @@ Float64List _encodeHitTestRegionGroups(List<_PlatformViewHitTestGroup> groups) {
 ///   (and so is visited for) children that it does not paint. Such render
 ///   objects are not handled specially yet, so regions under them may be
 ///   missing or spurious.
-/// * Each child's transform is computed with [RenderObject.applyPaintTransform]
-///   and each child's clip with [RenderObject.describeApproximatePaintClip],
+/// * Each child's transform is computed with [RenderObject.applyPaintTransform],
 ///   so the rectangles are in the same coordinate space as the root (physical
-///   pixels when [root] is a [RenderView]).
+///   pixels when [root] is a [RenderView]). Two clips are tracked separately:
+///   * A paint clip accumulated from [RenderObject.describeApproximatePaintClip],
+///     which clips both platform views and claimed Flutter rectangles.
+///   * A hit-test clip accumulated from each ancestor [RenderBox]'s bounds,
+///     matching [RenderBox.hitTest]'s `size.contains(position)` check. This
+///     clips claimed Flutter rectangles (so content overflowing a non-clipping
+///     ancestor such as a [RenderStack] with [Clip.none] does not claim outside
+///     the area that can actually receive pointer events), except for render
+///     boxes that override [RenderBox.hitTest] to hit-test children outside
+///     their own bounds ([RenderTransform], [RenderFractionalTranslation], and
+///     [RenderFollowerLayer]). It does not clip platform views, because an
+///     overflowing platform view DOM element still receives pointer events from
+///     the browser unless visually clipped.
 /// * Subtrees that cannot be painted or receive pointer events are skipped:
 ///   offstage subtrees ([RenderOffstage]), render boxes that have never been
 ///   laid out, and subtrees with singular or non-finite paint transforms are
@@ -376,10 +398,13 @@ Float64List? computeHitTestRegions(RenderObject root) {
 
   // Records [node]'s bounds as a hit-test region if they cover a platform
   // view that has already been painted.
-  void addClaimedRect(RenderBox node, Matrix4 transform, Rect? clip) {
+  void addClaimedRect(RenderBox node, Matrix4 transform, Rect? paintClip, Rect? hitClip) {
     Rect claimedRect = MatrixUtils.transformRect(transform, Offset.zero & node.size);
-    if (clip != null) {
-      claimedRect = claimedRect.intersect(clip);
+    if (paintClip != null) {
+      claimedRect = claimedRect.intersect(paintClip);
+    }
+    if (hitClip != null) {
+      claimedRect = claimedRect.intersect(hitClip);
     }
     if (!claimedRect.isFinite || claimedRect.isEmpty) {
       return;
@@ -403,11 +428,19 @@ Float64List? computeHitTestRegions(RenderObject root) {
   }
 
   // Visits [node] and its descendants in child order (see above). [transform] maps
-  // [node]'s local coordinates to the root's, [clip] is the accumulated paint
-  // clip in root coordinates (or null if unclipped), and [canClaim] is false
-  // when pointer events cannot reach [node] because an ancestor blocks hits to
-  // its children (see [_hitTestsChildrenFor]).
-  void visit(RenderObject node, Matrix4 transform, Rect? clip, {required bool canClaim}) {
+  // [node]'s local coordinates to the root's, [paintClip] is the accumulated
+  // paint clip in root coordinates (or null if unclipped), [hitClip] is the
+  // accumulated RenderBox hit-test bounds clip from ancestors in root
+  // coordinates (or null if none), and [canClaim] is false when pointer events
+  // cannot reach [node] because an ancestor blocks hits to its children (see
+  // [_hitTestsChildrenFor]).
+  void visit(
+    RenderObject node,
+    Matrix4 transform,
+    Rect? paintClip,
+    Rect? hitClip, {
+    required bool canClaim,
+  }) {
     // Offstage subtrees and boxes that have never been laid out are neither
     // painted nor hit tested, and computing clips or transforms may read size.
     if ((node is RenderOffstage && node.offstage) || (node is RenderBox && !node.hasSize)) {
@@ -429,6 +462,11 @@ Float64List? computeHitTestRegions(RenderObject root) {
     // after this point paints on top of it. Platform views that do not hit-test
     // themselves (such as PlatformViewHitTestBehavior.transparent views) do not
     // receive pointer events and are skipped.
+    //
+    // Only [paintClip] applies to platform views, not [hitClip]: a platform
+    // view overflowing a non-clipping RenderBox ancestor (such as an
+    // OverflowBox or Stack with Clip.none) is still visible as a DOM element
+    // and receives browser pointer events outside that ancestor's bounds.
     if (node is PlatformViewRenderBox) {
       // ignore: invalid_use_of_protected_member
       if (!node.hitTestSelf(Offset.zero)) {
@@ -439,8 +477,8 @@ Float64List? computeHitTestRegions(RenderObject root) {
         if (!platformViewRect.isFinite || platformViewRect.isEmpty) {
           return;
         }
-        if (clip != null) {
-          platformViewRect = platformViewRect.intersect(clip);
+        if (paintClip != null) {
+          platformViewRect = platformViewRect.intersect(paintClip);
         }
         groups.add((
           viewId: node.controller.viewId,
@@ -462,7 +500,19 @@ Float64List? computeHitTestRegions(RenderObject root) {
         !node.size.isEmpty &&
         // ignore: invalid_use_of_protected_member
         node.hitTestSelf(node.size.center(Offset.zero))) {
-      addClaimedRect(node, transform, clip);
+      addClaimedRect(node, transform, paintClip, hitClip);
+    }
+
+    // Standard RenderBox.hitTest checks size.contains(position) before
+    // descending into children, so Flutter descendants cannot receive pointer
+    // events outside this box's bounds unless this box overrides hitTest to
+    // skip that check.
+    var childHitClip = hitClip;
+    if (node is RenderBox && !_hitTestsChildrenOutsideBoundsFor(node)) {
+      final Rect nodeBounds = node.size.isEmpty
+          ? Rect.zero
+          : MatrixUtils.transformRect(transform, Offset.zero & node.size);
+      childHitClip = childHitClip == null ? nodeBounds : childHitClip.intersect(nodeBounds);
     }
 
     node.visitChildren((RenderObject child) {
@@ -472,17 +522,17 @@ Float64List? computeHitTestRegions(RenderObject root) {
       if (child is RenderBox && !child.hasSize) {
         return;
       }
-      var childClip = clip;
+      var childPaintClip = paintClip;
       final Rect? localClip = node.describeApproximatePaintClip(child);
       if (localClip != null) {
         final Rect globalClip = localClip.isEmpty
             ? Rect.zero
             : MatrixUtils.transformRect(transform, localClip);
-        childClip = childClip == null ? globalClip : childClip.intersect(globalClip);
+        childPaintClip = childPaintClip == null ? globalClip : childPaintClip.intersect(globalClip);
       }
       final Matrix4 childTransform = transform.clone();
       node.applyPaintTransform(child, childTransform);
-      visit(child, childTransform, childClip, canClaim: childrenCanClaim);
+      visit(child, childTransform, childPaintClip, childHitClip, canClaim: childrenCanClaim);
     });
 
     // An absorbing AbsorbPointer absorbs pointer events over its whole bounds,
@@ -496,11 +546,11 @@ Float64List? computeHitTestRegions(RenderObject root) {
         node is RenderAbsorbPointer &&
         node.absorbing &&
         !node.size.isEmpty) {
-      addClaimedRect(node, transform, clip);
+      addClaimedRect(node, transform, paintClip, hitClip);
     }
   }
 
-  visit(root, Matrix4.identity(), null, canClaim: true);
+  visit(root, Matrix4.identity(), null, null, canClaim: true);
 
   if (groups.isEmpty) {
     return null;

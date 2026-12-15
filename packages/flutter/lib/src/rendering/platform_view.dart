@@ -14,8 +14,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
+import '_hit_test_regions.dart';
 import 'box.dart';
-import 'hit_test_regions.dart';
 import 'layer.dart';
 import 'object.dart';
 

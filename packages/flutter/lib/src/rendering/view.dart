@@ -13,10 +13,10 @@ import 'dart:ui' as ui show FlutterView, Scene, SceneBuilder, SemanticsUpdate;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '_hit_test_regions.dart';
 import 'binding.dart';
 import 'box.dart';
 import 'debug.dart';
-import 'hit_test_regions.dart';
 import 'layer.dart';
 import 'object.dart';
 

@@ -16,9 +16,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
+import '_hit_test_regions.dart';
 import 'binding.dart';
 import 'box.dart';
-import 'hit_test_regions.dart';
 import 'image_filter_config.dart';
 import 'layer.dart';
 import 'layout_helper.dart';
