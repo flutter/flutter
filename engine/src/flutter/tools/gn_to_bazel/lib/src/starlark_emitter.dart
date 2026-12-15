@@ -5101,9 +5101,9 @@ final class _Emitter {
       final _Item item = _flagItem(e);
       // GN's compiler config fixes the language standard in its own
       // cflags_c/cflags_cc, which follow every target's flags, so a
-      // target's -std= never takes effect there (skcms asks for C11 and
-      // compiles C++20). Bazel's copts come last and would win.
-      if (item.quoted && item.text.startsWith('-std=')) {
+      // target's -std= or /std: never takes effect there (skcms asks for
+      // C11 and compiles C++20). Bazel's copts come last and would win.
+      if (item.quoted && isLanguageStandardFlag(item.text)) {
         return;
       }
       final Condition under = condition.and(e.condition);
@@ -5540,7 +5540,12 @@ final class _Emitter {
           if (lib.contains('/')) {
             throw GnError(e.assignment.location, 'library path $lib in libs is not supported');
           }
-          linkopts.add(under.and(e.condition), _item('-l$lib', e));
+          // GN's link line names a library by the toolchain's lib_switch
+          // and the name: `-l` on the POSIX toolchains; nothing on Windows
+          // (build/toolchain/win), where the name is the file's
+          // (`OpenGL32.lib`) and the linker takes it as an input.
+          final flag = lib.endsWith('.lib') ? lib : '-l$lib';
+          linkopts.add(under.and(e.condition), _item(flag, e));
         });
       case 'frameworks':
         _forEachItem(variable, into: linkopts, (_Element e) {

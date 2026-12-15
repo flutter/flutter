@@ -1674,8 +1674,8 @@ final Map<String, String> conditionSettings = Map<String, String>.unmodifiable(<
   // !is_canvaskit`, which tools/gn passes as false for the web build and no
   // wasm toolchain sets again: the group of the same package that holds
   // where Skia has FreeType and the build is not the web's. Linux and
-  // Android; not a Mac or iOS, where skia_use_freetype's own setting is off
-  // whatever its flag says.
+  // Android; not a Mac, iOS or Windows, where skia_use_freetype's own
+  // setting is off whatever its flag says.
   'skia_enable_fontmgr_custom_directory': '$_webSettings:skia_enable_fontmgr_custom_directory_on',
   // runtime_args.gni's dart_dynamic_modules (tools/gn
   // --gn-args=dart_dynamic_modules=true, the `_ddm` builders): the Dart

@@ -4037,6 +4037,56 @@ zip_bundle("font_subset") {
       );
     });
 
+    test('a library of libs is named the way its platform links it', () async {
+      // GN's toolchains write a library of `libs` as their lib_switch and
+      // the name: `-l` on the POSIX ones, nothing on Windows
+      // (build/toolchain/win), where the name is the file's and the linker
+      // takes it as an input. `-lOpenGL32.lib` is no argument of lld-link.
+      const gn = r'''
+source_set("ports") {
+  sources = [ "ports.cc" ]
+  libs = []
+  if (is_win) {
+    libs += [ "OpenGL32.lib" ]
+  } else {
+    libs += [ "dl" ]
+  }
+}
+''';
+      final open = Assumptions(const <String, GnValue>{
+        'is_android': GnBoolValue(false),
+        'is_fuchsia': GnBoolValue(false),
+        'is_ios': GnBoolValue(false),
+        'is_mac': GnBoolValue(false),
+        'is_qnx': GnBoolValue(false),
+      });
+      expect(
+        await convert(gn, assumptions: open),
+        contains(
+          '    linkopts = select({\n'
+          '        "@platforms//os:windows": [\n'
+          '            "OpenGL32.lib",  # is_win\n'
+          '        ],\n'
+          '        "//conditions:default": [],\n'
+          '    }) + select({\n'
+          '        "@platforms//os:windows": [],\n'
+          '        "//conditions:default": [\n'
+          '            "-ldl",  # !(is_win)\n'
+          '        ],\n'
+          '    }),\n',
+        ),
+      );
+      // Where Windows is ruled out the other branch is the whole list.
+      expect(
+        await convert(gn),
+        contains(
+          '    linkopts = [\n'
+          '        "-ldl",  # !(is_win)\n'
+          '    ],\n',
+        ),
+      );
+    });
+
     test('a disjunction inside a conjunction is a match_any group inside the match_all', () async {
       // impeller/tools/component.gni: `impeller_supports_rendering &&
       // enable_unittests`, the former the disjunction of the three backends.
@@ -5739,6 +5789,43 @@ cc_library(
     cxxopts = ["-fno-rtti"],
 '''),
       );
+      expect(output, isNot(contains('-std=')));
+    });
+
+    test("drops the language standard in clang-cl's spelling too", () async {
+      // SPIRV-Tools' config: `-std=c++17` off Windows and `/std:c++17` on
+      // it. GN's compiler config sets C++20 after either, on a target's own
+      // flags and on those a config brings.
+      const gn = r'''
+config("internal") {
+  if (!is_win) {
+    cflags = [ "-std=c++17" ]
+  } else {
+    cflags = [
+      "/std:c++17",
+      "/Zc:__cplusplus",
+    ]
+  }
+}
+
+source_set("x") {
+  sources = [ "b.cc" ]
+  if (is_win) {
+    cflags_cc = [ "/std:c++17" ]
+  }
+  configs += [ ":internal" ]
+}
+''';
+      final open = Assumptions(const <String, GnValue>{
+        'is_android': GnBoolValue(false),
+        'is_fuchsia': GnBoolValue(false),
+        'is_ios': GnBoolValue(false),
+        'is_mac': GnBoolValue(false),
+        'is_qnx': GnBoolValue(false),
+      });
+      final String output = await convert(gn, assumptions: open);
+      expect(output, contains('"/Zc:__cplusplus",'));
+      expect(output, isNot(contains('std:c++17')));
       expect(output, isNot(contains('-std=')));
     });
 

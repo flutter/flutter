@@ -288,6 +288,15 @@ const Set<String> flagVariables = <String>{
   'cflags_objcc',
 };
 
+/// Whether [flag] names the language standard: `-std=c++17`, and clang-cl's
+/// spelling of it, `/std:c++17`. GN's compiler config sets the standard in
+/// its own cflags_c and cflags_cc, which follow every target's and every
+/// other config's flags on GN's command line, on Windows as elsewhere
+/// (SPIRV-Tools asks for C++17 in either spelling and is compiled as
+/// C++20), so such a flag never takes effect there and is not carried:
+/// Bazel's copts come last and would win.
+bool isLanguageStandardFlag(String flag) => flag.startsWith('-std=') || flag.startsWith('/std:');
+
 /// The compiler flags [target] hands its dependents, each under the
 /// condition it does so: those of its public configs -- a config of its
 /// own file ([localConfigs]) contributes its flags ([flagsOfConfig]), a
@@ -439,8 +448,9 @@ bool bringsLdflags(
 const String ldflagsSuffix = '_ldflags';
 
 /// The compiler flags of [config], each under the condition it is set
-/// -- `-std=` aside: GN's compiler config sets the standard after every
-/// target's flags, so a target's never takes effect. An include directory
+/// -- the language standard aside ([isLanguageStandardFlag]): GN's compiler
+/// config sets it after every target's flags, so a target's never takes
+/// effect. An include directory
 /// outside the tree, named around a constant (test_config's
 /// `$mac_platform_path/Developer/usr/lib`), is a compile flag too, `-I<dir>`
 /// (the emitter's _includeDirsInto): Bazel's `includes` cannot carry it.
@@ -450,7 +460,7 @@ List<ForwardedFlag> flagsOfConfig(GnTarget config) {
     if (flagVariables.contains(variable.name)) {
       for (final GnListItem item in withoutSystemIncludeDirs(variable.liveItems)) {
         switch (item.value) {
-          case GnStringValue(:final String value) when !value.startsWith('-std='):
+          case GnStringValue(:final String value) when !isLanguageStandardFlag(value):
           case GnExpandedString():
             flags.add((condition: item.condition, flag: item.value, variable: variable.name));
           default:

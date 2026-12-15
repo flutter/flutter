@@ -109,9 +109,11 @@ Android and the Apple builds. `--assume name=value` replaces the defaults;
 needs a `config_setting` for each variable involved (see `conditionSettings`).
 `is_win` is on its way from the first kind to the second, a file at a
 time: in the files the Windows port has reached (`windowsPort` in
-manifest.dart: `//flutter/fml`, `//flutter/testing` and
-`//flutter/tools/font_subset` so far; and the synced trees of
-`windowsPortTrees`, each whole: freetype2, harfbuzz and libpng) it is a
+manifest.dart: `//flutter/fml`, `//flutter/testing`,
+`//flutter/tools/font_subset` and the Impeller packages of `impellerc` so
+far; and the synced trees of `windowsPortTrees`, each whole: freetype2,
+harfbuzz and libpng for font-subset, and the fourteen `impellerc` adds,
+Skia among them) it is a
 condition, and the generated file selects on `@platforms//os:windows`; every
 other file is still generated with it false, its Windows branches naming
 targets, libraries and outputs the Bazel build does not have yet. A file
@@ -640,8 +642,11 @@ GN build files are programs; Bazel wants data. The converter has three layers:
    `fileRepositoryPrefixes`) is that repository's, which exports it; an
    unknown owner is an error.
    `cflags_c` and `cflags_cc` go to `conlyopts` and `cxxopts`; a `-std=` in a
-   target's flags is dropped, because GN's compiler config sets the standard
-   after every target's flags and the target's never takes effect. Bazel
+   target's flags (or clang-cl's `/std:`) is dropped, because GN's compiler
+   config sets the standard after every target's flags and the target's
+   never takes effect. A library of `libs` is written as GN's toolchain
+   links it: `-l` and the name, and on Windows, whose toolchain has no such
+   switch, the name alone (`OpenGL32.lib`, the file's). Bazel
    reads `defines`, `copts` and `linkopts` with Make-variable substitution
    and shell tokenization where GN hands the compiler each string as it is,
    so those strings are escaped to survive the reading (`X="v"` is written

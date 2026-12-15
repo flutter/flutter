@@ -616,18 +616,22 @@ the tests are the bots'. A Linux file system tells `Fileapi.h` from
 `fileapi.h`, which Windows does not: the directory needs a link for
 every spelling the sources and the library lists use that its files do
 not have (in the engine's sources `<Fileapi.h>` and `<Windowsx.h>`,
-among GN's default libraries `Rpcrt4.lib`), beside the ones Microsoft's
-own headers use of each other.
+among GN's default libraries `Rpcrt4.lib`, among Skia's `Ole32.lib`,
+`OleAut32.lib`, `FontSub.lib`, `User32.lib`, `Usp10.lib` and
+`OpenGL32.lib`), beside the ones Microsoft's own headers use of each
+other.
 
 This is the beginning of a port, written without a Windows machine but
 CI's (`ci.md`, "Windows: a probe, and a port's first step") and compiled
 and linked from Linux as above: the generated
 BUILD files have Windows branches where the converter's port has reached
-(fml and testing, for `fml_unittests`; `tools/gn_to_bazel/README.md`), and
-ICU's overlay has its Windows flags; nothing assembles (GN runs the
-package's `ml64.exe`), nothing builds remotely, of the test rules'
-launchers the gtest-parallel one alone has a Windows form
-(`docs/engine_tests.md`), and a checkout that builds with an installed
+(fml and testing, for `fml_unittests`; `tools/font_subset`; Impeller's
+compiler with Skia, for `impellerc`; `tools/gn_to_bazel/README.md`), and
+ICU's and zlib's overlays have their Windows flags; nothing assembles (GN
+runs the package's `ml64.exe`), nothing builds remotely, of the test
+rules' launchers the gtest-parallel one and the script tests' have a
+Windows form (`docs/engine_tests.md`, `build_defs/testing`), and a
+checkout that builds with an installed
 Visual Studio in place of the depot_tools package is not supported. On
 another host the package's repository is empty; an analysis for the
 Windows platform works there, with the Windows clang package fetched like
