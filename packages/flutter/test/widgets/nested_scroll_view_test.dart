@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -4853,6 +4854,120 @@ void _testBallisticCoordination() {
   });
 
   group('NestedScrollView ballistic lifecycle regressions', () {
+    // Exercise each body count and fling direction with four repeatable sequences.
+    const velocities = <double>[0, 1400, -1400];
+    const maxBodies = 3;
+    for (var seed = 0; seed < maxBodies * velocities.length * 4; seed += 1) {
+      testWidgets('header motion survives random lifecycle changes (seed $seed)', (
+        WidgetTester tester,
+      ) async {
+        final random = math.Random(seed);
+        final key = GlobalKey<NestedScrollViewState>();
+        const bouncing = BouncingScrollPhysics();
+        const clamping = ClampingScrollPhysics();
+        ScrollPhysics headerPhysics = bouncing;
+        var headerExtent = 200.0;
+        final int count = 1 + seed % maxBodies;
+        final double velocity = velocities[seed ~/ maxBodies % velocities.length];
+        final bodies = <({Key key, double height, ScrollPhysics physics})>[
+          for (var i = 0; i < count; i += 1) (key: UniqueKey(), height: 2000, physics: bouncing),
+        ];
+        Widget fixture() => _buildBallisticTestWidget(
+          key,
+          physics: headerPhysics,
+          headerExtent: headerExtent,
+          body: Row(
+            children: <Widget>[
+              for (final body in bodies)
+                Expanded(
+                  key: body.key,
+                  child: ListView(
+                    primary: true,
+                    physics: body.physics,
+                    children: <Widget>[SizedBox(height: body.height)],
+                  ),
+                ),
+            ],
+          ),
+        );
+        await tester.pumpWidget(fixture());
+        final NestedScrollViewState state = key.currentState!;
+        state.outerController.jumpTo(100.1);
+        for (final ScrollPosition body in state.innerController.positions) {
+          if (velocity == 0) {
+            body.setPixels(random.nextBool() ? -100 : body.maxScrollExtent + 100);
+          } else if (velocity < 0) {
+            body.setPixels(random.nextDouble() * 250);
+          }
+        }
+        _flingBallisticBody(state.innerController.positions.first, velocity);
+        await tester.pump();
+
+        int nextChange = 1 + random.nextInt(4);
+        var changes = 0;
+        for (var frame = 1; frame <= 200; frame += 1) {
+          final double before = state.outerController.offset;
+          const step = Duration(milliseconds: 16);
+          if (changes < 4 && frame == nextChange) {
+            final int index = bodies.isEmpty ? 0 : random.nextInt(bodies.length);
+            switch (random.nextInt(bodies.isEmpty ? 2 : 6)) {
+              case 0:
+                // Keep the old offset in range to isolate ballistic movement
+                // from corrections made by layout when the header shrinks.
+                headerExtent = math.max(before, 120 + random.nextDouble() * 380);
+              case 1:
+                headerPhysics = headerPhysics == bouncing ? const _NoBallisticPhysics() : bouncing;
+              case 2:
+                bodies.removeAt(index);
+              case 3:
+                bodies[index] = (key: UniqueKey(), height: 2000, physics: bouncing);
+              case 4:
+                final (key: Key bodyKey, :ScrollPhysics physics, height: _) = bodies[index];
+                bodies[index] = (
+                  key: bodyKey,
+                  height: random.nextBool() ? 100 : 3000,
+                  physics: physics,
+                );
+              case 5:
+                final (key: Key bodyKey, :ScrollPhysics physics, :double height) = bodies[index];
+                bodies[index] = (
+                  key: bodyKey,
+                  height: height,
+                  physics: physics == bouncing ? clamping : bouncing,
+                );
+            }
+            changes += 1;
+            nextChange += 1 + random.nextInt(5);
+            await tester.pumpWidget(fixture(), duration: step);
+          } else {
+            await tester.pump(step);
+          }
+          final ScrollPosition outer = state.outerController.position;
+          final reason = 'frame $frame after $changes changes';
+          expect(tester.takeException(), isNull, reason: reason);
+          expect(
+            outer.pixels,
+            inInclusiveRange(outer.minScrollExtent, outer.maxScrollExtent),
+            reason: reason,
+          );
+          if (velocity == 0) {
+            expect(outer.pixels, before, reason: reason);
+          } else {
+            expect((outer.pixels - before) * velocity.sign, isNonNegative, reason: reason);
+            if (outer.pixels < before) {
+              for (final ScrollPosition body in state.innerController.positions) {
+                expect(body.pixels, lessThanOrEqualTo(body.minScrollExtent), reason: reason);
+              }
+            }
+          }
+          if (changes == 4 && !tester.binding.hasScheduledFrame) {
+            break;
+          }
+        }
+        expect(tester.binding.hasScheduledFrame, isFalse);
+      });
+    }
+
     testWidgets('kept-alive pages at start allow reverse header fling', (
       WidgetTester tester,
     ) async {
@@ -7150,7 +7265,7 @@ void _testBallisticCoordination() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('A bodyless header clamps immediately when released after shrinking', (
+  testWidgets('A bodyless header clamps as soon as it shrinks and stays clamped on release', (
     WidgetTester tester,
   ) async {
     final key = GlobalKey<NestedScrollViewState>();
@@ -7168,7 +7283,7 @@ void _testBallisticCoordination() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 16));
     await tester.pumpWidget(fixture(80.0));
-    expect(outer.pixels, greaterThan(outer.maxScrollExtent));
+    expect(outer.pixels, outer.maxScrollExtent);
     outer.hold(() {}).cancel();
     expect(outer.pixels, outer.maxScrollExtent);
     expect(outer.isScrollingNotifier.value, isFalse);

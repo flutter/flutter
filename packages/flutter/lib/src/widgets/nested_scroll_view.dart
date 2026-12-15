@@ -550,6 +550,24 @@ class _NestedScrollViewPhysics extends ScrollPhysics {
       _NestedScrollViewPhysics(parent: buildParent(ancestor));
 
   @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) {
+    // A fling can reach the old extent in the same frame that the header
+    // shrinks. Keep it in range even if its activity has already ended.
+    final double adjusted = super.adjustPositionForNewDimensions(
+      oldPosition: oldPosition,
+      newPosition: newPosition,
+      isScrolling: isScrolling,
+      velocity: velocity,
+    );
+    return clampDouble(adjusted, newPosition.minScrollExtent, newPosition.maxScrollExtent);
+  }
+
+  @override
   double applyBoundaryConditions(ScrollMetrics position, double value) {
     assert(() {
       if (value == position.pixels) {
@@ -1417,13 +1435,8 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
   /// Corrects [pixels] back within `[minScrollExtent, maxScrollExtent]` if
   /// it is currently outside that range.
   ///
-  /// A header sliver's extent (e.g. a [SliverAppBar]'s `expandedHeight`) can
-  /// change mid-fling, leaving this position transiently out of range for
-  /// one frame until the next layout catches up.
-  /// `RangeMaintainingScrollPhysics` intentionally skips its usual
-  /// correction while a ballistic activity is in flight, so nothing else
-  /// corrects it in that window. The coordinator calls this before starting
-  /// ballistic motion, even when the header is the only attached position.
+  /// A ballistic activity can start before layout has had a chance to
+  /// correct the header offset, for example during state restoration.
   void correctPixelsIfOutOfRange() {
     // Not haveDimensions: this can run before that bookkeeping flag is set,
     // e.g. via ScrollPosition.restoreOffset -> jumpTo -> goBallistic during
@@ -1561,7 +1574,6 @@ class _NestedBallisticGroup {
     if ((_leader?._independentOuter ?? false) && !_leader!.tryUpdateDimensions()) {
       // A detached leader can still own the header. Restart only its outer-only
       // segment so a resize does not transfer its velocity to settled bodies.
-      outer.correctPixelsIfOutOfRange();
       _leader!.outerMetrics = outer.copyWith();
       _leader!._outerPixels = outer.pixels;
       _leader!._pixels = outer.pixels;
@@ -1579,7 +1591,6 @@ class _NestedBallisticGroup {
         failed.every((position) => _simulations[position]!.outerFinished)) {
       // These bodies no longer need a header handoff. Restart only the
       // affected trajectories, each at its own velocity.
-      outer.correctPixelsIfOutOfRange();
       for (final position in failed) {
         final _NestedCoordinatedSimulation previous = _simulations[position]!;
         final replacement = _NestedCoordinatedSimulation(
@@ -1603,7 +1614,6 @@ class _NestedBallisticGroup {
     // The waiting header reports zero velocity, but its bodies may still be
     // moving. Restart each body from its own state instead of restarting the
     // whole coordinator with the header's velocity.
-    outer.correctPixelsIfOutOfRange();
     _simulations.updateAll((position, previous) {
       final bool inRange = !position.outOfRange;
       final bool stoppedInRange = previous._done && inRange;
