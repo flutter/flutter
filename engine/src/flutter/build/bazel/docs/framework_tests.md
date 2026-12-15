@@ -678,6 +678,13 @@ bazelisk test --config=prebuilt_engine //packages/flutter_tools:web_long_running
   gallery's debug build held 4.2 GB at its peak): two at a time
   on a bot. Linux hosts; off the remote workers, as every test that runs
   the tool; `manual`, the suite names them.
+- Fifteen minutes a part (`timeout = "long"`; the longest takes three on a
+  bot), and up to three attempts (`flaky = True`, Bazel's number for a
+  test so marked): a part that hangs -- a browser or a chromedriver that
+  never answers -- would otherwise take its builder's whole step with it
+  and leave no log. Bazel prints the log of an attempt that failed or
+  overran, and reports the part as FLAKY when a later attempt passes; a
+  part that fails every attempt fails the build.
 
 test.dart routes the shard on a Linux host (`webLongRunningTestsRunner`):
 it asks Bazel for the suite's tests, and a numbered subshard takes its
