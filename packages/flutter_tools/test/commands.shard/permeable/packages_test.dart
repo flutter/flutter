@@ -122,26 +122,15 @@ void main() {
       );
     }
 
-    Future<String> createProjectWithPlugin({
-      String pluginName = 'plugin',
-      List<String>? arguments,
-    }) async {
-      await createLocalProject(
-        name: pluginName,
-        arguments: <String>['--template=plugin', '--no-pub', '--platforms=ios,android'],
-      );
+    Future<String> createProjectWithPlugin(String plugin, {List<String>? arguments}) async {
       final String projectPath = await createLocalProject(arguments: arguments);
       final File pubspec = localFs.file(localFs.path.join(projectPath, 'pubspec.yaml'));
       String content = await pubspec.readAsString();
       final List<String> contentLines = LineSplitter.split(content).toList();
       final int depsIndex = contentLines.indexOf('dependencies:');
       expect(depsIndex, isNot(-1));
-      contentLines.replaceRange(depsIndex, depsIndex + 1, <String>[
-        'dependencies:',
-        '  $pluginName:',
-        '    path: ../$pluginName',
-      ]);
-      content = '${contentLines.join('\n')}\n';
+      contentLines.replaceRange(depsIndex, depsIndex + 1, <String>['dependencies:', '  $plugin:']);
+      content = contentLines.join('\n');
       await pubspec.writeAsString(content, flush: true);
       return projectPath;
     }
@@ -242,17 +231,6 @@ void main() {
       'pubspec.lock',
     ];
 
-    void convertToLegacyEphemeralModule(String projectPath) {
-      final Directory projectDir = localFs.directory(projectPath);
-      final File pubspec = projectDir.childFile('pubspec.yaml');
-      final String pubspecContent = pubspec.readAsStringSync();
-      expect(pubspecContent, contains('    iosEphemeral: false'));
-      final List<String> lines = LineSplitter.split(pubspecContent).toList()
-        ..remove('    iosEphemeral: false');
-      pubspec.writeAsStringSync('${lines.join('\n')}\n', flush: true);
-      projectDir.childDirectory('ios').deleteSync(recursive: true);
-    }
-
     const pluginRegistrants = <String>[
       'ios/Runner/GeneratedPluginRegistrant.h',
       'ios/Runner/GeneratedPluginRegistrant.m',
@@ -260,12 +238,6 @@ void main() {
     ];
 
     const modulePluginRegistrants = <String>[
-      'ios/Runner/GeneratedPluginRegistrant.h',
-      'ios/Runner/GeneratedPluginRegistrant.m',
-      '.android/Flutter/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java',
-    ];
-
-    const ephemeralModulePluginRegistrants = <String>[
       '.ios/Flutter/FlutterPluginRegistrant/Classes/GeneratedPluginRegistrant.h',
       '.ios/Flutter/FlutterPluginRegistrant/Classes/GeneratedPluginRegistrant.m',
       '.android/Flutter/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java',
@@ -279,7 +251,7 @@ void main() {
       ];
     }
 
-    List<String> ephemeralModulePluginWitnesses({required bool includeLegacyPluginsList}) {
+    List<String> modulePluginWitnesses({required bool includeLegacyPluginsList}) {
       return <String>[
         if (includeLegacyPluginsList) '.flutter-plugins',
         '.flutter-plugins-dependencies',
@@ -292,14 +264,7 @@ void main() {
           '.package(name: "FlutterFramework", path: "../.packages/FlutterFramework")',
     };
 
-    const iosPodContentWitnesses = <String, String>{
-      'ios/Flutter/Debug.xcconfig':
-          '#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"',
-      'ios/Flutter/Release.xcconfig':
-          '#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"',
-    };
-
-    const ephemeralModulePluginContentWitnesses = <String, String>{
+    const modulePluginContentWitnesses = <String, String>{
       '.ios/Config/Debug.xcconfig':
           '#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"',
       '.ios/Config/Release.xcconfig':
@@ -312,31 +277,19 @@ void main() {
       }
     }
 
-    void expectZeroPluginsInjected(String projectPath, {bool isEphemeralModule = false}) {
-      final registrants = isEphemeralModule
-          ? ephemeralModulePluginRegistrants
-          : modulePluginRegistrants;
-      for (final registrant in registrants) {
+    void expectZeroPluginsInjected(String projectPath) {
+      for (final registrant in modulePluginRegistrants) {
         expectExists(projectPath, registrant);
       }
       for (final String witness in pluginWitnesses(includeLegacyPluginsList: true)) {
         expectNotExists(projectPath, witness);
       }
-      for (final String witness in ephemeralModulePluginWitnesses(includeLegacyPluginsList: true)) {
+      for (final String witness in modulePluginWitnesses(includeLegacyPluginsList: true)) {
         expectNotExists(projectPath, witness);
       }
-      if (isEphemeralModule) {
-        expect(localFs.isDirectorySync(localFs.path.join(projectPath, 'ios')), false);
-        ephemeralModulePluginContentWitnesses.forEach((String witness, String content) {
-          expectNotContains(projectPath, witness, content);
-        });
-      } else {
-        expect(localFs.isDirectorySync(localFs.path.join(projectPath, '.ios')), false);
-        expectNotExists(projectPath, 'ios/Podfile');
-        iosPodContentWitnesses.forEach((String witness, String content) {
-          expectNotContains(projectPath, witness, content);
-        });
-      }
+      modulePluginContentWitnesses.forEach((String witness, String content) {
+        expectNotContains(projectPath, witness, content);
+      });
     }
 
     void expectPluginInjected(String projectPath, {required bool includeLegacyPluginsList}) {
@@ -356,59 +309,25 @@ void main() {
       });
     }
 
-    void expectModulePluginInjected(
-      String projectPath, {
-      required bool includeLegacyPluginsList,
-      bool isEphemeralModule = false,
-    }) {
-      if (isEphemeralModule) {
-        expect(localFs.isDirectorySync(localFs.path.join(projectPath, 'ios')), false);
-        for (final registrant in ephemeralModulePluginRegistrants) {
-          expectExists(projectPath, registrant);
-        }
-        for (final String witness in ephemeralModulePluginWitnesses(
-          includeLegacyPluginsList: includeLegacyPluginsList,
-        )) {
-          expectExists(projectPath, witness);
-        }
-        if (!includeLegacyPluginsList) {
-          expectNotExists(projectPath, '.flutter-plugins');
-        }
-        ephemeralModulePluginContentWitnesses.forEach((String witness, String content) {
-          expectContains(projectPath, witness, content);
-        });
-        expectNotExists(
-          projectPath,
-          'ios/Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage/Package.swift',
-        );
-      } else {
-        expect(localFs.isDirectorySync(localFs.path.join(projectPath, '.ios')), false);
-        for (final registrant in modulePluginRegistrants) {
-          expectExists(projectPath, registrant);
-        }
-        for (final String witness in pluginWitnesses(
-          includeLegacyPluginsList: includeLegacyPluginsList,
-        )) {
-          expectExists(projectPath, witness);
-        }
-        if (!includeLegacyPluginsList) {
-          expectNotExists(projectPath, '.flutter-plugins');
-        }
-        pluginContentWitnesses.forEach((String witness, String content) {
-          expectContains(projectPath, witness, content);
-        });
-        expectNotExists(projectPath, '.ios/Podfile');
-        expectNotExists(projectPath, 'ios/Podfile');
+    void expectModulePluginInjected(String projectPath, {required bool includeLegacyPluginsList}) {
+      for (final registrant in modulePluginRegistrants) {
+        expectExists(projectPath, registrant);
       }
+      for (final String witness in modulePluginWitnesses(
+        includeLegacyPluginsList: includeLegacyPluginsList,
+      )) {
+        expectExists(projectPath, witness);
+      }
+      modulePluginContentWitnesses.forEach((String witness, String content) {
+        expectContains(projectPath, witness, content);
+      });
     }
 
     void removeGeneratedFiles(String projectPath) {
       final Iterable<String> allFiles = <List<String>>[
         pubOutput,
         modulePluginRegistrants,
-        ephemeralModulePluginRegistrants,
         pluginWitnesses(includeLegacyPluginsList: true),
-        ephemeralModulePluginWitnesses(includeLegacyPluginsList: true),
       ].expand<String>((List<String> list) => list);
       for (final path in allFiles) {
         final File file = localFs.file(localFs.path.join(projectPath, path));
@@ -731,6 +650,7 @@ flutter:
 
     test('get fetches packages and injects plugin', () async {
       final String projectPath = await createProjectWithPlugin(
+        'path_provider',
         arguments: <String>['--no-pub', '--template=module'],
       );
       removeGeneratedFiles(projectPath);
@@ -739,36 +659,6 @@ flutter:
 
       expectDependenciesResolved(projectPath);
       expectModulePluginInjected(projectPath, includeLegacyPluginsList: false);
-    });
-
-    test('get fetches packages in ephemeral module', () async {
-      final String projectPath = await createLocalProject(
-        arguments: <String>['--no-pub', '--template=module'],
-      );
-      convertToLegacyEphemeralModule(projectPath);
-      removeGeneratedFiles(projectPath);
-
-      await runCommandIn(projectPath, 'get');
-
-      expectDependenciesResolved(projectPath);
-      expectZeroPluginsInjected(projectPath, isEphemeralModule: true);
-    });
-
-    test('get fetches packages and injects plugin in ephemeral module', () async {
-      final String projectPath = await createProjectWithPlugin(
-        arguments: <String>['--no-pub', '--template=module'],
-      );
-      convertToLegacyEphemeralModule(projectPath);
-      removeGeneratedFiles(projectPath);
-
-      await runCommandIn(projectPath, 'get');
-
-      expectDependenciesResolved(projectPath);
-      expectModulePluginInjected(
-        projectPath,
-        includeLegacyPluginsList: false,
-        isEphemeralModule: true,
-      );
     });
 
     test('get fetches packages and injects plugin in plugin project', () async {

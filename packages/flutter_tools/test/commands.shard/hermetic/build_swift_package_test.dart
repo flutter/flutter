@@ -21,7 +21,6 @@ import 'package:flutter_tools/src/darwin/darwin.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
-import 'package:flutter_tools/src/macos/swift_package_manager.dart';
 import 'package:flutter_tools/src/macos/swift_packages.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/platform_plugins.dart';
@@ -285,57 +284,6 @@ void main() {
             reason: 'Directory should exist at /custom_output/.cache',
           );
         });
-      });
-
-      test('module layout validation warns when targeting iOS with an ephemeral module', () async {
-        final fs = MemoryFileSystem.test();
-        final logger = BufferLogger.test();
-        final processManager = FakeProcessManager.list([]);
-        final BuildSwiftPackage command = createCommand(
-          fs: fs,
-          logger: logger,
-          processManager: processManager,
-        );
-
-        final Directory projectDir = fs.directory('/project')..createSync(recursive: true);
-        fs.currentDirectory = projectDir;
-        projectDir.childDirectory('.ios').createSync();
-        projectDir.childFile('pubspec.yaml').writeAsStringSync('''
-name: my_module
-flutter:
-  module:
-    iosBundleIdentifier: com.example.my_module
-''');
-        projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
-
-        final runner = TestFlutterCommandRunner(
-          templateRenderer: const MustacheTemplateRenderer(),
-          toolContext: command.toolContext,
-          verboseHelp: true,
-        );
-        runner.addCommand(command);
-
-        await expectLater(
-          () => runner.run(<String>[
-            'swift-package',
-            '--platform',
-            'ios',
-            '--target',
-            '/project/lib/main.dart',
-            '--no-pub',
-          ]),
-          throwsToolExit(),
-        );
-
-        expect(
-          logger.warningText,
-          contains(
-            "When integrating into a native app with Swift Package Manager, it's recommended to "
-            'convert the ephemeral iOS module to use a standard iOS project. Migrating to a standard '
-            'project will make it incompatible with legacy CocoaPods integration.\n\n'
-            '$kConvertIOSEphemeralModule',
-          ),
-        );
       });
     });
 
@@ -3611,8 +3559,7 @@ class FakeCache extends Fake implements Cache {
 }
 
 class FakeFlutterProject extends Fake implements FlutterProject {
-  FakeFlutterProject({required this.directory, this.isModule = false, bool? isEphemeralModule})
-    : _isEphemeralModule = isEphemeralModule ?? isModule;
+  FakeFlutterProject({required this.directory, this.isModule = false});
 
   @override
   final Directory directory;
@@ -3620,25 +3567,23 @@ class FakeFlutterProject extends Fake implements FlutterProject {
   @override
   final bool isModule;
 
-  final bool _isEphemeralModule;
-
   @override
   Directory get dartTool => directory.childDirectory('.dart_tool');
 
   @override
-  late final ios = FakeIosProject(directory: directory, isEphemeralModule: _isEphemeralModule);
+  late final ios = FakeIosProject(directory: directory, isModule: isModule);
 
   @override
   late final macos = FakeMacosProject(directory: directory);
 }
 
 class FakeIosProject extends Fake implements IosProject {
-  FakeIosProject({required this.directory, this.isEphemeralModule = false});
+  FakeIosProject({required this.directory, this.isModule = false});
 
   final Directory directory;
 
   @override
-  final bool isEphemeralModule;
+  final bool isModule;
 
   @override
   Directory get hostAppRoot {
@@ -3674,14 +3619,14 @@ class FakeIosProject extends Fake implements IosProject {
 
   @override
   Directory get pluginRegistrantHost {
-    return isEphemeralModule
+    return isModule
         ? hostAppRoot.childDirectory('Flutter').childDirectory('FlutterPluginRegistrant')
         : hostAppRoot.childDirectory('Runner');
   }
 
   @override
   File get pluginRegistrantHeader {
-    final Directory registryDirectory = isEphemeralModule
+    final Directory registryDirectory = isModule
         ? pluginRegistrantHost.childDirectory('Classes')
         : pluginRegistrantHost;
     return registryDirectory.childFile('GeneratedPluginRegistrant.h');
@@ -3689,7 +3634,7 @@ class FakeIosProject extends Fake implements IosProject {
 
   @override
   File get pluginRegistrantImplementation {
-    final Directory registryDirectory = isEphemeralModule
+    final Directory registryDirectory = isModule
         ? pluginRegistrantHost.childDirectory('Classes')
         : pluginRegistrantHost;
     return registryDirectory.childFile('GeneratedPluginRegistrant.m');

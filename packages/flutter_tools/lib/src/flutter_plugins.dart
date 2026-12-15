@@ -984,7 +984,7 @@ Future<void> writeIOSPluginRegistrant(
     'framework': FlutterDarwinPlatform.ios.binaryName,
     'methodChannelPlugins': iosPlugins,
   };
-  if (project.ios.isEphemeralModule) {
+  if (project.isModule) {
     final Directory registryDirectory = project.ios.pluginRegistrantHost;
     await _renderTemplateToFile(
       _pluginRegistrantPodspecTemplate,
