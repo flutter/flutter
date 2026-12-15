@@ -8,6 +8,7 @@ import com.android.build.api.dsl.ApplicationDefaultConfig
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.dsl.LibraryBuildType
 import com.android.build.api.dsl.LibraryExtension
+import com.android.build.api.dsl.Ndk
 import com.android.build.api.variant.AndroidComponentsExtension
 import com.android.build.api.variant.ApplicationVariant
 import com.android.build.api.variant.BuiltArtifactsLoader
@@ -755,6 +756,82 @@ class FlutterPluginTest {
         verify { mockFlutterTask.dartDefines = "key=val" }
         verify { mockFlutterTask.performanceMeasurementFile = "perf.json" }
         verify { mockFlutterTask.codeSizeDirectory = "code/size" }
+    }
+
+    @Test
+    fun `apply sets defaultConfig abiFilters to default ABIs when target-platform is unset`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        val abiFilters = applyPluginCapturingAbiFilters(env, mutableSetOf("x86"))
+
+        assertEquals(setOf("armeabi-v7a", "arm64-v8a", "x86_64"), abiFilters)
+    }
+
+    @Test
+    fun `apply sets defaultConfig abiFilters to single target-platform`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.hasProperty("target-platform") } returns true
+        every { env.project.property("target-platform") } returns "android-arm64"
+        val abiFilters = applyPluginCapturingAbiFilters(env, mutableSetOf("x86", "armeabi-v7a"))
+
+        assertEquals(setOf("arm64-v8a"), abiFilters)
+    }
+
+    @Test
+    fun `apply sets defaultConfig abiFilters to multiple target-platforms`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.hasProperty("target-platform") } returns true
+        every { env.project.property("target-platform") } returns "android-arm,android-x64"
+        val abiFilters = applyPluginCapturingAbiFilters(env, mutableSetOf("x86", "arm64-v8a"))
+
+        assertEquals(setOf("armeabi-v7a", "x86_64"), abiFilters)
+    }
+
+    @Test
+    fun `apply leaves defaultConfig abiFilters unchanged when disable-abi-filtering is true`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.hasProperty("target-platform") } returns true
+        every { env.project.property("target-platform") } returns "android-arm64"
+        every { env.project.findProperty("disable-abi-filtering") } returns "true"
+        val abiFilters = applyPluginCapturingAbiFilters(env, mutableSetOf("x86"))
+
+        assertEquals(setOf("x86"), abiFilters)
+    }
+
+    @Test
+    fun `apply leaves defaultConfig abiFilters unchanged when split-per-abi is true`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.hasProperty("target-platform") } returns true
+        every { env.project.property("target-platform") } returns "android-arm64"
+        every { env.project.findProperty("split-per-abi") } returns "true"
+        val abiFilters = applyPluginCapturingAbiFilters(env, mutableSetOf("x86"))
+
+        assertEquals(setOf("x86"), abiFilters)
+    }
+
+    private fun applyPluginCapturingAbiFilters(
+        env: TestProjectEnvironment,
+        abiFilters: MutableSet<String>
+    ): MutableSet<String> {
+        val appExtension = setupMockApplicationExtension(env.project)
+        val mockNdk = mockk<Ndk>(relaxed = true)
+        every { mockNdk.abiFilters } returns abiFilters
+        every { appExtension.defaultConfig.ndk(any<Ndk.() -> Unit>()) } answers {
+            firstArg<Ndk.() -> Unit>().invoke(mockNdk)
+        }
+        setupMockComponentsExtension(env.project)
+        setupMockNativePluginLoader(env.project, env.flutterExtension)
+        FlutterPlugin().apply(env.project)
+        return abiFilters
     }
 
     /**
