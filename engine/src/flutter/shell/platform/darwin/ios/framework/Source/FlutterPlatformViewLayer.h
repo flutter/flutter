@@ -12,19 +12,19 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /// The kinds of mutation that can be applied to a platform view.
-typedef NS_ENUM(NSInteger, FlutterPlatformViewMutatorType) {
+typedef NS_ENUM(NSInteger, FlutterPlatformViewMutationInfoType) {
   // NOLINTBEGIN(readability-identifier-naming)
-  FlutterPlatformViewMutatorTypeOpacity,
-  FlutterPlatformViewMutatorTypeClipRect,
-  FlutterPlatformViewMutatorTypeClipRoundedRect,
-  FlutterPlatformViewMutatorTypeClipRoundedSuperellipse,
-  FlutterPlatformViewMutatorTypeClipPath,
-  FlutterPlatformViewMutatorTypeTransform,
-  FlutterPlatformViewMutatorTypeBackdropFilter,
-  FlutterPlatformViewMutatorTypeBackdropClipRect,
-  FlutterPlatformViewMutatorTypeBackdropClipRoundedRect,
-  FlutterPlatformViewMutatorTypeBackdropClipRoundedSuperellipse,
-  FlutterPlatformViewMutatorTypeBackdropClipPath,
+  FlutterPlatformViewMutationInfoTypeOpacity,
+  FlutterPlatformViewMutationInfoTypeClipRect,
+  FlutterPlatformViewMutationInfoTypeClipRoundedRect,
+  FlutterPlatformViewMutationInfoTypeClipRoundedSuperellipse,
+  FlutterPlatformViewMutationInfoTypeClipPath,
+  FlutterPlatformViewMutationInfoTypeTransform,
+  FlutterPlatformViewMutationInfoTypeBackdropFilter,
+  FlutterPlatformViewMutationInfoTypeBackdropClipRect,
+  FlutterPlatformViewMutationInfoTypeBackdropClipRoundedRect,
+  FlutterPlatformViewMutationInfoTypeBackdropClipRoundedSuperellipse,
+  FlutterPlatformViewMutationInfoTypeBackdropClipPath,
   // NOLINTEND(readability-identifier-naming)
 };
 
@@ -46,19 +46,19 @@ typedef struct {
 /// rounded superellipse, backdrop filter, and the backdrop clips.
 ///
 /// Rects, paths, and transforms are in physical pixels.
-@interface FlutterPlatformViewMutator : NSObject
+@interface FlutterPlatformViewMutationInfo : NSObject
 
-@property(nonatomic, readonly) FlutterPlatformViewMutatorType type;
+@property(nonatomic, readonly) FlutterPlatformViewMutationInfoType type;
 
 /// The opacity to apply.
 ///
-/// This is only set for opacity mutators.
+/// This is only set for opacity mutations.
 @property(nonatomic, readonly) double opacity;
 
 /// The bounds of the clip, or the area that a backdrop filter applies to.
 ///
 /// This is only set for rect, rounded rect, and rounded superellipse clips, their backdrop clip
-/// equivalents, and backdrop filter mutators.
+/// equivalents, and backdrop filter mutations.
 @property(nonatomic, readonly) CGRect rect;
 
 /// The corner radii of the clip.
@@ -69,46 +69,47 @@ typedef struct {
 
 /// The path to clip to.
 ///
-/// This is only set for clip path and backdrop clip path mutators, and is null for all others.
+/// This is only set for clip path and backdrop clip path mutations, and is null for all others.
 @property(nonatomic, readonly, nullable) CGPathRef path;
 
 /// The transform to apply.
 ///
-/// This is only set for transform mutators.
+/// This is only set for transform mutations.
 @property(nonatomic, readonly) CATransform3D transform;
 
 /// The sigma of the Gaussian blur along the x axis.
 ///
-/// This is only set for backdrop filter mutators.
+/// This is only set for backdrop filter mutations.
 @property(nonatomic, readonly) double blurSigmaX;
 
 /// The sigma of the Gaussian blur along the y axis.
 ///
-/// This is only set for backdrop filter mutators.
+/// This is only set for backdrop filter mutations.
 @property(nonatomic, readonly) double blurSigmaY;
 
 - (instancetype)init NS_UNAVAILABLE;
 
-+ (instancetype)mutatorWithOpacity:(double)opacity;
-+ (instancetype)mutatorWithClipRect:(CGRect)rect;
-+ (instancetype)mutatorWithClipRoundedRect:(CGRect)rect radii:(FlutterPlatformViewCornerRadii)radii;
-+ (instancetype)mutatorWithClipRoundedSuperellipse:(CGRect)rect
-                                             radii:(FlutterPlatformViewCornerRadii)radii;
-+ (instancetype)mutatorWithClipPath:(CGPathRef)path;
-+ (instancetype)mutatorWithTransform:(CATransform3D)transform;
-+ (instancetype)mutatorWithBackdropFilterRect:(CGRect)rect
-                                   blurSigmaX:(double)blurSigmaX
-                                   blurSigmaY:(double)blurSigmaY;
-+ (instancetype)mutatorWithBackdropClipRect:(CGRect)rect;
-+ (instancetype)mutatorWithBackdropClipRoundedRect:(CGRect)rect
-                                             radii:(FlutterPlatformViewCornerRadii)radii;
-+ (instancetype)mutatorWithBackdropClipRoundedSuperellipse:(CGRect)rect
-                                                     radii:(FlutterPlatformViewCornerRadii)radii;
-+ (instancetype)mutatorWithBackdropClipPath:(CGPathRef)path;
++ (instancetype)mutationWithOpacity:(double)opacity;
++ (instancetype)mutationWithClipRect:(CGRect)rect;
++ (instancetype)mutationWithClipRoundedRect:(CGRect)rect
+                                      radii:(FlutterPlatformViewCornerRadii)radii;
++ (instancetype)mutationWithClipRoundedSuperellipse:(CGRect)rect
+                                              radii:(FlutterPlatformViewCornerRadii)radii;
++ (instancetype)mutationWithClipPath:(CGPathRef)path;
++ (instancetype)mutationWithTransform:(CATransform3D)transform;
++ (instancetype)mutationWithBackdropFilterRect:(CGRect)rect
+                                    blurSigmaX:(double)blurSigmaX
+                                    blurSigmaY:(double)blurSigmaY;
++ (instancetype)mutationWithBackdropClipRect:(CGRect)rect;
++ (instancetype)mutationWithBackdropClipRoundedRect:(CGRect)rect
+                                              radii:(FlutterPlatformViewCornerRadii)radii;
++ (instancetype)mutationWithBackdropClipRoundedSuperellipse:(CGRect)rect
+                                                      radii:(FlutterPlatformViewCornerRadii)radii;
++ (instancetype)mutationWithBackdropClipPath:(CGPathRef)path;
 
 @end
 
-/// The position, size, and mutators of a platform view in a frame.
+/// The position, size, and mutations of a platform view in a frame.
 ///
 /// This class holds the same information as `flutter::EmbeddedViewParams`, using Core Graphics
 /// types in place of engine types. It is modelled on a `FlutterLayer` which in the embedder API,
@@ -126,18 +127,18 @@ typedef struct {
 /// ratio.
 @property(nonatomic, readonly) CGSize size;
 
-/// The mutators to apply to the platform view.
+/// The mutations to apply to the platform view.
 ///
-/// These are ordered outermost first. The outermost mutator is the one furthest from the platform
+/// These are ordered outermost first. The outermost mutation is the one furthest from the platform
 /// view in the layer tree.
-@property(nonatomic, readonly) NSArray<FlutterPlatformViewMutator*>* mutators;
+@property(nonatomic, readonly) NSArray<FlutterPlatformViewMutationInfo*>* mutations;
 
 - (instancetype)init NS_UNAVAILABLE;
 
 - (instancetype)initWithViewId:(int64_t)viewId
                   boundingRect:(CGRect)boundingRect
                           size:(CGSize)size
-                      mutators:(NSArray<FlutterPlatformViewMutator*>*)mutators
+                     mutations:(NSArray<FlutterPlatformViewMutationInfo*>*)mutations
     NS_DESIGNATED_INITIALIZER;
 
 @end

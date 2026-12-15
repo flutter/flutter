@@ -1,0 +1,10 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Symbols to **NOT** be exported in the Flutter.framework's dynamic symbol table.
+
+# Swift declarations that are public for use by other Swift modules within the
+# framework have globally visible symbols. The framework has no Swift API, so
+# hide all Swift symbols.
+_$s*
