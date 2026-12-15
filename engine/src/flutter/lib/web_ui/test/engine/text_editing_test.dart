@@ -3744,6 +3744,58 @@ Future<void> testMain() async {
       },
     );
 
+    test(
+      'multiTextField Autofill does not report a dormant autofill into the next connection',
+      () async {
+        await connectLoginField(123, focusedField: 'username');
+        final usernameElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+
+        closeConnection();
+        usernameElement.value = 'user@example.com';
+
+        /// Opens a connection without waiting for microtasks.
+        void connectWithoutWaiting(int clientId, String focusedField) {
+          final setClient = MethodCall('TextInput.setClient', <Object?>[
+            clientId,
+            createLoginFormConfig(focusedField: focusedField),
+          ]);
+          sendFrameworkMessage(codec.encodeMethodCall(setClient));
+          final MethodCall setSizeAndTransform = configureSetSizeAndTransformMethodCall(
+            150,
+            50,
+            Matrix4.translationValues(10.0, 20.0, 30.0).storage.toList(),
+          );
+          sendFrameworkMessage(codec.encodeMethodCall(setSizeAndTransform));
+          const setEditingState = MethodCall('TextInput.setEditingState', <String, Object?>{
+            'text': '',
+            'selectionBase': 0,
+            'selectionExtent': 0,
+            'composingBase': -1,
+            'composingExtent': -1,
+          });
+          sendFrameworkMessage(codec.encodeMethodCall(setEditingState));
+          const show = MethodCall('TextInput.show');
+          sendFrameworkMessage(codec.encodeMethodCall(show));
+        }
+
+        // The username wakes with a dormant autofill. Its connection closes and
+        // a connection on the password opens before the report's microtask runs.
+        spy.messages.clear();
+        connectWithoutWaiting(124, 'username');
+        closeConnection();
+        connectWithoutWaiting(125, 'password');
+        await Future<void>.delayed(Duration.zero);
+
+        // The username's value must not reach the password connection.
+        final passwordElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+        expect(passwordElement.value, '');
+        expect(
+          sentEditingStates().map((List<Object?> state) => state[1]),
+          isNot(contains('user@example.com')),
+        );
+      },
+    );
+
     test('Multi-line mode also works', () async {
       final setClient = MethodCall('TextInput.setClient', <dynamic>[123, flutterMultilineConfig]);
       sendFrameworkMessage(codec.encodeMethodCall(setClient));
