@@ -2,13 +2,14 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/src/foundation/_features.dart';
-import 'package:flutter/src/rendering/hit_test_regions.dart';
+import 'package:flutter/src/rendering/_hit_test_regions.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../services/fake_platform_views.dart';
@@ -24,8 +25,23 @@ RenderBox _at(Rect rect, RenderBox child) {
   return child;
 }
 
-RenderStack _stack(List<RenderBox> children) {
-  return RenderStack(textDirection: TextDirection.ltr, children: children);
+RenderStack _stack(List<RenderBox> children, {Clip clipBehavior = Clip.hardEdge}) {
+  return RenderStack(
+    textDirection: TextDirection.ltr,
+    clipBehavior: clipBehavior,
+    children: children,
+  );
+}
+
+RenderConstrainedOverflowBox _overflowBox(Size childSize, RenderBox child) {
+  return RenderConstrainedOverflowBox(
+    alignment: Alignment.topLeft,
+    minWidth: childSize.width,
+    maxWidth: childSize.width,
+    minHeight: childSize.height,
+    maxHeight: childSize.height,
+    child: child,
+  );
 }
 
 PlatformViewRenderBox _platformView(
@@ -1636,6 +1652,240 @@ void main() {
         _payload(<(int, List<Rect>)>[
           (1, <Rect>[buttonOverPv1, barrier, dialogHeader]),
           (2, <Rect>[buttonOverPv2, onlyOverPv1]),
+        ]),
+      );
+    });
+
+    test('claims are clipped to ancestor RenderBox hit bounds even without a paint clip', () {
+      final Float64List? regions = regionsFor(
+        _stack(<RenderBox>[
+          _at(const Rect.fromLTWH(0, 0, 400, 400), _platformView(1)),
+          // Non-clipping stack at (20, 20)-(120, 120): partial overflows clip
+          // to the stack's bounds; children completely outside claim nothing.
+          _at(
+            const Rect.fromLTWH(20, 20, 100, 100),
+            _stack(<RenderBox>[
+              _at(const Rect.fromLTWH(60, 10, 100, 40), _hitTarget()),
+              _at(const Rect.fromLTWH(130, 10, 50, 40), _hitTarget()),
+              _at(const Rect.fromLTWH(50, 60, 100, 80), RenderAbsorbPointer()),
+              _at(const Rect.fromLTWH(130, 60, 50, 40), RenderAbsorbPointer()),
+            ], clipBehavior: Clip.none),
+          ),
+          // OverflowBox at (20, 200)-(100, 280) with a 160x80 child.
+          _at(
+            const Rect.fromLTWH(20, 200, 80, 80),
+            _overflowBox(const Size(160, 80), _hitTarget()),
+          ),
+          // OverflowBox at (20, 300)-(100, 360) with a 160x60 AbsorbPointer.
+          _at(
+            const Rect.fromLTWH(20, 300, 80, 60),
+            _overflowBox(const Size(160, 60), RenderAbsorbPointer()),
+          ),
+          // OverflowBox at (220, 200)-(280, 260) whose child is shifted
+          // completely outside the box at (320, 200)-(370, 260).
+          _at(
+            const Rect.fromLTWH(220, 200, 60, 60),
+            _overflowBox(
+              const Size(150, 60),
+              RenderPadding(padding: const EdgeInsets.only(left: 100), child: _hitTarget()),
+            ),
+          ),
+        ]),
+      );
+      expect(
+        regions,
+        _payload(<(int, List<Rect>)>[
+          (
+            1,
+            <Rect>[
+              const Rect.fromLTRB(80, 30, 120, 70),
+              const Rect.fromLTRB(70, 80, 120, 120),
+              const Rect.fromLTRB(20, 200, 100, 280),
+              const Rect.fromLTRB(20, 300, 100, 360),
+            ],
+          ),
+        ]),
+      );
+    });
+
+    test('platform views are clipped only by paint clips, not ancestor RenderBox hit bounds', () {
+      const overOverflowingStackPv = Rect.fromLTWH(150, 20, 60, 40);
+      const overOverflowingBoxPv = Rect.fromLTWH(150, 170, 60, 40);
+      const overVisibleHardClipPv = Rect.fromLTWH(20, 320, 40, 40);
+      final Float64List? regions = regionsFor(
+        _stack(<RenderBox>[
+          // Non-clipping stack at (0, 0)-(100, 100): its overflowing platform
+          // view is not hit-clipped, while its overflowing Flutter child is.
+          _at(
+            const Rect.fromLTWH(0, 0, 100, 100),
+            _stack(<RenderBox>[
+              _at(const Rect.fromLTWH(0, 0, 250, 100), _platformView(1)),
+              _at(const Rect.fromLTWH(50, 20, 120, 40), _hitTarget()),
+            ], clipBehavior: Clip.none),
+          ),
+          _at(overOverflowingStackPv, _hitTarget()),
+          // OverflowBox at (0, 150)-(100, 250): its overflowing platform view
+          // is not hit-clipped, so a sibling over the overflow still claims.
+          _at(
+            const Rect.fromLTWH(0, 150, 100, 100),
+            _overflowBox(const Size(250, 100), _platformView(2)),
+          ),
+          _at(overOverflowingBoxPv, _hitTarget()),
+          // Hard-clipped stack at (0, 300)-(100, 400): produces a paint clip,
+          // so only the visible portion of the platform view accepts claims.
+          _at(
+            const Rect.fromLTWH(0, 300, 100, 100),
+            _stack(<RenderBox>[_at(const Rect.fromLTWH(0, 0, 250, 100), _platformView(3))]),
+          ),
+          _at(const Rect.fromLTWH(150, 320, 60, 40), _hitTarget()),
+          _at(overVisibleHardClipPv, _hitTarget()),
+        ]),
+      );
+      expect(
+        regions,
+        _payload(<(int, List<Rect>)>[
+          (1, <Rect>[const Rect.fromLTRB(50, 20, 100, 60), overOverflowingStackPv]),
+          (2, <Rect>[overOverflowingBoxPv]),
+          (3, <Rect>[overVisibleHardClipPv]),
+        ]),
+      );
+    });
+
+    test('RenderTransform, RenderFractionalTranslation, and RenderFollowerLayer do not clip hits '
+        'to their own bounds, while enclosing RenderBoxes still do', () {
+      final link = LayerLink();
+      final RenderBox directTransformTarget = _hitTarget();
+      final RenderBox wrappedTransformTarget = _hitTarget();
+      final RenderStack root = _stack(<RenderBox>[
+        _at(const Rect.fromLTWH(0, 0, 500, 500), _platformView(1)),
+        // Translated outside its own (10, 10)-(60, 50) bounds to (110, 10)-(160, 50).
+        _at(
+          const Rect.fromLTWH(10, 10, 50, 40),
+          RenderTransform(
+            transform: Matrix4.translationValues(100, 0, 0),
+            child: directTransformTarget,
+          ),
+        ),
+        // Translated by 2x width outside (10, 80)-(60, 120) to (110, 80)-(160, 120).
+        _at(
+          const Rect.fromLTWH(10, 80, 50, 40),
+          RenderFractionalTranslation(translation: const Offset(2.0, 0.0), child: _hitTarget()),
+        ),
+        // Follower placed at (10, 150)-(60, 190) follows leader at (110, 150) + (20, 10).
+        _at(const Rect.fromLTWH(110, 150, 50, 40), RenderLeaderLayer(link: link)),
+        _at(
+          const Rect.fromLTWH(10, 150, 50, 40),
+          RenderFollowerLayer(link: link, offset: const Offset(20, 10), child: _hitTarget()),
+        ),
+        // Wrapping RenderTransform in a tighter regular RenderBox clips hits
+        // to the outer box's bounds, matching RenderBox.hitTest.
+        _at(
+          const Rect.fromLTWH(10, 230, 60, 40),
+          RenderConstrainedBox(
+            additionalConstraints: const BoxConstraints.tightFor(width: 60, height: 40),
+            child: RenderTransform(
+              transform: Matrix4.translationValues(100, 0, 0),
+              child: wrappedTransformTarget,
+            ),
+          ),
+        ),
+        _at(
+          const Rect.fromLTWH(10, 300, 60, 40),
+          RenderConstrainedBox(
+            additionalConstraints: const BoxConstraints.tightFor(width: 60, height: 40),
+            child: RenderTransform(
+              transform: Matrix4.translationValues(30, 0, 0),
+              child: _hitTarget(),
+            ),
+          ),
+        ),
+      ]);
+
+      expect(
+        regionsFor(root),
+        _payload(<(int, List<Rect>)>[
+          (
+            1,
+            <Rect>[
+              const Rect.fromLTWH(110, 10, 50, 40),
+              const Rect.fromLTWH(110, 80, 50, 40),
+              const Rect.fromLTWH(130, 160, 50, 40),
+              const Rect.fromLTRB(40, 300, 70, 340),
+            ],
+          ),
+        ]),
+      );
+
+      final directHit = BoxHitTestResult();
+      root.hitTest(directHit, position: const Offset(130, 30));
+      expect(
+        directHit.path.map((HitTestEntry entry) => entry.target),
+        contains(directTransformTarget),
+      );
+      final wrappedHit = BoxHitTestResult();
+      root.hitTest(wrappedHit, position: const Offset(130, 250));
+      expect(
+        wrappedHit.path.map((HitTestEntry entry) => entry.target),
+        isNot(contains(wrappedTransformTarget)),
+      );
+    });
+
+    test('zero-sized RenderBox ancestors block Flutter claims even under rotation, '
+        'without clipping overflowing platform views', () {
+      // Overflowing Flutter targets under Size.zero and 45-degree rotated
+      // Size(0, 100) ancestors cannot be hit-tested and claim nothing.
+      expect(
+        regionsFor(
+          _stack(<RenderBox>[
+            _at(const Rect.fromLTWH(0, 0, 400, 400), _platformView(1)),
+            _at(const Rect.fromLTWH(50, 50, 0, 0), _overflowBox(const Size(80, 80), _hitTarget())),
+            _at(
+              const Rect.fromLTWH(50, 150, 0, 0),
+              _overflowBox(const Size(80, 80), RenderAbsorbPointer()),
+            ),
+            _at(
+              const Rect.fromLTWH(200, 100, 0, 100),
+              RenderTransform(
+                transform: Matrix4.rotationZ(math.pi / 4),
+                child: RenderConstrainedBox(
+                  additionalConstraints: const BoxConstraints.tightFor(width: 0, height: 100),
+                  child: _overflowBox(const Size(100, 100), _hitTarget()),
+                ),
+              ),
+            ),
+          ]),
+        ),
+        _payload(<(int, List<Rect>)>[(1, <Rect>[])]),
+      );
+
+      // Overflowing platform views under Size.zero and rotated Size(0, 100)
+      // ancestors keep their unclipped platformViewRects (only paint clips apply).
+      const overZeroBoxPv = Rect.fromLTWH(40, 30, 50, 40);
+      const overRotatedZeroWidthPv = Rect.fromLTWH(210, 290, 40, 40);
+      expect(
+        regionsFor(
+          _stack(<RenderBox>[
+            _at(
+              const Rect.fromLTWH(20, 20, 0, 0),
+              _overflowBox(const Size(120, 80), _platformView(2)),
+            ),
+            _at(overZeroBoxPv, _hitTarget()),
+            _at(
+              const Rect.fromLTWH(200, 200, 0, 100),
+              RenderTransform(
+                transform: Matrix4.rotationZ(math.pi / 4),
+                child: RenderConstrainedBox(
+                  additionalConstraints: const BoxConstraints.tightFor(width: 0, height: 100),
+                  child: _overflowBox(const Size(120, 120), _platformView(3)),
+                ),
+              ),
+            ),
+            _at(overRotatedZeroWidthPv, _hitTarget()),
+          ]),
+        ),
+        _payload(<(int, List<Rect>)>[
+          (2, <Rect>[overZeroBoxPv]),
+          (3, <Rect>[overRotatedZeroWidthPv]),
         ]),
       );
     });
