@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
+import sys
 import unittest
+from pathlib import Path
 from urllib.request import urlopen
+
+_CI_ROOT = Path(__file__).resolve().parent.parent
+if str(_CI_ROOT) not in sys.path:
+    sys.path.insert(0, str(_CI_ROOT))
 
 from libcxx_nothrow_lcxx_override import apply_nothrow_lcxx_override_patch
 
