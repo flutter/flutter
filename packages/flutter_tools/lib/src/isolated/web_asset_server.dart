@@ -724,8 +724,8 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
       // own public flavors/ directory.
       if (fs.path.equals(root.path, webDirectory.path)) {
         final String relativePath = fs.path.relative(candidateFile.path, from: webDirectory.path);
-        final String firstSegment = fs.path.split(relativePath).first;
-        if (isWebFlavorsDirectory(webDirectory, webDirectory.childDirectory(firstSegment))) {
+        final String? firstSegment = fs.path.split(relativePath).firstOrNull;
+        if (firstSegment != null && isWebFlavorsDirectory(webDirectory, webDirectory.childDirectory(firstSegment))) {
           continue;
         }
       }
