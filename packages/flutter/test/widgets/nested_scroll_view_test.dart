@@ -3708,6 +3708,32 @@ class _TestLayoutExtentIsNegative extends StatelessWidget {
 }
 
 void _testBallisticCoordination() {
+  testWidgets('A short body accepts fractional header offsets from jumps and pointer scrolls', (
+    WidgetTester tester,
+  ) async {
+    final key = GlobalKey<NestedScrollViewState>();
+    await tester.pumpWidget(
+      _buildBallisticGroupTestWidget(
+        key,
+        count: 1,
+        firstItems: 2,
+        outerPhysics: const BouncingScrollPhysics(),
+        firstPhysics: const BouncingScrollPhysics(),
+      ),
+    );
+    final ScrollPosition outer = key.currentState!.outerController.position;
+    final ScrollPosition inner = key.currentState!.innerController.position;
+    expect(inner.maxScrollExtent, inner.minScrollExtent);
+
+    outer.jumpTo(0.1);
+    await tester.pump();
+    expect(outer.pixels, 0.1);
+    outer.pointerScroll(1.0);
+    await tester.pumpAndSettle();
+    expect(outer.pixels, 1.1);
+    expect(inner.pixels, inner.minScrollExtent);
+  });
+
   for (final (double header, int count) in <(double, int)>[(100, 1), (200, 2)]) {
     testWidgets('NestedScrollView applies an immediately settled body recovery ($count bodies)', (
       WidgetTester tester,

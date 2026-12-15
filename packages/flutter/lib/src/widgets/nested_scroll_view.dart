@@ -2008,7 +2008,7 @@ class _NestedCoordinatedSimulation extends Simulation {
        innerStart = inner.pixels,
        combinedMax = math.max(
          outer.maxScrollExtent,
-         outer.maxScrollExtent + inner.maxScrollExtent - inner.minScrollExtent,
+         outer.maxScrollExtent + (inner.maxScrollExtent - inner.minScrollExtent),
        ),
        outerMetrics = outer.copyWith(),
        innerMetrics = inner.copyWith() {
@@ -2236,7 +2236,7 @@ class _NestedCoordinatedSimulation extends Simulation {
       // Restart from the corrected position instead.
       return false;
     }
-    final double newMax = outer.maxScrollExtent + inner.maxScrollExtent - inner.minScrollExtent;
+    final double newMax = outer.maxScrollExtent + (inner.maxScrollExtent - inner.minScrollExtent);
     if (newMax == combinedMax || (newMax - combinedMax).abs() <= precisionErrorTolerance) {
       return true;
     }
@@ -2311,12 +2311,15 @@ class _NestedCoordinatedSimulation extends Simulation {
     }
     final ScrollPhysics physics = _phases[phase].outer ? outer.physics : inner.physics;
     final double? bodyOuter = _phases[phase].bodyOuter;
+    final double extent = maxScrollExtent ?? combinedMax;
     return physics.createBallisticSimulation(
       FixedScrollMetrics(
         minScrollExtent: bodyOuter ?? outerMetrics.minScrollExtent,
-        maxScrollExtent:
-            (maxScrollExtent ?? combinedMax) +
-            (bodyOuter == null ? 0.0 : bodyOuter - outerMetrics.maxScrollExtent),
+        // Add the body's range to its minimum so a zero range stays exact
+        // even when the header is at a fractional offset.
+        maxScrollExtent: bodyOuter == null
+            ? extent
+            : bodyOuter + (extent - outerMetrics.maxScrollExtent),
         pixels: pixels ?? _pixels,
         viewportDimension: outerMetrics.viewportDimension,
         axisDirection: outerMetrics.axisDirection,
