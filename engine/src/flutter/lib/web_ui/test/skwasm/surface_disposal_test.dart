@@ -24,6 +24,81 @@ void testMain() {
   final bool canvasIsOnWorker = skwasmIsMultiThreaded();
 
   group('SkwasmSurface WebGL context release', () {
+    test('disposing a surface removes only its context loss callback', () async {
+      final SkwasmCallbackHandler callbacks = SkwasmCallbackHandler.instance;
+      final int initialCount = callbacks.debugPendingCallbackCount;
+      final provider = OffscreenCanvasProvider();
+      addTearDown(provider.dispose);
+      final first = SkwasmSurface(provider);
+      addTearDown(first.dispose);
+      final second = SkwasmSurface(provider);
+      addTearDown(second.dispose);
+      await Future.wait<void>(<Future<void>>[first.initialized, second.initialized]);
+      expect(callbacks.debugPendingCallbackCount, initialCount + 2);
+
+      first.dispose();
+      expect(callbacks.debugPendingCallbackCount, initialCount + 1);
+
+      await second.triggerContextLoss();
+      await second.handledContextLossEvent;
+      await second.initialized;
+      await _renderGreen(second, const BitmapSize(16, 12));
+      expect(callbacks.debugPendingCallbackCount, initialCount + 1);
+
+      second.dispose();
+      expect(callbacks.debugPendingCallbackCount, initialCount);
+    });
+
+    test('replacing a canvas retires the previous context loss callback', () async {
+      final SkwasmCallbackHandler callbacks = SkwasmCallbackHandler.instance;
+      final int initialCount = callbacks.debugPendingCallbackCount;
+      final provider = OffscreenCanvasProvider();
+      addTearDown(provider.dispose);
+      final surface = SkwasmSurface(provider);
+      addTearDown(surface.dispose);
+      await surface.initialized;
+
+      for (var i = 0; i < 3; i++) {
+        await surface.recreateContextForCanvas(DomOffscreenCanvas(1, 1));
+        await _renderGreen(surface, const BitmapSize(16, 12));
+        expect(callbacks.debugPendingCallbackCount, initialCount + 1);
+      }
+    });
+
+    test('only the latest canvas registers a callback when initializations overlap', () async {
+      final SkwasmCallbackHandler callbacks = SkwasmCallbackHandler.instance;
+      final int initialCount = callbacks.debugPendingCallbackCount;
+      final provider = _RecordingCanvasProvider();
+      addTearDown(provider.dispose);
+      final surface = SkwasmSurface(provider);
+      addTearDown(surface.dispose);
+      final Future<void> first = surface.initialized;
+      await surface.recreateContextForCanvas(DomOffscreenCanvas(1, 1));
+      await first;
+
+      expect(provider.releasedCanvases.first, same(provider.canvases.single));
+      await _renderGreen(surface, const BitmapSize(16, 12));
+      expect(callbacks.debugPendingCallbackCount, initialCount + 1);
+    });
+
+    test('disposing during initialization does not leave a context loss callback', () async {
+      final SkwasmCallbackHandler callbacks = SkwasmCallbackHandler.instance;
+      final int initialCount = callbacks.debugPendingCallbackCount;
+      final provider = _RecordingCanvasProvider();
+      addTearDown(provider.dispose);
+      final surface = SkwasmSurface(provider);
+      final Future<void> initialized = surface.initialized;
+      surface.dispose();
+      await initialized;
+
+      await _surfaceMessagesProcessed();
+      expect(callbacks.debugPendingCallbackCount, initialCount);
+      if (!canvasIsOnWorker) {
+        expect(provider.canvases.single.width, 0);
+        expect(provider.canvases.single.height, 0);
+      }
+    });
+
     test('dispose loses the WebGL context and frees the drawing buffer', () async {
       final provider = _RecordingCanvasProvider();
       final surface = SkwasmSurface(provider);
@@ -151,6 +226,13 @@ void testMain() {
 /// Records every canvas handed to a surface.
 class _RecordingCanvasProvider extends OffscreenCanvasProvider {
   final List<DomOffscreenCanvas> canvases = <DomOffscreenCanvas>[];
+  final List<DomOffscreenCanvas> releasedCanvases = <DomOffscreenCanvas>[];
+
+  @override
+  void releaseCanvas(DomOffscreenCanvas canvas) {
+    releasedCanvases.add(canvas);
+    super.releaseCanvas(canvas);
+  }
 
   @override
   DomOffscreenCanvas acquireCanvas(BitmapSize size, {required ui.VoidCallback onContextLost}) {
