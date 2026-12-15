@@ -1810,11 +1810,9 @@ When developing new features in Flutter packages, follow the philosophy:
 
 > Only expose the APIs that are necessities to the features.
 
-Files in `lib/src/<layer>/` are not required to be exported by `lib/<layer>.dart`,
-and package-private APIs are discouraged in general rather than banned. Prefer
+package-private APIs are discouraged in general rather than banned. Prefer
 library-private (`_`) declarations first; when package-private APIs are needed,
 annotate them with `@internal` according to the rules below.
-
 
 ### Package-private APIs (`@internal`)
 
@@ -1855,35 +1853,35 @@ modifying, renaming, or removing them is not a breaking change (see
   variables in the same file, excluded from the public barrel file with `hide`:
 
 ```dart
-// lib/src/widgets/route_state.dart
+// lib/src/widgets/foo.dart
 import 'package:meta/meta.dart';
 
-class RouteState {
-  void _finalizeRoute() {
+class Foo {
+  void _bar() {
     // Implementation.
   }
 }
 
-// Package-private top-level function to expose _finalizeRoute within widgets.
+// Package-private top-level function to expose _bar within widgets.
 @internal
-void finalizeRoute(RouteState state) => state._finalizeRoute();
+void bar(Foo foo) => foo._bar();
 ```
 
 Exclude the internal declaration from the public barrel:
 
 ```dart
 // lib/widgets.dart
-export 'src/widgets/route_state.dart' hide finalizeRoute;
+export 'src/widgets/foo.dart' hide bar;
 ```
 
 Another file in the same layer imports the source file and calls the function:
 
 ```dart
-// lib/src/widgets/navigator.dart
-import 'route_state.dart';
+// lib/src/widgets/baz.dart
+import 'foo.dart';
 
-void finish(RouteState state) {
-  finalizeRoute(state);
+void baz(Foo foo) {
+  bar(foo);
 }
 ```
 
