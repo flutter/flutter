@@ -5,7 +5,6 @@
 
 """Tests of maven_lock.py --check: the list, the lock and the files the list was resolved from."""
 
-import hashlib
 import os
 import shutil
 import tempfile
@@ -71,8 +70,11 @@ class CheckTest(unittest.TestCase):
             stream.write(text)
 
     def sha256(self, name):
-        with open(self.path(name), "rb") as stream:
-            return hashlib.sha256(stream.read()).hexdigest()
+        # As the lock's writer records it (maven_lock.main): of the text
+        # with LF line ends. write() goes through the host's text mode, so
+        # a Windows host's file has CRLF ends on the disk, as a checkout's
+        # has there.
+        return maven_lock.sha256_of(self.path(name))
 
     def problems(self):
         return maven_lock.check(self.path("the.list"), self.path("the.lock.bzl"))
