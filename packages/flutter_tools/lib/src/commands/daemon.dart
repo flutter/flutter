@@ -269,9 +269,7 @@ class Daemon {
     this.logToStdout = false,
     this.notifyingLogger,
   }) {
-    final FeatureFlags featureFlags = _context.featureFlags;
-    final Platform platform = _context.platform;
-    final Xcode xcode = _context.xcode;
+    final AppDaemonContext(:FeatureFlags featureFlags, :Platform platform, :Xcode xcode) = _context;
     final AndroidWorkflow workflow =
         androidWorkflow ??
         AndroidWorkflow(
@@ -282,41 +280,20 @@ class Daemon {
         iosWorkflow ?? IOSWorkflow(featureFlags: featureFlags, xcode: xcode, platform: platform);
 
     // Set up domains.
-    registerDomain(daemonDomain = DaemonDomain(this, featureFlags: featureFlags));
-    registerDomain(
-      appDomain = AppDomain(
-        this,
-        analytics: _context.analytics,
-        applicationPackageFactory: _context.applicationPackageFactory,
-        assetBundleFactory: _context.assetBundleFactory,
-        buildSystem: _context.buildSystem,
-        buildTargets: _context.buildTargets,
-        featureFlags: featureFlags,
-        flutterHookRunner: _context.flutterHookRunner,
-        xcode: xcode,
-      ),
-    );
-    registerDomain(
-      deviceDomain = DeviceDomain(
-        this,
-        applicationPackageFactory: _context.applicationPackageFactory,
-        deviceManager: deviceManager,
-      ),
-    );
+    registerDomain(daemonDomain = DaemonDomain(this));
+    registerDomain(appDomain = AppDomain(this));
+    registerDomain(deviceDomain = DeviceDomain(this, deviceManager: deviceManager));
     registerDomain(
       emulatorDomain = EmulatorDomain(
         this,
         androidWorkflow: workflow,
         iosWorkflow: resolvedIOSWorkflow,
-        xcode: xcode,
         androidSdkLocator: androidSdkLocator,
         emulatorManager: emulatorManager,
         javaLocator: javaLocator,
       ),
     );
-    registerDomain(
-      devToolsDomain = DevToolsDomain(this, devtoolsLauncher: _context.devtoolsLauncher),
-    );
+    registerDomain(devToolsDomain = DevToolsDomain(this));
     registerDomain(proxyDomain = ProxyDomain(this, fileTransfer: fileTransfer));
 
     // Start listening.
@@ -526,7 +503,7 @@ abstract class Domain {
 ///
 /// This domain fires the `daemon.logMessage` event.
 class DaemonDomain extends Domain {
-  DaemonDomain(Daemon daemon, {required this._featureFlags}) : super(daemon, 'daemon') {
+  DaemonDomain(Daemon daemon) : super(daemon, 'daemon') {
     registerHandler('version', version);
     registerHandler('shutdown', shutdown);
     registerHandler('getSupportedPlatforms', getSupportedPlatforms);
@@ -564,8 +541,6 @@ class DaemonDomain extends Domain {
       }
     });
   }
-
-  final FeatureFlags _featureFlags;
 
   Logger get _logger => daemon.notifyingLogger ?? toolContext.logger;
 
@@ -614,6 +589,7 @@ class DaemonDomain extends Domain {
     final platformTypes = <String>[];
     final platformTypesMap = <String, Object>{};
     try {
+      final FeatureFlags featureFlags = context.featureFlags;
       final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
       final FlutterProject flutterProject = projectFactory.fromDirectory(fs.directory(projectRoot));
       final Set<SupportedPlatform> supportedPlatforms = flutterProject
@@ -624,7 +600,7 @@ class DaemonDomain extends Domain {
         final reasons = <Map<String, Object>>[];
         switch (platform) {
           case PlatformType.linux:
-            if (!_featureFlags.isLinuxEnabled) {
+            if (!featureFlags.isLinuxEnabled) {
               reasons.add(<String, Object>{
                 'reasonText': 'the Linux feature is not enabled',
                 'fixText': 'Run "flutter config --enable-linux-desktop"',
@@ -639,7 +615,7 @@ class DaemonDomain extends Domain {
               });
             }
           case PlatformType.macos:
-            if (!_featureFlags.isMacOSEnabled) {
+            if (!featureFlags.isMacOSEnabled) {
               reasons.add(<String, Object>{
                 'reasonText': 'the macOS feature is not enabled',
                 'fixText': 'Run "flutter config --enable-macos-desktop"',
@@ -654,7 +630,7 @@ class DaemonDomain extends Domain {
               });
             }
           case PlatformType.windows:
-            if (!_featureFlags.isWindowsEnabled) {
+            if (!featureFlags.isWindowsEnabled) {
               reasons.add(<String, Object>{
                 'reasonText': 'the Windows feature is not enabled',
                 'fixText': 'Run "flutter config --enable-windows-desktop"',
@@ -670,7 +646,7 @@ class DaemonDomain extends Domain {
               });
             }
           case PlatformType.ios:
-            if (!_featureFlags.isIOSEnabled) {
+            if (!featureFlags.isIOSEnabled) {
               reasons.add(<String, Object>{
                 'reasonText': 'the iOS feature is not enabled',
                 'fixText': 'Run "flutter config --enable-ios"',
@@ -685,7 +661,7 @@ class DaemonDomain extends Domain {
               });
             }
           case PlatformType.android:
-            if (!_featureFlags.isAndroidEnabled) {
+            if (!featureFlags.isAndroidEnabled) {
               reasons.add(<String, Object>{
                 'reasonText': 'the Android feature is not enabled',
                 'fixText': 'Run "flutter config --enable-android"',
@@ -701,7 +677,7 @@ class DaemonDomain extends Domain {
               });
             }
           case PlatformType.web:
-            if (!_featureFlags.isWebEnabled) {
+            if (!featureFlags.isWebEnabled) {
               reasons.add(<String, Object>{
                 'reasonText': 'the Web feature is not enabled',
                 'fixText': 'Run "flutter config --enable-web"',
@@ -716,7 +692,7 @@ class DaemonDomain extends Domain {
               });
             }
           case PlatformType.fuchsia:
-            if (!_featureFlags.isFuchsiaEnabled) {
+            if (!featureFlags.isFuchsiaEnabled) {
               reasons.add(<String, Object>{
                 'reasonText': 'the Fuchsia feature is not enabled',
                 'fixText': 'Run "flutter config --enable-fuchsia"',
@@ -732,7 +708,7 @@ class DaemonDomain extends Domain {
               });
             }
           case PlatformType.custom:
-            if (!_featureFlags.areCustomDevicesEnabled) {
+            if (!featureFlags.areCustomDevicesEnabled) {
               reasons.add(<String, Object>{
                 'reasonText': 'the custom devices feature is not enabled',
                 'fixText': 'Run "flutter config --enable-custom-devices"',
@@ -797,31 +773,12 @@ typedef RunOrAttach = Future<void> Function({
 ///
 /// It fires events for application start, stop, and stdout and stderr.
 class AppDomain extends Domain {
-  AppDomain(
-    Daemon daemon, {
-    required this._analytics,
-    required this._applicationPackageFactory,
-    required this._assetBundleFactory,
-    required this._buildSystem,
-    required this._buildTargets,
-    required this._featureFlags,
-    required this._xcode,
-    this._flutterHookRunner,
-  }) : super(daemon, 'app') {
+  AppDomain(Daemon daemon) : super(daemon, 'app') {
     registerHandler('restart', restart);
     registerHandler('callServiceExtension', callServiceExtension);
     registerHandler('stop', stop);
     registerHandler('detach', detach);
   }
-
-  final Analytics _analytics;
-  final ApplicationPackageFactory _applicationPackageFactory;
-  final AssetBundleFactory _assetBundleFactory;
-  final BuildSystem _buildSystem;
-  final BuildTargets _buildTargets;
-  final FeatureFlags _featureFlags;
-  final FlutterHookRunner? _flutterHookRunner;
-  final Xcode _xcode;
 
   static const _uuidGenerator = Uuid();
 
@@ -872,43 +829,53 @@ class AppDomain extends Domain {
     );
 
     final bool useHotRunner = flutterDevice.usesHotRunner(hotMode: enableHotReload);
+    final AppDaemonContext(
+      :Analytics analytics,
+      :ApplicationPackageFactory applicationPackageFactory,
+      :AssetBundleFactory assetBundleFactory,
+      :BuildSystem buildSystem,
+      :BuildTargets buildTargets,
+      :FeatureFlags featureFlags,
+      :FlutterHookRunner? flutterHookRunner,
+      :Xcode xcode,
+    ) = context;
     final ResidentRunner runner = useHotRunner
         ? HotRunner(
             <FlutterDevice>[flutterDevice],
-            analytics: _analytics,
+            analytics: analytics,
             applicationBinary: applicationBinary,
-            applicationPackageFactory: _applicationPackageFactory,
-            assetBundleFactory: _assetBundleFactory,
-            buildSystem: _buildSystem,
-            buildTargets: _buildTargets,
-            dartBuilder: _flutterHookRunner,
+            applicationPackageFactory: applicationPackageFactory,
+            assetBundleFactory: assetBundleFactory,
+            buildSystem: buildSystem,
+            buildTargets: buildTargets,
+            dartBuilder: flutterHookRunner,
             debuggingOptions: options,
             dillOutputPath: dillOutputPath,
-            featureFlags: _featureFlags,
+            featureFlags: featureFlags,
             hostIsIde: true,
             hotMode: enableHotReload,
             machine: machine,
             projectRootPath: projectRootPath,
             target: target,
             toolContext: toolContext,
-            xcode: _xcode,
+            xcode: xcode,
           )
         : ColdRunner(
             <FlutterDevice>[flutterDevice],
-            analytics: _analytics,
+            analytics: analytics,
             applicationBinary: applicationBinary,
-            applicationPackageFactory: _applicationPackageFactory,
-            assetBundleFactory: _assetBundleFactory,
-            buildSystem: _buildSystem,
-            buildTargets: _buildTargets,
-            dartBuilder: _flutterHookRunner,
+            applicationPackageFactory: applicationPackageFactory,
+            assetBundleFactory: assetBundleFactory,
+            buildSystem: buildSystem,
+            buildTargets: buildTargets,
+            dartBuilder: flutterHookRunner,
             debuggingOptions: options,
-            featureFlags: _featureFlags,
+            featureFlags: featureFlags,
             machine: machine,
             projectRootPath: projectRootPath,
             target: target,
             toolContext: toolContext,
-            xcode: _xcode,
+            xcode: xcode,
           );
 
     return launch(
@@ -1203,8 +1170,7 @@ typedef _DeviceEventHandler = void Function(Device device);
 /// It exports a `getDevices()` call, as well as firing `device.added` and
 /// `device.removed` events.
 class DeviceDomain extends Domain {
-  DeviceDomain(Daemon daemon, {required this._applicationPackageFactory, this._deviceManager})
-    : super(daemon, 'device') {
+  DeviceDomain(Daemon daemon, {this._deviceManager}) : super(daemon, 'device') {
     registerHandler('getDevices', getDevices);
     registerHandler('discoverDevices', discoverDevices);
     registerHandler('enable', enable);
@@ -1229,7 +1195,6 @@ class DeviceDomain extends Domain {
     _deviceManager?.deviceDiscoverers.forEach(addDeviceDiscoverer);
   }
 
-  final ApplicationPackageFactory _applicationPackageFactory;
   final DeviceManager? _deviceManager;
 
   Logger get _logger => daemon.notifyingLogger ?? toolContext.logger;
@@ -1362,7 +1327,7 @@ class DeviceDomain extends Domain {
     final File applicationBinary = daemon.proxyDomain.tempDirectory.childFile(
       _getStringArg(args, 'applicationBinary', required: true)!,
     );
-    final ApplicationPackage? applicationPackage = await _applicationPackageFactory
+    final ApplicationPackage? applicationPackage = await context.applicationPackageFactory
         .getPackageForPlatform(targetPlatform, applicationBinary: applicationBinary);
     final id = 'application_package_${_id++}';
     _applicationPackages[id] = applicationPackage;
@@ -1596,20 +1561,18 @@ class DeviceDomain extends Domain {
 }
 
 class DevToolsDomain extends Domain {
-  DevToolsDomain(Daemon daemon, {required this._devtoolsLauncher}) : super(daemon, 'devtools') {
+  DevToolsDomain(Daemon daemon) : super(daemon, 'devtools') {
     registerHandler('serve', serve);
   }
 
-  final DevtoolsLauncher _devtoolsLauncher;
-
   Future<Map<String, Object?>> serve([Map<String, Object?>? args]) async {
-    final DevToolsServerAddress? server = await _devtoolsLauncher.serve();
+    final DevToolsServerAddress? server = await context.devtoolsLauncher.serve();
     return <String, Object?>{'host': server?.host, 'port': server?.port};
   }
 
   @override
   Future<void> dispose() async {
-    await _devtoolsLauncher.close();
+    await context.devtoolsLauncher.close();
   }
 }
 
@@ -1838,7 +1801,6 @@ class EmulatorDomain extends Domain {
     Daemon daemon, {
     required AndroidWorkflow androidWorkflow,
     required IOSWorkflow iosWorkflow,
-    required Xcode xcode,
     AndroidSdkLocator androidSdkLocator = const AndroidSdkLocator.fixed(null),
     EmulatorManager? emulatorManager,
     JavaLocator javaLocator = const JavaLocator.fixed(null),
@@ -1850,7 +1812,7 @@ class EmulatorDomain extends Domain {
           iosWorkflow: iosWorkflow,
           javaBuilder: () => javaLocator.java,
           toolContext: toolContext,
-          xcode: xcode,
+          xcode: context.xcode,
           androidSdkBuilder: () => androidSdkLocator.androidSdk,
         );
     registerHandler('getEmulators', getEmulators);

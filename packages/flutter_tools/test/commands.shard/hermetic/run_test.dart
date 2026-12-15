@@ -20,7 +20,6 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/daemon.dart';
@@ -30,15 +29,12 @@ import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/features.dart';
-import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
-import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_cold.dart';
 import 'package:flutter_tools/src/run_hot.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
-import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
 import 'package:flutter_tools/src/web/web_device.dart';
@@ -52,7 +48,6 @@ import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
-import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 void main() {
@@ -2175,28 +2170,14 @@ class DaemonCapturingRunCommand extends RunCommand {
   @override
   Daemon createMachineDaemon() {
     daemon = super.createMachineDaemon();
-    appDomain = daemon.appDomain = CapturingAppDomain(daemon, toolContext: context.toolContext);
+    appDomain = daemon.appDomain = CapturingAppDomain(daemon);
     daemon.registerDomain(appDomain);
     return daemon;
   }
 }
 
 class CapturingAppDomain extends AppDomain {
-  CapturingAppDomain(super.daemon, {required ToolContext toolContext})
-    : super(
-        analytics: const analytics.NoOpAnalytics(),
-        applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templateLocator: const TemplateLocator(flutterRoot: ''),
-          toolContext: toolContext,
-        ),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
-        featureFlags: TestFeatureFlags(),
-        xcode: FakeXcode(),
-      );
+  CapturingAppDomain(super.daemon);
 
   String? userIdentifier;
   bool? enableDevTools;
@@ -2266,16 +2247,6 @@ class FakeFeatureFlags extends Fake implements FeatureFlags {
 
   @override
   List<Feature> get allFeatures => const <Feature>[];
-}
-
-class _FakeAssetBundleFactory extends Fake implements AssetBundleFactory {
-  @override
-  AssetBundle createBundle() => AssetBundleFactory.defaultInstance(
-    fileSystem: MemoryFileSystem.test(),
-    flutterRoot: '',
-    logger: BufferLogger.test(),
-    platform: FakePlatform(),
-  ).createBundle();
 }
 
 _FakeRunWebDevice _createRunWebDevice({

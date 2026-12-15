@@ -87,6 +87,36 @@ import 'throwing_pub.dart';
 T? _fromProvider<P extends Object, T>(Object source, T Function(P) read) =>
     source is P ? read(source) : null;
 
+AndroidSdkLocator _resolveAndroidSdkLocator(
+  AndroidSdkLocator? locator,
+  AndroidSdk? androidSdk,
+  AndroidContext? androidContext,
+) => switch ((locator, androidSdk, androidContext)) {
+  (final AndroidSdkLocator locator, _, _) => locator,
+  (_, final AndroidSdk sdk, _) => AndroidSdkLocator.fixed(sdk),
+  (_, _, final AndroidContext context) => AndroidSdkLocator(() => context.androidSdk),
+  _ => const AndroidSdkLocator.fixed(null),
+};
+
+AndroidStudioLocator _resolveAndroidStudioLocator(
+  AndroidStudioLocator? locator,
+  AndroidStudio? androidStudio,
+  AndroidContext? androidContext,
+) => switch ((locator, androidStudio, androidContext)) {
+  (final AndroidStudioLocator locator, _, _) => locator,
+  (_, final AndroidStudio studio, _) => AndroidStudioLocator.fixed(studio),
+  (_, _, final AndroidContext context) => AndroidStudioLocator(() => context.androidStudio),
+  _ => const AndroidStudioLocator.fixed(null),
+};
+
+JavaLocator _resolveJavaLocator(JavaLocator? locator, Java? java, AndroidContext? androidContext) =>
+    switch ((locator, java, androidContext)) {
+      (final JavaLocator locator, _, _) => locator,
+      (_, final Java java, _) => JavaLocator.fixed(java),
+      (_, _, final AndroidContext context) => JavaLocator(() => context.java),
+      _ => const JavaLocator.fixed(null),
+    };
+
 /// Strict test base implementing [FlutterCommandContext] with safe hermetic
 /// defaults for the 18 base command services (plus temporary legacy context
 /// getters during the top-down migration).
@@ -1110,34 +1140,24 @@ class TestConfigCommandContext extends TestFlutterCommandContext implements Conf
   final AnsiTerminal? _terminal;
 
   @override
-  late final AndroidSdkLocator androidSdkLocator =
-      _androidSdkLocator ??
-      (_androidSdk != null
-          ? AndroidSdkLocator.fixed(_androidSdk)
-          : _androidContext != null
-          ? AndroidSdkLocator(() => _androidContext.androidSdk)
-          : const AndroidSdkLocator.fixed(null));
+  late final AndroidSdkLocator androidSdkLocator = _resolveAndroidSdkLocator(
+    _androidSdkLocator,
+    _androidSdk,
+    _androidContext,
+  );
 
   @override
-  late final AndroidStudioLocator androidStudioLocator =
-      _androidStudioLocator ??
-      (_androidStudio != null
-          ? AndroidStudioLocator.fixed(_androidStudio)
-          : _androidContext != null
-          ? AndroidStudioLocator(() => _androidContext.androidStudio)
-          : const AndroidStudioLocator.fixed(null));
+  late final AndroidStudioLocator androidStudioLocator = _resolveAndroidStudioLocator(
+    _androidStudioLocator,
+    _androidStudio,
+    _androidContext,
+  );
 
   @override
   late final ExtensionManager extensionManager = _extensionManager ?? FakeExtensionManager();
 
   @override
-  late final JavaLocator javaLocator =
-      _javaLocator ??
-      (_java != null
-          ? JavaLocator.fixed(_java)
-          : _androidContext != null
-          ? JavaLocator(() => _androidContext.java)
-          : const JavaLocator.fixed(null));
+  late final JavaLocator javaLocator = _resolveJavaLocator(_javaLocator, _java, _androidContext);
 
   @override
   late final ProcessManager processManager =
@@ -1199,13 +1219,7 @@ class TestCreateCommandContext extends TestPubAndToolingCommandContext
   final AnsiTerminal? _terminal;
 
   @override
-  late final JavaLocator javaLocator =
-      _javaLocator ??
-      (_java != null
-          ? JavaLocator.fixed(_java)
-          : _androidContext != null
-          ? JavaLocator(() => _androidContext.java)
-          : const JavaLocator.fixed(null));
+  late final JavaLocator javaLocator = _resolveJavaLocator(_javaLocator, _java, _androidContext);
 
   @override
   late final ProcessManager processManager =
@@ -1498,13 +1512,11 @@ class TestAssembleCommandContext extends TestFlutterCommandContext
   final Xcode? _xcode;
 
   @override
-  late final AndroidSdkLocator androidSdkLocator =
-      _androidSdkLocator ??
-      (_androidSdk != null
-          ? AndroidSdkLocator.fixed(_androidSdk)
-          : _androidContext != null
-          ? AndroidSdkLocator(() => _androidContext.androidSdk)
-          : const AndroidSdkLocator.fixed(null));
+  late final AndroidSdkLocator androidSdkLocator = _resolveAndroidSdkLocator(
+    _androidSdkLocator,
+    _androidSdk,
+    _androidContext,
+  );
 
   @override
   late final Artifacts artifacts = _artifacts ?? _toolContext?.artifacts ?? Artifacts.test();
@@ -1605,13 +1617,11 @@ class TestBuildCommandContext extends TestPubAndToolingCommandContext
   late final AndroidBuilder androidBuilder = _androidBuilder ?? FakeAndroidBuilder();
 
   @override
-  late final AndroidSdkLocator androidSdkLocator =
-      _androidSdkLocator ??
-      (_androidSdk != null
-          ? AndroidSdkLocator.fixed(_androidSdk)
-          : _androidContext != null
-          ? AndroidSdkLocator(() => _androidContext.androidSdk)
-          : const AndroidSdkLocator.fixed(null));
+  late final AndroidSdkLocator androidSdkLocator = _resolveAndroidSdkLocator(
+    _androidSdkLocator,
+    _androidSdk,
+    _androidContext,
+  );
 
   @override
   late final ApplicationPackageFactory applicationPackageFactory =
@@ -1859,13 +1869,11 @@ class TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
   final Xcode? _xcode;
 
   @override
-  late final AndroidSdkLocator androidSdkLocator =
-      _androidSdkLocator ??
-      (_androidSdk != null
-          ? AndroidSdkLocator.fixed(_androidSdk)
-          : _androidContext != null
-          ? AndroidSdkLocator(() => _androidContext.androidSdk)
-          : const AndroidSdkLocator.fixed(null));
+  late final AndroidSdkLocator androidSdkLocator = _resolveAndroidSdkLocator(
+    _androidSdkLocator,
+    _androidSdk,
+    _androidContext,
+  );
 
   @override
   late final AndroidWorkflow androidWorkflow =
@@ -1919,13 +1927,7 @@ class TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
       _iosWorkflow ?? _appleContext?.iosWorkflow ?? FakeIOSWorkflow();
 
   @override
-  late final JavaLocator javaLocator =
-      _javaLocator ??
-      (_java != null
-          ? JavaLocator.fixed(_java)
-          : _androidContext != null
-          ? JavaLocator(() => _androidContext.java)
-          : const JavaLocator.fixed(null));
+  late final JavaLocator javaLocator = _resolveJavaLocator(_javaLocator, _java, _androidContext);
 
   @override
   late final ProcessManager processManager =
