@@ -164,6 +164,13 @@ extern bool InternalFlutterGpu_Context_SupportsVertexFormat(
     flutter::gpu::Context* wrapper,
     int format);
 
+/// One of the context's `PipelineCounters`. [counter] is 0 for prepared, 1 for
+/// built, 2 for failed and 3 for compiled at draw time.
+FLUTTER_GPU_EXPORT
+extern int64_t InternalFlutterGpu_Context_GetPipelineCounter(
+    flutter::gpu::Context* wrapper,
+    int counter);
+
 }  // extern "C"
 
 #endif  // FLUTTER_LIB_GPU_CONTEXT_H_

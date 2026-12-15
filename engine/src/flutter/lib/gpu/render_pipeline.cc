@@ -4,13 +4,17 @@
 
 #include "flutter/lib/gpu/render_pipeline.h"
 
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <optional>
 #include <span>
 #include <string_view>
 
+#include "flutter/fml/logging.h"
+#include "flutter/fml/trace_event.h"
 #include "flutter/lib/gpu/formats.h"
+#include "flutter/lib/gpu/replay.h"
 #include "flutter/lib/gpu/shader.h"
 #include "impeller/base/validation.h"
 #include "impeller/core/shader_types.h"
@@ -109,19 +113,31 @@ bool RenderPipeline::Core::BindToPipelineDescriptor(
   return true;
 }
 
-std::shared_ptr<impeller::Pipeline<impeller::PipelineDescriptor>>
-RenderPipeline::Core::Resolve(impeller::Context& context,
-                              const PipelineState& state) const {
+void RenderPipeline::Core::SyncRegistrationGeneration() const {
   // A reload replaced some shader's code, possibly this pipeline's. Recordings
   // retain what they used, so in-flight work is unaffected.
   const uint64_t generation = Shader::GetRegistrationGeneration();
-  if (generation != resolved_generation_) {
-    resolved_generation_ = generation;
-    resolved_.clear();
-    std::scoped_lock lock(failed_mutex_);
-    failed_keys_.clear();
-    has_failures_.store(false, std::memory_order_relaxed);
+  if (generation == resolved_generation_) {
+    return;
   }
+  resolved_generation_ = generation;
+  resolved_.clear();
+  std::scoped_lock lock(failed_mutex_);
+  failed_keys_.clear();
+  has_failures_.store(false, std::memory_order_relaxed);
+}
+
+// Whether the pipeline library should guard the pipeline for use off the
+// thread that owns the context, which only OpenGL ES asks for.
+static bool NeedsThreadsafePipeline(const impeller::Context& context) {
+  return context.GetBackendType() == impeller::Context::BackendType::kOpenGLES;
+}
+
+std::shared_ptr<impeller::Pipeline<impeller::PipelineDescriptor>>
+RenderPipeline::Core::Resolve(impeller::Context& context,
+                              const PipelineState& state,
+                              PipelineCounters* counters) const {
+  SyncRegistrationGeneration();
 
   if (auto found = resolved_.find(state); found != resolved_.end()) {
     return found->second;
@@ -133,12 +149,37 @@ RenderPipeline::Core::Resolve(impeller::Context& context,
   impeller::PipelineDescriptor descriptor = state.ToDescriptor();
   if (BindToPipelineDescriptor(*context.GetShaderLibrary(), descriptor)) {
     auto& library = *context.GetPipelineLibrary();
-    pipeline =
-        context.GetBackendType() == impeller::Context::BackendType::kOpenGLES
-            ? library
-                  .GetPipeline(descriptor, /*async=*/true, /*threadsafe=*/true)
-                  .Get()
-            : library.GetPipeline(descriptor).Get();
+    const bool requested = library.HasPipeline(descriptor);
+    const impeller::PipelineFuture<impeller::PipelineDescriptor> future =
+        library.GetPipeline(descriptor, /*async=*/true,
+                            NeedsThreadsafePipeline(context));
+    if (!requested || future.future.wait_for(std::chrono::seconds(0)) !=
+                          std::future_status::ready) {
+      // Nothing built this pipeline ahead of the draw, so the draw waits.
+      TRACE_EVENT0("flutter", "FlutterGPU::CompilePipelineAtDraw");
+      if (counters) {
+        counters->compiled_at_draw.fetch_add(1, std::memory_order_relaxed);
+        // Only worth a log once the app prepares pipelines, which makes a
+        // compile at draw time a pipeline it missed.
+        if (counters->prepared.load(std::memory_order_relaxed) > 0) {
+          FML_DLOG(INFO) << "Flutter GPU compiled a render pipeline at draw "
+                            "time (vertex shader '"
+                         << vertex_entrypoint_ << "', fragment shader '"
+                         << fragment_entrypoint_
+                         << "'). Prepare it ahead of the draw with "
+                            "GpuContext.prepareRenderPipeline to avoid the "
+                            "wait.";
+        }
+      }
+      // A build that is queued behind others runs here instead.
+      // TODO(https://github.com/flutter/flutter/issues/194118): Do the same on
+      // OpenGL ES. Its queued builds run on the IO thread's context, and this
+      // thread may have no context current to run one on.
+      if (!NeedsThreadsafePipeline(context)) {
+        library.PerformEagerly(descriptor);
+      }
+    }
+    pipeline = future.Get();
     if (!pipeline) {
       VALIDATION_LOG << "Failed to build the render pipeline. The vertex and "
                         "fragment shaders may be incompatible (for example, a "
@@ -146,11 +187,142 @@ RenderPipeline::Core::Resolve(impeller::Context& context,
     }
   }
   if (!pipeline) {
-    std::scoped_lock lock(failed_mutex_);
-    failed_keys_.insert(absl::HashOf(state));
-    has_failures_.store(true, std::memory_order_relaxed);
+    MarkBuildFailed(state, resolved_generation_);
   }
+  NoteResolved(state, pipeline != nullptr);
   return pipeline;
+}
+
+void RenderPipeline::Core::MarkBuildFailed(const PipelineState& state,
+                                           uint64_t generation) const {
+  std::scoped_lock lock(failed_mutex_);
+  if (generation != Shader::GetRegistrationGeneration()) {
+    return;
+  }
+  failed_keys_.insert(absl::HashOf(state));
+  has_failures_.store(true, std::memory_order_relaxed);
+}
+
+std::string RenderPipeline::Core::GetBuildFailureMessage() const {
+  // TODO(https://github.com/flutter/flutter/issues/194118): Carry the
+  // backend's own error (the link log or the Metal error), which a pipeline
+  // future has no room for and so only reaches the validation log.
+  return absl::StrCat(
+      "Failed to build the render pipeline for the vertex shader '",
+      vertex_entrypoint_, "' and the fragment shader '", fragment_entrypoint_,
+      "'. The shaders may be incompatible (for example, a fragment input with "
+      "no matching vertex output); the Impeller validation log has the "
+      "reason.");
+}
+
+void RenderPipeline::Core::NoteResolved(const PipelineState& state,
+                                        bool succeeded) const {
+  std::shared_ptr<PipelinePreparation> preparation;
+  {
+    std::scoped_lock lock(preparations_mutex_);
+    if (preparations_generation_ != resolved_generation_) {
+      preparations_generation_ = resolved_generation_;
+      preparations_.clear();
+    }
+    auto [found, inserted] = preparations_.try_emplace(state);
+    if (!inserted) {
+      // A build was started ahead of the draw. The library completes it.
+      return;
+    }
+    preparation = found->second = std::make_shared<PipelinePreparation>();
+  }
+  if (succeeded) {
+    preparation->Complete(PipelinePreparation::Status::kReady);
+  } else {
+    preparation->Complete(PipelinePreparation::Status::kFailed,
+                          GetBuildFailureMessage());
+  }
+}
+
+std::shared_ptr<PipelinePreparation> RenderPipeline::Core::Prepare(
+    ReplayQueue& queue,
+    const PipelineState& state) const {
+  std::shared_ptr<PipelinePreparation> preparation;
+  {
+    std::scoped_lock lock(preparations_mutex_);
+    // Builds from before a reload may be of shader code it replaced.
+    const uint64_t generation = Shader::GetRegistrationGeneration();
+    if (preparations_generation_ != generation) {
+      preparations_generation_ = generation;
+      preparations_.clear();
+    }
+    auto [found, inserted] = preparations_.try_emplace(state);
+    if (!inserted) {
+      return found->second;
+    }
+    preparation = found->second = std::make_shared<PipelinePreparation>();
+  }
+
+  const std::shared_ptr<PipelineCounters>& counters =
+      queue.GetPipelineCounters();
+  counters->prepared.fetch_add(1, std::memory_order_relaxed);
+  // The pipeline library is asked on the replay thread, which is where the
+  // shaders register and where OpenGL ES keeps its pipelines. Nothing waits
+  // there either, so encoding carries on while the backend compiles.
+  queue.Post([core = shared_from_this(), context = queue.GetContext(), state,
+              preparation, counters]() {
+    core->StartPreparation(*context, state, preparation, counters);
+  });
+  return preparation;
+}
+
+void RenderPipeline::Core::StartPreparation(
+    impeller::Context& context,
+    const PipelineState& state,
+    const std::shared_ptr<PipelinePreparation>& preparation,
+    const std::shared_ptr<PipelineCounters>& counters) const {
+  TRACE_EVENT0("flutter", "FlutterGPU::PreparePipeline");
+  using Status = PipelinePreparation::Status;
+  SyncRegistrationGeneration();
+
+  auto complete = [preparation, counters](bool built, std::string error) {
+    (built ? counters->built : counters->failed)
+        .fetch_add(1, std::memory_order_relaxed);
+    preparation->Complete(built ? Status::kReady : Status::kFailed,
+                          std::move(error));
+  };
+
+  // A draw got here first.
+  if (auto found = resolved_.find(state); found != resolved_.end()) {
+    const bool built = found->second != nullptr;
+    complete(built, built ? "" : GetBuildFailureMessage());
+    return;
+  }
+
+  impeller::PipelineDescriptor descriptor = state.ToDescriptor();
+  if (!BindToPipelineDescriptor(*context.GetShaderLibrary(), descriptor)) {
+    MarkBuildFailed(state, resolved_generation_);
+    complete(false,
+             absl::StrCat("Failed to register the vertex shader '",
+                          vertex_entrypoint_, "' or the fragment shader '",
+                          fragment_entrypoint_, "' with the backend."));
+    return;
+  }
+
+  const std::shared_ptr<impeller::PipelineLibrary> library =
+      context.GetPipelineLibrary();
+  const impeller::PipelineFuture<impeller::PipelineDescriptor> future =
+      library->GetPipeline(descriptor, /*async=*/true,
+                           NeedsThreadsafePipeline(context));
+  library->AddPipelineCompletion(
+      future,
+      [core = shared_from_this(), state, generation = resolved_generation_,
+       complete = std::move(complete)](
+          const std::shared_ptr<
+              impeller::Pipeline<impeller::PipelineDescriptor>>& pipeline) {
+        if (pipeline) {
+          complete(true, "");
+          return;
+        }
+        // Draws with this state now fail when they are recorded.
+        core->MarkBuildFailed(state, generation);
+        complete(false, core->GetBuildFailureMessage());
+      });
 }
 
 bool RenderPipeline::Core::HasBuildFailed(const PipelineState& state) const {

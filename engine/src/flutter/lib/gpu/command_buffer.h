@@ -51,6 +51,11 @@ class CommandBuffer : public RefCountedDartWrappable<CommandBuffer> {
 
   const std::shared_ptr<impeller::Context>& GetContext() const;
 
+  /// Where this command buffer's passes are encoded.
+  const std::shared_ptr<ReplayQueue>& GetReplayQueue() const {
+    return replay_queue_;
+  }
+
   bool AddCompletionCallback(
       impeller::CommandBuffer::CompletionCallback completion_callback);
 

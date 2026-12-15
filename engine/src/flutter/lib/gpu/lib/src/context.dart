@@ -467,6 +467,73 @@ base class GpuContext extends NativeFieldWrapperClass1 {
     );
   }
 
+  /// Starts building the backend pipeline that [pipeline] needs to draw into
+  /// a target of the layout [target] with the fixed-function state [state],
+  /// and returns without waiting for it.
+  ///
+  /// A [RenderPipeline] only pairs shaders. The backend pipeline also bakes in
+  /// the target layout and the fixed-function state, and compiling it can
+  /// take a long time on a mobile GPU. Without this, it is compiled when the
+  /// pass of the first draw that needs it is encoded, which delays that frame.
+  /// Call this while loading, for every target and state the pipeline will
+  /// draw with, then keep drawing something else until
+  /// [PreparedPipeline.status] is [PipelineStatus.ready], or await
+  /// [PreparedPipeline.ready].
+  ///
+  /// [target] and [state] must match the pass that draws exactly, or the draw
+  /// uses another pipeline and compiles that one. Take them from the pass's
+  /// target with [RenderTargetLayout.of] and from [RenderPass.pipelineState]
+  /// when in doubt.
+  ///
+  /// Calls for the same pipeline, target and state share one build, and a
+  /// state that a draw already built is ready at once. A build cannot be
+  /// cancelled. [RenderPass.draw] does not need a prepared pipeline, and
+  /// waits for whatever is not built yet.
+  ///
+  /// Throws an [ArgumentError] if [target] is malformed. A pipeline the
+  /// backend fails to build is reported by the returned handle.
+  ///
+  /// ```dart
+  /// final gpu.PreparedPipeline prepared = gpu.gpuContext.prepareRenderPipeline(
+  ///   pipeline,
+  ///   target: gpu.RenderTargetLayout.of(renderTarget),
+  ///   state: const gpu.RenderPipelineState(
+  ///     depthWriteEnable: true,
+  ///     depthCompareOperation: gpu.CompareFunction.less,
+  ///     cullMode: gpu.CullMode.backFace,
+  ///   ),
+  /// );
+  /// await prepared.ready;
+  /// ```
+  PreparedPipeline prepareRenderPipeline(
+    RenderPipeline pipeline, {
+    required RenderTargetLayout target,
+    RenderPipelineState state = const RenderPipelineState(),
+  }) {
+    // TODO(https://github.com/flutter/flutter/issues/194118): Take a priority,
+    // so that a pipeline needed soon is built ahead of the others queued. The
+    // compile queues of the backends run their jobs in the order they arrive.
+    return PreparedPipeline._(this, pipeline, target, state);
+  }
+
+  /// How many backend pipeline builds [prepareRenderPipeline] and
+  /// [RenderPass.isBoundPipelineReady] have started.
+  int get preparedPipelineCount => _getPipelineCounter(0);
+
+  /// How many of the builds counted by [preparedPipelineCount] have produced
+  /// a pipeline.
+  int get builtPipelineCount => _getPipelineCounter(1);
+
+  /// How many of the builds counted by [preparedPipelineCount] have failed.
+  int get failedPipelineCount => _getPipelineCounter(2);
+
+  /// How many backend pipelines a draw had to wait for, because nothing had
+  /// built them when its pass was encoded.
+  ///
+  /// Each one delayed a frame. An app that prepares all of its pipelines
+  /// keeps this at zero.
+  int get drawCompiledPipelineCount => _getPipelineCounter(3);
+
   /// Associates the default Impeller context with this Context.
   @Native<Handle Function(Handle)>(
     symbol: 'InternalFlutterGpu_Context_InitializeDefault',
@@ -572,6 +639,12 @@ base class GpuContext extends NativeFieldWrapperClass1 {
     symbol: 'InternalFlutterGpu_Context_SupportsVertexFormat',
   )
   external bool _supportsVertexFormat(int format);
+
+  @Native<Int64 Function(Pointer<Void>, Int)>(
+    symbol: 'InternalFlutterGpu_Context_GetPipelineCounter',
+    isLeaf: true,
+  )
+  external int _getPipelineCounter(int counter);
 }
 
 /// The default graphics context.

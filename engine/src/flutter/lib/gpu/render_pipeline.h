@@ -15,6 +15,7 @@
 
 #include "flutter/lib/gpu/context.h"
 #include "flutter/lib/gpu/export.h"
+#include "flutter/lib/gpu/pipeline_preparation.h"
 #include "flutter/lib/gpu/pipeline_state.h"
 #include "flutter/lib/gpu/shader.h"
 #include "flutter/lib/ui/dart_wrapper.h"
@@ -31,6 +32,8 @@
 namespace flutter {
 namespace gpu {
 
+class ReplayQueue;
+
 class RenderPipeline : public RefCountedDartWrappable<RenderPipeline> {
   DEFINE_WRAPPERTYPEINFO();
   FML_FRIEND_MAKE_REF_COUNTED(RenderPipeline);
@@ -38,7 +41,7 @@ class RenderPipeline : public RefCountedDartWrappable<RenderPipeline> {
  public:
   /// What resolving a backend pipeline needs, without the Dart wrapper, so a
   /// recording can hold it and drop it on any thread.
-  class Core {
+  class Core : public std::enable_shared_from_this<Core> {
    public:
     Core(std::string vertex_name,
          std::string vertex_entrypoint,
@@ -59,10 +62,25 @@ class RenderPipeline : public RefCountedDartWrappable<RenderPipeline> {
     /// The backend pipeline for `state`, built on first use, or null if it
     /// fails to build. Only for use on the replay thread.
     ///
+    /// Waits for the pipeline if it is not built yet, which `counters`
+    /// records. `Prepare` builds one ahead of time so that this does not wait.
+    ///
     /// Keyed on plain data so that a state change costs one hash, instead of
     /// building a descriptor and looking it up in the pipeline library.
     std::shared_ptr<impeller::Pipeline<impeller::PipelineDescriptor>> Resolve(
         impeller::Context& context,
+        const PipelineState& state,
+        PipelineCounters* counters = nullptr) const;
+
+    /// Starts building the backend pipeline for `state` without waiting for
+    /// it, unless a build for `state` was already started or a draw already
+    /// built it. Returns the build, which every caller asking for `state`
+    /// shares.
+    ///
+    /// May be called on any thread. The build starts on `queue`'s thread and
+    /// finishes wherever the backend compiles pipelines.
+    std::shared_ptr<PipelinePreparation> Prepare(
+        ReplayQueue& queue,
         const PipelineState& state) const;
 
     /// Whether the backend failed to build the pipeline for `state`, so that
@@ -71,6 +89,29 @@ class RenderPipeline : public RefCountedDartWrappable<RenderPipeline> {
     bool HasBuildFailed(const PipelineState& state) const;
 
    private:
+    /// Drops what was built from shader code that a reload has since replaced.
+    /// Replay thread only.
+    void SyncRegistrationGeneration() const;
+
+    /// Asks the pipeline library for the pipeline, and completes
+    /// `preparation` when the library has built it. Replay thread only.
+    void StartPreparation(
+        impeller::Context& context,
+        const PipelineState& state,
+        const std::shared_ptr<PipelinePreparation>& preparation,
+        const std::shared_ptr<PipelineCounters>& counters) const;
+
+    /// Records that the backend failed to build `state` from the shader code
+    /// of `generation`, unless a reload replaced that code since.
+    void MarkBuildFailed(const PipelineState& state, uint64_t generation) const;
+
+    /// Records the outcome of a build that a draw waited for, so that
+    /// `Prepare` reports it without building anything.
+    void NoteResolved(const PipelineState& state, bool succeeded) const;
+
+    /// Describes a failed build for a Dart error.
+    std::string GetBuildFailureMessage() const;
+
     const std::string vertex_name_;
     const std::string vertex_entrypoint_;
     const std::shared_future<bool> vertex_registration_;
@@ -91,6 +132,13 @@ class RenderPipeline : public RefCountedDartWrappable<RenderPipeline> {
     mutable std::atomic<bool> has_failures_ = false;
     mutable std::mutex failed_mutex_;
     mutable absl::flat_hash_set<size_t> failed_keys_;
+
+    // The builds started for each state, from any thread.
+    mutable std::mutex preparations_mutex_;
+    mutable absl::flat_hash_map<PipelineState,
+                                std::shared_ptr<PipelinePreparation>>
+        preparations_;
+    mutable uint64_t preparations_generation_ = 0;
   };
 
   RenderPipeline(fml::RefPtr<flutter::gpu::Shader> vertex_shader,

@@ -136,6 +136,12 @@ class RenderPass : public RefCountedDartWrappable<RenderPass> {
   /// same state fail here.
   bool Draw(size_t element_count, size_t instance_count, bool indexed);
 
+  /// Whether a draw recorded now would find its backend pipeline built, so
+  /// that encoding it waits for no compile. Starts building the pipeline when
+  /// it is not, without waiting for it. False when no pipeline is bound or
+  /// the pass was never begun.
+  bool IsBoundPipelineReady();
+
   /// Whether the next draw must record the pipeline state. Exposed for
   /// testing the dirty tracking.
   bool IsPipelineStateDirtyForTesting() const;
@@ -385,6 +391,10 @@ FLUTTER_GPU_EXPORT
 extern void InternalFlutterGpu_RenderPass_SetPolygonMode(
     flutter::gpu::RenderPass* wrapper,
     int polygon_mode);
+
+FLUTTER_GPU_EXPORT
+extern bool InternalFlutterGpu_RenderPass_IsBoundPipelineReady(
+    flutter::gpu::RenderPass* wrapper);
 
 FLUTTER_GPU_EXPORT
 extern bool InternalFlutterGpu_RenderPass_Draw(

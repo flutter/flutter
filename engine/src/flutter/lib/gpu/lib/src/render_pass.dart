@@ -403,6 +403,25 @@ base class RenderPass extends NativeFieldWrapperClass1
   /// The call that ended this pass, or null while it is recording.
   String? _endedBy;
 
+  /// The fixed-function state set on this pass, kept for [pipelineState].
+  /// Matches `flutter::gpu::PipelineState::kMaxColorAttachments` on the
+  /// native side; keep them in sync.
+  static const int _kMaxColorAttachments = 8;
+  final List<bool> _colorBlendEnables = List<bool>.filled(
+    _kMaxColorAttachments,
+    false,
+  );
+  final List<ColorBlendEquation?> _colorBlendEquations =
+      List<ColorBlendEquation?>.filled(_kMaxColorAttachments, null);
+  bool _depthWriteEnable = false;
+  CompareFunction _depthCompareOperation = CompareFunction.always;
+  StencilConfig? _stencilFront;
+  StencilConfig? _stencilBack;
+  CullMode _cullMode = CullMode.none;
+  WindingOrder _windingOrder = WindingOrder.clockwise;
+  PrimitiveType _primitiveType = PrimitiveType.triangle;
+  PolygonMode _polygonMode = PolygonMode.fill;
+
   /// Creates a new RenderPass.
   RenderPass._(
     GpuContext gpuContext,
@@ -493,6 +512,61 @@ base class RenderPass extends NativeFieldWrapperClass1
   void bindPipeline(RenderPipeline pipeline) {
     _checkNotEnded();
     _bindPipeline(pipeline);
+  }
+
+  /// The fixed-function state currently set on this pass, for preparing the
+  /// pipelines it is about to draw with [GpuContext.prepareRenderPipeline].
+  ///
+  /// A snapshot. Later calls to the setters do not change it.
+  RenderPipelineState get pipelineState {
+    int blendCount = 0;
+    for (int i = 0; i < _kMaxColorAttachments; i++) {
+      if (_colorBlendEnables[i] || _colorBlendEquations[i] != null) {
+        blendCount = i + 1;
+      }
+    }
+    final StencilConfig? stencilFront = _stencilFront;
+    final StencilConfig? stencilBack = _stencilBack;
+    return RenderPipelineState(
+      colorBlend: List<ColorBlendState>.unmodifiable(<ColorBlendState>[
+        for (int i = 0; i < blendCount; i++)
+          ColorBlendState(
+            enabled: _colorBlendEnables[i],
+            equation: switch (_colorBlendEquations[i]) {
+              null => null,
+              final ColorBlendEquation equation => _copyColorBlendEquation(
+                equation,
+                ColorBlendEquation(),
+              ),
+            },
+          ),
+      ]),
+      depthWriteEnable: _depthWriteEnable,
+      depthCompareOperation: _depthCompareOperation,
+      stencilFront: stencilFront == null
+          ? null
+          : _copyStencilConfig(stencilFront, StencilConfig()),
+      stencilBack: stencilBack == null
+          ? null
+          : _copyStencilConfig(stencilBack, StencilConfig()),
+      cullMode: _cullMode,
+      windingOrder: _windingOrder,
+      primitiveType: _primitiveType,
+      polygonMode: _polygonMode,
+    );
+  }
+
+  /// Whether a draw recorded now, with the bound pipeline and the state set
+  /// on this pass, would find its backend pipeline built.
+  ///
+  /// Never waits. When the pipeline is not built this starts building it, as
+  /// [GpuContext.prepareRenderPipeline] does, so asking again on a later
+  /// frame eventually answers true. A renderer can draw something else with
+  /// a pipeline that is ready until then. False when no pipeline is bound or
+  /// when the build failed.
+  bool get isBoundPipelineReady {
+    _checkNotEnded();
+    return _isBoundPipelineReady();
   }
 
   /// Binds [bufferView] as the vertex buffer at the given [slot].
@@ -653,6 +727,11 @@ base class RenderPass extends NativeFieldWrapperClass1
   void setColorBlendEnable(bool enable, {int colorAttachmentIndex = 0}) {
     _checkNotEnded();
     _setColorBlendEnable(colorAttachmentIndex, enable);
+    if (colorAttachmentIndex < 0 ||
+        colorAttachmentIndex >= _kMaxColorAttachments) {
+      return;
+    }
+    _colorBlendEnables[colorAttachmentIndex] = enable;
   }
 
   void setColorBlendEquation(
@@ -669,11 +748,48 @@ base class RenderPass extends NativeFieldWrapperClass1
       equation.sourceAlphaBlendFactor.index,
       equation.destinationAlphaBlendFactor.index,
     );
+    if (colorAttachmentIndex < 0 ||
+        colorAttachmentIndex >= _kMaxColorAttachments) {
+      return;
+    }
+    // Copied, since the caller can change its equation afterwards. The copy
+    // is reused, so that setting an equation for every draw allocates nothing.
+    _copyColorBlendEquation(
+      equation,
+      _colorBlendEquations[colorAttachmentIndex] ??= ColorBlendEquation(),
+    );
+  }
+
+  static ColorBlendEquation _copyColorBlendEquation(
+    ColorBlendEquation from,
+    ColorBlendEquation to,
+  ) {
+    return to
+      ..colorBlendOperation = from.colorBlendOperation
+      ..sourceColorBlendFactor = from.sourceColorBlendFactor
+      ..destinationColorBlendFactor = from.destinationColorBlendFactor
+      ..alphaBlendOperation = from.alphaBlendOperation
+      ..sourceAlphaBlendFactor = from.sourceAlphaBlendFactor
+      ..destinationAlphaBlendFactor = from.destinationAlphaBlendFactor;
+  }
+
+  static StencilConfig _copyStencilConfig(
+    StencilConfig from,
+    StencilConfig to,
+  ) {
+    return to
+      ..compareFunction = from.compareFunction
+      ..stencilFailureOperation = from.stencilFailureOperation
+      ..depthFailureOperation = from.depthFailureOperation
+      ..depthStencilPassOperation = from.depthStencilPassOperation
+      ..readMask = from.readMask
+      ..writeMask = from.writeMask;
   }
 
   void setDepthWriteEnable(bool enable) {
     _checkNotEnded();
     _setDepthWriteEnable(enable);
+    _depthWriteEnable = enable;
   }
 
   void setViewport(Viewport viewport) {
@@ -695,6 +811,7 @@ base class RenderPass extends NativeFieldWrapperClass1
   void setDepthCompareOperation(CompareFunction compareFunction) {
     _checkNotEnded();
     _setDepthCompareOperation(compareFunction.index);
+    _depthCompareOperation = compareFunction;
   }
 
   void setStencilReference(int referenceValue) {
@@ -727,6 +844,13 @@ base class RenderPass extends NativeFieldWrapperClass1
       configuration.writeMask,
       targetFace.index,
     );
+    // Copied, as blend equations are.
+    if (targetFace != StencilFace.back) {
+      _copyStencilConfig(configuration, _stencilFront ??= StencilConfig());
+    }
+    if (targetFace != StencilFace.front) {
+      _copyStencilConfig(configuration, _stencilBack ??= StencilConfig());
+    }
   }
 
   void setScissor(Scissor scissor) {
@@ -741,21 +865,25 @@ base class RenderPass extends NativeFieldWrapperClass1
   void setCullMode(CullMode cullMode) {
     _checkNotEnded();
     _setCullMode(cullMode.index);
+    _cullMode = cullMode;
   }
 
   void setPolygonMode(PolygonMode polygonMode) {
     _checkNotEnded();
     _setPolygonMode(polygonMode.index);
+    _polygonMode = polygonMode;
   }
 
   void setPrimitiveType(PrimitiveType primitiveType) {
     _checkNotEnded();
     _setPrimitiveType(primitiveType.index);
+    _primitiveType = primitiveType;
   }
 
   void setWindingOrder(WindingOrder windingOrder) {
     _checkNotEnded();
     _setWindingOrder(windingOrder.index);
+    _windingOrder = windingOrder;
   }
 
   /// Appends a non-indexed draw of [vertexCount] vertices.
@@ -1116,6 +1244,12 @@ base class RenderPass extends NativeFieldWrapperClass1
     isLeaf: true,
   )
   external void _setPolygonMode(int polygonMode);
+
+  @Native<Bool Function(Pointer<Void>)>(
+    symbol: 'InternalFlutterGpu_RenderPass_IsBoundPipelineReady',
+    isLeaf: true,
+  )
+  external bool _isBoundPipelineReady();
 
   @Native<Bool Function(Pointer<Void>, Int, Int)>(
     symbol: 'InternalFlutterGpu_RenderPass_Draw',

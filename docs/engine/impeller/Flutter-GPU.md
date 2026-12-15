@@ -28,6 +28,41 @@ dependencies:
     sdk: flutter
 ```
 
+## Preparing pipelines
+
+A `RenderPipeline` pairs a vertex shader with a fragment shader. The pipeline that the graphics backend runs also depends on the formats and sample count of the render target, and on the state set on the `RenderPass` (blending, depth, stencil, culling, winding order, primitive type and polygon mode). Flutter GPU builds one backend pipeline for each combination that is drawn. A build can take a long time on a mobile GPU, and unless it was asked for earlier it happens while the pass of the first draw that needs it is encoded, which delays that frame.
+
+`GpuContext.prepareRenderPipeline` starts a build ahead of time and returns without waiting for it. The shaders compile where the backend compiles pipelines (a worker thread on Vulkan, Metal's own compiler queue, the IO thread on OpenGL ES).
+
+```dart
+final gpu.PreparedPipeline prepared = gpu.gpuContext.prepareRenderPipeline(
+  pipeline,
+  target: gpu.RenderTargetLayout.of(renderTarget),
+  state: const gpu.RenderPipelineState(
+    depthWriteEnable: true,
+    depthCompareOperation: gpu.CompareFunction.less,
+    cullMode: gpu.CullMode.backFace,
+  ),
+);
+
+// While loading, wait for it.
+await prepared.ready;
+
+// In a frame, ask without waiting, and draw something else until it is built.
+if (prepared.status == gpu.PipelineStatus.ready) {
+  renderPass.bindPipeline(pipeline);
+}
+```
+
+Things to know:
+
+- The target layout and the state have to match the pass that draws exactly, since they name the pipeline. `RenderTargetLayout.of` reads the layout from a `RenderTarget`, and `RenderPass.pipelineState` reads the state that is set on a pass.
+- `RenderPass.isBoundPipelineReady` answers for the pipeline and state currently set on a pass, and starts the build if nothing has.
+- Drawing never requires a prepared pipeline. A draw whose pipeline is not built waits for it, as before.
+- A pipeline that the backend fails to build completes `ready` with an error and has the status `PipelineStatus.failed`. Draws that need it throw.
+- `GpuContext.drawCompiledPipelineCount` counts the pipelines that draws had to wait for. An app that prepares everything keeps it at zero, which makes it a useful check in tests.
+- Compute pipelines are still built when they are created.
+
 ## Useful links
 
 - [Project dashboard](https://github.com/orgs/flutter/projects/134/views/1)

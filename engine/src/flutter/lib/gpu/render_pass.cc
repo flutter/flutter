@@ -9,6 +9,7 @@
 
 #include "flutter/lib/gpu/formats.h"
 #include "flutter/lib/gpu/render_pipeline.h"
+#include "flutter/lib/gpu/replay.h"
 #include "flutter/lib/gpu/shader.h"
 #include "fml/memory/ref_ptr.h"
 #include "impeller/core/formats.h"
@@ -338,6 +339,15 @@ bool RenderPass::Draw(size_t element_count,
   op->element_count = static_cast<uint32_t>(element_count);
   op->instance_count = static_cast<uint32_t>(instance_count);
   return true;
+}
+
+bool RenderPass::IsBoundPipelineReady() {
+  if (!pipeline_core_ || !command_buffer_) {
+    return false;
+  }
+  return pipeline_core_
+             ->Prepare(*command_buffer_->GetReplayQueue(), pipeline_state_)
+             ->GetStatus() == PipelinePreparation::Status::kReady;
 }
 
 }  // namespace gpu
@@ -738,6 +748,11 @@ void InternalFlutterGpu_RenderPass_SetPolygonMode(
     flutter::gpu::RenderPass* wrapper,
     int polygon_mode) {
   wrapper->SetPolygonMode(flutter::gpu::ToImpellerPolygonMode(polygon_mode));
+}
+
+bool InternalFlutterGpu_RenderPass_IsBoundPipelineReady(
+    flutter::gpu::RenderPass* wrapper) {
+  return wrapper->IsBoundPipelineReady();
 }
 
 bool InternalFlutterGpu_RenderPass_Draw(flutter::gpu::RenderPass* wrapper,

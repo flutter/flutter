@@ -316,3 +316,22 @@ extern bool InternalFlutterGpu_Context_SupportsVertexFormat(
   return wrapper->GetContext().GetCapabilities()->SupportsVertexFormat(
       flutter::gpu::ToImpellerVertexAttributeFormat(format));
 }
+
+extern int64_t InternalFlutterGpu_Context_GetPipelineCounter(
+    flutter::gpu::Context* wrapper,
+    int counter) {
+  const flutter::gpu::PipelineCounters& counters =
+      *wrapper->GetReplayQueue()->GetPipelineCounters();
+  switch (counter) {
+    case 0:
+      return static_cast<int64_t>(counters.prepared.load());
+    case 1:
+      return static_cast<int64_t>(counters.built.load());
+    case 2:
+      return static_cast<int64_t>(counters.failed.load());
+    case 3:
+      return static_cast<int64_t>(counters.compiled_at_draw.load());
+    default:
+      return 0;
+  }
+}

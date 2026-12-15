@@ -4,10 +4,13 @@
 
 #include "flutter/lib/gpu/recording.h"
 
+#include <deque>
 #include <future>
+#include <map>
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "flutter/fml/synchronization/count_down_latch.h"
@@ -66,7 +69,14 @@ class FakeShaderLibrary : public impeller::ShaderLibrary {
     if (!resolves) {
       return nullptr;
     }
-    return std::make_shared<FakeShaderFunction>(stage);
+    // The same function until it is unregistered, as in a real library, so
+    // that descriptors built from it compare equal.
+    std::shared_ptr<const impeller::ShaderFunction>& function =
+        functions_[{std::string(name), stage}];
+    if (!function) {
+      function = std::make_shared<FakeShaderFunction>(stage);
+    }
+    return function;
   }
 
   void RegisterFunction(std::string name,
@@ -77,9 +87,16 @@ class FakeShaderLibrary : public impeller::ShaderLibrary {
   }
 
   void UnregisterFunction(std::string name,
-                          impeller::ShaderStage stage) override {}
+                          impeller::ShaderStage stage) override {
+    functions_.erase({name, stage});
+  }
 
   bool resolves = true;
+
+ private:
+  std::map<std::pair<std::string, impeller::ShaderStage>,
+           std::shared_ptr<const impeller::ShaderFunction>>
+      functions_;
 };
 
 class FakePipeline : public impeller::Pipeline<impeller::PipelineDescriptor> {
@@ -475,6 +492,349 @@ TEST_F(FlutterGpuRecordingTest, ReplayKeepsDrawState) {
 }
 
 // Ops are visited in order however many chunks they span.
+// A pipeline library that builds when the test says so, and remembers what it
+// was asked for the way a real one does.
+class DeferredPipelineLibrary : public impeller::PipelineLibrary {
+ public:
+  using Promise = std::promise<
+      std::shared_ptr<impeller::Pipeline<impeller::PipelineDescriptor>>>;
+
+  bool IsValid() const override { return true; }
+
+  impeller::PipelineFuture<impeller::PipelineDescriptor> GetPipeline(
+      impeller::PipelineDescriptor descriptor,
+      bool async,
+      bool threadsafe) override {
+    last_threadsafe = threadsafe;
+    for (Build& build : builds_) {
+      if (build.descriptor.IsEqual(descriptor)) {
+        return build.future;
+      }
+    }
+    Build& build = builds_.emplace_back();
+    build.descriptor = descriptor;
+    build.future = {descriptor, build.promise.get_future().share()};
+    if (!defer) {
+      Finish(build);
+    }
+    return build.future;
+  }
+
+  impeller::PipelineFuture<impeller::ComputePipelineDescriptor> GetPipeline(
+      impeller::ComputePipelineDescriptor descriptor,
+      bool async) override {
+    return {};
+  }
+
+  bool HasPipeline(const impeller::PipelineDescriptor& descriptor) override {
+    for (const Build& build : builds_) {
+      if (build.descriptor.IsEqual(descriptor)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void RemovePipelinesWithEntryPoint(
+      std::shared_ptr<const impeller::ShaderFunction> function) override {
+    builds_.clear();
+  }
+
+  // What a backend's compile queue does for a job nobody started.
+  void PerformEagerly(const impeller::PipelineDescriptor& descriptor) override {
+    eager_requests++;
+    for (Build& build : builds_) {
+      if (build.descriptor.IsEqual(descriptor) && !build.finished) {
+        Finish(build);
+      }
+    }
+  }
+
+  // Finishes every build that is still pending.
+  void FinishBuilds() {
+    for (Build& build : builds_) {
+      if (!build.finished) {
+        Finish(build);
+      }
+    }
+  }
+
+  size_t GetBuildCount() const { return builds_.size(); }
+
+  bool defer = true;
+  bool succeed = true;
+  bool last_threadsafe = false;
+  size_t eager_requests = 0;
+
+ private:
+  struct Build {
+    impeller::PipelineDescriptor descriptor;
+    Promise promise;
+    impeller::PipelineFuture<impeller::PipelineDescriptor> future;
+    bool finished = false;
+  };
+
+  void Finish(Build& build) {
+    build.finished = true;
+    build.promise.set_value(
+        succeed ? std::make_shared<FakePipeline>(build.descriptor) : nullptr);
+    DidCompletePipeline(build.descriptor);
+  }
+
+  // A deque, so that a build stays put while later ones are added.
+  std::deque<Build> builds_;
+};
+
+class FlutterGpuPreparePipelineTest : public FlutterGpuRecordingTest {
+ protected:
+  using Status = PipelinePreparation::Status;
+
+  void SetUp() override {
+    FlutterGpuRecordingTest::SetUp();
+    library_ = std::make_shared<DeferredPipelineLibrary>();
+    ON_CALL(*context_, GetPipelineLibrary).WillByDefault(Return(library_));
+    queue_ = std::make_shared<ReplayQueue>(context_, nullptr);
+    counters_ = queue_->GetPipelineCounters();
+  }
+
+  // The state of a pass from `MakePass` that calls no setters.
+  static PipelineState MakeState() {
+    PipelineState state;
+    state.color_attachment_count = 1;
+    state.colors[0].format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+    return state;
+  }
+
+  std::shared_ptr<PipelinePreparation> Prepare(const PipelineState& state) {
+    return pipeline_->GetCore()->Prepare(*queue_, state);
+  }
+
+  // Records one draw with the pipeline in a pass from `MakePass`, and submits.
+  // Returns whether the draw was recorded.
+  bool DrawFrame() {
+    auto command_buffer = fml::MakeRefCounted<CommandBuffer>(context_, queue_);
+    auto pass = MakePass();
+    EXPECT_TRUE(pass->Begin(*command_buffer));
+    pass->SetPipeline(pipeline_.get());
+    const bool recorded = pass->Draw(3, 1, /*indexed=*/false);
+    pass->End();
+    EXPECT_TRUE(command_buffer->Submit());
+    return recorded;
+  }
+
+  std::shared_ptr<DeferredPipelineLibrary> library_;
+  std::shared_ptr<ReplayQueue> queue_;
+  std::shared_ptr<PipelineCounters> counters_;
+};
+
+// Preparing asks the library for the pipeline and returns while it builds.
+TEST_F(FlutterGpuPreparePipelineTest, PrepareDoesNotWaitForTheBuild) {
+  std::shared_ptr<PipelinePreparation> preparation = Prepare(MakeState());
+  EXPECT_EQ(preparation->GetStatus(), Status::kPending);
+  EXPECT_EQ(library_->GetBuildCount(), 1u);
+  EXPECT_EQ(counters_->prepared.load(), 1u);
+  EXPECT_EQ(counters_->built.load(), 0u);
+
+  int completions = 0;
+  preparation->WhenComplete([&]() { completions++; });
+  EXPECT_EQ(completions, 0);
+
+  library_->FinishBuilds();
+  EXPECT_EQ(preparation->GetStatus(), Status::kReady);
+  EXPECT_TRUE(preparation->GetError().empty());
+  EXPECT_EQ(completions, 1);
+  EXPECT_EQ(counters_->built.load(), 1u);
+  EXPECT_EQ(counters_->failed.load(), 0u);
+  EXPECT_EQ(counters_->compiled_at_draw.load(), 0u);
+}
+
+TEST_F(FlutterGpuPreparePipelineTest, PrepareSharesOneBuildPerState) {
+  const PipelineState state = MakeState();
+  PipelineState culled = state;
+  culled.cull_mode = impeller::CullMode::kBackFace;
+
+  std::shared_ptr<PipelinePreparation> first = Prepare(state);
+  EXPECT_EQ(Prepare(state), first);
+  EXPECT_EQ(library_->GetBuildCount(), 1u);
+  EXPECT_EQ(counters_->prepared.load(), 1u);
+
+  std::shared_ptr<PipelinePreparation> other = Prepare(culled);
+  EXPECT_NE(other, first);
+  EXPECT_EQ(library_->GetBuildCount(), 2u);
+  EXPECT_EQ(counters_->prepared.load(), 2u);
+
+  library_->FinishBuilds();
+  EXPECT_EQ(Prepare(state), first);
+  EXPECT_EQ(first->GetStatus(), Status::kReady);
+  EXPECT_EQ(other->GetStatus(), Status::kReady);
+  EXPECT_EQ(library_->GetBuildCount(), 2u);
+}
+
+// A draw with a prepared pipeline finds it built, and compiles nothing.
+TEST_F(FlutterGpuPreparePipelineTest, DrawsAfterPrepareCompileNothing) {
+  std::shared_ptr<PipelinePreparation> preparation = Prepare(MakeState());
+  library_->FinishBuilds();
+  ASSERT_EQ(preparation->GetStatus(), Status::kReady);
+
+  EXPECT_TRUE(DrawFrame());
+  EXPECT_EQ(last_pass_->draws, 1u);
+  EXPECT_EQ(library_->GetBuildCount(), 1u);
+  EXPECT_EQ(library_->eager_requests, 0u);
+  EXPECT_EQ(counters_->compiled_at_draw.load(), 0u);
+}
+
+// Drawing does not need a prepared pipeline. It builds what is missing, and a
+// later prepare of that state has nothing left to do.
+TEST_F(FlutterGpuPreparePipelineTest, DrawsWithoutPrepareBuildThePipeline) {
+  library_->defer = false;
+  EXPECT_TRUE(DrawFrame());
+  EXPECT_EQ(last_pass_->draws, 1u);
+  EXPECT_EQ(library_->GetBuildCount(), 1u);
+  EXPECT_EQ(counters_->compiled_at_draw.load(), 1u);
+
+  // The second frame resolves from the pipeline's own cache.
+  EXPECT_TRUE(DrawFrame());
+  EXPECT_EQ(counters_->compiled_at_draw.load(), 1u);
+
+  std::shared_ptr<PipelinePreparation> preparation = Prepare(MakeState());
+  EXPECT_EQ(preparation->GetStatus(), Status::kReady);
+  EXPECT_EQ(library_->GetBuildCount(), 1u);
+  EXPECT_EQ(counters_->prepared.load(), 0u);
+}
+
+// A draw that needs a pipeline still queued to build runs that build itself
+// rather than waiting behind the others.
+TEST_F(FlutterGpuPreparePipelineTest, DrawRunsAQueuedBuildItself) {
+  std::shared_ptr<PipelinePreparation> preparation = Prepare(MakeState());
+  ASSERT_EQ(preparation->GetStatus(), Status::kPending);
+
+  EXPECT_TRUE(DrawFrame());
+  EXPECT_EQ(last_pass_->draws, 1u);
+  EXPECT_EQ(library_->eager_requests, 1u);
+  EXPECT_EQ(library_->GetBuildCount(), 1u);
+  EXPECT_EQ(preparation->GetStatus(), Status::kReady);
+  EXPECT_EQ(counters_->compiled_at_draw.load(), 1u);
+  EXPECT_EQ(counters_->built.load(), 1u);
+}
+
+// OpenGL ES builds on the IO thread's context, which the replay thread must
+// not take over, and its pipelines need the threadsafe guard.
+TEST_F(FlutterGpuPreparePipelineTest, OpenGLESWaitsForItsCompileQueue) {
+  ON_CALL(*context_, GetBackendType)
+      .WillByDefault(Return(impeller::Context::BackendType::kOpenGLES));
+  library_->defer = false;
+
+  std::shared_ptr<PipelinePreparation> preparation = Prepare(MakeState());
+  EXPECT_EQ(preparation->GetStatus(), Status::kReady);
+  EXPECT_TRUE(library_->last_threadsafe);
+
+  PipelineState culled = MakeState();
+  culled.cull_mode = impeller::CullMode::kBackFace;
+  EXPECT_NE(pipeline_->GetCore()->Resolve(*context_, culled, counters_.get()),
+            nullptr);
+  EXPECT_TRUE(library_->last_threadsafe);
+  EXPECT_EQ(library_->eager_requests, 0u);
+  EXPECT_EQ(counters_->compiled_at_draw.load(), 1u);
+}
+
+// A failed build is reported by the preparation, and draws that need it fail
+// when they are recorded.
+TEST_F(FlutterGpuPreparePipelineTest, FailedPrepareFailsDraws) {
+  impeller::ScopedValidationDisable disable_validation;
+  library_->succeed = false;
+
+  std::shared_ptr<PipelinePreparation> preparation = Prepare(MakeState());
+  EXPECT_EQ(preparation->GetStatus(), Status::kPending);
+  EXPECT_FALSE(pipeline_->GetCore()->HasBuildFailed(MakeState()));
+
+  library_->FinishBuilds();
+  EXPECT_EQ(preparation->GetStatus(), Status::kFailed);
+  EXPECT_THAT(preparation->GetError(),
+              ::testing::HasSubstr("Failed to build the render pipeline"));
+  EXPECT_TRUE(pipeline_->GetCore()->HasBuildFailed(MakeState()));
+  EXPECT_EQ(counters_->failed.load(), 1u);
+  EXPECT_EQ(counters_->built.load(), 0u);
+
+  EXPECT_FALSE(DrawFrame());
+  // The same failure is handed out again without another build.
+  EXPECT_EQ(Prepare(MakeState()), preparation);
+  EXPECT_EQ(library_->GetBuildCount(), 1u);
+}
+
+// A shader that cannot be resolved fails the preparation without reaching
+// the pipeline library.
+TEST_F(FlutterGpuPreparePipelineTest, PrepareFailsWithoutTheShaders) {
+  impeller::ScopedValidationDisable disable_validation;
+  shader_library_->resolves = false;
+
+  std::shared_ptr<PipelinePreparation> preparation = Prepare(MakeState());
+  EXPECT_EQ(preparation->GetStatus(), Status::kFailed);
+  EXPECT_FALSE(preparation->GetError().empty());
+  EXPECT_EQ(library_->GetBuildCount(), 0u);
+  EXPECT_EQ(counters_->failed.load(), 1u);
+  EXPECT_TRUE(pipeline_->GetCore()->HasBuildFailed(MakeState()));
+}
+
+// A pass can ask whether its next draw would wait. Asking starts the build.
+TEST_F(FlutterGpuPreparePipelineTest, PassReportsWhetherItsPipelineIsReady) {
+  auto command_buffer = fml::MakeRefCounted<CommandBuffer>(context_, queue_);
+  auto pass = MakePass();
+  EXPECT_FALSE(pass->IsBoundPipelineReady());
+  ASSERT_TRUE(pass->Begin(*command_buffer));
+
+  // Nothing is bound, so there is nothing to build.
+  EXPECT_FALSE(pass->IsBoundPipelineReady());
+  EXPECT_EQ(library_->GetBuildCount(), 0u);
+
+  pass->SetPipeline(pipeline_.get());
+  EXPECT_FALSE(pass->IsBoundPipelineReady());
+  EXPECT_FALSE(pass->IsBoundPipelineReady());
+  EXPECT_EQ(library_->GetBuildCount(), 1u);
+  EXPECT_EQ(counters_->prepared.load(), 1u);
+
+  library_->FinishBuilds();
+  EXPECT_TRUE(pass->IsBoundPipelineReady());
+  // The state the pass asked about is the one the explicit path prepares.
+  EXPECT_EQ(Prepare(MakeState())->GetStatus(), Status::kReady);
+  EXPECT_EQ(library_->GetBuildCount(), 1u);
+
+  // Other state is another pipeline.
+  pass->SetCullMode(impeller::CullMode::kBackFace);
+  EXPECT_FALSE(pass->IsBoundPipelineReady());
+  EXPECT_EQ(library_->GetBuildCount(), 2u);
+  library_->FinishBuilds();
+  EXPECT_TRUE(pass->IsBoundPipelineReady());
+
+  EXPECT_TRUE(pass->Draw(3, 1, /*indexed=*/false));
+  pass->End();
+  EXPECT_TRUE(command_buffer->Submit());
+  EXPECT_EQ(counters_->compiled_at_draw.load(), 0u);
+}
+
+// A reload replaces the shader code a preparation was built from, so the
+// state has to be built again.
+TEST_F(FlutterGpuPreparePipelineTest, PrepareBuildsAgainAfterAReload) {
+  auto context = fml::MakeRefCounted<Context>(context_);
+  vertex_->ScheduleRegistration(*context);
+
+  std::shared_ptr<PipelinePreparation> before = Prepare(MakeState());
+  library_->FinishBuilds();
+  ASSERT_EQ(before->GetStatus(), Status::kReady);
+  ASSERT_EQ(library_->GetBuildCount(), 1u);
+
+  // Registering the reloaded code evicts what was built from the old code.
+  vertex_->ResetFrom(*MakeShader(impeller::ShaderStage::kVertex));
+  vertex_->ScheduleRegistration(*context);
+  ASSERT_EQ(library_->GetBuildCount(), 0u);
+
+  std::shared_ptr<PipelinePreparation> after = Prepare(MakeState());
+  EXPECT_NE(after, before);
+  EXPECT_EQ(after->GetStatus(), Status::kPending);
+  EXPECT_EQ(library_->GetBuildCount(), 1u);
+  library_->FinishBuilds();
+  EXPECT_EQ(after->GetStatus(), Status::kReady);
+}
+
 TEST(FlutterGpuOpStreamTest, ForEachCrossesChunks) {
   OpStream stream;
   constexpr uint32_t kOps = 10000;

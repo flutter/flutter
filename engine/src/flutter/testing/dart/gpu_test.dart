@@ -309,6 +309,66 @@ Future<void> drawTriangle(RenderPassState state, Vector4 color) async {
   state.renderPass.draw(3);
 }
 
+/// A 100x100 target with a color and a depth-stencil attachment, for the
+/// pipeline preparation tests.
+gpu.RenderTarget createPreparationTarget(gpu.Texture colorTexture) {
+  return gpu.RenderTarget.singleColor(
+    gpu.ColorAttachment(texture: colorTexture, clearValue: Colors.red),
+    depthStencilAttachment: gpu.DepthStencilAttachment(
+      texture: gpu.gpuContext.createTexture(
+        gpu.StorageMode.deviceTransient,
+        100,
+        100,
+        format: gpu.gpuContext.defaultDepthStencilFormat,
+      ),
+    ),
+  );
+}
+
+/// A state whose front stencil read mask is [key], which changes nothing that
+/// is drawn. Each preparation test takes its own key, so that no other test
+/// has already built its pipeline.
+gpu.RenderPipelineState preparationState(int key) {
+  return gpu.RenderPipelineState(stencilFront: gpu.StencilConfig(readMask: key));
+}
+
+/// Sets [state] on [renderPass] the way a renderer does, through the setters.
+void applyPipelineState(gpu.RenderPass renderPass, gpu.RenderPipelineState state) {
+  for (final (int index, gpu.ColorBlendState blend) in state.colorBlend.indexed) {
+    renderPass.setColorBlendEnable(blend.enabled, colorAttachmentIndex: index);
+    final gpu.ColorBlendEquation? equation = blend.equation;
+    if (equation != null) {
+      renderPass.setColorBlendEquation(equation, colorAttachmentIndex: index);
+    }
+  }
+  renderPass.setDepthWriteEnable(state.depthWriteEnable);
+  renderPass.setDepthCompareOperation(state.depthCompareOperation);
+  final gpu.StencilConfig? stencilFront = state.stencilFront;
+  if (stencilFront != null) {
+    renderPass.setStencilConfig(stencilFront, targetFace: gpu.StencilFace.front);
+  }
+  final gpu.StencilConfig? stencilBack = state.stencilBack;
+  if (stencilBack != null) {
+    renderPass.setStencilConfig(stencilBack, targetFace: gpu.StencilFace.back);
+  }
+  renderPass.setCullMode(state.cullMode);
+  renderPass.setWindingOrder(state.windingOrder);
+  renderPass.setPrimitiveType(state.primitiveType);
+  renderPass.setPolygonMode(state.polygonMode);
+}
+
+/// Binds what the unlit [pipeline] needs to cover the viewport in lime, and
+/// draws.
+void drawViewportTriangle(gpu.RenderPass renderPass, gpu.RenderPipeline pipeline) {
+  final gpu.HostBuffer transients = gpu.gpuContext.createHostBuffer();
+  renderPass.bindVertexBuffer(transients.emplace(float32(<double>[-1, -1, 3, -1, -1, 3])));
+  renderPass.bindUniform(
+    pipeline.vertexShader.getUniformSlot('VertInfo'),
+    transients.emplace(unlitUBO(Matrix4.identity(), Colors.lime)),
+  );
+  renderPass.draw(3);
+}
+
 void main() async {
   final ImageComparer comparer = await ImageComparer.create();
 
@@ -3849,5 +3909,387 @@ void main() async {
 
     final ui.Image image = state.renderTexture.asImage();
     await comparer.addGoldenImage(image, 'flutter_gpu_test_viewport.png');
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
+  test('GpuContext.prepareRenderPipeline builds a pipeline ahead of its draw', () async {
+    final gpu.RenderPipeline pipeline = await createUnlitRenderPipeline();
+    final gpu.Texture texture = gpu.gpuContext.createTexture(
+      gpu.StorageMode.devicePrivate,
+      100,
+      100,
+    );
+    final gpu.RenderTarget renderTarget = createPreparationTarget(texture);
+    final gpu.RenderPipelineState state = preparationState(0xA1);
+    final int prepared = gpu.gpuContext.preparedPipelineCount;
+    final int built = gpu.gpuContext.builtPipelineCount;
+    final int compiledAtDraw = gpu.gpuContext.drawCompiledPipelineCount;
+
+    final gpu.PreparedPipeline preparedPipeline = gpu.gpuContext.prepareRenderPipeline(
+      pipeline,
+      target: gpu.RenderTargetLayout.of(renderTarget),
+      state: state,
+    );
+    expect(preparedPipeline.pipeline, same(pipeline));
+    expect(gpu.gpuContext.preparedPipelineCount, prepared + 1);
+
+    await preparedPipeline.ready;
+    expect(preparedPipeline.status, gpu.PipelineStatus.ready);
+    expect(preparedPipeline.isReady, isTrue);
+    expect(preparedPipeline.error, isNull);
+    expect(gpu.gpuContext.builtPipelineCount, built + 1);
+    // Awaiting a pipeline that is already built completes too.
+    await preparedPipeline.ready;
+
+    final gpu.CommandBuffer commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final gpu.RenderPass renderPass = commandBuffer.createRenderPass(renderTarget);
+    renderPass.bindPipeline(pipeline);
+    applyPipelineState(renderPass, state);
+    expect(renderPass.isBoundPipelineReady, isTrue);
+    drawViewportTriangle(renderPass, pipeline);
+    await submitAndWait(commandBuffer);
+
+    // The draw found the pipeline that was prepared, and did not build one.
+    expect(gpu.gpuContext.drawCompiledPipelineCount, compiledAtDraw);
+    expect(gpu.gpuContext.preparedPipelineCount, prepared + 1);
+    final ByteData bytes = await readTextureBytes(texture);
+    expect(pixelAt(bytes, texture, 50, 50), kLimePixel);
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
+  test('RenderPass.draw builds a pipeline that was not prepared', () async {
+    final gpu.RenderPipeline pipeline = await createUnlitRenderPipeline();
+    final gpu.Texture texture = gpu.gpuContext.createTexture(
+      gpu.StorageMode.devicePrivate,
+      100,
+      100,
+    );
+    final gpu.RenderTarget renderTarget = createPreparationTarget(texture);
+    final gpu.RenderPipelineState state = preparationState(0xA2);
+    final int prepared = gpu.gpuContext.preparedPipelineCount;
+    final int compiledAtDraw = gpu.gpuContext.drawCompiledPipelineCount;
+
+    final gpu.CommandBuffer commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final gpu.RenderPass renderPass = commandBuffer.createRenderPass(renderTarget);
+    renderPass.bindPipeline(pipeline);
+    applyPipelineState(renderPass, state);
+    drawViewportTriangle(renderPass, pipeline);
+    await submitAndWait(commandBuffer);
+
+    expect(gpu.gpuContext.drawCompiledPipelineCount, compiledAtDraw + 1);
+    final ByteData bytes = await readTextureBytes(texture);
+    expect(pixelAt(bytes, texture, 50, 50), kLimePixel);
+
+    // Preparing what a draw already built has nothing left to build.
+    final gpu.PreparedPipeline preparedPipeline = gpu.gpuContext.prepareRenderPipeline(
+      pipeline,
+      target: gpu.RenderTargetLayout.of(renderTarget),
+      state: state,
+    );
+    expect(preparedPipeline.status, gpu.PipelineStatus.ready);
+    expect(gpu.gpuContext.preparedPipelineCount, prepared);
+    await preparedPipeline.ready;
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
+  test('GpuContext.prepareRenderPipeline shares one build between equal keys', () async {
+    final gpu.RenderPipeline pipeline = await createUnlitRenderPipeline();
+    final gpu.Texture texture = gpu.gpuContext.createTexture(
+      gpu.StorageMode.devicePrivate,
+      100,
+      100,
+    );
+    final target = gpu.RenderTargetLayout.of(createPreparationTarget(texture));
+    final int prepared = gpu.gpuContext.preparedPipelineCount;
+
+    final gpu.PreparedPipeline first = gpu.gpuContext.prepareRenderPipeline(
+      pipeline,
+      target: target,
+      state: preparationState(0xA3),
+    );
+    // Equal values, not the same objects.
+    final gpu.PreparedPipeline second = gpu.gpuContext.prepareRenderPipeline(
+      pipeline,
+      target: gpu.RenderTargetLayout(
+        colorFormats: <gpu.PixelFormat>[texture.format],
+        depthStencilFormat: gpu.gpuContext.defaultDepthStencilFormat,
+      ),
+      state: preparationState(0xA3),
+    );
+    expect(gpu.gpuContext.preparedPipelineCount, prepared + 1);
+
+    final gpu.PreparedPipeline other = gpu.gpuContext.prepareRenderPipeline(
+      pipeline,
+      target: target,
+      state: preparationState(0xA4),
+    );
+    expect(gpu.gpuContext.preparedPipelineCount, prepared + 2);
+
+    await Future.wait(<Future<void>>[first.ready, second.ready, other.ready]);
+    expect(first.isReady, isTrue);
+    expect(second.isReady, isTrue);
+    expect(other.isReady, isTrue);
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
+  test('RenderPass.isBoundPipelineReady starts the build and reports it', () async {
+    final gpu.RenderPipeline pipeline = await createUnlitRenderPipeline();
+    final gpu.Texture texture = gpu.gpuContext.createTexture(
+      gpu.StorageMode.devicePrivate,
+      100,
+      100,
+    );
+    final gpu.RenderTarget renderTarget = createPreparationTarget(texture);
+    final int prepared = gpu.gpuContext.preparedPipelineCount;
+    final int compiledAtDraw = gpu.gpuContext.drawCompiledPipelineCount;
+
+    final gpu.CommandBuffer commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final gpu.RenderPass renderPass = commandBuffer.createRenderPass(renderTarget);
+    // Nothing is bound yet, so there is nothing to build.
+    expect(renderPass.isBoundPipelineReady, isFalse);
+    expect(gpu.gpuContext.preparedPipelineCount, prepared);
+
+    renderPass.bindPipeline(pipeline);
+    // Every setter that is part of the pipeline, so that the state the pass
+    // reports is checked against the state it draws with.
+    renderPass.setColorBlendEnable(true);
+    renderPass.setColorBlendEquation(
+      gpu.ColorBlendEquation(sourceAlphaBlendFactor: gpu.BlendFactor.sourceAlpha),
+    );
+    renderPass.setDepthWriteEnable(true);
+    renderPass.setDepthCompareOperation(gpu.CompareFunction.lessEqual);
+    renderPass.setStencilConfig(gpu.StencilConfig(readMask: 0xA5));
+    renderPass.setStencilConfig(
+      gpu.StencilConfig(writeMask: 0xA5, depthFailureOperation: gpu.StencilOperation.invert),
+      targetFace: gpu.StencilFace.back,
+    );
+    renderPass.setCullMode(gpu.CullMode.backFace);
+    renderPass.setWindingOrder(gpu.WindingOrder.counterClockwise);
+    renderPass.setPrimitiveType(gpu.PrimitiveType.triangleStrip);
+    renderPass.setPolygonMode(gpu.PolygonMode.fill);
+
+    expect(renderPass.isBoundPipelineReady, isFalse);
+    expect(gpu.gpuContext.preparedPipelineCount, prepared + 1);
+
+    final gpu.RenderPipelineState state = renderPass.pipelineState;
+    expect(state.colorBlend, hasLength(1));
+    expect(state.colorBlend[0].enabled, isTrue);
+    expect(state.colorBlend[0].equation!.sourceAlphaBlendFactor, gpu.BlendFactor.sourceAlpha);
+    expect(state.depthWriteEnable, isTrue);
+    expect(state.depthCompareOperation, gpu.CompareFunction.lessEqual);
+    expect(state.stencilFront!.readMask, 0xA5);
+    expect(state.stencilBack!.writeMask, 0xA5);
+    expect(state.stencilBack!.depthFailureOperation, gpu.StencilOperation.invert);
+    expect(state.cullMode, gpu.CullMode.backFace);
+    expect(state.windingOrder, gpu.WindingOrder.counterClockwise);
+    expect(state.primitiveType, gpu.PrimitiveType.triangleStrip);
+    expect(state.polygonMode, gpu.PolygonMode.fill);
+
+    // The state the pass reports names the pipeline the pass is waiting for,
+    // so preparing it starts nothing new.
+    final gpu.PreparedPipeline preparedPipeline = gpu.gpuContext.prepareRenderPipeline(
+      pipeline,
+      target: gpu.RenderTargetLayout.of(renderTarget),
+      state: state,
+    );
+    expect(gpu.gpuContext.preparedPipelineCount, prepared + 1);
+    await preparedPipeline.ready;
+    expect(renderPass.isBoundPipelineReady, isTrue);
+
+    // Other state is another pipeline.
+    renderPass.setCullMode(gpu.CullMode.frontFace);
+    expect(renderPass.isBoundPipelineReady, isFalse);
+    expect(gpu.gpuContext.preparedPipelineCount, prepared + 2);
+    renderPass.setCullMode(gpu.CullMode.backFace);
+    expect(renderPass.isBoundPipelineReady, isTrue);
+
+    // A counter clockwise triangle that covers the viewport.
+    final gpu.HostBuffer transients = gpu.gpuContext.createHostBuffer();
+    renderPass.bindVertexBuffer(transients.emplace(float32(<double>[-1, -1, -1, 3, 3, -1])));
+    renderPass.bindUniform(
+      pipeline.vertexShader.getUniformSlot('VertInfo'),
+      transients.emplace(unlitUBO(Matrix4.identity(), Colors.lime)),
+    );
+    renderPass.draw(3);
+    await submitAndWait(commandBuffer);
+    expect(gpu.gpuContext.drawCompiledPipelineCount, compiledAtDraw);
+
+    expect(() => renderPass.isBoundPipelineReady, throwsPassEndedBy('CommandBuffer.submit()'));
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
+  test('GpuContext.prepareRenderPipeline matches a multisampled pass', () async {
+    final gpu.RenderPipeline pipeline = await createUnlitRenderPipeline();
+    final RenderPassState state = createSimpleRenderPassWithMSAA();
+    final gpu.RenderPass renderPass = state.renderPass;
+    renderPass.bindPipeline(pipeline);
+    renderPass.setStencilConfig(gpu.StencilConfig(readMask: 0xA6));
+    final int compiledAtDraw = gpu.gpuContext.drawCompiledPipelineCount;
+
+    // Without offscreen MSAA the pass draws into the resolve texture, and four
+    // samples still name the pipeline it uses.
+    final gpu.PreparedPipeline preparedPipeline = gpu.gpuContext.prepareRenderPipeline(
+      pipeline,
+      target: gpu.RenderTargetLayout(
+        colorFormats: <gpu.PixelFormat>[gpu.gpuContext.defaultColorFormat],
+        depthStencilFormat: gpu.gpuContext.defaultDepthStencilFormat,
+        sampleCount: 4,
+      ),
+      state: renderPass.pipelineState,
+    );
+    await preparedPipeline.ready;
+    expect(renderPass.isBoundPipelineReady, isTrue);
+
+    drawViewportTriangle(renderPass, pipeline);
+    await submitAndWait(state.commandBuffer);
+    expect(gpu.gpuContext.drawCompiledPipelineCount, compiledAtDraw);
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
+  test('PreparedPipeline reports a pipeline the backend cannot build', () async {
+    final gpu.ShaderLibrary library = (await gpu.ShaderLibrary.fromAsset('test.shaderbundle'))!;
+    // The fragment shader reads an input that the vertex shader does not
+    // write. Vulkan drivers are free to build such a pipeline anyway.
+    final gpu.RenderPipeline pipeline = gpu.gpuContext.createRenderPipeline(
+      library['UnlitVertex']!,
+      library['TextureFragment']!,
+    );
+    final gpu.Texture texture = gpu.gpuContext.createTexture(
+      gpu.StorageMode.devicePrivate,
+      100,
+      100,
+    );
+    final gpu.RenderTarget renderTarget = createPreparationTarget(texture);
+    final gpu.RenderPipelineState state = preparationState(0xA7);
+    final int failed = gpu.gpuContext.failedPipelineCount;
+
+    final gpu.PreparedPipeline preparedPipeline = gpu.gpuContext.prepareRenderPipeline(
+      pipeline,
+      target: gpu.RenderTargetLayout.of(renderTarget),
+      state: state,
+    );
+    Object? error;
+    try {
+      await preparedPipeline.ready;
+    } catch (e) {
+      error = e;
+    }
+
+    if (impellerBackend != 'vulkan') {
+      expect(preparedPipeline.status, gpu.PipelineStatus.failed);
+    }
+    if (preparedPipeline.status == gpu.PipelineStatus.ready) {
+      expect(error, isNull);
+      expect(preparedPipeline.error, isNull);
+      return;
+    }
+
+    expect(preparedPipeline.status, gpu.PipelineStatus.failed);
+    expect(preparedPipeline.isReady, isFalse);
+    expect(preparedPipeline.error, contains('flutter_gpu_texture_fragment_main'));
+    expect(error, isA<Exception>());
+    expect(error.toString(), contains('Failed to build the render pipeline'));
+    expect(gpu.gpuContext.failedPipelineCount, failed + 1);
+    // Asking again after the failure reports it again.
+    await expectLater(preparedPipeline.ready, throwsA(isA<Exception>()));
+
+    // The failure is known before any draw, so the draw is refused when it is
+    // recorded, instead of being dropped when the pass is encoded.
+    final gpu.CommandBuffer commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final gpu.RenderPass renderPass = commandBuffer.createRenderPass(renderTarget);
+    renderPass.bindPipeline(pipeline);
+    applyPipelineState(renderPass, state);
+    expect(renderPass.isBoundPipelineReady, isFalse);
+    final gpu.HostBuffer transients = gpu.gpuContext.createHostBuffer();
+    renderPass.bindVertexBuffer(transients.emplace(float32(<double>[-1, -1, 3, -1, -1, 3])));
+    expect(
+      () => renderPass.draw(3),
+      throwsA(
+        isA<Exception>().having(
+          (Exception e) => e.toString(),
+          'message',
+          contains('Failed to append draw'),
+        ),
+      ),
+    );
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
+  test('GpuContext.prepareRenderPipeline rejects a malformed target layout', () async {
+    final gpu.RenderPipeline pipeline = await createUnlitRenderPipeline();
+    final int prepared = gpu.gpuContext.preparedPipelineCount;
+
+    Matcher throwsArgumentErrorWith(String message) {
+      return throwsA(
+        isA<ArgumentError>().having(
+          (ArgumentError e) => e.toString(),
+          'message',
+          contains(message),
+        ),
+      );
+    }
+
+    expect(
+      () => gpu.gpuContext.prepareRenderPipeline(
+        pipeline,
+        target: const gpu.RenderTargetLayout(
+          colorFormats: <gpu.PixelFormat>[gpu.PixelFormat.r8g8b8a8UNormInt],
+          sampleCount: 2,
+        ),
+      ),
+      throwsArgumentErrorWith('sampleCount must be 1 or 4'),
+    );
+    expect(
+      () => gpu.gpuContext.prepareRenderPipeline(
+        pipeline,
+        target: const gpu.RenderTargetLayout(
+          colorFormats: <gpu.PixelFormat>[gpu.PixelFormat.unknown],
+        ),
+      ),
+      throwsArgumentErrorWith('colorFormats[0]'),
+    );
+    expect(
+      () => gpu.gpuContext.prepareRenderPipeline(
+        pipeline,
+        target: gpu.RenderTargetLayout(
+          colorFormats: List<gpu.PixelFormat>.filled(9, gpu.PixelFormat.r8g8b8a8UNormInt),
+        ),
+      ),
+      throwsArgumentErrorWith('at most 8'),
+    );
+    expect(
+      () => gpu.gpuContext.prepareRenderPipeline(
+        pipeline,
+        target: const gpu.RenderTargetLayout(
+          colorFormats: <gpu.PixelFormat>[gpu.PixelFormat.r8g8b8a8UNormInt],
+        ),
+        state: gpu.RenderPipelineState(stencilBack: gpu.StencilConfig(readMask: -1)),
+      ),
+      throwsArgumentErrorWith('stencil read mask'),
+    );
+    expect(gpu.gpuContext.preparedPipelineCount, prepared);
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
+  test('RenderTargetLayout.of describes the attachments of a target', () async {
+    final gpu.Texture color = gpu.gpuContext.createTexture(
+      gpu.StorageMode.devicePrivate,
+      100,
+      100,
+      format: gpu.PixelFormat.r16g16b16a16Float,
+    );
+    final gpu.Texture depthStencil = gpu.gpuContext.createTexture(
+      gpu.StorageMode.deviceTransient,
+      100,
+      100,
+      format: gpu.gpuContext.defaultDepthStencilFormat,
+    );
+
+    var layout = gpu.RenderTargetLayout.of(
+      gpu.RenderTarget.singleColor(
+        gpu.ColorAttachment(texture: color),
+        depthStencilAttachment: gpu.DepthStencilAttachment(texture: depthStencil),
+      ),
+    );
+    expect(layout.colorFormats, <gpu.PixelFormat>[gpu.PixelFormat.r16g16b16a16Float]);
+    expect(layout.depthStencilFormat, gpu.gpuContext.defaultDepthStencilFormat);
+    expect(layout.sampleCount, 1);
+
+    layout = gpu.RenderTargetLayout.of(
+      gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: color)),
+    );
+    expect(layout.depthStencilFormat, isNull);
   }, skip: !(impellerEnabled && flutterGpuEnabled));
 }
