@@ -32,13 +32,14 @@ load(
 package(default_visibility = ["//visibility:public"])
 
 # config("internal_config") + config("component_config"), without the
-# component-build define. _XOPEN_SOURCE is the is_posix part.
+# component-build define. _XOPEN_SOURCE is the is_posix part; on Windows the
+# library takes config("no_asm_config") instead of the assembly.
 _IMPLEMENTATION_DEFINES = [
     "BORINGSSL_IMPLEMENTATION",
     "OPENSSL_SMALL",
     "OPENSSL_STATIC_ARMCAP",
 ] + select({
-    "@platforms//os:windows": [],
+    "@platforms//os:windows": ["OPENSSL_NO_ASM"],
     "//conditions:default": ["_XOPEN_SOURCE=700"],
 })
 
@@ -55,8 +56,10 @@ cc_library(
 
 # source_set("boringssl_asm"): the GAS-compatible assembly, wrapped in
 # processor checks upstream so that every file builds for every target.
-# Windows x86 (NASM) and MSan builds use OPENSSL_NO_ASM instead; neither
-# toolchain exists here yet. GN leaves this one on chromium_code.
+# Windows' x86 and x64 builds (whose assembly would be NASM's) and MSan
+# builds use OPENSSL_NO_ASM instead: on Windows the library does not depend
+# on this target (below); there is no MSan build here. GN leaves this one
+# on chromium_code.
 cc_library(
     name = "boringssl_asm",
     srcs = bcm_sources_asm + crypto_sources_asm,
@@ -76,7 +79,12 @@ cc_library(
     # no_chromium_code, plus component_config's C standard.
     conlyopts = ["-std=c17"],
     copts = FLUTTER_THIRD_PARTY_COPTS,
-    implementation_deps = [":boringssl_asm"],
+    # `if (is_win) { configs += [ ":no_asm_config" ] } else { deps = [
+    # ":boringssl_asm" ] }`.
+    implementation_deps = select({
+        "@platforms//os:windows": [],
+        "//conditions:default": [":boringssl_asm"],
+    }),
     linkstatic = True,
     local_defines = _IMPLEMENTATION_DEFINES,
     deps = [":public_headers"],
