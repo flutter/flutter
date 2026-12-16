@@ -1,0 +1,136 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Secondary GN build file resolving //third_party/icu4x for Dart VM RegExp
+# (//flutter/third_party/dart/runtime/vm) inside Flutter's GN root.
+#
+# When Flutter itself migrates Skia/txt/fml off ICU4C (flutter/flutter#198450),
+# repoint this target to Flutter's single shared icu_capi staticlib so Dart VM
+# and Flutter do not link duplicate icu4x_* or diplomat_* symbols.
+
+if (is_ios) {
+  import("//build/config/darwin/darwin_sdk.gni")  # For use_ios_simulator.
+}
+
+if (is_linux) {
+  if (current_cpu == "x64") {
+    _icu4x_target = "x86_64-unknown-linux-gnu"
+  } else if (current_cpu == "arm64") {
+    _icu4x_target = "aarch64-unknown-linux-gnu"
+  } else if (current_cpu == "arm") {
+    _icu4x_target = "armv7-unknown-linux-gnueabihf"
+  } else if (current_cpu == "x86") {
+    _icu4x_target = "i686-unknown-linux-gnu"
+  } else if (current_cpu == "riscv32") {
+    _icu4x_target = "riscv32gc-unknown-linux-gnu"
+  } else if (current_cpu == "riscv64") {
+    _icu4x_target = "riscv64gc-unknown-linux-gnu"
+  }
+} else if (is_mac) {
+  if (current_cpu == "x64") {
+    _icu4x_target = "x86_64-apple-darwin"
+  } else if (current_cpu == "arm64") {
+    _icu4x_target = "aarch64-apple-darwin"
+  } else if (current_cpu == "arm64e") {
+    _icu4x_target = "arm64e-apple-darwin"
+  }
+} else if (is_ios) {
+  if (current_cpu == "x64") {
+    _icu4x_target = "x86_64-apple-ios"
+  } else if (current_cpu == "arm64") {
+    if (use_ios_simulator) {
+      _icu4x_target = "aarch64-apple-ios-sim"
+    } else {
+      _icu4x_target = "aarch64-apple-ios"
+    }
+  } else if (current_cpu == "arm64e") {
+    _icu4x_target = "arm64e-apple-ios"
+  }
+} else if (is_android) {
+  if (current_cpu == "arm") {
+    _icu4x_target = "armv7-linux-androideabi"
+  } else if (current_cpu == "arm64") {
+    _icu4x_target = "aarch64-linux-android"
+  } else if (current_cpu == "x86") {
+    _icu4x_target = "i686-linux-android"
+  } else if (current_cpu == "x64") {
+    _icu4x_target = "x86_64-linux-android"
+  } else if (current_cpu == "riscv64") {
+    _icu4x_target = "riscv64-linux-android"
+  }
+} else if (is_win) {
+  if (current_cpu == "x64") {
+    _icu4x_target = "x86_64-pc-windows-msvc"
+  } else if (current_cpu == "x86") {
+    _icu4x_target = "i686-pc-windows-msvc"
+  } else if (current_cpu == "arm64") {
+    _icu4x_target = "aarch64-pc-windows-msvc"
+  }
+} else if (is_fuchsia) {
+  if (current_cpu == "x64") {
+    _icu4x_target = "x86_64-unknown-fuchsia"
+  } else if (current_cpu == "arm64") {
+    _icu4x_target = "aarch64-unknown-fuchsia"
+  } else if (current_cpu == "riscv64") {
+    _icu4x_target = "riscv64gc-unknown-fuchsia"
+  }
+}
+
+assert(defined(_icu4x_target),
+       "No prebuilt ICU4X static library configured for os=$current_os " +
+           "cpu=$current_cpu.")
+
+_icu4x_prebuilt = "//flutter/third_party/dart/third_party/icu4x/prebuilt"
+_icu4x_include = "${_icu4x_prebuilt}/include"
+
+if (is_win) {
+  _icu4x_lib = "${_icu4x_prebuilt}/${_icu4x_target}/icu4x.lib"
+} else {
+  _icu4x_lib = "${_icu4x_prebuilt}/${_icu4x_target}/libicu4x.a"
+}
+
+config("icu4x_config") {
+  # Treat Diplomat-generated third-party headers as system headers so strict
+  # -Werror flags (e.g. -Wnewline-eof in diplomat_runtime.hpp under clang-cl)
+  # do not fail Flutter targets.
+  if (is_win && !is_clang) {
+    include_dirs = [ _icu4x_include ]
+  } else if (is_win) {
+    cflags = [
+      "-imsvc",
+      rebase_path(_icu4x_include, root_build_dir),
+    ]
+  } else {
+    cflags = [
+      "-isystem",
+      rebase_path(_icu4x_include, root_build_dir),
+    ]
+  }
+}
+
+# Attached via all_dependent_configs (not public_configs) so ldflags propagate
+# past intermediate targets such as libdart_vm to final shared libraries and
+# frameworks (libflutter.so, Flutter.framework, FlutterMacOS.framework,
+# FlutterEmbedder.framework, libflutter_linux_gtk.so, libflutter_linux_glfw.so).
+config("icu4x_link_config") {
+  if (is_mac || is_ios) {
+    # Hide archive symbols lazily so ld64 dead-strips unused ICU4X code and does
+    # not export icu4x_* / diplomat_* symbols from frameworks. Keep inputs on
+    # this config rather than sourceless source_set("icu4x") so GN emits Ninja
+    # link edges.
+    lib_dirs = [ "${_icu4x_prebuilt}/${_icu4x_target}" ]
+    ldflags = [ "-Wl,-hidden-licu4x" ]
+    inputs = [ _icu4x_lib ]
+  } else if (is_linux || is_android || is_fuchsia) {
+    libs = [ _icu4x_lib ]
+    ldflags = [ "-Wl,--exclude-libs,libicu4x.a" ]
+  } else if (is_win) {
+    libs = [ _icu4x_lib ]
+  }
+}
+
+source_set("icu4x") {
+  public_configs = [ ":icu4x_config" ]
+  all_dependent_configs = [ ":icu4x_link_config" ]
+}

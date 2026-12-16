@@ -326,6 +326,9 @@ deps = {
   'engine/src/flutter/third_party/dart/third_party/devtools':
    {'dep_type': 'cipd', 'packages': [{'package': 'dart/third_party/flutter/devtools', 'version': 'git_revision:061ff49dba3ca6365ea24f3f2cbf7944771d5750'}]},
 
+  'engine/src/flutter/third_party/dart/third_party/icu4x/prebuilt':
+   {'dep_type': 'cipd', 'packages': [{'package': 'dart/third_party/icu4x', 'version': 'git_revision:031d9e89f6a3fd26a14491e090729d46094328fd'}]},
+
   'engine/src/flutter/third_party/dart/third_party/perfetto/src':
    Var('chromium_git') + '/external/github.com/google/perfetto' + '@' + Var('dart_perfetto_rev'),
 
