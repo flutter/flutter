@@ -3319,7 +3319,7 @@ void testMain() {
     rootElement.dispatchEvent(context.primaryUp(clientX: 30, clientY: 10));
     expect(pointerChanges(packets), <ui.PointerChange>[ui.PointerChange.move, ui.PointerChange.up]);
 
-    packets.clear();
+    // Missed release after losing capture recovers on the next pointermove.
     rootElement.dispatchEvent(context.primaryDown(clientX: 30, clientY: 10));
     rootElement.dispatchEvent(
       pointerEvent('lostpointercapture', pointerId: 1, buttons: 1, clientX: 30, clientY: 10),
@@ -3349,7 +3349,7 @@ void testMain() {
 
     // The browser releases the capture right after `pointerup`.
     rootElement.dispatchEvent(pointerEvent('lostpointercapture', pointerId: 1, buttons: 0));
-    // Nor is there a press to cancel for a pointer the engine has never seen.
+    // A `lostpointercapture` for a pointer the engine has never seen is also ignored.
     rootElement.dispatchEvent(
       pointerEvent('lostpointercapture', pointerId: 9, pointerType: 'pen', buttons: 1),
     );
@@ -3410,11 +3410,6 @@ void testMain() {
 
   test('does not cancel or forget a touch when pointer capture is lost', () {
     final context = _PointerEventContext();
-    // Lets the iOS safety net for abandoned touches run on `touchend`.
-    debugEmulateIosSafari = true;
-    addTearDown(() {
-      debugEmulateIosSafari = false;
-    });
     final List<ui.PointerDataPacket> packets = recordPackets();
 
     context
@@ -3440,13 +3435,15 @@ void testMain() {
     expect(pointerDevices(packets), <int>{2});
     packets.clear();
 
-    rootElement.dispatchEvent(_createTouchEvent('touchend', <int>[3]));
+    context
+        .multiTouchUp(const <_TouchDetails>[_TouchDetails(pointer: 3, clientX: 50, clientY: 50)])
+        .forEach(rootElement.dispatchEvent);
     expect(pointerChanges(packets), <ui.PointerChange>[
-      ui.PointerChange.cancel,
+      ui.PointerChange.up,
       ui.PointerChange.remove,
     ]);
     expect(pointerDevices(packets), <int>{3});
-  }, skip: !_canConstructTouchEvents);
+  });
 
   test('cancels an abandoned touch on iOS after lostpointercapture', () {
     final context = _PointerEventContext();

@@ -1188,6 +1188,12 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
   /// Presses on platform view content, the text editing host and the semantics
   /// host are not captured, so those elements keep receiving their own pointer
   /// events.
+  ///
+  /// `lostpointercapture` is intentionally not treated as a cancellation:
+  /// losing capture only returns the pointer to normal uncaptured routing, and
+  /// Chrome on macOS can dispatch `lostpointercapture` (and `pointermove` with
+  /// `buttons: 0`) before `pointerup` on normal mouse clicks.
+  /// See https://github.com/flutter/flutter/issues/198698
   void _capturePointerIfFlutterContent(DomPointerEvent event) {
     // Only capture when `event.target` is the view root (`<flutter-view>`) or
     // the glass pane (`_view.dom.platformViewsHost`, i.e. `<flt-glass-pane>`).
