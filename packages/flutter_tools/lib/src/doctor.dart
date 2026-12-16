@@ -358,24 +358,6 @@ class Doctor {
   // https://github.com/flutter/flutter/issues/111686
   static const doctorDuration = Duration(minutes: 4, seconds: 30);
 
-  void _sendValidatorResultEvent(
-    DoctorValidator validator,
-    ValidationResult result, {
-    required int doctorInvocationId,
-    required bool partOfGroupedValidator,
-  }) {
-    final isExtension = validator is ExtensionDoctorValidator;
-    _analytics.send(
-      Event.doctorValidatorResult(
-        validatorName: isExtension ? kExtensionAnalyticsName : validator.title,
-        result: result.typeStr,
-        statusInfo: isExtension ? null : result.statusInfo,
-        partOfGroupedValidator: partOfGroupedValidator,
-        doctorInvocationId: doctorInvocationId,
-      ),
-    );
-  }
-
   /// Print information about the state of installed tooling.
   ///
   /// To exclude personally identifiable information like device names and
@@ -438,6 +420,9 @@ class Doctor {
         if (validator is GroupedValidator) {
           for (var i = 0; i < validator.subValidators.length; i++) {
             final DoctorValidator subValidator = validator.subValidators[i];
+            if (!subValidator.shouldReportAnalytics) {
+              continue;
+            }
 
             // Ensure that all of the subvalidators in the group have
             // a corresponding subresult in case a validator crashed
@@ -448,19 +433,25 @@ class Doctor {
               continue;
             }
 
-            _sendValidatorResultEvent(
-              subValidator,
-              subResult,
-              doctorInvocationId: analyticsTimestamp,
-              partOfGroupedValidator: true,
+            _analytics.send(
+              Event.doctorValidatorResult(
+                validatorName: subValidator.title,
+                result: subResult.typeStr,
+                statusInfo: subResult.statusInfo,
+                partOfGroupedValidator: true,
+                doctorInvocationId: analyticsTimestamp,
+              ),
             );
           }
-        } else {
-          _sendValidatorResultEvent(
-            validator,
-            result,
-            doctorInvocationId: analyticsTimestamp,
-            partOfGroupedValidator: false,
+        } else if (validator.shouldReportAnalytics) {
+          _analytics.send(
+            Event.doctorValidatorResult(
+              validatorName: validator.title,
+              result: result.typeStr,
+              statusInfo: result.statusInfo,
+              partOfGroupedValidator: false,
+              doctorInvocationId: analyticsTimestamp,
+            ),
           );
         }
       }

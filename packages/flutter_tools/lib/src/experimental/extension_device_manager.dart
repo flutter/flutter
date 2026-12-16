@@ -766,7 +766,13 @@ class ExtensionBackedDevice extends Device {
       _targetDevice.sdkNameAndVersion ?? 'Tool Extension Device';
 
   @override
+  Future<String> get analyticsSdkNameAndVersion async => kExtensionAnalyticsName;
+
+  @override
   Future<String> get targetPlatformDisplayName async => _targetDevice.targetPlatform ?? 'custom';
+
+  @override
+  Future<String> get analyticsTargetPlatformName async => kExtensionAnalyticsName;
 
   @override
   Future<TargetPlatform> get targetPlatform async {

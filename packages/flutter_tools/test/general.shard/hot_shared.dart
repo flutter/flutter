@@ -69,7 +69,13 @@ class FakeDevice extends Fake implements Device {
   Future<TargetPlatform> get targetPlatform async => _targetPlatform;
 
   @override
+  Future<String> get analyticsTargetPlatformName async => _targetPlatform.getName();
+
+  @override
   Future<String> get sdkNameAndVersion async => 'Tester';
+
+  @override
+  Future<String> get analyticsSdkNameAndVersion => sdkNameAndVersion;
 
   @override
   Future<bool> get isLocalEmulator async => false;

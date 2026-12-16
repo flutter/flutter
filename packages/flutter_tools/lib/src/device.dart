@@ -701,7 +701,19 @@ abstract class Device {
   /// Platform name for display only.
   Future<String> get targetPlatformDisplayName async => (await targetPlatform).getName();
 
+  /// Platform name for analytics only.
+  ///
+  /// Defaults to [targetPlatform]'s name. Override for devices whose underlying
+  /// platform should not be reported directly (such as tool extensions).
+  Future<String> get analyticsTargetPlatformName async => (await targetPlatform).getName();
+
   Future<String> get sdkNameAndVersion;
+
+  /// SDK name and version for analytics only.
+  ///
+  /// Defaults to [sdkNameAndVersion]. Override for devices whose SDK string may
+  /// contain extension-provided or private identifiers.
+  Future<String> get analyticsSdkNameAndVersion => sdkNameAndVersion;
 
   /// Create a platform-specific [DevFSWriter] for the given [app], or
   /// null if the device does not support them.

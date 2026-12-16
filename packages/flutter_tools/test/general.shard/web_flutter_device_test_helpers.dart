@@ -200,9 +200,13 @@ class FakeWebDevice extends Fake implements WebDevice {
   @override
   Future<TargetPlatform> get targetPlatform async => TargetPlatform.web_javascript;
   @override
+  Future<String> get analyticsTargetPlatformName async => TargetPlatform.web_javascript.getName();
+  @override
   Future<bool> get isLocalEmulator async => false;
   @override
   Future<String> get sdkNameAndVersion async => 'Flutter Tools';
+  @override
+  Future<String> get analyticsSdkNameAndVersion => sdkNameAndVersion;
 
   int disposeCount = 0;
   Map<String, Object?>? lastPlatformArgs;

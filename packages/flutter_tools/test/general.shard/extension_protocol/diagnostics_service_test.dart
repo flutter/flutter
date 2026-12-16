@@ -579,67 +579,52 @@ void main() {
       },
     );
 
-    test('Doctor.diagnose anonymizes ExtensionDoctorValidator analytics while preserving logger output', () async {
-      const extensionName = 'private_custom_os_ext';
-      const extensionTitle = 'Private Custom OS Toolchain';
-      const statusInfo = 'Custom OS SDK 9.9.9 (internal)';
-      final logger = BufferLogger.test();
-      final fixedTime = DateTime.utc(2026);
-      final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
-        fakeFlutterVersion: FakeFlutterVersion(),
-        fs: MemoryFileSystem.test(),
-      );
-      final client = DiagnosticsExtensionClient(
-        _StaticDiagnosticsConnection(extensionName: extensionName, title: extensionTitle),
-        logger: logger,
-      );
-      await client.fetchTitle();
-      final standaloneValidator = ExtensionDoctorValidator(extension: client, logger: logger);
-      final groupedValidator = GroupedValidator(<DoctorValidator>[
-        ExtensionDoctorValidator(extension: client, logger: logger),
-        _BuiltInValidator('Built-in Validator'),
-      ]);
-      final doctor = _TestExtensionDoctor(
-        analytics: fakeAnalytics,
-        clock: SystemClock.fixed(fixedTime),
-        logger: logger,
-        validators: <DoctorValidator>[standaloneValidator, groupedValidator],
-      );
+    test(
+      'Doctor.diagnose omits ExtensionDoctorValidator analytics while preserving logger output',
+      () async {
+        const extensionName = 'private_custom_os_ext';
+        const extensionTitle = 'Private Custom OS Toolchain';
+        const statusInfo = 'Custom OS SDK 9.9.9 (internal)';
+        final logger = BufferLogger.test();
+        final fixedTime = DateTime.utc(2026);
+        final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+          fakeFlutterVersion: FakeFlutterVersion(),
+          fs: MemoryFileSystem.test(),
+        );
+        final client = DiagnosticsExtensionClient(
+          _StaticDiagnosticsConnection(extensionName: extensionName, title: extensionTitle),
+          logger: logger,
+        );
+        await client.fetchTitle();
+        final standaloneValidator = ExtensionDoctorValidator(extension: client, logger: logger);
+        final groupedValidator = GroupedValidator(<DoctorValidator>[
+          ExtensionDoctorValidator(extension: client, logger: logger),
+          _BuiltInValidator('Built-in Validator'),
+        ]);
+        final doctor = _TestExtensionDoctor(
+          analytics: fakeAnalytics,
+          clock: SystemClock.fixed(fixedTime),
+          logger: logger,
+          validators: <DoctorValidator>[standaloneValidator, groupedValidator],
+        );
 
-      expect(await doctor.diagnose(verbose: false), isTrue);
+        expect(await doctor.diagnose(verbose: false), isTrue);
 
-      expect(
-        fakeAnalytics.sentEvents,
-        unorderedEquals(<Event>[
-          Event.doctorValidatorResult(
-            validatorName: kExtensionAnalyticsName,
-            result: 'installed',
-            partOfGroupedValidator: false,
-            doctorInvocationId: fixedTime.millisecondsSinceEpoch,
-          ),
-          Event.doctorValidatorResult(
-            validatorName: kExtensionAnalyticsName,
-            result: 'installed',
-            partOfGroupedValidator: true,
-            doctorInvocationId: fixedTime.millisecondsSinceEpoch,
-          ),
-          Event.doctorValidatorResult(
-            validatorName: 'Built-in Validator',
-            result: 'installed',
-            statusInfo: 'v1.0.0',
-            partOfGroupedValidator: true,
-            doctorInvocationId: fixedTime.millisecondsSinceEpoch,
-          ),
-        ]),
-      );
-      final String serializedEvents = fakeAnalytics.sentEvents
-          .map((Event event) => event.eventData.toString())
-          .join('\n');
-      expect(serializedEvents, isNot(contains(extensionName)));
-      expect(serializedEvents, isNot(contains(extensionTitle)));
-      expect(serializedEvents, isNot(contains(statusInfo)));
-      expect(logger.statusText, contains('$extensionTitle (package:$extensionName)'));
-      expect(logger.statusText, contains(statusInfo));
-    });
+        expect(
+          fakeAnalytics.sentEvents,
+          equals(<Event>[
+            Event.doctorValidatorResult(
+              validatorName: 'Built-in Validator',
+              result: 'installed',
+              statusInfo: 'v1.0.0',
+              partOfGroupedValidator: true,
+              doctorInvocationId: fixedTime.millisecondsSinceEpoch,
+            ),
+          ]),
+        );
+        expect(logger.statusText, contains('$extensionTitle (package:$extensionName)'));
+        expect(logger.statusText, contains(statusInfo));
+      },
+    );
   });
 }

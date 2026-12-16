@@ -661,7 +661,13 @@ class FakeDevice extends Fake with DefaultCreateFlutterDevice implements Device 
   Future<String> get sdkNameAndVersion async => _sdkNameAndVersion;
 
   @override
+  Future<String> get analyticsSdkNameAndVersion => sdkNameAndVersion;
+
+  @override
   Future<TargetPlatform> get targetPlatform async => _targetPlatform;
+
+  @override
+  Future<String> get analyticsTargetPlatformName async => _targetPlatform.getName();
 
   @override
   Future<bool> get isLocalEmulator async => _isLocalEmulator;
