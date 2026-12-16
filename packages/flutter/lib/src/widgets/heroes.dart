@@ -960,7 +960,12 @@ class HeroController extends NavigatorObserver {
       // going to end up, and the `to` route will go back onstage.
       toRoute.offstage = toRoute.animation!.value == 0.0;
       WidgetsBinding.instance.addPostFrameCallback((Duration value) {
-        if (fromRoute.navigator == null || toRoute.navigator == null) {
+        if (toRoute.navigator == null) {
+          return;
+        }
+        if (fromRoute.navigator == null) {
+          // No transition will start, so put the `to` route back onstage.
+          toRoute.offstage = false;
           return;
         }
         _startHeroTransition(fromRoute, toRoute, flightType, isUserGestureTransition);

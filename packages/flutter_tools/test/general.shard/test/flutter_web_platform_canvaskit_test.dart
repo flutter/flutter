@@ -41,7 +41,7 @@ void main() {
         platform: platform,
         processManager: processManager,
         operatingSystemUtils: FakeOperatingSystemUtils(),
-        browserFinder: (Platform platform, FileSystem fileSystem) => 'chrome',
+        browserFinder: (_, _, _) => 'chrome',
         logger: logger,
       );
       final FlutterWebPlatform webPlatform = await FlutterWebPlatform.start(
@@ -118,6 +118,7 @@ void main() {
           'canvaskit/',
           'canvaskit/chromium',
           'canvaskit/missing.js',
+          'canvaskit//canvaskit.js',
           'canvaskit-other/canvaskit.js',
           'canvaskit/../canvaskit.js',
           'canvaskit/%2e%2e/canvaskit.js',
