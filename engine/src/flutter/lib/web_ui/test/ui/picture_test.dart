@@ -488,35 +488,31 @@ Future<void> testMain() async {
     });
 
     test('cullRect handles empty recordings, drawPaint, and empty explicit cullRect', () {
-      final emptyRecorder = ui.PictureRecorder();
-      ui.Canvas(emptyRecorder);
-      final emptyPicture = emptyRecorder.endRecording() as EnginePicture;
-      try {
-        expect(emptyPicture.cullRect, ui.Rect.zero);
-      } finally {
-        emptyPicture.dispose();
+      ui.Rect recordCullRect(void Function(ui.Canvas) draw, [ui.Rect? cullRect]) {
+        final recorder = ui.PictureRecorder();
+        draw(ui.Canvas(recorder, cullRect));
+        final picture = recorder.endRecording() as EnginePicture;
+        try {
+          return picture.cullRect;
+        } finally {
+          picture.dispose();
+        }
       }
 
-      final paintRecorder = ui.PictureRecorder();
-      ui.Canvas(paintRecorder).drawPaint(ui.Paint()..color = const ui.Color(0xFF00FF00));
-      final paintPicture = paintRecorder.endRecording() as EnginePicture;
-      try {
-        expect(paintPicture.cullRect, ui.Rect.largest);
-      } finally {
-        paintPicture.dispose();
-      }
-
-      final zeroCullRecorder = ui.PictureRecorder();
-      ui.Canvas(
-        zeroCullRecorder,
+      expect(recordCullRect((ui.Canvas _) {}), ui.Rect.zero);
+      expect(
+        recordCullRect(
+          (ui.Canvas canvas) => canvas.drawPaint(ui.Paint()..color = const ui.Color(0xFF00FF00)),
+        ),
+        ui.Rect.largest,
+      );
+      expect(
+        recordCullRect(
+          (ui.Canvas canvas) => canvas.drawColor(const ui.Color(0xFFFF0000), ui.BlendMode.src),
+          ui.Rect.zero,
+        ),
         ui.Rect.zero,
-      ).drawColor(const ui.Color(0xFFFF0000), ui.BlendMode.src);
-      final zeroCullPicture = zeroCullRecorder.endRecording() as EnginePicture;
-      try {
-        expect(zeroCullPicture.cullRect, ui.Rect.zero);
-      } finally {
-        zeroCullPicture.dispose();
-      }
+      );
     });
 
     test('draws nested picture near clipRect edge under scaling transform layer', () async {
@@ -525,6 +521,10 @@ Future<void> testMain() async {
       const red = ui.Color(0xFFFF0000);
       const redPixel = <int>[0xFF, 0x00, 0x00, 0xFF];
       const transparentPixel = <int>[0x00, 0x00, 0x00, 0x00];
+      // Under scale(0.5), clipRect(0, 0, 1724, 1218) maps to right edge 862,
+      // which straddles the 64px float32 quantization boundary at 832 (x=1664)
+      // when SkNoPixelsDevice is anchored at (-1e9, -1e9) — and x=1636 after
+      // pre-translating by (402, 56).
       const insideXs = <int>[1500, 1600, 1636, 1680, 1700];
       const outsideX = 1740;
       const allXs = <int>[...insideXs, outsideX];
@@ -580,6 +580,8 @@ Future<void> testMain() async {
             canvas.restore();
           }
         });
+        ui.Scene? scene;
+        ui.Image? image;
         try {
           final builder = ui.SceneBuilder();
           if (preTranslate != ui.Offset.zero) {
@@ -591,18 +593,12 @@ Future<void> testMain() async {
           if (preTranslate != ui.Offset.zero) {
             builder.pop();
           }
-          final ui.Scene scene = builder.build();
-          try {
-            final ui.Image image = await scene.toImage(surfaceWidth, surfaceHeight);
-            try {
-              return (await image.toByteData())!;
-            } finally {
-              image.dispose();
-            }
-          } finally {
-            scene.dispose();
-          }
+          scene = builder.build();
+          image = await scene.toImage(surfaceWidth, surfaceHeight);
+          return (await image.toByteData())!;
         } finally {
+          image?.dispose();
+          scene?.dispose();
           outerPicture.dispose();
         }
       }
@@ -622,29 +618,21 @@ Future<void> testMain() async {
         );
       }
 
-      // Clipped baseline: x = 1500..1700 drawn, x = 1740 clipped out.
       expectDrawnPositions(
         await renderCase(clip: true),
         expectOutsideDrawn: false,
         label: 'clipped',
       );
-
-      // Unclipped control: x = 1740 renders into the 1800px surface.
       expectDrawnPositions(
         await renderCase(clip: false),
         expectOutsideDrawn: true,
         label: 'unclipped control',
       );
-
-      // Pre-translated outer canvas with compensating pushOffset(-804, -112)
-      // outside pushTransform(scale(2)).
       expectDrawnPositions(
         await renderCase(clip: true, preTranslate: const ui.Offset(402, 56)),
         expectOutsideDrawn: false,
         label: 'pre-translated',
       );
-
-      // Unbounded saveLayer(null, ui.Paint()) both outside and inside clipRect.
       expectDrawnPositions(
         await renderCase(clip: true, saveLayerBeforeClip: true),
         expectOutsideDrawn: false,

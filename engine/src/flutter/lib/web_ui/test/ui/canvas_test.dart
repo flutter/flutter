@@ -430,7 +430,7 @@ Future<void> testMain() async {
           skILargeExtent,
         );
         final sentinelRecorder = ui.PictureRecorder();
-        final sentinelCanvas = ui.Canvas(sentinelRecorder, sentinelCull) as EngineCanvas;
+        final sentinelCanvas = ui.Canvas(sentinelRecorder, sentinelCull);
         try {
           expect(sentinelCanvas.getDestinationClipBounds(), sentinelCull);
           expect(sentinelCanvas.getLocalClipBounds(), sentinelCull);
@@ -439,7 +439,7 @@ Future<void> testMain() async {
         }
 
         final endedRecorder = ui.PictureRecorder();
-        final endedCanvas = ui.Canvas(endedRecorder) as EngineCanvas;
+        final endedCanvas = ui.Canvas(endedRecorder);
         endedRecorder.endRecording().dispose();
         expect(endedCanvas.getDestinationClipBounds(), ui.Rect.zero);
         expect(endedCanvas.getLocalClipBounds(), ui.Rect.zero);

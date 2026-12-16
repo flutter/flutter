@@ -91,12 +91,17 @@ class CkPicture implements BackendPicture {
 
 /// The CanvasKit [BackendPictureRecorder], wrapping an [SkPictureRecorder].
 class CkPictureRecorder implements BackendPictureRecorder {
+  static final Float32List _kLargestSkRect = toSkRect(ui.Rect.largest);
+
   SkPictureRecorder? _skRecorder;
   bool _isUnbounded = false;
 
   @override
   BackendCanvas beginRecording(ui.Rect? cullRect) {
     final SkPictureRecorder recorder = _skRecorder = SkPictureRecorder();
+    // Use Skia's unbounded recording mode when cullRect is omitted so
+    // SkNoPixelsDevice keeps origin (0, 0); anchoring it at (-1e9, -1e9)
+    // quantizes float32 recording-time clip queries to 64px multiples.
     if (cullRect == null) {
       _isUnbounded = true;
       return CkCanvas(recorder.beginRecording(null), isUnbounded: true);
@@ -107,8 +112,11 @@ class CkPictureRecorder implements BackendPictureRecorder {
 
   @override
   BackendPicture endRecording() {
+    // Clamp unbounded recordings to ui.Rect.largest at finalization so
+    // infinite draws (drawColor/drawPaint) do not store ±FLT_MAX in SkRTree
+    // and cullRect, while finite draws still compute tight bounds.
     if (_isUnbounded) {
-      return CkPicture(_skRecorder!.finishRecordingAsPictureWithCull(toSkRect(ui.Rect.largest)));
+      return CkPicture(_skRecorder!.finishRecordingAsPictureWithCull(_kLargestSkRect));
     }
     return CkPicture(_skRecorder!.finishRecordingAsPicture());
   }
