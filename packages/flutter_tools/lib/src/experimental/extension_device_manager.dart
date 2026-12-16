@@ -11,6 +11,7 @@ import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:json_rpc_2/error_code.dart' as error_code;
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:meta/meta.dart';
+import 'package:path/path.dart' show Style; // flutter_ignore: package_path_import
 
 import '../application_package.dart';
 import '../artifacts.dart';
@@ -26,6 +27,7 @@ import '../device_port_forwarder.dart';
 import '../emulator.dart';
 import '../project.dart';
 import '../vmservice.dart';
+import 'extension_artifact_manager.dart';
 import 'extension_build_manager.dart';
 import 'extension_discovery.dart';
 import 'extension_manager.dart';
@@ -563,6 +565,7 @@ class ExtensionDeviceLogReader extends DeviceLogReader {
 class ExtensionDevices extends PollingDeviceDiscovery {
   /// Creates an [ExtensionDevices] instance.
   ExtensionDevices({
+    required this._extensionArtifactManager,
     required this._extensionBuildManager,
     required this._extensionManager,
     required this._fileSystem,
@@ -575,6 +578,7 @@ class ExtensionDevices extends PollingDeviceDiscovery {
   final Artifacts? _artifacts;
   final Cache? _cache;
   final Config? _config;
+  final ExtensionArtifactManager _extensionArtifactManager;
   final ExtensionBuildManager _extensionBuildManager;
   final ExtensionManager _extensionManager;
   final FileSystem _fileSystem;
@@ -653,6 +657,7 @@ class ExtensionDevices extends PollingDeviceDiscovery {
           device = existing;
         } else {
           device = ExtensionBackedDevice(
+            artifactManager: _extensionArtifactManager,
             artifacts: _artifacts,
             buildManager: _extensionBuildManager,
             cache: _cache,
@@ -710,6 +715,7 @@ class ExtensionDevices extends PollingDeviceDiscovery {
 class ExtensionBackedDevice extends Device {
   /// Creates an [ExtensionBackedDevice] wrapping a [TargetDevice].
   ExtensionBackedDevice({
+    required this._artifactManager,
     required this._buildManager,
     required this.connection,
     required this._deviceService,
@@ -726,6 +732,7 @@ class ExtensionBackedDevice extends Device {
          platformType: PlatformType.custom,
        );
 
+  final ExtensionArtifactManager _artifactManager;
   final Artifacts? _artifacts;
   final ExtensionBuildManager _buildManager;
   final Cache? _cache;
@@ -841,8 +848,19 @@ class ExtensionBackedDevice extends Device {
 
     if (applicationBinary != null) {
       final Uri resolvedBundleUri = bundleUri!;
+      final FileSystemEntity? artifactEntity = _resolveArtifactEntity(
+        _fileSystem,
+        resolvedBundleUri,
+      );
+      if (artifactEntity == null) {
+        logger.printError(
+          'Extension "${connection.extensionName}" returned an unsupported bundle URI '
+          'for "$id": $resolvedBundleUri',
+        );
+        return null;
+      }
       return PrebuiltExtensionBackedApplicationPackage(
-        applicationPackage: _resolveArtifactEntity(_fileSystem, resolvedBundleUri),
+        applicationPackage: artifactEntity,
         bundleUri: resolvedBundleUri,
         id: appId,
         name: applicationBinary.basename,
@@ -893,7 +911,7 @@ class ExtensionBackedDevice extends Device {
   Uri? installBundleUri(ApplicationPackage app) {
     final Uri? bundleUri = app is ExtensionBackedApplicationPackage ? app.bundleUri : null;
     final String? bundlePath = bundleUri != null && bundleUri.isValidArtifactUri
-        ? _fileSystem.path.fromUri(bundleUri)
+        ? _tryFromFileUri(_fileSystem, bundleUri)
         : null;
     if (bundlePath != null &&
         (_fileSystem.isFileSync(bundlePath) || _fileSystem.isDirectorySync(bundlePath))) {
@@ -917,6 +935,13 @@ class ExtensionBackedDevice extends Device {
     return null;
   }
 
+  // `isValidArtifactUri` permits Windows UNC `file:` URIs (`file://server/share/...`),
+  // which `package:path`'s POSIX `fromUri` silently strips of their host authority
+  // (turning `file://server/share/app.pkg` into `/share/app.pkg`). Reject
+  // host-bearing URIs on non-Windows hosts instead of resolving the wrong path.
+  static String? _tryFromFileUri(FileSystem fs, Uri uri) =>
+      uri.host.isNotEmpty && fs.path.style != Style.windows ? null : fs.path.fromUri(uri);
+
   static Uri _resolveArtifactUri(FileSystem fs, File entity) {
     final String normalizedPath = fs.path.normalize(entity.absolute.path);
     return fs.isDirectorySync(normalizedPath)
@@ -924,8 +949,11 @@ class ExtensionBackedDevice extends Device {
         : fs.file(normalizedPath).uri;
   }
 
-  static FileSystemEntity _resolveArtifactEntity(FileSystem fs, Uri uri) {
-    final String path = fs.path.fromUri(uri);
+  static FileSystemEntity? _resolveArtifactEntity(FileSystem fs, Uri uri) {
+    final String? path = _tryFromFileUri(fs, uri);
+    if (path == null) {
+      return null;
+    }
     if (uri.path.endsWith('/') || fs.isDirectorySync(path)) {
       return fs.directory(path);
     }
@@ -933,11 +961,7 @@ class ExtensionBackedDevice extends Device {
   }
 
   String _formatDeviceError(String summary, Object error) {
-    final String detail = switch (error) {
-      ToolExtensionException(:final String message) ||
-      json_rpc.RpcException(:final String message) => message.trim(),
-      _ => '$error'.trim(),
-    };
+    final String detail = _extractErrorDetail(error);
     return detail.isEmpty
         ? '$summary ("${connection.extensionName}").'
         : '$summary ("${connection.extensionName}"): $detail';
@@ -986,7 +1010,7 @@ class ExtensionBackedDevice extends Device {
     final Uri? executableUri = isPrebuilt
         ? installBundleUri(package)
         : await _buildApplicationExecutableUri(
-            buildMode: debuggingOptions.buildInfo.mode,
+            buildInfo: debuggingOptions.buildInfo,
             mainPath: mainPath,
           );
     if (executableUri == null) {
@@ -1033,19 +1057,22 @@ class ExtensionBackedDevice extends Device {
     return LaunchResult.succeeded();
   }
 
-  // TODO(bkonyi): Forward additional BuildInfo fields (e.g. dartDefines,
-  // flavor), https://github.com/flutter/flutter/issues/190753.
   Future<Uri?> _buildApplicationExecutableUri({
-    required BuildMode buildMode,
+    required BuildInfo buildInfo,
     required String? mainPath,
   }) async {
+    final BuildMode buildMode = buildInfo.mode;
     final String? buildTargetName = _targetDevice.buildTarget;
     if (buildTargetName == null) {
       logger.printError('Device $name does not specify a buildTarget for launching applications.');
       return null;
     }
 
-    final String targetMainPath = mainPath ?? 'lib/main.dart';
+    final Directory projectDir = _fileSystem.currentDirectory;
+    final String targetMainPath = _fileSystem
+        .file(mainPath ?? _fileSystem.path.join('lib', 'main.dart'))
+        .absolute
+        .path;
     logger.printTrace('Building application using extension target "$buildTargetName"...');
 
     final List<ExtensionBuildTarget> targets = await _buildManager.getBuildTargets();
@@ -1057,49 +1084,63 @@ class ExtensionBackedDevice extends Device {
       return null;
     }
 
-    final Directory projectDir = _fileSystem.currentDirectory;
     final Directory buildOutputDir = projectDir.childDirectory(
       _config != null ? getBuildDirectory(_config, _fileSystem) : 'build',
     );
-    final Directory outputDir = target.outputDir.contains('{')
-        ? resolveExtensionOutputDir(
-            buildMode: buildMode,
-            buildOutputDir: buildOutputDir,
-            fileSystem: _fileSystem,
-            projectDir: projectDir,
-            target: target,
-          )
-        : _fileSystem.directory(
-            _fileSystem.path.isRelative(target.outputDir)
-                ? _fileSystem.path.join(projectDir.path, target.outputDir)
-                : target.outputDir,
-          );
+    final Directory outputDir = resolveExtensionOutputDir(
+      buildMode: buildMode,
+      buildOutputDir: buildOutputDir,
+      fileSystem: _fileSystem,
+      projectDir: projectDir,
+      target: target,
+    );
+    final String? targetPlatform = target.targetPlatform;
+    final Map<String, ResolvedExtensionArtifact> extensionArtifacts = await _artifactManager
+        .ensureArtifactsDownloaded(
+          artifactNames: customArtifactNamesForBuildTarget(target),
+          extensionName: _buildManager.extensionNameForBuildTarget(buildTargetName),
+          targetPlatforms: targetPlatform != null ? <String>{targetPlatform} : null,
+        );
     final Map<String, String> resolvedArtifacts = _artifacts != null
         ? resolveExtensionBuildTargetArtifacts(
             artifacts: _artifacts,
             buildMode: buildMode,
+            extensionArtifacts: extensionArtifacts,
             target: target,
           )
-        : const <String, String>{};
+        : <String, String>{
+            for (final MapEntry(:String key, :ResolvedExtensionArtifact value)
+                in extensionArtifacts.entries)
+              key: value.path,
+          };
 
     final String flutterRootPath = _cache?.flutterRoot ?? projectDir.path;
-
-    final ExtensionBuildResult result = await _buildManager.build(
-      buildMode: buildMode,
-      flutterRoot: _fileSystem.directory(flutterRootPath).uri,
-      mainPath: targetMainPath,
-      outputDir: outputDir.uri,
-      projectRoot: projectDir.uri,
-      resolvedArtifacts: resolvedArtifacts,
-      targetName: buildTargetName,
+    final FlutterProject project = FlutterProject.current(
+      _fileSystem,
+      config: _config,
+      logger: logger,
     );
-    if (!result.success) {
-      final String? errorMessage = result.errorMessage;
-      logger.printError(
-        errorMessage != null && errorMessage.isNotEmpty
-            ? 'Build failed: $errorMessage'
-            : 'Build failed.',
+
+    final ExtensionBuildResult result;
+    try {
+      result = await _buildManager.build(
+        context: createExtensionBuildContext(
+          buildInfo: buildInfo,
+          defaultBuildName: project.manifest.buildName,
+          defaultBuildNumber: project.manifest.buildNumber,
+          fileSystem: _fileSystem,
+          flutterRoot: _fileSystem.directory(flutterRootPath).uri,
+          mainPath: targetMainPath,
+          outputDir: outputDir,
+          projectDir: projectDir,
+          resolvedArtifacts: resolvedArtifacts,
+          targetDeviceId: id,
+          targetPlatform: _targetDevice.targetPlatform ?? target.targetPlatform,
+        ),
+        targetName: buildTargetName,
       );
+    } on ToolExtensionException catch (e) {
+      logger.printError(e.message.isNotEmpty ? 'Build failed: ${e.message}' : 'Build failed.');
       return null;
     }
     final Uri? builtExecutableUri = result.executableUri;
@@ -1211,7 +1252,7 @@ class ExtensionEmulator extends Emulator {
     } on Object catch (err, stack) {
       _logger.printTrace('$stack');
       final String prefix = ExtensionEmulators._extensionErrorPrefix(_deviceService);
-      final String detail = ExtensionEmulators._extractErrorDetail(err);
+      final String detail = _extractErrorDetail(err);
       throwToolExit(
         detail.isEmpty
             ? '${prefix}Failed to launch emulator "$id".'
@@ -1243,12 +1284,6 @@ class ExtensionEmulators extends EmulatorDiscovery {
   static String _extensionErrorPrefix(DeviceService service) => switch (_extensionNameOf(service)) {
     final String extensionName => 'Extension "$extensionName": ',
     null => '',
-  };
-
-  static String _extractErrorDetail(Object error) => switch (error) {
-    ToolExtensionException(:final String message) ||
-    json_rpc.RpcException(:final String message) => message.trim(),
-    _ => '$error'.trim(),
   };
 
   List<DeviceService> _sortedDeviceServices() => _extensionManager.deviceExtensions.sortedBy(
@@ -1417,3 +1452,9 @@ class ExtensionEmulators extends EmulatorDiscovery {
     return providers;
   }
 }
+
+String _extractErrorDetail(Object error) => switch (error) {
+  ToolExtensionException(:final String message) ||
+  json_rpc.RpcException(:final String message) => message.trim(),
+  _ => '$error'.trim(),
+};

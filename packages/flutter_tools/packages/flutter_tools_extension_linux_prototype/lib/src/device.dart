@@ -90,7 +90,10 @@ final class LinuxDeviceService extends DeviceService {
     bool prebuiltApplication = false,
   }) async {
     if (deviceId != customLinuxDeviceId) {
-      throw UnsupportedError('Unknown device "$deviceId".');
+      throw ToolExtensionException('Unknown device "$deviceId".');
+    }
+    if (bundleUri.host.isNotEmpty) {
+      throw ToolExtensionException('Invalid application bundle URI: $bundleUri');
     }
     final String bundlePath = bundleUri.toFilePath();
     if (FileSystemEntity.typeSync(bundlePath) == FileSystemEntityType.notFound) {
@@ -103,7 +106,7 @@ final class LinuxDeviceService extends DeviceService {
   @override
   Future<void> uninstallApp({required String appId, required String deviceId}) async {
     if (deviceId != customLinuxDeviceId) {
-      throw UnsupportedError('Unknown device "$deviceId".');
+      throw ToolExtensionException('Unknown device "$deviceId".');
     }
   }
 
@@ -113,7 +116,7 @@ final class LinuxDeviceService extends DeviceService {
   @override
   Future<bool> isAppInstalled({required String appId, required String deviceId}) async {
     if (deviceId != customLinuxDeviceId) {
-      throw UnsupportedError('Unknown device "$deviceId".');
+      throw ToolExtensionException('Unknown device "$deviceId".');
     }
     return true;
   }

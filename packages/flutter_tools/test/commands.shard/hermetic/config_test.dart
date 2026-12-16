@@ -555,6 +555,9 @@ class FakeExtensionManager extends Fake implements ExtensionManager {
   List<ConfigurationExtension> get configurationExtensions => extensions;
 
   @override
+  void enableMachineMode() {}
+
+  @override
   Future<void> ensureInitialized() async {}
 }
 

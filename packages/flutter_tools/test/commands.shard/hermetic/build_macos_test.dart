@@ -582,11 +582,13 @@ STDERR STUFF
     );
 
     final bool supported = BuildMacosCommand(
-      appleContext: FakeAppleContext(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: TestFeatureFlags(),
-      templateRenderer: FakeTemplateRenderer(),
-      context: TestFlutterCommandContext(toolContext: FakeToolContext()),
+      context: TestBuildCommandContext(
+        appleContext: FakeAppleContext(),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        featureFlags: TestFeatureFlags(),
+        templateRenderer: FakeTemplateRenderer(),
+        toolContext: FakeToolContext(),
+      ),
       verboseHelp: false,
     ).supported;
     await expectLater(
@@ -598,11 +600,13 @@ STDERR STUFF
   test('hidden when not enabled on macOS host', () {
     expect(
       BuildMacosCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        featureFlags: TestFeatureFlags(),
-        templateRenderer: FakeTemplateRenderer(),
-        context: TestFlutterCommandContext(toolContext: FakeToolContext(platform: macosPlatform)),
+        context: TestBuildCommandContext(
+          appleContext: FakeAppleContext(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          featureFlags: TestFeatureFlags(),
+          templateRenderer: FakeTemplateRenderer(),
+          toolContext: FakeToolContext(platform: macosPlatform),
+        ),
         verboseHelp: false,
       ).hidden,
       true,
@@ -612,11 +616,13 @@ STDERR STUFF
   test('Not hidden when enabled and on macOS host', () {
     expect(
       BuildMacosCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        featureFlags: TestFeatureFlags(isMacOSEnabled: true),
-        templateRenderer: FakeTemplateRenderer(),
-        context: TestFlutterCommandContext(toolContext: FakeToolContext(platform: macosPlatform)),
+        context: TestBuildCommandContext(
+          appleContext: FakeAppleContext(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          featureFlags: TestFeatureFlags(isMacOSEnabled: true),
+          templateRenderer: FakeTemplateRenderer(),
+          toolContext: FakeToolContext(platform: macosPlatform),
+        ),
         verboseHelp: false,
       ).hidden,
       false,

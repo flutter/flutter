@@ -45,6 +45,7 @@ class WebDriverService extends DriverService {
     required this._dartSdkPath,
     required this._featureFlags,
     required super.toolContext,
+    @visibleForTesting this._debugConnectionTimeout = const Duration(seconds: 30),
     this._flutterHookRunner,
   });
 
@@ -54,11 +55,13 @@ class WebDriverService extends DriverService {
   final BuildSystem buildSystem;
   final BuildTargets buildTargets;
   final String _dartSdkPath;
+  final Duration _debugConnectionTimeout;
   final FeatureFlags _featureFlags;
   final FlutterHookRunner? _flutterHookRunner;
 
   late ResidentRunner _residentRunner;
-  late Future<int?> _runFuture;
+  late final Completer<DebugConnectionInfo> _connectionInfoCompleter;
+  late final Future<void> _runComplete;
   Uri? _webUri;
 
   @visibleForTesting
@@ -135,17 +138,22 @@ class WebDriverService extends DriverService {
       );
     }
     final appStartedCompleter = Completer<void>.sync();
-    _runFuture = _residentRunner.run(appStartedCompleter: appStartedCompleter, route: route);
+    _connectionInfoCompleter = Completer<DebugConnectionInfo>();
+    final Future<int?> runFuture = _residentRunner.run(
+      appStartedCompleter: appStartedCompleter,
+      connectionInfoCompleter: _connectionInfoCompleter,
+      route: route,
+    );
+
+    _runComplete = runFuture.then<void>((int? result) {
+      _runResult = result;
+    });
 
     var isAppStarted = false;
-    await Future.any(<Future<Object?>>[
-      _runFuture.then((int? result) {
-        _runResult = result;
-        return null;
-      }),
-      appStartedCompleter.future.then((_) {
+    await Future.any(<Future<void>>[
+      _runComplete,
+      appStartedCompleter.future.then<void>((_) {
         isAppStarted = true;
-        return null;
       }),
     ]);
 
@@ -247,28 +255,73 @@ class WebDriverService extends DriverService {
       );
     }
 
-    if (!isAndroidChrome && browserDimension != null) {
-      final async_io.Window window = await webDriver.window;
-      await window.setLocation(const math.Point<int>(0, 0));
-      await window.setSize(math.Rectangle<int>(0, 0, width, height));
-    }
-    final int result = await processUtils.stream(
-      <String>[_dartSdkPath, ...spec.arguments, testFile],
-      environment: <String, String>{
+    try {
+      if (!isAndroidChrome && browserDimension != null) {
+        final async_io.Window window = await webDriver.window;
+        await window.setLocation(const math.Point<int>(0, 0));
+        await window.setSize(math.Rectangle<int>(0, 0, width, height));
+      }
+
+      Uri? vmServiceUri;
+      if (_residentRunner.supportsServiceProtocol) {
+        if (!_connectionInfoCompleter.isCompleted) {
+          // DWDS creates the debug service only after a browser loads the web app.
+          // Navigate before starting the driver process so VM_SERVICE_URL is available
+          // in the driver script's environment.
+          final Uri targetUri = isAndroidChrome && spec.androidEmulator!
+              ? _webUri!.replace(host: '10.0.2.2')
+              : _webUri!;
+          // `FlutterDriver.connect()` reloads, so `main()` runs twice.
+          await webDriver.get(targetUri.toString());
+        }
+        final Status status = logger.startProgress('Waiting for connection from debug service...');
+        try {
+          final DebugConnectionInfo connectionInfo = await Future.any(<Future<DebugConnectionInfo>>[
+            _connectionInfoCompleter.future,
+            _runComplete.then(
+              (_) => throwToolExit(
+                'Application exited before the test started. Check web driver logs '
+                'for possible application-side errors.',
+              ),
+            ),
+          ]).timeout(_debugConnectionTimeout);
+          vmServiceUri = connectionInfo.wsUri;
+        } on TimeoutException {
+          logger.printWarning(
+            'Timed out waiting for connection from web debug service. '
+            'Proceeding without VM_SERVICE_URL.',
+          );
+        } finally {
+          status.stop();
+        }
+      }
+
+      final environment = <String, String>{
         ...platform.environment,
-        'VM_SERVICE_URL': _webUri.toString(),
+        'FLUTTER_WEB_URL': _webUri.toString(),
         ..._additionalDriverEnvironment(webDriver, spec.browserName, spec.androidEmulator),
-      },
-    );
-    await webDriver.quit();
-    return result;
+      };
+      if (vmServiceUri != null) {
+        environment['VM_SERVICE_URL'] = vmServiceUri.toString();
+      } else {
+        environment.remove('VM_SERVICE_URL');
+      }
+
+      return await processUtils.stream(<String>[
+        _dartSdkPath,
+        ...spec.arguments,
+        testFile,
+      ], environment: environment);
+    } finally {
+      await webDriver.quit();
+    }
   }
 
   @override
   Future<void> stop({String? userIdentifier}) async {
     final appDidFinishPrematurely = _runResult != null;
     await _residentRunner.exitApp();
-    await _runFuture;
+    await _runComplete;
 
     if (appDidFinishPrematurely) {
       throwToolExit(
