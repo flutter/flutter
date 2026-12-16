@@ -32,6 +32,8 @@ class DartVMRef {
       fml::RefPtr<const DartSnapshot> vm_snapshot = nullptr,
       fml::RefPtr<const DartSnapshot> isolate_snapshot = nullptr);
 
+  static DartVMRef CreateNullForTesting() { return DartVMRef{nullptr}; }
+
   DartVMRef(const DartVMRef&) = default;
 
   DartVMRef(DartVMRef&&);

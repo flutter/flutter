@@ -557,5 +557,37 @@ TEST_F(DefaultPipelineWarmUpTest, DoesNotWarmDefaultPipelinesForVulkan) {
 }
 #endif  // !SLIMPELLER
 
+TEST(FlutterMainTest, UpdateApplicationLibraryPathsReplacesPathsWhenIdle) {
+  Settings settings;
+  settings.application_library_paths = {"libapp.so", "/data/app/old/libapp.so"};
+  std::unique_ptr<FlutterMain> flutter_main = FlutterMain::CreateForTesting(
+      settings, AndroidRenderingAPI::kImpellerOpenGLES);
+
+  EXPECT_TRUE(flutter_main->UpdateApplicationLibraryPaths(
+      {"", "/data/app/new/lib/arm64/libapp.so", "",
+       "/data/app/new/base.apk!/lib/arm64-v8a/libapp.so"},
+      /*is_vm_running=*/false));
+  EXPECT_THAT(flutter_main->GetSettings().application_library_paths,
+              ::testing::ElementsAre(
+                  "/data/app/new/lib/arm64/libapp.so",
+                  "/data/app/new/base.apk!/lib/arm64-v8a/libapp.so"));
+}
+
+TEST(FlutterMainTest, UpdateApplicationLibraryPathsRejectsEmptyAndRunningVm) {
+  Settings settings;
+  settings.application_library_paths = {"libapp.so", "/data/app/old/libapp.so"};
+  std::unique_ptr<FlutterMain> flutter_main = FlutterMain::CreateForTesting(
+      settings, AndroidRenderingAPI::kImpellerOpenGLES);
+
+  EXPECT_FALSE(
+      flutter_main->UpdateApplicationLibraryPaths({}, /*is_vm_running=*/false));
+  EXPECT_FALSE(flutter_main->UpdateApplicationLibraryPaths(
+      {"", ""}, /*is_vm_running=*/false));
+  EXPECT_FALSE(flutter_main->UpdateApplicationLibraryPaths(
+      {"/data/app/new/lib/arm64/libapp.so"}, /*is_vm_running=*/true));
+  EXPECT_THAT(flutter_main->GetSettings().application_library_paths,
+              ::testing::ElementsAre("libapp.so", "/data/app/old/libapp.so"));
+}
+
 }  // namespace testing
 }  // namespace flutter

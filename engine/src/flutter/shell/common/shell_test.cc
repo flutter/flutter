@@ -421,6 +421,41 @@ std::unique_ptr<Shell> ShellTest::CreateShell(const Config& config) {
   );
 }
 
+std::unique_ptr<Shell> ShellTest::CreateShellWithSnapshot(
+    const Settings& settings,
+    const TaskRunners& task_runners,
+    DartVMRef vm,
+    fml::RefPtr<const DartSnapshot> isolate_snapshot,
+    const Shell::CreateCallback<PlatformView>& on_create_platform_view) {
+  auto resource_cache_limit_calculator =
+      std::make_shared<ResourceCacheLimitCalculator>(
+          settings.resource_cache_max_bytes_threshold);
+  Shell::CreateCallback<Rasterizer> rasterizer_create_callback =
+      [](Shell& shell) { return std::make_unique<Rasterizer>(shell); };
+  Shell::EngineCreateCallback engine_create_callback =
+      [](Engine::Delegate&, DartVM&, fml::RefPtr<const DartSnapshot>,
+         TaskRunners, const PlatformData&, Settings, std::unique_ptr<Animator>,
+         fml::WeakPtr<IOManager>, fml::RefPtr<SkiaUnrefQueue>,
+         fml::TaskRunnerAffineWeakPtr<SnapshotDelegate>,
+         const std::shared_ptr<fml::SyncSwitch>&,
+         const std::shared_future<impeller::RuntimeStageBackend>&) {
+        return std::unique_ptr<Engine>(nullptr);
+      };
+  return Shell::CreateWithSnapshot(flutter::PlatformData(),           //
+                                   task_runners,                      //
+                                   /*parent_thread_merger=*/nullptr,  //
+                                   /*parent_rasterizer=*/std::nullopt,
+                                   /*parent_io_manager=*/nullptr,    //
+                                   resource_cache_limit_calculator,  //
+                                   settings,                         //
+                                   std::move(vm),                    //
+                                   std::move(isolate_snapshot),      //
+                                   on_create_platform_view,          //
+                                   rasterizer_create_callback,       //
+                                   engine_create_callback,           //
+                                   /*is_gpu_disabled=*/false);
+}
+
 void ShellTest::DestroyShell(std::unique_ptr<Shell> shell) {
   DestroyShell(std::move(shell), GetTaskRunnersForFixture());
 }

@@ -176,10 +176,11 @@ AndroidShellHolder::AndroidShellHolder(
         },
         -1);
     FML_DLOG(INFO) << "Registered Android SDK image decoder (API level 28+)";
+
+    platform_view_ = weak_platform_view;
+    FML_DCHECK(platform_view_);
   }
 
-  platform_view_ = weak_platform_view;
-  FML_DCHECK(platform_view_);
   is_valid_ = shell_ != nullptr;
 }
 

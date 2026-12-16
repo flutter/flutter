@@ -8,6 +8,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.isNull;
@@ -29,7 +30,9 @@ import io.flutter.embedding.engine.systemchannels.NavigationChannel;
 import io.flutter.plugin.platform.PlatformViewsController;
 import io.flutter.plugins.GeneratedPluginRegistrant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -357,5 +360,58 @@ public class FlutterEngineGroupComponentTest {
         waitForRestorationData, secondEngine.getRestorationChannel().waitForRestorationData);
     assertEquals(controller, secondEngine.getPlatformViewsController());
     assertEquals(0, GeneratedPluginRegistrant.getRegisteredEngines().size());
+  }
+
+  @Test
+  public void createAndRunEngine_retriesAttachWhenFirstNativeAttachReturnsZero() {
+    AtomicBoolean pathsRefreshed = new AtomicBoolean(false);
+    FlutterJNI engineJni = spy(new FlutterJNI());
+    doAnswer(invocation -> pathsRefreshed.get() ? 1234L : 0L)
+        .when(engineJni)
+        .performNativeAttach(engineJni);
+    doNothing()
+        .when(engineJni)
+        .dispatchPlatformMessage(any(), any(), any(Integer.class), any(Integer.class));
+    doNothing()
+        .when(engineJni)
+        .runBundleAndSnapshotFromLibrary(any(), any(), any(), any(), any(), any(Long.class));
+
+    FlutterLoader loader = mock(FlutterLoader.class);
+    when(loader.initialized()).thenReturn(true);
+    when(loader.getAotSharedLibraryPaths())
+        .thenReturn(Arrays.asList("libapp.so", "/data/app/old/lib/arm64/libapp.so"));
+    when(loader.refreshAotSharedLibraryPaths(ctx))
+        .thenAnswer(
+            invocation -> {
+              pathsRefreshed.set(true);
+              return Arrays.asList(
+                  "/data/app/new/lib/arm64/libapp.so",
+                  "/data/app/new/split_config.arm64_v8a.apk!/lib/arm64-v8a/libapp.so");
+            });
+
+    FlutterInjector.reset();
+    FlutterInjector.setInstance(
+        new FlutterInjector.Builder()
+            .setFlutterLoader(loader)
+            .setFlutterJNIFactory(
+                new FlutterJNI.Factory() {
+                  @Override
+                  public FlutterJNI provideFlutterJNI() {
+                    return engineJni;
+                  }
+                })
+            .build());
+
+    FlutterEngineGroup engineGroup = new FlutterEngineGroup(ctx);
+    FlutterEngine engine =
+        engineGroup.createAndRunEngine(
+            new FlutterEngineGroup.Options(ctx)
+                .setDartEntrypoint(mock(DartEntrypoint.class))
+                .setAutomaticallyRegisterPlugins(false));
+
+    assertEquals(1, engineGroup.activeEngines.size());
+    assertTrue(engineJni.isAttached());
+    verify(engineJni, times(2)).attachToNative();
+    verify(loader, times(1)).refreshAotSharedLibraryPaths(ctx);
   }
 }

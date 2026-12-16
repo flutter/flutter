@@ -49,6 +49,7 @@ import io.flutter.plugin.text.ProcessTextPlugin;
 import io.flutter.util.ViewUtils;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -406,7 +407,7 @@ public class FlutterEngine implements ViewUtils.DisplayUpdater {
     // is already attached to a native shell. In that case, the Java FlutterEngine is created around
     // an existing shell.
     if (!flutterJNI.isAttached()) {
-      attachToJni();
+      attachToJni(context, flutterLoader);
     }
 
     this.renderer = new FlutterRenderer(flutterJNI);
@@ -434,13 +435,38 @@ public class FlutterEngine implements ViewUtils.DisplayUpdater {
     this.pluginRegistry.add(processTextPlugin);
   }
 
-  private void attachToJni() {
+  private void attachToJni(@NonNull Context context, @NonNull FlutterLoader flutterLoader) {
     Log.v(TAG, "Attaching to JNI.");
     flutterJNI.attachToNative();
 
     if (!isAttachedToJni()) {
-      throw new RuntimeException("FlutterEngine failed to attach to its native Object reference.");
+      Set<String> triedAotPaths = new LinkedHashSet<>();
+      List<String> initialAotPaths = flutterLoader.getAotSharedLibraryPaths();
+      if (initialAotPaths != null) {
+        triedAotPaths.addAll(initialAotPaths);
+      }
+
+      List<String> refreshedAotPaths = flutterLoader.refreshAotSharedLibraryPaths(context);
+      if (refreshedAotPaths != null && !refreshedAotPaths.isEmpty()) {
+        Log.w(TAG, "Retrying native attach with refreshed AOT shared library paths.");
+        triedAotPaths.addAll(refreshedAotPaths);
+        flutterJNI.attachToNative();
+      }
+
+      if (!isAttachedToJni()) {
+        throw new RuntimeException(buildAttachFailureMessage(triedAotPaths));
+      }
     }
+  }
+
+  private static String buildAttachFailureMessage(@NonNull Set<String> triedAotPaths) {
+    if (triedAotPaths.isEmpty()) {
+      return "FlutterEngine failed to attach to its native Object reference.";
+    }
+    return "FlutterEngine failed to attach to its native Object reference. "
+        + "Could not start the Dart VM or load the AOT shared library from: "
+        + triedAotPaths
+        + ". Check logcat for native Flutter errors and verify the APK includes the matching ABI library.";
   }
 
   @SuppressWarnings("BooleanMethodIsAlwaysInverted")

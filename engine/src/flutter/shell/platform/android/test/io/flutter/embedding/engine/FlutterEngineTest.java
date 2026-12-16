@@ -3,6 +3,7 @@ package test.io.flutter.embedding.engine;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyInt;
@@ -34,7 +35,10 @@ import io.flutter.embedding.engine.plugins.FlutterPlugin;
 import io.flutter.embedding.engine.plugins.PluginRegistry;
 import io.flutter.plugin.platform.PlatformViewsController;
 import io.flutter.plugins.GeneratedPluginRegistrant;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -389,5 +393,99 @@ public class FlutterEngineTest {
     verify(mockPlugin).onAttachedToEngine(pluginBindingCaptor.capture());
     assertNotNull(pluginBindingCaptor.getValue());
     assertEquals(mockGroup, pluginBindingCaptor.getValue().getEngineGroup());
+  }
+
+  @Test
+  public void attachToJni_doesNotRefreshWhenFirstAttachSucceeds() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+
+    new FlutterEngine(ctx, mockFlutterLoader, flutterJNI, new String[] {}, false);
+
+    verify(flutterJNI, times(1)).attachToNative();
+    verify(mockFlutterLoader, never()).refreshAotSharedLibraryPaths(any());
+  }
+
+  @Test
+  public void attachToJni_retriesOnceWithRefreshedAotPathsOnAttachFailure() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    when(mockFlutterLoader.getAotSharedLibraryPaths())
+        .thenReturn(Arrays.asList("libapp.so", "/data/app/old/lib/arm64/libapp.so"));
+    when(mockFlutterLoader.refreshAotSharedLibraryPaths(ctx))
+        .thenReturn(
+            Arrays.asList(
+                "/data/app/new/lib/arm64/libapp.so",
+                "/data/app/new/base.apk!/lib/arm64-v8a/libapp.so"));
+
+    AtomicInteger attachAttempts = new AtomicInteger(0);
+    doAnswer(
+            invocation -> {
+              if (attachAttempts.incrementAndGet() == 2) {
+                jniAttached = true;
+              }
+              return null;
+            })
+        .when(flutterJNI)
+        .attachToNative();
+
+    new FlutterEngine(ctx, mockFlutterLoader, flutterJNI, new String[] {}, false);
+
+    assertEquals(2, attachAttempts.get());
+    verify(mockFlutterLoader, times(1)).refreshAotSharedLibraryPaths(ctx);
+  }
+
+  @Test
+  public void attachToJni_throwsWithTriedAotPathsWhenRetryStillFails() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    when(mockFlutterLoader.getAotSharedLibraryPaths())
+        .thenReturn(Arrays.asList("libapp.so", "/data/app/old/lib/arm64/libapp.so"));
+    when(mockFlutterLoader.refreshAotSharedLibraryPaths(ctx))
+        .thenReturn(
+            Arrays.asList(
+                "/data/app/new/lib/arm64/libapp.so",
+                "/data/app/new/base.apk!/lib/arm64-v8a/libapp.so"));
+    doAnswer(invocation -> null).when(flutterJNI).attachToNative();
+
+    RuntimeException exception =
+        assertThrows(
+            RuntimeException.class,
+            () -> new FlutterEngine(ctx, mockFlutterLoader, flutterJNI, new String[] {}, false));
+
+    verify(flutterJNI, times(2)).attachToNative();
+    verify(mockFlutterLoader, times(1)).refreshAotSharedLibraryPaths(ctx);
+    assertTrue(
+        "Expected exception message to include initial path, got: " + exception.getMessage(),
+        exception.getMessage().contains("/data/app/old/lib/arm64/libapp.so"));
+    assertTrue(
+        "Expected exception message to include refreshed path, got: " + exception.getMessage(),
+        exception.getMessage().contains("/data/app/new/base.apk!/lib/arm64-v8a/libapp.so"));
+  }
+
+  @Test
+  public void attachToJni_throwsWithoutRetryingWhenNoFreshPathsAvailable() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    when(mockFlutterLoader.getAotSharedLibraryPaths())
+        .thenReturn(Collections.singletonList("/data/app/old/lib/arm64/libapp.so"));
+    when(mockFlutterLoader.refreshAotSharedLibraryPaths(ctx)).thenReturn(Collections.emptyList());
+    doAnswer(invocation -> null).when(flutterJNI).attachToNative();
+
+    RuntimeException aotException =
+        assertThrows(
+            RuntimeException.class,
+            () -> new FlutterEngine(ctx, mockFlutterLoader, flutterJNI, new String[] {}, false));
+
+    verify(flutterJNI, times(1)).attachToNative();
+    assertTrue(
+        "Expected exception message to include tried AOT path, got: " + aotException.getMessage(),
+        aotException.getMessage().contains("/data/app/old/lib/arm64/libapp.so"));
+
+    // Without AOT paths (e.g. JIT/debug mode), preserve the base error message.
+    when(mockFlutterLoader.getAotSharedLibraryPaths()).thenReturn(Collections.emptyList());
+    RuntimeException jitException =
+        assertThrows(
+            RuntimeException.class,
+            () -> new FlutterEngine(ctx, mockFlutterLoader, flutterJNI, new String[] {}, false));
+    assertEquals(
+        "FlutterEngine failed to attach to its native Object reference.",
+        jitException.getMessage());
   }
 }

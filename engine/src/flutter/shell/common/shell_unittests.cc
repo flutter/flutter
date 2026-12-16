@@ -460,6 +460,72 @@ TEST_F(ShellTest, InitializeWithInvalidThreads) {
   ASSERT_FALSE(DartVMRef::IsInstanceRunning());
 }
 
+TEST_F(ShellTest, CreateWithSnapshotReturnsNullForNullVM) {
+  ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+  Settings settings = CreateSettingsForFixture();
+  TaskRunners task_runners = GetTaskRunnersForFixture();
+
+  bool platform_view_created = false;
+  Shell::CreateCallback<PlatformView> on_create_platform_view =
+      [&platform_view_created](Shell& shell) {
+        platform_view_created = true;
+        return ShellTestPlatformViewBuilder({})(shell);
+      };
+
+  std::unique_ptr<Shell> shell = CreateShellWithSnapshot(
+      settings, task_runners, DartVMRef::CreateNullForTesting(), nullptr,
+      on_create_platform_view);
+  EXPECT_EQ(shell, nullptr);
+  EXPECT_FALSE(platform_view_created);
+  ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+}
+
+TEST_F(ShellTest, CreateReturnsNullWhenAotSnapshotsCannotBeLoaded) {
+  if (!DartVM::IsRunningPrecompiledCode()) {
+    GTEST_SKIP() << "Requires AOT runtime without statically linked snapshots.";
+  }
+  ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+
+  Settings missing_settings = CreateSettingsForFixture();
+  missing_settings.vm_snapshot_data = nullptr;
+  missing_settings.vm_snapshot_instr = nullptr;
+  missing_settings.isolate_snapshot_data = nullptr;
+  missing_settings.isolate_snapshot_instr = nullptr;
+  missing_settings.application_library_paths = {"/nonexistent/libapp.so"};
+
+  auto [vm, isolate_snapshot] =
+      Shell::InferVmInitDataFromSettings(missing_settings);
+  EXPECT_FALSE(vm);
+  EXPECT_FALSE(isolate_snapshot);
+  EXPECT_FALSE(DartVMRef::IsInstanceRunning());
+
+  bool platform_view_created = false;
+  ShellTest::Config failed_config{
+      .settings = missing_settings,
+      .platform_view_create_callback =
+          [&platform_view_created](Shell& shell) {
+            platform_view_created = true;
+            return ShellTestPlatformViewBuilder({})(shell);
+          },
+  };
+  std::unique_ptr<Shell> failed_shell = CreateShell(failed_config);
+  EXPECT_EQ(failed_shell, nullptr);
+  EXPECT_FALSE(platform_view_created);
+  EXPECT_FALSE(DartVMRef::IsInstanceRunning());
+
+  // Failed VM creation must leave zero global state so a subsequent launch with
+  // valid snapshot settings succeeds.
+  Settings valid_settings = CreateSettingsForFixture();
+  TaskRunners task_runners = GetTaskRunnersForFixture();
+  std::unique_ptr<Shell> recovered_shell =
+      CreateShell(valid_settings, task_runners);
+  ASSERT_NE(recovered_shell, nullptr);
+  ASSERT_TRUE(ValidateShell(recovered_shell.get()));
+  ASSERT_TRUE(DartVMRef::IsInstanceRunning());
+  DestroyShell(std::move(recovered_shell), task_runners);
+  ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+}
+
 TEST_F(ShellTest, InitializeWithDifferentThreads) {
   ASSERT_FALSE(DartVMRef::IsInstanceRunning());
   Settings settings = CreateSettingsForFixture();

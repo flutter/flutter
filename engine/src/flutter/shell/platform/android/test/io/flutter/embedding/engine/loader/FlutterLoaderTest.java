@@ -17,6 +17,8 @@ import static org.mockito.Mockito.anyInt;
 import static org.mockito.Mockito.anyLong;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.inOrder;
@@ -38,7 +40,11 @@ import android.os.Bundle;
 import android.util.DisplayMetrics;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import io.flutter.FlutterInjector;
+import io.flutter.embedding.engine.FlutterEngine;
+import io.flutter.embedding.engine.FlutterEngineGroup;
 import io.flutter.embedding.engine.FlutterJNI;
+import io.flutter.embedding.engine.dart.DartExecutor.DartEntrypoint;
 import io.flutter.embedding.engine.flags.FlutterEngineFlags;
 import java.io.File;
 import java.io.IOException;
@@ -47,11 +53,13 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
@@ -2140,6 +2148,342 @@ public class FlutterLoaderTest {
         emptyArgs);
 
     assertNotNull(new FlutterLoader().getDeviceAbisForProcessBitness());
+  }
+
+  @Test
+  @SuppressWarnings("deprecation")
+  public void refreshAotSharedLibraryPaths_updatesNativeWithFreshPathsAfterSplitInstall()
+      throws Exception {
+    Context spyCtx = spy(ctx);
+    PackageManager mockPm = mock(PackageManager.class);
+    doReturn(spyCtx).when(spyCtx).getApplicationContext();
+    doReturn(mockPm).when(spyCtx).getPackageManager();
+    doReturn(ctx.getPackageName()).when(spyCtx).getPackageName();
+
+    ApplicationInfo oldInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    oldInfo.nativeLibraryDir = "/data/app/old/lib/arm64";
+    oldInfo.splitSourceDirs = new String[] {"/data/app/old/split_config.arm64_v8a.apk"};
+    oldInfo.sourceDir = "/data/app/old/base.apk";
+    ApplicationInfo newInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    newInfo.nativeLibraryDir = "/data/app/new/lib/arm64";
+    newInfo.splitSourceDirs =
+        new String[] {
+          "/data/app/new/split_config.en.apk", "/data/app/new/split_config.arm64_v8a.apk"
+        };
+    newInfo.sourceDir = "/data/app/new/base.apk";
+
+    AtomicReference<ApplicationInfo> currentAppInfo = new AtomicReference<>(oldInfo);
+    when(mockPm.getApplicationInfo(eq(ctx.getPackageName()), eq(PackageManager.GET_META_DATA)))
+        .thenAnswer(invocation -> currentAppInfo.get());
+    when(mockPm.getApplicationInfo(
+            eq(ctx.getPackageName()), any(PackageManager.ApplicationInfoFlags.class)))
+        .thenAnswer(invocation -> currentAppInfo.get());
+
+    FlutterJNI mockJni = mock(FlutterJNI.class);
+    when(mockJni.updateApplicationLibraryPaths(any())).thenReturn(true);
+    FlutterLoader loader = spy(new FlutterLoader(mockJni));
+    doReturn(true).when(loader).isAotMode();
+    doReturn(new String[] {"arm64-v8a"}).when(loader).getDeviceAbisForProcessBitness();
+
+    loader.startInitialization(spyCtx, new FlutterLoader.Settings());
+    loader.ensureInitializationComplete(spyCtx, null);
+    shadowMainLooper().idle();
+
+    assertEquals(
+        Arrays.asList(
+            "libapp.so",
+            "/data/app/old/lib/arm64/libapp.so",
+            "/data/app/old/split_config.arm64_v8a.apk!/lib/arm64-v8a/libapp.so",
+            "/data/app/old/base.apk!/lib/arm64-v8a/libapp.so"),
+        loader.getAotSharedLibraryPaths());
+
+    // Unchanged ApplicationInfo skips JNI update and returns empty.
+    assertEquals(Collections.emptyList(), loader.refreshAotSharedLibraryPaths(spyCtx));
+    verify(mockJni, never()).updateApplicationLibraryPaths(any());
+
+    // Simulate a --dont-kill split install moving the package to a new directory.
+    currentAppInfo.set(newInfo);
+    List<String> expectedRefreshed =
+        Arrays.asList(
+            "/data/app/new/lib/arm64/libapp.so",
+            "/data/app/new/split_config.arm64_v8a.apk!/lib/arm64-v8a/libapp.so",
+            "/data/app/new/base.apk!/lib/arm64-v8a/libapp.so",
+            "/data/app/new/split_config.en.apk!/lib/arm64-v8a/libapp.so");
+
+    List<String> refreshed = loader.refreshAotSharedLibraryPaths(spyCtx);
+    assertEquals(expectedRefreshed, refreshed);
+    assertEquals(expectedRefreshed, loader.getAotSharedLibraryPaths());
+
+    ArgumentCaptor<String[]> updatedPathsCaptor = ArgumentCaptor.forClass(String[].class);
+    verify(mockJni, times(1)).updateApplicationLibraryPaths(updatedPathsCaptor.capture());
+    assertEquals(expectedRefreshed, Arrays.asList(updatedPathsCaptor.getValue()));
+
+    // A second refresh with the same new paths does not call JNI again.
+    assertEquals(Collections.emptyList(), loader.refreshAotSharedLibraryPaths(spyCtx));
+    verify(mockJni, times(1)).updateApplicationLibraryPaths(any());
+  }
+
+  @Test
+  @SuppressWarnings("deprecation")
+  public void refreshAotSharedLibraryPaths_skipsWhenNotAotNonPlainNativeRejectedOrPmFails()
+      throws Exception {
+    Context spyCtx = spy(ctx);
+    PackageManager mockPm = mock(PackageManager.class);
+    doReturn(spyCtx).when(spyCtx).getApplicationContext();
+    doReturn(mockPm).when(spyCtx).getPackageManager();
+    doReturn(ctx.getPackageName()).when(spyCtx).getPackageName();
+
+    ApplicationInfo oldInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    oldInfo.nativeLibraryDir = "/data/app/old/lib/arm64";
+    oldInfo.sourceDir = "/data/app/old/base.apk";
+    ApplicationInfo newInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    newInfo.nativeLibraryDir = "/data/app/new/lib/arm64";
+    newInfo.sourceDir = "/data/app/new/base.apk";
+
+    // Uninitialized loader returns empty without touching PackageManager.
+    FlutterJNI uninitJni = mock(FlutterJNI.class);
+    FlutterLoader uninitLoader = new FlutterLoader(uninitJni);
+    assertEquals(Collections.emptyList(), uninitLoader.refreshAotSharedLibraryPaths(spyCtx));
+
+    // Non-AOT (debug/JIT) mode returns empty without calling JNI.
+    when(mockPm.getApplicationInfo(eq(ctx.getPackageName()), eq(PackageManager.GET_META_DATA)))
+        .thenReturn(oldInfo);
+    FlutterJNI jitJni = mock(FlutterJNI.class);
+    FlutterLoader jitLoader = spy(new FlutterLoader(jitJni));
+    doReturn(false).when(jitLoader).isAotMode();
+    jitLoader.startInitialization(spyCtx, new FlutterLoader.Settings());
+    jitLoader.ensureInitializationComplete(spyCtx, null);
+    shadowMainLooper().idle();
+    assertEquals(Collections.emptyList(), jitLoader.getAotSharedLibraryPaths());
+    assertEquals(Collections.emptyList(), jitLoader.refreshAotSharedLibraryPaths(spyCtx));
+    verify(jitJni, never()).updateApplicationLibraryPaths(any());
+
+    // Non-plain AOT library name skips fresh fallback paths.
+    ApplicationInfo nonPlainInfo = new ApplicationInfo(oldInfo);
+    Bundle nonPlainMeta = new Bundle();
+    nonPlainMeta.putString(FlutterEngineFlags.AOT_SHARED_LIBRARY_NAME.metadataKey, "dir/libapp.so");
+    nonPlainInfo.metaData = nonPlainMeta;
+    when(mockPm.getApplicationInfo(eq(ctx.getPackageName()), eq(PackageManager.GET_META_DATA)))
+        .thenReturn(nonPlainInfo);
+    FlutterJNI nonPlainJni = mock(FlutterJNI.class);
+    FlutterLoader nonPlainLoader = spy(new FlutterLoader(nonPlainJni));
+    doReturn(true).when(nonPlainLoader).isAotMode();
+    nonPlainLoader.startInitialization(spyCtx, new FlutterLoader.Settings());
+    nonPlainLoader.ensureInitializationComplete(spyCtx, null);
+    shadowMainLooper().idle();
+    assertEquals(Collections.emptyList(), nonPlainLoader.refreshAotSharedLibraryPaths(spyCtx));
+    verify(nonPlainJni, never()).updateApplicationLibraryPaths(any());
+
+    // Native returning false (e.g. Dart VM already running) returns empty and preserves old paths.
+    when(mockPm.getApplicationInfo(eq(ctx.getPackageName()), eq(PackageManager.GET_META_DATA)))
+        .thenReturn(oldInfo);
+    when(mockPm.getApplicationInfo(
+            eq(ctx.getPackageName()), any(PackageManager.ApplicationInfoFlags.class)))
+        .thenReturn(newInfo);
+    FlutterJNI vmRunningJni = mock(FlutterJNI.class);
+    when(vmRunningJni.updateApplicationLibraryPaths(any())).thenReturn(false);
+    FlutterLoader vmRunningLoader = spy(new FlutterLoader(vmRunningJni));
+    doReturn(true).when(vmRunningLoader).isAotMode();
+    doReturn(new String[] {"arm64-v8a"}).when(vmRunningLoader).getDeviceAbisForProcessBitness();
+    vmRunningLoader.startInitialization(spyCtx, new FlutterLoader.Settings());
+    vmRunningLoader.ensureInitializationComplete(spyCtx, null);
+    shadowMainLooper().idle();
+    List<String> pathsBefore = vmRunningLoader.getAotSharedLibraryPaths();
+    assertEquals(Collections.emptyList(), vmRunningLoader.refreshAotSharedLibraryPaths(spyCtx));
+    assertEquals(pathsBefore, vmRunningLoader.getAotSharedLibraryPaths());
+
+    // PackageManager throwing NameNotFoundException fails closed.
+    when(mockPm.getApplicationInfo(
+            eq(ctx.getPackageName()), any(PackageManager.ApplicationInfoFlags.class)))
+        .thenThrow(new PackageManager.NameNotFoundException("gone"));
+    assertEquals(Collections.emptyList(), vmRunningLoader.refreshAotSharedLibraryPaths(spyCtx));
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_32)
+  @SuppressWarnings("deprecation")
+  public void refreshAotSharedLibraryPaths_gatesOnVersionCodeBelowApi33() throws Exception {
+    Context spyCtx = spy(ctx);
+    PackageManager mockPm = mock(PackageManager.class);
+    doReturn(spyCtx).when(spyCtx).getApplicationContext();
+    doReturn(mockPm).when(spyCtx).getPackageManager();
+    doReturn(ctx.getPackageName()).when(spyCtx).getPackageName();
+
+    ApplicationInfo oldInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    oldInfo.nativeLibraryDir = "/data/app/old/lib/arm64";
+    oldInfo.sourceDir = "/data/app/old/base.apk";
+    ApplicationInfo newInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    newInfo.nativeLibraryDir = "/data/app/new/lib/arm64";
+    newInfo.splitSourceDirs = new String[] {"/data/app/new/split_config.arm64_v8a.apk"};
+    newInfo.sourceDir = "/data/app/new/base.apk";
+
+    when(mockPm.getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA))
+        .thenReturn(oldInfo);
+    when(mockPm.getApplicationInfo(ctx.getPackageName(), 0)).thenReturn(newInfo);
+
+    AtomicReference<Long> currentVersion = new AtomicReference<>(1000L);
+    when(mockPm.getPackageInfo(ctx.getPackageName(), 0))
+        .thenAnswer(
+            invocation -> {
+              Long version = currentVersion.get();
+              if (version == null) {
+                throw new PackageManager.NameNotFoundException("unreadable");
+              }
+              PackageInfo info = new PackageInfo();
+              info.setLongVersionCode(version);
+              return info;
+            });
+
+    FlutterJNI mockJni = mock(FlutterJNI.class);
+    when(mockJni.updateApplicationLibraryPaths(any())).thenReturn(true);
+    FlutterLoader loader = spy(new FlutterLoader(mockJni));
+    doReturn(true).when(loader).isAotMode();
+    doReturn(new String[] {"arm64-v8a"}).when(loader).getDeviceAbisForProcessBitness();
+    loader.startInitialization(spyCtx, new FlutterLoader.Settings());
+    loader.ensureInitializationComplete(spyCtx, null);
+    shadowMainLooper().idle();
+
+    // Cross-version update fails closed on API 24-32.
+    currentVersion.set(1001L);
+    assertEquals(Collections.emptyList(), loader.refreshAotSharedLibraryPaths(spyCtx));
+    verify(mockJni, never()).updateApplicationLibraryPaths(any());
+
+    // Unreadable version code also fails closed on API 24-32.
+    currentVersion.set(null);
+    assertEquals(Collections.emptyList(), loader.refreshAotSharedLibraryPaths(spyCtx));
+    verify(mockJni, never()).updateApplicationLibraryPaths(any());
+
+    // Matching version code (same-version split install) allows refresh.
+    currentVersion.set(1000L);
+    List<String> refreshed = loader.refreshAotSharedLibraryPaths(spyCtx);
+    assertEquals(
+        Arrays.asList(
+            "/data/app/new/lib/arm64/libapp.so",
+            "/data/app/new/split_config.arm64_v8a.apk!/lib/arm64-v8a/libapp.so",
+            "/data/app/new/base.apk!/lib/arm64-v8a/libapp.so"),
+        refreshed);
+    verify(mockJni, times(1)).updateApplicationLibraryPaths(any());
+  }
+
+  @Test
+  @SuppressWarnings("deprecation")
+  public void flutterEngineGroup_refreshesStaleAotPathsAndRetriesAttachAfterSplitInstall()
+      throws Exception {
+    Context spyCtx = spy(ctx);
+    PackageManager mockPm = mock(PackageManager.class);
+    doReturn(spyCtx).when(spyCtx).getApplicationContext();
+    doReturn(mockPm).when(spyCtx).getPackageManager();
+    doReturn(ctx.getPackageName()).when(spyCtx).getPackageName();
+
+    ApplicationInfo oldInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    oldInfo.nativeLibraryDir = "/data/app/old/lib/arm64";
+    oldInfo.splitSourceDirs = new String[] {"/data/app/old/split_config.arm64_v8a.apk"};
+    oldInfo.sourceDir = "/data/app/old/base.apk";
+    ApplicationInfo newInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    newInfo.nativeLibraryDir = "/data/app/new/lib/arm64";
+    newInfo.splitSourceDirs = new String[] {"/data/app/new/split_config.arm64_v8a.apk"};
+    newInfo.sourceDir = "/data/app/new/base.apk";
+
+    AtomicReference<ApplicationInfo> currentAppInfo = new AtomicReference<>(oldInfo);
+    when(mockPm.getApplicationInfo(eq(ctx.getPackageName()), eq(PackageManager.GET_META_DATA)))
+        .thenAnswer(invocation -> currentAppInfo.get());
+    when(mockPm.getApplicationInfo(
+            eq(ctx.getPackageName()), any(PackageManager.ApplicationInfoFlags.class)))
+        .thenAnswer(invocation -> currentAppInfo.get());
+
+    // Simulate native FlutterMain state: attach succeeds only after native paths include the new
+    // directory produced by the --dont-kill split install.
+    AtomicReference<List<String>> nativeAotPaths = new AtomicReference<>(new ArrayList<>());
+    FlutterJNI loaderJni = spy(new FlutterJNI());
+    doNothing().when(loaderJni).loadLibrary(any());
+    doNothing().when(loaderJni).updateRefreshRate();
+    doNothing().when(loaderJni).prefetchDefaultFontManager();
+    doAnswer(
+            invocation -> {
+              String[] shellArgs = invocation.getArgument(1);
+              List<String> initialPaths = new ArrayList<>();
+              for (String arg : shellArgs) {
+                if (arg.startsWith("--aot-shared-library-name=")) {
+                  initialPaths.add(arg.substring("--aot-shared-library-name=".length()));
+                }
+              }
+              nativeAotPaths.set(initialPaths);
+              return null;
+            })
+        .when(loaderJni)
+        .init(any(), any(), any(), any(), any(), anyLong(), anyInt());
+    doAnswer(
+            invocation -> {
+              String[] updated = invocation.getArgument(0);
+              nativeAotPaths.set(Arrays.asList(updated));
+              return true;
+            })
+        .when(loaderJni)
+        .updateApplicationLibraryPaths(any());
+
+    FlutterJNI engineJni = spy(new FlutterJNI());
+    doAnswer(
+            invocation ->
+                nativeAotPaths
+                        .get()
+                        .contains(
+                            "/data/app/new/split_config.arm64_v8a.apk!/lib/arm64-v8a/libapp.so")
+                    ? 1234L
+                    : 0L)
+        .when(engineJni)
+        .performNativeAttach(engineJni);
+    doNothing().when(engineJni).dispatchPlatformMessage(any(), any(), anyInt(), anyInt());
+    doNothing()
+        .when(engineJni)
+        .runBundleAndSnapshotFromLibrary(any(), any(), any(), any(), any(), anyLong());
+
+    FlutterLoader realLoader = spy(new FlutterLoader(loaderJni));
+    doReturn(true).when(realLoader).isAotMode();
+    doReturn(new String[] {"arm64-v8a"}).when(realLoader).getDeviceAbisForProcessBitness();
+
+    try {
+      FlutterInjector.reset();
+      FlutterInjector.setInstance(
+          new FlutterInjector.Builder()
+              .setFlutterLoader(realLoader)
+              .setFlutterJNIFactory(
+                  new FlutterJNI.Factory() {
+                    @Override
+                    public FlutterJNI provideFlutterJNI() {
+                      return engineJni;
+                    }
+                  })
+              .build());
+
+      // 1. Host constructs FlutterEngineGroup early, freezing old paths in FlutterMain.
+      FlutterEngineGroup engineGroup = new FlutterEngineGroup(spyCtx);
+      shadowMainLooper().idle();
+      assertTrue(realLoader.initialized());
+
+      // 2. A --dont-kill split install moves APKs to /data/app/new/ before the first engine runs.
+      currentAppInfo.set(newInfo);
+
+      // 3. First createAndRunEngine fails initial attach (0 handle), refreshes AOT paths, and
+      // succeeds on the single retry.
+      FlutterEngine engine =
+          engineGroup.createAndRunEngine(
+              new FlutterEngineGroup.Options(spyCtx)
+                  .setDartEntrypoint(mock(DartEntrypoint.class))
+                  .setAutomaticallyRegisterPlugins(false));
+
+      assertNotNull(engine);
+      assertTrue(engineJni.isAttached());
+      verify(engineJni, times(2)).attachToNative();
+      verify(loaderJni, times(1)).updateApplicationLibraryPaths(any());
+      assertEquals(
+          Arrays.asList(
+              "/data/app/new/lib/arm64/libapp.so",
+              "/data/app/new/split_config.arm64_v8a.apk!/lib/arm64-v8a/libapp.so",
+              "/data/app/new/base.apk!/lib/arm64-v8a/libapp.so"),
+          nativeAotPaths.get());
+    } finally {
+      FlutterInjector.reset();
+    }
   }
 
   private FlutterLoader createInitializedLoader(

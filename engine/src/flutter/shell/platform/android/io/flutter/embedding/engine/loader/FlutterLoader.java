@@ -149,6 +149,7 @@ public class FlutterLoader {
   private long initStartTimestampMillis;
   private FlutterApplicationInfo flutterApplicationInfo;
   @Nullable private Long initialVersionCode;
+  @NonNull private List<String> aotSharedLibraryPaths = Collections.emptyList();
   private FlutterJNI flutterJNI;
   private ExecutorService executorService;
 
@@ -618,6 +619,8 @@ public class FlutterLoader {
       }
 
       long initTimeMillis = SystemClock.uptimeMillis() - initStartTimestampMillis;
+      List<String> initialAotPaths =
+          isAotMode() ? extractAotSharedLibraryPaths(shellArgs) : Collections.emptyList();
 
       flutterJNI.init(
           applicationContext,
@@ -628,6 +631,7 @@ public class FlutterLoader {
           initTimeMillis,
           Build.VERSION.SDK_INT);
 
+      aotSharedLibraryPaths = initialAotPaths;
       initialized = true;
     } catch (Exception e) {
       Log.e(TAG, "Flutter initialization failed.", e);
@@ -733,11 +737,27 @@ public class FlutterLoader {
       return;
     }
 
+    List<String> freshPaths = new ArrayList<>();
+    addFreshAotLibraryFallbackPaths(applicationInfo, libraryName, cachedNativeLibDir, freshPaths);
+    for (String path : freshPaths) {
+      shellArgs.add(argPrefix + path);
+    }
+  }
+
+  /**
+   * Appends fresh {@code nativeLibraryDir} and {@code <apk>!/lib/<abi>/<lib>} fallback paths for
+   * {@code libraryName} to {@code paths}.
+   */
+  private void addFreshAotLibraryFallbackPaths(
+      @NonNull ApplicationInfo applicationInfo,
+      @NonNull String libraryName,
+      @Nullable String excludedNativeLibDir,
+      @NonNull List<String> paths) {
     String freshNativeLibDir = applicationInfo.nativeLibraryDir;
     if (freshNativeLibDir != null
         && !freshNativeLibDir.isEmpty()
-        && !freshNativeLibDir.equals(cachedNativeLibDir)) {
-      shellArgs.add(argPrefix + freshNativeLibDir + File.separator + libraryName);
+        && !freshNativeLibDir.equals(excludedNativeLibDir)) {
+      paths.add(freshNativeLibDir + File.separator + libraryName);
     }
 
     List<String> splitPaths = new ArrayList<>();
@@ -764,18 +784,122 @@ public class FlutterLoader {
       List<String> otherSplits = new ArrayList<>();
       for (String splitPath : splitPaths) {
         if (expectedAbiSplitName.equals(new File(splitPath).getName())) {
-          shellArgs.add(argPrefix + splitPath + suffix);
+          paths.add(splitPath + suffix);
         } else {
           otherSplits.add(splitPath);
         }
       }
       if (sourceDir != null) {
-        shellArgs.add(argPrefix + sourceDir + suffix);
+        paths.add(sourceDir + suffix);
       }
       for (String splitPath : otherSplits) {
-        shellArgs.add(argPrefix + splitPath + suffix);
+        paths.add(splitPath + suffix);
       }
     }
+  }
+
+  /** Returns the AOT shared library paths most recently passed to the native engine. */
+  @NonNull
+  public List<String> getAotSharedLibraryPaths() {
+    return aotSharedLibraryPaths;
+  }
+
+  /**
+   * Queries {@link PackageManager} for updated AOT shared library fallback paths and updates the
+   * native engine when at least one candidate differs from the previously passed paths.
+   *
+   * <p>Covers hosts (such as pre-initialized {@code FlutterEngineGroup} instances) where an {@code
+   * INSTALL_DONT_KILL_APP} split install moves the APK directory after {@link
+   * #ensureInitializationComplete} ran and before the first Dart VM launch. Returns the updated
+   * paths if the native engine accepted the update, or an empty list otherwise.
+   */
+  @NonNull
+  public List<String> refreshAotSharedLibraryPaths(@NonNull Context applicationContext) {
+    if (!initialized || !isAotMode() || flutterApplicationInfo == null) {
+      return Collections.emptyList();
+    }
+    String libraryName = flutterApplicationInfo.aotSharedLibraryName;
+    if (!isPlainFileName(libraryName)) {
+      return Collections.emptyList();
+    }
+    Context appContext = applicationContext.getApplicationContext();
+    if (appContext == null) {
+      appContext = applicationContext;
+    }
+    ApplicationInfo applicationInfo = getFreshApplicationInfo(appContext);
+    if (applicationInfo == null) {
+      return Collections.emptyList();
+    }
+    // Below API 33, read the version code after getApplicationInfo so freshVersionCode is at least
+    // as new as applicationInfo; fail closed if the version code changed or cannot be read.
+    @Nullable
+    Long freshVersionCode =
+        Build.VERSION.SDK_INT < API_LEVELS.API_33 ? getVersionCode(appContext) : null;
+    if (!shouldAllowFreshAotFallbacks(freshVersionCode)) {
+      return Collections.emptyList();
+    }
+
+    List<String> freshCandidates = new ArrayList<>();
+    addFreshAotLibraryFallbackPaths(
+        applicationInfo, libraryName, /* excludedNativeLibDir= */ null, freshCandidates);
+    if (freshCandidates.isEmpty()) {
+      return Collections.emptyList();
+    }
+
+    Set<String> existingPaths = new HashSet<>(aotSharedLibraryPaths);
+    boolean hasNewPath = false;
+    for (String candidate : freshCandidates) {
+      if (!existingPaths.contains(candidate)) {
+        hasNewPath = true;
+        break;
+      }
+    }
+    if (!hasNewPath) {
+      return Collections.emptyList();
+    }
+
+    List<String> updatedPaths = new ArrayList<>(new LinkedHashSet<>(freshCandidates));
+    if (!flutterJNI.updateApplicationLibraryPaths(updatedPaths.toArray(new String[0]))) {
+      return Collections.emptyList();
+    }
+    aotSharedLibraryPaths = Collections.unmodifiableList(updatedPaths);
+    return aotSharedLibraryPaths;
+  }
+
+  @Nullable
+  @SuppressWarnings("deprecation")
+  private static ApplicationInfo getFreshApplicationInfo(@NonNull Context context) {
+    try {
+      PackageManager packageManager = context.getPackageManager();
+      String packageName = context.getPackageName();
+      if (packageManager == null || packageName == null) {
+        return null;
+      }
+      // Use getApplicationInfo rather than getPackageInfo(...).applicationInfo: in AOSP only
+      // getApplicationInfo runs maybeAdjustApplicationInfo, which adjusts nativeLibraryDir for
+      // multiArch secondary-ABI processes.
+      return Build.VERSION.SDK_INT >= API_LEVELS.API_33
+          ? packageManager.getApplicationInfo(
+              packageName, PackageManager.ApplicationInfoFlags.of(0))
+          : packageManager.getApplicationInfo(packageName, 0);
+    } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+      return null;
+    }
+  }
+
+  @NonNull
+  private static List<String> extractAotSharedLibraryPaths(@NonNull List<String> shellArgs) {
+    String prefix = FlutterEngineFlags.AOT_SHARED_LIBRARY_NAME.engineArgument;
+    List<String> paths = new ArrayList<>();
+    for (String arg : shellArgs) {
+      if (arg.startsWith(prefix)) {
+        String path = arg.substring(prefix.length());
+        if (!path.isEmpty()) {
+          paths.add(path);
+        }
+      }
+    }
+    return Collections.unmodifiableList(paths);
   }
 
   // AOTSharedLibraryName can be set in the manifest to a full path (handled earlier by
