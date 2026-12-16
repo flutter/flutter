@@ -28,10 +28,12 @@ the GN build, in the same checkout, and reports
     a remote action on the Windows workers), and how far the repository
     itself gets (its modules, its repositories, its packages, and the
     Windows toolchain's own test, built and run), with tests at the end as
-    a step of CI would run them -- the build's own rules' and scripts',
-    the engine's first suite, then the targets the port has reached since:
-    the font subsetter and Impeller's shader compiler -- through
-    bazel_ci.py, which makes its commands by itself.
+    a step of CI would run them, through bazel_ci.py, which makes its
+    commands by itself: the build's own rules' and scripts', then what has
+    not passed on a Windows machine -- the suites that need no Dart VM,
+    while there are any, and the wrapped GN build of the Dart VM with its
+    test; where that build fails, what it left, and its ninja once more,
+    not stopping at a failure.
 
 Every stage and every command has a time limit, a watchdog ends the script
 when the stages have not, and the exit status is always 0: a probe that
@@ -48,6 +50,7 @@ printed.
 """
 
 import argparse
+import collections
 import glob
 import json
 import os
@@ -72,8 +75,9 @@ EXE = '.exe' if IS_WINDOWS else ''
 PREFIX = 'windows_probe_'
 
 # Seconds for all the stages together; the watchdog ends the script that much
-# later than this at the latest. The last command of the Bazel stage builds
-# Impeller's shader compiler with Skia, on the machine's own cores.
+# later than this at the latest. The last commands of the Bazel stage build
+# the Dart VM, on the machine's own cores: GN's build of it inside a Bazel
+# action, and where that fails its ninja once more.
 BUDGET_SECS = 45 * 60
 WATCHDOG_GRACE_SECS = 3 * 60
 
@@ -1588,20 +1592,15 @@ def response_files(directory):
 CI_TESTS = '//build_defs:tests'
 
 # The engine's targets with Windows branches that have not passed on a
-# Windows machine. (What has, through bazel_ci.py in this script -- the
-# first five suites, the font subsetter with its archive and its test,
-# Impeller's shader compiler, the tessellator's DLL -- is a step of the
-# builder's own since: ci/builders/standalone/windows_unopt.json.) The
-# display list's rendering tests, the last suite that GN's Windows builder
-# runs without a Dart VM; the text library's suite as that builder has it,
-# built and not run (testing/run_tests.py runs it on Linux alone), which is
-# its binary's label here ...
-SUITES = [
-    '//engine/src/flutter/display_list:display_list_rendertests',
-    '//engine/src/flutter/txt:txt_unittests_binary',
-]
+# Windows machine and need no Dart VM: none now. (What has passed, through
+# bazel_ci.py in this script -- the six suites, the font subsetter with its
+# archive and its test, Impeller's shader compiler, the tessellator's DLL,
+# the text library's suite built as GN's Windows builder has it -- is a step
+# of the builder's own since: ci/builders/standalone/windows_unopt.json.)
+# The next ones take the Dart VM, and wait for it ...
+SUITES = []
 
-# ... and GN's build of the Dart VM, wrapped in one Bazel action
+# ... GN's build of the Dart VM, wrapped in one Bazel action
 # (build_defs/gn's gn_build), which no Windows machine has run: the wrap's
 # small test links the VM library and dart:io's glue and starts the VM.
 VM_TEST = '//engine/src/flutter/build/bazel/dart_wrap/tests:dart_vm_smoke_test'
@@ -1610,8 +1609,25 @@ VM_TEST = '//engine/src/flutter/build/bazel/dart_wrap/tests:dart_vm_smoke_test'
 # action leaves its GN root (`<name>.gn`, gn_build.py's scratch directory).
 WRAP_PACKAGE = os.path.join('engine', 'src', 'flutter', 'build', 'bazel', 'dart_wrap')
 
-# The root target of the wrapped builds there (dart_wrap/BUILD.gn).
+# The root target of the wrapped builds there (dart_wrap/BUILD.gn), and what
+# their ninja is asked for (gn_build.py: the root target's directory and
+# dart_wrap/BUILD.bazel's ninja_target).
 WRAP_ROOT_TARGET = '//flutter/build/bazel/dart_wrap'
+WRAP_NINJA_TARGET = 'flutter/build/bazel/dart_wrap:dart_wrap'
+
+# The seconds a wrapped build's ninja gets when it is run once more
+# (ninja_goes_on), how much of its output is read, and how many kinds of
+# error the report names.
+WRAP_NINJA_SECS = 25 * 60
+WRAP_NINJA_BYTES = 64 * 1024 * 1024
+WRAP_NINJA_KINDS = 30
+
+# The prebuilt Dart SDK that bootstraps the wrapped build (DEPS), whose
+# programs are inputs of it under the host's names
+# (third_party/dart/BUILD.dart.bazel's build_tree).
+BOOTSTRAP_SDK_BIN = os.path.join(
+    'flutter', 'third_party', 'dart', 'tools', 'sdks', 'dart-sdk', 'bin'
+)
 
 # The directory under bazel_ci.py's home that is its output root.
 CI_OUTPUT_ROOT = 'output'
@@ -1663,7 +1679,8 @@ def wrapped_builds(probe, output_root):
   GN's Windows toolchain got as far as its environment file, the end of
   ninja's log, and the arguments GN's files declare there (`gn args --list
   --short`) -- the list that `gn gen --fail-on-unused-args` holds the build
-  file's against. Read after the build, passed or failed.
+  file's against. Read after the build, passed or failed. Returns the
+  directories read: the first two, in the order of their paths.
   """
   beside = os.path.join(
       output_root, '*', 'execroot', '_main', 'bazel-out', '*', 'bin', WRAP_PACKAGE, '*.gn'
@@ -1675,7 +1692,7 @@ def wrapped_builds(probe, output_root):
   )
   if not found:
     probe.say('no wrapped GN build left its directory under %s' % output_root)
-    return
+    return []
   if len(found) > 2:
     probe.say('%d wrapped GN builds left a directory: the first two are read' % len(found))
   gn_exe = os.path.join(probe.engine_src, 'flutter', 'third_party', 'gn', 'gn' + EXE)
@@ -1701,6 +1718,97 @@ def wrapped_builds(probe, output_root):
           cwd=root,
           show=200
       )
+  return found[:2]
+
+
+# A line that names an error: clang-cl's and the linker's (`error:`, `fatal
+# error:`, Microsoft's `error C1083:` and `error LNK2019:`), ninja's own,
+# and the last line of a Python script that raised (`FileNotFoundError:`).
+ERROR_LINE = re.compile(r'(?:(?:fatal )?error(?: [A-Z]+[0-9]+)?:|\b[A-Za-z]+Error:).*')
+
+# How ninja begins the line of an edge it has run, where no terminal is.
+EDGE_LINE = re.compile(r'\[\d+/\d+\] ')
+
+
+def failed_edges(text):
+  """What failed in ninja's output.
+
+  Returns the failed edges (the outputs ninja names after `FAILED:`), the
+  kinds of error as (message, count, the first failed edge that has it),
+  the most frequent first, and the first failed edge as ninja printed it.
+  An error is counted by its message without the place before it, so that
+  one cause is one line however many files meet it.
+  """
+  edges = []
+  counts = collections.Counter()
+  where = {}
+  first = []
+  current = None
+  for line in text.splitlines():
+    if line.startswith('FAILED: '):
+      current = line[len('FAILED: '):].strip()
+      edges.append(current)
+    elif EDGE_LINE.match(line) or line.startswith('ninja: '):
+      current = None
+    if current is None:
+      continue
+    if len(edges) == 1:
+      first.append(line)
+    match = ERROR_LINE.search(line)
+    if match and not line.startswith('FAILED: '):
+      counts[match.group(0)] += 1
+      where.setdefault(match.group(0), current)
+  kinds = [(message, count, where[message]) for message, count in counts.most_common()]
+  return edges, kinds, first
+
+
+def ninja_goes_on(probe, scratch, environment, index=0):
+  """Runs a wrapped build's ninja once more where its action left it, not stopping at a failure.
+
+  The action's ninja stops at the first edge that fails, and a round on a
+  bot would show one fault of a first build that may have many. Here it
+  goes on (`-k 0`) over everything that can still be built, so that one
+  round brings every failed edge home: their count, each kind of error with
+  its count, the first edge as ninja said it, and the whole output as a
+  file. Where GN did not get as far as build.ninja there is nothing to go
+  on with. Returns ninja's verdict, or None when it was not run.
+  """
+  out = os.path.join(scratch, 'root', 'out', 'bazel')
+  if not os.path.isfile(os.path.join(out, 'build.ninja')):
+    probe.say('   no build.ninja there: GN did not finish, and ninja has nothing to go on with')
+    return None
+  ninja = find_ninja(probe.engine_src)
+  if not ninja:
+    probe.say('   no ninja to go on with')
+    return None
+  name = 'wrapped_ninja' + ('_%d' % index if index else '')
+  verdict, output = probe.run(
+      name, [ninja, '-C', out, '-k', '0', WRAP_NINJA_TARGET],
+      WRAP_NINJA_SECS,
+      env=environment,
+      show=0,
+      big=True
+  )
+  try:
+    with open(output, 'rb') as stream:
+      text = stream.read(WRAP_NINJA_BYTES).decode('utf-8', errors='replace')
+  except OSError as error:
+    probe.say('   (no output: %s)' % bounded(str(error)))
+    return verdict
+  edges, kinds, first = failed_edges(text)
+  probe.say('   %d failed edge(s); %d kind(s) of error' % (len(edges), len(kinds)))
+  for message, count, edge in kinds[:WRAP_NINJA_KINDS]:
+    probe.say('   %6d x %s (first in: %s)' % (count, bounded(message, 200), bounded(edge, 120)))
+  if len(kinds) > WRAP_NINJA_KINDS:
+    probe.say('   ... (%d more kinds, in the file)' % (len(kinds) - WRAP_NINJA_KINDS))
+  if first:
+    probe.say('   the first failed edge, as ninja said it:')
+    for line in first[:40]:
+      probe.say('   | ' + bounded(line))
+  else:
+    probe.tail(output, 30)
+  probe.archive(name, [output])
+  return verdict
 
 
 def step_disk_cache(environment):
@@ -1736,10 +1844,12 @@ def ci_step(probe, home, output_root, action_path):
   builder's own steps (step_disk_cache). First the tests of the build's
   rules and scripts (CI_TESTS), with a word on the PATH the command names
   for the actions (path_held_against); then the targets that have not
-  passed on a Windows machine, built unoptimized: the last suite without a
-  Dart VM and one built only (SUITES), and last the wrapped GN build of the
-  Dart VM with its test (VM_TEST), with what that build left
-  (wrapped_builds).
+  passed on a Windows machine, built unoptimized: the suites that need no
+  Dart VM while there are any (SUITES), and last the wrapped GN build of
+  the Dart VM with its test (VM_TEST) -- before it the prebuilt SDK's
+  programs as this host names them, after it what that build left
+  (wrapped_builds) and, when it failed, its ninja once more, not stopping
+  at a failure (ninja_goes_on).
   """
   script = os.path.join(probe.engine_src, 'flutter', 'build', 'bazel', 'bazel_ci.py')
   if not os.path.isfile(script):
@@ -1764,15 +1874,19 @@ def ci_step(probe, home, output_root, action_path):
       show=80
   )
   path_held_against(probe, output, action_path)
-  probe.run(
-      'ci_step_suites',
-      tests + ['-c', 'dbg', '--keep_going'] + SUITES,
-      1800,
-      cwd=probe.repo_root,
-      env=environment,
-      show=80
-  )
-  probe.run(
+  if SUITES:
+    probe.run(
+        'ci_step_suites',
+        tests + ['-c', 'dbg', '--keep_going'] + SUITES,
+        1800,
+        cwd=probe.repo_root,
+        env=environment,
+        show=80
+    )
+  # The wrapped build's inputs that have the host's names: the prebuilt
+  # SDK's programs.
+  listing(probe, os.path.join(probe.engine_src, BOOTSTRAP_SDK_BIN), 2, limit=80)
+  verdict, _ = probe.run(
       'ci_step_vm',
       tests + ['-c', 'dbg', '--keep_going', VM_TEST],
       2400,
@@ -1780,7 +1894,15 @@ def ci_step(probe, home, output_root, action_path):
       env=environment,
       show=160
   )
-  wrapped_builds(probe, os.path.join(home, CI_OUTPUT_ROOT))
+  left = wrapped_builds(probe, os.path.join(home, CI_OUTPUT_ROOT))
+  if verdict == 'exit 0':
+    return
+  # The first of them in which something fails says what; a build in which
+  # nothing does (another configuration's, which passed) is passed over.
+  for index, scratch in enumerate(left):
+    probe.say("the wrapped build's ninja once more in %s, not stopping at a failure:" % scratch)
+    if ninja_goes_on(probe, scratch, environment, index) not in (None, 'exit 0'):
+      break
 
 
 def bazel(probe, home):

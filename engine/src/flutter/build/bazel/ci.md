@@ -660,13 +660,15 @@ and the first engine suite with Windows branches in its BUILD files,
 hosts. Last, tests go the way a step of CI goes -- `bazel_ci.py test`,
 which makes its commands by itself (below): the build's own rules' and
 scripts' (`//build_defs:tests`, a Linux bot's step), then what the port has
-reached and has not passed on a Windows machine -- the display list's
-rendering tests, the last suite GN's builder there runs without a Dart VM,
-with the text library's suite, built only, as GN's builder builds it and
-does not run it; and last the wrapped GN build of the Dart VM with its
-small test,
-after which the probe says what that build left behind (its `args.gn`, the
-end of ninja's log, the arguments GN's files declare there) -- and the
+reached and has not passed on a Windows machine -- now the wrapped GN build
+of the Dart VM with its small test. Before it the probe lists the prebuilt
+Dart SDK's programs as the host names them (they are inputs of that
+build); after it, what the build left behind (its `args.gn`, the end of
+ninja's log, the arguments GN's files declare there); and where the build
+failed with its `build.ninja` written, the probe runs its ninja once more
+with `-k 0`, so that one run on a bot brings home every edge that fails and
+not the first: their count, each kind of error with its count, the first
+failed edge as ninja printed it, and the whole output as a file -- and the
 probe holds the `PATH` the first command names for the
 actions against the one it read from a build. The report is
 the step's output; the files too
@@ -692,13 +694,17 @@ takes its place.
 
 The builder's last test step is the port's real one:
 `bazel_ci.py test --experimental_convenience_symlinks=ignore -c dbg` over
-what has passed inside the probe on a bot: five suites that take no Dart
-VM, built and run (`fml_unittests`, and the testing library's, the
-geometry's, the assets' and the display list's unit tests), the font
-subsetter's test with its archive, and, built, the shader compiler with
-Skia and the tessellator's DLL. (12-15, as the step began with the first
-suite and the compiler: 2,311 actions in seven minutes, all on the bot's
-own cores -- a Windows host has no RBE options yet.) Unlike the
+what has passed inside the probe on a bot: the six suites of GN's builder
+there that take no Dart VM, built and run (`fml_unittests`, the testing
+library's, the geometry's, the assets' and the display list's unit tests,
+and the display list's rendering tests), the font subsetter's test with
+its archive, and, built, the shader compiler with Skia, the tessellator's
+DLL and the text library's suite, which GN's builder builds there and does
+not run. (12-15, as the step began with the first suite and the compiler:
+2,311 actions in seven minutes, all on the bot's own cores -- a Windows
+host has no RBE options yet. 12-16, with nine labels, after the probe had
+built most of what they need into the disk cache the two share: 543
+actions and 4,752 results from that cache, again in seven minutes.) Unlike the
 probe, it fails the builder when it fails. It follows GN's tests, so that
 it cannot keep their result from a run. And it asks for no convenience
 links, as the probe's commands did: on Windows `bazel-bin` and its siblings
@@ -726,7 +732,8 @@ checkout without the package, a developer's with an installed Visual
 Studio, gets none of the three. A Windows bot's commands have no `TMPDIR`
 of their own: Bazel hands its actions `TMP` there, and has no sandbox to
 keep them to it. Nor does a Windows bot get the file for the wrapped GN
-builds in its home directory: no build wraps one there. And a Windows
+builds in its home directory: it is for their compiles on the RBE workers,
+and a wrapped build compiles on the machine there. And a Windows
 bot's test command ends with its server's shutdown (`end_server`): the
 bot's Bazel state is in the task's directory, which the machine removes
 with the task, and Windows removes no file that a process has open, as the
