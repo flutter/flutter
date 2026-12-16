@@ -1320,6 +1320,7 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
       final _ButtonSanitizer sanitizer = _ensureSanitizer(device);
       final pointerData = <ui.PointerData>[];
       final int buttons = event.buttons!.toInt();
+      // Must run before `sanitizeLeaveEvent`, which clears `_pressedButtons` on `buttons == 0`.
       final _SanitizedDetails? up = sanitizer.sanitizeMissingRightClickUp(buttons: buttons);
       if (up != null) {
         _convertEventsToPointerData(data: pointerData, event: event, details: up);
