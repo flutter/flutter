@@ -811,4 +811,23 @@ FLUTTER_ASSERT_ARC
   }
 }
 
+- (void)testSystemMagnifierIsSupportedFromIOS17 {
+  FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"test" project:nil];
+  FlutterPlatformPlugin* plugin = [[FlutterPlatformPlugin alloc] initWithEngine:engine];
+
+  XCTestExpectation* expectation = [self expectationWithDescription:@"isSystemMagnifierSupported"];
+  [plugin handleMethodCall:[FlutterMethodCall
+                               methodCallWithMethodName:@"Magnifier.isSystemMagnifierSupported"
+                                              arguments:nil]
+                    result:^(id result) {
+                      if (@available(iOS 17.0, *)) {
+                        XCTAssertEqualObjects(result, @YES);
+                      } else {
+                        XCTAssertEqualObjects(result, @NO);
+                      }
+                      [expectation fulfill];
+                    }];
+  [self waitForExpectationsWithTimeout:1 handler:nil];
+}
+
 @end

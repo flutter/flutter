@@ -187,6 +187,13 @@ static void SetStatusBarStyleForSharedApplication(UIStatusBarStyle style) {
   } else if ([method isEqualToString:@"ContextMenu.hideSystemContextMenu"]) {
     [self hideSystemContextMenu];
     result(nil);
+  } else if ([method isEqualToString:@"Magnifier.isSystemMagnifierSupported"]) {
+    // The system loupe is available on iOS 17.0 and later.
+    if (@available(iOS 17.0, *)) {
+      result(@YES);
+    } else {
+      result(@NO);
+    }
   } else if ([method isEqualToString:@"Magnifier.showSystemMagnifier"]) {
     if (@available(iOS 17.0, *)) {
       result(@([self showSystemMagnifier:args]));
