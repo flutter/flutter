@@ -7,8 +7,8 @@
 #include <utility>
 
 #include "flutter/fml/logging.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine_Internal.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewController_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/TextInputSemanticsObject.h"
 #import "flutter/shell/platform/darwin/ios/platform_view_ios.h"
@@ -63,6 +63,7 @@ AccessibilityBridge::AccessibilityBridge(
     if (weak_self) {
       weak_self->HandleEvent((NSDictionary*)message);
     }
+    reply(nil);
   }];
 }
 

@@ -6,7 +6,6 @@ import '../base/common.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../git.dart';
 import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart';
@@ -14,8 +13,12 @@ import '../version.dart';
 
 import 'upgrade.dart' show precacheArtifacts;
 
-class ChannelCommand extends FlutterCommand {
-  ChannelCommand({required super.toolContext, super.verboseHelp = false}) {
+/// Dependencies required by [ChannelCommand].
+abstract interface class ChannelCommandContext
+    implements FlutterCommandContext, GitProvider, ProcessUtilsProvider {}
+
+class ChannelCommand extends FlutterCommand<ChannelCommandContext> {
+  ChannelCommand({required super.context, super.verboseHelp = false}) {
     argParser.addFlag(
       'all',
       abbr: 'a',
@@ -80,8 +83,12 @@ class ChannelCommand extends FlutterCommand {
   }
 
   Future<void> _listChannels({required bool showAll, required bool verbose}) async {
-    final ToolContext(:Cache cache, :FlutterVersion flutterVersion, :Git git, :Logger logger) =
-        toolContext;
+    final ChannelCommandContext(
+      :Cache cache,
+      :FlutterVersion flutterVersion,
+      :Git git,
+      :Logger logger,
+    ) = context;
 
     // Beware: currentBranch could contain PII. See getBranchName().
     final String currentChannel = flutterVersion.channel; // limited to known branch names
@@ -164,8 +171,12 @@ class ChannelCommand extends FlutterCommand {
   }
 
   Future<void> _switchChannel(String branchName) async {
-    final ToolContext(:Cache cache, :FlutterVersion flutterVersion, :Git git, :Logger logger) =
-        toolContext;
+    final ChannelCommandContext(
+      :Cache cache,
+      :FlutterVersion flutterVersion,
+      :Git git,
+      :Logger logger,
+    ) = context;
 
     logger.printStatus("Switching to flutter channel '$branchName'...");
     if (kObsoleteBranches.containsKey(branchName)) {
@@ -186,7 +197,10 @@ class ChannelCommand extends FlutterCommand {
       force: boolArg('force'),
     );
     if (boolArg('cache-artifacts')) {
-      await precacheArtifacts(toolContext: toolContext, workingDirectory: cache.flutterRoot);
+      await precacheArtifacts(
+        toolContext: context.toolContext,
+        workingDirectory: cache.flutterRoot,
+      );
     }
     logger.printStatus("Successfully switched to flutter channel '$branchName'.");
     logger.printStatus(

@@ -271,13 +271,48 @@ final class _ProtocolHardeningService extends ToolExtensionService {
   Future<Map<String, ExtensionRpcHandler>> initialize() async {
     return <String, ExtensionRpcHandler>{
       'throwUserError': (Map<String, Object?> _) {
-        throw const ToolExtensionException('Missing custom SDK at /opt/custom_sdk');
+        throw const ToolExtensionException(
+          'Missing custom SDK at /opt/custom_sdk',
+          data: <String, Object?>{'sdkPath': '/opt/custom_sdk'},
+        );
       },
-      'throwUnsupported': (Map<String, Object?> _) {
-        throw UnsupportedError('Optional capability is not supported');
+      'throwUserErrorWithoutData': (Map<String, Object?> _) {
+        throw const ToolExtensionException('Missing custom SDK without extra data');
+      },
+      'throwUnsupportedCapability': (Map<String, Object?> _) {
+        throw UnsupportedError('Screen recording is not supported.');
+      },
+      'throwUnimplementedError': (Map<String, Object?> _) {
+        throw UnimplementedError('Not implemented yet');
       },
       'callProcessExit': (Map<String, Object?> _) {
         io.exit(42);
+      },
+      'returnNonStringKeyMap': (Map<String, Object?> _) => const <Object?, Object?>{
+        1: 'a',
+        null: 'b',
+      },
+      'invokeHostRpc': (Map<String, Object?> params) async {
+        final method = params['method']! as String;
+        final Object? rawParams = params['params'];
+        final Map<String, Object?> hostParams = rawParams is Map<String, Object?>
+            ? rawParams
+            : const <String, Object?>{};
+        return sendHostRequest(method, hostParams);
+      },
+      'invokeHostRpcCatching': (Map<String, Object?> params) async {
+        final method = params['method']! as String;
+        try {
+          await sendHostRequest(method, const <String, Object?>{});
+          return const <String, Object?>{'caught': false};
+        } on ToolExtensionException catch (error) {
+          return <String, Object?>{
+            'caught': true,
+            'code': error.code,
+            'message': error.message,
+            'data': error.data,
+          };
+        }
       },
       'inspectStdin': (Map<String, Object?> _) async {
         return <String, Object?>{
@@ -311,6 +346,10 @@ final class _ProtocolHardeningService extends ToolExtensionService {
         return null;
       },
     };
+  }
+
+  Future<Object?> invokeHostRequestUnattached() {
+    return sendHostRequest('host.echo', const <String, Object?>{});
   }
 }
 
@@ -1086,90 +1125,236 @@ void main() {
       expect(logger.errorText, contains('Simulated unhandled async error'));
     });
 
-    test('ToolExtensionException with domainErrorCode (-32001) translates to ToolExtensionException on sendRequest', () async {
-      final logger = BufferLogger.test();
-      final ExtensionConnection connection = await ExtensionConnection.spawn(
-        _protocolHardeningEntryPoint,
-        logger: logger,
-      );
-      addTearDown(connection.dispose);
+    group('protocol hardening and bidirectional RPC', () {
+      late BufferLogger logger;
+      late ExtensionConnection connection;
 
-      await expectLater(
-        connection.sendRequest('hardening.throwUserError'),
-        throwsA(
-          isA<ToolExtensionException>().having(
-            (ToolExtensionException e) => e.message,
-            'message',
-            'Missing custom SDK at /opt/custom_sdk',
+      setUp(() async {
+        logger = BufferLogger.test();
+        connection = await ExtensionConnection.spawn(_protocolHardeningEntryPoint, logger: logger);
+      });
+
+      tearDown(() => connection.dispose());
+
+      test('serializes ToolExtensionException.data and strips json_rpc_2 request entry', () async {
+        await expectLater(
+          connection.sendRequest('hardening.throwUserError'),
+          throwsA(
+            isA<ToolExtensionException>()
+                .having(
+                  (ToolExtensionException e) => e.message,
+                  'message',
+                  'Missing custom SDK at /opt/custom_sdk',
+                )
+                .having(
+                  (ToolExtensionException e) => e.code,
+                  'code',
+                  ToolExtensionException.domainErrorCode,
+                )
+                .having((ToolExtensionException e) => e.data, 'data', const <String, Object?>{
+                  'sdkPath': '/opt/custom_sdk',
+                }),
           ),
-        ),
-      );
-    });
+        );
 
-    test('UnsupportedError serializes as unsupportedCapabilityErrorCode (-32002) and translates to UnsupportedError on sendRequest', () async {
-      final receivePort = ReceivePort();
-      addTearDown(receivePort.close);
-      final Isolate isolate = await Isolate.spawn(
-        _protocolHardeningEntryPoint,
-        receivePort.sendPort,
-      );
-      addTearDown(() => isolate.kill(priority: Isolate.immediate));
+        await expectLater(
+          connection.sendRequest('hardening.throwUserErrorWithoutData'),
+          throwsA(
+            isA<ToolExtensionException>()
+                .having(
+                  (ToolExtensionException e) => e.code,
+                  'code',
+                  ToolExtensionException.domainErrorCode,
+                )
+                .having((ToolExtensionException e) => e.data, 'data', isNull),
+          ),
+        );
+      });
 
-      final peer = json_rpc.Peer.withoutJson(IsolateChannel<Object?>.connectReceive(receivePort));
-      unawaited(peer.listen());
-      addTearDown(peer.close);
+      test('maps UnsupportedError to -32002 and keeps UnimplementedError as -32000', () async {
+        await expectLater(
+          connection.sendRequest('hardening.throwUnsupportedCapability'),
+          throwsA(
+            isA<ToolExtensionException>()
+                .having(
+                  (ToolExtensionException e) => e.message,
+                  'message',
+                  'Screen recording is not supported.',
+                )
+                .having(
+                  (ToolExtensionException e) => e.code,
+                  'code',
+                  ToolExtensionException.unsupportedCapabilityErrorCode,
+                )
+                .having((ToolExtensionException e) => e.data, 'data', isNull),
+          ),
+        );
 
-      await expectLater(
-        peer.sendRequest('hardening.throwUnsupported'),
-        throwsA(
-          isA<json_rpc.RpcException>()
-              .having(
+        await expectLater(
+          connection.sendRequest('hardening.throwUnimplementedError'),
+          throwsA(
+            isA<json_rpc.RpcException>()
+                .having((json_rpc.RpcException e) => e.code, 'code', error_code.SERVER_ERROR)
+                .having(
+                  (json_rpc.RpcException e) => e.message,
+                  'message',
+                  contains('Not implemented yet'),
+                ),
+          ),
+        );
+      });
+
+      test('IOOverrides exit guard intercepts exit() inside RPC handler', () async {
+        await expectLater(
+          connection.sendRequest('hardening.callProcessExit'),
+          throwsA(
+            isA<json_rpc.RpcException>()
+                .having((json_rpc.RpcException e) => e.code, 'code', error_code.SERVER_ERROR)
+                .having(
+                  (json_rpc.RpcException e) => e.message,
+                  'message',
+                  contains(
+                    'Bad state: Tool extensions must not call exit(42); '
+                    'throw ToolExtensionException instead.',
+                  ),
+                ),
+          ),
+        );
+      });
+
+      test(
+        'bidirectional host RPC round-trips responses and propagates ToolExtensionException',
+        () async {
+          connection
+            ..registerRequestHandler('host.echo', (Map<String, Object?> params) {
+              return <String, Object?>{'echoed': params['value']};
+            })
+            ..registerRequestHandler('host.fail', (Map<String, Object?> _) {
+              throw const ToolExtensionException(
+                'Interactive prompt unavailable in machine mode.',
+                code: ToolExtensionException.unsupportedCapabilityErrorCode,
+                data: <String, Object?>{'mode': 'machine'},
+              );
+            })
+            ..registerRequestHandler('host.crash', (Map<String, Object?> _) {
+              throw StateError('Simulated host handler failure');
+            });
+
+          final Object? response = await connection.sendRequest(
+            'hardening.invokeHostRpc',
+            params: const <String, Object?>{
+              'method': 'host.echo',
+              'params': <String, Object?>{'value': 'hello'},
+            },
+          );
+          expect(response, const <String, Object?>{'echoed': 'hello'});
+
+          final Object? caughtResult = await connection.sendRequest(
+            'hardening.invokeHostRpcCatching',
+            params: const <String, Object?>{'method': 'host.fail'},
+          );
+          expect(caughtResult, const <String, Object?>{
+            'caught': true,
+            'code': ToolExtensionException.unsupportedCapabilityErrorCode,
+            'message': 'Interactive prompt unavailable in machine mode.',
+            'data': <String, Object?>{'mode': 'machine'},
+          });
+
+          await expectLater(
+            connection.sendRequest(
+              'hardening.invokeHostRpc',
+              params: const <String, Object?>{'method': 'host.fail'},
+            ),
+            throwsA(
+              isA<ToolExtensionException>()
+                  .having(
+                    (ToolExtensionException e) => e.message,
+                    'message',
+                    'Interactive prompt unavailable in machine mode.',
+                  )
+                  .having(
+                    (ToolExtensionException e) => e.code,
+                    'code',
+                    ToolExtensionException.unsupportedCapabilityErrorCode,
+                  )
+                  .having((ToolExtensionException e) => e.data, 'data', const <String, Object?>{
+                    'mode': 'machine',
+                  }),
+            ),
+          );
+
+          await expectLater(
+            connection.sendRequest(
+              'hardening.invokeHostRpc',
+              params: const <String, Object?>{'method': 'host.crash'},
+            ),
+            throwsA(
+              isA<json_rpc.RpcException>().having(
                 (json_rpc.RpcException e) => e.code,
                 'code',
-                ToolExtensionException.unsupportedCapabilityErrorCode,
-              )
-              .having(
-                (json_rpc.RpcException e) => e.message,
-                'message',
-                'Optional capability is not supported',
+                error_code.SERVER_ERROR,
               ),
-        ),
+            ),
+          );
+          expect(
+            logger.traceText,
+            contains(
+              'ExtensionConnection host RPC handler "host.crash" failed: '
+              'Bad state: Simulated host handler failure',
+            ),
+          );
+          expect(logger.errorText, isEmpty);
+        },
       );
 
+      test('rejects non-Map<String, Object?> params with INVALID_PARAMS and survives non-String-key responses', () async {
+        for (final invalidParams in const <Object>[
+          <Object?>[1, 2],
+          <Object?, Object?>{1: 'a'},
+        ]) {
+          await expectLater(
+            connection.sendRequest('hardening.throwUserError', params: invalidParams),
+            throwsA(
+              isA<json_rpc.RpcException>().having(
+                (json_rpc.RpcException e) => e.code,
+                'code',
+                error_code.INVALID_PARAMS,
+              ),
+            ),
+          );
+        }
+
+        final Object? response = await connection.sendRequest('hardening.returnNonStringKeyMap');
+        expect(response, const <Object?, Object?>{1: 'a', null: 'b'});
+        expect(connection.isDisposed, isFalse);
+        expect(logger.errorText, isEmpty);
+      });
+    });
+
+    test('registerRequestHandler throws StateError after dispose', () async {
       final logger = BufferLogger.test();
       final ExtensionConnection connection = await ExtensionConnection.spawn(
-        _protocolHardeningEntryPoint,
+        _dummyExtensionEntryPoint,
         logger: logger,
       );
-      addTearDown(connection.dispose);
+      await connection.dispose();
 
-      await expectLater(
-        connection.sendRequest('hardening.throwUnsupported'),
-        throwsA(
-          isA<UnsupportedError>().having(
-            (UnsupportedError e) => e.message,
-            'message',
-            'Optional capability is not supported',
-          ),
-        ),
+      expect(
+        () => connection.registerRequestHandler('host.echo', (Map<String, Object?> _) => null),
+        throwsStateError,
       );
     });
 
-    test('IOOverrides exit guard intercepts exit() inside extension RPC handler without killing host process', () async {
-      final logger = BufferLogger.test();
-      final ExtensionConnection connection = await ExtensionConnection.spawn(
-        _protocolHardeningEntryPoint,
-        logger: logger,
-      );
-      addTearDown(connection.dispose);
+    test('ToolExtensionService.sendHostRequest throws StateError before peer attachment', () async {
+      final service = _ProtocolHardeningService();
 
       await expectLater(
-        connection.sendRequest('hardening.callProcessExit'),
+        service.invokeHostRequestUnattached(),
         throwsA(
-          isA<UnsupportedError>().having(
-            (UnsupportedError e) => e.message,
+          isA<StateError>().having(
+            (StateError e) => e.message,
             'message',
-            'Tool extensions must not call exit(42); throw ToolExtensionException instead.',
+            contains('not attached to an active peer'),
           ),
         ),
       );

@@ -241,6 +241,19 @@ void main() {
       expect(await terminalUnderTest.readLine(), '11');
     });
 
+    test('readLine pauses stdin between calls so buffered lines are not dropped', () async {
+      final stdio = FakeStdio()
+        .._stdin = Stream<List<int>>.fromIterable(<List<int>>[
+          'first\nsecond\n'.codeUnits,
+          'third\n'.codeUnits,
+        ]);
+      terminalUnderTest = AnsiTerminal(stdio: stdio, platform: const LocalPlatform());
+
+      expect(await terminalUnderTest.readLine(), 'first');
+      expect(await terminalUnderTest.readLine(), 'second');
+      expect(await terminalUnderTest.readLine(), 'third');
+    });
+
     test('Does not set single char mode when a terminal is not attached', () {
       final Stdio stdio = FakeStdio()..stdinHasTerminal = false;
       final ansiTerminal = AnsiTerminal(stdio: stdio, platform: const LocalPlatform());
@@ -307,6 +320,21 @@ void main() {
         expect(invalidCount, 2);
       },
     );
+
+    test('readNumberedChoiceLine returns defaultChoiceIndex on empty input', () async {
+      final stdio = FakeStdio()
+        .._stdin = Stream<List<int>>.fromIterable(<List<int>>['\n'.codeUnits]);
+      terminalUnderTest = AnsiTerminal(stdio: stdio, platform: const LocalPlatform());
+
+      expect(
+        await terminalUnderTest.readNumberedChoiceLine(
+          defaultChoiceIndex: 1,
+          logger: BufferLogger.test(),
+          optionCount: 3,
+        ),
+        '2',
+      );
+    });
   });
 
   test('AnsiTerminal.preferredStyle', () {
