@@ -157,6 +157,9 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
   // Frame-Packet overlay layer IDs displayed in the current hybrid frame.
   private final HashSet<Integer> currentFrameUsedHybridOverlayIds;
 
+  // Platform view IDs currently configured for Classic Hybrid Composition.
+  private final HashSet<Integer> hybridCompositionViewIds;
+
   // Monotonic generation token guarding deferred View.GONE hybrid overlay removals.
   private long hybridTeardownGeneration = 0;
 
@@ -325,6 +328,9 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
               mutatorViewParent.removeView(parentView);
             }
             platformViewParent.remove(viewId);
+          }
+          if (hybridCompositionViewIds.remove(viewId)) {
+            syncHybridCompositionState();
           }
         }
 
@@ -509,6 +515,7 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
         @Override
         public void synchronizeToNativeViewHierarchy(boolean yes) {
           synchronizeToNativeViewHierarchy = yes;
+          syncHybridCompositionState();
         }
 
         @Override
@@ -597,6 +604,8 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
       @NonNull PlatformView platformView, @NonNull PlatformViewCreationRequest request) {
     Log.i(TAG, "Using hybrid composition for platform view: " + request.viewId);
     throwIfHCPPEnabled();
+    hybridCompositionViewIds.add(request.viewId);
+    syncHybridCompositionState();
   }
 
   // Throws an exception if HC++ is enabled, as HC mode can not work in combination with HC++.
@@ -826,6 +835,7 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
     hybridOverlayViews = new SparseArray<>();
     currentFrameUsedOverlayLayerIds = new HashSet<>();
     currentFrameUsedHybridOverlayIds = new HashSet<>();
+    hybridCompositionViewIds = new HashSet<>();
     currentFrameUsedPlatformViewIds = new HashSet<>();
     viewWrappers = new SparseArray<>();
     platformViews = new SparseArray<>();
@@ -916,6 +926,7 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
       final PlatformView view = platformViews.valueAt(index);
       view.onFlutterViewAttached(flutterView);
     }
+    syncHybridCompositionState();
   }
 
   /**
@@ -942,6 +953,7 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
     teardownHybridCompositionViews(true);
     flutterView = null;
     flutterViewConvertedToImageView = false;
+    syncHybridCompositionState();
 
     // Notify that the platform view have been detached from FlutterView.
     for (int index = 0; index < platformViews.size(); index++) {
@@ -1045,6 +1057,20 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
 
   public void setFlutterJNI(FlutterJNI flutterJNI) {
     this.flutterJNI = flutterJNI;
+    syncHybridCompositionState();
+  }
+
+  /** Synchronizes Java Hybrid Composition configuration flags to native C++ state if attached. */
+  @UiThread
+  public void syncHybridCompositionState() {
+    if (flutterJNI == null || !flutterJNI.isAttached()) {
+      return;
+    }
+    final boolean hcViewsAlive = !hybridCompositionViewIds.isEmpty();
+    final boolean rootSurfaceTransparent =
+        flutterView != null && flutterView.isRootSurfaceTransparent();
+    flutterJNI.updateHybridCompositionState(
+        hcViewsAlive, synchronizeToNativeViewHierarchy, rootSurfaceTransparent);
   }
 
   @Override
@@ -1163,6 +1189,10 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
       final int viewId = platformViews.keyAt(0);
       // Dispose deletes the entry from platformViews and clears associated resources.
       channelHandler.dispose(viewId);
+    }
+    if (!hybridCompositionViewIds.isEmpty()) {
+      hybridCompositionViewIds.clear();
+      syncHybridCompositionState();
     }
   }
 

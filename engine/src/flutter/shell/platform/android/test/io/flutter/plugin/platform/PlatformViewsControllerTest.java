@@ -1841,6 +1841,7 @@ public class PlatformViewsControllerTest {
     final FlutterView flutterView = attach(jni, platformViewsController);
 
     createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
+    assertTrue(ShadowFlutterJNI.lastHcViewsAlive);
 
     final Image bgImage = mock(Image.class);
     final Runnable bgRelease = mock(Runnable.class);
@@ -1995,8 +1996,40 @@ public class PlatformViewsControllerTest {
   }
 
   @Test
+  @Config(
+      shadows = {
+        ShadowFlutterSurfaceView.class,
+        ShadowFlutterJNI.class,
+        ShadowPlatformTaskQueue.class
+      })
+  public void onHybridFrame_disposeRemovesPlatformViewParentAndClearsHcAlive() {
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final int platformViewId = 0;
+
+    final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    final PlatformView platformView = mock(PlatformView.class);
+    when(platformView.getView()).thenReturn(mock(View.class));
+    when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
+    platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
+
+    final FlutterJNI jni = new FlutterJNI();
+    jni.attachToNative();
+    platformViewsController.setFlutterJNI(jni);
+    final FlutterView flutterView = attach(jni, platformViewsController);
+
+    createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
+    assertTrue(platformViewsController.initializePlatformViewIfNeeded(platformViewId));
+    assertEquals(2, flutterView.getChildCount());
+    assertTrue(ShadowFlutterJNI.lastHcViewsAlive);
+
+    disposePlatformView(jni, platformViewsController, platformViewId);
+    assertEquals(1, flutterView.getChildCount());
+    assertFalse(ShadowFlutterJNI.lastHcViewsAlive);
+  }
+
+  @Test
   @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
-  public void onHybridFrame_whenSynchronizeDisabled_skipsBackgroundLayer() {
+  public void onHybridFrame_whenSynchronizeDisabled_syncsFlagAndSkipsBackgroundLayer() {
     final PlatformViewsController platformViewsController = new PlatformViewsController();
     final int platformViewId = 0;
 
@@ -2012,6 +2045,7 @@ public class PlatformViewsControllerTest {
     final FlutterView flutterView = attach(jni, platformViewsController);
 
     synchronizeToNativeViewHierarchy(jni, platformViewsController, false);
+    assertFalse(ShadowFlutterJNI.lastSynchronizeToNativeViewHierarchy);
 
     createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
     platformViewsController.onBeginHybridFrame(null, null);
@@ -3102,8 +3136,21 @@ public class PlatformViewsControllerTest {
   @Implements(FlutterJNI.class)
   public static class ShadowFlutterJNI {
     private static SparseArray<ByteBuffer> replies = new SparseArray<>();
+    static boolean lastHcViewsAlive = false;
+    static boolean lastSynchronizeToNativeViewHierarchy = true;
+    static boolean lastRootSurfaceTransparent = false;
 
     public ShadowFlutterJNI() {}
+
+    @Implementation
+    public void updateHybridCompositionState(
+        boolean hcViewsAlive,
+        boolean synchronizeToNativeViewHierarchy,
+        boolean rootSurfaceTransparent) {
+      lastHcViewsAlive = hcViewsAlive;
+      lastSynchronizeToNativeViewHierarchy = synchronizeToNativeViewHierarchy;
+      lastRootSurfaceTransparent = rootSurfaceTransparent;
+    }
 
     @Implementation
     public boolean getIsSoftwareRenderingEnabled() {
@@ -3193,6 +3240,12 @@ public class PlatformViewsControllerTest {
   @Implements(FlutterJNI.class)
   public static class ShadowFlutterJNIWithSurfaceLifecycle {
     public ShadowFlutterJNIWithSurfaceLifecycle() {}
+
+    @Implementation
+    public void updateHybridCompositionState(
+        boolean hcViewsAlive,
+        boolean synchronizeToNativeViewHierarchy,
+        boolean rootSurfaceTransparent) {}
 
     @Implementation
     public boolean getIsSoftwareRenderingEnabled() {

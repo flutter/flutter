@@ -85,11 +85,21 @@ This display mode requires SDK 20 or later.
 
 This mode directly displays the native Android [`View`](https://developer.android.com/reference/android/view/View) in the view hierarchy. This requires several significant changes to the way Flutter renders:
 - The Flutter widget tree is divided into two different Android `View`s, one below the platform view and one above it.
-- To avoid tearing or other visual artifacts, Flutter's composition must be done on the platform thread rather than a dedicated thread.
+- To avoid tearing or other visual artifacts, the two Flutter `View`s and the platform view must change in the same Android frame. Flutter renders its layers on the raster thread and hands each finished frame to the platform thread, which shows all of it at once.
 
 Because the native view is being displayed directly, just as it would be in non-Flutter application, this mode is the least likely to have compatibility issues with the platform view. However, the rendering changes can significantly impact Flutter's performance. In addition, on versions of Android before SDK 29 (Android 10) Flutter frames have a GPU->CPU->GPU round trip that further impacts performance.
 
-This display mode requires SDK 19 or later, and uses the FlutterImageView based renderer.
+This display mode requires SDK 19 or later.
+
+### Thread merging
+
+Hybrid Composition used to run Flutter's composition on the platform thread for as long as a platform view was on screen. That implementation is still available. If the current one causes a problem in your app, please file an issue, and switch back by adding this to the `<application>` block of your `AndroidManifest.xml`:
+
+```xml
+<meta-data
+    android:name="io.flutter.embedding.android.EnableHybridCompositionThreadMerging"
+    android:value="true" />
+```
 
 ## Texture Layer Hybrid Composition
 

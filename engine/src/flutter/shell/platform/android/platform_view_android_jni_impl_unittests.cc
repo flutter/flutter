@@ -572,6 +572,87 @@ TEST_F(PlatformViewAndroidJNIImplTest,
   EXPECT_EQ(tracker.ActiveCount(), 0u);
 }
 
+TEST_F(PlatformViewAndroidJNIImplTest,
+       FlutterViewOnDisplayHybridPlatformViewForwardsOpacityAndClipPath) {
+  MockJNIEnvProvider env_provider;
+  MockJNIEnv& mock_env = env_provider.env();
+  LocalRefTracker tracker;
+  tracker.InstallDefaults(mock_env);
+
+  const jobject kFlutterJniObj = reinterpret_cast<jobject>(0x1001);
+  jobject mutators_stack_obj = nullptr;
+  jobject path_obj = nullptr;
+
+  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
+  EXPECT_CALL(mock_env, NewObjectV(_, _, _))
+      .Times(2)
+      .WillOnce([&](jclass, jmethodID, va_list) -> jobject {
+        mutators_stack_obj = tracker.AllocateNew<jobject>();
+        return mutators_stack_obj;
+      })
+      .WillOnce([&](jclass, jmethodID, va_list) -> jobject {
+        path_obj = tracker.AllocateNew<jobject>();
+        return path_obj;
+      });
+  EXPECT_CALL(mock_env, GetStaticObjectField(_, _)).Times(0);
+  EXPECT_CALL(mock_env, NewFloatArray(_))
+      .WillRepeatedly([&](jsize) -> jfloatArray {
+        return tracker.AllocateNew<jfloatArray>();
+      });
+  EXPECT_CALL(mock_env, SetFloatArrayRegion(_, _, _, _))
+      .WillRepeatedly(Return());
+
+  int mutator_stack_calls = 0;
+  int path_calls = 0;
+  int display_calls = 0;
+  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
+      .WillRepeatedly([&](jobject obj, jmethodID, va_list) {
+        if (obj == mutators_stack_obj) {
+          ++mutator_stack_calls;
+        } else if (obj == path_obj) {
+          ++path_calls;
+        } else if (obj == kFlutterJniObj) {
+          ++display_calls;
+        }
+      });
+
+  fml::jni::JavaObjectWeakGlobalRef flutter_jni_ref(&mock_env, kFlutterJniObj);
+  PlatformViewAndroidJNIImpl android_jni(flutter_jni_ref);
+
+  DlPathBuilder path_builder;
+  path_builder.SetFillType(DlPathFillType::kOdd)
+      .MoveTo({0.0f, 0.0f})
+      .LineTo({10.0f, 5.0f})
+      .QuadraticCurveTo({15.0f, 0.0f}, {20.0f, 10.0f})
+      .ConicCurveTo({25.0f, 15.0f}, {30.0f, 10.0f}, 0.707f)
+      .CubicCurveTo({35.0f, 0.0f}, {40.0f, 20.0f}, {50.0f, 10.0f})
+      .Close();
+
+  MutatorsStack stack;
+  stack.PushTransform(DlMatrix::MakeTranslation({2.0f, 3.0f}));
+  stack.PushClipRect(DlRect::MakeLTRB(0.0f, 0.0f, 40.0f, 40.0f));
+  stack.PushClipRRect(
+      DlRoundRect::MakeRectRadius(DlRect::MakeLTRB(0, 0, 20, 20), 4.0f));
+  stack.PushClipRSE(DlRoundSuperellipse::MakeRectRadius(
+      DlRect::MakeLTRB(0, 0, 20, 20), 4.0f));
+  // Arbitrary non-opaque alpha byte (180/255); forwarded losslessly by
+  // AndroidMutatorsMapper and ignored on the Java side for Hybrid Composition.
+  stack.PushOpacity(180);
+  stack.PushClipPath(path_builder.TakePath());
+
+  android_jni.FlutterViewOnDisplayHybridPlatformView(3, 0, 0, 100, 100, 100,
+                                                     100, stack);
+
+  // 6 mutators: transform, clipRect, clipRRect, clipRSE, opacity, clipPath.
+  EXPECT_EQ(mutator_stack_calls, 6);
+  // 8 Path methods: setFillType, moveTo, lineTo, quadTo, conicTo, cubicTo,
+  // implicit closing lineTo from SkPath::Iter, close.
+  EXPECT_EQ(path_calls, 8);
+  EXPECT_EQ(display_calls, 1);
+  EXPECT_EQ(tracker.frames.size(), 1u);
+  EXPECT_EQ(tracker.ActiveCount(), 0u);
+}
+
 class PlatformViewAndroidJNIImplDeathTest
     : public PlatformViewAndroidJNIImplTest {};
 

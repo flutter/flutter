@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "flutter/display_list/display_list.h"
@@ -68,6 +69,11 @@ class DeferredRootSurface final : public Surface {
 
   FML_DISALLOW_COPY_AND_ASSIGN(DeferredRootSurface);
 };
+
+// Where the raster thread publishes the current root surface for the Frame
+// Packet embedder. Empty while there is no such surface.
+using DeferredRootSurfaceSlot =
+    std::optional<fml::WeakPtr<DeferredRootSurface>>;
 
 }  // namespace flutter
 

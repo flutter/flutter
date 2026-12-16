@@ -1250,6 +1250,21 @@ public class FlutterLoaderTest {
   }
 
   @Test
+  public void itSetsEnableHybridCompositionThreadMergingFromMetadata() {
+    // Test debug mode.
+    testFlagFromMetadataPresent(
+        "io.flutter.embedding.android.EnableHybridCompositionThreadMerging",
+        defaultFlagTestValue,
+        "--enable-hybrid-composition-thread-merging");
+
+    // Test release mode.
+    testFlagFromMetadataPresentInReleaseMode(
+        "io.flutter.embedding.android.EnableHybridCompositionThreadMerging",
+        defaultFlagTestValue,
+        "--enable-hybrid-composition-thread-merging");
+  }
+
+  @Test
   public void itSetsEnableOpenGLGPUTracingFromMetadata() {
     testFlagFromMetadataPresent(
         "io.flutter.embedding.android.EnableOpenGLGPUTracing",
