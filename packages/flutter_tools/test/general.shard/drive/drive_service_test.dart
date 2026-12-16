@@ -16,6 +16,7 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/drive/drive_service.dart';
+import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/version.dart';
@@ -125,6 +126,31 @@ void main() {
       ),
     );
   });
+
+  test(
+    'Exits with targetPlatformDisplayName if application package is null for ExtensionBackedDevice',
+    () async {
+      final DriverService driverService = setUpDriverService(
+        applicationPackageFactory: FakeApplicationPackageFactory(),
+      );
+      final Device device = _FakeExtensionBackedDevice();
+
+      await expectLater(
+        () => driverService.start(
+          BuildInfo.profile,
+          device,
+          DebuggingOptions.enabled(BuildInfo.profile, ipv6: true),
+        ),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit error) => error.message,
+            'message',
+            'No application found for custom-embedder-arm64.',
+          ),
+        ),
+      );
+    },
+  );
 
   test('Retries application launch if it fails the first time', () async {
     final fakeVmServiceHost = FakeVmServiceHost(requests: <FakeVmServiceRequest>[getVM]);
@@ -707,4 +733,18 @@ class FakeDeviceLogReader implements DeviceLogReader {
 
   @override
   Future<void> provideVmService(FlutterVmService connectedVmService) async {}
+}
+
+class _FakeExtensionBackedDevice extends Fake implements ExtensionBackedDevice {
+  @override
+  Future<TargetPlatform> get targetPlatform async => TargetPlatform.unsupported;
+
+  @override
+  Future<String> get targetPlatformDisplayName async => 'custom-embedder-arm64';
+
+  @override
+  Future<ApplicationPackage?> resolveApplicationPackage({
+    File? applicationBinary,
+    BuildInfo? buildInfo,
+  }) async => null;
 }

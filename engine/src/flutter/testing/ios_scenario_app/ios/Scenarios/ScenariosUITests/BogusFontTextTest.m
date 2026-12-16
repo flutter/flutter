@@ -5,6 +5,7 @@
 #import <Flutter/Flutter.h>
 #import <XCTest/XCTest.h>
 #import "GoldenTestManager.h"
+#import "XCUIApplication+Scenarios.h"
 
 FLUTTER_ASSERT_ARC
 
@@ -17,8 +18,8 @@ FLUTTER_ASSERT_ARC
 - (void)testFontRenderingWhenSuppliedWithBogusFont {
   self.continueAfterFailure = NO;
 
-  XCUIApplication* application = [[XCUIApplication alloc] init];
-  application.launchArguments = @[ @"--bogus-font-text" ];
+  XCUIApplication* application =
+      [XCUIApplication scenariosApplicationWithLaunchArguments:@[ @"--bogus-font-text" ]];
   [application launch];
 
   XCUIElement* addTextField = application.textFields[@"ready"];
