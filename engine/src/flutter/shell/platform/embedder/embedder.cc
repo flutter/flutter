@@ -2247,34 +2247,33 @@ class EmbedderAssetResolver final : public AssetResolver {
     }
     FlutterAsset asset = {};
     asset.struct_size = sizeof(FlutterAsset);
-    const FlutterAsset* asset_ptr = &asset;
     FlutterFindAssetInfo info = {};
     info.struct_size = sizeof(FlutterFindAssetInfo);
     info.user_data = user_data_;
     info.asset_name = asset_name.c_str();
     const bool found = find_asset_callback_(&info, &asset);
+    if (asset.struct_size != sizeof(FlutterAsset)) {
+      FML_LOG(ERROR) << "Embedder modified the asset struct size for asset: "
+                     << asset_name;
+      return nullptr;
+    }
     if (!found) {
-      auto free_cb = SAFE_ACCESS(asset_ptr, asset_free_callback, nullptr);
-      if (free_cb) {
-        free_cb(SAFE_ACCESS(asset_ptr, user_data, nullptr));
+      if (asset.asset_free_callback) {
+        asset.asset_free_callback(asset.user_data);
       }
       return nullptr;
     }
-    const uint8_t* data = SAFE_ACCESS(asset_ptr, data, nullptr);
-    const size_t size = SAFE_ACCESS(asset_ptr, size, 0);
-    if (data == nullptr && size > 0) {
+    if (asset.data == nullptr && asset.size > 0) {
       FML_LOG(ERROR) << "Asset resolver returned null data with non-zero "
                         "size for asset: "
                      << asset_name;
-      auto free_cb = SAFE_ACCESS(asset_ptr, asset_free_callback, nullptr);
-      if (free_cb) {
-        free_cb(SAFE_ACCESS(asset_ptr, user_data, nullptr));
+      if (asset.asset_free_callback) {
+        asset.asset_free_callback(asset.user_data);
       }
       return nullptr;
     }
     return std::make_unique<EmbedderAssetMapping>(
-        data, size, SAFE_ACCESS(asset_ptr, user_data, nullptr),
-        SAFE_ACCESS(asset_ptr, asset_free_callback, nullptr));
+        asset.data, asset.size, asset.user_data, asset.asset_free_callback);
   }
 
   bool operator==(const AssetResolver& other) const override {

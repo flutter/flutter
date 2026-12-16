@@ -4385,6 +4385,12 @@ TEST_F(EmbedderTest, AssetResolverLifecycle) {
       };
       return true;
     }
+    if (name == "modified_struct_size.bin") {
+      asset_out->struct_size = 0;
+      asset_out->data = reinterpret_cast<const uint8_t*>(kPayload);
+      asset_out->size = sizeof(kPayload) - 1;
+      return true;
+    }
     return false;
   };
 
@@ -4424,6 +4430,9 @@ TEST_F(EmbedderTest, AssetResolverLifecycle) {
     // Null data with non-zero size is rejected and freed immediately.
     EXPECT_EQ(asset_manager->GetAsMapping("invalid_asset.bin"), nullptr);
     EXPECT_EQ(state.asset_free_calls.load(), 2);
+
+    // Modified struct_size is rejected.
+    EXPECT_EQ(asset_manager->GetAsMapping("modified_struct_size.bin"), nullptr);
 
     mapping_latch.Signal();
   });
