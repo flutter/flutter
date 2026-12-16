@@ -28,13 +28,12 @@ typedef ExtensionRecordedNotification = ({String method, Map<String, Object?> pa
 /// [ToolExtensionService.promptForInput], and
 /// [ToolExtensionService.promptForOption].
 ///
-/// Unlike [ToolExtensionEntryPoint.run], which attaches host requests only
-/// after every service's [ToolExtensionService.initialize] completes, this
-/// harness attaches host requests on construction so tests can invoke service
-/// methods without calling `initialize()`.
+/// Matching [ToolExtensionEntryPoint.run], constructing the harness attaches
+/// only notification capture; call [initialize] to run
+/// [ToolExtensionService.initialize] and attach host-request stubs afterward.
 final class ServiceTestHarness<T extends ToolExtensionService> {
-  /// Attaches [service] to in-memory notification capture and host-request
-  /// stubs.
+  /// Attaches [service] to in-memory notification capture and configures
+  /// host-request stubs activated by [initialize].
   ///
   /// [configurationValues] defaults to an empty map and is copied on attach and
   /// on each [ToolExtensionService.getConfigurationValues] call.
@@ -53,9 +52,7 @@ final class ServiceTestHarness<T extends ToolExtensionService> {
     if (service.notificationSender != null || service.requestSender != null) {
       throw StateError('Service "${service.namespace}" is already attached.');
     }
-    service
-      ..notificationSender = _handleNotification
-      ..requestSender = _handleRequest;
+    service.notificationSender = _handleNotification;
   }
 
   /// The extension service instance under test.
@@ -76,6 +73,7 @@ final class ServiceTestHarness<T extends ToolExtensionService> {
   _onPromptForOption;
   final _logs = <ExtensionLogMessage>[];
   final _notifications = <ExtensionRecordedNotification>[];
+  Future<void>? _initializeFuture;
   Future<void>? _disposeFuture;
 
   /// All `'extension.log'` notifications emitted by [service] in order.
@@ -151,6 +149,26 @@ final class ServiceTestHarness<T extends ToolExtensionService> {
         return <String, Object?>{ToolExtensionService.promptSelectedIndexKey: selectedIndex};
       default:
         throw json_rpc.RpcException.methodNotFound(method);
+    }
+  }
+
+  /// Awaits [ToolExtensionService.initialize] and then attaches host-request
+  /// stubs to [service].
+  ///
+  /// Host requests throw [StateError] until this completes, matching
+  /// [ToolExtensionEntryPoint.run]. Concurrent or repeated calls await the same
+  /// initialization.
+  Future<void> initialize() async {
+    if (_disposeFuture != null) {
+      throw StateError('Cannot initialize a disposed ServiceTestHarness.');
+    }
+    await (_initializeFuture ??= _initialize());
+  }
+
+  Future<void> _initialize() async {
+    await service.initialize();
+    if (_disposeFuture == null) {
+      service.requestSender = _handleRequest;
     }
   }
 

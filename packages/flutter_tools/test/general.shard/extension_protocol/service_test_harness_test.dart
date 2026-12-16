@@ -13,16 +13,22 @@ import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import '../../src/common.dart';
 
 final class _FakeService extends ToolExtensionService {
-  _FakeService({this.onShutdown});
+  _FakeService({this.onInitialize, this.onShutdown});
 
+  final Future<void> Function(_FakeService service)? onInitialize;
   final Future<void> Function(_FakeService service)? onShutdown;
+  int initializeCount = 0;
   int shutdownCount = 0;
 
   @override
   String get namespace => DiagnosticsExtension.serviceNamespace;
 
   @override
-  Future<Map<String, ExtensionRpcHandler>> initialize() async => <String, ExtensionRpcHandler>{};
+  Future<Map<String, ExtensionRpcHandler>> initialize() async {
+    initializeCount++;
+    await onInitialize?.call(this);
+    return <String, ExtensionRpcHandler>{};
+  }
 
   Future<Object?> callHostRequest(String method, Map<String, Object?> params) =>
       sendHostRequest(method, params);
@@ -135,6 +141,7 @@ void main() {
         configurationValues: const <String, Object?>{'mode': 'test'},
       );
       addTearDown(harness.dispose);
+      await harness.initialize();
 
       await harness.dispose();
 
@@ -157,6 +164,7 @@ void main() {
         configurationValues: const <String, Object?>{'mode': 'reattached'},
       );
       addTearDown(reattached.dispose);
+      await reattached.initialize();
       await harness.dispose();
       expect(service.shutdownCount, 1);
       service.log('on reattached');
@@ -172,6 +180,7 @@ void main() {
         final service = _FakeService(onShutdown: onShutdown);
         final harness = ServiceTestHarness<_FakeService>(service);
         addTearDown(harness.dispose);
+        await harness.initialize();
 
         await expectLater(harness.dispose(), throwsStateError);
         expect(service.shutdownCount, 1);
@@ -221,6 +230,7 @@ void main() {
       final service = _FakeService();
       final harness = ServiceTestHarness<_FakeService>(service);
       addTearDown(harness.dispose);
+      await harness.initialize();
 
       expect(await service.getConfigurationValues(), isEmpty);
       final Matcher nonInteractiveError = throwsA(
@@ -290,6 +300,7 @@ void main() {
             },
       );
       addTearDown(harness.dispose);
+      await harness.initialize();
 
       sourceConfig['extra'] = 'ignored';
       final Map<String, Object?> config = await service.getConfigurationValues();
@@ -347,6 +358,7 @@ void main() {
       final service = _FakeService();
       final unstubbed = ServiceTestHarness<_FakeService>(service);
       addTearDown(unstubbed.dispose);
+      await unstubbed.initialize();
 
       // Validation runs before the non-interactive stub check.
       await expectLater(
@@ -375,6 +387,7 @@ void main() {
         }) => badReturn,
       );
       addTearDown(stubbed.dispose);
+      await stubbed.initialize();
       for (final index in const <int>[-1, 1]) {
         badReturn = index;
         await expectLater(
@@ -382,6 +395,69 @@ void main() {
           throwsRangeError,
         );
       }
+    });
+
+    test('initialize attaches host requests only after service.initialize completes', () async {
+      final initCompleter = Completer<void>();
+      final service = _FakeService(
+        onInitialize: (_FakeService s) async {
+          s.log('initializing');
+          await expectLater(s.getConfigurationValues(), throwsStateError);
+          await initCompleter.future;
+        },
+      );
+      final harness = ServiceTestHarness<_FakeService>(
+        service,
+        configurationValues: const <String, Object?>{'ready': true},
+      );
+      addTearDown(harness.dispose);
+
+      await expectLater(service.getConfigurationValues(), throwsStateError);
+
+      final Future<void> first = harness.initialize();
+      final Future<void> second = harness.initialize();
+      await pumpEventQueue();
+      expect(service.initializeCount, 1);
+      expect(harness.logs.map((ExtensionLogMessage m) => m.message), <String>['initializing']);
+      await expectLater(service.getConfigurationValues(), throwsStateError);
+
+      initCompleter.complete();
+      await Future.wait<void>(<Future<void>>[first, second]);
+      await harness.initialize();
+      expect(service.initializeCount, 1);
+      expect(await service.getConfigurationValues(), const <String, Object?>{'ready': true});
+
+      await harness.dispose();
+      await expectLater(harness.initialize(), throwsStateError);
+    });
+
+    test('initialize leaves host requests detached on failure or racing dispose', () async {
+      for (final onInitialize in <Future<void> Function(_FakeService)>[
+        (_FakeService _) async => throw StateError('async init boom'),
+        (_FakeService _) => throw StateError('sync init boom'),
+      ]) {
+        final service = _FakeService(onInitialize: onInitialize);
+        final harness = ServiceTestHarness<_FakeService>(service);
+        addTearDown(harness.dispose);
+
+        await expectLater(harness.initialize(), throwsStateError);
+        await expectLater(service.getConfigurationValues(), throwsStateError);
+      }
+
+      final initCompleter = Completer<void>();
+      final service = _FakeService(onInitialize: (_FakeService _) => initCompleter.future);
+      final harness = ServiceTestHarness<_FakeService>(service);
+      addTearDown(harness.dispose);
+
+      final Future<void> initFuture = harness.initialize();
+      await pumpEventQueue();
+      await harness.dispose();
+
+      final reattached = ServiceTestHarness<_FakeService>(service);
+      addTearDown(reattached.dispose);
+      initCompleter.complete();
+      await initFuture;
+      await expectLater(service.getConfigurationValues(), throwsStateError);
     });
   });
 }
