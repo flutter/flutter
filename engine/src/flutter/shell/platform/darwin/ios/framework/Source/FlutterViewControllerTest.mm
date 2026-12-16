@@ -368,13 +368,26 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
 @property(nonatomic, assign) BOOL awokenFromNib;
 @property(nonatomic, strong) UIScrollView* scrollView;
 @property(nonatomic, assign) BOOL flutterPrefersStatusBarHidden;
+@property(nonatomic, strong) NSMutableSet<NSNumber*>* ongoingTouches;
+@property(nonatomic, assign) NSTimeInterval scrollInertiaEventStartline;
+@property(nonatomic, assign) NSTimeInterval scrollInertiaEventAppKitDeadline;
+@property(nonatomic, strong) UIHoverGestureRecognizer* hoverGestureRecognizer;
+@property(nonatomic, strong) UIPanGestureRecognizer* continuousScrollingPanGestureRecognizer;
+@property(nonatomic, strong) UIRotationGestureRecognizer* rotationGestureRecognizer;
 
 - (void)setViewportMetricsPaddings;
 - (void)surfaceUpdated:(BOOL)appeared;
 - (void)performOrientationUpdate:(UIInterfaceOrientationMask)new_preferences;
 - (void)handlePressEvent:(FlutterUIPressProxy*)press
               nextAction:(void (^)())next API_AVAILABLE(ios(13.4));
+- (void)flushOngoingTouches;
+- (void)forceTouchesCancelled:(NSSet*)touches;
+- (BOOL)gestureRecognizer:(UIGestureRecognizer*)gestureRecognizer
+       shouldReceiveEvent:(UIEvent*)event API_AVAILABLE(ios(13.4));
+- (void)hoverEvent:(UIHoverGestureRecognizer*)recognizer API_AVAILABLE(ios(13.4));
 - (void)discreteScrollEvent:(UIPanGestureRecognizer*)recognizer;
+- (void)continuousScrollEvent:(UIPanGestureRecognizer*)recognizer API_AVAILABLE(ios(13.4));
+- (void)pinchEvent:(UIPinchGestureRecognizer*)recognizer API_AVAILABLE(ios(13.4));
 - (void)updateViewportMetricsIfNeeded;
 - (void)updateAutoResizeConstraints;
 - (void)checkAndUpdateAutoResizeConstraints;
@@ -2489,6 +2502,347 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   XCTAssertEqualWithAccuracy(captured[1].tilt, 0.0, tolerance);
   // Azimuth of 0 points along +x, a quarter turn back from +y.
   XCTAssertEqualWithAccuracy(captured[1].orientation, -M_PI_2, tolerance);
+}
+
+- (void)testFlushOngoingTouchesSendsCancelForTrackedDevices {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+
+  id touch1 = OCMPartialMock([[UITouch alloc] init]);
+  [touch1 setPhase:UITouchPhaseBegan];
+  id touch2 = OCMPartialMock([[UITouch alloc] init]);
+  [touch2 setPhase:UITouchPhaseBegan];
+
+  [vc dispatchTouches:[NSSet setWithObjects:touch1, touch2, nil]
+      pointerPhaseOverride:nullptr
+                     event:nil];
+  XCTAssertEqual(vc.ongoingTouches.count, 2u);
+
+  [vc flushOngoingTouches];
+  XCTAssertEqual(vc.ongoingTouches.count, 0u);
+
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 4u);
+
+  NSMutableSet<NSNumber*>* cancelledDevices = [NSMutableSet set];
+  for (size_t i = 2; i < 4; ++i) {
+    XCTAssertEqual(captured[i].change, flutter::PointerData::Change::kCancel);
+    XCTAssertEqual(captured[i].kind, flutter::PointerData::DeviceKind::kTouch);
+    XCTAssertEqual(captured[i].pressure, 1.0);
+    XCTAssertEqual(captured[i].pressure_max, 1.0);
+    [cancelledDevices addObject:@(captured[i].device)];
+  }
+  NSSet<NSNumber*>* expectedDevices =
+      [NSSet setWithObjects:@(reinterpret_cast<int64_t>(touch1)),
+                            @(reinterpret_cast<int64_t>(touch2)), nil];
+  XCTAssertEqualObjects(cancelledDevices, expectedDevices);
+}
+
+- (void)testForceTouchesCancelledSetsCancelPhaseAndRemovesOngoingTouch {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+
+  id fakeTouch = OCMPartialMock([[UITouch alloc] init]);
+  [fakeTouch setPhase:UITouchPhaseBegan];
+  [vc dispatchTouches:[NSSet setWithObject:fakeTouch] pointerPhaseOverride:nullptr event:nil];
+  XCTAssertEqual(vc.ongoingTouches.count, 1u);
+
+  [vc forceTouchesCancelled:[NSSet setWithObject:fakeTouch]];
+  XCTAssertEqual(vc.ongoingTouches.count, 0u);
+
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 2u);
+  XCTAssertEqual(captured[1].change, flutter::PointerData::Change::kCancel);
+  XCTAssertEqual(captured[1].device, reinterpret_cast<int64_t>(fakeTouch));
+}
+
+- (void)testGestureRecognizerShouldReceiveEventInertiaCancel {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+
+  id mockPan = OCMClassMock([UIPanGestureRecognizer class]);
+  OCMStub([mockPan locationInView:[OCMArg any]]).andReturn(CGPointMake(10.0, 20.0));
+  vc.continuousScrollingPanGestureRecognizer = mockPan;
+  vc.scrollInertiaEventAppKitDeadline = 100.0;
+
+  // Event at or after deadline should not emit inertia cancel.
+  id lateEvent = OCMClassMock([UIEvent class]);
+  OCMStub([lateEvent type]).andReturn(UIEventTypeScroll);
+  OCMStub([lateEvent timestamp]).andReturn(150.0);
+  XCTAssertTrue([vc gestureRecognizer:mockPan shouldReceiveEvent:lateEvent]);
+  XCTAssertEqual([engine capturedPointerData].size(), 0u);
+  XCTAssertEqual(vc.scrollInertiaEventAppKitDeadline, 100.0);
+
+  // Event before deadline emits trackpad kScrollInertiaCancel and resets the deadline.
+  id earlyEvent = OCMClassMock([UIEvent class]);
+  OCMStub([earlyEvent type]).andReturn(UIEventTypeScroll);
+  OCMStub([earlyEvent timestamp]).andReturn(50.0);
+  XCTAssertTrue([vc gestureRecognizer:mockPan shouldReceiveEvent:earlyEvent]);
+  XCTAssertEqual(vc.scrollInertiaEventAppKitDeadline, 0.0);
+
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 1u);
+  XCTAssertEqual(captured[0].kind, flutter::PointerData::DeviceKind::kTrackpad);
+  XCTAssertEqual(captured[0].signal_kind, flutter::PointerData::SignalKind::kScrollInertiaCancel);
+  XCTAssertEqual(captured[0].device, reinterpret_cast<int64_t>(mockPan));
+}
+
+- (void)testHoverEventPhases {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+  id vcMock = OCMPartialMock(vc);
+  id mockScreen = OCMClassMock([UIScreen class]);
+  OCMStub([mockScreen scale]).andReturn(2.0);
+  OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
+  vc.scrollInertiaEventStartline = DBL_MAX;
+
+  id hoverBegan = OCMClassMock([UIHoverGestureRecognizer class]);
+  OCMStub([hoverBegan state]).andReturn(UIGestureRecognizerStateBegan);
+  OCMStub([hoverBegan locationInView:[OCMArg any]]).andReturn(CGPointMake(10.0, 20.0));
+  vc.hoverGestureRecognizer = hoverBegan;
+  [vc hoverEvent:hoverBegan];
+
+  id hoverChanged = OCMClassMock([UIHoverGestureRecognizer class]);
+  OCMStub([hoverChanged state]).andReturn(UIGestureRecognizerStateChanged);
+  OCMStub([hoverChanged locationInView:[OCMArg any]]).andReturn(CGPointMake(15.0, 25.0));
+  vc.hoverGestureRecognizer = hoverChanged;
+  [vc hoverEvent:hoverChanged];
+
+  id hoverEnded = OCMClassMock([UIHoverGestureRecognizer class]);
+  OCMStub([hoverEnded state]).andReturn(UIGestureRecognizerStateEnded);
+  OCMStub([hoverEnded locationInView:[OCMArg any]]).andReturn(CGPointMake(15.0, 25.0));
+  vc.hoverGestureRecognizer = hoverEnded;
+  [vc hoverEvent:hoverEnded];
+
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 3u);
+  XCTAssertEqual(captured[0].kind, flutter::PointerData::DeviceKind::kMouse);
+  XCTAssertEqual(captured[0].change, flutter::PointerData::Change::kAdd);
+  XCTAssertEqual(captured[0].physical_x, 20.0);
+  XCTAssertEqual(captured[0].physical_y, 40.0);
+
+  XCTAssertEqual(captured[1].kind, flutter::PointerData::DeviceKind::kMouse);
+  XCTAssertEqual(captured[1].change, flutter::PointerData::Change::kHover);
+  XCTAssertEqual(captured[1].physical_x, 30.0);
+  XCTAssertEqual(captured[1].physical_y, 50.0);
+
+  XCTAssertEqual(captured[2].kind, flutter::PointerData::DeviceKind::kMouse);
+  XCTAssertEqual(captured[2].change, flutter::PointerData::Change::kRemove);
+}
+
+- (void)testHoverEventInertiaCancelWhenStationaryPastStartline {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+  id vcMock = OCMPartialMock(vc);
+  id mockScreen = OCMClassMock([UIScreen class]);
+  OCMStub([mockScreen scale]).andReturn(2.0);
+  OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
+
+  id mockPan = OCMClassMock([UIPanGestureRecognizer class]);
+  vc.continuousScrollingPanGestureRecognizer = mockPan;
+
+  id hover = OCMClassMock([UIHoverGestureRecognizer class]);
+  OCMStub([hover state]).andReturn(UIGestureRecognizerStateChanged);
+  OCMStub([hover locationInView:[OCMArg any]]).andReturn(CGPointMake(10.0, 20.0));
+  vc.hoverGestureRecognizer = hover;
+
+  // Prime _mouseState.location without triggering inertia cancel.
+  vc.scrollInertiaEventStartline = DBL_MAX;
+  [vc hoverEvent:hover];
+  XCTAssertEqual([engine capturedPointerData].size(), 1u);
+
+  // Same location with time past startline emits hover + trackpad inertia cancel and resets
+  // startline.
+  vc.scrollInertiaEventStartline = 0.0;
+  [vc hoverEvent:hover];
+
+  XCTAssertEqual(vc.scrollInertiaEventStartline, DBL_MAX);
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 3u);
+  XCTAssertEqual(captured[1].kind, flutter::PointerData::DeviceKind::kMouse);
+  XCTAssertEqual(captured[1].change, flutter::PointerData::Change::kHover);
+  XCTAssertEqual(captured[2].kind, flutter::PointerData::DeviceKind::kTrackpad);
+  XCTAssertEqual(captured[2].signal_kind, flutter::PointerData::SignalKind::kScrollInertiaCancel);
+  XCTAssertEqual(captured[2].device, reinterpret_cast<int64_t>(mockPan));
+}
+
+- (void)testHoverEventDoesNotSendInertiaCancelWhenLocationChanges {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+  id vcMock = OCMPartialMock(vc);
+  id mockScreen = OCMClassMock([UIScreen class]);
+  OCMStub([mockScreen scale]).andReturn(2.0);
+  OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
+
+  id hover1 = OCMClassMock([UIHoverGestureRecognizer class]);
+  OCMStub([hover1 state]).andReturn(UIGestureRecognizerStateChanged);
+  OCMStub([hover1 locationInView:[OCMArg any]]).andReturn(CGPointMake(10.0, 20.0));
+  vc.hoverGestureRecognizer = hover1;
+  vc.scrollInertiaEventStartline = DBL_MAX;
+  [vc hoverEvent:hover1];
+
+  id hover2 = OCMClassMock([UIHoverGestureRecognizer class]);
+  OCMStub([hover2 state]).andReturn(UIGestureRecognizerStateChanged);
+  OCMStub([hover2 locationInView:[OCMArg any]]).andReturn(CGPointMake(15.0, 25.0));
+  vc.hoverGestureRecognizer = hover2;
+  vc.scrollInertiaEventStartline = 0.0;
+  [vc hoverEvent:hover2];
+
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 2u);
+  XCTAssertEqual(captured[1].kind, flutter::PointerData::DeviceKind::kMouse);
+  XCTAssertEqual(captured[1].change, flutter::PointerData::Change::kHover);
+  XCTAssertEqual(vc.scrollInertiaEventStartline, 0.0);
+}
+
+- (void)testDiscreteScrollEventDeltasAndScale {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+  id vcMock = OCMPartialMock(vc);
+  id mockScreen = OCMClassMock([UIScreen class]);
+  OCMStub([mockScreen scale]).andReturn(3.0);
+  OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
+
+  id pan1 = OCMClassMock([UIPanGestureRecognizer class]);
+  OCMStub([pan1 state]).andReturn(UIGestureRecognizerStateChanged);
+  OCMStub([pan1 translationInView:[OCMArg any]]).andReturn(CGPointMake(10.0, 20.0));
+  [vc discreteScrollEvent:pan1];
+
+  id pan2 = OCMClassMock([UIPanGestureRecognizer class]);
+  OCMStub([pan2 state]).andReturn(UIGestureRecognizerStateEnded);
+  OCMStub([pan2 translationInView:[OCMArg any]]).andReturn(CGPointMake(15.0, 30.0));
+  [vc discreteScrollEvent:pan2];
+
+  // After Ended, last_translation resets to zero.
+  id pan3 = OCMClassMock([UIPanGestureRecognizer class]);
+  OCMStub([pan3 state]).andReturn(UIGestureRecognizerStateChanged);
+  OCMStub([pan3 translationInView:[OCMArg any]]).andReturn(CGPointMake(4.0, -5.0));
+  [vc discreteScrollEvent:pan3];
+
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 3u);
+
+  XCTAssertEqual(captured[0].kind, flutter::PointerData::DeviceKind::kMouse);
+  XCTAssertEqual(captured[0].signal_kind, flutter::PointerData::SignalKind::kScroll);
+  XCTAssertEqual(captured[0].scroll_delta_x, 30.0);
+  XCTAssertEqual(captured[0].scroll_delta_y, -60.0);
+
+  XCTAssertEqual(captured[1].scroll_delta_x, 15.0);
+  XCTAssertEqual(captured[1].scroll_delta_y, -30.0);
+
+  XCTAssertEqual(captured[2].scroll_delta_x, 12.0);
+  XCTAssertEqual(captured[2].scroll_delta_y, 15.0);
+}
+
+- (void)testContinuousScrollEventPanZoomLifecycle {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+  id vcMock = OCMPartialMock(vc);
+  id mockScreen = OCMClassMock([UIScreen class]);
+  OCMStub([mockScreen scale]).andReturn(2.0);
+  OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
+
+  id panBegan = OCMClassMock([UIPanGestureRecognizer class]);
+  OCMStub([panBegan state]).andReturn(UIGestureRecognizerStateBegan);
+  OCMStub([panBegan translationInView:[OCMArg any]]).andReturn(CGPointZero);
+  [vc continuousScrollEvent:panBegan];
+
+  id panChanged = OCMClassMock([UIPanGestureRecognizer class]);
+  OCMStub([panChanged state]).andReturn(UIGestureRecognizerStateChanged);
+  OCMStub([panChanged translationInView:[OCMArg any]]).andReturn(CGPointMake(10.0, -15.0));
+  [vc continuousScrollEvent:panChanged];
+
+  id panEnded = OCMClassMock([UIPanGestureRecognizer class]);
+  OCMStub([panEnded state]).andReturn(UIGestureRecognizerStateEnded);
+  OCMStub([panEnded translationInView:[OCMArg any]]).andReturn(CGPointMake(10.0, -15.0));
+  OCMStub([panEnded velocityInView:[OCMArg any]]).andReturn(CGPointMake(100.0, 0.0));
+  [vc continuousScrollEvent:panEnded];
+
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 3u);
+
+  XCTAssertEqual(captured[0].kind, flutter::PointerData::DeviceKind::kTrackpad);
+  XCTAssertEqual(captured[0].change, flutter::PointerData::Change::kPanZoomStart);
+
+  XCTAssertEqual(captured[1].kind, flutter::PointerData::DeviceKind::kTrackpad);
+  XCTAssertEqual(captured[1].change, flutter::PointerData::Change::kPanZoomUpdate);
+  XCTAssertEqual(captured[1].pan_x, 20.0);
+  XCTAssertEqual(captured[1].pan_y, -30.0);
+  XCTAssertEqual(captured[1].scale, 1.0);
+
+  XCTAssertEqual(captured[2].kind, flutter::PointerData::DeviceKind::kTrackpad);
+  XCTAssertEqual(captured[2].change, flutter::PointerData::Change::kPanZoomEnd);
+}
+
+- (void)testPinchEventPanZoomLifecycle {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+  id mockRotation = OCMClassMock([UIRotationGestureRecognizer class]);
+  OCMStub([mockRotation rotation]).andReturn(0.5);
+  vc.rotationGestureRecognizer = mockRotation;
+
+  id pinchBegan = OCMClassMock([UIPinchGestureRecognizer class]);
+  OCMStub([pinchBegan state]).andReturn(UIGestureRecognizerStateBegan);
+  [vc pinchEvent:pinchBegan];
+
+  id pinchChanged = OCMClassMock([UIPinchGestureRecognizer class]);
+  OCMStub([pinchChanged state]).andReturn(UIGestureRecognizerStateChanged);
+  OCMStub([pinchChanged scale]).andReturn(2.5);
+  [vc pinchEvent:pinchChanged];
+
+  id pinchEnded = OCMClassMock([UIPinchGestureRecognizer class]);
+  OCMStub([pinchEnded state]).andReturn(UIGestureRecognizerStateEnded);
+  [vc pinchEvent:pinchEnded];
+
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 3u);
+
+  XCTAssertEqual(captured[0].kind, flutter::PointerData::DeviceKind::kTrackpad);
+  XCTAssertEqual(captured[0].change, flutter::PointerData::Change::kPanZoomStart);
+
+  XCTAssertEqual(captured[1].kind, flutter::PointerData::DeviceKind::kTrackpad);
+  XCTAssertEqual(captured[1].change, flutter::PointerData::Change::kPanZoomUpdate);
+  XCTAssertEqual(captured[1].scale, 2.5);
+  XCTAssertEqual(captured[1].rotation, 0.5);
+
+  XCTAssertEqual(captured[2].kind, flutter::PointerData::DeviceKind::kTrackpad);
+  XCTAssertEqual(captured[2].change, flutter::PointerData::Change::kPanZoomEnd);
 }
 
 - (void)testFakeEventTimeStamp {
