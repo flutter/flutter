@@ -16,6 +16,7 @@
 load("@bazel_skylib//rules:expand_template.bzl", "expand_template")
 load("@dart_commit//:commit.bzl", "COMMIT_TIME")
 load("@flutter//build_defs/cc:copts.bzl", "CHROMIUM_CODE_COPTS", "FLUTTER_LOCAL_DEFINES")
+load("@host_platform//:host.bzl", "HOST_OS")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
 package(default_visibility = ["//visibility:public"])
@@ -152,6 +153,11 @@ expand_template(
     template = "runtime/vm/version_in.cc",
 )
 
+# What a program of the prebuilt SDK is named after its base name: DEPS
+# brings the SDK of the host that runs the build, and a Windows host's
+# programs are dart.exe, dartvm.exe and so on.
+_EXE = ".exe" if HOST_OS == "win" else ""
+
 # Everything the engine's GN build of the Dart SDK targets reads, as measured
 # on the build graph of those targets (GN's own inputs, the compiler's
 # dependency output and the Dart compilers' depfiles): about 12k of the
@@ -169,12 +175,12 @@ filegroup(
         ".dart_tool/package_config.json",
         # The prebuilt SDK that bootstraps the build (`dart compile exe` of
         # compile_platform and gen_kernel), from DEPS: the launcher, the
-        # runtimes, and the gen_snapshot it drives. Its snapshots and
-        # libraries are globbed below.
-        "tools/sdks/dart-sdk/bin/dart",
-        "tools/sdks/dart-sdk/bin/dartaotruntime",
-        "tools/sdks/dart-sdk/bin/dartvm",
-        "tools/sdks/dart-sdk/bin/utils/gen_snapshot",
+        # runtimes, and the gen_snapshot it drives, by the host's names for
+        # them (_EXE). Its snapshots and libraries are globbed below.
+        "tools/sdks/dart-sdk/bin/dart" + _EXE,
+        "tools/sdks/dart-sdk/bin/dartaotruntime" + _EXE,
+        "tools/sdks/dart-sdk/bin/dartvm" + _EXE,
+        "tools/sdks/dart-sdk/bin/utils/gen_snapshot" + _EXE,
         "tools/sdks/dart-sdk/version",
         "third_party/perfetto/BUILD.gn",
         "third_party/perfetto/src/BUILD.gn",
