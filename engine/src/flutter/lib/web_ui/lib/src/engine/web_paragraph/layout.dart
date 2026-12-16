@@ -1605,7 +1605,7 @@ class SoftHyphen {
   /// The soft hyphen's range in the paragraph text.
   final ui.TextRange textRange;
 
-  late final double width = span.advanceWidth()!;
+  late final double width = span.advanceWidth();
 }
 
 /// A block for the hyphen drawn at the end of a line that breaks at a soft

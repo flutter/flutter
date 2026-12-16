@@ -7,6 +7,7 @@
 
 #include <Metal/Metal.h>
 
+#include <atomic>
 #include <deque>
 #include <string>
 
@@ -14,6 +15,7 @@
 #include "flutter/fml/synchronization/sync_switch.h"
 #include "fml/closure.h"
 #include "impeller/base/backend_cast.h"
+#include "impeller/base/thread.h"
 #include "impeller/core/sampler.h"
 #include "impeller/renderer/backend/metal/allocator_mtl.h"
 #include "impeller/renderer/backend/metal/command_buffer_mtl.h"
@@ -24,6 +26,7 @@
 #include "impeller/renderer/capabilities.h"
 #include "impeller/renderer/command_queue.h"
 #include "impeller/renderer/context.h"
+#include "third_party/abseil-cpp/absl/container/node_hash_map.h"
 
 #if TARGET_OS_SIMULATOR
 #define IMPELLER_CA_METAL_LAYER_AVAILABLE API_AVAILABLE(macos(10.11), ios(13.0))
@@ -133,6 +136,10 @@ class ContextMTL final : public Context,
   // |Context|
   RuntimeStageBackend GetRuntimeStageBackend() const override;
 
+  /// @brief Replaces the capabilities of the context.
+  ///
+  /// This is only for use in tests. It is not threadsafe and must not be
+  /// called while the context is in use on any other thread.
   void SetCapabilities(const std::shared_ptr<const Capabilities>& capabilities);
 
   // |Context|
@@ -187,7 +194,22 @@ class ContextMTL final : public Context,
   std::shared_ptr<PipelineLibraryMTL> pipeline_library_;
   std::shared_ptr<SamplerLibrary> sampler_library_;
   std::shared_ptr<AllocatorMTL> resource_allocator_;
-  std::shared_ptr<const Capabilities> device_capabilities_;
+  /// Returned by `GetCapabilities()` if the context failed to initialize.
+  const std::shared_ptr<const Capabilities> null_capabilities_;
+  /// Serializes writers of the capabilities. Readers never take this lock.
+  Mutex capabilities_mutex_;
+  /// One immutable capabilities object per offscreen layer pixel format.
+  /// Entries are never erased or reassigned (except by the test-only
+  /// `SetCapabilities`), and node-based storage keeps their addresses stable,
+  /// so references returned by `GetCapabilities()` stay valid for the lifetime
+  /// of the context even if another thread changes the current capabilities
+  /// while they are in use.
+  absl::node_hash_map<PixelFormat, std::shared_ptr<const Capabilities>>
+      capabilities_by_format_ IPLR_GUARDED_BY(capabilities_mutex_);
+  /// The capabilities returned by `GetCapabilities()`. Always points to either
+  /// `null_capabilities_` or a value in `capabilities_by_format_`.
+  std::atomic<const std::shared_ptr<const Capabilities>*>
+      current_capabilities_ = &null_capabilities_;
   std::shared_ptr<const fml::SyncSwitch> is_gpu_disabled_sync_switch_;
   std::shared_ptr<GpuSubmissionTracker> submission_tracker_ =
       std::make_shared<GpuSubmissionTracker>();
