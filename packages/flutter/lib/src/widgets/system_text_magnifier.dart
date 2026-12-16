@@ -111,8 +111,8 @@ class _SystemTextMagnifierState extends State<SystemTextMagnifier> {
       }
       _magnifier = magnifier;
       widget.magnifierInfo.addListener(_show);
-      // A future never completes during the build, layout or paint of a
-      // frame, so it is safe to show the magnifier here.
+      // This runs after the platform has answered, which is outside the build,
+      // layout and paint of a frame, so it is safe to show the magnifier here.
       _show();
     });
   }

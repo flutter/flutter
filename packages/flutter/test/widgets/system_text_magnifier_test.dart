@@ -41,7 +41,7 @@ void main() {
   // call with what `showResult` returns.
   List<MethodCall> recordPlatformCalls(
     WidgetTester tester, {
-    bool? supported = true,
+    FutureOr<bool?> supported = true,
     Future<bool?> Function() showResult = _shown,
   }) {
     final calls = <MethodCall>[];
@@ -138,6 +138,44 @@ void main() {
     oldInfo.value = secondInfo;
     await tester.pump();
     expect(calls, hasLength(2));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('follows the current magnifier info when the platform answers after it changed', (
+    WidgetTester tester,
+  ) async {
+    final supported = Completer<bool?>();
+    final List<MethodCall> calls = recordPlatformCalls(tester, supported: supported.future);
+    final oldInfo = ValueNotifier<MagnifierInfo>(firstInfo);
+    addTearDown(oldInfo.dispose);
+    final newInfo = ValueNotifier<MagnifierInfo>(secondInfo);
+    addTearDown(newInfo.dispose);
+
+    await tester.pumpWidget(buildMagnifier(const SizedBox.shrink()));
+    await tester.pumpWidget(buildMagnifier(SystemTextMagnifier(magnifierInfo: oldInfo)));
+    await tester.pumpWidget(buildMagnifier(SystemTextMagnifier(magnifierInfo: newInfo)));
+    expect(calls, isEmpty);
+
+    supported.complete(true);
+    await tester.pump();
+
+    expect(calls, hasLength(1));
+    expect(
+      calls.last.arguments,
+      showArguments(const Offset(130, 70), const Rect.fromLTWH(128, 62, 2, 18)),
+    );
+
+    // Only the new listenable moves the magnifier.
+    oldInfo.value = secondInfo;
+    await tester.pump();
+    expect(calls, hasLength(1));
+
+    newInfo.value = firstInfo;
+    await tester.pump();
+    expect(calls, hasLength(2));
+    expect(
+      calls.last.arguments,
+      showArguments(const Offset(110, 70), const Rect.fromLTWH(108, 62, 2, 18)),
+    );
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('keeps following the magnifier info when the loupe is not shown', (
