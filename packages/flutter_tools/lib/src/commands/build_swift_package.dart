@@ -108,7 +108,9 @@ class BuildSwiftPackage extends BuildSubCommand<BuildSwiftPackageContext> {
 
   static const _remote = FlagOptionDescriptor(
     name: 'remote',
-    help: 'Use a remote binary dependency for the Flutter framework.',
+    help:
+        'Use a remote binary dependency for the Flutter framework to avoid distributing the '
+        'Flutter.xcframework.',
   );
 
   @override
@@ -231,7 +233,7 @@ class BuildSwiftPackage extends BuildSubCommand<BuildSwiftPackageContext> {
     if (!useRemoteFlutterFramework || usingCISystem) {
       return;
     }
-    final FlutterVersion flutterVersion = toolContext.flutterVersion;
+    final FlutterVersion flutterVersion = context.toolContext.flutterVersion;
     final GitTagVersion gitTagVersion = flutterVersion.gitTagVersion;
     if (gitTagVersion.x == null ||
         gitTagVersion.y == null ||
@@ -859,6 +861,8 @@ class FlutterFrameworkDependency {
       }
     } on Exception catch (e) {
       _utils.logger.printTrace('Failed to read cached checksum: $e');
+    } on TypeError catch (e) {
+      _utils.logger.printTrace('Failed to read cached checksum: $e');
     }
     return null;
   }
@@ -871,7 +875,7 @@ class FlutterFrameworkDependency {
     required String artifactZip,
     required BuildMode mode,
   }) async {
-    final Directory destination = cacheDirectory.childDirectory('temp_$mode');
+    final Directory destination = cacheDirectory.createTempSync('temp_${mode}_');
     try {
       await _utils.cache.downloadFile('Preparing remote Flutter framework...', url, destination);
       try {
