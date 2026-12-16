@@ -564,6 +564,29 @@ TEST_F(FlAccessibleNodeTest, HeadingLevel) {
   EXPECT_EQ(attributes, nullptr);
 }
 
+// Checks live regions are exposed as ATK attributes.
+TEST_F(FlAccessibleNodeTest, LiveRegion) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+
+  AtkAttributeSet* attributes = atk_object_get_attributes(ATK_OBJECT(node));
+  EXPECT_EQ(attributes, nullptr);
+
+  FlutterSemanticsFlags flags = {.is_live_region = true};
+  fl_accessible_node_set_flags(node, &flags);
+  attributes = atk_object_get_attributes(ATK_OBJECT(node));
+  int live_count = 0;
+  for (AtkAttributeSet* a = attributes; a != nullptr; a = a->next) {
+    AtkAttribute* attribute = static_cast<AtkAttribute*>(a->data);
+    if (g_str_equal(attribute->name, "live") ||
+        g_str_equal(attribute->name, "container-live")) {
+      EXPECT_STREQ(attribute->value, "polite");
+      live_count++;
+    }
+  }
+  EXPECT_EQ(live_count, 2);
+  atk_attribute_set_free(attributes);
+}
+
 // Checks the identifier is exposed as an "id" attribute.
 TEST_F(FlAccessibleNodeTest, Identifier) {
   g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
