@@ -240,10 +240,30 @@ def _scratch_directory(scratch, execroot, windows, path=os.path):
     return path.join(path.dirname(workspaces), "gn", digest)
 
 
+def _link_path(root, where, below="", path=os.path):
+    """Where a file is linked under the GN root: one spelling for one file, on every host.
+
+    `where` (a tree entry's place under the root) and `below` (a file's path
+    under the entry's base) are Bazel's, written with `/`; `root` is the
+    host's. Joined, the three leave both separators in one path on a Windows
+    host: a path Windows opens, but not the string a walk of the tree gives
+    for the same file (_walked_path), which is what tells a link to keep
+    from a stale one (_prune_tree). normpath spells both alike; on the other
+    hosts it changes nothing of these paths.
+    """
+    return path.normpath(path.join(root, where, below))
+
+
+def _walked_path(directory, name, path=os.path):
+    """A file that a walk of the GN root met, spelled as _link_path spells it."""
+    return path.normpath(path.join(directory, name))
+
+
 def _prune_tree(root, expected, keep=()):
     """Removes links under `root` that are not in `expected`, and the directories left empty.
 
-    Entries of `root` named in `keep` (the build directory) are not entered.
+    `expected` is what _link_tree returned. Entries of `root` named in `keep`
+    (the build directory) are not entered.
     """
     removed = 0
     directories = []
@@ -254,7 +274,7 @@ def _prune_tree(root, expected, keep=()):
         directories.append(dirpath)
         # Symlinks to directories are listed in dirnames but not entered.
         for name in filenames + [d for d in dirnames if os.path.islink(os.path.join(dirpath, d))]:
-            full = os.path.join(dirpath, name)
+            full = _walked_path(dirpath, name)
             if full not in expected:
                 os.unlink(full)
                 removed += 1
@@ -274,20 +294,19 @@ def _link_tree(root, tree):
     action is sandboxed. Links that are already right are kept, so that a
     persistent root (unsandboxed runs) is refreshed rather than rebuilt.
 
-    Returns the set of link paths.
+    Returns the set of link paths, each as _link_path spells it.
     """
     links = set()
     made_dirs = set()
     for entry in tree:
         base = entry["base"]
-        dest_base = os.path.join(root, entry["path"]) if entry["path"] else root
         for path in entry["files"]:
             if path == base:
-                link = dest_base
+                link = _link_path(root, entry["path"])
             else:
                 if not path.startswith(base + "/"):
                     raise SystemExit("gn_build: %s is not under %s" % (path, base))
-                link = os.path.join(dest_base, path[len(base) + 1:])
+                link = _link_path(root, entry["path"], path[len(base) + 1:])
             link_dir = os.path.dirname(link)
             if link_dir not in made_dirs:
                 os.makedirs(link_dir, exist_ok=True)
@@ -313,9 +332,9 @@ def _root_path(root, tree, path):
     for entry in tree:
         base = entry["base"]
         if path == base:
-            return os.path.join(root, entry["path"])
+            return _link_path(root, entry["path"])
         if path.startswith(base + "/") and path in entry["files"]:
-            return os.path.join(root, entry["path"], path[len(base) + 1:])
+            return _link_path(root, entry["path"], path[len(base) + 1:])
     return None
 
 
