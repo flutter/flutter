@@ -81,7 +81,7 @@ TEST_F(FlViewAccessibleTest, HintAndTooltip) {
   FlutterSemanticsUpdate2 update = {.node_count = 4, .nodes = nodes};
   fl_view_accessible_handle_update_semantics(accessible, &update);
 
-  AtkObject* root_object =
+  g_autoptr(AtkObject) root_object =
       atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
   EXPECT_STREQ(atk_object_get_description(root_object), "");
 
@@ -100,8 +100,6 @@ TEST_F(FlViewAccessibleTest, HintAndTooltip) {
       atk_object_ref_accessible_child(root_object, 2);
   EXPECT_STREQ(atk_object_get_name(button_object), "Save");
   EXPECT_STREQ(atk_object_get_description(button_object), "Save file");
-
-  g_object_unref(root_object);
 }
 
 TEST_F(FlViewAccessibleTest, AddRemoveChildren) {

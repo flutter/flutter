@@ -287,8 +287,8 @@ void fl_view_accessible_handle_update_semantics(
     // Icon buttons are often only described by their tooltip.
     gboolean has_label = node->label != nullptr && node->label[0] != '\0';
     gboolean has_hint = node->hint != nullptr && node->hint[0] != '\0';
-    fl_accessible_node_set_name(atk_node,
-                                has_label ? node->label : node->tooltip);
+    const gchar* name = has_label ? node->label : node->tooltip;
+    fl_accessible_node_set_name(atk_node, name != nullptr ? name : "");
     const gchar* description = has_hint    ? node->hint
                                : has_label ? node->tooltip
                                            : nullptr;
