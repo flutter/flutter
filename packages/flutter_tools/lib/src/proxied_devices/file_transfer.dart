@@ -380,51 +380,49 @@ class FileTransfer {
 
   /// Generate the new destination file from the source file, with the
   /// [delta] and [binary] stream given.
+  ///
+  /// Returns `false` without modifying [file] if [binary] ends before all of
+  /// the blocks that need to be transferred have been read.
   Future<bool> rebuildFile(File file, List<FileDeltaBlock> delta, Stream<List<int>> binary) async {
-    final RandomAccessFile fileView = await file.open();
-
-    // Buffer used to hold the file content in memory.
-    final buffer = BytesBuilder(copy: false);
-
     final iterator = StreamIterator<List<int>>(binary);
-    var currentIteratorStart = -1;
-
-    var iteratorMoveNextReturnValue = true;
-
     try {
-      for (final current in delta) {
-        if (current.copyFromDestination) {
-          await fileView.setPosition(current.start);
-          buffer.add(await fileView.read(current.size));
-        } else {
-          int toRead = current.size;
-          while (toRead > 0) {
-            if (currentIteratorStart >= 0 && currentIteratorStart < iterator.current.length) {
-              final int size = iterator.current.length - currentIteratorStart;
-              final int sizeToRead = min(toRead, size);
-              buffer.add(
-                iterator.current.sublist(currentIteratorStart, currentIteratorStart + sizeToRead),
-              );
-              currentIteratorStart += sizeToRead;
-              toRead -= sizeToRead;
-            } else {
-              currentIteratorStart = 0;
-              iteratorMoveNextReturnValue = await iterator.moveNext();
-              if (!iteratorMoveNextReturnValue) {
-                return false;
+      // Buffer used to hold the file content in memory.
+      final buffer = BytesBuilder(copy: false);
+
+      var currentIteratorStart = -1;
+      var iteratorMoveNextReturnValue = true;
+
+      final RandomAccessFile fileView = await file.open();
+      try {
+        for (final current in delta) {
+          if (current.copyFromDestination) {
+            await fileView.setPosition(current.start);
+            buffer.add(await fileView.read(current.size));
+          } else {
+            int toRead = current.size;
+            while (toRead > 0) {
+              if (currentIteratorStart >= 0 && currentIteratorStart < iterator.current.length) {
+                final int size = iterator.current.length - currentIteratorStart;
+                final int sizeToRead = min(toRead, size);
+                buffer.add(
+                  iterator.current.sublist(currentIteratorStart, currentIteratorStart + sizeToRead),
+                );
+                currentIteratorStart += sizeToRead;
+                toRead -= sizeToRead;
+              } else {
+                currentIteratorStart = 0;
+                iteratorMoveNextReturnValue = await iterator.moveNext();
+                if (!iteratorMoveNextReturnValue) {
+                  return false;
+                }
               }
             }
           }
         }
+      } finally {
+        await fileView.close();
       }
-    } on Object {
-      await iterator.cancel();
-      rethrow;
-    } finally {
-      await fileView.close();
-    }
 
-    try {
       await file.writeAsBytes(buffer.takeBytes(), flush: true);
 
       // Drain the stream iterator if needed.
