@@ -408,18 +408,18 @@ class IOSSimulator extends Device {
     required this._simControl,
     required this.simulatorCategory,
     required this._templateRenderer,
-    required this._toolContext,
+    required this.toolContext,
     required this._xcode,
     required this._xcodeProjectInterpreter,
   }) : super(
          category: Category.mobile,
          ephemeral: true,
-         logger: _toolContext.logger,
+         logger: toolContext.logger,
          platformType: PlatformType.ios,
        );
 
-  final ToolContext _toolContext;
-  ToolContext get toolContext => _toolContext;
+  @protected
+  final ToolContext toolContext;
 
   @override
   final String name;

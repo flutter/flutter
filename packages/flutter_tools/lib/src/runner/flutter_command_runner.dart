@@ -52,7 +52,6 @@ abstract interface class FlutterCommandRunnerContext
         OperatingSystemUtilsProvider,
         OutputPreferencesProvider,
         PlatformProvider,
-        ProcessManagerProvider,
         ShutdownHooksProvider,
         StdioProvider,
         SystemClockProvider,

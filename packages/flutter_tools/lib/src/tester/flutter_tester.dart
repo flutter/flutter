@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -53,15 +54,15 @@ class FlutterTesterDevice extends Device {
     required this._buildSystem,
     required this._buildTargets,
     required this._featureFlags,
-    required this._toolContext,
-  }) : super(logger: _toolContext.logger, platformType: null, category: null, ephemeral: false);
+    required this.toolContext,
+  }) : super(logger: toolContext.logger, platformType: null, category: null, ephemeral: false);
 
   final Analytics _analytics;
   final BuildSystem _buildSystem;
   final BuildTargets _buildTargets;
   final FeatureFlags _featureFlags;
-  final ToolContext _toolContext;
-  ToolContext get toolContext => _toolContext;
+  @protected
+  final ToolContext toolContext;
 
   Process? _process;
   final DevicePortForwarder _portForwarder = const NoOpDevicePortForwarder();

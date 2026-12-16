@@ -2135,10 +2135,10 @@ class DummyFlutterCommandWithPub extends FlutterCommand<PubAndToolingCommandCont
 
 class _AfterCacheLockReleasedCommand extends DummyFlutterCommandWithPub {
   _AfterCacheLockReleasedCommand({
-    super.pub,
     required super.toolContext,
     required this.onAfterCacheLockReleased,
     required this.onRunCommand,
+    super.pub,
   });
 
   final void Function() onAfterCacheLockReleased;

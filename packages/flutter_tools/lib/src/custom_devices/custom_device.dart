@@ -432,13 +432,13 @@ class CustomDevice extends Device {
     required this._buildSystem,
     required this._buildTargets,
     required this._featureFlags,
-    required this._toolContext,
+    required this.toolContext,
   }) : _globalLogReader = CustomDeviceLogReader(_config.label),
        super(
          _config.id,
          category: Category.mobile,
          ephemeral: true,
-         logger: _toolContext.logger,
+         logger: toolContext.logger,
          platformType: PlatformType.custom,
        );
 
@@ -447,8 +447,8 @@ class CustomDevice extends Device {
   final BuildSystem _buildSystem;
   final BuildTargets _buildTargets;
   final FeatureFlags _featureFlags;
-  final ToolContext _toolContext;
-  ToolContext get toolContext => _toolContext;
+  @protected
+  final ToolContext toolContext;
   final _sessions = <ApplicationPackage, CustomDeviceAppSession>{};
   final CustomDeviceLogReader _globalLogReader;
   Process? _globalLogReaderProcess;
@@ -842,7 +842,7 @@ class CustomDevices extends PollingDeviceDiscovery {
     required this._analytics,
     required this._buildSystem,
     required this._buildTargets,
-    required this._toolContext,
+    required this.toolContext,
   }) : _featureFlags = featureFlags,
        _customDeviceWorkflow = CustomDeviceWorkflow(featureFlags: featureFlags),
        super('custom devices');
@@ -852,8 +852,8 @@ class CustomDevices extends PollingDeviceDiscovery {
   final BuildSystem _buildSystem;
   final BuildTargets _buildTargets;
   final FeatureFlags _featureFlags;
-  final ToolContext _toolContext;
-  ToolContext get toolContext => _toolContext;
+  @protected
+  final ToolContext toolContext;
 
   @override
   bool get supportsPlatform => true;

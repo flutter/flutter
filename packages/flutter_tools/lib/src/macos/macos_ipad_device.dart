@@ -4,6 +4,8 @@
 
 import 'dart:async';
 
+import 'package:meta/meta.dart';
+
 import '../application_package.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
@@ -117,13 +119,13 @@ class MacOSDesignedForIPadDevices extends PollingDeviceDiscovery {
   MacOSDesignedForIPadDevices({
     required this._iosWorkflow,
     required this._mdnsVmServiceDiscovery,
-    required this._toolContext,
+    required this.toolContext,
   }) : super('Mac designed for iPad devices');
 
   final IOSWorkflow _iosWorkflow;
   final MDnsVmServiceDiscovery _mdnsVmServiceDiscovery;
-  final ToolContext _toolContext;
-  ToolContext get toolContext => _toolContext;
+  @protected
+  final ToolContext toolContext;
 
   @override
   bool get supportsPlatform => toolContext.platform.isMacOS;

@@ -796,7 +796,6 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
     super.platform,
     super.preRunValidator,
     super.processInfo,
-    this._processManager,
     super.projectFactory,
     this._shutdownHooks,
     super.signals,
@@ -829,7 +828,6 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
     super.platform,
     super.preRunValidator,
     super.processInfo,
-    ProcessManager? processManager,
     super.projectFactory,
     ShutdownHooks? shutdownHooks,
     super.signals,
@@ -867,10 +865,6 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
              other,
              (p) => p.localEngineLocator,
            ),
-       _processManager =
-           processManager ??
-           toolContext?.processManager ??
-           _fromProvider<ProcessManagerProvider, ProcessManager>(other, (p) => p.processManager),
        _shutdownHooks =
            shutdownHooks ??
            toolContext?.shutdownHooks ??
@@ -883,7 +877,6 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
   final DevtoolsLauncher? _devtoolsLauncher;
   final ExtensionManager? _extensionManager;
   final LocalEngineLocator? _localEngineLocator;
-  final ProcessManager? _processManager;
   final ShutdownHooks? _shutdownHooks;
 
   @override
@@ -917,10 +910,6 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
         platform: platform,
         userMessages: userMessages,
       );
-
-  @override
-  late final ProcessManager processManager =
-      _processManager ?? _toolContext?.processManager ?? FakeProcessManager.empty();
 
   @override
   late final ShutdownHooks shutdownHooks =
