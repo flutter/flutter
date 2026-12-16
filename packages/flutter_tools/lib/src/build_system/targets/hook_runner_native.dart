@@ -38,7 +38,7 @@ class FlutterHookRunnerNative implements FlutterHookRunner {
     );
 
     final (:DartHooksResult buildResult, results: _) = await runFlutterSpecificBuildHooks(
-      androidSdkProvider: environment,
+      androidSdkLocator: environment,
       environmentDefines: environment.defines,
       buildRunner: buildRunner,
       targetPlatform: targetPlatform,

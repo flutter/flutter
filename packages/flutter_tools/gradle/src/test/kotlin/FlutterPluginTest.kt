@@ -759,7 +759,7 @@ class FlutterPluginTest {
 
     /**
      * Applies the plugin to [env]'s project, runs its `finalizeDsl` callbacks as AGP would, and
-     * returns its `onVariants` callback.
+     * returns a function that invokes all of its `onVariants` callbacks.
      */
     private fun applyPluginCapturingVariantCallback(
         env: TestProjectEnvironment,
@@ -776,12 +776,13 @@ class FlutterPluginTest {
 
         val finalizeDslCallbacks = mutableListOf<(Any) -> Unit>()
         every { mockComponentsExtension.finalizeDsl(capture(finalizeDslCallbacks)) } returns Unit
-        val onVariantSlot = slot<(Variant) -> Unit>()
-        every { mockComponentsExtension.onVariants(any(), capture(onVariantSlot)) } returns Unit
+        val onVariantCallbacks = mutableListOf<(Variant) -> Unit>()
+        every { mockComponentsExtension.onVariants(any(), capture(onVariantCallbacks)) } returns Unit
 
         FlutterPlugin().apply(env.project)
         finalizeDslCallbacks.forEach { callback -> callback(appExtension) }
-        return onVariantSlot.captured
+        assertTrue(onVariantCallbacks.isNotEmpty(), "Expected FlutterPlugin.apply to register at least one onVariants callback")
+        return { variant -> onVariantCallbacks.forEach { callback -> callback(variant) } }
     }
 
     /** [applyPluginCapturingVariantCallback] for an add-to-app module (Android library plugin). */
@@ -813,11 +814,12 @@ class FlutterPluginTest {
 
         val mockComponentsExtension = setupMockComponentsExtension(project)
         setupMockNativePluginLoader(project, env.flutterExtension)
-        val onVariantSlot = slot<(Variant) -> Unit>()
-        every { mockComponentsExtension.onVariants(any(), capture(onVariantSlot)) } returns Unit
+        val onVariantCallbacks = mutableListOf<(Variant) -> Unit>()
+        every { mockComponentsExtension.onVariants(any(), capture(onVariantCallbacks)) } returns Unit
 
         FlutterPlugin().apply(project)
-        return onVariantSlot.captured
+        assertTrue(onVariantCallbacks.isNotEmpty(), "Expected FlutterPlugin.apply to register at least one onVariants callback")
+        return { variant -> onVariantCallbacks.forEach { callback -> callback(variant) } }
     }
 
     /**

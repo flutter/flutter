@@ -68,6 +68,34 @@ class TestGestureFlutterBinding extends BindingBase
     }
     super.hitTestInView(result, position, viewId);
   }
+
+  PointerRouter? testPointerRouter;
+
+  @override
+  PointerRouter get pointerRouter => testPointerRouter ?? super.pointerRouter;
+}
+
+class _ThrowingPointerRouter extends PointerRouter {
+  @override
+  void route(PointerEvent event) {
+    throw StateError('pointer router error');
+  }
+}
+
+class _ThrowingHitTestTarget implements HitTestTarget {
+  @override
+  void handleEvent(PointerEvent event, HitTestEntry entry) {
+    throw StateError('target handleEvent error');
+  }
+}
+
+class _RecordingHitTestTarget implements HitTestTarget {
+  final List<PointerEvent> events = <PointerEvent>[];
+
+  @override
+  void handleEvent(PointerEvent event, HitTestEntry entry) {
+    events.add(event);
+  }
 }
 
 class _DummyHitTestTarget implements HitTestTarget {
@@ -100,6 +128,7 @@ void main() {
 
   tearDown(() {
     binding.onHitTestInView = null;
+    binding.testPointerRouter = null;
   });
 
   test('Platform view hit test should not accept gesture if no hit', () {
@@ -752,4 +781,80 @@ void main() {
     expect(events, hasLength(10));
     expect(events.map((PointerEvent event) => event.viewId), expectedViewIds);
   });
+
+  test(
+    'dispatchEvent reports FlutterErrorDetailsForPointerEventDispatcher for hit-tested events',
+    () {
+      final reported = <FlutterErrorDetails>[];
+      final FlutterExceptionHandler? oldOnError = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() {
+        FlutterError.onError = oldOnError;
+      });
+
+      final throwingTarget = _ThrowingHitTestTarget();
+      final HitTestEntry throwingEntry = HitTestEntry(throwingTarget);
+      final recordingTarget = _RecordingHitTestTarget();
+      final hitTestResult = HitTestResult()
+        ..add(throwingEntry)
+        ..add(HitTestEntry(recordingTarget));
+      const event = PointerMoveEvent(position: Offset(10, 20));
+
+      binding.dispatchEvent(event, hitTestResult);
+
+      expect(recordingTarget.events, hasLength(1));
+      expect(recordingTarget.events.single.original, same(event));
+      expect(reported, hasLength(1));
+      final FlutterErrorDetails details = reported.single;
+      expect(details, isA<FlutterErrorDetailsForPointerEventDispatcher>());
+      final dispatchDetails = details as FlutterErrorDetailsForPointerEventDispatcher;
+      expect(dispatchDetails.exception, isA<StateError>());
+      expect(dispatchDetails.library, 'gesture library');
+      expect(dispatchDetails.context?.toDescription(), 'while dispatching a pointer event');
+      expect(dispatchDetails.event, same(event));
+      expect(dispatchDetails.hitTestEntry, same(throwingEntry));
+
+      final List<DiagnosticsNode> info = dispatchDetails.informationCollector!().toList();
+      expect(info, hasLength(2));
+      expect(info[0].name, 'Event');
+      expect(info[0].value, same(event));
+      expect(info[1].name, 'Target');
+      expect(info[1].value, same(throwingTarget));
+    },
+  );
+
+  test(
+    'dispatchEvent reports FlutterErrorDetailsForPointerEventDispatcher for non-hit-tested events',
+    () {
+      final reported = <FlutterErrorDetails>[];
+      final FlutterExceptionHandler? oldOnError = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() {
+        FlutterError.onError = oldOnError;
+      });
+
+      binding.testPointerRouter = _ThrowingPointerRouter();
+      const event = PointerAddedEvent(position: Offset(5, 6));
+
+      binding.dispatchEvent(event, null);
+
+      expect(reported, hasLength(1));
+      final FlutterErrorDetails details = reported.single;
+      expect(details, isA<FlutterErrorDetailsForPointerEventDispatcher>());
+      final dispatchDetails = details as FlutterErrorDetailsForPointerEventDispatcher;
+      expect(dispatchDetails.exception, isA<StateError>());
+      expect(dispatchDetails.library, 'gesture library');
+      expect(
+        dispatchDetails.context?.toDescription(),
+        'while dispatching a non-hit-tested pointer event',
+      );
+      expect(dispatchDetails.event, same(event));
+      expect(dispatchDetails.hitTestEntry, isNull);
+
+      final List<DiagnosticsNode> info = dispatchDetails.informationCollector!().toList();
+      expect(info, hasLength(1));
+      expect(info[0].name, 'Event');
+      expect(info[0].value, same(event));
+    },
+  );
 }

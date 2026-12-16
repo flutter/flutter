@@ -5,7 +5,6 @@
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:completion/completion.dart';
-import 'package:file/file.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../android/gradle_utils.dart';
@@ -13,7 +12,6 @@ import '../application_package.dart';
 import '../artifacts.dart';
 import '../base/bot_detector.dart';
 import '../base/common.dart';
-import '../base/context.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -36,6 +34,7 @@ import '../experimental/extension_manager.dart';
 import '../features.dart';
 import '../ios/plist_parser.dart';
 import '../macos/cocoapods.dart';
+import '../reporting/analytics_provider.dart';
 import '../resident_runner.dart';
 import '../template.dart';
 import '../tester/flutter_tester.dart';
@@ -43,6 +42,40 @@ import '../version.dart';
 import '../web/web_device.dart';
 import 'flutter_command.dart';
 import 'local_engine.dart';
+
+/// Dependencies required by [FlutterCommandRunner].
+abstract interface class FlutterCommandRunnerContext
+    implements
+        AnalyticsProvider,
+        AndroidContextProvider,
+        ApplicationPackageFactoryProvider,
+        ArtifactsProvider,
+        BotDetectorProvider,
+        CacheProvider,
+        CocoaPodsProvider,
+        DeviceManagerProvider,
+        DevtoolsLauncherProvider,
+        DoctorProvider,
+        ExtensionManagerProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FlutterVersionProvider,
+        GradleUtilsProvider,
+        LocalEngineLocatorProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        OutputPreferencesProvider,
+        PlatformProvider,
+        PlistParserProvider,
+        ProcessManagerProvider,
+        PubProvider,
+        ShutdownHooksProvider,
+        StdioProvider,
+        SystemClockProvider,
+        TemplateLocatorProvider,
+        TemplateRendererProvider,
+        ToolContextProvider,
+        UserMessagesProvider {}
 
 /// Common flutter command line options.
 abstract final class FlutterGlobalOptions {
@@ -73,37 +106,24 @@ abstract final class FlutterGlobalOptions {
 }
 
 class FlutterCommandRunner extends CommandRunner<void> {
-  FlutterCommandRunner({
-    required this.analytics,
-    required this._androidContext,
-    required this.applicationPackageFactory,
-    required this.cocoaPods,
-    required this.deviceManager,
-    required this.devtoolsLauncher,
-    required this.doctor,
-    required this._extensionManager,
-    required this.featureFlags,
-    required this.plistParser,
-    required this.pub,
-    required this.templatePathProvider,
-    required this.templateRenderer,
-    required this.toolContext,
-    this._verboseHelp = false,
-  }) : _argParser = _createInitialArgParser(toolContext.outputPreferences),
-       super(
-         'flutter',
-         'Manage your Flutter app development.\n'
-             '\n'
-             'Common commands:\n'
-             '\n'
-             '  flutter create <output directory>\n'
-             '    Create a new Flutter project in the specified directory.\n'
-             '\n'
-             '  flutter run [options]\n'
-             '    Run your Flutter application on an attached device or in an emulator.',
-       ) {
+  FlutterCommandRunner({required this._context, this._verboseHelp = false})
+    : _argParser = _createInitialArgParser(_context.outputPreferences),
+      super(
+        'flutter',
+        'Manage your Flutter app development.\n'
+            '\n'
+            'Common commands:\n'
+            '\n'
+            '  flutter create <output directory>\n'
+            '    Create a new Flutter project in the specified directory.\n'
+            '\n'
+            '  flutter run [options]\n'
+            '    Run your Flutter application on an attached device or in an emulator.',
+      ) {
     _populateOptions(argParser, verboseHelp: _verboseHelp);
   }
+
+  final FlutterCommandRunnerContext _context;
 
   static ArgParser _createInitialArgParser(OutputPreferences outputPreferences) {
     return ArgParser(
@@ -307,7 +327,7 @@ class FlutterCommandRunner extends CommandRunner<void> {
 
   @override
   String get usageFooter {
-    final OutputPreferences outputPreferences = toolContext.outputPreferences;
+    final OutputPreferences outputPreferences = _context.outputPreferences;
     return wrapText(
       'Run "flutter help -v" for verbose help output, including less commonly used options.',
       columnWidth: outputPreferences.wrapColumn,
@@ -318,7 +338,7 @@ class FlutterCommandRunner extends CommandRunner<void> {
   @override
   String get usage {
     final String usageWithoutDescription = super.usage.substring(description.length + 2);
-    final OutputPreferences outputPreferences = toolContext.outputPreferences;
+    final OutputPreferences outputPreferences = _context.outputPreferences;
     final String prefix = wrapText(
       description,
       shouldWrap: outputPreferences.wrapText,
@@ -349,47 +369,41 @@ class FlutterCommandRunner extends CommandRunner<void> {
     }
   }
 
-  final AndroidContext _androidContext;
-  final ExtensionManager _extensionManager;
-
   /// The [Analytics] instance.
-  final Analytics analytics;
+  Analytics get analytics => _context.analytics;
 
   /// The [ApplicationPackageFactory] instance.
-  final ApplicationPackageFactory applicationPackageFactory;
+  ApplicationPackageFactory get applicationPackageFactory => _context.applicationPackageFactory;
 
   /// The [CocoaPods] instance.
-  final CocoaPods cocoaPods;
+  CocoaPods get cocoaPods => _context.cocoaPods;
 
   /// The [DeviceManager] instance.
-  final DeviceManager deviceManager;
+  DeviceManager get deviceManager => _context.deviceManager;
 
   /// The [DevtoolsLauncher] instance.
-  final DevtoolsLauncher devtoolsLauncher;
+  DevtoolsLauncher get devtoolsLauncher => _context.devtoolsLauncher;
 
   /// The [Doctor] instance.
-  final Doctor doctor;
+  Doctor get doctor => _context.doctor;
 
-  /// The [GradleUtils] instance from [AndroidContext].
-  GradleUtils get gradleUtils => _androidContext.gradleUtils;
+  /// The [GradleUtils] instance.
+  GradleUtils get gradleUtils => _context.gradleUtils;
 
   /// The [PlistParser] instance.
-  final PlistParser plistParser;
+  PlistParser get plistParser => _context.plistParser;
 
   /// The [Pub] instance.
-  final Pub pub;
+  Pub get pub => _context.pub;
 
-  /// The [TemplatePathProvider] instance.
-  final TemplatePathProvider templatePathProvider;
+  /// The [TemplateLocator] instance.
+  TemplateLocator get templateLocator => _context.templateLocator;
 
   /// The [TemplateRenderer] instance.
-  final TemplateRenderer templateRenderer;
-
-  /// The [ToolContext] instance.
-  final ToolContext toolContext;
+  TemplateRenderer get templateRenderer => _context.templateRenderer;
 
   /// The [FeatureFlags] instance.
-  final FeatureFlags featureFlags;
+  FeatureFlags get featureFlags => _context.featureFlags;
 
   // See https://github.com/flutter/flutter/issues/145158.
   late bool _machineFlagPresentInAnyCliArg;
@@ -413,12 +427,19 @@ class FlutterCommandRunner extends CommandRunner<void> {
     }
 
     _machineFlagPresentInAnyCliArg = args.contains('--${FlutterGlobalOptions.kMachineFlag}');
+    if (_machineFlagPresentInAnyCliArg) {
+      _context.extensionManager.enableMachineMode();
+    }
     await _initializeDynamicOptions(args);
     await super.run(args);
     if (exitWithCodeOne) {
       // No need to print anything because the help was already printed.
-      final ToolContext(:Logger logger, :ShutdownHooks shutdownHooks) = toolContext;
-      await exitWithHooks(1, analytics: analytics, logger: logger, shutdownHooks: shutdownHooks);
+      await exitWithHooks(
+        1,
+        analytics: _context.analytics,
+        logger: _context.logger,
+        shutdownHooks: _context.shutdownHooks,
+      );
     }
   }
 
@@ -428,10 +449,10 @@ class FlutterCommandRunner extends CommandRunner<void> {
   Future<void> _initializeDynamicOptions(Iterable<String> args) async {
     final (:Command<void>? command, :bool extensionsEnabled) = _findTargetCommand(args);
     if (!extensionsEnabled) {
-      _extensionManager.disable();
+      _context.extensionManager.disable();
       return;
     }
-    if (!featureFlags.isToolExtensionsEnabled) {
+    if (!_context.featureFlags.isToolExtensionsEnabled) {
       return;
     }
     var current = command;
@@ -443,11 +464,24 @@ class FlutterCommandRunner extends CommandRunner<void> {
               .command ??
           current;
     }
+    var rebuiltAnyParser = false;
     while (current != null) {
       if (current case final FlutterCommand flutterCommand) {
+        final ArgParser previousParser = flutterCommand.argParser;
         await flutterCommand.initializeDynamicOptions();
+        if (!identical(previousParser, flutterCommand.argParser)) {
+          rebuiltAnyParser = true;
+        }
       }
       current = current.parent;
+    }
+    if (rebuiltAnyParser) {
+      // `initializeDynamicOptions()` rebuilds `command.argParser` via `ExtensionArgParserMixin`,
+      // so `_argParser` must re-register command parsers before `super.run(args)` parses CLI flags.
+      final OutputPreferences outputPreferences = _context.outputPreferences;
+      _updateArgParser(
+        wrapColumn: outputPreferences.wrapText ? outputPreferences.wrapColumn : null,
+      );
     }
   }
 
@@ -526,7 +560,7 @@ class FlutterCommandRunner extends CommandRunner<void> {
   /// }
   /// ```
   Future<bool> _shouldCheckForUpdates(ArgResults topLevelResults) async {
-    final ToolContext(:BotDetector botDetector, :Stdio stdio) = toolContext;
+    final FlutterCommandRunnerContext(:BotDetector botDetector, :Stdio stdio) = _context;
     // Check if the user has explicitly requested a version check.
     final bool versionCheckFlag =
         topLevelResults[FlutterGlobalOptions.kVersionCheckFlag] as bool? ?? false;
@@ -537,7 +571,9 @@ class FlutterCommandRunner extends CommandRunner<void> {
     }
 
     // Running the "upgrade" command is already checking, don't check twice.
-    if (topLevelResults.command?.name == 'upgrade') {
+    // The "daemon" command is a non-interactive JSON-RPC server and should not
+    // run git version checks unless explicitly requested.
+    if (topLevelResults.command?.name case 'upgrade' || 'daemon') {
       return false;
     }
 
@@ -565,20 +601,23 @@ class FlutterCommandRunner extends CommandRunner<void> {
 
   @override
   Future<void> runCommand(ArgResults topLevelResults) async {
-    final ToolContext(
+    final FlutterCommandRunnerContext(
+      :Analytics analytics,
       :Artifacts artifacts,
       :Cache cache,
+      :DeviceManager deviceManager,
+      :DevtoolsLauncher devtoolsLauncher,
+      :ExtensionManager extensionManager,
       :FlutterVersion flutterVersion,
       :LocalEngineLocator localEngineLocator,
       :Logger logger,
       :OperatingSystemUtils os,
+      :OutputPreferences outputPreferences,
       :Platform platform,
       :Stdio stdio,
       :SystemClock systemClock,
       :UserMessages userMessages,
-    ) = toolContext;
-
-    final contextOverrides = <Type, Object?>{};
+    ) = _context;
 
     // If the flag for enabling or disabling telemetry is passed in,
     // we will return out
@@ -611,14 +650,19 @@ class FlutterCommandRunner extends CommandRunner<void> {
     }
 
     // If we're not writing to a terminal with a defined width, then don't wrap
-    // anything, unless the user explicitly said to.
+    // anything, unless the user explicitly said to. AI coding agents often run
+    // the tool in a pseudo-terminal, but read its output as a whole, so wrapping
+    // only splits lines such as error messages; don't wrap for them either.
     final bool useWrapping = topLevelResults.wasParsed(FlutterGlobalOptions.kWrapFlag)
         ? topLevelResults[FlutterGlobalOptions.kWrapFlag] as bool
-        : stdio.terminalColumns != null && topLevelResults[FlutterGlobalOptions.kWrapFlag] as bool;
-    contextOverrides[OutputPreferences] = OutputPreferences(
-      wrapText: useWrapping,
-      showColor: topLevelResults[FlutterGlobalOptions.kColorFlag] as bool?,
+        : stdio.terminalColumns != null &&
+              AiAgent.detectAgentName(platform.environment) == null &&
+              topLevelResults[FlutterGlobalOptions.kWrapFlag] as bool;
+    final showColor = topLevelResults[FlutterGlobalOptions.kColorFlag] as bool?;
+    outputPreferences.configure(
+      showColor: showColor,
       wrapColumn: wrapColumn,
+      wrapText: useWrapping,
     );
 
     _updateArgParser(wrapColumn: useWrapping ? (wrapColumn ?? stdio.terminalColumns) : null);
@@ -645,93 +689,85 @@ class FlutterCommandRunner extends CommandRunner<void> {
     if (engineBuildPaths != null) {
       final Artifacts localArtifacts = Artifacts.getLocalEngine(
         engineBuildPaths,
-        toolContext: toolContext,
+        toolContext: _context.toolContext,
       );
-      contextOverrides.addAll(<Type, Object?>{Artifacts: localArtifacts});
       // Update the artifacts the commands were created with.
       if (artifacts is DeferredArtifacts) {
         artifacts.resolve(localArtifacts);
       }
     }
 
-    await context.run<void>(
-      overrides: contextOverrides.map<Type, Generator>((Type type, Object? value) {
-        return MapEntry<Type, Generator>(type, () => value);
-      }),
-      body: () async {
-        logger.quiet = (topLevelResults[FlutterGlobalOptions.kQuietFlag] as bool?) ?? false;
+    logger.quiet = (topLevelResults[FlutterGlobalOptions.kQuietFlag] as bool?) ?? false;
 
-        if (platform.environment['FLUTTER_ALREADY_LOCKED'] != 'true') {
-          await cache.lock();
-        }
+    if (platform.environment['FLUTTER_ALREADY_LOCKED'] != 'true') {
+      await cache.lock();
+    }
 
-        if ((topLevelResults[FlutterGlobalOptions.kSuppressAnalyticsFlag] as bool?) ?? false) {
-          analytics.suppressTelemetry();
-        }
+    if ((topLevelResults[FlutterGlobalOptions.kSuppressAnalyticsFlag] as bool?) ?? false) {
+      analytics.suppressTelemetry();
+    }
 
-        if (!((topLevelResults[FlutterGlobalOptions.kExtensionsFlag] as bool?) ?? true)) {
-          _extensionManager.disable();
-        }
+    if (!((topLevelResults[FlutterGlobalOptions.kExtensionsFlag] as bool?) ?? true)) {
+      extensionManager.disable();
+    }
 
-        // Required to support `flutter --version` before artifacts are cached.
-        await cache.updateAll(<DevelopmentArtifact>{DevelopmentArtifact.informative});
+    // Required to support `flutter --version` before artifacts are cached.
+    await cache.updateAll(<DevelopmentArtifact>{DevelopmentArtifact.informative});
 
-        flutterVersion.ensureVersionFile();
-        if (await _shouldCheckForUpdates(topLevelResults)) {
-          await flutterVersion.checkFlutterVersionFreshness();
-        }
+    flutterVersion.ensureVersionFile();
+    if (await _shouldCheckForUpdates(topLevelResults)) {
+      await flutterVersion.checkFlutterVersionFreshness();
+    }
 
-        // See if the user specified a specific device.
-        final specifiedDeviceId = topLevelResults[FlutterGlobalOptions.kDeviceIdOption] as String?;
-        if (specifiedDeviceId != null) {
-          deviceManager.specifiedDeviceId = specifiedDeviceId;
-        }
+    // See if the user specified a specific device.
+    final specifiedDeviceId = topLevelResults[FlutterGlobalOptions.kDeviceIdOption] as String?;
+    if (specifiedDeviceId != null) {
+      deviceManager.specifiedDeviceId = specifiedDeviceId;
+    }
 
-        final bool topLevelMachineFlag =
-            topLevelResults[FlutterGlobalOptions.kMachineFlag] as bool? ?? false;
-        if ((topLevelResults[FlutterGlobalOptions.kVersionFlag] as bool?) ?? false) {
-          analytics.send(
-            Event.flutterCommandResult(
-              commandPath: 'version',
-              result: 'success',
-              commandHasTerminal: stdio.hasTerminal,
-              hostArch: os.hostPlatform.cliName,
-            ),
-          );
-          final FlutterVersion version = flutterVersion.fetchTagsAndGetVersion(clock: systemClock);
-          final String status;
-          if (topLevelMachineFlag) {
-            final Map<String, Object> jsonOut = version.toJson();
-            jsonOut['flutterRoot'] = cache.flutterRoot;
-            status = const JsonEncoder.withIndent('  ').convert(jsonOut);
-          } else {
-            status = version.toString();
-          }
-          logger.printStatus(status);
-          return;
-        }
-        if (topLevelMachineFlag && topLevelResults.command?.name != 'analyze') {
-          throwToolExit(
-            'The "--machine" flag is only valid with the "--version" flag or the "analyze --suggestions" command.',
-            exitCode: 2,
-          );
-        }
+    final bool topLevelMachineFlag =
+        topLevelResults[FlutterGlobalOptions.kMachineFlag] as bool? ?? false;
+    if ((topLevelResults[FlutterGlobalOptions.kVersionFlag] as bool?) ?? false) {
+      analytics.send(
+        Event.flutterCommandResult(
+          commandPath: 'version',
+          result: 'success',
+          commandHasTerminal: stdio.hasTerminal,
+          hostArch: os.hostPlatform.cliName,
+        ),
+      );
+      final FlutterVersion version = flutterVersion.fetchTagsAndGetVersion(clock: systemClock);
+      final String status;
+      if (topLevelMachineFlag) {
+        final Map<String, Object> jsonOut = version.toJson();
+        jsonOut['flutterRoot'] = cache.flutterRoot;
+        status = const JsonEncoder.withIndent('  ').convert(jsonOut);
+      } else {
+        status = version.toString();
+      }
+      logger.printStatus(status);
+      return;
+    }
+    if (topLevelMachineFlag && topLevelResults.command?.name != 'analyze') {
+      throwToolExit(
+        'The "--machine" flag is only valid with the "--version" flag or the "analyze --suggestions" command.',
+        exitCode: 2,
+      );
+    }
 
-        // TODO(bkonyi): can this be removed and passed solely via DebuggingOptions?
-        final bool shouldPrintDtdUri =
-            topLevelResults[FlutterGlobalOptions.kPrintDtd] as bool? ?? false;
-        if (shouldPrintDtdUri) {
-          devtoolsLauncher.printDtdUri = shouldPrintDtdUri;
-        }
+    // TODO(bkonyi): can this be removed and passed solely via DebuggingOptions?
+    final bool shouldPrintDtdUri =
+        topLevelResults[FlutterGlobalOptions.kPrintDtd] as bool? ?? false;
+    if (shouldPrintDtdUri) {
+      devtoolsLauncher.printDtdUri = shouldPrintDtdUri;
+    }
 
-        await super.runCommand(topLevelResults);
-      },
-    );
+    await super.runCommand(topLevelResults);
   }
 
   /// Get the root directories of the repo - the directories containing Dart packages.
   List<String> getRepoRoots() {
-    final ToolContext(:Cache cache, :FileSystem fs) = toolContext;
+    final FlutterCommandRunnerContext(:Cache cache, :FileSystem fs) = _context;
     final String root = fs.path.absolute(cache.flutterRoot);
     // not bin, and not the root
     return <String>['dev', 'examples', 'packages'].map<String>((String item) {
@@ -741,7 +777,7 @@ class FlutterCommandRunner extends CommandRunner<void> {
 
   /// Get all pub packages in the Flutter repo.
   List<Directory> getRepoPackages() {
-    final FileSystem fs = toolContext.fs;
+    final FileSystem fs = _context.fs;
     return getRepoRoots()
         .expand<String>((String root) => _gatherProjectPaths(fs, root))
         .map<Directory>((String dir) => fs.directory(dir))

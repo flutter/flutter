@@ -139,6 +139,12 @@ struct Settings {
   // the VM service isolate.
   std::vector<std::string> vmservice_snapshot_library_path;
 
+  // Callbacks returning mappings for the VM service isolate snapshot data and
+  // instructions (used in AOT mode and checked before
+  // `vmservice_snapshot_library_path`).
+  MappingCallback vmservice_snapshot_data;
+  MappingCallback vmservice_snapshot_instr;
+
   std::string application_kernel_asset;       // deprecated
   std::string application_kernel_list_asset;  // deprecated
   MappingsCallback application_kernels;

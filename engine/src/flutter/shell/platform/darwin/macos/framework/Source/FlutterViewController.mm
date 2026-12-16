@@ -12,6 +12,7 @@
 #include "flutter/fml/platform/darwin/cf_utils.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterChannels.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterCodecs.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterEngine.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterDartProject_Internal.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterEngine_Internal.h"
@@ -22,6 +23,8 @@
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterView.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterView_Internal.h"
 #include "flutter/shell/platform/embedder/embedder.h"
+
+FLUTTER_ASSERT_ARC
 
 #pragma mark - Static types and data.
 
@@ -249,7 +252,7 @@ struct MouseState {
 }
 
 // TODO(cbracken): https://github.com/flutter/flutter/issues/154063
-// Remove this whole method override when we drop support for macOS 12 (Monterey).
+// Remove this method override once the minimum supported macOS version is 13.3.1 or later.
 - (void)mouseDown:(NSEvent*)event {
   if (@available(macOS 13.3.1, *)) {
     [super mouseDown:event];
@@ -269,7 +272,7 @@ struct MouseState {
 }
 
 // TODO(cbracken): https://github.com/flutter/flutter/issues/154063
-// Remove this workaround when we drop support for macOS 12 (Monterey).
+// Remove this method override once the minimum supported macOS version is 13.3.1 or later.
 - (void)mouseUp:(NSEvent*)event {
   if (@available(macOS 13.3.1, *)) {
     [super mouseUp:event];

@@ -680,7 +680,9 @@ Future<int> exitWithHooks(
   required Logger logger,
   required ShutdownHooks shutdownHooks,
 }) async {
-  if (analytics.shouldShowMessage) {
+  // Suppress the consent notice in machine mode to avoid corrupting machine-readable
+  // output streams (e.g. JSON/daemon), and defer marking it as shown until an interactive run.
+  if (analytics.shouldShowMessage && !logger.isMachine) {
     logger.printStatus(analytics.getConsentMessage);
     analytics.clientShowedMessage();
 
@@ -710,4 +712,19 @@ Future<int> exitWithHooks(
 
   await completer.future;
   return code;
+}
+
+/// Provides access to [ProcessManager].
+abstract interface class ProcessManagerProvider {
+  ProcessManager get processManager;
+}
+
+/// Provides access to [ProcessUtils].
+abstract interface class ProcessUtilsProvider {
+  ProcessUtils get processUtils;
+}
+
+/// Provides access to [ShutdownHooks].
+abstract interface class ShutdownHooksProvider {
+  ShutdownHooks get shutdownHooks;
 }
