@@ -68,9 +68,8 @@ class CkContourMeasure implements BackendPathMetric {
   @override
   void dispose() {
     assert(!_isDisposed, 'CkContourMeasure has already been disposed.');
-    // SkContourMeasure does not implement SkDeletable in canvaskit_api.dart;
-    // guard against deleting an already-deleted Embind handle.
-    if (!(skiaObject as SkDeletable).isDeleted()) {
+    // Guard against deleting an already-deleted Embind handle.
+    if (!skiaObject.isDeleted()) {
       skiaObject.delete();
     }
     _isDisposed = true;
