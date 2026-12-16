@@ -8,4 +8,20 @@
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files(["ninja"])
+# The program is `ninja`, and `ninja.exe` in a Windows host's package: the
+# build names it `ninja` on every host.
+exports_files(glob(
+    ["ninja"],  # buildifier: disable=constant-glob
+    allow_empty = True,
+))
+
+[
+    alias(
+        name = program.removesuffix(".exe"),
+        actual = program,
+    )
+    for program in glob(
+        ["ninja.exe"],  # buildifier: disable=constant-glob
+        allow_empty = True,
+    )
+]

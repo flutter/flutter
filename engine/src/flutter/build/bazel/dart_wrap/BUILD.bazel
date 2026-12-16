@@ -354,10 +354,13 @@ _GN_ARGS = {
     # arm64); mac for the macOS platforms, with what tools/gn sets on a Mac
     # and the host's Xcode (//build_defs/gn:macos_args.bzl); ios for the iOS
     # platforms (tools/gn --ios), with the iPhone SDKs besides and the
-    # environment's flags below; Linux otherwise.
+    # environment's flags below; win for Windows, whose toolchain GN finds
+    # by itself (build/vs_toolchain.py: the Visual Studio package depot_tools
+    # keeps in the checkout); Linux otherwise.
     "@platforms//os:android": {"target_os": '"android"'},
     "@platforms//os:ios": IOS_TARGET_GN_ARGS,
     "@platforms//os:macos": MACOS_TARGET_GN_ARGS,
+    "@platforms//os:windows": {"target_os": '"win"'},
     "//conditions:default": {"target_os": '"linux"'},
 }) | select({
     # A Mac host's own settings, whatever the target (tools/gn's
@@ -578,6 +581,17 @@ gn_build(
             "frontend_server_aot.dart.snapshot": "",
             "frontend_server_aot_product.dart.snapshot": "",
         },
+    }) | select({
+        # A Windows build's executables: GN's toolchain there writes them
+        # with .exe (the host's own build is the only one; the products keep
+        # their names).
+        "@platforms//os:windows": {
+            "analyze_snapshot": "analyze_snapshot.exe",
+            "analyze_snapshot_host": "analyze_snapshot.exe",
+            "gen_snapshot": "gen_snapshot.exe",
+            "gen_snapshot_host": "gen_snapshot.exe",
+        },
+        "//conditions:default": {},
     }),
     root_target_dir = "flutter/build/bazel/dart_wrap",
     # The GN source root: the engine's build configuration, the trees GN
@@ -591,8 +605,12 @@ gn_build(
         # host's and the arm64 cross build's (sysroot.gni asserts the
         # target CPU's exists; the host's own build does not read it). By
         # the host: a Mac building for Android has no Linux sysroot to
-        # offer and no use for one.
+        # offer and no use for one; nor has a Windows host, whose Visual
+        # Studio package GN reads where depot_tools laid it, outside this
+        # root (build/win_toolchain.json, one of //engine/src/build's files,
+        # names the place).
         "//engine/src/flutter/build/bazel:host_os_is_mac": {},
+        "//engine/src/flutter/build/bazel:host_os_is_win": {},
         "//conditions:default": {
             "@sysroot_linux_x64//:build_tree": "build/linux/debian_bullseye_amd64-sysroot",
             "@sysroot_linux_arm64//:build_tree": "build/linux/debian_bullseye_arm64-sysroot",
@@ -689,6 +707,30 @@ _VM_MAC_LINKOPTS = select({
     "//conditions:default": [],
 })
 
+# The same config's libraries by OS: dl; on Windows the five it names
+# there, by their files' names (GN's Windows toolchain puts nothing before
+# a library's name).
+_VM_SYSTEM_LINKOPTS = select({
+    "@platforms//os:windows": [
+        "advapi32.lib",
+        "ntdll.lib",
+        "onecore.lib",
+        "shell32.lib",
+        "dbghelp.lib",
+    ],
+    "//conditions:default": ["-ldl"],
+})
+
+# runtime/bin/BUILD.gn's libraries for libdart_builtin and what is built on
+# it: dl; on Windows Pathcch and bcrypt.
+_BIN_SYSTEM_LINKOPTS = select({
+    "@platforms//os:windows": [
+        "Pathcch.lib",
+        "bcrypt.lib",
+    ],
+    "//conditions:default": ["-ldl"],
+})
+
 # //flutter/third_party/dart/runtime:libdart_jit -- the VM. Its GN deps are
 # the VM source sets (in the archive), double-conversion, protozero and ICU.
 # buildifier: disable=no-hdrs-no-alwayslink
@@ -697,7 +739,7 @@ cc_library(
     # runtime/vm/BUILD.gn's libs: dl, and pthread except on Android, where
     # bionic has it in libc -- which the Linux toolchains' -pthread link
     # flag already names, so dl alone is listed; and objc on a Mac.
-    linkopts = ["-ldl"] + _VM_MAC_LINKOPTS,
+    linkopts = _VM_SYSTEM_LINKOPTS + _VM_MAC_LINKOPTS,
     deps = [
         ":libdart_jit_archive",
         ":libdouble_conversion",
@@ -720,7 +762,7 @@ cc_import(
 # buildifier: disable=no-hdrs-no-alwayslink
 cc_library(
     name = "libdart_aotruntime",
-    linkopts = ["-ldl"] + _VM_MAC_LINKOPTS,
+    linkopts = _VM_SYSTEM_LINKOPTS + _VM_MAC_LINKOPTS,
     deps = [
         ":libdart_aotruntime_archive",
         ":libdouble_conversion",
@@ -742,7 +784,7 @@ cc_import(
 # buildifier: disable=no-hdrs-no-alwayslink
 cc_library(
     name = "libdart_builtin",
-    linkopts = ["-ldl"] + select({
+    linkopts = _BIN_SYSTEM_LINKOPTS + select({
         ":apple": [
             "-framework",
             "Security",
@@ -769,7 +811,7 @@ cc_import(
 # buildifier: disable=no-hdrs-no-alwayslink
 cc_library(
     name = "common_embedder_dart_io",
-    linkopts = ["-ldl"] + select({
+    linkopts = _BIN_SYSTEM_LINKOPTS + select({
         ":apple": [
             "-framework",
             "CoreFoundation",
@@ -800,7 +842,7 @@ cc_import(
 # //flutter/third_party/dart/runtime/bin:elf_loader
 cc_library(
     name = "elf_loader",
-    linkopts = ["-ldl"],
+    linkopts = _BIN_SYSTEM_LINKOPTS,
     deps = [
         ":elf_loader_archive",
         ":libdart_builtin",
