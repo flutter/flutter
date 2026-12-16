@@ -660,11 +660,14 @@ and the first engine suite with Windows branches in its BUILD files,
 hosts. Last, tests go the way a step of CI goes -- `bazel_ci.py test`,
 which makes its commands by itself (below): the build's own rules' and
 scripts' (`//build_defs:tests`, a Linux bot's step), then what the port has
-reached and has not passed on a Windows machine -- the font subsetter with
-its archive and its test, and the four suites that take no Dart VM (the
-testing library's, the geometry's, the assets' and the display list's)
-beside the tessellator's DLL, the long build, last -- and the probe holds
-the `PATH` the first command names for the
+reached and has not passed on a Windows machine -- the display list's
+rendering tests, the last suite GN's builder there runs without a Dart VM,
+with the text library's suite, built only, as GN's builder builds it and
+does not run it; and last the wrapped GN build of the Dart VM with its
+small test,
+after which the probe says what that build left behind (its `args.gn`, the
+end of ninja's log, the arguments GN's files declare there) -- and the
+probe holds the `PATH` the first command names for the
 actions against the one it read from a build. The report is
 the step's output; the files too
 large for it go to `FLUTTER_LOGS_DIR`, which the recipe uploads as public
@@ -678,21 +681,24 @@ leaves in the checkout the next build has to clear away; so the Bazel
 commands in the repository leave both as they were: they do not rewrite
 `MODULE.bazel.lock`, keep their downloads in the task's temporary directory
 instead of the caches the root `.bazelrc` names, use no disk cache but one
-in that directory and make no convenience links (one command only reads
+in that directory -- its last commands, `bazel_ci.py`'s, the one of the
+builder's own Bazel step there, which then compiles nothing a second time
+-- and make no convenience links (one command only reads
 the lock file, and fails where a step of CI, with Bazel's default, would
 rewrite it). The
 build's `download_bazelisk` brings bazelisk, as
 on the other hosts. The step goes when the first Windows build under Bazel
 takes its place.
 
-The builder's last test step is the port's first real one:
+The builder's last test step is the port's real one:
 `bazel_ci.py test --experimental_convenience_symlinks=ignore -c dbg` over
-`//engine/src/flutter/fml:fml_unittests` and
-`//engine/src/flutter/impeller/compiler:impellerc` -- the suite, built and
-run, and the shader compiler with Skia, built. It is the command that
-passed inside the probe on a bot first (12-15: the suite's 636 actions and
-its run in 101 seconds, the compiler's 1,675 actions in 322, all on the
-bot's own cores -- a Windows host has no RBE options yet). Unlike the
+what has passed inside the probe on a bot: five suites that take no Dart
+VM, built and run (`fml_unittests`, and the testing library's, the
+geometry's, the assets' and the display list's unit tests), the font
+subsetter's test with its archive, and, built, the shader compiler with
+Skia and the tessellator's DLL. (12-15, as the step began with the first
+suite and the compiler: 2,311 actions in seven minutes, all on the bot's
+own cores -- a Windows host has no RBE options yet.) Unlike the
 probe, it fails the builder when it fails. It follows GN's tests, so that
 it cannot keep their result from a run. And it asks for no convenience
 links, as the probe's commands did: on Windows `bazel-bin` and its siblings

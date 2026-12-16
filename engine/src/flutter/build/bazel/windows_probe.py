@@ -48,6 +48,7 @@ printed.
 """
 
 import argparse
+import glob
 import json
 import os
 import platform
@@ -1587,28 +1588,30 @@ def response_files(directory):
 CI_TESTS = '//build_defs:tests'
 
 # The engine's targets with Windows branches that have not passed on a
-# Windows machine. (The first suite, ENGINE_TEST, and Impeller's shader
-# compiler have, through bazel_ci.py in this script, and are a step of the
-# builder's own since: ci/builders/standalone/windows_unopt.json.) The font
-# subsetter with its archive and its test, a Python script that a batch
-# file starts ...
-FONT_SUBSET = [
-    '//engine/src/flutter/tools/font_subset:font_subset_test',
-    '//engine/src/flutter/tools/font_subset:font_subset',
+# Windows machine. (What has, through bazel_ci.py in this script -- the
+# first five suites, the font subsetter with its archive and its test,
+# Impeller's shader compiler, the tessellator's DLL -- is a step of the
+# builder's own since: ci/builders/standalone/windows_unopt.json.) The
+# display list's rendering tests, the last suite that GN's Windows builder
+# runs without a Dart VM; the text library's suite as that builder has it,
+# built and not run (testing/run_tests.py runs it on Linux alone), which is
+# its binary's label here ...
+SUITES = [
+    '//engine/src/flutter/display_list:display_list_rendertests',
+    '//engine/src/flutter/txt:txt_unittests_binary',
 ]
 
-# ... and four suites that take no Dart VM -- the testing library's, the
-# geometry's, the assets' and the display list's, the last three with Skia
-# and with shaders that Impeller's compiler, built as a tool, compiles on
-# the way -- beside the tessellator's DLL, the first shared library of the
-# port.
-SUITES = [
-    '//engine/src/flutter/testing:testing_unittests',
-    '//engine/src/flutter/shell/geometry:geometry_unittests',
-    '//engine/src/flutter/assets:assets_unittests',
-    '//engine/src/flutter/display_list:display_list_unittests',
-    '//engine/src/flutter/impeller/tessellator:tessellator_shared',
-]
+# ... and GN's build of the Dart VM, wrapped in one Bazel action
+# (build_defs/gn's gn_build), which no Windows machine has run: the wrap's
+# small test links the VM library and dart:io's glue and starts the VM.
+VM_TEST = '//engine/src/flutter/build/bazel/dart_wrap/tests:dart_vm_smoke_test'
+
+# The package of the wrapped builds of Dart, under bazel-bin: where an
+# action leaves its GN root (`<name>.gn`, gn_build.py's scratch directory).
+WRAP_PACKAGE = os.path.join('engine', 'src', 'flutter', 'build', 'bazel', 'dart_wrap')
+
+# The root target of the wrapped builds there (dart_wrap/BUILD.gn).
+WRAP_ROOT_TARGET = '//flutter/build/bazel/dart_wrap'
 
 # The directory under bazel_ci.py's home that is its output root.
 CI_OUTPUT_ROOT = 'output'
@@ -1650,6 +1653,75 @@ def path_held_against(probe, output, action_path):
     probe.say('it is NOT the one read in the scratch workspace: %s' % bounded(action_path, 1200))
 
 
+def wrapped_builds(probe, output_root):
+  """Says what the wrapped GN builds left under an output root, and what GN says of their arguments.
+
+  gn_build.py lays its GN root beside the action's outputs -- on a Windows
+  host at the output base, where the paths are short enough for every
+  program (its _scratch_directory) -- and Windows has no sandbox that would
+  take it away with the action: args.gn as the action wrote it, whether
+  GN's Windows toolchain got as far as its environment file, the end of
+  ninja's log, and the arguments GN's files declare there (`gn args --list
+  --short`) -- the list that `gn gen --fail-on-unused-args` holds the build
+  file's against. Read after the build, passed or failed.
+  """
+  beside = os.path.join(
+      output_root, '*', 'execroot', '_main', 'bazel-out', '*', 'bin', WRAP_PACKAGE, '*.gn'
+  )
+  at_the_base = os.path.join(output_root, '*', 'gn', '*')
+  found = sorted(
+      path for pattern in (beside, at_the_base) for path in glob.glob(pattern)
+      if os.path.isdir(path)
+  )
+  if not found:
+    probe.say('no wrapped GN build left its directory under %s' % output_root)
+    return
+  if len(found) > 2:
+    probe.say('%d wrapped GN builds left a directory: the first two are read' % len(found))
+  gn_exe = os.path.join(probe.engine_src, 'flutter', 'third_party', 'gn', 'gn' + EXE)
+  for index, scratch in enumerate(found[:2]):
+    root = os.path.join(scratch, 'root')
+    out = os.path.join(root, 'out', 'bazel')
+    probe.say('a wrapped GN build left %s (%d characters)' % (scratch, len(scratch)))
+    for name in ('args.gn', 'build.ninja', 'toolchain.ninja', 'environment.x64'):
+      path = os.path.join(out, name)
+      size = '%d bytes' % os.path.getsize(path) if os.path.isfile(path) else 'not there'
+      probe.say('   %s: %s' % (name, size))
+    probe.say('   args.gn:')
+    probe.tail(os.path.join(out, 'args.gn'), 60)
+    probe.say("   the end of ninja's log:")
+    probe.tail(os.path.join(scratch, 'ninja.log'), 40)
+    if os.path.isfile(gn_exe) and os.path.isdir(out):
+      probe.run(
+          'wrapped_gn_args' + ('_%d' % index if index else ''), [
+              gn_exe, 'args', out, '--list', '--short', '--root=' + root,
+              '--root-target=' + WRAP_ROOT_TARGET, '--script-executable=' + sys.executable
+          ],
+          300,
+          cwd=root,
+          show=200
+      )
+
+
+def step_disk_cache(environment):
+  """The disk cache of the builder's own Bazel steps on a bot, or None off one.
+
+  bazel_ci.py's, where its bazel_home puts it for a step that names no home
+  of its own: under `bazel_ci` in the task's temporary directory. The
+  stage's commands write what they build there too, so that the builder's
+  step after them compiles nothing a second time; a result is keyed by its
+  command and its inputs' contents, so the step takes from it what it would
+  have built itself.
+  """
+  if 'LUCI_CONTEXT' not in environment:
+    return None
+  # As bazel_home reads the task's temporary directory.
+  task_tmp = environment.get('TMPDIR') or os.path.dirname(
+      os.path.abspath(environment['LUCI_CONTEXT'])
+  )
+  return os.path.join(task_tmp, 'bazel_ci', 'disk_cache')
+
+
 def ci_step(probe, home, output_root, action_path):
   """Tests through bazel_ci.py, as a step of CI runs them: the build's own, then the port's.
 
@@ -1657,16 +1729,17 @@ def ci_step(probe, home, output_root, action_path):
   C++ runtime before PATH, the shell, the actions' PATH -- from this
   process's environment as the task gave it: nothing the stage worked out
   is handed to it. Its state goes under `home` (BAZEL_CI_HOME: bazelisk's
-  download is the stage's own, the output root and the disk cache are new
-  ones beside the stage's), and the options that leave the checkout and the
-  home directory as they are go before the labels; the repository cache is
-  the stage's, under `output_root`. First the tests of the build's rules and
-  scripts (CI_TESTS), with a word on the PATH the command names for the
-  actions (path_held_against); then the targets that have not passed on a
-  Windows machine, built unoptimized: the font subsetter (FONT_SUBSET) and,
-  last because it is the long build -- Skia twice, for the tests and for
-  the shader compiler they run -- the suites without a Dart VM and the
-  tessellator's DLL (SUITES).
+  download is the stage's own, the output root is a new one beside the
+  stage's), and the options that leave the checkout and the home directory
+  as they are go before the labels; the repository cache is the stage's,
+  under `output_root`, and on a bot the disk cache is the one of the
+  builder's own steps (step_disk_cache). First the tests of the build's
+  rules and scripts (CI_TESTS), with a word on the PATH the command names
+  for the actions (path_held_against); then the targets that have not
+  passed on a Windows machine, built unoptimized: the last suite without a
+  Dart VM and one built only (SUITES), and last the wrapped GN build of the
+  Dart VM with its test (VM_TEST), with what that build left
+  (wrapped_builds).
   """
   script = os.path.join(probe.engine_src, 'flutter', 'build', 'bazel', 'bazel_ci.py')
   if not os.path.isfile(script):
@@ -1678,6 +1751,10 @@ def ci_step(probe, home, output_root, action_path):
       '--repository_cache=' + os.path.join(output_root, 'cache', 'repos', 'v1'),
       '--experimental_convenience_symlinks=ignore'
   ]
+  shared = step_disk_cache(os.environ)
+  if shared:
+    # After bazel_ci.py's own option of that name: Bazel takes the last.
+    tests.append('--disk_cache=' + shared)
   _, output = probe.run(
       'ci_step',
       tests + ['--keep_going', CI_TESTS],
@@ -1688,14 +1765,6 @@ def ci_step(probe, home, output_root, action_path):
   )
   path_held_against(probe, output, action_path)
   probe.run(
-      'ci_step_font_subset',
-      tests + ['-c', 'dbg', '--keep_going'] + FONT_SUBSET,
-      900,
-      cwd=probe.repo_root,
-      env=environment,
-      show=60
-  )
-  probe.run(
       'ci_step_suites',
       tests + ['-c', 'dbg', '--keep_going'] + SUITES,
       1800,
@@ -1703,6 +1772,15 @@ def ci_step(probe, home, output_root, action_path):
       env=environment,
       show=80
   )
+  probe.run(
+      'ci_step_vm',
+      tests + ['-c', 'dbg', '--keep_going', VM_TEST],
+      2400,
+      cwd=probe.repo_root,
+      env=environment,
+      show=160
+  )
+  wrapped_builds(probe, os.path.join(home, CI_OUTPUT_ROOT))
 
 
 def bazel(probe, home):
