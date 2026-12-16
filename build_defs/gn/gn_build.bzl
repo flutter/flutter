@@ -27,7 +27,9 @@ mirror the GN dependencies between the exported targets.
 The scratch directory is not an output. Under the default sandboxed
 execution it is discarded, and every run is a full GN build; with
 `--strategy=GnBuild=local` it persists in bazel-out and ninja rebuilds
-incrementally, which is the mode for iterating on the wrapped sources.
+incrementally, which is the mode for iterating on the wrapped sources. On a
+Windows host, which has no sandbox, it persists always, at the output base
+(gn_build.py's _scratch_directory).
 """
 
 load("@bazel_skylib//lib:paths.bzl", "paths")
