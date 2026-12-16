@@ -27,14 +27,23 @@ typedef ExtensionRecordedNotification = ({String method, Map<String, Object?> pa
 /// [ToolExtensionService.getConfigurationValues],
 /// [ToolExtensionService.promptForInput], and
 /// [ToolExtensionService.promptForOption].
+///
+/// Unlike [ToolExtensionEntryPoint.run], which attaches host requests only
+/// after every service's [ToolExtensionService.initialize] completes, this
+/// harness attaches host requests on construction so tests can invoke service
+/// methods without calling `initialize()`.
 final class ServiceTestHarness<T extends ToolExtensionService> {
   /// Attaches [service] to in-memory notification capture and host-request
   /// stubs.
   ///
   /// [configurationValues] defaults to an empty map and is copied on attach and
-  /// on each [ToolExtensionService.getConfigurationValues] call. Omitting
-  /// `onPromptForInput` or `onPromptForOption` throws a [ToolExtensionException]
-  /// to match a non-interactive host terminal.
+  /// on each [ToolExtensionService.getConfigurationValues] call.
+  /// `onPromptForInput` and `onPromptForOption` return the host RPC's final
+  /// reply directly (for example, an empty string from `onPromptForInput` is
+  /// not replaced with `defaultValue`), and omitting either throws a
+  /// [ToolExtensionException] to match a non-interactive host terminal. For
+  /// `promptForOption`, `options` must be non-empty, and `defaultChoiceIndex`
+  /// and any non-null returned index must be in range.
   ServiceTestHarness(
     this.service, {
     Map<String, Object?> configurationValues = const <String, Object?>{},
@@ -103,16 +112,42 @@ final class ServiceTestHarness<T extends ToolExtensionService> {
         );
         return <String, Object?>{ToolExtensionService.promptValueKey: value};
       case ToolExtensionService.promptForOptionMethod:
+        final String message = params.requiredField<String>(
+          ToolExtensionService.promptMessageParam,
+        );
+        final List<String> options = params
+            .stringIterable(ToolExtensionService.promptOptionsParam)
+            .toList();
+        final int? defaultChoiceIndex = params.nullableField<int>(
+          ToolExtensionService.promptDefaultChoiceIndexParam,
+        );
+        if (options.isEmpty) {
+          throw json_rpc.RpcException.invalidParams(
+            'Field "${ToolExtensionService.promptOptionsParam}" must not be empty.',
+          );
+        }
+        if (defaultChoiceIndex != null &&
+            (defaultChoiceIndex < 0 || defaultChoiceIndex >= options.length)) {
+          throw json_rpc.RpcException.invalidParams(
+            'Default choice index $defaultChoiceIndex is out of range for '
+            '${options.length} option(s).',
+          );
+        }
         if (_onPromptForOption == null) {
           throw _nonInteractivePromptError;
         }
         final int? selectedIndex = await _onPromptForOption(
-          message: params.requiredField<String>(ToolExtensionService.promptMessageParam),
-          options: params.stringIterable(ToolExtensionService.promptOptionsParam).toList(),
-          defaultChoiceIndex: params.nullableField<int>(
-            ToolExtensionService.promptDefaultChoiceIndexParam,
-          ),
+          message: message,
+          options: options,
+          defaultChoiceIndex: defaultChoiceIndex,
         );
+        if (selectedIndex != null) {
+          RangeError.checkValidIndex(
+            selectedIndex,
+            options,
+            ToolExtensionService.promptSelectedIndexKey,
+          );
+        }
         return <String, Object?>{ToolExtensionService.promptSelectedIndexKey: selectedIndex};
       default:
         throw json_rpc.RpcException.methodNotFound(method);

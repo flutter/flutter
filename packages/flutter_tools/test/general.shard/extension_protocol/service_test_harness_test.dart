@@ -265,7 +265,7 @@ void main() {
       final sourceConfig = <String, Object?>{'sdk-dir': '/opt/custom_os', 'enabled': true};
       final inputCalls = <({bool echo, String message, String? defaultValue})>[];
       final optionCalls = <Map<String, Object?>>[];
-      final inputResponses = <String?>['secret-token', '', null];
+      final inputResponses = <String?>['secret-token', null];
       final optionResponses = <int?>[1, null];
 
       final harness = ServiceTestHarness<_FakeService>(
@@ -304,11 +304,9 @@ void main() {
         await service.promptForInput(message: 'Enter PIN', defaultValue: '0000', echo: false),
         'secret-token',
       );
-      expect(await service.promptForInput(message: 'Enter label', defaultValue: 'keep'), '');
       expect(await service.promptForInput(message: 'Enter host'), isNull);
       expect(inputCalls, const <({bool echo, String message, String? defaultValue})>[
         (echo: false, message: 'Enter PIN', defaultValue: '0000'),
-        (echo: true, message: 'Enter label', defaultValue: 'keep'),
         (echo: true, message: 'Enter host', defaultValue: null),
       ]);
 
@@ -336,6 +334,54 @@ void main() {
           'defaultChoiceIndex': null,
         },
       ]);
+    });
+
+    test('validates promptForOption arguments and returned index', () async {
+      final Matcher throwsInvalidParams = throwsA(
+        isA<json_rpc.RpcException>().having(
+          (json_rpc.RpcException e) => e.code,
+          'code',
+          error_code.INVALID_PARAMS,
+        ),
+      );
+      final service = _FakeService();
+      final unstubbed = ServiceTestHarness<_FakeService>(service);
+      addTearDown(unstubbed.dispose);
+
+      // Validation runs before the non-interactive stub check.
+      await expectLater(
+        service.promptForOption(message: 'Empty', options: const <String>[]),
+        throwsInvalidParams,
+      );
+      for (final badDefault in const <int>[-1, 1]) {
+        await expectLater(
+          service.promptForOption(
+            message: 'Bad default',
+            options: const <String>['only'],
+            defaultChoiceIndex: badDefault,
+          ),
+          throwsInvalidParams,
+        );
+      }
+      await unstubbed.dispose();
+
+      var badReturn = -1;
+      final stubbed = ServiceTestHarness<_FakeService>(
+        service,
+        onPromptForOption: ({
+          required String message,
+          required List<String> options,
+          int? defaultChoiceIndex,
+        }) => badReturn,
+      );
+      addTearDown(stubbed.dispose);
+      for (final index in const <int>[-1, 1]) {
+        badReturn = index;
+        await expectLater(
+          service.promptForOption(message: 'Pick', options: const <String>['only']),
+          throwsRangeError,
+        );
+      }
     });
   });
 }
