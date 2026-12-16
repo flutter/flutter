@@ -78,6 +78,16 @@
                 "//engine/src/flutter/impeller/tessellator:tessellator_shared",
                 "//engine/src/flutter/txt:txt_unittests_binary"
             ]
+        },
+        {
+            "name": "Tests of the Bazel rules and scripts",
+            "language": "python3",
+            "script": "flutter/build/bazel/bazel_ci.py",
+            "parameters": [
+                "test",
+                "--experimental_convenience_symlinks=ignore",
+                "//build_defs:tests"
+            ]
         }
     ]
 }
