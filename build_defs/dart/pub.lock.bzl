@@ -713,9 +713,9 @@ PUB_HOSTED = {
         ],
     ),
     "http": struct(
-        version = "1.6.0",
-        sha256 = "87721a4a50b19c7f1d49001e51409bddc46303966ce89a65af4f4e6004896412",
-        url = "https://pub.dev/api/archives/http-1.6.0.tar.gz",
+        version = "1.7.0",
+        sha256 = "79f17b885a65319586e991fd2a5adaf1cb5d42e2a5c284ed9eb214fb7fa0346c",
+        url = "https://pub.dev/api/archives/http-1.7.0.tar.gz",
         deps = [
             "async",
             "http_parser",
@@ -732,9 +732,9 @@ PUB_HOSTED = {
         ],
     ),
     "http_parser": struct(
-        version = "4.1.2",
-        sha256 = "178d74305e7866013777bab2c3d8726205dc5a4dd935297175b19a23a2e66571",
-        url = "https://pub.dev/api/archives/http_parser-4.1.2.tar.gz",
+        version = "4.1.3",
+        sha256 = "4cd9cbf928bc9317e66a752acb5a2bc04b35a69d3297526d6e754eca29b672be",
+        url = "https://pub.dev/api/archives/http_parser-4.1.3.tar.gz",
         deps = [
             "collection",
             "source_span",
@@ -896,9 +896,9 @@ PUB_HOSTED = {
         ],
     ),
     "material_ui": struct(
-        version = "1.13.0",
-        sha256 = "a18af9f26adffed477925df0217e9a34e0ec932c5a67cc5588a7fa1e21e1cad7",
-        url = "https://pub.dev/api/archives/material_ui-1.13.0.tar.gz",
+        version = "1.14.0",
+        sha256 = "78e38fa3f51c5210da9f4880a5ced6104286d03bec9852bc36339f204e80c626",
+        url = "https://pub.dev/api/archives/material_ui-1.14.0.tar.gz",
         deps = [
             "collection",
             "cupertino_ui",
@@ -1142,9 +1142,9 @@ PUB_HOSTED = {
         ],
     ),
     "provider": struct(
-        version = "6.1.5+1",
-        sha256 = "4e82183fa20e5ca25703ead7e05de9e4cceed1fbd1eadc1ac3cb6f565a09f272",
-        url = "https://pub.dev/api/archives/provider-6.1.5+1.tar.gz",
+        version = "6.1.6",
+        sha256 = "5dbf77c164cf7730079b62deafe5b9c7f34a800fa2f6c50e60f4a3e5c0feee92",
+        url = "https://pub.dev/api/archives/provider-6.1.6.tar.gz",
         deps = [
             "collection",
             "flutter",
@@ -1275,14 +1275,13 @@ PUB_HOSTED = {
         ],
     ),
     "skills_lint": struct(
-        version = "0.5.4",
-        sha256 = "a9b2b01de67d5bcd642ed2aa980a8146bad72a1ad8fb1fa13eaa7395086cc9c5",
-        url = "https://pub.dev/api/archives/skills_lint-0.5.4.tar.gz",
+        version = "0.5.5",
+        sha256 = "7ea0798fce8c016602ce00c7b74384b5edae34c1e1ca108dd27a6a52dc750186",
+        url = "https://pub.dev/api/archives/skills_lint-0.5.5.tar.gz",
         deps = [
             "args",
             "checked_yaml",
             "io",
-            "json_annotation",
             "logging",
             "meta",
             "path",
