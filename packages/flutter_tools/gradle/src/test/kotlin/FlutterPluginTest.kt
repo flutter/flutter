@@ -6,6 +6,7 @@ import com.android.build.api.artifact.TaskBasedOperation
 import com.android.build.api.dsl.ApplicationBuildType
 import com.android.build.api.dsl.ApplicationDefaultConfig
 import com.android.build.api.dsl.ApplicationExtension
+import com.android.build.api.dsl.ApplicationProductFlavor
 import com.android.build.api.dsl.LibraryBuildType
 import com.android.build.api.dsl.LibraryExtension
 import com.android.build.api.variant.AndroidComponentsExtension
@@ -118,7 +119,7 @@ class FlutterPluginTest {
             DependencyVersionChecker.checkDependencyVersions(project)
             project.tasks.register("javaVersion", PrintTask::class.java, any())
             mockComponentsExtension.onVariants(any(), any<(Variant) -> Unit>())
-            mockApplicationExtension.defaultConfig
+            mockComponentsExtension.finalizeDsl(any<(Any) -> Unit>())
             mockApplicationExtension.buildTypes
         }
     }
@@ -755,6 +756,195 @@ class FlutterPluginTest {
         verify { mockFlutterTask.dartDefines = "key=val" }
         verify { mockFlutterTask.performanceMeasurementFile = "perf.json" }
         verify { mockFlutterTask.codeSizeDirectory = "code/size" }
+    }
+
+    @Test
+    fun `finalizeDsl sets default abiFilters to all Flutter target platforms when none configured`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        val harness = applyPluginForAbiFilterTesting(env)
+
+        harness.runFinalizeDsl()
+
+        assertEquals(setOf("armeabi-v7a", "arm64-v8a", "x86_64"), harness.defaultAbiFilters)
+    }
+
+    @Test
+    fun `finalizeDsl sets abiFilters strictly from target-platform property`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.hasProperty("target-platform") } returns true
+        every { env.project.property("target-platform") } returns "android-arm64"
+        val harness = applyPluginForAbiFilterTesting(env)
+
+        harness.runFinalizeDsl()
+
+        assertEquals(setOf("arm64-v8a"), harness.defaultAbiFilters)
+    }
+
+    @Test
+    fun `finalizeDsl preserves user defaultConfig abiFilters without requiring clear`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        val harness = applyPluginForAbiFilterTesting(env)
+        // Simulate user DSL running after plugin apply() and before finalizeDsl().
+        harness.defaultAbiFilters.add("arm64-v8a")
+
+        harness.runFinalizeDsl()
+
+        assertEquals(setOf("arm64-v8a"), harness.defaultAbiFilters)
+    }
+
+    @Test
+    fun `finalizeDsl respects buildType abiFilters without polluting defaultConfig`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        val harness = applyPluginForAbiFilterTesting(env)
+        harness.releaseAbiFilters.add("arm64-v8a")
+
+        harness.runFinalizeDsl()
+
+        assertTrue(harness.defaultAbiFilters.isEmpty())
+        assertEquals(setOf("arm64-v8a"), harness.releaseAbiFilters)
+        assertEquals(setOf("armeabi-v7a", "arm64-v8a", "x86_64"), harness.debugAbiFilters)
+    }
+
+    @Test
+    fun `finalizeDsl respects productFlavor abiFilters without polluting defaultConfig`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        val harness =
+            applyPluginForAbiFilterTesting(
+                env,
+                productFlavorAbiFilters = mapOf("arm64" to mutableSetOf("arm64-v8a"))
+            )
+
+        harness.runFinalizeDsl()
+
+        assertTrue(harness.defaultAbiFilters.isEmpty())
+        assertEquals(setOf("arm64-v8a"), harness.productFlavorAbiFilters.getValue("arm64"))
+    }
+
+    @Test
+    fun `finalizeDsl skips abiFilters when splits abi is enabled in DSL`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        val harness = applyPluginForAbiFilterTesting(env, splitsAbiEnabled = true)
+
+        harness.runFinalizeDsl()
+
+        assertTrue(harness.defaultAbiFilters.isEmpty())
+    }
+
+    @Test
+    fun `finalizeDsl skips default abiFilters when disable-abi-filtering is true`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.findProperty("disable-abi-filtering") } returns "true"
+        val harness = applyPluginForAbiFilterTesting(env)
+
+        harness.runFinalizeDsl()
+
+        assertTrue(harness.defaultAbiFilters.isEmpty())
+    }
+
+    @Test
+    fun `finalizeDsl warns when user abiFilters include ABIs absent from Flutter target platforms`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.hasProperty("target-platform") } returns true
+        every { env.project.property("target-platform") } returns "android-arm64"
+        val harness = applyPluginForAbiFilterTesting(env)
+        harness.defaultAbiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a", "x86"))
+
+        harness.runFinalizeDsl()
+
+        val logger = env.project.logger
+        verify {
+            logger.warn(
+                match<String> {
+                    it.contains("[armeabi-v7a, x86]") && it.contains("[arm64-v8a]")
+                }
+            )
+        }
+    }
+
+    private data class AbiFilterTestHarness(
+        val defaultAbiFilters: MutableSet<String>,
+        val debugAbiFilters: MutableSet<String>,
+        val releaseAbiFilters: MutableSet<String>,
+        val productFlavorAbiFilters: Map<String, MutableSet<String>>,
+        val runFinalizeDsl: () -> Unit
+    )
+
+    private fun applyPluginForAbiFilterTesting(
+        env: TestProjectEnvironment,
+        productFlavorAbiFilters: Map<String, MutableSet<String>> = emptyMap(),
+        splitsAbiEnabled: Boolean = false
+    ): AbiFilterTestHarness {
+        val defaultAbiFilters = linkedSetOf<String>()
+        val debugAbiFilters = linkedSetOf<String>()
+        val releaseAbiFilters = linkedSetOf<String>()
+
+        val debugBuildType =
+            mockk<ApplicationBuildType>(relaxed = true) {
+                every { name } returns "debug"
+                every { isDebuggable } returns true
+                every { ndk.abiFilters } returns debugAbiFilters
+            }
+        val releaseBuildType =
+            mockk<ApplicationBuildType>(relaxed = true) {
+                every { name } returns "release"
+                every { isDebuggable } returns false
+                every { ndk.abiFilters } returns releaseAbiFilters
+            }
+
+        val appExtension =
+            setupMockApplicationExtension(
+                env.project,
+                mockDebugBuildType = debugBuildType,
+                mockReleaseBuildType = releaseBuildType
+            )
+        every { appExtension.defaultConfig.ndk.abiFilters } returns defaultAbiFilters
+        every { appExtension.splits.abi.isEnable } returns splitsAbiEnabled
+
+        val buildTypesList = listOf(debugBuildType, releaseBuildType)
+        val buildTypesContainer = appExtension.buildTypes
+        every { buildTypesContainer.iterator() } answers { buildTypesList.toMutableList().iterator() }
+
+        val flavorObjects =
+            productFlavorAbiFilters.map { (flavorName, filters) ->
+                mockk<ApplicationProductFlavor>(relaxed = true) {
+                    every { name } returns flavorName
+                    every { ndk.abiFilters } returns filters
+                }
+            }
+        val flavorContainer = mockk<NamedDomainObjectContainer<ApplicationProductFlavor>>(relaxed = true)
+        every { flavorContainer.iterator() } answers { flavorObjects.toMutableList().iterator() }
+        every { appExtension.productFlavors } returns flavorContainer
+
+        val mockComponentsExtension = setupMockComponentsExtension(env.project)
+        setupMockNativePluginLoader(env.project, env.flutterExtension)
+
+        val finalizeDslCallbacks = mutableListOf<(Any) -> Unit>()
+        every { mockComponentsExtension.finalizeDsl(capture(finalizeDslCallbacks)) } returns Unit
+
+        FlutterPlugin().apply(env.project)
+        return AbiFilterTestHarness(
+            defaultAbiFilters = defaultAbiFilters,
+            debugAbiFilters = debugAbiFilters,
+            releaseAbiFilters = releaseAbiFilters,
+            productFlavorAbiFilters = productFlavorAbiFilters,
+            runFinalizeDsl = { finalizeDslCallbacks.forEach { callback -> callback(appExtension) } }
+        )
     }
 
     /**

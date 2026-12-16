@@ -10,7 +10,6 @@ import com.android.build.api.variant.AndroidComponentsExtension
 import com.android.build.api.variant.ApplicationVariant
 import com.android.build.api.variant.LibraryVariant
 import com.android.build.api.variant.Variant
-import com.flutter.gradle.FlutterPluginConstants.PLATFORM_ABI_LIST
 import com.flutter.gradle.FlutterPluginUtils.readPropertiesIfExist
 import com.flutter.gradle.plugins.PluginHandler
 import com.flutter.gradle.tasks.CopyFlutterApksTask
@@ -21,6 +20,7 @@ import com.flutter.gradle.tasks.ManifestVersionCodeTaskHelper
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.logging.Logger
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.internal.os.OperatingSystem
 import org.gradle.kotlin.dsl.support.serviceOf
@@ -339,7 +339,7 @@ class FlutterPlugin : Plugin<Project> {
 
         if (FlutterPluginUtils.isFlutterAppProject(projectToAddTasksTo)) {
             val appExtension = FlutterPluginUtils.getAndroidApplicationExtension(projectToAddTasksTo)
-            configureAbis(projectToAddTasksTo, appExtension)
+            configureAbis(projectToAddTasksTo, appExtension, androidComponents, targetPlatforms)
             getPluginHandler(projectToAddTasksTo).configurePlugins(engineVersion!!)
             FlutterPluginUtils.detectLowCompileSdkVersionOrNdkVersion(
                 projectToAddTasksTo,
@@ -385,7 +385,9 @@ class FlutterPlugin : Plugin<Project> {
          */
         private fun configureAbis(
             projectToAddTasksTo: Project,
-            androidExtension: ApplicationExtension
+            androidExtension: ApplicationExtension,
+            androidComponents: AndroidComponentsExtension<*, *, *>,
+            targetPlatforms: List<String>
         ) {
             // By default, assembling APKs generates fat APKs if multiple platforms are passed.
             // Configuring split per ABI allows to generate separate APKs for each abi.
@@ -397,14 +399,19 @@ class FlutterPlugin : Plugin<Project> {
                     isUniversalApk = false
                 }
             } else {
-                // When splits-per-abi is NOT enabled, configure abiFilters to control which
-                // native libraries are included in the APK.
+                // When splits-per-abi is NOT enabled, configure abiFilters in finalizeDsl to
+                // control which native libraries are included in the APK or app bundle.
                 //
-                //  If a project includes third-party dependencies with x86 native libraries,
-                // without these abiFilters, Google Play would incorrectly identify the app as supporting x86.
-                // When users with x86 devices install the app, it would crash at runtime because Flutter's
-                // native libraries aren't available for x86. By filtering out x86 at build time, Google Play
-                // correctly excludes x86 devices from the compatible device list.
+                // If a project includes third-party dependencies with native libraries for ABIs
+                // that Flutter is not packaging (e.g. x86, or armeabi-v7a when building with
+                // --target-platform=android-arm64), without matching abiFilters Google Play would
+                // advertise support for those ABIs and serve installs that crash at runtime with
+                // UnsatisfiedLinkError because libflutter.so is absent for those ABIs.
+                //
+                // Running inside finalizeDsl ensures user-specified abiFilters in defaultConfig,
+                // buildTypes, or productFlavors (and custom splits.abi blocks) are already
+                // evaluated and respected without requiring abiFilters.clear() or
+                // -Pdisable-abi-filtering=true.
                 //
                 // This code does NOT affect "add-to-app" scenarios because:
                 // 1. For 'flutter build aar': abiFilters have no effect since libflutter.so and libapp.so
@@ -413,29 +420,94 @@ class FlutterPlugin : Plugin<Project> {
                 // 2. For project dependencies (implementation(project(":flutter"))): The Flutter
                 //    Gradle Plugin is not applied to the main app subproject, so this apply()
                 //    method is never called.
-                //
-                // abiFilters cannot be added to templates because it would break builds when
-                // --splits-per-abi is used due to conflicting configuration. This approach
-                // adds them programmatically only when splits are not configured.
-                //
-                // If the user has specified abiFilters in their build.gradle file's DefaultConfig,
-                // those settings will take precedence over these defaults.
-                configureAbiWithoutSplits(projectToAddTasksTo, androidExtension)
+                val targetAbis: List<String> =
+                    targetPlatforms.map { targetPlatform ->
+                        FlutterPluginConstants.PLATFORM_ARCH_MAP[targetPlatform]
+                            ?: throw GradleException("Invalid platform: $targetPlatform")
+                    }
+                val disableAbiFiltering =
+                    FlutterPluginUtils.shouldProjectDisableAbiFiltering(projectToAddTasksTo)
+                val logger = projectToAddTasksTo.logger
+                androidComponents.finalizeDsl { _ ->
+                    configureAbiWithoutSplits(
+                        androidExtension,
+                        targetAbis,
+                        disableAbiFiltering,
+                        logger
+                    )
+                }
             }
         }
 
         /**
-         * Clears existing abi configuration and sets ABI's supported by flutter.
+         * Sets default ABI filters matching [targetAbis] when the project has not configured its
+         * own ABI splits or `ndk.abiFilters`, and warns if user-configured filters include ABIs
+         * not present in [targetAbis].
          */
         private fun configureAbiWithoutSplits(
-            projectToAddTasksTo: Project,
-            extension: ApplicationExtension
+            extension: ApplicationExtension,
+            targetAbis: List<String>,
+            disableAbiFiltering: Boolean,
+            logger: Logger
         ) {
-            if (!FlutterPluginUtils.shouldProjectDisableAbiFiltering(projectToAddTasksTo)) {
-                extension.defaultConfig.ndk {
-                    abiFilters.clear()
-                    abiFilters.addAll(PLATFORM_ABI_LIST)
+            // Do not set ndk.abiFilters when splits.abi is enabled in build.gradle(.kts); AGP
+            // rejects combining splits.abi with ndk.abiFilters.
+            if (extension.splits.abi.isEnable) {
+                return
+            }
+
+            val defaultAbiFilters = extension.defaultConfig.ndk.abiFilters
+            var hasProductFlavorAbiFilters = false
+            for (flavor in extension.productFlavors) {
+                if (flavor.ndk.abiFilters.isNotEmpty()) {
+                    hasProductFlavorAbiFilters = true
+                    break
                 }
+            }
+            var hasBuildTypeAbiFilters = false
+            for (buildType in extension.buildTypes) {
+                if (buildType.ndk.abiFilters.isNotEmpty()) {
+                    hasBuildTypeAbiFilters = true
+                    break
+                }
+            }
+
+            if (!disableAbiFiltering) {
+                if (defaultAbiFilters.isEmpty() && !hasProductFlavorAbiFilters && !hasBuildTypeAbiFilters) {
+                    defaultAbiFilters.addAll(targetAbis)
+                } else if (defaultAbiFilters.isEmpty() && !hasProductFlavorAbiFilters && hasBuildTypeAbiFilters) {
+                    // User configured abiFilters on specific build types (e.g. release). Keep
+                    // defaultConfig empty so AGP does not union all target ABIs into those build
+                    // types, and apply targetAbis to build types without explicit filters.
+                    for (buildType in extension.buildTypes) {
+                        if (buildType.ndk.abiFilters.isEmpty()) {
+                            buildType.ndk.abiFilters.addAll(targetAbis)
+                        }
+                    }
+                }
+            }
+
+            warnOnUnmatchedAbiFilters(extension, targetAbis, logger)
+        }
+
+        private fun warnOnUnmatchedAbiFilters(
+            extension: ApplicationExtension,
+            targetAbis: List<String>,
+            logger: Logger
+        ) {
+            val targetAbiSet = targetAbis.toSet()
+            val configuredAbis = linkedSetOf<String>()
+            configuredAbis.addAll(extension.defaultConfig.ndk.abiFilters)
+            extension.productFlavors.forEach { configuredAbis.addAll(it.ndk.abiFilters) }
+            extension.buildTypes.forEach { configuredAbis.addAll(it.ndk.abiFilters) }
+            val unmatchedAbis = configuredAbis.filterNot { it in targetAbiSet }
+            if (unmatchedAbis.isNotEmpty()) {
+                logger.warn(
+                    "Warning: Android ndk.abiFilters includes ABI(s) $unmatchedAbis that are not " +
+                        "in Flutter's target ABIs ($targetAbis). Native libraries from " +
+                        "dependencies for those ABIs may be packaged without libflutter.so, " +
+                        "which can cause UnsatisfiedLinkError crashes at runtime."
+                )
             }
         }
 
