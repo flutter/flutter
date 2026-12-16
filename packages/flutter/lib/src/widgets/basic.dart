@@ -3262,18 +3262,20 @@ class UnconstrainedBox extends StatelessWidget {
 /// The factors are fractions of the largest size that the parent allows.
 ///
 /// A [Row] or [Column] gives its non-flexible children unbounded constraints in
-/// the main axis, where a factor (the [heightFactor] in a [Column]) causes a
-/// layout error. If the [Row] or [Column] is itself bounded in that axis,
-/// consider wrapping the [FractionallySizedBox] in a [Flexible] or an
-/// [Expanded].
+/// the main axis, where a factor (the [widthFactor] in a [Row] or the
+/// [heightFactor] in a [Column]) causes a layout error. If the [Row] or
+/// [Column] is itself bounded in that axis, consider wrapping the
+/// [FractionallySizedBox] in a [Flexible] or an [Expanded].
 ///
 /// The factor then applies to the space allotted to that flexible child, not to
 /// the whole [Row] or [Column]. With an [Expanded], the box fills its share and
-/// [alignment] positions the child within it. With a [Flexible], the box shrinks
-/// to its child, and the space left unused is not given to the siblings.
+/// [alignment] positions the child within it. With a [Flexible], the box is
+/// only as large as its child, which takes the given fraction of that share,
+/// and the space left unused is not given to the siblings.
 ///
-/// The factor for the cross axis (the [widthFactor] in a [Column]) needs no
-/// wrapper, as long as the [Row] or [Column] is bounded in that axis.
+/// The factor for the cross axis (the [heightFactor] in a [Row] or the
+/// [widthFactor] in a [Column]) needs no wrapper, as long as the [Row] or
+/// [Column] is bounded in that axis.
 ///
 /// {@tool snippet}
 ///
