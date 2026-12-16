@@ -27,6 +27,7 @@ directory is at the output base, by an absolute path (_scratch_directory).
 import hashlib
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -327,15 +328,36 @@ def _link_tree(root, tree):
     return links
 
 
-def _root_path(root, tree, path):
-    """Where an input appears inside the source root, or None if it is not linked there."""
+def _tree_path(tree, path):
+    """Where an input is linked under the source root, written with `/`; None if it is not there."""
     for entry in tree:
         base = entry["base"]
         if path == base:
-            return _link_path(root, entry["path"])
+            return entry["path"]
         if path.startswith(base + "/") and path in entry["files"]:
-            return _link_path(root, entry["path"], path[len(base) + 1:])
+            return posixpath.join(entry["path"], path[len(base) + 1:])
     return None
+
+
+def _script_executable(tree, python, out_dir, path=os.path):
+    """What GN is told of its scripts' interpreter (--script-executable).
+
+    An interpreter the tree has is named as GN names a file of its root,
+    `//` and the place under it, the form the checkout's own `.gn` has it
+    in. GN makes of that the path from the build directory, which is where
+    it runs its scripts and where ninja runs the rules that name the
+    interpreter, and the same string on every host. Given that string
+    itself, GN takes it as it stands on every host but a Windows one: there
+    it looks for a relative name in its own working directory and along
+    PATH, finds this one in neither, and then starts its first script with
+    an interpreter named "" ("Could not execute interpreter"). An
+    interpreter outside the tree is still named by its path from the build
+    directory; no wrapped build has one there.
+    """
+    inside = _tree_path(tree, python)
+    if inside is not None:
+        return "//" + inside
+    return path.relpath(python, out_dir)
 
 
 def _write_args(out_dir, args):
@@ -591,11 +613,10 @@ def _build(params, scratch, root, out_dir, jobs, env, started, linked, prepared,
     # tree when the tree contains it. (GN resolves its own path for the
     # regeneration rule, so there is no point in doing the same for gn.)
     gn = params["gn"]
-    python = _root_path(root, params["tree"], params["python"]) or params["python"]
     gn_switches = [
         "--root=" + root,
         "--root-target=" + params["root_target"],
-        "--script-executable=" + os.path.relpath(python, out_dir),
+        "--script-executable=" + _script_executable(params["tree"], params["python"], out_dir),
     ]
     _run([gn, "gen", out_dir] + gn_switches + ["--export-compile-commands", "--fail-on-unused-args"])
     archive_objects = _archive_objects(params, gn, gn_switches, out_dir)
