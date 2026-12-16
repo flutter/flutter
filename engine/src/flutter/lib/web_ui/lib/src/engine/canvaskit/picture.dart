@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:ui/ui.dart' as ui;
@@ -91,30 +92,31 @@ class CkPicture implements BackendPicture {
 
 /// The CanvasKit [BackendPictureRecorder], wrapping an [SkPictureRecorder].
 class CkPictureRecorder implements BackendPictureRecorder {
-  static final Float32List _kLargestSkRect = toSkRect(ui.Rect.largest);
+  static final Float32List _kLargestSkRect = toSkRect(ui.Rect.largest).toJS.toDart;
 
   SkPictureRecorder? _skRecorder;
   bool _isUnbounded = false;
 
   @override
-  BackendCanvas beginRecording(ui.Rect? cullRect) {
+  BackendCanvas beginRecording(ui.Rect cullRect) {
     final SkPictureRecorder recorder = _skRecorder = SkPictureRecorder();
-    // Use Skia's unbounded recording mode when cullRect is omitted so
-    // SkNoPixelsDevice keeps origin (0, 0); anchoring it at (-1e9, -1e9)
-    // quantizes float32 recording-time clip queries to 64px multiples.
-    if (cullRect == null) {
-      _isUnbounded = true;
-      return CkCanvas(recorder.beginRecording(null), isUnbounded: true);
-    }
-    _isUnbounded = false;
-    return CkCanvas(recorder.beginRecording(toSkRect(cullRect)));
+    // Use Skia's unbounded recording mode for ui.Rect.largest (both omitted
+    // and explicit, matching native dart:ui) so SkNoPixelsDevice keeps origin
+    // (0, 0); anchoring it at (-1e9, -1e9) quantizes float32 recording-time
+    // clip queries to 64px multiples.
+    _isUnbounded = cullRect == ui.Rect.largest;
+    return CkCanvas(
+      recorder.beginRecording(_isUnbounded ? null : toSkRect(cullRect)),
+      isUnbounded: _isUnbounded,
+    );
   }
 
   @override
   BackendPicture endRecording() {
-    // Clamp unbounded recordings to ui.Rect.largest at finalization so
-    // infinite draws (drawColor/drawPaint) do not store ±FLT_MAX in SkRTree
-    // and cullRect, while finite draws still compute tight bounds.
+    // Finalize unbounded recordings with ui.Rect.largest so infinite draws
+    // (drawColor/drawPaint) report ui.Rect.largest instead of Skia's
+    // SkRectPriv::MakeLargeS32() fallback (±(1 << 29)), matching Skwasm,
+    // while huge finite draws are clamped and normal finite draws stay tight.
     if (_isUnbounded) {
       return CkPicture(_skRecorder!.finishRecordingAsPictureWithCull(_kLargestSkRect));
     }

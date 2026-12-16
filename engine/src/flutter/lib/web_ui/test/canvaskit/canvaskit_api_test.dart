@@ -1093,16 +1093,6 @@ void _pictureTests() {
         expect(canvas.getDeviceClipBounds(), <int>[10, 11, 21, 26]);
         canvas.restore();
 
-        canvas.save();
-        canvas.scale(0.5, 0.5);
-        canvas.clipRect(
-          toSkRect(const ui.Rect.fromLTWH(0, 0, 1724, 1218)),
-          canvasKit.ClipOp.Intersect,
-          true,
-        );
-        expect(canvas.getDeviceClipBounds(), <int>[0, 0, 862, 609]);
-        canvas.restore();
-
         canvas.drawRect(toSkRect(const ui.Rect.fromLTRB(20, 30, 40, 50)), paint);
         finitePicture = recorder.finishRecordingAsPictureWithCull(toSkRect(ui.Rect.largest));
         expect(fromSkRect(finitePicture.cullRect()), const ui.Rect.fromLTRB(20, 30, 40, 50));

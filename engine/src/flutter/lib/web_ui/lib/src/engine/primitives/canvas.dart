@@ -41,7 +41,7 @@ class EngineCanvas implements LayerCanvas {
     if (recorder.isRecording) {
       throw ArgumentError('"recorder" must not already be associated with another Canvas.');
     }
-    return recorder.beginRecording(cullRect);
+    return recorder.beginRecording(cullRect ?? ui.Rect.largest);
   }
 
   BackendCanvas _backend;

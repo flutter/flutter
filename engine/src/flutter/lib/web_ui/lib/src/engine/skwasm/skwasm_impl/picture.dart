@@ -45,13 +45,10 @@ class SkwasmPictureRecorder implements BackendPictureRecorder {
   bool _disposed = false;
 
   @override
-  BackendCanvas beginRecording(ui.Rect? cullRect) {
+  BackendCanvas beginRecording(ui.Rect cullRect) {
     return SkwasmCanvas(
       withStackScope(
-        (StackScope s) => pictureRecorderBeginRecording(
-          _handle,
-          s.convertRectToNative(cullRect ?? ui.Rect.largest),
-        ),
+        (StackScope s) => pictureRecorderBeginRecording(_handle, s.convertRectToNative(cullRect)),
       ),
     );
   }

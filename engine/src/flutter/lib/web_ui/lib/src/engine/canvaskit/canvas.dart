@@ -26,8 +26,10 @@ class CkCanvas implements BackendCanvas {
   ///
   /// When [isUnbounded] is true, [skCanvas] belongs to an unbounded
   /// [SkPictureRecorder] whose unclipped device clip bounds report Skia's
-  /// `SkRectPriv::MakeILarge()` sentinel (`±(1 << 29)`), which
-  /// [getDestinationClipBounds] maps to [ui.Rect.largest].
+  /// `SkRectPriv::MakeILarge()` sentinel (`±(1 << 29)`).
+  /// [getDestinationClipBounds] maps that sentinel to [ui.Rect.largest] and
+  /// clamps clipped bounds to [ui.Rect.largest] (normalizing empty
+  /// intersections to [ui.Rect.zero]) to match Skwasm.
   CkCanvas(SkCanvas skCanvas, {bool isUnbounded = false})
     : _skCanvas = skCanvas,
       _isUnbounded = isUnbounded;
@@ -157,12 +159,15 @@ class CkCanvas implements BackendCanvas {
   @override
   ui.Rect getDestinationClipBounds() {
     final Int32List bounds = _skCanvas.getDeviceClipBounds();
-    if (_isUnbounded &&
-        bounds[0] == -_kSkILarge &&
-        bounds[1] == -_kSkILarge &&
-        bounds[2] == _kSkILarge &&
-        bounds[3] == _kSkILarge) {
-      return ui.Rect.largest;
+    if (_isUnbounded) {
+      if (bounds[0] == -_kSkILarge &&
+          bounds[1] == -_kSkILarge &&
+          bounds[2] == _kSkILarge &&
+          bounds[3] == _kSkILarge) {
+        return ui.Rect.largest;
+      }
+      final ui.Rect clamped = rectFromSkIRect(bounds).intersect(ui.Rect.largest);
+      return clamped.isEmpty ? ui.Rect.zero : clamped;
     }
     return rectFromSkIRect(bounds);
   }

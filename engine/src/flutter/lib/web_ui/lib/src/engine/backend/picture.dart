@@ -47,9 +47,9 @@ abstract class BackendPicture {
 /// created right before recording begins and is used for exactly one
 /// recording.
 abstract class BackendPictureRecorder {
-  /// Starts recording drawing operations bounded by [cullRect], or unbounded
-  /// when [cullRect] is null, and returns the native canvas that records them.
-  BackendCanvas beginRecording(ui.Rect? cullRect);
+  /// Starts recording drawing operations bounded by [cullRect] and returns the
+  /// native canvas that records them.
+  BackendCanvas beginRecording(ui.Rect cullRect);
 
   /// Finishes the recording started by [beginRecording] and returns the
   /// recorded picture, which the caller owns.

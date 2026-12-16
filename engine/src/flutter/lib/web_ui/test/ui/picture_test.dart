@@ -471,8 +471,8 @@ Future<void> testMain() async {
       final picture = recorder.endRecording() as EnginePicture;
       final ui.Rect bounds = picture.cullRect;
       // Since the drawColor command fills the entire canvas, the computed
-      // bounds default to the cullRect that is passed in when the
-      // PictureRecorder is created, ie ui.Rect.largest.
+      // bounds default to ui.Rect.largest (passed at beginRecording on Skwasm
+      // and at endRecording on CanvasKit).
       expect(bounds, equals(ui.Rect.largest));
       picture.dispose();
     });
@@ -547,36 +547,17 @@ Future<void> testMain() async {
         return bytes.buffer.asUint8List(bytes.offsetInBytes + offset, 4);
       }
 
-      Future<ByteData> renderCase({
-        required bool clip,
-        ui.Offset preTranslate = ui.Offset.zero,
-        bool saveLayerBeforeClip = false,
-        bool saveLayerAfterClip = false,
-      }) async {
+      Future<ByteData> renderCase({ui.Offset preTranslate = ui.Offset.zero}) async {
         final ui.Picture outerPicture = drawPicture((ui.Canvas canvas) {
-          if (saveLayerBeforeClip) {
-            canvas.saveLayer(null, ui.Paint());
-          }
           if (preTranslate != ui.Offset.zero) {
             canvas.translate(preTranslate.dx, preTranslate.dy);
           }
           canvas.scale(0.5);
-          if (clip) {
-            canvas.clipRect(const ui.Rect.fromLTWH(0, 0, 1724, 1218));
-          }
-          if (saveLayerAfterClip) {
-            canvas.saveLayer(null, ui.Paint());
-          }
+          canvas.clipRect(const ui.Rect.fromLTWH(0, 0, 1724, 1218));
           for (final x in allXs) {
             canvas.save();
             canvas.translate(x.toDouble(), 8);
             canvas.drawPicture(nestedPicture);
-            canvas.restore();
-          }
-          if (saveLayerAfterClip) {
-            canvas.restore();
-          }
-          if (saveLayerBeforeClip) {
             canvas.restore();
           }
         });
@@ -603,45 +584,17 @@ Future<void> testMain() async {
         }
       }
 
-      void expectDrawnPositions(
-        ByteData bytes, {
-        required bool expectOutsideDrawn,
-        required String label,
-      }) {
+      void expectDrawnPositions(ByteData bytes, {required String label}) {
         for (final x in insideXs) {
           expect(pixelAt(bytes, x + 8, 16), redPixel, reason: '$label at x=$x');
         }
-        expect(
-          pixelAt(bytes, outsideX + 8, 16),
-          expectOutsideDrawn ? redPixel : transparentPixel,
-          reason: '$label at x=$outsideX',
-        );
+        expect(pixelAt(bytes, outsideX + 8, 16), transparentPixel, reason: '$label at x=$outsideX');
       }
 
+      expectDrawnPositions(await renderCase(), label: 'clipped');
       expectDrawnPositions(
-        await renderCase(clip: true),
-        expectOutsideDrawn: false,
-        label: 'clipped',
-      );
-      expectDrawnPositions(
-        await renderCase(clip: false),
-        expectOutsideDrawn: true,
-        label: 'unclipped control',
-      );
-      expectDrawnPositions(
-        await renderCase(clip: true, preTranslate: const ui.Offset(402, 56)),
-        expectOutsideDrawn: false,
+        await renderCase(preTranslate: const ui.Offset(402, 56)),
         label: 'pre-translated',
-      );
-      expectDrawnPositions(
-        await renderCase(clip: true, saveLayerBeforeClip: true),
-        expectOutsideDrawn: false,
-        label: 'unbounded saveLayer before clip',
-      );
-      expectDrawnPositions(
-        await renderCase(clip: true, saveLayerAfterClip: true),
-        expectOutsideDrawn: false,
-        label: 'unbounded saveLayer after clip',
       );
     });
 

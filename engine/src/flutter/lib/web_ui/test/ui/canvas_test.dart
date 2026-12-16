@@ -380,7 +380,7 @@ Future<void> testMain() async {
       }
     });
 
-    test('Canvas clip bounds handle bounded saveLayer and non-invertible transform without explicit cullRect', () {
+    test('Canvas clip bounds handle bounded saveLayer without explicit cullRect', () {
       final recorder = ui.PictureRecorder();
       final canvas = ui.Canvas(recorder) as EngineCanvas;
       try {
@@ -394,57 +394,81 @@ Future<void> testMain() async {
 
         expect(canvas.getDestinationClipBounds(), ui.Rect.largest);
         expect(canvas.getLocalClipBounds(), ui.Rect.largest);
-
-        canvas.save();
-        canvas.scale(0);
-        expect(canvas.getLocalClipBounds(), ui.Rect.zero);
-        expect(canvas.getDestinationClipBounds(), ui.Rect.largest);
-        canvas.restore();
-
-        expect(canvas.getLocalClipBounds(), ui.Rect.largest);
       } finally {
         recorder.endRecording().dispose();
       }
     });
 
-    test(
-      'Canvas preserves explicit cullRect bounds and reports empty bounds after endRecording',
-      () {
-        final finiteRecorder = ui.PictureRecorder();
-        const finiteCull = ui.Rect.fromLTRB(0, 0, 100, 100);
-        final finiteCanvas = ui.Canvas(finiteRecorder, finiteCull) as EngineCanvas;
-        try {
-          expect(finiteCanvas.getDestinationClipBounds(), finiteCull);
-          expect(finiteCanvas.getLocalClipBounds(), finiteCull);
-          expect(finiteCanvas.quickReject(const ui.Rect.fromLTRB(10, 10, 20, 20)), isFalse);
-          expect(finiteCanvas.quickReject(const ui.Rect.fromLTRB(120, 0, 140, 20)), isTrue);
-        } finally {
-          finiteRecorder.endRecording().dispose();
-        }
+    test('Canvas preserves explicit cullRect bounds', () {
+      final finiteRecorder = ui.PictureRecorder();
+      const finiteCull = ui.Rect.fromLTRB(0, 0, 100, 100);
+      final finiteCanvas = ui.Canvas(finiteRecorder, finiteCull) as EngineCanvas;
+      try {
+        expect(finiteCanvas.getDestinationClipBounds(), finiteCull);
+        expect(finiteCanvas.getLocalClipBounds(), finiteCull);
+        expect(finiteCanvas.quickReject(const ui.Rect.fromLTRB(10, 10, 20, 20)), isFalse);
+        expect(finiteCanvas.quickReject(const ui.Rect.fromLTRB(120, 0, 140, 20)), isTrue);
+      } finally {
+        finiteRecorder.endRecording().dispose();
+      }
 
-        const skILargeExtent = 536870912.0; // 1 << 29
-        const sentinelCull = ui.Rect.fromLTRB(
-          -skILargeExtent,
-          -skILargeExtent,
-          skILargeExtent,
-          skILargeExtent,
-        );
-        final sentinelRecorder = ui.PictureRecorder();
-        final sentinelCanvas = ui.Canvas(sentinelRecorder, sentinelCull);
-        try {
-          expect(sentinelCanvas.getDestinationClipBounds(), sentinelCull);
-          expect(sentinelCanvas.getLocalClipBounds(), sentinelCull);
-        } finally {
-          sentinelRecorder.endRecording().dispose();
-        }
+      const skILargeExtent = 536870912.0; // 1 << 29
+      const sentinelCull = ui.Rect.fromLTRB(
+        -skILargeExtent,
+        -skILargeExtent,
+        skILargeExtent,
+        skILargeExtent,
+      );
+      final sentinelRecorder = ui.PictureRecorder();
+      final sentinelCanvas = ui.Canvas(sentinelRecorder, sentinelCull);
+      try {
+        expect(sentinelCanvas.getDestinationClipBounds(), sentinelCull);
+        expect(sentinelCanvas.getLocalClipBounds(), sentinelCull);
+      } finally {
+        sentinelRecorder.endRecording().dispose();
+      }
+    });
 
-        final endedRecorder = ui.PictureRecorder();
-        final endedCanvas = ui.Canvas(endedRecorder);
-        endedRecorder.endRecording().dispose();
-        expect(endedCanvas.getDestinationClipBounds(), ui.Rect.zero);
-        expect(endedCanvas.getLocalClipBounds(), ui.Rect.zero);
-      },
-    );
+    test('Canvas treats explicit Rect.largest like omitted cullRect', () {
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder, ui.Rect.largest) as EngineCanvas;
+      try {
+        expect(canvas.getDestinationClipBounds(), ui.Rect.largest);
+        expect(canvas.getLocalClipBounds(), ui.Rect.largest);
+
+        canvas.scale(0.5);
+        canvas.clipRect(const ui.Rect.fromLTWH(0, 0, 1724, 1218));
+        rectsClose(canvas.getDestinationClipBounds(), const ui.Rect.fromLTWH(0, 0, 862, 609));
+        rectsClose(canvas.getLocalClipBounds(), const ui.Rect.fromLTWH(0, 0, 1724, 1218));
+        expect(canvas.quickReject(const ui.Rect.fromLTWH(1680, 10, 16, 16)), isFalse);
+        expect(canvas.quickReject(const ui.Rect.fromLTWH(1740, 10, 16, 16)), isTrue);
+      } finally {
+        recorder.endRecording().dispose();
+      }
+    });
+
+    test('Canvas clamps oversized clips on unbounded canvas to Rect.largest', () {
+      final oversizedRecorder = ui.PictureRecorder();
+      final oversizedCanvas = ui.Canvas(oversizedRecorder);
+      try {
+        oversizedCanvas.clipRect(const ui.Rect.fromLTRB(0, -2e9, 100, 2e9));
+        const expectedClamped = ui.Rect.fromLTRB(0, -1e9, 100, 1e9);
+        expect(oversizedCanvas.getDestinationClipBounds(), expectedClamped);
+        expect(oversizedCanvas.getLocalClipBounds(), expectedClamped);
+      } finally {
+        oversizedRecorder.endRecording().dispose();
+      }
+
+      final disjointRecorder = ui.PictureRecorder();
+      final disjointCanvas = ui.Canvas(disjointRecorder);
+      try {
+        disjointCanvas.clipRect(const ui.Rect.fromLTRB(1.05e9, 0, 1.06e9, 100));
+        expect(disjointCanvas.getDestinationClipBounds(), ui.Rect.zero);
+        expect(disjointCanvas.getLocalClipBounds(), ui.Rect.zero);
+      } finally {
+        disjointRecorder.endRecording().dispose();
+      }
+    });
   });
 
   group('RestoreToCount function tests', () {

@@ -225,12 +225,12 @@ class EnginePictureRecorder implements ui.PictureRecorder {
     throw StateError('PictureRecorder.debugDisposed is only available when asserts are enabled.');
   }
 
-  /// Starts recording drawing operations bounded by [cullRect], or unbounded
-  /// when [cullRect] is null, and returns the canvas that records them.
+  /// Starts recording drawing operations bounded by [cullRect] and returns
+  /// the canvas that records them.
   ///
   /// Callers must go through [EngineCanvas.fromRecorder], which checks that
   /// this recorder is idle.
-  EngineCanvas beginRecording(ui.Rect? cullRect) {
+  EngineCanvas beginRecording(ui.Rect cullRect) {
     assert(_state == _RecorderState.idle);
     final BackendPictureRecorder backendRecorder = renderer.createPictureRecorder();
     final BackendCanvas backendCanvas;
