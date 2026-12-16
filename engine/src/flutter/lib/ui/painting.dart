@@ -5540,8 +5540,8 @@ base class FragmentProgram extends NativeFieldWrapperClass1 {
     throw ArgumentError('No uniform named "$name".');
   }
 
-  // Returns the index of the sampler named [name], or null if the program has
-  // no sampler with that name.
+  /// Returns the index of the sampler named [name], or null if the program has
+  /// no sampler with that name.
   int? _findImageSamplerIndex(String name) {
     var index = 0;
     for (final Object? entryDynamic in _uniformInfo) {
