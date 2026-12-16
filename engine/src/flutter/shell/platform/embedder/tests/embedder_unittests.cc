@@ -4358,10 +4358,10 @@ TEST_F(EmbedderTest, AssetResolverLifecycle) {
   FlutterAssetResolver resolver = {};
   resolver.struct_size = sizeof(FlutterAssetResolver);
   resolver.user_data = &state;
-  resolver.find_asset_callback = [](void* user_data, const char* asset_name,
+  resolver.find_asset_callback = [](const FlutterFindAssetInfo* info,
                                     FlutterAsset* asset_out) -> bool {
-    auto* s = static_cast<ResolverState*>(user_data);
-    std::string name(asset_name);
+    auto* s = static_cast<ResolverState*>(info->user_data);
+    std::string name(info->asset_name);
     if (name == "custom_asset.bin") {
       asset_out->data = reinterpret_cast<const uint8_t*>(kPayload);
       asset_out->size = sizeof(kPayload) - 1;
@@ -4455,16 +4455,16 @@ TEST_F(EmbedderTest, AssetResolverWithoutAssetsPath) {
   FlutterAssetResolver resolver = {};
   resolver.struct_size = sizeof(FlutterAssetResolver);
   resolver.user_data = &dir_state;
-  resolver.find_asset_callback = [](void* user_data, const char* asset_name,
+  resolver.find_asset_callback = [](const FlutterFindAssetInfo* info,
                                     FlutterAsset* asset_out) -> bool {
-    auto* s = static_cast<DirState*>(user_data);
-    if (std::string(asset_name) == "vmservice_snapshot.dill") {
+    auto* s = static_cast<DirState*>(info->user_data);
+    if (std::string(info->asset_name) == "vmservice_snapshot.dill") {
       s->vmservice_requested = true;
       asset_out->data = reinterpret_cast<const uint8_t*>(kVmServicePayload);
       asset_out->size = sizeof(kVmServicePayload) - 1;
       return true;
     }
-    std::string full_path = fml::paths::JoinPaths({s->dir, asset_name});
+    std::string full_path = fml::paths::JoinPaths({s->dir, info->asset_name});
     auto mapping = fml::FileMapping::CreateReadOnly(full_path);
     if (!mapping || !mapping->IsValid()) {
       return false;

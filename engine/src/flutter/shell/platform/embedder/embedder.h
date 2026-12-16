@@ -2636,24 +2636,41 @@ typedef struct {
   /// remain valid until this callback is invoked, and this callback must not
   /// rely on the FlutterAssetResolver's `user_data` after
   /// `FlutterEngineShutdown` returns.
-  void (*asset_free_callback)(void* user_data);
+  VoidCallback asset_free_callback;
 } FlutterAsset;
+
+/// @brief Information passed to `FlutterFindAssetCallback`.
+typedef struct {
+  /// The size of this struct. Must be sizeof(FlutterFindAssetInfo).
+  size_t struct_size;
+  /// The `FlutterAssetResolver.user_data`.
+  void* user_data;
+  /// The name of the asset to find.
+  const char* asset_name;
+} FlutterFindAssetInfo;
+
+/// @brief Callback invoked to find and map an asset by name.
+///
+/// The `FlutterFindAssetInfo` is only guaranteed to be valid during this
+/// callback.
+/// Callers should restrict access within `asset_out->struct_size`.
+/// This callback may be invoked concurrently from multiple engine threads
+/// (UI thread, platform thread, and worker pool threads) and must be
+/// thread-safe.
+/// Returns true if the asset was found and `asset_out` was populated.
+typedef bool (*FlutterFindAssetCallback)(const FlutterFindAssetInfo* info,
+                                         FlutterAsset* asset_out);
 
 /// @brief Asset resolver for embedder integration.
 typedef struct {
   /// The size of this struct. Must be sizeof(FlutterAssetResolver).
   size_t struct_size;
-  /// User data passed to `find_asset_callback`. Must remain valid until
+  /// User data passed to `find_asset_callback` via
+  /// `FlutterFindAssetInfo.user_data`. Must remain valid until
   /// `FlutterEngineShutdown` returns.
   void* user_data;
   /// Callback invoked to find and map an asset by name.
-  /// This callback may be invoked concurrently from multiple engine threads
-  /// (UI thread, platform thread, and worker pool threads) and must be
-  /// thread-safe.
-  /// Returns true if the asset was found and `asset_out` was populated.
-  bool (*find_asset_callback)(void* user_data,
-                              const char* asset_name,
-                              FlutterAsset* asset_out);
+  FlutterFindAssetCallback find_asset_callback;
 } FlutterAssetResolver;
 
 typedef struct {

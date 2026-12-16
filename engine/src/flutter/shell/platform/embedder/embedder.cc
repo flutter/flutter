@@ -2184,7 +2184,7 @@ class EmbedderAssetMapping : public fml::Mapping {
   EmbedderAssetMapping(const uint8_t* data,
                        size_t size,
                        void* user_data,
-                       void (*asset_free_callback)(void*))
+                       VoidCallback asset_free_callback)
       : data_(data),
         size_(size),
         user_data_(user_data),
@@ -2212,7 +2212,7 @@ class EmbedderAssetMapping : public fml::Mapping {
   const uint8_t* data_;
   size_t size_;
   void* user_data_;
-  void (*asset_free_callback_)(void*);
+  VoidCallback asset_free_callback_;
 
   FML_DISALLOW_COPY_AND_ASSIGN(EmbedderAssetMapping);
 };
@@ -2248,8 +2248,11 @@ class EmbedderAssetResolver final : public AssetResolver {
     FlutterAsset asset = {};
     asset.struct_size = sizeof(FlutterAsset);
     const FlutterAsset* asset_ptr = &asset;
-    const bool found =
-        find_asset_callback_(user_data_, asset_name.c_str(), &asset);
+    FlutterFindAssetInfo info = {};
+    info.struct_size = sizeof(FlutterFindAssetInfo);
+    info.user_data = user_data_;
+    info.asset_name = asset_name.c_str();
+    const bool found = find_asset_callback_(&info, &asset);
     if (!found) {
       auto free_cb = SAFE_ACCESS(asset_ptr, asset_free_callback, nullptr);
       if (free_cb) {
@@ -2286,7 +2289,7 @@ class EmbedderAssetResolver final : public AssetResolver {
 
  private:
   void* user_data_;
-  bool (*find_asset_callback_)(void*, const char*, FlutterAsset*);
+  FlutterFindAssetCallback find_asset_callback_;
 
   FML_DISALLOW_COPY_AND_ASSIGN(EmbedderAssetResolver);
 };
