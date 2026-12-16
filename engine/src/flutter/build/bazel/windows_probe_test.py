@@ -17,6 +17,7 @@ is //engine/src/flutter/build/bazel:windows_probe_test.
 
 import contextlib
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -398,6 +399,174 @@ class CiStepTest(ProbeTestCase):
       self.assertIn(said, self.report())
     self.assertIn('the PATH bazel_ci.py named for the actions: ' + named, self.report())
 
+  def test_on_a_bot_the_disk_cache_is_the_one_of_the_builders_steps(self):
+    # The cache's place, found as bazel_ci.py finds the task's temporary
+    # directory.
+    task = os.path.join(self.directory, 'task')
+    os.makedirs(task)
+    context = os.path.join(task, 'luci_context.json')
+    cache = os.path.join(task, 'bazel_ci', 'disk_cache')
+    self.assertIsNone(windows_probe.step_disk_cache({'TMPDIR': task}))
+    self.assertEqual(
+        windows_probe.step_disk_cache({'LUCI_CONTEXT': context, 'TMPDIR': task}), cache
+    )
+    self.assertEqual(windows_probe.step_disk_cache({'LUCI_CONTEXT': context}), cache)
+    # A stand-in for bazel_ci.py that keeps the words it was given, a call a
+    # line, in a file. (The report shows a bounded piece of each line of a
+    # command's output, and these words name the test's temporary directory
+    # twice, however long its path is.) On a bot each command of the stage
+    # names that cache after the stage's other options, off a bot none does.
+    target = os.path.join(self.engine_src, 'flutter', 'build', 'bazel')
+    os.makedirs(target)
+    kept = os.path.join(self.directory, 'words.txt')
+    with open(os.path.join(target, 'bazel_ci.py'), 'w', encoding='utf-8') as stream:
+      stream.write(
+          'import json\nimport sys\n'
+          'with open(%r, "a", encoding="utf-8") as stream:\n'
+          '  stream.write(json.dumps(sys.argv[1:]) + "\\n")\n'
+          'print("%%d words" %% (len(sys.argv) - 1))\n' % kept
+      )
+    probe = self.probe()
+    home = os.path.join(self.directory, 'home')
+
+    def calls():
+      with open(kept, encoding='utf-8') as stream:
+        return [json.loads(line) for line in stream]
+
+    with unittest.mock.patch.dict(os.environ, {'LUCI_CONTEXT': context, 'TMPDIR': task}):
+      windows_probe.ci_step(probe, home, os.path.join(home, 'o'), None)
+    on_a_bot = calls()
+    self.assertEqual(len(on_a_bot), 3, self.report())
+    for words in on_a_bot:
+      before = words.index('--experimental_convenience_symlinks=ignore')
+      self.assertEqual(words[before + 1], '--disk_cache=%s' % cache)
+      self.assertTrue(words[before + 2].startswith('-'), words)
+    with unittest.mock.patch.dict(os.environ):
+      os.environ.pop('LUCI_CONTEXT', None)
+      windows_probe.ci_step(probe, home, os.path.join(home, 'o'), None)
+    off_a_bot = calls()[3:]
+    self.assertEqual(len(off_a_bot), 3, self.report())
+    for words in off_a_bot:
+      self.assertEqual([word for word in words if word.startswith('--disk_cache=')], [])
+
+
+class WrappedBuildsTest(ProbeTestCase):
+  """What the probe says of the wrapped GN builds an output root holds."""
+
+  def setUp(self):
+    super().setUp()
+    # Short names: a Windows machine that is not set up for long paths runs
+    # these too, under a test's temporary directory.
+    self.output_root = os.path.join(self.directory, 'o')
+
+  def scratch(self, *where, files=None):
+    """A wrapped build's directory at `where` in an output base; `files` in its build directory."""
+    scratch = os.path.join(self.output_root, 'h', *where)
+    out = os.path.join(scratch, 'root', 'out', 'bazel')
+    os.makedirs(out)
+    for file_name, text in (files or {}).items():
+      # As written: text mode would end a line with CR LF on Windows, and
+      # the probe says sizes.
+      with open(os.path.join(out, file_name), 'w', encoding='utf-8', newline='') as stream:
+        stream.write(text)
+    return scratch
+
+  def beside(self, configuration, name, files=None):
+    """One where gn_build.py's rule puts it: beside the action's outputs."""
+    return self.scratch(
+        'execroot',
+        '_main',
+        'bazel-out',
+        configuration,
+        'bin',
+        windows_probe.WRAP_PACKAGE,
+        name + '.gn',
+        files=files
+    )
+
+  def stand_in_gn(self):
+    """Puts a stand-in for GN in the checkout: it says where it runs and what it was given."""
+    directory = os.path.join(self.engine_src, 'flutter', 'third_party', 'gn')
+    os.makedirs(directory)
+    path = os.path.join(directory, 'gn')
+    with open(path, 'w', encoding='utf-8') as stream:
+      stream.write(
+          '#!/bin/sh\n'
+          'test -d out/bazel && echo "started in a root"\n'
+          'printf \'%s\\n\' "$*" \'dart_target_arch = "x64"\'\n'
+      )
+    os.chmod(path, 0o755)
+
+  def test_an_output_root_without_a_wrapped_build(self):
+    # A file of the directories' suffix is none of them.
+    package = os.path.dirname(self.beside('c1', 'a'))
+    shutil.rmtree(os.path.join(package, 'a.gn'))
+    with open(os.path.join(package, 'BUILD.gn'), 'w', encoding='utf-8'):
+      pass
+    probe = self.probe()
+    windows_probe.wrapped_builds(probe, self.output_root)
+    windows_probe.wrapped_builds(probe, os.path.join(self.directory, 'none'))
+    report = self.report()
+    self.assertIn('no wrapped GN build left its directory under ' + self.output_root, report)
+    self.assertIn(
+        'no wrapped GN build left its directory under ' + os.path.join(self.directory, 'none'),
+        report
+    )
+    self.assertNotIn('a wrapped GN build left', report)
+
+  def test_what_a_build_that_stopped_in_gn_left(self):
+    # GN's generation failed: its arguments are there, nothing of ninja's;
+    # and the checkout of the test has no GN to ask. The directory is where
+    # a Windows host's build has it, at the output base.
+    scratch = self.scratch('gn', '0123abcd', files={'args.gn': 'target_os = "win"\n'})
+    probe = self.probe()
+    windows_probe.wrapped_builds(probe, self.output_root)
+    report = self.report()
+    self.assertIn('a wrapped GN build left %s (%d characters)' % (scratch, len(scratch)), report)
+    self.assertIn('   args.gn: 18 bytes', report)
+    for name in ('build.ninja', 'toolchain.ninja', 'environment.x64'):
+      self.assertIn('   %s: not there' % name, report)
+    self.assertIn('   | target_os = "win"', report)
+    self.assertIn("   the end of ninja's log:\n   (no output: ", report)
+    self.assertNotIn('wrapped_gn_args', report)
+
+  @unittest.skipIf(windows_probe.IS_WINDOWS, 'the stand-in for GN is a shell script')
+  def test_gn_is_asked_for_the_arguments_its_files_declare(self):
+    files = {'args.gn': 'is_debug = true\n', 'build.ninja': 'rule cxx\n', 'environment.x64': 'e'}
+    first = self.beside('c1', 'a', files)
+    with open(os.path.join(first, 'ninja.log'), 'w', encoding='utf-8') as stream:
+      stream.write('[1/2] CXX obj/a.obj\nFAILED: obj/b.obj\n')
+    second = self.beside('c2', 'a', files)
+    # Beside the outputs and at the output base, in the order of their paths.
+    third = self.scratch('gn', '0123abcd', files=files)
+    self.stand_in_gn()
+    probe = self.probe()
+    windows_probe.wrapped_builds(probe, self.output_root)
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn('3 wrapped GN builds left a directory: the first two are read', report)
+    self.assertIn('a wrapped GN build left %s (' % first, report)
+    self.assertIn('a wrapped GN build left %s (' % second, report)
+    self.assertNotIn(third, report)
+    self.assertIn('   build.ninja: 9 bytes', report)
+    self.assertIn('   toolchain.ninja: not there', report)
+    self.assertIn('   environment.x64: 1 bytes', report)
+    self.assertIn('   | FAILED: obj/b.obj', report)
+    # GN is started in the build's root, on its build directory, with the
+    # switches gn_build.py gives it.
+    for name, scratch in (('wrapped_gn_args', first), ('wrapped_gn_args_1', second)):
+      root = os.path.join(scratch, 'root')
+      out = os.path.join(root, 'out', 'bazel')
+      asked = 'args %s --list --short --root=%s --root-target=%s --script-executable=%s' % (
+          out, root, windows_probe.WRAP_ROOT_TARGET, sys.executable
+      )
+      self.assertIn('-- %s: exit 0' % name, report)
+      with open(os.path.join(self.logs, windows_probe.PREFIX + name + '.txt'),
+                encoding='utf-8') as stream:
+        said = stream.read().splitlines()
+      self.assertEqual(said, ['started in a root', asked, 'dart_target_arch = "x64"'])
+    self.assertIn('   | dart_target_arch = "x64"', report)
+
 
 @unittest.skipIf(windows_probe.IS_WINDOWS, 'the stand-in for bazelisk is a shell script')
 class BazelStageTest(ProbeTestCase):
@@ -595,18 +764,17 @@ class BazelStageTest(ProbeTestCase):
     report = self.report()
     self.assertNotIn('EXCEPTION', report)
     self.assertIn('-- ci_step: exit 0', report)
-    self.assertIn('-- ci_step_font_subset: exit 0', report)
     self.assertIn('-- ci_step_suites: exit 0', report)
-    # The suite and the build that are a step of the builder's own are not
-    # the probe's any more.
-    self.assertNotIn('ci_step_engine_test', report)
-    self.assertNotIn('ci_step_impellerc', report)
+    self.assertIn('-- ci_step_vm: exit 0', report)
+    # What is a step of the builder's own is not the probe's any more.
+    for name in ('ci_step_engine_test', 'ci_step_impellerc', 'ci_step_font_subset'):
+      self.assertNotIn(name, report)
     commands = self.commands()
-    # Three times -- the build's own tests, the font subsetter, the suites
-    # without a Dart VM -- bazelisk's download of Bazel is asked for and
-    # the tests are run: each time with bazel_ci.py's state under the
-    # stage's home, where bazelisk's download is the stage's own, and with
-    # the task's environment as it is.
+    # Three times -- the build's own tests, the suites without a Dart VM,
+    # the wrapped build of the VM with its test -- bazelisk's download of
+    # Bazel is asked for and the tests are run: each time with bazel_ci.py's
+    # state under the stage's home, where bazelisk's download is the stage's
+    # own, and with the task's environment as it is.
     started = 'home=%s ci=%s metadata=127.0.0.1:38553' % (
         os.path.join(self.home, 'bazelisk'), self.home
     )
@@ -614,26 +782,32 @@ class BazelStageTest(ProbeTestCase):
     self.assertEqual(commands[0::4], ['--version'] * 3)
     self.assertEqual(commands[1::2], [started] * 6)
     ci_root = os.path.join(self.home, windows_probe.CI_OUTPUT_ROOT)
-    # The checkout and the home directory are left as they are; the labels
-    # are the ones of a Linux bot's step, then the port's targets that have
-    # not passed on a Windows machine, the long build last.
+    # The checkout and the home directory are left as they are, and off a
+    # bot the disk cache is the one bazel_ci.py names; the labels are the
+    # ones of a Linux bot's step, then the port's targets that have not
+    # passed on a Windows machine, the wrapped build last.
     kept_out = (
         ' --lockfile_mode=off --repository_cache=%s --experimental_convenience_symlinks=ignore ' %
         os.path.join(output_root, 'cache', 'repos', 'v1')
     )
     labels_of = (
         '--keep_going //build_defs:tests',
-        '-c dbg --keep_going ' + ' '.join(windows_probe.FONT_SUBSET),
         '-c dbg --keep_going ' + ' '.join(windows_probe.SUITES),
+        '-c dbg --keep_going ' + windows_probe.VM_TEST,
     )
-    self.assertEqual(len(windows_probe.SUITES), 5)
-    for command, labels in zip(commands[2::4], labels_of):
+    self.assertEqual(len(windows_probe.SUITES), 2)
+    tests = commands[2::4]
+    self.assertEqual(len(tests), len(labels_of))
+    for command, labels in zip(tests, labels_of):
       self.assertTrue(
           command.startswith('--output_user_root=%s test --config=ci ' % ci_root), command
       )
       self.assertTrue(command.endswith(kept_out + labels), command)
+      self.assertEqual(command.count('--disk_cache='), 1, command)
     # This host is no Windows one: bazel_ci.py names no PATH here.
     self.assertIn('bazel_ci.py named no PATH for the actions', report)
+    # The stand-in built nothing: there is no wrapped build to speak of.
+    self.assertIn('no wrapped GN build left its directory under ' + ci_root, report)
 
   def test_the_c_plus_plus_commands_of_a_windows_machine(self):
     probe = self.probe()

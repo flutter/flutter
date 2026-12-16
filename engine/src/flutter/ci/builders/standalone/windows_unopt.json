@@ -58,7 +58,7 @@
             "script": "flutter/tools/gn_test.py"
         },
         {
-            "name": "Bazel: fml_unittests, and impellerc built",
+            "name": "Bazel: the Windows port's tests and builds",
             "language": "python3",
             "script": "flutter/build/bazel/bazel_ci.py",
             "parameters": [
@@ -67,7 +67,14 @@
                 "-c",
                 "dbg",
                 "//engine/src/flutter/fml:fml_unittests",
-                "//engine/src/flutter/impeller/compiler:impellerc"
+                "//engine/src/flutter/testing:testing_unittests",
+                "//engine/src/flutter/shell/geometry:geometry_unittests",
+                "//engine/src/flutter/assets:assets_unittests",
+                "//engine/src/flutter/display_list:display_list_unittests",
+                "//engine/src/flutter/tools/font_subset:font_subset_test",
+                "//engine/src/flutter/tools/font_subset:font_subset",
+                "//engine/src/flutter/impeller/compiler:impellerc",
+                "//engine/src/flutter/impeller/tessellator:tessellator_shared"
             ]
         }
     ]
