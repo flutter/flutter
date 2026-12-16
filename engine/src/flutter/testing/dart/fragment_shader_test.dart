@@ -297,6 +297,21 @@ void main() async {
           ),
         );
       });
+
+      test('uniforms that are never set are 0', () async {
+        final FragmentProgram program = await FragmentProgram.fromAsset('vec4_uniform.frag.iplr');
+        for (var i = 0; i < 10; i++) {
+          // A new shader's uniforms can be allocated from the memory of the
+          // shader disposed just before it, so leave a color there first.
+          final FragmentShader used = program.fragmentShader();
+          used.getUniformVec4('color_rgba').set(1.0, 0.0, 0.0, 1.0);
+          used.dispose();
+
+          final FragmentShader shader = program.fragmentShader();
+          await _expectShaderRendersColor(shader, _transparentColor);
+          shader.dispose();
+        }
+      });
     });
 
     group('mat2', () {
@@ -1804,6 +1819,7 @@ const int _shaderImageDimension = 4;
 
 const Color _greenColor = Color(0xFF00FF00);
 const Color _blackColor = Color(0xFF000000);
+const Color _transparentColor = Color(0x00000000);
 
 // Precision for checking uniform values.
 const double epsilon = 0.5 / 255.0;
