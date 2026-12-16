@@ -356,6 +356,7 @@ name: my_app
         final logger = BufferLogger.test();
         final connection = _FakeExtensionConnection(extensionName: extensionName);
         final device = ExtensionBackedDevice(
+          artifactManager: FakeExtensionArtifactManager(),
           buildManager: ExtensionBuildManager(
             extensionManager: FakeExtensionManager(),
             featureFlags: TestFeatureFlags(),

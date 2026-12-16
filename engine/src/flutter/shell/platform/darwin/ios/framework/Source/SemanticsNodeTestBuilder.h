@@ -85,6 +85,12 @@ class SemanticsNodeBuilder {
     return *this;
   }
 
+  /// Sets the IDs of the node's custom accessibility actions.
+  SemanticsNodeBuilder& CustomActions(std::vector<int32_t> action_ids) {
+    node_.customAccessibilityActions = std::move(action_ids);
+    return *this;
+  }
+
   SemanticsNode Build() const { return node_; }
 
  private:

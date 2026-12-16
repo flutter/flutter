@@ -83,7 +83,7 @@ class CkPicture implements BackendPicture {
 
   @override
   void dispose() {
-    if (!(skiaObject as SkDeletable).isDeleted()) {
+    if (!skiaObject.isDeleted()) {
       skiaObject.delete();
     }
   }
@@ -105,7 +105,7 @@ class CkPictureRecorder implements BackendPictureRecorder {
   @override
   void dispose() {
     final SkPictureRecorder? recorder = _skRecorder;
-    if (recorder != null && !(recorder as SkDeletable).isDeleted()) {
+    if (recorder != null && !recorder.isDeleted()) {
       recorder.delete();
     }
     _skRecorder = null;

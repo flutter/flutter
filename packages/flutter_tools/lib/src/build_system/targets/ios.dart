@@ -646,7 +646,7 @@ class DebugIosLLDBInit extends Target {
       environment.projectDir,
       logger: environment.logger,
     );
-    if (flutterProject.isModule) {
+    if (flutterProject.ios.isEphemeralModule) {
       var anyLLDBInitFound = false;
       await for (final FileSystemEntity entity in xcodeProjectDir.list(recursive: true)) {
         if (environment.fileSystem.path.extension(entity.path) == '.xcscheme' && entity is File) {
