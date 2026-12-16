@@ -1960,7 +1960,7 @@ TEST_P(RendererTest, PipelineCompletionRunsWithoutWaitingOnTheFuture) {
   bool completed_again = false;
   library->AddPipelineCompletion(
       library->GetPipeline(*desc, /*async=*/true),
-      [&](std::shared_ptr<Pipeline<PipelineDescriptor>> again) {
+      [&](const std::shared_ptr<Pipeline<PipelineDescriptor>>& again) {
         completed_again = true;
         EXPECT_EQ(again, pipeline);
       });

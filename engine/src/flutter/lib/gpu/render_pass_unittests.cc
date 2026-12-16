@@ -508,10 +508,10 @@ TEST(FlutterGpuPreparedPipelineTest, UnpackedStateMatchesAConfiguredPass) {
                                                          depth_compare);
   InternalFlutterGpu_RenderPass_SetStencilConfig(
       render_pass.get(), front[0], front[1], front[2], front[3], front[4],
-      front[5], /*target_face=*/1);
+      front[5], /*target=*/1);
   InternalFlutterGpu_RenderPass_SetStencilConfig(
       render_pass.get(), back[0], back[1], back[2], back[3], back[4], back[5],
-      /*target_face=*/2);
+      /*target=*/2);
   // The first attachment blends with the equation a pass starts with, and the
   // second has an equation but does not blend.
   InternalFlutterGpu_RenderPass_SetColorBlendEnable(render_pass.get(), 0, true);

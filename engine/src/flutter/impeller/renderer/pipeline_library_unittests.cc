@@ -229,7 +229,7 @@ TEST(MockPipelineLibrary, PipelineCompletionReportsAFailedBuildAsNull) {
   completed = false;
   pipeline_library.AddPipelineCompletion(
       PipelineFuture<PipelineDescriptor>{},
-      [&](std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline) {
+      [&](const std::shared_ptr<Pipeline<PipelineDescriptor>>& pipeline) {
         completed = true;
         EXPECT_EQ(pipeline, nullptr);
       });
@@ -252,7 +252,7 @@ TEST(MockPipelineLibrary, PipelineCompletionWaitsForItsOwnFuture) {
   int second = 0;
   int other = 0;
   auto count = [](int& counter) {
-    return [&counter](std::shared_ptr<Pipeline<PipelineDescriptor>>) {
+    return [&counter](const std::shared_ptr<Pipeline<PipelineDescriptor>>&) {
       counter++;
     };
   };
