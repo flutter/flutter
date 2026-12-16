@@ -92,7 +92,7 @@ private struct PlatformViewHierarchy {
 
   /// The visual effect views that the clip view's backdrop filters added, in filter order.
   var backdropFilterViews: [UIVisualEffectView] {
-    (clipView.backdropFilterSubviews() as? [UIVisualEffectView]) ?? []
+    clipView.backdropFilterSubviews
   }
 }
 

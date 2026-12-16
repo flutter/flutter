@@ -409,7 +409,7 @@ class DomCanvasParagraphPainter {
     for (final (WebCluster cluster, bool _) in block.getTextClustersInVisualOrder(layout)) {
       runs.add((cluster as TextCluster).glyphRun);
     }
-    // Every TextBlock and EllipsisBlock added to visualBlocks has a non-empty clusterRange.
+    // Every TextBlock added to visualBlocks yields at least one cluster.
     assert(runs.isNotEmpty);
     return runs;
   }
