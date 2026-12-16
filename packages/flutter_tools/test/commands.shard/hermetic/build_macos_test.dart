@@ -181,6 +181,8 @@ void main() {
     void Function(List<String> command)? onRun,
     List<String>? additionalCommandArguments,
     String hostPlatformArch = 'x86_64',
+    int exitCode = 0,
+    String additionalStderr = '',
   }) {
     final FlutterProject flutterProject = FlutterProject.fromDirectoryTest(
       fileSystem.currentDirectory,
@@ -236,7 +238,8 @@ Please file a bug at https://feedbackassistant.apple.com with this warning messa
     NSUnderlyingError = "Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory"";
     }.
 STDERR STUFF
-''',
+$additionalStderr''',
+      exitCode: exitCode,
       onRun: (List<String> command) {
         fileSystem.file(fileSystem.path.join('macos', 'Flutter', 'ephemeral', '.app_filename'))
           ..createSync(recursive: true)
@@ -247,6 +250,51 @@ STDERR STUFF
       },
     );
   }
+
+  test('macOS build explains a codesign failure when PRODUCT_NAME has non-ASCII letters', () async {
+    createMinimalMockProjectFiles();
+
+    await expectLater(
+      () => createBuildRunner(
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          setUpFakeXcodeBuildHandler(
+            'Release',
+            exitCode: 1,
+            additionalStderr:
+                '/build/Hçüşaböc Özel.app: code object is not signed at all\n'
+                'Command CodeSign failed with a nonzero exit code',
+          ),
+        ]),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
+          overrides: <String, String>{'PRODUCT_NAME': 'Hçüşaböc Özel'},
+        ),
+      ).run(const <String>['build', 'macos', '--no-pub']),
+      throwsToolExit(message: 'Build process failed'),
+    );
+    expect(logger.errorText, contains('"Hçüşaböc Özel"'));
+    expect(logger.errorText, contains('EXECUTABLE_NAME = MyApp'));
+  });
+
+  test('macOS build does not blame an ASCII PRODUCT_NAME for a codesign failure', () async {
+    createMinimalMockProjectFiles();
+
+    await expectLater(
+      () => createBuildRunner(
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          setUpFakeXcodeBuildHandler(
+            'Release',
+            exitCode: 1,
+            additionalStderr: '/build/example.app: code object is not signed at all',
+          ),
+        ]),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
+          overrides: <String, String>{'PRODUCT_NAME': 'example'},
+        ),
+      ).run(const <String>['build', 'macos', '--no-pub']),
+      throwsToolExit(message: 'Build process failed'),
+    );
+    expect(logger.errorText, isNot(contains('EXECUTABLE_NAME')));
+  });
 
   test('macOS build fails when there is no macos project', () async {
     createCoreMockProjectFiles();

@@ -323,6 +323,7 @@ Future<void> buildMacOS({
 
   var hasMacOSMinDeploymentTargetIssue = false;
   String? macOSMinDeploymentTarget;
+  var hasUnsignedCodeObject = false;
   try {
     if (archs != null && excludedArchs != null && excludedArchs.contains(archs)) {
       throwToolExit(
@@ -378,6 +379,9 @@ Future<void> buildMacOS({
             macOSMinDeploymentTarget = match.group(1);
           }
         }
+        if (line.contains('code object is not signed at all')) {
+          hasUnsignedCodeObject = true;
+        }
         if (verboseLogging) {
           return line;
         }
@@ -394,6 +398,12 @@ Future<void> buildMacOS({
         _macOSDeploymentTargetTooLowMessage(macOSMinDeploymentTarget),
         emphasis: true,
       );
+    }
+    final String? productName = buildSettings['PRODUCT_NAME'];
+    if (hasUnsignedCodeObject &&
+        productName != null &&
+        productName.runes.any((int r) => r > 0x7F)) {
+      logger.printError(_macOSNonAsciiExecutableNameMessage(productName), emphasis: true);
     }
     throwToolExit('Build process failed');
   }
@@ -570,6 +580,19 @@ File? _createDisabledSandboxEntitlementFile(
     ),
   );
   return disabledSandboxEntitlementFile;
+}
+
+String _macOSNonAsciiExecutableNameMessage(String productName) {
+  return '''
+════════════════════════════════════════════════════════════════════════════════
+The app could not be signed. Its executable is named after PRODUCT_NAME,
+"$productName", and codesign does not recognize an executable whose name has
+accented letters such as ç, ü or é as the app's executable.
+
+To keep the app's name, give the executable an ASCII name instead. Add a line
+like this one to macos/Runner/Configs/AppInfo.xcconfig:
+  EXECUTABLE_NAME = MyApp
+════════════════════════════════════════════════════════════════════════════════''';
 }
 
 String _macOSDeploymentTargetTooLowMessage(String? minVersion) {
