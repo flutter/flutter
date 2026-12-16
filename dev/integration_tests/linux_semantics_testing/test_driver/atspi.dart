@@ -17,6 +17,9 @@ const String _editableTextInterface = 'org.a11y.atspi.EditableText';
 const String _textInterface = 'org.a11y.atspi.Text';
 const String _valueInterface = 'org.a11y.atspi.Value';
 
+// Object path AT-SPI uses in references to indicate no object.
+const String _nullObjectPath = '/org/a11y/atspi/null';
+
 /// AT-SPI roles, from the AtspiRole enum.
 ///
 /// The numeric values are used as the role names differ between AT-SPI
@@ -119,8 +122,13 @@ class AtspiClient {
           if (await application.getName() == name) {
             return application;
           }
-        } on DBusErrorException {
+        } on DBusErrorException catch (e) {
           // Ignore applications that have gone away.
+          if (e.name == 'org.freedesktop.DBus.Error.ServiceUnknown' ||
+              e.name == 'org.freedesktop.DBus.Error.NoReply') {
+            continue;
+          }
+          rethrow;
         }
       }
       if (DateTime.now().isAfter(end)) {
@@ -260,7 +268,7 @@ class AtspiAccessible {
   ///
   /// Uses ChildCount and GetChildAtIndex rather than GetChildren, as older
   /// versions of at-spi2-atk don't return the plug embedded in a socket from
-  /// GetChildren.
+  /// GetChildren. Children removed while being read are skipped.
   Future<List<AtspiAccessible>> getChildren() async {
     final count = (await _getProperty(_accessibleInterface, 'ChildCount'))! as int;
     final children = <AtspiAccessible>[];
@@ -272,7 +280,11 @@ class AtspiAccessible {
         signature: 'i',
         values: <Object?>[i],
       );
-      children.add(_fromReference(values[0]));
+      final reference = values[0]! as List<Object?>;
+      // Skip children that have been removed since ChildCount was read.
+      if (reference[1] != _nullObjectPath) {
+        children.add(_fromReference(reference));
+      }
     }
     return children;
   }
@@ -371,11 +383,10 @@ class AtspiAccessible {
         }
       }
     } on DBusErrorException catch (e) {
-      // at-spi2-atk returns UnknownMethod for removed accessibles.
-      if (e.name != 'org.freedesktop.DBus.Error.UnknownObject' &&
-          e.name != 'org.freedesktop.DBus.Error.UnknownMethod') {
-        rethrow;
+      if (e.name == 'org.freedesktop.DBus.Error.UnknownObject') {
+        return null;
       }
+      rethrow;
     }
     return null;
   }
