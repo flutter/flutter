@@ -51,7 +51,12 @@ class Paragraph : public RefCountedDartWrappable<Paragraph> {
                                   double dy,
                                   Dart_Handle constructor) const;
   Dart_Handle getWordBoundary(unsigned offset);
+
+  // Returns the line's signed UTF-16 offsets packed into a 64-bit integer.
+  // The high 32 bits hold the start and the low 32 bits hold the end.
+  // Both offsets are -1 if no line contains |offset|.
   int64_t getLineBoundary(unsigned offset);
+
   tonic::Float64List computeLineMetrics() const;
   Dart_Handle getLineMetricsAt(int lineNumber, Dart_Handle constructor) const;
   size_t getNumberOfLines() const;
