@@ -5,24 +5,26 @@
 #import <OCMock/OCMock.h>
 #import <XCTest/XCTest.h>
 
+#include <initializer_list>
 #include <utility>
 
 #import "flutter/fml/message_loop.h"
 #import "flutter/fml/thread.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterBinaryMessenger.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterPlatformViews.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner+FML.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSemanticsScrollView.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewController_Internal.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/SemanticsNodeTestBuilder.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/TextInputSemanticsObject.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/accessibility_bridge.h"
 #import "flutter/shell/platform/darwin/ios/platform_view_ios.h"
 
 FLUTTER_ASSERT_ARC
+
+using flutter::testing::SemanticsNodeBuilder;
 
 @class MockPlatformView;
 __weak static MockPlatformView* gMockPlatformView = nil;
@@ -159,15 +161,73 @@ void StubLoadedView(id viewController, id view) {
   OCMStub([viewController viewIfLoaded]).andReturn(view);
 }
 
-void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label = "root") {
-  flutter::SemanticsNodeUpdates nodes;
-  flutter::SemanticsNode semantics_node;
-  semantics_node.id = kRootNodeId;
-  semantics_node.label = std::move(label);
-  nodes[kRootNodeId] = semantics_node;
-  flutter::CustomAccessibilityActionUpdates actions;
-  bridge->UpdateSemantics(/*nodes=*/nodes, /*actions=*/actions);
+flutter::CustomAccessibilityAction MakeCustomAction(int32_t id,
+                                                    std::string label,
+                                                    int32_t override_id = -1) {
+  flutter::CustomAccessibilityAction action;
+  action.id = id;
+  action.label = std::move(label);
+  action.overrideId = override_id;
+  return action;
 }
+
+// Sends `nodes` and `actions` to `bridge` in one semantics update.
+void UpdateSemantics(flutter::AccessibilityBridge* bridge,
+                     std::initializer_list<flutter::SemanticsNode> nodes,
+                     std::initializer_list<flutter::CustomAccessibilityAction> actions = {}) {
+  flutter::SemanticsNodeUpdates node_updates;
+  for (const flutter::SemanticsNode& node : nodes) {
+    node_updates[node.id] = node;
+  }
+  flutter::CustomAccessibilityActionUpdates action_updates;
+  for (const flutter::CustomAccessibilityAction& action : actions) {
+    action_updates[action.id] = action;
+  }
+  bridge->UpdateSemantics(/*nodes=*/node_updates, /*actions=*/action_updates);
+}
+
+// Returns the semantics object for the root node of the tree installed on `view`.
+SemanticsObject* RootSemanticsObject(UIView* view) {
+  SemanticsObjectContainer* container = view.accessibilityElements[0];
+  return container.semanticsObject;
+}
+
+void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label = "root") {
+  UpdateSemantics(bridge, {SemanticsNodeBuilder(kRootNodeId).Label(std::move(label)).Build()});
+}
+
+// An accessibility bridge, with the view and the mocks that it needs.
+struct BridgeFixture {
+  // `name` is the label of the task runners.
+  explicit BridgeFixture(const std::string& name) {
+    auto thread_task_runner = CreateNewThread("AccessibilityBridgeTest");
+    flutter::TaskRunners runners(/*label=*/name,
+                                 /*platform=*/thread_task_runner,
+                                 /*raster=*/thread_task_runner,
+                                 /*ui=*/thread_task_runner,
+                                 /*io=*/thread_task_runner);
+    platform_view = std::make_unique<flutter::PlatformViewIOS>(
+        /*delegate=*/delegate,
+        /*platform_views_controller=*/nil,
+        /*task_runners=*/runners,
+        /*is_gpu_disabled_sync_switch=*/std::make_shared<fml::SyncSwitch>());
+    engine = OCMClassMock([FlutterEngine class]);
+    view_controller = OCMClassMock([FlutterViewController class]);
+    view = [[FlutterView alloc] initWithDelegate:engine opaque:YES enableWideGamut:NO];
+    StubLoadedView(view_controller, view);
+    bridge = std::make_unique<flutter::AccessibilityBridge>(/*view_controller=*/view_controller,
+                                                            /*platform_view=*/platform_view.get(),
+                                                            /*platform_views_controller=*/nil);
+  }
+
+  flutter::MockDelegate delegate;
+  std::unique_ptr<flutter::PlatformViewIOS> platform_view;
+  id engine;
+  id view_controller;
+  FlutterView* view;
+  // The bridge has a pointer to `platform_view`, so it is declared last and destroyed first.
+  std::unique_ptr<flutter::AccessibilityBridge> bridge;
+};
 }  // namespace
 
 @interface AccessibilityBridgeTest : XCTestCase
@@ -251,13 +311,7 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
     item = parentObject.children[0].children[0];
   }
   CGPoint point = CGPointMake(220, 610);
-  id hitTestTarget = nil;
-  if (@available(iOS 27.0, *)) {
-    hitTestTarget = rootContainer;
-  } else {
-    hitTestTarget = rootContainer.semanticsObject;
-  }
-  XCTAssertEqual([hitTestTarget _accessibilityHitTest:point withEvent:nil], item);
+  XCTAssertEqual([rootContainer _accessibilityHitTest:point withEvent:nil], item);
   SemanticsObject* siblingObject;
   @autoreleasepool {
     siblingObject = parentObject.children[1];
@@ -297,7 +351,7 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
       XCTAssertEqual(item.parent, newList);
       XCTAssertEqual([newList isKindOfClass:[FlutterScrollableSemanticsObject class]], scrollable);
       if (mode < 2 || mode == 4) {
-        XCTAssertEqual([hitTestTarget _accessibilityHitTest:point withEvent:nil], item);
+        XCTAssertEqual([rootContainer _accessibilityHitTest:point withEvent:nil], item);
       }
     }
   }
@@ -437,13 +491,7 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
                                }
                              }]]);
 
-  flutter::SemanticsNodeUpdates nodes;
-  flutter::SemanticsNode semantics_node;
-  semantics_node.id = kRootNodeId;
-  semantics_node.label = label;
-  nodes[kRootNodeId] = semantics_node;
-  flutter::CustomAccessibilityActionUpdates actions;
-  bridge->UpdateSemantics(/*nodes=*/nodes, /*actions=*/actions);
+  UpdateSemantics(bridge.get(), {SemanticsNodeBuilder(kRootNodeId).Label(label).Build()});
   OCMVerifyAll(mockFlutterView);
 }
 
@@ -629,8 +677,6 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
     FlutterPlatformViewsController* flutterPlatformViewsController =
         [[FlutterPlatformViewsController alloc] init];
     fml::MessageLoop::EnsureInitializedForCurrentThread();
-    flutterPlatformViewsController.taskRunner = [[FlutterFMLTaskRunner alloc]
-        initWithTaskRunner:fml::MessageLoop::GetCurrent().GetTaskRunner()];
     auto platform_view = std::make_unique<flutter::PlatformViewIOS>(
         /*delegate=*/mock_delegate,
         /*platform_views_controller=*/flutterPlatformViewsController,
@@ -693,8 +739,6 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
     FlutterPlatformViewsController* flutterPlatformViewsController =
         [[FlutterPlatformViewsController alloc] init];
     fml::MessageLoop::EnsureInitializedForCurrentThread();
-    flutterPlatformViewsController.taskRunner = [[FlutterFMLTaskRunner alloc]
-        initWithTaskRunner:fml::MessageLoop::GetCurrent().GetTaskRunner()];
     auto platform_view = std::make_unique<flutter::PlatformViewIOS>(
         /*delegate=*/mock_delegate,
         /*platform_views_controller=*/flutterPlatformViewsController,
@@ -742,8 +786,6 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
 
   FlutterPlatformViewsController* flutterPlatformViewsController =
       [[FlutterPlatformViewsController alloc] init];
-  flutterPlatformViewsController.taskRunner =
-      [[FlutterFMLTaskRunner alloc] initWithTaskRunner:thread_task_runner];
   auto platform_view = std::make_unique<flutter::PlatformViewIOS>(
       /*delegate=*/mock_delegate,
       /*platform_views_controller=*/flutterPlatformViewsController,
@@ -819,20 +861,11 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
   XCTAssertTrue([rootContainer accessibilityElementCount] ==
                 2);  // one for root, one for scrollable.
   id scrollableContainer = [rootContainer accessibilityElementAtIndex:1];
-  if (@available(iOS 27.0, *)) {
-    XCTAssertTrue([scrollableContainer isKindOfClass:[FlutterSemanticsScrollView class]]);
-    XCTAssertTrue([scrollableContainer accessibilityElementCount] == 1);
-    id child = [scrollableContainer accessibilityElementAtIndex:0];
-    /// Replacing node 1 should not accidentally clean up its child's container.
-    XCTAssertEqual([child accessibilityContainer], scrollableContainer);
-  } else {
-    XCTAssertTrue([scrollableContainer isKindOfClass:[SemanticsObjectContainer class]]);
-    XCTAssertTrue([scrollableContainer accessibilityElementCount] ==
-                  2);  // one for scrollable, one for scrollable child.
-    id child = [scrollableContainer accessibilityElementAtIndex:1];
-    /// Replacing node 1 should not accidentally clean up its child's container.
-    XCTAssertNotNil([child accessibilityContainer]);
-  }
+  XCTAssertTrue([scrollableContainer isKindOfClass:[FlutterSemanticsScrollView class]]);
+  XCTAssertTrue([scrollableContainer accessibilityElementCount] == 1);
+  id child = [scrollableContainer accessibilityElementAtIndex:0];
+  /// Replacing node 1 should not accidentally clean up its child's container.
+  XCTAssertEqual([child accessibilityContainer], scrollableContainer);
 }
 
 - (void)testRootScrollableSemanticsWithChildren {
@@ -846,8 +879,6 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
 
   FlutterPlatformViewsController* flutterPlatformViewsController =
       [[FlutterPlatformViewsController alloc] init];
-  flutterPlatformViewsController.taskRunner =
-      [[FlutterFMLTaskRunner alloc] initWithTaskRunner:thread_task_runner];
   auto platform_view = std::make_unique<flutter::PlatformViewIOS>(
       /*delegate=*/mock_delegate,
       /*platform_views_controller=*/flutterPlatformViewsController,
@@ -891,22 +922,12 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
 
   XCTAssertEqual(flutterView.accessibilityElements.count, 1u);
   id rootContainer = flutterView.accessibilityElements[0];
-  if (@available(iOS 27.0, *)) {
-    XCTAssertTrue([rootContainer isKindOfClass:[FlutterSemanticsScrollView class]]);
-    XCTAssertEqual([rootContainer accessibilityContainer], flutterView);
-    XCTAssertEqual([rootContainer accessibilityElementCount], 1);
-    id child = [rootContainer accessibilityElementAtIndex:0];
-    XCTAssertEqual([child accessibilityContainer], rootContainer);
-    XCTAssertEqual([rootContainer _accessibilityHitTest:CGPointMake(10, 10) withEvent:nil], child);
-  } else {
-    XCTAssertTrue([rootContainer isKindOfClass:[SemanticsObjectContainer class]]);
-    XCTAssertEqual([rootContainer accessibilityContainer], flutterView);
-    XCTAssertEqual([rootContainer accessibilityElementCount], 2);
-    id scrollView = [rootContainer accessibilityElementAtIndex:0];
-    XCTAssertTrue([scrollView isKindOfClass:[FlutterSemanticsScrollView class]]);
-    id child = [rootContainer accessibilityElementAtIndex:1];
-    XCTAssertEqual([child accessibilityContainer], rootContainer);
-  }
+  XCTAssertTrue([rootContainer isKindOfClass:[FlutterSemanticsScrollView class]]);
+  XCTAssertEqual([rootContainer accessibilityContainer], flutterView);
+  XCTAssertEqual([rootContainer accessibilityElementCount], 1);
+  id child = [rootContainer accessibilityElementAtIndex:0];
+  XCTAssertEqual([child accessibilityContainer], rootContainer);
+  XCTAssertEqual([rootContainer _accessibilityHitTest:CGPointMake(10, 10) withEvent:nil], child);
 
   bridge->SetViewController(nil, flutterView);
   XCTAssertNil(flutterView.accessibilityElements);
@@ -923,8 +944,6 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
 
   FlutterPlatformViewsController* flutterPlatformViewsController =
       [[FlutterPlatformViewsController alloc] init];
-  flutterPlatformViewsController.taskRunner =
-      [[FlutterFMLTaskRunner alloc] initWithTaskRunner:thread_task_runner];
   auto platform_view = std::make_unique<flutter::PlatformViewIOS>(
       /*delegate=*/mock_delegate,
       /*platform_views_controller=*/flutterPlatformViewsController,
@@ -1058,6 +1077,65 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
   XCTAssertTrue([flutterView.subviews count] == 0);
 }
 
+- (void)testCustomActionsFollowTheOrderOfTheNode {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  // The node lists its actions in a different order from their IDs.
+  UpdateSemantics(fixture.bridge.get(),
+                  {SemanticsNodeBuilder(kRootNodeId).Label("root").CustomActions({11, 10}).Build()},
+                  {MakeCustomAction(10, "Archive"), MakeCustomAction(11, "Delete")});
+
+  SemanticsObject* root = RootSemanticsObject(fixture.view);
+  NSArray<UIAccessibilityCustomAction*>* customActions = root.accessibilityCustomActions;
+  XCTAssertEqual(customActions.count, 2u);
+  XCTAssertEqualObjects(customActions[0].name, @"Delete");
+  XCTAssertEqualObjects(customActions[1].name, @"Archive");
+  for (UIAccessibilityCustomAction* customAction in customActions) {
+    XCTAssertTrue([customAction isKindOfClass:[FlutterCustomAccessibilityAction class]]);
+    XCTAssertEqual(customAction.target, root);
+    XCTAssertEqual(customAction.selector, @selector(onCustomAccessibilityAction:));
+  }
+  XCTAssertEqual(((FlutterCustomAccessibilityAction*)customActions[0]).uid, 11);
+  XCTAssertEqual(((FlutterCustomAccessibilityAction*)customActions[1]).uid, 10);
+}
+
+- (void)testCustomActionsThatOverrideStandardActionsAreOmitted {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  // Action 11 overrides the standard tap action.
+  UpdateSemantics(
+      fixture.bridge.get(),
+      {SemanticsNodeBuilder(kRootNodeId).Label("root").CustomActions({10, 11}).Build()},
+      {
+          MakeCustomAction(10, "Archive"),
+          MakeCustomAction(11, "Open", static_cast<int32_t>(flutter::SemanticsAction::kTap)),
+      });
+
+  NSArray<UIAccessibilityCustomAction*>* customActions =
+      RootSemanticsObject(fixture.view).accessibilityCustomActions;
+  XCTAssertEqual(customActions.count, 1u);
+  XCTAssertEqualObjects(customActions[0].name, @"Archive");
+}
+
+- (void)testCustomActionsFromAnEarlierUpdateAreFound {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  // The first update defines the action, but no node uses it.
+  UpdateSemantics(fixture.bridge.get(), {SemanticsNodeBuilder(kRootNodeId).Label("root").Build()},
+                  {MakeCustomAction(10, "Archive")});
+  XCTAssertEqual(RootSemanticsObject(fixture.view).accessibilityCustomActions.count, 0u);
+
+  // The second update uses the action without defining it again.
+  UpdateSemantics(fixture.bridge.get(),
+                  {SemanticsNodeBuilder(kRootNodeId).Label("root").CustomActions({10}).Build()});
+
+  // Verify the action is found, with the name from the first update.
+  NSArray<UIAccessibilityCustomAction*>* customActions =
+      RootSemanticsObject(fixture.view).accessibilityCustomActions;
+  XCTAssertEqual(customActions.count, 1u);
+  XCTAssertEqualObjects(customActions[0].name, @"Archive");
+}
+
 - (void)testAnnouncesRouteChanges {
   flutter::MockDelegate mock_delegate;
   auto thread_task_runner = CreateNewThread("AccessibilityBridgeTest");
@@ -1091,32 +1169,18 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
                                                      /*platform_views_controller=*/nil,
                                                      /*ios_delegate=*/std::move(ios_delegate));
 
-  flutter::CustomAccessibilityActionUpdates actions;
-  flutter::SemanticsNodeUpdates nodes;
-
-  flutter::SemanticsNode node1;
-  node1.id = 1;
-  node1.label = "node1";
-  node1.flags.scopesRoute = true;
-  node1.childrenInTraversalOrder = {2, 3};
-  node1.childrenInHitTestOrder = {2, 3};
-  nodes[node1.id] = node1;
-  flutter::SemanticsNode node2;
-  node2.id = 2;
-  node2.label = "node2";
-  nodes[node2.id] = node2;
-  flutter::SemanticsNode node3;
-  node3.id = 3;
-  node3.flags.namesRoute = true;
-  node3.label = "node3";
-  nodes[node3.id] = node3;
-  flutter::SemanticsNode root_node;
-  root_node.id = kRootNodeId;
-  root_node.flags.scopesRoute = true;
-  root_node.childrenInTraversalOrder = {1};
-  root_node.childrenInHitTestOrder = {1};
-  nodes[root_node.id] = root_node;
-  bridge->UpdateSemantics(/*nodes=*/nodes, /*actions=*/actions);
+  UpdateSemantics(
+      bridge.get(),
+      {
+          SemanticsNodeBuilder(1)
+              .Label("node1")
+              .Flags({.scopesRoute = true})
+              .Children({2, 3})
+              .Build(),
+          SemanticsNodeBuilder(2).Label("node2").Build(),
+          SemanticsNodeBuilder(3).Label("node3").Flags({.namesRoute = true}).Build(),
+          SemanticsNodeBuilder(kRootNodeId).Flags({.scopesRoute = true}).Children({1}).Build(),
+      });
 
   XCTAssertEqual([accessibility_notifications count], 1ul);
   XCTAssertEqualObjects(accessibility_notifications[0][@"argument"], @"node3");
@@ -2661,8 +2725,6 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
     id mockFlutterViewController = OCMClassMock([FlutterViewController class]);
     FlutterPlatformViewsController* flutterPlatformViewsController =
         [[FlutterPlatformViewsController alloc] init];
-    flutterPlatformViewsController.taskRunner =
-        [[FlutterFMLTaskRunner alloc] initWithTaskRunner:thread_task_runner];
 
     OCMStub([mockFlutterViewController platformViewsController])
         .andReturn(flutterPlatformViewsController);
@@ -2862,15 +2924,25 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
       /*platform_views_controller=*/nil);
 
   XCTAssertNotNil(capturedHandler);
+  if (!capturedHandler) {
+    return;
+  }
 
-  // Destroy the AccessibilityBridge then invoke the message handler block to ensure no-op.
-  bridge.reset();
   NSDictionary* event = @{@"type" : @"announce", @"data" : @{@"message" : @"test"}};
   NSData* messageData = [[FlutterStandardMessageCodec sharedInstance] encode:event];
-  if (capturedHandler) {
-    capturedHandler(messageData, ^(NSData* reply){
-                    });
-  }
+  __block int replyCount = 0;
+  FlutterBinaryReply reply = ^(NSData* response) {
+    XCTAssertNil(response);
+    ++replyCount;
+  };
+
+  capturedHandler(messageData, reply);
+  XCTAssertEqual(replyCount, 1);
+
+  // A message already in flight still needs a reply after bridge destruction.
+  bridge.reset();
+  capturedHandler(messageData, reply);
+  XCTAssertEqual(replyCount, 2);
 }
 
 @end
