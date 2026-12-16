@@ -288,6 +288,12 @@ TEST_F(EmbedderA11yTest, A11yStringAttributes) {
           ASSERT_EQ(std::string(node->identifier), "identifier");
         }
 
+        // Verify range values
+        {
+          ASSERT_EQ(std::string(node->min_value), "-10");
+          ASSERT_EQ(std::string(node->max_value), "100");
+        }
+
         // Verify label
         {
           ASSERT_EQ(std::string(node->label), "What is the meaning of life?");
