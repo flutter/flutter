@@ -92,6 +92,8 @@ class CkPicture implements BackendPicture {
 
 /// The CanvasKit [BackendPictureRecorder], wrapping an [SkPictureRecorder].
 class CkPictureRecorder implements BackendPictureRecorder {
+  // Cache as a JS-backed Float32List so `.toJS` unwraps without copying per
+  // picture on dart2wasm (a zero-cost cast on dart2js).
   static final Float32List _kLargestSkRect = toSkRect(ui.Rect.largest).toJS.toDart;
 
   SkPictureRecorder? _skRecorder;
