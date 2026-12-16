@@ -1077,7 +1077,7 @@ gn_generated_file(
 framework_module_check(
     name = "_generate_symlinks_and_verify_framework_module",
     srcs = ["framework/Source/FlutterUmbrellaImportTests.m"],
-    copts = CHROMIUM_CODE_COPTS,
+    copts = CHROMIUM_CODE_COPTS + MACOS_CFLAGS_OBJC,
     framework = "FlutterMacOS.framework",
     linkopts = [
         "-fapplication-extension",
