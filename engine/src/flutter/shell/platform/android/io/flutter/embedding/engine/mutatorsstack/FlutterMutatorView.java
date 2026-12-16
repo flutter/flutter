@@ -94,10 +94,33 @@ public class FlutterMutatorView extends FrameLayout {
   }
 
   /**
-   * Pass the necessary parameters to the view so it can apply correct mutations to its children.
+   * Pass the necessary parameters to the view so it can apply correct mutations to its children,
+   * including opacity from {@link FlutterMutatorsStack#getFinalOpacity()}.
    */
   public void readyToDisplay(
       @NonNull FlutterMutatorsStack mutatorsStack, int left, int top, int width, int height) {
+    readyToDisplay(mutatorsStack, left, top, width, height, /*applyOpacity=*/ true);
+  }
+
+  /**
+   * Pass the necessary parameters to the view so it can apply correct mutations to its children.
+   *
+   * @param mutatorsStack The mutator stack containing clipping paths, transforms, and opacity.
+   * @param left The left offset of this view in its parent.
+   * @param top The top offset of this view in its parent.
+   * @param width The width of this view.
+   * @param height The height of this view.
+   * @param applyOpacity Whether to update this view's alpha from {@link
+   *     FlutterMutatorsStack#getFinalOpacity()}. When {@code false}, the view's alpha and layer
+   *     type are left unchanged.
+   */
+  public void readyToDisplay(
+      @NonNull FlutterMutatorsStack mutatorsStack,
+      int left,
+      int top,
+      int width,
+      int height,
+      boolean applyOpacity) {
     this.mutatorsStack = mutatorsStack;
     this.left = left;
     this.top = top;
@@ -107,7 +130,9 @@ public class FlutterMutatorView extends FrameLayout {
     layoutParams.topMargin = top;
     setLayoutParams(layoutParams);
     setWillNotDraw(false);
-    updateOpacity();
+    if (applyOpacity) {
+      updateOpacity();
+    }
   }
 
   // Apply opacity via View.setAlpha rather than View.LAYER_TYPE_HARDWARE. Flutter's minSdk (24) is

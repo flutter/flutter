@@ -408,26 +408,27 @@ class ExtensionManager {
     }
   }
 
+  /// Resolves the owned `flutter config` values for [connection], returning an
+  /// empty map if the extension does not support the `'config'` service.
+  Future<Map<String, Object?>> resolveConfigurationValues(ExtensionConnection connection) async {
+    if (!connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)) {
+      return const <String, Object?>{};
+    }
+    final ToolContext(:Config config, :Platform platform) = _toolContext;
+    return ExtensionConfiguration.resolveConfigurationValues(
+      config: config,
+      environment: platform.environment,
+      extension: ConfigurationExtensionClient(connection, logger: _logger),
+      extensionName: connection.extensionName,
+    );
+  }
+
   void _registerHostRpcHandlers(ExtensionConnection connection) {
-    final ConfigurationExtensionClient? configClient =
-        connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)
-        ? ConfigurationExtensionClient(connection, logger: _logger)
-        : null;
     connection
-      ..registerRequestHandler(ToolExtensionService.getConfigurationValuesMethod, (
-        Map<String, Object?> _,
-      ) async {
-        if (configClient == null) {
-          return const <String, Object?>{};
-        }
-        final ToolContext(:Config config, :Platform platform) = _toolContext;
-        return ExtensionConfiguration.resolveConfigurationValues(
-          config: config,
-          environment: platform.environment,
-          extension: configClient,
-          extensionName: connection.extensionName,
-        );
-      })
+      ..registerRequestHandler(
+        ToolExtensionService.getConfigurationValuesMethod,
+        (Map<String, Object?> _) => resolveConfigurationValues(connection),
+      )
       ..registerRequestHandler(
         ToolExtensionService.promptForOptionMethod,
         _prompter.handlePromptForOption,
