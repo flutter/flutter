@@ -1117,6 +1117,20 @@ struct BridgeFixture {
   XCTAssertEqualObjects(customActions[0].name, @"Archive");
 }
 
+- (void)testCustomActionsWithUnknownIdsAreOmitted {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  // The framework hasn't sent action 99.
+  UpdateSemantics(fixture.bridge.get(),
+                  {SemanticsNodeBuilder(kRootNodeId).Label("root").CustomActions({99, 10}).Build()},
+                  {MakeCustomAction(10, "Archive")});
+
+  NSArray<UIAccessibilityCustomAction*>* customActions =
+      RootSemanticsObject(fixture.view).accessibilityCustomActions;
+  XCTAssertEqual(customActions.count, 1u);
+  XCTAssertEqualObjects(customActions[0].name, @"Archive");
+}
+
 - (void)testCustomActionsFromAnEarlierUpdateAreFound {
   BridgeFixture fixture(self.name.UTF8String);
 
