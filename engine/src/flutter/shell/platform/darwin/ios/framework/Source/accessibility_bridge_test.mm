@@ -161,20 +161,73 @@ void StubLoadedView(id viewController, id view) {
   OCMStub([viewController viewIfLoaded]).andReturn(view);
 }
 
-// Sends `nodes` to `bridge` in one semantics update.
+flutter::CustomAccessibilityAction MakeCustomAction(int32_t id,
+                                                    std::string label,
+                                                    int32_t override_id = -1) {
+  flutter::CustomAccessibilityAction action;
+  action.id = id;
+  action.label = std::move(label);
+  action.overrideId = override_id;
+  return action;
+}
+
+// Sends `nodes` and `actions` to `bridge` in one semantics update.
 void UpdateSemantics(flutter::AccessibilityBridge* bridge,
-                     std::initializer_list<flutter::SemanticsNode> nodes) {
-  flutter::SemanticsNodeUpdates updates;
+                     std::initializer_list<flutter::SemanticsNode> nodes,
+                     std::initializer_list<flutter::CustomAccessibilityAction> actions = {}) {
+  flutter::SemanticsNodeUpdates node_updates;
   for (const flutter::SemanticsNode& node : nodes) {
-    updates[node.id] = node;
+    node_updates[node.id] = node;
   }
-  flutter::CustomAccessibilityActionUpdates actions;
-  bridge->UpdateSemantics(/*nodes=*/updates, /*actions=*/actions);
+  flutter::CustomAccessibilityActionUpdates action_updates;
+  for (const flutter::CustomAccessibilityAction& action : actions) {
+    action_updates[action.id] = action;
+  }
+  bridge->UpdateSemantics(/*nodes=*/node_updates, /*actions=*/action_updates);
+}
+
+// Returns the semantics object for the root node of the tree installed on `view`.
+SemanticsObject* RootSemanticsObject(UIView* view) {
+  SemanticsObjectContainer* container = view.accessibilityElements[0];
+  return container.semanticsObject;
 }
 
 void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label = "root") {
   UpdateSemantics(bridge, {SemanticsNodeBuilder(kRootNodeId).Label(std::move(label)).Build()});
 }
+
+// An accessibility bridge, with the view and the mocks that it needs.
+struct BridgeFixture {
+  // `name` is the label of the task runners.
+  explicit BridgeFixture(const std::string& name) {
+    auto thread_task_runner = CreateNewThread("AccessibilityBridgeTest");
+    flutter::TaskRunners runners(/*label=*/name,
+                                 /*platform=*/thread_task_runner,
+                                 /*raster=*/thread_task_runner,
+                                 /*ui=*/thread_task_runner,
+                                 /*io=*/thread_task_runner);
+    platform_view = std::make_unique<flutter::PlatformViewIOS>(
+        /*delegate=*/delegate,
+        /*platform_views_controller=*/nil,
+        /*task_runners=*/runners,
+        /*is_gpu_disabled_sync_switch=*/std::make_shared<fml::SyncSwitch>());
+    engine = OCMClassMock([FlutterEngine class]);
+    view_controller = OCMClassMock([FlutterViewController class]);
+    view = [[FlutterView alloc] initWithDelegate:engine opaque:YES enableWideGamut:NO];
+    StubLoadedView(view_controller, view);
+    bridge = std::make_unique<flutter::AccessibilityBridge>(/*view_controller=*/view_controller,
+                                                            /*platform_view=*/platform_view.get(),
+                                                            /*platform_views_controller=*/nil);
+  }
+
+  flutter::MockDelegate delegate;
+  std::unique_ptr<flutter::PlatformViewIOS> platform_view;
+  id engine;
+  id view_controller;
+  FlutterView* view;
+  // The bridge has a pointer to `platform_view`, so it is declared last and destroyed first.
+  std::unique_ptr<flutter::AccessibilityBridge> bridge;
+};
 }  // namespace
 
 @interface AccessibilityBridgeTest : XCTestCase
@@ -1022,6 +1075,65 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
     bridge->UpdateSemantics(/*nodes=*/new_nodes, /*actions=*/actions);
   }
   XCTAssertTrue([flutterView.subviews count] == 0);
+}
+
+- (void)testCustomActionsFollowTheOrderOfTheNode {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  // The node lists its actions in a different order from their IDs.
+  UpdateSemantics(fixture.bridge.get(),
+                  {SemanticsNodeBuilder(kRootNodeId).Label("root").CustomActions({11, 10}).Build()},
+                  {MakeCustomAction(10, "Archive"), MakeCustomAction(11, "Delete")});
+
+  SemanticsObject* root = RootSemanticsObject(fixture.view);
+  NSArray<UIAccessibilityCustomAction*>* customActions = root.accessibilityCustomActions;
+  XCTAssertEqual(customActions.count, 2u);
+  XCTAssertEqualObjects(customActions[0].name, @"Delete");
+  XCTAssertEqualObjects(customActions[1].name, @"Archive");
+  for (UIAccessibilityCustomAction* customAction in customActions) {
+    XCTAssertTrue([customAction isKindOfClass:[FlutterCustomAccessibilityAction class]]);
+    XCTAssertEqual(customAction.target, root);
+    XCTAssertEqual(customAction.selector, @selector(onCustomAccessibilityAction:));
+  }
+  XCTAssertEqual(((FlutterCustomAccessibilityAction*)customActions[0]).uid, 11);
+  XCTAssertEqual(((FlutterCustomAccessibilityAction*)customActions[1]).uid, 10);
+}
+
+- (void)testCustomActionsThatOverrideStandardActionsAreOmitted {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  // Action 11 overrides the standard tap action.
+  UpdateSemantics(
+      fixture.bridge.get(),
+      {SemanticsNodeBuilder(kRootNodeId).Label("root").CustomActions({10, 11}).Build()},
+      {
+          MakeCustomAction(10, "Archive"),
+          MakeCustomAction(11, "Open", static_cast<int32_t>(flutter::SemanticsAction::kTap)),
+      });
+
+  NSArray<UIAccessibilityCustomAction*>* customActions =
+      RootSemanticsObject(fixture.view).accessibilityCustomActions;
+  XCTAssertEqual(customActions.count, 1u);
+  XCTAssertEqualObjects(customActions[0].name, @"Archive");
+}
+
+- (void)testCustomActionsFromAnEarlierUpdateAreFound {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  // The first update defines the action, but no node uses it.
+  UpdateSemantics(fixture.bridge.get(), {SemanticsNodeBuilder(kRootNodeId).Label("root").Build()},
+                  {MakeCustomAction(10, "Archive")});
+  XCTAssertEqual(RootSemanticsObject(fixture.view).accessibilityCustomActions.count, 0u);
+
+  // The second update uses the action without defining it again.
+  UpdateSemantics(fixture.bridge.get(),
+                  {SemanticsNodeBuilder(kRootNodeId).Label("root").CustomActions({10}).Build()});
+
+  // Verify the action is found, with the name from the first update.
+  NSArray<UIAccessibilityCustomAction*>* customActions =
+      RootSemanticsObject(fixture.view).accessibilityCustomActions;
+  XCTAssertEqual(customActions.count, 1u);
+  XCTAssertEqualObjects(customActions[0].name, @"Archive");
 }
 
 - (void)testAnnouncesRouteChanges {
@@ -2812,15 +2924,25 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
       /*platform_views_controller=*/nil);
 
   XCTAssertNotNil(capturedHandler);
+  if (!capturedHandler) {
+    return;
+  }
 
-  // Destroy the AccessibilityBridge then invoke the message handler block to ensure no-op.
-  bridge.reset();
   NSDictionary* event = @{@"type" : @"announce", @"data" : @{@"message" : @"test"}};
   NSData* messageData = [[FlutterStandardMessageCodec sharedInstance] encode:event];
-  if (capturedHandler) {
-    capturedHandler(messageData, ^(NSData* reply){
-                    });
-  }
+  __block int replyCount = 0;
+  FlutterBinaryReply reply = ^(NSData* response) {
+    XCTAssertNil(response);
+    ++replyCount;
+  };
+
+  capturedHandler(messageData, reply);
+  XCTAssertEqual(replyCount, 1);
+
+  // A message already in flight still needs a reply after bridge destruction.
+  bridge.reset();
+  capturedHandler(messageData, reply);
+  XCTAssertEqual(replyCount, 2);
 }
 
 @end

@@ -1289,8 +1289,6 @@ abstract class WebCluster {
 
   WebTextStyle get style;
 
-  void addToContext(DomCanvasRenderingContext2D context, double x, double y);
-
   @override
   String toString() {
     return 'WebCluster [$start:$end)';
@@ -1298,7 +1296,7 @@ abstract class WebCluster {
 }
 
 class TextCluster extends WebCluster {
-  TextCluster(this.span, this._cluster) : startInSpan = _cluster.start, endInSpan = _cluster.end;
+  TextCluster(this.span, this.glyphRun) : startInSpan = glyphRun.start, endInSpan = glyphRun.end;
 
   @override
   final TextSpan span;
@@ -1314,12 +1312,7 @@ class TextCluster extends WebCluster {
   @override
   late final ui.Rect advance = span.getClusterSelection(this);
 
-  final DomTextCluster _cluster;
-
-  @override
-  void addToContext(DomCanvasRenderingContext2D context, double x, double y) {
-    context.fillTextCluster(_cluster, /*left:*/ x, /*top:*/ y);
-  }
+  final DomGlyphRun glyphRun;
 
   @override
   String toString() {
@@ -1350,11 +1343,6 @@ class EmptyCluster extends WebCluster {
   String toString() {
     return 'EmptyCluster [$start:$end)';
   }
-
-  @override
-  void addToContext(DomCanvasRenderingContext2D context, double x, double y) {
-    throw UnsupportedError('We should not call "addToContext" on an EmptyCluster');
-  }
 }
 
 class PlaceholderCluster extends WebCluster {
@@ -1373,11 +1361,6 @@ class PlaceholderCluster extends WebCluster {
 
   @override
   late final ui.Rect advance = ui.Rect.fromLTWH(0, 0, span.width, span.height);
-
-  @override
-  void addToContext(DomCanvasRenderingContext2D context, double x, double y) {
-    throw UnsupportedError('We should not call "addToContext" on an PlaceholderCluster');
-  }
 }
 
 // This is the minimal range of cluster that belongs to the same bidi run and to the same style block
@@ -1622,7 +1605,7 @@ class SoftHyphen {
   /// The soft hyphen's range in the paragraph text.
   final ui.TextRange textRange;
 
-  late final double width = span.advanceWidth()!;
+  late final double width = span.advanceWidth();
 }
 
 /// A block for the hyphen drawn at the end of a line that breaks at a soft
@@ -1851,31 +1834,5 @@ class TextLine {
       rawFontBoundingBoxAscent = math.max(rawFontBoundingBoxAscent, rawAscent);
       rawFontBoundingBoxDescent = math.max(rawFontBoundingBoxDescent, rawDescent);
     }
-  }
-}
-
-extension DomTextMetricsExtension on DomTextMetrics {
-  ui.Rect getSelection(int start, int end) {
-    final List<DomRectReadOnly> rects = getSelectionRects(start, end);
-    double minLeft = rects.first.left;
-    double minTop = rects.first.top;
-    double maxRight = rects.first.right;
-    double maxBottom = rects.first.bottom;
-
-    for (var i = 1; i < rects.length; i++) {
-      final DomRectReadOnly rect = rects[i];
-
-      minLeft = math.min(minLeft, rect.left);
-      minTop = math.min(minTop, rect.top);
-      maxRight = math.max(maxRight, rect.right);
-      maxBottom = math.max(maxBottom, rect.bottom);
-    }
-
-    return ui.Rect.fromLTRB(minLeft, minTop, maxRight, maxBottom);
-  }
-
-  ui.Rect getBounds(int start, int end) {
-    final DomRectReadOnly box = getActualBoundingBox(start, end);
-    return ui.Rect.fromLTWH(box.left, box.top, box.width, box.height);
   }
 }
