@@ -4,15 +4,17 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' as io;
 import 'dart:isolate';
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/os.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/signals.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -20,8 +22,10 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/devices.dart';
 import 'package:flutter_tools/src/commands/install.dart';
 import 'package:flutter_tools/src/commands/logs.dart';
+import 'package:flutter_tools/src/commands/screenshot.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/drive/drive_service.dart';
+import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
@@ -34,13 +38,17 @@ import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/vmservice.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart'
     show
+        ArtifactDependency,
+        BuiltInArtifacts,
         BuiltInPlaceholders,
         ExtensionApplicationPackage,
         ExtensionApplicationResolutionContext,
+        ExtensionArtifact,
         ExtensionBuildContext,
         ExtensionBuildResult,
         ExtensionDebuggingOptions,
         ExtensionFlutterProject,
+        HostPlatform,
         TargetDevice,
         ToolExtensionException;
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
@@ -48,6 +56,7 @@ import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fake_vm_services.dart';
 import '../../src/fakes.dart';
@@ -108,6 +117,8 @@ final class _FakeTestBuildService extends BuildService {
   ];
 }
 
+const _fakePngBytes = <int>[0x89, 0x50, 0x4E, 0x47];
+
 final class _FakeTestDeviceService extends DeviceService {
   _FakeTestDeviceService({this.eventSendPort});
 
@@ -128,6 +139,7 @@ final class _FakeTestDeviceService extends DeviceService {
         ephemeral: false,
         sdkNameAndVersion: 'Fake OS 1.0',
         supportsInstall: true,
+        supportsScreenshot: true,
         targetPlatform: 'custom-embedder-arm64',
       ),
       TargetDevice(
@@ -220,26 +232,34 @@ final class _FakeTestDeviceService extends DeviceService {
   }
 
   @override
-  Future<bool> launchApp({
+  Future<void> launchApp({
+    required String appId,
     required ExtensionDebuggingOptions debuggingOptions,
     required String deviceId,
     required Uri executableUri,
+    bool prebuiltApplication = false,
   }) async {
     if (deviceId == 'fake_test_device') {
+      final validUri = prebuiltApplication
+          ? executableUri == Uri.parse('file:///tmp/prebuilt_bundle/app')
+          : executableUri == Uri.parse('file:///tmp/fake_bundle/debug/app');
       final bool launched =
-          executableUri == Uri.file('/tmp/fake_bundle/debug/app') &&
-          debuggingOptions ==
-              const ExtensionDebuggingOptions(buildMode: .debug, debuggingEnabled: true);
-      if (launched) {
-        _runningDevices.add(deviceId);
+          appId.isNotEmpty &&
+          validUri &&
+          debuggingOptions.buildMode == .debug &&
+          debuggingOptions.debuggingEnabled &&
+          debuggingOptions.engineSwitches.contains('enable-dart-profiling=true');
+      if (!launched) {
+        throw const ToolExtensionException('Invalid launch configuration.');
       }
-      return launched;
+      _runningDevices.add(deviceId);
+      return;
     }
     if (deviceId == 'missing_vm_service_device') {
       _runningDevices.add(deviceId);
-      return true;
+      return;
     }
-    return false;
+    throw const ToolExtensionException('Simulated launch failure.');
   }
 
   @override
@@ -251,9 +271,14 @@ final class _FakeTestDeviceService extends DeviceService {
   }
 
   @override
-  Future<bool> stopApp({required String deviceId}) async {
+  Future<void> stopApp({required String deviceId, String? appId}) async {
     eventSendPort?.send(<String, Object?>{'event': 'stopApp', 'deviceId': deviceId});
-    return _runningDevices.remove(deviceId);
+    _runningDevices.remove(deviceId);
+  }
+
+  @override
+  Future<void> takeScreenshot({required String deviceId, required Uri outputFileUri}) async {
+    await io.File.fromUri(outputFileUri).writeAsBytes(_fakePngBytes);
   }
 }
 
@@ -288,17 +313,21 @@ final class _CustomLogStreamingDeviceService extends DeviceService {
   }) async => true;
 
   @override
-  Future<bool> launchApp({
+  Future<void> launchApp({
+    required String appId,
     required ExtensionDebuggingOptions debuggingOptions,
     required String deviceId,
     required Uri executableUri,
-  }) async => false;
+    bool prebuiltApplication = false,
+  }) async {
+    throw const ToolExtensionException('Launching is not supported.');
+  }
 
   @override
   Future<Uri?> getVmServiceUri({required String deviceId}) async => null;
 
   @override
-  Future<bool> stopApp({required String deviceId}) async => false;
+  Future<void> stopApp({required String deviceId, String? appId}) async {}
 
   @override
   Future<void> startLogStream({required String deviceId, String? appId}) async {
@@ -307,12 +336,149 @@ final class _CustomLogStreamingDeviceService extends DeviceService {
   }
 }
 
-void _fakeAppLaunchExtensionEntryPoint(SendPort sendPort) {
-  ToolExtensionEntryPoint.run(
-    sendPort,
-    <ToolExtensionService>[_FakeTestBuildService(), _FakeTestDeviceService()],
-    supportedPlatforms: const <String>{'linux'},
-  );
+ExtensionEntryPoint _createFakeAppLaunchEntryPoint({SendPort? eventSendPort}) {
+  return (SendPort sendPort) {
+    unawaited(
+      ToolExtensionEntryPoint.run(
+        sendPort,
+        <ToolExtensionService>[
+          _FakeTestBuildService(eventSendPort: eventSendPort),
+          _FakeTestDeviceService(eventSendPort: eventSendPort),
+        ],
+        extensionName: 'fake_test_ext',
+        supportedPlatforms: const <String>{'linux'},
+      ),
+    );
+  };
+}
+
+const _customArtifactName = 'custom_embedder_sdk';
+
+final class _ArtifactAwareBuildTarget extends BuildTarget {
+  const _ArtifactAwareBuildTarget(this._resolvedArtifactsPort)
+    : super(
+        description: 'Build target requiring custom ArtifactService artifact',
+        outputDir: '${BuiltInPlaceholders.outputDir}/custom_embedder',
+        targetPlatforms: const <String>{'custom-embedder-arm64'},
+      );
+
+  final SendPort _resolvedArtifactsPort;
+
+  @override
+  String get name => 'custom-embedder-build';
+
+  @override
+  Set<ExtensionArtifact> get artifacts => const <ExtensionArtifact>{
+    BuiltInArtifacts.icuData,
+    ExtensionArtifact(_customArtifactName),
+  };
+
+  @override
+  Future<ExtensionBuildResult> build(ExtensionBuildContext context) async {
+    _resolvedArtifactsPort.send(context.resolvedArtifacts);
+    return ExtensionBuildResult(
+      executableUri: Uri.file('/tmp/custom_embedder/app', windows: false),
+    );
+  }
+}
+
+final class _ArtifactAwareBuildService extends BuildService {
+  _ArtifactAwareBuildService(this._resolvedArtifactsPort);
+
+  final SendPort _resolvedArtifactsPort;
+
+  @override
+  List<BuildTarget> get buildTargets => <BuildTarget>[
+    _ArtifactAwareBuildTarget(_resolvedArtifactsPort),
+  ];
+}
+
+final class _ArtifactAwareArtifactService extends ArtifactService {
+  _ArtifactAwareArtifactService(this._localSdkUri);
+
+  final Uri _localSdkUri;
+
+  @override
+  Future<List<ArtifactDependency>> listRequiredArtifacts({
+    required String engineVersion,
+    required HostPlatform hostPlatform,
+    Set<String>? targetPlatforms,
+  }) async {
+    return <ArtifactDependency>[
+      ArtifactDependency.local(
+        localUri: _localSdkUri,
+        name: _customArtifactName,
+        hostPlatform: HostPlatform.linux_x64,
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+      ArtifactDependency.remote(
+        name: 'unrequested-release-sdk',
+        sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        url: Uri.parse('https://127.0.0.1:1/unreachable.zip'),
+        hostPlatform: HostPlatform.linux_x64,
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+    ];
+  }
+}
+
+final class _ArtifactAwareDeviceService extends DeviceService {
+  @override
+  Future<List<TargetDevice>> getDevices() async {
+    return const <TargetDevice>[
+      TargetDevice(
+        buildTarget: 'custom-embedder-build',
+        category: Category.mobile,
+        id: 'custom_embedder_device',
+        name: 'Custom Embedder Device',
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+    ];
+  }
+
+  @override
+  Future<bool> isSupportedForProject({
+    required String deviceId,
+    required ExtensionFlutterProject project,
+  }) async => true;
+
+  @override
+  Future<void> launchApp({
+    required String appId,
+    required ExtensionDebuggingOptions debuggingOptions,
+    required String deviceId,
+    required Uri executableUri,
+    bool prebuiltApplication = false,
+  }) async {
+    if (executableUri != Uri.file('/tmp/custom_embedder/app', windows: false)) {
+      throw ToolExtensionException('Unexpected executableUri: $executableUri');
+    }
+  }
+
+  @override
+  Future<Uri?> getVmServiceUri({required String deviceId}) async =>
+      Uri.parse('http://127.0.0.1:9191/ws=/');
+
+  @override
+  Future<void> stopApp({String? appId, required String deviceId}) async {}
+}
+
+ExtensionEntryPoint _createArtifactAwareDeviceEntryPoint({
+  required Uri localSdkUri,
+  required SendPort resolvedArtifactsPort,
+}) {
+  return (SendPort sendPort) {
+    ToolExtensionEntryPoint.run(
+      sendPort,
+      <ToolExtensionService>[
+        _ArtifactAwareArtifactService(localSdkUri),
+        _ArtifactAwareBuildService(resolvedArtifactsPort),
+        _ArtifactAwareDeviceService(),
+      ],
+      extensionName: 'custom_embedder_ext',
+      supportedPlatforms: const <String>{'linux'},
+    );
+  };
 }
 
 ExtensionEntryPoint _createInstallTestEntryPoint(SendPort eventSendPort) {
@@ -338,12 +504,12 @@ void main() {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags();
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
       final discovery = ExtensionDevices(
+        extensionArtifactManager: FakeExtensionArtifactManager(),
         extensionBuildManager: ExtensionBuildManager(
           extensionManager: manager,
           featureFlags: featureFlags,
@@ -366,8 +532,7 @@ void main() {
         final logger = BufferLogger.test();
         final featureFlags = TestFeatureFlags();
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
           entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
           featureFlags: featureFlags,
         );
@@ -375,6 +540,7 @@ void main() {
           logger: logger,
           discoverers: <DeviceDiscovery>[
             ExtensionDevices(
+              extensionArtifactManager: FakeExtensionArtifactManager(),
               extensionBuildManager: ExtensionBuildManager(
                 extensionManager: manager,
                 featureFlags: featureFlags,
@@ -388,9 +554,12 @@ void main() {
         );
         final toolContext = FakeToolContext(logger: logger);
         final devicesCommand = DevicesCommand(
-          deviceManager: testDeviceManager,
-          doctor: FakeDoctor(),
-          toolContext: toolContext,
+          context: TestDevicesCommandContext(
+            deviceManager: testDeviceManager,
+            doctor: FakeDoctor(),
+            featureFlags: featureFlags,
+            toolContext: toolContext,
+          ),
         );
         final runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
@@ -466,12 +635,12 @@ flutter:
 
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
       final discovery = ExtensionDevices(
+        extensionArtifactManager: FakeExtensionArtifactManager(),
         extensionBuildManager: ExtensionBuildManager(
           extensionManager: manager,
           featureFlags: featureFlags,
@@ -506,8 +675,7 @@ flutter:
         final logger = BufferLogger.test();
         final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
           entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
           featureFlags: featureFlags,
         );
@@ -515,6 +683,7 @@ flutter:
           logger: logger,
           discoverers: <DeviceDiscovery>[
             ExtensionDevices(
+              extensionArtifactManager: FakeExtensionArtifactManager(),
               extensionBuildManager: ExtensionBuildManager(
                 extensionManager: manager,
                 featureFlags: featureFlags,
@@ -528,9 +697,12 @@ flutter:
         );
         final toolContext = FakeToolContext(logger: logger);
         final devicesCommand = DevicesCommand(
-          deviceManager: testDeviceManager,
-          doctor: FakeDoctor(),
-          toolContext: toolContext,
+          context: TestDevicesCommandContext(
+            deviceManager: testDeviceManager,
+            doctor: FakeDoctor(),
+            featureFlags: featureFlags,
+            toolContext: toolContext,
+          ),
         );
         final runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
@@ -554,13 +726,13 @@ flutter:
         logsExtensionManager = ExtensionManager(
           entryPoints: <ExtensionEntryPoint>[_customLogStreamingExtensionEntryPoint],
           featureFlags: featureFlags,
-          hostPlatform: HostPlatform.linux_x64,
-          logger: extensionLogger,
+          toolContext: FakeToolContext(logger: extensionLogger),
         );
         final deviceManager = TestDeviceManager(
           logger: extensionLogger,
           discoverers: <DeviceDiscovery>[
             ExtensionDevices(
+              extensionArtifactManager: FakeExtensionArtifactManager(),
               extensionBuildManager: ExtensionBuildManager(
                 extensionManager: logsExtensionManager!,
                 featureFlags: featureFlags,
@@ -576,10 +748,14 @@ flutter:
         final termSignal = _FakeProcessSignal();
         final toolContext = FakeToolContext(logger: logger);
         final logsCommand = LogsCommand(
-          applicationPackageFactory: _FakeApplicationPackageFactory(),
+          context: TestLogsCommandContext(
+            applicationPackageFactory: _FakeApplicationPackageFactory(),
+            deviceManager: deviceManager,
+            featureFlags: featureFlags,
+            toolContext: toolContext,
+          ),
           sigint: intSignal,
           sigterm: termSignal,
-          toolContext: toolContext,
         );
         final runner = TestFlutterCommandRunner(
           deviceManager: deviceManager,
@@ -606,21 +782,24 @@ flutter:
     );
 
     group('ExtensionBackedDevice startApp and stopApp', () {
-      Future<(ExtensionManager, BufferLogger, MemoryFileSystem, List<Device>)>
-      setUpTestDevices() async {
+      Future<(ExtensionManager, BufferLogger, MemoryFileSystem, List<Device>)> setUpTestDevices({
+        SendPort? eventSendPort,
+      }) async {
         final logger = BufferLogger.test();
         final fileSystem = MemoryFileSystem.test();
         fileSystem.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: test_app\n');
         final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
-          entryPoints: <ExtensionEntryPoint>[_fakeAppLaunchExtensionEntryPoint],
+          toolContext: FakeToolContext(logger: logger),
+          entryPoints: <ExtensionEntryPoint>[
+            _createFakeAppLaunchEntryPoint(eventSendPort: eventSendPort),
+          ],
           featureFlags: featureFlags,
         );
         addTearDown(manager.dispose);
 
         final discovery = ExtensionDevices(
+          extensionArtifactManager: FakeExtensionArtifactManager(),
           extensionBuildManager: ExtensionBuildManager(
             extensionManager: manager,
             featureFlags: featureFlags,
@@ -638,32 +817,58 @@ flutter:
         final (_, _, _, List<Device> devices) = await setUpTestDevices();
         final Device device = devices.firstWhere((Device d) => d.id == 'fake_test_device');
 
+        final appPackage = ExtensionBackedApplicationPackage(id: 'test_app');
         final LaunchResult launchResult = await device.startApp(
-          null,
+          appPackage,
           mainPath: 'lib/main.dart',
           debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         );
         expect(launchResult.started, isTrue);
         expect(launchResult.vmServiceUri, Uri.parse('http://127.0.0.1:8181/abcd=/'));
-        expect(await device.stopApp(null), isTrue);
+        expect(await device.stopApp(appPackage), isTrue);
       });
 
-      test('fails when prebuiltApplication is true', () async {
-        final (_, BufferLogger logger, _, List<Device> devices) = await setUpTestDevices();
+      test('supports prebuilt application launch when PrebuiltExtensionBackedApplicationPackage is provided and fails when binary is missing', () async {
+        final (_, BufferLogger logger, MemoryFileSystem fileSystem, List<Device> devices) =
+            await setUpTestDevices();
         final Device device = devices.firstWhere((Device d) => d.id == 'fake_test_device');
 
-        final LaunchResult prebuiltResult = await device.startApp(
-          null,
+        final File nonexistentBinary = fileSystem.file('/tmp/prebuilt_bundle/missing');
+        final LaunchResult nonexistentResult = await device.startApp(
+          PrebuiltExtensionBackedApplicationPackage(
+            applicationPackage: nonexistentBinary,
+            bundleUri: nonexistentBinary.uri,
+            id: 'test_app',
+            name: nonexistentBinary.basename,
+          ),
           prebuiltApplication: true,
-          debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
+          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         );
-        expect(prebuiltResult.started, isFalse);
+        expect(nonexistentResult.started, isFalse);
         expect(
           logger.errorText,
           contains(
-            'Prebuilt application bundles are not supported yet for tool extension devices.',
+            'The path passed to "--use-application-binary" does not exist: '
+            '/tmp/prebuilt_bundle/missing.',
           ),
         );
+
+        final File prebuiltBinary = fileSystem.file('/tmp/prebuilt_bundle/app')
+          ..createSync(recursive: true);
+        final prebuiltPackage = PrebuiltExtensionBackedApplicationPackage(
+          applicationPackage: prebuiltBinary,
+          bundleUri: prebuiltBinary.uri,
+          id: 'test_app',
+          name: prebuiltBinary.basename,
+        );
+        final LaunchResult prebuiltLaunchResult = await device.startApp(
+          prebuiltPackage,
+          prebuiltApplication: true,
+          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+        );
+        expect(prebuiltLaunchResult.started, isTrue);
+        expect(prebuiltLaunchResult.vmServiceUri, Uri.parse('http://127.0.0.1:8181/abcd=/'));
+        expect(await device.stopApp(prebuiltPackage), isTrue);
       });
 
       test('fails when device does not specify a buildTarget', () async {
@@ -671,7 +876,7 @@ flutter:
         final Device noTargetDevice = devices.firstWhere((Device d) => d.id == 'no_target_device');
 
         final LaunchResult noTargetResult = await noTargetDevice.startApp(
-          null,
+          ExtensionBackedApplicationPackage(id: 'test_app'),
           debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         );
         expect(noTargetResult.started, isFalse);
@@ -688,48 +893,137 @@ flutter:
         );
 
         final LaunchResult failingBuildResult = await failingBuildDevice.startApp(
-          null,
+          ExtensionBackedApplicationPackage(id: 'test_app'),
           debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         );
         expect(failingBuildResult.started, isFalse);
         expect(logger.errorText, contains('Build failed: Simulated build error'));
       });
 
-      test('fails when DeviceService.launchApp returns false', () async {
+      test('fails when DeviceService.launchApp throws ToolExtensionException', () async {
         final (_, BufferLogger logger, _, List<Device> devices) = await setUpTestDevices();
         final Device failingLaunchDevice = devices.firstWhere(
           (Device d) => d.id == 'failing_launch_device',
         );
 
         final LaunchResult failingLaunchResult = await failingLaunchDevice.startApp(
-          null,
+          ExtensionBackedApplicationPackage(id: 'test_app'),
           debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         );
         expect(failingLaunchResult.started, isFalse);
         expect(
           logger.errorText,
-          contains('Failed to launch application on Failing Launch Device.'),
+          contains(
+            'Failed to launch application on Failing Launch Device ("fake_test_ext"): '
+            'Simulated launch failure.',
+          ),
         );
       });
 
       test(
         'fails without stopping app when debugging is enabled and getVmServiceUri returns null',
         () async {
-          final (_, BufferLogger logger, _, List<Device> devices) = await setUpTestDevices();
+          final recordedEvents = <Map<String, Object?>>[];
+          final eventPort = ReceivePort();
+          addTearDown(eventPort.close);
+          eventPort.listen((Object? message) {
+            if (message case final Map<String, Object?> map) {
+              recordedEvents.add(map);
+            }
+          });
+          final (_, BufferLogger logger, _, List<Device> devices) = await setUpTestDevices(
+            eventSendPort: eventPort.sendPort,
+          );
           final Device missingVmServiceDevice = devices.firstWhere(
             (Device d) => d.id == 'missing_vm_service_device',
           );
 
+          final appPackage = ExtensionBackedApplicationPackage(id: 'test_app');
           final LaunchResult result = await missingVmServiceDevice.startApp(
-            null,
+            appPackage,
             debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
           );
+          await pumpEventQueue();
           expect(result.started, isFalse);
           expect(logger.errorText, contains('Error waiting for a debug connection.'));
-          expect(await missingVmServiceDevice.stopApp(null), isTrue);
-          expect(await missingVmServiceDevice.stopApp(null), isFalse);
+          expect(
+            recordedEvents.where((Map<String, Object?> e) => e['event'] == 'stopApp'),
+            isEmpty,
+          );
+          logger.clear();
+          expect(await missingVmServiceDevice.stopApp(appPackage), isTrue);
+          expect(await missingVmServiceDevice.stopApp(appPackage), isTrue);
+          expect(logger.errorText, isEmpty);
         },
       );
+
+      test('resolves custom ArtifactService and built-in artifacts during startApp', () async {
+        final logger = BufferLogger.test();
+        final fileSystem = MemoryFileSystem.test();
+        fileSystem.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: test_app\n');
+        final Directory localSdkDir = fileSystem.directory('/opt/custom_embedder/sdk')
+          ..createSync(recursive: true);
+
+        final resolvedArtifactsPort = ReceivePort();
+        addTearDown(resolvedArtifactsPort.close);
+
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final artifacts = Artifacts.test(fileSystem: fileSystem);
+        final toolContext = FakeToolContext(
+          artifacts: artifacts,
+          fs: fileSystem,
+          logger: logger,
+          os: FakeOperatingSystemUtils(),
+          platform: FakePlatform(),
+        );
+        final manager = ExtensionManager(
+          entryPoints: <ExtensionEntryPoint>[
+            _createArtifactAwareDeviceEntryPoint(
+              localSdkUri: localSdkDir.uri,
+              resolvedArtifactsPort: resolvedArtifactsPort.sendPort,
+            ),
+          ],
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        );
+        addTearDown(manager.dispose);
+
+        final artifactManager = ExtensionArtifactManager(
+          cacheDir: fileSystem.directory('/cache'),
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        );
+        final discovery = ExtensionDevices(
+          artifacts: artifacts,
+          extensionArtifactManager: artifactManager,
+          extensionBuildManager: ExtensionBuildManager(
+            extensionManager: manager,
+            featureFlags: featureFlags,
+            logger: logger,
+          ),
+          extensionManager: manager,
+          fileSystem: fileSystem,
+          logger: logger,
+        );
+
+        final List<Device> devices = await discovery.devices();
+        expect(devices, hasLength(1));
+
+        final LaunchResult launchResult = await devices.single.startApp(
+          ExtensionBackedApplicationPackage(id: 'test_app'),
+          debuggingOptions: DebuggingOptions.enabled(BuildInfo.release),
+          mainPath: 'lib/main.dart',
+        );
+        expect(launchResult.started, isTrue);
+        expect(launchResult.vmServiceUri, Uri.parse('http://127.0.0.1:9191/ws=/'));
+
+        final Object? forwardedArtifacts = await resolvedArtifactsPort.first;
+        expect(forwardedArtifacts, <String, String>{
+          _customArtifactName: '/opt/custom_embedder/sdk',
+          'icuData': 'Artifact.icuData.release',
+        });
+      });
     });
 
     group('InstallCommand, Drive, and IntegrationTest on ExtensionBackedDevice', () {
@@ -771,14 +1065,14 @@ flutter:
         extensionManager = ExtensionManager(
           entryPoints: <ExtensionEntryPoint>[_createInstallTestEntryPoint(eventPort.sendPort)],
           featureFlags: featureFlags,
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
         );
         deviceManager = TestDeviceManager(
           discoverers: <DeviceDiscovery>[
             ExtensionDevices(
               cache: cache,
               config: config,
+              extensionArtifactManager: FakeExtensionArtifactManager(),
               extensionBuildManager: ExtensionBuildManager(
                 extensionManager: extensionManager,
                 featureFlags: featureFlags,
@@ -813,8 +1107,11 @@ flutter:
         final Directory prebuiltDir = fileSystem.directory('prebuilt_dir.app')..createSync();
         final TestFlutterCommandRunner runner = createRunnerWith(
           InstallCommand(
-            applicationPackages: _FakeApplicationPackageFactory(),
-            toolContext: toolContext,
+            context: TestInstallCommandContext(
+              applicationPackageFactory: _FakeApplicationPackageFactory(),
+              deviceManager: deviceManager,
+              toolContext: toolContext,
+            ),
             verboseHelp: false,
           ),
         );
@@ -890,8 +1187,11 @@ flutter:
         fileSystem.file('prebuilt.bin').createSync();
         final TestFlutterCommandRunner runner = createRunnerWith(
           InstallCommand(
-            applicationPackages: _FakeApplicationPackageFactory(),
-            toolContext: toolContext,
+            context: TestInstallCommandContext(
+              applicationPackageFactory: _FakeApplicationPackageFactory(),
+              deviceManager: deviceManager,
+              toolContext: toolContext,
+            ),
             verboseHelp: false,
           ),
         );
@@ -954,8 +1254,11 @@ flutter:
       test('InstallCommand throws ToolExit when supportsInstall is false', () async {
         final TestFlutterCommandRunner runner = createRunnerWith(
           InstallCommand(
-            applicationPackages: _FakeApplicationPackageFactory(),
-            toolContext: toolContext,
+            context: TestInstallCommandContext(
+              applicationPackageFactory: _FakeApplicationPackageFactory(),
+              deviceManager: deviceManager,
+              toolContext: toolContext,
+            ),
             verboseHelp: false,
           ),
         );
@@ -1077,6 +1380,83 @@ flutter:
             <String, Object?>{'event': 'stopApp', 'deviceId': 'fake_test_device'},
             <String, Object?>{'event': 'uninstall', 'appId': _FakeTestDeviceService.resolvedAppId},
           ]),
+        );
+      });
+    });
+
+    group('ScreenshotCommand', () {
+      (TestFlutterCommandRunner, BufferLogger, Directory) setUpScreenshotCommand() {
+        final logger = BufferLogger.test();
+        final localFs = LocalFileSystem.test(signals: LocalSignals.instance);
+        addTearDown(localFs.dispose);
+        final Directory tempDir = localFs.systemTempDirectory.createTempSync(
+          'flutter_tool_extensions_screenshot_test.',
+        );
+        addTearDown(() {
+          if (tempDir.existsSync()) {
+            tempDir.deleteSync(recursive: true);
+          }
+        });
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final toolContext = FakeToolContext(fs: localFs, logger: logger);
+        final manager = ExtensionManager(
+          entryPoints: <ExtensionEntryPoint>[_createFakeAppLaunchEntryPoint()],
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        );
+        addTearDown(manager.dispose);
+
+        final deviceManager = TestDeviceManager(
+          fileSystem: localFs,
+          logger: logger,
+          discoverers: <DeviceDiscovery>[
+            ExtensionDevices(
+              extensionArtifactManager: FakeExtensionArtifactManager(),
+              extensionBuildManager: ExtensionBuildManager(
+                extensionManager: manager,
+                featureFlags: featureFlags,
+                logger: logger,
+              ),
+              extensionManager: manager,
+              fileSystem: localFs,
+              logger: logger,
+            ),
+          ],
+        );
+        final runner =
+            TestFlutterCommandRunner(
+              deviceManager: deviceManager,
+              featureFlags: featureFlags,
+              toolContext: toolContext,
+            )..addCommand(
+              ScreenshotCommand(
+                context: TestTargetDevicesCommandContext(
+                  deviceManager: deviceManager,
+                  toolContext: toolContext,
+                ),
+              ),
+            );
+        return (runner, logger, tempDir);
+      }
+
+      test('delegates to extension DeviceService.takeScreenshot when supported', () async {
+        final (TestFlutterCommandRunner runner, BufferLogger logger, Directory tempDir) =
+            setUpScreenshotCommand();
+        final File outputFile = tempDir.childFile('capture.png');
+
+        await runner.run(<String>['screenshot', '-d', 'fake_test_device', '-o', outputFile.path]);
+
+        expect(outputFile.existsSync(), isTrue);
+        expect(outputFile.readAsBytesSync(), _fakePngBytes);
+        expect(logger.statusText, contains('Screenshot written to'));
+      });
+
+      test('throws ToolExit when extension device does not support screenshots', () async {
+        final (TestFlutterCommandRunner runner, _, _) = setUpScreenshotCommand();
+
+        await expectLater(
+          () => runner.run(<String>['screenshot', '-d', 'no_target_device']),
+          throwsToolExit(message: 'Screenshot not supported for No Target Device.'),
         );
       });
     });

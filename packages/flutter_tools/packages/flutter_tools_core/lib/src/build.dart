@@ -515,7 +515,8 @@ class ExtensionBuildResult {
   ///
   /// Throws a [FormatException] if [aotSnapshotFileNameKey] is invalid, if
   /// [bundleDirectoryUriKey] is present and not a valid directory `file:` URI,
-  /// or if [executableUriKey] is present and not a valid artifact `file:` URI.
+  /// or if [executableUriKey] is present and not a valid non-root absolute
+  /// `file:` URI.
   factory ExtensionBuildResult.fromJson(Map<String, Object?> json) {
     final String aotSnapshotFileName = json.optionalField<String>(
       aotSnapshotFileNameKey,

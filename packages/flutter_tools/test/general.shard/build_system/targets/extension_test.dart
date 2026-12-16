@@ -13,6 +13,7 @@ import 'package:flutter_tools/src/build_system/exceptions.dart';
 import 'package:flutter_tools/src/build_system/targets/assets.dart';
 import 'package:flutter_tools/src/build_system/targets/common.dart';
 import 'package:flutter_tools/src/build_system/targets/extension.dart';
+import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide BuildMode;
@@ -25,19 +26,26 @@ import '../../../src/fakes.dart';
 final class FakeExtensionManager extends Fake implements ExtensionManager {}
 
 final class FakeExtensionBuildManager extends ExtensionBuildManager {
-  FakeExtensionBuildManager({this.assembleError, this.onAssemble})
-    : super(
-        extensionManager: FakeExtensionManager(),
-        featureFlags: TestFeatureFlags(),
-        logger: BufferLogger.test(),
-      );
+  FakeExtensionBuildManager({
+    this.assembleError,
+    this.extensionName = 'custom_extension',
+    this.onAssemble,
+  }) : super(
+         extensionManager: FakeExtensionManager(),
+         featureFlags: TestFeatureFlags(),
+         logger: BufferLogger.test(),
+       );
 
   final ToolExtensionException? assembleError;
+  final String extensionName;
   final void Function(Uri buildDir)? onAssemble;
 
   int assembleCount = 0;
   ExtensionAssembleContext? invokedContext;
   String? invokedTargetName;
+
+  @override
+  String extensionNameForAssembleTarget(String targetName) => extensionName;
 
   @override
   Future<void> assemble({
@@ -92,6 +100,8 @@ ExtensionTarget _createTarget({
   List<String> dependencies = const <String>[],
   DependencyResolverCallback? dependencyResolver,
   List<String> depfiles = const <String>[],
+  Map<String, ResolvedExtensionArtifact> extensionArtifacts =
+      const <String, ResolvedExtensionArtifact>{},
   List<ExtensionSource> inputs = const <ExtensionSource>[],
   String name = 'custom-target',
   List<ExtensionSource> outputs = const <ExtensionSource>[],
@@ -110,6 +120,7 @@ ExtensionTarget _createTarget({
     buildManager: buildManager ?? FakeExtensionBuildManager(),
     dependencyResolver:
         dependencyResolver ?? (String dep) => fail('Unexpected dependency lookup: $dep'),
+    extensionArtifacts: extensionArtifacts,
   );
 }
 
@@ -527,7 +538,9 @@ void main() {
     await expectLater(
       () => unknownArtifactTarget.build(environment),
       throwsToolExit(
-        message: 'Unsupported artifact "unknownArtifact" requested by a tool extension.',
+        message:
+            'Requested artifact "unknownArtifact" is not a built-in artifact and was not provided '
+            "by the extension's ArtifactService for this host and target platform.",
       ),
     );
 
@@ -540,7 +553,9 @@ void main() {
     await expectLater(
       () => unknownHostArtifactTarget.build(environment),
       throwsToolExit(
-        message: 'Unsupported host artifact "unknownHostArtifact" requested by a tool extension.',
+        message:
+            'Requested host artifact "unknownHostArtifact" is not a built-in host artifact and was '
+            "not provided by the extension's ArtifactService for this host and target platform.",
       ),
     );
   });
@@ -775,6 +790,123 @@ void main() {
             'but build target "agnostic-target" does not specify a targetPlatform.',
       ),
     );
+
+    final Map<String, String> resolvedCustomOnly = resolveExtensionBuildTargetArtifacts(
+      artifacts: artifacts,
+      buildMode: .release,
+      extensionArtifacts: const <String, ResolvedExtensionArtifact>{
+        'declared_sdk': ResolvedExtensionArtifact(path: '/cache/declared_sdk'),
+        'undeclared_sdk': ResolvedExtensionArtifact(path: '/cache/undeclared_sdk'),
+        'icuData': ResolvedExtensionArtifact(path: '/cache/shadowed_icu'),
+      },
+      target: ExtensionBuildTarget(
+        description: 'Out-of-tree build target with custom and built-in artifacts',
+        name: 'custom-target',
+        outputDir: '{OUTPUT_DIR}/custom',
+        targetPlatforms: const <String>{'custom-embedder-arm64'},
+        artifacts: const <ExtensionArtifact>{
+          BuiltInArtifacts.icuData,
+          ExtensionArtifact('declared_sdk'),
+        },
+      ),
+      targetPlatform: 'custom-embedder-arm64',
+    );
+    expect(
+      resolvedCustomOnly,
+      equals(<String, String>{
+        'icuData': 'Artifact.icuData.release',
+        'declared_sdk': '/cache/declared_sdk',
+      }),
+    );
+  });
+
+  test('ExtensionTarget tracks stampFile for directory overrides and re-runs on stamp update without walking directory', () async {
+    final logger = BufferLogger.test();
+    final platform = FakePlatform();
+    final Directory localEngineDir = fileSystem.directory('/local/engine/out')
+      ..createSync(recursive: true);
+    final File untrackedEngineFile = localEngineDir.childFile('libflutter_engine.so')
+      ..writeAsStringSync('engine_v1');
+    final File stampFile = localEngineDir.childFile('.stamp')..writeAsStringSync('stamp_v1');
+    final File singleToolFile = fileSystem.file('/cache/custom_host_tool')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('tool_v1');
+
+    var buildInvocations = 0;
+    final buildManager = FakeExtensionBuildManager();
+    final File generatedOutput = environment.outputDir.childFile('bundle.bin');
+    final target = _StampTrackingExtensionTarget(
+      assembleTarget: ExtensionAssembleTarget(
+        description: 'Custom assemble target with local stamp-tracked engine',
+        name: 'custom-stamp-target',
+        targetPlatform: 'custom-embedder-arm64',
+        inputs: const <ExtensionSource>[
+          ExtensionSource.artifact(ExtensionArtifact('local_engine_dir')),
+          ExtensionSource.artifact(BuiltInArtifacts.icuData),
+          ExtensionSource.hostArtifact(ExtensionHostArtifact('custom_host_tool')),
+        ],
+        outputs: <ExtensionSource>[ExtensionSource.pattern('{OUTPUT_DIR}/bundle.bin')],
+      ),
+      buildManager: buildManager,
+      extensionArtifacts: <String, ResolvedExtensionArtifact>{
+        'local_engine_dir': ResolvedExtensionArtifact(
+          path: localEngineDir.path,
+          stampFile: stampFile,
+        ),
+        'custom_host_tool': ResolvedExtensionArtifact(path: singleToolFile.path),
+        'icuData': const ResolvedExtensionArtifact(path: '/cache/shadowed_icu'),
+      },
+      onBuild: () {
+        buildInvocations++;
+        generatedOutput
+          ..createSync(recursive: true)
+          ..writeAsStringSync('built_$buildInvocations');
+      },
+    );
+
+    fileSystem.file('Artifact.icuData.debug')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('icu');
+
+    final ResolvedFiles resolvedInputs = target.resolveInputs(environment);
+    expect(
+      resolvedInputs.sources.map((File f) => f.path),
+      equals(<String>[stampFile.path, 'Artifact.icuData.debug', singleToolFile.path]),
+    );
+    expect(
+      resolvedInputs.sources.map((File f) => f.path),
+      isNot(contains(untrackedEngineFile.path)),
+    );
+
+    final buildSystem = FlutterBuildSystem(
+      fileSystem: fileSystem,
+      logger: logger,
+      platform: platform,
+    );
+
+    final BuildResult firstRun = await buildSystem.build(target, environment);
+    expect(firstRun.success, isTrue);
+    expect(buildInvocations, 1);
+    expect(
+      buildManager.invokedContext!.resolvedArtifacts,
+      equals(<String, String>{
+        'local_engine_dir': localEngineDir.path,
+        'icuData': 'Artifact.icuData.debug',
+        'custom_host_tool': singleToolFile.path,
+      }),
+    );
+
+    // Mutating a file inside localEngineDir without touching stampFile skips rebuild.
+    untrackedEngineFile.writeAsStringSync('engine_v2');
+    final BuildResult cachedRun = await buildSystem.build(target, environment);
+    expect(cachedRun.success, isTrue);
+    expect(buildInvocations, 1);
+
+    // Updating stampFile invalidates the target and triggers a rebuild.
+    stampFile.writeAsStringSync('stamp_v2');
+    final BuildResult rebuiltRun = await buildSystem.build(target, environment);
+    expect(rebuiltRun.success, isTrue);
+    expect(buildInvocations, 2);
   });
 
   group('resolveExtensionOutputDir', () {
@@ -984,7 +1116,7 @@ void main() {
         kTrackWidgetCreation: 'false',
         kIconTreeShakerFlag: 'true',
         kExtensionConfigDefines: encodeExtensionConfigDefines(const <String, Map<String, Object?>>{
-          'custom-target': <String, Object?>{'sdk-dir': '/opt/custom', 'enable-feature': true},
+          'custom_extension': <String, Object?>{'sdk-dir': '/opt/custom', 'enable-feature': true},
         }),
         'CustomUserDefine': 'user-val',
       },
@@ -1032,8 +1164,8 @@ void main() {
         kSplitDebugInfo: 'rel_symbols',
         kCodeSizeDirectory: 'rel_code_size',
         kExtensionConfigDefines: encodeExtensionConfigDefines(const <String, Map<String, Object?>>{
-          'custom-target': <String, Object?>{'enable-target': false, 'target-key': 'target-val'},
-          'other-target': <String, Object?>{'other-key': 'other-val'},
+          'custom_extension': <String, Object?>{'enable-target': false, 'target-key': 'target-val'},
+          'other_extension': <String, Object?>{'other-key': 'other-val'},
         }),
       },
       inputs: <String, String>{},
@@ -1051,11 +1183,30 @@ void main() {
     expect(relativeContext.splitDebugInfo, Uri.parse('file:///workspace/app/rel_symbols/'));
     expect(relativeContext.codeSizeDirectory, Uri.parse('file:///workspace/app/rel_code_size/'));
     expect(relativeContext.trackWidgetCreation, isFalse);
-    expect(relativeContext.treeShakeIcons, isTrue);
+    // Absent kIconTreeShakerFlag defaults to false, matching IconTreeShaker.enabled.
+    expect(relativeContext.treeShakeIcons, isFalse);
     expect(
       relativeContext.configuration,
       equals(const <String, Object?>{'enable-target': false, 'target-key': 'target-val'}),
     );
+
+    final profileEnvironment = Environment.test(
+      relativeProjectDir,
+      defines: <String, String>{kBuildMode: BuildMode.profile.cliName, kIconTreeShakerFlag: 'true'},
+      inputs: <String, String>{},
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+      artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
+      processManager: FakeProcessManager.any(),
+    );
+
+    await target.build(profileEnvironment);
+
+    final ExtensionAssembleContext profileContext = buildManager.invokedContext!;
+    // Profile mode tracks widget creation unless kTrackWidgetCreation is 'false' (matching KernelSnapshot).
+    expect(profileContext.trackWidgetCreation, isTrue);
+    expect(profileContext.treeShakeIcons, isTrue);
 
     final debugEnvironment = Environment.test(
       relativeProjectDir,
@@ -1157,7 +1308,109 @@ void main() {
       resolveOptionalDirectoryUri(null, baseDir: relativeBase, fileSystem: fileSystem),
       isNull,
     );
-    expect(decodeExtensionConfigDefines(null, targetName: 'target'), isEmpty);
-    expect(decodeExtensionConfigDefines('not-json', targetName: 'target'), isEmpty);
+    expect(decodeExtensionConfigDefines(null, extensionName: 'custom_extension'), isEmpty);
+    expect(
+      parseExtensionDartDefines(const <String>['', '=ignored', 'KEY=val=ue', 'BARE']),
+      equals(const <String, String>{'KEY': 'val=ue', 'BARE': ''}),
+    );
   });
+
+  test('customArtifactRequestsForAssembleTarget returns null targetPlatforms when empty and filters all built-in names', () {
+    final emptyPlatformTarget = ExtensionAssembleTarget(
+      description: 'Platform-agnostic assemble target',
+      name: 'agnostic-assemble',
+      targetPlatform: '',
+      inputs: const <ExtensionSource>[
+        ExtensionSource.artifact(ExtensionArtifact('custom_sdk')),
+        ExtensionSource.artifact(ExtensionArtifact('impellerc')),
+        ExtensionSource.hostArtifact(ExtensionHostArtifact('icuData')),
+        ExtensionSource.hostArtifact(ExtensionHostArtifact('custom_host_tool')),
+      ],
+    );
+    final (:Set<String> artifactNames, :Set<String>? targetPlatforms) =
+        customArtifactRequestsForAssembleTarget(emptyPlatformTarget, targetPlatform: '');
+    expect(artifactNames, equals(const <String>{'custom_sdk', 'custom_host_tool'}));
+    expect(targetPlatforms, isNull);
+    expect(
+      customArtifactRequestsForAssembleTarget(
+        emptyPlatformTarget,
+        targetPlatform: 'linux-arm64',
+      ).targetPlatforms,
+      equals(const <String>{'linux-arm64'}),
+    );
+
+    final buildTarget = ExtensionBuildTarget(
+      description: 'Build target with misplaced built-in names',
+      name: 'misplaced-builtins',
+      outputDir: '{OUTPUT_DIR}/out',
+      artifacts: const <ExtensionArtifact>{
+        ExtensionArtifact('impellerc'),
+        ExtensionArtifact('custom_engine_bin'),
+      },
+      hostArtifacts: const <ExtensionHostArtifact>{
+        ExtensionHostArtifact('icuData'),
+        ExtensionHostArtifact('custom_host_bin'),
+      },
+    );
+    expect(
+      customArtifactNamesForBuildTarget(buildTarget),
+      equals(const <String>{'custom_engine_bin', 'custom_host_bin'}),
+    );
+  });
+
+  test('rejects platform override on custom ExtensionArtifactSource', () async {
+    final targetWithCustomPlatform = ExtensionAssembleTarget(
+      description: 'Custom artifact with platform override',
+      name: 'custom-platform-override',
+      targetPlatform: 'custom-x64',
+      inputs: const <ExtensionSource>[
+        ExtensionSource.artifact(ExtensionArtifact('custom_sdk'), platform: 'custom-arm64'),
+      ],
+    );
+    const expectedMessage =
+        'Custom artifact "custom_sdk" does not support a "platform" override; '
+        'use distinct artifact names per target platform.';
+
+    expect(
+      () => customArtifactRequestsForAssembleTarget(
+        targetWithCustomPlatform,
+        targetPlatform: targetWithCustomPlatform.targetPlatform,
+      ),
+      throwsToolExit(message: expectedMessage),
+    );
+    expect(
+      () => resolveExtensionAssembleTargetArtifacts(
+        artifacts: artifacts,
+        buildMode: .debug,
+        extensionArtifacts: const <String, ResolvedExtensionArtifact>{
+          'custom_sdk': ResolvedExtensionArtifact(path: '/cache/custom_sdk'),
+        },
+        target: targetWithCustomPlatform,
+        targetPlatform: targetWithCustomPlatform.targetPlatform,
+      ),
+      throwsToolExit(message: expectedMessage),
+    );
+    final ExtensionTarget target = _createTarget(
+      inputs: targetWithCustomPlatform.inputs,
+      targetPlatform: targetWithCustomPlatform.targetPlatform,
+    );
+    expect(() => target.resolveInputs(environment), throwsToolExit(message: expectedMessage));
+  });
+}
+
+final class _StampTrackingExtensionTarget extends ExtensionTarget {
+  _StampTrackingExtensionTarget({
+    required super.assembleTarget,
+    required super.buildManager,
+    required super.extensionArtifacts,
+    required this.onBuild,
+  }) : super(dependencyResolver: (String dep) => fail('Unexpected dependency lookup: $dep'));
+
+  final void Function() onBuild;
+
+  @override
+  Future<void> build(Environment environment) async {
+    await super.build(environment);
+    onBuild();
+  }
 }

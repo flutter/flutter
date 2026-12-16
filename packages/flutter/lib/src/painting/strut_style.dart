@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:ui' as ui;
+///
 /// @docImport 'text_span.dart';
 library;
 
@@ -62,7 +64,7 @@ import 'text_style.dart';
 ///
 /// See also:
 ///
-///  * [StrutStyle](dart-ui/StrutStyle-class.html), the class in the [dart:ui] library.
+///  * [ui.StrutStyle], the class in the dart:[ui] library.
 ///
 /// ### Fields and their default values.
 
