@@ -254,7 +254,8 @@ def in_checkout(rctx, path, marker = "", source_tree = True):
       path: a directory DEPS populates, relative to the checkout's root.
       marker: a file of what DEPS puts there, relative to `path`, without
         which the directory does not count: for one the repository itself
-        has files in (third_party/ninja's README).
+        has files in (third_party/ninja's README). A program's name: a
+        Windows host's package has it with `.exe`, which counts too.
       source_tree: whether `path` is a source tree, which
         FLUTTER_BAZEL_FETCH_SOURCES takes from its fetch.
 
@@ -266,7 +267,7 @@ def in_checkout(rctx, path, marker = "", source_tree = True):
     directory = checkout_root(rctx).get_child(path)
     if not directory.exists or not directory.is_dir:
         return False
-    return not marker or directory.get_child(marker).exists
+    return not marker or directory.get_child(marker).exists or directory.get_child(marker + ".exe").exists
 
 def fetched_tree_directory(rctx, build_file):
     """The tree of a fetched_tree or fetched_archive, which this fetches if need be.

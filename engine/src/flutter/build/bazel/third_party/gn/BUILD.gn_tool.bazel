@@ -7,4 +7,20 @@
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files(["gn"])
+# The program is `gn`, and `gn.exe` in a Windows host's package: the
+# build names it `gn` on every host.
+exports_files(glob(
+    ["gn"],  # buildifier: disable=constant-glob
+    allow_empty = True,
+))
+
+[
+    alias(
+        name = program.removesuffix(".exe"),
+        actual = program,
+    )
+    for program in glob(
+        ["gn.exe"],  # buildifier: disable=constant-glob
+        allow_empty = True,
+    )
+]
