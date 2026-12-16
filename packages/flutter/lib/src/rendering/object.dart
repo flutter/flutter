@@ -975,6 +975,10 @@ class _LocalSemanticsHandle implements SemanticsHandle {
   }
 }
 
+/// Signature for a function that is called when the pipeline owner and child owner
+/// finished the paint phase.
+typedef FlushedPaintCallback = void Function(bool isDirty);
+
 /// The pipeline owner manages the rendering pipeline.
 ///
 /// The pipeline owner provides an interface for driving the rendering pipeline
@@ -1029,6 +1033,7 @@ base class PipelineOwner with DiagnosticableTreeMixin {
     this.onSemanticsOwnerCreated,
     this.onSemanticsUpdate,
     this.onSemanticsOwnerDisposed,
+    this.onFlushedPaint,
   }) {
     assert(debugMaybeDispatchCreated('rendering', 'PipelineOwner', this));
   }
@@ -1062,6 +1067,13 @@ base class PipelineOwner with DiagnosticableTreeMixin {
   ///
   /// Typical implementations will tear down the semantics tree.
   final VoidCallback? onSemanticsOwnerDisposed;
+
+  /// Called when this pipeline owner and its child owners finish painting.
+  ///
+  /// The `isDirty` parameter is true if this pipeline owner had dirty render
+  /// objects to paint. Typical implementations call
+  /// [RenderView.markNeedsCompositeFrame] when `isDirty` is true.
+  final FlushedPaintCallback? onFlushedPaint;
 
   /// Calls [onNeedVisualUpdate] if [onNeedVisualUpdate] is not null.
   ///
@@ -1336,6 +1348,7 @@ base class PipelineOwner with DiagnosticableTreeMixin {
       for (final PipelineOwner child in _children) {
         child.flushPaint();
       }
+      onFlushedPaint?.call(dirtyNodes.isNotEmpty);
       assert(
         _nodesNeedingPaint.isEmpty,
         'Child PipelineOwners must not dirty nodes in their parent.',

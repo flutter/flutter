@@ -373,7 +373,7 @@ public class FlutterRenderer implements TextureRegistry {
               return;
             }
             textureWrapper.markDirty();
-            scheduleEngineFrame();
+            flutterJNI.markTextureFrameAvailable(id);
           };
       // The callback relies on being executed on the UI thread (un-synchronised read of
       // mNativeView and also the engine code check for platform thread in
@@ -680,7 +680,9 @@ public class FlutterRenderer implements TextureRegistry {
           lastQueueTime = System.nanoTime();
         }
       }
-      scheduleEngineFrame();
+      if (flutterJNI.isAttached()) {
+        flutterJNI.markTextureFrameAvailable(id);
+      }
     }
 
     PerImage dequeueImage() {
@@ -749,8 +751,8 @@ public class FlutterRenderer implements TextureRegistry {
         // Request another frame to ensure that images are consumed until the queue is empty.
         handler.post(
             () -> {
-              if (!released) {
-                scheduleEngineFrame();
+              if (!released && flutterJNI.isAttached()) {
+                flutterJNI.markTextureFrameAvailable(id);
               }
             });
       }
@@ -912,7 +914,9 @@ public class FlutterRenderer implements TextureRegistry {
         }
         lastScheduleTime = now;
       }
-      scheduleEngineFrame();
+      if (flutterJNI.isAttached()) {
+        flutterJNI.markTextureFrameAvailable(id);
+      }
     }
 
     @Override
@@ -1082,8 +1086,8 @@ public class FlutterRenderer implements TextureRegistry {
         Log.e(TAG, "Dropping PlatformView Frame");
         toClose.close();
       }
-      if (image != null) {
-        scheduleEngineFrame();
+      if (image != null && flutterJNI.isAttached()) {
+        flutterJNI.markTextureFrameAvailable(id);
       }
     }
 
@@ -1379,18 +1383,6 @@ public class FlutterRenderer implements TextureRegistry {
       @NonNull TextureRegistry.ImageConsumer imageTexture,
       boolean resetOnBackground) {
     flutterJNI.registerImageTexture(textureId, imageTexture, resetOnBackground);
-  }
-
-  @VisibleForTesting
-  /* package */ void scheduleEngineFrame() {
-    if (!flutterJNI.isAttached()) {
-      // Texture producers deliver frames asynchronously, so a frame can arrive after the engine
-      // has been detached (for example, an ImageReader callback that was already queued on the
-      // platform thread when the Activity was destroyed). There is no engine left to draw the
-      // frame, and asking a detached FlutterJNI to schedule one throws, so drop the request.
-      return;
-    }
-    flutterJNI.scheduleFrame();
   }
 
   private void unregisterTexture(long textureId) {

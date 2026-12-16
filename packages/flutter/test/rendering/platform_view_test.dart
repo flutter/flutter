@@ -301,6 +301,76 @@ void main() {
     });
   });
 
+  test('RenderAndroidView marks RenderView for compositing without scheduling a frame when a texture frame is available', () async {
+    final renderBox = RenderAndroidView(
+      viewController: FakeAndroidViewController(0),
+      hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+      gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{},
+    );
+    await _layoutAndPaintRenderAndroidView(renderBox);
+
+    binding.handleTextureFrameAvailable(0);
+
+    expect(renderBox.debugNeedsPaint, isFalse);
+    expect(binding.renderView.needsCompositeFrame, isTrue);
+    expect(binding.hasScheduledFrame, isFalse);
+  });
+
+  test('RenderAndroidView ignores frames for other textures', () async {
+    final renderBox = RenderAndroidView(
+      viewController: FakeAndroidViewController(0),
+      hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+      gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{},
+    );
+    await _layoutAndPaintRenderAndroidView(renderBox);
+
+    binding.handleTextureFrameAvailable(1);
+
+    expect(renderBox.debugNeedsPaint, isFalse);
+    expect(binding.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
+  });
+
+  test('RenderAndroidView unregisters texture frame callback on detach', () async {
+    final renderBox = RenderAndroidView(
+      viewController: FakeAndroidViewController(0),
+      hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+      gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{},
+    );
+    await _layoutAndPaintRenderAndroidView(renderBox);
+
+    layout(RenderCustomPaint(painter: _EmptyPainter()), phase: EnginePhase.composite);
+    // Run through EnginePhase.composite so RenderView.compositeFrame() clears
+    // needsCompositeFrame, and use pumpCompleteFrame() so handleBeginFrame/handleDrawFrame
+    // clears binding.hasScheduledFrame.
+    binding.phase = EnginePhase.composite;
+    binding.pumpCompleteFrame();
+    expect(renderBox.attached, isFalse);
+    expect(binding.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
+
+    binding.handleTextureFrameAvailable(0);
+
+    expect(renderBox.debugNeedsPaint, isFalse);
+    expect(binding.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
+  });
+
+  test('RenderAndroidView ignores texture frames when view composition is required', () async {
+    final renderBox = RenderAndroidView(
+      viewController: FakeAndroidViewController(0, requiresViewComposition: true, textureId: null),
+      hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+      gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{},
+    );
+    await _layoutAndPaintRenderAndroidView(renderBox);
+
+    binding.handleTextureFrameAvailable(0);
+
+    expect(renderBox.debugNeedsPaint, isFalse);
+    expect(binding.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
+  });
+
   test('markNeedsPaint does not get called on a disposed RO', () async {
     FakeAsync().run((FakeAsync async) {
       final AndroidViewController viewController = PlatformViewsService.initAndroidView(
@@ -759,6 +829,21 @@ ui.PointerData _pointerData(
     kind: kind,
     device: device,
   );
+}
+
+Future<void> _layoutAndPaintRenderAndroidView(RenderAndroidView renderBox) async {
+  layout(renderBox, phase: EnginePhase.composite);
+  await null;
+  final TestRenderingFlutterBinding binding = TestRenderingFlutterBinding.instance;
+  // Explicitly set phase to EnginePhase.composite so drawFrame() runs
+  // RenderView.compositeFrame() and clears needsCompositeFrame.
+  // Use pumpCompleteFrame() so handleBeginFrame/handleDrawFrame are called and
+  // clear hasScheduledFrame.
+  binding.phase = EnginePhase.composite;
+  binding.pumpCompleteFrame();
+  expect(renderBox.debugNeedsPaint, isFalse);
+  expect(binding.renderView.needsCompositeFrame, isFalse);
+  expect(binding.hasScheduledFrame, isFalse);
 }
 
 class _EmptyPainter extends CustomPainter {

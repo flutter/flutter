@@ -754,6 +754,22 @@ class TestPlatformDispatcher implements PlatformDispatcher {
   }
 
   @override
+  TextureFrameAvailableCallback? get onTextureFrameAvailable =>
+      _platformDispatcher.onTextureFrameAvailable;
+  @override
+  set onTextureFrameAvailable(TextureFrameAvailableCallback? callback) {
+    _platformDispatcher.onTextureFrameAvailable = callback;
+  }
+
+  @override
+  MarkAllViewsNeedRenderCallback? get onMarkAllViewsNeedRender =>
+      _platformDispatcher.onMarkAllViewsNeedRender;
+  @override
+  set onMarkAllViewsNeedRender(MarkAllViewsNeedRenderCallback? callback) {
+    _platformDispatcher.onMarkAllViewsNeedRender = callback;
+  }
+
+  @override
   PointerDataPacketCallback? get onPointerDataPacket => _platformDispatcher.onPointerDataPacket;
   @override
   set onPointerDataPacket(PointerDataPacketCallback? callback) {

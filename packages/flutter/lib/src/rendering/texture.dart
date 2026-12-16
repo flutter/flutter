@@ -4,9 +4,11 @@
 
 import 'package:flutter/foundation.dart';
 
+import 'binding.dart';
 import 'box.dart';
 import 'layer.dart';
 import 'object.dart';
+import 'view.dart';
 
 /// A rectangle upon which a backend texture is mapped.
 ///
@@ -51,6 +53,28 @@ class TextureBox extends RenderBox {
     if (value != _textureId) {
       _textureId = value;
       markNeedsPaint();
+    }
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    RendererBinding.instance.addTextureFrameAvailableCallback(_handleTextureFrameAvailable);
+  }
+
+  @override
+  void detach() {
+    RendererBinding.instance.removeTextureFrameAvailableCallback(_handleTextureFrameAvailable);
+    super.detach();
+  }
+
+  void _handleTextureFrameAvailable(int textureId) {
+    if (!_freeze && textureId == _textureId) {
+      if (owner?.rootNode case final RenderView renderView) {
+        renderView.markNeedsCompositeFrame();
+      } else {
+        markNeedsPaint();
+      }
     }
   }
 

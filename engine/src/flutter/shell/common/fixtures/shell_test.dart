@@ -654,3 +654,11 @@ void hitTestOutsidePlatformViewMain() {
     return HitTestResponse.empty;
   };
 }
+
+@pragma('vm:entry-point')
+void testMarkAllViewsNeedRender() {
+  PlatformDispatcher.instance.onMarkAllViewsNeedRender = () {
+    notifyMessage('markAllViewsNeedRender');
+  };
+  notifyNative();
+}

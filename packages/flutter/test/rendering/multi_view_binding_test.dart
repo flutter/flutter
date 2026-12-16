@@ -109,10 +109,28 @@ void main() {
     final flutterView2 = FakeFlutterView(viewId: 2);
     final renderView1 = RenderView(view: flutterView1);
     final renderView2 = RenderView(view: flutterView2);
-    final owner1 = PipelineOwner()..rootNode = renderView1;
-    final owner2 = PipelineOwner()..rootNode = renderView2;
+    final owner1 = PipelineOwner(
+      onFlushedPaint: (bool isDirty) {
+        if (isDirty) {
+          renderView1.markNeedsCompositeFrame();
+        }
+      },
+    )..rootNode = renderView1;
+    final owner2 = PipelineOwner(
+      onFlushedPaint: (bool isDirty) {
+        if (isDirty) {
+          renderView2.markNeedsCompositeFrame();
+        }
+      },
+    )..rootNode = renderView2;
     binding.rootPipelineOwner.adoptChild(owner1);
     binding.rootPipelineOwner.adoptChild(owner2);
+    addTearDown(() {
+      binding.rootPipelineOwner.dropChild(owner1);
+      binding.rootPipelineOwner.dropChild(owner2);
+      owner1.rootNode = null;
+      owner2.rootNode = null;
+    });
     binding.addRenderView(renderView1);
     binding.addRenderView(renderView2);
     renderView1.prepareInitialFrame();
@@ -130,6 +148,7 @@ void main() {
     binding.removeRenderView(renderView1);
 
     binding.handleBeginFrame(Duration.zero);
+    renderView2.markNeedsPaint();
     binding.handleDrawFrame();
 
     expect(flutterView1.renderedScenes, hasLength(1));
@@ -138,6 +157,66 @@ void main() {
     binding.removeRenderView(renderView2);
 
     binding.handleBeginFrame(Duration.zero);
+    binding.handleDrawFrame();
+
+    expect(flutterView1.renderedScenes, hasLength(1));
+    expect(flutterView2.renderedScenes, hasLength(2));
+  });
+
+  test('render views that are not dirty are not composited', () {
+    final flutterView1 = FakeFlutterView(viewId: 1);
+    final flutterView2 = FakeFlutterView(viewId: 2);
+    final renderView1 = RenderView(view: flutterView1);
+    final renderView2 = RenderView(view: flutterView2);
+    final owner1 = PipelineOwner(
+      onFlushedPaint: (bool isDirty) {
+        if (isDirty) {
+          renderView1.markNeedsCompositeFrame();
+        }
+      },
+    )..rootNode = renderView1;
+    final owner2 = PipelineOwner(
+      onFlushedPaint: (bool isDirty) {
+        if (isDirty) {
+          renderView2.markNeedsCompositeFrame();
+        }
+      },
+    )..rootNode = renderView2;
+    binding.rootPipelineOwner.adoptChild(owner1);
+    binding.rootPipelineOwner.adoptChild(owner2);
+    binding.addRenderView(renderView1);
+    binding.addRenderView(renderView2);
+    addTearDown(() {
+      binding.removeRenderView(renderView1);
+      binding.removeRenderView(renderView2);
+      binding.rootPipelineOwner.dropChild(owner1);
+      binding.rootPipelineOwner.dropChild(owner2);
+      owner1.rootNode = null;
+      owner2.rootNode = null;
+    });
+    renderView1.prepareInitialFrame();
+    renderView2.prepareInitialFrame();
+
+    expect(flutterView1.renderedScenes, isEmpty);
+    expect(flutterView2.renderedScenes, isEmpty);
+
+    // First frame: both views are composited (they are newly added).
+    binding.handleBeginFrame(Duration.zero);
+    binding.handleDrawFrame();
+
+    expect(flutterView1.renderedScenes, hasLength(1));
+    expect(flutterView2.renderedScenes, hasLength(1));
+
+    // Second frame: neither view is dirty, so neither is composited.
+    binding.handleBeginFrame(Duration.zero);
+    binding.handleDrawFrame();
+
+    expect(flutterView1.renderedScenes, hasLength(1));
+    expect(flutterView2.renderedScenes, hasLength(1));
+
+    // Only mark view2 as dirty -> only view2 is composited.
+    binding.handleBeginFrame(Duration.zero);
+    renderView2.markNeedsPaint();
     binding.handleDrawFrame();
 
     expect(flutterView1.renderedScenes, hasLength(1));
