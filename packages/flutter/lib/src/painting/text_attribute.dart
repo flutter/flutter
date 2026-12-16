@@ -94,8 +94,9 @@ class TextAttribute {
   ///   properties on a parent span for its children; see
   ///   https://github.com/flutter/flutter/issues/197907 and
   ///   https://github.com/flutter/flutter/issues/197960.
-  /// - Ranges must not start or end inside a UTF-16 surrogate pair (asserts in
-  ///   debug mode; snaps past the pair in release mode).
+  /// - Ranges must not start or end inside a UTF-16 surrogate pair. Such a
+  ///   range fails an assertion in debug mode. It is not repaired: a span
+  ///   that starts or ends inside a pair has a lone surrogate.
   /// - [PlaceholderSpan]s are never changed.
   static InlineSpan applyAll(InlineSpan span, List<TextAttribute> attributes) {
     assert(() {
@@ -377,15 +378,8 @@ class _AttributeApplier {
       }
       attributed = attributed || style != null;
       offset = _nextChange(end);
-      if (_isInsideSurrogatePair(text, offset - start)) {
-        // Release-mode guard (debug asserts in applyAll): snap past the pair so
-        // neither the end of this run nor the start of the next one splits a
-        // surrogate pair.
-        offset += 1;
-      }
     }
     addPiece();
-    // All touching attributes fell inside a single surrogate pair.
     return attributed ? pieces : null;
   }
 }
