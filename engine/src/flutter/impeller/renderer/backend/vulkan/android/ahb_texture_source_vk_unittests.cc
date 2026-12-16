@@ -207,7 +207,7 @@ TEST(AndroidVulkanTest, TextureSourceDeleteAfterContextDelete) {
       },
       SampleCount::kCount1,
       /*mip_level=*/0,
-      /*slice=*/0);
+      /*slice=*/0, RenderPassKeyVK{}, FramebufferAttachmentsVK{});
 
   auto called = GetMockVulkanFunctions(context->GetDevice());
 

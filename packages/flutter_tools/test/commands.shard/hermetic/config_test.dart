@@ -28,6 +28,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/fakes.dart' as fakes;
@@ -62,6 +63,7 @@ void main() {
   });
 
   ConfigCommand createConfigCommand({
+    Analytics? analytics,
     Config? config,
     Logger? logger,
     Platform? platform,
@@ -81,30 +83,32 @@ void main() {
     final Logger resolvedLogger = logger ?? testLogger;
     final Platform resolvedPlatform = platform ?? FakePlatform();
     final ProcessManager resolvedProcessManager = processManager ?? FakeProcessManager.any();
+    final ProcessUtils resolvedProcessUtils =
+        processUtils ??
+        ProcessUtils(logger: resolvedLogger, processManager: resolvedProcessManager);
+    final AnsiTerminal resolvedTerminal =
+        terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform);
     return ConfigCommand(
       verboseHelp: verboseHelp,
-      featureFlags: featureFlags ?? TestFeatureFlags(),
-      extensionManager: extensionManager,
-      androidContext: FakeAndroidContext(
+      context: TestConfigCommandContext(
+        analytics: analytics ?? fakeAnalytics,
         androidSdk: androidSdk,
         androidStudio: androidStudio,
-        java: java,
-      ),
-      toolContext: FakeToolContext(
         config:
             config ??
             (fileSystem != null
                 ? Config.test(directory: resolvedFs.directory('/'))
                 : defaultConfig),
-        logger: resolvedLogger,
+        extensionManager: extensionManager ?? FakeExtensionManager(),
+        featureFlags: featureFlags ?? TestFeatureFlags(),
         flutterVersion: flutterVersion ?? fakeFlutterVersion,
-        platform: resolvedPlatform,
         fs: resolvedFs,
+        java: java,
+        logger: resolvedLogger,
+        platform: resolvedPlatform,
         processManager: resolvedProcessManager,
-        processUtils:
-            processUtils ??
-            ProcessUtils(logger: resolvedLogger, processManager: resolvedProcessManager),
-        terminal: terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform),
+        processUtils: resolvedProcessUtils,
+        terminal: resolvedTerminal,
       ),
     );
   }
@@ -549,6 +553,9 @@ class FakeExtensionManager extends Fake implements ExtensionManager {
 
   @override
   List<ConfigurationExtension> get configurationExtensions => extensions;
+
+  @override
+  void enableMachineMode() {}
 
   @override
   Future<void> ensureInitialized() async {}
