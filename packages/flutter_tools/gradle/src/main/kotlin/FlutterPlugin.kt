@@ -10,7 +10,6 @@ import com.android.build.api.variant.AndroidComponentsExtension
 import com.android.build.api.variant.ApplicationVariant
 import com.android.build.api.variant.LibraryVariant
 import com.android.build.api.variant.Variant
-import com.flutter.gradle.FlutterPluginConstants.PLATFORM_ABI_LIST
 import com.flutter.gradle.FlutterPluginUtils.readPropertiesIfExist
 import com.flutter.gradle.plugins.PluginHandler
 import com.flutter.gradle.tasks.CopyFlutterApksTask
@@ -398,13 +397,15 @@ class FlutterPlugin : Plugin<Project> {
                 }
             } else {
                 // When splits-per-abi is NOT enabled, configure abiFilters to control which
-                // native libraries are included in the APK.
+                // native libraries are included in the APK or app bundle.
                 //
-                //  If a project includes third-party dependencies with x86 native libraries,
-                // without these abiFilters, Google Play would incorrectly identify the app as supporting x86.
-                // When users with x86 devices install the app, it would crash at runtime because Flutter's
-                // native libraries aren't available for x86. By filtering out x86 at build time, Google Play
-                // correctly excludes x86 devices from the compatible device list.
+                // If a project includes third-party dependencies with native libraries for an ABI
+                // Flutter is not bundling (for example, unsupported x86, or an ABI excluded via
+                // --target-platform), without these abiFilters Google Play would still emit a split
+                // or mark the app compatible with that ABI. Devices on that ABI would crash at
+                // runtime because libflutter.so and libapp.so are missing. Filtering to the
+                // requested target platforms at build time keeps packaged native libraries aligned
+                // with Flutter's bundled ABIs.
                 //
                 // This code does NOT affect "add-to-app" scenarios because:
                 // 1. For 'flutter build aar': abiFilters have no effect since libflutter.so and libapp.so
@@ -418,23 +419,29 @@ class FlutterPlugin : Plugin<Project> {
                 // --splits-per-abi is used due to conflicting configuration. This approach
                 // adds them programmatically only when splits are not configured.
                 //
-                // If the user has specified abiFilters in their build.gradle file's DefaultConfig,
-                // those settings will take precedence over these defaults.
+                // If the user configures abiFilters in their build.gradle file's defaultConfig,
+                // calling abiFilters.clear() first replaces these defaults (otherwise AGP unions
+                // them). Overriding in buildTypes or productFlavors requires
+                // -Pdisable-abi-filtering=true.
                 configureAbiWithoutSplits(projectToAddTasksTo, androidExtension)
             }
         }
 
         /**
-         * Clears existing abi configuration and sets ABI's supported by flutter.
+         * Clears existing ABI configuration and sets the ABIs for the requested target platforms.
          */
         private fun configureAbiWithoutSplits(
             projectToAddTasksTo: Project,
             extension: ApplicationExtension
         ) {
             if (!FlutterPluginUtils.shouldProjectDisableAbiFiltering(projectToAddTasksTo)) {
+                val targetAbis =
+                    FlutterPluginUtils.getTargetPlatforms(projectToAddTasksTo).map { platform ->
+                        FlutterPluginConstants.PLATFORM_ARCH_MAP.getValue(platform)
+                    }
                 extension.defaultConfig.ndk {
                     abiFilters.clear()
-                    abiFilters.addAll(PLATFORM_ABI_LIST)
+                    abiFilters.addAll(targetAbis)
                 }
             }
         }
@@ -749,8 +756,26 @@ class FlutterPlugin : Plugin<Project> {
                     buildMode.set(flutterBuildModeFor(variant))
                     destinationDir.set(project.layout.buildDirectory.dir("outputs/flutter-apk"))
                 }
-            // The variant API has no provider for the assemble task, so match it by name.
-            // `configureEach` realizes no tasks; `tasks.named(Spec)` is @Incubating in our API.
+            // Why this matches the assemble task by name instead of using AGP's Variant API:
+            //
+            // Problem: This hooks `assemble<Variant>` by matching a hardcoded task-name string in
+            // `project.tasks.configureEach`. That is fragile if AGP ever renames assemble tasks.
+            // (`configureEach` is still lazy and does not realize tasks; `tasks.named(Spec)` and
+            // `variant.computeTaskName` are `@Incubating` in our minimum supported Gradle/AGP APIs.)
+            //
+            // Why we keep it for now: AGP's Variant API has no hook that guarantees a task finishes
+            // before `assemble<Variant>` completes. The closest public API (`SingleArtifact.APK`
+            // with `toListenTo`) wires a `finalizedBy` task onto the APK producer instead of a
+            // dependency of `assemble<Variant>`. Under `--configuration-cache` parallel execution,
+            // that allows user Gradle hooks attached to `assemble<Variant>` (`doLast`, `dependsOn`,
+            // or `finalizedBy`) to run before `copyFlutterApks<Variant>` finishes copying APKs into
+            // `build/outputs/flutter-apk/`.
+            //
+            // When to replace this: Remove this name-matching hook once either:
+            // 1. AGP exposes a stable public Variant API hook that runs before `assemble<Variant>`
+            //    completes (for example, a lifecycle hook for assemble), or
+            // 2. `flutter_tools` stops relying on `assemble<Variant>` to copy APKs and invokes
+            //    `copyFlutterApks<Variant>` directly.
             val assembleTaskName = "assemble${FlutterPluginUtils.capitalize(variant.name)}"
             project.tasks.configureEach {
                 if (name == assembleTaskName) {

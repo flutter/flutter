@@ -26,12 +26,14 @@ class ExtensionManager {
     required this._toolContext,
     ExtensionDiscovery? discovery,
     this._entryPoints = const <ExtensionEntryPoint>[],
-  }) : _discovery = discovery ?? ExtensionDiscovery(logger: _toolContext.logger);
+  }) : _discovery = discovery ?? ExtensionDiscovery(logger: _toolContext.logger),
+       _prompter = ExtensionTerminalPrompter(toolContext: _toolContext);
 
   final ToolContext _toolContext;
   final ExtensionDiscovery _discovery;
   final List<ExtensionEntryPoint> _entryPoints;
   final FeatureFlags _featureFlags;
+  final ExtensionTerminalPrompter _prompter;
 
   /// The active [HostPlatform].
   HostPlatform get hostPlatform => _toolContext.os.hostPlatform;
@@ -52,6 +54,12 @@ class ExtensionManager {
   void disable() {
     assert(_initFuture == null, 'disable() cannot be called after initialization has started.');
     _isDisabled = true;
+  }
+
+  /// Marks this CLI invocation as running in `--machine` mode so interactive
+  /// terminal prompt RPCs from extensions fail fast.
+  void enableMachineMode() {
+    _prompter.enableMachineMode();
   }
 
   /// Ensures entrypoints are initialized; idempotent.
@@ -126,11 +134,7 @@ class ExtensionManager {
       }
     }
     for (final ExtensionConnection connection in _discovery.connections) {
-      ConfigurationExtensionClient? configClient;
-      if (connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)) {
-        configClient = ConfigurationExtensionClient(connection, logger: _logger);
-      }
-      _registerHostRpcHandlers(connection, configClient: configClient);
+      _registerHostRpcHandlers(connection);
       if (connection.capabilities.services.contains(DiagnosticsExtension.serviceNamespace)) {
         final client = DiagnosticsExtensionClient(connection, logger: _logger);
         await client.fetchTitle();
@@ -139,12 +143,13 @@ class ExtensionManager {
         }
         _diagnosticsExtensions.add(client);
       }
-      if (configClient != null) {
-        await configClient.fetchTitle();
+      if (connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)) {
+        final client = ConfigurationExtensionClient(connection, logger: _logger);
+        await client.fetchTitle();
         if (_isDisposed) {
           return;
         }
-        _configurationExtensions.add(configClient);
+        _configurationExtensions.add(client);
       }
       if (connection.capabilities.services.contains(DeviceService.serviceNamespace)) {
         _deviceExtensions.add(ExtensionDeviceClient(connection, logger: _logger));
@@ -153,24 +158,35 @@ class ExtensionManager {
     _isInitialized = true;
   }
 
-  void _registerHostRpcHandlers(
-    ExtensionConnection connection, {
-    ConfigurationExtensionClient? configClient,
-  }) {
-    connection.registerRequestHandler(ToolExtensionService.getConfigurationValuesMethod, (
-      Map<String, Object?> _,
-    ) async {
-      if (configClient == null) {
-        return const <String, Object?>{};
-      }
-      final ToolContext(:Config config, :Platform platform) = _toolContext;
-      return ExtensionConfiguration.resolveConfigurationValues(
-        config: config,
-        environment: platform.environment,
-        extension: configClient,
-        extensionName: connection.extensionName,
+  /// Resolves the owned `flutter config` values for [connection], returning an
+  /// empty map if the extension does not support the `'config'` service.
+  Future<Map<String, Object?>> resolveConfigurationValues(ExtensionConnection connection) async {
+    if (!connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)) {
+      return const <String, Object?>{};
+    }
+    final ToolContext(:Config config, :Platform platform) = _toolContext;
+    return ExtensionConfiguration.resolveConfigurationValues(
+      config: config,
+      environment: platform.environment,
+      extension: ConfigurationExtensionClient(connection, logger: _logger),
+      extensionName: connection.extensionName,
+    );
+  }
+
+  void _registerHostRpcHandlers(ExtensionConnection connection) {
+    connection
+      ..registerRequestHandler(
+        ToolExtensionService.getConfigurationValuesMethod,
+        (Map<String, Object?> _) => resolveConfigurationValues(connection),
+      )
+      ..registerRequestHandler(
+        ToolExtensionService.promptForOptionMethod,
+        _prompter.handlePromptForOption,
+      )
+      ..registerRequestHandler(
+        ToolExtensionService.promptForInputMethod,
+        _prompter.handlePromptForInput,
       );
-    });
   }
 
   /// Active [DiagnosticsExtension] proxies for extensions supporting `'diagnostics'`.
@@ -220,4 +236,9 @@ class ExtensionManager {
     }
     await _discovery.dispose();
   }
+}
+
+/// Provides access to [ExtensionManager].
+abstract interface class ExtensionManagerProvider {
+  ExtensionManager get extensionManager;
 }

@@ -7,8 +7,8 @@
 #include <utility>
 
 #include "flutter/fml/logging.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine_Internal.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewController_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/TextInputSemanticsObject.h"
 #import "flutter/shell/platform/darwin/ios/platform_view_ios.h"
@@ -63,6 +63,7 @@ AccessibilityBridge::AccessibilityBridge(
     if (weak_self) {
       weak_self->HandleEvent((NSDictionary*)message);
     }
+    reply(nil);
   }];
 }
 
@@ -148,7 +149,12 @@ void AccessibilityBridge::UpdateSemantics(
       NSMutableArray<FlutterCustomAccessibilityAction*>* accessibilityCustomActions =
           [[NSMutableArray alloc] init];
       for (int32_t action_id : node.customAccessibilityActions) {
-        flutter::CustomAccessibilityAction& action = actions_[action_id];
+        auto found = actions_.find(action_id);
+        if (found == actions_.end()) {
+          // The framework hasn't sent an action with this ID, so it has no label.
+          continue;
+        }
+        const flutter::CustomAccessibilityAction& action = found->second;
         if (action.overrideId != -1) {
           // iOS does not support overriding standard actions, so we ignore any
           // custom actions that have an override id provided.
@@ -164,6 +170,10 @@ void AccessibilityBridge::UpdateSemantics(
         [accessibilityCustomActions addObject:customAction];
       }
       object.accessibilityCustomActions = accessibilityCustomActions;
+    } else {
+      // The node has no custom actions.
+      // Remove any that a previous update set on the object.
+      object.accessibilityCustomActions = nil;
     }
 
     if (needsAnnouncement && shouldPostAccessibilityNotifications) {
