@@ -3272,8 +3272,8 @@ void testMain() {
     rootElement.dispatchEvent(
       pointerEvent('lostpointercapture', pointerId: 1, buttons: 0, clientX: 10, clientY: 10),
     );
-    // `pointermove` with `buttons: 0` finishes the click via
-    // `sanitizeMissingRightClickUp`, and the trailing `pointerup` is ignored.
+    // `pointermove` with `buttons: 0` finishes the click via `sanitizeMissingUp`,
+    // and the trailing `pointerup` is ignored.
     rootElement.dispatchEvent(
       context.mouseMove(button: _kNoButtonChange, buttons: 0, clientX: 10, clientY: 10),
     );
@@ -3369,6 +3369,51 @@ void testMain() {
       ui.PointerChange.remove,
     ]);
     expect(pointerDevices(packets), <int>{2});
+  });
+
+  test('cancels an abandoned touch on iOS after lostpointercapture', () {
+    final context = _PointerEventContext();
+    debugEmulateIosSafari = true;
+    addTearDown(() {
+      debugEmulateIosSafari = false;
+    });
+    final List<ui.PointerDataPacket> packets = recordPackets();
+
+    context
+        .multiTouchDown(const <_TouchDetails>[_TouchDetails(pointer: 2, clientX: 10, clientY: 10)])
+        .forEach(rootElement.dispatchEvent);
+    packets.clear();
+
+    rootElement.dispatchEvent(
+      pointerEvent('lostpointercapture', pointerId: 2, pointerType: 'touch', buttons: 1),
+    );
+    expect(packets, isEmpty);
+
+    rootElement.dispatchEvent(_createTouchEvent('touchend', <int>[2]));
+    expect(pointerChanges(packets), <ui.PointerChange>[
+      ui.PointerChange.cancel,
+      ui.PointerChange.remove,
+    ]);
+    expect(pointerDevices(packets), <int>{2});
+  }, skip: !_canConstructTouchEvents);
+
+  test('does not cancel a press when platform view content loses pointer capture', () {
+    final context = _PointerEventContext();
+    final DomElement platformViewContent = createDomHTMLDivElement();
+    view.dom.platformViewsHost.append(platformViewContent);
+    addTearDown(() => platformViewContent.remove());
+    final List<ui.PointerDataPacket> packets = recordPackets();
+
+    platformViewContent.dispatchEvent(context.primaryDown(clientX: 10, clientY: 10));
+    packets.clear();
+
+    // The platform view moves the capture of its own pointer between its own
+    // elements. That says nothing about the press, which is still held.
+    platformViewContent.dispatchEvent(pointerEvent('lostpointercapture', pointerId: 1, buttons: 1));
+    expect(packets, isEmpty);
+
+    rootElement.dispatchEvent(context.primaryUp(clientX: 10, clientY: 10));
+    expect(pointerChanges(packets), <ui.PointerChange>[ui.PointerChange.up]);
   });
 
   test('throws if browser does not support pointer events', () {

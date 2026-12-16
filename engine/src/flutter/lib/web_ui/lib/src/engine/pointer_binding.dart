@@ -1058,7 +1058,7 @@ class _ButtonSanitizer {
     );
   }
 
-  _SanitizedDetails? sanitizeMissingRightClickUp({required int buttons}) {
+  _SanitizedDetails? sanitizeMissingUp({required int buttons}) {
     final int newPressedButtons = _htmlButtonsToFlutterButtons(buttons);
     // This could happen when RMB is clicked and released but no pointerup
     // event was received because a context menu was shown, or when pointer
@@ -1242,9 +1242,7 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
       final int device = _getPointerId(event);
       final pointerData = <ui.PointerData>[];
       final _ButtonSanitizer sanitizer = _ensureSanitizer(device);
-      final _SanitizedDetails? up = sanitizer.sanitizeMissingRightClickUp(
-        buttons: event.buttons!.toInt(),
-      );
+      final _SanitizedDetails? up = sanitizer.sanitizeMissingUp(buttons: event.buttons!.toInt());
       if (up != null) {
         _convertEventsToPointerData(data: pointerData, event: event, details: up);
       }
@@ -1291,9 +1289,7 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
       final pointerData = <ui.PointerData>[];
       final List<DomPointerEvent> expandedEvents = _expandEvents(moveEvent);
       for (final event in expandedEvents) {
-        final _SanitizedDetails? up = sanitizer.sanitizeMissingRightClickUp(
-          buttons: event.buttons!.toInt(),
-        );
+        final _SanitizedDetails? up = sanitizer.sanitizeMissingUp(buttons: event.buttons!.toInt());
         if (up != null) {
           _convertEventsToPointerData(
             data: pointerData,
@@ -1321,7 +1317,7 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
       final pointerData = <ui.PointerData>[];
       final int buttons = event.buttons!.toInt();
       // Must run before `sanitizeLeaveEvent`, which clears `_pressedButtons` on `buttons == 0`.
-      final _SanitizedDetails? up = sanitizer.sanitizeMissingRightClickUp(buttons: buttons);
+      final _SanitizedDetails? up = sanitizer.sanitizeMissingUp(buttons: buttons);
       if (up != null) {
         _convertEventsToPointerData(data: pointerData, event: event, details: up);
       }
