@@ -56,6 +56,16 @@ public class FlutterLoader {
   private static final String VMSERVICE_SNAPSHOT_LIBRARY = "libvmservice_snapshot.so";
   private static final String VMSERVICE_SNAPSHOT_KERNEL = "vmservice_snapshot.dill";
 
+  // Android has no public constants for this path format. Bionic loads uncompressed, page-aligned
+  // "<apk>!/<entry>" directly from the APK (see kZipFileSeparator in
+  // bionic/linker/linker_utils.cpp), and APKs put native libs under lib/<abi>/.
+  private static final String APK_LIB_DIR_SUFFIX = "!/lib/";
+
+  // PackageInstaller names installed splits "split_<name>.apk", and bundletool/Play names ABI
+  // splits "config.<abi>" with '_' instead of '-'. This is only used to try the ABI split first;
+  // other splits are still added after sourceDir.
+  private static final String ABI_SPLIT_FILE_PREFIX = "split_config.";
+
   // The manifest metadata key for engine flags specified via the command line
   // that are injected into the application merged manifest to be loaded here in the
   // Flutter Android embedding.
@@ -192,9 +202,12 @@ public class FlutterLoader {
       this.settings = settings;
 
       initStartTimestampMillis = SystemClock.uptimeMillis();
-      // Read before ApplicationInfoLoader.load so initialVersionCode <= appInfo_start if a
-      // concurrent --dont-kill update runs on API 24-32.
-      initialVersionCode = getVersionCodeBeforeApi33(appContext);
+      // Below API 33, Android's INSTALL_DONT_KILL_APP can install a new version without killing the
+      // process (CVE-2022-20005). Read before loading flutterApplicationInfo so it cannot be newer
+      // than that snapshot; see the matching read in ensureInitializationComplete.
+      if (Build.VERSION.SDK_INT < API_LEVELS.API_33) {
+        initialVersionCode = getVersionCode(appContext);
+      }
       flutterApplicationInfo = ApplicationInfoLoader.load(appContext);
 
       final DisplayManager dm =
@@ -354,13 +367,21 @@ public class FlutterLoader {
       // Add engine flags provided by metadata in the application manifest. These settings will take
       // precedent over any defaults set below, but will be overridden if additionally set by the
       // command line.
+
+      // Do not replace this with getPackageInfo(..., GET_META_DATA).applicationInfo to save a call:
+      // in AOSP only getApplicationInfo runs maybeAdjustApplicationInfo, which adjusts
+      // nativeLibraryDir for multiArch secondary-ABI processes.
       ApplicationInfo applicationInfo =
           applicationContext
               .getPackageManager()
               .getApplicationInfo(
                   applicationContext.getPackageName(), PackageManager.GET_META_DATA);
-      // Read after getApplicationInfo so appInfo_fresh <= freshVersionCode on API 24-32.
-      @Nullable Long freshVersionCode = getVersionCodeBeforeApi33(applicationContext);
+      // Below API 33, Android's INSTALL_DONT_KILL_APP can update the app without killing it
+      // (CVE-2022-20005). Read after getApplicationInfo so it is at least as new as
+      // applicationInfo; compared with initialVersionCode to skip fallbacks if the version changed.
+      @Nullable
+      Long freshVersionCode =
+          Build.VERSION.SDK_INT < API_LEVELS.API_33 ? getVersionCode(applicationContext) : null;
       Bundle applicationMetaData = applicationInfo.metaData;
       boolean oldGenHeapSizeSet = false;
       boolean isLeakVMSet = false;
@@ -614,24 +635,24 @@ public class FlutterLoader {
     }
   }
 
+  /**
+   * Returns the package's current version code, or null if it cannot be read from {@link
+   * PackageManager}.
+   */
   @Nullable
   @VisibleForTesting
   @SuppressWarnings("deprecation")
-  static Long getVersionCodeBeforeApi33(@NonNull Context context) {
-    // Android 13+ blocks INSTALL_DONT_KILL_APP on full-app installs (CVE-2022-20005) and enforces
-    // matching versionCode on inherit-existing split installs, so skip the lookup on API 33+.
-    // Keep getApplicationInfo separate so AOSP's maybeAdjustApplicationInfo still adjusts
-    // nativeLibraryDir for multiArch secondary-ABI processes.
-    if (Build.VERSION.SDK_INT >= API_LEVELS.API_33) {
-      return null;
-    }
+  static Long getVersionCode(@NonNull Context context) {
     try {
       PackageManager packageManager = context.getPackageManager();
       String packageName = context.getPackageName();
       if (packageManager == null || packageName == null) {
         return null;
       }
-      PackageInfo packageInfo = packageManager.getPackageInfo(packageName, 0);
+      PackageInfo packageInfo =
+          Build.VERSION.SDK_INT >= API_LEVELS.API_33
+              ? packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+              : packageManager.getPackageInfo(packageName, 0);
       if (packageInfo == null) {
         return null;
       }
@@ -645,6 +666,16 @@ public class FlutterLoader {
     }
   }
 
+  /**
+   * Returns whether fresh fallback AOT library paths can be appended safely.
+   *
+   * <p>Always returns true on API 33+. Android 13 is the first release where every device has the
+   * CVE-2022-20005 fix (it was also backported to Android 10-12L in the 2022-05 security patch),
+   * which drops {@code INSTALL_DONT_KILL_APP} on full installs and when replacing or removing
+   * existing APKs, and additive split installs must keep the same version code. On API 24-32,
+   * returns true only if the version code was read in both {@link #startInitialization} and {@link
+   * #ensureInitializationComplete} and matches.
+   */
   @VisibleForTesting
   boolean shouldAllowFreshAotFallbacks(@Nullable Long freshVersionCode) {
     if (Build.VERSION.SDK_INT >= API_LEVELS.API_33) {
@@ -653,6 +684,17 @@ public class FlutterLoader {
     return initialVersionCode != null && initialVersionCode.equals(freshVersionCode);
   }
 
+  /**
+   * Appends default {@code --aot-shared-library-name} arguments to {@code shellArgs}.
+   *
+   * <p>Adds the configured library name and, when non-empty, the cached {@code nativeLibraryDir}
+   * path, after any override already added from the manifest or command line. When {@code
+   * allowFreshFallbacks} is true and the name is a plain filename, also appends the updated {@code
+   * nativeLibraryDir} (if it changed) and {@code <apk>!/lib/<abi>/<lib>} paths so the engine can
+   * still find the library after an {@code INSTALL_DONT_KILL_APP} split install deletes the old
+   * install dir. For each ABI, tries {@code split_config.<abi>.apk} (with {@code '-'} replaced by
+   * {@code '_'}), then {@code sourceDir}, then other splits.
+   */
   @VisibleForTesting
   void addDefaultAotSharedLibraryNameArgs(
       @NonNull ApplicationInfo applicationInfo,
@@ -669,19 +711,17 @@ public class FlutterLoader {
     // Some devices cannot load the AOT shared library based on the library name
     // with no directory path. So, we provide a fully qualified path to the default library
     // as a workaround for devices where that fails.
+    // See https://github.com/flutter/flutter/issues/35838.
     String cachedNativeLibDir = flutterApplicationInfo.nativeLibraryDir;
     if (cachedNativeLibDir != null && !cachedNativeLibDir.isEmpty()) {
       shellArgs.add(argPrefix + cachedNativeLibDir + File.separator + libraryName);
     }
 
-    // After a same-version INSTALL_DONT_KILL_APP split install, once the previous install directory
-    // is removed, the linker namespace can still reference the deleted path while PackageManager
-    // reports the updated directory and APK paths. Append those as fallbacks; the engine stops at
-    // the first candidate that resolves the snapshot symbols, so they are unused on normal
-    // launches. Skip them if the version code changed between startInitialization and
-    // ensureInitializationComplete (possible on non-Play --dont-kill updates on API 24-32) so we do
-    // not load a mismatched version's AOT library.
-    if (!allowFreshFallbacks || !isSimpleLibraryFileName(libraryName)) {
+    // After a same-version INSTALL_DONT_KILL_APP split install removes the old install dir, the
+    // linker namespace can still point at it while PackageManager has the new paths. The engine
+    // stops at the first candidate with the snapshot symbols, so these are unused on normal
+    // launches.
+    if (!allowFreshFallbacks || !isPlainFileName(libraryName)) {
       return;
     }
 
@@ -707,12 +747,12 @@ public class FlutterLoader {
     if (splitPaths.isEmpty() && sourceDir == null) {
       return;
     }
-    for (String abi : getSupportedAbis()) {
+    for (String abi : getDeviceAbisForProcessBitness()) {
       if (abi == null || abi.isEmpty()) {
         continue;
       }
-      String suffix = "!/lib/" + abi + "/" + libraryName;
-      String expectedAbiSplitName = "split_config." + abi.replace('-', '_') + ".apk";
+      String suffix = APK_LIB_DIR_SUFFIX + abi + "/" + libraryName;
+      String expectedAbiSplitName = ABI_SPLIT_FILE_PREFIX + abi.replace('-', '_') + ".apk";
       List<String> otherSplits = new ArrayList<>();
       for (String splitPath : splitPaths) {
         if (expectedAbiSplitName.equals(new File(splitPath).getName())) {
@@ -730,19 +770,25 @@ public class FlutterLoader {
     }
   }
 
-  private static boolean isSimpleLibraryFileName(@Nullable String libraryName) {
+  // AOTSharedLibraryName can be set in the manifest to a full path (handled earlier by
+  // getSafeAotSharedLibraryName). Only append fresh dir/APK fallbacks for a plain filename like
+  // "libapp.so", not a path or empty/dot segment.
+  private static boolean isPlainFileName(@Nullable String libraryName) {
     return libraryName != null
         && !libraryName.isEmpty()
         && !libraryName.equals(".")
         && !libraryName.equals("..")
-        && libraryName.indexOf('/') == -1
-        && libraryName.indexOf('\\') == -1
-        && libraryName.indexOf('\0') == -1;
+        && libraryName.indexOf('/') == -1;
   }
 
+  /**
+   * Returns the device's supported ABIs for the current process's bitness, in preference order.
+   * This comes from {@link Build} rather than the ABIs Flutter supports or bundles in the APK,
+   * since {@code ApplicationInfo.primaryCpuAbi} is hidden.
+   */
   @NonNull
   @VisibleForTesting
-  String[] getSupportedAbis() {
+  String[] getDeviceAbisForProcessBitness() {
     String[] abis = Process.is64Bit() ? Build.SUPPORTED_64_BIT_ABIS : Build.SUPPORTED_32_BIT_ABIS;
     return abis != null ? abis : new String[0];
   }

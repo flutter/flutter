@@ -1740,16 +1740,36 @@ public class FlutterLoaderTest {
         .when(spyPm)
         .getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
 
+    long expectedVersionCode =
+        ctx.getPackageManager()
+            .getPackageInfo(ctx.getPackageName(), PackageManager.PackageInfoFlags.of(0))
+            .getLongVersionCode();
+
+    // Prevent the background initTask (which runs ResourceExtractor in debug builds) from calling
+    // getPackageInfo while verifying startInitialization.
+    FlutterLoader startOnlyLoader =
+        new FlutterLoader(mock(FlutterJNI.class), mock(ExecutorService.class));
+    startOnlyLoader.startInitialization(spyCtx, new FlutterLoader.Settings());
+    verify(spyPm, times(1)).getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+    verifyNoPackageInfoCalls(spyPm);
+
     FlutterLoader flutterLoader = new FlutterLoader(mock(FlutterJNI.class));
     flutterLoader.startInitialization(spyCtx, new FlutterLoader.Settings());
+    flutterLoader.initResultFuture.get();
+    clearInvocations(spyPm);
     flutterLoader.ensureInitializationComplete(spyCtx, null);
     shadowMainLooper().idle();
 
-    verify(spyPm, times(2)).getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+    verify(spyPm, times(1)).getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+    verifyNoPackageInfoCalls(spyPm);
     assertTrue(flutterLoader.shouldAllowFreshAotFallbacks(null));
-    clearInvocations(spyPm);
-    assertNull(FlutterLoader.getVersionCodeBeforeApi33(spyCtx));
-    Mockito.verifyNoInteractions(spyPm);
+    assertEquals(Long.valueOf(expectedVersionCode), FlutterLoader.getVersionCode(spyCtx));
+  }
+
+  @SuppressWarnings("deprecation")
+  private static void verifyNoPackageInfoCalls(PackageManager pm) throws Exception {
+    verify(pm, never()).getPackageInfo(anyString(), anyInt());
+    verify(pm, never()).getPackageInfo(anyString(), any(PackageManager.PackageInfoFlags.class));
   }
 
   @Test
@@ -1788,7 +1808,7 @@ public class FlutterLoaderTest {
 
     when(mockPm.getPackageInfo(ctx.getPackageName(), 0))
         .thenThrow(new PackageManager.NameNotFoundException("missing"));
-    assertNull(FlutterLoader.getVersionCodeBeforeApi33(mockCtx));
+    assertNull(FlutterLoader.getVersionCode(mockCtx));
 
     // A spy(PackageManager) stubbing getApplicationInfo continues to be honored.
     Context spyCtx = spy(ctx);
@@ -1809,7 +1829,7 @@ public class FlutterLoaderTest {
   @Test
   @Config(sdk = API_LEVELS.API_27)
   @SuppressWarnings("deprecation")
-  public void getVersionCodeBeforeApi33_readsLegacyVersionCodeBelowApi28() throws Exception {
+  public void getVersionCode_readsLegacyVersionCodeBelowApi28() throws Exception {
     Context mockCtx = mock(Context.class);
     PackageManager mockPm = mock(PackageManager.class);
     PackageInfo packageInfo = new PackageInfo();
@@ -1818,7 +1838,7 @@ public class FlutterLoaderTest {
     when(mockCtx.getPackageName()).thenReturn("com.example.app");
     when(mockPm.getPackageInfo("com.example.app", 0)).thenReturn(packageInfo);
 
-    assertEquals(Long.valueOf(42L), FlutterLoader.getVersionCodeBeforeApi33(mockCtx));
+    assertEquals(Long.valueOf(42L), FlutterLoader.getVersionCode(mockCtx));
   }
 
   @Test
@@ -1842,14 +1862,12 @@ public class FlutterLoaderTest {
   }
 
   @Test
-  public void addDefaultAotSharedLibraryNameArgs_skipsFallbacksForNonSimpleLibraryNames() {
-    for (String nonSimpleName :
-        new String[] {
-          "../escape/libapp.so", "/custom/libapp.so", "dir\\libapp.so", "my\0file.so", ".", "..", ""
-        }) {
+  public void addDefaultAotSharedLibraryNameArgs_skipsFallbacksForNonPlainLibraryNames() {
+    for (String nonPlainName :
+        new String[] {"../escape/libapp.so", "/custom/libapp.so", "dir/libapp.so", ".", "..", ""}) {
       FlutterLoader flutterLoader =
           createInitializedLoader(
-              "/data/app/old/lib/arm64", nonSimpleName, new String[] {"arm64-v8a"});
+              "/data/app/old/lib/arm64", nonPlainName, new String[] {"arm64-v8a"});
       ApplicationInfo freshInfo = new ApplicationInfo();
       freshInfo.nativeLibraryDir = "/data/app/new/lib/arm64";
       freshInfo.splitSourceDirs = new String[] {"/data/app/new/split.apk"};
@@ -1860,16 +1878,16 @@ public class FlutterLoaderTest {
           freshInfo, /* allowFreshFallbacks= */ true, shellArgs);
 
       assertEquals(
-          "Unexpected args for " + nonSimpleName,
+          "Unexpected args for " + nonPlainName,
           Arrays.asList(
-              "--aot-shared-library-name=" + nonSimpleName,
-              "--aot-shared-library-name=/data/app/old/lib/arm64/" + nonSimpleName),
+              "--aot-shared-library-name=" + nonPlainName,
+              "--aot-shared-library-name=/data/app/old/lib/arm64/" + nonPlainName),
           shellArgs);
     }
   }
 
   @Test
-  public void addDefaultAotSharedLibraryNameArgs_usesCustomSimpleNameAndOmitsNullCachedDir() {
+  public void addDefaultAotSharedLibraryNameArgs_usesCustomPlainNameAndOmitsNullCachedDir() {
     FlutterLoader flutterLoader =
         createInitializedLoader(null, "libcustom.so", new String[] {"arm64-v8a"});
     ApplicationInfo freshInfo = new ApplicationInfo();
@@ -1921,7 +1939,7 @@ public class FlutterLoaderTest {
             "--aot-shared-library-name=/data/app/old/lib/arm64/libapp.so"),
         emptyArgs);
 
-    assertNotNull(new FlutterLoader().getSupportedAbis());
+    assertNotNull(new FlutterLoader().getDeviceAbisForProcessBitness());
   }
 
   private FlutterLoader createInitializedLoader(
@@ -1938,7 +1956,7 @@ public class FlutterLoaderTest {
       appInfo.metaData = metadata;
       FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
       FlutterLoader flutterLoader = spy(new FlutterLoader(mockFlutterJNI));
-      doReturn(supportedAbis).when(flutterLoader).getSupportedAbis();
+      doReturn(supportedAbis).when(flutterLoader).getDeviceAbisForProcessBitness();
       flutterLoader.startInitialization(ctx, new FlutterLoader.Settings());
       flutterLoader.ensureInitializationComplete(ctx, null);
       shadowMainLooper().idle();
