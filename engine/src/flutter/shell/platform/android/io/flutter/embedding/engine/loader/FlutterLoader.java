@@ -786,7 +786,7 @@ public class FlutterLoader {
         && !libraryName.isEmpty()
         && !libraryName.equals(".")
         && !libraryName.equals("..")
-        && libraryName.indexOf('/') == -1;
+        && !libraryName.contains("/");
   }
 
   /**
