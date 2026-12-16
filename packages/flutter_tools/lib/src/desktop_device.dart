@@ -28,8 +28,11 @@ abstract class DesktopDevice extends Device {
     super.id, {
     required PlatformType super.platformType,
     required super.ephemeral,
-    required ToolContext super.toolContext,
+    required this.toolContext,
   }) : super(category: Category.desktop, logger: toolContext.logger);
+
+  @protected
+  final ToolContext toolContext;
 
   /// How long [dispose] waits for tracked processes to report their exit, since a
   /// crashed app's exit can arrive after the VM service disconnect that
