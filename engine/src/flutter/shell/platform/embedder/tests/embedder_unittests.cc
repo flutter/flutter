@@ -4485,7 +4485,11 @@ TEST_F(EmbedderTest, AssetResolverWithoutAssetsPath) {
   auto engine = builder.LaunchEngine();
   ASSERT_TRUE(engine.is_valid());
   isolate_latch.Wait();
-  EXPECT_GT(dir_state.resolved_count.load(), 0);
+  if (!DartVM::IsRunningPrecompiledCode()) {
+    // In JIT mode, startup resolves kernel_blob.bin through the asset resolver.
+    // In AOT mode, the isolate boots from aot_data without requesting assets.
+    EXPECT_GT(dir_state.resolved_count.load(), 0);
+  }
 
   auto* embedder_engine =
       reinterpret_cast<flutter::EmbedderEngine*>(engine.get());
