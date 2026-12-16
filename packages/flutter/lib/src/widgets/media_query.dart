@@ -208,7 +208,7 @@ class MediaQueryData {
   ///
   /// In a typical application, calling this constructor directly is rarely
   /// needed. Consider using [MediaQueryData.fromView] to create data based on a
-  /// [dart:ui.FlutterView], or [MediaQueryData.copyWith] to create a new copy
+  /// [ui.FlutterView], or [MediaQueryData.copyWith] to create a new copy
   /// of [MediaQueryData] with updated properties from a base [MediaQueryData].
   const MediaQueryData({
     this.size = Size.zero,
@@ -278,15 +278,15 @@ class MediaQueryData {
   /// used to construct it changes. Notifications to consider are:
   ///
   ///  * [WidgetsBindingObserver.didChangeMetrics] or
-  ///    [dart:ui.PlatformDispatcher.onMetricsChanged],
+  ///    [ui.PlatformDispatcher.onMetricsChanged],
   ///  * [WidgetsBindingObserver.didChangeAccessibilityFeatures] or
-  ///    [dart:ui.PlatformDispatcher.onAccessibilityFeaturesChanged],
+  ///    [ui.PlatformDispatcher.onAccessibilityFeaturesChanged],
   ///  * [WidgetsBindingObserver.didChangeTextScaleFactor] or
-  ///    [dart:ui.PlatformDispatcher.onTextScaleFactorChanged],
+  ///    [ui.PlatformDispatcher.onTextScaleFactorChanged],
   ///  * [WidgetsBindingObserver.didChangePlatformBrightness] or
-  ///    [dart:ui.PlatformDispatcher.onPlatformBrightnessChanged],
+  ///    [ui.PlatformDispatcher.onPlatformBrightnessChanged],
   ///  * [WidgetsBindingObserver.didChangeAlwaysUse24HourFormat] or
-  ///    [dart:ui.PlatformDispatcher.onAlwaysUse24HourFormatChanged].
+  ///    [ui.PlatformDispatcher.onAlwaysUse24HourFormatChanged].
   ///
   /// The last four notifications are only relevant if no `platformData` is
   /// provided. If `platformData` is provided, callers should ensure to call
@@ -672,7 +672,7 @@ class MediaQueryData {
   ///
   /// See also:
   ///
-  ///  * [dart:ui.PlatformDispatcher.accessibilityFeatures], where the setting originates.
+  ///  * [ui.PlatformDispatcher.accessibilityFeatures], where the setting originates.
   final bool accessibleNavigation;
 
   /// Whether the operating system is currently inverting the colors of the platform.
@@ -689,7 +689,7 @@ class MediaQueryData {
   ///
   /// See also:
   ///
-  ///  * [dart:ui.PlatformDispatcher.accessibilityFeatures], where the setting
+  ///  * [ui.PlatformDispatcher.accessibilityFeatures], where the setting
   ///    originates.
   final bool invertColors;
 
@@ -719,7 +719,7 @@ class MediaQueryData {
   ///
   /// See also:
   ///
-  ///  * [dart:ui.PlatformDispatcher.accessibilityFeatures], where the setting
+  ///  * [ui.PlatformDispatcher.accessibilityFeatures], where the setting
   ///    originates.
   final bool onOffSwitchLabels;
 
@@ -729,7 +729,7 @@ class MediaQueryData {
   /// This corresponds to Android's "Remove animations" accessibility setting.
   ///
   /// On iOS, reduced motion is exposed separately via
-  /// [dart:ui.AccessibilityFeatures.reduceMotion] and does not set this flag.
+  /// [ui.AccessibilityFeatures.reduceMotion] and does not set this flag.
   ///
   /// This value is read directly from the engine via
   /// [SemanticsBinding.disableAnimations]. As a result, it is used by
@@ -749,9 +749,9 @@ class MediaQueryData {
   ///
   ///  * [AnimationController], which adjusts its playback behavior based on this setting.
   ///  * [AnimationBehavior], which defines how animations behave when this setting is active.
-  ///  * [dart:ui.AccessibilityFeatures.disableAnimations], the underlying primitive
+  ///  * [ui.AccessibilityFeatures.disableAnimations], the underlying primitive
   ///    flag provided by the platform.
-  ///  * [dart:ui.PlatformDispatcher.accessibilityFeatures], where the setting
+  ///  * [ui.PlatformDispatcher.accessibilityFeatures], where the setting
   ///    originates.
   final bool disableAnimations;
 
@@ -772,9 +772,9 @@ class MediaQueryData {
   ///
   /// See also:
   ///
-  ///  * [dart:ui.AccessibilityFeatures.reduceMotion], the underlying primitive
+  ///  * [ui.AccessibilityFeatures.reduceMotion], the underlying primitive
   ///    flag provided by the platform.
-  ///  * [dart:ui.PlatformDispatcher.accessibilityFeatures], where the setting
+  ///  * [ui.PlatformDispatcher.accessibilityFeatures], where the setting
   ///    originates.
   final bool reduceMotion;
 
@@ -783,7 +783,7 @@ class MediaQueryData {
   ///
   /// See also:
   ///
-  ///  * [dart:ui.PlatformDispatcher.accessibilityFeatures], where the setting
+  ///  * [ui.PlatformDispatcher.accessibilityFeatures], where the setting
   ///    originates.
   final bool boldText;
 
@@ -798,7 +798,7 @@ class MediaQueryData {
   ///
   /// See also:
   ///
-  ///  * [dart:ui.PlatformDispatcher.accessibilityFeatures], where the setting
+  ///  * [ui.PlatformDispatcher.accessibilityFeatures], where the setting
   ///    originates.
   final bool supportsAnnounce;
 
@@ -830,11 +830,11 @@ class MediaQueryData {
   ///
   /// See also:
   ///
-  ///  * [dart:ui.DisplayFeatureType], which lists the different types of
+  ///  * [ui.DisplayFeatureType], which lists the different types of
   ///  display features and explains the differences between them.
-  ///  * [dart:ui.DisplayFeatureState], which lists the possible states for
-  ///  folding features ([dart:ui.DisplayFeatureType.fold] and
-  ///  [dart:ui.DisplayFeatureType.hinge]).
+  ///  * [ui.DisplayFeatureState], which lists the possible states for
+  ///  folding features ([ui.DisplayFeatureType.fold] and
+  ///  [ui.DisplayFeatureType.hinge]).
   final List<ui.DisplayFeature> displayFeatures;
 
   /// Whether showing the system context menu is supported.

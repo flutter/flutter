@@ -22,8 +22,10 @@ import 'build_system/build_targets.dart';
 import 'cache.dart';
 import 'context/apple_context.dart';
 import 'context/tool_context.dart';
+import 'context/web_context.dart';
 import 'custom_devices/custom_device.dart';
 import 'device.dart';
+import 'experimental/extension_artifact_manager.dart';
 import 'experimental/extension_build_manager.dart';
 import 'experimental/extension_device_manager.dart';
 import 'experimental/extension_manager.dart';
@@ -51,6 +53,7 @@ class FlutterDeviceManager extends DeviceManager {
     required this._applicationPackageFactory,
     required this._buildSystem,
     required this._buildTargets,
+    required this._extensionArtifactManager,
     required this._extensionBuildManager,
     required this._extensionManager,
     required this._featureFlags,
@@ -58,6 +61,7 @@ class FlutterDeviceManager extends DeviceManager {
     required this._mdnsVmServiceDiscovery,
     required this._templateRenderer,
     required this._toolContext,
+    required this._webContext,
     required this._windowsWorkflow,
   }) : super(fileSystem: _toolContext.fs, logger: _toolContext.logger);
 
@@ -69,6 +73,7 @@ class FlutterDeviceManager extends DeviceManager {
   final ApplicationPackageFactory _applicationPackageFactory;
   final BuildSystem _buildSystem;
   final BuildTargets _buildTargets;
+  final ExtensionArtifactManager _extensionArtifactManager;
   final ExtensionBuildManager _extensionBuildManager;
   final ExtensionManager _extensionManager;
   final FeatureFlags _featureFlags;
@@ -76,6 +81,7 @@ class FlutterDeviceManager extends DeviceManager {
   final MDnsVmServiceDiscovery _mdnsVmServiceDiscovery;
   final TemplateRenderer _templateRenderer;
   final ToolContext _toolContext;
+  final WebContext _webContext;
   final WindowsWorkflow _windowsWorkflow;
 
   @override
@@ -145,9 +151,10 @@ class FlutterDeviceManager extends DeviceManager {
       WebDevices(
         featureFlags: _featureFlags,
         fileSystem: fs,
+        logger: logger,
         platform: platform,
         processManager: processManager,
-        logger: logger,
+        webContext: _webContext,
       ),
       CustomDevices(
         featureFlags: _featureFlags,
@@ -157,6 +164,7 @@ class FlutterDeviceManager extends DeviceManager {
         toolContext: _toolContext,
       ),
       ExtensionDevices(
+        extensionArtifactManager: _extensionArtifactManager,
         extensionBuildManager: _extensionBuildManager,
         extensionManager: _extensionManager,
         fileSystem: fs,

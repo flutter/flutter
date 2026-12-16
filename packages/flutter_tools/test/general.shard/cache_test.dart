@@ -16,6 +16,7 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/flutter_cache.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -1261,9 +1262,193 @@ void main() {
     ]);
   });
 
+  test('iOS engine artifacts record the checksum of artifacts.zip', () async {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final Directory artifactDir = fileSystem.systemTempDirectory.createTempSync(
+      'flutter_cache_test_artifact.',
+    );
+    final cache = FakeSecondaryCache()..artifactDirectory = artifactDir;
+    artifactDir.childFile('LICENSE').createSync();
+    final File archive = fileSystem.file('downloaded.zip')..createSync();
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      for (final String mode in <String>['debug', 'profile', 'release'])
+        FakeCommand(
+          command: <String>['xcrun', 'swift', 'package', 'compute-checksum', archive.path],
+          stdout: '${mode}_checksum\n',
+        ),
+    ]);
+    final artifacts = IOSEngineArtifacts(
+      cache,
+      platform: FakePlatform(operatingSystem: 'macos'),
+      processManager: processManager,
+      logger: BufferLogger.test(),
+    );
+    final artifactUpdater = FakeArtifactUpdater(downloadedArchive: archive)
+      ..onDownloadZipArchive = (String message, Uri url, Directory location) {
+        location.createSync(recursive: true);
+      };
+
+    await artifacts.updateInner(artifactUpdater, fileSystem, FakeOperatingSystemUtils());
+
+    expect(processManager, hasNoRemainingExpectations);
+    expect(
+      artifactDir.childFile('ios/artifacts.zip.checksum.json').readAsStringSync(),
+      json.encode(<String, String>{
+        'url':
+            'https://storage.googleapis.com/flutter_infra_release/flutter/abc123/ios/artifacts.zip',
+        'checksum': 'debug_checksum',
+      }),
+    );
+    expect(
+      artifactDir.childFile('ios-profile/artifacts.zip.checksum.json').readAsStringSync(),
+      json.encode(<String, String>{
+        'url': 'https://storage.googleapis.com/flutter_infra_release/flutter/abc123/ios-profile/artifacts.zip',
+        'checksum': 'profile_checksum',
+      }),
+    );
+    expect(
+      artifactDir.childFile('ios-release/artifacts.zip.checksum.json').readAsStringSync(),
+      json.encode(<String, String>{
+        'url': 'https://storage.googleapis.com/flutter_infra_release/flutter/abc123/ios-release/artifacts.zip',
+        'checksum': 'release_checksum',
+      }),
+    );
+  });
+
+  test('iOS engine artifacts do not record checksums on non-macOS hosts', () async {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final Directory artifactDir = fileSystem.systemTempDirectory.createTempSync(
+      'flutter_cache_test_artifact.',
+    );
+    final cache = FakeSecondaryCache()
+      ..artifactDirectory = artifactDir
+      ..includeAllPlatforms = true;
+    artifactDir.childFile('LICENSE').createSync();
+    final processManager = FakeProcessManager.empty();
+    final artifacts = IOSEngineArtifacts(
+      cache,
+      platform: FakePlatform(),
+      processManager: processManager,
+      logger: BufferLogger.test(),
+    );
+    final artifactUpdater =
+        FakeArtifactUpdater(downloadedArchive: fileSystem.file('downloaded.zip'))
+          ..onDownloadZipArchive = (String message, Uri url, Directory location) {
+            location.createSync(recursive: true);
+          };
+
+    await artifacts.updateInner(artifactUpdater, fileSystem, FakeOperatingSystemUtils());
+    expect(artifactUpdater.extractedUrls, hasLength(3));
+
+    expect(processManager, hasNoRemainingExpectations);
+    expect(artifactDir.childFile('ios/artifacts.zip.checksum.json'), isNot(exists));
+  });
+
+  test('iOS engine artifacts remove a stale checksum if it cannot be computed', () async {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final Directory artifactDir = fileSystem.systemTempDirectory.createTempSync(
+      'flutter_cache_test_artifact.',
+    );
+    final cache = FakeSecondaryCache()..artifactDirectory = artifactDir;
+    artifactDir.childFile('LICENSE').createSync();
+    const artifactDirs = <String>['ios', 'ios-profile', 'ios-release'];
+    final staleChecksums = <File>[
+      for (final String dir in artifactDirs)
+        artifactDir.childFile('$dir/artifacts.zip.checksum.json')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('stale_checksum'),
+    ];
+    final File archive = fileSystem.file('downloaded.zip')..createSync();
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      for (final String _ in artifactDirs)
+        FakeCommand(
+          command: <String>['xcrun', 'swift', 'package', 'compute-checksum', archive.path],
+          exitCode: 1,
+          stderr: 'xcrun: error',
+        ),
+    ]);
+    final logger = BufferLogger.test();
+    final artifacts = IOSEngineArtifacts(
+      cache,
+      platform: FakePlatform(operatingSystem: 'macos'),
+      processManager: processManager,
+      logger: logger,
+    );
+    final artifactUpdater = FakeArtifactUpdater(downloadedArchive: archive)
+      ..onDownloadZipArchive = (String message, Uri url, Directory location) {
+        location.createSync(recursive: true);
+      };
+
+    await artifacts.updateInner(artifactUpdater, fileSystem, FakeOperatingSystemUtils());
+
+    expect(processManager, hasNoRemainingExpectations);
+    for (final staleChecksum in staleChecksums) {
+      expect(staleChecksum, isNot(exists));
+    }
+    expect(logger.traceText, contains('xcrun: error'));
+  });
+
+  test('macOS engine artifacts only record the checksum of framework.zip', () async {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final Directory artifactDir = fileSystem.systemTempDirectory.createTempSync(
+      'flutter_cache_test_artifact.',
+    );
+    final cache = FakeSecondaryCache()..artifactDirectory = artifactDir;
+    final File archive = fileSystem.file('downloaded.zip')..createSync();
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      for (final String mode in <String>['debug', 'profile', 'release'])
+        FakeCommand(
+          command: <String>['xcrun', 'swift', 'package', 'compute-checksum', archive.path],
+          stdout: '${mode}_checksum\n',
+        ),
+    ]);
+    final artifacts = MacOSEngineArtifacts(
+      cache,
+      platform: FakePlatform(operatingSystem: 'macos'),
+      processManager: processManager,
+      logger: BufferLogger.test(),
+    );
+    final artifactUpdater = FakeArtifactUpdater(downloadedArchive: archive)
+      ..onDownloadZipArchive = (String message, Uri url, Directory location) {
+        location.createSync(recursive: true);
+      };
+
+    await artifacts.updateInner(artifactUpdater, fileSystem, FakeOperatingSystemUtils());
+
+    expect(processManager, hasNoRemainingExpectations);
+    expect(
+      artifactDir.childFile('darwin-x64/framework.zip.checksum.json').readAsStringSync(),
+      json.encode(<String, String>{
+        'url': 'https://storage.googleapis.com/flutter_infra_release/flutter/abc123/darwin-x64/framework.zip',
+        'checksum': 'debug_checksum',
+      }),
+    );
+    expect(
+      artifactDir.childFile('darwin-x64-profile/framework.zip.checksum.json').readAsStringSync(),
+      json.encode(<String, String>{
+        'url': 'https://storage.googleapis.com/flutter_infra_release/flutter/abc123/darwin-x64-profile/framework.zip',
+        'checksum': 'profile_checksum',
+      }),
+    );
+    expect(
+      artifactDir.childFile('darwin-x64-release/framework.zip.checksum.json').readAsStringSync(),
+      json.encode(<String, String>{
+        'url': 'https://storage.googleapis.com/flutter_infra_release/flutter/abc123/darwin-x64-release/framework.zip',
+        'checksum': 'release_checksum',
+      }),
+    );
+    expect(artifactDir.childFile('darwin-x64/gen_snapshot.zip.checksum.json'), isNot(exists));
+    expect(artifactDir.childFile('darwin-x64-release/artifacts.zip.checksum.json'), isNot(exists));
+  });
+
   test('macOS desktop artifacts include all gen_snapshot binaries', () {
     final cache = Cache.test(processManager: FakeProcessManager.any());
-    final artifacts = MacOSEngineArtifacts(cache, platform: FakePlatform());
+    final artifacts = MacOSEngineArtifacts(
+      cache,
+      platform: FakePlatform(),
+      processManager: FakeProcessManager.empty(),
+      logger: BufferLogger.test(),
+    );
     cache.includeAllPlatforms = false;
     cache.platformOverrideArtifacts = <String>{'macos'};
 
@@ -1279,7 +1464,12 @@ void main() {
 
   test('macOS desktop artifacts ignore filtering when requested', () {
     final cache = Cache.test(processManager: FakeProcessManager.any());
-    final artifacts = MacOSEngineArtifacts(cache, platform: FakePlatform());
+    final artifacts = MacOSEngineArtifacts(
+      cache,
+      platform: FakePlatform(),
+      processManager: FakeProcessManager.empty(),
+      logger: BufferLogger.test(),
+    );
     cache.includeAllPlatforms = false;
     cache.platformOverrideArtifacts = <String>{'macos'};
 
@@ -2113,6 +2303,12 @@ class FakeSecondaryCache extends Fake implements Cache {
   late void Function(String artifactName, String version) onSetStamp;
 
   @override
+  bool includeAllPlatforms = false;
+
+  @override
+  Set<String>? platformOverrideArtifacts;
+
+  @override
   String get storageBaseUrl => 'https://storage.googleapis.com';
 
   @override
@@ -2206,9 +2402,17 @@ class FakeAndroidSdk extends Fake implements AndroidSdk {
 }
 
 class FakeArtifactUpdater extends Fake implements ArtifactUpdater {
+  FakeArtifactUpdater({this.downloadedArchive});
+
+  /// When non-null, passed to the `onExtracted` callback in [downloadZipArchive].
+  final File? downloadedArchive;
+
   void Function(String, Uri, Directory)? onDownloadZipArchive;
   void Function(String, Uri, Directory)? onDownloadZipTarball;
   void Function(String, Uri, Directory)? onDownloadFile;
+
+  /// The download URLs for which `onExtracted` was invoked in [downloadZipArchive].
+  final extractedUrls = <Uri>[];
 
   @override
   Future<void> downloadZippedTarball(String artifactName, Uri url, Directory location) async {
@@ -2216,8 +2420,17 @@ class FakeArtifactUpdater extends Fake implements ArtifactUpdater {
   }
 
   @override
-  Future<void> downloadZipArchive(String artifactName, Uri url, Directory location) async {
+  Future<void> downloadZipArchive(
+    String artifactName,
+    Uri url,
+    Directory location, {
+    ArchiveExtractedCallback? onExtracted,
+  }) async {
     onDownloadZipArchive?.call(artifactName, url, location);
+    if (onExtracted != null && downloadedArchive != null) {
+      extractedUrls.add(url);
+      await onExtracted(url: url, archive: downloadedArchive!, location: location);
+    }
   }
 
   @override
