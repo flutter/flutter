@@ -13,6 +13,14 @@ package is in a file beside it, data.json, and hands GN's vs_toolchain.py
 a copy of it (build/new_win_toolchain.json); this rule reads the record
 itself.
 
+The record also says which Visual Studio release the package is of
+(`version`: "2022"), and the repository hands it on as `VS_VERSION` in its
+`package.bzl`, empty where no record is read. GN's vs_toolchain.py takes
+its copy of the record for a stale one unless the environment names that
+release (GYP_MSVS_VERSION), and then looks for depot_tools to write the
+record anew; a wrapped GN build names the release for it
+(build/bazel/dart_wrap).
+
 On a Windows host with that file the repository's root is the package's
 own, entry by entry (`VC`, `Windows Kits`, ...), under the overlay BUILD
 file, whose directory the Windows toolchains pass as /winsysroot
@@ -36,40 +44,50 @@ fetches none of them, and whoever names such a directory has got them.
 load(":repositories.bzl", "checkout_root")
 
 # What depot_tools writes beside the package (get_toolchain_if_necessary.py):
-# `path`, the package's directory.
+# `path`, the package's directory, and `version`, its Visual Studio release.
 _DATA = "engine/src/flutter/third_party/depot_tools/win_toolchain/data.json"
 
 # A directory to take for the package (see above).
 _SYSROOT_ENV = "FLUTTER_BAZEL_WINSYSROOT"
 
+# The repository's package.bzl: what the record says of the package besides
+# its place.
+_PACKAGE_BZL = """\"\"\"The Visual Studio package of this checkout, as depot_tools records it.\"\"\"
+
+# The Visual Studio release the package is of; empty where no record is read.
+VS_VERSION = %s
+"""
+
 def _package(rctx):
-    """The package's directory, or None where there is none to read."""
+    """The package's directory and its Visual Studio release; None and "" where there is none to read."""
     named = rctx.getenv(_SYSROOT_ENV)
     if named:
         sysroot = rctx.path(named)
         if not sysroot.exists or not sysroot.is_dir:
             fail("win_toolchain: %s names %s, which is no directory" % (_SYSROOT_ENV, named))
-        return sysroot
+        return sysroot, ""
     if not rctx.os.name.lower().startswith("windows"):
-        return None
+        return None, ""
     data = checkout_root(rctx).get_child(_DATA)
     rctx.watch(data)
     if not data.exists:
-        return None
-    path = json.decode(rctx.read(data)).get("path")
+        return None, ""
+    record = json.decode(rctx.read(data))
+    path = record.get("path")
     if not path:
         fail("win_toolchain: %s names no `path`" % data)
     package = rctx.path(path)
     if not package.exists or not package.is_dir:
         fail("win_toolchain: %s names %s, which is no directory; `gclient sync` unpacks it" % (data, path))
-    return package
+    return package, record.get("version") or ""
 
 def _win_toolchain_impl(rctx):
-    package = _package(rctx)
+    package, version = _package(rctx)
     if package != None:
         for child in package.readdir():
             rctx.symlink(child, child.basename)
     rctx.file("BUILD.bazel", rctx.read(rctx.attr.build_file))
+    rctx.file("package.bzl", _PACKAGE_BZL % repr(version))
     rctx.file("REPO.bazel", "")
 
 win_toolchain = repository_rule(
