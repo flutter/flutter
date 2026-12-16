@@ -122,10 +122,21 @@ class _SelectionContainerState extends State<SelectionContainer>
   }
 
   @override
+  void activate() {
+    super.activate();
+    // A GlobalKey can move pending work to an already visible entry.
+    final SelectionContainerDelegate? delegate = widget.delegate;
+    if (delegate != null) {
+      SelectionOverlayEntry.cancel(delegate)?.call();
+    }
+  }
+
+  @override
   void didUpdateWidget(SelectionContainer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.delegate != widget.delegate) {
       if (!oldWidget._disabled) {
+        SelectionOverlayEntry.cancel(oldWidget.delegate!);
         oldWidget.delegate!._selectionContainerContext = null;
         _listeners.forEach(oldWidget.delegate!.removeListener);
       }
@@ -220,6 +231,7 @@ class _SelectionContainerState extends State<SelectionContainer>
   @override
   void dispose() {
     if (!widget._disabled) {
+      SelectionOverlayEntry.cancel(widget.delegate!);
       widget.delegate!._selectionContainerContext = null;
       _listeners.forEach(widget.delegate!.removeListener);
     }
@@ -271,6 +283,7 @@ class SelectionRegistrarScope extends InheritedWidget {
 /// [Selectable]s in the [SelectionContainer] subtree.
 abstract class SelectionContainerDelegate implements SelectionHandler, SelectionRegistrar {
   BuildContext? _selectionContainerContext;
+  _SelectionOverlayEntryState? _waitingOn;
 
   /// Gets the paint transform from the [Selectable] child to
   /// [SelectionContainer] of this delegate.
@@ -328,5 +341,121 @@ abstract class SelectionContainerDelegate implements SelectionHandler, Selection
     assert(hasSize, 'containerSize cannot be called before SelectionContainer is laid out.');
     final box = _selectionContainerContext!.findRenderObject()! as RenderBox;
     return box.size;
+  }
+}
+
+/// Coordinates selection when an overlay skips layout of a retained entry.
+///
+/// A selection container inside the entry must wait for layout before sorting
+/// its children. A container outside the entry must also exclude children that
+/// still have geometry from a previous frame. Only the latter needs a proxy
+/// registrar, so descendants keep their registrar when visibility changes.
+class SelectionOverlayEntry extends StatefulWidget {
+  /// Creates the selection boundary for one overlay entry.
+  const SelectionOverlayEntry({super.key, required this.onstage, required this.child});
+
+  /// Whether this entry participates in its immediate overlay's layout.
+  final bool onstage;
+
+  /// {@macro flutter.widgets.ProxyWidget.child}
+  final Widget child;
+
+  @override
+  State<SelectionOverlayEntry> createState() => _SelectionOverlayEntryState();
+
+  /// Defers a pending update until the entry participates in layout again.
+  ///
+  /// Look up the entry without subscribing each text widget to visibility
+  /// changes. Only delegates with pending work need to be rescheduled.
+  static bool defer(SelectionContainerDelegate delegate, VoidCallback schedule) {
+    final _SelectionEntryScope? scope = delegate._selectionContainerContext
+        ?.getInheritedWidgetOfExactType<_SelectionEntryScope>();
+    if (scope == null || scope.onstage) {
+      return false;
+    }
+    final _SelectionOverlayEntryState owner = scope.owner;
+    (owner._pending ??= Map<SelectionContainerDelegate, VoidCallback>.identity())[delegate] =
+        schedule;
+    delegate._waitingOn = owner;
+    return true;
+  }
+
+  /// Removes a pending update and returns the callback for reparenting.
+  static VoidCallback? cancel(SelectionContainerDelegate delegate) {
+    final _SelectionOverlayEntryState? owner = delegate._waitingOn;
+    delegate._waitingOn = null;
+    return owner?._pending?.remove(delegate);
+  }
+}
+
+class _SelectionEntryScope extends InheritedWidget {
+  const _SelectionEntryScope({required this.owner, required this.onstage, required super.child});
+
+  final _SelectionOverlayEntryState owner;
+  final bool onstage;
+
+  @override
+  bool updateShouldNotify(_SelectionEntryScope oldWidget) => onstage != oldWidget.onstage;
+}
+
+class _SelectionOverlayEntryState extends State<SelectionOverlayEntry>
+    implements SelectionRegistrar {
+  Map<SelectionContainerDelegate, VoidCallback>? _pending;
+
+  // Keep the children registered here while detached from the outer region.
+  // This also tracks changes to the children while the entry is covered.
+  Set<Selectable>? _children;
+  SelectionRegistrar? _parent;
+
+  @override
+  void add(Selectable child) {
+    if ((_children ??= <Selectable>{}).add(child)) {
+      _parent?.add(child);
+    }
+  }
+
+  @override
+  void remove(Selectable child) {
+    if (_children?.remove(child) ?? false) {
+      _parent?.remove(child);
+    }
+  }
+
+  void _updateParent(SelectionRegistrar? parent) {
+    if (parent != _parent) {
+      if (_parent != null) {
+        _children?.forEach(_parent!.remove);
+      }
+      _parent = parent;
+      if (parent != null) {
+        _children?.forEach(parent.add);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // A nested overlay can itself be in a covered entry.
+    final bool onstage =
+        widget.onstage &&
+        (context.dependOnInheritedWidgetOfExactType<_SelectionEntryScope>()?.onstage ?? true);
+    final SelectionRegistrar? ambient = SelectionContainer.maybeOf(context);
+    _updateParent(onstage ? ambient : null);
+    if (onstage && _pending != null) {
+      // Schedule the usual post-frame updates, after the entry has a size.
+      final Map<SelectionContainerDelegate, VoidCallback> pending = _pending!;
+      _pending = null;
+      pending.forEach((SelectionContainerDelegate delegate, VoidCallback schedule) {
+        delegate._waitingOn = null;
+        schedule();
+      });
+    }
+    return _SelectionEntryScope(
+      owner: this,
+      onstage: onstage,
+      child: ambient == null
+          ? SelectionRegistrarScope._disabled(child: widget.child)
+          : SelectionRegistrarScope(registrar: this, child: widget.child),
+    );
   }
 }
