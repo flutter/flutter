@@ -5,17 +5,21 @@
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config_types.dart';
 
+import '../application_package.dart';
+import '../artifacts.dart';
 import '../asset.dart';
+import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
-import '../base/template.dart';
+import '../base/process.dart';
+import '../base/terminal.dart';
+import '../base/utils.dart';
 import '../build_info.dart';
 import '../bundle_builder.dart';
-import '../context/tool_context.dart';
 import '../devfs.dart';
 import '../device.dart';
 import '../native_assets.dart';
@@ -29,7 +33,26 @@ import '../test/test_wrapper.dart';
 import '../test/watcher.dart';
 import '../web/compile.dart';
 import '../web/web_constants.dart';
+import '../web/web_debug_config.dart';
 import '../web/web_options.dart';
+import '../windows/visual_studio.dart';
+
+/// Dependencies required by [TestCommand].
+abstract interface class TestCommandContext
+    implements
+        ApplicationPackageFactoryProvider,
+        ArtifactsProvider,
+        AssetBundleFactoryProvider,
+        BotDetectorProvider,
+        DeviceBasedDevelopmentArtifactsContext,
+        NativeAssetsBuilderProvider,
+        ProcessManagerProvider,
+        ProcessUtilsProvider,
+        PubAndToolingCommandContext,
+        ShutdownHooksProvider,
+        TargetDevicesCommandContext,
+        TerminalProvider,
+        VisualStudioProvider {}
 
 /// The name of the directory where Integration Tests are placed.
 ///
@@ -37,6 +60,8 @@ import '../web/web_options.dart';
 /// this directory, *relative to the package root*, the files will be executed
 /// as Integration Tests.
 const _kIntegrationTestDirectory = 'integration_test';
+const _appleDoublePrefix = '._';
+const _testFileSuffix = '_test.dart';
 
 /// A command to run tests.
 ///
@@ -66,11 +91,13 @@ const _kIntegrationTestDirectory = 'integration_test';
 ///
 /// See:
 /// - https://flutter.dev/to/integration-testing
-class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
+class TestCommand extends FlutterCommand<TestCommandContext>
+    with
+        PubAndToolingCommandMixin<TestCommandContext>,
+        TargetDevicesCommandMixin<TestCommandContext>,
+        DeviceBasedDevelopmentArtifacts<TestCommandContext> {
   TestCommand({
-    required this._templateRenderer,
-    required super.toolContext,
-    this.nativeAssetsBuilder,
+    required super.context,
     FlutterTestRunner? testRunner,
     this.testWrapper = const TestWrapper(),
     this.verbose = false,
@@ -94,6 +121,7 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
       CommonOptions.machine,
       DebuggingOptionDescriptors.enableFlutterGpu,
       DebuggingOptionDescriptors.enableHcpp,
+      DebuggingOptionDescriptors.enableEmbedderApi,
       WebOptions.deprecatedJsInterop,
       CommonOptions.fatalWarnings,
       _experimentalFasterTesting,
@@ -142,6 +170,7 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
 
   static const _name = MultiOptionDescriptor(
     name: 'name',
+    abbr: 'n',
     help: 'A regular expression matching substrings of the names of tests to run.',
     valueHelp: 'regexp',
     splitCommas: false,
@@ -149,6 +178,7 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
 
   static const _plainName = MultiOptionDescriptor(
     name: 'plain-name',
+    abbr: 'N',
     help: 'A plain-text substring of the names of tests to run.',
     valueHelp: 'substring',
     splitCommas: false,
@@ -380,19 +410,19 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
   /// The interface for starting and configuring the tester.
   final TestWrapper testWrapper;
 
-  final TemplateRenderer _templateRenderer;
   final FlutterTestRunner? _customTestRunner;
 
   /// Interface for running the tester process.
   late final FlutterTestRunner _testRunner =
       _customTestRunner ??
       FlutterTestRunner(
-        analytics: analytics,
-        templateRenderer: _templateRenderer,
-        toolContext: toolContext,
+        analytics: context.analytics,
+        applicationPackageFactory: context.applicationPackageFactory,
+        templateRenderer: context.templateRenderer,
+        toolContext: context.toolContext,
       );
 
-  final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
+  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => context.nativeAssetsBuilder;
 
   final bool verbose;
 
@@ -428,7 +458,7 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
 
   @override
   Future<FlutterCommandResult> verifyThenRunCommand(String? commandPath) {
-    final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
+    final TestCommandContext(:FileSystem fs, :Logger logger, :Platform platform) = context;
 
     final List<Uri> testUris = argResults!.rest.map(_parseTestArgument).toList();
     if (testUris.isEmpty) {
@@ -438,33 +468,66 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
       if (!testDir.existsSync()) {
         throwToolExit('Test directory "${testDir.path}" not found.');
       }
-      _testFileUris.addAll(_findTests(testDir, fs).map(Uri.file));
+      _testFileUris.addAll(
+        _findTests(testDir, fs).map((String path) => Uri.file(path, windows: platform.isWindows)),
+      );
       if (_testFileUris.isEmpty) {
         throwToolExit(
           'Test directory "${testDir.path}" does not appear to contain any test files.\n'
-          'Test files must be in that directory and end with the pattern "_test.dart".',
+          'Test files must be in that directory and end with the pattern "$_testFileSuffix".',
         );
       }
     } else {
       for (final uri in testUris) {
         // Test files may have query strings to support name/line/col:
         //     flutter test test/foo.dart?name=a&line=1
-        String testPath = uri.replace(query: '').toFilePath();
+        String testPath = uri.replace(query: '').toFilePath(windows: platform.isWindows);
         testPath = fs.path.absolute(testPath);
         testPath = fs.path.normalize(testPath);
         if (fs.isDirectorySync(testPath)) {
-          _testFileUris.addAll(_findTests(fs.directory(testPath), fs).map(Uri.file));
+          _testFileUris.addAll(
+            _findTests(
+              fs.directory(testPath),
+              fs,
+            ).map((String path) => Uri.file(path, windows: platform.isWindows)),
+          );
         } else {
-          _testFileUris.add(Uri.file(testPath).replace(query: uri.query));
+          _testFileUris.add(
+            Uri.file(testPath, windows: platform.isWindows).replace(query: uri.query),
+          );
         }
+      }
+      if (_testFileUris.isEmpty) {
+        throwToolExit(
+          'Specified test directories do not appear to contain any test files.\n'
+          'Test files must be in one of the specified directories and end with the pattern "$_testFileSuffix".',
+        );
       }
     }
 
     // This needs to be set before [super.verifyThenRunCommand] so that the
     // correct [requiredArtifacts] can be identified before [run] takes place.
     final List<String> testFilePaths = _testFileUris
-        .map((Uri uri) => uri.replace(query: '').toFilePath())
+        .map((Uri uri) => uri.replace(query: '').toFilePath(windows: platform.isWindows))
         .toList();
+    for (final testPath in testFilePaths) {
+      final File testFile = fs.file(testPath);
+      if (!testFile.existsSync()) {
+        continue;
+      }
+      try {
+        testFile.readAsStringSync();
+      } on FileSystemException catch (err) {
+        final String? osMessage = err.osError?.message;
+        final String details = osMessage != null && osMessage.isNotEmpty ? osMessage : err.message;
+        if (err.osError == null) {
+          throwToolExit('''
+Failed to read test file "$testPath": $details.
+Ensure that the file is a valid UTF-8 encoded Dart test file.''');
+        }
+        throwToolExit('Failed to read test file "$testPath": $details.');
+      }
+    }
     _isIntegrationTest = _shouldRunAsIntegrationTests(
       fs.currentDirectory.absolute.path,
       testFilePaths,
@@ -488,12 +551,12 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(
+    final TestCommandContext(
       :FileSystem fs,
       :Logger logger,
       :FlutterProjectFactory projectFactory,
       :Stdio stdio,
-    ) = toolContext;
+    ) = context;
 
     if (!fs.isFileSync('pubspec.yaml')) {
       throwToolExit(
@@ -552,12 +615,15 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
       usingCISystem: usingCISystem,
       enableImpeller: ImpellerStatus.fromBool(getValue(DebuggingOptionDescriptors.enableImpeller)),
       enableFlutterGpu: getValue(DebuggingOptionDescriptors.enableFlutterGpu) ?? false,
+      enableEmbedderApi: getValue(DebuggingOptionDescriptors.enableEmbedderApi),
       debugLogsDirectoryPath: debugLogsDirectoryPath,
-      webConfig: WebDebugConfig(
-        renderer: webRenderer,
-        crossOriginIsolation: getValue(WebOptions.crossOriginIsolation),
-        useWasm: useWasm,
-      ),
+      platformOptions: <PlatformDebuggingOptions>[
+        WebDebugConfig(
+          renderer: webRenderer,
+          crossOriginIsolation: getValue(WebOptions.crossOriginIsolation),
+          useWasm: useWasm,
+        ),
+      ],
       printDtd: getValue(CommonOptions.printDtd),
       enableHcpp: explicitEnableHcpp,
       uninstallApp: getValue(_uninstall),
@@ -568,7 +634,11 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
             nativeAssetsManifest: null,
             flutterHookResult: null,
           ) // Don't build for host when running integration tests.
-        : (await nativeAssetsBuilder?.buildWithHookResult(buildInfo, toolContext: toolContext) ??
+        : (await nativeAssetsBuilder?.buildWithHookResult(
+                buildInfo,
+                featureFlags: context.featureFlags,
+                toolContext: context.toolContext,
+              ) ??
               (nativeAssetsManifest: null, flutterHookResult: null));
     String? testAssetPath;
     if (buildTestAssets) {
@@ -649,7 +719,7 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
         packagesPath: buildInfo.packageConfigPath,
         resolver: await CoverageCollector.getResolver(buildInfo.packageConfigPath),
         testTimeRecorder: testTimeRecorder,
-        toolContext: toolContext,
+        toolContext: context.toolContext,
         verbose: !outputMachineFormat,
       );
     }
@@ -802,7 +872,7 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
   /// Parses a test file/directory target passed as an argument and returns it
   /// as an absolute `file:///` [Uri] with optional querystring for name/line/col.
   Uri _parseTestArgument(String arg) {
-    final ToolContext(:FileSystem fs, :Platform platform) = toolContext;
+    final TestCommandContext(:FileSystem fs, :Platform platform) = context;
 
     // We can't parse Windows paths as URIs if they have query strings, so
     // parse the file and query parts separately.
@@ -832,8 +902,8 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
     required String packageConfigPath,
     FlutterHookResult? flutterHookResult,
   }) async {
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
-    final AssetBundle assetBundle = AssetBundleFactory.instance.createBundle();
+    final TestCommandContext(:Config config, :FileSystem fs) = context;
+    final AssetBundle assetBundle = context.assetBundleFactory.createBundle();
     final int build = await assetBundle.build(
       flutterHookResult: flutterHookResult,
       packageConfigPath: packageConfigPath,
@@ -844,7 +914,7 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
     if (build != 0) {
       throwToolExit('Error: Failed to build asset bundle');
     }
-    if (_needsRebuild(assetBundle.entries, flavor, flutterHookResult)) {
+    if (await _needsRebuild(assetBundle.entries, flavor, flutterHookResult)) {
       await writeBundle(
         fs.directory(fs.path.join(getBuildDirectory(config, fs), 'unit_test_assets')),
         assetBundle.entries,
@@ -852,7 +922,7 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
         impellerStatus: impellerStatus,
         projectDir: fs.currentDirectory,
         targetPlatform: TargetPlatform.tester,
-        toolContext: toolContext,
+        toolContext: context.toolContext,
       );
 
       final File cachedFlavorFile = fs.file(
@@ -868,16 +938,12 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
     }
   }
 
-  bool _needsRebuild(
+  Future<bool> _needsRebuild(
     Map<String, AssetBundleEntry> entries,
     String? flavor,
     FlutterHookResult? flutterHookResult,
-  ) {
-    // TODO(andrewkolos): This logic might fail in the future if we change the
-    //  schema of the contents of the asset manifest file and the user does not
-    //  perform a `flutter clean` after upgrading.
-    //  See https://github.com/flutter/flutter/issues/128563.
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
+  ) async {
+    final TestCommandContext(:Config config, :FileSystem fs) = context;
     final String unitTestAssetsDir = fs.path.join(
       getBuildDirectory(config, fs),
       'unit_test_assets',
@@ -892,13 +958,24 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
       return true;
     }
 
-    for (final MapEntry<String, AssetBundleEntry> entry in entries.entries) {
-      final DevFSContent content = entry.value.content;
+    for (final MapEntry(key: String assetPath, value: AssetBundleEntry assetEntry)
+        in entries.entries) {
+      final File file = fs.file(fs.path.join(unitTestAssetsDir, assetPath));
+      if (!file.existsSync()) {
+        return true;
+      }
+      final DevFSContent content = assetEntry.content;
       if (content is DevFSFileContent) {
-        if (!fs.file(fs.path.join(unitTestAssetsDir, entry.key)).existsSync()) {
+        if (content.isModifiedAfter(lastModified)) {
           return true;
         }
-        if (content.isModifiedAfter(lastModified)) {
+      } else {
+        final List<int> entryBytes = await assetEntry.contentsAsBytes();
+        if (entryBytes.length != await file.length()) {
+          return true;
+        }
+        final List<int> fileBytes = await file.readAsBytes();
+        if (!listEquals(entryBytes, fileBytes)) {
           return true;
         }
       }
@@ -926,13 +1003,15 @@ class TestCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
 }
 
 /// Searches [directory] and returns files that end with `_test.dart` as
-/// absolute paths.
+/// absolute paths, excluding macOS AppleDouble (`._*`) metadata files.
 Iterable<String> _findTests(Directory directory, FileSystem fs) {
   return directory
       .listSync(recursive: true, followLinks: false)
       .where(
         (FileSystemEntity entity) =>
-            entity.path.endsWith('_test.dart') && fs.isFileSync(entity.path),
+            entity.path.endsWith(_testFileSuffix) &&
+            !entity.basename.startsWith(_appleDoublePrefix) &&
+            fs.isFileSync(entity.path),
       )
       .map((FileSystemEntity entity) => fs.path.absolute(entity.path));
 }
