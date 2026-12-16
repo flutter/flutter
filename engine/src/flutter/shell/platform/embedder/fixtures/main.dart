@@ -406,7 +406,7 @@ Future<void> a11y_string_attributes() async {
       additionalActions: Int32List(0),
       controlsNodes: null,
       inputType: SemanticsInputType.none,
-      locale: null,
+      locale: const Locale('fr', 'CA'),
       minValue: '0',
       maxValue: '0',
     );
