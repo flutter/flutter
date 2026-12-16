@@ -588,7 +588,24 @@ class RenderEditable extends RenderBox
     }
     _obscureText = value;
     _cachedAttributedValue = null;
+    // Obscured text is not given to any plugin.
+    super.textPlugins = value ? null : _textPlugins;
     markNeedsSemanticsUpdate();
+  }
+
+  /// The [TextPlugin]s that are given the text of this render object, in the
+  /// order in which their attributes are applied.
+  ///
+  /// While [obscureText] is true, no plugin is given the text, so that a
+  /// plugin cannot read or search a password. This getter still returns the
+  /// list that was set.
+  @override
+  List<TextPlugin>? get textPlugins => _textPlugins;
+  List<TextPlugin>? _textPlugins;
+  @override
+  set textPlugins(List<TextPlugin>? value) {
+    _textPlugins = value;
+    super.textPlugins = obscureText ? null : value;
   }
 
   /// Controls how tall the selection highlight boxes are computed to be.

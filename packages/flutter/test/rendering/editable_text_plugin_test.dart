@@ -215,4 +215,37 @@ void main() {
     expect(plugin.log, <String>['add:hello world', 'remove:hello world']);
     expect(editable.debugAttributedText, same(span));
   });
+
+  test('no plugin is given the text while obscureText is true', () {
+    final plugin = _WordPlugin('world');
+    const span = TextSpan(text: 'hello world');
+    final RenderEditable editable = _editable(span, plugins: <TextPlugin>[plugin])
+      ..obscureText = true;
+    layout(editable, constraints: const BoxConstraints(maxWidth: 300));
+
+    expect(plugin.log, isEmpty);
+    expect(editable.debugAttributedText, same(span));
+    // The getter still returns the list that was set.
+    expect(editable.textPlugins, <TextPlugin>[plugin]);
+  });
+
+  test('a text that becomes obscured is taken away from its plugins, and given back', () {
+    final plugin = _WordPlugin('world');
+    const span = TextSpan(text: 'hello world');
+    final RenderEditable editable = _editable(span, plugins: <TextPlugin>[plugin]);
+    layout(editable, constraints: const BoxConstraints(maxWidth: 300));
+    expect(_highlighted(editable), <String>['world']);
+
+    editable.obscureText = true;
+    expect(plugin.log, <String>['add:hello world', 'remove:hello world']);
+    expect(editable.debugAttributedText, same(span));
+
+    // Plugins that are set while the text is obscured are not used either.
+    editable.textPlugins = <TextPlugin>[plugin];
+    expect(plugin.log, <String>['add:hello world', 'remove:hello world']);
+
+    editable.obscureText = false;
+    expect(plugin.log, <String>['add:hello world', 'remove:hello world', 'add:hello world']);
+    expect(_highlighted(editable), <String>['world']);
+  });
 }
