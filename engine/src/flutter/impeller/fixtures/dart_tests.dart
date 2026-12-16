@@ -413,7 +413,6 @@ void canDrawWithVertexFormats() {
 external void preparationFinished(bool succeeded);
 
 late gpu.PreparedPipeline _mismatchedPipeline;
-late int _failedBeforeMismatch;
 
 /// Prepares a pipeline whose fragment shader reads an input that its vertex
 /// shader does not write.
@@ -422,7 +421,6 @@ void prepareMismatchedPipeline() {
   final gpu.ShaderLibrary library = runToCompletion(
     () => gpu.ShaderLibrary.fromAsset('playground'),
   )!;
-  _failedBeforeMismatch = gpu.gpuContext.failedPipelineCount;
   _mismatchedPipeline = gpu.gpuContext.prepareRenderPipeline(
     gpu.gpuContext.createRenderPipeline(library['UnlitVertex']!, library['TextureFragment']!),
     target: gpu.RenderTargetLayout(
@@ -457,10 +455,6 @@ void mismatchedPipelineReportsFailure() {
     readyError = error;
   }
   check('$readyError'.contains('Failed to build the render pipeline'), 'ready threw $readyError');
-  check(
-    gpu.gpuContext.failedPipelineCount == _failedBeforeMismatch + 1,
-    'failedPipelineCount is ${gpu.gpuContext.failedPipelineCount}',
-  );
 
   final gpu.Texture texture = gpu.gpuContext.createTexture(
     gpu.StorageMode.devicePrivate,
@@ -472,7 +466,6 @@ void mismatchedPipelineReportsFailure() {
     gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: texture)),
   );
   renderPass.bindPipeline(prepared.pipeline);
-  check(!renderPass.isBoundPipelineReady, 'isBoundPipelineReady');
   renderPass.bindVertexBuffer(
     gpu.gpuContext.createHostBuffer().emplace(float32(<double>[-1, -1, 3, -1, -1, 3])),
   );

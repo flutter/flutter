@@ -6,7 +6,6 @@
 #define FLUTTER_LIB_GPU_PIPELINE_PREPARATION_H_
 
 #include <atomic>
-#include <cstdint>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -16,19 +15,6 @@
 
 namespace flutter {
 namespace gpu {
-
-/// Counts the backend pipelines a context builds, so that an app can tell
-/// what its draws waited for. Safe to use from any thread.
-struct PipelineCounters {
-  /// Builds started ahead of the draws that use them.
-  std::atomic<uint64_t> prepared = 0;
-  /// Prepared builds that finished with a usable pipeline.
-  std::atomic<uint64_t> built = 0;
-  /// Prepared builds that failed.
-  std::atomic<uint64_t> failed = 0;
-  /// Builds a draw had to wait for.
-  std::atomic<uint64_t> compiled_at_draw = 0;
-};
 
 /// The build of a backend pipeline, started ahead of the draws that use it.
 ///

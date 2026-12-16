@@ -62,15 +62,14 @@ class RenderPipeline : public RefCountedDartWrappable<RenderPipeline> {
     /// The backend pipeline for `state`, built on first use, or null if it
     /// fails to build. Only for use on the replay thread.
     ///
-    /// Waits for the pipeline if it is not built yet, which `counters`
-    /// records. `Prepare` builds one ahead of time so that this does not wait.
+    /// Waits for the pipeline if it is not built yet. `Prepare` builds one
+    /// ahead of time so that this does not wait.
     ///
     /// Keyed on plain data so that a state change costs one hash, instead of
     /// building a descriptor and looking it up in the pipeline library.
     std::shared_ptr<impeller::Pipeline<impeller::PipelineDescriptor>> Resolve(
         impeller::Context& context,
-        const PipelineState& state,
-        PipelineCounters* counters = nullptr) const;
+        const PipelineState& state) const;
 
     /// Starts building the backend pipeline for `state` without waiting for
     /// it, unless a build for `state` was already started or a draw already
@@ -98,8 +97,7 @@ class RenderPipeline : public RefCountedDartWrappable<RenderPipeline> {
     void StartPreparation(
         impeller::Context& context,
         const PipelineState& state,
-        const std::shared_ptr<PipelinePreparation>& preparation,
-        const std::shared_ptr<PipelineCounters>& counters) const;
+        const std::shared_ptr<PipelinePreparation>& preparation) const;
 
     /// Records that the backend failed to build `state` from the shader code
     /// of `generation`, unless a reload replaced that code since.

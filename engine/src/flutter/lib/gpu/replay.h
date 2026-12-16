@@ -18,7 +18,6 @@
 #include "flutter/fml/memory/ref_ptr.h"
 #include "flutter/fml/task_runner.h"
 #include "flutter/fml/time/time_delta.h"
-#include "flutter/lib/gpu/pipeline_preparation.h"
 #include "flutter/lib/gpu/recording.h"
 #include "impeller/core/buffer_view.h"
 #include "impeller/core/raw_ptr.h"
@@ -39,9 +38,7 @@ namespace gpu {
 /// Every method must run on the replay thread.
 class PassReplayer {
  public:
-  /// [counters], which must outlive the replayer, records the pipelines that
-  /// draws wait for.
-  PassReplayer(impeller::Context& context, PipelineCounters* counters);
+  explicit PassReplayer(impeller::Context& context);
 
   /// Replays a render pass. Draws whose pipeline fails to build are dropped.
   /// The pipelines it builds are retained by [recording], which is what keeps
@@ -66,7 +63,6 @@ class PassReplayer {
   void Draw(impeller::RenderPass& pass, const DrawOp& op);
 
   impeller::Context& context_;
-  PipelineCounters* counters_;
 
   // The state bound at the current point in the pass. The ops are stable in
   // the recording, so these point at them rather than copying.
@@ -129,17 +125,11 @@ class ReplayQueue {
   /// The replayer, for use on the replay thread.
   PassReplayer& GetReplayer() { return replayer_; }
 
-  /// Counts the pipelines built for this queue's work.
-  const std::shared_ptr<PipelineCounters>& GetPipelineCounters() const {
-    return pipeline_counters_;
-  }
-
  private:
   struct FenceWaits;
 
   const std::shared_ptr<impeller::Context> context_;
   const fml::RefPtr<fml::TaskRunner> task_runner_;
-  const std::shared_ptr<PipelineCounters> pipeline_counters_;
   PassReplayer replayer_;
   // Shared with the polling tasks, which can outlive the queue.
   const std::shared_ptr<FenceWaits> fence_waits_;

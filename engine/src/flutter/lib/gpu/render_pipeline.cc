@@ -11,7 +11,6 @@
 #include <span>
 #include <string_view>
 
-#include "flutter/fml/logging.h"
 #include "flutter/fml/trace_event.h"
 #include "flutter/lib/gpu/formats.h"
 #include "flutter/lib/gpu/replay.h"
@@ -135,8 +134,7 @@ static bool NeedsThreadsafePipeline(const impeller::Context& context) {
 
 std::shared_ptr<impeller::Pipeline<impeller::PipelineDescriptor>>
 RenderPipeline::Core::Resolve(impeller::Context& context,
-                              const PipelineState& state,
-                              PipelineCounters* counters) const {
+                              const PipelineState& state) const {
   SyncRegistrationGeneration();
 
   if (auto found = resolved_.find(state); found != resolved_.end()) {
@@ -157,20 +155,6 @@ RenderPipeline::Core::Resolve(impeller::Context& context,
                           std::future_status::ready) {
       // Nothing built this pipeline ahead of the draw, so the draw waits.
       TRACE_EVENT0("flutter", "FlutterGPU::CompilePipelineAtDraw");
-      if (counters) {
-        counters->compiled_at_draw.fetch_add(1, std::memory_order_relaxed);
-        // Only worth a log once the app prepares pipelines, which makes a
-        // compile at draw time a pipeline it missed.
-        if (counters->prepared.load(std::memory_order_relaxed) > 0) {
-          FML_DLOG(INFO) << "Flutter GPU compiled a render pipeline at draw "
-                            "time (vertex shader '"
-                         << vertex_entrypoint_ << "', fragment shader '"
-                         << fragment_entrypoint_
-                         << "'). Prepare it ahead of the draw with "
-                            "GpuContext.prepareRenderPipeline to avoid the "
-                            "wait.";
-        }
-      }
       // A build that is queued behind others runs here instead.
       // TODO(https://github.com/flutter/flutter/issues/194118): Do the same on
       // OpenGL ES. Its queued builds run on the IO thread's context, and this
@@ -258,15 +242,12 @@ std::shared_ptr<PipelinePreparation> RenderPipeline::Core::Prepare(
     preparation = found->second = std::make_shared<PipelinePreparation>();
   }
 
-  const std::shared_ptr<PipelineCounters>& counters =
-      queue.GetPipelineCounters();
-  counters->prepared.fetch_add(1, std::memory_order_relaxed);
   // The pipeline library is asked on the replay thread, which is where the
   // shaders register and where OpenGL ES keeps its pipelines. Nothing waits
   // there either, so encoding carries on while the backend compiles.
   queue.Post([core = shared_from_this(), context = queue.GetContext(), state,
-              preparation, counters]() {
-    core->StartPreparation(*context, state, preparation, counters);
+              preparation]() {
+    core->StartPreparation(*context, state, preparation);
   });
   return preparation;
 }
@@ -274,15 +255,12 @@ std::shared_ptr<PipelinePreparation> RenderPipeline::Core::Prepare(
 void RenderPipeline::Core::StartPreparation(
     impeller::Context& context,
     const PipelineState& state,
-    const std::shared_ptr<PipelinePreparation>& preparation,
-    const std::shared_ptr<PipelineCounters>& counters) const {
+    const std::shared_ptr<PipelinePreparation>& preparation) const {
   TRACE_EVENT0("flutter", "FlutterGPU::PreparePipeline");
   using Status = PipelinePreparation::Status;
   SyncRegistrationGeneration();
 
-  auto complete = [preparation, counters](bool built, std::string error) {
-    (built ? counters->built : counters->failed)
-        .fetch_add(1, std::memory_order_relaxed);
+  auto complete = [preparation](bool built, std::string error) {
     preparation->Complete(built ? Status::kReady : Status::kFailed,
                           std::move(error));
   };

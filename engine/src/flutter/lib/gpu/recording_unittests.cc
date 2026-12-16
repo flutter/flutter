@@ -491,7 +491,6 @@ TEST_F(FlutterGpuRecordingTest, ReplayKeepsDrawState) {
   pass->End();
 }
 
-// Ops are visited in order however many chunks they span.
 // A pipeline library that builds when the test says so, and remembers what it
 // was asked for the way a real one does.
 class DeferredPipelineLibrary : public impeller::PipelineLibrary {
@@ -594,7 +593,6 @@ class FlutterGpuPreparePipelineTest : public FlutterGpuRecordingTest {
     library_ = std::make_shared<DeferredPipelineLibrary>();
     ON_CALL(*context_, GetPipelineLibrary).WillByDefault(Return(library_));
     queue_ = std::make_shared<ReplayQueue>(context_, nullptr);
-    counters_ = queue_->GetPipelineCounters();
   }
 
   // The state of a pass from `MakePass` that calls no setters.
@@ -624,7 +622,6 @@ class FlutterGpuPreparePipelineTest : public FlutterGpuRecordingTest {
 
   std::shared_ptr<DeferredPipelineLibrary> library_;
   std::shared_ptr<ReplayQueue> queue_;
-  std::shared_ptr<PipelineCounters> counters_;
 };
 
 // Preparing asks the library for the pipeline and returns while it builds.
@@ -632,8 +629,6 @@ TEST_F(FlutterGpuPreparePipelineTest, PrepareDoesNotWaitForTheBuild) {
   std::shared_ptr<PipelinePreparation> preparation = Prepare(MakeState());
   EXPECT_EQ(preparation->GetStatus(), Status::kPending);
   EXPECT_EQ(library_->GetBuildCount(), 1u);
-  EXPECT_EQ(counters_->prepared.load(), 1u);
-  EXPECT_EQ(counters_->built.load(), 0u);
 
   int completions = 0;
   preparation->WhenComplete([&]() { completions++; });
@@ -643,9 +638,6 @@ TEST_F(FlutterGpuPreparePipelineTest, PrepareDoesNotWaitForTheBuild) {
   EXPECT_EQ(preparation->GetStatus(), Status::kReady);
   EXPECT_TRUE(preparation->GetError().empty());
   EXPECT_EQ(completions, 1);
-  EXPECT_EQ(counters_->built.load(), 1u);
-  EXPECT_EQ(counters_->failed.load(), 0u);
-  EXPECT_EQ(counters_->compiled_at_draw.load(), 0u);
 }
 
 TEST_F(FlutterGpuPreparePipelineTest, PrepareSharesOneBuildPerState) {
@@ -656,12 +648,10 @@ TEST_F(FlutterGpuPreparePipelineTest, PrepareSharesOneBuildPerState) {
   std::shared_ptr<PipelinePreparation> first = Prepare(state);
   EXPECT_EQ(Prepare(state), first);
   EXPECT_EQ(library_->GetBuildCount(), 1u);
-  EXPECT_EQ(counters_->prepared.load(), 1u);
 
   std::shared_ptr<PipelinePreparation> other = Prepare(culled);
   EXPECT_NE(other, first);
   EXPECT_EQ(library_->GetBuildCount(), 2u);
-  EXPECT_EQ(counters_->prepared.load(), 2u);
 
   library_->FinishBuilds();
   EXPECT_EQ(Prepare(state), first);
@@ -680,7 +670,6 @@ TEST_F(FlutterGpuPreparePipelineTest, DrawsAfterPrepareCompileNothing) {
   EXPECT_EQ(last_pass_->draws, 1u);
   EXPECT_EQ(library_->GetBuildCount(), 1u);
   EXPECT_EQ(library_->eager_requests, 0u);
-  EXPECT_EQ(counters_->compiled_at_draw.load(), 0u);
 }
 
 // Drawing does not need a prepared pipeline. It builds what is missing, and a
@@ -690,16 +679,13 @@ TEST_F(FlutterGpuPreparePipelineTest, DrawsWithoutPrepareBuildThePipeline) {
   EXPECT_TRUE(DrawFrame());
   EXPECT_EQ(last_pass_->draws, 1u);
   EXPECT_EQ(library_->GetBuildCount(), 1u);
-  EXPECT_EQ(counters_->compiled_at_draw.load(), 1u);
 
   // The second frame resolves from the pipeline's own cache.
   EXPECT_TRUE(DrawFrame());
-  EXPECT_EQ(counters_->compiled_at_draw.load(), 1u);
 
   std::shared_ptr<PipelinePreparation> preparation = Prepare(MakeState());
   EXPECT_EQ(preparation->GetStatus(), Status::kReady);
   EXPECT_EQ(library_->GetBuildCount(), 1u);
-  EXPECT_EQ(counters_->prepared.load(), 0u);
 }
 
 // A draw that needs a pipeline still queued to build runs that build itself
@@ -713,8 +699,6 @@ TEST_F(FlutterGpuPreparePipelineTest, DrawRunsAQueuedBuildItself) {
   EXPECT_EQ(library_->eager_requests, 1u);
   EXPECT_EQ(library_->GetBuildCount(), 1u);
   EXPECT_EQ(preparation->GetStatus(), Status::kReady);
-  EXPECT_EQ(counters_->compiled_at_draw.load(), 1u);
-  EXPECT_EQ(counters_->built.load(), 1u);
 }
 
 // OpenGL ES builds on the IO thread's context, which the replay thread must
@@ -730,11 +714,9 @@ TEST_F(FlutterGpuPreparePipelineTest, OpenGLESWaitsForItsCompileQueue) {
 
   PipelineState culled = MakeState();
   culled.cull_mode = impeller::CullMode::kBackFace;
-  EXPECT_NE(pipeline_->GetCore()->Resolve(*context_, culled, counters_.get()),
-            nullptr);
+  EXPECT_NE(pipeline_->GetCore()->Resolve(*context_, culled), nullptr);
   EXPECT_TRUE(library_->last_threadsafe);
   EXPECT_EQ(library_->eager_requests, 0u);
-  EXPECT_EQ(counters_->compiled_at_draw.load(), 1u);
 }
 
 // A failed build is reported by the preparation, and draws that need it fail
@@ -752,8 +734,6 @@ TEST_F(FlutterGpuPreparePipelineTest, FailedPrepareFailsDraws) {
   EXPECT_THAT(preparation->GetError(),
               ::testing::HasSubstr("Failed to build the render pipeline"));
   EXPECT_TRUE(pipeline_->GetCore()->HasBuildFailed(MakeState()));
-  EXPECT_EQ(counters_->failed.load(), 1u);
-  EXPECT_EQ(counters_->built.load(), 0u);
 
   EXPECT_FALSE(DrawFrame());
   // The same failure is handed out again without another build.
@@ -771,44 +751,7 @@ TEST_F(FlutterGpuPreparePipelineTest, PrepareFailsWithoutTheShaders) {
   EXPECT_EQ(preparation->GetStatus(), Status::kFailed);
   EXPECT_FALSE(preparation->GetError().empty());
   EXPECT_EQ(library_->GetBuildCount(), 0u);
-  EXPECT_EQ(counters_->failed.load(), 1u);
   EXPECT_TRUE(pipeline_->GetCore()->HasBuildFailed(MakeState()));
-}
-
-// A pass can ask whether its next draw would wait. Asking starts the build.
-TEST_F(FlutterGpuPreparePipelineTest, PassReportsWhetherItsPipelineIsReady) {
-  auto command_buffer = fml::MakeRefCounted<CommandBuffer>(context_, queue_);
-  auto pass = MakePass();
-  EXPECT_FALSE(pass->IsBoundPipelineReady());
-  ASSERT_TRUE(pass->Begin(*command_buffer));
-
-  // Nothing is bound, so there is nothing to build.
-  EXPECT_FALSE(pass->IsBoundPipelineReady());
-  EXPECT_EQ(library_->GetBuildCount(), 0u);
-
-  pass->SetPipeline(pipeline_.get());
-  EXPECT_FALSE(pass->IsBoundPipelineReady());
-  EXPECT_FALSE(pass->IsBoundPipelineReady());
-  EXPECT_EQ(library_->GetBuildCount(), 1u);
-  EXPECT_EQ(counters_->prepared.load(), 1u);
-
-  library_->FinishBuilds();
-  EXPECT_TRUE(pass->IsBoundPipelineReady());
-  // The state the pass asked about is the one the explicit path prepares.
-  EXPECT_EQ(Prepare(MakeState())->GetStatus(), Status::kReady);
-  EXPECT_EQ(library_->GetBuildCount(), 1u);
-
-  // Other state is another pipeline.
-  pass->SetCullMode(impeller::CullMode::kBackFace);
-  EXPECT_FALSE(pass->IsBoundPipelineReady());
-  EXPECT_EQ(library_->GetBuildCount(), 2u);
-  library_->FinishBuilds();
-  EXPECT_TRUE(pass->IsBoundPipelineReady());
-
-  EXPECT_TRUE(pass->Draw(3, 1, /*indexed=*/false));
-  pass->End();
-  EXPECT_TRUE(command_buffer->Submit());
-  EXPECT_EQ(counters_->compiled_at_draw.load(), 0u);
 }
 
 // A reload replaces the shader code a preparation was built from, so the
@@ -835,6 +778,7 @@ TEST_F(FlutterGpuPreparePipelineTest, PrepareBuildsAgainAfterAReload) {
   EXPECT_EQ(after->GetStatus(), Status::kReady);
 }
 
+// Ops are visited in order however many chunks they span.
 TEST(FlutterGpuOpStreamTest, ForEachCrossesChunks) {
   OpStream stream;
   constexpr uint32_t kOps = 10000;

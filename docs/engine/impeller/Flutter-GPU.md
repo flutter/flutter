@@ -56,11 +56,9 @@ if (prepared.status == gpu.PipelineStatus.ready) {
 
 Things to know:
 
-- The target layout and the state have to match the pass that draws exactly, since they name the pipeline. `RenderTargetLayout.of` reads the layout from a `RenderTarget`, and `RenderPass.pipelineState` reads the state that is set on a pass.
-- `RenderPass.isBoundPipelineReady` answers for the pipeline and state currently set on a pass, and starts the build if nothing has.
+- The target layout and the state have to match the pass that draws exactly, since they name the pipeline. `RenderTargetLayout.of` reads the layout from a `RenderTarget`.
 - Drawing never requires a prepared pipeline. A draw whose pipeline is not built waits for it, as before.
 - A pipeline that the backend fails to build completes `ready` with an error and has the status `PipelineStatus.failed`. Draws that need it throw.
-- `GpuContext.drawCompiledPipelineCount` counts the pipelines that draws had to wait for. An app that prepares everything keeps it at zero, which makes it a useful check in tests.
 - Compute pipelines are still built when they are created.
 
 ## Useful links

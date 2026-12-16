@@ -481,9 +481,8 @@ base class GpuContext extends NativeFieldWrapperClass1 {
   /// [PreparedPipeline.ready].
   ///
   /// [target] and [state] must match the pass that draws exactly, or the draw
-  /// uses another pipeline and compiles that one. Take them from the pass's
-  /// target with [RenderTargetLayout.of] and from [RenderPass.pipelineState]
-  /// when in doubt.
+  /// uses another pipeline and compiles that one. [RenderTargetLayout.of] reads
+  /// the layout from the pass's target.
   ///
   /// Calls for the same pipeline, target and state share one build, and a
   /// state that a draw already built is ready at once. A build cannot be
@@ -515,24 +514,6 @@ base class GpuContext extends NativeFieldWrapperClass1 {
     // compile queues of the backends run their jobs in the order they arrive.
     return PreparedPipeline._(this, pipeline, target, state);
   }
-
-  /// How many backend pipeline builds [prepareRenderPipeline] and
-  /// [RenderPass.isBoundPipelineReady] have started.
-  int get preparedPipelineCount => _getPipelineCounter(0);
-
-  /// How many of the builds counted by [preparedPipelineCount] have produced
-  /// a pipeline.
-  int get builtPipelineCount => _getPipelineCounter(1);
-
-  /// How many of the builds counted by [preparedPipelineCount] have failed.
-  int get failedPipelineCount => _getPipelineCounter(2);
-
-  /// How many backend pipelines a draw had to wait for, because nothing had
-  /// built them when its pass was encoded.
-  ///
-  /// Each one delayed a frame. An app that prepares all of its pipelines
-  /// keeps this at zero.
-  int get drawCompiledPipelineCount => _getPipelineCounter(3);
 
   /// Associates the default Impeller context with this Context.
   @Native<Handle Function(Handle)>(
@@ -639,12 +620,6 @@ base class GpuContext extends NativeFieldWrapperClass1 {
     symbol: 'InternalFlutterGpu_Context_SupportsVertexFormat',
   )
   external bool _supportsVertexFormat(int format);
-
-  @Native<Int64 Function(Pointer<Void>, Int)>(
-    symbol: 'InternalFlutterGpu_Context_GetPipelineCounter',
-    isLeaf: true,
-  )
-  external int _getPipelineCounter(int counter);
 }
 
 /// The default graphics context.

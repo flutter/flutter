@@ -58,9 +58,7 @@ void SetBinding(std::vector<const T*>& bindings, const T* op) {
 
 }  // namespace
 
-PassReplayer::PassReplayer(impeller::Context& context,
-                           PipelineCounters* counters)
-    : context_(context), counters_(counters) {}
+PassReplayer::PassReplayer(impeller::Context& context) : context_(context) {}
 
 impeller::raw_ptr<const impeller::Sampler> PassReplayer::GetSampler(
     uint64_t key) {
@@ -76,7 +74,7 @@ void PassReplayer::SetPipelineState(PassRecording& recording,
   }
   pipeline_op_ = &op;
   std::shared_ptr<impeller::Pipeline<impeller::PipelineDescriptor>> pipeline =
-      op.core->Resolve(context_, op.state, counters_);
+      op.core->Resolve(context_, op.state);
   pipeline_ = impeller::PipelineRef(pipeline);
   // Backends can read the pipeline until the work completes, and a shader
   // reload can drop it from the core and the library before then.
@@ -355,8 +353,7 @@ ReplayQueue::ReplayQueue(std::shared_ptr<impeller::Context> context,
                          fml::RefPtr<fml::TaskRunner> task_runner)
     : context_(std::move(context)),
       task_runner_(std::move(task_runner)),
-      pipeline_counters_(std::make_shared<PipelineCounters>()),
-      replayer_(*context_, pipeline_counters_.get()),
+      replayer_(*context_),
       fence_waits_(std::make_shared<FenceWaits>()) {}
 
 ReplayQueue::~ReplayQueue() = default;
