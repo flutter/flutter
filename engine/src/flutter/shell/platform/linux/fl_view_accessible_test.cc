@@ -6,6 +6,7 @@
 #include "flutter/shell/platform/linux/testing/linux_test.h"
 #include "gtest/gtest.h"
 
+#include <string>
 #include <vector>
 
 #include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
@@ -55,6 +56,163 @@ TEST_F(FlViewAccessibleTest, BuildTree) {
   EXPECT_EQ(atk_object_get_parent(child2_object), root_object);
   EXPECT_EQ(atk_object_get_index_in_parent(child2_object), 1);
   EXPECT_EQ(atk_object_get_n_accessible_children(child2_object), 0);
+}
+
+static void announcement_cb(FlViewAccessible* accessible,
+                            const gchar* message,
+                            std::vector<std::string>* announcements) {
+  announcements->push_back(message);
+}
+
+static void notification_cb(FlViewAccessible* accessible,
+                            const gchar* message,
+                            gint politeness,
+                            std::vector<std::string>* announcements) {
+  announcements->push_back(message);
+}
+
+// Records announcements made by [accessible] into [announcements]. Returns
+// FALSE if ATK doesn't support announcements.
+static gboolean record_announcements(FlViewAccessible* accessible,
+                                     std::vector<std::string>* announcements) {
+  if (atk_get_major_version() == 2 && atk_get_minor_version() >= 50) {
+    g_signal_connect(accessible, "notification", G_CALLBACK(notification_cb),
+                     announcements);
+  } else if (atk_get_major_version() == 2 && atk_get_minor_version() >= 46) {
+    g_signal_connect(accessible, "announcement", G_CALLBACK(announcement_cb),
+                     announcements);
+  } else {
+    return FALSE;
+  }
+  return TRUE;
+}
+
+// Checks live regions are announced when they appear or their label changes.
+TEST_F(FlViewAccessibleTest, LiveRegion) {
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+  std::vector<std::string> announcements;
+  if (!record_announcements(accessible, &announcements)) {
+    GTEST_SKIP() << "ATK doesn't support announcements";
+  }
+
+  int32_t children[] = {111};
+  FlutterSemanticsFlags root_flags = {};
+  FlutterSemanticsFlags live_flags = {.is_live_region = true};
+  FlutterSemanticsNode2 root_node = {.id = 0,
+                                     .label = "",
+                                     .child_count = 1,
+                                     .children_in_traversal_order = children,
+                                     .flags2 = &root_flags};
+  FlutterSemanticsNode2 live_node = {
+      .id = 111, .label = "Saved", .flags2 = &live_flags};
+  FlutterSemanticsNode2* nodes[2] = {&root_node, &live_node};
+  FlutterSemanticsUpdate2 update = {.node_count = 2, .nodes = nodes};
+  fl_view_accessible_handle_update_semantics(accessible, &update, 1);
+  EXPECT_EQ(announcements, std::vector<std::string>{"Saved"});
+
+  // Unchanged labels are not announced again.
+  fl_view_accessible_handle_update_semantics(accessible, &update, 1);
+  EXPECT_EQ(announcements.size(), 1u);
+
+  live_node.label = "Deleted";
+  fl_view_accessible_handle_update_semantics(accessible, &update, 1);
+  EXPECT_EQ(announcements, (std::vector<std::string>{"Saved", "Deleted"}));
+}
+
+// Checks label changes outside live regions are not announced.
+TEST_F(FlViewAccessibleTest, NonLiveRegionNotAnnounced) {
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+  std::vector<std::string> announcements;
+  if (!record_announcements(accessible, &announcements)) {
+    GTEST_SKIP() << "ATK doesn't support announcements";
+  }
+
+  int32_t children[] = {111};
+  FlutterSemanticsFlags flags = {};
+  FlutterSemanticsNode2 root_node = {.id = 0,
+                                     .label = "",
+                                     .child_count = 1,
+                                     .children_in_traversal_order = children,
+                                     .flags2 = &flags};
+  FlutterSemanticsNode2 title_node = {
+      .id = 111, .label = "Title", .flags2 = &flags};
+  FlutterSemanticsNode2* nodes[2] = {&root_node, &title_node};
+  FlutterSemanticsUpdate2 update = {.node_count = 2, .nodes = nodes};
+  fl_view_accessible_handle_update_semantics(accessible, &update, 1);
+
+  title_node.label = "New title";
+  fl_view_accessible_handle_update_semantics(accessible, &update, 1);
+  EXPECT_TRUE(announcements.empty());
+}
+
+// Checks a snackbar with an action, as produced by the Material SnackBar
+// widget, is announced once and its action remains available.
+TEST_F(FlViewAccessibleTest, SnackBar) {
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+  std::vector<std::string> announcements;
+  if (!record_announcements(accessible, &announcements)) {
+    GTEST_SKIP() << "ATK doesn't support announcements";
+  }
+
+  int32_t root_children[] = {111};
+  FlutterSemanticsFlags flags = {};
+  FlutterSemanticsNode2 root_node = {
+      .id = 0,
+      .label = "",
+      .child_count = 1,
+      .children_in_traversal_order = root_children,
+      .flags2 = &flags};
+  FlutterSemanticsNode2 page_node = {
+      .id = 111, .label = "Inbox", .flags2 = &flags};
+  FlutterSemanticsNode2* nodes[2] = {&root_node, &page_node};
+  FlutterSemanticsUpdate2 update = {.node_count = 2, .nodes = nodes};
+  fl_view_accessible_handle_update_semantics(accessible, &update, 1);
+  EXPECT_TRUE(announcements.empty());
+
+  // Show the snackbar, a live region containing the message with a button
+  // child for the action.
+  int32_t root_children2[] = {111, 222};
+  root_node.child_count = 2;
+  root_node.children_in_traversal_order = root_children2;
+  int32_t snackbar_children[] = {333};
+  FlutterSemanticsFlags snackbar_flags = {.is_live_region = true};
+  FlutterSemanticsNode2 snackbar_node = {
+      .id = 222,
+      .actions = kFlutterSemanticsActionDismiss,
+      .label = "Draft deleted",
+      .child_count = 1,
+      .children_in_traversal_order = snackbar_children,
+      .flags2 = &snackbar_flags};
+  FlutterSemanticsFlags button_flags = {.is_enabled = kFlutterTristateTrue,
+                                        .is_focused = kFlutterTristateFalse,
+                                        .is_button = true};
+  FlutterSemanticsNode2 button_node = {
+      .id = 333,
+      .actions = static_cast<FlutterSemanticsAction>(
+          kFlutterSemanticsActionTap | kFlutterSemanticsActionFocus),
+      .label = "Undo",
+      .flags2 = &button_flags};
+  FlutterSemanticsNode2* nodes2[3] = {&root_node, &snackbar_node, &button_node};
+  FlutterSemanticsUpdate2 update2 = {.node_count = 3, .nodes = nodes2};
+  fl_view_accessible_handle_update_semantics(accessible, &update2, 1);
+  EXPECT_EQ(announcements, std::vector<std::string>{"Draft deleted"});
+
+  // Focusing the action doesn't announce the snackbar again.
+  button_flags.is_focused = kFlutterTristateTrue;
+  FlutterSemanticsNode2* nodes3[2] = {&snackbar_node, &button_node};
+  FlutterSemanticsUpdate2 update3 = {.node_count = 2, .nodes = nodes3};
+  fl_view_accessible_handle_update_semantics(accessible, &update3, 1);
+  EXPECT_EQ(announcements.size(), 1u);
+
+  g_autoptr(AtkObject) root_object =
+      atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
+  g_autoptr(AtkObject) snackbar_object =
+      atk_object_ref_accessible_child(root_object, 1);
+  g_autoptr(AtkObject) button_object =
+      atk_object_ref_accessible_child(snackbar_object, 0);
+  EXPECT_STREQ(atk_object_get_name(button_object), "Undo");
+  EXPECT_EQ(atk_object_get_role(button_object), ATK_ROLE_PUSH_BUTTON);
+  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(button_object), 0), "Tap");
 }
 
 // Checks the topmost child is found at a point when children overlap.
