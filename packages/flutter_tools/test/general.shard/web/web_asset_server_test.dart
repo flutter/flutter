@@ -835,6 +835,60 @@ void main() {
       expect(await response.readAsString(), 'custom dir asset');
     });
 
+    test('serves empty asset files', () async {
+      // Use the local file system: reading an empty file through
+      // MemoryFileSystem yields an empty chunk, while the local file system
+      // yields no data events at all, which is what used to throw StateError
+      // when sniffing the mime type.
+      final localFileSystem = LocalFileSystem.test(signals: FakeSignals());
+      addTearDown(localFileSystem.dispose);
+      final Directory root = localFileSystem.systemTempDirectory.createTempSync(
+        'flutter_web_asset_server_test.',
+      );
+      addTearDown(() => root.deleteSync(recursive: true));
+      final Directory originalDirectory = localFileSystem.currentDirectory;
+      addTearDown(() => localFileSystem.currentDirectory = originalDirectory);
+      localFileSystem.currentDirectory = root;
+      localFileSystem.file('web/empty.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('');
+
+      final WebAssetServer server = await WebAssetServer.start(
+        null,
+        null,
+        BuildInfo.debug,
+        false,
+        const DartDevelopmentServiceConfiguration(enable: false),
+        Uri.base,
+        null,
+        toolContext: FakeToolContext(
+          artifacts: Artifacts.test(),
+          config: Config.test(),
+          fs: localFileSystem,
+          flutterVersion: FakeFlutterVersion(),
+          logger: BufferLogger.test(),
+          platform: platform,
+        ),
+        webConfig: const WebDebugConfig(
+          useSseForDebugBackend: false,
+          useSseForDebugProxy: false,
+          useSseForInjectedClient: false,
+        ),
+        useLocalCanvasKit: false,
+        testMode: true,
+      );
+
+      addTearDown(server.dispose);
+
+      final Response response = await server.handleRequest(
+        Request('GET', Uri.parse('http://localhost:8080/empty.txt')),
+      );
+      expect(response.statusCode, HttpStatus.ok);
+      expect(response.headers[HttpHeaders.contentLengthHeader], '0');
+      expect(response.headers[HttpHeaders.contentTypeHeader], 'text/plain');
+      expect(await response.readAsString(), '');
+    });
+
     group('on Windows', () {
       late FileSystem windowsFileSystem;
       late Platform windowsPlatform;
