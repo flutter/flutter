@@ -1010,9 +1010,6 @@ class _SanitizedDetails {
 class _ButtonSanitizer {
   int _pressedButtons = 0;
 
-  /// Whether any button of the pointer is currently pressed.
-  bool get isPressed => _pressedButtons != 0;
-
   /// Transform [DomPointerEvent.buttons] to Flutter's PointerEvent buttons.
   int _htmlButtonsToFlutterButtons(int buttons) {
     // Flutter's button definition conveniently matches that of JavaScript
@@ -1345,35 +1342,6 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
         _removePointerIfUnhoverable(event);
         _convertEventsToPointerData(data: pointerData, event: event, details: details);
         _callback(event, pointerData);
-      }
-    }, checkModifiers: false);
-
-    // The browser automatically releases pointer capture on `pointerup` and
-    // `pointercancel`, so `releasePointerCapture` never needs to be called
-    // explicitly. See
-    // https://w3c.github.io/pointerevents/#implicit-release-of-pointer-capture
-    //
-    // However, capture can also be taken away without a `pointerup` or a
-    // `pointercancel`, for example when the page calls `releasePointerCapture`
-    // or captures the pointer to another element, or, in some browsers, when
-    // the window loses focus. If buttons are still pressed, the press will
-    // never be released, so cancel it. The event bubbles, so ignore captures
-    // lost by descendants (such as platform view content); only the capture
-    // this adapter set on the view root matters.
-    _addPointerEventListener(_viewTarget, 'lostpointercapture', (DomPointerEvent event) {
-      if (event.target != _viewTarget) {
-        return;
-      }
-      final int device = _getPointerId(event);
-      if (_hasSanitizer(device)) {
-        final _ButtonSanitizer sanitizer = _getSanitizer(device);
-        if (sanitizer.isPressed) {
-          final pointerData = <ui.PointerData>[];
-          final _SanitizedDetails details = sanitizer.sanitizeCancelEvent();
-          _removePointerIfUnhoverable(event);
-          _convertEventsToPointerData(data: pointerData, event: event, details: details);
-          _callback(event, pointerData);
-        }
       }
     }, checkModifiers: false);
 
