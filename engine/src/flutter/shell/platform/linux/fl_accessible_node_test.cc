@@ -693,6 +693,36 @@ TEST_F(FlAccessibleNodeTest, SetActions) {
 
 // MOCK_ENGINE_PROC is leaky by design
 // NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)
+TEST_F(FlAccessibleNodeTest, GrabFocusAndScrollTo) {
+  StartEngine();
+
+  std::vector<FlutterSemanticsAction> actions;
+  fl_engine_get_embedder_api(engine)->SendSemanticsAction = MOCK_ENGINE_PROC(
+      SendSemanticsAction,
+      ([&actions](auto engine, const FlutterSendSemanticsActionInfo* info) {
+        actions.push_back(info->action);
+        return kSuccess;
+      }));
+
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+
+  // Focus is unsupported, but show on screen is always sent as Flutter
+  // forwards it to a scrollable ancestor.
+  EXPECT_FALSE(atk_component_grab_focus(ATK_COMPONENT(node)));
+  EXPECT_TRUE(
+      atk_component_scroll_to(ATK_COMPONENT(node), ATK_SCROLL_ANYWHERE));
+  EXPECT_EQ(actions, (std::vector<FlutterSemanticsAction>{
+                         kFlutterSemanticsActionShowOnScreen}));
+
+  actions.clear();
+  fl_accessible_node_set_actions(node, kFlutterSemanticsActionFocus, nullptr,
+                                 0);
+  EXPECT_TRUE(atk_component_grab_focus(ATK_COMPONENT(node)));
+  EXPECT_EQ(
+      actions,
+      (std::vector<FlutterSemanticsAction>{kFlutterSemanticsActionFocus}));
+}
+
 TEST_F(FlAccessibleNodeTest, SetCustomActions) {
   StartEngine();
 
