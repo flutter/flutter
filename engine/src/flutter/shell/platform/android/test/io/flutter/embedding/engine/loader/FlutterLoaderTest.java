@@ -4,6 +4,7 @@
 
 package io.flutter.embedding.engine.loader;
 
+import static io.flutter.Build.API_LEVELS;
 import static junit.framework.TestCase.assertFalse;
 import static junit.framework.TestCase.assertTrue;
 import static org.junit.Assert.assertEquals;
@@ -26,15 +27,20 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.robolectric.shadows.ShadowLooper.shadowMainLooper;
 
+import android.annotation.TargetApi;
 import android.app.ActivityManager;
 import android.content.Context;
+import android.graphics.fonts.Font;
+import android.graphics.fonts.SystemFonts;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import io.flutter.embedding.engine.FlutterJNI;
+import io.flutter.util.PathUtils;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -42,10 +48,15 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.mockito.MockedStatic;
 import org.mockito.Mockito;
+import org.robolectric.annotation.Config;
 
 @RunWith(AndroidJUnit4.class)
 public class FlutterLoaderTest {
@@ -747,15 +758,17 @@ public class FlutterLoaderTest {
     ctx.getApplicationInfo().nativeLibraryDir =
         Paths.get("some", "path", "doesnt", "matter").toString();
     assertFalse(flutterLoader.initialized());
-    flutterLoader.startInitialization(ctx);
 
     File realSoFile = File.createTempFile("real", ".so", internalStorageDir);
     File spySymlinkFile = spy(new File(internalStorageDir, "symlink_to_real.so"));
     Files.deleteIfExists(spySymlinkFile.toPath());
 
-    // Simulate a symlink since some filesystems do not support symlinks.
-    when(flutterLoader.getFileFromPath(spySymlinkFile.getPath())).thenReturn(spySymlinkFile);
+    // Simulate a symlink since some filesystems do not support symlinks. Stub the loader before
+    // startInitialization: Mockito stubbing races with spy calls made by the init thread
+    String symlinkPath = spySymlinkFile.getPath();
+    doReturn(spySymlinkFile).when(flutterLoader).getFileFromPath(symlinkPath);
     doReturn(realSoFile.getCanonicalPath()).when(spySymlinkFile).getCanonicalPath();
+    flutterLoader.startInitialization(ctx);
 
     Bundle metadata = new Bundle();
     metadata.putString(
@@ -806,7 +819,6 @@ public class FlutterLoaderTest {
     ctx.getApplicationInfo().nativeLibraryDir =
         Paths.get("some", "path", "doesnt", "matter").toString();
     assertFalse(flutterLoader.initialized());
-    flutterLoader.startInitialization(ctx);
 
     File nonSoFile = File.createTempFile("real", ".somethingElse", internalStorageDir);
     File fileJustOutsideInternalStorage =
@@ -815,14 +827,18 @@ public class FlutterLoaderTest {
     List<File> unsafeFiles = Arrays.asList(nonSoFile, fileJustOutsideInternalStorage);
     Files.deleteIfExists(spySymlinkFile.toPath());
 
+    // Simulate a symlink since some filesystems do not support symlinks. Stub the loader before
+    // startInitialization: Mockito stubbing races with spy calls made by the init thread
+    String symlinkPath = spySymlinkFile.getPath();
+    doReturn(spySymlinkFile).when(flutterLoader).getFileFromPath(symlinkPath);
+    flutterLoader.startInitialization(ctx);
+
     Bundle metadata = new Bundle();
     metadata.putString(
         "io.flutter.embedding.android.AOTSharedLibraryName", spySymlinkFile.getAbsolutePath());
     ctx.getApplicationInfo().metaData = metadata;
 
     for (File unsafeFile : unsafeFiles) {
-      // Simulate a symlink since some filesystems do not support symlinks.
-      when(flutterLoader.getFileFromPath(spySymlinkFile.getPath())).thenReturn(spySymlinkFile);
       doReturn(unsafeFile.getCanonicalPath()).when(spySymlinkFile).getCanonicalPath();
 
       flutterLoader.ensureInitializationComplete(ctx, null);
@@ -1723,5 +1739,267 @@ public class FlutterLoaderTest {
               + "' was found in the arguments passed to FlutterJNI.init",
           arguments.contains(expectedArg));
     }
+  }
+
+  // With no /data/fonts replacement of a system file (a new named family like google-sans does
+  // not count), a stale XML from an earlier run is deleted and the engine is not told about it
+  @Test
+  @Config(sdk = API_LEVELS.API_31)
+  @TargetApi(API_LEVELS.API_31)
+  public void deletesStaleUpdatedSystemFontsXmlAndSkipsJniWhenNoUpdatedFonts() throws Exception {
+    File cacheDir = new File(PathUtils.getCacheDirectory(ctx));
+    File xmlFile = new File(cacheDir, "updated_system_fonts.xml");
+    Files.write(xmlFile.toPath(), "<stale/>".getBytes(StandardCharsets.UTF_8));
+
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    FlutterLoader flutterLoader = spy(new FlutterLoader(mockFlutterJNI, executor));
+    doReturn(
+            Arrays.asList(
+                mockFont("/system/fonts/Roboto-Regular.ttf"),
+                mockFont("/data/fonts/files/~~gs/GoogleSans-Regular.ttf"),
+                mockFont(null)))
+        .when(flutterLoader)
+        .getAvailableSystemFonts();
+    doReturn(createSystemFontsDir("Roboto-Regular.ttf")).when(flutterLoader).getSystemFontsDir();
+    doReturn(writeFakeSystemFontsConfig()).when(flutterLoader).getSystemFontsConfig();
+    initializeAndWait(flutterLoader, executor);
+
+    assertFalse(xmlFile.exists());
+    verify(mockFlutterJNI, never()).setUpdatedSystemFontsXml(anyString());
+    verify(mockFlutterJNI, times(1)).prefetchDefaultFontManager();
+  }
+
+  // An unknown font list (listing threw) says nothing about updates, so an existing XML that
+  // another process of the app may have just published is kept
+  @Test
+  @Config(sdk = API_LEVELS.API_31)
+  @TargetApi(API_LEVELS.API_31)
+  public void keepsExistingUpdatedSystemFontsXmlWhenFontListIsUnknown() throws Exception {
+    File xmlFile = new File(PathUtils.getCacheDirectory(ctx), "updated_system_fonts.xml");
+    Files.write(xmlFile.toPath(), "<published/>".getBytes(StandardCharsets.UTF_8));
+
+    assertNull(
+        FlutterLoader.writeUpdatedSystemFontsXml(
+            ctx, null, createSystemFontsDir(), writeFakeSystemFontsConfig()));
+    assertEquals(
+        "<published/>", new String(Files.readAllBytes(xmlFile.toPath()), StandardCharsets.UTF_8));
+  }
+
+  // A missing or unreadable system config yields null and writes nothing, so the engine keeps
+  // its own /system/etc/fonts.xml manager
+  @Test
+  @Config(sdk = API_LEVELS.API_31)
+  @TargetApi(API_LEVELS.API_31)
+  public void returnsNullWithoutWritingWhenSystemFontsConfigCannotBeRead() throws Exception {
+    File cacheDir = new File(PathUtils.getCacheDirectory(ctx));
+    File xmlFile = new File(cacheDir, "updated_system_fonts.xml");
+    File systemFontsDir = createSystemFontsDir("NotoColorEmoji.ttf");
+    List<Font> fonts = Arrays.asList(mockFont("/data/fonts/files/~~abc/NotoColorEmoji.ttf"));
+    File missingConfig = new File(ctx.getFilesDir(), "missing_fonts.xml");
+    File directoryConfig = new File(ctx.getFilesDir(), "directory_fonts.xml");
+    assertTrue(directoryConfig.isDirectory() || directoryConfig.mkdirs());
+
+    for (File config : Arrays.asList(missingConfig, directoryConfig)) {
+      assertNull(
+          config.getPath(),
+          FlutterLoader.writeUpdatedSystemFontsXml(ctx, fonts, systemFontsDir, config));
+      assertFalse(config.getPath(), xmlFile.exists());
+      assertEquals(config.getPath(), 0, countUpdatedSystemFontsTempFiles(cacheDir));
+    }
+  }
+
+  // A throwing SystemFonts (Robolectric legacy graphics) must yield null, so initialization falls
+  // back to /system fonts. Static mocks are thread-local, hence the direct call on this thread
+  @Test
+  @Config(sdk = API_LEVELS.API_31)
+  @TargetApi(API_LEVELS.API_31)
+  public void getAvailableSystemFontsReturnsNullWhenListingSystemFontsThrows() {
+    FlutterLoader flutterLoader = new FlutterLoader(mock(FlutterJNI.class));
+    try (MockedStatic<SystemFonts> systemFonts = Mockito.mockStatic(SystemFonts.class)) {
+      systemFonts.when(SystemFonts::getAvailableFonts).thenThrow(new NullPointerException());
+
+      assertNull(flutterLoader.getAvailableSystemFonts());
+      systemFonts.verify(SystemFonts::getAvailableFonts);
+    }
+  }
+
+  // The XML is the system config with only font file names rewritten to absolute paths: the
+  // replaced emoji points to /data/fonts (XML-escaped), every other font to the system fonts
+  // dir, and the engine gets the path before the font manager is prefetched
+  @Test
+  @Config(sdk = API_LEVELS.API_31)
+  @TargetApi(API_LEVELS.API_31)
+  public void writesUpdatedSystemFontsXmlBeforePrefetchingDefaultFontManager() throws Exception {
+    File systemFontsDir =
+        createSystemFontsDir(
+            "Roboto-Regular.ttf",
+            "Roboto-Italic.ttf",
+            "NotoSansSymbols-Regular-Subsetted.ttf",
+            "NotoColorEmoji.ttf",
+            "NotoSerifCJK-Regular.ttc");
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    FlutterLoader flutterLoader = spy(new FlutterLoader(mockFlutterJNI, executor));
+    doReturn(
+            Arrays.asList(
+                mockFont("/system/fonts/Roboto-Regular.ttf"),
+                mockFont("/data/fonts/files/~~a&b/NotoColorEmoji.ttf"),
+                mockFont("/data/fonts/files/~~gs/GoogleSans-Regular.ttf"),
+                mockFont(null)))
+        .when(flutterLoader)
+        .getAvailableSystemFonts();
+    doReturn(systemFontsDir).when(flutterLoader).getSystemFontsDir();
+    doReturn(writeFakeSystemFontsConfig()).when(flutterLoader).getSystemFontsConfig();
+    initializeAndWait(flutterLoader, executor);
+
+    File cacheDir = new File(PathUtils.getCacheDirectory(ctx));
+    File xmlFile = new File(cacheDir, "updated_system_fonts.xml");
+    assertTrue(xmlFile.exists());
+    assertEquals(0, countUpdatedSystemFontsTempFiles(cacheDir));
+    String dir = systemFontsDir.getAbsolutePath() + "/";
+    String expectedXml =
+        fakeSystemFontsConfig(
+            dir + "Roboto-Regular.ttf",
+            dir + "Roboto-Italic.ttf",
+            dir + "NotoSansSymbols-Regular-Subsetted.ttf",
+            "/data/fonts/files/~~a&amp;b/NotoColorEmoji.ttf",
+            dir + "NotoSerifCJK-Regular.ttc");
+    String actualXml = new String(Files.readAllBytes(xmlFile.toPath()), StandardCharsets.UTF_8);
+    assertEquals(expectedXml, actualXml);
+
+    InOrder inOrder = Mockito.inOrder(mockFlutterJNI);
+    inOrder.verify(mockFlutterJNI).loadLibrary(ctx);
+    inOrder.verify(mockFlutterJNI).setUpdatedSystemFontsXml(xmlFile.getAbsolutePath());
+    inOrder.verify(mockFlutterJNI).prefetchDefaultFontManager();
+  }
+
+  // Below API 31 the platform has no updated system fonts, so initialization must not list
+  // fonts or call into the engine for them, and must still prefetch the font manager
+  @Test
+  @Config(sdk = API_LEVELS.API_30)
+  public void skipsUpdatedSystemFontsBelowApi31() throws Exception {
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    FlutterLoader flutterLoader = spy(new FlutterLoader(mockFlutterJNI, executor));
+    initializeAndWait(flutterLoader, executor);
+
+    verify(flutterLoader, never()).getAvailableSystemFonts();
+    verify(mockFlutterJNI, never()).setUpdatedSystemFontsXml(anyString());
+    verify(mockFlutterJNI, times(1)).prefetchDefaultFontManager();
+  }
+
+  // A failed write (here the XML path is a non-empty directory, so the rename fails) must skip
+  // the engine call, leave no temp file behind, and still prefetch the font manager
+  @Test
+  @Config(sdk = API_LEVELS.API_31)
+  @TargetApi(API_LEVELS.API_31)
+  public void skipsJniAndCleansUpWhenUpdatedSystemFontsXmlCannotBeWritten() throws Exception {
+    File cacheDir = new File(PathUtils.getCacheDirectory(ctx));
+    File xmlFile = new File(cacheDir, "updated_system_fonts.xml");
+    assertTrue(xmlFile.mkdirs());
+    Files.write(new File(xmlFile, "child").toPath(), new byte[] {1});
+
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    FlutterLoader flutterLoader = spy(new FlutterLoader(mockFlutterJNI, executor));
+    doReturn(Arrays.asList(mockFont("/data/fonts/files/~~abc/NotoColorEmoji.ttf")))
+        .when(flutterLoader)
+        .getAvailableSystemFonts();
+    doReturn(createSystemFontsDir("NotoColorEmoji.ttf")).when(flutterLoader).getSystemFontsDir();
+    doReturn(writeFakeSystemFontsConfig()).when(flutterLoader).getSystemFontsConfig();
+    initializeAndWait(flutterLoader, executor);
+
+    verify(mockFlutterJNI, never()).setUpdatedSystemFontsXml(anyString());
+    verify(mockFlutterJNI, times(1)).prefetchDefaultFontManager();
+    assertEquals(0, countUpdatedSystemFontsTempFiles(cacheDir));
+  }
+
+  // Stub the spy before calling this: stubbing races with spy calls made by the init thread
+  private void initializeAndWait(FlutterLoader flutterLoader, ExecutorService executor)
+      throws Exception {
+    try {
+      flutterLoader.startInitialization(ctx);
+      flutterLoader.ensureInitializationComplete(ctx, null);
+      shadowMainLooper().idle();
+      executor.shutdown();
+      assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+    } finally {
+      executor.shutdownNow();
+    }
+  }
+
+  private static Font mockFont(String path) {
+    Font font = mock(Font.class);
+    when(font.getFile()).thenReturn(path == null ? null : new File(path));
+    return font;
+  }
+
+  // A trimmed fonts.xml shape: a named family with axes, an alias, a symbols fallback that must
+  // stay ahead of the emoji fallback, and a fallback with variant and fallbackFor
+  private static String fakeSystemFontsConfig(
+      String robotoRegular, String robotoItalic, String symbols, String emoji, String cjk) {
+    return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+        + "<familyset version=\"23\">\n"
+        + "    <!-- first family is default -->\n"
+        + "    <family name=\"sans-serif\">\n"
+        + "        <font weight=\"400\" style=\"normal\">"
+        + robotoRegular
+        + "\n"
+        + "            <axis tag=\"wdth\" stylevalue=\"100\" />\n"
+        + "            <axis tag=\"wght\" stylevalue=\"400\" />\n"
+        + "        </font>\n"
+        + "        <font weight=\"400\" style=\"italic\">"
+        + robotoItalic
+        + "</font>\n"
+        + "    </family>\n"
+        + "    <alias name=\"arial\" to=\"sans-serif\" />\n"
+        + "    <family lang=\"und-Zsym\">\n"
+        + "        <font weight=\"400\" style=\"normal\">"
+        + symbols
+        + "</font>\n"
+        + "    </family>\n"
+        + "    <family lang=\"und-Zsye\">\n"
+        + "        <font weight=\"400\" style=\"normal\">"
+        + emoji
+        + "</font>\n"
+        + "    </family>\n"
+        + "    <family lang=\"ja\" variant=\"compact\">\n"
+        + "        <font weight=\"400\" style=\"normal\" index=\"1\" fallbackFor=\"serif\">\n"
+        + "            "
+        + cjk
+        + "\n"
+        + "        </font>\n"
+        + "    </family>\n"
+        + "</familyset>\n";
+  }
+
+  private File writeFakeSystemFontsConfig() throws Exception {
+    File config = new File(ctx.getFilesDir(), "fonts.xml");
+    String xml =
+        fakeSystemFontsConfig(
+            "Roboto-Regular.ttf",
+            "Roboto-Italic.ttf",
+            "NotoSansSymbols-Regular-Subsetted.ttf",
+            "NotoColorEmoji.ttf",
+            "NotoSerifCJK-Regular.ttc");
+    Files.write(config.toPath(), xml.getBytes(StandardCharsets.UTF_8));
+    return config;
+  }
+
+  private File createSystemFontsDir(String... fileNames) throws Exception {
+    File dir = new File(ctx.getFilesDir(), "system_fonts");
+    assertTrue(dir.isDirectory() || dir.mkdirs());
+    for (String name : fileNames) {
+      Files.write(new File(dir, name).toPath(), new byte[] {0});
+    }
+    return dir;
+  }
+
+  private static int countUpdatedSystemFontsTempFiles(File cacheDir) {
+    File[] tempFiles =
+        cacheDir.listFiles(
+            (dir, name) -> name.startsWith("updated_system_fonts.xml") && name.endsWith(".tmp"));
+    return tempFiles == null ? 0 : tempFiles.length;
   }
 }
