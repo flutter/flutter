@@ -47,7 +47,11 @@ from the same places as for the rest of the build: `@gn`, `@ninja`, the
 host's clang (`@host_platform`'s `HOST_CLANG`: `@clang_linux_x64`,
 `@clang_mac_arm64`, ...), the Linux sysroots for the Linux and Android
 targets, and `@cpython3` as the `--script-executable` (what `.gn` names
-too). GN's `host_os` and `host_cpu` are the host's
+too), in `.gn`'s own form -- `//` and the interpreter's place in the root.
+GN makes of that the path from the build directory, the same string on
+every host; a path relative to the build directory, given on the command
+line, is one that a Windows GN looks for in its own working directory and
+does not find. GN's `host_os` and `host_cpu` are the host's
 (`HOST_OS`, `HOST_CPU`), and the host's tools land under
 `clang_<host cpu>/` in a build for anything but the host's own OS and CPU
 (`:host_own`); for the macOS platforms the GN args are what `tools/gn`
@@ -114,7 +118,17 @@ action, keeps the two always, and elsewhere: in `gn/<digest>` at the output
 base (`gn_build.py`'s `_scratch_directory`, which gives the reason -- under
 `bazel-bin` the Dart tree's deepest files and the VM's object files would
 have paths of more than 260 characters on a CI machine, which not every
-program of a build opens).
+program of a build opens). There the wrapped build also names two variables
+for the scripts of GN's Windows toolchain, which an action's environment
+does not have (`dart_wrap`'s `env`). `GYP_MSVS_VERSION` is the Visual Studio
+release of the checkout's package as depot_tools records it
+(`@win_toolchain`'s `VS_VERSION`): without it `build/vs_toolchain.py` takes
+its record of the package for a stale one and looks for depot_tools to
+write it anew, from a GN root that has none. And `PATHEXT`:
+`build/toolchain/win/setup_toolchain.py` holds the environment it computes
+against the one `cmd.exe` prints, that variable among them, and `cmd.exe`
+gives itself one where it inherits none. Both are read from the scripts: no
+run on a Windows machine had got as far as either when they were written.
 
 Known limits. Some outputs carry the absolute path of the build directory,
 as a GN build's carry the checkout's. Inside a sandbox that directory has
