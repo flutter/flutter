@@ -830,7 +830,8 @@ class RenderTable extends RenderBox {
         if (cellWidth <= 0.0) {
           continue;
         }
-        // Add wrapper transform
+        // The rows and cell wrappers have no transform, so their rects and
+        // their children stay in the coordinates of the table.
         if (addCellWrapper) {
           // TODO(hm21): These wrapper bounds use a single column width and a
           // single row height, so a cell spanning multiple columns or rows is
@@ -838,18 +839,12 @@ class RenderTable extends RenderBox {
           // see https://github.com/flutter/flutter/issues/192849. The RTL
           // handling in findColumnIndex is tracked separately in
           // https://github.com/flutter/flutter/issues/192848.
-          cell
-            ..transform = Matrix4.translationValues(_columnLefts!.elementAt(x), 0, 0)
-            ..rect = Rect.fromLTWH(0, 0, cellWidth, rowBox.height);
-        }
-        for (final child in rawChildrens) {
-          // Move the child from the coordinates of the table into those of the
-          // row, or of the cell wrapper if there is one. The children come in
-          // the coordinates of the table every time, also the ones that were
-          // moved here before and were not built again since.
-          final shift = Offset(addCellWrapper ? -_columnLefts!.elementAt(x) : 0.0, -rowBox.top);
-          child.transform = Matrix4.translationValues(shift.dx, shift.dy, 0)
-            ..multiply(child.transform ?? Matrix4.identity());
+          cell.rect = Rect.fromLTWH(
+            _columnLefts!.elementAt(x),
+            rowBox.top,
+            cellWidth,
+            rowBox.height,
+          );
         }
 
         cell.indexInParent = x;
@@ -863,8 +858,7 @@ class RenderTable extends RenderBox {
             ..role = SemanticsRole.row,
           childrenInInversePaintOrder: cells,
         )
-        ..transform = Matrix4.translationValues(rowBox.left, rowBox.top, 0)
-        ..rect = Rect.fromLTWH(0, 0, rowBox.width, rowBox.height);
+        ..rect = rowBox;
 
       rows.add(newRow);
     }

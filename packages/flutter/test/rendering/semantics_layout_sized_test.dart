@@ -218,8 +218,8 @@ void main() {
     final second = RenderTestLayoutSemanticsBoundary()
       ..targetSize = const Size(100.0, 20.0)
       ..isSemanticBoundary = true;
-    // The parent forms a semantics node and is a relayout boundary, so its
-    // layout does not clear the geometry of its children.
+    // The parent forms a semantics node and is a relayout boundary, so only the
+    // parent is laid out again, not the render object above it.
     final parent = RenderTestColumnParent(children: <RenderBox>[first, second]);
 
     TestRenderingFlutterBinding.instance.pipelineOwner.ensureSemantics();
