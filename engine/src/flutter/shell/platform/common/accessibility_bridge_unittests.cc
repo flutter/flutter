@@ -652,6 +652,40 @@ TEST(AccessibilityBridgeTest, CanReparentNodeWithChild) {
               Contains(ui::AXEventGenerator::Event::ROLE_CHANGED).Times(1));
 }
 
+TEST(AccessibilityBridgeTest, RejectedUpdateDropsDelegatesOfDestroyedNodes) {
+  std::shared_ptr<TestAccessibilityBridge> bridge =
+      std::make_shared<TestAccessibilityBridge>();
+
+  std::vector<int32_t> root_children{1, 2};
+  FlutterSemanticsNode2 root = CreateSemanticsNode(0, "root", &root_children);
+  FlutterSemanticsNode2 child1 = CreateSemanticsNode(1, "child 1");
+  FlutterSemanticsNode2 child2 = CreateSemanticsNode(2, "child 2");
+
+  bridge->AddFlutterSemanticsNodeUpdate(root);
+  bridge->AddFlutterSemanticsNodeUpdate(child1);
+  bridge->AddFlutterSemanticsNodeUpdate(child2);
+  bridge->CommitUpdates();
+
+  ASSERT_FALSE(bridge->GetFlutterPlatformNodeDelegateFromID(2).expired());
+
+  // Node 3 is never sent, so the update is rejected after node 2 is destroyed.
+  std::vector<int32_t> new_children{1, 3};
+  root = CreateSemanticsNode(0, "root", &new_children);
+  bridge->AddFlutterSemanticsNodeUpdate(root);
+  bridge->CommitUpdates();
+
+  ASSERT_FALSE(bridge->GetTree()->error().empty());
+  ASSERT_EQ(bridge->GetTree()->GetFromId(2), nullptr);
+  EXPECT_TRUE(bridge->GetFlutterPlatformNodeDelegateFromID(2).expired());
+
+  auto root_delegate = bridge->GetFlutterPlatformNodeDelegateFromID(0).lock();
+  auto child1_delegate = bridge->GetFlutterPlatformNodeDelegateFromID(1).lock();
+  ASSERT_TRUE(root_delegate);
+  ASSERT_TRUE(child1_delegate);
+  EXPECT_EQ(root_delegate->GetAXNode(), bridge->GetTree()->GetFromId(0));
+  EXPECT_EQ(child1_delegate->GetAXNode(), bridge->GetTree()->GetFromId(1));
+}
+
 TEST(AccessibilityBridgeTest, AXTreeManagerTest) {
   std::shared_ptr<TestAccessibilityBridge> bridge =
       std::make_shared<TestAccessibilityBridge>();
