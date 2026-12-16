@@ -778,38 +778,29 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
     super.analytics,
     super.androidContext,
     super.appleContext,
-    this._applicationPackageFactory,
     this._artifacts,
     this._botDetector,
     super.cache,
-    this._cocoaPods,
     super.config,
     this._deviceManager,
     this._devtoolsLauncher,
-    this._doctor,
     this._extensionManager,
     super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
     super.fs,
-    this._gradleUtils,
     this._localEngineLocator,
     super.logger,
     super.os,
     super.outputPreferences,
     super.platform,
-    this._plistParser,
     super.preRunValidator,
     super.processInfo,
-    this._processManager,
     super.projectFactory,
-    this._pub,
     this._shutdownHooks,
     super.signals,
     super.stdio,
     super.systemClock,
-    this._templateLocator,
-    this._templateRenderer,
     super.toolContext,
     super.userMessages,
   });
@@ -819,47 +810,32 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
     super.analytics,
     super.androidContext,
     super.appleContext,
-    ApplicationPackageFactory? applicationPackageFactory,
     Artifacts? artifacts,
     BotDetector? botDetector,
     super.cache,
-    CocoaPods? cocoaPods,
     super.config,
     DeviceManager? deviceManager,
     DevtoolsLauncher? devtoolsLauncher,
-    Doctor? doctor,
     ExtensionManager? extensionManager,
     super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
     super.fs,
-    GradleUtils? gradleUtils,
     LocalEngineLocator? localEngineLocator,
     super.logger,
     super.os,
     super.outputPreferences,
     super.platform,
-    PlistParser? plistParser,
     super.preRunValidator,
     super.processInfo,
-    ProcessManager? processManager,
     super.projectFactory,
-    Pub? pub,
     ShutdownHooks? shutdownHooks,
     super.signals,
     super.stdio,
     super.systemClock,
-    TemplateLocator? templateLocator,
-    TemplateRenderer? templateRenderer,
     super.toolContext,
     super.userMessages,
-  }) : _applicationPackageFactory =
-           applicationPackageFactory ??
-           _fromProvider<ApplicationPackageFactoryProvider, ApplicationPackageFactory>(
-             other,
-             (p) => p.applicationPackageFactory,
-           ),
-       _artifacts =
+  }) : _artifacts =
            artifacts ??
            toolContext?.artifacts ??
            _fromProvider<ArtifactsProvider, Artifacts>(other, (p) => p.artifacts),
@@ -867,10 +843,6 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
            botDetector ??
            toolContext?.botDetector ??
            _fromProvider<BotDetectorProvider, BotDetector>(other, (p) => p.botDetector),
-       _cocoaPods =
-           cocoaPods ??
-           appleContext?.cocoaPods ??
-           _fromProvider<CocoaPodsProvider, CocoaPods>(other, (p) => p.cocoaPods),
        _deviceManager =
            deviceManager ??
            _fromProvider<DeviceManagerProvider, DeviceManager>(other, (p) => p.deviceManager),
@@ -880,17 +852,12 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
              other,
              (p) => p.devtoolsLauncher,
            ),
-       _doctor = doctor ?? _fromProvider<DoctorProvider, Doctor>(other, (p) => p.doctor),
        _extensionManager =
            extensionManager ??
            _fromProvider<ExtensionManagerProvider, ExtensionManager>(
              other,
              (p) => p.extensionManager,
            ),
-       _gradleUtils =
-           gradleUtils ??
-           androidContext?.gradleUtils ??
-           _fromProvider<GradleUtilsProvider, GradleUtils>(other, (p) => p.gradleUtils),
        _localEngineLocator =
            localEngineLocator ??
            toolContext?.localEngineLocator ??
@@ -898,56 +865,19 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
              other,
              (p) => p.localEngineLocator,
            ),
-       _plistParser =
-           plistParser ??
-           appleContext?.plistParser ??
-           _fromProvider<PlistParserProvider, PlistParser>(other, (p) => p.plistParser),
-       _processManager =
-           processManager ??
-           toolContext?.processManager ??
-           _fromProvider<ProcessManagerProvider, ProcessManager>(other, (p) => p.processManager),
-       _pub = pub ?? _fromProvider<PubProvider, Pub>(other, (p) => p.pub),
        _shutdownHooks =
            shutdownHooks ??
            toolContext?.shutdownHooks ??
            _fromProvider<ShutdownHooksProvider, ShutdownHooks>(other, (p) => p.shutdownHooks),
-       _templateLocator =
-           templateLocator ??
-           _fromProvider<TemplateLocatorProvider, TemplateLocator>(other, (p) => p.templateLocator),
-       _templateRenderer =
-           templateRenderer ??
-           _fromProvider<TemplateRendererProvider, TemplateRenderer>(
-             other,
-             (p) => p.templateRenderer,
-           ),
        super.from();
 
-  final ApplicationPackageFactory? _applicationPackageFactory;
   final Artifacts? _artifacts;
   final BotDetector? _botDetector;
-  final CocoaPods? _cocoaPods;
   final DeviceManager? _deviceManager;
   final DevtoolsLauncher? _devtoolsLauncher;
-  final Doctor? _doctor;
   final ExtensionManager? _extensionManager;
-  final GradleUtils? _gradleUtils;
   final LocalEngineLocator? _localEngineLocator;
-  final PlistParser? _plistParser;
-  final ProcessManager? _processManager;
-  final Pub? _pub;
   final ShutdownHooks? _shutdownHooks;
-  final TemplateLocator? _templateLocator;
-  final TemplateRenderer? _templateRenderer;
-
-  @override
-  late final ApplicationPackageFactory applicationPackageFactory =
-      _applicationPackageFactory ??
-      FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => androidContext.androidSdk,
-        plistParserBuilder: () => plistParser,
-        templateLocator: templateLocator,
-        toolContext: toolContext,
-      );
 
   @override
   late final Artifacts artifacts = switch (_artifacts ?? _toolContext?.artifacts) {
@@ -961,23 +891,13 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
       _botDetector ?? _toolContext?.botDetector ?? const FakeBotDetector(false);
 
   @override
-  late final CocoaPods cocoaPods = _cocoaPods ?? _appleContext?.cocoaPods ?? FakeCocoaPods();
-
-  @override
   late final DeviceManager deviceManager = _deviceManager ?? FakeDeviceManager();
 
   @override
   late final DevtoolsLauncher devtoolsLauncher = _devtoolsLauncher ?? FakeDevtoolsLauncher();
 
   @override
-  late final Doctor doctor = _doctor ?? FakeDoctor();
-
-  @override
   late final ExtensionManager extensionManager = _extensionManager ?? FakeExtensionManager();
-
-  @override
-  late final GradleUtils gradleUtils =
-      _gradleUtils ?? _androidContext?.gradleUtils ?? FakeGradleUtils();
 
   @override
   late final LocalEngineLocator localEngineLocator =
@@ -992,27 +912,8 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
       );
 
   @override
-  late final PlistParser plistParser =
-      _plistParser ?? _appleContext?.plistParser ?? FakePlistParser();
-
-  @override
-  late final ProcessManager processManager =
-      _processManager ?? _toolContext?.processManager ?? FakeProcessManager.empty();
-
-  @override
-  late final Pub pub = _pub ?? const ThrowingPub();
-
-  @override
   late final ShutdownHooks shutdownHooks =
       _shutdownHooks ?? _toolContext?.shutdownHooks ?? ShutdownHooks();
-
-  @override
-  late final TemplateLocator templateLocator =
-      _templateLocator ?? TemplateLocator(flutterRoot: cache.flutterRoot);
-
-  @override
-  late final TemplateRenderer templateRenderer =
-      _templateRenderer ?? const MustacheTemplateRenderer();
 }
 
 /// Shared strict test context for [AnalyzeCommand].

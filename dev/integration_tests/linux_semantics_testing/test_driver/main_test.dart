@@ -29,16 +29,30 @@ void main() {
     // socket/plug. The socket is the first accessible not provided by GTK and
     // contains the plug, which contains the Flutter root semantics node. The
     // tree above the root node depends on the GTK version and theme so is not
-    // checked.
-    final AtspiAccessible? socket = await application.find(
-      (AtspiAccessible accessible) async =>
-          accessible != application && !(await accessible.getAttributes()).containsKey('toolkit'),
-    );
-    if (socket == null) {
-      fail('Flutter socket not found in AT-SPI tree');
-    }
-    final AtspiAccessible plug = (await socket.getChildren()).single;
-    content = (await plug.getChildren()).single;
+    // checked. The tree is populated asynchronously after the application
+    // appears, so wait for it.
+    await waitFor(() async {
+      final AtspiAccessible? socket = await application.find(
+        (AtspiAccessible accessible) async =>
+            accessible != application && !(await accessible.getAttributes()).containsKey('toolkit'),
+      );
+      if (socket == null) {
+        return false;
+      }
+      final List<AtspiAccessible> plugs = await socket.getChildren();
+      if (plugs.length != 1) {
+        return false;
+      }
+      // The plug is the Flutter view, which enables semantics when an
+      // assistive technology reads its role.
+      await plugs.single.getRoleName();
+      final List<AtspiAccessible> roots = await plugs.single.getChildren();
+      if (roots.length != 1) {
+        return false;
+      }
+      content = roots.single;
+      return true;
+    });
   });
 
   tearDownAll(() async {
@@ -143,7 +157,7 @@ void main() {
     setUp(() => showPage('text_field', 'Name'));
 
     test('properties', timeout: Timeout.none, () async {
-      final AtspiAccessible textField = await content.findByRole('text', name: 'Name');
+      final AtspiAccessible textField = await content.findByRole('entry', name: 'Name');
       final Set<String> states = await textField.getStates();
       expect(states, containsAll(<String>['editable', 'enabled', 'focusable']));
       expect(states, isNot(contains('focused')));
@@ -151,7 +165,7 @@ void main() {
     });
 
     test('edit', timeout: Timeout.none, () async {
-      final AtspiAccessible textField = await content.findByRole('text', name: 'Name');
+      final AtspiAccessible textField = await content.findByRole('entry', name: 'Name');
 
       // Text can only be set once the field has focus.
       await textField.doAction('Tap');
@@ -165,7 +179,7 @@ void main() {
     setUp(() => showPage('semantics', 'Settings'));
 
     test('header', timeout: Timeout.none, () async {
-      await content.findByRole('heading', name: 'Settings');
+      await content.findByRole('header', name: 'Settings');
     });
 
     test('link', timeout: Timeout.none, () async {
