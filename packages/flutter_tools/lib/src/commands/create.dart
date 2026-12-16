@@ -570,21 +570,20 @@ class CreateCommand extends FlutterCommand<CreateCommandContext>
           if (project.ios.ephemeralModuleDirectory.existsSync()) {
             project.ios.ephemeralModuleDirectory.deleteSync(recursive: true);
           }
-          final Object? originalIosIdentifier = templateContext['iosIdentifier'];
-          if (!argResults!.wasParsed('org') && project.manifest.iosBundleIdentifier != null) {
-            templateContext['iosIdentifier'] = project.manifest.iosBundleIdentifier;
-          }
-          templateContext['android'] = false;
+          final iosModuleAppContext = <String, Object?>{
+            ...templateContext,
+            'android': false,
+            if (!argResults!.wasParsed('org') && project.manifest.iosBundleIdentifier != null)
+              'iosIdentifier': project.manifest.iosBundleIdentifier,
+          };
           generatedFileCount += await generateApp(
             <String>['app'],
             relativeDir,
-            templateContext,
+            iosModuleAppContext,
             overwrite: overwrite,
             printStatusWhenWriting: !creatingNewProject,
             projectType: template as FlutterTemplateType?,
           );
-          templateContext['android'] = includeAndroid;
-          templateContext['iosIdentifier'] = originalIosIdentifier;
         }
         pubContext = PubContext.create;
       case FlutterTemplateType.package:

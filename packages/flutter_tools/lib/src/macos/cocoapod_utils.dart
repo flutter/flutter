@@ -52,9 +52,7 @@ Future<void> processPodsIfNeeded(
     forceSwiftPM: forceSwiftPM,
   );
 
-  final FlutterDarwinPlatform platform = xcodeProject is IosProject
-      ? FlutterDarwinPlatform.ios
-      : FlutterDarwinPlatform.macos;
+  final FlutterDarwinPlatform platform = xcodeProject is IosProject ? .ios : .macos;
 
   // Pods do not need to be processed if there are no plugins unless the project is an ephemeral
   // module with an existing Podfile. The ephemeral module handles the Flutter framework dependency

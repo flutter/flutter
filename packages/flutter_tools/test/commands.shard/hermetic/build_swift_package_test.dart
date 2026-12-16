@@ -310,7 +310,7 @@ flutter:
 
         final runner = TestFlutterCommandRunner(
           templateRenderer: const MustacheTemplateRenderer(),
-          toolContext: command.toolContext,
+          toolContext: command.context.toolContext,
           verboseHelp: true,
         );
         runner.addCommand(command);

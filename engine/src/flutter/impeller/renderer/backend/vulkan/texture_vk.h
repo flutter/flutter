@@ -47,6 +47,9 @@ class TextureVK final : public Texture, public BackendCast<TextureVK, Texture> {
 
   std::shared_ptr<const TextureSourceVK> GetTextureSource() const;
 
+  /// The `TextureSourceVK::GetUniqueID` of this texture's source.
+  uint64_t GetTextureSourceID() const;
+
   // |Texture|
   ISize GetSize() const override;
 
@@ -59,7 +62,7 @@ class TextureVK final : public Texture, public BackendCast<TextureVK, Texture> {
 
   /// Store the framebuffer and render pass used to render into the
   /// `(sample_count, mip_level, slice)` subresource of this texture, keyed on
-  /// the render pass `description` and the framebuffer `attachments`.
+  /// the render pass `key` and the framebuffer `attachments`.
   ///
   /// Only called when this texture is being used as the resolve (or
   /// non-MSAA color) target of a render pass.
@@ -67,19 +70,20 @@ class TextureVK final : public Texture, public BackendCast<TextureVK, Texture> {
                           SampleCount sample_count,
                           uint32_t mip_level,
                           uint32_t slice,
-                          const RenderPassDescriptionVK& description,
+                          const RenderPassKeyVK& key,
                           const FramebufferAttachmentsVK& attachments);
 
-  /// Retrieve the cached render pass made for `description` and the cached
+  /// Retrieve the cached render pass made for `key` and the cached
   /// framebuffer made for `attachments`, for the given
   /// `(sample_count, mip_level, slice)` subresource. Either is null if no
-  /// matching entry exists.
+  /// matching entry exists. What is returned becomes the most recently used
+  /// entry.
   FramebufferAndRenderPass GetCachedFrameData(
       SampleCount sample_count,
       uint32_t mip_level,
       uint32_t slice,
-      const RenderPassDescriptionVK& description,
-      const FramebufferAttachmentsVK& attachments) const;
+      const RenderPassKeyVK& key,
+      const FramebufferAttachmentsVK& attachments);
 
   /// Retrieve the framebuffer and render pass most recently stored for the
   /// given `(sample_count, mip_level, slice)` subresource. Returns an empty
