@@ -437,9 +437,7 @@ class FlutterPlugin : Plugin<Project> {
             if (!FlutterPluginUtils.shouldProjectDisableAbiFiltering(projectToAddTasksTo)) {
                 val targetAbis =
                     FlutterPluginUtils.getTargetPlatforms(projectToAddTasksTo).map { platform ->
-                        checkNotNull(FlutterPluginConstants.PLATFORM_ARCH_MAP[platform]) {
-                            "Invalid platform: $platform"
-                        }
+                        FlutterPluginConstants.PLATFORM_ARCH_MAP.getValue(platform)
                     }
                 extension.defaultConfig.ndk {
                     abiFilters.clear()
