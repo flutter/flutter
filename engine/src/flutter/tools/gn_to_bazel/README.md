@@ -111,10 +111,12 @@ needs a `config_setting` for each variable involved (see `conditionSettings`).
 time: in the files the Windows port has reached (`windowsPort` in
 manifest.dart: `//flutter/fml`, `//flutter/testing`,
 `//flutter/tools/font_subset`, the Impeller packages of `impellerc` and
-the packages of the `geometry`, `assets` and `display_list` unit tests so
-far; and the synced trees of `windowsPortTrees`, each whole: freetype2,
-harfbuzz and libpng for font-subset, and the fourteen `impellerc` adds,
-Skia among them) it is a
+the packages of the `geometry`, `assets`, `display_list` and `txt` unit
+tests and of the display list's rendering tests so far; and the synced
+trees of `windowsPortTrees`, each whole: freetype2, harfbuzz and libpng
+for font-subset, the fourteen `impellerc` adds, Skia among them, and the
+Vulkan headers, whose Windows define the rendering tests' closure takes)
+it is a
 condition, and the generated file selects on `@platforms//os:windows`; every
 other file is still generated with it false, its Windows branches naming
 targets, libraries and outputs the Bazel build does not have yet. A file
