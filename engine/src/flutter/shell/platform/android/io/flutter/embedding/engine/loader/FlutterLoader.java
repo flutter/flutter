@@ -561,7 +561,7 @@ public class FlutterLoader {
       // by command line args or application manifest metadata.
 
       String kernelPath = null;
-      if (BuildConfig.DEBUG || BuildConfig.JIT_RELEASE) {
+      if (!isAotMode()) {
         String snapshotAssetPath =
             result.dataDirPath + File.separator + flutterApplicationInfo.flutterAssetsDir;
         kernelPath = snapshotAssetPath + File.separator + DEFAULT_KERNEL_BLOB;
@@ -661,9 +661,17 @@ public class FlutterLoader {
       return Build.VERSION.SDK_INT >= API_LEVELS.API_28
           ? packageInfo.getLongVersionCode()
           : packageInfo.versionCode;
-    } catch (PackageManager.NameNotFoundException e) {
+    } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+      // Fail closed so a PackageManager error cannot leave startInitialization half-done with
+      // settings already set.
       return null;
     }
+  }
+
+  /** Returns whether this build loads Dart code from an AOT shared library. */
+  @VisibleForTesting
+  boolean isAotMode() {
+    return !BuildConfig.DEBUG && !BuildConfig.JIT_RELEASE;
   }
 
   /**

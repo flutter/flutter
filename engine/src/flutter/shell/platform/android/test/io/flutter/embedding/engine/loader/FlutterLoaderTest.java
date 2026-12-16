@@ -19,6 +19,8 @@ import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -48,9 +50,12 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mockito;
 import org.robolectric.annotation.Config;
 
@@ -1728,22 +1733,20 @@ public class FlutterLoaderTest {
   }
 
   @Test
-  @Config(sdk = API_LEVELS.API_37)
+  @Config(sdk = API_LEVELS.API_33)
   public void shouldAllowFreshAotFallbacks_skipsPackageInfoOnApi33AndAbove() throws Exception {
     Context spyCtx = spy(ctx);
     PackageManager spyPm = spy(ctx.getPackageManager());
-    ApplicationInfo customInfo = new ApplicationInfo(ctx.getApplicationInfo());
-    customInfo.nativeLibraryDir = "/data/app/adjusted/lib/arm";
+    ApplicationInfo cachedInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    cachedInfo.nativeLibraryDir = "/data/app/old/lib/arm";
+    ApplicationInfo freshInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    freshInfo.nativeLibraryDir = "/data/app/adjusted/lib/arm";
+    freshInfo.sourceDir = "/data/app/adjusted/base.apk";
     doReturn(spyCtx).when(spyCtx).getApplicationContext();
     doReturn(spyPm).when(spyCtx).getPackageManager();
-    doReturn(customInfo)
+    doReturn(cachedInfo)
         .when(spyPm)
         .getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
-
-    long expectedVersionCode =
-        ctx.getPackageManager()
-            .getPackageInfo(ctx.getPackageName(), PackageManager.PackageInfoFlags.of(0))
-            .getLongVersionCode();
 
     // Prevent the background initTask (which runs ResourceExtractor in debug builds) from calling
     // getPackageInfo while verifying startInitialization.
@@ -1753,7 +1756,13 @@ public class FlutterLoaderTest {
     verify(spyPm, times(1)).getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
     verifyNoPackageInfoCalls(spyPm);
 
-    FlutterLoader flutterLoader = new FlutterLoader(mock(FlutterJNI.class));
+    doReturn(cachedInfo, freshInfo)
+        .when(spyPm)
+        .getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    FlutterLoader flutterLoader = spy(new FlutterLoader(mockFlutterJNI));
+    doReturn(true).when(flutterLoader).isAotMode();
+    doReturn(new String[] {"armeabi-v7a"}).when(flutterLoader).getDeviceAbisForProcessBitness();
     flutterLoader.startInitialization(spyCtx, new FlutterLoader.Settings());
     flutterLoader.initResultFuture.get();
     clearInvocations(spyPm);
@@ -1762,8 +1771,36 @@ public class FlutterLoaderTest {
 
     verify(spyPm, times(1)).getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
     verifyNoPackageInfoCalls(spyPm);
+    List<String> shellArgs = captureAotInitShellArgs(mockFlutterJNI, spyCtx);
+    assertTrue(shellArgs.contains("--aot-shared-library-name=/data/app/old/lib/arm/libapp.so"));
+    assertTrue(
+        shellArgs.contains("--aot-shared-library-name=/data/app/adjusted/lib/arm/libapp.so"));
+    assertTrue(
+        shellArgs.contains(
+            "--aot-shared-library-name=/data/app/adjusted/base.apk!/lib/armeabi-v7a/libapp.so"));
     assertTrue(flutterLoader.shouldAllowFreshAotFallbacks(null));
-    assertEquals(Long.valueOf(expectedVersionCode), FlutterLoader.getVersionCode(spyCtx));
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_33)
+  @SuppressWarnings("deprecation")
+  public void getVersionCode_usesPackageInfoFlagsOnApi33() throws Exception {
+    Context mockCtx = mock(Context.class);
+    PackageManager mockPm = mock(PackageManager.class);
+    PackageInfo packageInfo = new PackageInfo();
+    long versionCode = (1L << 32) | 42L;
+    packageInfo.setLongVersionCode(versionCode);
+    when(mockCtx.getPackageManager()).thenReturn(mockPm);
+    when(mockCtx.getPackageName()).thenReturn("com.example.app");
+    when(mockPm.getPackageInfo(eq("com.example.app"), any(PackageManager.PackageInfoFlags.class)))
+        .thenReturn(packageInfo);
+
+    assertEquals(Long.valueOf(versionCode), FlutterLoader.getVersionCode(mockCtx));
+    ArgumentCaptor<PackageManager.PackageInfoFlags> flagsCaptor =
+        ArgumentCaptor.forClass(PackageManager.PackageInfoFlags.class);
+    verify(mockPm, times(1)).getPackageInfo(eq("com.example.app"), flagsCaptor.capture());
+    assertEquals(0L, flagsCaptor.getValue().getValue());
+    verify(mockPm, never()).getPackageInfo(anyString(), anyInt());
   }
 
   @SuppressWarnings("deprecation")
@@ -1784,46 +1821,209 @@ public class FlutterLoaderTest {
     assertTrue(flutterLoader.shouldAllowFreshAotFallbacks(expectedVersionCode));
     assertFalse(flutterLoader.shouldAllowFreshAotFallbacks(expectedVersionCode + 1));
     assertFalse(flutterLoader.shouldAllowFreshAotFallbacks(null));
+  }
 
-    // When a mock PackageManager returns null for getPackageInfo, initialization still uses
-    // getApplicationInfo and fresh fallbacks stay disabled (fail-closed).
+  @Test
+  @Config(sdk = API_LEVELS.API_32)
+  @SuppressWarnings("deprecation")
+  public void init_bracketsApplicationInfoReadsWithVersionCodeBelowApi33() throws Exception {
+    Context spyCtx = spy(ctx);
+    PackageManager mockPm = mock(PackageManager.class);
+    doReturn(spyCtx).when(spyCtx).getApplicationContext();
+    doReturn(mockPm).when(spyCtx).getPackageManager();
+    doReturn(ctx.getPackageName()).when(spyCtx).getPackageName();
+    when(mockPm.getPackageInfo(ctx.getPackageName(), 0)).thenReturn(null);
+    when(mockPm.getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA))
+        .thenReturn(ctx.getApplicationInfo());
+
+    FlutterLoader startOnlyLoader =
+        new FlutterLoader(mock(FlutterJNI.class), mock(ExecutorService.class));
+    startOnlyLoader.startInitialization(spyCtx, new FlutterLoader.Settings());
+    InOrder startOrder = inOrder(mockPm);
+    startOrder.verify(mockPm, times(1)).getPackageInfo(ctx.getPackageName(), 0);
+    startOrder
+        .verify(mockPm, times(1))
+        .getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+    verify(mockPm, times(1)).getPackageInfo(ctx.getPackageName(), 0);
+    verify(mockPm, times(1)).getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+
+    FlutterLoader nullInfoLoader = new FlutterLoader(mock(FlutterJNI.class));
+    nullInfoLoader.startInitialization(spyCtx, new FlutterLoader.Settings());
+    nullInfoLoader.initResultFuture.get();
+    clearInvocations(mockPm);
+    nullInfoLoader.ensureInitializationComplete(spyCtx, null);
+    shadowMainLooper().idle();
+    InOrder completeOrder = inOrder(mockPm);
+    completeOrder
+        .verify(mockPm, times(1))
+        .getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+    completeOrder.verify(mockPm, times(1)).getPackageInfo(ctx.getPackageName(), 0);
+    verify(mockPm, times(1)).getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+    verify(mockPm, times(1)).getPackageInfo(ctx.getPackageName(), 0);
+    assertFalse(nullInfoLoader.shouldAllowFreshAotFallbacks(1000L));
+    assertFalse(nullInfoLoader.shouldAllowFreshAotFallbacks(null));
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_32)
+  @SuppressWarnings("deprecation")
+  public void getVersionCode_returnsNullAndDoesNotWedgeInitOnException() throws Exception {
+    Context spyCtx = spy(ctx);
+    PackageManager mockPm = mock(PackageManager.class);
+    doReturn(spyCtx).when(spyCtx).getApplicationContext();
+    doReturn(mockPm).when(spyCtx).getPackageManager();
+    doReturn(ctx.getPackageName()).when(spyCtx).getPackageName();
+    when(mockPm.getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA))
+        .thenReturn(ctx.getApplicationInfo());
+
+    when(mockPm.getPackageInfo(ctx.getPackageName(), 0))
+        .thenThrow(new PackageManager.NameNotFoundException("missing"));
+    assertNull(FlutterLoader.getVersionCode(spyCtx));
+
+    Mockito.doThrow(new SecurityException("denied"))
+        .when(mockPm)
+        .getPackageInfo(ctx.getPackageName(), 0);
+    ExecutorService mockExecutor = mock(ExecutorService.class);
+    doReturn(mock(Future.class)).when(mockExecutor).submit(any(Callable.class));
+    FlutterLoader throwingLoader = new FlutterLoader(mock(FlutterJNI.class), mockExecutor);
+    throwingLoader.startInitialization(spyCtx, new FlutterLoader.Settings());
+    assertNotNull(throwingLoader.initResultFuture);
+    assertFalse(throwingLoader.shouldAllowFreshAotFallbacks(1000L));
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_32)
+  @SuppressWarnings("deprecation")
+  public void ensureInitializationComplete_usesFreshGetApplicationInfoNativeLibraryDirBelowApi33()
+      throws Exception {
+    Context spyCtx = spy(ctx);
+    PackageManager spyPm = spy(ctx.getPackageManager());
+    ApplicationInfo cachedInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    cachedInfo.nativeLibraryDir = "/data/app/old/lib/arm";
+    ApplicationInfo freshInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    freshInfo.nativeLibraryDir = "/data/app/adjusted/lib/arm";
+    doReturn(spyCtx).when(spyCtx).getApplicationContext();
+    doReturn(spyPm).when(spyCtx).getPackageManager();
+    doReturn(cachedInfo, freshInfo)
+        .when(spyPm)
+        .getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+
+    FlutterJNI mockJni = mock(FlutterJNI.class);
+    FlutterLoader spyLoader = spy(new FlutterLoader(mockJni));
+    doReturn(true).when(spyLoader).isAotMode();
+    doReturn(new String[] {"armeabi-v7a"}).when(spyLoader).getDeviceAbisForProcessBitness();
+    spyLoader.startInitialization(spyCtx, new FlutterLoader.Settings());
+    spyLoader.ensureInitializationComplete(spyCtx, null);
+    shadowMainLooper().idle();
+
+    List<String> shellArgs = captureAotInitShellArgs(mockJni, spyCtx);
+    assertTrue(shellArgs.contains("--aot-shared-library-name=/data/app/old/lib/arm/libapp.so"));
+    assertTrue(
+        shellArgs.contains("--aot-shared-library-name=/data/app/adjusted/lib/arm/libapp.so"));
+    verify(spyPm, times(2)).getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_32)
+  @SuppressWarnings("deprecation")
+  public void ensureInitializationComplete_gatesFreshAotFallbacksOnVersionCodeBelowApi33()
+      throws Exception {
+    // Use values outside Java's Long cache (-128..127) so value equality is exercised.
+    List<String> matchingArgs = runAotInitWithVersionChange(1000L, 1000L);
+    assertTrue(matchingArgs.contains("--aot-shared-library-name=libapp.so"));
+    assertTrue(
+        matchingArgs.contains("--aot-shared-library-name=/data/app/old/lib/arm64/libapp.so"));
+    assertTrue(
+        matchingArgs.contains("--aot-shared-library-name=/data/app/new/lib/arm64/libapp.so"));
+    assertTrue(
+        matchingArgs.contains(
+            "--aot-shared-library-name=/data/app/new/split_config.arm64_v8a.apk!/lib/arm64-v8a/libapp.so"));
+    assertTrue(
+        matchingArgs.contains(
+            "--aot-shared-library-name=/data/app/new/base.apk!/lib/arm64-v8a/libapp.so"));
+
+    List<String> mismatchedArgs = runAotInitWithVersionChange(1000L, 1001L);
+    assertTrue(mismatchedArgs.contains("--aot-shared-library-name=libapp.so"));
+    assertTrue(
+        mismatchedArgs.contains("--aot-shared-library-name=/data/app/old/lib/arm64/libapp.so"));
+    assertFalse(
+        mismatchedArgs.contains("--aot-shared-library-name=/data/app/new/lib/arm64/libapp.so"));
+    assertFalse(
+        mismatchedArgs.contains(
+            "--aot-shared-library-name=/data/app/new/split_config.arm64_v8a.apk!/lib/arm64-v8a/libapp.so"));
+    assertFalse(
+        mismatchedArgs.contains(
+            "--aot-shared-library-name=/data/app/new/base.apk!/lib/arm64-v8a/libapp.so"));
+  }
+
+  @SuppressWarnings("deprecation")
+  private List<String> runAotInitWithVersionChange(long initialVersion, long freshVersion)
+      throws Exception {
     Context mockCtx = spy(ctx);
     PackageManager mockPm = mock(PackageManager.class);
     doReturn(mockCtx).when(mockCtx).getApplicationContext();
     doReturn(mockPm).when(mockCtx).getPackageManager();
     doReturn(ctx.getPackageName()).when(mockCtx).getPackageName();
-    when(mockPm.getPackageInfo(ctx.getPackageName(), 0)).thenReturn(null);
+
+    ApplicationInfo oldInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    oldInfo.nativeLibraryDir = "/data/app/old/lib/arm64";
+    oldInfo.sourceDir = "/data/app/old/base.apk";
+    ApplicationInfo newInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    newInfo.nativeLibraryDir = "/data/app/new/lib/arm64";
+    newInfo.splitSourceDirs = new String[] {"/data/app/new/split_config.arm64_v8a.apk"};
+    newInfo.sourceDir = "/data/app/new/base.apk";
     when(mockPm.getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA))
-        .thenReturn(ctx.getApplicationInfo());
+        .thenReturn(oldInfo, newInfo);
 
-    FlutterLoader nullInfoLoader = new FlutterLoader(mock(FlutterJNI.class));
-    nullInfoLoader.startInitialization(mockCtx, new FlutterLoader.Settings());
-    nullInfoLoader.ensureInitializationComplete(mockCtx, null);
-    shadowMainLooper().idle();
-    // startInitialization and ensureInitializationComplete each call getPackageInfo(pkg, 0)
-    // (ResourceExtractor also calls it once in debug builds).
-    verify(mockPm, Mockito.atLeast(2)).getPackageInfo(ctx.getPackageName(), 0);
-    assertFalse(nullInfoLoader.shouldAllowFreshAotFallbacks(expectedVersionCode));
-    assertFalse(nullInfoLoader.shouldAllowFreshAotFallbacks(null));
-
+    AtomicLong currentVersion = new AtomicLong(initialVersion);
     when(mockPm.getPackageInfo(ctx.getPackageName(), 0))
-        .thenThrow(new PackageManager.NameNotFoundException("missing"));
-    assertNull(FlutterLoader.getVersionCode(mockCtx));
+        .thenAnswer(
+            invocation -> {
+              PackageInfo info = new PackageInfo();
+              info.setLongVersionCode(currentVersion.get());
+              return info;
+            });
 
-    // A spy(PackageManager) stubbing getApplicationInfo continues to be honored.
-    Context spyCtx = spy(ctx);
-    PackageManager spyPm = spy(ctx.getPackageManager());
-    ApplicationInfo customInfo = new ApplicationInfo(ctx.getApplicationInfo());
-    customInfo.nativeLibraryDir = "/data/app/adjusted/lib/arm";
-    doReturn(spyCtx).when(spyCtx).getApplicationContext();
-    doReturn(spyPm).when(spyCtx).getPackageManager();
-    doReturn(customInfo)
-        .when(spyPm)
-        .getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
-    FlutterLoader spyLoader = new FlutterLoader(mock(FlutterJNI.class));
-    spyLoader.startInitialization(spyCtx, new FlutterLoader.Settings());
-    assertTrue(spyLoader.shouldAllowFreshAotFallbacks(expectedVersionCode));
-    verify(spyPm, times(1)).getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    FlutterLoader loader = spy(new FlutterLoader(mockFlutterJNI));
+    doReturn(true).when(loader).isAotMode();
+    doReturn(new String[] {"arm64-v8a"}).when(loader).getDeviceAbisForProcessBitness();
+    loader.startInitialization(mockCtx, new FlutterLoader.Settings());
+    loader.initResultFuture.get();
+    currentVersion.set(freshVersion);
+    loader.ensureInitializationComplete(mockCtx, null);
+    shadowMainLooper().idle();
+    return captureAotInitShellArgs(mockFlutterJNI, mockCtx);
+  }
+
+  private static List<String> captureAotInitShellArgs(FlutterJNI mockFlutterJNI, Context context) {
+    ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
+    verify(mockFlutterJNI, times(1))
+        .init(
+            eq(context),
+            shellArgsCaptor.capture(),
+            isNull(),
+            anyString(),
+            anyString(),
+            anyLong(),
+            anyInt());
+    return Arrays.asList(shellArgsCaptor.getValue());
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_28)
+  @SuppressWarnings("deprecation")
+  public void getVersionCode_readsLongVersionCodeOnApi28AndAbove() throws Exception {
+    Context mockCtx = mock(Context.class);
+    PackageManager mockPm = mock(PackageManager.class);
+    PackageInfo packageInfo = new PackageInfo();
+    long versionCode = (1L << 32) | 42L;
+    packageInfo.setLongVersionCode(versionCode);
+    when(mockCtx.getPackageManager()).thenReturn(mockPm);
+    when(mockCtx.getPackageName()).thenReturn("com.example.app");
+    when(mockPm.getPackageInfo("com.example.app", 0)).thenReturn(packageInfo);
+
+    assertEquals(Long.valueOf(versionCode), FlutterLoader.getVersionCode(mockCtx));
   }
 
   @Test
