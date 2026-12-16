@@ -11,6 +11,8 @@
 # build directory holds a rule's files, and the stripped copy a shipped
 # binary is).
 
+load("//build_defs/testing:checkout_script_test.bzl", "checkout_script_test")
+
 package(default_visibility = ["//visibility:public"])
 
 exports_files([
@@ -18,3 +20,16 @@ exports_files([
     "gn_build.py",
     "stage_build_directory.py",
 ])
+
+# gn_build.py's unit tests: the pieces of a wrapped build that run without
+# GN -- the source root of links, args.gn, an archive's objects, the
+# archiver's commands, the compile commands made relative -- with a Windows
+# build's paths and object names beside the others'.
+checkout_script_test(
+    name = "gn_build_test",
+    srcs = [
+        "gn_build.py",
+        "gn_build_test.py",
+    ],
+    script = "gn_build_test.py",
+)

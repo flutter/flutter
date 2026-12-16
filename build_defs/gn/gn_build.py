@@ -20,17 +20,25 @@ first. The rule hands over one JSON parameter file and this script:
 
 Everything is addressed relative to the action's working directory (the
 execution root), so no path outside it ends up in a command line, in
-`build.ninja` or in an output.
+`build.ninja` or in an output. A Windows host is the exception: its scratch
+directory is at the output base, by an absolute path (_scratch_directory).
 """
 
+import hashlib
 import json
 import os
-import pwd
 import re
 import shutil
 import subprocess
 import sys
 import time
+
+try:
+    import pwd
+except ImportError:
+    # Windows. Only the reclient proxy asks who runs it (Reproxy), and no
+    # wrapped build has one there (gn_build.bzl's rbe_tree).
+    pwd = None
 
 _OUT_DIR_NAME = "bazel"  # //out/bazel inside the scratch root.
 
@@ -205,6 +213,33 @@ def _metrics_summary(path):
 # ---------------------------------------------------------------------------
 
 
+def _scratch_directory(scratch, execroot, windows, path=os.path):
+    """Where the GN root and its build directory are made: `scratch`, except on a Windows host.
+
+    The rule names a directory beside the action's outputs
+    (bazel-out/<configuration>/bin/<package>/<name>.gn). A Windows program
+    opens no path of 260 characters or more unless the machine and the
+    program are both set up for it (a CI machine is; not every program of
+    a build need be), and on a CI machine that directory is about 150
+    characters deep before the tree's own paths begin: the Dart tree's
+    deepest file adds 185, an object file of the VM 126. So there the
+    directory is `gn/<digest of the rule's name for it>` at the output
+    base, a dozen characters under it: one for each configuration of each
+    target, as the rule's are. Nothing sandboxes a Windows host's action,
+    so the place is as reachable as the one beside the outputs, and like it
+    it goes with the output base. `execroot` is the working directory,
+    <output base>/execroot/<workspace>; anywhere else the rule's directory
+    stays.
+    """
+    if not windows:
+        return scratch
+    workspaces = path.dirname(execroot)
+    if path.basename(workspaces) != "execroot":
+        return scratch
+    digest = hashlib.sha256(scratch.encode()).hexdigest()[:8]
+    return path.join(path.dirname(workspaces), "gn", digest)
+
+
 def _prune_tree(root, expected, keep=()):
     """Removes links under `root` that are not in `expected`, and the directories left empty.
 
@@ -266,7 +301,9 @@ def _link_tree(root, tree):
                     shutil.rmtree(link)
                 else:
                     os.unlink(link)
-            os.symlink(target, link)
+            # Windows tells a link to a directory from a link to a file when
+            # the link is made; every other host ignores the word.
+            os.symlink(target, link, target_is_directory=os.path.isdir(path))
             links.add(link)
     return links
 
@@ -286,8 +323,10 @@ def _write_args(out_dir, args):
     lines = ["%s = %s" % (name, value) for name, value in sorted(args.items())]
     content = "\n".join(lines) + "\n"
     path = os.path.join(out_dir, "args.gn")
-    if os.path.exists(path) and open(path).read() == content:
-        return
+    if os.path.exists(path):
+        with open(path) as f:
+            if f.read() == content:
+                return
     with open(path, "w") as f:
         f.write(content)
 
@@ -297,6 +336,10 @@ def _write_args(out_dir, args):
 # ---------------------------------------------------------------------------
 
 _OBJECT_TARGET_TYPES = ("source_set", "static_library")
+
+# What GN's toolchains name a compile's output: .obj under the Windows one
+# (build/toolchain/win), .o under the others.
+_OBJECT_SUFFIXES = (".o", ".obj")
 _FOLLOWED_TARGET_TYPES = _OBJECT_TARGET_TYPES + ("group", "action", "action_foreach", "copy", "generated_file")
 
 
@@ -367,7 +410,7 @@ def _archive_objects(params, gn, gn_switches, out_dir):
         for target in _closure(label, desc, exported - {label}, stop_prefixes):
             for outputs in source_outputs.get(target, {}).get("source_outputs", {}).values():
                 for path in outputs:
-                    if path.endswith(".o"):
+                    if path.endswith(_OBJECT_SUFFIXES):
                         objects.append(path)
                         owner = claimed.setdefault(path, label)
                         if owner != label:
@@ -413,6 +456,26 @@ def _make_archives(params, archive_objects, out_dir):
 # ---------------------------------------------------------------------------
 
 
+def _relative_compile_commands(commands, out_dir, execroot):
+    """GN's compile commands with the execution root taken out of them.
+
+    GN writes the absolute build directory, and //build/config/gcc's
+    relative_paths config puts the absolute source root into every command
+    (-fdebug-prefix-map). Both are rewritten relative to the execution
+    root, which keeps the file reproducible and free of paths outside it;
+    consumers prefix the execution root themselves. On Windows the root
+    is spelled with the host's separator and, where a tool was handed a
+    path with slashes, with those; the build directory itself is outside
+    the root there (_scratch_directory) and stays as GN wrote it.
+    """
+    prefixes = sorted({execroot + os.sep, execroot.replace(os.sep, "/") + "/"})
+    for command in commands:
+        command["directory"] = out_dir
+        for prefix in prefixes:
+            command["command"] = command["command"].replace(prefix, "")
+    return commands
+
+
 def _copy_output(src, dest):
     if os.path.lexists(dest):
         os.unlink(dest)
@@ -426,7 +489,9 @@ def main(argv):
 
     cpus = os.cpu_count() or 1
     jobs = cpus
-    scratch = params["scratch"]
+    scratch = _scratch_directory(params["scratch"], os.getcwd(), os.name == "nt")
+    if scratch != params["scratch"]:
+        _log("gn_build: the scratch directory is %s" % scratch)
     root = os.path.join(scratch, "root")
     out_dir = os.path.join(root, "out", _OUT_DIR_NAME)
     os.makedirs(out_dir, exist_ok=True)
@@ -541,19 +606,10 @@ def _build(params, scratch, root, out_dir, jobs, env, started, linked, prepared,
     _make_archives(params, archive_objects, out_dir)
 
     if params.get("compile_commands"):
-        # GN writes the absolute build directory, and //build/config/gcc's
-        # relative_paths config puts the absolute source root into every
-        # command (-fdebug-prefix-map). Both are rewritten relative to the
-        # execution root, which keeps the file reproducible and free of
-        # paths outside it; consumers prefix the execution root themselves.
-        execroot_prefix = os.getcwd() + "/"
         with open(os.path.join(out_dir, "compile_commands.json")) as f:
             commands = json.load(f)
-        for command in commands:
-            command["directory"] = out_dir
-            command["command"] = command["command"].replace(execroot_prefix, "")
         with open(params["compile_commands"], "w") as f:
-            json.dump(commands, f, indent=2)
+            json.dump(_relative_compile_commands(commands, out_dir, os.getcwd()), f, indent=2)
     finished = time.monotonic()
 
     _log("gn_build %s: %d links %.1fs, %sgn gen %.1fs, ninja -j%d%s %.0fs, outputs %.1fs" % (

@@ -109,7 +109,12 @@ incremental ninja builds, run with `--strategy=GnBuild=local`, which keeps
 the GN root and build directory in
 `bazel-bin/engine/src/flutter/build/bazel/dart_wrap/dart_sdk.gn/root/out/bazel`
 (a regular GN build directory: `gn args`, `ninja -t ...` and
-`compile_commands.json` all work there).
+`compile_commands.json` all work there). A Windows host, which sandboxes no
+action, keeps the two always, and elsewhere: in `gn/<digest>` at the output
+base (`gn_build.py`'s `_scratch_directory`, which gives the reason -- under
+`bazel-bin` the Dart tree's deepest files and the VM's object files would
+have paths of more than 260 characters on a CI machine, which not every
+program of a build opens).
 
 Known limits: `bootstrap_compile_platform.exe`, which the prebuilt SDK's
 `dart compile exe`
