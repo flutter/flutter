@@ -5,6 +5,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,16 +36,21 @@ void main() {
     );
   }
 
-  // Records the calls sent on the platform channel. The platform answers each
-  // show call with what `showResult` returns.
+  // Records the show and hide calls sent on the platform channel. The platform
+  // answers whether it has a system magnifier with `supported`, and each show
+  // call with what `showResult` returns.
   List<MethodCall> recordPlatformCalls(
     WidgetTester tester, {
+    bool? supported = true,
     Future<bool?> Function() showResult = _shown,
   }) {
     final calls = <MethodCall>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
       MethodCall call,
     ) async {
+      if (call.method == 'Magnifier.isSystemMagnifierSupported') {
+        return supported;
+      }
       calls.add(call);
       return call.method == 'Magnifier.showSystemMagnifier' ? showResult() : null;
     });
@@ -101,7 +107,15 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('follows a new magnifier info listenable', (WidgetTester tester) async {
-    final List<MethodCall> calls = recordPlatformCalls(tester);
+    // The scheduler phase in which each show call is sent.
+    final phases = <SchedulerPhase>[];
+    final List<MethodCall> calls = recordPlatformCalls(
+      tester,
+      showResult: () {
+        phases.add(SchedulerBinding.instance.schedulerPhase);
+        return Future<bool?>.value(true);
+      },
+    );
     final oldInfo = ValueNotifier<MagnifierInfo>(firstInfo);
     addTearDown(oldInfo.dispose);
     final newInfo = ValueNotifier<MagnifierInfo>(secondInfo);
@@ -116,6 +130,9 @@ void main() {
       calls.last.arguments,
       showArguments(const Offset(130, 70), const Rect.fromLTWH(128, 62, 2, 18)),
     );
+    // The magnifier is shown from the new listenable after the frame, not
+    // during build.
+    expect(phases.last, SchedulerPhase.postFrameCallbacks);
 
     // The old listenable no longer moves the magnifier.
     oldInfo.value = secondInfo;
@@ -146,13 +163,8 @@ void main() {
     ]);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-  testWidgets('stops sending calls when the platform has no system loupe', (
-    WidgetTester tester,
-  ) async {
-    final List<MethodCall> calls = recordPlatformCalls(
-      tester,
-      showResult: () => Future<bool?>.value(),
-    );
+  testWidgets('sends nothing when the platform has no system loupe', (WidgetTester tester) async {
+    final List<MethodCall> calls = recordPlatformCalls(tester, supported: false);
     final magnifierInfo = ValueNotifier<MagnifierInfo>(firstInfo);
     addTearDown(magnifierInfo.dispose);
     final otherInfo = ValueNotifier<MagnifierInfo>(firstInfo);
@@ -160,7 +172,7 @@ void main() {
 
     await tester.pumpWidget(buildMagnifier(const SizedBox.shrink()));
     await tester.pumpWidget(buildMagnifier(SystemTextMagnifier(magnifierInfo: magnifierInfo)));
-    expect(calls, hasLength(1));
+    expect(calls, isEmpty);
 
     magnifierInfo.value = secondInfo;
     await tester.pump();
@@ -169,34 +181,7 @@ void main() {
     await tester.pump();
     await tester.pumpWidget(buildMagnifier(const SizedBox.shrink()));
 
-    expect(calls, hasLength(1));
-  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
-
-  testWidgets('stops following a new magnifier info when the platform answers late', (
-    WidgetTester tester,
-  ) async {
-    final result = Completer<bool?>();
-    final List<MethodCall> calls = recordPlatformCalls(tester, showResult: () => result.future);
-    final oldInfo = ValueNotifier<MagnifierInfo>(firstInfo);
-    addTearDown(oldInfo.dispose);
-    final newInfo = ValueNotifier<MagnifierInfo>(firstInfo);
-    addTearDown(newInfo.dispose);
-
-    await tester.pumpWidget(buildMagnifier(const SizedBox.shrink()));
-    await tester.pumpWidget(buildMagnifier(SystemTextMagnifier(magnifierInfo: oldInfo)));
-    // The widget follows the new magnifier info before the first result
-    // arrives.
-    await tester.pumpWidget(buildMagnifier(SystemTextMagnifier(magnifierInfo: newInfo)));
-    expect(calls, hasLength(2));
-
-    result.complete();
-    await tester.pump();
-
-    newInfo.value = secondInfo;
-    await tester.pump();
-    await tester.pumpWidget(buildMagnifier(const SizedBox.shrink()));
-
-    expect(calls, hasLength(2));
+    expect(calls, isEmpty);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('hides the loupe when removed before the platform answers', (

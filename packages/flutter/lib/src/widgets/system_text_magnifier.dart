@@ -10,6 +10,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'basic.dart';
@@ -78,7 +79,8 @@ class SystemTextMagnifier extends StatefulWidget {
   /// Whether the current platform can show a [SystemTextMagnifier].
   ///
   /// Returns true on iOS. On iOS versions before 17.0, which have no system
-  /// loupe, a [SystemTextMagnifier] displays nothing.
+  /// loupe, a [SystemTextMagnifier] displays nothing. [SystemMagnifier.instance]
+  /// tells whether the running iOS version has a system loupe.
   static bool isSupported(BuildContext context) {
     return !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
   }
@@ -96,37 +98,55 @@ class SystemTextMagnifier extends StatefulWidget {
 }
 
 class _SystemTextMagnifierState extends State<SystemTextMagnifier> {
-  // Set when the platform reports that it has no system magnifier. This then
-  // stops listening to the magnifier info and sends nothing more.
-  bool _unsupported = false;
+  // The system magnifier. It is null until SystemMagnifier.instance answers,
+  // and stays null if the platform has no system magnifier.
+  SystemMagnifier? _magnifier;
 
   @override
   void initState() {
     super.initState();
-    widget.magnifierInfo.addListener(_show);
-    _show();
+    SystemMagnifier.instance.then((SystemMagnifier? magnifier) {
+      if (!mounted || magnifier == null) {
+        return;
+      }
+      _magnifier = magnifier;
+      widget.magnifierInfo.addListener(_show);
+      // A future never completes during the build, layout or paint of a
+      // frame, so it is safe to show the magnifier here.
+      _show();
+    });
   }
 
   @override
   void didUpdateWidget(SystemTextMagnifier oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_unsupported && oldWidget.magnifierInfo != widget.magnifierInfo) {
+    if (_magnifier != null && oldWidget.magnifierInfo != widget.magnifierInfo) {
       oldWidget.magnifierInfo.removeListener(_show);
       widget.magnifierInfo.addListener(_show);
-      _show();
+      // The render tree is not final during build, so show the magnifier after
+      // this frame.
+      SchedulerBinding.instance.addPostFrameCallback((Duration _) {
+        if (mounted) {
+          _show();
+        }
+      });
     }
   }
 
   @override
   void dispose() {
-    if (!_unsupported) {
+    if (_magnifier != null) {
       widget.magnifierInfo.removeListener(_show);
-      SystemMagnifier.hide();
+      _magnifier!.hide();
     }
     super.dispose();
   }
 
   void _show() {
+    assert(
+      SchedulerBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks,
+      '_show must not be called during the build, layout or paint phase.',
+    );
     // The magnifier info is in the root overlay's coordinates, and the
     // platform takes coordinates in the Flutter view.
     final overlay = Overlay.of(context, rootOverlay: true).context.findRenderObject() as RenderBox?;
@@ -142,16 +162,10 @@ class _SystemTextMagnifierState extends State<SystemTextMagnifier> {
       return;
     }
     final MagnifierInfo info = widget.magnifierInfo.value;
-    SystemMagnifier.show(
+    _magnifier!.show(
       gesturePosition: MatrixUtils.transformPoint(toView, info.globalGesturePosition),
       caretRect: MatrixUtils.transformRect(toView, info.caretRect),
-    ).then((SystemMagnifierShowResult result) {
-      if (!mounted || _unsupported || result != SystemMagnifierShowResult.unsupported) {
-        return;
-      }
-      _unsupported = true;
-      widget.magnifierInfo.removeListener(_show);
-    });
+    );
   }
 
   @override

@@ -2,19 +2,27 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  List<MethodCall> recordPlatformCalls({bool? showResult}) {
+  // Records the calls sent on the platform channel. The platform answers
+  // `Magnifier.isSystemMagnifierSupported` with `supported` and
+  // `Magnifier.showSystemMagnifier` with `showResult`.
+  List<MethodCall> recordPlatformCalls({bool? supported = true, bool? showResult}) {
     final calls = <MethodCall>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
       (MethodCall call) async {
         calls.add(call);
-        return call.method == 'Magnifier.showSystemMagnifier' ? showResult : null;
+        return switch (call.method) {
+          'Magnifier.isSystemMagnifierSupported' => supported,
+          'Magnifier.showSystemMagnifier' => showResult,
+          _ => null,
+        };
       },
     );
     addTearDown(() {
@@ -26,10 +34,59 @@ void main() {
     return calls;
   }
 
+  // Runs the rest of the test as on `platform`.
+  void setTargetPlatform(TargetPlatform platform) {
+    debugDefaultTargetPlatformOverride = platform;
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
+
+  // Gets the system magnifier as on iOS, from a platform that has one.
+  Future<SystemMagnifier> getMagnifier() async {
+    recordPlatformCalls();
+    setTargetPlatform(TargetPlatform.iOS);
+    return (await SystemMagnifier.instance)!;
+  }
+
+  test('instance is null and asks nothing on platforms other than iOS', () async {
+    final List<MethodCall> calls = recordPlatformCalls();
+
+    for (final TargetPlatform platform in TargetPlatform.values) {
+      if (platform == TargetPlatform.iOS) {
+        continue;
+      }
+      setTargetPlatform(platform);
+      expect(await SystemMagnifier.instance, isNull);
+    }
+
+    expect(calls, isEmpty);
+  });
+
+  test('instance is null on iOS when the platform has no system magnifier', () async {
+    final List<MethodCall> calls = recordPlatformCalls(supported: false);
+    setTargetPlatform(TargetPlatform.iOS);
+
+    expect(await SystemMagnifier.instance, isNull);
+    expect(calls, <Matcher>[isMethodCall('Magnifier.isSystemMagnifierSupported', arguments: null)]);
+  });
+
+  test('instance is the same system magnifier on iOS when the platform has one', () async {
+    recordPlatformCalls();
+    setTargetPlatform(TargetPlatform.iOS);
+
+    final SystemMagnifier? first = await SystemMagnifier.instance;
+    final SystemMagnifier? second = await SystemMagnifier.instance;
+
+    expect(first, isNotNull);
+    expect(second, same(first));
+  });
+
   test('show sends the gesture position and caret rect', () async {
+    final SystemMagnifier magnifier = await getMagnifier();
     final List<MethodCall> calls = recordPlatformCalls(showResult: true);
 
-    await SystemMagnifier.show(
+    await magnifier.show(
       gesturePosition: const Offset(10, 20),
       caretRect: const Rect.fromLTWH(8, 12, 2, 18),
     );
@@ -46,27 +103,29 @@ void main() {
   });
 
   test('show maps the platform result', () async {
-    Future<SystemMagnifierShowResult> show() {
-      return SystemMagnifier.show(
+    final SystemMagnifier magnifier = await getMagnifier();
+    Future<bool> show() {
+      return magnifier.show(
         gesturePosition: const Offset(10, 20),
         caretRect: const Rect.fromLTWH(8, 12, 2, 18),
       );
     }
 
     recordPlatformCalls(showResult: true);
-    expect(await show(), SystemMagnifierShowResult.shown);
+    expect(await show(), isTrue);
 
     recordPlatformCalls(showResult: false);
-    expect(await show(), SystemMagnifierShowResult.notShown);
+    expect(await show(), isFalse);
 
     recordPlatformCalls();
-    expect(await show(), SystemMagnifierShowResult.unsupported);
+    expect(await show(), isFalse);
   });
 
   test('hide sends the hide call', () async {
+    final SystemMagnifier magnifier = await getMagnifier();
     final List<MethodCall> calls = recordPlatformCalls();
 
-    await SystemMagnifier.hide();
+    await magnifier.hide();
 
     expect(calls, <Matcher>[isMethodCall('Magnifier.hideSystemMagnifier', arguments: null)]);
   });
