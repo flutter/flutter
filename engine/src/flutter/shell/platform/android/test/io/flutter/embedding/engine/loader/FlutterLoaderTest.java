@@ -4,11 +4,13 @@
 
 package io.flutter.embedding.engine.loader;
 
+import static io.flutter.Build.API_LEVELS;
 import static junit.framework.TestCase.assertFalse;
 import static junit.framework.TestCase.assertTrue;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.any;
@@ -28,13 +30,19 @@ import static org.robolectric.shadows.ShadowLooper.shadowMainLooper;
 
 import android.app.ActivityManager;
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import io.flutter.embedding.engine.FlutterJNI;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -42,10 +50,13 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(AndroidJUnit4.class)
 public class FlutterLoaderTest {
@@ -144,6 +155,280 @@ public class FlutterLoaderTest {
       assertNotNull(e);
       assertNotNull(e.getMessage());
       assertTrue(e.getMessage().contains(splitDir));
+    }
+  }
+
+  private static final class MissingLibraryException extends RuntimeException {
+    MissingLibraryException(String message) {
+      super(message);
+    }
+  }
+
+  private static File createTempApk(File dir, String name, String... entryPaths)
+      throws IOException {
+    File apk = new File(dir, name);
+    try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(apk))) {
+      for (String entryPath : entryPaths) {
+        zos.putNextEntry(new ZipEntry(entryPath));
+        zos.write("elf-stub".getBytes(StandardCharsets.UTF_8));
+        zos.closeEntry();
+      }
+    }
+    return apk;
+  }
+
+  @SuppressWarnings("deprecation")
+  private static void stubLegacyGetApplicationInfo(
+      PackageManager pm, String packageName, int flags, ApplicationInfo result) throws Exception {
+    when(pm.getApplicationInfo(packageName, flags)).thenReturn(result);
+  }
+
+  @Test
+  public void missingLibraryExceptionTriggersDiagnostics() {
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    ctx.getApplicationInfo().nativeLibraryDir = "/path/that/doesnt/exist";
+    FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
+
+    MissingLibraryException reLinkerError =
+        new MissingLibraryException(
+            "Could not find 'libflutter.so'. Looked for: [arm64-v8a], but only found: [].");
+    Mockito.doThrow(reLinkerError).when(mockFlutterJNI).loadLibrary(ctx);
+
+    RuntimeException re =
+        assertThrows(
+            RuntimeException.class,
+            () -> {
+              flutterLoader.startInitialization(ctx);
+              flutterLoader.ensureInitializationComplete(ctx, null);
+              shadowMainLooper().idle();
+            });
+    assertNotNull(re.getCause());
+    Throwable inner = re.getCause().getCause();
+    assertTrue(inner instanceof UnsupportedOperationException);
+    assertSame(reLinkerError, inner.getCause());
+    assertTrue(inner.getMessage().contains("Process bitness:"));
+    assertTrue(inner.getMessage().contains("Installer package:"));
+  }
+
+  @Test
+  public void fullPathDlopenUnsatisfiedLinkErrorTriggersDiagnostics() {
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    ctx.getApplicationInfo().nativeLibraryDir = "/path/that/doesnt/exist";
+    FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
+
+    UnsatisfiedLinkError dlopenError =
+        new UnsatisfiedLinkError(
+            "dlopen failed: library \"/data/app/~~old/split_config.arm64_v8a.apk!/lib/arm64-v8a/libflutter.so\" not found");
+    Mockito.doThrow(dlopenError).when(mockFlutterJNI).loadLibrary(ctx);
+
+    RuntimeException re =
+        assertThrows(
+            RuntimeException.class,
+            () -> {
+              flutterLoader.startInitialization(ctx);
+              flutterLoader.ensureInitializationComplete(ctx, null);
+              shadowMainLooper().idle();
+            });
+    assertNotNull(re.getCause());
+    Throwable inner = re.getCause().getCause();
+    assertTrue(inner instanceof UnsupportedOperationException);
+    assertSame(dlopenError, inner.getCause());
+    assertTrue(inner.getMessage().contains("Process bitness:"));
+  }
+
+  @Test
+  public void unrelatedRuntimeExceptionIsNotWrappedAsUnsupportedOperation() {
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
+
+    IllegalStateException unexpected = new IllegalStateException("unrelated runtime error");
+    Mockito.doThrow(unexpected).when(mockFlutterJNI).loadLibrary(ctx);
+
+    RuntimeException re =
+        assertThrows(
+            RuntimeException.class,
+            () -> {
+              flutterLoader.startInitialization(ctx);
+              flutterLoader.ensureInitializationComplete(ctx, null);
+              shadowMainLooper().idle();
+            });
+    assertNotNull(re.getCause());
+    assertSame(unexpected, re.getCause().getCause());
+  }
+
+  @Test
+  public void diagnosticsDetectIncompleteSplitInstallWhenApksLackLibFlutter() throws IOException {
+    Path tempDir = Files.createTempDirectory("flutter_loader_diag_missing_");
+    String originalSourceDir = ctx.getApplicationInfo().sourceDir;
+    String[] originalSplitDirs = ctx.getApplicationInfo().splitSourceDirs;
+    try {
+      File baseApk = createTempApk(tempDir.toFile(), "base.apk", "AndroidManifest.xml");
+      ctx.getApplicationInfo().sourceDir = baseApk.getAbsolutePath();
+      ctx.getApplicationInfo().splitSourceDirs = null;
+
+      FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+      FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
+      Mockito.doThrow(new UnsatisfiedLinkError("couldn't find \"libflutter.so\""))
+          .when(mockFlutterJNI)
+          .loadLibrary(ctx);
+
+      RuntimeException re =
+          assertThrows(
+              RuntimeException.class,
+              () -> {
+                flutterLoader.startInitialization(ctx);
+                flutterLoader.ensureInitializationComplete(ctx, null);
+                shadowMainLooper().idle();
+              });
+      Throwable inner = re.getCause().getCause();
+      assertTrue(inner instanceof UnsupportedOperationException);
+      assertTrue(inner.getMessage().contains("(exists, libflutter.so ABIs=[])"));
+      assertTrue(inner.getMessage().contains("No libflutter.so was found in any installed APK"));
+    } finally {
+      ctx.getApplicationInfo().sourceDir = originalSourceDir;
+      ctx.getApplicationInfo().splitSourceDirs = originalSplitDirs;
+      File[] files = tempDir.toFile().listFiles();
+      if (files != null) {
+        for (File f : files) {
+          f.delete();
+        }
+      }
+      tempDir.toFile().delete();
+    }
+  }
+
+  @Test
+  public void diagnosticsDetectIncompatibleAbiInInstalledApk() throws IOException {
+    Path tempDir = Files.createTempDirectory("flutter_loader_diag_abi_");
+    String originalSourceDir = ctx.getApplicationInfo().sourceDir;
+    String[] originalSplitDirs = ctx.getApplicationInfo().splitSourceDirs;
+    String[] original64Abis = Build.SUPPORTED_64_BIT_ABIS;
+    String[] original32Abis = Build.SUPPORTED_32_BIT_ABIS;
+    try {
+      ReflectionHelpers.setStaticField(
+          Build.class, "SUPPORTED_64_BIT_ABIS", new String[] {"arm64-v8a"});
+      ReflectionHelpers.setStaticField(
+          Build.class, "SUPPORTED_32_BIT_ABIS", new String[] {"armeabi-v7a"});
+
+      // Put only x86_64/x86 so whichever bitness the host JVM reports, lib/x86/libflutter.so
+      // mismatches the configured supported ABIs.
+      File wrongAbiApk = createTempApk(tempDir.toFile(), "wrong_abi.apk", "lib/x86/libflutter.so");
+      ctx.getApplicationInfo().sourceDir = wrongAbiApk.getAbsolutePath();
+      ctx.getApplicationInfo().splitSourceDirs = null;
+
+      FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+      FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
+      Mockito.doThrow(new UnsatisfiedLinkError("couldn't find \"libflutter.so\""))
+          .when(mockFlutterJNI)
+          .loadLibrary(ctx);
+
+      RuntimeException re =
+          assertThrows(
+              RuntimeException.class,
+              () -> {
+                flutterLoader.startInitialization(ctx);
+                flutterLoader.ensureInitializationComplete(ctx, null);
+                shadowMainLooper().idle();
+              });
+      Throwable inner = re.getCause().getCause();
+      assertTrue(inner instanceof UnsupportedOperationException);
+      assertTrue(
+          inner.getMessage().contains("Installed APKs contain libflutter.so only for ABIs [x86]"));
+    } finally {
+      ReflectionHelpers.setStaticField(Build.class, "SUPPORTED_64_BIT_ABIS", original64Abis);
+      ReflectionHelpers.setStaticField(Build.class, "SUPPORTED_32_BIT_ABIS", original32Abis);
+      ctx.getApplicationInfo().sourceDir = originalSourceDir;
+      ctx.getApplicationInfo().splitSourceDirs = originalSplitDirs;
+      File[] files = tempDir.toFile().listFiles();
+      if (files != null) {
+        for (File f : files) {
+          f.delete();
+        }
+      }
+      tempDir.toFile().delete();
+    }
+  }
+
+  @Test
+  public void diagnosticsDetectStaleApplicationInfoOnInstallDontKillApp() throws Exception {
+    Path tempDir = Files.createTempDirectory("flutter_loader_diag_stale_");
+    try {
+      File freshBase = createTempApk(tempDir.toFile(), "fresh_base.apk", "AndroidManifest.xml");
+      File freshSplit =
+          createTempApk(tempDir.toFile(), "fresh_split_arm64.apk", "lib/arm64-v8a/libflutter.so");
+
+      ApplicationInfo staleAppInfo = new ApplicationInfo();
+      staleAppInfo.nativeLibraryDir = "/data/app/~~old/lib/arm64";
+      staleAppInfo.sourceDir = "/data/app/~~old/base.apk";
+      staleAppInfo.splitSourceDirs = new String[] {"/data/app/~~old/split_config.arm64_v8a.apk"};
+
+      ApplicationInfo freshAppInfo = new ApplicationInfo();
+      freshAppInfo.nativeLibraryDir = "/data/app/~~new/lib/arm64";
+      freshAppInfo.sourceDir = freshBase.getAbsolutePath();
+      freshAppInfo.splitSourceDirs = new String[] {freshSplit.getAbsolutePath()};
+
+      PackageManager mockPm = mock(PackageManager.class);
+      String pkg = ctx.getPackageName();
+      stubLegacyGetApplicationInfo(mockPm, pkg, PackageManager.GET_META_DATA, staleAppInfo);
+      if (Build.VERSION.SDK_INT >= API_LEVELS.API_33) {
+        when(mockPm.getApplicationInfo(eq(pkg), any(PackageManager.ApplicationInfoFlags.class)))
+            .thenReturn(freshAppInfo);
+      } else {
+        stubLegacyGetApplicationInfo(mockPm, pkg, 0, freshAppInfo);
+      }
+
+      Context wrappedCtx =
+          new ContextWrapper(ctx) {
+            @Override
+            public Context getApplicationContext() {
+              return this;
+            }
+
+            @Override
+            public ApplicationInfo getApplicationInfo() {
+              return staleAppInfo;
+            }
+
+            @Override
+            public PackageManager getPackageManager() {
+              return mockPm;
+            }
+          };
+
+      FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+      FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
+      Mockito.doThrow(
+              new UnsatisfiedLinkError(
+                  "dlopen failed: library \"/data/app/~~old/split_config.arm64_v8a.apk!/lib/arm64-v8a/libflutter.so\" not found"))
+          .when(mockFlutterJNI)
+          .loadLibrary(wrappedCtx);
+
+      RuntimeException re =
+          assertThrows(
+              RuntimeException.class,
+              () -> {
+                flutterLoader.startInitialization(wrappedCtx);
+                flutterLoader.ensureInitializationComplete(wrappedCtx, null);
+                shadowMainLooper().idle();
+              });
+      Throwable inner = re.getCause().getCause();
+      assertTrue(inner instanceof UnsupportedOperationException);
+      assertTrue(
+          inner
+              .getMessage()
+              .contains(
+                  "ApplicationInfo is stale (possible INSTALL_DONT_KILL_APP directory move)"));
+      assertTrue(inner.getMessage().contains(freshSplit.getAbsolutePath()));
+      assertTrue(
+          inner.getMessage().contains("/data/app/~~old/split_config.arm64_v8a.apk (missing)"));
+    } finally {
+      File[] files = tempDir.toFile().listFiles();
+      if (files != null) {
+        for (File f : files) {
+          f.delete();
+        }
+      }
+      tempDir.toFile().delete();
     }
   }
 
