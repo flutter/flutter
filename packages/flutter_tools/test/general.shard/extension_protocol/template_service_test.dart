@@ -601,6 +601,73 @@ void main() {
     });
 
     test(
+      'ExtensionTemplateManager resolves package: template paths for discovered extensions',
+      () async {
+        final Directory projectDir = fs.directory('/workspace/app')..createSync(recursive: true);
+        fs.currentDirectory = projectDir;
+
+        projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: app
+dev_dependencies:
+  my_custom_ext:
+    path: ../my_custom_ext
+''');
+
+        final Directory extDir = fs.directory('/workspace/my_custom_ext')
+          ..createSync(recursive: true);
+        extDir
+            .childDirectory('extension')
+            .childDirectory('flutter_tools')
+            .childFile('extension.dart')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('Future<void> main(List<String> args, Object? message) async {}');
+        final Directory templateSourceDir =
+            extDir.childDirectory('lib').childDirectory('templates').childDirectory('custom-app')
+              ..createSync(recursive: true);
+        templateSourceDir.childFile('.custom_info.copy.tmpl').writeAsStringSync('Verified\n');
+
+        writePackageConfigFiles(
+          directory: projectDir,
+          mainLibName: 'app',
+          packages: <String, String>{'my_custom_ext': '../my_custom_ext'},
+          devDependencies: <String>['my_custom_ext'],
+        );
+
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final manager = ExtensionManager(
+          extensionFinder: ProjectExtensionFinder(fileSystem: fs, logger: logger),
+          featureFlags: featureFlags,
+          toolContext: FakeToolContext(logger: logger),
+        );
+        addTearDown(manager.dispose);
+        final templateManager = ExtensionTemplateManager(
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          fileSystem: fs,
+          flutterRoot: '/flutter',
+          logger: logger,
+        );
+
+        await manager.discoverExtensions(startDir: projectDir);
+
+        final Directory resolvedDir = templateManager.resolveTemplateDirectory(
+          ExtensionPlatformTemplate(
+            templateUri: Uri.parse('package:my_custom_ext/templates/custom-app'),
+          ),
+        );
+        expect(resolvedDir.path, templateSourceDir.path);
+        expect(resolvedDir.existsSync(), isTrue);
+
+        expect(
+          () => templateManager.resolveTemplateDirectory(
+            ExtensionPlatformTemplate(templateUri: Uri.parse('package:my_custom_ext/..%2Foutside')),
+          ),
+          throwsArgumentError,
+        );
+      },
+    );
+
+    test(
       'surfaces resolvePlatformTemplate and generatePlatformTemplateParameters errors as ToolExit',
       () async {
         final (_, ExtensionTemplateManager templateManager) = await createManagers(

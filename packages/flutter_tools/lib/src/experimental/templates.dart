@@ -63,9 +63,15 @@ base class ExtensionTemplateManager {
     await _extensionManager.ensureInitialized(
       requiredServices: const <String>{TemplateService.serviceNamespace},
     );
+    // Run at most one load at a time so an older RPC response cannot overwrite
+    // a newer connectionGeneration, and loop to reload if connections change
+    // while a load is in flight.
     while (_cachedPlatforms == null ||
         _extensionManager.connectionGeneration != _cachedGeneration) {
-      await (_loadFuture ??= _loadSupportedPlatforms().whenComplete(() => _loadFuture = null));
+      final Future<void> load = _loadFuture ??= _loadSupportedPlatforms().whenComplete(() {
+        _loadFuture = null;
+      });
+      await load;
     }
   }
 
@@ -283,6 +289,7 @@ base class ExtensionTemplateManager {
     final String resolvedPath = _fileSystem.path.normalize(
       _fileSystem.path.joinAll(<String>[normalizedLibPath, ...segments.skip(1)]),
     );
+    // Defense in depth; ExtensionPlatformTemplate already rejects traversal segments.
     if (!_fileSystem.path.isWithin(normalizedLibPath, resolvedPath)) {
       throw ArgumentError.value(
         template.templateUri,
@@ -323,7 +330,6 @@ base class ExtensionTemplateManager {
         'for platform "$platform": expected Map<String, Object?>, got ${result.runtimeType}.',
       );
     }
-    // Copy to materialize any cross-isolate-group const Map sent over Isolate.spawnUri.
-    return Map<String, Object?>.of(result);
+    return result;
   }
 }

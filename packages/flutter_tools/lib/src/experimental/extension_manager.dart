@@ -29,6 +29,8 @@ typedef ExtensionUriSpawner = Future<ExtensionConnection> Function(
   String? extensionName,
 });
 
+typedef _DiscoveryCacheKey = ({bool includeWorkspaceMembers, String searchPath});
+
 /// Manages active tool extension isolate connections and exposes capability proxies.
 class ExtensionManager {
   /// Creates an [ExtensionManager] backed by [_toolContext].
@@ -85,7 +87,7 @@ class ExtensionManager {
   }
 
   final _discoveredByPackageName = <String, DiscoveredProjectExtension>{};
-  final _discoveredCache = <(String, bool), List<DiscoveredProjectExtension>>{};
+  final _discoveredCache = <_DiscoveryCacheKey, List<DiscoveredProjectExtension>>{};
   final _failedExtensionNames = <String>{};
 
   final _diagnosticsExtensions = <DiagnosticsExtensionClient>[];
@@ -109,14 +111,23 @@ class ExtensionManager {
     bool includeWorkspaceMembers = false,
     Directory? startDir,
   }) async {
+    // Return empty when disabled (--no-extensions), disposed, the feature flag
+    // is off, or no finder is wired (for example, tests injecting _entryPoints).
     final ProjectExtensionFinder? finder = _extensionFinder;
     if (_isDisabled || _isDisposed || !_featureFlags.isToolExtensionsEnabled || finder == null) {
       return const <DiscoveredProjectExtension>[];
     }
-    final (String, bool) cacheKey = (finder.resolveSearchPath(startDir), includeWorkspaceMembers);
+    // Key the cache by canonicalized searchPath (so explicit and implicit
+    // current directories share an entry) and includeWorkspaceMembers.
+    final _DiscoveryCacheKey cacheKey = (
+      includeWorkspaceMembers: includeWorkspaceMembers,
+      searchPath: finder.resolveSearchPath(startDir),
+    );
     if (_discoveredCache[cacheKey] case final List<DiscoveredProjectExtension> cached) {
       return cached;
     }
+    // Cache miss: scan the project and index results by package name for
+    // discoveredExtension() (used when resolving package: template URIs).
     final List<DiscoveredProjectExtension> found = await finder.findProjectExtensions(
       includeWorkspaceMembers: includeWorkspaceMembers,
       startDirectory: startDir,
@@ -125,7 +136,9 @@ class ExtensionManager {
       _discoveredByPackageName[ext.name] = ext;
     }
     final unmodifiableFound = List<DiscoveredProjectExtension>.unmodifiable(found);
-    // Do not cache empty results so discovery re-scans after pub get populates package_config.json.
+    // Cache only non-empty results so discovery re-scans if pub.get() runs
+    // later in-process (for example, in verifyThenRunCommand, flutter create,
+    // or a long-lived flutter daemon session).
     if (found.isNotEmpty) {
       _discoveredCache[cacheKey] = unmodifiableFound;
     }
@@ -147,7 +160,21 @@ class ExtensionManager {
     bool includeWorkspaceMembers = false,
     Set<String>? requiredServices,
     Directory? startDir,
-  }) async {
+  }) => _runSerializedInit(
+    () => _doInitialize(
+      includeWorkspaceMembers: includeWorkspaceMembers,
+      requiredServices: requiredServices,
+      startDir: startDir,
+    ),
+  );
+
+  // Chain calls with Completer<void> because callers pass varying
+  // requiredServices, includeWorkspaceMembers, and startDir and may re-run
+  // after pub get; each call must serialize without skipping work or
+  // double-spawning. Completing in finally keeps _initFuture non-null (for
+  // disable()/initialize() asserts) and settled without error (so dispose() and
+  // later callers can await it while errors still propagate to the caller).
+  Future<void> _runSerializedInit(Future<void> Function() action) async {
     if (_isDisposed) {
       return;
     }
@@ -157,12 +184,11 @@ class ExtensionManager {
     try {
       if (previous != null) {
         await previous;
+        if (_isDisposed) {
+          return;
+        }
       }
-      await _doInitialize(
-        includeWorkspaceMembers: includeWorkspaceMembers,
-        requiredServices: requiredServices,
-        startDir: startDir,
-      );
+      await action();
     } finally {
       completer.complete();
     }
@@ -205,12 +231,14 @@ class ExtensionManager {
     DiscoveredProjectExtension ext, {
     Set<String>? requiredServices,
   }) async {
+    // Skip already-connected or previously failed extensions.
     if (_discovery.connections.any((ExtensionConnection c) => c.extensionName == ext.name) ||
         _failedExtensionNames.contains(ext.name)) {
       return;
     }
 
     try {
+      // Compile or reuse the .dill and skip incompatible cached capabilities.
       final ExtensionKernelCompiler? compiler = _kernelCompiler;
       final CompiledExtensionKernel? compiled = compiler != null
           ? await compiler.compile(ext)
@@ -218,49 +246,37 @@ class ExtensionManager {
       if (_isDisposed) {
         return;
       }
-      if (compiled?.cachedCapabilities case final ToolExtensionCapabilities cachedCapabilities
-          when !_isCompatible(ext, cachedCapabilities, requiredServices)) {
+      final ToolExtensionCapabilities? cachedCapabilities = compiled?.cachedCapabilities;
+      if (cachedCapabilities != null && !_isCompatible(ext, cachedCapabilities, requiredServices)) {
         return;
       }
+      // Spawn from the compiled .dill or raw entrypoint.
       final ExtensionConnection connection = await _uriSpawner(
         compiled?.dillUri ?? ext.entrypointUri,
         extensionName: ext.name,
         logger: _logger,
         packageConfigUri: ext.packageConfigUri,
       );
-      var registered = false;
-      try {
-        if (_isDisposed) {
-          return;
-        }
-        if (compiled != null && compiled.cachedCapabilities == null && compiler != null) {
+      // Persist capabilities after a cold or invalidated compile.
+      if (!_isDisposed &&
+          compiler != null &&
+          compiled != null &&
+          compiled.cachedCapabilities == null) {
+        try {
           await compiler.writeCachedCapabilities(
             ext,
             connection.capabilities,
             buildToken: compiled.buildToken,
           );
-          if (_isDisposed) {
-            return;
-          }
-        }
-        if (!_supportsHostPlatform(connection.capabilities)) {
-          _logger.printTrace(
-            'Extension "${ext.name}" does not support host platform "$hostPlatformName" '
-            '(supported platforms: ${connection.capabilities.supportedPlatforms}); disposing connection.',
-          );
-          return;
-        }
-        _logger.printTrace(
-          'Extension "${ext.name}" supported on host platform "$hostPlatformName"; registering.',
-        );
-        registered = true;
-        _registerConnection(connection);
-      } finally {
-        if (!registered) {
+        } on Object {
           await connection.dispose();
+          rethrow;
         }
       }
+      // Register if supported on the host platform.
+      await _registerIfSupported(connection);
     } on Object catch (error) {
+      // Record failure so remaining extensions still initialize.
       _failedExtensionNames.add(ext.name);
       _logger.printWarning('Failed to initialize tool extension "${ext.name}": $error');
     }
@@ -311,17 +327,13 @@ class ExtensionManager {
       return;
     }
     assert(_initFuture == null, 'initialize() cannot be called after initialization has started.');
-    final completer = Completer<void>();
-    _initFuture = completer.future;
-    try {
+    await _runSerializedInit(() async {
       await _spawnEntryPoints(entryPoints);
       await _ensureServiceClients(null);
       if (!_isDisposed) {
         _isInitialized = true;
       }
-    } finally {
-      completer.complete();
-    }
+    });
   }
 
   Future<void> _spawnEntryPoints(List<ExtensionEntryPoint> entryPoints) async {
@@ -332,27 +344,32 @@ class ExtensionManager {
       if (_isDisposed) {
         return;
       }
+      // ignore: invalid_use_of_visible_for_testing_member, only reachable from @visibleForTesting entrypoints.
       final ExtensionConnection connection = await ExtensionConnection.spawn(
         entryPoint,
         logger: _logger,
       );
-      if (_isDisposed) {
-        await connection.dispose();
-        return;
-      }
-      if (_supportsHostPlatform(connection.capabilities)) {
-        _logger.printTrace(
-          'Extension connection supported on host platform "$hostPlatformName"; registering.',
-        );
-        _registerConnection(connection);
-      } else {
-        _logger.printTrace(
-          'Extension connection does not support host platform "$hostPlatformName" '
-          '(supported platforms: ${connection.capabilities.supportedPlatforms}); disposing connection.',
-        );
-        await connection.dispose();
-      }
+      await _registerIfSupported(connection);
     }
+  }
+
+  Future<void> _registerIfSupported(ExtensionConnection connection) async {
+    if (_isDisposed) {
+      await connection.dispose();
+      return;
+    }
+    if (_supportsHostPlatform(connection.capabilities)) {
+      _logger.printTrace(
+        'Extension "${connection.extensionName}" supported on host platform "$hostPlatformName"; registering.',
+      );
+      _registerConnection(connection);
+      return;
+    }
+    _logger.printTrace(
+      'Extension "${connection.extensionName}" does not support host platform "$hostPlatformName" '
+      '(supported platforms: ${connection.capabilities.supportedPlatforms}); disposing connection.',
+    );
+    await connection.dispose();
   }
 
   void _registerConnection(ExtensionConnection connection) {

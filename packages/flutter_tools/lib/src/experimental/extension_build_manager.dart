@@ -94,6 +94,10 @@ base class ExtensionBuildManager {
     if (!_featureFlags.isToolExtensionsEnabled || !await _ensureInitialized()) {
       return const <ExtensionBuildTarget>[];
     }
+    return _loadBuildTargets();
+  }
+
+  Future<List<ExtensionBuildTarget>> _loadBuildTargets() async {
     if (!_isStale(_cachedBuildTargets, _cachedBuildGeneration)) {
       return _cachedBuildTargets!;
     }
@@ -115,6 +119,10 @@ base class ExtensionBuildManager {
     if (!_featureFlags.isToolExtensionsEnabled || !await _ensureInitialized()) {
       return const <ExtensionAssembleTarget>[];
     }
+    return _loadAssembleTargets();
+  }
+
+  Future<List<ExtensionAssembleTarget>> _loadAssembleTargets() async {
     if (!_isStale(_cachedAssembleTargets, _cachedAssembleGeneration)) {
       return _cachedAssembleTargets!;
     }
@@ -243,11 +251,7 @@ base class ExtensionBuildManager {
     final ExtensionConnection connection = await _resolveTargetConnection(
       codeSizeDirectory: context.codeSizeDirectory,
       connectionMap: _buildTargetToConnection,
-      ensureTargetsLoaded: () async {
-        if (_isStale(_cachedBuildTargets, _cachedBuildGeneration)) {
-          await getBuildTargets();
-        }
-      },
+      ensureTargetsLoaded: _loadBuildTargets,
       flutterRoot: context.flutterRoot,
       outputDir: context.outputDir,
       projectRoot: context.projectRoot,
@@ -292,11 +296,7 @@ base class ExtensionBuildManager {
       buildDir: context.buildDir,
       codeSizeDirectory: context.codeSizeDirectory,
       connectionMap: _assembleTargetToConnection,
-      ensureTargetsLoaded: () async {
-        if (_isStale(_cachedAssembleTargets, _cachedAssembleGeneration)) {
-          await getAssembleTargets();
-        }
-      },
+      ensureTargetsLoaded: _loadAssembleTargets,
       flutterRoot: context.flutterRoot,
       outputDir: context.outputDir,
       projectRoot: context.projectRoot,

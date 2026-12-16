@@ -161,8 +161,7 @@ abstract base class TemplateService extends ToolExtensionService {
       final Map<String, Object?> toolParameters = params.requiredField<Map<String, Object?>>(
         toolParametersParam,
       );
-      // Copy to materialize any cross-isolate-group const Map sent over Isolate.spawnUri.
-      return (platform, templateType, Map<String, Object?>.of(toolParameters));
+      return (platform, templateType, toolParameters);
     } on FormatException catch (e) {
       throw RpcException.invalidParams(e.message);
     }
