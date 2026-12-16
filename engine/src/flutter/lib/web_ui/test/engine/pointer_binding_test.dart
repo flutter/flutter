@@ -3357,6 +3357,57 @@ void testMain() {
     expect(packets, isEmpty);
   });
 
+  test('preserves multi-button press state across lostpointercapture', () {
+    final context = _PointerEventContext();
+    final List<ui.PointerDataPacket> packets = recordPackets();
+
+    // A second button pressed while another is held arrives as a `pointermove`.
+    rootElement.dispatchEvent(context.mouseDown(button: 0, buttons: 1, clientX: 10, clientY: 10));
+    rootElement.dispatchEvent(context.mouseMove(button: 2, buttons: 3, clientX: 10, clientY: 10));
+    expect(_allPointerData(packets).last.buttons, equals(3));
+    packets.clear();
+
+    // Repeated capture losses leave the active button bitmask intact.
+    rootElement.dispatchEvent(pointerEvent('lostpointercapture', pointerId: 1, buttons: 3));
+    rootElement.dispatchEvent(pointerEvent('lostpointercapture', pointerId: 1, buttons: 1));
+    expect(packets, isEmpty);
+
+    // Releasing the secondary button emits a move with primary still pressed,
+    // and releasing the primary button finishes the press with `up`.
+    rootElement.dispatchEvent(context.mouseUp(button: 2, buttons: 1, clientX: 10, clientY: 10));
+    expect(pointerChanges(packets), <ui.PointerChange>[ui.PointerChange.move]);
+    expect(_allPointerData(packets).single.buttons, equals(1));
+    packets.clear();
+
+    rootElement.dispatchEvent(context.mouseUp(button: 0, buttons: 0, clientX: 10, clientY: 10));
+    expect(pointerChanges(packets), <ui.PointerChange>[ui.PointerChange.up]);
+    expect(_allPointerData(packets).single.buttons, equals(0));
+  });
+
+  test('delivers pointercancel normally after lostpointercapture', () {
+    final context = _PointerEventContext();
+    final List<ui.PointerDataPacket> packets = recordPackets();
+
+    rootElement.dispatchEvent(context.primaryDown(clientX: 10, clientY: 10));
+    rootElement.dispatchEvent(context.primaryMove(clientX: 20, clientY: 10));
+    packets.clear();
+
+    rootElement.dispatchEvent(
+      pointerEvent('lostpointercapture', pointerId: 1, buttons: 1, clientX: 20, clientY: 10),
+    );
+    expect(packets, isEmpty);
+
+    rootElement.dispatchEvent(
+      pointerEvent('pointercancel', pointerId: 1, buttons: 0, clientX: 20, clientY: 10),
+    );
+    expect(pointerChanges(packets), <ui.PointerChange>[ui.PointerChange.cancel]);
+    expect(_allPointerData(packets).single.buttons, equals(0));
+    packets.clear();
+
+    rootElement.dispatchEvent(context.primaryUp(clientX: 20, clientY: 10));
+    expect(packets, isEmpty);
+  });
+
   test('does not cancel or forget a touch when pointer capture is lost', () {
     final context = _PointerEventContext();
     // Lets the iOS safety net for abandoned touches run on `touchend`.
@@ -3395,6 +3446,38 @@ void testMain() {
       ui.PointerChange.remove,
     ]);
     expect(pointerDevices(packets), <int>{3});
+  }, skip: !_canConstructTouchEvents);
+
+  test('cancels an abandoned touch on iOS after lostpointercapture', () {
+    final context = _PointerEventContext();
+    debugEmulateIosSafari = true;
+    addTearDown(() {
+      debugEmulateIosSafari = false;
+    });
+    final List<ui.PointerDataPacket> packets = recordPackets();
+
+    context
+        .multiTouchDown(const <_TouchDetails>[_TouchDetails(pointer: 2, clientX: 10, clientY: 10)])
+        .forEach(rootElement.dispatchEvent);
+    packets.clear();
+
+    rootElement.dispatchEvent(
+      pointerEvent('lostpointercapture', pointerId: 2, pointerType: 'touch', buttons: 1),
+    );
+    expect(packets, isEmpty);
+
+    rootElement.dispatchEvent(_createTouchEvent('touchend', <int>[2]));
+    expect(pointerChanges(packets), <ui.PointerChange>[
+      ui.PointerChange.cancel,
+      ui.PointerChange.remove,
+    ]);
+    expect(pointerDevices(packets), <int>{2});
+    packets.clear();
+
+    context
+        .multiTouchUp(const <_TouchDetails>[_TouchDetails(pointer: 2, clientX: 10, clientY: 10)])
+        .forEach(rootElement.dispatchEvent);
+    expect(packets, isEmpty);
   }, skip: !_canConstructTouchEvents);
 
   test('does not cancel a press when platform view content loses pointer capture', () {
