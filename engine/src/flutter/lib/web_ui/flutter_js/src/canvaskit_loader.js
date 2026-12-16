@@ -16,7 +16,8 @@ export const loadCanvasKit = (deps, config, browserEnvironment, canvasKitBaseUrl
       throw "Chromium CanvasKit variant specifically requested, but unsupported in this browser";
     }
     const useChromiumCanvasKit = supportsChromiumCanvasKit && (config.canvasKitVariant !== "full");
-    const useWebParagraphCanvasKit = useChromiumCanvasKit && config.preferWebParagraph && browserEnvironment.hasTextCluster;
+    const useWebParagraphCanvasKit = useChromiumCanvasKit && config.preferWebParagraph &&
+      (browserEnvironment.hasShapedText || browserEnvironment.hasTextCluster);
     let baseUrl = canvasKitBaseUrl;
     if (useWebParagraphCanvasKit) {
       baseUrl = resolveUrlWithSegments(baseUrl, "webparagraph");

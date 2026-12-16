@@ -126,6 +126,8 @@ class StackScope {
     return ui.Rect.fromLTRB(buffer[0], buffer[1], buffer[2], buffer[3]);
   }
 
+  /// Converts [rect] to a native integer rect by rounding outward (`floor` for
+  /// left/top, `ceil` for right/bottom).
   Pointer<Int32> convertIRectToNative(ui.Rect rect) {
     final Pointer<Int32> pointer = allocInt32Array(4);
     pointer[0] = rect.left.floor();
@@ -190,6 +192,15 @@ class StackScope {
 
   Pointer<Float> convertFloat32ListToNative(Float32List values) {
     final Pointer<Float> pointer = allocFloatArray(values.length);
+    for (var i = 0; i < values.length; i++) {
+      pointer[i] = values[i];
+    }
+    return pointer;
+  }
+
+  /// Copies [values] into a native `Int32` array scoped to this [StackScope].
+  Pointer<Int32> convertInt32ListToNative(Int32List values) {
+    final Pointer<Int32> pointer = allocInt32Array(values.length);
     for (var i = 0; i < values.length; i++) {
       pointer[i] = values[i];
     }

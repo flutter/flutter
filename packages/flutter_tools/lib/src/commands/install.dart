@@ -74,8 +74,9 @@ class InstallCommand extends FlutterCommand<InstallCommandContext>
       throwToolExit('--${FlutterOptions.kDeviceUser} is only supported for Android');
     }
     if (_applicationBinaryPath case final String binaryPath) {
+      final FileSystem fs = context.fs;
       final bool exists = targetDevice is ExtensionBackedDevice
-          ? context.fs.typeSync(binaryPath) != FileSystemEntityType.notFound
+          ? fs.isFileSync(binaryPath) || fs.isDirectorySync(binaryPath)
           : _applicationBinary!.existsSync();
       if (!exists) {
         throwToolExit('Prebuilt binary $binaryPath does not exist');

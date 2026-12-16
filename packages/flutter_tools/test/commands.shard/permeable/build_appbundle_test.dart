@@ -14,7 +14,6 @@ import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_appbundle.dart';
 import 'package:flutter_tools/src/features.dart';
@@ -32,7 +31,6 @@ import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart'
     show
         FakeAndroidContext,
-        FakeBuildSystem,
         FakeFlutterVersion,
         FakeOperatingSystemUtils,
         FakeSignals,
@@ -242,12 +240,11 @@ void main() {
 
     test('alias aab', () async {
       final command = BuildAppBundleCommand(
-        androidBuilder: FakeAndroidBuilder(),
-        androidContext: FakeAndroidContext(),
-        buildSystem: FakeBuildSystem(),
-        templateLocator: const TemplateLocator(flutterRoot: ''),
-        templateRenderer: const MustacheTemplateRenderer(),
-        context: TestFlutterCommandContext(
+        context: TestBuildCommandContext(
+          androidBuilder: FakeAndroidBuilder(),
+          androidContext: FakeAndroidContext(),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
+          templateRenderer: const MustacheTemplateRenderer(),
           toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
       );
@@ -679,24 +676,19 @@ Future<BuildAppBundleCommand> runBuildAppBundleCommand(
     ),
   );
   final command = BuildAppBundleCommand(
-    androidBuilder:
-        androidBuilder ??
-        AndroidGradleBuilder.fromContexts(
-          analytics: resolvedAnalytics,
-          androidContext: androidContext,
-          toolContext: toolContext,
-        ),
-    androidContext: androidContext,
-    buildSystem: FlutterBuildSystem(
-      fileSystem: localFs,
-      logger: resolvedLogger,
-      platform: localPlatform,
-    ),
-    templateLocator: TemplateLocator(flutterRoot: flutterRoot),
-    templateRenderer: const MustacheTemplateRenderer(),
-    context: TestFlutterCommandContext(
+    context: TestBuildCommandContext(
       analytics: resolvedAnalytics,
+      androidBuilder:
+          androidBuilder ??
+          AndroidGradleBuilder.fromContexts(
+            analytics: resolvedAnalytics,
+            androidContext: androidContext,
+            toolContext: toolContext,
+          ),
+      androidContext: androidContext,
       featureFlags: featureFlags,
+      templateLocator: TemplateLocator(flutterRoot: flutterRoot),
+      templateRenderer: const MustacheTemplateRenderer(),
       toolContext: toolContext,
     ),
   );
