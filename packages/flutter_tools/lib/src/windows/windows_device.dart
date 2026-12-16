@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:meta/meta.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../base/file_system.dart';
@@ -79,12 +80,14 @@ class WindowsDevices extends PollingDeviceDiscovery {
   WindowsDevices({
     required this._analytics,
     required this._featureFlags,
-    required ToolContext super.toolContext,
+    required this.toolContext,
     required this._windowsWorkflow,
   }) : super('windows devices');
 
   final Analytics _analytics;
   final FeatureFlags _featureFlags;
+  @protected
+  final ToolContext toolContext;
   final WindowsWorkflow _windowsWorkflow;
 
   @override
