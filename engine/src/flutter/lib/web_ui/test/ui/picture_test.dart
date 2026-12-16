@@ -487,6 +487,38 @@ Future<void> testMain() async {
       picture.dispose();
     });
 
+    test('cullRect handles empty recordings, drawPaint, and empty explicit cullRect', () {
+      final emptyRecorder = ui.PictureRecorder();
+      ui.Canvas(emptyRecorder);
+      final emptyPicture = emptyRecorder.endRecording() as EnginePicture;
+      try {
+        expect(emptyPicture.cullRect, ui.Rect.zero);
+      } finally {
+        emptyPicture.dispose();
+      }
+
+      final paintRecorder = ui.PictureRecorder();
+      ui.Canvas(paintRecorder).drawPaint(ui.Paint()..color = const ui.Color(0xFF00FF00));
+      final paintPicture = paintRecorder.endRecording() as EnginePicture;
+      try {
+        expect(paintPicture.cullRect, ui.Rect.largest);
+      } finally {
+        paintPicture.dispose();
+      }
+
+      final zeroCullRecorder = ui.PictureRecorder();
+      ui.Canvas(
+        zeroCullRecorder,
+        ui.Rect.zero,
+      ).drawColor(const ui.Color(0xFFFF0000), ui.BlendMode.src);
+      final zeroCullPicture = zeroCullRecorder.endRecording() as EnginePicture;
+      try {
+        expect(zeroCullPicture.cullRect, ui.Rect.zero);
+      } finally {
+        zeroCullPicture.dispose();
+      }
+    });
+
     test('draws nested picture near clipRect edge under scaling transform layer', () async {
       const surfaceWidth = 1800;
       const surfaceHeight = 40;
