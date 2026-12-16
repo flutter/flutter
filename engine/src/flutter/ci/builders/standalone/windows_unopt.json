@@ -71,10 +71,12 @@
                 "//engine/src/flutter/shell/geometry:geometry_unittests",
                 "//engine/src/flutter/assets:assets_unittests",
                 "//engine/src/flutter/display_list:display_list_unittests",
+                "//engine/src/flutter/display_list:display_list_rendertests",
                 "//engine/src/flutter/tools/font_subset:font_subset_test",
                 "//engine/src/flutter/tools/font_subset:font_subset",
                 "//engine/src/flutter/impeller/compiler:impellerc",
-                "//engine/src/flutter/impeller/tessellator:tessellator_shared"
+                "//engine/src/flutter/impeller/tessellator:tessellator_shared",
+                "//engine/src/flutter/txt:txt_unittests_binary"
             ]
         }
     ]

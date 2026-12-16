@@ -33,6 +33,39 @@ import windows_probe  # pylint: disable=wrong-import-position
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'windows_probe.py')
 
+# Suites of a round that has some for the probe (windows_probe.SUITES), which
+# the tests of the stage's three commands put in the list's place.
+SUITES_OF_A_ROUND = ['//engine/src/flutter/a:a_unittests', '//engine/src/flutter/b:b_binary']
+
+# What a wrapped build's ninja says on a Windows machine when it goes on
+# after its failures: two compiles that lack one header, a link, a script.
+NINJA_SAID = '\n'.join([
+    '[1/9] ACTION //flutter/third_party/dart/runtime/vm:gen_version(//build/toolchain/win:x64)',
+    '[2/9] CXX obj/vm/libdart_vm_jit.os_win.obj',
+    'FAILED: obj/vm/libdart_vm_jit.os_win.obj ',
+    'ninja -t msvc -e environment.x64 -- ..\\..\\clang-cl.exe /c ../../vm/os_win.cc -Werror',
+    "../../vm/os_win.cc(12,10): fatal error: 'windows.h' file not found",
+    '   12 | #include <windows.h>',
+    '1 error generated.',
+    '[3/9] CXX obj/vm/libdart_vm_jit.thread_win.obj',
+    'FAILED: obj/vm/libdart_vm_jit.thread_win.obj ',
+    'ninja -t msvc -e environment.x64 -- ..\\..\\clang-cl.exe /c ../../vm/thread_win.cc',
+    "../../vm/thread_win.cc(9,10): fatal error: 'windows.h' file not found",
+    '1 error generated.',
+    '[4/9] CXX obj/vm/libdart_vm_jit.ok.obj',
+    '[5/9] LINK gen_snapshot.exe gen_snapshot.exe.pdb',
+    'FAILED: gen_snapshot.exe gen_snapshot.exe.pdb ',
+    'lld-link.exe /OUT:gen_snapshot.exe @gen_snapshot.exe.rsp',
+    'lld-link: error: undefined symbol: Dart_Initialize',
+    '[6/9] ACTION //flutter/third_party/dart/utils:platform(//build/toolchain/win:x64)',
+    'FAILED: gen/platform.dill ',
+    'python3.exe ../../build/gn_run_binary.py compile_platform',
+    'Traceback (most recent call last):',
+    "FileNotFoundError: [WinError 2] The system cannot find the file specified: 'dart.exe'",
+    'ninja: build stopped: cannot make progress due to previous errors.',
+    '',
+])
+
 
 class ProbeTestCase(unittest.TestCase):
   """A probe with its logs in a temporary directory."""
@@ -399,6 +432,7 @@ class CiStepTest(ProbeTestCase):
       self.assertIn(said, self.report())
     self.assertIn('the PATH bazel_ci.py named for the actions: ' + named, self.report())
 
+  @unittest.mock.patch.object(windows_probe, 'SUITES', SUITES_OF_A_ROUND)
   def test_on_a_bot_the_disk_cache_is_the_one_of_the_builders_steps(self):
     # The cache's place, found as bazel_ci.py finds the task's temporary
     # directory.
@@ -448,6 +482,103 @@ class CiStepTest(ProbeTestCase):
     self.assertEqual(len(off_a_bot), 3, self.report())
     for words in off_a_bot:
       self.assertEqual([word for word in words if word.startswith('--disk_cache=')], [])
+
+  def stand_in_ci(self, kept, failing=None):
+    """A stand-in for bazel_ci.py that keeps its words, a call a line, and fails for a label."""
+    target = os.path.join(self.engine_src, 'flutter', 'build', 'bazel')
+    os.makedirs(target)
+    with open(os.path.join(target, 'bazel_ci.py'), 'w', encoding='utf-8') as stream:
+      stream.write(
+          'import json\nimport sys\n'
+          'with open(%r, "a", encoding="utf-8") as stream:\n'
+          '  stream.write(json.dumps(sys.argv[1:]) + "\\n")\n'
+          'sys.exit(1 if %r in sys.argv else 0)\n' % (kept, failing)
+      )
+
+  @unittest.mock.patch.object(windows_probe, 'SUITES', [])
+  def test_without_suites_the_vm_follows_the_builds_own_tests(self):
+    kept = os.path.join(self.directory, 'words.txt')
+    self.stand_in_ci(kept)
+    probe = self.probe()
+    home = os.path.join(self.directory, 'home')
+    windows_probe.ci_step(probe, home, os.path.join(home, 'o'), None)
+    with open(kept, encoding='utf-8') as stream:
+      calls = [json.loads(line) for line in stream]
+    self.assertEqual([words[-1] for words in calls],
+                     [windows_probe.CI_TESTS, windows_probe.VM_TEST])
+    report = self.report()
+    self.assertNotIn('ci_step_suites', report)
+    # Before the VM's build, the prebuilt SDK's programs by this host's
+    # names (the checkout of the test has none); after one that passed, no
+    # ninja of the probe's.
+    self.assertIn(os.path.join(self.engine_src, windows_probe.BOOTSTRAP_SDK_BIN) + ':', report)
+    self.assertLess(report.index(windows_probe.BOOTSTRAP_SDK_BIN), report.index('-- ci_step_vm:'))
+    self.assertNotIn('ninja once more', report)
+
+  def test_after_a_vm_build_that_failed_its_ninja_goes_on(self):
+    kept = os.path.join(self.directory, 'words.txt')
+    self.stand_in_ci(kept, failing=windows_probe.VM_TEST)
+    probe = self.probe()
+    home = os.path.join(self.directory, 'home')
+    # What the failed build left, where a Windows host's has it; the first
+    # stopped in GN, the second has a build.ninja.
+    base = os.path.join(home, windows_probe.CI_OUTPUT_ROOT, 'h', 'gn')
+    in_gn = os.path.join(base, '0123abcd')
+    in_ninja = os.path.join(base, '4567cdef')
+    for scratch in (in_gn, in_ninja):
+      os.makedirs(os.path.join(scratch, 'root', 'out', 'bazel'))
+    with open(os.path.join(in_ninja, 'root', 'out', 'bazel', 'build.ninja'), 'w', encoding='utf-8'):
+      pass
+    went_on = []
+
+    def goes_on(_, scratch, environment, index=0):
+      went_on.append((scratch, index, environment.get('BAZEL_CI_HOME')))
+      return None if scratch == in_gn else 'exit 1'
+
+    with unittest.mock.patch.object(windows_probe, 'ninja_goes_on', side_effect=goes_on):
+      windows_probe.ci_step(probe, home, os.path.join(home, 'o'), None)
+    report = self.report()
+    self.assertIn('-- ci_step_vm: exit 1', report)
+    self.assertEqual(went_on, [(in_gn, 0, home), (in_ninja, 1, home)])
+    said = "the wrapped build's ninja once more in %s, not stopping at a failure:"
+    self.assertLess(report.index(said % in_gn), report.index(said % in_ninja))
+    self.assertNotIn('EXCEPTION', report)
+
+
+class FailedEdgesTest(unittest.TestCase):
+  """What the probe reads in the output of a ninja that went on."""
+
+  def test_the_edges_the_kinds_of_error_and_the_first_edge(self):
+    edges, kinds, first = windows_probe.failed_edges(NINJA_SAID)
+    self.assertEqual(
+        edges, [
+            'obj/vm/libdart_vm_jit.os_win.obj', 'obj/vm/libdart_vm_jit.thread_win.obj',
+            'gen_snapshot.exe gen_snapshot.exe.pdb', 'gen/platform.dill'
+        ]
+    )
+    # One cause, one line: the two compiles lack the same header. Neither
+    # the command's -Werror nor clang's count of errors is a message.
+    self.assertEqual(
+        kinds, [
+            ("fatal error: 'windows.h' file not found", 2, 'obj/vm/libdart_vm_jit.os_win.obj'),
+            (
+                'error: undefined symbol: Dart_Initialize', 1,
+                'gen_snapshot.exe gen_snapshot.exe.pdb'
+            ),
+            (
+                'FileNotFoundError: [WinError 2] The system cannot find the file specified: '
+                "'dart.exe'", 1, 'gen/platform.dill'
+            ),
+        ]
+    )
+    self.assertEqual(first, NINJA_SAID.splitlines()[2:7])
+
+  def test_an_output_without_a_failure(self):
+    self.assertEqual(
+        windows_probe.failed_edges('[1/2] CXX obj/a.obj\nninja: error: unknown target\n'),
+        ([], [], [])
+    )
+    self.assertEqual(windows_probe.failed_edges(''), ([], [], []))
 
 
 class WrappedBuildsTest(ProbeTestCase):
@@ -566,6 +697,79 @@ class WrappedBuildsTest(ProbeTestCase):
         said = stream.read().splitlines()
       self.assertEqual(said, ['started in a root', asked, 'dart_target_arch = "x64"'])
     self.assertIn('   | dart_target_arch = "x64"', report)
+
+  def stand_in_ninja(self, said, status):
+    """Puts a stand-in for ninja in the checkout: its words, then `said`; it ends with `status`."""
+    directory = os.path.join(self.directory, 'third_party', 'ninja')
+    os.makedirs(directory)
+    text = os.path.join(directory, 'said.txt')
+    with open(text, 'w', encoding='utf-8') as stream:
+      stream.write(said)
+    path = os.path.join(directory, 'ninja')
+    with open(path, 'w', encoding='utf-8') as stream:
+      stream.write('#!/bin/sh\nprintf \'%%s\\n\' "$*"\ncat "%s"\nexit %d\n' % (text, status))
+    os.chmod(path, 0o755)
+
+  def test_ninja_has_nothing_to_go_on_with_where_gn_did_not_finish(self):
+    scratch = self.scratch('gn', '0123abcd', files={'args.gn': 'target_os = "win"\n'})
+    probe = self.probe()
+    self.assertIsNone(windows_probe.ninja_goes_on(probe, scratch, dict(os.environ)))
+    self.assertIn('no build.ninja there: GN did not finish', self.report())
+    # With a build.ninja, and no ninja in the checkout or on PATH.
+    scratch = self.scratch('gn', '4567cdef', files={'build.ninja': 'rule cxx\n'})
+    with unittest.mock.patch.object(windows_probe, 'find_ninja', return_value=None):
+      self.assertIsNone(windows_probe.ninja_goes_on(probe, scratch, dict(os.environ)))
+    self.assertIn('no ninja to go on with', self.report())
+    self.assertNotIn('-- wrapped_ninja', self.report())
+
+  @unittest.skipIf(windows_probe.IS_WINDOWS, 'the stand-in for ninja is a shell script')
+  def test_ninja_goes_on_and_every_failure_comes_home(self):
+    scratch = self.scratch('gn', '0123abcd', files={'build.ninja': 'rule cxx\n'})
+    out = os.path.join(scratch, 'root', 'out', 'bazel')
+    self.stand_in_ninja(NINJA_SAID, 1)
+    probe = self.probe()
+    self.assertEqual(windows_probe.ninja_goes_on(probe, scratch, dict(os.environ)), 'exit 1')
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn('-- wrapped_ninja: exit 1', report)
+    self.assertIn('   4 failed edge(s); 3 kind(s) of error', report)
+    self.assertIn(
+        "        2 x fatal error: 'windows.h' file not found "
+        '(first in: obj/vm/libdart_vm_jit.os_win.obj)', report
+    )
+    self.assertIn(
+        '        1 x error: undefined symbol: Dart_Initialize '
+        '(first in: gen_snapshot.exe gen_snapshot.exe.pdb)', report
+    )
+    self.assertIn('   the first failed edge, as ninja said it:', report)
+    self.assertIn('   | FAILED: obj/vm/libdart_vm_jit.os_win.obj', report)
+    self.assertIn('   |    12 | #include <windows.h>', report)
+    # The second edge is in the file, not in the report.
+    self.assertNotIn('thread_win.cc(9,10)', report)
+    # The whole output goes home as a file; it begins with the words ninja
+    # was given: the build directory, no stop at a failure, the wrap's target.
+    with zipfile.ZipFile(os.path.join(self.logs,
+                                      windows_probe.PREFIX + 'wrapped_ninja.zip')) as kept:
+      said = kept.read(windows_probe.PREFIX + 'wrapped_ninja.txt').decode('utf-8')
+    self.assertEqual(said.splitlines()[0], '-C %s -k 0 %s' % (out, windows_probe.WRAP_NINJA_TARGET))
+    self.assertEqual(said.splitlines()[1:], NINJA_SAID.splitlines())
+    self.assertFalse(
+        os.path.exists(os.path.join(self.logs, windows_probe.PREFIX + 'wrapped_ninja.txt'))
+    )
+
+  @unittest.skipIf(windows_probe.IS_WINDOWS, 'the stand-in for ninja is a shell script')
+  def test_a_ninja_with_nothing_left_to_fail(self):
+    scratch = self.scratch('gn', '0123abcd', files={'build.ninja': 'rule cxx\n'})
+    self.stand_in_ninja('ninja: no work to do.\n', 0)
+    probe = self.probe()
+    self.assertEqual(
+        windows_probe.ninja_goes_on(probe, scratch, dict(os.environ), index=1), 'exit 0'
+    )
+    report = self.report()
+    self.assertIn('-- wrapped_ninja_1: exit 0', report)
+    self.assertIn('   0 failed edge(s); 0 kind(s) of error', report)
+    self.assertIn('   | ninja: no work to do.', report)
+    self.assertNotIn('the first failed edge', report)
 
 
 @unittest.skipIf(windows_probe.IS_WINDOWS, 'the stand-in for bazelisk is a shell script')
@@ -745,6 +949,7 @@ class BazelStageTest(ProbeTestCase):
       # No PATH was read from the stand-in's build: none is named.
       self.assertNotIn('--action_env', command)
 
+  @unittest.mock.patch.object(windows_probe, 'SUITES', SUITES_OF_A_ROUND)
   def test_the_ci_step_is_bazel_ci_s_own_command(self):
     # The real bazel_ci.py in the stand-in checkout: it finds the stand-in
     # for bazelisk there, which also records what it was started with.
@@ -795,7 +1000,7 @@ class BazelStageTest(ProbeTestCase):
         '-c dbg --keep_going ' + ' '.join(windows_probe.SUITES),
         '-c dbg --keep_going ' + windows_probe.VM_TEST,
     )
-    self.assertEqual(len(windows_probe.SUITES), 2)
+    self.assertEqual(windows_probe.SUITES, SUITES_OF_A_ROUND)
     tests = commands[2::4]
     self.assertEqual(len(tests), len(labels_of))
     for command, labels in zip(tests, labels_of):
