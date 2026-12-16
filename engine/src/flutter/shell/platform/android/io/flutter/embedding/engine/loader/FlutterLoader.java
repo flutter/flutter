@@ -4,9 +4,12 @@
 
 package io.flutter.embedding.engine.loader;
 
+import static io.flutter.Build.API_LEVELS;
+
 import android.app.ActivityManager;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.InstallSourceInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.hardware.display.DisplayManager;
@@ -14,10 +17,12 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 import androidx.annotation.VisibleForTesting;
 import io.flutter.BuildConfig;
 import io.flutter.FlutterInjector;
@@ -34,6 +39,7 @@ import java.util.*;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import java.util.zip.ZipFile;
 import org.json.JSONArray;
 import org.json.JSONException;
 
@@ -51,6 +57,10 @@ public class FlutterLoader {
   private static final String DEFAULT_KERNEL_BLOB = "kernel_blob.bin";
   private static final String VMSERVICE_SNAPSHOT_LIBRARY = "libvmservice_snapshot.so";
   private static final String VMSERVICE_SNAPSHOT_KERNEL = "vmservice_snapshot.dill";
+
+  private static final String[] KNOWN_ANDROID_ABIS = {
+    "arm64-v8a", "armeabi-v7a", "armeabi", "x86_64", "x86", "riscv64"
+  };
 
   // The manifest metadata key for engine flags specified via the command line
   // that are injected into the application merged manifest to be loaded here in the
@@ -204,72 +214,13 @@ public class FlutterLoader {
 
                 try {
                   flutterJNI.loadLibrary(appContext);
-                } catch (UnsatisfiedLinkError unsatisfiedLinkError) {
-                  String couldntFindVersion = "couldn't find \"libflutter.so\"";
-                  String notFoundVersion = "dlopen failed: library \"libflutter.so\" not found";
-
-                  if (unsatisfiedLinkError.toString().contains(couldntFindVersion)
-                      || unsatisfiedLinkError.toString().contains(notFoundVersion)) {
-                    // To gather more information for
-                    // https://github.com/flutter/flutter/issues/144291,
-                    // log the contents of the native libraries directory as well as the
-                    // cpu architecture.
-
-                    String cpuArch = System.getProperty("os.arch");
-                    File nativeLibsDir = getFileFromPath(flutterApplicationInfo.nativeLibraryDir);
-                    String[] nativeLibsContents = nativeLibsDir.list();
-
-                    // To gather more information for
-                    // https://github.com/flutter/flutter/issues/151638,
-                    // log the contents of the split libraries directory as well.
-
-                    List<String> splitAndSourceDirs = new ArrayList<>();
-                    // Get supported ABI and prepare path suffix for lib directories
-                    String[] abis = Build.SUPPORTED_ABIS;
-                    for (String abi : abis) {
-                      String libPathSuffix = "!" + File.separator + "lib" + File.separator + abi;
-
-                      // Get split APK lib paths
-                      String[] splitSourceDirs = appContext.getApplicationInfo().splitSourceDirs;
-                      List<String> splitLibPaths = new ArrayList<>();
-                      if (splitSourceDirs != null) {
-                        for (String splitSourceDir : splitSourceDirs) {
-                          splitLibPaths.add(splitSourceDir + libPathSuffix);
-                        }
-                        splitAndSourceDirs.addAll(splitLibPaths);
-                      }
-
-                      String baseApkPath = appContext.getApplicationInfo().sourceDir;
-                      if (baseApkPath != null && !baseApkPath.isEmpty()) {
-                        String baseApkLibDir = baseApkPath + libPathSuffix;
-                        splitAndSourceDirs.add(baseApkLibDir);
-                      }
-                    }
-
+                } catch (UnsatisfiedLinkError | RuntimeException loadError) {
+                  if (isFlutterLibraryLoadFailure(loadError)) {
                     throw new UnsupportedOperationException(
-                        "Could not load libflutter.so this is possibly because the application"
-                            + " is running on an architecture that Flutter Android does not support (e.g. x86)"
-                            + " see https://docs.flutter.dev/deployment/android#what-are-the-supported-target-architectures"
-                            + " for more detail.\n"
-                            + "App is using cpu architecture: "
-                            + cpuArch
-                            + ", and the native libraries directory (with path "
-                            + nativeLibsDir.getAbsolutePath()
-                            + ") "
-                            + (nativeLibsDir.exists()
-                                ? "contains the following files: "
-                                    + Arrays.toString(nativeLibsContents)
-                                : "does not exist")
-                            + (splitAndSourceDirs.isEmpty()
-                                ? ""
-                                : ", and the split and source libraries directory (with path(s) "
-                                    + splitAndSourceDirs
-                                    + ")")
-                            + ".",
-                        unsatisfiedLinkError);
+                        buildLibraryLoadFailureMessage(appContext, flutterApplicationInfo),
+                        loadError);
                   }
-
-                  throw unsatisfiedLinkError;
+                  throw loadError;
                 }
 
                 flutterJNI.updateRefreshRate();
@@ -714,6 +665,272 @@ public class FlutterLoader {
   @VisibleForTesting
   File getFileFromPath(String path) {
     return new File(path);
+  }
+
+  /**
+   * Returns true if {@code error} represents a failure to load {@code libflutter.so}, including
+   * both direct {@link UnsatisfiedLinkError} failures (bare or full-path {@code dlopen} messages)
+   * and ReLinker's {@code MissingLibraryException} (which extends {@link RuntimeException}).
+   */
+  @VisibleForTesting
+  static boolean isFlutterLibraryLoadFailure(@NonNull Throwable error) {
+    String text = error.toString();
+    if (error instanceof UnsatisfiedLinkError) {
+      return text.contains("couldn't find \"" + DEFAULT_LIBRARY + "\"")
+          || (text.contains("dlopen failed:") && text.contains(DEFAULT_LIBRARY))
+          || text.contains("Failed to load " + DEFAULT_LIBRARY);
+    }
+    if (error instanceof RuntimeException) {
+      // ReLinker's MissingLibraryException extends RuntimeException rather than
+      // UnsatisfiedLinkError; match by simple class name to avoid depending on ReLinker here.
+      if ("MissingLibraryException".equals(error.getClass().getSimpleName())) {
+        return true;
+      }
+      String message = error.getMessage();
+      return message != null && message.contains("Could not find '" + DEFAULT_LIBRARY + "'");
+    }
+    return false;
+  }
+
+  /**
+   * Builds a diagnostic message describing the device/process ABI, cached vs fresh {@link
+   * ApplicationInfo}, actual APK contents on disk, and installer source when {@code libflutter.so}
+   * fails to load. Never throws a secondary exception that would mask the original load error.
+   */
+  private String buildLibraryLoadFailureMessage(
+      @NonNull Context appContext, @NonNull FlutterApplicationInfo appInfo) {
+    String cpuArch = System.getProperty("os.arch");
+    File nativeLibsDir =
+        appInfo.nativeLibraryDir != null ? getFileFromPath(appInfo.nativeLibraryDir) : null;
+    String[] nativeLibsContents = nativeLibsDir != null ? nativeLibsDir.list() : null;
+
+    ApplicationInfo cachedAppInfo = appContext.getApplicationInfo();
+    ApplicationInfo currentAppInfo = queryCurrentApplicationInfo(appContext);
+
+    boolean is64Bit = Process.is64Bit();
+    String[] compatibleAbis = is64Bit ? Build.SUPPORTED_64_BIT_ABIS : Build.SUPPORTED_32_BIT_ABIS;
+    String[] allSupportedAbis = Build.SUPPORTED_ABIS != null ? Build.SUPPORTED_ABIS : new String[0];
+
+    List<String> splitAndSourceDirs = new ArrayList<>();
+    if (cachedAppInfo != null) {
+      for (String abi : allSupportedAbis) {
+        String libPathSuffix = "!" + File.separator + "lib" + File.separator + abi;
+        if (cachedAppInfo.splitSourceDirs != null) {
+          for (String splitSourceDir : cachedAppInfo.splitSourceDirs) {
+            splitAndSourceDirs.add(splitSourceDir + libPathSuffix);
+          }
+        }
+        if (cachedAppInfo.sourceDir != null && !cachedAppInfo.sourceDir.isEmpty()) {
+          splitAndSourceDirs.add(cachedAppInfo.sourceDir + libPathSuffix);
+        }
+      }
+    }
+
+    StringBuilder message = new StringBuilder();
+    message
+        .append("Could not load libflutter.so this is possibly because the application")
+        .append(" is running on an architecture that Flutter Android does not support (e.g. x86)")
+        .append(
+            " see https://docs.flutter.dev/deployment/android#what-are-the-supported-target-architectures")
+        .append(" for more detail.\n")
+        .append("App is using cpu architecture: ")
+        .append(cpuArch)
+        .append(", and the native libraries directory (with path ")
+        .append(nativeLibsDir != null ? nativeLibsDir.getAbsolutePath() : "null")
+        .append(") ")
+        .append(
+            nativeLibsDir != null && nativeLibsDir.exists()
+                ? "contains the following files: " + Arrays.toString(nativeLibsContents)
+                : "does not exist");
+    if (!splitAndSourceDirs.isEmpty()) {
+      message
+          .append(", and the split and source libraries directory (with path(s) ")
+          .append(splitAndSourceDirs)
+          .append(")");
+    }
+    message.append(".");
+
+    message
+        .append("\nProcess bitness: ")
+        .append(is64Bit ? "64-bit" : "32-bit")
+        .append(", compatible ABIs: ")
+        .append(Arrays.toString(compatibleAbis))
+        .append(", all supported ABIs: ")
+        .append(Arrays.toString(allSupportedAbis))
+        .append(".");
+
+    if (isApplicationInfoStale(cachedAppInfo, currentAppInfo)) {
+      message
+          .append("\nApplicationInfo is stale (possible INSTALL_DONT_KILL_APP directory move): ")
+          .append("current nativeLibraryDir=")
+          .append(currentAppInfo.nativeLibraryDir)
+          .append(", current sourceDir=")
+          .append(currentAppInfo.sourceDir)
+          .append(", current splitSourceDirs=")
+          .append(Arrays.toString(currentAppInfo.splitSourceDirs))
+          .append(".");
+    }
+
+    Set<String> uniqueApkPaths = new LinkedHashSet<>();
+    collectApkPaths(uniqueApkPaths, currentAppInfo);
+    collectApkPaths(uniqueApkPaths, cachedAppInfo);
+
+    if (!uniqueApkPaths.isEmpty()) {
+      List<String> apkReports = new ArrayList<>();
+      Set<String> allFoundAbis = new LinkedHashSet<>();
+      int existingApkCount = 0;
+
+      for (String apkPath : uniqueApkPaths) {
+        File apkFile = getFileFromPath(apkPath);
+        if (!apkFile.isFile()) {
+          apkReports.add(apkPath + " (missing)");
+          continue;
+        }
+        existingApkCount++;
+        try (ZipFile zipFile = new ZipFile(apkFile)) {
+          List<String> abisInApk = new ArrayList<>();
+          for (String abi : KNOWN_ANDROID_ABIS) {
+            if (zipFile.getEntry("lib/" + abi + "/" + DEFAULT_LIBRARY) != null) {
+              abisInApk.add(abi);
+              allFoundAbis.add(abi);
+            }
+          }
+          apkReports.add(apkPath + " (exists, libflutter.so ABIs=" + abisInApk + ")");
+        } catch (IOException e) {
+          apkReports.add(apkPath + " (unreadable: " + e.getMessage() + ")");
+        }
+      }
+
+      message.append("\nInstalled APKs: ").append(apkReports).append(".");
+      if (existingApkCount > 0) {
+        if (allFoundAbis.isEmpty()) {
+          message.append(
+              "\nDiagnosis: No libflutter.so was found in any installed APK"
+                  + " (likely an incomplete split-APK installation missing its ABI split).");
+        } else if (!hasAnyMatchingAbi(compatibleAbis, allFoundAbis)) {
+          message
+              .append("\nDiagnosis: Installed APKs contain libflutter.so only for ABIs ")
+              .append(allFoundAbis)
+              .append(", which do not match compatible process ABIs ")
+              .append(Arrays.toString(compatibleAbis))
+              .append(".");
+        }
+      }
+    }
+
+    String installer = getInstallerPackageName(appContext);
+    message.append("\nInstaller package: ").append(installer).append(".");
+    return message.toString();
+  }
+
+  private static boolean hasAnyMatchingAbi(
+      @Nullable String[] compatibleAbis, @NonNull Set<String> availableAbis) {
+    if (compatibleAbis == null) {
+      return false;
+    }
+    for (String abi : compatibleAbis) {
+      if (availableAbis.contains(abi)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static void collectApkPaths(@NonNull Set<String> out, @Nullable ApplicationInfo appInfo) {
+    if (appInfo == null) {
+      return;
+    }
+    if (appInfo.splitSourceDirs != null) {
+      for (String splitPath : appInfo.splitSourceDirs) {
+        if (splitPath != null && !splitPath.isEmpty()) {
+          out.add(splitPath);
+        }
+      }
+    }
+    if (appInfo.sourceDir != null && !appInfo.sourceDir.isEmpty()) {
+      out.add(appInfo.sourceDir);
+    }
+  }
+
+  private static boolean isApplicationInfoStale(
+      @Nullable ApplicationInfo cached, @Nullable ApplicationInfo fresh) {
+    if (cached == null || fresh == null) {
+      return false;
+    }
+    return !Objects.equals(cached.sourceDir, fresh.sourceDir)
+        || !Objects.equals(cached.nativeLibraryDir, fresh.nativeLibraryDir)
+        || !Arrays.equals(cached.splitSourceDirs, fresh.splitSourceDirs);
+  }
+
+  @Nullable
+  private static ApplicationInfo queryCurrentApplicationInfo(@NonNull Context context) {
+    try {
+      PackageManager pm = context.getPackageManager();
+      String packageName = context.getPackageName();
+      if (pm == null || packageName == null) {
+        return null;
+      }
+      if (Build.VERSION.SDK_INT >= API_LEVELS.API_33) {
+        return Api33Compat.getApplicationInfo(pm, packageName);
+      }
+      return getApplicationInfoLegacy(pm, packageName);
+    } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+      return null;
+    }
+  }
+
+  @SuppressWarnings("deprecation")
+  private static ApplicationInfo getApplicationInfoLegacy(
+      @NonNull PackageManager pm, @NonNull String packageName)
+      throws PackageManager.NameNotFoundException {
+    return pm.getApplicationInfo(packageName, 0);
+  }
+
+  @Nullable
+  private static String getInstallerPackageName(@NonNull Context context) {
+    try {
+      PackageManager pm = context.getPackageManager();
+      String packageName = context.getPackageName();
+      if (pm == null || packageName == null) {
+        return null;
+      }
+      if (Build.VERSION.SDK_INT >= API_LEVELS.API_30) {
+        return Api30Compat.getInstallingPackageName(pm, packageName);
+      }
+      return getInstallerPackageNameLegacy(pm, packageName);
+    } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+      return null;
+    }
+  }
+
+  @SuppressWarnings("deprecation")
+  @Nullable
+  private static String getInstallerPackageNameLegacy(
+      @NonNull PackageManager pm, @NonNull String packageName) {
+    return pm.getInstallerPackageName(packageName);
+  }
+
+  @RequiresApi(API_LEVELS.API_30)
+  private static final class Api30Compat {
+    private Api30Compat() {}
+
+    @Nullable
+    static String getInstallingPackageName(@NonNull PackageManager pm, @NonNull String packageName)
+        throws PackageManager.NameNotFoundException {
+      InstallSourceInfo sourceInfo = pm.getInstallSourceInfo(packageName);
+      return sourceInfo != null ? sourceInfo.getInstallingPackageName() : null;
+    }
+  }
+
+  @RequiresApi(API_LEVELS.API_33)
+  private static final class Api33Compat {
+    private Api33Compat() {}
+
+    static ApplicationInfo getApplicationInfo(
+        @NonNull PackageManager pm, @NonNull String packageName)
+        throws PackageManager.NameNotFoundException {
+      return pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0));
+    }
   }
 
   /**
