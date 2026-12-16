@@ -650,7 +650,7 @@ TEST_P(AiksTest, RuntimeEffectFilterContentCoordScrolling) {
 
     struct FragUniforms {
       Size size;  // Set by the engine.
-      Scalar use_content_coord;
+      Scalar use_content_coord = 0.0f;
     } frag_uniforms = {.size = Size(),
                        .use_content_coord = use_content_coord ? 1.0f : 0.0f};
     auto uniform_data = std::make_shared<std::vector<uint8_t>>();
