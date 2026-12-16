@@ -188,7 +188,9 @@ class ExtensionArtifactManager {
     final ToolContext(:Logger logger, :OperatingSystemUtils os) = _toolContext;
 
     try {
-      await _extensionManager.ensureInitialized();
+      await _extensionManager.ensureInitialized(
+        requiredServices: const <String>{ArtifactService.serviceNamespace},
+      );
     } on Object catch (e) {
       logger.printTrace('Failed to initialize extension manager for artifacts: $e');
       return const <String, ResolvedExtensionArtifact>{};

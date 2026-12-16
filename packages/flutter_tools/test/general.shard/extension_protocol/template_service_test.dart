@@ -225,7 +225,6 @@ void main() {
         extensionManager: manager,
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
         fileSystem: fs,
-        flutterRoot: '/flutter',
         logger: logger,
       );
       return (manager, templateManager);
@@ -244,7 +243,6 @@ void main() {
           extensionManager: manager,
           featureFlags: TestFeatureFlags(),
           fileSystem: fs,
-          flutterRoot: '/flutter',
           logger: logger,
         );
 
@@ -566,16 +564,14 @@ void main() {
         extensionManager: manager,
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
         fileSystem: fs,
-        flutterRoot: '/flutter',
         logger: logger,
       );
 
-      final Directory toolsDir = templateManager.resolveTemplateDirectory(
-        ExtensionPlatformTemplate(templateUri: Uri.parse('package:flutter_tools/templates/app')),
-      );
       expect(
-        toolsDir.path,
-        fs.path.join('/flutter', 'packages', 'flutter_tools', 'lib', 'templates', 'app'),
+        () => templateManager.resolveTemplateDirectory(
+          ExtensionPlatformTemplate(templateUri: Uri.parse('package:flutter_tools/templates/app')),
+        ),
+        throwsArgumentError,
       );
 
       expect(
@@ -644,7 +640,6 @@ dev_dependencies:
           extensionManager: manager,
           featureFlags: featureFlags,
           fileSystem: fs,
-          flutterRoot: '/flutter',
           logger: logger,
         );
 
@@ -756,7 +751,6 @@ dev_dependencies:
           extensionManager: manager,
           featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
           fileSystem: fs,
-          flutterRoot: '/flutter',
           logger: logger,
         );
 
@@ -807,7 +801,6 @@ dev_dependencies:
         ),
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
         fileSystem: fs,
-        flutterRoot: '/flutter',
         logger: logger,
       );
 

@@ -274,6 +274,18 @@ void main() {
       expect(fs.directory('/dart_data').existsSync(), isFalse);
     });
 
+    test('passes ArtifactService.serviceNamespace to ensureInitialized', () async {
+      final manager = _RecordingExtensionManager();
+      final artifactManager = ExtensionArtifactManager(
+        extensionManager: manager,
+        featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+        toolContext: FakeToolContext(fs: fs, logger: logger, os: osUtils),
+      );
+
+      expect(await artifactManager.ensureArtifactsDownloaded(), isEmpty);
+      expect(manager.lastRequiredServices, const <String>{ArtifactService.serviceNamespace});
+    });
+
     test('downloads and verifies artifact by SHA-256 into content-addressed cache and skips on cache hit', () async {
       final List<int> content = utf8.encode('custom binary payload');
       final contentSha256 = sha256.convert(content).toString();
@@ -1506,6 +1518,22 @@ class _UnzipTrackingOsUtils extends FakeOperatingSystemUtils {
         ..createSync(recursive: true)
         ..writeAsStringSync('extracted');
     }
+  }
+}
+
+final class _RecordingExtensionManager extends FakeExtensionManager {
+  Set<String>? lastRequiredServices;
+
+  @override
+  List<ExtensionConnection> get connections => const <ExtensionConnection>[];
+
+  @override
+  Future<void> ensureInitialized({
+    bool includeWorkspaceMembers = false,
+    Set<String>? requiredServices,
+    Directory? startDir,
+  }) async {
+    lastRequiredServices = requiredServices;
   }
 }
 

@@ -254,41 +254,6 @@ class ExtensionKernelCompiler {
     }
   }
 
-  /// Reads the cached [ToolExtensionCapabilities] for [extension] if its
-  /// compiled `.dill` Kernel and all dependency inputs are still up to date.
-  ///
-  /// Returns `null` if the `.dill` or cached capabilities do not exist, are
-  /// malformed, or have been invalidated by a source, dependency, or SDK
-  /// change.
-  ToolExtensionCapabilities? readCachedCapabilities(DiscoveredProjectExtension extension) {
-    final File entrypointFile = _fileSystem.file(extension.entrypointUri);
-    final File packageConfigFile = _fileSystem.file(extension.packageConfigUri);
-    try {
-      final bool inputsExist = ErrorHandlingFileSystem.noExitOnFailure(
-        () => entrypointFile.existsSync() && packageConfigFile.existsSync(),
-      );
-      if (!inputsExist) {
-        return null;
-      }
-      final File dillFile = resolveDillFile(extension);
-      final _CachedDillValidation validation = _validateCachedDill(
-        extension,
-        depFile: _fileSystem.file('${dillFile.path}$_kDepfileSuffix'),
-        dillFile: dillFile,
-        entrypointFile: entrypointFile,
-        packageConfigFile: packageConfigFile,
-        stampFile: _fileSystem.file('${dillFile.path}$_kStampFileSuffix'),
-      );
-      return validation.isValid ? validation.stamp?.capabilities : null;
-    } on ExtensionCompileException {
-      return null;
-    } on FileSystemException {
-      return null;
-    } on FormatException {
-      return null;
-    }
-  }
-
   /// Persists [capabilities] into the cache stamp alongside [extension]'s
   /// compiled `.dill` Kernel if the on-disk `.dill` still matches [buildToken]
   /// and all dependency inputs are up to date.

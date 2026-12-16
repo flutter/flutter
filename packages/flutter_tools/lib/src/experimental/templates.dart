@@ -14,6 +14,7 @@ import '../features.dart';
 import '../template.dart' show kAllCreatePlatforms;
 import 'extension_discovery.dart';
 import 'extension_manager.dart';
+import 'project_extension_finder.dart';
 
 /// Manages querying platform templates from extension isolates.
 ///
@@ -27,14 +28,12 @@ base class ExtensionTemplateManager {
     required this._extensionManager,
     required this._featureFlags,
     required this._fileSystem,
-    required this._flutterRoot,
     required this._logger,
   });
 
   final ExtensionManager _extensionManager;
   final FeatureFlags _featureFlags;
   final FileSystem _fileSystem;
-  final String _flutterRoot;
   final Logger _logger;
 
   Map<ExtensionTemplateType, Set<String>>? _cachedPlatforms;
@@ -269,23 +268,23 @@ base class ExtensionTemplateManager {
 
   /// Resolves a [template]'s `package:` URI to a local directory.
   ///
-  /// Supports `package:flutter_tools/` and discovered project extension package URIs.
+  /// Supports discovered project extension package URIs.
   Directory resolveTemplateDirectory(ExtensionPlatformTemplate template) {
     final List<String> segments = template.templateUri.pathSegments;
     final String packageName = segments.first;
-    final String packageLibPath;
-    if (packageName == 'flutter_tools') {
-      packageLibPath = _fileSystem.path.join(_flutterRoot, 'packages', 'flutter_tools', 'lib');
-    } else if (_extensionManager.discoveredExtension(packageName) case final ext?) {
-      packageLibPath = _fileSystem.directory(ext.packageUri).absolute.path;
-    } else {
+    final DiscoveredProjectExtension? extension = _extensionManager.discoveredExtension(
+      packageName,
+    );
+    if (extension == null) {
       throw ArgumentError.value(
         template.templateUri,
         'template',
         'Unsupported template package: "$packageName".',
       );
     }
-    final String normalizedLibPath = _fileSystem.path.normalize(packageLibPath);
+    final String normalizedLibPath = _fileSystem.path.normalize(
+      _fileSystem.directory(extension.packageUri).absolute.path,
+    );
     final String resolvedPath = _fileSystem.path.normalize(
       _fileSystem.path.joinAll(<String>[normalizedLibPath, ...segments.skip(1)]),
     );
