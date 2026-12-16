@@ -315,6 +315,51 @@ Future<void> testMain() async {
       expect(canvas.getLocalClipBounds(), ui.Rect.zero);
       recorder.endRecording().dispose();
     });
+
+    for (final inSaveLayer in <bool>[false, true]) {
+      final context = inSaveLayer ? 'inside unbounded saveLayer' : 'at root';
+      test('Canvas clip bounds and quickReject are exact without explicit cullRect $context', () {
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder) as EngineCanvas;
+        try {
+          if (inSaveLayer) {
+            canvas.saveLayer(null, ui.Paint());
+          }
+
+          expect(canvas.getDestinationClipBounds(), ui.Rect.largest);
+          expect(canvas.getLocalClipBounds(), ui.Rect.largest);
+          expect(canvas.quickReject(const ui.Rect.fromLTRB(12, 12, 18, 20)), isFalse);
+
+          canvas.save();
+          canvas.clipRect(const ui.Rect.fromLTRB(10.2, 11.3, 20.4, 25.7));
+          const expectedSmallClip = ui.Rect.fromLTRB(10, 11, 21, 26);
+          rectsClose(canvas.getDestinationClipBounds(), expectedSmallClip);
+          rectsClose(canvas.getLocalClipBounds(), expectedSmallClip);
+          expect(canvas.quickReject(const ui.Rect.fromLTRB(12, 12, 18, 20)), isFalse);
+          expect(canvas.quickReject(const ui.Rect.fromLTRB(30, 30, 40, 40)), isTrue);
+          canvas.restore();
+
+          expect(canvas.getDestinationClipBounds(), ui.Rect.largest);
+          expect(canvas.getLocalClipBounds(), ui.Rect.largest);
+
+          canvas.save();
+          canvas.scale(0.5);
+          canvas.clipRect(const ui.Rect.fromLTWH(0, 0, 1724, 1218));
+          rectsClose(canvas.getDestinationClipBounds(), const ui.Rect.fromLTWH(0, 0, 862, 609));
+          rectsClose(canvas.getLocalClipBounds(), const ui.Rect.fromLTWH(0, 0, 1724, 1218));
+          expect(canvas.quickReject(const ui.Rect.fromLTWH(1680, 10, 16, 16)), isFalse);
+          expect(canvas.quickReject(const ui.Rect.fromLTWH(1700, 10, 16, 16)), isFalse);
+          expect(canvas.quickReject(const ui.Rect.fromLTWH(1740, 10, 16, 16)), isTrue);
+          canvas.restore();
+
+          if (inSaveLayer) {
+            canvas.restore();
+          }
+        } finally {
+          recorder.endRecording().dispose();
+        }
+      });
+    }
   });
 
   group('RestoreToCount function tests', () {

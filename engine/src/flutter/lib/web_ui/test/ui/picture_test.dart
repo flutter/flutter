@@ -487,6 +487,144 @@ Future<void> testMain() async {
       picture.dispose();
     });
 
+    test('draws nested picture near clipRect edge under scaling transform layer', () async {
+      const surfaceWidth = 1800;
+      const surfaceHeight = 40;
+      const red = ui.Color(0xFFFF0000);
+      const redPixel = <int>[0xFF, 0x00, 0x00, 0xFF];
+      const transparentPixel = <int>[0x00, 0x00, 0x00, 0x00];
+      const insideXs = <int>[1500, 1600, 1636, 1680, 1700];
+      const outsideX = 1740;
+      const allXs = <int>[...insideXs, outsideX];
+      final scale2 = Float64List.fromList(<double>[
+        2, 0, 0, 0, //
+        0, 2, 0, 0, //
+        0, 0, 1, 0, //
+        0, 0, 0, 1, //
+      ]);
+
+      // Single-operation nested picture triggers Skia's single-op drawPicture
+      // unroll/quickReject path.
+      final ui.Picture nestedPicture = drawPicture((ui.Canvas canvas) {
+        canvas.drawRect(const ui.Rect.fromLTWH(0, 0, 16, 16), ui.Paint()..color = red);
+      });
+      addTearDown(nestedPicture.dispose);
+
+      List<int> pixelAt(ByteData bytes, int x, int y) {
+        final int offset = (y * surfaceWidth + x) * 4;
+        return bytes.buffer.asUint8List(bytes.offsetInBytes + offset, 4);
+      }
+
+      Future<ByteData> renderCase({
+        required bool clip,
+        ui.Offset preTranslate = ui.Offset.zero,
+        bool saveLayerBeforeClip = false,
+        bool saveLayerAfterClip = false,
+      }) async {
+        final ui.Picture outerPicture = drawPicture((ui.Canvas canvas) {
+          if (saveLayerBeforeClip) {
+            canvas.saveLayer(null, ui.Paint());
+          }
+          if (preTranslate != ui.Offset.zero) {
+            canvas.translate(preTranslate.dx, preTranslate.dy);
+          }
+          canvas.scale(0.5);
+          if (clip) {
+            canvas.clipRect(const ui.Rect.fromLTWH(0, 0, 1724, 1218));
+          }
+          if (saveLayerAfterClip) {
+            canvas.saveLayer(null, ui.Paint());
+          }
+          for (final x in allXs) {
+            canvas.save();
+            canvas.translate(x.toDouble(), 8);
+            canvas.drawPicture(nestedPicture);
+            canvas.restore();
+          }
+          if (saveLayerAfterClip) {
+            canvas.restore();
+          }
+          if (saveLayerBeforeClip) {
+            canvas.restore();
+          }
+        });
+        try {
+          final builder = ui.SceneBuilder();
+          if (preTranslate != ui.Offset.zero) {
+            builder.pushOffset(-preTranslate.dx * 2, -preTranslate.dy * 2);
+          }
+          builder.pushTransform(scale2);
+          builder.addPicture(ui.Offset.zero, outerPicture);
+          builder.pop();
+          if (preTranslate != ui.Offset.zero) {
+            builder.pop();
+          }
+          final ui.Scene scene = builder.build();
+          try {
+            final ui.Image image = await scene.toImage(surfaceWidth, surfaceHeight);
+            try {
+              return (await image.toByteData())!;
+            } finally {
+              image.dispose();
+            }
+          } finally {
+            scene.dispose();
+          }
+        } finally {
+          outerPicture.dispose();
+        }
+      }
+
+      void expectDrawnPositions(
+        ByteData bytes, {
+        required bool expectOutsideDrawn,
+        required String label,
+      }) {
+        for (final x in insideXs) {
+          expect(pixelAt(bytes, x + 8, 16), redPixel, reason: '$label at x=$x');
+        }
+        expect(
+          pixelAt(bytes, outsideX + 8, 16),
+          expectOutsideDrawn ? redPixel : transparentPixel,
+          reason: '$label at x=$outsideX',
+        );
+      }
+
+      // Clipped baseline: x = 1500..1700 drawn, x = 1740 clipped out.
+      expectDrawnPositions(
+        await renderCase(clip: true),
+        expectOutsideDrawn: false,
+        label: 'clipped',
+      );
+
+      // Unclipped control: x = 1740 renders into the 1800px surface.
+      expectDrawnPositions(
+        await renderCase(clip: false),
+        expectOutsideDrawn: true,
+        label: 'unclipped control',
+      );
+
+      // Pre-translated outer canvas with compensating pushOffset(-804, -112)
+      // outside pushTransform(scale(2)).
+      expectDrawnPositions(
+        await renderCase(clip: true, preTranslate: const ui.Offset(402, 56)),
+        expectOutsideDrawn: false,
+        label: 'pre-translated',
+      );
+
+      // Unbounded saveLayer(null, ui.Paint()) both outside and inside clipRect.
+      expectDrawnPositions(
+        await renderCase(clip: true, saveLayerBeforeClip: true),
+        expectOutsideDrawn: false,
+        label: 'unbounded saveLayer before clip',
+      );
+      expectDrawnPositions(
+        await renderCase(clip: true, saveLayerAfterClip: true),
+        expectOutsideDrawn: false,
+        label: 'unbounded saveLayer after clip',
+      );
+    });
+
     test('approximateBytesUsed', () async {
       const red = ui.Color.fromRGBO(255, 0, 0, 1);
       const green = ui.Color.fromRGBO(0, 255, 0, 1);
