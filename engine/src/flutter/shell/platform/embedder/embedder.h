@@ -1835,11 +1835,17 @@ typedef struct {
   /// the current value and range of a node. A typical usage is for progress
   /// indicators, where `value` represents the current progress and `min_value`
   /// defines the minimum possible value.
+  ///
+  /// Always non-null. An empty string indicates that no minimum value was set.
+  /// This string might not be numeric.
   const char* min_value;
   /// The maximum value of the node. Used in conjunction with `value` to define
   /// the current value and range of a node. A typical usage is for progress
   /// indicators, where `value` represents the current progress and `max_value`
   /// defines the maximum possible value.
+  ///
+  /// Always non-null. An empty string indicates that no maximum value was set.
+  /// This string might not be numeric.
   const char* max_value;
 } FlutterSemanticsNode2;
 
