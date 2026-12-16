@@ -112,6 +112,8 @@ static void fl_accessible_node_component_interface_init(
 static void fl_accessible_node_action_interface_init(AtkActionIface* iface);
 static void fl_accessible_node_text_interface_init(AtkTextIface* iface);
 static void fl_accessible_node_image_interface_init(AtkImageIface* iface);
+static void fl_accessible_node_selection_interface_init(
+    AtkSelectionIface* iface);
 
 G_DEFINE_TYPE_WITH_CODE(
     FlAccessibleNode,
@@ -125,7 +127,10 @@ G_DEFINE_TYPE_WITH_CODE(
             G_IMPLEMENT_INTERFACE(ATK_TYPE_TEXT,
                                   fl_accessible_node_text_interface_init)
                 G_IMPLEMENT_INTERFACE(ATK_TYPE_IMAGE,
-                                      fl_accessible_node_image_interface_init))
+                                      fl_accessible_node_image_interface_init)
+                    G_IMPLEMENT_INTERFACE(
+                        ATK_TYPE_SELECTION,
+                        fl_accessible_node_selection_interface_init))
 
 // Returns TRUE if [flags] indicate this element is checkable.
 static gboolean is_checkable(FlutterSemanticsFlags flags) {
@@ -149,9 +154,29 @@ static gboolean is_focused(FlutterSemanticsFlags flags) {
   return flags.is_focused == kFlutterTristateTrue;
 }
 
+// Returns TRUE if [flags] indicate this element requires input.
+static gboolean is_required(FlutterSemanticsFlags flags) {
+  return flags.is_required == kFlutterTristateTrue;
+}
+
+// Returns TRUE if [flags] indicate this element is a multi-line text field.
+static gboolean is_multi_line(FlutterSemanticsFlags flags) {
+  return flags.is_text_field && flags.is_multiline;
+}
+
+// Returns TRUE if [flags] indicate this element is a single-line text field.
+static gboolean is_single_line(FlutterSemanticsFlags flags) {
+  return flags.is_text_field && !flags.is_multiline;
+}
+
 // Returns TRUE if [flags] indicate this element is selected.
 static gboolean is_selected(FlutterSemanticsFlags flags) {
   return flags.is_selected == kFlutterTristateTrue;
+}
+
+// Returns TRUE if [flags] indicate this element can be selected.
+static gboolean is_selectable(FlutterSemanticsFlags flags) {
+  return flags.is_selected != kFlutterTristateNone;
 }
 
 // Returns TRUE if [flags] indicate this element is expandable.
@@ -294,7 +319,7 @@ static AtkRole fl_accessible_node_get_role(AtkObject* accessible) {
     return ATK_ROLE_PASSWORD_TEXT;
   }
   if (priv->flags.is_text_field) {
-    return ATK_ROLE_TEXT;
+    return ATK_ROLE_ENTRY;
   }
   if (priv->heading_level > 0) {
     return ATK_ROLE_HEADING;
@@ -372,6 +397,9 @@ static AtkStateSet* fl_accessible_node_ref_state_set(AtkObject* accessible) {
   if (is_focused(priv->flags)) {
     atk_state_set_add_state(state_set, ATK_STATE_FOCUSED);
   }
+  if (is_selectable(priv->flags)) {
+    atk_state_set_add_state(state_set, ATK_STATE_SELECTABLE);
+  }
   if (is_selected(priv->flags)) {
     atk_state_set_add_state(state_set, ATK_STATE_SELECTED);
   }
@@ -393,6 +421,15 @@ static AtkStateSet* fl_accessible_node_ref_state_set(AtkObject* accessible) {
   }
   if (priv->flags.is_text_field) {
     atk_state_set_add_state(state_set, ATK_STATE_EDITABLE);
+  }
+  if (is_required(priv->flags)) {
+    atk_state_set_add_state(state_set, ATK_STATE_REQUIRED);
+  }
+  if (is_multi_line(priv->flags)) {
+    atk_state_set_add_state(state_set, ATK_STATE_MULTI_LINE);
+  }
+  if (is_single_line(priv->flags)) {
+    atk_state_set_add_state(state_set, ATK_STATE_SINGLE_LINE);
   }
 
   return state_set;
@@ -759,9 +796,17 @@ static void fl_accessible_node_set_flags_impl(FlAccessibleNode* self,
     atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_FOCUSED,
                                    is_focused(priv->flags));
   }
+  if (flag_changed(is_selectable(old_flags), is_selectable(priv->flags))) {
+    atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_SELECTABLE,
+                                   is_selectable(priv->flags));
+  }
   if (flag_changed(is_selected(old_flags), is_selected(priv->flags))) {
     atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_SELECTED,
                                    is_selected(priv->flags));
+    g_autoptr(AtkObject) parent = ATK_OBJECT(g_weak_ref_get(&priv->parent));
+    if (parent != nullptr) {
+      g_signal_emit_by_name(parent, "selection-changed");
+    }
   }
   if (flag_changed(is_expandable(old_flags), is_expandable(priv->flags))) {
     atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_EXPANDABLE,
@@ -784,6 +829,18 @@ static void fl_accessible_node_set_flags_impl(FlAccessibleNode* self,
   if (flag_changed(old_flags.is_text_field, flags->is_text_field)) {
     atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_EDITABLE,
                                    flags->is_text_field);
+  }
+  if (flag_changed(is_required(old_flags), is_required(priv->flags))) {
+    atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_REQUIRED,
+                                   is_required(priv->flags));
+  }
+  if (flag_changed(is_multi_line(old_flags), is_multi_line(priv->flags))) {
+    atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_MULTI_LINE,
+                                   is_multi_line(priv->flags));
+  }
+  if (flag_changed(is_single_line(old_flags), is_single_line(priv->flags))) {
+    atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_SINGLE_LINE,
+                                   is_single_line(priv->flags));
   }
 }
 
@@ -1114,6 +1171,94 @@ static void fl_accessible_node_text_interface_init(AtkTextIface* iface) {
   iface->get_selection = fl_accessible_node_get_selection;
   iface->get_text_at_offset = fl_accessible_node_get_text_at_offset;
   iface->get_string_at_offset = fl_accessible_node_get_string_at_offset;
+}
+
+// Gets the flags of the nth child.
+static FlutterSemanticsFlags* get_child_flags(FlAccessibleNodePrivate* priv,
+                                              gint i) {
+  if (i < 0 || static_cast<guint>(i) >= priv->children->len) {
+    return nullptr;
+  }
+  gpointer child = g_ptr_array_index(priv->children, i);
+  if (!FL_IS_ACCESSIBLE_NODE(child)) {
+    return nullptr;
+  }
+  return &FL_ACCESSIBLE_NODE_GET_PRIVATE(child)->flags;
+}
+
+// Gets the index of the nth selected child, or -1.
+static gint get_selected_child_index(FlAccessibleNodePrivate* priv, gint n) {
+  if (n < 0) {
+    return -1;
+  }
+  for (guint i = 0; i < priv->children->len; i++) {
+    FlutterSemanticsFlags* flags = get_child_flags(priv, i);
+    if (flags != nullptr && is_selected(*flags)) {
+      if (n == 0) {
+        return i;
+      }
+      n--;
+    }
+  }
+  return -1;
+}
+
+// Implements AtkSelection::add_selection.
+static gboolean fl_accessible_node_add_selection(AtkSelection* selection,
+                                                 gint i) {
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(selection);
+  FlutterSemanticsFlags* flags = get_child_flags(priv, i);
+  if (flags == nullptr || !is_selectable(*flags)) {
+    return FALSE;
+  }
+  if (is_selected(*flags)) {
+    return TRUE;
+  }
+  // Selectable items, e.g. tabs and chips, are selected by tapping them.
+  fl_accessible_node_perform_action(
+      FL_ACCESSIBLE_NODE(g_ptr_array_index(priv->children, i)),
+      kFlutterSemanticsActionTap, nullptr);
+  return TRUE;
+}
+
+// Implements AtkSelection::ref_selection.
+static AtkObject* fl_accessible_node_ref_selection(AtkSelection* selection,
+                                                   gint i) {
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(selection);
+  gint index = get_selected_child_index(priv, i);
+  if (index < 0) {
+    return nullptr;
+  }
+  return ATK_OBJECT(g_object_ref(g_ptr_array_index(priv->children, index)));
+}
+
+// Implements AtkSelection::get_selection_count.
+static gint fl_accessible_node_get_selection_count(AtkSelection* selection) {
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(selection);
+  gint count = 0;
+  for (guint i = 0; i < priv->children->len; i++) {
+    FlutterSemanticsFlags* flags = get_child_flags(priv, i);
+    if (flags != nullptr && is_selected(*flags)) {
+      count++;
+    }
+  }
+  return count;
+}
+
+// Implements AtkSelection::is_child_selected.
+static gboolean fl_accessible_node_is_child_selected(AtkSelection* selection,
+                                                     gint i) {
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(selection);
+  FlutterSemanticsFlags* flags = get_child_flags(priv, i);
+  return flags != nullptr && is_selected(*flags);
+}
+
+static void fl_accessible_node_selection_interface_init(
+    AtkSelectionIface* iface) {
+  iface->add_selection = fl_accessible_node_add_selection;
+  iface->ref_selection = fl_accessible_node_ref_selection;
+  iface->get_selection_count = fl_accessible_node_get_selection_count;
+  iface->is_child_selected = fl_accessible_node_is_child_selected;
 }
 
 static void fl_accessible_node_init(FlAccessibleNode* self) {

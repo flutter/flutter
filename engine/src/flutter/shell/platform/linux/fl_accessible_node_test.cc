@@ -6,6 +6,8 @@
 #include "flutter/shell/platform/linux/testing/linux_test.h"
 #include "gtest/gtest.h"
 
+#include <vector>
+
 #include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
 #include "flutter/shell/platform/linux/fl_accessible_node.h"
 #include "flutter/shell/platform/linux/fl_engine_private.h"
@@ -210,6 +212,68 @@ TEST_F(FlAccessibleNodeTest, SelectedFlags) {
   g_object_unref(state3);
 }
 
+// MOCK_ENGINE_PROC is leaky by design
+// NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)
+TEST_F(FlAccessibleNodeTest, Selection) {
+  StartEngine();
+
+  std::vector<int64_t> tapped_ids;
+  fl_engine_get_embedder_api(engine)->SendSemanticsAction = MOCK_ENGINE_PROC(
+      SendSemanticsAction,
+      ([&tapped_ids](auto engine, const FlutterSendSemanticsActionInfo* info) {
+        EXPECT_EQ(info->action, kFlutterSemanticsActionTap);
+        tapped_ids.push_back(info->node_id);
+        return kSuccess;
+      }));
+
+  g_autoptr(FlAccessibleNode) tabs = fl_accessible_node_new(engine, 123, 0);
+  g_autoptr(GPtrArray) children =
+      g_ptr_array_new_with_free_func(g_object_unref);
+  FlutterTristate selected[] = {kFlutterTristateFalse, kFlutterTristateTrue,
+                                kFlutterTristateNone};
+  for (int i = 0; i < 3; i++) {
+    FlAccessibleNode* child = fl_accessible_node_new(engine, 123, i + 1);
+    FlutterSemanticsFlags flags = {};
+    flags.is_selected = selected[i];
+    fl_accessible_node_set_flags(child, &flags);
+    fl_accessible_node_set_parent(child, ATK_OBJECT(tabs), i);
+    g_ptr_array_add(children, child);
+  }
+  fl_accessible_node_set_children(tabs, children);
+
+  AtkSelection* selection = ATK_SELECTION(tabs);
+  EXPECT_EQ(atk_selection_get_selection_count(selection), 1);
+  EXPECT_FALSE(atk_selection_is_child_selected(selection, 0));
+  EXPECT_TRUE(atk_selection_is_child_selected(selection, 1));
+  EXPECT_FALSE(atk_selection_is_child_selected(selection, 2));
+  g_autoptr(AtkObject) selected_child =
+      atk_selection_ref_selection(selection, 0);
+  EXPECT_EQ(selected_child, g_ptr_array_index(children, 1));
+  EXPECT_EQ(atk_selection_ref_selection(selection, 1), nullptr);
+
+  // Selecting taps the child.
+  EXPECT_TRUE(atk_selection_add_selection(selection, 0));
+  EXPECT_EQ(tapped_ids, std::vector<int64_t>{1});
+  // Already selected.
+  EXPECT_TRUE(atk_selection_add_selection(selection, 1));
+  // Not selectable.
+  EXPECT_FALSE(atk_selection_add_selection(selection, 2));
+  EXPECT_EQ(tapped_ids.size(), 1u);
+
+  // Selection changes are notified on the parent.
+  int changed_count = 0;
+  g_signal_connect_swapped(tabs, "selection-changed",
+                           G_CALLBACK(+[](int* count) { (*count)++; }),
+                           &changed_count);
+  FlutterSemanticsFlags flags = {};
+  flags.is_selected = kFlutterTristateTrue;
+  fl_accessible_node_set_flags(
+      FL_ACCESSIBLE_NODE(g_ptr_array_index(children, 0)), &flags);
+  EXPECT_EQ(changed_count, 1);
+  EXPECT_EQ(atk_selection_get_selection_count(selection), 2);
+}
+// NOLINTEND(clang-analyzer-core.StackAddressEscape)
+
 // Checks the Flutter expanded flag is mapped to ATK flags.
 TEST_F(FlAccessibleNodeTest, ExpandedFlags) {
   g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
@@ -367,9 +431,46 @@ TEST_F(FlAccessibleNodeTest, TextFieldFlags) {
   flags2.is_text_field = true;
   EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
                             ::testing::_, ATK_STATE_EDITABLE, TRUE));
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_SINGLE_LINE, TRUE));
   fl_accessible_node_set_flags(node, &flags2);
   AtkStateSet* state2 = atk_object_ref_state_set(ATK_OBJECT(node));
   EXPECT_TRUE(atk_state_set_contains_state(state2, ATK_STATE_EDITABLE));
+  EXPECT_TRUE(atk_state_set_contains_state(state2, ATK_STATE_SINGLE_LINE));
+  EXPECT_FALSE(atk_state_set_contains_state(state2, ATK_STATE_MULTI_LINE));
+  g_object_unref(state2);
+
+  FlutterSemanticsFlags flags3 = {};
+  flags3.is_text_field = true;
+  flags3.is_multiline = true;
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_SINGLE_LINE, FALSE));
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_MULTI_LINE, TRUE));
+  fl_accessible_node_set_flags(node, &flags3);
+  AtkStateSet* state3 = atk_object_ref_state_set(ATK_OBJECT(node));
+  EXPECT_FALSE(atk_state_set_contains_state(state3, ATK_STATE_SINGLE_LINE));
+  EXPECT_TRUE(atk_state_set_contains_state(state3, ATK_STATE_MULTI_LINE));
+  g_object_unref(state3);
+}
+
+TEST_F(FlAccessibleNodeTest, RequiredFlags) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+
+  FlutterSemanticsFlags flags1 = {};
+  flags1.is_required = kFlutterTristateFalse;
+  fl_accessible_node_set_flags(node, &flags1);
+  AtkStateSet* state1 = atk_object_ref_state_set(ATK_OBJECT(node));
+  EXPECT_FALSE(atk_state_set_contains_state(state1, ATK_STATE_REQUIRED));
+  g_object_unref(state1);
+
+  FlutterSemanticsFlags flags2 = {};
+  flags2.is_required = kFlutterTristateTrue;
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_REQUIRED, TRUE));
+  fl_accessible_node_set_flags(node, &flags2);
+  AtkStateSet* state2 = atk_object_ref_state_set(ATK_OBJECT(node));
+  EXPECT_TRUE(atk_state_set_contains_state(state2, ATK_STATE_REQUIRED));
   g_object_unref(state2);
 }
 
@@ -401,7 +502,7 @@ TEST_F(FlAccessibleNodeTest, GetRole) {
   FlutterSemanticsFlags flags5 = {};
   flags5.is_text_field = true;
   fl_accessible_node_set_flags(node, &flags5);
-  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_TEXT);
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_ENTRY);
 
   FlutterSemanticsFlags flags6 = {};
   flags6.is_text_field = true;
