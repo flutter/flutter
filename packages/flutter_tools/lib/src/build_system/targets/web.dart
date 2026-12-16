@@ -39,7 +39,8 @@ import 'localizations.dart';
 import 'native_assets.dart';
 
 const String _kBundledFallbackRobotoFamily = 'Roboto';
-const String _kBundledFallbackRobotoAsset = 'fonts/fallback/Roboto-Regular.ttf';
+const String _kBundledFallbackRobotoFilename = 'Roboto-VariableFont_wdth,wght.ttf';
+const String _kBundledFallbackRobotoAsset = 'fonts/fallback/$_kBundledFallbackRobotoFilename';
 const String _kFontManifestJsonFile = 'FontManifest.json';
 const String _kLegacyWebDeprecationWarning =
     'dart:html, dart:js, and legacy JS interop libraries are deprecated and planned for removal '
@@ -47,7 +48,7 @@ const String _kLegacyWebDeprecationWarning =
     'package:web and dart:js_interop.';
 
 /// Generates an entry point for a web target.
-// Keep this in sync with build_runner/resident_web_runner.dart
+// Keep this in sync with isolated/web_flutter_device.dart
 class WebEntrypointTarget extends Target {
   const WebEntrypointTarget({this.templateRenderer = const MustacheTemplateRenderer()});
 
@@ -1469,7 +1470,7 @@ class WebReleaseBundle extends Target {
         'txt',
         'third_party',
         'fonts',
-        'Roboto-Regular.ttf',
+        _kBundledFallbackRobotoFilename,
       ),
     );
     if (!sourceRobotoFont.existsSync()) {
@@ -1479,7 +1480,12 @@ class WebReleaseBundle extends Target {
     manifestJson.add(<String, Object>{
       'family': _kBundledFallbackRobotoFamily,
       'fonts': <Map<String, String>>[
-        <String, String>{'asset': _kBundledFallbackRobotoAsset},
+        <String, String>{
+          'asset': _kBundledFallbackRobotoAsset,
+          // Expose the variable weight range for browser FontFace descriptors
+          // (WebFontCollection); EngineFontCollection reads `fvar` directly.
+          'weight': '100 900',
+        },
       ],
     });
     fontManifestFile.parent.createSync(recursive: true);
