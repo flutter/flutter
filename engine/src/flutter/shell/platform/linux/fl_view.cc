@@ -14,7 +14,6 @@
 #include "flutter/shell/platform/linux/fl_accessible_node.h"
 #include "flutter/shell/platform/linux/fl_engine_private.h"
 #include "flutter/shell/platform/linux/fl_key_event.h"
-#include "flutter/shell/platform/linux/fl_opengl_manager.h"
 #include "flutter/shell/platform/linux/fl_plugin_registrar_private.h"
 #include "flutter/shell/platform/linux/fl_pointer_manager.h"
 #include "flutter/shell/platform/linux/fl_scrolling_manager.h"
@@ -260,8 +259,6 @@ static void fl_view_present_layers(FlRenderable* renderable,
                                    size_t layers_count) {
   FlView* self = FL_VIEW(renderable);
 
-  // If widget was destroyed then dispose will have been called and the
-  // renderer will be null.
   if (self->renderer == nullptr) {
     return;
   }
@@ -275,7 +272,7 @@ static FlPluginRegistrar* fl_view_get_registrar_for_plugin(
     const gchar* name) {
   FlView* self = FL_VIEW(registry);
 
-  return fl_plugin_registrar_new(self,
+  return fl_plugin_registrar_new(self->engine, self,
                                  fl_engine_get_binary_messenger(self->engine),
                                  fl_engine_get_texture_registrar(self->engine));
 }
@@ -585,10 +582,6 @@ static void realize_cb(FlView* self) {
                           G_CALLBACK(window_delete_event_cb), self,
                           G_CONNECT_SWAPPED);
 
-  // Flutter engine will need to make the context current from raster thread
-  // during initialization.
-  fl_opengl_manager_clear_current(fl_engine_get_opengl_manager(self->engine));
-
   g_autoptr(GError) error = nullptr;
   if (!fl_engine_start(self->engine, &error)) {
     g_warning("Failed to start Flutter engine: %s", error->message);
@@ -639,7 +632,9 @@ static void fl_view_dispose(GObject* object) {
                           nullptr);
   }
 
-  g_clear_object(&self->renderer);
+  if (self->renderer != nullptr) {
+    g_signal_handlers_disconnect_by_data(self->renderer, self);
+  }
   g_clear_object(&self->engine);
   g_clear_object(&self->window_state_monitor);
   g_clear_object(&self->scrolling_manager);
@@ -649,6 +644,17 @@ static void fl_view_dispose(GObject* object) {
   g_clear_object(&self->cancellable);
 
   G_OBJECT_CLASS(fl_view_parent_class)->dispose(object);
+}
+
+static void fl_view_finalize(GObject* object) {
+  FlView* self = FL_VIEW(object);
+
+  // The renderer is released here rather than in dispose() so it outlives a
+  // forced dispose (e.g. gtk_widget_destroy()). The raster thread holds a
+  // strong reference on this view while presenting to the renderer.
+  g_clear_object(&self->renderer);
+
+  G_OBJECT_CLASS(fl_view_parent_class)->finalize(object);
 }
 
 // Implements GtkWidget::realize.
@@ -736,6 +742,7 @@ static void fl_view_class_init(FlViewClass* klass) {
   GObjectClass* object_class = G_OBJECT_CLASS(klass);
   object_class->notify = fl_view_notify;
   object_class->dispose = fl_view_dispose;
+  object_class->finalize = fl_view_finalize;
 
   GtkWidgetClass* widget_class = GTK_WIDGET_CLASS(klass);
   widget_class->realize = fl_view_realize;

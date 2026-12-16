@@ -14,13 +14,12 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/packages.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/project.dart';
-import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart' hide FakeProcess;
 import '../../src/package_config.dart';
 import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -52,39 +51,28 @@ void main() {
     Cache.enableLocking();
   });
 
-  CommandRunner<void> createRunner(FlutterCommand command) {
-    return TestFlutterCommandRunner(
-      pub: Pub(featureFlags: TestFeatureFlags(), toolContext: command.toolContext),
-      toolContext: command.toolContext,
-    )..addCommand(command);
-  }
-
   PackagesGetCommand createPackagesGetCommand(
     String commandName,
     String description,
-    PubContext context,
+    PubContext pubContext,
   ) {
-    final toolContext = FakeToolContext(
+    final commandContext = TestPackagesCommandContext(
+      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       fs: fileSystem,
       logger: logger,
       processManager: processManager,
     );
-    return PackagesGetCommand(
-      commandName,
-      description,
-      context,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
-    );
+    return PackagesGetCommand(commandName, description, pubContext, context: commandContext);
   }
 
   test('pub shows help', () async {
-    final toolContext = FakeToolContext(fs: fileSystem, logger: logger);
-    final command = PackagesCommand(
+    final commandContext = TestPackagesCommandContext(
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      fs: fileSystem,
+      logger: logger,
     );
-    final CommandRunner<void> runner = createRunner(command);
+    final command = PackagesCommand(context: commandContext);
+    final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['pub']);
 
     expect(
@@ -107,7 +95,7 @@ void main() {
         ..writeAsStringSync(minimalV2EmbeddingManifest);
 
       final PackagesGetCommand command = createPackagesGetCommand('get', '', PubContext.pubGet);
-      final CommandRunner<void> commandRunner = createRunner(command);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(command);
 
       await commandRunner.run(<String>['get']);
 
@@ -138,7 +126,7 @@ void main() {
         ..writeAsStringSync(minimalV2EmbeddingManifest);
 
       final PackagesGetCommand command = createPackagesGetCommand('get', '', PubContext.pubGet);
-      final CommandRunner<void> commandRunner = createRunner(command);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(command);
 
       await commandRunner.run(<String>['get']);
 
@@ -161,7 +149,7 @@ void main() {
     targetDirectory.childFile('pubspec.yaml').writeAsStringSync('name: my_app');
 
     final PackagesGetCommand command = createPackagesGetCommand('get', '', PubContext.pubGet);
-    final CommandRunner<void> commandRunner = createRunner(command);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(command);
 
     await commandRunner.run(<String>['get', '--directory=${targetDirectory.path}']);
     final FlutterProject rootProject = FlutterProject.fromDirectoryTest(targetDirectory, logger);
@@ -185,7 +173,7 @@ void main() {
     fileSystem.currentDirectory.childDirectory('target').createSync();
     fileSystem.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: my_app');
     final PackagesGetCommand command = createPackagesGetCommand('get', '', PubContext.pubGet);
-    final CommandRunner<void> commandRunner = createRunner(command);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(command);
     await commandRunner.run(<String>['get', '--unknown-flag']);
     expect(
       processManager.lastCommand,
@@ -197,7 +185,7 @@ void main() {
     fileSystem.currentDirectory.childDirectory('target').createSync();
     fileSystem.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: my_app');
     final PackagesGetCommand command = createPackagesGetCommand('get', '', PubContext.pubGet);
-    final CommandRunner<void> commandRunner = createRunner(command);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(command);
     await commandRunner.run(<String>['get', '-v']);
     expect(
       processManager.lastCommand,
@@ -216,7 +204,7 @@ void main() {
       ..writeAsStringSync(minimalV2EmbeddingManifest);
 
     final PackagesGetCommand command = createPackagesGetCommand('add', '', PubContext.pubAdd);
-    final CommandRunner<void> commandRunner = createRunner(command);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(command);
     const availableSyntax = <String>[
       'foo:{"path":"../foo"}',
       'foo:{"hosted":"my-pub.dev"}',
@@ -240,7 +228,7 @@ void main() {
       ..writeAsStringSync(minimalV2EmbeddingManifest);
 
     final PackagesGetCommand command = createPackagesGetCommand('get', '', PubContext.pubGet);
-    final CommandRunner<void> commandRunner = createRunner(command);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(command);
 
     await commandRunner.run(<String>['get']);
 
@@ -258,7 +246,7 @@ void main() {
 
   test('pub get throws error on missing directory', () async {
     final PackagesGetCommand command = createPackagesGetCommand('get', '', PubContext.pubGet);
-    final CommandRunner<void> commandRunner = createRunner(command);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(command);
 
     try {
       await commandRunner.run(<String>['get', '--directory=missing_dir']);
@@ -269,17 +257,15 @@ void main() {
   });
 
   test('packages forward command forwards command name and arguments to pub', () async {
-    final toolContext = FakeToolContext(
+    final commandContext = TestPackagesCommandContext(
+      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       fs: fileSystem,
       logger: logger,
       processManager: processManager,
     );
     fileSystem.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: my_app');
-    final command = PackagesCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
-    );
-    final CommandRunner<void> runner = createRunner(command);
+    final command = PackagesCommand(context: commandContext);
+    final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['pub', 'outdated', '--json']);
     expect(
       processManager.lastCommand,
@@ -289,17 +275,15 @@ void main() {
   });
 
   test('interactive pub subcommands inherit stdio', () async {
-    final toolContext = FakeToolContext(
+    final commandContext = TestPackagesCommandContext(
+      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       fs: fileSystem,
       logger: logger,
       processManager: processManager,
     );
     fileSystem.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: my_app');
-    final command = PackagesCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
-    );
-    final CommandRunner<void> runner = createRunner(command);
+    final command = PackagesCommand(context: commandContext);
+    final CommandRunner<void> runner = createTestCommandRunner(command);
 
     for (final args in const <List<String>>[
       <String>['pub', 'cache', 'clean'],

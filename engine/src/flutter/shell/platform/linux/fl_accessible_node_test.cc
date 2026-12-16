@@ -389,6 +389,31 @@ TEST_F(FlAccessibleNodeTest, GetRole) {
   EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_HEADER);
 }
 
+TEST_F(FlAccessibleNodeTest, LabelRole) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+  FlutterSemanticsFlags flags = {};
+  fl_accessible_node_set_flags(node, &flags);
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_PANEL);
+
+  fl_accessible_node_set_name(node, "Hello");
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_LABEL);
+
+  // Nodes with children are containers.
+  g_autoptr(FlAccessibleNode) child = fl_accessible_node_new(engine, 123, 1);
+  g_autoptr(GPtrArray) children = g_ptr_array_new();
+  g_ptr_array_add(children, child);
+  fl_accessible_node_set_children(node, children);
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_PANEL);
+}
+
+TEST_F(FlAccessibleNodeTest, ScrollPaneRole) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+  FlutterSemanticsFlags flags = {};
+  flags.has_implicit_scrolling = true;
+  fl_accessible_node_set_flags(node, &flags);
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_SCROLL_PANE);
+}
+
 // Checks the heading level is exposed as a role and "level" attribute.
 TEST_F(FlAccessibleNodeTest, HeadingLevel) {
   g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
@@ -410,6 +435,43 @@ TEST_F(FlAccessibleNodeTest, HeadingLevel) {
   EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_PANEL);
   attributes = atk_object_get_attributes(ATK_OBJECT(node));
   EXPECT_EQ(attributes, nullptr);
+}
+
+// Checks the identifier is exposed as an "id" attribute.
+TEST_F(FlAccessibleNodeTest, Identifier) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+
+  fl_accessible_node_set_identifier(node, "submit-button");
+  AtkAttributeSet* attributes = atk_object_get_attributes(ATK_OBJECT(node));
+  ASSERT_EQ(g_slist_length(attributes), 1u);
+  AtkAttribute* attribute = static_cast<AtkAttribute*>(attributes->data);
+  EXPECT_STREQ(attribute->name, "id");
+  EXPECT_STREQ(attribute->value, "submit-button");
+  atk_attribute_set_free(attributes);
+
+  fl_accessible_node_set_identifier(node, "");
+  EXPECT_EQ(atk_object_get_attributes(ATK_OBJECT(node)), nullptr);
+
+  fl_accessible_node_set_identifier(node, nullptr);
+  EXPECT_EQ(atk_object_get_attributes(ATK_OBJECT(node)), nullptr);
+}
+
+// Checks images are exposed through the AtkImage interface.
+TEST_F(FlAccessibleNodeTest, Image) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+  fl_accessible_node_set_name(node, "Flutter logo");
+  fl_accessible_node_set_extents(node, 10, 20, 30, 40);
+
+  AtkImage* image = ATK_IMAGE(node);
+  EXPECT_STREQ(atk_image_get_image_description(image), "Flutter logo");
+  gint width, height;
+  atk_image_get_image_size(image, &width, &height);
+  EXPECT_EQ(width, 30);
+  EXPECT_EQ(height, 40);
+  gint x, y;
+  atk_image_get_image_position(image, &x, &y, ATK_XY_PARENT);
+  EXPECT_EQ(x, 10);
+  EXPECT_EQ(y, 20);
 }
 
 // Checks the node's name is exposed through the AtkText interface so that
