@@ -17,6 +17,21 @@ const String _editableTextInterface = 'org.a11y.atspi.EditableText';
 const String _textInterface = 'org.a11y.atspi.Text';
 const String _valueInterface = 'org.a11y.atspi.Value';
 
+/// AT-SPI roles, from the AtspiRole enum.
+///
+/// The numeric values are used as the role names differ between AT-SPI
+/// versions.
+abstract final class AtspiRole {
+  static const int checkBox = 7;
+  static const int image = 27;
+  static const int pushButton = 43;
+  static const int slider = 51;
+  static const int toggleButton = 62;
+  static const int header = 71;
+  static const int entry = 79;
+  static const int link = 88;
+}
+
 /// AT-SPI state names, indexed by their value in the AtspiStateType enum.
 const List<String> _stateNames = <String>[
   'invalid',
@@ -124,8 +139,8 @@ class AtspiClient {
       path: '/org/a11y/atspi/registry',
       interface: 'org.a11y.atspi.Registry',
       name: 'RegisterEvent',
-      signature: 'sass',
-      values: <Object?>[event, const <Object?>[], ''],
+      signature: 'sas',
+      values: <Object?>[event, const <Object?>[]],
       replySignature: '',
     );
   }
@@ -238,14 +253,32 @@ class AtspiAccessible {
   Future<String> getDescription() async =>
       (await _getProperty(_accessibleInterface, 'Description'))! as String;
 
-  /// Gets the role, e.g. 'push button'.
+  /// Gets the role, e.g. [AtspiRole.pushButton].
+  Future<int> getRole() async => (await _call(_accessibleInterface, 'GetRole', 'u'))[0]! as int;
+
+  /// Gets the role name, e.g. 'push button'.
   Future<String> getRoleName() async =>
       (await _call(_accessibleInterface, 'GetRoleName', 's'))[0]! as String;
 
   /// Gets the child accessibles.
+  ///
+  /// Uses ChildCount and GetChildAtIndex rather than GetChildren, as older
+  /// versions of at-spi2-atk don't return the plug embedded in a socket from
+  /// GetChildren.
   Future<List<AtspiAccessible>> getChildren() async {
-    final List<Object?> values = await _call(_accessibleInterface, 'GetChildren', 'a(so)');
-    return (values[0]! as List<Object?>).map(_fromReference).toList();
+    final count = (await _getProperty(_accessibleInterface, 'ChildCount'))! as int;
+    final children = <AtspiAccessible>[];
+    for (var i = 0; i < count; i++) {
+      final List<Object?> values = await _call(
+        _accessibleInterface,
+        'GetChildAtIndex',
+        '(so)',
+        signature: 'i',
+        values: <Object?>[i],
+      );
+      children.add(_fromReference(values[0]));
+    }
+    return children;
   }
 
   /// Gets the names of the states this accessible is in.
@@ -342,7 +375,9 @@ class AtspiAccessible {
         }
       }
     } on DBusErrorException catch (e) {
-      if (e.name != 'org.freedesktop.DBus.Error.UnknownObject') {
+      // at-spi2-atk returns UnknownMethod for removed accessibles.
+      if (e.name != 'org.freedesktop.DBus.Error.UnknownObject' &&
+          e.name != 'org.freedesktop.DBus.Error.UnknownMethod') {
         rethrow;
       }
     }
@@ -361,10 +396,10 @@ class AtspiAccessible {
   }
 
   /// Finds the first descendant with [role] and [name].
-  Future<AtspiAccessible> findByRole(String role, {String? name}) async {
+  Future<AtspiAccessible> findByRole(int role, {String? name}) async {
     final AtspiAccessible? result = await find(
       (AtspiAccessible a) async =>
-          await a.getRoleName() == role && (name == null || await a.getName() == name),
+          await a.getRole() == role && (name == null || await a.getName() == name),
     );
     if (result == null) {
       throw StateError('No $role${name != null ? " '$name'" : ''} found');
