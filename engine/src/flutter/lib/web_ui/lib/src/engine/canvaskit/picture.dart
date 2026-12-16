@@ -92,15 +92,26 @@ class CkPicture implements BackendPicture {
 /// The CanvasKit [BackendPictureRecorder], wrapping an [SkPictureRecorder].
 class CkPictureRecorder implements BackendPictureRecorder {
   SkPictureRecorder? _skRecorder;
+  bool _isUnbounded = false;
 
   @override
-  BackendCanvas beginRecording(ui.Rect cullRect) {
+  BackendCanvas beginRecording(ui.Rect? cullRect) {
     final SkPictureRecorder recorder = _skRecorder = SkPictureRecorder();
+    if (cullRect == null) {
+      _isUnbounded = true;
+      return CkCanvas(recorder.beginRecording(null), isUnbounded: true);
+    }
+    _isUnbounded = false;
     return CkCanvas(recorder.beginRecording(toSkRect(cullRect)));
   }
 
   @override
-  BackendPicture endRecording() => CkPicture(_skRecorder!.finishRecordingAsPicture());
+  BackendPicture endRecording() {
+    if (_isUnbounded) {
+      return CkPicture(_skRecorder!.finishRecordingAsPictureWithCull(toSkRect(ui.Rect.largest)));
+    }
+    return CkPicture(_skRecorder!.finishRecordingAsPicture());
+  }
 
   @override
   void dispose() {

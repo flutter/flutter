@@ -1480,10 +1480,15 @@ extension type SkPictureRecorder._(JSObject _) implements SkDeletable {
   external SkPictureRecorder();
 
   @JS('beginRecording')
-  external SkCanvas _beginRecording(JSFloat32Array bounds, bool computeBounds);
-  SkCanvas beginRecording(Float32List bounds) => _beginRecording(bounds.toJS, true);
+  external SkCanvas _beginRecording(JSFloat32Array? bounds, bool computeBounds);
+  SkCanvas beginRecording(Float32List? bounds) => _beginRecording(bounds?.toJS, true);
 
   external SkPicture finishRecordingAsPicture();
+
+  @JS('finishRecordingAsPictureWithCull')
+  external SkPicture _finishRecordingAsPictureWithCull(JSFloat32Array cullRect);
+  SkPicture finishRecordingAsPictureWithCull(Float32List cullRect) =>
+      _finishRecordingAsPictureWithCull(cullRect.toJS);
 }
 
 /// We do not use the `delete` method (which may be removed in the future anyway).
