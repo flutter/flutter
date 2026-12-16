@@ -156,17 +156,7 @@ abstract class WebDevice extends Device {
   }) async {
     final WebFlutterDeviceBuilder? webFlutterDeviceBuilder = _webFlutterDeviceBuilder;
     if (webFlutterDeviceBuilder == null) {
-      return super.createFlutterDevice(
-        buildInfo: buildInfo,
-        debuggingOptions: debuggingOptions,
-        flutterProject: flutterProject,
-        platformArgs: platformArgs,
-        residentCompilerFactory: residentCompilerFactory,
-        targetModelOverride: targetModelOverride,
-        toolContext: toolContext,
-        urlTunneller: urlTunneller,
-        userIdentifier: userIdentifier,
-      );
+      throw StateError('webFlutterDeviceBuilder is required for web devices.');
     }
     final WebDebugConfig webConfig = debuggingOptions?.webConfig ?? const WebDebugConfig();
     final (
@@ -278,7 +268,7 @@ abstract class ChromiumDevice extends WebDevice {
     bool prebuiltApplication = false,
     String? userIdentifier,
   }) async {
-    // See [ResidentWebRunner.run] in flutter_tools/lib/src/resident_web_runner.dart
+    // See [WebFlutterDevice] in flutter_tools/lib/src/isolated/web_flutter_device.dart
     // for the web initialization and server logic.
     final WebDebugConfig(
       :String? launchUrl,
