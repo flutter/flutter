@@ -16,9 +16,11 @@ of a Windows build beside the others', on any host.
 # pylint: disable=protected-access
 
 import importlib
+import importlib.util
 import json
 import ntpath
 import os
+import posixpath
 import sys
 import tempfile
 import unittest
@@ -136,11 +138,63 @@ class LinkTreeTest(unittest.TestCase):
 
   def test_where_an_input_is_inside_the_root(self):
     tree = self.tree
+    # Spelled as the links are, the host's way throughout.
     self.assertEqual(
         gn_build._root_path(self.root, tree, 'external/dart/runtime/vm/os.cc'),
-        os.path.join(self.root, 'flutter/third_party/dart', 'runtime/vm/os.cc')
+        os.path.join(self.root, 'flutter', 'third_party', 'dart', 'runtime', 'vm', 'os.cc')
+    )
+    self.assertEqual(
+        gn_build._root_path(self.root, tree, 'pkg/BUILD.gn'),
+        os.path.join(self.root, 'build', 'bazel_wrap', 'BUILD.gn')
     )
     self.assertIsNone(gn_build._root_path(self.root, tree, 'external/python/bin/python3'))
+
+
+class SpellingTest(unittest.TestCase):
+  """One file, one string: a link is recorded as a walk of the root meets it, on every host."""
+
+  # A Windows host's roots: at the output base, where a build of Bazel's
+  # layout has it, and beside the outputs as the rule names it, with `/`,
+  # outside that layout.
+  ROOTS = (
+      r'C:\b\s\w\ir\x\t\bazel_ci\output\cqbq7di6\gn\1a2b3c4d\root',
+      'bazel-out/x64_windows-dbg/bin/pkg/dart_sdk.gn\\root',
+  )
+
+  def test_a_windows_hosts_link_is_spelled_as_the_walk_spells_it(self):
+    # Bazel writes a tree's places and its files with `/`. Left as they are
+    # joined, no link's path is the string os.walk gives for it there, and
+    # the pruning takes every link for a stale one.
+    for root in self.ROOTS:
+      link = gn_build._link_path(root, 'flutter/third_party/dart', 'runtime/vm/os.cc', path=ntpath)
+      self.assertNotIn('/', link)
+      self.assertTrue(link.endswith(r'\root\flutter\third_party\dart\runtime\vm\os.cc'), link)
+      # The walk: the root as it was given, then the host's separator.
+      directory = root + r'\flutter\third_party\dart\runtime\vm'
+      self.assertEqual(gn_build._walked_path(directory, 'os.cc', path=ntpath), link)
+
+  def test_a_file_placed_by_itself_and_the_root_itself(self):
+    root = self.ROOTS[0]
+    self.assertEqual(
+        gn_build._link_path(root, 'build/bazel_wrap/BUILD.gn', path=ntpath),
+        root + r'\build\bazel_wrap\BUILD.gn'
+    )
+    self.assertEqual(gn_build._link_path(root, '', '.gn', path=ntpath), root + r'\.gn')
+    self.assertEqual(gn_build._link_path(root, '', path=ntpath), root)
+
+  def test_the_other_hosts_paths_are_as_they_were_joined(self):
+    root = 'bazel-out/k8-opt/bin/pkg/dart_sdk.gn/root'
+    self.assertEqual(
+        gn_build._link_path(root, 'flutter/third_party/dart', 'runtime/vm/os.cc', path=posixpath),
+        root + '/flutter/third_party/dart/runtime/vm/os.cc'
+    )
+    self.assertEqual(
+        gn_build._link_path(root, 'flutter/sdk', path=posixpath), root + '/flutter/sdk'
+    )
+    self.assertEqual(gn_build._link_path(root, '', path=posixpath), root)
+    self.assertEqual(
+        gn_build._walked_path(root + '/flutter', 'x.cc', path=posixpath), root + '/flutter/x.cc'
+    )
 
 
 class ArgsTest(unittest.TestCase):
@@ -409,7 +463,11 @@ class HostTest(unittest.TestCase):
           self.assertEqual(json.dumps(sorted(os.listdir(out_dir))), '["args.gn"]')
       finally:
         sys.modules.pop('pwd', None)
-    self.assertIsNotNone(importlib.reload(gn_build).pwd)
+    # Back as the host has it: with the module where there is one.
+    self.assertEqual(
+        importlib.reload(gn_build).pwd is None,
+        importlib.util.find_spec('pwd') is None
+    )
 
 
 if __name__ == '__main__':
