@@ -215,7 +215,7 @@ class PageController extends ScrollController {
       return Future<void>.value();
     }
 
-    return position.animateTo(
+    return position._animateToPage(
       position.getPixelsFromPage(page.toDouble()),
       duration: duration,
       curve: curve,
@@ -438,8 +438,10 @@ class _PagePosition extends ScrollPositionWithSingleContext implements PageMetri
     }
   }
 
-  @override
-  Future<void> animateTo(double to, {required Duration duration, required Curve curve}) {
+  // Like [animateTo], but keeps the animation on the same page when the
+  // viewport fraction or the viewport size changes, so [PageController.animateToPage]
+  // still lands on the target page.
+  Future<void> _animateToPage(double to, {required Duration duration, required Curve curve}) {
     if (nearEqual(to, pixels, physics.toleranceFor(this).distance)) {
       // Skip the animation, go straight to the position as we are already close.
       jumpTo(to);
@@ -654,12 +656,30 @@ class _PageBallisticScrollActivity extends BallisticScrollActivity {
           (position.maxScrollExtent - position._initialPageOffset) / position._pageExtent;
       // Only the page extent changed, so applyMoveTo already keeps the
       // simulation aligned with the pages.
-      if (nearEqual(_minPage, minPage, precisionErrorTolerance) &&
-          nearEqual(_maxPage, maxPage, precisionErrorTolerance)) {
+      if (_isSamePage(_minPage, minPage) && _isSamePage(_maxPage, maxPage)) {
+        return;
+      }
+      // Shrinking the page extent can scale an active, in-range fling below the
+      // velocity tolerance, making super.applyNewDimensions() call goIdle() and
+      // dispatch ScrollEndNotification during layout.
+      final double velocityTolerance = position.physics.toleranceFor(position).velocity;
+      if (!position.outOfRange &&
+          position._pageExtent < _pageExtent &&
+          super.velocity.abs() >= velocityTolerance &&
+          velocity.abs() < velocityTolerance) {
         return;
       }
     }
     super.applyNewDimensions();
+  }
+
+  // Whether two page bounds are equal, allowing for rounding errors that grow
+  // with the number of pages.
+  static bool _isSamePage(double a, double b) {
+    final double tolerance = a.isFinite
+        ? precisionErrorTolerance * math.max(1.0, a.abs())
+        : precisionErrorTolerance;
+    return nearEqual(a, b, tolerance);
   }
 
   @override
