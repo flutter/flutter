@@ -69,6 +69,8 @@ final class WebEngineConfiguration {
   /// The base URL to use when downloading the CanvasKit script and associated
   /// wasm.
   ///
+  /// Defaults to `'canvaskit/'` unless overridden via `FLUTTER_WEB_CANVASKIT_URL`.
+  ///
   /// The expected directory structure nested under this URL is as follows:
   ///
   ///     /canvaskit.js              - the build of CanvasKit JS API bindings
@@ -130,7 +132,8 @@ final class WebEngineConfiguration {
 
   /// The maximum number of canvases to use when rendering in CanvasKit.
   ///
-  /// Limits the amount of overlays that can be created.
+  /// Limits the amount of overlays that can be created. Defaults to `8`,
+  /// clamped to at least `1`.
   int get canvasKitMaximumSurfaces => math.max(1, _canvasKitMaximumSurfaces ?? 8);
   final int? _canvasKitMaximumSurfaces;
 
@@ -159,28 +162,30 @@ final class WebEngineConfiguration {
     'FLUTTER_WEB_DEBUG_SHOW_SEMANTICS',
   );
 
-  /// Returns the [hostElement] in which the Flutter Application is supposed
-  /// to render, or `null` if the user hasn't specified anything.
+  /// The DOM element in which the Flutter application should render, or `null`
+  /// for full-page rendering.
+  ///
+  /// Must be a DOM `Element`, and is ignored when [multiViewEnabled] is `true`.
   final JSObject? hostElement;
 
-  /// Sets Flutter Web in "multi-view" mode.
+  /// Whether Flutter Web runs in "multi-view" mode.
   ///
   /// Multi-view mode allows apps to:
   ///
-  ///  * Start without a `hostElement`.
+  ///  * Start without a [hostElement].
   ///  * Add/remove views (`hostElements`) from JS or Dart while the application is running.
   final bool multiViewEnabled;
 
-  /// Returns a `nonce` to allowlist the inline styles that Flutter web needs.
+  /// A `nonce` to allowlist the inline styles that Flutter web needs.
   ///
   /// See: https://developer.mozilla.org/en-US/docs/Web/HTML/Global_attributes/nonce
   final String? nonce;
 
-  /// Returns the base URL to load fallback fonts from. Fallback fonts are
+  /// The base URL to load fallback fonts from. Fallback fonts are
   /// downloaded automatically when there is no font bundled with the app that
   /// can show a glyph that is being rendered.
   ///
-  /// Defaults to 'https://fonts.gstatic.com/s/'.
+  /// Defaults to `'https://fonts.gstatic.com/s/'`.
   String get fontFallbackBaseUrl => _fontFallbackBaseUrl ?? 'https://fonts.gstatic.com/s/';
   final String? _fontFallbackBaseUrl;
 }

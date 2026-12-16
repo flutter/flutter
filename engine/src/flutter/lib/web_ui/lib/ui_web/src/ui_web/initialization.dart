@@ -58,8 +58,11 @@ Future<void> bootstrapEngine({ui.VoidCallback? registerPlugins, ui.VoidCallback?
 
 /// Initializes the [AssetManager] used by the Flutter Web Engine.
 ///
-/// This may be used by external plugins or tools to initialize the [assetManager]
-/// during early plugin registration prior to full engine initialization.
+/// This should be called before [bootstrapEngineServices] (for example, by
+/// external plugins or tools during early plugin registration). Calling this
+/// with a non-null [manager] after [bootstrapEngineServices] replaces the
+/// current [assetManager], but fonts and the asset manifest already loaded from
+/// the previous manager will not be reloaded.
 ///
 /// Calling this early causes [WebEngineConfiguration.assetBase] to be ignored
 /// during later engine initialization.
@@ -81,8 +84,16 @@ void initializeAssetManager([AssetManager? manager]) {
 /// inside an existing web page or framework) instead of the default [bootstrapEngine]
 /// and `flutter_bootstrap.js`.
 ///
-/// A call to [bootstrapEngineServices] must be followed by a call to
-/// [bootstrapEngineUi] before any Flutter views can be rendered.
+/// This must be called at most once and cannot be retried on failure (repeated
+/// calls throw a [StateError]). A call to [bootstrapEngineServices] must be
+/// followed by a call to [bootstrapEngineUi] before any Flutter views can be
+/// rendered.
+///
+/// The renderer is chosen from the compile-time `FLUTTER_WEB_USE_SKIA` and
+/// `FLUTTER_WEB_USE_SKWASM` defines (a [StateError] is thrown if neither is set).
+/// Dart hosts not built by the Flutter tool must pass
+/// `--dart-define=FLUTTER_WEB_USE_SKIA=true` for CanvasKit; Skwasm currently
+/// requires `flutter.js` to set up `window._flutter_skwasmInstance`.
 ///
 /// The [assetManager] can be explicitly supplied. If omitted, the one set by
 /// [initializeAssetManager] is used, and `assetBase` from [configuration] is
@@ -99,8 +110,10 @@ Future<void> bootstrapEngineServices({
 /// Initializes the keyboard bindings and, when `multiViewEnabled` is false, creates
 /// the implicit view and attaches it to the page.
 ///
-/// Must only be used when manually initializing the engine from Dart, and
-/// must be called after [bootstrapEngineServices].
+/// Must only be used when manually initializing the engine from Dart. This must
+/// be called once after [bootstrapEngineServices] completes (calling it out of
+/// order or more than once throws a [StateError]), and cannot be retried on
+/// failure.
 ///
 /// Once this future completes, the engine is ready to accept views created via
 /// [FlutterViewManagerProxy.addView] and render widget trees.

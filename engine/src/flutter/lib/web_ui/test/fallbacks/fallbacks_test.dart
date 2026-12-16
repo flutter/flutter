@@ -55,7 +55,8 @@ Future<void> testMain() async {
       ui_web.BrowserEngine.webkit => 'webkit',
     };
     final JsFlutterConfiguration? jsConfig = debugJsConfiguration;
-    final wasmAllowList = jsConfig?.wasmAllowList.dartify() as Map<Object?, Object?>?;
+    expect(jsConfig, isNotNull);
+    final wasmAllowList = jsConfig!.wasmAllowList.dartify() as Map<Object?, Object?>?;
     final wasmDisabled = wasmAllowList?[jsBrowserEngine] == false;
     if (wasmDisabled) {
       expect(isWasm, isFalse);
@@ -64,7 +65,7 @@ Future<void> testMain() async {
       expect(isWasm, isTrue);
       expect(isSkwasm, isTrue);
       final bool shouldBeMultiThreaded =
-          crossOriginIsolated && !(jsConfig?.forceSingleThreadedSkwasm ?? false);
+          crossOriginIsolated && !(jsConfig.forceSingleThreadedSkwasm ?? false);
       expect(isMultiThreaded, shouldBeMultiThreaded);
     }
   });

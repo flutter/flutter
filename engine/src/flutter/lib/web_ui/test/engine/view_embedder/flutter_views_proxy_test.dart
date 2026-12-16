@@ -109,6 +109,14 @@ Future<void> doTests() async {
       });
     });
 
+    test('addView asserts when engine is not initialized', () {
+      debugOverrideJsConfiguration(JsFlutterConfiguration(multiViewEnabled: true));
+      addTearDown(() => debugOverrideJsConfiguration(null));
+
+      final DomElement host = createDomElement('div');
+      expect(() => views.addView(FlutterViewOptions(hostElement: host)), throwsAssertionError);
+    });
+
     group('addView and removeView', () {
       setUpAll(() async {
         await initializeEngineServices(
@@ -167,15 +175,6 @@ Future<void> doTests() async {
         final DomElement host = createDomElement('div');
         expect(() => views.addView(FlutterViewOptions(hostElement: host)), throwsAssertionError);
         expect(() => views.removeView(0), throwsAssertionError);
-      });
-
-      test('asserts when engine is not initialized', () {
-        debugOverrideJsConfiguration(JsFlutterConfiguration(multiViewEnabled: true));
-        debugResetEngineInitializationState();
-        addTearDown(() => debugOverrideJsConfiguration(null));
-
-        final DomElement host = createDomElement('div');
-        expect(() => views.addView(FlutterViewOptions(hostElement: host)), throwsAssertionError);
       });
     });
   });

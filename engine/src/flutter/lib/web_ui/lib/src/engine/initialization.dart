@@ -125,14 +125,11 @@ Future<void> initializeEngineServices({
   ui_web.WebEngineConfiguration? engineConfiguration,
 }) async {
   if (_initializationState != DebugEngineInitializationState.uninitialized) {
-    assert(() {
-      throw StateError(
-        'Invalid engine initialization state. `initializeEngineServices` was '
-        'called, but the engine has already started initialization and is '
-        'currently in state "$_initializationState".',
-      );
-    }());
-    return;
+    throw StateError(
+      'Invalid engine initialization state. `initializeEngineServices` was '
+      'called, but the engine has already started initialization and is '
+      'currently in state "$_initializationState".',
+    );
   }
   _initializationState = DebugEngineInitializationState.initializingServices;
 
@@ -180,16 +177,13 @@ Future<void> initializeEngineServices({
 /// UI appearing on screen prior to calling this function.
 Future<void> initializeEngineUi() async {
   if (_initializationState != DebugEngineInitializationState.initializedServices) {
-    assert(() {
-      throw StateError(
-        'Invalid engine initialization state. `initializeEngineUi` was '
-        'called while the engine initialization state was '
-        '"$_initializationState". `initializeEngineUi` can only be called '
-        'when the engine is in state '
-        '"${DebugEngineInitializationState.initializedServices}".',
-      );
-    }());
-    return;
+    throw StateError(
+      'Invalid engine initialization state. `initializeEngineUi` was '
+      'called while the engine initialization state was '
+      '"$_initializationState". `initializeEngineUi` can only be called '
+      'when the engine is in state '
+      '"${DebugEngineInitializationState.initializedServices}".',
+    );
   }
   _initializationState = DebugEngineInitializationState.initializingUi;
 
