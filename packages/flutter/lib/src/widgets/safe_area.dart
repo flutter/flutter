@@ -119,15 +119,15 @@ class SafeArea extends StatelessWidget {
     EdgeInsets padding = data.padding;
     // Bottom padding has been consumed - i.e. by the keyboard
     if (maintainBottomViewPadding) {
-      padding = padding.copyWith(bottom: data.viewPadding.bottom);
-    }
-
     data = data.removePadding(
       removeLeft: left,
       removeTop: top,
       removeRight: right,
-      removeBottom: bottom && !maintainBottomViewPadding,
+      removeBottom: bottom,
     );
+    if (bottom && maintainBottomViewPadding) {
+      data = data.removeViewPadding(removeBottom: true);
+    }
     if (bottom && maintainBottomViewPadding) {
       data = data.removeViewPadding(removeBottom: true);
     }
