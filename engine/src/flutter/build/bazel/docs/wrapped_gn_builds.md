@@ -116,11 +116,35 @@ base (`gn_build.py`'s `_scratch_directory`, which gives the reason -- under
 have paths of more than 260 characters on a CI machine, which not every
 program of a build opens).
 
-Known limits: `bootstrap_compile_platform.exe`, which the prebuilt SDK's
-`dart compile exe`
-produces, embeds the absolute path of the build directory (as the GN build's
-does), so it differs between sandboxed runs; and the Dart version script
-looks for `git` on `PATH` at `gn gen` time (and copes without it).
+Known limits. Some outputs carry the absolute path of the build directory,
+as a GN build's carry the checkout's. Inside a sandbox that directory has
+the sandbox's number in it, which depends on how many sandboxed actions the
+server ran before the wrap, so such an output has the same bytes only when
+the wrap runs in a sandbox of the same number:
+
+* `bootstrap_compile_platform.exe`, which the prebuilt SDK's `dart compile
+  exe` produces, on every host. On a Mac it is not repeatable at all: two
+  runs in the same directory give two files.
+* On a Mac, the six native executables: `gen_snapshot` and
+  `analyze_snapshot`, the target's and the host's, and the two halves of the
+  universal `gen_snapshot`. On Linux the executables carry no directory.
+* On Linux, where GN's compiles go through RBE (the builders' way) and the
+  VM is compiled with debug information (the unoptimized debug builds): the
+  two VM archives, `libdart_jit.a` and `libdart_aotruntime.a`, by one object
+  each, `ffi_trampolines_x64.o`. Its source is an assembly file, which GN
+  assembles on the machine while the compiles run on the workers, and with
+  RBE GN's commands carry no `-fdebug-prefix-map` (`build/config/gcc`'s
+  `relative_paths`). A release build's archives carry no directory.
+
+Nothing depends on those bytes for correctness; the cost is in caching. As
+long as the wrap's first result is reused -- it runs again only when the
+Dart tree, another input or `gn_build.py` changes -- nobody sees them. When
+it does run again for another reason than a Dart roll, what is built from
+the changed outputs is built and tested again: on Linux, in an unoptimized
+debug build, everything that links the VM.
+
+And the Dart version script looks for `git` on `PATH` at `gn gen` time (and
+copes without it).
 
 ### The Dart SDK from source: `--no-prebuilt-dart-sdk`
 
