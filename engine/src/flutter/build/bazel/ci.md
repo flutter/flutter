@@ -630,7 +630,8 @@ what the port is written from: a toolchain so far, and a test of it
 (`docs/toolchains.md`, "The Windows toolchain"). It is the first of the
 builder's tests: a failing host test of the GN build ends the build, and
 one round's report was lost that way. It reports the machine
-(its tools, what a process may do there: symbolic links, long paths), the
+(its tools, what a process may do there: symbolic links, long paths; the
+variables `cmd.exe` gives itself), the
 Visual Studio package depot_tools keeps in the checkout
 (`third_party/depot_tools/win_toolchain/vs_files`),
 GN's build beside it -- its arguments, every command (`ninja -t commands`),
@@ -663,7 +664,8 @@ scripts' (`//build_defs:tests`, a Linux bot's step), then what the port has
 reached and has not passed on a Windows machine -- now the wrapped GN build
 of the Dart VM with its small test. Before it the probe lists the prebuilt
 Dart SDK's programs as the host names them (they are inputs of that
-build); after it, what the build left behind (its `args.gn`, the end of
+build); after it, what the build left behind (its `args.gn`, the
+toolchain's variables in GN's environment file, the end of
 ninja's log, the arguments GN's files declare there); and where the build
 failed with its `build.ninja` written, the probe runs its ninja once more
 with `-k 0`, so that one run on a bot brings home every edge that fails and
@@ -692,7 +694,7 @@ build's `download_bazelisk` brings bazelisk, as
 on the other hosts. The step goes when the first Windows build under Bazel
 takes its place.
 
-The builder's last test step is the port's real one:
+The builder's last test steps are the port's real ones. The first:
 `bazel_ci.py test --experimental_convenience_symlinks=ignore -c dbg` over
 what has passed inside the probe on a bot: the six suites of GN's builder
 there that take no Dart VM, built and run (`fml_unittests`, the testing
@@ -704,13 +706,23 @@ not run. (12-15, as the step began with the first suite and the compiler:
 2,311 actions in seven minutes, all on the bot's own cores -- a Windows
 host has no RBE options yet. 12-16, with nine labels, after the probe had
 built most of what they need into the disk cache the two share: 543
-actions and 4,752 results from that cache, again in seven minutes.) Unlike the
-probe, it fails the builder when it fails. It follows GN's tests, so that
-it cannot keep their result from a run. And it asks for no convenience
-links, as the probe's commands did: on Windows `bazel-bin` and its siblings
-are junctions, here into an output root that goes with the task, in a
-checkout that the bot's next task gets. A target enters this step when it
-has passed in the probe on a bot.
+actions and 4,752 results from that cache, again in seven minutes. Later
+that day with eleven labels and nothing built before them: 5,076 actions
+on the bot and 567 results from the cache, in sixteen and a half minutes,
+which is what the step costs while a Windows host has no RBE options.)
+Unlike the probe, it fails the builder when it fails. It follows GN's
+tests, so that it cannot keep their result from a run. And it asks for no
+convenience links, as the probe's commands did: on Windows `bazel-bin` and
+its siblings are junctions, here into an output root that goes with the
+task, in a checkout that the bot's next task gets. A target enters this
+step when it has passed in the probe on a bot.
+
+A second step follows it, a Linux bot's by its name and its command:
+`Tests of the Bazel rules and scripts`, `bazel_ci.py test` over
+`//build_defs:tests` (with the same word on the convenience links) -- the
+tests of the build's own rules and scripts, 16 on a Windows host, which
+passed in the probe on a bot on 12-16. In the run before, one of them had
+found a fault in the wrapped builds' script that only a Windows host shows.
 
 `bazel_ci.py test <labels>` runs on a Windows host (`tools/gn --bazel` does
 not yet: no builder file's Windows build is Bazel's). In a checkout with
@@ -781,6 +793,15 @@ did not load on a Windows host: two module extensions named the host's Dart
 SDK and clang, which had repositories for Linux and macOS alone, and have
 them for Windows now. ninja is in `third_party/ninja` at the repository's
 root.
+
+The wrapped GN build of the Dart VM (16 December). The prebuilt Dart SDK's
+programs, which are inputs of that build, have their `.exe` names there.
+The action lays its 19 thousand links in seconds. And GN, told of its
+scripts' interpreter by a path relative to the build directory, ran its
+first script with no interpreter at all (`Could not execute interpreter`):
+a Windows GN looks for a relative name in its own working directory and
+along `PATH`. So a wrapped build names the interpreter as a file of GN's
+root, on every host (`docs/wrapped_gn_builds.md`).
 
 ## What a recipe change would do differently
 

@@ -389,6 +389,43 @@ class RunTest(ProbeTestCase):
     self.assertNotIn('EXCEPTION', report)
 
 
+class CmdTest(ProbeTestCase):
+  """What cmd.exe gives itself: asked on a Windows machine, in an environment of two variables."""
+
+  def test_a_bare_environment_is_the_systems_root_and_its_system32(self):
+    self.assertEqual(
+        windows_probe.bare_environment({'SYSTEMROOT': r'D:\Windows', 'LUCI_CONTEXT': 'secret'}),
+        {'SYSTEMROOT': r'D:\Windows', 'PATH': r'D:\Windows\System32'}
+    )
+    self.assertEqual(
+        windows_probe.bare_environment({}),
+        {'SYSTEMROOT': r'C:\Windows', 'PATH': r'C:\Windows\System32'}
+    )
+
+  def test_cmd_is_asked_for_its_variables_in_a_bare_environment(self):
+    probe = self.probe()
+    with unittest.mock.patch.object(probe, 'run') as run:
+      windows_probe.cmd_own_variables(probe)
+    (name, command, _), keywords = run.call_args
+    self.assertEqual(name, 'cmd_own_variables')
+    self.assertEqual(command, ['cmd.exe', '/c', 'set'])
+    self.assertEqual(sorted(keywords['env']), ['PATH', 'SYSTEMROOT'])
+
+  def test_the_machine_stage_asks_cmd_on_a_windows_machine_alone(self):
+    probe = self.probe()
+    # None of the stage's commands is started: a Windows machine's are
+    # started another way than the others'.
+    with unittest.mock.patch.object(windows_probe, 'cmd_own_variables') as asked, \
+         unittest.mock.patch.object(probe, 'run'):
+      with unittest.mock.patch.object(windows_probe, 'IS_WINDOWS', False):
+        probe.stage('machine', windows_probe.machine, probe)
+      asked.assert_not_called()
+      with unittest.mock.patch.object(windows_probe, 'IS_WINDOWS', True):
+        probe.stage('machine', windows_probe.machine, probe)
+      asked.assert_called_once_with(probe)
+    self.assertNotIn('EXCEPTION', self.report())
+
+
 class CiStepTest(ProbeTestCase):
   """The stage's last commands, bazel_ci.py's own: what the probe says of them."""
 
@@ -660,6 +697,22 @@ class WrappedBuildsTest(ProbeTestCase):
     self.assertIn('   | target_os = "win"', report)
     self.assertIn("   the end of ninja's log:\n   (no output: ", report)
     self.assertNotIn('wrapped_gn_args', report)
+
+  def test_the_environment_file_of_a_build_past_the_toolchain(self):
+    # GN's toolchain script wrote its environment file: the toolchain's
+    # variables of it are said, and no other.
+    environment = 'PATH=C:\\vs\\bin;C:\\Windows\0PATHEXT=.COM;.EXE\0TMP=C:\\secret\\tmp\0\0'
+    self.scratch('gn', '0123abcd', files={'environment.x64': environment})
+    probe = self.probe()
+    windows_probe.wrapped_builds(probe, self.output_root)
+    report = self.report()
+    self.assertIn('   environment.x64: %d bytes' % len(environment), report)
+    self.assertIn(
+        'environment.x64:\n'
+        '  PATH=\n     C:\\vs\\bin\n     C:\\Windows\n'
+        '  PATHEXT=\n     .COM\n     .EXE\n', report
+    )
+    self.assertNotIn('secret', report)
 
   @unittest.skipIf(windows_probe.IS_WINDOWS, 'the stand-in for GN is a shell script')
   def test_gn_is_asked_for_the_arguments_its_files_declare(self):

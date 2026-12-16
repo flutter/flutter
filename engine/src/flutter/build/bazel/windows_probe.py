@@ -13,7 +13,8 @@ step of a Windows build (ci/builders/standalone/windows_unopt.json), after
 the GN build, in the same checkout, and reports
 
   * the machine: its size, its tools, what a process may do there (symbolic
-    links, long paths), the names of its environment variables;
+    links, long paths), the names of its environment variables, and the
+    variables cmd.exe gives itself where it inherits next to none;
   * the checkout's own tools and the Visual Studio package depot_tools keeps
     in the checkout (third_party/depot_tools/win_toolchain/vs_files);
   * GN's build beside it: its arguments, its toolchain file, every command
@@ -726,6 +727,27 @@ def line_endings(path):
   return 'CRLF' if b'\r\n' in data else 'LF'
 
 
+def bare_environment(environment):
+  """The least a Windows program starts with: the system's root, and its System32 as PATH."""
+  root = environment.get('SYSTEMROOT') or r'C:\Windows'
+  return {'SYSTEMROOT': root, 'PATH': root + r'\System32'}
+
+
+def cmd_own_variables(probe):
+  """Says which variables cmd.exe has where it inherits two: the ones it gives itself.
+
+  GN's Windows toolchain script holds the environment it makes from the
+  Visual Studio package's JSON against the one cmd.exe prints after the
+  package's SetEnv.cmd (build/toolchain/win/setup_toolchain.py), PATHEXT
+  among the variables it compares. A Bazel action's environment has no
+  PATHEXT, and the wrapped GN build names one for that script
+  (dart_wrap/BUILD.bazel): needed if cmd.exe has one here.
+  """
+  probe.run(
+      'cmd_own_variables', ['cmd.exe', '/c', 'set'], 30, env=bare_environment(os.environ), show=12
+  )
+
+
 def machine(probe):
   """The machine and what a process may do there."""
   probe.say('platform:    %s (%s)' % (platform.platform(), platform.machine()))
@@ -761,6 +783,8 @@ def machine(probe):
     if name in os.environ:
       probe.say('  %s=%s' % (name, os.environ[name]))
   probe.say('')
+  if IS_WINDOWS:
+    cmd_own_variables(probe)
   for setting in ('core.symlinks', 'core.longpaths', 'core.autocrlf', 'core.filemode'):
     probe.run(
         'git_' + setting.replace('.', '_'), ['git', 'config', '--get', setting],
@@ -1675,8 +1699,9 @@ def wrapped_builds(probe, output_root):
   gn_build.py lays its GN root beside the action's outputs -- on a Windows
   host at the output base, where the paths are short enough for every
   program (its _scratch_directory) -- and Windows has no sandbox that would
-  take it away with the action: args.gn as the action wrote it, whether
-  GN's Windows toolchain got as far as its environment file, the end of
+  take it away with the action: args.gn as the action wrote it, GN's
+  Windows toolchain's environment file where it got as far (the toolchain's
+  variables in it), the end of
   ninja's log, and the arguments GN's files declare there (`gn args --list
   --short`) -- the list that `gn gen --fail-on-unused-args` holds the build
   file's against. Read after the build, passed or failed. Returns the
@@ -1704,6 +1729,10 @@ def wrapped_builds(probe, output_root):
       path = os.path.join(out, name)
       size = '%d bytes' % os.path.getsize(path) if os.path.isfile(path) else 'not there'
       probe.say('   %s: %s' % (name, size))
+    if os.path.isfile(os.path.join(out, 'environment.x64')):
+      # What GN's toolchain script kept of the action's environment for the
+      # tools it wraps, the linker first.
+      environment_file(probe, os.path.join(out, 'environment.x64'))
     probe.say('   args.gn:')
     probe.tail(os.path.join(out, 'args.gn'), 60)
     probe.say("   the end of ninja's log:")
