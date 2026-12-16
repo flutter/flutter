@@ -7,9 +7,11 @@ package io.flutter.embedding.engine;
 import static io.flutter.Build.API_LEVELS;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -23,7 +25,11 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.os.Build;
 import android.os.LocaleList;
+import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import com.getkeepsafe.relinker.MissingLibraryException;
+import com.getkeepsafe.relinker.ReLinker;
+import com.getkeepsafe.relinker.ReLinkerInstance;
 import io.flutter.embedding.engine.dart.DartExecutor;
 import io.flutter.embedding.engine.mutatorsstack.FlutterMutatorsStack;
 import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener;
@@ -32,9 +38,12 @@ import io.flutter.embedding.engine.systemchannels.LocalizationChannel;
 import io.flutter.plugin.localization.LocalizationPlugin;
 import io.flutter.plugin.platform.PlatformViewsController;
 import io.flutter.plugin.platform.PlatformViewsController2;
+import java.io.File;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.annotation.Config;
@@ -400,6 +409,145 @@ public class FlutterJNITest {
     } finally {
       ReflectionHelpers.setStaticField(Build.VERSION.class, "SDK_INT", originalSdkInt);
     }
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_36)
+  public void loadFlutterLibraryWithReLinker_usesCodeCacheDirInsteadOfAppLib() {
+    Context context = ApplicationProvider.getApplicationContext();
+    File expectedCodeCacheLibDir =
+        new File(context.getCodeCacheDir(), CodeCacheReLinker.WORKAROUND_LIB_DIR_NAME);
+    File legacyAppLibDir = new File(context.getDataDir(), "app_lib");
+    assertFalse(
+        "Expected code_cache/flutter_lib to be absent initially", expectedCodeCacheLibDir.exists());
+    assertFalse("Expected app_lib to be absent initially", legacyAppLibDir.exists());
+
+    FlutterJNI flutterJNI = new FlutterJNI();
+    assertThrows(
+        MissingLibraryException.class, () -> flutterJNI.loadFlutterLibraryWithReLinker(context));
+
+    assertTrue(
+        "Expected ReLinker to create workaround dir under code_cache: " + expectedCodeCacheLibDir,
+        expectedCodeCacheLibDir.isDirectory());
+    assertFalse(
+        "Expected ReLinker not to create legacy app_lib dir: " + legacyAppLibDir,
+        legacyAppLibDir.exists());
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_36)
+  public void codeCacheReLinker_returnsAndCreatesSubdirectoryUnderCodeCacheDir() {
+    Context context = ApplicationProvider.getApplicationContext();
+    File expectedDir =
+        new File(context.getCodeCacheDir(), CodeCacheReLinker.WORKAROUND_LIB_DIR_NAME);
+    File legacyAppLibDir = new File(context.getDataDir(), "app_lib");
+    assertFalse("Expected code_cache/flutter_lib to be absent initially", expectedDir.exists());
+
+    File actualDir = new CodeCacheReLinker().getWorkaroundLibDir(context);
+
+    assertEquals(expectedDir, actualDir);
+    assertTrue(
+        "Expected getWorkaroundLibDir to create workaround directory: " + actualDir,
+        actualDir.isDirectory());
+    assertFalse(
+        "Expected getWorkaroundLibDir not to create legacy app_lib directory: " + legacyAppLibDir,
+        legacyAppLibDir.exists());
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_36)
+  public void codeCacheReLinker_extractsAndLoadsLibraryFromCodeCacheDir() {
+    Context context = ApplicationProvider.getApplicationContext();
+    File expectedLibFile =
+        new File(
+            new File(context.getCodeCacheDir(), CodeCacheReLinker.WORKAROUND_LIB_DIR_NAME),
+            "libflutter.so");
+    File legacyAppLibDir = new File(context.getDataDir(), "app_lib");
+    AtomicReference<String> loadedPath = new AtomicReference<>();
+
+    ReLinker.LibraryLoader fakeLoader =
+        new ReLinker.LibraryLoader() {
+          @Override
+          public void loadLibrary(String libraryName) {
+            throw new UnsatisfiedLinkError("Simulated platform linker failure for " + libraryName);
+          }
+
+          @Override
+          public void loadPath(String libraryPath) {
+            loadedPath.set(libraryPath);
+          }
+
+          @Override
+          public String mapLibraryName(String libraryName) {
+            return "lib" + libraryName + ".so";
+          }
+
+          @Override
+          public String unmapLibraryName(String mappedLibraryName) {
+            return mappedLibraryName.substring(3, mappedLibraryName.length() - 3);
+          }
+
+          @Override
+          public String[] supportedAbis() {
+            return new String[] {"arm64-v8a"};
+          }
+        };
+
+    ReLinker.LibraryInstaller fakeInstaller =
+        (ctx, abis, mappedLibraryName, destination, instance) -> {
+          // Mirrors ApkLibraryInstaller, which calls createNewFile() without calling mkdirs().
+          File parentDir = destination.getParentFile();
+          assertTrue(
+              "Expected parent workaround directory to exist before extraction: " + parentDir,
+              parentDir != null && parentDir.isDirectory());
+          try {
+            assertTrue(
+                "Expected createNewFile() to succeed at " + destination,
+                destination.createNewFile());
+          } catch (IOException e) {
+            throw new AssertionError("Failed to create extracted library at " + destination, e);
+          }
+        };
+
+    ReLinkerInstance reLinker = new CodeCacheReLinker(fakeLoader, fakeInstaller);
+    reLinker.loadLibrary(context, "flutter");
+
+    assertEquals(expectedLibFile.getAbsolutePath(), loadedPath.get());
+    assertTrue(
+        "Expected extracted library in code_cache: " + expectedLibFile, expectedLibFile.isFile());
+    assertFalse(
+        "Expected extraction not to create legacy app_lib directory: " + legacyAppLibDir,
+        legacyAppLibDir.exists());
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_36)
+  public void codeCacheReLinker_fallsBackToAppLibWhenCodeCacheDirIsNull() {
+    Context context = ApplicationProvider.getApplicationContext();
+    Context spyContext = spy(context);
+    doReturn(null).when(spyContext).getCodeCacheDir();
+
+    File actualDir = new CodeCacheReLinker().getWorkaroundLibDir(spyContext);
+
+    assertEquals(new File(context.getDataDir(), "app_lib"), actualDir);
+    assertTrue(
+        "Expected fallback app_lib directory to exist: " + actualDir, actualDir.isDirectory());
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_36)
+  public void codeCacheReLinker_fallsBackToAppLibWhenSubdirectoryCannotBeCreated()
+      throws IOException {
+    Context context = ApplicationProvider.getApplicationContext();
+    File blockingFile =
+        new File(context.getCodeCacheDir(), CodeCacheReLinker.WORKAROUND_LIB_DIR_NAME);
+    assertTrue("Failed to create blocking file at " + blockingFile, blockingFile.createNewFile());
+
+    File actualDir = new CodeCacheReLinker().getWorkaroundLibDir(context);
+
+    assertEquals(new File(context.getDataDir(), "app_lib"), actualDir);
+    assertTrue(
+        "Expected fallback app_lib directory to exist: " + actualDir, actualDir.isDirectory());
   }
 
   static class FlutterJNITester extends FlutterJNI {
