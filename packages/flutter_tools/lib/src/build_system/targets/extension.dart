@@ -18,7 +18,6 @@ import '../../experimental/extension_build_manager.dart';
 import '../build_system.dart';
 import '../depfile.dart';
 import '../exceptions.dart';
-import '../tools/shader_compiler.dart' show kExtensionShaderTargets, kExtensionTargetOs;
 
 /// The build define key used to hash an extension's owned `flutter config`
 /// values into [Environment.defines] so configuration changes invalidate

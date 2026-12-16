@@ -10,8 +10,6 @@ import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:meta/meta.dart';
 
 import '../base/logger.dart';
-import '../build_system/tools/shader_compiler.dart'
-    show defaultExtensionShaderTargetsForOs, kExtensionShaderTargets, kExtensionTargetOs;
 import '../features.dart';
 import 'extension_discovery.dart';
 import 'extension_manager.dart';
@@ -177,76 +175,6 @@ base class ExtensionBuildManager {
     }
 
     return targets;
-  }
-
-  /// Returns the `Environment.defines` entries (`kExtensionTargetOs` and
-  /// `kExtensionShaderTargets`) for the given [target].
-  static Map<String, String> environmentDefinesForTarget(ExtensionBuildTarget target) {
-    final ExtensionBuildTarget(:Set<ExtensionShaderTarget>? shaderTargets, :String? targetOs) =
-        target;
-    final Set<ExtensionShaderTarget> resolvedShaderTargets =
-        shaderTargets ?? defaultExtensionShaderTargetsForOs(targetOs);
-    return <String, String>{
-      if (targetOs != null && targetOs.isNotEmpty) kExtensionTargetOs: targetOs,
-      if (resolvedShaderTargets.isNotEmpty)
-        kExtensionShaderTargets: resolvedShaderTargets
-            .map((ExtensionShaderTarget e) => e.name)
-            .join(','),
-    };
-  }
-
-  /// Returns the `Environment.defines` entries (`kExtensionTargetOs` and
-  /// `kExtensionShaderTargets`) for the [ExtensionBuildTarget] matching
-  /// [buildTargetName] or the extension that owns [assembleTargetName].
-  Future<Map<String, String>> getAssembleEnvironmentDefines({
-    String? assembleTargetName,
-    String? buildTargetName,
-    String? targetPlatform,
-  }) async {
-    final List<ExtensionBuildTarget> buildTargets = await getBuildTargets();
-    if (buildTargets.isEmpty) {
-      return const <String, String>{};
-    }
-    if (buildTargetName != null) {
-      final ExtensionBuildTarget? target = buildTargets
-          .where((ExtensionBuildTarget t) => t.name == buildTargetName)
-          .firstOrNull;
-      return target != null ? environmentDefinesForTarget(target) : const <String, String>{};
-    }
-    ExtensionConnection? connection;
-    var resolvedPlatform = targetPlatform;
-    if (assembleTargetName != null) {
-      final List<ExtensionAssembleTarget> assembleTargets = await getAssembleTargets();
-      connection = _assembleTargetToConnection[assembleTargetName];
-      resolvedPlatform ??= assembleTargets
-          .where((ExtensionAssembleTarget t) => t.name == assembleTargetName)
-          .firstOrNull
-          ?.targetPlatform;
-    }
-    Iterable<ExtensionBuildTarget> candidates = buildTargets;
-    if (connection != null) {
-      candidates = candidates.where(
-        (ExtensionBuildTarget t) => _buildTargetToConnection[t.name] == connection,
-      );
-    }
-    if (resolvedPlatform != null) {
-      final ExtensionBuildTarget? platformMatch = candidates
-          .where(
-            (ExtensionBuildTarget t) =>
-                t.name == resolvedPlatform || t.targetPlatform == resolvedPlatform,
-          )
-          .firstOrNull;
-      if (platformMatch != null) {
-        return environmentDefinesForTarget(platformMatch);
-      }
-    }
-    if (connection != null) {
-      final ExtensionBuildTarget? firstForExtension = candidates.firstOrNull;
-      if (firstForExtension != null) {
-        return environmentDefinesForTarget(firstForExtension);
-      }
-    }
-    return const <String, String>{};
   }
 
   /// Resolves extension-owned `flutter config` values for all extensions owning

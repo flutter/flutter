@@ -218,15 +218,6 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
     buildBundleIsModule: project.isModule,
   );
 
-  static bool _isBuiltInTargetPlatform(String platform) {
-    try {
-      TargetPlatform.fromName(platform);
-      return true;
-    } on Exception {
-      return false;
-    }
-  }
-
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async {
     final String? platform = _cliDefines[kTargetPlatform];
@@ -467,30 +458,15 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
       :Logger logger,
     ) = context;
     final List<Target> targets = await createTargets();
+    // TODO(bkonyi): Inject the active BuildTarget's kExtensionTargetOs and kExtensionShaderTargets via build.runAssemble instead of requiring explicit -d defines, https://github.com/flutter/flutter/issues/197914.
     final extensionDefines = <String, String>{};
-    void mergeDefaultDefines(Map<String, String> defines) {
-      for (final MapEntry(:String key, :String value) in defines.entries) {
-        if (!_cliDefines.containsKey(key)) {
-          extensionDefines.putIfAbsent(key, () => value);
-        }
-      }
-    }
-
-    final List<ExtensionTarget> extensionTargets = targets.whereType<ExtensionTarget>().toList();
-    if (extensionTargets.isNotEmpty) {
-      for (final extTarget in extensionTargets) {
-        mergeDefaultDefines(
-          await extensionBuildManager.getAssembleEnvironmentDefines(
-            assembleTargetName: extTarget.name,
-            targetPlatform: _cliDefines[kTargetPlatform] ?? extTarget.assembleTarget.targetPlatform,
-          ),
-        );
-      }
+    final Iterable<String> extensionTargetNames = targets.whereType<ExtensionTarget>().map(
+      (ExtensionTarget target) => target.name,
+    );
+    if (extensionTargetNames.isNotEmpty) {
       try {
         final Map<String, Map<String, Object?>> extensionConfigs = await extensionBuildManager
-            .getAssembleConfigurations(
-              extensionTargets.map((ExtensionTarget target) => target.name),
-            );
+            .getAssembleConfigurations(extensionTargetNames);
         if (extensionConfigs.isNotEmpty) {
           extensionDefines[kExtensionConfigDefines] = encodeExtensionConfigDefines(
             extensionConfigs,
@@ -503,12 +479,6 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
               : 'Failed to resolve extension configuration.',
         );
       }
-    } else if (_cliDefines[kTargetPlatform] case final String platformDefine
-        when context.featureFlags.isToolExtensionsEnabled &&
-            !_isBuiltInTargetPlatform(platformDefine)) {
-      mergeDefaultDefines(
-        await extensionBuildManager.getAssembleEnvironmentDefines(targetPlatform: platformDefine),
-      );
     }
     final Environment environment = _createEnvironment(extraDefines: extensionDefines);
     final nonDeferredTargets = <Target>[];

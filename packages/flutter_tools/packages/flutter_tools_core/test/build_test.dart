@@ -431,6 +431,24 @@ void main() {
         throwsFormatException,
       );
       expect(
+        () => ExtensionBuildTarget(
+          description: 'Empty shaderTargets',
+          name: 'empty-shaders',
+          outputDir: '{OUTPUT_DIR}/invalid',
+          shaderTargets: const <ExtensionShaderTarget>{},
+        ),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => ExtensionBuildTarget.fromJson(const <String, Object?>{
+          'description': 'Empty shaderTargets',
+          'name': 'empty-shaders',
+          'outputDir': '{OUTPUT_DIR}/invalid',
+          'shaderTargets': <Object?>[],
+        }),
+        throwsFormatException,
+      );
+      expect(
         () => ExtensionBuildTarget.fromJson(const <String, Object?>{
           'description': 'Invalid shaderTargets element',
           'name': 'invalid-shaders',

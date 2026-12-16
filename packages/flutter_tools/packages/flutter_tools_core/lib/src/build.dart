@@ -124,6 +124,10 @@ class ExtensionBuildTarget {
     this.targetOs,
     this.targetPlatform,
   }) : assert(isValidName(name), 'Invalid build target name "$name". $_invalidNameMessage'),
+       assert(
+         shaderTargets == null || shaderTargets.isNotEmpty,
+         'shaderTargets must not be empty.',
+       ),
        assert(targetOs == null || targetOs != ''),
        assert(targetPlatform == null || targetPlatform != '');
 
@@ -156,6 +160,11 @@ class ExtensionBuildTarget {
             'Invalid "$shaderTargetsKey" element in ExtensionBuildTarget: "$rawTarget".',
           );
         }
+      }
+      if (targets.isEmpty) {
+        throw const FormatException(
+          'Invalid "$shaderTargetsKey" in ExtensionBuildTarget: must not be empty.',
+        );
       }
       shaderTargets = Set<ExtensionShaderTarget>.unmodifiable(targets);
     }
@@ -231,12 +240,18 @@ class ExtensionBuildTarget {
   /// Must match [isValidName].
   final String name;
 
-  /// The set of shader compilation targets used when bundling shaders for this target,
-  /// or `null` to use default platform shader compilation behavior.
+  /// The non-empty set of shader compilation targets used when bundling shaders
+  /// for this target, or `null` to derive defaults from [targetOs] (or from
+  /// [targetPlatform] / the device target platform when [targetOs] is `null`).
   final Set<ExtensionShaderTarget>? shaderTargets;
 
-  /// The target operating system name (e.g. `'linux'`, `'android'`, `'fuchsia'`)
-  /// passed as `--target-os` to the Dart front-end compiler, or `null` if unspecified.
+  /// The target operating system name (e.g. `'linux'`, `'android'`, `'fuchsia'`),
+  /// or `null` if unspecified.
+  ///
+  /// During `flutter assemble`, built-in Dart VM OS names are forwarded as
+  /// `--target-os` to the Dart front-end compiler when passed via
+  /// `-dExtensionTargetOs`; custom values are not forwarded.
+  // TODO(bkonyi): Inject targetOs automatically via build.runAssemble instead of requiring -dExtensionTargetOs, https://github.com/flutter/flutter/issues/197914.
   final String? targetOs;
 
   /// The target platform identifier (e.g. `'linux-x64'`, `'custom-embedder-arm64'`),
@@ -276,8 +291,7 @@ class ExtensionBuildTarget {
   Map<String, Object?> toMap() => <String, Object?>{
     descriptionKey: description,
     nameKey: name,
-    if (shaderTargets != null)
-      shaderTargetsKey: shaderTargets!.map((ExtensionShaderTarget t) => t.name).toList(),
+    shaderTargetsKey: ?shaderTargets?.map((ExtensionShaderTarget t) => t.name).toList(),
     targetOsKey: ?targetOs,
     targetPlatformKey: ?targetPlatform,
     artifactsKey: artifacts.map((ExtensionArtifact a) => a.name).toList(),

@@ -23,17 +23,9 @@ import '../../devfs.dart';
 import '../build_system.dart';
 import '../depfile.dart';
 
-/// Build environment define key for the target operating system name provided
-/// by a tool extension's `BuildTarget.targetOs`.
-const kExtensionTargetOs = 'ExtensionTargetOs';
-
-/// Build environment define key for the comma-separated list of
-/// [ExtensionShaderTarget] names provided by a tool extension's
-/// `BuildTarget.shaderTargets`.
-const kExtensionShaderTargets = 'ExtensionShaderTargets';
-
 /// Parses a comma-separated [kExtensionShaderTargets] define string into a
-/// set of [ExtensionShaderTarget] values, or returns `null` if [raw] is null or empty.
+/// non-empty set of [ExtensionShaderTarget] values, or returns `null` if [raw]
+/// is null or empty.
 Set<ExtensionShaderTarget>? parseExtensionShaderTargets(String? raw) {
   if (raw == null || raw.isEmpty) {
     return null;
@@ -49,24 +41,11 @@ Set<ExtensionShaderTarget>? parseExtensionShaderTargets(String? raw) {
       }
     }
   }
-  return targets.isEmpty ? null : targets;
+  if (targets.isEmpty) {
+    throwToolExit('Invalid $kExtensionShaderTargets value "$raw".');
+  }
+  return targets;
 }
-
-/// Returns the default [ExtensionShaderTarget] set for a tool extension
-/// [targetOs].
-///
-/// When [targetOs] is `null` or an unrecognized custom identifier, defaults to
-/// `{ExtensionShaderTarget.sksl}`.
-Set<ExtensionShaderTarget> defaultExtensionShaderTargetsForOs(String? targetOs) =>
-    switch (targetOs) {
-      'android' ||
-      'linux' ||
-      'windows' => const <ExtensionShaderTarget>{.sksl, .gles, .gles3, .vulkan},
-      'macos' => const <ExtensionShaderTarget>{.sksl, .metal},
-      'ios' => const <ExtensionShaderTarget>{.metal},
-      'fuchsia' => const <ExtensionShaderTarget>{.sksl, .vulkan},
-      _ => const <ExtensionShaderTarget>{.sksl},
-    };
 
 /// A wrapper around [ShaderCompiler] to support hot reload of shader sources.
 class DevelopmentShaderCompiler {
@@ -76,6 +55,7 @@ class DevelopmentShaderCompiler {
     required Logger logger,
     @visibleForTesting math.Random? random,
     this._shaderTargets,
+    this._targetPlatformOverride,
   }) : _fileSystem = fileSystem,
        _logger = logger,
        _depfileService = DepfileService(fileSystem: fileSystem, logger: logger),
@@ -83,6 +63,7 @@ class DevelopmentShaderCompiler {
 
   final ShaderCompiler _shaderCompiler;
   final Set<ExtensionShaderTarget>? _shaderTargets;
+  final TargetPlatform? _targetPlatformOverride;
   final FileSystem _fileSystem;
   final Logger _logger;
   final DepfileService _depfileService;
@@ -128,7 +109,7 @@ class DevelopmentShaderCompiler {
       final bool success = await _shaderCompiler.compileShader(
         input: inputFile,
         outputPath: output.path,
-        targetPlatform: _targetPlatform,
+        targetPlatform: _targetPlatformOverride ?? _targetPlatform,
         shaderTargets: _shaderTargets,
         fatal: false,
         depfilePath: depfile.path,
@@ -272,6 +253,7 @@ class ShaderCompiler {
     bool fatal = true,
     String? depfilePath,
   }) async {
+    assert(shaderTargets == null || shaderTargets.isNotEmpty, 'shaderTargets must not be empty.');
     final File impellerc = _fs.file(_artifacts.getHostArtifact(HostArtifact.impellerc));
     if (!impellerc.existsSync()) {
       throw ShaderCompilerException._(
@@ -299,7 +281,7 @@ class ShaderCompiler {
       var failure = false;
       var retryWithoutSksl = false;
 
-      final List<String> resolvedShaderTargets = shaderTargets != null && shaderTargets.isNotEmpty
+      final List<String> resolvedShaderTargets = shaderTargets != null
           ? _shaderTargetsFromExtensionShaderTargets(shaderTargets)
           : _shaderTargetsFromTargetPlatform(targetPlatform);
       final List<String> cmd = makeImpellercCommand(resolvedShaderTargets);

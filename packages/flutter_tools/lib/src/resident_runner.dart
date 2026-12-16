@@ -102,10 +102,13 @@ class FlutterDevice {
 
     final TargetPlatform targetPlatform = await device.targetPlatform;
     Set<ExtensionShaderTarget>? shaderTargets;
+    TargetPlatform? shaderTargetPlatformOverride;
     if (device is ExtensionBackedDevice) {
       if (await device.resolveBuildTarget() case final ExtensionBuildTarget buildTarget) {
-        shaderTargets =
-            buildTarget.shaderTargets ?? defaultExtensionShaderTargetsForOs(buildTarget.targetOs);
+        shaderTargets = buildTarget.shaderTargets;
+        if (buildTarget.targetOs case final String targetOs) {
+          shaderTargetPlatformOverride = targetPlatformForExtensionOs(targetOs);
+        }
       }
     }
     final developmentShaderCompiler = DevelopmentShaderCompiler(
@@ -119,6 +122,7 @@ class FlutterDevice {
       fileSystem: fs,
       logger: logger,
       shaderTargets: shaderTargets,
+      targetPlatformOverride: shaderTargetPlatformOverride,
     );
     final ResidentCompiler? generator = createGenerator
         ? residentCompilerFactory.create(

@@ -483,6 +483,107 @@ void main() {
     },
   );
 
+  test('parseExtensionShaderTargets and targetPlatformForExtensionOs', () {
+    expect(
+      parseExtensionShaderTargets('sksl,gles,gles3,vulkan,metal'),
+      equals(const <ExtensionShaderTarget>{.sksl, .gles, .gles3, .vulkan, .metal}),
+    );
+    expect(parseExtensionShaderTargets(null), isNull);
+    expect(parseExtensionShaderTargets(''), isNull);
+    expect(
+      () => parseExtensionShaderTargets('invalidTarget'),
+      throwsToolExit(message: 'Invalid $kExtensionShaderTargets value'),
+    );
+    expect(
+      () => parseExtensionShaderTargets(' , '),
+      throwsToolExit(message: 'Invalid $kExtensionShaderTargets value'),
+    );
+    expect(targetPlatformForExtensionOs('linux'), TargetPlatform.linux_x64);
+    expect(targetPlatformForExtensionOs('android'), TargetPlatform.android);
+    expect(targetPlatformForExtensionOs('windows'), TargetPlatform.windows_x64);
+    expect(targetPlatformForExtensionOs('macos'), TargetPlatform.darwin);
+    expect(targetPlatformForExtensionOs('ios'), TargetPlatform.ios);
+    expect(targetPlatformForExtensionOs('fuchsia'), TargetPlatform.fuchsia_arm64);
+    expect(targetPlatformForExtensionOs('custom_os'), TargetPlatform.unsupported);
+  });
+
+  test(
+    'ShaderCompiler maps explicit ExtensionShaderTarget and defaults unsupported to sksl',
+    () async {
+      FakeCommand impellercCommand(List<String> flags) => FakeCommand(
+        command: <String>[
+          impellerc,
+          ...flags,
+          '--iplr',
+          '--sl=$outputPath',
+          '--spirv=$outputSpirvPath',
+          '--input=$fragPath',
+          '--input-type=frag',
+          '--include=$fragDir',
+          '--include=$shaderLibDir',
+        ],
+        onRun: (_) {
+          fileSystem.file(outputPath).createSync(recursive: true);
+        },
+      );
+
+      final processManager = FakeProcessManager.list(<FakeCommand>[
+        impellercCommand(const <String>[
+          '--sksl',
+          '--runtime-stage-gles',
+          '--runtime-stage-gles3',
+          '--runtime-stage-vulkan',
+        ]),
+        impellercCommand(const <String>['--runtime-stage-metal']),
+        impellercCommand(const <String>['--sksl']),
+      ]);
+      final shaderCompiler = ShaderCompiler(
+        artifacts: artifacts,
+        fileSystem: fileSystem,
+        logger: logger,
+        platform: FakePlatform(),
+        processManager: processManager,
+      );
+
+      expect(
+        await shaderCompiler.compileShader(
+          input: fileSystem.file(fragPath),
+          outputPath: outputPath,
+          targetPlatform: TargetPlatform.unsupported,
+          shaderTargets: const <ExtensionShaderTarget>{.sksl, .gles, .gles3, .vulkan},
+        ),
+        isTrue,
+      );
+      expect(
+        await shaderCompiler.compileShader(
+          input: fileSystem.file(fragPath),
+          outputPath: outputPath,
+          targetPlatform: TargetPlatform.unsupported,
+          shaderTargets: const <ExtensionShaderTarget>{.metal},
+        ),
+        isTrue,
+      );
+      expect(
+        await shaderCompiler.compileShader(
+          input: fileSystem.file(fragPath),
+          outputPath: outputPath,
+          targetPlatform: TargetPlatform.unsupported,
+        ),
+        isTrue,
+      );
+      await expectLater(
+        () => shaderCompiler.compileShader(
+          input: fileSystem.file(fragPath),
+          outputPath: outputPath,
+          targetPlatform: TargetPlatform.unsupported,
+          shaderTargets: const <ExtensionShaderTarget>{},
+        ),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(processManager, hasNoRemainingExpectations);
+    },
+  );
+
   test('DevelopmentShaderCompiler can compile for android with impeller', () async {
     final processManager = FakeProcessManager.list(<FakeCommand>[
       FakeCommand(

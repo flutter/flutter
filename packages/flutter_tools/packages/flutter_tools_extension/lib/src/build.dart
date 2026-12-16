@@ -34,12 +34,20 @@ abstract base class BuildTarget {
   /// Description of what this target builds.
   final String description;
 
-  /// Explicit set of shader targets to compile for this target during asset
-  /// bundling, or `null` to derive defaults from [targetOs].
+  /// Explicit non-empty set of shader targets to compile for this target during
+  /// asset bundling, or `null` to derive defaults from [targetOs] (or from
+  /// [targetPlatform] / the device target platform when [targetOs] is `null`).
+  ///
+  /// Empty sets are rejected by [ExtensionBuildTarget] when targets are
+  /// serialized by [BuildService].
   final Set<ExtensionShaderTarget>? shaderTargets;
 
   /// Underlying operating system identifier for this target (such as `'linux'`
   /// for Linux-based custom embedders, or a custom OS identifier).
+  ///
+  /// During `flutter assemble`, built-in Dart VM OS names are forwarded as
+  /// `--target-os` when passed via `-dExtensionTargetOs`; custom values are not
+  /// forwarded.
   final String? targetOs;
 
   /// The target platform identifier (e.g. `'linux-x64'`, `'custom-embedder-arm64'`),

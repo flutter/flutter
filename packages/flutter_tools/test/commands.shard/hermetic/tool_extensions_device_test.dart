@@ -1056,7 +1056,16 @@ flutter:
             ],
             const <int>[30, 40],
           ),
-          ('custom_default_shaders_device', const <String>['--sksl'], const <int>[50, 60]),
+          (
+            'custom_default_shaders_device',
+            const <String>[
+              '--sksl',
+              '--runtime-stage-gles',
+              '--runtime-stage-gles3',
+              '--runtime-stage-vulkan',
+            ],
+            const <int>[50, 60],
+          ),
           ('no_target_device', const <String>['--sksl'], const <int>[70, 80]),
         ];
 
