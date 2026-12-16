@@ -9,6 +9,7 @@ import '../base/config.dart';
 import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
+import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/template.dart';
 import '../base/version.dart';
@@ -34,6 +35,15 @@ const kDisableSwiftPMInstructions =
     '  https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-app-developers#how-to-turn-off-swift-package-manager\n'
     '$kSwiftPackageManagerDisabledWarning\n';
 
+const kConvertIOSEphemeralModule =
+    'To convert this project to use a standard iOS project:\n'
+    '  1. In pubspec.yaml, set "iosEphemeral: false" under "flutter: module:"\n'
+    '     (or remove the "module" section entirely if not targeting Android):\n'
+    '       flutter:\n'
+    '         module:\n'
+    '           iosEphemeral: false\n'
+    '  2. Run "flutter create ." in the project root.';
+
 /// Swift Package Manager is a dependency management solution for iOS and macOS
 /// applications.
 ///
@@ -54,10 +64,12 @@ class SwiftPackageManager {
     XcodeBasedProject project, {
     bool flutterAsADependency = true,
   }) async {
-    final ToolContext(fs: FileSystem fileSystem, :Logger logger) = _toolContext;
+    final ToolContext(fs: FileSystem fileSystem, :Logger logger, platform: Platform hostPlatform) =
+        _toolContext;
     final String lockPath = project.ephemeralDirectory.childFile('.swift_pm.lock').path;
     await fileSystem.runLocked<void>(
       lockPath: lockPath,
+      platform: hostPlatform,
       logger: logger,
       traceMessage:
           'Waiting to be able to obtain lock of Swift Package Manager directory: $lockPath',

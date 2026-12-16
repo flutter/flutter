@@ -13,6 +13,7 @@
 #include "impeller/core/allocator.h"
 #include "impeller/core/formats.h"
 #include "impeller/geometry/size.h"
+#include "third_party/abseil-cpp/absl/status/status.h"
 
 namespace impeller {
 
@@ -77,7 +78,7 @@ class RenderTarget final {
 
   bool IsValid() const;
 
-  void SetupDepthStencilAttachments(
+  absl::Status SetupDepthStencilAttachments(
       const Context& context,
       Allocator& allocator,
       ISize size,
@@ -198,6 +199,12 @@ class RenderTargetAllocator {
 
   /// @brief Drop all cached render target textures immediately.
   virtual void Clear() {}
+
+  /// @brief Stop caching the render target whose color texture is `texture`.
+  ///
+  ///        Use this when `texture` must outlive the current frame. It is never
+  ///        handed out again for a new render target.
+  virtual void RemoveFromCache(const std::shared_ptr<Texture>& texture) {}
 
  private:
   std::shared_ptr<Allocator> allocator_;

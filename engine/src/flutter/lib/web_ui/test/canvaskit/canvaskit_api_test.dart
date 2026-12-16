@@ -377,6 +377,16 @@ half4 main(vec2 fragCoord) {
     final SkRuntimeEffect? invalidEffect = MakeRuntimeEffect(kInvalidSkSlProgram);
     expect(invalidEffect, isNull);
 
+    // Invalid SkSL reports the compiler error through onError.
+    final errors = <String>[];
+    final SkRuntimeEffect? undefinedSymbolEffect = MakeRuntimeEffect(
+      'half4 main(vec2 fragCoord) { return undefinedColor; }',
+      onError: errors.add,
+    );
+    expect(undefinedSymbolEffect, isNull);
+    expect(errors, hasLength(1));
+    expect(errors.single, contains('undefinedColor'));
+
     final JSFloat32Array emptyUniforms = Float32List(0).toJS;
     final SkShader? shader = effect!.makeShader(emptyUniforms);
     expect(shader, isNotNull);
@@ -406,6 +416,10 @@ return u_color;
         .makeShader(uniformData.toJS);
 
     expect(shaderWithUniform, isNotNull);
+
+    expect(effect.isDeleted(), isFalse);
+    effect.delete();
+    expect(effect.isDeleted(), isTrue);
   });
 }
 
@@ -1229,7 +1243,7 @@ void _canvasTests() {
     final EngineImage image = await createImageFromBytes(kTransparentImage);
     canvas.drawImageNine(
       (image.backendImage as CkImageDelegate).skImage,
-      Float32List.fromList(<double>[0, 0, 1, 1]),
+      Int32List.fromList(<int>[0, 0, 1, 1]),
       Float32List.fromList(<double>[0, 0, 1, 1]),
       canvasKit.FilterMode.Linear,
       SkPaint(),
@@ -1420,7 +1434,7 @@ void _canvasTests() {
       Float32List.fromList(<double>[0, 0, 1, 1]),
       SkPaint()..setColorInt(0xAAFFFFFF),
     );
-    final picture = CkPicture(otherRecorder.finishRecordingAsPicture());
+    final picture = EnginePicture(CkPicture(otherRecorder.finishRecordingAsPicture()));
     final image = await picture.toImage(1, 1) as EngineImage;
     final ByteData rawData = (await image.toByteData())!;
     expect(rawData.lengthInBytes, greaterThan(0));
@@ -1632,7 +1646,13 @@ void _paragraphTests() {
     expect(lineMetrics.isHardBreak, isTrue);
     expectAlmost(lineMetrics.baseline, 78.6);
     expectAlmost(lineMetrics.height, 108);
-    expectAlmost(lineMetrics.left, 2.5);
+    // The line starts with letterSpacing 5 and ends with an unspaced "!", so capping the line
+    // shift by the half spacing of the visually last cluster reduces left from 2.5 to 0.
+    // TODO(Rusino): Expect only 0 once https://github.com/flutter/flutter/issues/184815 rolls in.
+    expect(
+      lineMetrics.left,
+      anyOf(within<double>(distance: 0.025, from: 2.5), within<double>(distance: 0.025, from: 0)),
+    );
     expectAlmost(lineMetrics.width, 263);
     expect(lineMetrics.lineNumber, 0);
 
@@ -1817,25 +1837,36 @@ void _paragraphTests() {
       v8BreakIterator = Object().toJSBox; // Any non-null value.
       intlSegmenter = Object().toJSBox; // Any non-null value.
       browserSupportsImageDecoder = true;
-      browserSupportsTextCluster = true;
+
+      final bool originalShapedText = browserSupportsShapedText;
+      final bool originalTextCluster = browserSupportsTextCluster;
 
       debugOverrideJsConfiguration(
         <String, Object?>{'preferWebParagraph': true}.jsify() as JsFlutterConfiguration?,
       );
 
       try {
-        expect(getCanvasKitJsFileNames(CanvasKitVariant.full), <String>[
-          'webparagraph/canvaskit.js',
-        ]);
-        expect(getCanvasKitJsFileNames(CanvasKitVariant.chromium), <String>[
-          'webparagraph/canvaskit.js',
-        ]);
-        expect(getCanvasKitJsFileNames(CanvasKitVariant.auto), <String>[
-          'webparagraph/canvaskit.js',
-        ]);
+        for (final (bool shapedText, bool textCluster) in <(bool, bool)>[
+          (true, false),
+          (false, true),
+          (true, true),
+        ]) {
+          browserSupportsShapedText = shapedText;
+          browserSupportsTextCluster = textCluster;
+          expect(getCanvasKitJsFileNames(CanvasKitVariant.full), <String>[
+            'webparagraph/canvaskit.js',
+          ]);
+          expect(getCanvasKitJsFileNames(CanvasKitVariant.chromium), <String>[
+            'webparagraph/canvaskit.js',
+          ]);
+          expect(getCanvasKitJsFileNames(CanvasKitVariant.auto), <String>[
+            'webparagraph/canvaskit.js',
+          ]);
+        }
       } finally {
         debugOverrideJsConfiguration(null);
-        browserSupportsTextCluster = false;
+        browserSupportsShapedText = originalShapedText;
+        browserSupportsTextCluster = originalTextCluster;
       }
     });
 
@@ -1843,6 +1874,10 @@ void _paragraphTests() {
       v8BreakIterator = Object().toJSBox; // Any non-null value.
       intlSegmenter = Object().toJSBox; // Any non-null value.
       browserSupportsImageDecoder = true;
+
+      final bool originalShapedText = browserSupportsShapedText;
+      final bool originalTextCluster = browserSupportsTextCluster;
+      browserSupportsShapedText = false; // Not supported!
       browserSupportsTextCluster = false; // Not supported!
 
       debugOverrideJsConfiguration(
@@ -1860,6 +1895,8 @@ void _paragraphTests() {
         ]);
       } finally {
         debugOverrideJsConfiguration(null);
+        browserSupportsShapedText = originalShapedText;
+        browserSupportsTextCluster = originalTextCluster;
       }
     });
   });

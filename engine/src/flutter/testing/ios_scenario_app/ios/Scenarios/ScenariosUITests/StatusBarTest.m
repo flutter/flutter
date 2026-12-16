@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #import "StatusBarTest.h"
+#import "XCUIApplication+Scenarios.h"
 
 @implementation StatusBarTest
 
@@ -10,8 +11,8 @@
   [super setUp];
   self.continueAfterFailure = NO;
 
-  self.application = [[XCUIApplication alloc] init];
-  self.application.launchArguments = @[ @"--tap-status-bar" ];
+  self.application =
+      [XCUIApplication scenariosApplicationWithLaunchArguments:@[ @"--tap-status-bar" ]];
   [self.application launch];
 }
 

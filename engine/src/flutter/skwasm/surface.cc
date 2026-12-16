@@ -104,10 +104,31 @@ void Skwasm::Surface::SetCallbackHandler(CallbackHandler* callback_handler) {
 }
 
 void Skwasm::Surface::Dispose() {
-  if (gl_context_) {
-    skwasm_destroyContext(gl_context_);
-  }
+  ReleaseContext();
   delete this;
+}
+
+void Skwasm::Surface::ReleaseContext() {
+  if (render_context_) {
+    if (gl_context_) {
+      Skwasm::makeCurrent(gl_context_);
+    }
+    render_context_.reset();
+  }
+  if (gl_context_) {
+    // Read this before destroying the context: GL.deleteContext clears
+    // Emscripten's current context handle, but leaves GLctx and Module.ctx
+    // referencing the deleted context, which keeps it from being collected.
+    const bool was_current =
+        emscripten_webgl_get_current_context() == gl_context_;
+    skwasm_destroyContext(gl_context_);
+    if (was_current) {
+      // Skwasm::makeCurrent ignores a zero handle, so call Emscripten
+      // directly to clear those references.
+      emscripten_webgl_make_context_current(0);
+    }
+    gl_context_ = 0;
+  }
 }
 
 // Main thread only
@@ -123,24 +144,28 @@ uint32_t Skwasm::Surface::SetCanvas(SkwasmObject canvas) {
   return callback_id;
 }
 
-void Skwasm::Surface::OnInitialized(uint32_t callback_id) {
+void Skwasm::Surface::OnInitialized(uint32_t callback_id, bool success) {
   assert(emscripten_is_main_browser_thread());
-  callback_handler_(callback_id, (void*)context_lost_callback_id_,
+  // A context of 0 signals that initialization failed. Valid context lost
+  // callback ids are always non-zero.
+  callback_handler_(callback_id,
+                    success ? (void*)context_lost_callback_id_ : nullptr,
                     __builtin_wasm_ref_null_extern());
 }
 
 // Worker thread only
 void Skwasm::Surface::ReceiveCanvasOnWorker(SkwasmObject canvas,
                                             uint32_t callback_id) {
-  if (render_context_) {
-    render_context_.reset();
-  }
+  ReleaseContext();
   canvas_width_ = 1;
   canvas_height_ = 1;
   bool antialias = skwasm_isWimp();
   gl_context_ = skwasm_getGlContextForCanvas(canvas, antialias, this);
   if (!gl_context_) {
     printf("Failed to create context!\n");
+    // Report the failure so the main thread doesn't wait forever for a
+    // surface that will never be initialized.
+    skwasm_reportInitialized(this, callback_id, false);
     return;
   }
 
@@ -166,7 +191,7 @@ void Skwasm::Surface::ReceiveCanvasOnWorker(SkwasmObject canvas,
     render_context_->SetResourceCacheLimit(*resource_cache_limit_);
   }
 
-  skwasm_reportInitialized(this, callback_id);
+  skwasm_reportInitialized(this, callback_id, true);
 }
 
 // Resizing
@@ -354,6 +379,7 @@ void Skwasm::Surface::SetResourceCacheLimitOnWorker(int bytes) {
   // render context is (re)created.
   resource_cache_limit_ = bytes;
   if (render_context_) {
+    Skwasm::makeCurrent(gl_context_);
     render_context_->SetResourceCacheLimit(bytes);
   }
 }
@@ -407,8 +433,9 @@ SKWASM_EXPORT void surface_receiveCanvasOnWorker(Skwasm::Surface* surface,
 }
 
 SKWASM_EXPORT void surface_onInitialized(Skwasm::Surface* surface,
-                                         uint32_t callback_id) {
-  surface->OnInitialized(callback_id);
+                                         uint32_t callback_id,
+                                         bool success) {
+  surface->OnInitialized(callback_id, success);
 }
 
 SKWASM_EXPORT uint32_t surface_setSize(Skwasm::Surface* surface,

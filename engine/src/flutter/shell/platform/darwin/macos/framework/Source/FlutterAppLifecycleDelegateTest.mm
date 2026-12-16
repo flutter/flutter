@@ -2,10 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterAppLifecycleDelegate.h"
 
 #import "flutter/testing/testing.h"
 #include "third_party/googletest/googletest/include/gtest/gtest.h"
+
+FLUTTER_ASSERT_ARC
 
 @interface TestFlutterAppLifecycleDelegate : NSObject <FlutterAppLifecycleDelegate>
 @property(nonatomic, readwrite, nullable) NSNotification* lastNotification;
