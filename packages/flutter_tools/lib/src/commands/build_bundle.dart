@@ -4,30 +4,35 @@
 
 import 'package:unified_analytics/unified_analytics.dart';
 
+import '../android/android_sdk.dart';
+import '../artifacts.dart';
 import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
+import '../base/process.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../bundle_builder.dart';
-import '../context/android_context.dart';
-import '../context/tool_context.dart';
 import '../features.dart';
 import '../isolated/build_targets.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
+import '../windows/visual_studio.dart';
 import 'build.dart';
 
-class BuildBundleCommand extends BuildSubCommand {
-  BuildBundleCommand({
-    required this._androidContext,
-    required this.buildSystem,
-    required this.featureFlags,
-    required super.toolContext,
-    required super.verboseHelp,
-    this._bundleBuilder,
-  }) : super(logger: toolContext.logger) {
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
+/// Dependencies required by [BuildBundleCommand].
+abstract interface class BuildBundleCommandContext
+    implements
+        AndroidSdkLocatorProvider,
+        ArtifactsProvider,
+        BuildSystemProvider,
+        ProcessManagerProvider,
+        PubAndToolingCommandContext,
+        VisualStudioProvider {}
+
+class BuildBundleCommand extends BuildSubCommand<BuildBundleCommandContext> {
+  BuildBundleCommand({required super.context, required super.verboseHelp, this._bundleBuilder}) {
+    final BuildBundleCommandContext(:Config config, :FileSystem fs) = context;
     registerOptionBundles(const <OptionBundle>[
       FilesystemOptionsBundle(),
       BuildModeOptionsBundle(defaultToRelease: false),
@@ -81,10 +86,10 @@ class BuildBundleCommand extends BuildSubCommand {
       );
   }
 
-  final AndroidContext _androidContext;
-  final BuildSystem buildSystem;
   final BundleBuilder? _bundleBuilder;
-  final FeatureFlags featureFlags;
+
+  BuildSystem get buildSystem => context.buildSystem;
+  FeatureFlags get featureFlags => context.featureFlags;
 
   @override
   final name = 'bundle';
@@ -100,7 +105,8 @@ class BuildBundleCommand extends BuildSubCommand {
 
   @override
   Future<Event> unifiedAnalyticsUsageValues(String commandPath) async {
-    final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
+    final BuildBundleCommandContext(:FileSystem fs, :FlutterProjectFactory projectFactory) =
+        context;
     final String projectDir = fs.file(targetFile).parent.parent.path;
     final FlutterProject flutterProject = projectFactory.fromDirectory(fs.directory(projectDir));
     return Event.commandUsageValues(
@@ -150,11 +156,11 @@ class BuildBundleCommand extends BuildSubCommand {
         _bundleBuilder ??
         BundleBuilder(
           analytics: analytics,
-          androidSdkBuilder: () => _androidContext.androidSdk,
+          androidSdkBuilder: () => context.androidSdkLocator.androidSdk,
           buildSystem: buildSystem,
           buildTargets: const BuildTargetsImpl(),
           featureFlags: featureFlags,
-          toolContext: toolContext,
+          toolContext: context.toolContext,
         );
 
     await bundleBuilder.build(

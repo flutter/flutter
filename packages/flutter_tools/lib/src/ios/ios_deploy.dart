@@ -100,7 +100,7 @@ class IOSDeploy {
 
   /// Returns [IOSDeployDebugger] wrapping attached debugger logic.
   ///
-  /// This method does not install the app. Call [IOSDeployDebugger.launchAndAttach()]
+  /// This method does not install the app. Call [IOSDeployDebugger.launchAndAttach]
   /// to install and attach the debugger to the specified app bundle.
   IOSDeployDebugger prepareDebuggerForLaunch({
     required String deviceId,
@@ -570,7 +570,7 @@ class IOSDeployDebugger {
   /// No-op if [_iosDeployProcess] is null.
   ///
   /// This write will not happen until the flush of any previous writes have
-  /// completed, because calling [IOSink.flush()] before a previous flush has
+  /// completed, because calling [IOSink.flush] before a previous flush has
   /// completed will throw a [StateError].
   ///
   /// This method needs to keep track of the [_stdinWriteFuture] from previous

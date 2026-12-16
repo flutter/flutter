@@ -28,6 +28,14 @@ const String buildConfigJson = '''
         "config": "build_name",
         "targets": ["ninja_target"]
       },
+      "postsubmit_overrides": {
+        "drone_dimensions": [
+          "os=Linux",
+          "cpu=x86-64@60",
+          "cpu=x86"
+        ],
+        "gn": ["--gn-arg", "--no-rbe"]
+      },
       "tests": [
         {
           "language": "python3",
