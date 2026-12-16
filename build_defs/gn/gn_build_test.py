@@ -138,16 +138,73 @@ class LinkTreeTest(unittest.TestCase):
 
   def test_where_an_input_is_inside_the_root(self):
     tree = self.tree
-    # Spelled as the links are, the host's way throughout.
+    # As GN writes a path of its root: with `/`, on every host.
     self.assertEqual(
-        gn_build._root_path(self.root, tree, 'external/dart/runtime/vm/os.cc'),
-        os.path.join(self.root, 'flutter', 'third_party', 'dart', 'runtime', 'vm', 'os.cc')
+        gn_build._tree_path(tree, 'external/dart/runtime/vm/os.cc'),
+        'flutter/third_party/dart/runtime/vm/os.cc'
     )
+    self.assertEqual(gn_build._tree_path(tree, 'pkg/BUILD.gn'), 'build/bazel_wrap/BUILD.gn')
+    self.assertIsNone(gn_build._tree_path(tree, 'external/python/bin/python3'))
+
+
+class InterpreterTest(unittest.TestCase):
+  """GN is told of its scripts' interpreter by the interpreter's place in the root."""
+
+  @staticmethod
+  def tree(host, program):
+    """A root's own files at its top, and an interpreter's among the host's tools."""
+    return [
+        {
+            'path': '',
+            'base': 'engine/src',
+            'files': ['engine/src/.gn'],
+        },
+        {
+            'path': 'flutter/buildtools/%s/cpython3' % host,
+            'base': 'external/cpython3',
+            'files': ['external/cpython3/' + program, 'external/cpython3/bin/python311.dll'],
+        },
+    ]
+
+  def test_an_interpreter_of_the_tree_is_a_file_of_gns_root(self):
+    # A Windows host's GN looks for `..\..\flutter\...\python3.exe`, the
+    # path from the build directory, in its own working directory and along
+    # PATH, and runs its first script with nothing. A file of the root it
+    # finds, and it writes the path from the build directory by itself.
     self.assertEqual(
-        gn_build._root_path(self.root, tree, 'pkg/BUILD.gn'),
-        os.path.join(self.root, 'build', 'bazel_wrap', 'BUILD.gn')
+        gn_build._script_executable(
+            self.tree('windows-x64', 'bin/python3.exe'),
+            'external/cpython3/bin/python3.exe',
+            r'C:\b\output\cqbq7di6\gn\1a2b3c4d\root\out\bazel',
+            path=ntpath
+        ), '//flutter/buildtools/windows-x64/cpython3/bin/python3.exe'
     )
-    self.assertIsNone(gn_build._root_path(self.root, tree, 'external/python/bin/python3'))
+    # The other hosts name theirs the same way.
+    self.assertEqual(
+        gn_build._script_executable(
+            self.tree('linux-x64', 'bin/python3'),
+            'external/cpython3/bin/python3',
+            'bazel-out/k8-opt/bin/pkg/dart_sdk.gn/root/out/bazel',
+            path=posixpath
+        ), '//flutter/buildtools/linux-x64/cpython3/bin/python3'
+    )
+
+  def test_a_file_at_the_top_of_the_root(self):
+    self.assertEqual(
+        gn_build._script_executable(
+            self.tree('linux-x64', 'bin/python3'), 'engine/src/.gn', 'root/out/bazel'
+        ), '//.gn'
+    )
+
+  def test_an_interpreter_outside_the_tree_is_named_as_before(self):
+    self.assertEqual(
+        gn_build._script_executable(
+            self.tree('linux-x64', 'bin/python3'),
+            'external/other/bin/python3',
+            'bazel-out/k8-opt/bin/pkg/dart_sdk.gn/root/out/bazel',
+            path=posixpath
+        ), '../../../../../../../../external/other/bin/python3'
+    )
 
 
 class SpellingTest(unittest.TestCase):
