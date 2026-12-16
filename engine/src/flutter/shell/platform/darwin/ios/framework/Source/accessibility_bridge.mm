@@ -336,7 +336,17 @@ SemanticsObject* AccessibilityBridge::GetOrCreateObject(int32_t uid,
                                                         flutter::SemanticsNodeUpdates& updates) {
   SemanticsObject* object = objects_[@(uid)];
   if (!object) {
-    object = CreateObject(updates[uid], GetWeakPtr());
+    auto newNodeEntry = updates.find(uid);
+    if (newNodeEntry != updates.end()) {
+      object = CreateObject(newNodeEntry->second, GetWeakPtr());
+    } else {
+      // The bridge hasn't received a node with this ID.
+      // Use an empty node that will be updated in a future update.
+      flutter::SemanticsNode node;
+      node.id = uid;
+      object = CreateObject(node, GetWeakPtr());
+      [object setSemanticsNode:&node];
+    }
     objects_[@(uid)] = object;
   } else {
     // Existing node case

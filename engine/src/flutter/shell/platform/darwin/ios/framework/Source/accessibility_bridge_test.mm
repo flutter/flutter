@@ -1077,6 +1077,59 @@ struct BridgeFixture {
   XCTAssertTrue([flutterView.subviews count] == 0);
 }
 
+- (void)testChildrenWithNoNodeHaveTheirOwnIds {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  // The bridge hasn't received nodes 5 and 6.
+  UpdateSemantics(fixture.bridge.get(),
+                  {SemanticsNodeBuilder(kRootNodeId).Label("root").Children({5, 6}).Build()});
+
+  SemanticsObject* root = RootSemanticsObject(fixture.view);
+  XCTAssertEqual(root.children.count, 2u);
+  SemanticsObject* child = root.children[0];
+  XCTAssertEqual(child.uid, 5);
+  XCTAssertEqual(child.node.id, 5);
+  XCTAssertEqual(root.children[1].uid, 6);
+  XCTAssertEqual(root.children[1].node.id, 6);
+
+  // A later update defines node 5, without its parent.
+  UpdateSemantics(fixture.bridge.get(), {SemanticsNodeBuilder(5).Label("five").Build()});
+
+  // Verify the update is applied to the object that the parent already has.
+  root = RootSemanticsObject(fixture.view);
+  XCTAssertEqual(root.node.label, "root");
+  XCTAssertEqual(root.children.count, 2u);
+  XCTAssertEqual(root.children[0], child);
+  XCTAssertEqual(child.node.label, "five");
+  XCTAssertEqual(child.parent, root);
+}
+
+- (void)testChildWithNoNodeIsReplacedWhenItsTypeChanges {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  // The bridge hasn't received node 5.
+  UpdateSemantics(fixture.bridge.get(),
+                  {SemanticsNodeBuilder(kRootNodeId).Label("root").Children({5}).Build()});
+  SemanticsObject* root = RootSemanticsObject(fixture.view);
+  XCTAssertEqual(root.children.count, 1u);
+  XCTAssertTrue([root.children[0] isMemberOfClass:[FlutterSemanticsObject class]]);
+
+  // A later update defines node 5 as a switch.
+  UpdateSemantics(fixture.bridge.get(),
+                  {SemanticsNodeBuilder(5)
+                       .Label("five")
+                       .Flags({.isToggled = flutter::SemanticsTristate::kTrue})
+                       .Build()});
+
+  // Verify the parent has a switch object for the node, in the same position.
+  XCTAssertEqual(root.children.count, 1u);
+  SemanticsObject* child = root.children[0];
+  XCTAssertTrue([child isKindOfClass:[FlutterSwitchSemanticsObject class]]);
+  XCTAssertEqual(child.uid, 5);
+  XCTAssertEqual(child.node.label, "five");
+  XCTAssertEqual(child.parent, root);
+}
+
 - (void)testCustomActionsFollowTheOrderOfTheNode {
   BridgeFixture fixture(self.name.UTF8String);
 
