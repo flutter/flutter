@@ -186,6 +186,20 @@ void UpdateSemantics(flutter::AccessibilityBridge* bridge,
   bridge->UpdateSemantics(/*nodes=*/node_updates, /*actions=*/action_updates);
 }
 
+// Returns a delegate that appends each notification the bridge posts to `notifications`.
+std::unique_ptr<flutter::MockIosDelegate> MakeRecordingIosDelegate(
+    NSMutableArray<NSDictionary<NSString*, id>*>* notifications) {
+  auto ios_delegate = std::make_unique<flutter::MockIosDelegate>();
+  ios_delegate->on_PostAccessibilityNotification_ =
+      [notifications](UIAccessibilityNotifications notification, id argument) {
+        [notifications addObject:@{
+          @"notification" : @(notification),
+          @"argument" : argument ? argument : [NSNull null],
+        }];
+      };
+  return ios_delegate;
+}
+
 // Returns the semantics object for the root node of the tree installed on `view`.
 SemanticsObject* RootSemanticsObject(UIView* view) {
   SemanticsObjectContainer* container = view.accessibilityElements[0];
@@ -215,9 +229,14 @@ struct BridgeFixture {
     view_controller = OCMClassMock([FlutterViewController class]);
     view = [[FlutterView alloc] initWithDelegate:engine opaque:YES enableWideGamut:NO];
     StubLoadedView(view_controller, view);
-    bridge = std::make_unique<flutter::AccessibilityBridge>(/*view_controller=*/view_controller,
-                                                            /*platform_view=*/platform_view.get(),
-                                                            /*platform_views_controller=*/nil);
+    notifications = [[NSMutableArray alloc] init];
+    auto recording_delegate = MakeRecordingIosDelegate(notifications);
+    ios_delegate = recording_delegate.get();
+    bridge = std::make_unique<flutter::AccessibilityBridge>(
+        /*view_controller=*/view_controller,
+        /*platform_view=*/platform_view.get(),
+        /*platform_views_controller=*/nil,
+        /*ios_delegate=*/std::move(recording_delegate));
   }
 
   flutter::MockDelegate delegate;
@@ -225,6 +244,10 @@ struct BridgeFixture {
   id engine;
   id view_controller;
   FlutterView* view;
+  // The notifications that the bridge has posted, in order.
+  NSMutableArray<NSDictionary<NSString*, id>*>* notifications;
+  // The delegate that records `notifications`. The bridge owns it.
+  flutter::MockIosDelegate* ios_delegate;
   // The bridge has a pointer to `platform_view`, so it is declared last and destroyed first.
   std::unique_ptr<flutter::AccessibilityBridge> bridge;
 };
@@ -2048,6 +2071,90 @@ struct BridgeFixture {
   XCTAssertEqual([accessibility_notifications count], 1ul);
   XCTAssertEqual([accessibility_notifications[0][@"notification"] unsignedIntValue],
                  UIAccessibilityLayoutChangedNotification);
+}
+
+- (void)testHandleEventPostsAnnouncements {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  fixture.bridge->HandleEvent(@{@"type" : @"announce", @"data" : @{@"message" : @"Hello"}});
+
+  XCTAssertEqual(fixture.notifications.count, 1ul);
+  XCTAssertEqual([fixture.notifications[0][@"notification"] unsignedIntValue],
+                 UIAccessibilityAnnouncementNotification);
+  XCTAssertEqualObjects(fixture.notifications[0][@"argument"], @"Hello");
+}
+
+- (void)testLiveRegionAnnouncesItsLabelWhenItGainsTheFlag {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  UpdateSemantics(fixture.bridge.get(),
+                  {SemanticsNodeBuilder(kRootNodeId).Label("Loading").Build()});
+  XCTAssertEqual(fixture.notifications.count, 0ul);
+
+  UpdateSemantics(
+      fixture.bridge.get(),
+      {SemanticsNodeBuilder(kRootNodeId).Label("Loading").Flags({.isLiveRegion = true}).Build()});
+
+  // Verify the label is announced, queued behind any announcement in progress.
+  XCTAssertEqual(fixture.notifications.count, 1ul);
+  XCTAssertEqual([fixture.notifications[0][@"notification"] unsignedIntValue],
+                 UIAccessibilityAnnouncementNotification);
+  NSAttributedString* announcement = fixture.notifications[0][@"argument"];
+  XCTAssertTrue([announcement isKindOfClass:[NSAttributedString class]]);
+  XCTAssertEqualObjects(announcement.string, @"Loading");
+  XCTAssertEqualObjects([announcement attribute:UIAccessibilitySpeechAttributeQueueAnnouncement
+                                        atIndex:0
+                                 effectiveRange:nil],
+                        @YES);
+}
+
+- (void)testLiveRegionAnnouncesAgainOnlyWhenItsLabelChanges {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  UpdateSemantics(
+      fixture.bridge.get(),
+      {SemanticsNodeBuilder(kRootNodeId).Label("Loading").Flags({.isLiveRegion = true}).Build()});
+  XCTAssertEqual(fixture.notifications.count, 1ul);
+
+  // Verify that if the label has not changed, it is not announced again.
+  UpdateSemantics(
+      fixture.bridge.get(),
+      {SemanticsNodeBuilder(kRootNodeId).Label("Loading").Flags({.isLiveRegion = true}).Build()});
+  XCTAssertEqual(fixture.notifications.count, 1ul);
+
+  // Verify the new label is announced.
+  UpdateSemantics(
+      fixture.bridge.get(),
+      {SemanticsNodeBuilder(kRootNodeId).Label("Done").Flags({.isLiveRegion = true}).Build()});
+  XCTAssertEqual(fixture.notifications.count, 2ul);
+  XCTAssertEqual([fixture.notifications[1][@"notification"] unsignedIntValue],
+                 UIAccessibilityAnnouncementNotification);
+  NSAttributedString* announcement = fixture.notifications[1][@"argument"];
+  XCTAssertEqualObjects(announcement.string, @"Done");
+}
+
+- (void)testLiveRegionDoesNotAnnounceWhenItLosesTheFlag {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  UpdateSemantics(
+      fixture.bridge.get(),
+      {SemanticsNodeBuilder(kRootNodeId).Label("Loading").Flags({.isLiveRegion = true}).Build()});
+  XCTAssertEqual(fixture.notifications.count, 1ul);
+
+  // The label changes in the update that removes the flag.
+  UpdateSemantics(fixture.bridge.get(), {SemanticsNodeBuilder(kRootNodeId).Label("Done").Build()});
+  XCTAssertEqual(fixture.notifications.count, 1ul);
+}
+
+- (void)testLiveRegionDoesNotAnnounceWhenModal {
+  BridgeFixture fixture(self.name.UTF8String);
+  fixture.ios_delegate->result_IsFlutterViewControllerPresentingModalViewController_ = true;
+
+  UpdateSemantics(
+      fixture.bridge.get(),
+      {SemanticsNodeBuilder(kRootNodeId).Label("Loading").Flags({.isLiveRegion = true}).Build()});
+
+  XCTAssertEqual(fixture.notifications.count, 0ul);
 }
 
 - (void)testAccessibilityObjectDidBecomeFocused {
