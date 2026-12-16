@@ -45,7 +45,7 @@ void main() {
       }
       // The plug is the Flutter view, which enables semantics when an
       // assistive technology reads its role.
-      await plugs.single.getRoleName();
+      await plugs.single.getRole();
       final List<AtspiAccessible> roots = await plugs.single.getChildren();
       if (roots.length != 1) {
         return false;

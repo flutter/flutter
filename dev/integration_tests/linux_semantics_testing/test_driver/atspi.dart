@@ -256,10 +256,6 @@ class AtspiAccessible {
   /// Gets the role, e.g. [AtspiRole.pushButton].
   Future<int> getRole() async => (await _call(_accessibleInterface, 'GetRole', 'u'))[0]! as int;
 
-  /// Gets the role name, e.g. 'push button'.
-  Future<String> getRoleName() async =>
-      (await _call(_accessibleInterface, 'GetRoleName', 's'))[0]! as String;
-
   /// Gets the child accessibles.
   ///
   /// Uses ChildCount and GetChildAtIndex rather than GetChildren, as older
