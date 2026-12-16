@@ -1061,7 +1061,9 @@ class _ButtonSanitizer {
   _SanitizedDetails? sanitizeMissingRightClickUp({required int buttons}) {
     final int newPressedButtons = _htmlButtonsToFlutterButtons(buttons);
     // This could happen when RMB is clicked and released but no pointerup
-    // event was received because context menu was shown.
+    // event was received because a context menu was shown, or when pointer
+    // capture is lost early and a later event with `buttons: 0` arrives before
+    // (or instead of) `pointerup` (for example on Chrome on macOS).
     if (_pressedButtons != 0 && newPressedButtons == 0) {
       _pressedButtons = 0;
       return _SanitizedDetails(change: ui.PointerChange.up, buttons: _pressedButtons);
@@ -1192,7 +1194,12 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
   /// `lostpointercapture` is intentionally not treated as a cancellation:
   /// losing capture only returns the pointer to normal uncaptured routing, and
   /// Chrome on macOS can dispatch `lostpointercapture` (and `pointermove` with
-  /// `buttons: 0`) before `pointerup` on normal mouse clicks.
+  /// `buttons: 0`) before `pointerup` on normal mouse clicks. As a trade-off,
+  /// if capture is lost without a later `pointerup` or `pointercancel` (for
+  /// example after `releasePointerCapture`, capture moving to another element,
+  /// or window blur), a held mouse press is only ended as an `up` on the next
+  /// `pointermove` or `pointerleave` with `buttons: 0` instead of a `cancel`,
+  /// and an abandoned touch outside iOS is not recovered.
   /// See https://github.com/flutter/flutter/issues/198698
   void _capturePointerIfFlutterContent(DomPointerEvent event) {
     // Only capture when `event.target` is the view root (`<flutter-view>`) or
@@ -1312,11 +1319,16 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
       final int device = _getPointerId(event);
       final _ButtonSanitizer sanitizer = _ensureSanitizer(device);
       final pointerData = <ui.PointerData>[];
-      final _SanitizedDetails? details = sanitizer.sanitizeLeaveEvent(
-        buttons: event.buttons!.toInt(),
-      );
+      final int buttons = event.buttons!.toInt();
+      final _SanitizedDetails? up = sanitizer.sanitizeMissingRightClickUp(buttons: buttons);
+      if (up != null) {
+        _convertEventsToPointerData(data: pointerData, event: event, details: up);
+      }
+      final _SanitizedDetails? details = sanitizer.sanitizeLeaveEvent(buttons: buttons);
       if (details != null) {
         _convertEventsToPointerData(data: pointerData, event: event, details: details);
+      }
+      if (pointerData.isNotEmpty) {
         _callback(event, pointerData);
       }
     }, checkModifiers: false);
