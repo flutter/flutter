@@ -4,7 +4,7 @@
 
 import 'package:flutter/foundation.dart';
 
-import 'password_rules.dart';
+import 'autofill_password_rule.dart';
 import 'text_input.dart';
 
 export 'text_input.dart'
@@ -643,7 +643,7 @@ class AutofillConfiguration {
     required List<String> autofillHints,
     required TextEditingValue currentEditingValue,
     String? hintText,
-    PasswordRules? passwordRules,
+    AutofillPasswordRule? passwordRules,
   }) : this._(
          enabled: true,
          uniqueIdentifier: uniqueIdentifier,
@@ -739,10 +739,11 @@ class AutofillConfiguration {
   final String? hintText;
 
   /// {@template flutter.services.AutofillConfiguration.passwordRules}
-  /// The requirements a password must satisfy, used by the platform's password
-  /// manager when it suggests a strong password for this input field.
+  /// Requirements for strong passwords suggested by the platform's password
+  /// manager for this input field.
   ///
   /// This is typically used together with [AutofillHints.newPassword].
+  /// Flutter does not use these requirements to validate user input.
   ///
   /// Only supported on iOS, where it is translated to
   /// [UITextInputPasswordRules](https://developer.apple.com/documentation/uikit/uitextinputpasswordrules).
@@ -751,7 +752,7 @@ class AutofillConfiguration {
   /// Defaults to null, which means the platform's default password rules are
   /// used.
   /// {@endtemplate}
-  final PasswordRules? passwordRules;
+  final AutofillPasswordRule? passwordRules;
 
   /// Returns a representation of this object as a JSON object.
   Map<String, dynamic>? toJson() {

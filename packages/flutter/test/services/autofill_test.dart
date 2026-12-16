@@ -103,7 +103,7 @@ void main() {
         autofillHints: <String>['client1'],
         currentEditingValue: TextEditingValue.empty,
         hintText: 'hint',
-        passwordRules: const PasswordRules(minLength: 12),
+        passwordRules: const AutofillPasswordRule(minLength: 12),
       );
       // ignore: prefer_const_constructors
       fakeAutoFillConfiguration2 = AutofillConfiguration(
@@ -112,7 +112,7 @@ void main() {
         autofillHints: <String>['client1'],
         currentEditingValue: TextEditingValue.empty,
         hintText: 'hint',
-        passwordRules: const PasswordRules(minLength: 12),
+        passwordRules: const AutofillPasswordRule(minLength: 12),
       );
     });
 
@@ -144,7 +144,7 @@ void main() {
         autofillHints: <String>['client1'],
         currentEditingValue: TextEditingValue.empty,
         hintText: 'hint',
-        passwordRules: PasswordRules(minLength: 20),
+        passwordRules: AutofillPasswordRule(minLength: 20),
       );
       expect(fakeAutoFillConfiguration, isNot(equals(differentRules)));
     });
@@ -193,7 +193,7 @@ void main() {
     test('toString includes passwordRules', () {
       expect(
         fakeAutoFillConfiguration.toString(),
-        contains('passwordRules: PasswordRules(minLength: 12)'),
+        contains('passwordRules: AutofillPasswordRule(minLength: 12)'),
       );
     });
   });

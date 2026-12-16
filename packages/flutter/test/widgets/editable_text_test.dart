@@ -723,7 +723,7 @@ void main() {
             style: textStyle,
             cursorColor: cursorColor,
             autofillHints: const <String>[AutofillHints.newPassword],
-            passwordRules: const PasswordRules(
+            passwordRules: const AutofillPasswordRule(
               required: <Set<PasswordCharacterClass>>[
                 <PasswordCharacterClass>{PasswordCharacterClass.digit},
               ],
@@ -749,7 +749,7 @@ void main() {
   testWidgets('changing passwordRules updates the input configuration', (
     WidgetTester tester,
   ) async {
-    Widget buildEditableText(PasswordRules? passwordRules) {
+    Widget buildEditableText(AutofillPasswordRule? passwordRules) {
       return MediaQuery(
         data: const MediaQueryData(),
         child: Directionality(
@@ -771,7 +771,7 @@ void main() {
     await tester.showKeyboard(find.byType(EditableText));
     tester.testTextInput.log.clear();
 
-    await tester.pumpWidget(buildEditableText(const PasswordRules(minLength: 16)));
+    await tester.pumpWidget(buildEditableText(const AutofillPasswordRule(minLength: 16)));
 
     final MethodCall updateConfig = tester.testTextInput.log.singleWhere(
       (MethodCall call) => call.method == 'TextInput.updateConfig',
@@ -784,7 +784,7 @@ void main() {
 
     // Equal rules do not update the configuration again.
     tester.testTextInput.log.clear();
-    await tester.pumpWidget(buildEditableText(const PasswordRules(minLength: 16)));
+    await tester.pumpWidget(buildEditableText(const AutofillPasswordRule(minLength: 16)));
     expect(tester.testTextInput.log, isNot(contains(matchesMethodCall('TextInput.updateConfig'))));
   });
 
@@ -801,7 +801,7 @@ void main() {
             style: textStyle,
             cursorColor: cursorColor,
             autofillHints: null,
-            passwordRules: const PasswordRules(minLength: 12),
+            passwordRules: const AutofillPasswordRule(minLength: 12),
           ),
         ),
       ),

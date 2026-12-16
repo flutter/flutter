@@ -39,13 +39,13 @@ void main() {
     });
   });
 
-  group('PasswordRules', () {
+  group('AutofillPasswordRule', () {
     test('toJson omits empty and null values', () {
-      expect(const PasswordRules().toJson(), isEmpty);
+      expect(const AutofillPasswordRule().toJson(), isEmpty);
     });
 
     test('toJson includes all rules', () {
-      const rules = PasswordRules(
+      const rules = AutofillPasswordRule(
         required: <Set<PasswordCharacterClass>>[
           <PasswordCharacterClass>{PasswordCharacterClass.upper, PasswordCharacterClass.lower},
           <PasswordCharacterClass>{PasswordCharacterClass.digit},
@@ -79,12 +79,12 @@ void main() {
     });
 
     test('equality and hashCode', () {
-      PasswordRules rulesWith(
+      AutofillPasswordRule rulesWith(
         PasswordCharacterClass first,
         PasswordCharacterClass second,
         PasswordCharacterClass allowed,
       ) {
-        return PasswordRules(
+        return AutofillPasswordRule(
           required: <Set<PasswordCharacterClass>>[
             <PasswordCharacterClass>{first, second},
           ],
@@ -93,12 +93,12 @@ void main() {
         );
       }
 
-      final PasswordRules rules1 = rulesWith(
+      final AutofillPasswordRule rules1 = rulesWith(
         PasswordCharacterClass.upper,
         PasswordCharacterClass.digit,
         PasswordCharacterClass.lower,
       );
-      final PasswordRules rules2 = rulesWith(
+      final AutofillPasswordRule rules2 = rulesWith(
         PasswordCharacterClass.digit,
         PasswordCharacterClass.upper,
         PasswordCharacterClass.lower,
@@ -108,11 +108,11 @@ void main() {
       expect(rules1, rules2);
       expect(rules1.hashCode, rules2.hashCode);
 
-      expect(rules1, isNot(const PasswordRules(minLength: 12)));
+      expect(rules1, isNot(const AutofillPasswordRule(minLength: 12)));
       expect(
         rules1,
         isNot(
-          const PasswordRules(
+          const AutofillPasswordRule(
             required: <Set<PasswordCharacterClass>>[
               <PasswordCharacterClass>{PasswordCharacterClass.upper},
               <PasswordCharacterClass>{PasswordCharacterClass.digit},
@@ -122,12 +122,15 @@ void main() {
           ),
         ),
       );
-      expect(const PasswordRules(maxLength: 12), isNot(const PasswordRules(maxConsecutive: 12)));
+      expect(
+        const AutofillPasswordRule(maxLength: 12),
+        isNot(const AutofillPasswordRule(maxConsecutive: 12)),
+      );
     });
 
     test('equality and hashCode compare custom character classes by value', () {
-      PasswordRules rulesWith(String characters) {
-        return PasswordRules(
+      AutofillPasswordRule rulesWith(String characters) {
+        return AutofillPasswordRule(
           required: <Set<PasswordCharacterClass>>[
             <PasswordCharacterClass>{PasswordCharacterClass.custom(characters)},
           ],
@@ -137,25 +140,29 @@ void main() {
 
       // Built at runtime, so the custom character classes are not identical.
       final characters = String.fromCharCodes('-_'.codeUnits);
-      final PasswordRules rules1 = rulesWith(characters);
-      final PasswordRules rules2 = rulesWith(characters);
+      final AutofillPasswordRule rules1 = rulesWith(characters);
+      final AutofillPasswordRule rules2 = rulesWith(characters);
 
       expect(identical(rules1.allowed.single, rules2.allowed.single), isFalse);
       expect(rules1, rules2);
       expect(rules1.hashCode, rules2.hashCode);
       expect(rules1, isNot(rulesWith('_')));
       expect(
-        const PasswordRules(
+        const AutofillPasswordRule(
           allowed: <PasswordCharacterClass>{PasswordCharacterClass.custom('upper')},
         ),
-        isNot(const PasswordRules(allowed: <PasswordCharacterClass>{PasswordCharacterClass.upper})),
+        isNot(
+          const AutofillPasswordRule(
+            allowed: <PasswordCharacterClass>{PasswordCharacterClass.upper},
+          ),
+        ),
       );
     });
 
     test('toString', () {
-      expect(const PasswordRules().toString(), 'PasswordRules()');
+      expect(const AutofillPasswordRule().toString(), 'AutofillPasswordRule()');
       expect(
-        const PasswordRules(
+        const AutofillPasswordRule(
           required: <Set<PasswordCharacterClass>>[
             <PasswordCharacterClass>{PasswordCharacterClass.upper},
           ],
@@ -164,7 +171,7 @@ void main() {
           maxLength: 64,
           maxConsecutive: 2,
         ).toString(),
-        'PasswordRules('
+        'AutofillPasswordRule('
         'required: [{PasswordCharacterClass.upper}], '
         "allowed: {PasswordCharacterClass.custom('-_')}, "
         'minLength: 8, maxLength: 64, maxConsecutive: 2)',
@@ -172,11 +179,11 @@ void main() {
     });
 
     test('asserts on invalid lengths', () {
-      expect(() => PasswordRules(minLength: 0), throwsAssertionError);
-      expect(() => PasswordRules(maxLength: 0), throwsAssertionError);
-      expect(() => PasswordRules(minLength: 13, maxLength: 12), throwsAssertionError);
-      expect(() => PasswordRules(maxConsecutive: 0), throwsAssertionError);
-      expect(() => const PasswordRules(minLength: 12, maxLength: 12), returnsNormally);
+      expect(() => AutofillPasswordRule(minLength: 0), throwsAssertionError);
+      expect(() => AutofillPasswordRule(maxLength: 0), throwsAssertionError);
+      expect(() => AutofillPasswordRule(minLength: 13, maxLength: 12), throwsAssertionError);
+      expect(() => AutofillPasswordRule(maxConsecutive: 0), throwsAssertionError);
+      expect(() => const AutofillPasswordRule(minLength: 12, maxLength: 12), returnsNormally);
     });
   });
 }

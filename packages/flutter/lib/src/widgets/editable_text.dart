@@ -1947,7 +1947,7 @@ class EditableText extends StatefulWidget {
   /// null, or when [autofillClient] is not null. A custom [autofillClient]
   /// provides its own [AutofillConfiguration], which should include the
   /// password rules instead.
-  final PasswordRules? passwordRules;
+  final AutofillPasswordRule? passwordRules;
 
   /// The [AutofillClient] that controls this input field's autofill behavior.
   ///
@@ -2486,7 +2486,7 @@ class EditableText extends StatefulWidget {
       DiagnosticsProperty<Iterable<String>>('autofillHints', autofillHints, defaultValue: null),
     );
     properties.add(
-      DiagnosticsProperty<PasswordRules>('passwordRules', passwordRules, defaultValue: null),
+      DiagnosticsProperty<AutofillPasswordRule>('passwordRules', passwordRules, defaultValue: null),
     );
     properties.add(
       DiagnosticsProperty<TextHeightBehavior>(

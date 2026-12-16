@@ -8,14 +8,14 @@ library;
 import 'package:flutter/foundation.dart';
 
 /// A class of characters that can be used in a password, used by
-/// [PasswordRules].
+/// [AutofillPasswordRule].
 ///
 /// Use one of the predefined classes, such as [upper] or [digit], or
 /// [PasswordCharacterClass.custom] for a specific set of characters.
 ///
 /// Instances are compared by identity, so that they can be used in constant
-/// sets. [PasswordRules] compares its character classes by value, so rules
-/// that use equivalent custom character classes are equal.
+/// sets. [AutofillPasswordRule] compares its character classes by value, so
+/// rules that use equivalent custom character classes are equal.
 @immutable
 final class PasswordCharacterClass {
   const PasswordCharacterClass._(this._name) : characters = null;
@@ -67,20 +67,24 @@ final class PasswordCharacterClass {
   }
 }
 
-/// The requirements a password must satisfy, used by the platform's password
-/// manager when it suggests a strong password.
+/// Requirements for strong passwords suggested by the platform's password
+/// manager.
+///
+/// Flutter does not use these requirements to validate user input.
 ///
 /// {@tool snippet}
 ///
-/// This example describes a password of at least 12 characters, with at
-/// least one upper case letter and at least one digit.
+/// This example requires at least 12 characters, including at least one
+/// letter (upper or lower case) and at least one digit. Special characters
+/// are allowed but optional.
 ///
 /// ```dart
-/// const PasswordRules rules = PasswordRules(
+/// const AutofillPasswordRule rules = AutofillPasswordRule(
 ///   required: <Set<PasswordCharacterClass>>[
-///     <PasswordCharacterClass>{PasswordCharacterClass.upper},
+///     <PasswordCharacterClass>{PasswordCharacterClass.upper, PasswordCharacterClass.lower},
 ///     <PasswordCharacterClass>{PasswordCharacterClass.digit},
 ///   ],
+///   allowed: <PasswordCharacterClass>{PasswordCharacterClass.special},
 ///   minLength: 12,
 /// );
 /// ```
@@ -96,12 +100,12 @@ final class PasswordCharacterClass {
 ///    platform.
 ///  * Apple's [password rules documentation](https://developer.apple.com/documentation/security/customizing-password-autofill-rules).
 @immutable
-class PasswordRules {
-  /// Creates the requirements a password must satisfy.
+final class AutofillPasswordRule {
+  /// Creates a rule for strong password suggestions.
   ///
   /// The lengths and [maxConsecutive] must be positive, and [minLength] must
   /// not be greater than [maxLength].
-  const PasswordRules({
+  const AutofillPasswordRule({
     this.required = const <Set<PasswordCharacterClass>>[],
     this.allowed = const <PasswordCharacterClass>{},
     this.minLength,
@@ -119,8 +123,10 @@ class PasswordRules {
   /// Empty sets are ignored.
   final List<Set<PasswordCharacterClass>> required;
 
-  /// The characters that may appear in the password, in addition to the
-  /// [required] ones.
+  /// Additional character classes permitted alongside those in [required].
+  ///
+  /// Listing a class here does not require the password to contain a
+  /// character from that class.
   final Set<PasswordCharacterClass> allowed;
 
   /// The minimum length of the password, or null for the platform default.
@@ -157,7 +163,7 @@ class PasswordRules {
     if (other.runtimeType != runtimeType) {
       return false;
     }
-    return other is PasswordRules &&
+    return other is AutofillPasswordRule &&
         _requiredEquals(other.required, required) &&
         setEquals(_keys(other.allowed), _keys(allowed)) &&
         other.minLength == minLength &&
@@ -209,6 +215,6 @@ class PasswordRules {
       if (maxLength != null) 'maxLength: $maxLength',
       if (maxConsecutive != null) 'maxConsecutive: $maxConsecutive',
     ];
-    return 'PasswordRules(${description.join(', ')})';
+    return 'AutofillPasswordRule(${description.join(', ')})';
   }
 }
