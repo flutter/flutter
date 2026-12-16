@@ -169,11 +169,12 @@ TEST_F(FlAccessibleNodeTest, MixedCheckState) {
   flags.is_checked = kFlutterCheckStateMixed;
   fl_accessible_node_set_flags(node, &flags);
   fl_accessible_node_set_flags(node, &flags);
-  g_autoptr(AtkStateSet) mixed_state = atk_object_ref_state_set(accessible);
+  AtkStateSet* mixed_state = atk_object_ref_state_set(accessible);
   EXPECT_TRUE(atk_state_set_contains_state(mixed_state, ATK_STATE_CHECKABLE));
   EXPECT_TRUE(
       atk_state_set_contains_state(mixed_state, ATK_STATE_INDETERMINATE));
   EXPECT_FALSE(atk_state_set_contains_state(mixed_state, ATK_STATE_CHECKED));
+  g_object_unref(mixed_state);
 
   EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
                             accessible, ATK_STATE_CHECKED, TRUE));
@@ -181,10 +182,11 @@ TEST_F(FlAccessibleNodeTest, MixedCheckState) {
                             accessible, ATK_STATE_INDETERMINATE, FALSE));
   flags.is_checked = kFlutterCheckStateTrue;
   fl_accessible_node_set_flags(node, &flags);
-  g_autoptr(AtkStateSet) checked_state = atk_object_ref_state_set(accessible);
+  AtkStateSet* checked_state = atk_object_ref_state_set(accessible);
   EXPECT_TRUE(atk_state_set_contains_state(checked_state, ATK_STATE_CHECKED));
   EXPECT_FALSE(
       atk_state_set_contains_state(checked_state, ATK_STATE_INDETERMINATE));
+  g_object_unref(checked_state);
 
   EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
                             accessible, ATK_STATE_INDETERMINATE, TRUE));
@@ -192,22 +194,23 @@ TEST_F(FlAccessibleNodeTest, MixedCheckState) {
                             accessible, ATK_STATE_CHECKED, FALSE));
   flags.is_checked = kFlutterCheckStateMixed;
   fl_accessible_node_set_flags(node, &flags);
-  g_autoptr(AtkStateSet) mixed_again_state =
-      atk_object_ref_state_set(accessible);
+  AtkStateSet* mixed_again_state = atk_object_ref_state_set(accessible);
   EXPECT_TRUE(
       atk_state_set_contains_state(mixed_again_state, ATK_STATE_INDETERMINATE));
   EXPECT_FALSE(
       atk_state_set_contains_state(mixed_again_state, ATK_STATE_CHECKED));
+  g_object_unref(mixed_again_state);
 
   EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
                             accessible, ATK_STATE_INDETERMINATE, FALSE));
   flags.is_checked = kFlutterCheckStateFalse;
   fl_accessible_node_set_flags(node, &flags);
-  g_autoptr(AtkStateSet) unchecked_state = atk_object_ref_state_set(accessible);
+  AtkStateSet* unchecked_state = atk_object_ref_state_set(accessible);
   EXPECT_FALSE(
       atk_state_set_contains_state(unchecked_state, ATK_STATE_INDETERMINATE));
   EXPECT_FALSE(
       atk_state_set_contains_state(unchecked_state, ATK_STATE_CHECKED));
+  g_object_unref(unchecked_state);
 }
 
 // Checks the Flutter selected flag is mapped to ATK flags.
