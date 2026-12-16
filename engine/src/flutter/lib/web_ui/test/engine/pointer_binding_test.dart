@@ -3264,7 +3264,45 @@ void testMain() {
     expect(data[3].physicalX, equals(20 * dpi));
   });
 
-  test('dispatches cancel when pointer capture is lost while buttons are down', () {
+  test('does not cancel a click when lostpointercapture and pointermove precede pointerup', () {
+    final context = _PointerEventContext();
+    final List<ui.PointerDataPacket> packets = recordPackets();
+
+    rootElement.dispatchEvent(context.primaryDown(clientX: 10, clientY: 10));
+    rootElement.dispatchEvent(
+      pointerEvent('lostpointercapture', pointerId: 1, buttons: 0, clientX: 10, clientY: 10),
+    );
+    rootElement.dispatchEvent(
+      context.mouseMove(button: _kNoButtonChange, buttons: 0, clientX: 10, clientY: 10),
+    );
+    rootElement.dispatchEvent(context.primaryUp(clientX: 10, clientY: 10));
+
+    expect(pointerChanges(packets), <ui.PointerChange>[
+      ui.PointerChange.add,
+      ui.PointerChange.down,
+      ui.PointerChange.up,
+      ui.PointerChange.hover,
+    ]);
+  });
+
+  test('does not cancel a click when lostpointercapture precedes pointerup directly', () {
+    final context = _PointerEventContext();
+    final List<ui.PointerDataPacket> packets = recordPackets();
+
+    rootElement.dispatchEvent(context.primaryDown(clientX: 10, clientY: 10));
+    rootElement.dispatchEvent(
+      pointerEvent('lostpointercapture', pointerId: 1, buttons: 0, clientX: 10, clientY: 10),
+    );
+    rootElement.dispatchEvent(context.primaryUp(clientX: 10, clientY: 10));
+
+    expect(pointerChanges(packets), <ui.PointerChange>[
+      ui.PointerChange.add,
+      ui.PointerChange.down,
+      ui.PointerChange.up,
+    ]);
+  });
+
+  test('continues drag and recovers missed release after lostpointercapture with buttons held', () {
     final context = _PointerEventContext();
     final List<ui.PointerDataPacket> packets = recordPackets();
 
@@ -3272,36 +3310,28 @@ void testMain() {
     rootElement.dispatchEvent(context.primaryMove(clientX: 20, clientY: 10));
     packets.clear();
 
-    // The browser takes the capture away while the button is still pressed,
-    // e.g. because the page called `releasePointerCapture`. No `pointerup`
-    // follows, so the press is cancelled.
     rootElement.dispatchEvent(
-      pointerEvent('lostpointercapture', pointerId: 1, buttons: 1, clientX: 0, clientY: 0),
+      pointerEvent('lostpointercapture', pointerId: 1, buttons: 1, clientX: 20, clientY: 10),
     );
-
-    expect(packets, hasLength(1));
-    expect(packets[0].data, hasLength(1));
-    expect(packets[0].data[0].change, equals(ui.PointerChange.cancel));
-    expect(packets[0].data[0].kind, equals(ui.PointerDeviceKind.mouse));
-    expect(packets[0].data[0].buttons, equals(0));
-    // The cancel is reported at the pointer's last known position, not at
-    // the position carried by the `lostpointercapture` event.
-    expect(packets[0].data[0].physicalX, equals(20 * dpi));
-    expect(packets[0].data[0].physicalY, equals(10 * dpi));
-    packets.clear();
-
-    // The pressed buttons were reset, so a later move with the button still
-    // reported as pressed is a hover, not a drag of the cancelled press.
-    rootElement.dispatchEvent(context.primaryMove(clientX: 40, clientY: 10));
-    expect(packets, hasLength(1));
-    expect(packets[0].data, hasLength(1));
-    expect(packets[0].data[0].change, equals(ui.PointerChange.hover));
-    expect(packets[0].data[0].buttons, equals(0));
-    packets.clear();
-
-    // The release of the cancelled press is ignored.
-    rootElement.dispatchEvent(context.primaryUp(clientX: 40, clientY: 10));
     expect(packets, isEmpty);
+
+    rootElement.dispatchEvent(context.primaryMove(clientX: 30, clientY: 10));
+    rootElement.dispatchEvent(context.primaryUp(clientX: 30, clientY: 10));
+    expect(pointerChanges(packets), <ui.PointerChange>[ui.PointerChange.move, ui.PointerChange.up]);
+
+    packets.clear();
+    rootElement.dispatchEvent(context.primaryDown(clientX: 30, clientY: 10));
+    rootElement.dispatchEvent(
+      pointerEvent('lostpointercapture', pointerId: 1, buttons: 1, clientX: 30, clientY: 10),
+    );
+    packets.clear();
+    rootElement.dispatchEvent(
+      context.mouseMove(button: _kNoButtonChange, buttons: 0, clientX: 30, clientY: 10),
+    );
+    expect(pointerChanges(packets), <ui.PointerChange>[
+      ui.PointerChange.up,
+      ui.PointerChange.hover,
+    ]);
   });
 
   test('ignores lostpointercapture if pointerup already completed', () {
@@ -3327,29 +3357,7 @@ void testMain() {
     expect(packets, isEmpty);
   });
 
-  test('cancels a press of several buttons only once when pointer capture is lost', () {
-    final context = _PointerEventContext();
-    final List<ui.PointerDataPacket> packets = recordPackets();
-
-    // A second button pressed while another is held comes as a `pointermove`.
-    rootElement.dispatchEvent(context.mouseDown(button: 0, buttons: 1, clientX: 10, clientY: 10));
-    rootElement.dispatchEvent(context.mouseMove(button: 2, buttons: 3, clientX: 10, clientY: 10));
-    expect(_allPointerData(packets).last.buttons, equals(3));
-    packets.clear();
-
-    rootElement.dispatchEvent(pointerEvent('lostpointercapture', pointerId: 1, buttons: 3));
-    expect(pointerChanges(packets), <ui.PointerChange>[ui.PointerChange.cancel]);
-    expect(_allPointerData(packets).single.buttons, equals(0));
-    packets.clear();
-
-    // A repeated loss of capture and the release of the buttons are ignored.
-    rootElement.dispatchEvent(pointerEvent('lostpointercapture', pointerId: 1, buttons: 3));
-    rootElement.dispatchEvent(context.mouseUp(button: 2, buttons: 1, clientX: 10, clientY: 10));
-    rootElement.dispatchEvent(context.mouseUp(button: 0, buttons: 0, clientX: 10, clientY: 10));
-    expect(packets, isEmpty);
-  });
-
-  test('cancels and forgets only the touch whose pointer capture is lost', () {
+  test('does not cancel or forget a touch when pointer capture is lost', () {
     final context = _PointerEventContext();
     // Lets the iOS safety net for abandoned touches run on `touchend`.
     debugEmulateIosSafari = true;
@@ -3369,26 +3377,24 @@ void testMain() {
     rootElement.dispatchEvent(
       pointerEvent('lostpointercapture', pointerId: 2, pointerType: 'touch', buttons: 1),
     );
+    expect(packets, isEmpty);
+
+    context
+        .multiTouchUp(const <_TouchDetails>[_TouchDetails(pointer: 2, clientX: 10, clientY: 10)])
+        .forEach(rootElement.dispatchEvent);
     expect(pointerChanges(packets), <ui.PointerChange>[
-      ui.PointerChange.cancel,
+      ui.PointerChange.up,
       ui.PointerChange.remove,
     ]);
     expect(pointerDevices(packets), <int>{2});
     packets.clear();
 
-    // Touch 3 is still down until WebKit abandons it. Touch 2 is forgotten, so
-    // it is neither cancelled again nor released.
-    rootElement.dispatchEvent(_createTouchEvent('touchend', <int>[2, 3]));
+    rootElement.dispatchEvent(_createTouchEvent('touchend', <int>[3]));
     expect(pointerChanges(packets), <ui.PointerChange>[
       ui.PointerChange.cancel,
       ui.PointerChange.remove,
     ]);
     expect(pointerDevices(packets), <int>{3});
-    packets.clear();
-    context
-        .multiTouchUp(const <_TouchDetails>[_TouchDetails(pointer: 2, clientX: 10, clientY: 10)])
-        .forEach(rootElement.dispatchEvent);
-    expect(packets, isEmpty);
   }, skip: !_canConstructTouchEvents);
 
   test('does not cancel a press when platform view content loses pointer capture', () {
