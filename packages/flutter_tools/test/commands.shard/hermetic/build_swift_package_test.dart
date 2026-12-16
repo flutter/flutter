@@ -219,7 +219,6 @@ void main() {
           projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
 
           final runner = TestFlutterCommandRunner(
-            templateRenderer: const MustacheTemplateRenderer(),
             toolContext: command.context.toolContext,
             verboseHelp: true,
           );
@@ -260,7 +259,6 @@ void main() {
           projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
 
           final runner = TestFlutterCommandRunner(
-            templateRenderer: const MustacheTemplateRenderer(),
             toolContext: command.context.toolContext,
             verboseHelp: true,
           );
@@ -309,7 +307,6 @@ flutter:
         projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
 
         final runner = TestFlutterCommandRunner(
-          templateRenderer: const MustacheTemplateRenderer(),
           toolContext: command.context.toolContext,
           verboseHelp: true,
         );

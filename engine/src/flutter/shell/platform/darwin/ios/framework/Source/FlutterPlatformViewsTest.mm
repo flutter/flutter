@@ -480,7 +480,7 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 }
 
 - (void)testReleasesBackdropFilterSubviewsOnChildClippingViewDealloc {
-  __weak NSMutableArray<UIVisualEffectView*>* weakBackdropFilterSubviews = nil;
+  __weak NSArray<UIVisualEffectView*>* weakBackdropFilterSubviews = nil;
   __weak UIVisualEffectView* weakVisualEffectView1 = nil;
   __weak UIVisualEffectView* weakVisualEffectView2 = nil;
 

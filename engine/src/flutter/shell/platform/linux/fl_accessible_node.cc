@@ -9,6 +9,7 @@
 
 #include "flutter/shell/platform/linux/fl_engine_private.h"
 #include "flutter/shell/platform/linux/fl_view_accessible.h"
+#include "flutter/shell/platform/linux/public/flutter_linux/fl_standard_message_codec.h"
 
 // Maps Flutter semantics actions to ATK actions.
 typedef struct {
@@ -36,7 +37,6 @@ static ActionData action_mapping[] = {
      "DidGainAccessibilityFocus"},
     {kFlutterSemanticsActionDidLoseAccessibilityFocus,
      "DidLoseAccessibilityFocus"},
-    {kFlutterSemanticsActionCustomAction, "CustomAction"},
     {kFlutterSemanticsActionDismiss, "Dismiss"},
     {kFlutterSemanticsActionMoveCursorForwardByWord, "MoveCursorForwardByWord"},
     {kFlutterSemanticsActionMoveCursorBackwardByWord,
@@ -45,6 +45,35 @@ static ActionData action_mapping[] = {
     {kFlutterSemanticsActionExpand, "Expand"},
     {kFlutterSemanticsActionCollapse, "Collapse"},
     {static_cast<FlutterSemanticsAction>(0), nullptr}};
+
+// An action this node can perform.
+typedef struct {
+  // Flutter action to perform.
+  FlutterSemanticsAction action;
+  // ID of the custom action if action is kFlutterSemanticsActionCustomAction.
+  int32_t custom_action_id;
+  gchar* name;
+  gchar* description;
+} NodeAction;
+
+static NodeAction* node_action_new(FlutterSemanticsAction action,
+                                   int32_t custom_action_id,
+                                   const gchar* name,
+                                   const gchar* description) {
+  NodeAction* self = g_new0(NodeAction, 1);
+  self->action = action;
+  self->custom_action_id = custom_action_id;
+  self->name = g_strdup(name);
+  self->description = g_strdup(description);
+  return self;
+}
+
+static void node_action_free(gpointer data) {
+  NodeAction* self = static_cast<NodeAction*>(data);
+  g_free(self->name);
+  g_free(self->description);
+  g_free(self);
+}
 
 struct FlAccessibleNodePrivate {
   AtkObject parent_instance;
@@ -64,7 +93,6 @@ struct FlAccessibleNodePrivate {
   gint x, y, width, height;
   FlutterTransformation transform;
   GPtrArray* actions;
-  gsize actions_length;
   GPtrArray* children;
   GPtrArray* children_in_hit_test_order;
   FlutterSemanticsFlags flags;
@@ -174,11 +202,16 @@ static gboolean has_action(FlutterSemanticsAction actions,
 }
 
 // Gets the nth action.
-static ActionData* get_action(FlAccessibleNodePrivate* priv, gint index) {
+static NodeAction* get_action(FlAccessibleNodePrivate* priv, gint index) {
   if (index < 0 || static_cast<guint>(index) >= priv->actions->len) {
     return nullptr;
   }
-  return static_cast<ActionData*>(g_ptr_array_index(priv->actions, index));
+  return static_cast<NodeAction*>(g_ptr_array_index(priv->actions, index));
+}
+
+// Checks if [action] overrides a standard action rather than adding one.
+static gboolean is_override(const FlutterSemanticsCustomAction2* action) {
+  return action->override_action != static_cast<FlutterSemanticsAction>(-1);
 }
 
 // Checks if [object] is in [children].
@@ -651,13 +684,20 @@ static gboolean fl_accessible_node_do_action(AtkAction* action, gint i) {
     return FALSE;
   }
 
-  ActionData* data = get_action(priv, i);
+  NodeAction* data = get_action(priv, i);
   if (data == nullptr) {
     return FALSE;
   }
 
+  g_autoptr(GBytes) message = nullptr;
+  if (data->action == kFlutterSemanticsActionCustomAction) {
+    g_autoptr(FlValue) id = fl_value_new_int(data->custom_action_id);
+    g_autoptr(FlStandardMessageCodec) codec = fl_standard_message_codec_new();
+    message =
+        fl_message_codec_encode_message(FL_MESSAGE_CODEC(codec), id, nullptr);
+  }
   fl_accessible_node_perform_action(FL_ACCESSIBLE_NODE(action), data->action,
-                                    nullptr);
+                                    message);
   return TRUE;
 }
 
@@ -671,12 +711,25 @@ static gint fl_accessible_node_get_n_actions(AtkAction* action) {
 static const gchar* fl_accessible_node_get_name(AtkAction* action, gint i) {
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(action);
 
-  ActionData* data = get_action(priv, i);
+  NodeAction* data = get_action(priv, i);
   if (data == nullptr) {
     return nullptr;
   }
 
   return data->name;
+}
+
+// Implements AtkAction::get_description.
+static const gchar* fl_accessible_node_get_description(AtkAction* action,
+                                                       gint i) {
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(action);
+
+  NodeAction* data = get_action(priv, i);
+  if (data == nullptr) {
+    return nullptr;
+  }
+
+  return data->description;
 }
 
 // Implements FlAccessibleNode::set_name.
@@ -805,7 +858,9 @@ static void fl_accessible_node_set_flags_impl(FlAccessibleNode* self,
 // Implements FlAccessibleNode::set_actions.
 static void fl_accessible_node_set_actions_impl(
     FlAccessibleNode* self,
-    FlutterSemanticsAction actions) {
+    FlutterSemanticsAction actions,
+    const FlutterSemanticsCustomAction2* const* custom_actions,
+    size_t custom_actions_length) {
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
 
   // NOTE(robert-ancell): It appears that AtkAction doesn't have a method of
@@ -815,9 +870,34 @@ static void fl_accessible_node_set_actions_impl(
   // if we can resolve this in another way.
   g_ptr_array_remove_range(priv->actions, 0, priv->actions->len);
   for (int i = 0; action_mapping[i].name != nullptr; i++) {
-    if (has_action(actions, action_mapping[i].action)) {
-      g_ptr_array_add(priv->actions, &action_mapping[i]);
+    if (!has_action(actions, action_mapping[i].action)) {
+      continue;
     }
+
+    // Overrides describe a standard action.
+    const gchar* description = nullptr;
+    for (size_t j = 0; j < custom_actions_length; j++) {
+      if (is_override(custom_actions[j]) &&
+          custom_actions[j]->override_action == action_mapping[i].action) {
+        description = custom_actions[j]->hint;
+      }
+    }
+
+    g_ptr_array_add(priv->actions,
+                    node_action_new(action_mapping[i].action, 0,
+                                    action_mapping[i].name, description));
+  }
+
+  for (size_t i = 0; i < custom_actions_length; i++) {
+    if (is_override(custom_actions[i])) {
+      continue;
+    }
+
+    const gchar* label =
+        custom_actions[i]->label != nullptr ? custom_actions[i]->label : "";
+    g_ptr_array_add(priv->actions,
+                    node_action_new(kFlutterSemanticsActionCustomAction,
+                                    custom_actions[i]->id, label, label));
   }
 }
 
@@ -974,6 +1054,7 @@ static void fl_accessible_node_component_interface_init(
 static void fl_accessible_node_action_interface_init(AtkActionIface* iface) {
   iface->do_action = fl_accessible_node_do_action;
   iface->get_n_actions = fl_accessible_node_get_n_actions;
+  iface->get_description = fl_accessible_node_get_description;
   iface->get_name = fl_accessible_node_get_name;
 }
 
@@ -1231,7 +1312,7 @@ static void fl_accessible_node_init(FlAccessibleNode* self) {
   g_weak_ref_init(&priv->engine, nullptr);
   g_weak_ref_init(&priv->parent, nullptr);
   priv->transform = {1, 0, 0, 0, 1, 0, 0, 0, 1};
-  priv->actions = g_ptr_array_new();
+  priv->actions = g_ptr_array_new_with_free_func(node_action_free);
   priv->children = g_ptr_array_new_with_free_func(g_object_unref);
   priv->children_in_hit_test_order =
       g_ptr_array_new_with_free_func(g_object_unref);
@@ -1336,11 +1417,15 @@ void fl_accessible_node_set_flags(FlAccessibleNode* self,
   return FL_ACCESSIBLE_NODE_GET_CLASS(self)->set_flags(self, flags);
 }
 
-void fl_accessible_node_set_actions(FlAccessibleNode* self,
-                                    FlutterSemanticsAction actions) {
+void fl_accessible_node_set_actions(
+    FlAccessibleNode* self,
+    FlutterSemanticsAction actions,
+    const FlutterSemanticsCustomAction2* const* custom_actions,
+    size_t custom_actions_length) {
   g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
 
-  return FL_ACCESSIBLE_NODE_GET_CLASS(self)->set_actions(self, actions);
+  return FL_ACCESSIBLE_NODE_GET_CLASS(self)->set_actions(
+      self, actions, custom_actions, custom_actions_length);
 }
 
 void fl_accessible_node_set_value(FlAccessibleNode* self, const gchar* value) {
