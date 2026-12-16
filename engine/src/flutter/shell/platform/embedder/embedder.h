@@ -2654,9 +2654,8 @@ typedef struct {
 /// The `FlutterFindAssetInfo` is only guaranteed to be valid during this
 /// callback.
 /// Callers should restrict access within `asset_out->struct_size`.
-/// This callback may be invoked concurrently from multiple engine threads
-/// (UI thread, platform thread, and worker pool threads) and must be
-/// thread-safe.
+/// This callback may be invoked concurrently from any thread and
+/// must be thread-safe.
 /// Returns true if the asset was found and `asset_out` was populated.
 typedef bool (*FlutterFindAssetCallback)(const FlutterFindAssetInfo* info,
                                          FlutterAsset* asset_out);
@@ -2988,11 +2987,14 @@ typedef struct {
   /// (Display P3) when supported. If false, images are decoded to sRGB.
   bool enable_wide_gamut;
 
-  /// Asset resolver for embedder integration.
+  /// Optional custom asset resolver for loading Flutter assets.
   ///
-  /// Allows the embedder to provide asset loading logic (e.g., loading assets
-  /// from platform-specific packaging formats or in-memory bundles) without
-  /// extracting them to disk. When provided, `assets_path` is optional.
+  /// Allows the embedder to provide custom asset loading logic (e.g., loading
+  /// assets from platform-specific packaging formats or in-memory bundles).
+  ///
+  /// At least one of `assets_path` or `asset_resolver` must be provided. When
+  /// both are specified, `asset_resolver` is queried first, and `assets_path`
+  /// is used as a fallback if `find_asset_callback` returns `false`.
   const FlutterAssetResolver* asset_resolver;
 } FlutterProjectArgs;
 

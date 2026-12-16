@@ -2339,9 +2339,9 @@ FlutterEngineResult FlutterEngineInitialize(size_t version,
   const FlutterAssetResolver* asset_resolver =
       SAFE_ACCESS(args, asset_resolver, nullptr);
   if (assets_path == nullptr && asset_resolver == nullptr) {
-    return LOG_EMBEDDER_ERROR(
-        kInvalidArguments,
-        "The assets path in the Flutter project arguments was missing.");
+    return LOG_EMBEDDER_ERROR(kInvalidArguments,
+                              "Flutter project arguments must specify "
+                              "assets_path or asset_resolver.");
   }
   if (asset_resolver != nullptr &&
       SAFE_ACCESS(asset_resolver, find_asset_callback, nullptr) == nullptr) {
