@@ -9,6 +9,8 @@ import '../common.dart';
 const int _kWarmUpIterations = 1000;
 const int _kIterations = 50000;
 
+/// Measures the average time per [Paragraph.getLineBoundary] call on wrapped
+/// text and on text with an empty line, excluding paragraph layout.
 Future<void> execute() async {
   assert(false, "Don't run benchmarks in debug mode! Use 'flutter run --release'.");
 
