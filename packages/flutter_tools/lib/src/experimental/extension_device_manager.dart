@@ -1133,6 +1133,7 @@ class ExtensionBackedDevice extends Device {
           defaultBuildNumber: project.manifest.buildNumber,
           fileSystem: _fileSystem,
           flutterRoot: _fileSystem.directory(flutterRootPath).uri,
+          includeFlavor: target.supportsFlavors,
           mainPath: targetMainPath,
           outputDir: outputDir,
           projectDir: projectDir,

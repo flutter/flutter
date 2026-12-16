@@ -143,19 +143,10 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
     required super.context,
     required super.verboseHelp,
   }) {
-    final Set<BuildMode> supportedModes = target.supportedBuildModes;
-    defaultBuildMode = const <BuildMode>[
-      .release,
-      .debug,
-      .profile,
-    ].firstWhere(supportedModes.contains, orElse: () => supportedModes.first);
+    registerOptionBundle(BuildModeOptionsBundle.forModes(target.supportedBuildModes));
     registerOptionBundle(const CommonBuildOptionsBundle());
     registerOptionBundle(const DartCompileOptionsBundle());
     argParser.addDescriptors(<OptionDescriptor<Object?>>[
-      if (supportedModes.contains(BuildMode.debug)) CommonOptions.debugMode,
-      if (supportedModes.contains(BuildMode.profile)) CommonOptions.profileMode,
-      if (supportedModes.contains(BuildMode.release)) CommonOptions.releaseMode,
-      if (supportedModes.contains(BuildMode.jitRelease)) CommonOptions.jitReleaseMode,
       if (target.supportsFlavors) BuildInfoOptions.flavor,
       BuildInfoOptions.splitDebugInfo,
       BuildInfoOptions.obfuscate,
@@ -198,7 +189,6 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
       :ExtensionArtifactManager? extensionArtifactManager,
       :ExtensionBuildManager extensionBuildManager,
       :FileSystem fs,
-      :FileSystemUtils fileSystemUtils,
     ) = context;
     final String? selectedTargetPlatform = target.targetPlatforms.length > 1
         ? stringArg(_targetPlatformOption)
@@ -256,59 +246,81 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
       throwToolExit(e.message.isNotEmpty ? 'Build failed: ${e.message}' : 'Build failed.');
     }
 
-    final Uri? codeSizeDirectory = buildContext.codeSizeDirectory;
-    final Uri? bundleDirectoryUri = result.bundleDirectoryUri;
-    if (codeSizeDirectory != null && bundleDirectoryUri != null) {
-      final String analysisPlatform = selectedTargetPlatform!;
-      final Directory codeSizeDir = fs.directory(codeSizeDirectory);
-      final File codeSizeFile = codeSizeDir.childFile('snapshot.$analysisPlatform.json');
-      final File precompilerTrace = codeSizeDir.childFile('trace.$analysisPlatform.json');
-      if (!codeSizeFile.existsSync() || !precompilerTrace.existsSync()) {
-        throwToolExit(
-          'Code size analysis failed for "${target.name}": expected '
-          '"${codeSizeFile.basename}" and "${precompilerTrace.basename}" in '
-          '"${codeSizeDir.path}".',
-        );
-      }
-      final Directory bundleDir = fs.directory(bundleDirectoryUri);
-      final bool hasAotSnapshot =
-          bundleDir.existsSync() &&
-          bundleDir
-              .listSync(recursive: true, followLinks: false)
-              .whereType<File>()
-              .any((File file) => file.basename == result.aotSnapshotFileName);
-      if (!hasAotSnapshot) {
-        throwToolExit(
-          'Code size analysis failed for "${target.name}": could not find AOT snapshot '
-          '"${result.aotSnapshotFileName}" in bundle directory "${bundleDir.path}".',
-        );
-      }
-      final sizeAnalyzer = SizeAnalyzer(
-        fileSystem: fs,
-        logger: logger,
-        analytics: analytics,
-        appFilenamePattern: result.aotSnapshotFileName,
-      );
-      final Map<String, Object?> output = await sizeAnalyzer.analyzeAotSnapshot(
-        aotSnapshot: codeSizeFile,
-        outputDirectory: bundleDir,
-        precompilerTrace: precompilerTrace,
-        type: target.name,
-      );
-      final File outputFile = fileSystemUtils.getUniqueFile(
-        fs.directory(fileSystemUtils.homeDirPath).childDirectory('.flutter-devtools'),
-        '$analysisPlatform-code-size-analysis',
-        'json',
-      )..writeAsStringSync(jsonEncode(output));
-      logger.printStatus(
-        'A summary of your ${target.name} bundle analysis can be found at: ${outputFile.path}',
-      );
-      logger.printStatus(
-        '\nTo analyze your app size in Dart DevTools, run the following command:\n'
-        'dart devtools --appSizeBase=${outputFile.path}',
+    if (buildContext.codeSizeDirectory case final Uri codeSizeDirectory) {
+      await _writeCodeSizeAnalysis(
+        codeSizeDirectory: codeSizeDirectory,
+        result: result,
+        targetPlatform: selectedTargetPlatform!,
       );
     }
 
     return FlutterCommandResult.success();
+  }
+
+  Future<void> _writeCodeSizeAnalysis({
+    required Uri codeSizeDirectory,
+    required ExtensionBuildResult result,
+    required String targetPlatform,
+  }) async {
+    final ExtensionBuildSubCommandContext(:FileSystem fs, :FileSystemUtils fileSystemUtils) =
+        context;
+    final Uri? bundleDirectoryUri = result.bundleDirectoryUri;
+    if (bundleDirectoryUri == null) {
+      throwToolExit(
+        'Code size analysis failed for "${target.name}": build did not return a '
+        'bundleDirectoryUri.',
+      );
+    }
+
+    final Directory codeSizeDir = fs.directory(codeSizeDirectory);
+    final File codeSizeFile = codeSizeDir.childFile('snapshot.$targetPlatform.json');
+    final File precompilerTrace = codeSizeDir.childFile('trace.$targetPlatform.json');
+    if (!codeSizeFile.existsSync() || !precompilerTrace.existsSync()) {
+      throwToolExit(
+        'Code size analysis failed for "${target.name}": expected '
+        '"${codeSizeFile.basename}" and "${precompilerTrace.basename}" in '
+        '"${codeSizeDir.path}".',
+      );
+    }
+
+    final Directory bundleDir = fs.directory(bundleDirectoryUri);
+    final bool hasAotSnapshot =
+        bundleDir.existsSync() &&
+        bundleDir
+            .listSync(recursive: true, followLinks: false)
+            .whereType<File>()
+            .any((File file) => file.basename == result.aotSnapshotFileName);
+    if (!hasAotSnapshot) {
+      throwToolExit(
+        'Code size analysis failed for "${target.name}": could not find AOT snapshot '
+        '"${result.aotSnapshotFileName}" in bundle directory "${bundleDir.path}".',
+      );
+    }
+
+    final sizeAnalyzer = SizeAnalyzer(
+      fileSystem: fs,
+      logger: logger,
+      analytics: analytics,
+      appFilenamePattern: result.aotSnapshotFileName,
+    );
+    final Map<String, Object?> output = await sizeAnalyzer.analyzeAotSnapshot(
+      aotSnapshot: codeSizeFile,
+      outputDirectory: bundleDir,
+      precompilerTrace: precompilerTrace,
+      type: target.name,
+    );
+
+    final File outputFile = fileSystemUtils.getUniqueFile(
+      fs.directory(fileSystemUtils.homeDirPath).childDirectory('.flutter-devtools'),
+      '$targetPlatform-code-size-analysis',
+      'json',
+    )..writeAsStringSync(jsonEncode(output));
+    logger.printStatus(
+      'A summary of your ${target.name} bundle analysis can be found at: ${outputFile.path}',
+    );
+    logger.printStatus(
+      '\nTo analyze your app size in Dart DevTools, run the following command:\n'
+      'dart devtools --appSizeBase=${outputFile.path}',
+    );
   }
 }

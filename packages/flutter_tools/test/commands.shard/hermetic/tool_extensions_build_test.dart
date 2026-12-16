@@ -1558,18 +1558,12 @@ void main() {
 
       // Omitting --target-platform defaults to targetPlatforms.first, and omitting
       // --build-name/--build-number falls back to pubspec.yaml manifest.
-      await commandRunner.run(<String>[
-        'capturing-build',
-        '--no-pub',
-        '--release',
-        '--analyze-size',
-        '--code-size-directory=rel_code_size',
-      ]);
+      await commandRunner.run(<String>['capturing-build', '--no-pub', '--release']);
       expect(capturedContexts, hasLength(2));
       expect(capturedContexts[1].targetPlatform, 'linux-x64');
       expect(capturedContexts[1].buildName, '2.4.6');
       expect(capturedContexts[1].buildNumber, '88');
-      expect(capturedContexts[1].codeSizeDirectory, Uri.parse('file:///rel_code_size/'));
+      expect(capturedContexts[1].codeSizeDirectory, isNull);
       expect(capturedContexts[1].trackWidgetCreation, isFalse);
       expect(capturedContexts[1].treeShakeIcons, isTrue);
       expect(capturedContexts[1].configuration['custom-embedder-sdk'], '/opt/custom-sdk');
@@ -1828,6 +1822,22 @@ void main() {
                 'Code size analysis failed for "size-target": expected '
                 '"snapshot.linux-x64.json" and "trace.linux-x64.json"',
           ),
+        );
+      });
+
+      test('throws ToolExit when build does not return bundleDirectoryUri', () async {
+        final buildManager = _RecordingExtensionBuildManager();
+        await expectLater(
+          () => runSizeBuild(buildManager, 'rel_code_size'),
+          throwsToolExit(
+            message:
+                'Code size analysis failed for "size-target": build did not return a '
+                'bundleDirectoryUri.',
+          ),
+        );
+        expect(
+          buildManager.lastBuildContext!.codeSizeDirectory,
+          equals(Uri.parse('file:///rel_code_size/')),
         );
       });
 
@@ -2227,11 +2237,15 @@ void main() {
           '-d',
           'BuildMode=release',
           '-d',
-          'TargetPlatform=linux-arm64',
+          'TargetPlatform=custom-embedder-x64',
           'custom_artifact_assemble_target',
         ]);
 
-        expect(fakeArtifactManager.requestedTargetPlatforms, equals(const <String>{'linux-arm64'}));
+        expect(await command.requiredArtifacts, isEmpty);
+        expect(
+          fakeArtifactManager.requestedTargetPlatforms,
+          equals(const <String>{'custom-embedder-x64'}),
+        );
       },
     );
   });

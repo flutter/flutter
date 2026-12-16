@@ -82,13 +82,13 @@ ExtensionBuildContext createExtensionBuildContext({
   required BuildInfo buildInfo,
   required FileSystem fileSystem,
   required Uri flutterRoot,
+  required bool includeFlavor,
   required String mainPath,
   required Directory outputDir,
   required Directory projectDir,
   required Map<String, String> resolvedArtifacts,
   String? defaultBuildName,
   String? defaultBuildNumber,
-  bool includeFlavor = true,
   String? targetDeviceId,
   String? targetPlatform,
 }) {
@@ -184,7 +184,7 @@ class ExtensionTarget extends Target {
       .map(_dependencyResolver)
       .toList();
 
-  late final TargetPlatform? _defaultTargetPlatform = _tryResolveTargetPlatform(
+  late final TargetPlatform? _defaultTargetPlatform = tryResolveTargetPlatform(
     assembleTarget.targetPlatform,
   );
 
@@ -243,7 +243,7 @@ class ExtensionTarget extends Target {
     final BuildMode? mode = _resolveEnvironmentBuildMode(environment);
     final String targetPlatformName =
         environment.defines[kTargetPlatform] ?? assembleTarget.targetPlatform;
-    final TargetPlatform? defaultTargetPlatform = _tryResolveTargetPlatform(targetPlatformName);
+    final TargetPlatform? defaultTargetPlatform = tryResolveTargetPlatform(targetPlatformName);
     final List<Source> resolvedSources = sources
         .map(
           (ExtensionSource s) => _toHostSource(
@@ -524,7 +524,7 @@ Map<String, String> resolveExtensionBuildTargetArtifacts({
   Map<String, ResolvedExtensionArtifact> extensionArtifacts =
       const <String, ResolvedExtensionArtifact>{},
 }) {
-  final TargetPlatform? resolvedPlatform = _tryResolveTargetPlatform(targetPlatform);
+  final TargetPlatform? resolvedPlatform = tryResolveTargetPlatform(targetPlatform);
   final resolvedArtifacts = <String, String>{};
   for (final ExtensionArtifact artifact in target.artifacts) {
     if (_builtInArtifacts[artifact.name] case final Artifact builtIn) {
@@ -580,7 +580,7 @@ Map<String, String> resolveExtensionAssembleTargetArtifacts({
   Map<String, ResolvedExtensionArtifact> extensionArtifacts =
       const <String, ResolvedExtensionArtifact>{},
 }) {
-  final TargetPlatform? defaultTargetPlatform = _tryResolveTargetPlatform(targetPlatform);
+  final TargetPlatform? defaultTargetPlatform = tryResolveTargetPlatform(targetPlatform);
   final resolvedArtifacts = <String, String>{};
   for (final ExtensionSource input in target.inputs) {
     switch (input) {
@@ -638,7 +638,7 @@ TargetPlatform? _resolveArtifactTargetPlatform({
 }) {
   final TargetPlatform? resolvedPlatform;
   if (sourcePlatform != null) {
-    resolvedPlatform = _tryResolveTargetPlatform(sourcePlatform);
+    resolvedPlatform = tryResolveTargetPlatform(sourcePlatform);
     if (resolvedPlatform == null) {
       throwToolExit(
         'Unsupported target platform "$sourcePlatform" for artifact "${artifact.name}".',
@@ -657,7 +657,9 @@ TargetPlatform? _resolveArtifactTargetPlatform({
   return resolvedPlatform;
 }
 
-TargetPlatform? _tryResolveTargetPlatform(String? platformName) {
+/// Resolves [platformName] to a built-in [TargetPlatform], or returns `null`
+/// if it is `null`, empty, or does not match a built-in platform.
+TargetPlatform? tryResolveTargetPlatform(String? platformName) {
   if (platformName == null || platformName.isEmpty) {
     return null;
   }

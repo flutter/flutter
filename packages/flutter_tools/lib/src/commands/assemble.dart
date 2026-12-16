@@ -225,7 +225,10 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
       return super.requiredArtifacts;
     }
 
-    final targetPlatform = TargetPlatform.fromName(platform);
+    final TargetPlatform? targetPlatform = tryResolveTargetPlatform(platform);
+    if (targetPlatform == null) {
+      return super.requiredArtifacts;
+    }
     final DevelopmentArtifact? artifact = artifactFromTargetPlatform(
       targetPlatform,
       context.featureFlags,
