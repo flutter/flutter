@@ -91,7 +91,7 @@ mergeInto(LibraryManager.library, {
             );
             return;
           case 'onInitialized':
-            _surface_onInitialized(data.surface, data.callbackId);
+            _surface_onInitialized(data.surface, data.callbackId, data.success);
             return;
           case 'resizeSurface':
             _surface_resizeOnWorker(data.surface, data.width, data.height, data.callbackId);
@@ -221,11 +221,12 @@ mergeInto(LibraryManager.library, {
         callbackId,
       }, [canvas], threadId);
     };
-    _skwasm_reportInitialized = function (surfaceHandle, callbackId) {
+    _skwasm_reportInitialized = function (surfaceHandle, callbackId, success) {
       skwasm_postMessage({
         skwasmMessage: 'onInitialized',
         surface: surfaceHandle,
         callbackId,
+        success,
       }, []);
     };
 
@@ -363,6 +364,9 @@ mergeInto(LibraryManager.library, {
         enableExtensionsByDefault: true,
       };
       const contextHandle = GL.createContext(canvas, contextAttributes);
+      if (!contextHandle) {
+        return 0;
+      }
       handleToCanvasMap.set(contextHandle, canvas);
 
       // Register an event listener for the context lost event.
@@ -381,6 +385,22 @@ mergeInto(LibraryManager.library, {
       const handler = handleToContextLostHandlerMap.get(contextHandle);
       if (canvas && handler) {
         canvas.removeEventListener('webglcontextlost', handler);
+      }
+      const contextObj = GL.contexts[contextHandle];
+      const glCtx = contextObj ? contextObj.GLctx : null;
+      // Lose the context explicitly so the browser releases it now instead of
+      // waiting for garbage collection. Resize the canvas to 0x0 first: in
+      // testing on Linux WebKit, losing the context alone did not release the
+      // drawing buffer's memory.
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      if (glCtx && !glCtx.isContextLost()) {
+        const loseContextExt = glCtx.getExtension('WEBGL_lose_context');
+        if (loseContextExt) {
+          loseContextExt.loseContext();
+        }
       }
       GL.deleteContext(contextHandle);
       handleToCanvasMap.delete(contextHandle);

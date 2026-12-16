@@ -30,7 +30,9 @@ Future<void> main() async {
 // found in the LICENSE file.
 
 /// Cache of $registry.
-const String languageSubtagRegistry = \'\'\'$body\'\'\';''';
+const String languageSubtagRegistry = \'\'\'
+$body\'\'\';
+''';
 
   subtagRegistry.writeAsStringSync(content);
   subtagRegistryFlutterTools.writeAsStringSync(content);

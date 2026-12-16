@@ -5,7 +5,10 @@
 #import <Cocoa/Cocoa.h>
 #import <Foundation/Foundation.h>
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/TestFlutterPlatformView.h"
+
+FLUTTER_ASSERT_ARC
 
 @implementation TestFlutterPlatformView
 

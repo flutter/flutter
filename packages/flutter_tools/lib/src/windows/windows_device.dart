@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:meta/meta.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../base/file_system.dart';
@@ -12,6 +13,7 @@ import '../build_info.dart';
 import '../context/tool_context.dart';
 import '../desktop_device.dart';
 import '../device.dart';
+import '../features.dart';
 import '../project.dart';
 import 'application_package.dart';
 import 'build_windows.dart';
@@ -19,10 +21,11 @@ import 'windows_workflow.dart';
 
 /// A device that represents a desktop Windows target.
 class WindowsDevice extends DesktopDevice {
-  WindowsDevice({required this._analytics, required super.toolContext})
+  WindowsDevice({required this._analytics, required this._featureFlags, required super.toolContext})
     : super('windows', platformType: PlatformType.windows, ephemeral: false);
 
   final Analytics _analytics;
+  final FeatureFlags _featureFlags;
 
   @override
   Future<bool> isSupported() async => true;
@@ -42,7 +45,7 @@ class WindowsDevice extends DesktopDevice {
   };
 
   @override
-  Future<CpuArch> get cpuArch async => CpuArch.fromHostPlatform(toolContext.os.hostPlatform);
+  Future<CpuArch> get cpuArch async => toolContext.os.hostPlatform.cpuArch;
 
   @override
   bool isSupportedForProject(FlutterProject flutterProject) {
@@ -61,6 +64,7 @@ class WindowsDevice extends DesktopDevice {
       buildInfo,
       _targetPlatform,
       analytics: _analytics,
+      featureFlags: _featureFlags,
       target: mainPath,
       toolContext: toolContext,
     );
@@ -75,11 +79,15 @@ class WindowsDevice extends DesktopDevice {
 class WindowsDevices extends PollingDeviceDiscovery {
   WindowsDevices({
     required this._analytics,
-    required ToolContext super.toolContext,
+    required this._featureFlags,
+    required this.toolContext,
     required this._windowsWorkflow,
   }) : super('windows devices');
 
   final Analytics _analytics;
+  final FeatureFlags _featureFlags;
+  @protected
+  final ToolContext toolContext;
   final WindowsWorkflow _windowsWorkflow;
 
   @override
@@ -96,7 +104,9 @@ class WindowsDevices extends PollingDeviceDiscovery {
     if (!canListAnything) {
       return const <Device>[];
     }
-    return <Device>[WindowsDevice(analytics: _analytics, toolContext: toolContext)];
+    return <Device>[
+      WindowsDevice(analytics: _analytics, featureFlags: _featureFlags, toolContext: toolContext),
+    ];
   }
 
   @override
