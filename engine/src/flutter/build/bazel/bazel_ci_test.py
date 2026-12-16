@@ -991,6 +991,9 @@ class TestLabelsTest(LabelsTestCase):
     self.assertEqual(command[-3:], ['--config=prebuilt_engine', '--keep_going', '//a:tests'])
 
   def test_a_try_runs_precache_is_given_the_commits_engine(self):
+    # A Linux or a Mac bot's commands: a Windows bot's test command is
+    # followed by one more, its server's shutdown (WindowsHostTest).
+    host_is(self, windows=False)
     environ = {'LUCI_CONTEXT': self.context('flutter:try'), 'TMPDIR': self.tmp.name}
     with unittest.mock.patch.dict(os.environ, environ):
       os.environ.pop('FLUTTER_PREBUILT_ENGINE_VERSION', None)
