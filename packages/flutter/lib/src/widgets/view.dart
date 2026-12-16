@@ -19,6 +19,7 @@ import 'dart:ui'
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 
 import 'binding.dart';
 import 'focus_manager.dart';
@@ -304,6 +305,9 @@ class _ViewState extends State<View> with WidgetsBindingObserver {
   // Mirror a subset of [AppLifecycleState] into [View.hasFocusOf] on those
   // platforms only (see [_mirrorsAppLifecycleInHasFocus]).
   bool _appActive = true;
+  // Whether a post-frame rebuild for a focus or lifecycle change is pending
+  // (see [_markNeedsBuildForFocusChange]).
+  bool _focusRebuildScheduled = false;
 
   // Matches [FocusManager]'s policy: mobile lifecycle transitions are too noisy
   // (IME, system UI overlays) to treat as window-focus changes.
@@ -365,9 +369,31 @@ class _ViewState extends State<View> with WidgetsBindingObserver {
     if (_viewFocusForDependents == nextHasFocus) {
       return;
     }
-    setState(() {
-      _viewFocusForDependents = nextHasFocus;
-    });
+    _viewFocusForDependents = nextHasFocus;
+    _markNeedsBuildForFocusChange();
+  }
+
+  // Focus and lifecycle notifications can arrive while a frame is in progress.
+  // On the web, for example, the engine moves DOM focus while applying a
+  // semantics update (or while a platform view is disposed during
+  // finalizeTree) and delivers the resulting ViewFocusEvent synchronously.
+  // Calling setState at that point throws, so defer the rebuild until the
+  // frame has finished.
+  void _markNeedsBuildForFocusChange() {
+    if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks) {
+      setState(() {});
+      return;
+    }
+    if (_focusRebuildScheduled) {
+      return;
+    }
+    _focusRebuildScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((Duration _) {
+      _focusRebuildScheduled = false;
+      if (mounted) {
+        setState(() {});
+      }
+    }, debugLabel: 'View.focusForDependents');
   }
 
   @override
@@ -379,9 +405,8 @@ class _ViewState extends State<View> with WidgetsBindingObserver {
     if (_appActive == nextAppActive) {
       return;
     }
-    setState(() {
-      _appActive = nextAppActive;
-    });
+    _appActive = nextAppActive;
+    _markNeedsBuildForFocusChange();
   }
 
   @override

@@ -25,6 +25,16 @@ void _resetViewFocusAndLifecycle(WidgetTester tester) {
   );
 }
 
+void _sendViewFocusEvent(WidgetTester tester, ViewFocusState state) {
+  tester.platformDispatcher.notifyViewFocusChanged(
+    ViewFocusEvent(
+      viewId: tester.view.viewId,
+      state: state,
+      direction: ViewFocusDirection.undefined,
+    ),
+  );
+}
+
 void main() {
   const green = Color(0xff00ff00);
 
@@ -674,6 +684,81 @@ void main() {
     }),
   );
 
+  // On web, applying a semantics update can move DOM focus, and the engine
+  // delivers the resulting ViewFocusEvent synchronously while the frame is
+  // still being produced. A paint callback simulates that here.
+  testWidgets('View.hasFocusOf tolerates ViewFocusEvents delivered during a frame', (
+    WidgetTester tester,
+  ) async {
+    late BuildContext viewContext;
+    await tester.pumpWidget(
+      Builder(
+        builder: (BuildContext context) {
+          viewContext = context;
+          return const SizedBox.shrink();
+        },
+      ),
+    );
+    _resetViewFocusAndLifecycle(tester);
+    await tester.pump();
+    addTearDown(() => _resetViewFocusAndLifecycle(tester));
+    expect(View.hasFocusOf(viewContext), isTrue);
+
+    await tester.pumpWidget(
+      Builder(
+        builder: (BuildContext context) {
+          viewContext = context;
+          return CustomPaint(
+            painter: _CallbackPainter(
+              onPaint: () => _sendViewFocusEvent(tester, ViewFocusState.unfocused),
+            ),
+          );
+        },
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    // The rebuild is deferred until after the frame that delivered the event.
+    expect(tester.binding.hasScheduledFrame, isTrue);
+
+    await tester.pump();
+    expect(View.hasFocusOf(viewContext), isFalse);
+  });
+
+  // On web, disposing a platform view that holds DOM focus moves focus while
+  // the framework unmounts elements, when the widget tree is locked.
+  testWidgets('View.hasFocusOf tolerates ViewFocusEvents delivered while the tree is locked', (
+    WidgetTester tester,
+  ) async {
+    late BuildContext viewContext;
+    await tester.pumpWidget(
+      Builder(
+        builder: (BuildContext context) {
+          viewContext = context;
+          return _DisposeCallback(
+            onDispose: () => _sendViewFocusEvent(tester, ViewFocusState.unfocused),
+          );
+        },
+      ),
+    );
+    _resetViewFocusAndLifecycle(tester);
+    await tester.pump();
+    addTearDown(() => _resetViewFocusAndLifecycle(tester));
+    expect(View.hasFocusOf(viewContext), isTrue);
+
+    await tester.pumpWidget(
+      Builder(
+        builder: (BuildContext context) {
+          viewContext = context;
+          return const SizedBox.shrink();
+        },
+      ),
+    );
+    expect(tester.takeException(), isNull);
+
+    await tester.pump();
+    expect(View.hasFocusOf(viewContext), isFalse);
+  });
+
   // A screen reader can move focus straight to a control instead of tabbing
   // into the view. On web that arrives as a SemanticsAction.focus for the
   // control, followed by a focus event for the view with an undefined
@@ -1042,4 +1127,36 @@ class RenderSpy extends RenderConstrainedBox {
     log.add('layout $label');
     super.performLayout();
   }
+}
+
+class _CallbackPainter extends CustomPainter {
+  _CallbackPainter({required this.onPaint});
+
+  final VoidCallback onPaint;
+
+  @override
+  void paint(Canvas canvas, Size size) => onPaint();
+
+  @override
+  bool shouldRepaint(_CallbackPainter oldDelegate) => false;
+}
+
+class _DisposeCallback extends StatefulWidget {
+  const _DisposeCallback({required this.onDispose});
+
+  final VoidCallback onDispose;
+
+  @override
+  State<_DisposeCallback> createState() => _DisposeCallbackState();
+}
+
+class _DisposeCallbackState extends State<_DisposeCallback> {
+  @override
+  void dispose() {
+    widget.onDispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
