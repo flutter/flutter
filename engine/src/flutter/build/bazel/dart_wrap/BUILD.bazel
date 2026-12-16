@@ -31,6 +31,7 @@ load(
     "HOST_OS_CONSTRAINT",
 )
 load("@rules_cc//cc:defs.bzl", "cc_import", "cc_library")
+load("@win_toolchain//:package.bzl", "VS_VERSION")
 load("//build_defs/gn:gn_build.bzl", "gn_build")
 load(
     "//build_defs/gn:macos_args.bzl",
@@ -514,6 +515,25 @@ gn_build(
         "libprotozero.a": "//flutter/third_party/dart/third_party/perfetto:libprotozero",
     },
     build_file = "BUILD.gn",
+    # What the scripts of GN's Windows toolchain read from the environment
+    # and an action's does not have. The Visual Studio release of the
+    # checkout's package (@win_toolchain): build/vs_toolchain.py takes its
+    # record of the package for a stale one unless the environment names the
+    # release the record has, and then looks for depot_tools to write the
+    # record anew -- from the GN root, which has none, and the file it would
+    # write is the checkout's. And PATHEXT:
+    # build/toolchain/win/setup_toolchain.py holds the environment it makes
+    # from the package's JSON, with this one's variables, against the one
+    # cmd.exe prints after the package's SetEnv.cmd, and cmd.exe gives
+    # itself a PATHEXT where it inherits none. (Read from the two scripts:
+    # neither has run in a wrapped build on a Windows machine yet.)
+    env = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": {
+            "GYP_MSVS_VERSION": VS_VERSION,
+            "PATHEXT": ".COM;.EXE;.BAT;.CMD",
+        },
+        "//conditions:default": {},
+    }),
     gn_args = _GN_ARGS,
     ninja_target = "dart_wrap",
     out_paths = select({
@@ -607,7 +627,7 @@ gn_build(
         # the host: a Mac building for Android has no Linux sysroot to
         # offer and no use for one; nor has a Windows host, whose Visual
         # Studio package GN reads where depot_tools laid it, outside this
-        # root (build/win_toolchain.json, one of //engine/src/build's files,
+        # root (build/new_win_toolchain.json, one of //engine/src/build's files,
         # names the place).
         "//engine/src/flutter/build/bazel:host_os_is_mac": {},
         "//engine/src/flutter/build/bazel:host_os_is_win": {},
