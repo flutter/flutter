@@ -193,6 +193,11 @@ flutter_display_test(
             "//engine/src/flutter/impeller/renderer/backend/gles:gles_unittests",  # impeller_enable_opengles
         ],
         "//conditions:default": [],
+    }) + select({
+        ":when_impeller_enable_vulkan_and_impeller_enable_opengles": [
+            "//engine/src/flutter/impeller/toolkit/glvk:glvk_unittests",  # impeller_enable_vulkan && impeller_enable_opengles
+        ],
+        "//conditions:default": [],
     }),
 )
 
@@ -244,6 +249,15 @@ selects.config_setting_group(
     match_all = [
         ":when_impeller_enable_metal_or_impeller_enable_opengles_or_impeller_enable_vulkan",
         "//engine/src/flutter/testing:unittests_enabled",
+    ],
+)
+
+# `impeller_enable_vulkan && impeller_enable_opengles`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_impeller_enable_vulkan_and_impeller_enable_opengles",
+    match_all = [
+        "//engine/src/flutter/impeller/tools:vulkan",
+        "//engine/src/flutter/impeller/tools:opengles",
     ],
 )
 

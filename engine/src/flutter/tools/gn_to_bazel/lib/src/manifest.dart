@@ -2033,8 +2033,13 @@ exports_files([
   ConvertedFile('//flutter/impeller/toolkit/gles', condition: 'is_android'),
   // The GL-over-Vulkan trampoline: its header includes the Vulkan backend's
   // hardware-buffer texture source, a file that exists under is_android only,
-  // and only the Android shell depends on it.
-  ConvertedFile('//flutter/impeller/toolkit/glvk', condition: 'is_android'),
+  // and only the Android shell depends on it. The header of its shaders and
+  // their suite compile anywhere: impeller_unittests takes the suite on
+  // every platform that has both backends.
+  ConvertedFile(
+    '//flutter/impeller/toolkit/glvk',
+    targetConditions: <String, String>{'glvk': 'is_android'},
+  ),
   // The Android toolkit (NDK surface control, hardware buffers, the
   // choreographer), which the Vulkan backend and the Android shell reach
   // under is_android; its suite is an Android executable and an APK.

@@ -48,14 +48,18 @@ flutter_swift_library(
     name = "InternalFlutterSwift",
     srcs = [
         "framework/Source/AccessibilityFeatures.swift",
+        "framework/Source/ClippingMaskView.swift",
         "framework/Source/ConnectionCollection.swift",
         "framework/Source/DisplayLinkManager.swift",
         "framework/Source/KeyboardInsetManager.swift",
         "framework/Source/LaunchEngine.swift",
+        "framework/Source/PlatformViewInfo.swift",
         "framework/Source/PlatformViewMutator.swift",
+        "framework/Source/PlatformViewsController.swift",
         "framework/Source/SplashScreenManager.swift",
         "framework/Source/TranslateViewController.swift",
         "framework/Source/UIPressProxy.swift",
+        "framework/Source/UIView+FirstResponder.swift",
         "framework/Source/VSyncClient.swift",
     ],
     hdrs = [
@@ -73,8 +77,10 @@ flutter_swift_library(
         "framework/Headers/FlutterViewController.h",
         # Imported by the bridging header. These are defined in
         # :flutter_framework_source.
+        "framework/Source/FlutterPlatformViewFrame.h",
         "framework/Source/FlutterPlatformViewLayer.h",
         "framework/Source/FlutterPlatformViews_Internal.h",
+        "framework/Source/FlutterView.h",
         "framework/Source/FlutterViewResponder.h",
         "//engine/src/flutter/shell/platform/darwin/common:framework/Headers/FlutterBinaryMessenger.h",
         "//engine/src/flutter/shell/platform/darwin/common:framework/Headers/FlutterChannels.h",
@@ -141,7 +147,6 @@ flutter_objc_library(
         "framework/Source/FlutterPlatformViewFrame.m",
         "framework/Source/FlutterPlatformViewLayer.m",
         "framework/Source/FlutterPlatformViews.mm",
-        "framework/Source/FlutterPlatformViewsController.mm",
         "framework/Source/FlutterPluginAppLifeCycleDelegate.mm",
         "framework/Source/FlutterRestorationPlugin.mm",
         "framework/Source/FlutterSceneDelegate.mm",
@@ -209,7 +214,6 @@ flutter_objc_library(
         "framework/Source/FlutterPlatformPlugin.h",
         "framework/Source/FlutterPlatformViewFrame.h",
         "framework/Source/FlutterPlatformViewLayer.h",
-        "framework/Source/FlutterPlatformViewsController.h",
         "framework/Source/FlutterPlatformViews_Internal.h",
         "framework/Source/FlutterPluginAppLifeCycleDelegate_internal.h",
         "framework/Source/FlutterRestorationPlugin.h",
@@ -336,7 +340,6 @@ cc_library(
         "framework/Source/FlutterPlatformPlugin.h",
         "framework/Source/FlutterPlatformViewFrame.h",
         "framework/Source/FlutterPlatformViewLayer.h",
-        "framework/Source/FlutterPlatformViewsController.h",
         "framework/Source/FlutterPlatformViews_Internal.h",
         "framework/Source/FlutterPluginAppLifeCycleDelegate_internal.h",
         "framework/Source/FlutterRestorationPlugin.h",
@@ -493,7 +496,7 @@ flutter_objc_library(
             "-miphoneos-version-min=15.0",  # is_ios && !(use_ios_simulator)
         ],
         "//conditions:default": [],
-    }),
+    }) + FLUTTER_CFLAGS_OBJC,
     local_defines = FLUTTER_LOCAL_DEFINES,
     target_compatible_with = select({
         ":when_is_ios_and_enable_ios_unittests": [],
@@ -503,6 +506,7 @@ flutter_objc_library(
         ":flutter_engine_bindings",
         "//engine/src:include_root",
         "//engine/src/flutter/fml",
+        "//engine/src/flutter/shell/platform/darwin/common:flutter_engine_bindings",
         "//engine/src/flutter/shell/platform/darwin/common:test_config",
     ] + select({
         ":when_is_ios_and_use_ios_simulator": [
@@ -546,6 +550,7 @@ cc_library(
         ":flutter_engine_bindings_test_helpers_objc",
         "//engine/src:include_root",
         "//engine/src/flutter/fml",
+        "//engine/src/flutter/shell/platform/darwin/common:flutter_engine_bindings",
     ] + select({
         ":when_is_ios_and_use_ios_simulator": [
             "@macos_sdk//:ios_simulator_developer",  # is_ios
@@ -700,7 +705,6 @@ flutter_objc_library(
         "framework/Source/FlutterKeyboardManagerTest.mm",
         "framework/Source/FlutterMetalLayerTest.mm",
         "framework/Source/FlutterPlatformPluginTest.mm",
-        "framework/Source/FlutterPlatformViewsControllerObjCTest.m",
         "framework/Source/FlutterPlatformViewsTest.mm",
         "framework/Source/FlutterPlatformViewsTestHelper.mm",
         "framework/Source/FlutterPluginAppLifeCycleDelegateTest.mm",
@@ -733,6 +737,7 @@ flutter_objc_library(
         "framework/Source/FlutterSceneDelegate+Test.h",
         "framework/Source/FlutterSceneLifeCycle+Test.h",
         "framework/Source/FlutterTouchInterceptingView+Test.h",
+        "framework/Source/SemanticsNodeTestBuilder.h",
         "framework/Source/SemanticsObjectTestMocks.h",
         "//engine/src/flutter/testing/ios:IosUnitTests/App/AppDelegate.h",
     ],
@@ -826,6 +831,7 @@ flutter_shared_library(
         "framework/Source/FlutterSceneDelegate+Test.h",
         "framework/Source/FlutterSceneLifeCycle+Test.h",
         "framework/Source/FlutterTouchInterceptingView+Test.h",
+        "framework/Source/SemanticsNodeTestBuilder.h",
         "framework/Source/SemanticsObjectTestMocks.h",
         "//engine/src/flutter/testing/ios:IosUnitTests/App/AppDelegate.h",
     ],
@@ -1219,7 +1225,7 @@ gn_copy(
 framework_module_check(
     name = "copy_and_verify_framework_module",
     srcs = ["framework/Source/FlutterUmbrellaImport.m"],
-    copts = CHROMIUM_CODE_COPTS + [
+    copts = CHROMIUM_CODE_COPTS + FLUTTER_CFLAGS_OBJC + [
         "-fapplication-extension",  # from //build/config/ios:ios_application_extension
     ],
     linkopts = [
