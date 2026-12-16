@@ -5,6 +5,7 @@
 
 #include "flutter/shell/platform/linux/testing/mock_epoxy.h"
 #include <string.h>
+#include <atomic>
 #include <vector>
 #include "flutter/fml/logging.h"
 
@@ -160,8 +161,11 @@ EGLContext _eglCreateContext(EGLDisplay dpy,
     return EGL_NO_CONTEXT;
   }
 
+  // Give each context its own handle, so tests can tell which one is in use.
+  static MockContext mock_contexts[64];
+  static std::atomic<size_t> next_mock_context = 0;
   mock_error = EGL_SUCCESS;
-  return &mock_context;
+  return &mock_contexts[next_mock_context++ % std::size(mock_contexts)];
 }
 
 EGLContext _eglGetCurrentContext() {
@@ -366,6 +370,10 @@ EGLBoolean _eglMakeCurrent(EGLDisplay dpy,
     return EGL_FALSE;
   }
 
+  if (mock != nullptr) {
+    mock->egl_current_context = ctx;
+  }
+
   return bool_success();
 }
 EGLBoolean _eglQueryContext(EGLDisplay display,
@@ -419,6 +427,16 @@ EGLBoolean _eglDestroyContext(EGLDisplay dpy, EGLContext ctx) {
   if (!check_display(dpy) || !check_initialized(dpy)) {
     return EGL_FALSE;
   }
+
+  return bool_success();
+}
+
+EGLBoolean _eglTerminate(EGLDisplay dpy) {
+  if (!check_display(dpy)) {
+    return EGL_FALSE;
+  }
+
+  display_initialized = false;
 
   return bool_success();
 }
@@ -852,6 +870,7 @@ EGLBoolean (*epoxy_eglQuerySurface)(EGLDisplay dpy,
                                     EGLint* value);
 EGLBoolean (*epoxy_eglDestroySurface)(EGLDisplay dpy, EGLSurface surface);
 EGLBoolean (*epoxy_eglDestroyContext)(EGLDisplay dpy, EGLContext ctx);
+EGLBoolean (*epoxy_eglTerminate)(EGLDisplay dpy);
 EGLBoolean (*epoxy_eglSwapInterval)(EGLDisplay dpy, EGLint interval);
 EGLSyncKHR (*epoxy_eglCreateSyncKHR)(EGLDisplay dpy,
                                      EGLenum type,
@@ -966,6 +985,7 @@ static void library_init() {
   epoxy_eglQuerySurface = _eglQuerySurface;
   epoxy_eglDestroySurface = _eglDestroySurface;
   epoxy_eglDestroyContext = _eglDestroyContext;
+  epoxy_eglTerminate = _eglTerminate;
   epoxy_eglSwapInterval = _eglSwapInterval;
   epoxy_eglCreateSyncKHR = _eglCreateSyncKHR;
   epoxy_eglDestroySyncKHR = _eglDestroySyncKHR;

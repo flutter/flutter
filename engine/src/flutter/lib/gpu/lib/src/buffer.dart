@@ -128,6 +128,11 @@ base class DeviceBuffer extends NativeFieldWrapperClass1 {
   /// If performing this copy would result in an out of bounds write to the
   /// buffer, then the write will not be attempted and will fail.
   ///
+  /// The write happens immediately, but the GPU reads the buffer when it reaches
+  /// the work that uses it, which can be well after [CommandBuffer.submit]
+  /// returns. Write new data somewhere the work in flight isn't reading, as
+  /// [HostBuffer] does, rather than over data that was already submitted.
+  ///
   /// Returns [true] if the write was successful, or [false] if the write
   /// failed due to an internal error.
   bool overwrite(ByteData sourceBytes, {int destinationOffsetInBytes = 0}) {
@@ -152,7 +157,8 @@ base class DeviceBuffer extends NativeFieldWrapperClass1 {
   /// This method can only be used if the [DeviceBuffer] was created with
   /// [StorageMode.hostVisible]. An exception will be thrown otherwise.
   ///
-  /// If [lengthInBytes] is set to -1, the entire buffer will be flushed.
+  /// If [lengthInBytes] is -1 (the default), the buffer is flushed from
+  /// [offsetInBytes] to its end.
   ///
   /// On devices with coherent host memory (memory shared between the CPU and
   /// GPU), this method is a no-op.
@@ -173,7 +179,11 @@ base class DeviceBuffer extends NativeFieldWrapperClass1 {
         'The provided range must not be too large to fit within the buffer',
       );
     }
-    _flush(offsetInBytes, lengthInBytes);
+    // The engine takes the range as unsigned, so -1 would become SIZE_MAX.
+    _flush(
+      offsetInBytes,
+      lengthInBytes == -1 ? sizeInBytes - offsetInBytes : lengthInBytes,
+    );
   }
 
   @Native<Void Function(Pointer<Void>, Int, Int)>(
@@ -269,31 +279,24 @@ base class HostBuffer {
     }
 
     final int alignment = _emplacementAlignment;
-    int padding = alignment - (_offsetCursor % alignment);
-    // If the padding is the full alignment size, then we're already aligned.
-    // So reset the padding to zero.
-    padding %= alignment;
-    if (_offsetCursor + padding >= blockLengthInBytes) {
-      DeviceBuffer buffer = _allocateNewBlock(blockLengthInBytes);
-      _buffers[_frameCursor].add(buffer);
+    int offset = (_offsetCursor + alignment - 1) ~/ alignment * alignment;
+    if (offset >= blockLengthInBytes ||
+        offset + bytes.lengthInBytes > blockLengthInBytes) {
+      // Move to the frame's next block, reusing the one an earlier frame
+      // allocated at this position.
       _bufferCursor++;
-      _offsetCursor = bytes.lengthInBytes;
-
-      return BufferView(
-        buffer,
-        offsetInBytes: 0,
-        lengthInBytes: blockLengthInBytes,
-      );
+      final List<DeviceBuffer> frame = _buffers[_frameCursor];
+      if (_bufferCursor == frame.length) {
+        frame.add(_allocateNewBlock(blockLengthInBytes));
+      }
+      offset = 0;
     }
-
-    _offsetCursor += padding;
-    final view = BufferView(
+    _offsetCursor = offset + bytes.lengthInBytes;
+    return BufferView(
       _buffers[_frameCursor][_bufferCursor],
-      offsetInBytes: _offsetCursor,
+      offsetInBytes: offset,
       lengthInBytes: bytes.lengthInBytes,
     );
-    _offsetCursor += bytes.lengthInBytes;
-    return view;
   }
 
   /// Append byte data to the end of the [HostBuffer] and produce a [BufferView]
