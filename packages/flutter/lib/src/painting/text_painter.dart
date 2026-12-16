@@ -98,9 +98,9 @@ class PlaceholderDimensions {
   /// See also:
   ///
   ///  * [baseline], the baseline to align to when using
-  ///    [dart:ui.PlaceholderAlignment.baseline],
-  ///    [dart:ui.PlaceholderAlignment.aboveBaseline],
-  ///    or [dart:ui.PlaceholderAlignment.belowBaseline].
+  ///    [ui.PlaceholderAlignment.baseline],
+  ///    [ui.PlaceholderAlignment.aboveBaseline],
+  ///    or [ui.PlaceholderAlignment.belowBaseline].
   ///  * [baselineOffset], the distance of the alphabetic baseline from the upper
   ///    edge of the placeholder.
   final ui.PlaceholderAlignment alignment;

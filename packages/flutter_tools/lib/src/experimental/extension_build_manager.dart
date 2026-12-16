@@ -9,28 +9,25 @@ import 'package:flutter_tools_core/json.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:meta/meta.dart';
 
-import '../base/config.dart';
 import '../base/logger.dart';
-import '../base/platform.dart';
 import '../build_system/tools/shader_compiler.dart'
     show defaultExtensionShaderTargetsForOs, kExtensionShaderTargets, kExtensionTargetOs;
 import '../features.dart';
-import 'config.dart';
 import 'extension_discovery.dart';
 import 'extension_manager.dart';
 
 /// Parses a list of `KEY=VALUE` [dartDefines] strings into a map, splitting
-/// on the first `=` character.
+/// on the first `=` character and ignoring empty entries or empty keys.
 Map<String, String> parseExtensionDartDefines(List<String> dartDefines) {
-  if (dartDefines.isEmpty) {
-    return const <String, String>{};
-  }
   final result = <String, String>{};
   for (final define in dartDefines) {
+    if (define.isEmpty) {
+      continue;
+    }
     final int separatorIndex = define.indexOf('=');
     if (separatorIndex == -1) {
       result[define] = '';
-    } else {
+    } else if (separatorIndex > 0) {
       result[define.substring(0, separatorIndex)] = define.substring(separatorIndex + 1);
     }
   }
@@ -43,21 +40,16 @@ base class ExtensionBuildManager {
     required this._extensionManager,
     required this._featureFlags,
     required this._logger,
-    this._config,
-    this._platform,
   });
 
-  final Config? _config;
   final ExtensionManager _extensionManager;
   final FeatureFlags _featureFlags;
   final Logger _logger;
-  final Platform? _platform;
 
   List<ExtensionBuildTarget>? _cachedBuildTargets;
   List<ExtensionAssembleTarget>? _cachedAssembleTargets;
   final _buildTargetToConnection = <String, ExtensionConnection>{};
   final _assembleTargetToConnection = <String, ExtensionConnection>{};
-  final _connectionConfigSchema = <ExtensionConnection, (List<FeatureFlag>, List<ConfigOption>)>{};
 
   /// Retrieve the cached `flutter build` targets synchronously.
   List<ExtensionBuildTarget> get cachedTargets =>
@@ -211,20 +203,8 @@ base class ExtensionBuildManager {
     String? buildTargetName,
     String? targetPlatform,
   }) async {
-    if (!_featureFlags.isToolExtensionsEnabled) {
-      return const <String, String>{};
-    }
-    try {
-      await _extensionManager.ensureInitialized();
-    } on Object catch (e) {
-      _logger.printTrace('Failed to initialize extension manager: $e');
-      return const <String, String>{};
-    }
-    if (_cachedBuildTargets == null) {
-      await getBuildTargets();
-    }
-    final List<ExtensionBuildTarget>? buildTargets = _cachedBuildTargets;
-    if (buildTargets == null || buildTargets.isEmpty) {
+    final List<ExtensionBuildTarget> buildTargets = await getBuildTargets();
+    if (buildTargets.isEmpty) {
       return const <String, String>{};
     }
     if (buildTargetName != null) {
@@ -236,12 +216,10 @@ base class ExtensionBuildManager {
     ExtensionConnection? connection;
     var resolvedPlatform = targetPlatform;
     if (assembleTargetName != null) {
-      if (_cachedAssembleTargets == null) {
-        await getAssembleTargets();
-      }
+      final List<ExtensionAssembleTarget> assembleTargets = await getAssembleTargets();
       connection = _assembleTargetToConnection[assembleTargetName];
-      resolvedPlatform ??= _cachedAssembleTargets
-          ?.where((ExtensionAssembleTarget t) => t.name == assembleTargetName)
+      resolvedPlatform ??= assembleTargets
+          .where((ExtensionAssembleTarget t) => t.name == assembleTargetName)
           .firstOrNull
           ?.targetPlatform;
     }
@@ -255,7 +233,7 @@ base class ExtensionBuildManager {
       final ExtensionBuildTarget? platformMatch = candidates
           .where(
             (ExtensionBuildTarget t) =>
-                t.name == resolvedPlatform || t.targetPlatforms.contains(resolvedPlatform),
+                t.name == resolvedPlatform || t.targetPlatform == resolvedPlatform,
           )
           .firstOrNull;
       if (platformMatch != null) {
@@ -271,169 +249,80 @@ base class ExtensionBuildManager {
     return const <String, String>{};
   }
 
-  /// Returns the snapshot of extension-owned `flutter config` values for the
-  /// extension that owns assemble target [targetName].
-  Future<Map<String, Object?>> getAssembleTargetConfiguration(String targetName) async {
-    if (!_featureFlags.isToolExtensionsEnabled) {
-      return const <String, Object?>{};
-    }
-    try {
-      await _extensionManager.ensureInitialized();
-    } on Object catch (e) {
-      _logger.printTrace('Failed to initialize extension manager: $e');
-      return const <String, Object?>{};
-    }
-    if (_cachedAssembleTargets == null) {
-      await getAssembleTargets();
-    }
-    final ExtensionConnection? connection = _assembleTargetToConnection[targetName];
-    if (connection == null) {
-      return const <String, Object?>{};
-    }
-    return _resolveExtensionConfiguration(connection);
-  }
-
-  Future<Map<String, Object?>> _resolveExtensionConfiguration(
-    ExtensionConnection connection,
+  /// Resolves extension-owned `flutter config` values for all extensions owning
+  /// [targetNames] or their transitive extension target dependencies, keyed by
+  /// extension name.
+  Future<Map<String, Map<String, Object?>>> getAssembleConfigurations(
+    Iterable<String> targetNames,
   ) async {
-    if (!connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)) {
-      return const <String, Object?>{};
-    }
-    (List<FeatureFlag>, List<ConfigOption>)? schema = _connectionConfigSchema[connection];
-    if (schema == null) {
-      final client = ConfigurationExtensionClient(connection, logger: _logger);
-      final List<FeatureFlag> flags = await client.getFeatureFlags();
-      final List<ConfigOption> options = await client.getConfigurations();
-      schema = (flags, options);
-      _connectionConfigSchema[connection] = schema;
-    }
-    final (List<FeatureFlag> featureFlags, List<ConfigOption> configOptions) = schema;
-    Map<String, Object?>? extensionSettings;
-    if (_config?.getValue('extensions') case final Map<String, Object?> extensionsMap) {
-      if (extensionsMap[connection.extensionName] case final Map<String, Object?> extMap) {
-        extensionSettings = extMap;
+    final List<ExtensionAssembleTarget> targets = await getAssembleTargets();
+    final targetsByName = <String, ExtensionAssembleTarget>{
+      for (final target in targets) target.name: target,
+    };
+    final visitedTargets = <String>{};
+    final connectionsByName = <String, ExtensionConnection>{};
+    void visit(String targetName) {
+      if (!visitedTargets.add(targetName)) {
+        return;
       }
-    }
-
-    Object? lookupPersistedSetting(String key) {
-      if (extensionSettings != null && extensionSettings.containsKey(key)) {
-        return extensionSettings[key];
+      final ExtensionAssembleTarget? target = targetsByName[targetName];
+      if (target == null) {
+        return;
       }
-      return _config?.getValue(key);
+      if (_assembleTargetToConnection[targetName] case final connection?) {
+        connectionsByName[connection.extensionName] = connection;
+      }
+      target.dependencies.forEach(visit);
     }
 
-    final snapshot = <String, Object?>{};
-    for (final FeatureFlag(:String name, :String? environmentVariable, :bool enabledByDefault)
-        in featureFlags) {
-      if (name.isEmpty) {
-        continue;
-      }
-      bool? envOverride;
-      if (environmentVariable != null && environmentVariable.isNotEmpty) {
-        envOverride = _parseOptionalBool(_platform?.environment[environmentVariable]);
-      }
-      final bool resolved =
-          envOverride ?? _parseOptionalBool(lookupPersistedSetting(name)) ?? enabledByDefault;
-      snapshot[name] = resolved;
-    }
-    for (final ConfigOption(:String name, :String? value) in configOptions) {
-      if (name.isEmpty) {
-        continue;
-      }
-      final Object? rawValue = lookupPersistedSetting(name);
-      final String? resolved = rawValue != null ? '$rawValue' : value;
-      if (resolved != null) {
-        snapshot[name] = resolved;
+    targetNames.forEach(visit);
+    final configs = <String, Map<String, Object?>>{};
+    for (final MapEntry(key: String extensionName, value: ExtensionConnection connection)
+        in connectionsByName.entries) {
+      final Map<String, Object?> config = await _extensionManager.resolveConfigurationValues(
+        connection,
+      );
+      if (config.isNotEmpty) {
+        configs[extensionName] = config;
       }
     }
-    return snapshot;
+    return configs;
   }
-
-  static bool? _parseOptionalBool(Object? rawValue) => switch (rawValue) {
-    final bool b => b,
-    final String s when s.toLowerCase() == 'true' || s == '1' => true,
-    final String s when s.toLowerCase() == 'false' || s == '0' => false,
-    _ => null,
-  };
 
   /// Triggers a custom `flutter build` target for [targetName] by routing to the
   /// owning extension, throwing a [ToolExtensionException] if the build fails.
+  ///
+  /// The owning extension's live `flutter config` snapshot is resolved by this
+  /// manager and populated on the outgoing RPC payload; callers must leave
+  /// [ExtensionBuildContext.configuration] empty.
   Future<ExtensionBuildResult> build({
-    required BuildMode buildMode,
-    required Uri flutterRoot,
-    required String mainPath,
-    required Uri outputDir,
-    required Uri projectRoot,
-    required Map<String, String> resolvedArtifacts,
+    required ExtensionBuildContext context,
     required String targetName,
-    Map<String, bool> buildFlags = const <String, bool>{},
-    String? buildName,
-    String? buildNumber,
-    Map<String, String> buildOptions = const <String, String>{},
-    Uri? codeSizeDirectory,
-    Map<String, String> dartDefines = const <String, String>{},
-    bool dartObfuscation = false,
-    List<String> extraFrontEndOptions = const <String>[],
-    List<String> extraGenSnapshotOptions = const <String>[],
-    String? flavor,
-    Uri? splitDebugInfo,
-    String? targetDeviceId,
-    String? targetPlatform,
-    bool? trackWidgetCreation,
-    bool? treeShakeIcons,
   }) async {
+    assert(
+      context.configuration.isEmpty,
+      'ExtensionBuildManager.build populates configuration from the owning extension.',
+    );
     final ExtensionConnection connection = await _resolveTargetConnection(
-      codeSizeDirectory: codeSizeDirectory,
+      codeSizeDirectory: context.codeSizeDirectory,
       connectionMap: _buildTargetToConnection,
-      ensureTargetsLoaded: () async {
-        if (_cachedBuildTargets == null) {
-          await getBuildTargets();
-        }
-      },
-      flutterRoot: flutterRoot,
-      outputDir: outputDir,
-      projectRoot: projectRoot,
-      splitDebugInfo: splitDebugInfo,
+      ensureTargetsLoaded: getBuildTargets,
+      flutterRoot: context.flutterRoot,
+      outputDir: context.outputDir,
+      projectRoot: context.projectRoot,
+      splitDebugInfo: context.splitDebugInfo,
       targetKind: 'build',
       targetName: targetName,
     );
-    final Map<String, Object?> resolvedConfiguration =
-        connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)
-        ? await _resolveExtensionConfiguration(connection)
-        : const <String, Object?>{};
-    final String? resolvedTargetPlatform =
-        targetPlatform ??
-        _cachedBuildTargets
-            ?.where((ExtensionBuildTarget t) => t.name == targetName)
-            .firstOrNull
-            ?.targetPlatforms
-            .firstOrNull;
+    final Map<String, Object?> resolvedConfiguration = await _extensionManager
+        .resolveConfigurationValues(connection);
+    final Map<String, Object?> contextParams = context.toMap();
+    if (resolvedConfiguration.isNotEmpty) {
+      contextParams[ExtensionBuildContext.configurationKey] = resolvedConfiguration;
+    }
     final Object? result = await _sendTargetRpc(
       connection: connection,
-      contextParams: ExtensionBuildContext(
-        buildFlags: buildFlags,
-        buildMode: buildMode,
-        buildName: buildName,
-        buildNumber: buildNumber,
-        buildOptions: buildOptions,
-        codeSizeDirectory: codeSizeDirectory,
-        configuration: resolvedConfiguration,
-        dartDefines: dartDefines,
-        dartObfuscation: dartObfuscation,
-        extraFrontEndOptions: extraFrontEndOptions,
-        extraGenSnapshotOptions: extraGenSnapshotOptions,
-        flavor: flavor,
-        flutterRoot: flutterRoot,
-        mainPath: mainPath,
-        outputDir: outputDir,
-        projectRoot: projectRoot,
-        resolvedArtifacts: resolvedArtifacts,
-        splitDebugInfo: splitDebugInfo,
-        targetDeviceId: targetDeviceId,
-        targetPlatform: resolvedTargetPlatform,
-        trackWidgetCreation: trackWidgetCreation ?? (buildMode == BuildMode.debug),
-        treeShakeIcons: treeShakeIcons ?? buildMode.isPrecompiled,
-      ).toMap(),
+      contextParams: contextParams,
       rpcMethod: BuildService.buildMethod,
       targetKind: 'build',
       targetName: targetName,
@@ -455,82 +344,38 @@ base class ExtensionBuildManager {
   /// Triggers a custom `flutter assemble` target for [targetName] by routing to
   /// the owning extension, throwing a [ToolExtensionException] if the step fails.
   Future<void> assemble({
-    required Uri buildDir,
-    required BuildMode buildMode,
-    required Uri flutterRoot,
-    required String mainPath,
-    required Uri outputDir,
-    required Uri projectRoot,
-    required Map<String, String> resolvedArtifacts,
+    required ExtensionAssembleContext context,
     required String targetName,
-    String? buildName,
-    String? buildNumber,
-    Uri? codeSizeDirectory,
-    Map<String, Object?>? configuration,
-    Map<String, String> dartDefines = const <String, String>{},
-    bool dartObfuscation = false,
-    Map<String, String> extraDefines = const <String, String>{},
-    List<String> extraFrontEndOptions = const <String>[],
-    List<String> extraGenSnapshotOptions = const <String>[],
-    String? flavor,
-    Uri? splitDebugInfo,
-    String? targetPlatform,
-    bool? trackWidgetCreation,
-    bool? treeShakeIcons,
   }) async {
-    if (!buildDir.hasAbsolutePath) {
-      throw ArgumentError.value(buildDir, 'buildDir', 'Must be an absolute path.');
-    }
     final ExtensionConnection connection = await _resolveTargetConnection(
-      codeSizeDirectory: codeSizeDirectory,
+      buildDir: context.buildDir,
+      codeSizeDirectory: context.codeSizeDirectory,
       connectionMap: _assembleTargetToConnection,
-      ensureTargetsLoaded: () async {
-        if (_cachedAssembleTargets == null) {
-          await getAssembleTargets();
-        }
-      },
-      flutterRoot: flutterRoot,
-      outputDir: outputDir,
-      projectRoot: projectRoot,
-      splitDebugInfo: splitDebugInfo,
+      ensureTargetsLoaded: getAssembleTargets,
+      flutterRoot: context.flutterRoot,
+      outputDir: context.outputDir,
+      projectRoot: context.projectRoot,
+      splitDebugInfo: context.splitDebugInfo,
       targetKind: 'assemble',
       targetName: targetName,
     );
-    final String? resolvedTargetPlatform =
-        targetPlatform ??
-        _cachedAssembleTargets
-            ?.where((ExtensionAssembleTarget t) => t.name == targetName)
-            .firstOrNull
-            ?.targetPlatform;
     await _sendTargetRpc(
       connection: connection,
-      contextParams: ExtensionAssembleContext(
-        buildDir: buildDir,
-        buildMode: buildMode,
-        buildName: buildName,
-        buildNumber: buildNumber,
-        codeSizeDirectory: codeSizeDirectory,
-        configuration: configuration ?? const <String, Object?>{},
-        dartDefines: dartDefines,
-        dartObfuscation: dartObfuscation,
-        extraDefines: extraDefines,
-        extraFrontEndOptions: extraFrontEndOptions,
-        extraGenSnapshotOptions: extraGenSnapshotOptions,
-        flavor: flavor,
-        flutterRoot: flutterRoot,
-        mainPath: mainPath,
-        outputDir: outputDir,
-        projectRoot: projectRoot,
-        resolvedArtifacts: resolvedArtifacts,
-        splitDebugInfo: splitDebugInfo,
-        targetPlatform: resolvedTargetPlatform,
-        trackWidgetCreation: trackWidgetCreation ?? (buildMode == BuildMode.debug),
-        treeShakeIcons: treeShakeIcons ?? buildMode.isPrecompiled,
-      ).toMap(),
+      contextParams: context.toMap(),
       rpcMethod: BuildService.assembleMethod,
       targetKind: 'assemble',
       targetName: targetName,
     );
+  }
+
+  static void _validateDirectoryUri(Uri uri, String name) {
+    if (!uri.isValidDirectoryUri) {
+      throw ArgumentError.value(
+        uri,
+        name,
+        'Must be an absolute file:// directory URI ending with "/".',
+      );
+    }
   }
 
   Future<ExtensionConnection> _resolveTargetConnection({
@@ -541,31 +386,21 @@ base class ExtensionBuildManager {
     required Uri projectRoot,
     required String targetKind,
     required String targetName,
+    Uri? buildDir,
     Uri? codeSizeDirectory,
     Uri? splitDebugInfo,
   }) async {
-    if (!projectRoot.hasAbsolutePath) {
-      throw ArgumentError.value(projectRoot, 'projectRoot', 'Must be an absolute path.');
+    if (buildDir != null) {
+      _validateDirectoryUri(buildDir, 'buildDir');
     }
-    if (!outputDir.hasAbsolutePath) {
-      throw ArgumentError.value(outputDir, 'outputDir', 'Must be an absolute path.');
+    _validateDirectoryUri(projectRoot, 'projectRoot');
+    _validateDirectoryUri(outputDir, 'outputDir');
+    _validateDirectoryUri(flutterRoot, 'flutterRoot');
+    if (codeSizeDirectory != null) {
+      _validateDirectoryUri(codeSizeDirectory, 'codeSizeDirectory');
     }
-    if (!flutterRoot.hasAbsolutePath) {
-      throw ArgumentError.value(flutterRoot, 'flutterRoot', 'Must be an absolute path.');
-    }
-    if (codeSizeDirectory != null && !codeSizeDirectory.isValidDirectoryUri) {
-      throw ArgumentError.value(
-        codeSizeDirectory,
-        'codeSizeDirectory',
-        'Must be an absolute file:// directory URI ending with "/".',
-      );
-    }
-    if (splitDebugInfo != null && !splitDebugInfo.isValidDirectoryUri) {
-      throw ArgumentError.value(
-        splitDebugInfo,
-        'splitDebugInfo',
-        'Must be an absolute file:// directory URI ending with "/".',
-      );
+    if (splitDebugInfo != null) {
+      _validateDirectoryUri(splitDebugInfo, 'splitDebugInfo');
     }
     if (!_featureFlags.isToolExtensionsEnabled) {
       throw const ToolExtensionException('Tool extensions are disabled.');
@@ -600,8 +435,8 @@ base class ExtensionBuildManager {
       return await connection.sendRequest(
         rpcMethod,
         params: <String, Object?>{BuildService.targetNameParam: targetName, ...contextParams},
-        // TODO(bkonyi): Support heartbeat / liveness monitoring for long-running RPCs,
-        // https://github.com/flutter/flutter/issues/193955.
+        // TODO(bkonyi): Support heartbeat / liveness monitoring for long-running
+        // RPCs, https://github.com/flutter/flutter/issues/193955.
         timeout: null,
       );
     } on ToolExtensionException {
@@ -611,4 +446,9 @@ base class ExtensionBuildManager {
       throw ToolExtensionException(e.toString());
     }
   }
+}
+
+/// Provides access to [ExtensionBuildManager].
+abstract interface class ExtensionBuildManagerProvider {
+  ExtensionBuildManager get extensionBuildManager;
 }

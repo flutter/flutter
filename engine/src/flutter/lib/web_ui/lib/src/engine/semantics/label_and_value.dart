@@ -157,6 +157,7 @@ final class DomTextRepresentation extends LabelRepresentationBehavior {
     if (label == _previousLabel) {
       return;
     }
+    _previousLabel = label;
 
     _domText?.remove();
     final DomText domText = domDocument.createTextNode(label);
@@ -172,6 +173,7 @@ final class DomTextRepresentation extends LabelRepresentationBehavior {
 
   @override
   void cleanUp() {
+    _previousLabel = null;
     _domText?.remove();
     semanticsObject.element.style.overflow = 'visible';
   }

@@ -71,6 +71,7 @@ Future<Depfile> copyAssets(
   required TargetPlatform targetPlatform,
   required BuildMode buildMode,
   List<File> additionalInputs = const <File>[],
+  List<String>? recordedUsesFileNames,
   String? flavor,
   Set<ExtensionShaderTarget>? shaderTargets,
 }) async {
@@ -129,6 +130,11 @@ Future<Depfile> copyAssets(
     // for this pubspec file.
     pubspecFile,
     ...additionalInputs,
+    // ManifestAssetBundle records pubspec.yaml paths for packages in
+    // package_config.json even when no pubspec.yaml exists on disk, and
+    // missing files in a depfile force CopyAssets to rerun on every build.
+    for (final File file in assetBundle.inputFiles)
+      if (file.existsSync()) file,
   ];
   final outputs = <File>[];
 
@@ -140,6 +146,7 @@ Future<Depfile> copyAssets(
     fileSystem: environment.fileSystem,
     artifacts: environment.artifacts,
     targetPlatform: targetPlatform,
+    recordedUsesFileNames: recordedUsesFileNames,
   );
   final shaderCompiler = ShaderCompiler(
     processManager: environment.processManager,
@@ -241,12 +248,20 @@ Future<Depfile> copyAssets(
                 inputToCompiler = environment.fileSystem.file(transformedShaderSourcePath);
               }
 
-              doCopy = !await shaderCompiler.compileShader(
-                input: inputToCompiler,
-                outputPath: file.path,
-                targetPlatform: targetPlatform,
-                shaderTargets: resolvedShaderTargets,
-              );
+              try {
+                doCopy = !await shaderCompiler.compileShader(
+                  input: inputToCompiler,
+                  outputPath: file.path,
+                  targetPlatform: targetPlatform,
+                  shaderTargets: resolvedShaderTargets,
+                );
+              } on ShaderCompilerException catch (e) {
+                final String? stderr = e.stderr?.trim();
+                final String message = stderr != null && stderr.isNotEmpty
+                    ? '${e.message}\n$stderr'
+                    : e.message;
+                throwToolExit(message);
+              }
           }
           if (doCopy) {
             await (content.file as File).copy(file.path);
@@ -323,8 +338,12 @@ Future<Depfile> copyAssets(
       }),
     );
   }
-  final depfile = Depfile(inputs + assetBundle.additionalDependencies, outputs);
-  return depfile;
+  final seenInputPaths = <String>{};
+  final depfileInputs = <File>[
+    for (final File file in inputs.followedBy(assetBundle.additionalDependencies))
+      if (seenInputPaths.add(environment.fileSystem.path.canonicalize(file.path))) file,
+  ];
+  return Depfile(depfileInputs, outputs);
 }
 
 /// Copy the assets defined in the flutter manifest into a build directory.

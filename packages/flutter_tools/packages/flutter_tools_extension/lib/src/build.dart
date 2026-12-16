@@ -22,8 +22,9 @@ abstract base class BuildTarget {
     required this.outputDir,
     this.shaderTargets,
     this.targetOs,
-    this.targetPlatforms = const <String>{},
-  });
+    this.targetPlatform,
+  }) : assert(targetOs == null || targetOs != ''),
+       assert(targetPlatform == null || targetPlatform != '');
 
   /// The user-readable name of the target (exposed as `flutter build <name>`).
   ///
@@ -33,17 +34,6 @@ abstract base class BuildTarget {
   /// Description of what this target builds.
   final String description;
 
-  /// The directory pattern used by `flutter build` to determine this target's
-  /// output directory, for example
-  /// `'${BuiltInPlaceholders.outputDir}/custom/${BuiltInPlaceholders.targetPlatform}/${BuiltInPlaceholders.buildMode}'`.
-  ///
-  /// Supports [BuiltInPlaceholders.outputDir] (the project's configured build
-  /// output root from `flutter config --build-dir`, defaulting to
-  /// `<project>/build`), [BuiltInPlaceholders.projectDir],
-  /// [BuiltInPlaceholders.buildMode], and [BuiltInPlaceholders.targetPlatform]
-  /// (when [targetPlatforms] is non-empty).
-  final String outputDir;
-
   /// Explicit set of shader targets to compile for this target during asset
   /// bundling, or `null` to derive defaults from [targetOs].
   final Set<ExtensionShaderTarget>? shaderTargets;
@@ -52,41 +42,34 @@ abstract base class BuildTarget {
   /// for Linux-based custom embedders, or a custom OS identifier).
   final String? targetOs;
 
-  /// Supported target platform identifiers for this build target, preserving
-  /// insertion order.
+  /// The target platform identifier (e.g. `'linux-x64'`, `'custom-embedder-arm64'`),
+  /// or `null` if this target is platform-agnostic.
   ///
-  /// * When empty (`const <String>{}`), no `--target-platform` CLI option is
-  ///   registered and [ExtensionBuildContext.targetPlatform] is `null`.
-  /// * When containing a single platform, `targetPlatforms.single` is passed
-  ///   automatically as [ExtensionBuildContext.targetPlatform] without adding a
-  ///   redundant `--target-platform` CLI option.
-  /// * When containing multiple platforms, `flutter build <name>` registers a
-  ///   `--target-platform` CLI option defaulting to `targetPlatforms.first`.
-  final Set<String> targetPlatforms;
+  /// This is an open [String] rather than an enum so that extensions for custom
+  /// embedders can declare platform identifiers that are not built into Flutter.
+  /// Used to substitute [BuiltInPlaceholders.targetPlatform] in [outputDir], and as the
+  /// default artifact platform when it matches a built-in Flutter target platform.
+  ///
+  /// When `null`, [outputDir] must not reference
+  /// [BuiltInPlaceholders.targetPlatform], and only target-platform-independent
+  /// engine artifacts ([BuiltInArtifacts.flutterPatchedSdkPath] and
+  /// [BuiltInArtifacts.icuData]) can be resolved in [artifacts].
+  // TODO(bkonyi): Replace with declared supported target platforms on BuildTarget and a selected target platform on ExtensionBuildContext, https://github.com/flutter/flutter/issues/194810.
+  final String? targetPlatform;
 
-  /// Custom boolean CLI flags registered on `flutter build <name>` and
-  /// passed via [ExtensionBuildContext.buildFlags].
-  List<ExtensionFlag> get flags => const <ExtensionFlag>[];
+  /// The directory pattern used by `flutter build` to determine this target's
+  /// output directory, for example
+  /// `'${BuiltInPlaceholders.outputDir}/custom/${BuiltInPlaceholders.targetPlatform}/${BuiltInPlaceholders.buildMode}'`.
+  ///
+  /// Supports [BuiltInPlaceholders.outputDir] (the project's configured build
+  /// output root from `flutter config --build-dir`, defaulting to
+  /// `<project>/build`), [BuiltInPlaceholders.projectDir],
+  /// [BuiltInPlaceholders.buildMode], and [BuiltInPlaceholders.targetPlatform]
+  /// (when [targetPlatform] is non-null).
+  final String outputDir;
 
-  /// Custom single-value CLI options registered on `flutter build <name>` and
-  /// passed via [ExtensionBuildContext.buildOptions].
-  List<ExtensionOption> get options => const <ExtensionOption>[];
-
-  /// Compilation modes supported by this target on `flutter build <name>`
-  /// (registering `--debug`, `--profile`, and `--release` flags accordingly).
-  Set<BuildMode> get supportedBuildModes => const <BuildMode>{.debug, .profile, .release};
-
-  /// Whether this target supports `--flavor` on `flutter build <name>` and
-  /// `flutter run` (passing the parsed value via
-  /// [ExtensionBuildContext.flavor]).
-  bool get supportsFlavors => false;
-
-  /// Whether this target supports `--analyze-size` and
-  /// `--code-size-directory` on `flutter build <name>`.
-  bool get supportsSizeAnalysis => false;
-
-  /// Engine artifacts required by this build target, resolved for the active
-  /// target platform and [BuildMode].
+  /// Engine artifacts required by this build target, resolved for [targetPlatform]
+  /// and the active [BuildMode].
   Set<ExtensionArtifact> get artifacts => const <ExtensionArtifact>{};
 
   /// Host-side build tool or library artifacts required by this build target.
@@ -124,9 +107,17 @@ abstract base class AssembleTarget {
   /// Names of `.d` dependency files written by this target into the build directory.
   ///
   /// Extensions that declare [depfiles] can use [Depfile.format] to write `.d`
-  /// files into their build directory and [Depfile.parse] to read them back.
+  /// files into [ExtensionAssembleContext.buildDir]. The host deletes any
+  /// existing declared depfiles from [ExtensionAssembleContext.buildDir]
+  /// before invoking [build].
   ///
   /// Each entry must match [ExtensionAssembleTarget.isValidDepfileName].
+  /// Because all targets write depfiles directly into the shared
+  /// [ExtensionAssembleContext.buildDir], depfile names must be unique across
+  /// built-in Flutter tool targets and all active extensions. Prefix depfile
+  /// names with the target platform or extension name (for example,
+  /// `'linux_build.d'`) to avoid conflicts.
+  ///
   /// Relative paths inside each depfile are resolved against the project root
   /// directory and rewritten in place with normalized paths by the host after
   /// a successful build. If a declared depfile is missing or invalid after a
@@ -170,81 +161,8 @@ abstract base class BuildService extends ToolExtensionService {
   /// RPC method identifier to trigger a custom `flutter assemble` target.
   static const String assembleMethod = 'build.assemble';
 
-  /// RPC parameter key for the intermediate build directory (used by [assembleMethod]).
-  static const String buildDirParam = ExtensionAssembleContext.buildDirKey;
-
-  /// RPC parameter key for custom boolean build flags.
-  static const String buildFlagsParam = ExtensionBuildContext.buildFlagsKey;
-
-  /// RPC parameter key for the build mode.
-  static const String buildModeParam = ExtensionBuildContext.buildModeKey;
-
-  /// RPC parameter key for the build name.
-  static const String buildNameParam = ExtensionBuildContext.buildNameKey;
-
-  /// RPC parameter key for the build number.
-  static const String buildNumberParam = ExtensionBuildContext.buildNumberKey;
-
-  /// RPC parameter key for custom string build options.
-  static const String buildOptionsParam = ExtensionBuildContext.buildOptionsKey;
-
-  /// RPC parameter key for the code size analysis output directory URI.
-  static const String codeSizeDirectoryParam = ExtensionBuildContext.codeSizeDirectoryKey;
-
-  /// RPC parameter key for the extension's owned `flutter config` snapshot.
-  static const String configurationParam = ExtensionBuildContext.configurationKey;
-
-  /// RPC parameter key for compile-time Dart defines.
-  static const String dartDefinesParam = ExtensionBuildContext.dartDefinesKey;
-
-  /// RPC parameter key for whether Dart symbol obfuscation is enabled.
-  static const String dartObfuscationParam = ExtensionBuildContext.dartObfuscationKey;
-
-  /// RPC parameter key for non-standard `flutter assemble` defines.
-  static const String extraDefinesParam = ExtensionAssembleContext.extraDefinesKey;
-
-  /// RPC parameter key for extra front-end compiler options.
-  static const String extraFrontEndOptionsParam = ExtensionBuildContext.extraFrontEndOptionsKey;
-
-  /// RPC parameter key for extra `gen_snapshot` options.
-  static const String extraGenSnapshotOptionsParam =
-      ExtensionBuildContext.extraGenSnapshotOptionsKey;
-
-  /// RPC parameter key for the application flavor.
-  static const String flavorParam = ExtensionBuildContext.flavorKey;
-
-  /// RPC parameter key for the Flutter SDK root directory.
-  static const String flutterRootParam = ExtensionBuildContext.flutterRootKey;
-
-  /// RPC parameter key for the main entrypoint path.
-  static const String mainPathParam = ExtensionBuildContext.mainPathKey;
-
-  /// RPC parameter key for the output directory.
-  static const String outputDirParam = ExtensionBuildContext.outputDirKey;
-
-  /// RPC parameter key for the project root path.
-  static const String projectRootParam = ExtensionBuildContext.projectRootKey;
-
-  /// RPC parameter key for the map of resolved engine artifacts.
-  static const String resolvedArtifactsParam = ExtensionBuildContext.resolvedArtifactsKey;
-
-  /// RPC parameter key for the split debug info directory URI.
-  static const String splitDebugInfoParam = ExtensionBuildContext.splitDebugInfoKey;
-
-  /// RPC parameter key for the target device ID.
-  static const String targetDeviceIdParam = ExtensionBuildContext.targetDeviceIdKey;
-
   /// RPC parameter key for the target name.
   static const String targetNameParam = 'targetName';
-
-  /// RPC parameter key for the active target platform identifier.
-  static const String targetPlatformParam = ExtensionBuildContext.targetPlatformKey;
-
-  /// RPC parameter key for whether widget creation tracking is enabled.
-  static const String trackWidgetCreationParam = ExtensionBuildContext.trackWidgetCreationKey;
-
-  /// RPC parameter key for whether icon tree shaking is enabled.
-  static const String treeShakeIconsParam = ExtensionBuildContext.treeShakeIconsKey;
 
   static const String _getBuildTargetsRpcMethod = 'getBuildTargets';
   static const String _getAssembleTargetsRpcMethod = 'getAssembleTargets';
@@ -279,17 +197,12 @@ abstract base class BuildService extends ToolExtensionService {
           (BuildTarget target) => ExtensionBuildTarget(
             artifacts: target.artifacts,
             description: target.description,
-            flags: target.flags,
             hostArtifacts: target.hostArtifacts,
             name: target.name,
-            options: target.options,
             outputDir: target.outputDir,
             shaderTargets: target.shaderTargets,
-            supportedBuildModes: target.supportedBuildModes,
-            supportsFlavors: target.supportsFlavors,
-            supportsSizeAnalysis: target.supportsSizeAnalysis,
             targetOs: target.targetOs,
-            targetPlatforms: target.targetPlatforms,
+            targetPlatform: target.targetPlatform,
           ).toMap(),
         )
         .toList();
@@ -311,36 +224,22 @@ abstract base class BuildService extends ToolExtensionService {
         .toList();
   }
 
-  static (String targetName, ExtensionBuildContext context) _parseBuildRequest(
+  static (String targetName, T context) _parseTargetRequest<T>(
     Map<String, Object?> params,
+    T Function(Map<String, Object?>) fromJson,
   ) {
-    final String targetName;
-    final ExtensionBuildContext context;
     try {
-      targetName = params.requiredField<String>(targetNameParam);
-      context = ExtensionBuildContext.fromJson(params);
+      return (params.requiredField<String>(targetNameParam), fromJson(params));
     } on FormatException catch (e) {
       throw RpcException.invalidParams(e.message);
     }
-    return (targetName, context);
-  }
-
-  static (String targetName, ExtensionAssembleContext context) _parseAssembleRequest(
-    Map<String, Object?> params,
-  ) {
-    final String targetName;
-    final ExtensionAssembleContext context;
-    try {
-      targetName = params.requiredField<String>(targetNameParam);
-      context = ExtensionAssembleContext.fromJson(params);
-    } on FormatException catch (e) {
-      throw RpcException.invalidParams(e.message);
-    }
-    return (targetName, context);
   }
 
   Future<Map<String, Object?>> _buildRpc(Map<String, Object?> params) async {
-    final (String targetName, ExtensionBuildContext context) = _parseBuildRequest(params);
+    final (String targetName, ExtensionBuildContext context) = _parseTargetRequest(
+      params,
+      ExtensionBuildContext.fromJson,
+    );
     final BuildTarget? target = buildTargets
         .where((BuildTarget t) => t.name == targetName)
         .firstOrNull;
@@ -351,8 +250,11 @@ abstract base class BuildService extends ToolExtensionService {
     return result.toMap();
   }
 
-  Future<Map<String, Object?>> _assembleRpc(Map<String, Object?> params) async {
-    final (String targetName, ExtensionAssembleContext context) = _parseAssembleRequest(params);
+  Future<void> _assembleRpc(Map<String, Object?> params) async {
+    final (String targetName, ExtensionAssembleContext context) = _parseTargetRequest(
+      params,
+      ExtensionAssembleContext.fromJson,
+    );
     final AssembleTarget? target = assembleTargets
         .where((AssembleTarget t) => t.name == targetName)
         .firstOrNull;
@@ -360,6 +262,5 @@ abstract base class BuildService extends ToolExtensionService {
       throw ToolExtensionException('Unknown assemble target: $targetName');
     }
     await target.build(context);
-    return <String, Object?>{};
   }
 }

@@ -28,6 +28,34 @@ void main() {
       );
     });
 
+    test('customLinuxBundleExecutableUri normalizes outputDir and encodes URI metacharacters', () {
+      final Uri withoutTrailingSlash = customLinuxBundleExecutableUri(
+        binaryName: 'my_app',
+        outputDir: Uri.parse('file:///project/build/out'),
+      );
+      final Uri withTrailingSlash = customLinuxBundleExecutableUri(
+        binaryName: 'my_app',
+        outputDir: Uri.parse('file:///project/build/out/'),
+      );
+      expect(withoutTrailingSlash, Uri.parse('file:///project/build/out/bundle/my_app'));
+      expect(withTrailingSlash, withoutTrailingSlash);
+
+      const specialBinaryName = 'my#app?v=1%20';
+      final Uri specialUri = customLinuxBundleExecutableUri(
+        binaryName: specialBinaryName,
+        outputDir: Uri.parse('file:///project/build/out'),
+      );
+      expect(specialUri.hasQuery, isFalse);
+      expect(specialUri.hasFragment, isFalse);
+      expect(specialUri.pathSegments, <String>[
+        'project',
+        'build',
+        'out',
+        'bundle',
+        specialBinaryName,
+      ]);
+    });
+
     test(
       'initialize registers getBuildTargets, getAssembleTargets, build, and assemble RPC handlers',
       () async {
@@ -60,20 +88,9 @@ void main() {
             BuiltInArtifacts.icuData,
           }),
         );
-        expect(
-          buildTargets.single.flags.map((ExtensionFlag f) => f.name),
-          contains(CustomLinuxBuildTarget.bundleMetadataFlag),
-        );
-        expect(
-          buildTargets.single.options.map((ExtensionOption o) => o.name),
-          contains(CustomLinuxBuildTarget.bundleLabelOption),
-        );
-        expect(buildTargets.single.targetPlatforms, equals(const <String>{'linux-x64'}));
+        expect(buildTargets.single.targetPlatform, 'linux-x64');
         expect(buildTargets.single.targetOs, 'linux');
-        expect(
-          buildTargets.single.shaderTargets,
-          equals(const <ExtensionShaderTarget>{ExtensionShaderTarget.sksl}),
-        );
+        expect(buildTargets.single.shaderTargets, equals(const <ExtensionShaderTarget>{.sksl}));
 
         final Object? assembleTargetsResult = await handlers['getAssembleTargets']!(
           const <String, Object?>{},
@@ -84,18 +101,22 @@ void main() {
         expect(assembleTargets, hasLength(1));
         expect(assembleTargets.single.name, 'custom-linux-assemble-only-debug');
 
+        const baseBuildParams = <String, Object?>{
+          ExtensionBuildContext.buildModeKey: 'debug',
+          ExtensionBuildContext.dartObfuscationKey: false,
+          ExtensionBuildContext.flutterRootKey: 'file:///flutter/',
+          ExtensionBuildContext.mainPathKey: '/project/lib/main.dart',
+          ExtensionBuildContext.outputDirKey: 'file:///project/build/linux_extension/x64/debug/',
+          ExtensionBuildContext.projectRootKey: 'file:///project/',
+          ExtensionBuildContext.resolvedArtifactsKey: <String, String>{},
+          ExtensionBuildContext.trackWidgetCreationKey: true,
+          ExtensionBuildContext.treeShakeIconsKey: false,
+        };
+
         await expectLater(
           () => handlers['build']!(<String, Object?>{
-            BuildService.buildModeParam: 'debug',
-            BuildService.dartObfuscationParam: false,
-            BuildService.flutterRootParam: '/flutter',
-            BuildService.mainPathParam: '/project/lib/main.dart',
-            BuildService.outputDirParam: '/project/build/linux_extension/x64/debug',
-            BuildService.projectRootParam: '/project',
-            BuildService.resolvedArtifactsParam: const <String, String>{},
+            ...baseBuildParams,
             BuildService.targetNameParam: LinuxBuildService.customLinuxBuildTargetName,
-            BuildService.trackWidgetCreationParam: true,
-            BuildService.treeShakeIconsParam: false,
           }),
           throwsA(
             isA<ToolExtensionException>().having(
@@ -108,16 +129,8 @@ void main() {
 
         await expectLater(
           () => handlers['build']!(<String, Object?>{
-            BuildService.buildModeParam: 'debug',
-            BuildService.dartObfuscationParam: false,
-            BuildService.flutterRootParam: '/flutter',
-            BuildService.mainPathParam: '/project/lib/main.dart',
-            BuildService.outputDirParam: '/project/build/linux_extension/x64/debug',
-            BuildService.projectRootParam: '/project',
-            BuildService.resolvedArtifactsParam: const <String, String>{},
+            ...baseBuildParams,
             BuildService.targetNameParam: 'unknown-target',
-            BuildService.trackWidgetCreationParam: true,
-            BuildService.treeShakeIconsParam: false,
           }),
           throwsA(
             isA<ToolExtensionException>().having(
@@ -130,17 +143,9 @@ void main() {
 
         await expectLater(
           () => handlers['assemble']!(<String, Object?>{
-            BuildService.buildDirParam: '/project/.dart_tool/flutter_build',
-            BuildService.buildModeParam: 'debug',
-            BuildService.dartObfuscationParam: false,
-            BuildService.flutterRootParam: '/flutter',
-            BuildService.mainPathParam: '/project/lib/main.dart',
-            BuildService.outputDirParam: '/project/build/linux_extension/x64/debug',
-            BuildService.projectRootParam: '/project',
-            BuildService.resolvedArtifactsParam: const <String, String>{},
+            ...baseBuildParams,
+            ExtensionAssembleContext.buildDirKey: 'file:///project/.dart_tool/flutter_build/',
             BuildService.targetNameParam: 'unknown-assemble-target',
-            BuildService.trackWidgetCreationParam: true,
-            BuildService.treeShakeIconsParam: false,
           }),
           throwsA(
             isA<ToolExtensionException>().having(
@@ -231,7 +236,8 @@ void main() {
       final Directory tempDir = Directory.systemTemp.createTempSync('linux_build_symlink_test.');
       addTearDown(() => tempDir.deleteSync(recursive: true));
 
-      final targetFile = File('${tempDir.path}/target.txt')..writeAsStringSync('target content');
+      final targetFile = File.fromUri(tempDir.uri.resolve('target.txt'))
+        ..writeAsStringSync('target content');
 
       final buildDir = Directory('${tempDir.path}/build_dir')..createSync(recursive: true);
       final assetsDir = Directory('${buildDir.path}/flutter_assets')..createSync(recursive: true);
@@ -271,30 +277,30 @@ void main() {
     group('build RPC parameter validation', () {
       const validParams = <String, Object?>{
         BuildService.targetNameParam: 'custom-linux-build',
-        BuildService.projectRootParam: '/project',
-        BuildService.mainPathParam: '/project/lib/main.dart',
-        BuildService.buildModeParam: 'debug',
-        BuildService.dartObfuscationParam: false,
-        BuildService.flutterRootParam: '/flutter',
-        BuildService.outputDirParam: '/out',
-        BuildService.buildDirParam: '/build',
-        BuildService.resolvedArtifactsParam: <String, String>{},
-        BuildService.trackWidgetCreationParam: true,
-        BuildService.treeShakeIconsParam: false,
+        ExtensionBuildContext.projectRootKey: 'file:///project/',
+        ExtensionBuildContext.mainPathKey: '/project/lib/main.dart',
+        ExtensionBuildContext.buildModeKey: 'debug',
+        ExtensionBuildContext.dartObfuscationKey: false,
+        ExtensionBuildContext.flutterRootKey: 'file:///flutter/',
+        ExtensionBuildContext.outputDirKey: 'file:///out/',
+        ExtensionAssembleContext.buildDirKey: 'file:///build/',
+        ExtensionBuildContext.resolvedArtifactsKey: <String, String>{},
+        ExtensionBuildContext.trackWidgetCreationKey: true,
+        ExtensionBuildContext.treeShakeIconsKey: false,
       };
 
       final commonInvalidCases = <(String description, Map<String, Object?> overrides, String expectedMessage)>[
         (
           'invalid codeSizeDirectory URI',
           <String, Object?>{
-            BuildService.codeSizeDirectoryParam: 'file:///project/code_size_no_slash',
+            ExtensionBuildContext.codeSizeDirectoryKey: 'file:///project/code_size_no_slash',
           },
-          'Invalid "${BuildService.codeSizeDirectoryParam}": expected trailing-slash-terminated absolute file: URI',
+          'Invalid "${ExtensionBuildContext.codeSizeDirectoryKey}": expected trailing-slash-terminated absolute file: URI',
         ),
         (
           'invalid splitDebugInfo URI',
-          <String, Object?>{BuildService.splitDebugInfoParam: 'relative/symbols/'},
-          'Invalid "${BuildService.splitDebugInfoParam}": expected trailing-slash-terminated absolute file: URI',
+          <String, Object?>{ExtensionBuildContext.splitDebugInfoKey: 'relative/symbols/'},
+          'Invalid "${ExtensionBuildContext.splitDebugInfoKey}": expected trailing-slash-terminated absolute file: URI',
         ),
         (
           'missing targetName',
@@ -303,60 +309,65 @@ void main() {
         ),
         (
           'missing projectRoot',
-          <String, Object?>{BuildService.projectRootParam: null},
-          'Missing required "${BuildService.projectRootParam}" (expected String).',
+          <String, Object?>{ExtensionBuildContext.projectRootKey: null},
+          'Missing required "${ExtensionBuildContext.projectRootKey}" (expected String).',
         ),
         (
           'relative projectRoot',
-          <String, Object?>{BuildService.projectRootParam: 'relative/path'},
-          'Missing or invalid "${BuildService.projectRootParam}" parameter.',
+          <String, Object?>{ExtensionBuildContext.projectRootKey: 'relative/path'},
+          'Invalid "${ExtensionBuildContext.projectRootKey}": expected trailing-slash-terminated absolute file: URI.',
+        ),
+        (
+          'projectRoot with query',
+          <String, Object?>{ExtensionBuildContext.projectRootKey: 'file:///project/?q=1'},
+          'Invalid "${ExtensionBuildContext.projectRootKey}": expected trailing-slash-terminated absolute file: URI.',
         ),
         (
           'missing flutterRoot',
-          <String, Object?>{BuildService.flutterRootParam: null},
-          'Missing required "${BuildService.flutterRootParam}" (expected String).',
+          <String, Object?>{ExtensionBuildContext.flutterRootKey: null},
+          'Missing required "${ExtensionBuildContext.flutterRootKey}" (expected String).',
         ),
         (
           'relative flutterRoot',
-          <String, Object?>{BuildService.flutterRootParam: 'relative/flutter'},
-          'Missing or invalid "${BuildService.flutterRootParam}" parameter.',
+          <String, Object?>{ExtensionBuildContext.flutterRootKey: 'relative/flutter'},
+          'Invalid "${ExtensionBuildContext.flutterRootKey}": expected trailing-slash-terminated absolute file: URI.',
         ),
         (
           'missing mainPath',
-          <String, Object?>{BuildService.mainPathParam: null},
-          'Missing required "${BuildService.mainPathParam}" (expected String).',
+          <String, Object?>{ExtensionBuildContext.mainPathKey: null},
+          'Missing required "${ExtensionBuildContext.mainPathKey}" (expected String).',
         ),
         (
           'missing buildMode',
-          <String, Object?>{BuildService.buildModeParam: null},
-          'Missing required "${BuildService.buildModeParam}" (expected String).',
+          <String, Object?>{ExtensionBuildContext.buildModeKey: null},
+          'Missing required "${ExtensionBuildContext.buildModeKey}" (expected String).',
         ),
         (
           'invalid buildMode',
-          <String, Object?>{BuildService.buildModeParam: 'invalid_mode'},
-          'Missing or invalid "${BuildService.buildModeParam}" parameter.',
+          <String, Object?>{ExtensionBuildContext.buildModeKey: 'invalid_mode'},
+          'Missing or invalid "${ExtensionBuildContext.buildModeKey}" parameter.',
         ),
         (
           'missing outputDir',
-          <String, Object?>{BuildService.outputDirParam: null},
-          'Missing required "${BuildService.outputDirParam}" (expected String).',
+          <String, Object?>{ExtensionBuildContext.outputDirKey: null},
+          'Missing required "${ExtensionBuildContext.outputDirKey}" (expected String).',
         ),
         (
           'relative outputDir',
-          <String, Object?>{BuildService.outputDirParam: 'relative/output'},
-          'Missing or invalid "${BuildService.outputDirParam}" parameter.',
+          <String, Object?>{ExtensionBuildContext.outputDirKey: 'relative/output'},
+          'Invalid "${ExtensionBuildContext.outputDirKey}": expected trailing-slash-terminated absolute file: URI.',
         ),
         (
           'missing resolvedArtifacts',
-          <String, Object?>{BuildService.resolvedArtifactsParam: null},
-          'Missing required "${BuildService.resolvedArtifactsParam}" (expected Map<String, Object?>).',
+          <String, Object?>{ExtensionBuildContext.resolvedArtifactsKey: null},
+          'Missing required "${ExtensionBuildContext.resolvedArtifactsKey}" (expected Map<String, Object?>).',
         ),
         (
           'non-string resolvedArtifacts value',
           <String, Object?>{
-            BuildService.resolvedArtifactsParam: <String, Object?>{'genSnapshot': 123},
+            ExtensionBuildContext.resolvedArtifactsKey: <String, Object?>{'genSnapshot': 123},
           },
-          'Invalid "${BuildService.resolvedArtifactsParam}" parameter: Invalid "genSnapshot": expected String, got int.',
+          'Invalid "genSnapshot" value: expected String, got int.',
         ),
       ];
 
@@ -387,13 +398,13 @@ void main() {
           <(String description, Map<String, Object?> overrides, String expectedMessage)>[
             (
               'missing buildDir',
-              <String, Object?>{BuildService.buildDirParam: null},
-              'Missing required "${BuildService.buildDirParam}" (expected String).',
+              <String, Object?>{ExtensionAssembleContext.buildDirKey: null},
+              'Missing required "${ExtensionAssembleContext.buildDirKey}" (expected String).',
             ),
             (
               'relative buildDir',
-              <String, Object?>{BuildService.buildDirParam: 'relative/build'},
-              'Missing or invalid "${BuildService.buildDirParam}" parameter.',
+              <String, Object?>{ExtensionAssembleContext.buildDirKey: 'relative/build'},
+              'Invalid "${ExtensionAssembleContext.buildDirKey}": expected trailing-slash-terminated absolute file: URI.',
             ),
           ];
 

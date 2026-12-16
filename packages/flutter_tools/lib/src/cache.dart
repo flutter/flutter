@@ -16,9 +16,7 @@ import 'package:file/memory.dart';
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 
-import 'artifacts.dart';
 import 'base/common.dart';
-import 'base/context.dart';
 import 'base/error_handling_io.dart';
 import 'base/file_system.dart';
 import 'base/io.dart'
@@ -154,6 +152,7 @@ class Cache {
   /// [artifactUpdater] is configurable for testing.
   Cache({
     required FileSystem fileSystem,
+    required this._isLocalEngineBuilder,
     required Logger logger,
     required this._osUtils,
     required Platform platform,
@@ -180,6 +179,7 @@ class Cache {
     List<ArtifactSet>? artifacts,
     ArtifactUpdater? artifactUpdater,
     String? flutterRoot,
+    bool Function()? isLocalEngineBuilder,
     Logger? logger,
     FileSystem? fileSystem,
     Platform? platform,
@@ -204,6 +204,7 @@ class Cache {
       artifacts: artifacts ?? <ArtifactSet>[],
       artifactUpdater: artifactUpdater,
       flutterRoot: flutterRoot,
+      isLocalEngineBuilder: isLocalEngineBuilder ?? _defaultIsLocalEngine,
       logger: logger,
       fileSystem: fileSystem,
       platform: platform,
@@ -218,6 +219,8 @@ class Cache {
     );
   }
 
+  static bool _defaultIsLocalEngine() => false;
+
   final Logger _logger;
   final Platform _platform;
   final FileSystem _fileSystem;
@@ -225,6 +228,7 @@ class Cache {
   OperatingSystemUtils get osUtils => _osUtils;
   final Directory? _rootOverride;
   final List<ArtifactSet> _artifacts;
+  final bool Function() _isLocalEngineBuilder;
   final Stdio? _stdio;
   final Net _net;
   final FileSystemUtils _fsUtils;
@@ -454,39 +458,49 @@ class Cache {
     }
   }
 
-  String get devToolsVersion {
-    if (_devToolsVersion == null) {
-      const devToolsDirPath = 'dart-sdk/bin/resources/devtools';
-      final Directory devToolsDir = getCacheDir(devToolsDirPath, shouldCreate: false);
-      if (!devToolsDir.existsSync()) {
-        throw Exception('Could not find directory at ${devToolsDir.path}');
-      }
-      final versionFilePath = '${devToolsDir.path}/version.json';
-      final File versionFile = _fileSystem.file(versionFilePath);
-      if (!versionFile.existsSync()) {
-        throw Exception('Could not find file at $versionFilePath');
-      }
-      final dynamic data = jsonDecode(versionFile.readAsStringSync());
-      if (data is! Map<String, Object?>) {
-        throw Exception(
-          "Expected object of type 'Map<String, Object?>' but got one of type '${data.runtimeType}'",
-        );
-      }
-      final Object? version = data['version'];
-      if (version == null) {
-        throw Exception('Could not parse DevTools version from $version');
-      }
-      if (version is! String) {
-        throw Exception(
-          "Could not parse DevTools version. Expected object of type 'String', but got one of type '${version.runtimeType}'",
-        );
-      }
-      return _devToolsVersion = version;
-    }
-    return _devToolsVersion!;
-  }
+  /// The version of DevTools currently bundled in the Dart SDK cache.
+  ///
+  /// Throws a [ToolExit] with recovery instructions if `version.json` is
+  /// missing or malformed.
+  String get devToolsVersion => _devToolsVersion ??= _readDevToolsVersion();
 
   String? _devToolsVersion;
+
+  String _readDevToolsVersion() {
+    const devToolsDirPath = 'dart-sdk/bin/resources/devtools';
+    final File versionFile = getCacheDir(
+      devToolsDirPath,
+      shouldCreate: false,
+    ).childFile('version.json');
+    if (versionFile.existsSync()) {
+      try {
+        if (jsonDecode(versionFile.readAsStringSync()) case {'version': final String version}) {
+          return version;
+        }
+      } on FormatException catch (e) {
+        _logger.printTrace('Failed to parse DevTools version file: $e');
+      }
+    }
+
+    throwDartSdkCacheCorruptionToolExit(
+      cacheDir: getRoot(),
+      message: 'Could not read the DevTools version from ${versionFile.path}.',
+    );
+  }
+
+  /// Throws a [ToolExit] with recovery instructions for a missing, incomplete,
+  /// or corrupted Dart SDK cache in [cacheDir].
+  static Never throwDartSdkCacheCorruptionToolExit({
+    required Directory cacheDir,
+    required String message,
+  }) {
+    throwToolExit(
+      '''
+$message
+The Dart SDK cache appears to be incomplete or corrupted (often caused by antivirus software quarantining files).
+Please delete ${cacheDir.path} and re-run your command to re-download the Dart SDK. If this issue persists, add your Flutter SDK directory to your antivirus exclusions.''',
+    );
+  }
 
   /// The current version of Dart used to build Flutter and run the tool.
   String get dartSdkVersion {
@@ -663,7 +677,7 @@ class Cache {
   Directory getDownloadDir() => getCacheDir('downloads');
 
   /// Return the top-level mutable directory in the cache; this is `bin/cache/artifacts`.
-  Directory getCacheArtifacts() => getCacheDir('artifacts');
+  Directory getCacheArtifacts() => getCacheDir('artifacts', shouldCreate: false);
 
   /// Location of LICENSE file.
   File getLicenseFile() => _fileSystem.file(_fileSystem.path.join(flutterRoot, 'LICENSE'));
@@ -785,7 +799,7 @@ class Cache {
     Set<DevelopmentArtifact> requiredArtifacts,
   ) async {
     final artifactsToUpdate = <ArtifactSet>[];
-    final isLocalEngine = context.get<Artifacts>()?.localEngineInfo != null;
+    final bool isLocalEngine = _isLocalEngineBuilder();
 
     for (final ArtifactSet artifact in _artifacts) {
       if (!requiredArtifacts.contains(artifact.developmentArtifact)) {
@@ -982,6 +996,10 @@ abstract class CachedArtifact extends ArtifactSet {
   }) async {
     if (!location.existsSync()) {
       try {
+        // Ensure bin/cache/artifacts exists with 755 permissions before creating location.
+        if (fileSystem.path.isWithin(cache.getCacheArtifacts().path, location.path)) {
+          cache.getCacheDir('artifacts');
+        }
         location.createSync(recursive: true);
       } on FileSystemException catch (err) {
         logger.printError(err.toString());
@@ -1040,6 +1058,17 @@ abstract class EngineCachedArtifact extends CachedArtifact {
   /// Return a list of (directory path, download URL path) tuples.
   List<List<String>> getBinaryDirs();
 
+  /// Called after the zip archive downloaded from [url] has been extracted to [location].
+  ///
+  /// [archive] is the downloaded zip archive, which is deleted at some point after this returns.
+  /// Subclasses may override this to record additional information about the archive.
+  @protected
+  Future<void> onBinaryArchiveExtracted({
+    required Uri url,
+    required File archive,
+    required Directory location,
+  }) async {}
+
   /// A list of cache directory paths to which the LICENSE file should be copied.
   List<String> getLicenseDirs();
 
@@ -1048,7 +1077,7 @@ abstract class EngineCachedArtifact extends CachedArtifact {
 
   @override
   bool isUpToDateInner(FileSystem fileSystem) {
-    final Directory pkgDir = cache.getCacheDir('pkg');
+    final Directory pkgDir = cache.getCacheDir('pkg', shouldCreate: false);
     for (final String pkgName in getPackageDirs()) {
       final String pkgPath = fileSystem.path.join(pkgDir.path, pkgName);
       if (!fileSystem.directory(pkgPath).existsSync()) {
@@ -1091,7 +1120,12 @@ abstract class EngineCachedArtifact extends CachedArtifact {
       final Directory dir = fileSystem.directory(fileSystem.path.join(location.path, cacheDir));
 
       final String friendlyName = urlPath.replaceAll('/artifacts.zip', '').replaceAll('.zip', '');
-      await artifactUpdater.downloadZipArchive(friendlyName, Uri.parse(url + urlPath), dir);
+      await artifactUpdater.downloadZipArchive(
+        friendlyName,
+        Uri.parse(url + urlPath),
+        dir,
+        onExtracted: onBinaryArchiveExtracted,
+      );
 
       _makeFilesExecutable(dir, operatingSystemUtils);
     }
@@ -1148,6 +1182,13 @@ abstract class EngineCachedArtifact extends CachedArtifact {
     }
   }
 }
+
+/// Callback invoked after [ArtifactUpdater] extracts a downloaded archive.
+typedef ArchiveExtractedCallback = Future<void> Function({
+  required Uri url,
+  required File archive,
+  required Directory location,
+});
 
 /// An API for downloading and un-archiving artifacts, such as engine binaries or
 /// additional source code.
@@ -1245,8 +1286,22 @@ class ArtifactUpdater {
   }
 
   /// Download a zip archive from the given [url] and unzip it to [location].
-  Future<void> downloadZipArchive(String artifactName, Uri url, Directory location) {
-    return _downloadArchive(artifactName, url, location, _operatingSystemUtils.unzip);
+  ///
+  /// If provided, [onExtracted] is called with the download [url], the downloaded zip archive,
+  /// and the extraction [location] after it has been successfully extracted.
+  Future<void> downloadZipArchive(
+    String artifactName,
+    Uri url,
+    Directory location, {
+    ArchiveExtractedCallback? onExtracted,
+  }) {
+    return _downloadArchive(
+      artifactName,
+      url,
+      location,
+      _operatingSystemUtils.unzip,
+      onExtracted: onExtracted,
+    );
   }
 
   /// Download a gzipped tarball from the given [url] and unpack it to [location].
@@ -1274,12 +1329,16 @@ class ArtifactUpdater {
   }
 
   /// Download an archive from the given [url] and unzip it to [location].
+  ///
+  /// If provided, [onExtracted] is called with the download [url], the downloaded archive, and
+  /// the extraction [location] after it has been successfully extracted.
   Future<void> _downloadArchive(
     String artifactName,
     Uri url,
     Directory location,
-    void Function(File, Directory) extractor,
-  ) async {
+    void Function(File, Directory) extractor, {
+    ArchiveExtractedCallback? onExtracted,
+  }) async {
     final String downloadPath = flattenNameSubdirs(url, _fileSystem);
     final File tempFile = _createDownloadFile(downloadPath);
     int retries = _kRetryCount;
@@ -1366,6 +1425,9 @@ class ArtifactUpdater {
         continue;
       }
       _removeDenylistedFiles(location);
+      if (onExtracted != null) {
+        await onExtracted(url: url, archive: tempFile, location: location);
+      }
       return;
     }
   }
@@ -1416,12 +1478,18 @@ class ArtifactUpdater {
     }
     final int contentLength = response.contentLength;
     final RandomAccessFile randomAccessFile = file.openSync(mode: FileMode.writeOnly);
-    await response.forEach((List<int> chunk) {
-      inputSink?.add(chunk);
-      randomAccessFile.writeFromSync(chunk);
-      display.onChunk(chunk.length, contentLength);
-    });
-    randomAccessFile.closeSync();
+    try {
+      await response.forEach((List<int> chunk) {
+        inputSink?.add(chunk);
+        randomAccessFile.writeFromSync(chunk);
+        display.onChunk(chunk.length, contentLength);
+      });
+    } finally {
+      // Always release the handle, even if the connection drops mid-download.
+      // On Windows an open handle prevents the file from being deleted before
+      // the download is retried.
+      randomAccessFile.closeSync();
+    }
     if (inputSink != null) {
       inputSink.close();
       final Digest digest = await digests.stream.last;
@@ -1800,4 +1868,9 @@ class DownloadProgress {
     final String time = getElapsedAsSeconds(elapsed);
     return '($size in $time)';
   }
+}
+
+/// Provides access to [Cache].
+abstract interface class CacheProvider {
+  Cache get cache;
 }
