@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:ui';
+///
 /// @docImport 'package:flutter/cupertino.dart';
 /// @docImport 'package:flutter/material.dart';
 ///
@@ -628,7 +630,7 @@ class WidgetsApp extends StatefulWidget {
   ///
   /// If this is not provided, the widgets app will create a
   /// [PlatformRouteInformationProvider] with initial route name equal to the
-  /// [dart:ui.PlatformDispatcher.defaultRouteName] by default.
+  /// [PlatformDispatcher.defaultRouteName] by default.
   ///
   /// See also:
   ///
@@ -749,7 +751,7 @@ class WidgetsApp extends StatefulWidget {
   /// {@template flutter.widgets.widgetsApp.initialRoute}
   /// The name of the first route to show, if a [Navigator] is built.
   ///
-  /// Defaults to [dart:ui.PlatformDispatcher.defaultRouteName], which may be
+  /// Defaults to [PlatformDispatcher.defaultRouteName], which may be
   /// overridden by the code that launched the application.
   ///
   /// If the route name starts with a slash, then it is treated as a "deep link",
@@ -1051,6 +1053,11 @@ class WidgetsApp extends StatefulWidget {
 
   /// Turns on an overlay that shows the accessibility information
   /// reported by the framework.
+  ///
+  /// See also:
+  ///
+  ///  * [WidgetsBinding.debugShowSemanticsDebuggerOverride], which shows the
+  ///    same overlay in debug mode without a code change.
   final bool showSemanticsDebugger;
 
   /// Turns on an overlay that enables inspecting the widget tree.
@@ -1711,6 +1718,10 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
 
   // BUILDER
 
+  // Keeps the app's state when the semantics debugger is toggled through
+  // WidgetsBinding.debugShowSemanticsDebuggerOverride. Only used in debug mode.
+  late final GlobalKey _debugAppKey = GlobalKey(debugLabel: 'WidgetsApp content');
+
   @override
   Widget build(BuildContext context) {
     Widget? routing;
@@ -1787,6 +1798,24 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
     }
 
     assert(() {
+      if (!widget.showSemanticsDebugger) {
+        final ValueNotifier<bool> showSemanticsDebugger =
+            WidgetsBinding.instance.debugShowSemanticsDebuggerOverrideNotifier;
+        // Not a ValueListenableBuilder<bool>: tests find the widget inspector's
+        // builder below by that type.
+        result = ListenableBuilder(
+          listenable: showSemanticsDebugger,
+          builder: (BuildContext context, Widget? child) {
+            if (showSemanticsDebugger.value) {
+              return SemanticsDebugger(child: child!);
+            }
+            return child!;
+          },
+          // The GlobalKey moves the app, instead of recreating it, when the
+          // semantics debugger is added or removed above it.
+          child: KeyedSubtree(key: _debugAppKey, child: result),
+        );
+      }
       if (!WidgetsBinding.instance.debugExcludeRootWidgetInspector) {
         result = ValueListenableBuilder<bool>(
           valueListenable: WidgetsBinding.instance.debugShowWidgetInspectorOverrideNotifier,
@@ -1833,7 +1862,7 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
         // parameter.
         builder: (BuildContext context) {
           final String title = widget.onGenerateTitle!(context);
-          return Title(title: title, color: widget.color.withOpacity(1.0), child: result);
+          return Title(title: title, color: widget.color.withValues(alpha: 1.0), child: result);
         },
       );
     } else if (widget.title == null && kIsWeb) {
@@ -1842,7 +1871,11 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
       // Refer to https://github.com/flutter/flutter/pull/152003 for more info.
       title = null;
     } else {
-      title = Title(title: widget.title ?? '', color: widget.color.withOpacity(1.0), child: result);
+      title = Title(
+        title: widget.title ?? '',
+        color: widget.color.withValues(alpha: 1.0),
+        child: result,
+      );
     }
 
     return RootRestorationScope(

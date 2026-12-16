@@ -12,6 +12,7 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/exceptions.dart';
 import 'package:flutter_tools/src/build_system/targets/macos.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
@@ -423,6 +424,15 @@ void main() {
           ),
         )
         .createSync(recursive: true);
+    fileSystem
+        .file(
+          artifacts.getArtifactPath(
+            Artifact.vmserviceKernelDill,
+            platform: TargetPlatform.darwin,
+            mode: BuildMode.debug,
+          ),
+        )
+        .createSync(recursive: true);
     fileSystem.file('${environment.buildDir.path}/App.framework/App').createSync(recursive: true);
 
     final inputKernel = '${environment.buildDir.path}/app.dill';
@@ -451,6 +461,10 @@ void main() {
       fileSystem.file('App.framework/Versions/A/Resources/flutter_assets/isolate_snapshot_data'),
       exists,
     );
+    expect(
+      fileSystem.file('App.framework/Versions/A/Resources/flutter_assets/vmservice_snapshot.dill'),
+      exists,
+    );
   });
 
   test('debug macOS application copies correct assets with flavor', () async {
@@ -470,6 +484,15 @@ void main() {
         .file(
           artifacts.getArtifactPath(
             Artifact.isolateSnapshotData,
+            platform: TargetPlatform.darwin,
+            mode: BuildMode.debug,
+          ),
+        )
+        .createSync(recursive: true);
+    fileSystem
+        .file(
+          artifacts.getArtifactPath(
+            Artifact.vmserviceKernelDill,
             platform: TargetPlatform.darwin,
             mode: BuildMode.debug,
           ),
@@ -549,6 +572,17 @@ void main() {
     expect(
       fileSystem.file('App.framework/Versions/A/Resources/flutter_assets/isolate_snapshot_data'),
       isNot(exists),
+    );
+    expect(
+      fileSystem.file('App.framework/Versions/A/Resources/flutter_assets/vmservice_snapshot.dill'),
+      isNot(exists),
+    );
+  });
+
+  test('ProfileMacOSBundleFlutterAssets depends on UnpackMacOSVmService', () {
+    expect(
+      const ProfileMacOSBundleFlutterAssets().dependencies,
+      contains(const UnpackMacOSVmService()),
     );
   });
 
@@ -714,8 +748,12 @@ void main() {
   });
 
   test('CompileMacOSFramework creates universal binary', () async {
+    const sdkRoot =
+        '/Applications/Xcode.app/Contents/Developer/Platforms/'
+        'MacOSX.platform/Developer/SDKs/MacOSX27.0.sdk';
     environment.defines[kDarwinArchs] = 'arm64 x86_64';
     environment.defines[kBuildMode] = 'release';
+    environment.defines[kSdkRoot] = sdkRoot;
 
     // Input dSYMs need to exist for `lipo` to combine them
     environment.buildDir
@@ -726,6 +764,11 @@ void main() {
         .createSync(recursive: true);
 
     processManager.addCommands(<FakeCommand>[
+      // One SDK version lookup for both architectures.
+      const FakeCommand(
+        command: <String>['xcrun', '--sdk', sdkRoot, '--show-sdk-version'],
+        stdout: '27.0',
+      ),
       FakeCommand(
         command: <String>[
           'Artifact.genSnapshotArm64.TargetPlatform.darwin.release',
@@ -734,6 +777,7 @@ void main() {
           '--macho=${environment.buildDir.childFile('arm64/App.framework/App').path}',
           '--macho-object=${environment.buildDir.childFile('arm64/app.o').path}',
           '--macho-min-os-version=12.0',
+          '--macho-sdk-version=27.0',
           '--macho-rpath=@executable_path/Frameworks,@loader_path/Frameworks',
           '--macho-install-name=@rpath/App.framework/App',
           environment.buildDir.childFile('app.dill').path,
@@ -747,6 +791,7 @@ void main() {
           '--macho=${environment.buildDir.childFile('x86_64/App.framework/App').path}',
           '--macho-object=${environment.buildDir.childFile('x86_64/app.o').path}',
           '--macho-min-os-version=12.0',
+          '--macho-sdk-version=27.0',
           '--macho-rpath=@executable_path/Frameworks,@loader_path/Frameworks',
           '--macho-install-name=@rpath/App.framework/App',
           environment.buildDir.childFile('app.dill').path,
@@ -820,6 +865,23 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
+  test('CompileMacOSFramework throws if kSdkRoot is missing', () async {
+    environment.defines[kDarwinArchs] = 'arm64';
+    environment.defines[kBuildMode] = 'release';
+
+    await expectLater(
+      const CompileMacOSFramework().build(environment),
+      throwsA(
+        isA<MissingDefineException>().having(
+          (MissingDefineException e) => e.toString(),
+          'message',
+          contains(kSdkRoot),
+        ),
+      ),
+    );
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
   group('FlutterMacOS output', () {
     late MemoryFileSystem testFileSystem;
 
@@ -834,6 +896,186 @@ void main() {
     test('included when not using SwiftPM', () async {
       const Target target = ReleaseUnpackMacOS();
       expect(target.outputs.contains(kFlutterMacOSFrameworkBinarySource), isTrue);
+    });
+  });
+
+  group('UnpackMacOSVmService', () {
+    const target = UnpackMacOSVmService();
+    const vmServiceArtifact = 'Artifact.vmserviceFramework.TargetPlatform.darwin.profile';
+
+    test('declares expected inputs, outputs, and skips SwiftPM', () async {
+      expect(target.inputs, const <Source>[
+        Source.artifact(Artifact.vmserviceFramework, platform: .darwin, mode: .profile),
+      ]);
+      expect(
+        target.resolveOutputs(environment).sources.map((File file) => file.path),
+        containsAll(<String>[
+          environment.outputDir.childFile('VMService.framework/Versions/A/VMService').path,
+          environment.outputDir
+              .childFile('VMService.framework/Versions/A/Resources/Info.plist')
+              .path,
+        ]),
+      );
+
+      expect(await target.canSkip(environment), isFalse);
+
+      final swiftPmEnvironment = Environment.test(
+        fileSystem.currentDirectory,
+        defines: <String, String>{kBuildSwiftPackage: 'true'},
+        artifacts: artifacts,
+        featureFlags: TestFeatureFlags(),
+        processManager: processManager,
+        logger: logger,
+        fileSystem: fileSystem,
+      );
+      expect(await target.canSkip(swiftPmEnvironment), isTrue);
+    });
+
+    test('copies, updates permissions, and thins fat framework', () async {
+      final Directory outputDir = fileSystem.directory('output');
+      final File vmServiceBinary = fileSystem.file(
+        fileSystem.path.join(outputDir.path, 'VMService.framework', 'Versions', 'A', 'VMService'),
+      );
+      final testEnvironment = Environment.test(
+        fileSystem.currentDirectory,
+        defines: <String, String>{kDarwinArchs: 'arm64'},
+        artifacts: artifacts,
+        featureFlags: TestFeatureFlags(),
+        processManager: processManager,
+        logger: logger,
+        fileSystem: fileSystem,
+        outputDir: outputDir,
+      );
+
+      processManager.addCommands(<FakeCommand>[
+        FakeCommand(
+          command: <String>[
+            'rsync',
+            '-av',
+            '--delete',
+            '--filter',
+            '- .DS_Store/',
+            '--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r',
+            vmServiceArtifact,
+            outputDir.path,
+          ],
+          onRun: (_) => vmServiceBinary.createSync(recursive: true),
+        ),
+        FakeCommand(
+          command: <String>['chmod', '-R', 'u+w', outputDir.childDirectory(vmServiceArtifact).path],
+        ),
+        FakeCommand(
+          command: <String>['lipo', '-info', vmServiceBinary.path],
+          stdout: 'Architectures in the fat file: x86_64 arm64',
+        ),
+        FakeCommand(command: <String>['lipo', vmServiceBinary.path, '-verify_arch', 'arm64']),
+        FakeCommand(
+          command: <String>[
+            'lipo',
+            '-output',
+            vmServiceBinary.path,
+            '-extract',
+            'arm64',
+            vmServiceBinary.path,
+          ],
+        ),
+      ]);
+
+      await target.build(testEnvironment);
+
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test('skips lipo extract when non-fat binary matches arch', () async {
+      final Directory outputDir = fileSystem.directory('output');
+      final File vmServiceBinary = fileSystem.file(
+        fileSystem.path.join(outputDir.path, 'VMService.framework', 'Versions', 'A', 'VMService'),
+      )..createSync(recursive: true);
+      final testEnvironment = Environment.test(
+        fileSystem.currentDirectory,
+        defines: <String, String>{kDarwinArchs: 'arm64'},
+        artifacts: artifacts,
+        featureFlags: TestFeatureFlags(),
+        processManager: processManager,
+        logger: logger,
+        fileSystem: fileSystem,
+        outputDir: outputDir,
+      );
+
+      processManager.addCommands(<FakeCommand>[
+        FakeCommand(
+          command: <String>[
+            'rsync',
+            '-av',
+            '--delete',
+            '--filter',
+            '- .DS_Store/',
+            '--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r',
+            vmServiceArtifact,
+            outputDir.path,
+          ],
+        ),
+        FakeCommand(
+          command: <String>['chmod', '-R', 'u+w', outputDir.childDirectory(vmServiceArtifact).path],
+        ),
+        FakeCommand(
+          command: <String>['lipo', '-info', vmServiceBinary.path],
+          stdout: 'Non-fat file:',
+        ),
+        FakeCommand(command: <String>['lipo', vmServiceBinary.path, '-verify_arch', 'arm64']),
+      ]);
+
+      await target.build(testEnvironment);
+
+      expect(
+        logger.traceText,
+        contains('Skipping lipo for non-fat file output/VMService.framework/Versions/A/VMService'),
+      );
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test('throws when binary does not exist', () async {
+      final Directory outputDir = fileSystem.directory('output');
+      final testEnvironment = Environment.test(
+        fileSystem.currentDirectory,
+        defines: <String, String>{kDarwinArchs: 'arm64'},
+        artifacts: artifacts,
+        featureFlags: TestFeatureFlags(),
+        processManager: processManager,
+        logger: logger,
+        fileSystem: fileSystem,
+        outputDir: outputDir,
+      );
+
+      processManager.addCommands(<FakeCommand>[
+        FakeCommand(
+          command: <String>[
+            'rsync',
+            '-av',
+            '--delete',
+            '--filter',
+            '- .DS_Store/',
+            '--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r',
+            vmServiceArtifact,
+            outputDir.path,
+          ],
+        ),
+        FakeCommand(
+          command: <String>['chmod', '-R', 'u+w', outputDir.childDirectory(vmServiceArtifact).path],
+        ),
+      ]);
+
+      await expectLater(
+        target.build(testEnvironment),
+        throwsA(
+          isException.having(
+            (Exception exception) => exception.toString(),
+            'description',
+            contains('output/VMService.framework/Versions/A/VMService does not exist, cannot thin'),
+          ),
+        ),
+      );
+      expect(processManager, hasNoRemainingExpectations);
     });
   });
 }

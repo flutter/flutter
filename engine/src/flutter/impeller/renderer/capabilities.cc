@@ -136,6 +136,11 @@ class StandardCapabilities final : public Capabilities {
   }
 
   // |Capabilities|
+  bool SupportsFloat16Formats() const override {
+    return supports_float16_formats_;
+  }
+
+  // |Capabilities|
   uint32_t GetMaxSamplerAnisotropy() const override {
     return max_sampler_anisotropy_;
   }
@@ -148,6 +153,11 @@ class StandardCapabilities final : public Capabilities {
   // |Capabilities|
   bool NeedsPartitionedHostBuffer() const override {
     return needs_partitioned_host_buffer_;
+  }
+
+  // |Capabilities|
+  bool NeedsTextureGradients() const override {
+    return needs_texture_gradients_;
   }
 
   // |Capabilities|
@@ -173,10 +183,12 @@ class StandardCapabilities final : public Capabilities {
                        uint32_t max_sampler_anisotropy,
                        size_t minimum_uniform_alignment,
                        bool needs_partitioned_host_buffer,
+                       bool needs_texture_gradients,
                        bool supports_texture_compression_bc,
                        bool supports_texture_compression_etc2,
                        bool supports_texture_compression_astc,
                        bool supports_texture_compression_astc_hdr,
+                       bool supports_float16_formats,
                        const ComputeLimits& compute_limits)
       : supports_offscreen_msaa_(supports_offscreen_msaa),
         supports_ssbo_(supports_ssbo),
@@ -191,6 +203,7 @@ class StandardCapabilities final : public Capabilities {
         supports_triangle_fan_(supports_triangle_fan),
         supports_extended_range_formats_(supports_extended_range_formats),
         needs_partitioned_host_buffer_(needs_partitioned_host_buffer),
+        needs_texture_gradients_(needs_texture_gradients),
         default_color_format_(default_color_format),
         default_stencil_format_(default_stencil_format),
         default_depth_stencil_format_(default_depth_stencil_format),
@@ -204,6 +217,7 @@ class StandardCapabilities final : public Capabilities {
         supports_texture_compression_astc_(supports_texture_compression_astc),
         supports_texture_compression_astc_hdr_(
             supports_texture_compression_astc_hdr),
+        supports_float16_formats_(supports_float16_formats),
         compute_limits_(compute_limits) {}
 
   friend class CapabilitiesBuilder;
@@ -220,6 +234,7 @@ class StandardCapabilities final : public Capabilities {
   bool supports_triangle_fan_ = false;
   bool supports_extended_range_formats_ = false;
   bool needs_partitioned_host_buffer_ = false;
+  bool needs_texture_gradients_ = false;
   PixelFormat default_color_format_ = PixelFormat::kUnknown;
   PixelFormat default_stencil_format_ = PixelFormat::kUnknown;
   PixelFormat default_depth_stencil_format_ = PixelFormat::kUnknown;
@@ -231,6 +246,7 @@ class StandardCapabilities final : public Capabilities {
   bool supports_texture_compression_etc2_ = false;
   bool supports_texture_compression_astc_ = false;
   bool supports_texture_compression_astc_hdr_ = false;
+  bool supports_float16_formats_ = false;
   ComputeLimits compute_limits_;
 
   StandardCapabilities(const StandardCapabilities&) = delete;
@@ -354,6 +370,12 @@ CapabilitiesBuilder& CapabilitiesBuilder::SetSupportsTextureCompression(
   return *this;
 }
 
+CapabilitiesBuilder& CapabilitiesBuilder::SetSupportsFloat16Formats(
+    bool value) {
+  supports_float16_formats_ = value;
+  return *this;
+}
+
 CapabilitiesBuilder& CapabilitiesBuilder::SetMaxSamplerAnisotropy(
     uint32_t value) {
   max_sampler_anisotropy_ = value;
@@ -369,6 +391,11 @@ CapabilitiesBuilder& CapabilitiesBuilder::SetMinimumUniformAlignment(
 CapabilitiesBuilder& CapabilitiesBuilder::SetNeedsPartitionedHostBuffer(
     bool value) {
   needs_partitioned_host_buffer_ = value;
+  return *this;
+}
+
+CapabilitiesBuilder& CapabilitiesBuilder::SetNeedsTextureGradients(bool value) {
+  needs_texture_gradients_ = value;
   return *this;
 }
 
@@ -400,10 +427,12 @@ std::unique_ptr<Capabilities> CapabilitiesBuilder::Build() {
       max_sampler_anisotropy_,                                             //
       minimum_uniform_alignment_,                                          //
       needs_partitioned_host_buffer_,                                      //
+      needs_texture_gradients_,                                            //
       supports_texture_compression_bc_,                                    //
       supports_texture_compression_etc2_,                                  //
       supports_texture_compression_astc_,                                  //
       supports_texture_compression_astc_hdr_,                              //
+      supports_float16_formats_,                                           //
       compute_limits_                                                      //
       ));
 }

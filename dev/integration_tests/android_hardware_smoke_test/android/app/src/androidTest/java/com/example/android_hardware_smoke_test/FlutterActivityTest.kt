@@ -7,6 +7,10 @@
 package com.example.android_hardware_smoke_test
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorSpace
+import android.graphics.Rect
+import android.os.Build
 import android.util.Base64
 import android.util.Log
 import androidx.lifecycle.Lifecycle
@@ -281,6 +285,28 @@ class FlutterActivityTest {
         }
     }
 
+    /**
+     * Returns the [bounds] region of this bitmap in sRGB. The goldens are sRGB, but wide-gamut
+     * devices can return Display P3 screenshots. Never recycles this bitmap, and may return it
+     * unchanged.
+     */
+    private fun Bitmap.cropToSrgb(bounds: Rect): Bitmap {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || colorSpace?.isSrgb != false) {
+            return Bitmap.createBitmap(this, bounds.left, bounds.top, bounds.width(), bounds.height())
+        }
+        val cropped =
+            Bitmap.createBitmap(
+                bounds.width(),
+                bounds.height(),
+                Bitmap.Config.ARGB_8888,
+                hasAlpha(),
+                ColorSpace.get(ColorSpace.Named.SRGB)
+            )
+        // Drawing into an sRGB bitmap converts the colors.
+        Canvas(cropped).drawBitmap(this, bounds, Rect(0, 0, bounds.width(), bounds.height()), null)
+        return cropped
+    }
+
     private fun captureAndSendScreenshot(
         x: Int,
         y: Int,
@@ -317,7 +343,7 @@ class FlutterActivityTest {
                         }
 
                         // Crop the full-screen screenshot to the exact widget bounds.
-                        val candidate = Bitmap.createBitmap(screenshot, x, y, width, height)
+                        val candidate = screenshot.cropToSrgb(Rect(x, y, x + width, y + height))
                         if (candidate != screenshot) {
                             screenshot.recycle()
                         }
