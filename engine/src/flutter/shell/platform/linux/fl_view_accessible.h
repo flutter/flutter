@@ -52,12 +52,24 @@ FlViewAccessible* fl_view_accessible_new(FlEngine* engine,
  * fl_view_accessible_handle_update_semantics:
  * @accessible: an #FlViewAccessible.
  * @update: semantic update information.
+ * @scale_factor: the GTK scaling factor of the window (must be at least 1).
  *
  * Handle a semantics update from Flutter.
  */
 void fl_view_accessible_handle_update_semantics(
     FlViewAccessible* accessible,
-    const FlutterSemanticsUpdate2* update);
+    const FlutterSemanticsUpdate2* update,
+    gint scale_factor);
+
+/**
+ * fl_view_accessible_get_scale_factor:
+ * @accessible: an #FlViewAccessible.
+ *
+ * Gets the GTK scaling factor associated with the latest semantics update.
+ *
+ * Returns: the GTK scaling factor (at least 1).
+ */
+gint fl_view_accessible_get_scale_factor(FlViewAccessible* accessible);
 
 /**
  * fl_view_accessible_send_announcement:

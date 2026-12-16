@@ -29,13 +29,13 @@ FLUTTER_ASSERT_ARC
   FlutterPlatformViewLayer* layer =
       flutter::GetPlatformViewLayerFromEmbeddedViewParams(1, params, 3);
 
-  NSArray<FlutterPlatformViewMutator*>* expected = @[
-    [FlutterPlatformViewMutator mutatorWithTransform:CATransform3DMakeScale(3, 3, 1)],
-    [FlutterPlatformViewMutator mutatorWithClipRect:CGRectMake(0, 0, 50, 50)],
-    [FlutterPlatformViewMutator mutatorWithTransform:CATransform3DMakeTranslation(10, 20, 0)],
-    [FlutterPlatformViewMutator mutatorWithOpacity:flutter::DlColor::toOpacity(128)],
+  NSArray<FlutterPlatformViewMutationInfo*>* expected = @[
+    [FlutterPlatformViewMutationInfo mutationWithTransform:CATransform3DMakeScale(3, 3, 1)],
+    [FlutterPlatformViewMutationInfo mutationWithClipRect:CGRectMake(0, 0, 50, 50)],
+    [FlutterPlatformViewMutationInfo mutationWithTransform:CATransform3DMakeTranslation(10, 20, 0)],
+    [FlutterPlatformViewMutationInfo mutationWithOpacity:flutter::DlColor::toOpacity(128)],
   ];
-  XCTAssertEqualObjects(layer.mutators, expected);
+  XCTAssertEqualObjects(layer.mutations, expected);
 }
 
 - (void)testLayerHasViewIdBoundingRectAndSize {
@@ -84,14 +84,15 @@ FLUTTER_ASSERT_ARC
       .bottomRight = CGSizeMake(20, 20),
       .bottomLeft = CGSizeMake(20, 20),
   };
-  NSArray<FlutterPlatformViewMutator*>* expected = @[
-    [FlutterPlatformViewMutator mutatorWithTransform:CATransform3DMakeScale(2, 2, 1)],
-    [FlutterPlatformViewMutator mutatorWithClipRect:CGRectMake(10, 10, 90, 90)],
-    [FlutterPlatformViewMutator mutatorWithClipRoundedRect:CGRectMake(0, 0, 100, 100) radii:radii],
-    [FlutterPlatformViewMutator mutatorWithClipRoundedSuperellipse:CGRectMake(0, 0, 100, 100)
-                                                             radii:radii],
+  NSArray<FlutterPlatformViewMutationInfo*>* expected = @[
+    [FlutterPlatformViewMutationInfo mutationWithTransform:CATransform3DMakeScale(2, 2, 1)],
+    [FlutterPlatformViewMutationInfo mutationWithClipRect:CGRectMake(10, 10, 90, 90)],
+    [FlutterPlatformViewMutationInfo mutationWithClipRoundedRect:CGRectMake(0, 0, 100, 100)
+                                                           radii:radii],
+    [FlutterPlatformViewMutationInfo mutationWithClipRoundedSuperellipse:CGRectMake(0, 0, 100, 100)
+                                                                   radii:radii],
   ];
-  XCTAssertEqualObjects(layer.mutators, expected);
+  XCTAssertEqualObjects(layer.mutations, expected);
 }
 
 - (void)testClipPathIsConverted {
@@ -102,10 +103,10 @@ FLUTTER_ASSERT_ARC
   FlutterPlatformViewLayer* layer =
       flutter::GetPlatformViewLayerFromEmbeddedViewParams(1, params, 1);
 
-  XCTAssertEqual(layer.mutators.count, 1u);
-  FlutterPlatformViewMutator* mutator = layer.mutators[0];
-  XCTAssertEqual(mutator.type, FlutterPlatformViewMutatorTypeClipPath);
-  XCTAssertTrue(CGRectEqualToRect(CGPathGetBoundingBox(mutator.path), CGRectMake(10, 20, 50, 60)));
+  XCTAssertEqual(layer.mutations.count, 1u);
+  FlutterPlatformViewMutationInfo* mutation = layer.mutations[0];
+  XCTAssertEqual(mutation.type, FlutterPlatformViewMutationInfoTypeClipPath);
+  XCTAssertTrue(CGRectEqualToRect(CGPathGetBoundingBox(mutation.path), CGRectMake(10, 20, 50, 60)));
 }
 
 - (void)testBackdropMutatorsFollowTheMutatorsFromPreroll {
@@ -137,19 +138,19 @@ FLUTTER_ASSERT_ARC
       .bottomRight = CGSizeMake(12, 12),
       .bottomLeft = CGSizeMake(12, 12),
   };
-  NSArray<FlutterPlatformViewMutator*>* expected = @[
-    [FlutterPlatformViewMutator mutatorWithTransform:CATransform3DMakeScale(2, 2, 1)],
-    [FlutterPlatformViewMutator mutatorWithBackdropClipRect:CGRectMake(0, 0, 200, 200)],
-    [FlutterPlatformViewMutator mutatorWithBackdropClipRoundedRect:CGRectMake(0, 0, 200, 200)
-                                                             radii:rrectRadii],
-    [FlutterPlatformViewMutator
-        mutatorWithBackdropClipRoundedSuperellipse:CGRectMake(0, 0, 200, 200)
-                                             radii:rseRadii],
-    [FlutterPlatformViewMutator mutatorWithBackdropFilterRect:CGRectMake(0, 0, 150, 150)
-                                                   blurSigmaX:4
-                                                   blurSigmaY:6],
+  NSArray<FlutterPlatformViewMutationInfo*>* expected = @[
+    [FlutterPlatformViewMutationInfo mutationWithTransform:CATransform3DMakeScale(2, 2, 1)],
+    [FlutterPlatformViewMutationInfo mutationWithBackdropClipRect:CGRectMake(0, 0, 200, 200)],
+    [FlutterPlatformViewMutationInfo mutationWithBackdropClipRoundedRect:CGRectMake(0, 0, 200, 200)
+                                                                   radii:rrectRadii],
+    [FlutterPlatformViewMutationInfo
+        mutationWithBackdropClipRoundedSuperellipse:CGRectMake(0, 0, 200, 200)
+                                              radii:rseRadii],
+    [FlutterPlatformViewMutationInfo mutationWithBackdropFilterRect:CGRectMake(0, 0, 150, 150)
+                                                         blurSigmaX:4
+                                                         blurSigmaY:6],
   ];
-  XCTAssertEqualObjects(layer.mutators, expected);
+  XCTAssertEqualObjects(layer.mutations, expected);
 }
 
 - (void)testBackdropFiltersOtherThanBlursAreOmitted {
@@ -161,7 +162,7 @@ FLUTTER_ASSERT_ARC
   FlutterPlatformViewLayer* layer =
       flutter::GetPlatformViewLayerFromEmbeddedViewParams(1, params, 1);
 
-  XCTAssertEqual(layer.mutators.count, 0u);
+  XCTAssertEqual(layer.mutations.count, 0u);
 }
 
 - (void)testLayersAreEqualIfTheirParamsAreEqual {

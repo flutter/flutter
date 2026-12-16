@@ -18,9 +18,24 @@ import 'dart/package_map.dart';
 /// https://kotlinlang.org/docs/keyword-reference.html
 const kReservedKotlinKeywords = <String>['when', 'in', 'is'];
 
+/// A list of all possible create platforms, even those that may not be enabled
+/// with the current config.
+// Defined here rather than commands/create_base.dart because non-command
+// libraries (such as experimental/templates.dart) cannot import commands/*
+// (enforced by test/integration.shard/forbidden_imports_test.dart).
+const kAllCreatePlatforms = <String>[
+  'ios',
+  'android',
+  'windows',
+  'linux',
+  'macos',
+  'web',
+  'darwin',
+];
+
 /// Provides the path where templates used by flutter_tools are stored.
-class TemplatePathProvider {
-  const TemplatePathProvider({required this._flutterRoot});
+class TemplateLocator {
+  const TemplateLocator({required this._flutterRoot});
 
   final String _flutterRoot;
 
@@ -139,36 +154,17 @@ class Template {
     }
   }
 
-  /// Creates a [Template] by resolving one or more source directories.
-  static Future<Template> fromDirectories(
-    List<Directory> templateSources, {
-    List<Directory> imageSourceDirectories = const <Directory>[],
-    required FileSystem fileSystem,
-    required Logger logger,
-    required TemplateRenderer templateRenderer,
-    Set<Uri>? templateManifest,
-  }) async {
-    return Template._(
-      templateSources,
-      imageSourceDirectories,
-      fileSystem: fileSystem,
-      logger: logger,
-      templateRenderer: templateRenderer,
-      templateManifest: templateManifest,
-    );
-  }
-
   static Future<Template> fromName(
     String name, {
     required FileSystem fileSystem,
     required Logger logger,
     required Set<Uri>? templateManifest,
-    required TemplatePathProvider templatePathProvider,
+    required TemplateLocator templateLocator,
     required TemplateRenderer templateRenderer,
   }) async {
     // All named templates are placed in the 'templates' directory
-    final Directory templateDir = templatePathProvider.directoryInPackage(name, fileSystem);
-    final Directory imageDir = await templatePathProvider.imageDirectory(name, fileSystem, logger);
+    final Directory templateDir = templateLocator.directoryInPackage(name, fileSystem);
+    final Directory imageDir = await templateLocator.imageDirectory(name, fileSystem, logger);
     return Template._(
       <Directory>[templateDir],
       <Directory>[imageDir],
@@ -185,18 +181,18 @@ class Template {
     required FileSystem fileSystem,
     required Logger logger,
     required Set<Uri> templateManifest,
-    required TemplatePathProvider templatePathProvider,
+    required TemplateLocator templateLocator,
     required TemplateRenderer templateRenderer,
   }) async {
     // All named templates are placed in the 'templates' directory
     return Template._(
       <Directory>[
-        for (final String name in names) templatePathProvider.directoryInPackage(name, fileSystem),
+        for (final String name in names) templateLocator.directoryInPackage(name, fileSystem),
       ],
       <Directory>[
         for (final String name in names)
-          if ((await templatePathProvider.imageDirectory(name, fileSystem, logger)).existsSync())
-            await templatePathProvider.imageDirectory(name, fileSystem, logger),
+          if ((await templateLocator.imageDirectory(name, fileSystem, logger)).existsSync())
+            await templateLocator.imageDirectory(name, fileSystem, logger),
       ],
       fileSystem: fileSystem,
       logger: logger,
@@ -474,4 +470,9 @@ String escapeYamlString(String value) {
   }
   result.write('"');
   return result.toString();
+}
+
+/// Provides access to [TemplateLocator].
+abstract interface class TemplateLocatorProvider {
+  TemplateLocator get templateLocator;
 }

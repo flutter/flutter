@@ -15,6 +15,24 @@ This is a very low level API and is not suitable for beginners.
 * The Flutter engine API has no platform specific dependencies, has a stable ABI and is available in its entirety in a [single C header file available here](https://github.com/flutter/flutter/blob/main/engine/src/flutter/shell/platform/embedder/embedder.h).
 * To use as a guide, you may use [this example embedder that uses GLFW](https://github.com/flutter/flutter/blob/main/engine/src/flutter/examples/glfw/FlutterEmbedderGLFW.cc) for window management and rendering.
 
+## Dart VM Service Artifacts
+
+Unless `--disable-vm-service` is passed in `FlutterProjectArgs.command_line_argv`, debug and profile builds require the VM service snapshot artifacts alongside the embedder library:
+
+* **Debug (JIT)**: Requires `vmservice_snapshot.dill`, which is included in debug `*-embedder.zip` archives, at `Resources/vmservice_snapshot.dill` inside `FlutterEmbedder.framework.zip` (`Versions/A/Resources/vmservice_snapshot.dill` in the framework bundle), and built by `//flutter/shell/platform/embedder:flutter_engine` (via `//flutter/shell/vmservice:vmservice_snapshot_dill`). At runtime, the engine does not search inside `FlutterEmbedder.framework/Resources/`, so macOS embedders must copy `FlutterEmbedder.framework/Resources/vmservice_snapshot.dill` into one of the searched locations:
+  * `<assets_path>/` (configured via `FlutterProjectArgs.assets_path`)
+  * `<dirname(application_kernel_asset)>/`
+  * `<executable_dir>/`
+  * `<executable_dir>/../`
+  * the current working directory
+* **Profile (AOT)**: Requires the AOT-compiled VM service snapshot shared library built by `//flutter/shell/platform/embedder:flutter_engine` (via `//flutter/shell/vmservice:vmservice_snapshot`) or taken from the platform-specific profile engine archives (`linux-*-flutter-gtk.zip`, `windows-*-flutter.zip`, `darwin-x64-profile/framework.zip`, `ios-profile/artifacts.zip`, or the Android profile engine JAR in `android-*-profile/artifacts.zip`; `*-embedder.zip` and `FlutterEmbedder.framework.zip` are only published for debug builds). At runtime, the engine searches for the library using the platform dynamic loader and relative to `<executable_dir>/` and `<executable_dir>/../` at these default paths:
+  * **Linux / Android**: `libvmservice_snapshot.so`, `lib/libvmservice_snapshot.so`
+  * **Windows**: `libvmservice_snapshot.dll`, `data\libvmservice_snapshot.dll`
+  * **macOS / iOS**: `Frameworks/VMService.framework/VMService`, `libvmservice_snapshot.dylib`
+
+  You can override the search paths with `--aot-vmservice-shared-library-name`.
+* **Release**: The Dart VM service is disabled in release builds, so no VM service snapshot artifacts are required.
+
 While we do not object to teams creating custom builds of the Flutter engine for their purposes, we do not support this configuration. Not supporting it means that we do not commit to any timelines for fixing bugs that may come up in such a configuration, even for customers for which we would usually be willing to make commitments (see the [Issue Hygiene](../contributing/issue_hygiene/README.md) page). It also means that we encourage teams to view such configurations as short-term solutions only and encourage teams to transition away from such configurations at the earliest possible opportunity.
 
 We do not expect custom engine builds to be long-term sustainable. They are not supported on any platform where we plan to be the publisher of a Flutter runtime distinct from the applications that run on the runtime, and they require significant effort to port to our new target platforms such as Web and desktop. There is also an expensive maintenance burden (for example, if we add new features, a custom engine build would need to be updated to support that feature).

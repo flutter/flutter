@@ -27,7 +27,7 @@ void main() {
       MacOSDesignedForIPadDevices.allowDiscovery = false;
     });
 
-    testWithoutContext('does not support non-macOS platforms', () async {
+    test('does not support non-macOS platforms', () async {
       MacOSDesignedForIPadDevices.allowDiscovery = true;
       final discoverer = MacOSDesignedForIPadDevices(
         iosWorkflow: FakeIOSWorkflow(canListDevices: true),
@@ -48,7 +48,7 @@ void main() {
       expect(discoverer.supportsPlatform, isFalse);
     });
 
-    testWithoutContext('discovery not allowed', () async {
+    test('discovery not allowed', () async {
       final discoverer = MacOSDesignedForIPadDevices(
         iosWorkflow: FakeIOSWorkflow(canListDevices: true),
         mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
@@ -70,7 +70,28 @@ void main() {
       expect(devices, isEmpty);
     });
 
-    testWithoutContext('no device on x86', () async {
+    test('discovery not allowed does not query iosWorkflow.canListDevices', () async {
+      final discoverer = MacOSDesignedForIPadDevices(
+        iosWorkflow: _UnusedIOSWorkflow(),
+        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          analytics: const NoOpAnalytics(),
+          logger: BufferLogger.test(),
+          platform: FakePlatform(operatingSystem: 'macos'),
+        ),
+        toolContext: FakeToolContext(
+          fs: MemoryFileSystem.test(),
+          logger: BufferLogger.test(),
+          os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
+          platform: FakePlatform(operatingSystem: 'macos'),
+          processManager: FakeProcessManager.any(),
+        ),
+      );
+
+      expect(discoverer.canListAnything, isFalse);
+      expect(await discoverer.devices(), isEmpty);
+    });
+
+    test('no device on x86', () async {
       MacOSDesignedForIPadDevices.allowDiscovery = true;
       final discoverer = MacOSDesignedForIPadDevices(
         iosWorkflow: FakeIOSWorkflow(canListDevices: true),
@@ -93,7 +114,7 @@ void main() {
       expect(devices, isEmpty);
     });
 
-    testWithoutContext('no device on when iOS development off', () async {
+    test('no device on when iOS development off', () async {
       MacOSDesignedForIPadDevices.allowDiscovery = true;
       final discoverer = MacOSDesignedForIPadDevices(
         iosWorkflow: FakeIOSWorkflow(canListDevices: false),
@@ -116,7 +137,7 @@ void main() {
       expect(devices, isEmpty);
     });
 
-    testWithoutContext('device discovery on arm', () async {
+    test('device discovery on arm', () async {
       MacOSDesignedForIPadDevices.allowDiscovery = true;
       final discoverer = MacOSDesignedForIPadDevices(
         iosWorkflow: FakeIOSWorkflow(canListDevices: true),
@@ -148,7 +169,7 @@ void main() {
     });
   });
 
-  testWithoutContext('MacOSDesignedForIPadDevice properties', () async {
+  test('MacOSDesignedForIPadDevice properties', () async {
     final device = MacOSDesignedForIPadDevice(
       mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
         analytics: const NoOpAnalytics(),
@@ -199,6 +220,8 @@ class FakeIOSWorkflow extends Fake implements IOSWorkflow {
   @override
   final bool canListDevices;
 }
+
+class _UnusedIOSWorkflow extends Fake implements IOSWorkflow {}
 
 class FakeApplicationPackage extends Fake implements ApplicationPackage {}
 
