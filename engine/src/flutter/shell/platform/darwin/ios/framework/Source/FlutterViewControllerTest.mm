@@ -2571,6 +2571,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
                                                                     nibName:nil
                                                                      bundle:nil];
+  [vc loadViewIfNeeded];
 
   id mockPan = OCMClassMock([UIPanGestureRecognizer class]);
   OCMStub([mockPan locationInView:[OCMArg any]]).andReturn(CGPointMake(10.0, 20.0));
@@ -2610,6 +2611,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   UIScreen* mockScreen = OCMClassMock([UIScreen class]);
   OCMStub([mockScreen scale]).andReturn(2.0);
   OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
+  [vc loadViewIfNeeded];
   vc.scrollInertiaEventStartline = DBL_MAX;
 
   id hoverBegan = OCMClassMock([UIHoverGestureRecognizer class]);
@@ -2657,6 +2659,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   UIScreen* mockScreen = OCMClassMock([UIScreen class]);
   OCMStub([mockScreen scale]).andReturn(2.0);
   OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
+  [vc loadViewIfNeeded];
 
   id mockPan = OCMClassMock([UIPanGestureRecognizer class]);
   vc.continuousScrollingPanGestureRecognizer = mockPan;
@@ -2697,6 +2700,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   UIScreen* mockScreen = OCMClassMock([UIScreen class]);
   OCMStub([mockScreen scale]).andReturn(2.0);
   OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
+  [vc loadViewIfNeeded];
 
   id hover1 = OCMClassMock([UIHoverGestureRecognizer class]);
   OCMStub([hover1 state]).andReturn(UIGestureRecognizerStateChanged);
@@ -2813,6 +2817,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
                                                                     nibName:nil
                                                                      bundle:nil];
+  [vc loadViewIfNeeded];
   UIRotationGestureRecognizer* mockRotation = OCMClassMock([UIRotationGestureRecognizer class]);
   OCMStub([mockRotation rotation]).andReturn(0.5);
   vc.rotationGestureRecognizer = mockRotation;
