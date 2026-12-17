@@ -28,7 +28,10 @@ the GN build, in the same checkout, and reports
     root .bazelrc's strict action environment and with links for runfiles,
     a remote action on the Windows workers), and how far the repository
     itself gets (its modules, its repositories, its packages, and the
-    Windows toolchain's own test, built and run).
+    Windows toolchain's own test, built and run); and last GN's build of
+    the Dart VM inside its Bazel action with its compiles on the Windows
+    workers of Flutter's RBE instance, through reclient's proxy, which a
+    wrapped build of a Windows host does not have yet.
 
 What has passed here through bazel_ci.py, the way a step of CI runs its
 tests, is the builder's own steps' since and no longer this script's: the
@@ -53,6 +56,7 @@ printed.
 """
 
 import argparse
+import glob
 import json
 import os
 import platform
@@ -1622,6 +1626,142 @@ def response_files(directory):
   return sorted(found)
 
 
+# The wrapped GN build that is tried with its compiles on the instance's
+# Windows workers, through reclient's proxy inside its action (wrap_rbe):
+# GN's build of the Dart VM, by its small test, and the flag that gives a
+# wrapped build the proxy (bazel_ci.py's WRAP_RBE_FLAG, which `--rbe` does
+# not add on a Windows host). On the machine's own cores that build takes
+# six minutes; the command gets the time for that and for a proxy that
+# serves nothing.
+WRAP_RBE_TEST = '//engine/src/flutter/build/bazel/dart_wrap/tests:dart_vm_smoke_test'
+WRAP_RBE_FLAG = '--//engine/src/flutter/build/bazel:wrap_rbe'
+WRAP_RBE_SECS = 20 * 60
+
+# The directory under bazel_ci.py's home that is its output root.
+CI_OUTPUT_ROOT = 'output'
+
+# What is read of a proxy's directory (proxy_record), as a program of its
+# own so that its output goes the way of every command's: the files, the
+# proxy's count of the compiles by how they ended (rbe_metrics.txt), the
+# end of each log, and of the record of every compile (*.rrpl) the kinds
+# of its lines that name a status, with their counts, and the first
+# messages.
+PROXY_RECORD = r"""
+import collections, os, re, sys
+directory = sys.argv[1]
+names = sorted(os.listdir(directory))
+for name in names:
+    path = os.path.join(directory, name)
+    print('%12s  %s' % (os.path.getsize(path) if os.path.isfile(path) else 'directory', name))
+def lines_of(name, limit):
+    with open(os.path.join(directory, name), encoding='utf-8', errors='replace') as stream:
+        return stream.read(limit).splitlines()
+for name in names:
+    if name == 'rbe_metrics.txt':
+        print('== ' + name)
+        for line in lines_of(name, 1 << 20)[:400]:
+            print(line[:300])
+    elif name.endswith('.rrpl'):
+        statuses = collections.Counter()
+        messages = []
+        for line in lines_of(name, 1 << 26):
+            for status in re.findall(r'status:\s*"?([A-Za-z_]+)', line):
+                statuses[status] += 1
+            for message in re.findall(r'msg:\s*"((?:[^"\\]|\\.){1,300})', line):
+                if message not in messages and len(messages) < 12:
+                    messages.append(message)
+        counts = ', '.join('%s %d' % item for item in statuses.most_common())
+        print('== ' + name + ': statuses ' + counts)
+        for message in messages:
+            print('   msg: ' + message)
+    elif '.log' in name or 'outerr' in name:
+        print('== the end of ' + name)
+        for line in lines_of(name, 1 << 24)[-40:]:
+            print(line[:400])
+"""
+
+
+def proxy_record(probe, directory, hide, index=0):
+  """Says what a wrapped build's proxy left in its directory (PROXY_RECORD), not the platform.
+
+  reclient writes its logs there (gn_build.py's Reproxy: `reproxy` in the
+  build's scratch directory), and its record of each compile has the
+  workers' platform: the output goes through `hide` like a command's that
+  names it, and the files themselves stay where they are.
+  """
+  probe.run(
+      'wrap_rbe_proxy' + ('_%d' % index if index else ''),
+      [sys.executable, '-c', PROXY_RECORD, directory],
+      120,
+      show=120,
+      hide=hide
+  )
+
+
+def wrap_rbe(probe, home, output_root, windows=IS_WINDOWS):
+  """A wrapped GN build with its compiles on the instance's Windows workers: the Dart VM's.
+
+  On Linux and on a Mac a wrapped build's compiles go through reclient,
+  whose proxy gn_build.py starts around ninja inside the action. A Windows
+  host's wrapped builds compile on the machine, six minutes of its cores
+  for the Dart VM in every build, which is all that the builder's step
+  still costs there. This is that build with the proxy: `bazel_ci.py test
+  --rbe` and WRAP_RBE_FLAG over WRAP_RBE_TEST, in the stage's own home, so
+  that nothing of it reaches the builder's steps -- whose `--rbe` has no
+  such flag until this has passed here.
+
+  What cannot be known off such a machine: whether the proxy starts and
+  gets its credentials there (the file bazel_ci.py writes at the output
+  user root), whether its pipe serves GN's rewrapper, whether reclient
+  takes the inputs through the root's links, and whether the exec root
+  that holds the Visual Studio package too is one it accepts. So after the
+  command the report has what the wrapped build said of itself (its lines
+  begin with `gn_build`), and what the proxy left (proxy_record). A proxy
+  that serves nothing leaves the build to the machine's cores: slow, and
+  passing. `windows` is whether the host is one whose wrapped builds this
+  is new for.
+  """
+  if not windows:
+    probe.say("a wrapped build's proxy is not tried: this host's wrapped builds have one already")
+    return
+  script = os.path.join(probe.engine_src, 'flutter', 'build', 'bazel', 'bazel_ci.py')
+  properties = workers_platform(probe.engine_src)
+  if not os.path.isfile(script) or not properties:
+    probe.say(
+        "a wrapped build's proxy is not tried: no bazel_ci.py, or the checkout names no workers"
+    )
+    return
+  hide = hidden(properties)
+  command = [
+      sys.executable, script, 'test', '--rbe', '--lockfile_mode=off',
+      '--repository_cache=' + os.path.join(output_root, 'cache', 'repos', 'v1'), WRAP_RBE_FLAG,
+      '--experimental_convenience_symlinks=ignore', '-c', 'dbg', '--keep_going', WRAP_RBE_TEST
+  ]
+  _, output = probe.run(
+      'wrap_rbe',
+      command,
+      WRAP_RBE_SECS,
+      cwd=probe.repo_root,
+      env=dict(os.environ, BAZEL_CI_HOME=home),
+      show=160,
+      hide=hide
+  )
+  try:
+    with open(output, encoding='utf-8', errors='replace') as stream:
+      said = [line.strip() for line in stream if line.lstrip().startswith('gn_build')]
+  except OSError:
+    said = []
+  probe.say('what the wrapped build said of itself: %d line(s)' % len(said))
+  for line in said[:40]:
+    probe.say('   | ' + bounded(line, 600))
+  left = sorted(glob.glob(os.path.join(home, CI_OUTPUT_ROOT, '*', 'gn', '*', 'reproxy')))
+  if not left:
+    probe.say('no proxy left a directory under %s' % os.path.join(home, CI_OUTPUT_ROOT))
+  for index, directory in enumerate(left[:2]):
+    probe.say('a proxy left %s' % directory)
+    proxy_record(probe, directory, hide, index)
+
+
 def bazel(probe, home):
   """Bazel's first steps: the release, a scratch workspace, the repository."""
   environment = dict(os.environ)
@@ -1649,6 +1789,7 @@ def bazel(probe, home):
   # commands shown name their response files only.
   if output_path and os.path.isdir(output_path):
     probe.archive('toolchain_params', response_files(output_path)[:400], root=output_path)
+  wrap_rbe(probe, home, output_root)
 
 
 def is_bazel_server(process_id):
@@ -1770,8 +1911,10 @@ def main(argv):
       continue
     probe.stage(name, function, *parameters)
   probe.finish()
-  # The stage's own server, which nobody has shut down.
-  end_servers(probe, os.path.join(home, 'o'))
+  # The stage's own server, and the one bazel_ci.py started (wrap_rbe), which
+  # nobody has shut down.
+  for output_root in ('o', CI_OUTPUT_ROOT):
+    end_servers(probe, os.path.join(home, output_root))
   remove_tree(probe.scratch)
   return 0
 
