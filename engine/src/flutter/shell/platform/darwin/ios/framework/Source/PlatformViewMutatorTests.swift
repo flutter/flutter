@@ -79,10 +79,15 @@ private enum Mutation {
 private struct PlatformViewHierarchy {
   let flutterView = UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
   let clipView = ChildClippingView(frame: .zero)
-  let touchInterceptor = TouchInterceptingView(frame: .zero)
+  /// Kept alive here, since the touch interceptor holds it weakly.
+  let platformViewsController = PlatformViewsController()
+  let touchInterceptor: TouchInterceptingView
   let info: PlatformViewInfo
 
   init() {
+    touchInterceptor = TouchInterceptingView(
+      embeddedView: UIView(), platformViewsController: platformViewsController,
+      gestureRecognizersBlockingPolicy: FlutterPlatformViewGestureRecognizersBlockingPolicyEager)
     clipView.addSubview(touchInterceptor)
     flutterView.addSubview(clipView)
     info = PlatformViewInfo(

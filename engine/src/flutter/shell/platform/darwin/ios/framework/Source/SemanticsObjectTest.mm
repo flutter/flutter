@@ -1670,8 +1670,12 @@ const float kFloatCompareEpsilon = 0.001;
   SemanticsObject* object0 = [[SemanticsObject alloc] initWithBridge:bridge uid:0];
   SemanticsObject* object1 = [[SemanticsObject alloc] initWithBridge:bridge uid:1];
   SemanticsObject* object3 = [[SemanticsObject alloc] initWithBridge:bridge uid:3];
-  FlutterTouchInterceptingView* platformView =
-      [[FlutterTouchInterceptingView alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
+  FlutterPlatformViewsController* platformViewsController =
+      [[FlutterPlatformViewsController alloc] init];
+  FlutterTouchInterceptingView* platformView = [[FlutterTouchInterceptingView alloc]
+                  initWithEmbeddedView:[[UIView alloc] initWithFrame:CGRectMake(0, 0, 100, 100)]
+               platformViewsController:platformViewsController
+      gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
   FlutterPlatformViewSemanticsContainer* platformViewSemanticsContainer =
       [[FlutterPlatformViewSemanticsContainer alloc] initWithBridge:bridge
                                                                 uid:1
@@ -1719,7 +1723,12 @@ const float kFloatCompareEpsilon = 0.001;
   __weak FlutterTouchInterceptingView* weakPlatformView;
   __weak FlutterPlatformViewSemanticsContainer* weakContainer;
   @autoreleasepool {
-    FlutterTouchInterceptingView* platformView = [[FlutterTouchInterceptingView alloc] init];
+    FlutterPlatformViewsController* platformViewsController =
+        [[FlutterPlatformViewsController alloc] init];
+    FlutterTouchInterceptingView* platformView = [[FlutterTouchInterceptingView alloc]
+                    initWithEmbeddedView:[[UIView alloc] init]
+                 platformViewsController:platformViewsController
+        gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
     weakPlatformView = platformView;
 
     @autoreleasepool {
