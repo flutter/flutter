@@ -58,7 +58,8 @@ class OverlayLayerPool {
 
   /// @brief Create a new overlay layer.
   ///
-  /// `contents_scale` is the number of physical pixels per point.
+  /// `contents_scale` is the number of physical pixels per point. All layers in the pool must have
+  /// the same `pixel_format`.
   void CreateLayer(const std::shared_ptr<IOSContext>& ios_context,
                    CGFloat contents_scale,
                    MTLPixelFormat pixel_format);

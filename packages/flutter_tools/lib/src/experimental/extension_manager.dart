@@ -7,8 +7,11 @@ import 'dart:async';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:meta/meta.dart';
 
+import '../base/config.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
+import '../base/platform.dart';
+import '../context/tool_context.dart';
 import '../features.dart';
 import 'config.dart';
 import 'diagnostics.dart';
@@ -17,22 +20,25 @@ import 'extension_discovery.dart';
 
 /// Manages active tool extension isolate connections and exposes capability proxies.
 class ExtensionManager {
-  /// Creates an [ExtensionManager] targeting the active [hostPlatform].
+  /// Creates an [ExtensionManager] backed by [_toolContext].
   ExtensionManager({
     required this._featureFlags,
-    required this.hostPlatform,
-    required Logger logger,
-    this._entryPoints = const <ExtensionEntryPoint>[],
+    required this._toolContext,
     ExtensionDiscovery? discovery,
-  }) : _logger = logger,
-       _discovery = discovery ?? ExtensionDiscovery(logger: logger);
+    this._entryPoints = const <ExtensionEntryPoint>[],
+  }) : _discovery = discovery ?? ExtensionDiscovery(logger: _toolContext.logger),
+       _prompter = ExtensionTerminalPrompter(toolContext: _toolContext);
 
-  /// The active [HostPlatform].
-  final HostPlatform hostPlatform;
-  final Logger _logger;
+  final ToolContext _toolContext;
   final ExtensionDiscovery _discovery;
   final List<ExtensionEntryPoint> _entryPoints;
   final FeatureFlags _featureFlags;
+  final ExtensionTerminalPrompter _prompter;
+
+  /// The active [HostPlatform].
+  HostPlatform get hostPlatform => _toolContext.os.hostPlatform;
+
+  Logger get _logger => _toolContext.logger;
   bool get isInitialized => _isInitialized;
   bool _isInitialized = false;
 
@@ -54,6 +60,12 @@ class ExtensionManager {
   void disable() {
     assert(_initFuture == null, 'disable() cannot be called after initialization has started.');
     _isDisabled = true;
+  }
+
+  /// Marks this CLI invocation as running in `--machine` mode so interactive
+  /// terminal prompt RPCs from extensions fail fast.
+  void enableMachineMode() {
+    _prompter.enableMachineMode();
   }
 
   /// Ensures entrypoints are initialized; idempotent.
@@ -128,6 +140,7 @@ class ExtensionManager {
       }
     }
     for (final ExtensionConnection connection in _discovery.connections) {
+      _registerHostRpcHandlers(connection);
       if (connection.capabilities.services.contains(DiagnosticsExtension.serviceNamespace)) {
         final client = DiagnosticsExtensionClient(connection, logger: _logger);
         await client.fetchTitle();
@@ -149,6 +162,37 @@ class ExtensionManager {
       }
     }
     _isInitialized = true;
+  }
+
+  /// Resolves the owned `flutter config` values for [connection], returning an
+  /// empty map if the extension does not support the `'config'` service.
+  Future<Map<String, Object?>> resolveConfigurationValues(ExtensionConnection connection) async {
+    if (!connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)) {
+      return const <String, Object?>{};
+    }
+    final ToolContext(:Config config, :Platform platform) = _toolContext;
+    return ExtensionConfiguration.resolveConfigurationValues(
+      config: config,
+      environment: platform.environment,
+      extension: ConfigurationExtensionClient(connection, logger: _logger),
+      extensionName: connection.extensionName,
+    );
+  }
+
+  void _registerHostRpcHandlers(ExtensionConnection connection) {
+    connection
+      ..registerRequestHandler(
+        ToolExtensionService.getConfigurationValuesMethod,
+        (Map<String, Object?> _) => resolveConfigurationValues(connection),
+      )
+      ..registerRequestHandler(
+        ToolExtensionService.promptForOptionMethod,
+        _prompter.handlePromptForOption,
+      )
+      ..registerRequestHandler(
+        ToolExtensionService.promptForInputMethod,
+        _prompter.handlePromptForInput,
+      );
   }
 
   /// Active [DiagnosticsExtension] proxies for extensions supporting `'diagnostics'`.
@@ -198,4 +242,9 @@ class ExtensionManager {
     }
     await _discovery.dispose();
   }
+}
+
+/// Provides access to [ExtensionManager].
+abstract interface class ExtensionManagerProvider {
+  ExtensionManager get extensionManager;
 }

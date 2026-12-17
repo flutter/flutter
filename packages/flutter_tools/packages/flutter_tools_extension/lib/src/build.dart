@@ -43,7 +43,9 @@ abstract base class BuildTarget {
   final String outputDir;
 
   /// Supported target platform identifiers for this build target, preserving
-  /// insertion order.
+  /// insertion order because `targetPlatforms.first` is the default
+  /// `--target-platform` when multiple platforms are declared and the fallback
+  /// when a `TargetDevice` omits `targetPlatform`.
   ///
   /// * When empty (`const <String>{}`), no `--target-platform` CLI option is
   ///   registered and [ExtensionBuildContext.targetPlatform] is `null`.
@@ -55,7 +57,8 @@ abstract base class BuildTarget {
   final Set<String> targetPlatforms;
 
   /// Compilation modes supported by this target on `flutter build <name>`
-  /// (registering `--debug`, `--profile`, and `--release` flags accordingly).
+  /// (registering `--debug`, `--profile`, `--release`, and `--jit-release`
+  /// flags accordingly).
   Set<BuildMode> get supportedBuildModes => const <BuildMode>{.debug, .profile, .release};
 
   /// Whether this target supports `--flavor` on `flutter build <name>`
@@ -199,9 +202,7 @@ abstract base class BuildService extends ToolExtensionService {
   /// injection via [injectPlugins].
   ///
   /// Every entry must have a unique [ExtensionPluginPlatform.key], and non-null
-  /// [ExtensionPluginPlatform.runnerDirectory] values must be unique. When
-  /// non-empty, every [BuildTarget] with a non-null
-  /// [BuildTarget.pluginPlatformKey] must reference a key declared here.
+  /// [ExtensionPluginPlatform.runnerDirectory] values must be unique.
   Set<ExtensionPluginPlatform> get pluginPlatforms => const <ExtensionPluginPlatform>{};
 
   /// Generates native plugin registrants and build inputs inside
@@ -228,23 +229,7 @@ abstract base class BuildService extends ToolExtensionService {
   Future<void> shutdown() async {}
 
   Future<List<Map<String, Object?>>> _getBuildTargetsRpc(Map<String, Object?> _) async {
-    final List<BuildTarget> targets = buildTargets;
-    final Set<ExtensionPluginPlatform> declaredPlatforms = pluginPlatforms;
-    if (declaredPlatforms.isNotEmpty) {
-      final declaredKeys = <String>{
-        for (final ExtensionPluginPlatform platform in declaredPlatforms) platform.key,
-      };
-      for (final target in targets) {
-        final String? platformKey = target.pluginPlatformKey;
-        if (platformKey != null && !declaredKeys.contains(platformKey)) {
-          throw StateError(
-            'BuildTarget "${target.name}" declares pluginPlatformKey "$platformKey", '
-            'which is not present in BuildService.pluginPlatforms ($declaredKeys).',
-          );
-        }
-      }
-    }
-    return targets
+    return buildTargets
         .map(
           (BuildTarget target) => ExtensionBuildTarget(
             artifacts: target.artifacts,
@@ -318,7 +303,7 @@ abstract base class BuildService extends ToolExtensionService {
     return result.toMap();
   }
 
-  Future<Map<String, Object?>> _assembleRpc(Map<String, Object?> params) async {
+  Future<void> _assembleRpc(Map<String, Object?> params) async {
     final (String targetName, ExtensionAssembleContext context) = _parseTargetRequest(
       params,
       ExtensionAssembleContext.fromJson,
@@ -330,6 +315,5 @@ abstract base class BuildService extends ToolExtensionService {
       throw ToolExtensionException('Unknown assemble target: $targetName');
     }
     await target.build(context);
-    return <String, Object?>{};
   }
 }

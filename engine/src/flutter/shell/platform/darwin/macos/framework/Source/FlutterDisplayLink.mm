@@ -10,7 +10,10 @@
 #include <vector>
 
 #include "flutter/fml/logging.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/InternalFlutterSwift/InternalFlutterSwift.h"
+
+FLUTTER_ASSERT_ARC
 
 @class _FlutterDisplayLinkView;
 

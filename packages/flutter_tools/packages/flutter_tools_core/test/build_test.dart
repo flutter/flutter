@@ -774,6 +774,7 @@ void main() {
         const <String, Object?>{'executableUri': 'relative/path/app'},
         const <String, Object?>{'executableUri': 'https://example.com/app'},
         const <String, Object?>{'executableUri': 'file:///'},
+        const <String, Object?>{'executableUri': 'file:///C:/'},
         const <String, Object?>{'executableUri': 123},
         const <String, Object?>{'bundleDirectoryUri': 'file:///path/without/trailing/slash'},
         const <String, Object?>{'bundleDirectoryUri': 'relative/bundle/'},
@@ -864,6 +865,7 @@ void main() {
         const <String, Object?>{'codeSizeDirectory': 'file:///project/size_no_slash'},
         const <String, Object?>{'splitDebugInfo': 'file:///project/symbols_no_slash'},
         const <String, Object?>{'splitDebugInfo': 'relative/symbols/'},
+        const <String, Object?>{'configuration': 'not-a-map'},
         const <String, Object?>{
           'configuration': <String, Object?>{'unset': null},
         },
@@ -872,7 +874,7 @@ void main() {
         },
         const <String, Object?>{'trackWidgetCreation': null},
         const <String, Object?>{'treeShakeIcons': null},
-        const <String, Object?>{'dartObfuscation': null},
+        const <String, Object?>{'dartObfuscation': 'not-a-bool'},
         const <String, Object?>{'plugins': 'not-a-list'},
         const <String, Object?>{
           'plugins': <Object?>['not-a-map'],
@@ -885,6 +887,10 @@ void main() {
           reason: 'Expected FormatException for override: $override',
         );
       }
+      final parsedWithoutObfuscation = ExtensionBuildContext.fromJson(
+        <String, Object?>{...validBaseMap}..remove('dartObfuscation'),
+      );
+      expect(parsedWithoutObfuscation.dartObfuscation, isFalse);
     });
 
     test(
@@ -915,6 +921,7 @@ void main() {
         );
 
         final Map<String, Object?> map = context.toMap();
+        expect(context, isNot(isA<ExtensionBuildContext>()));
         expect(map.containsKey('targetDeviceId'), isFalse);
 
         final parsed = ExtensionAssembleContext.fromJson(map);

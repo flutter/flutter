@@ -92,14 +92,16 @@ final class ExtensionPluginInjector {
       .childDirectory(_kFlutterBuildDirName)
       .childFile(_kExtensionPluginsStampFileName);
 
-  static bool _runnerPathsOverlap(String a, String b) =>
-      a == b || a.startsWith('$b/') || b.startsWith('$a/');
+  void _logWarning(String action, Object error) {
+    final Object detail = error is ToolExtensionException ? error.message : error;
+    _logger.printWarning('$action: $detail');
+  }
 
   Future<(List<_ResolvedPluginPlatform>, bool)> _fetchPluginPlatforms() async {
     try {
       await _extensionManager.ensureInitialized();
     } on Object catch (e) {
-      _logger.printWarning('Failed to initialize tool extensions for plugin injection: $e');
+      _logWarning('Failed to initialize tool extensions for plugin injection', e);
       return (const <_ResolvedPluginPlatform>[], true);
     }
 
@@ -118,35 +120,17 @@ final class ExtensionPluginInjector {
                 BuildService.getPluginPlatformsMethod,
               );
               return (connection, ExtensionPluginPlatform.listFromJson(result), false);
-            } on FormatException catch (e) {
-              _logger.printWarning(
-                'Invalid plugin platforms response from extension '
-                '"${connection.extensionName}": ${e.message}',
-              );
-              return (connection, const <ExtensionPluginPlatform>[], true);
-            } on RpcException catch (e) {
-              if (e.code == json_rpc_error.METHOD_NOT_FOUND) {
+            } on Object catch (e) {
+              if (e is RpcException && e.code == json_rpc_error.METHOD_NOT_FOUND) {
                 _logger.printTrace(
                   'Extension "${connection.extensionName}" does not implement '
                   '"${BuildService.getPluginPlatformsMethod}".',
                 );
                 return (connection, const <ExtensionPluginPlatform>[], false);
               }
-              _logger.printWarning(
-                'Failed to query plugin platforms from extension '
-                '"${connection.extensionName}": $e',
-              );
-              return (connection, const <ExtensionPluginPlatform>[], true);
-            } on ToolExtensionException catch (e) {
-              _logger.printWarning(
-                'Failed to query plugin platforms from extension '
-                '"${connection.extensionName}": ${e.message}',
-              );
-              return (connection, const <ExtensionPluginPlatform>[], true);
-            } on Object catch (e) {
-              _logger.printWarning(
-                'Failed to query plugin platforms from extension '
-                '"${connection.extensionName}": $e',
+              _logWarning(
+                'Failed to query plugin platforms from extension "${connection.extensionName}"',
+                e,
               );
               return (connection, const <ExtensionPluginPlatform>[], true);
             }
@@ -155,7 +139,6 @@ final class ExtensionPluginInjector {
 
     var hadErrors = false;
     final claimedRunnerDirectories = <String, _ResolvedPluginPlatform>{};
-    final platforms = <_ResolvedPluginPlatform>[];
 
     for (final (
           ExtensionConnection connection,
@@ -189,17 +172,14 @@ final class ExtensionPluginInjector {
           continue;
         }
         final String normalizedRunnerDir = runnerDir.toLowerCase();
-        _ResolvedPluginPlatform? overlap;
-        for (final MapEntry(
-              key: String existingNormalizedDir,
-              value: _ResolvedPluginPlatform existing,
+        final _ResolvedPluginPlatform? overlap = claimedRunnerDirectories.entries
+            .firstWhereOrNull(
+              (MapEntry<String, _ResolvedPluginPlatform> e) =>
+                  normalizedRunnerDir == e.key ||
+                  normalizedRunnerDir.startsWith('${e.key}/') ||
+                  e.key.startsWith('$normalizedRunnerDir/'),
             )
-            in claimedRunnerDirectories.entries) {
-          if (_runnerPathsOverlap(normalizedRunnerDir, existingNormalizedDir)) {
-            overlap = existing;
-            break;
-          }
-        }
+            ?.value;
         if (overlap != null) {
           _logger.printWarning(
             'Skipping plugin platform "${platform.key}" from extension '
@@ -208,22 +188,15 @@ final class ExtensionPluginInjector {
           );
           continue;
         }
-        final _ResolvedPluginPlatform resolved = (
+        claimedRunnerDirectories[normalizedRunnerDir] = (
           connection: connection,
           platform: platform,
           runnerDirectory: runnerDir,
         );
-        claimedRunnerDirectories[normalizedRunnerDir] = resolved;
-        platforms.add(resolved);
       }
     }
 
-    platforms.sort((_ResolvedPluginPlatform a, _ResolvedPluginPlatform b) {
-      final int dirComparison = a.runnerDirectory.compareTo(b.runnerDirectory);
-      return dirComparison != 0 ? dirComparison : a.platform.key.compareTo(b.platform.key);
-    });
-
-    return (List<_ResolvedPluginPlatform>.unmodifiable(platforms), hadErrors);
+    return (claimedRunnerDirectories.values.toList(), hadErrors);
   }
 
   /// Invokes `BuildService.injectPlugins` for each extension-declared platform
@@ -314,16 +287,11 @@ final class ExtensionPluginInjector {
             // tools with unbounded duration.
             timeout: null,
           );
-        } on ToolExtensionException catch (e) {
-          _logger.printWarning(
-            'Failed to inject "${platform.key}" plugins via extension '
-            '"${entry.connection.extensionName}": ${e.message}',
-          );
-          hadErrors = true;
         } on Object catch (e) {
-          _logger.printWarning(
+          _logWarning(
             'Failed to inject "${platform.key}" plugins via extension '
-            '"${entry.connection.extensionName}": $e',
+            '"${entry.connection.extensionName}"',
+            e,
           );
           hadErrors = true;
         }
