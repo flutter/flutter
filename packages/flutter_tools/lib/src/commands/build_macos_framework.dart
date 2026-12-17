@@ -202,8 +202,8 @@ class BuildMacOSFrameworkCommand extends BuildFrameworkCommand {
     if (buildInfos.any((BuildInfo info) => info.isProfile)) {
       logger.printWarning(
         'Profile mode is not supported by "flutter build macos-framework". '
-        'Please migrate to "flutter build swift-package --platform macos" to use profile mode.\n',
-        'For more information, see: https://docs.flutter.dev/add-to-app/macos/project-setup'
+        'Please migrate to "flutter build swift-package --platform macos" to use profile mode.\n'
+        'For more information, see: https://docs.flutter.dev/add-to-app/macos/project-setup',
       );
     }
 
