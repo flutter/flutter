@@ -63,6 +63,7 @@
             "script": "flutter/build/bazel/bazel_ci.py",
             "parameters": [
                 "test",
+                "--rbe",
                 "--experimental_convenience_symlinks=ignore",
                 "-c",
                 "dbg",
