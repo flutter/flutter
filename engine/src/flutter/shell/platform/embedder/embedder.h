@@ -1713,7 +1713,7 @@ typedef struct {
 ///
 /// @see https://api.flutter.dev/flutter/semantics/SemanticsNode-class.html
 typedef struct {
-  /// The size of this struct. Must be sizeof(FlutterSemanticsNode).
+  /// The size of this struct. Must be sizeof(FlutterSemanticsNode2).
   size_t struct_size;
   /// The unique identifier for this node.
   int32_t id;
@@ -1899,7 +1899,7 @@ typedef struct {
 /// @see
 /// https://api.flutter.dev/flutter/semantics/CustomSemanticsAction-class.html
 typedef struct {
-  /// The size of the struct. Must be sizeof(FlutterSemanticsCustomAction).
+  /// The size of the struct. Must be sizeof(FlutterSemanticsCustomAction2).
   size_t struct_size;
   /// The unique custom action or action override ID.
   int32_t id;
@@ -3900,7 +3900,7 @@ typedef FlutterEngineResult (*FlutterEngineSendViewFocusEventFnPtr)(
 
 /// Function-pointer-based versions of the APIs above.
 typedef struct {
-  /// The size of this struct. Must be sizeof(FlutterEngineProcs).
+  /// The size of this struct. Must be sizeof(FlutterEngineProcTable).
   size_t struct_size;
 
   FlutterEngineCreateAOTDataFnPtr CreateAOTData;
