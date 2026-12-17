@@ -129,6 +129,7 @@ public class FlutterEngine implements ViewUtils.DisplayUpdater {
   @VisibleForTesting(otherwise = VisibleForTesting.PACKAGE_PRIVATE)
   public static void resetNextEngineId() {
     nextEngineId = 1;
+    idToEngine.clear();
   }
 
   // Handle to assign to the next engine created.
@@ -336,7 +337,6 @@ public class FlutterEngine implements ViewUtils.DisplayUpdater {
       @Nullable FlutterEngineGroup group) {
 
     this.engineId = nextEngineId++;
-    idToEngine.put(engineId, this);
 
     AssetManager assetManager;
     try {
@@ -421,6 +421,8 @@ public class FlutterEngine implements ViewUtils.DisplayUpdater {
         new FlutterEngineConnectionRegistry(
             context.getApplicationContext(), this, flutterLoader, group);
 
+    idToEngine.put(engineId, this);
+
     localizationPlugin.sendLocalesToFlutter(context.getResources().getConfiguration());
 
     // Only automatically register plugins if both constructor parameter and
@@ -446,10 +448,12 @@ public class FlutterEngine implements ViewUtils.DisplayUpdater {
         triedAotPaths.addAll(initialAotPaths);
       }
 
-      List<String> refreshedAotPaths = flutterLoader.refreshAotSharedLibraryPaths(context);
-      if (refreshedAotPaths != null && !refreshedAotPaths.isEmpty()) {
+      List<String> freshAotPaths = flutterLoader.getFreshAotSharedLibraryPaths(context);
+      if (freshAotPaths != null
+          && !freshAotPaths.isEmpty()
+          && flutterJNI.updateApplicationLibraryPaths(freshAotPaths.toArray(new String[0]))) {
         Log.w(TAG, "Retrying native attach with refreshed AOT shared library paths.");
-        triedAotPaths.addAll(refreshedAotPaths);
+        triedAotPaths.addAll(freshAotPaths);
         flutterJNI.attachToNative();
       }
 

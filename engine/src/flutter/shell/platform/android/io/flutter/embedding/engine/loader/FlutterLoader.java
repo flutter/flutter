@@ -22,6 +22,8 @@ import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.RestrictTo;
+import androidx.annotation.UiThread;
 import androidx.annotation.VisibleForTesting;
 import io.flutter.BuildConfig;
 import io.flutter.FlutterInjector;
@@ -798,23 +800,41 @@ public class FlutterLoader {
     }
   }
 
-  /** Returns the AOT shared library paths most recently passed to the native engine. */
+  /**
+   * Returns the AOT shared library paths passed to the native engine during {@link
+   * #ensureInitializationComplete}.
+   *
+   * <p>Internal embedding helper; do not call from application code.
+   *
+   * @return immutable list of AOT shared library paths configured during initialization.
+   */
+  @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
   @NonNull
   public List<String> getAotSharedLibraryPaths() {
     return aotSharedLibraryPaths;
   }
 
   /**
-   * Queries {@link PackageManager} for updated AOT shared library fallback paths and updates the
-   * native engine when at least one candidate differs from the previously passed paths.
+   * Queries {@link PackageManager} for updated AOT shared library fallback paths when at least one
+   * candidate differs from the paths passed during {@link #ensureInitializationComplete}.
    *
-   * <p>Covers hosts (such as pre-initialized {@code FlutterEngineGroup} instances) where an {@code
-   * INSTALL_DONT_KILL_APP} split install moves the APK directory after {@link
-   * #ensureInitializationComplete} ran and before the first Dart VM launch. Returns the updated
-   * paths if the native engine accepted the update, or an empty list otherwise.
+   * <p>Internal embedding helper; do not call from application code. Covers hosts (such as
+   * pre-initialized {@code FlutterEngineGroup} instances) where an {@code INSTALL_DONT_KILL_APP}
+   * split install moves the APK directory after {@link #ensureInitializationComplete} ran and
+   * before the first Dart VM launch.
+   *
+   * @param applicationContext context used to query updated package paths.
+   * @return deduplicated fresh candidate paths if any candidate differs from the initial paths, or
+   *     an empty list otherwise.
    */
+  @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+  @UiThread
   @NonNull
-  public List<String> refreshAotSharedLibraryPaths(@NonNull Context applicationContext) {
+  public List<String> getFreshAotSharedLibraryPaths(@NonNull Context applicationContext) {
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+      throw new IllegalStateException(
+          "getFreshAotSharedLibraryPaths must be called on the main thread");
+    }
     if (!initialized || !isAotMode() || flutterApplicationInfo == null) {
       return Collections.emptyList();
     }
@@ -858,12 +878,7 @@ public class FlutterLoader {
       return Collections.emptyList();
     }
 
-    List<String> updatedPaths = new ArrayList<>(new LinkedHashSet<>(freshCandidates));
-    if (!flutterJNI.updateApplicationLibraryPaths(updatedPaths.toArray(new String[0]))) {
-      return Collections.emptyList();
-    }
-    aotSharedLibraryPaths = Collections.unmodifiableList(updatedPaths);
-    return aotSharedLibraryPaths;
+    return Collections.unmodifiableList(new ArrayList<>(new LinkedHashSet<>(freshCandidates)));
   }
 
   @Nullable

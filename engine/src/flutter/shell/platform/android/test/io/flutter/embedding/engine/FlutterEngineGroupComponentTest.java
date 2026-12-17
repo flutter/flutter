@@ -5,6 +5,8 @@
 package io.flutter.embedding.engine;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.doAnswer;
@@ -32,11 +34,12 @@ import io.flutter.plugins.GeneratedPluginRegistrant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
@@ -364,9 +367,24 @@ public class FlutterEngineGroupComponentTest {
 
   @Test
   public void createAndRunEngine_retriesAttachWhenFirstNativeAttachReturnsZero() {
-    AtomicBoolean pathsRefreshed = new AtomicBoolean(false);
+    AtomicReference<List<String>> updatedNativePaths = new AtomicReference<>(new ArrayList<>());
     FlutterJNI engineJni = spy(new FlutterJNI());
-    doAnswer(invocation -> pathsRefreshed.get() ? 1234L : 0L)
+    doAnswer(
+            invocation -> {
+              String[] paths = invocation.getArgument(0);
+              updatedNativePaths.set(Arrays.asList(paths));
+              return true;
+            })
+        .when(engineJni)
+        .performUpdateApplicationLibraryPaths(any());
+    doAnswer(
+            invocation ->
+                updatedNativePaths
+                        .get()
+                        .contains(
+                            "/data/app/new/split_config.arm64_v8a.apk!/lib/arm64-v8a/libapp.so")
+                    ? 1234L
+                    : 0L)
         .when(engineJni)
         .performNativeAttach(engineJni);
     doNothing()
@@ -380,14 +398,11 @@ public class FlutterEngineGroupComponentTest {
     when(loader.initialized()).thenReturn(true);
     when(loader.getAotSharedLibraryPaths())
         .thenReturn(Arrays.asList("libapp.so", "/data/app/old/lib/arm64/libapp.so"));
-    when(loader.refreshAotSharedLibraryPaths(ctx))
-        .thenAnswer(
-            invocation -> {
-              pathsRefreshed.set(true);
-              return Arrays.asList(
-                  "/data/app/new/lib/arm64/libapp.so",
-                  "/data/app/new/split_config.arm64_v8a.apk!/lib/arm64-v8a/libapp.so");
-            });
+    List<String> freshPaths =
+        Arrays.asList(
+            "/data/app/new/lib/arm64/libapp.so",
+            "/data/app/new/split_config.arm64_v8a.apk!/lib/arm64-v8a/libapp.so");
+    when(loader.getFreshAotSharedLibraryPaths(ctx)).thenReturn(freshPaths);
 
     FlutterInjector.reset();
     FlutterInjector.setInstance(
@@ -412,6 +427,107 @@ public class FlutterEngineGroupComponentTest {
     assertEquals(1, engineGroup.activeEngines.size());
     assertTrue(engineJni.isAttached());
     verify(engineJni, times(2)).attachToNative();
-    verify(loader, times(1)).refreshAotSharedLibraryPaths(ctx);
+    verify(loader, times(1)).getFreshAotSharedLibraryPaths(ctx);
+    ArgumentCaptor<String[]> pathsCaptor = ArgumentCaptor.forClass(String[].class);
+    verify(engineJni, times(1)).performUpdateApplicationLibraryPaths(pathsCaptor.capture());
+    assertEquals(freshPaths, Arrays.asList(pathsCaptor.getValue()));
+  }
+
+  @Test
+  public void createAndRunEngine_leavesGroupEmptyAndThrowsWithTriedPathsWhenRetryStillFails() {
+    FlutterEngine.resetNextEngineId();
+    FlutterJNI engineJni = spy(new FlutterJNI());
+    doReturn(0L).when(engineJni).performNativeAttach(engineJni);
+    doReturn(true).when(engineJni).performUpdateApplicationLibraryPaths(any());
+
+    FlutterLoader loader = mock(FlutterLoader.class);
+    when(loader.initialized()).thenReturn(true);
+    when(loader.getAotSharedLibraryPaths())
+        .thenReturn(Arrays.asList("libapp.so", "/data/app/old/lib/arm64/libapp.so"));
+    when(loader.getFreshAotSharedLibraryPaths(ctx))
+        .thenReturn(
+            Arrays.asList(
+                "/data/app/new/lib/arm64/libapp.so",
+                "/data/app/new/base.apk!/lib/arm64-v8a/libapp.so"));
+
+    FlutterInjector.reset();
+    FlutterInjector.setInstance(
+        new FlutterInjector.Builder()
+            .setFlutterLoader(loader)
+            .setFlutterJNIFactory(
+                new FlutterJNI.Factory() {
+                  @Override
+                  public FlutterJNI provideFlutterJNI() {
+                    return engineJni;
+                  }
+                })
+            .build());
+
+    FlutterEngineGroup engineGroup = new FlutterEngineGroup(ctx);
+    RuntimeException exception =
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                engineGroup.createAndRunEngine(
+                    new FlutterEngineGroup.Options(ctx)
+                        .setDartEntrypoint(mock(DartEntrypoint.class))
+                        .setAutomaticallyRegisterPlugins(false)));
+
+    assertTrue(engineGroup.activeEngines.isEmpty());
+    assertNull(FlutterEngine.engineForId(1));
+    verify(engineJni, times(2)).attachToNative();
+    verify(engineJni, times(1)).performUpdateApplicationLibraryPaths(any());
+    assertTrue(
+        "Expected exception message to include initial path, got: " + exception.getMessage(),
+        exception.getMessage().contains("/data/app/old/lib/arm64/libapp.so"));
+    assertTrue(
+        "Expected exception message to include refreshed path, got: " + exception.getMessage(),
+        exception.getMessage().contains("/data/app/new/base.apk!/lib/arm64-v8a/libapp.so"));
+  }
+
+  @Test
+  public void createAndRunEngine_skipsRetryWhenNativeRejectsPathUpdate() {
+    FlutterEngine.resetNextEngineId();
+    FlutterJNI engineJni = spy(new FlutterJNI());
+    doReturn(0L).when(engineJni).performNativeAttach(engineJni);
+    doReturn(false).when(engineJni).performUpdateApplicationLibraryPaths(any());
+
+    FlutterLoader loader = mock(FlutterLoader.class);
+    when(loader.initialized()).thenReturn(true);
+    when(loader.getAotSharedLibraryPaths())
+        .thenReturn(Arrays.asList("libapp.so", "/data/app/old/lib/arm64/libapp.so"));
+    when(loader.getFreshAotSharedLibraryPaths(ctx))
+        .thenReturn(Arrays.asList("/data/app/new/lib/arm64/libapp.so"));
+
+    FlutterInjector.reset();
+    FlutterInjector.setInstance(
+        new FlutterInjector.Builder()
+            .setFlutterLoader(loader)
+            .setFlutterJNIFactory(
+                new FlutterJNI.Factory() {
+                  @Override
+                  public FlutterJNI provideFlutterJNI() {
+                    return engineJni;
+                  }
+                })
+            .build());
+
+    FlutterEngineGroup engineGroup = new FlutterEngineGroup(ctx);
+    RuntimeException exception =
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                engineGroup.createAndRunEngine(
+                    new FlutterEngineGroup.Options(ctx)
+                        .setDartEntrypoint(mock(DartEntrypoint.class))
+                        .setAutomaticallyRegisterPlugins(false)));
+
+    assertTrue(engineGroup.activeEngines.isEmpty());
+    assertNull(FlutterEngine.engineForId(1));
+    verify(engineJni, times(1)).attachToNative();
+    verify(engineJni, times(1)).performUpdateApplicationLibraryPaths(any());
+    assertTrue(
+        "Expected exception message to include initial path, got: " + exception.getMessage(),
+        exception.getMessage().contains("/data/app/old/lib/arm64/libapp.so"));
   }
 }

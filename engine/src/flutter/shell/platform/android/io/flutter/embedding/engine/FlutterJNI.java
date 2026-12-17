@@ -237,13 +237,14 @@ public class FlutterJNI {
   /**
    * Replaces the native AOT shared library search paths before retrying {@link #attachToNative()}.
    *
-   * <p>Returns true if the native engine accepted the updated paths, or false if the engine is not
-   * initialized, a Dart VM is already running, or {@code paths} is empty.
+   * <p>Returns true if the native engine accepted the updated paths, or false if the native library
+   * is not loaded, the engine is not initialized, a Dart VM is already running, or {@code paths} is
+   * null or empty.
    */
   @UiThread
-  public boolean updateApplicationLibraryPaths(@NonNull String[] paths) {
+  boolean updateApplicationLibraryPaths(@NonNull String[] paths) {
     ensureRunningOnMainThread();
-    if (paths.length == 0) {
+    if (paths == null || paths.length == 0) {
       return false;
     }
     return performUpdateApplicationLibraryPaths(paths);
@@ -251,6 +252,9 @@ public class FlutterJNI {
 
   @VisibleForTesting
   boolean performUpdateApplicationLibraryPaths(@NonNull String[] paths) {
+    if (!FlutterJNI.loadLibraryCalled) {
+      return false;
+    }
     return FlutterJNI.nativeUpdateApplicationLibraryPaths(paths);
   }
   // END methods related to FlutterLoader

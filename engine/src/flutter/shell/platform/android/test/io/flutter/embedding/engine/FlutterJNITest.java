@@ -420,9 +420,10 @@ public class FlutterJNITest {
   }
 
   @Test
-  public void updateApplicationLibraryPaths_skipsEmptyAndForwardsNonEmpty() {
+  public void updateApplicationLibraryPaths_skipsNullOrEmptyAndForwardsNonEmpty() {
     FlutterJNI flutterJNI = spy(new FlutterJNI());
 
+    assertFalse(flutterJNI.updateApplicationLibraryPaths(null));
     assertFalse(flutterJNI.updateApplicationLibraryPaths(new String[0]));
     verify(flutterJNI, never()).performUpdateApplicationLibraryPaths(any());
 
@@ -433,6 +434,22 @@ public class FlutterJNITest {
 
     doReturn(false).when(flutterJNI).performUpdateApplicationLibraryPaths(freshPaths);
     assertFalse(flutterJNI.updateApplicationLibraryPaths(freshPaths));
+  }
+
+  @Test
+  public void performUpdateApplicationLibraryPaths_returnsFalseWhenLibraryNotLoaded() {
+    boolean originalLoadLibraryCalled =
+        ReflectionHelpers.getStaticField(FlutterJNI.class, "loadLibraryCalled");
+    try {
+      ReflectionHelpers.setStaticField(FlutterJNI.class, "loadLibraryCalled", false);
+      FlutterJNI flutterJNI = new FlutterJNI();
+      assertFalse(
+          flutterJNI.updateApplicationLibraryPaths(
+              new String[] {"/data/app/new/lib/arm64/libapp.so"}));
+    } finally {
+      ReflectionHelpers.setStaticField(
+          FlutterJNI.class, "loadLibraryCalled", originalLoadLibraryCalled);
+    }
   }
 
   static class FlutterJNITester extends FlutterJNI {

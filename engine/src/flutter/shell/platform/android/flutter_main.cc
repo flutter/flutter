@@ -119,6 +119,9 @@ bool FlutterMain::UpdateApplicationLibraryPaths(
   return true;
 }
 
+// Serialized on the Android main thread with `AttachJNI` and `DestroyJNI`
+// (enforced by `FlutterJNI.ensureRunningOnMainThread()`), so checking
+// `DartVMRef::IsInstanceRunning()` here cannot race with VM creation.
 jboolean FlutterMain::UpdateApplicationLibraryPathsJNI(JNIEnv* env,
                                                        jclass clazz,
                                                        jobjectArray jpaths) {
