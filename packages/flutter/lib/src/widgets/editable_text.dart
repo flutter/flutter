@@ -58,6 +58,7 @@ import 'spell_check.dart';
 import 'tap_region.dart';
 import 'text.dart';
 import 'text_editing_intents.dart';
+import 'text_plugin.dart';
 import 'text_selection.dart';
 import 'text_selection_toolbar_anchors.dart';
 import 'ticker_provider.dart';
@@ -937,6 +938,7 @@ class EditableText extends StatefulWidget {
     this.contentInsertionConfiguration,
     this.contextMenuBuilder,
     this.spellCheckConfiguration,
+    this.textPlugins,
     this.magnifierConfiguration = TextMagnifierConfiguration.disabled,
     this.undoController,
     this.hintLocales,
@@ -2128,6 +2130,23 @@ class EditableText extends StatefulWidget {
   /// {@endtemplate}
   final SpellCheckConfiguration? spellCheckConfiguration;
 
+  /// The [TextPlugin]s that are given the text of this field, in the order in
+  /// which their attributes are applied.
+  ///
+  /// If null, the field is given the plugins of the enclosing
+  /// [TextPluginScope]s. A list, also an empty one, is used in place of
+  /// those.
+  ///
+  /// The text that a plugin is given is the text of the field as the user
+  /// typed it. Its attributes are applied on top of what
+  /// [TextEditingController.buildTextSpan]
+  /// returns, such as the underline of the composing region.
+  ///
+  /// When [obscureText] is true, no plugin is given the text of this field:
+  /// neither the plugins in this list nor those of a [TextPluginScope]. A
+  /// plugin can therefore not read or search a password.
+  final List<TextPlugin>? textPlugins;
+
   /// The configuration for the magnifier to use with selections in this text
   /// field.
   ///
@@ -2565,6 +2584,19 @@ class EditableTextState extends State<EditableText>
 
   final ValueNotifier<bool> _cursorVisibilityNotifier = ValueNotifier<bool>(true);
   final GlobalKey _editableKey = GlobalKey();
+
+  // Keeps the delegates of the text of this field for its text plugins.
+  // Created for the first plugin, so that a field without plugins has none.
+  TextDelegateHost? _textDelegateHost;
+
+  // The text of the field with the attributes of its text plugins.
+  InlineSpan _attributedText(InlineSpan span, List<TextPlugin>? plugins) {
+    if (plugins == null || plugins.isEmpty) {
+      _textDelegateHost?.removeAll();
+      return span;
+    }
+    return (_textDelegateHost ??= TextDelegateHost(context)).attribute(span, plugins);
+  }
 
   /// Detects whether the clipboard can paste.
   final ClipboardStatusNotifier clipboardStatus = kIsWeb
@@ -3655,6 +3687,14 @@ class EditableTextState extends State<EditableText>
   }
 
   @protected
+  @override
+  void deactivate() {
+    // The field is not in the tree any more. If it comes back, it is built
+    // again, and its text is added to its plugins again.
+    _textDelegateHost?.removeAll();
+    super.deactivate();
+  }
+
   @override
   void dispose() {
     _internalScrollController?.dispose();
@@ -5891,6 +5931,12 @@ class EditableTextState extends State<EditableText>
     assert(debugCheckHasMediaQuery(context));
     super.build(context); // See AutomaticKeepAliveClientMixin.
 
+    // Obscured text is never given to a text plugin, so that a plugin cannot
+    // read a password.
+    final List<TextPlugin>? textPlugins = widget.obscureText
+        ? null
+        : widget.textPlugins ?? TextPluginScope.maybeOf(context);
+
     final TextSelectionControls? controls = widget.selectionControls;
     final TextScaler effectiveTextScaler = switch ((widget.textScaler, widget.textScaleFactor)) {
       (final TextScaler textScaler, _) => textScaler,
@@ -6024,13 +6070,15 @@ class EditableTextState extends State<EditableText>
                                     key: _editableKey,
                                     startHandleLayerLink: _startHandleLayerLink,
                                     endHandleLayerLink: _endHandleLayerLink,
-                                    inlineSpan:
-                                        _OverridingTextStyleTextSpanUtils.applyTextSpacingOverrides(
-                                          lineHeightScaleFactor: lineHeightScaleFactor,
-                                          letterSpacing: letterSpacing,
-                                          wordSpacing: wordSpacing,
-                                          textSpan: buildTextSpan(),
-                                        ),
+                                    inlineSpan: _attributedText(
+                                      _OverridingTextStyleTextSpanUtils.applyTextSpacingOverrides(
+                                        lineHeightScaleFactor: lineHeightScaleFactor,
+                                        letterSpacing: letterSpacing,
+                                        wordSpacing: wordSpacing,
+                                        textSpan: buildTextSpan(),
+                                      ),
+                                      textPlugins,
+                                    ),
                                     value: _value,
                                     cursorColor: _cursorColor,
                                     backgroundCursorColor: widget.backgroundCursorColor,
