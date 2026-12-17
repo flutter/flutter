@@ -42,7 +42,7 @@ import '../src/fake_vm_services.dart';
 import '../src/fake_web_devfs.dart' show FakeShaderCompiler;
 import '../src/fakes.dart' show FakePlistParser, FakeToolContext;
 import '../src/package_config.dart';
-import 'resident_runner_helpers.dart' show TestWebFlutterDeviceContext;
+import 'resident_runner_helpers.dart' show TestFlutterDeviceFactoryContext;
 
 export '../src/fake_web_devfs.dart' show FakeShaderCompiler;
 
@@ -90,7 +90,7 @@ WebDeviceHarness createWebDeviceHarness({
   final webDevice = WebFlutterDevice(
     device,
     buildInfo: buildInfo,
-    context: TestWebFlutterDeviceContext(toolContext: toolContext),
+    context: TestFlutterDeviceFactoryContext(toolContext: toolContext),
     developmentShaderCompiler: const FakeShaderCompiler(),
     flutterProject: projectFactory.fromDirectory(fs.currentDirectory),
     generator: generator,

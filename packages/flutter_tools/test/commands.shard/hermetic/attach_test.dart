@@ -1500,7 +1500,7 @@ void main() {
             (
               Device device, {
               required BuildInfo buildInfo,
-              required WebFlutterDeviceContext context,
+              required FlutterDeviceFactoryContext context,
               required DevelopmentShaderCompiler developmentShaderCompiler,
               required FlutterProject flutterProject,
               required ResidentCompiler? generator,
@@ -2270,7 +2270,7 @@ class _RecordingAndroidDevice extends FakeAndroidDevice {
   @override
   Future<FlutterDevice> createFlutterDevice({
     required BuildInfo buildInfo,
-    required WebFlutterDeviceContext context,
+    required FlutterDeviceFactoryContext context,
     required FlutterProject flutterProject,
     DebuggingOptions? debuggingOptions,
     Map<String, Object?> platformArgs = const <String, Object?>{},

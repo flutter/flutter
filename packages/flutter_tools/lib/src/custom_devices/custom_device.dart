@@ -447,14 +447,13 @@ class CustomDeviceAppSession {
 /// The exact actions are defined by the contents of the [CustomDeviceConfig]
 /// used to construct it.
 class CustomDevice extends Device {
-  CustomDevice({required this._config, required CustomDeviceContext context})
-    : _context = context,
-      _globalLogReader = CustomDeviceLogReader(_config.label),
+  CustomDevice({required this._config, required this._context})
+    : _globalLogReader = CustomDeviceLogReader(_config.label),
       super(
         _config.id,
         category: Category.mobile,
         ephemeral: true,
-        logger: context.logger,
+        logger: _context.logger,
         platformType: PlatformType.custom,
       );
 
@@ -848,9 +847,8 @@ class CustomDevice extends Device {
 class CustomDevices extends PollingDeviceDiscovery {
   /// Create a custom device discovery that pings all enabled devices in the
   /// given [ToolContext.customDevicesConfig].
-  CustomDevices({required CustomDevicesContext context})
-    : _context = context,
-      _customDeviceWorkflow = CustomDeviceWorkflow(featureFlags: context.featureFlags),
+  CustomDevices({required this._context})
+    : _customDeviceWorkflow = CustomDeviceWorkflow(featureFlags: _context.featureFlags),
       super('custom devices');
 
   final CustomDevicesContext _context;

@@ -67,7 +67,7 @@ class DeviceReloadReport {
   List<vm_service.ReloadReport> reports; // List has one report per Flutter view.
 }
 
-class HotRunner extends ResidentRunner<ResidentRunnerContext> {
+class HotRunner extends ResidentRunner {
   HotRunner(
     super.flutterDevices, {
     required super.context,

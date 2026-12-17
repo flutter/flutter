@@ -5,16 +5,12 @@
 import 'dart:async';
 
 import 'package:file/memory.dart';
-import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/context/apple_context.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/features.dart';
@@ -26,6 +22,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -36,7 +33,7 @@ final linux = FakePlatform();
 
 void main() {
   test('default configuration', () async {
-    final device = MacOSDevice(context: _TestMacOSDevicesContext());
+    final device = MacOSDevice(context: _macOSDevicesContext());
     final package = FakeMacOSApp();
 
     expect(await device.targetPlatform, TargetPlatform.darwin);
@@ -56,7 +53,7 @@ void main() {
   test('Attaches to log reader when running in release mode', () async {
     final completer = Completer<void>();
     final device = MacOSDevice(
-      context: _TestMacOSDevicesContext(
+      context: _macOSDevicesContext(
         processManager: FakeProcessManager.list(<FakeCommand>[
           FakeCommand(
             command: const <String>['release/executable'],
@@ -87,7 +84,7 @@ void main() {
     final featureFlags = TestFeatureFlags(isMacOSEnabled: true);
     expect(
       await MacOSDevices(
-        context: _TestMacOSDevicesContext(
+        context: _macOSDevicesContext(
           featureFlags: featureFlags,
           macOSWorkflow: MacOSWorkflow(featureFlags: featureFlags, platform: linux),
           platform: linux,
@@ -100,7 +97,7 @@ void main() {
   test('No devices listed if platform is supported and feature is disabled', () async {
     final featureFlags = TestFeatureFlags();
     final macOSDevices = MacOSDevices(
-      context: _TestMacOSDevicesContext(
+      context: _macOSDevicesContext(
         featureFlags: featureFlags,
         macOSWorkflow: MacOSWorkflow(featureFlags: featureFlags, platform: macOS),
         platform: macOS,
@@ -113,7 +110,7 @@ void main() {
   test('devices listed if platform is supported and feature is enabled', () async {
     final featureFlags = TestFeatureFlags(isMacOSEnabled: true);
     final macOSDevices = MacOSDevices(
-      context: _TestMacOSDevicesContext(
+      context: _macOSDevicesContext(
         featureFlags: featureFlags,
         macOSWorkflow: MacOSWorkflow(featureFlags: featureFlags, platform: macOS),
         platform: macOS,
@@ -126,7 +123,7 @@ void main() {
   test('has a well known device id macos', () async {
     final featureFlags = TestFeatureFlags(isMacOSEnabled: true);
     final macOSDevices = MacOSDevices(
-      context: _TestMacOSDevicesContext(
+      context: _macOSDevicesContext(
         featureFlags: featureFlags,
         macOSWorkflow: MacOSWorkflow(featureFlags: featureFlags, platform: macOS),
         platform: macOS,
@@ -139,7 +136,7 @@ void main() {
   test('can discover devices with a provided timeout', () async {
     final featureFlags = TestFeatureFlags(isMacOSEnabled: true);
     final macOSDevices = MacOSDevices(
-      context: _TestMacOSDevicesContext(
+      context: _macOSDevicesContext(
         featureFlags: featureFlags,
         macOSWorkflow: MacOSWorkflow(featureFlags: featureFlags, platform: macOS),
         platform: macOS,
@@ -156,7 +153,7 @@ void main() {
 
   test('isSupportedForProject is true with editable host app', () async {
     final FileSystem fileSystem = MemoryFileSystem.test();
-    final device = MacOSDevice(context: _TestMacOSDevicesContext());
+    final device = MacOSDevice(context: _macOSDevicesContext());
 
     fileSystem.file('pubspec.yaml').createSync();
     fileSystem.directory('macos').createSync();
@@ -168,7 +165,7 @@ void main() {
   test('target platform display name on x86_64', () async {
     final fakeOperatingSystemUtils = FakeOperatingSystemUtils();
     fakeOperatingSystemUtils.hostPlatform = HostPlatform.darwin_x64;
-    final device = MacOSDevice(context: _TestMacOSDevicesContext(os: fakeOperatingSystemUtils));
+    final device = MacOSDevice(context: _macOSDevicesContext(os: fakeOperatingSystemUtils));
 
     expect(await device.targetPlatformDisplayName, 'darwin-x64');
   });
@@ -176,14 +173,14 @@ void main() {
   test('target platform display name on ARM', () async {
     final fakeOperatingSystemUtils = FakeOperatingSystemUtils();
     fakeOperatingSystemUtils.hostPlatform = HostPlatform.darwin_arm64;
-    final device = MacOSDevice(context: _TestMacOSDevicesContext(os: fakeOperatingSystemUtils));
+    final device = MacOSDevice(context: _macOSDevicesContext(os: fakeOperatingSystemUtils));
 
     expect(await device.targetPlatformDisplayName, 'darwin-arm64');
   });
 
   test('isSupportedForProject is false with no host app', () async {
     final FileSystem fileSystem = MemoryFileSystem.test();
-    final device = MacOSDevice(context: _TestMacOSDevicesContext(fs: fileSystem));
+    final device = MacOSDevice(context: _macOSDevicesContext(fs: fileSystem));
     fileSystem.file('pubspec.yaml').createSync();
     final FlutterProject flutterProject = setUpFlutterProject(fileSystem.currentDirectory);
 
@@ -192,7 +189,7 @@ void main() {
 
   test('executablePathForDevice uses the correct package executable', () async {
     final package = FakeMacOSApp();
-    final device = MacOSDevice(context: _TestMacOSDevicesContext());
+    final device = MacOSDevice(context: _macOSDevicesContext());
     const debugPath = 'debug/executable';
     const profilePath = 'profile/executable';
     const releasePath = 'release/executable';
@@ -203,7 +200,7 @@ void main() {
   });
 
   test('createDevFSWriter returns null so DevFS uses the VM service HTTP writer', () {
-    final device = MacOSDevice(context: _TestMacOSDevicesContext());
+    final device = MacOSDevice(context: _macOSDevicesContext());
 
     expect(device.createDevFSWriter(FakeMacOSApp(), ''), isNull);
   });
@@ -248,7 +245,7 @@ void main() {
           ),
         ]);
         final device = MacOSDevice(
-          context: _TestMacOSDevicesContext(logger: logger, processManager: processManager),
+          context: _macOSDevicesContext(logger: logger, processManager: processManager),
         );
         final package = FakeMacOSApp();
 
@@ -323,7 +320,7 @@ void main() {
         ),
       ]);
       final device = MacOSDevice(
-        context: _TestMacOSDevicesContext(logger: logger, processManager: processManager),
+        context: _macOSDevicesContext(logger: logger, processManager: processManager),
       );
       final package = FakeMacOSApp();
 
@@ -367,7 +364,7 @@ void main() {
         ),
       ]);
       final device = MacOSDevice(
-        context: _TestMacOSDevicesContext(logger: logger, processManager: processManager),
+        context: _macOSDevicesContext(logger: logger, processManager: processManager),
       );
       final package = FakeMacOSApp();
 
@@ -423,7 +420,7 @@ void main() {
           ),
         ]);
         final device = MacOSDevice(
-          context: _TestMacOSDevicesContext(logger: logger, processManager: processManager),
+          context: _macOSDevicesContext(logger: logger, processManager: processManager),
         );
         final package = FakeMacOSApp();
 
@@ -446,7 +443,7 @@ void main() {
         const FakeCommand(command: <String>['release/executable']),
       ]);
       final device = MacOSDevice(
-        context: _TestMacOSDevicesContext(logger: logger, processManager: processManager),
+        context: _macOSDevicesContext(logger: logger, processManager: processManager),
       );
       final package = FakeMacOSApp();
 
@@ -468,7 +465,7 @@ void main() {
         const FakeCommand(command: <String>['release/executable'], exitCode: -9),
       ]);
       final device = MacOSDevice(
-        context: _TestMacOSDevicesContext(logger: logger, processManager: processManager),
+        context: _macOSDevicesContext(logger: logger, processManager: processManager),
       );
       final package = FakeMacOSApp();
 
@@ -493,7 +490,7 @@ void main() {
         ),
       ])..excludedExecutables = <String>{'/usr/bin/log'};
       final device = MacOSDevice(
-        context: _TestMacOSDevicesContext(logger: logger, processManager: processManager),
+        context: _macOSDevicesContext(logger: logger, processManager: processManager),
       );
       final package = FakeMacOSApp();
 
@@ -522,7 +519,7 @@ void main() {
         ),
       ]);
       final device = MacOSDevice(
-        context: _TestMacOSDevicesContext(logger: logger, processManager: processManager),
+        context: _macOSDevicesContext(logger: logger, processManager: processManager),
       );
       final package = FakeMacOSApp();
 
@@ -561,7 +558,7 @@ void main() {
         ..hostPlatform = HostPlatform.darwin_arm64;
       final featureFlags = TestFeatureFlags(isMacOSEnabled: true);
       final macOSDevices = MacOSDevices(
-        context: _TestMacOSDevicesContext(
+        context: _macOSDevicesContext(
           analytics: fakeAnalytics,
           featureFlags: featureFlags,
           fs: fileSystem,
@@ -587,75 +584,25 @@ void main() {
   });
 }
 
-class _TestMacOSDevicesContext implements MacOSDevicesContext {
-  _TestMacOSDevicesContext({
-    this.analytics = const NoOpAnalytics(),
-    FeatureFlags? featureFlags,
-    FileSystem? fs,
-    Logger? logger,
-    MacOSWorkflow? macOSWorkflow,
-    OperatingSystemUtils? os,
-    Platform? platform,
-    ProcessManager? processManager,
-  }) : featureFlags = featureFlags ?? TestFeatureFlags(),
-       fs = fs ?? MemoryFileSystem.test(),
-       logger = logger ?? BufferLogger.test(),
-       os = os ?? FakeOperatingSystemUtils(),
-       platform = platform ?? macOS,
-       processManager = processManager ?? FakeProcessManager.any(),
-       macOSWorkflow =
-           macOSWorkflow ??
-           MacOSWorkflow(
-             featureFlags: featureFlags ?? TestFeatureFlags(),
-             platform: platform ?? macOS,
-           );
-
-  @override
-  final Analytics analytics;
-
-  @override
-  final AppleContext appleContext = FakeAppleContext();
-
-  @override
-  BotDetector get botDetector => const FakeBotDetector(false);
-
-  @override
-  final FeatureFlags featureFlags;
-
-  @override
-  final FileSystem fs;
-
-  @override
-  final Logger logger;
-
-  @override
-  final MacOSWorkflow macOSWorkflow;
-
-  @override
-  final OperatingSystemUtils os;
-
-  @override
-  final Platform platform;
-
-  @override
-  final ProcessManager processManager;
-
-  @override
-  FlutterProjectFactory get projectFactory =>
-      FlutterProjectFactory(fileSystem: fs, logger: logger, config: FakeConfig());
-
-  @override
-  final TemplateRenderer templateRenderer = FakeTemplateRenderer();
-
-  @override
-  late final ToolContext toolContext = FakeToolContext(
-    fs: fs,
-    logger: logger,
-    os: os,
-    platform: platform,
-    processManager: processManager,
-  );
-}
+TestDesktopDevicesContext _macOSDevicesContext({
+  Analytics analytics = const NoOpAnalytics(),
+  FeatureFlags? featureFlags,
+  FileSystem? fs,
+  Logger? logger,
+  MacOSWorkflow? macOSWorkflow,
+  OperatingSystemUtils? os,
+  Platform? platform,
+  ProcessManager? processManager,
+}) => TestDesktopDevicesContext(
+  analytics: analytics,
+  featureFlags: featureFlags,
+  fs: fs,
+  logger: logger,
+  macOSWorkflow: macOSWorkflow,
+  os: os,
+  platform: platform ?? macOS,
+  processManager: processManager,
+);
 
 FlutterProject setUpFlutterProject(Directory directory) {
   final flutterProjectFactory = FlutterProjectFactory(

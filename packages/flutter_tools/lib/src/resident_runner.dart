@@ -66,7 +66,8 @@ abstract interface class FlutterDeviceContext
 
 /// Dependencies required by [Device.createFlutterDevice] and web-backed
 /// [FlutterDevice] implementations.
-abstract interface class WebFlutterDeviceContext implements FlutterDeviceContext, WebDevFSContext {}
+abstract interface class FlutterDeviceFactoryContext
+    implements FlutterDeviceContext, WebDevFSContext {}
 
 /// Dependencies required by [ResidentRunner].
 abstract interface class ResidentRunnerContext
@@ -97,7 +98,7 @@ class FlutterDevice {
   FlutterDevice(
     this.device, {
     required this.buildInfo,
-    required this._context,
+    required this.context,
     required this.developmentShaderCompiler,
     required this.generator,
     required this.targetPlatform,
@@ -206,7 +207,8 @@ class FlutterDevice {
   final Device? device;
   final ResidentCompiler? generator;
   final BuildInfo buildInfo;
-  final FlutterDeviceContext _context;
+  @protected
+  final FlutterDeviceContext context;
   final String? userIdentifier;
   final DevelopmentShaderCompiler developmentShaderCompiler;
   final VMServiceConnector _vmServiceConnector;
@@ -244,7 +246,7 @@ class FlutterDevice {
       :FileSystem fs,
       :Logger logger,
       :FlutterProjectFactory projectFactory,
-    ) = _context;
+    ) = context;
     this.vmServiceUri ??= Future<Uri>.value(vmServiceUri);
     // FYI, this message is used as a sentinel in tests.
     logger.printTrace('Connecting to service protocol: $vmServiceUri');
@@ -402,12 +404,12 @@ class FlutterDevice {
 
   Future<Uri?> setupDevFS(String fsName, Directory rootDirectory) {
     // One devFS per device. Shared by all running instances.
-    devFS = DevFS(vmService!, fsName, rootDirectory, buildMode: buildInfo.mode, context: _context);
+    devFS = DevFS(vmService!, fsName, rootDirectory, buildMode: buildInfo.mode, context: context);
     return devFS!.create();
   }
 
   Future<void> startEchoingDeviceLog(DebuggingOptions debuggingOptions) async {
-    final Logger logger = _context.logger;
+    final Logger logger = context.logger;
     if (_loggingSubscription != null) {
       return;
     }
@@ -449,7 +451,7 @@ class FlutterDevice {
       :FileSystem fs,
       :Logger logger,
       :FlutterProjectFactory projectFactory,
-    ) = _context;
+    ) = context;
     final prebuiltMode = hotRunner.applicationBinary != null;
     final String modeName = hotRunner.debuggingOptions.buildInfo.mode.friendlyName;
     logger.printStatus(
@@ -519,7 +521,7 @@ class FlutterDevice {
       :FileSystem fs,
       :Logger logger,
       :FlutterProjectFactory projectFactory,
-    ) = _context;
+    ) = context;
     package = await coldRunner.applicationPackageFactory.getPackageForDevice(
       device!,
       buildInfo: coldRunner.debuggingOptions.buildInfo,
@@ -599,7 +601,7 @@ class FlutterDevice {
       :FileSystem fs,
       :Logger logger,
       :FlutterProjectFactory projectFactory,
-    ) = _context;
+    ) = context;
     final Status devFSStatus = logger.startProgress(
       'Syncing files to device ${device!.displayName}...',
       progressId: 'devFS.update',
@@ -774,7 +776,7 @@ class FlutterDevice {
       return;
     }
     final FlutterDeviceContext(:Config config, :FileSystem fs, :Logger logger, :Platform platform) =
-        _context;
+        context;
     final Uri deviceAssetsDirectoryUri = currentDevFS.baseUri!.resolveUri(
       fs.path.toUri(getAssetBuildDirectory(config, fs)),
     );
@@ -815,9 +817,7 @@ class FlutterDevice {
         .then<void>(
           (Object? _) {},
           onError: (Object? error, StackTrace stackTrace) {
-            _context.logger.printTrace(
-              'Ignored error while cleaning up DevFS: $error\n$stackTrace',
-            );
+            context.logger.printTrace('Ignored error while cleaning up DevFS: $error\n$stackTrace');
           },
         );
   }
@@ -1202,7 +1202,7 @@ abstract class ResidentHandlers {
 }
 
 // Shared code between different resident application runners.
-abstract class ResidentRunner<C extends ResidentRunnerContext> extends ResidentHandlers {
+abstract class ResidentRunner extends ResidentHandlers {
   ResidentRunner(
     this.flutterDevices, {
     required this.context,
@@ -1235,7 +1235,7 @@ abstract class ResidentRunner<C extends ResidentRunnerContext> extends ResidentH
 
   /// The injected dependencies used by this runner.
   @protected
-  final C context;
+  final ResidentRunnerContext context;
 
   @override
   Logger get logger => context.logger;
@@ -1635,17 +1635,26 @@ abstract class ResidentRunner<C extends ResidentRunnerContext> extends ResidentH
     }
     logger.printStatus('Lost connection to device.');
 
-    final Version? xcodeVersion = xcode.currentVersion;
-    for (final FlutterDevice device in flutterDevices) {
-      final Device? rawDevice = device.device;
-      if (rawDevice is IOSDevice &&
-          debuggingOptions.buildInfo.isProfile &&
-          !(debuggingOptions.iosProfileDebugger ??
-              (xcodeVersion == null || xcodeVersion.major < 26))) {
-        logger.printStatus(
-          'If the application crashed, you can attach a debugger to get a more complete '
-          'stack trace by running again with the "--ios-profile-debugger" flag.',
-        );
+    if (debuggingOptions.buildInfo.isProfile) {
+      final List<FlutterDevice> iosDevices = flutterDevices
+          .where((FlutterDevice device) => device.device is IOSDevice)
+          .toList();
+      if (iosDevices.isNotEmpty) {
+        final bool iosProfileDebugger;
+        if (debuggingOptions.iosProfileDebugger case final bool override) {
+          iosProfileDebugger = override;
+        } else {
+          final Version? xcodeVersion = xcode.currentVersion;
+          iosProfileDebugger = xcodeVersion == null || xcodeVersion.major < 26;
+        }
+        if (!iosProfileDebugger) {
+          for (final _ in iosDevices) {
+            logger.printStatus(
+              'If the application crashed, you can attach a debugger to get a more complete '
+              'stack trace by running again with the "--ios-profile-debugger" flag.',
+            );
+          }
+        }
       }
     }
 

@@ -86,11 +86,10 @@ class LinuxDevice extends DesktopDevice<LinuxDeviceContext> {
 }
 
 class LinuxDevices extends PollingDeviceDiscovery {
-  LinuxDevices({required LinuxDevicesContext context})
-    : _context = context,
-      _linuxWorkflow = LinuxWorkflow(
-        platform: context.platform,
-        featureFlags: context.featureFlags,
+  LinuxDevices({required this._context})
+    : _linuxWorkflow = LinuxWorkflow(
+        platform: _context.platform,
+        featureFlags: _context.featureFlags,
       ),
       super('linux devices');
 

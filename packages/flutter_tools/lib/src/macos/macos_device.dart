@@ -37,6 +37,7 @@ abstract interface class MacOSDeviceContext
         FeatureFlagsProvider,
         FlutterProjectFactoryProvider,
         TemplateRendererProvider,
+        // TODO(chingjun): Drop ToolContextProvider once buildMacOS takes a narrow context.
         ToolContextProvider {}
 
 /// Dependencies required by [MacOSDevices].

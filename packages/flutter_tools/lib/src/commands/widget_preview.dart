@@ -50,12 +50,12 @@ abstract interface class WidgetPreviewCommandContext
     implements
         DeviceManagerProvider,
         FlutterCommandContext,
+        FlutterDeviceFactoryContext,
         FlutterHookRunnerProvider,
         PubProvider,
         ResidentRunnerContext,
         TemplateLocatorProvider,
-        TemplateRendererProvider,
-        WebFlutterDeviceContext {}
+        TemplateRendererProvider {}
 
 typedef ResidentRunnerFactory = ResidentRunner Function(
   FlutterDevice device, {

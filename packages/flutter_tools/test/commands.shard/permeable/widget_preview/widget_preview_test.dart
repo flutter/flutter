@@ -1109,7 +1109,7 @@ class _TestWidgetPreviewCommandContext extends TestFlutterCommandContext
   late final Xcode xcode = FakeXcode();
 
   @override
-  VisualStudio get visualStudio => _FakeVisualStudio();
+  late final VisualStudio visualStudio = _FakeVisualStudio();
 }
 
 class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {}

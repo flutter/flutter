@@ -31,8 +31,8 @@ import 'package:test/fake.dart';
 import 'package:webdriver/sync_io.dart' as sync_io;
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fake_web_devfs.dart';
 import '../../src/fakes.dart';
 
 final kChromeArgs = <String>[
@@ -687,7 +687,7 @@ WebServerDevice _createWebServerDevice({
         (
           Device device, {
           required BuildInfo buildInfo,
-          required WebFlutterDeviceContext context,
+          required FlutterDeviceFactoryContext context,
           required DevelopmentShaderCompiler developmentShaderCompiler,
           required FlutterProject flutterProject,
           required ResidentCompiler? generator,

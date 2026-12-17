@@ -30,10 +30,10 @@ import 'drive_service.dart';
 /// Dependencies required by [WebDriverService].
 abstract interface class WebDriverServiceContext
     implements
+        FlutterDeviceFactoryContext,
         FlutterHookRunnerProvider,
         ProcessUtilsProvider,
-        ResidentRunnerContext,
-        WebFlutterDeviceContext {}
+        ResidentRunnerContext {}
 
 /// An implementation of the driver service for web debug and release applications.
 class WebDriverService extends DriverService {

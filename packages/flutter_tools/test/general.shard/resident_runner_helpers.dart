@@ -151,15 +151,15 @@ class TestResidentRunnerContext extends TestFlutterDeviceContext implements Resi
   AnsiTerminal get terminal => _toolContext.terminal;
 
   @override
-  VisualStudio get visualStudio => VisualStudio(toolContext: _toolContext);
+  late final VisualStudio visualStudio = VisualStudio(toolContext: _toolContext);
 
   @override
   late final Xcode xcode = _xcode ?? FakeXcode();
 }
 
-class TestWebFlutterDeviceContext extends TestFlutterDeviceContext
-    implements WebFlutterDeviceContext {
-  TestWebFlutterDeviceContext({super.toolContext});
+class TestFlutterDeviceFactoryContext extends TestFlutterDeviceContext
+    implements FlutterDeviceFactoryContext {
+  TestFlutterDeviceFactoryContext({super.toolContext});
 
   @override
   Cache get cache => _toolContext.cache;

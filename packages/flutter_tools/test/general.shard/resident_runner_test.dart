@@ -1246,7 +1246,7 @@ flutter:
           webFlutterDeviceBuilder: _buildWebFlutterDevice,
         ).createFlutterDevice(
           buildInfo: BuildInfo.profile,
-          context: TestWebFlutterDeviceContext(
+          context: TestFlutterDeviceFactoryContext(
             toolContext: FakeToolContext(artifacts: Artifacts.test()),
           ),
           flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
@@ -1614,7 +1614,7 @@ flutter:
                 treeShakeIcons: false,
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              context: TestWebFlutterDeviceContext(toolContext: toolContext),
+              context: TestFlutterDeviceFactoryContext(toolContext: toolContext),
               flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
             )).generator
             as DefaultResidentCompiler?;
@@ -1656,7 +1656,7 @@ flutter:
                 extraFrontEndOptions: <String>[],
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              context: TestWebFlutterDeviceContext(toolContext: FakeToolContext()),
+              context: TestFlutterDeviceFactoryContext(toolContext: FakeToolContext()),
               flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
             )).generator
             as DefaultResidentCompiler?;
@@ -1681,7 +1681,7 @@ flutter:
                 initializeFromDill: '/foo/bar.dill',
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              context: TestWebFlutterDeviceContext(toolContext: FakeToolContext()),
+              context: TestFlutterDeviceFactoryContext(toolContext: FakeToolContext()),
               flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
             )).generator
             as DefaultResidentCompiler?;
@@ -1704,7 +1704,7 @@ flutter:
                 assumeInitializeFromDillUpToDate: true,
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              context: TestWebFlutterDeviceContext(toolContext: FakeToolContext()),
+              context: TestFlutterDeviceFactoryContext(toolContext: FakeToolContext()),
               flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
             )).generator
             as DefaultResidentCompiler?;
@@ -1725,7 +1725,7 @@ flutter:
                 frontendServerStarterPath: '/foo/bar/frontend_server_starter.dart',
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              context: TestWebFlutterDeviceContext(toolContext: FakeToolContext()),
+              context: TestFlutterDeviceFactoryContext(toolContext: FakeToolContext()),
               flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
             )).generator
             as DefaultResidentCompiler?;
@@ -1945,7 +1945,7 @@ flutter:
             webFlutterDeviceBuilder: _buildWebFlutterDevice,
           ).createFlutterDevice(
             buildInfo: BuildInfo.debug,
-            context: TestWebFlutterDeviceContext(
+            context: TestFlutterDeviceFactoryContext(
               toolContext: FakeToolContext(artifacts: Artifacts.test()),
             ),
             flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
@@ -2513,7 +2513,7 @@ class _FakeResidentCompilerFactory implements ResidentCompilerFactory {
 FlutterDevice _buildWebFlutterDevice(
   Device device, {
   required BuildInfo buildInfo,
-  required WebFlutterDeviceContext context,
+  required FlutterDeviceFactoryContext context,
   required DevelopmentShaderCompiler developmentShaderCompiler,
   required FlutterProject flutterProject,
   required ResidentCompiler? generator,

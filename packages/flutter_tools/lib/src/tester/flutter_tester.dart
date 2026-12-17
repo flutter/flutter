@@ -66,9 +66,8 @@ class FlutterTesterApp extends ApplicationPackage {
 /// also be used as a regular device when `--show-test-device` is provided
 /// to the flutter command.
 class FlutterTesterDevice extends Device {
-  FlutterTesterDevice(super.id, {required FlutterTesterDeviceContext context})
-    : _context = context,
-      super(logger: context.logger, platformType: null, category: null, ephemeral: false);
+  FlutterTesterDevice(super.id, {required this._context})
+    : super(logger: _context.logger, platformType: null, category: null, ephemeral: false);
 
   final FlutterTesterDeviceContext _context;
 

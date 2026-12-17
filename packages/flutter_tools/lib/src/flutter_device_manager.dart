@@ -57,9 +57,8 @@ abstract interface class FlutterDeviceManagerContext
 
 /// A provider for all of the device discovery instances.
 class FlutterDeviceManager extends DeviceManager {
-  FlutterDeviceManager({required FlutterDeviceManagerContext context})
-    : _context = context,
-      super(fileSystem: context.fs, logger: context.logger);
+  FlutterDeviceManager({required this._context})
+    : super(fileSystem: _context.fs, logger: _context.logger);
 
   final FlutterDeviceManagerContext _context;
 

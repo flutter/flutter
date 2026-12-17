@@ -8,7 +8,7 @@ import 'package:flutter_tools/src/drive/web_driver_service.dart';
 import 'package:package_config/package_config_types.dart';
 
 import '../src/common.dart';
-import '../src/fake_web_devfs.dart';
+import '../src/contexts.dart';
 
 void main() {
   test(

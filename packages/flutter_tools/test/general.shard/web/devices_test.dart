@@ -33,7 +33,7 @@ import 'package:vm_service/vm_service.dart' as vm_service;
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
-import '../resident_runner_helpers.dart' show TestWebFlutterDeviceContext;
+import '../resident_runner_helpers.dart' show TestFlutterDeviceFactoryContext;
 
 WebDevices _createWebDevices({
   FeatureFlags? featureFlags,
@@ -632,7 +632,7 @@ void main() {
       await expectLater(
         () => device.createFlutterDevice(
           buildInfo: BuildInfo.debug,
-          context: TestWebFlutterDeviceContext(toolContext: toolContext),
+          context: TestFlutterDeviceFactoryContext(toolContext: toolContext),
           flutterProject: flutterProject,
         ),
         throwsA(
@@ -654,7 +654,7 @@ void main() {
               (
                 Device device, {
                 required BuildInfo buildInfo,
-                required WebFlutterDeviceContext context,
+                required FlutterDeviceFactoryContext context,
                 required DevelopmentShaderCompiler developmentShaderCompiler,
                 required FlutterProject flutterProject,
                 required ResidentCompiler? generator,
@@ -681,7 +681,7 @@ void main() {
 
         await device.createFlutterDevice(
           buildInfo: BuildInfo.debug,
-          context: TestWebFlutterDeviceContext(toolContext: toolContext),
+          context: TestFlutterDeviceFactoryContext(toolContext: toolContext),
           flutterProject: flutterProject,
         );
 
@@ -718,7 +718,7 @@ void main() {
             (
               Device device, {
               required BuildInfo buildInfo,
-              required WebFlutterDeviceContext context,
+              required FlutterDeviceFactoryContext context,
               required DevelopmentShaderCompiler developmentShaderCompiler,
               required FlutterProject flutterProject,
               required ResidentCompiler? generator,
@@ -746,7 +746,7 @@ void main() {
       // Debug JS with enableExposeUrl: true -> generator created and urlTunneller forwarded.
       await device.createFlutterDevice(
         buildInfo: BuildInfo.debug,
-        context: TestWebFlutterDeviceContext(toolContext: toolContext),
+        context: TestFlutterDeviceFactoryContext(toolContext: toolContext),
         debuggingOptions: DebuggingOptions.enabled(
           BuildInfo.debug,
           platformOptions: const <PlatformDebuggingOptions>[WebDebugConfig(enableExposeUrl: true)],
@@ -761,7 +761,7 @@ void main() {
       // Debug Wasm with enableExposeUrl: false -> no generator and urlTunneller withheld.
       await device.createFlutterDevice(
         buildInfo: BuildInfo.debug,
-        context: TestWebFlutterDeviceContext(toolContext: toolContext),
+        context: TestFlutterDeviceFactoryContext(toolContext: toolContext),
         debuggingOptions: DebuggingOptions.enabled(
           BuildInfo.debug,
           platformOptions: const <PlatformDebuggingOptions>[WebDebugConfig(useWasm: true)],

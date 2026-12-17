@@ -162,8 +162,8 @@ class _TestMacOSDesignedForIPadDevicesContext implements MacOSDesignedForIPadDev
   @override
   late final MDnsVmServiceDiscovery mdnsVmServiceDiscovery = MDnsVmServiceDiscovery(
     analytics: const NoOpAnalytics(),
-    logger: BufferLogger.test(),
-    platform: FakePlatform(operatingSystem: 'macos'),
+    logger: logger,
+    platform: platform,
   );
 
   @override

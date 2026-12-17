@@ -462,29 +462,28 @@ class DevFS {
     this.fsName,
     this.rootDirectory, {
     required BuildMode buildMode,
-    required DevFSContext context,
+    required this._context,
     HttpClient? httpClient,
     this._stopwatchFactory = const StopwatchFactory(),
     Duration? uploadRetryThrottle,
-  }) : _context = context,
-       _vmService = serviceProtocol,
+  }) : _vmService = serviceProtocol,
        _httpWriter = _DevFSHttpWriter(
          fsName,
          serviceProtocol,
-         osUtils: context.os,
-         logger: context.logger,
+         osUtils: _context.os,
+         logger: _context.logger,
          uploadRetryThrottle: uploadRetryThrottle,
          httpClient: httpClient ?? HttpClient(),
        ),
        _assetTransformer = DevelopmentAssetTransformer(
          transformer: AssetTransformer(
-           processManager: context.processManager,
-           fileSystem: context.fs,
-           dartBinaryPath: context.artifacts.getArtifactPath(Artifact.engineDartBinary),
+           processManager: _context.processManager,
+           fileSystem: _context.fs,
+           dartBinaryPath: _context.artifacts.getArtifactPath(Artifact.engineDartBinary),
            buildMode: buildMode,
          ),
-         fileSystem: context.fs,
-         logger: context.logger,
+         fileSystem: _context.fs,
+         logger: _context.logger,
        );
 
   final DevFSContext _context;

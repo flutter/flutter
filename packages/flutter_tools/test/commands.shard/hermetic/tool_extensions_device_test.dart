@@ -15,7 +15,6 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/signals.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -24,7 +23,6 @@ import 'package:flutter_tools/src/commands/devices.dart';
 import 'package:flutter_tools/src/commands/install.dart';
 import 'package:flutter_tools/src/commands/logs.dart';
 import 'package:flutter_tools/src/commands/screenshot.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/drive/drive_service.dart';
 import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
@@ -33,7 +31,6 @@ import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/project.dart';
-import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/test/integration_test_device.dart';
 import 'package:flutter_tools/src/test/test_device.dart';
@@ -1291,7 +1288,7 @@ flutter:
         final Device device = devices.firstWhere((Device d) => d.id == 'fake_test_device');
         final fakeVmServiceHost = FakeVmServiceHost(requests: const <VmServiceExpectation>[]);
         final driver = FlutterDriverService(
-          context: _TestFlutterDriverServiceContext(
+          context: TestFlutterDriverServiceContext(
             applicationPackageFactory: _FakeApplicationPackageFactory(),
             devtoolsLauncher: FakeDevtoolsLauncher(),
             toolContext: toolContext,
@@ -1508,43 +1505,6 @@ class TestDeviceManager extends DeviceManager {
 
   @override
   final List<DeviceDiscovery> deviceDiscoverers;
-}
-
-class _TestFlutterDriverServiceContext implements FlutterDriverServiceContext {
-  _TestFlutterDriverServiceContext({
-    required this.applicationPackageFactory,
-    required this.devtoolsLauncher,
-    required this._toolContext,
-  });
-
-  final ToolContext _toolContext;
-
-  @override
-  final ApplicationPackageFactory applicationPackageFactory;
-
-  @override
-  Artifacts get artifacts => _toolContext.artifacts;
-
-  @override
-  final DevtoolsLauncher devtoolsLauncher;
-
-  @override
-  FileSystem get fs => _toolContext.fs;
-
-  @override
-  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
-
-  @override
-  Logger get logger => _toolContext.logger;
-
-  @override
-  Platform get platform => _toolContext.platform;
-
-  @override
-  ProcessUtils get processUtils => _toolContext.processUtils;
-
-  @override
-  FlutterProjectFactory get projectFactory => _toolContext.projectFactory;
 }
 
 class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {

@@ -49,10 +49,10 @@ const protocolVersion = '0.6.1';
 abstract interface class AppDaemonContext
     implements
         DevtoolsLauncherProvider,
+        FlutterDeviceFactoryContext,
         FlutterHookRunnerProvider,
         ResidentRunnerContext,
-        StdioProvider,
-        WebFlutterDeviceContext {}
+        StdioProvider {}
 
 /// Dependencies required by [DaemonCommand].
 abstract interface class DaemonCommandContext
@@ -780,7 +780,6 @@ class AppDomain extends Domain {
       );
     }
 
-    final AppDaemonContext context = daemon._context;
     final AppDaemonContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
         context;
 

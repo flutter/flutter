@@ -717,7 +717,7 @@ abstract class Device {
   /// and [urlTunneller] to construct platform-specific devices.
   Future<FlutterDevice> createFlutterDevice({
     required BuildInfo buildInfo,
-    required WebFlutterDeviceContext context,
+    required FlutterDeviceFactoryContext context,
     required FlutterProject flutterProject,
     DebuggingOptions? debuggingOptions,
     Map<String, Object?> platformArgs = const <String, Object?>{},

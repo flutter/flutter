@@ -17,7 +17,7 @@ import '../web/workflow.dart';
 typedef WebFlutterDeviceBuilder = FlutterDevice Function(
   Device device, {
   required BuildInfo buildInfo,
-  required WebFlutterDeviceContext context,
+  required FlutterDeviceFactoryContext context,
   required DevelopmentShaderCompiler developmentShaderCompiler,
   required FlutterProject flutterProject,
   required ResidentCompiler? generator,

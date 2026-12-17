@@ -17,7 +17,7 @@ import 'vmservice.dart';
 
 const kFlutterTestOutputsDirEnvName = 'FLUTTER_TEST_OUTPUTS_DIR';
 
-class ColdRunner extends ResidentRunner<ResidentRunnerContext> {
+class ColdRunner extends ResidentRunner {
   ColdRunner(
     super.flutterDevices, {
     required super.context,

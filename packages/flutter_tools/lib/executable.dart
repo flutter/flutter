@@ -185,7 +185,7 @@ Future<void> main(List<String> args) async {
           (
             Device device, {
             required BuildInfo buildInfo,
-            required WebFlutterDeviceContext context,
+            required FlutterDeviceFactoryContext context,
             required DevelopmentShaderCompiler developmentShaderCompiler,
             required FlutterProject flutterProject,
             required ResidentCompiler? generator,

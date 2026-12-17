@@ -29,7 +29,8 @@ import 'package:vm_service/vm_service.dart' as vm_service;
 import '../src/common.dart';
 import '../src/fake_vm_services.dart';
 import '../src/fakes.dart';
-import 'resident_runner_helpers.dart' show TestFlutterDeviceContext, TestWebFlutterDeviceContext;
+import 'resident_runner_helpers.dart'
+    show TestFlutterDeviceContext, TestFlutterDeviceFactoryContext;
 
 final fakeUnpausedIsolate = vm_service.Isolate(
   id: '1',
@@ -1732,7 +1733,7 @@ TerminalHandler setUpTerminalHandler(
   final terminal = Terminal.test();
   final FileSystem localFileSystem = fileSystem ?? MemoryFileSystem.test();
   final processInfo = ProcessInfo.test(MemoryFileSystem.test());
-  final deviceContext = TestWebFlutterDeviceContext(
+  final deviceContext = TestFlutterDeviceFactoryContext(
     toolContext: FakeToolContext(
       artifacts: Artifacts.test(),
       fs: localFileSystem,
