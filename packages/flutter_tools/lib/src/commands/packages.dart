@@ -271,50 +271,9 @@ class PackagesPassthroughCommand extends FlutterCommand<PackagesCommandContext> 
 
   static final PubContext _pubContext = PubContext.pubPassThrough;
 
-  /// Returns whether [args] invokes the `pub global` subcommand.
-  ///
-  /// Skips known leading `dart pub` top-level options and returns `false` on
-  /// `--`, unknown leading flags, or missing option values so analytics stay
-  /// suppressed unless `global` is unambiguously the subcommand.
-  static bool _isPubGlobalCommand(List<String> args) {
-    for (var i = 0; i < args.length; i++) {
-      final String arg = args[i];
-      if (arg == '--') {
-        return false;
-      }
-      if (arg == '-C' || arg == '--directory') {
-        if (i + 1 >= args.length) {
-          return false;
-        }
-        i++;
-        continue;
-      }
-      if (arg == '-v' ||
-          arg == '--verbose' ||
-          arg == '--trace' ||
-          arg == '--color' ||
-          arg == '--no-color' ||
-          arg.startsWith('--directory=') ||
-          arg.startsWith('-C')) {
-        continue;
-      }
-      if (arg.startsWith('-')) {
-        return false;
-      }
-      return arg == 'global';
-    }
-    return false;
-  }
-
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final List<String> args = argResults!.rest;
-    await context.pub.interactively(
-      args,
-      command: 'pub',
-      context: _pubContext,
-      suppressAnalytics: !_isPubGlobalCommand(args),
-    );
+    await context.pub.interactively(argResults!.rest, command: 'pub', context: _pubContext);
     return FlutterCommandResult.success();
   }
 }

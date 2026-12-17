@@ -233,8 +233,8 @@ abstract class Pub {
     required PubContext context,
     PubOutputMode outputMode = PubOutputMode.all,
     FlutterProject? project,
-    bool touchesPackageConfig = false,
     bool suppressAnalytics = true,
+    bool touchesPackageConfig = false,
   });
 }
 
@@ -636,8 +636,8 @@ class _DefaultPub implements Pub {
     bool generateSyntheticPackage = false,
     PubOutputMode outputMode = PubOutputMode.all,
     FlutterProject? project,
-    bool touchesPackageConfig = false,
     bool suppressAnalytics = true,
+    bool touchesPackageConfig = false,
   }) async {
     await _runWithStdioInherited(
       arguments,
