@@ -322,7 +322,9 @@ if (enable_unittests) {
       ]
     }
 
-    if (impeller_enable_vulkan && !is_fuchsia) {
+    # This test crashes with an access violation on Windows when using the
+    # statically linked SwiftShader, so it only runs on Linux and macOS.
+    if (impeller_enable_vulkan && !is_fuchsia && !is_win) {
       sources += [ "impeller_vulkan_without_surface_unittests.cc" ]
 
       deps += [

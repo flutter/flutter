@@ -13,6 +13,11 @@
 
 #include <vulkan/vulkan.h>
 
+// On Linux the Vulkan headers bring in X11 headers, which define macros (for
+// example `Status`) that collide with headers included below. `vk.h` undefines
+// them.
+#include "impeller/renderer/backend/vulkan/vk.h"  // IWYU pragma: keep
+
 #include <memory>
 #include <optional>
 #include <string>
