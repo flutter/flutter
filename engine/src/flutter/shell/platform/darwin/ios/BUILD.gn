@@ -79,10 +79,12 @@ source_set("InternalFlutterSwift") {
     "framework/Source/DisplayLinkManager.swift",
     "framework/Source/KeyboardInsetManager.swift",
     "framework/Source/LaunchEngine.swift",
+    "framework/Source/PlatformViewFilter.swift",
     "framework/Source/PlatformViewInfo.swift",
     "framework/Source/PlatformViewMutator.swift",
     "framework/Source/PlatformViewsController.swift",
     "framework/Source/SplashScreenManager.swift",
+    "framework/Source/TouchInterceptingView.swift",
     "framework/Source/TranslateViewController.swift",
     "framework/Source/UIPressProxy.swift",
     "framework/Source/UIView+FirstResponder.swift",
@@ -145,7 +147,6 @@ source_set("flutter_framework_source") {
     "framework/Source/FlutterPlatformViewFrame.m",
     "framework/Source/FlutterPlatformViewLayer.h",
     "framework/Source/FlutterPlatformViewLayer.m",
-    "framework/Source/FlutterPlatformViews.mm",
     "framework/Source/FlutterPlatformViews_Internal.h",
     "framework/Source/FlutterPluginAppLifeCycleDelegate.mm",
     "framework/Source/FlutterRestorationPlugin.h",
@@ -286,10 +287,6 @@ if (enable_ios_unittests) {
       "//flutter/shell/platform/darwin/ios/framework",
     ]
     bridge_header = "FlutterTests-Bridging-Header.h"
-    public = [
-      # Imported by the bridging header. This is defined in :ios_test_flutter.
-      "framework/Source/FlutterTouchInterceptingView+Test.h",
-    ]
     sources = [
       "framework/Source/AccessibilityFeaturesTests.swift",
       "framework/Source/ClippingMaskViewTests.swift",
@@ -361,7 +358,6 @@ if (enable_ios_unittests) {
       "framework/Source/FlutterSpellCheckPluginTest.mm",
       "framework/Source/FlutterTextInputPluginTest.mm",
       "framework/Source/FlutterTextureRegistryRelayTest.mm",
-      "framework/Source/FlutterTouchInterceptingView+Test.h",
       "framework/Source/FlutterUndoManagerPluginTest.mm",
       "framework/Source/FlutterViewControllerTest.mm",
       "framework/Source/FlutterViewTest.mm",

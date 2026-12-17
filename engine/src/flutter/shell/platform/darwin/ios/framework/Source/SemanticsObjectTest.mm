@@ -6,9 +6,9 @@
 #import <XCTest/XCTest.h>
 
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSemanticsScrollView.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTouchInterceptingView+Test.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/SemanticsNodeTestBuilder.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/SemanticsObject.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/SemanticsObjectTestMocks.h"
@@ -1404,6 +1404,52 @@ const float kFloatCompareEpsilon = 0.001;
   XCTAssertTrue([object nodeShouldTriggerAnnouncement:&node]);
 }
 
+- (void)testOnCustomAccessibilityActionDispatchesTheActionId {
+  auto mock_bridge = std::make_unique<flutter::testing::MockAccessibilityBridge>();
+  fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(mock_bridge.get());
+  fml::WeakPtr<flutter::AccessibilityBridgeIos> bridge = factory.GetWeakPtr();
+  SemanticsObject* object = [[SemanticsObject alloc] initWithBridge:bridge uid:1];
+  flutter::SemanticsNode node =
+      SemanticsNodeBuilder(1).Actions({flutter::SemanticsAction::kCustomAction}).Build();
+  [object setSemanticsNode:&node];
+
+  FlutterCustomAccessibilityAction* action = [[FlutterCustomAccessibilityAction alloc]
+      initWithName:@"Archive"
+            target:object
+          selector:@selector(onCustomAccessibilityAction:)];
+  action.uid = 0x01020304;
+
+  XCTAssertTrue([object onCustomAccessibilityAction:action]);
+
+  // Verify the argument is the action ID as a standard message codec int32: a type byte of 3,
+  // then the value in little-endian order.
+  XCTAssertEqual(mock_bridge->observations.size(), 1u);
+  XCTAssertEqual(mock_bridge->observations[0].id, 1);
+  XCTAssertEqual(mock_bridge->observations[0].action, flutter::SemanticsAction::kCustomAction);
+  std::vector<uint8_t> expectedArgs = {3, 0x04, 0x03, 0x02, 0x01};
+  XCTAssertTrue(mock_bridge->observations[0].args == expectedArgs);
+}
+
+- (void)testOnCustomAccessibilityActionRequiresTheCustomActionAction {
+  auto mock_bridge = std::make_unique<flutter::testing::MockAccessibilityBridge>();
+  fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(mock_bridge.get());
+  fml::WeakPtr<flutter::AccessibilityBridgeIos> bridge = factory.GetWeakPtr();
+  SemanticsObject* object = [[SemanticsObject alloc] initWithBridge:bridge uid:1];
+  // The node has an action, but not `kCustomAction`.
+  flutter::SemanticsNode node =
+      SemanticsNodeBuilder(1).Actions({flutter::SemanticsAction::kTap}).Build();
+  [object setSemanticsNode:&node];
+
+  FlutterCustomAccessibilityAction* action = [[FlutterCustomAccessibilityAction alloc]
+      initWithName:@"Archive"
+            target:object
+          selector:@selector(onCustomAccessibilityAction:)];
+  action.uid = 10;
+
+  XCTAssertFalse([object onCustomAccessibilityAction:action]);
+  XCTAssertEqual(mock_bridge->observations.size(), 0u);
+}
+
 - (void)testShouldDispatchShowOnScreenActionForHeader {
   fml::WeakPtrFactory<flutter::testing::MockAccessibilityBridge> factory(
       new flutter::testing::MockAccessibilityBridge());
@@ -1624,8 +1670,12 @@ const float kFloatCompareEpsilon = 0.001;
   SemanticsObject* object0 = [[SemanticsObject alloc] initWithBridge:bridge uid:0];
   SemanticsObject* object1 = [[SemanticsObject alloc] initWithBridge:bridge uid:1];
   SemanticsObject* object3 = [[SemanticsObject alloc] initWithBridge:bridge uid:3];
-  FlutterTouchInterceptingView* platformView =
-      [[FlutterTouchInterceptingView alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
+  FlutterPlatformViewsController* platformViewsController =
+      [[FlutterPlatformViewsController alloc] init];
+  FlutterTouchInterceptingView* platformView = [[FlutterTouchInterceptingView alloc]
+                  initWithEmbeddedView:[[UIView alloc] initWithFrame:CGRectMake(0, 0, 100, 100)]
+               platformViewsController:platformViewsController
+      gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
   FlutterPlatformViewSemanticsContainer* platformViewSemanticsContainer =
       [[FlutterPlatformViewSemanticsContainer alloc] initWithBridge:bridge
                                                                 uid:1
@@ -1673,7 +1723,12 @@ const float kFloatCompareEpsilon = 0.001;
   __weak FlutterTouchInterceptingView* weakPlatformView;
   __weak FlutterPlatformViewSemanticsContainer* weakContainer;
   @autoreleasepool {
-    FlutterTouchInterceptingView* platformView = [[FlutterTouchInterceptingView alloc] init];
+    FlutterPlatformViewsController* platformViewsController =
+        [[FlutterPlatformViewsController alloc] init];
+    FlutterTouchInterceptingView* platformView = [[FlutterTouchInterceptingView alloc]
+                    initWithEmbeddedView:[[UIView alloc] init]
+                 platformViewsController:platformViewsController
+        gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
     weakPlatformView = platformView;
 
     @autoreleasepool {
