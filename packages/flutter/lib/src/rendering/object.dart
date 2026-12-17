@@ -4680,9 +4680,13 @@ mixin ContainerRenderObjectMixin<
 mixin RelayoutWhenSystemFontsChangeMixin on RenderObject {
   /// A callback that is called when system fonts have changed.
   ///
-  /// The framework can invoke this callback during [SchedulerPhase.transientCallbacks]
-  /// or [SchedulerPhase.midFrameMicrotasks], before layout. Notifications at
-  /// other times are deferred to keep text layout valid during user interactions.
+  /// A system font change notification that arrives during
+  /// [SchedulerPhase.idle] is deferred to the start of the next frame (the
+  /// [SchedulerPhase.transientCallbacks] phase), to ensure that the
+  /// [RenderObject]'s text layout is still valid when user interactions are in
+  /// progress (which usually take place during the [SchedulerPhase.idle] phase).
+  /// A notification that arrives in any other phase, such as
+  /// [SchedulerPhase.midFrameMicrotasks], is dispatched without delay.
   ///
   /// By default, [markNeedsLayout] is called on the [RenderObject]
   /// implementing this mixin.
@@ -4701,23 +4705,22 @@ mixin RelayoutWhenSystemFontsChangeMixin on RenderObject {
       return;
     }
     final SchedulerBinding scheduler = SchedulerBinding.instance;
-    switch (scheduler.schedulerPhase) {
-      case SchedulerPhase.transientCallbacks:
-      case SchedulerPhase.midFrameMicrotasks:
-        systemFontsDidChange();
-        return;
-      case SchedulerPhase.idle:
-      case SchedulerPhase.persistentCallbacks:
-      case SchedulerPhase.postFrameCallbacks:
-        break;
+    assert(
+      scheduler.schedulerPhase != SchedulerPhase.persistentCallbacks,
+      '${objectRuntimeType(this, "RelayoutWhenSystemFontsChangeMixin")}._scheduleSystemFontsUpdate() '
+      'called during ${scheduler.schedulerPhase}, when the render tree is being laid out and painted.',
+    );
+    if (scheduler.schedulerPhase != SchedulerPhase.idle) {
+      // Layout artifacts can only be invalidated outside of the idle phase, so
+      // there is nothing to wait for: the frame that follows picks up the new
+      // fonts.
+      systemFontsDidChange();
+      return;
     }
-    _hasPendingSystemFontsDidChangeCallBack = true;
 
-    // Reached only during idle, persistentCallbacks or postFrameCallbacks;
-    // notifications that arrive before this frame's layout are handled above.
-    // scheduleFrameCallback is safe to call during any phase; if called
-    // mid-frame, the callback runs in the next frame's transient callback
-    // phase since handleBeginFrame snapshots and replaces _transientCallbacks.
+    _hasPendingSystemFontsDidChangeCallBack = true;
+    // Treat the idle phase as the start of the next frame: the callback runs in
+    // the transientCallbacks phase of that frame, before it lays out.
     scheduler.scheduleFrameCallback((Duration timeStamp) {
       assert(_hasPendingSystemFontsDidChangeCallBack);
       _hasPendingSystemFontsDidChangeCallBack = false;
