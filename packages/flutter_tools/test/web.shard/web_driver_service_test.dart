@@ -22,7 +22,7 @@ import '../src/fakes.dart';
 import '../src/test_build_system.dart';
 
 void main() {
-  testWithoutContext(
+  test(
     'WebDriverService catches SocketExceptions cleanly and includes link to documentation',
     () async {
       final toolContext = FakeToolContext();
@@ -32,7 +32,7 @@ void main() {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: toolContext,
         ),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
