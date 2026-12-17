@@ -3751,19 +3751,26 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
 
   bool _debugLocked = false; // used to prevent re-entrant calls to push, pop, and friends
 
-  /// In debug mode, the route that the most recent call to [pop] removed when it
-  /// left this navigator with no routes.
+  /// In debug mode, a description of the last route of this navigator, if a call
+  /// to [pop] or [removeRoute] removed it and left the navigator with no routes.
+  ///
+  /// This is a description rather than the route itself, because the route is
+  /// disposed once it has been removed.
   ///
   /// Used by [build] to explain why the navigator has no routes. Cleared as soon
   /// as the navigator has a route again.
-  Route<dynamic>? _debugLastRoutePoppedRoute;
+  String? _debugLastRouteRemovedDescription;
 
-  /// In debug mode, the stack trace of the call to [pop] that removed
-  /// [_debugLastRoutePoppedRoute].
+  /// In debug mode, the name of the method that removed the route described by
+  /// [_debugLastRouteRemovedDescription].
+  String? _debugLastRouteRemovedMethod;
+
+  /// In debug mode, the stack trace of the call that removed the route described
+  /// by [_debugLastRouteRemovedDescription].
   ///
   /// Null when the navigator has a route, or when its last route was removed
-  /// by something other than [pop].
-  StackTrace? _debugLastRoutePoppedStack;
+  /// by something other than [pop] or [removeRoute].
+  StackTrace? _debugLastRouteRemovedStack;
 
   HeroController? _heroControllerFromScope;
 
@@ -4616,9 +4623,10 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
       _serializableHistory.update(_history);
     }
     assert(() {
-      if (_history.any(_RouteEntry.willBePresentPredicate)) {
-        _debugLastRoutePoppedRoute = null;
-        _debugLastRoutePoppedStack = null;
+      if (_debugLastRouteRemovedStack != null && _history.any(_RouteEntry.willBePresentPredicate)) {
+        _debugLastRouteRemovedDescription = null;
+        _debugLastRouteRemovedMethod = null;
+        _debugLastRouteRemovedStack = null;
       }
       return true;
     }());
@@ -5661,6 +5669,11 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
       return true;
     }());
     final _RouteEntry entry = _history.lastWhere(_RouteEntry.isPresentPredicate);
+    String? debugRouteDescription;
+    assert(() {
+      debugRouteDescription = _debugDescribeRouteIfLast(entry);
+      return true;
+    }());
     if (entry.pageBased && widget.onPopPage != null) {
       if (widget.onPopPage!(entry.route, result)) {
         if (entry.currentState.index <= _RouteLifecycle.idle.index) {
@@ -5683,13 +5696,26 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
       // before the next build, so only record it here. [build] reports it if
       // the navigator is still empty by then.
       if (!_history.any(_RouteEntry.willBePresentPredicate)) {
-        _debugLastRoutePoppedRoute = entry.route;
-        _debugLastRoutePoppedStack = StackTrace.current;
+        _debugLastRouteRemovedDescription = debugRouteDescription ?? entry.route.toString();
+        _debugLastRouteRemovedMethod = 'Navigator.pop()';
+        _debugLastRouteRemovedStack = StackTrace.current;
       }
       _debugLocked = false;
       return true;
     }());
     _afterNavigation(entry.route);
+  }
+
+  /// Describes the route of `entry` if removing it would leave this navigator
+  /// with no routes, and returns null otherwise.
+  ///
+  /// This must be called before [_flushHistoryUpdates], which can dispose the
+  /// route synchronously. Calling [Route.toString] after that is not safe.
+  ///
+  /// Only used in debug mode.
+  String? _debugDescribeRouteIfLast(_RouteEntry entry) {
+    final bool isLast = !_history.any((_RouteEntry e) => e != entry && e.willBePresent);
+    return isLast ? entry.route.toString() : null;
   }
 
   /// Calls [pop] repeatedly until the predicate returns true.
@@ -5757,9 +5783,22 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     assert(route._isInstalledIn(this));
     final bool wasCurrent = route.isCurrent;
     final _RouteEntry entry = _history.firstWhere(_RouteEntry.isRoutePredicate(route));
+    String? debugRouteDescription;
+    assert(() {
+      debugRouteDescription = _debugDescribeRouteIfLast(entry);
+      return true;
+    }());
     entry.complete(result, isReplaced: false, imperativeRemoval: true);
     _flushHistoryUpdates(rearrangeOverlay: false);
     assert(() {
+      // If the last route has already been popped and is still animating out,
+      // this call did nothing, so keep reporting the call to [pop].
+      if (_debugLastRouteRemovedStack == null &&
+          !_history.any(_RouteEntry.willBePresentPredicate)) {
+        _debugLastRouteRemovedDescription = debugRouteDescription ?? entry.route.toString();
+        _debugLastRouteRemovedMethod = 'Navigator.removeRoute()';
+        _debugLastRouteRemovedStack = StackTrace.current;
+      }
       _debugLocked = false;
       return true;
     }());
@@ -5973,22 +6012,28 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
             'A Navigator must always have at least one route, but every route '
             'in this Navigator has been removed.',
           ),
-          if (_debugLastRoutePoppedStack != null) ...<DiagnosticsNode>[
+          if (_debugLastRouteRemovedStack != null) ...<DiagnosticsNode>[
             ErrorDescription(
-              'The last route, $_debugLastRoutePoppedRoute, was removed by a call '
-              'to Navigator.pop().',
+              'The last route, $_debugLastRouteRemovedDescription, was removed by a '
+              'call to $_debugLastRouteRemovedMethod.',
             ),
-            ErrorHint(
-              'This often happens when Navigator.pop() is called to close a route '
-              'that is not open, for example from the first screen of the app, '
-              'or with a BuildContext that belongs to a different Navigator than '
-              'the one that was intended. To pop only when there is a route to '
-              'go back to, use Navigator.maybePop(), or check Navigator.canPop() '
-              'first.',
-            ),
+            if (_debugLastRouteRemovedMethod == 'Navigator.pop()')
+              ErrorHint(
+                'This often happens when Navigator.pop() is called to close a route '
+                'that is not open, for example from the first screen of the app, '
+                'or with a BuildContext that belongs to a different Navigator than '
+                'the one that was intended. To pop only when there is a route to '
+                'go back to, use Navigator.maybePop(), or check Navigator.canPop() '
+                'first.',
+              )
+            else
+              ErrorHint(
+                'Make sure that the last route is not removed without adding '
+                'another one.',
+              ),
             DiagnosticsStackTrace(
-              'The call to Navigator.pop() that removed the last route was',
-              _debugLastRoutePoppedStack,
+              'The call to $_debugLastRouteRemovedMethod that removed the last route was',
+              _debugLastRouteRemovedStack,
             ),
           ] else
             ErrorHint(
