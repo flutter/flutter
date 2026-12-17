@@ -297,6 +297,45 @@ build:rbe_mac --remote_local_fallback
 build:rbe_mac --noremote_upload_local_results
 build:rbe_mac --experimental_remote_merkle_tree_cache
 
+# A Windows host's compiles on the instance's Windows workers
+# (build:rbe_win): what GN's reclient build does for the Windows builders.
+# The workers run the host's own compiler: clang-cl is an input of every
+# compile, as the Visual Studio package's header directories are
+# (@win_toolchain//:compile_files), and the commands name both by paths
+# relative to the execution root. Everything else stays on the machine, as
+# on a Mac -- the links, the archives, the Dart and impellerc tools,
+# python, the tests, and the wrapped GN builds, which do not go through
+# reclient there. Hence the strategies: the default list without `remote`,
+# and `remote` first for the compile mnemonic alone, with the local
+# fallback when the service fails an action. The workers are not named
+# here. Their platform's properties, a container image among them, are an
+# internal package's (the rewrapper configuration gclient's use_rbe syncs
+# into the checkout); @rbe_windows reads them on the machine into a
+# platform (build_defs/repositories/rbe_windows.bzl), and this config puts
+# that platform, by its label, first among the execution platforms. So
+# every action of the build has it, the ones that run on the machine too:
+# their keys are not those of a build without this config, and the two
+# share nothing in a disk cache. A checkout without that configuration has
+# no such platform, and the build says so. A compile that ran on a worker
+# is in the cache for every later build on any Windows bot; a locally run
+# action's result is not uploaded (this instance takes none from a
+# client). The Merkle-tree cache keeps the package's header directories
+# (7,400 files) from being hashed into every compile's input tree afresh.
+# bazel_ci.py adds the config for `test --rbe` on a Windows host. No
+# Windows machine has run it yet, and no builder's step asks for it: the
+# probe of the Windows builder (windows_probe.py) is the first to.
+build:rbe_win --remote_executor=grpcs://remotebuildexecution.googleapis.com
+build:rbe_win --remote_instance_name=projects/flutter-rbe-prod/instances/default
+build:rbe_win --google_default_credentials
+build:rbe_win --extra_execution_platforms=@rbe_windows//:workers
+build:rbe_win --jobs=200
+build:rbe_win --remote_timeout=600
+build:rbe_win --spawn_strategy=worker,local
+build:rbe_win --strategy=CppCompile=remote,worker,local
+build:rbe_win --remote_local_fallback
+build:rbe_win --noremote_upload_local_results
+build:rbe_win --experimental_remote_merkle_tree_cache
+
 # The prebuilt engine for the framework's and the tool's tests: the
 # artifacts the flutter tool downloaded into bin/cache (`bin/flutter
 # precache`; build_defs/repositories/flutter_bin_cache.bzl) in place of the

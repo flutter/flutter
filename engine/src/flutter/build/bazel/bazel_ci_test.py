@@ -314,10 +314,10 @@ class BuildDirectoryTest(unittest.TestCase):
       self.assertIn(
           description['build_options'], [rbe + caches, rbe + ['--sandbox_base=/dev/shm'] + caches]
       )
-      # RBE is what the build's flags say (rbe_flag), on Linux and on a Mac
-      # each with its own config, never elsewhere. A bot's build whose flags
-      # say no, or nothing, runs on the bot: nothing but the flags makes it
-      # remote, and the environment has no say.
+      # RBE is what the build's flags say (rbe_flag), on each kind of host
+      # with its own config (a Windows host's: WindowsHostTest). A bot's
+      # build whose flags say no, or nothing, runs on the bot: nothing but
+      # the flags makes it remote, and the environment has no say.
       self.assertEqual(bazel_ci.rbe_options(True), rbe)
       self.assertEqual(bazel_ci.rbe_options(False), [])
       self.assertEqual(bazel_ci.rbe_options(), [])
@@ -1367,11 +1367,10 @@ class WindowsHostTest(unittest.TestCase):
       self.assertEqual(bazel_ci.command_environment(description)['PATH'], os.path.dirname(shell))
 
   def test_a_windows_bot_writes_no_file_for_wrapped_builds(self):
-    # No build wraps a GN build on Windows -- the host has no RBE options --
-    # so with the metadata server's variables a bot there writes nothing
-    # into its home directory.
-    with unittest.mock.patch.object(sys, 'platform', 'win32'):
-      self.assertEqual(bazel_ci.rbe_config(), [])
+    # A wrapped GN build compiles on the machine on Windows -- the host's RBE
+    # options have no flag for it -- so with the metadata server's variables
+    # a bot there writes nothing into its home directory.
+    self.assertNotIn(bazel_ci.WRAP_RBE_FLAG, bazel_ci.rbe_config())
     environ = {'LUCI_CONTEXT': 'luci_context.json', 'GCE_METADATA_HOST': '127.0.0.1:38553'}
     home = os.path.join(self.tmp.name, 'home')
     with unittest.mock.patch.dict(os.environ, environ):
@@ -1379,6 +1378,34 @@ class WindowsHostTest(unittest.TestCase):
       self.assertFalse(os.path.exists(home))
       with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
         self.assertIsNotNone(bazel_ci.write_wrap_rbe_env(home=home, environ=environ))
+
+  def test_rbe_on_a_windows_host_is_its_compiles_on_the_workers(self):
+    # build:rbe_win, and nothing else: the config's platform is the
+    # checkout's to name (@rbe_windows), and this module reads none of it.
+    self.assertEqual(bazel_ci.rbe_config(), ['--config=rbe_win'])
+    self.assertEqual(bazel_ci.rbe_options(True), ['--config=rbe_win'])
+    for say in (False, None):
+      self.assertEqual(bazel_ci.rbe_options(say), [])
+    shell = self.touch('git', 'bin', 'bash.exe')
+    developer = self.environ(os.path.dirname(shell))
+    ran = unittest.mock.Mock(returncode=0)
+    with unittest.mock.patch.dict(os.environ, developer, clear=True), \
+        unittest.mock.patch.object(bazel_ci, 'find_bazelisk', return_value='bazelisk'), \
+        unittest.mock.patch.object(bazel_ci.subprocess, 'run', return_value=ran) as run, \
+        contextlib.redirect_stderr(io.StringIO()):
+      labels = ['-c', 'dbg', '//a:tests']
+      self.assertEqual(bazel_ci.test_labels(self.engine_src, labels, rbe=True), 0)
+      asked = run.call_args.args[0]
+      self.assertEqual(bazel_ci.test_labels(self.engine_src, labels), 0)
+      unasked = run.call_args.args[0]
+    # `test --rbe`: the config follows --config=ci, ahead of the caches and
+    # of what the step names; without --rbe the command has none.
+    self.assertEqual(asked[asked.index('--config=ci') + 1], '--config=rbe_win')
+    self.assertEqual(asked[-3:], labels)
+    self.assertEqual([word for word in asked if word not in unasked], ['--config=rbe_win'])
+    # Any other host's options are its own.
+    with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
+      self.assertNotIn('--config=rbe_win', bazel_ci.rbe_config())
 
   def test_a_windows_bots_test_command_ends_with_a_shutdown(self):
     # A bot's Bazel state is in the task's directory, which Windows cannot

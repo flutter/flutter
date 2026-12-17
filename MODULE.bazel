@@ -99,6 +99,7 @@ use_repo(
     "process",
     "process_runner",
     "rapidjson",
+    "rbe_windows",
     "re2",
     "reclient",
     "reclient_cfgs",

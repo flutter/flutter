@@ -11,9 +11,15 @@
 # those browsers load at run time, pinned in debian_runtime.lock.bzl by
 # debian_runtime_lock.py).
 
+load(":rbe_windows_test.bzl", "rbe_windows_test_suite")
+
 package(default_visibility = ["//visibility:public"])
 
 exports_files([
     "deps.lock.bzl",
     "fetched_archive.bzl",
 ])
+
+# rbe_windows.bzl's reading of a reclient configuration, and the files it
+# writes for the Windows workers' platform.
+rbe_windows_test_suite(name = "rbe_windows_test")
