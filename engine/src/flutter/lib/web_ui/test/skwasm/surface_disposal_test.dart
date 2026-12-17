@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:typed_data';
 
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
@@ -97,6 +98,35 @@ void testMain() {
         expect(provider.canvases.single.width, 0);
         expect(provider.canvases.single.height, 0);
       }
+    });
+
+    test('operations awaiting initialization stop when the surface is disposed', () async {
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawColor(_green, ui.BlendMode.src);
+      final ui.Picture picture = recorder.endRecording();
+      addTearDown(picture.dispose);
+      final ui.Image image = picture.toImageSync(4, 4);
+      addTearDown(image.dispose);
+
+      final SkwasmCallbackHandler callbacks = SkwasmCallbackHandler.instance;
+      final int initialCount = callbacks.debugPendingCallbackCount;
+      final provider = OffscreenCanvasProvider();
+      addTearDown(provider.dispose);
+      final surface = SkwasmSurface(provider);
+      const size = BitmapSize(4, 4);
+      final Future<void> resize = surface.setSize(size);
+      final Future<List<DomImageBitmap>> bitmaps = surface.rasterizeToImageBitmaps(
+        size,
+        <ui.Picture>[picture],
+      );
+      final Future<ByteData?> bytes = surface.rasterizeImage(image, ui.ImageByteFormat.rawRgba);
+      surface.dispose();
+
+      await resize;
+      expect(await bitmaps, isEmpty);
+      expect(await bytes, isNull);
+      await _surfaceMessagesProcessed();
+      expect(callbacks.debugPendingCallbackCount, initialCount);
     });
 
     test('dispose loses the WebGL context and frees the drawing buffer', () async {
