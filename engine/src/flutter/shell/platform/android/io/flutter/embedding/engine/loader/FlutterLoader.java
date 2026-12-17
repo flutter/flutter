@@ -56,10 +56,6 @@ public class FlutterLoader {
   private static final String VMSERVICE_SNAPSHOT_LIBRARY = "libvmservice_snapshot.so";
   private static final String VMSERVICE_SNAPSHOT_KERNEL = "vmservice_snapshot.dill";
 
-  // Legacy directory where older Flutter versions extracted ReLinker libflutter.so copies via
-  // Context.getDir("lib", Context.MODE_PRIVATE).
-  private static final String LEGACY_RELINKER_LIB_DIR_NAME = "app_lib";
-
   // Android has no public constants for this path format. Bionic loads uncompressed, page-aligned
   // "<apk>!/<entry>" directly from the APK (see kZipFileSeparator in
   // bionic/linker/linker_utils.cpp), and APKs put native libs under lib/<abi>/.
@@ -302,8 +298,6 @@ public class FlutterLoader {
                 // Prefetch the default font manager as soon as possible on a background thread.
                 // It helps to reduce time cost of engine setup that blocks the platform thread.
                 executorService.execute(() -> flutterJNI.prefetchDefaultFontManager());
-
-                cleanupLegacyReLinkerLibraries(appContext);
 
                 if (resourceExtractor != null) {
                   resourceExtractor.waitForCompletion();
@@ -948,48 +942,6 @@ public class FlutterLoader {
   /** Returns whether the FlutterLoader has finished loading the native library. */
   public boolean initialized() {
     return initialized;
-  }
-
-  /**
-   * Deletes legacy ReLinker {@code libflutter.so*} copies from {@code app_lib}.
-   *
-   * <p>Android Auto Backup includes {@code app_lib}, and ReLinker only cleans the active workaround
-   * directory. Removing legacy copies on startup reclaims backup quota on upgraded devices across
-   * all API levels.
-   */
-  private static void cleanupLegacyReLinkerLibraries(@NonNull Context appContext) {
-    final File dataDir;
-    try {
-      dataDir = appContext.getDataDir();
-    } catch (IllegalStateException | SecurityException e) {
-      // Credential-encrypted storage is locked during Direct Boot.
-      Log.w(TAG, "Unable to access app data directory for legacy ReLinker cleanup", e);
-      return;
-    }
-    if (dataDir == null) {
-      return;
-    }
-    // Resolve app_lib without calling Context.getDir("lib", MODE_PRIVATE), which creates an empty
-    // directory on every fresh install.
-    File legacyLibDir = new File(dataDir, LEGACY_RELINKER_LIB_DIR_NAME);
-    try {
-      // Single stat check on the common path where app_lib is absent; avoids listFiles().
-      if (!legacyLibDir.isDirectory()) {
-        return;
-      }
-      File[] legacyFlutterLibs =
-          legacyLibDir.listFiles((dir, name) -> name.startsWith(DEFAULT_LIBRARY));
-      if (legacyFlutterLibs == null) {
-        return;
-      }
-      for (File legacyLib : legacyFlutterLibs) {
-        if (legacyLib.isFile() && !legacyLib.delete()) {
-          Log.w(TAG, "Failed to delete legacy ReLinker library: " + legacyLib.getName());
-        }
-      }
-    } catch (SecurityException e) {
-      Log.w(TAG, "Unable to clean legacy ReLinker libraries", e);
-    }
   }
 
   /** Extract assets out of the APK that need to be cached as uncompressed files on disk. */

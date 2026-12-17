@@ -18,7 +18,6 @@ import static org.mockito.Mockito.anyLong;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.isNull;
@@ -40,6 +39,7 @@ import android.util.DisplayMetrics;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import io.flutter.embedding.engine.FlutterJNI;
+import io.flutter.embedding.engine.FlutterJNITest;
 import io.flutter.embedding.engine.flags.FlutterEngineFlags;
 import java.io.File;
 import java.io.IOException;
@@ -2144,78 +2144,20 @@ public class FlutterLoaderTest {
   }
 
   @Test
-  @Config(sdk = API_LEVELS.API_36)
-  public void startInitialization_deletesLegacyReLinkerLibrariesBelowApi37() throws IOException {
-    assertLegacyReLinkerCleanupDeletesOnlyFlutterFiles();
-  }
-
-  @Test
-  @Config(sdk = API_LEVELS.API_37)
-  public void startInitialization_deletesLegacyReLinkerLibrariesOnApi37() throws IOException {
-    assertLegacyReLinkerCleanupDeletesOnlyFlutterFiles();
-  }
-
-  private void assertLegacyReLinkerCleanupDeletesOnlyFlutterFiles() throws IOException {
-    File legacyLibDir = new File(ctx.getDataDir(), "app_lib");
-    assertTrue("Failed to create test app_lib directory", legacyLibDir.mkdirs());
-    File unversionedFlutterLib = new File(legacyLibDir, "libflutter.so");
-    File versionedFlutterLib = new File(legacyLibDir, "libflutter.so.123");
-    File unrelatedLib = new File(legacyLibDir, "libother.so");
-    File similarPrefixLib = new File(legacyLibDir, "libflutter_plugin.so");
-    File matchingPrefixDir = new File(legacyLibDir, "libflutter.so.dir");
-    assertTrue(unversionedFlutterLib.createNewFile());
-    assertTrue(versionedFlutterLib.createNewFile());
-    assertTrue(unrelatedLib.createNewFile());
-    assertTrue(similarPrefixLib.createNewFile());
-    assertTrue(matchingPrefixDir.mkdir());
-
-    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
-    FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
-    flutterLoader.startInitialization(ctx);
-    flutterLoader.ensureInitializationComplete(ctx, null);
-    shadowMainLooper().idle();
-
-    assertFalse(
-        "Expected legacy app_lib/libflutter.so to be deleted", unversionedFlutterLib.exists());
-    assertFalse(
-        "Expected legacy app_lib/libflutter.so.123 to be deleted", versionedFlutterLib.exists());
-    assertTrue("Expected unrelated app_lib/libother.so to be preserved", unrelatedLib.exists());
-    assertTrue("Expected app_lib/libflutter_plugin.so to be preserved", similarPrefixLib.exists());
-    assertTrue(
-        "Expected subdirectory app_lib/libflutter.so.dir to be preserved",
-        matchingPrefixDir.isDirectory());
-  }
-
-  @Test
-  public void startInitialization_doesNotCreateAppLibDirWhenAbsent() {
-    File legacyLibDir = new File(ctx.getDataDir(), "app_lib");
-    assertFalse("Expected app_lib to be absent before initialization", legacyLibDir.exists());
-
-    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
-    FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
-    flutterLoader.startInitialization(ctx);
-    flutterLoader.ensureInitializationComplete(ctx, null);
-    shadowMainLooper().idle();
-
-    assertFalse(
-        "Expected startup cleanup not to create app_lib when absent", legacyLibDir.exists());
-  }
-
-  @Test
   @SuppressWarnings("unchecked")
   public void startInitialization_runsLegacyReLinkerCleanupOnBackgroundInitTask() throws Exception {
     File legacyLibDir = new File(ctx.getDataDir(), "app_lib");
-    assertTrue("Failed to create test app_lib directory", legacyLibDir.mkdirs());
+    assertTrue("Failed to create test app_lib directory: " + legacyLibDir, legacyLibDir.mkdirs());
     File legacyFlutterLib = new File(legacyLibDir, "libflutter.so");
     assertTrue(legacyFlutterLib.createNewFile());
 
-    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    FlutterJNI spyFlutterJNI = FlutterJNITest.createSpyWithStubbedLinker();
     ExecutorService mockExecutorService = mock(ExecutorService.class);
-    FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI, mockExecutorService);
+    FlutterLoader flutterLoader = new FlutterLoader(spyFlutterJNI, mockExecutorService);
     flutterLoader.startInitialization(ctx);
 
     assertTrue(
-        "Expected legacy cleanup not to run synchronously on the main thread",
+        "Expected legacy cleanup not to run synchronously on the main thread: " + legacyFlutterLib,
         legacyFlutterLib.exists());
 
     ArgumentCaptor<Callable<?>> initTaskCaptor = ArgumentCaptor.forClass(Callable.class);
@@ -2223,48 +2165,8 @@ public class FlutterLoaderTest {
     initTaskCaptor.getValue().call();
 
     assertFalse(
-        "Expected legacy app_lib/libflutter.so to be deleted by initTask",
+        "Expected legacy app_lib/libflutter.so to be deleted by initTask: " + legacyFlutterLib,
         legacyFlutterLib.exists());
-  }
-
-  @Test
-  public void startInitialization_swallowsDirectBootIllegalStateExceptionDuringLegacyCleanup() {
-    Context spyCtx = spy(ctx);
-    doReturn(spyCtx).when(spyCtx).getApplicationContext();
-    doThrow(new IllegalStateException("Credential-encrypted storage locked"))
-        .when(spyCtx)
-        .getDataDir();
-
-    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
-    FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
-    flutterLoader.startInitialization(spyCtx);
-    flutterLoader.ensureInitializationComplete(spyCtx, null);
-    shadowMainLooper().idle();
-
-    assertTrue(
-        "Expected initialization to succeed despite Direct Boot IllegalStateException",
-        flutterLoader.initialized());
-    verify(spyCtx, times(1)).getDataDir();
-    verify(mockFlutterJNI, times(1)).loadLibrary(spyCtx);
-  }
-
-  @Test
-  public void startInitialization_swallowsSecurityExceptionDuringLegacyCleanup() {
-    Context spyCtx = spy(ctx);
-    doReturn(spyCtx).when(spyCtx).getApplicationContext();
-    doThrow(new SecurityException("Access denied")).when(spyCtx).getDataDir();
-
-    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
-    FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
-    flutterLoader.startInitialization(spyCtx);
-    flutterLoader.ensureInitializationComplete(spyCtx, null);
-    shadowMainLooper().idle();
-
-    assertTrue(
-        "Expected initialization to succeed despite SecurityException",
-        flutterLoader.initialized());
-    verify(spyCtx, times(1)).getDataDir();
-    verify(mockFlutterJNI, times(1)).loadLibrary(spyCtx);
   }
 
   private FlutterLoader createInitializedLoader(

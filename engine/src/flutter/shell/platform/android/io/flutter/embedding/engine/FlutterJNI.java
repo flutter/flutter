@@ -23,6 +23,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.UiThread;
 import androidx.annotation.VisibleForTesting;
+import com.getkeepsafe.relinker.ReLinker;
+import com.getkeepsafe.relinker.ReLinkerInstance;
 import io.flutter.Log;
 import io.flutter.embedding.engine.FlutterEngine.EngineLifecycleListener;
 import io.flutter.embedding.engine.dart.PlatformMessageHandler;
@@ -41,6 +43,7 @@ import io.flutter.util.Preconditions;
 import io.flutter.view.AccessibilityBridge;
 import io.flutter.view.FlutterCallbackInformation;
 import io.flutter.view.TextureRegistry;
+import java.io.File;
 import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -144,6 +147,7 @@ public class FlutterJNI {
     if (FlutterJNI.loadLibraryCalled) {
       Log.w(TAG, "FlutterJNI.loadLibrary called more than once");
     }
+    boolean usedLegacyWorkaroundDir = false;
     // ReLinker's fallback path works around older loader bugs by copying the library out of the
     // APK and modifying its file permissions. That is incompatible with the safer dynamic code
     // loading requirements introduced in Android 17 (API 37), which require libraries loaded via
@@ -152,19 +156,119 @@ public class FlutterJNI {
     if (Build.VERSION.SDK_INT >= API_LEVELS.API_37) {
       loadFlutterLibraryWithSystemLinker();
     } else {
-      loadFlutterLibraryWithReLinker(context);
+      usedLegacyWorkaroundDir = loadFlutterLibraryWithReLinker(context);
     }
     FlutterJNI.loadLibraryCalled = true;
+    if (!usedLegacyWorkaroundDir) {
+      cleanupLegacyReLinkerLibraries(context);
+    }
   }
 
   @VisibleForTesting
-  void loadFlutterLibraryWithReLinker(@NonNull Context context) {
-    new CodeCacheReLinker().log(msg -> Log.d(TAG, msg)).loadLibrary(context, "flutter");
+  boolean loadFlutterLibraryWithReLinker(@NonNull Context context) {
+    CodeCacheReLinker reLinker = createCodeCacheReLinker();
+    reLinker.log(msg -> Log.d(TAG, msg)).loadLibrary(context, "flutter");
+    return reLinker.usedLegacyWorkaroundDir();
+  }
+
+  @VisibleForTesting
+  CodeCacheReLinker createCodeCacheReLinker() {
+    return new CodeCacheReLinker();
   }
 
   @VisibleForTesting
   void loadFlutterLibraryWithSystemLinker() {
     System.loadLibrary("flutter");
+  }
+
+  /**
+   * Deletes legacy ReLinker {@code libflutter.so*} copies from {@code app_lib}.
+   *
+   * <p>Android Auto Backup includes {@code app_lib}, and ReLinker only cleans the active workaround
+   * directory. Removing legacy copies after loading reclaims backup quota on upgraded devices
+   * across all API levels.
+   */
+  private static void cleanupLegacyReLinkerLibraries(@Nullable Context context) {
+    if (context == null) {
+      return;
+    }
+    final File dataDir;
+    try {
+      dataDir = context.getDataDir();
+    } catch (RuntimeException e) {
+      // Context.getDataDir() can throw on unavailable storage or mock/unimplemented contexts.
+      Log.w(TAG, "Unable to access app data directory for legacy ReLinker cleanup", e);
+      return;
+    }
+    if (dataDir == null) {
+      return;
+    }
+    // Resolve app_lib without calling Context.getDir("lib", MODE_PRIVATE), which creates an empty
+    // directory on every fresh install.
+    File legacyLibDir = new File(dataDir.getPath(), CodeCacheReLinker.LEGACY_RELINKER_LIB_DIR_NAME);
+    try {
+      // Single stat check on the common path where app_lib is absent; avoids listFiles().
+      if (!legacyLibDir.isDirectory()) {
+        return;
+      }
+      File[] legacyFlutterLibs =
+          legacyLibDir.listFiles(
+              (dir, name) -> name.startsWith(CodeCacheReLinker.FLUTTER_LIBRARY_FILE_NAME));
+      if (legacyFlutterLibs == null) {
+        return;
+      }
+      for (File legacyLib : legacyFlutterLibs) {
+        if (legacyLib.isFile() && !legacyLib.delete()) {
+          Log.w(TAG, "Failed to delete legacy ReLinker library: " + legacyLib.getName());
+        }
+      }
+    } catch (RuntimeException e) {
+      Log.w(TAG, "Unable to clean legacy ReLinker libraries", e);
+    }
+  }
+
+  /**
+   * {@link ReLinkerInstance} subclass extracting fallback native libraries into {@link
+   * Context#getCodeCacheDir()} instead of {@code app_lib}.
+   *
+   * <p>Android Auto Backup and device-to-device transfer exclude {@code code_cache}, and Android
+   * clears {@code code_cache} on app and OS upgrades.
+   */
+  @VisibleForTesting
+  static final class CodeCacheReLinker extends ReLinkerInstance {
+    @VisibleForTesting static final String WORKAROUND_LIB_DIR_NAME = "flutter_lib";
+    static final String LEGACY_RELINKER_LIB_DIR_NAME = "app_lib";
+    static final String FLUTTER_LIBRARY_FILE_NAME = "libflutter.so";
+
+    private boolean usedLegacyWorkaroundDir;
+
+    CodeCacheReLinker() {
+      super();
+    }
+
+    @VisibleForTesting
+    CodeCacheReLinker(
+        @NonNull ReLinker.LibraryLoader libraryLoader,
+        @NonNull ReLinker.LibraryInstaller libraryInstaller) {
+      super(libraryLoader, libraryInstaller);
+    }
+
+    boolean usedLegacyWorkaroundDir() {
+      return usedLegacyWorkaroundDir;
+    }
+
+    @Override
+    protected File getWorkaroundLibDir(@NonNull Context context) {
+      File codeCacheDir = context.getCodeCacheDir();
+      if (codeCacheDir != null) {
+        File workaroundDir = new File(codeCacheDir, WORKAROUND_LIB_DIR_NAME);
+        if (workaroundDir.isDirectory() || workaroundDir.mkdirs() || workaroundDir.isDirectory()) {
+          return workaroundDir;
+        }
+      }
+      usedLegacyWorkaroundDir = true;
+      return super.getWorkaroundLibDir(context);
+    }
   }
 
   private static boolean loadLibraryCalled = false;
