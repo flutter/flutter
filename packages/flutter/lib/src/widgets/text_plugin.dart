@@ -11,6 +11,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
 import 'framework.dart';
+import 'indexed_stack.dart';
 
 /// A plugin for the text of a part of an app.
 ///
@@ -368,6 +369,15 @@ class TextDelegateHost {
 /// [TextPluginScope.none] around text that a plugin should not see or change,
 /// such as a toolbar, or the search field of a plugin that searches.
 ///
+/// ## Text that is not visible
+///
+/// A text that is mounted but marked as not visible is not given to any
+/// plugin. A text is not visible when [Visibility.of] is false for it: below
+/// a hidden [Visibility], in a child of an [IndexedStack] that is not shown,
+/// and in a route that is covered by an opaque route. A plugin gets
+/// [TextPlugin.didRemoveText] when the text is hidden and
+/// [TextPlugin.didAddText] when it is shown again.
+///
 /// ## Who owns a plugin
 ///
 /// A scope does not create or dispose its plugins. A plugin that has state is
@@ -427,10 +437,20 @@ class TextPluginScope extends StatelessWidget {
   /// their attributes are applied, or null if there are none.
   ///
   /// The [context] is rebuilt when the plugins change.
+  ///
+  /// Also returns null if [context] is not visible ([Visibility.of]): a text
+  /// that is mounted but hidden is not given to plugins. That is the case
+  /// below a hidden [Visibility], in a child of an [IndexedStack] that is not
+  /// shown, and in a route that is covered by an opaque route.
   static List<TextPlugin>? maybeOf(BuildContext context) {
     final _TextPluginScopeMarker? marker = context
         .dependOnInheritedWidgetOfExactType<_TextPluginScopeMarker>();
     if (marker == null || marker.plugins.isEmpty) {
+      return null;
+    }
+    // Asked only when there are plugins, so a text outside of any scope does
+    // not depend on the visibility of its ancestors.
+    if (!Visibility.of(context)) {
       return null;
     }
     return marker.plugins;

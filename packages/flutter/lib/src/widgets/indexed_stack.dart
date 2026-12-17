@@ -6,6 +6,7 @@
 /// @docImport 'animated_switcher.dart';
 /// @docImport 'implicit_animations.dart';
 /// @docImport 'navigator.dart';
+/// @docImport 'overlay.dart';
 /// @docImport 'transitions.dart';
 library;
 
@@ -89,7 +90,7 @@ class IndexedStack extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Each child is wrapped with _VisibilityScope (so Visibility.of reports
+    // Each child is wrapped with VisibilityScope (so Visibility.of reports
     // the child as hidden when it is not the selected index) and with
     // ExcludeFocus (so non-selected children cannot receive focus). Both of
     // these do not introduce any RenderObjects between the child and the
@@ -103,7 +104,7 @@ class IndexedStack extends StatelessWidget {
     // wrappers are needed.
     final wrappedChildren = List<Widget>.generate(children.length, (int i) {
       final isSelected = i == index;
-      return _VisibilityScope(
+      return VisibilityScope(
         isVisible: isSelected,
         child: ExcludeFocus(excluding: !isSelected, child: children[i]),
       );
@@ -435,15 +436,15 @@ class Visibility extends StatelessWidget {
     var isVisible = true;
     var ancestorContext = context;
     InheritedElement? ancestor = ancestorContext
-        .getElementForInheritedWidgetOfExactType<_VisibilityScope>();
+        .getElementForInheritedWidgetOfExactType<VisibilityScope>();
     while (isVisible && ancestor != null) {
-      final scope = context.dependOnInheritedElement(ancestor) as _VisibilityScope;
+      final scope = context.dependOnInheritedElement(ancestor) as VisibilityScope;
       isVisible = scope.isVisible;
       ancestor.visitAncestorElements((Element parent) {
         ancestorContext = parent;
         return false;
       });
-      ancestor = ancestorContext.getElementForInheritedWidgetOfExactType<_VisibilityScope>();
+      ancestor = ancestorContext.getElementForInheritedWidgetOfExactType<VisibilityScope>();
     }
     return isVisible;
   }
@@ -472,7 +473,7 @@ class Visibility extends StatelessWidget {
         result = visible ? child : replacement;
       }
     }
-    return _VisibilityScope(isVisible: visible, child: result);
+    return VisibilityScope(isVisible: visible, child: result);
   }
 
   @override
@@ -497,17 +498,26 @@ class Visibility extends StatelessWidget {
   }
 }
 
-/// Inherited widget that allows descendants to find their visibility status.
+/// Tells the widgets below it whether they are visible, without hiding
+/// anything itself.
 ///
-/// Used by [Visibility] and [IndexedStack] to propagate visibility information
-/// to descendants.
-class _VisibilityScope extends InheritedWidget {
-  const _VisibilityScope({required this.isVisible, required super.child});
+/// [Visibility.of] reads it. [Visibility] and [IndexedStack] install it for
+/// their children, and the [Overlay] installs it for an [OverlayEntry] that is
+/// kept mounted below an opaque entry.
+///
+/// A widget that keeps a subtree mounted while it does not show it can use
+/// this to tell the subtree. It does not change layout, painting, hit testing
+/// or semantics.
+class VisibilityScope extends InheritedWidget {
+  /// Creates a widget that tells [child] whether it is visible.
+  const VisibilityScope({super.key, required this.isVisible, required super.child});
 
+  /// Whether the widgets below this widget are visible, as far as this widget
+  /// knows. An ancestor can still hide them, see [Visibility.of].
   final bool isVisible;
 
   @override
-  bool updateShouldNotify(_VisibilityScope old) {
+  bool updateShouldNotify(VisibilityScope old) {
     return isVisible != old.isVisible;
   }
 }
