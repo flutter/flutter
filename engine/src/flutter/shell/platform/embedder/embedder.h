@@ -2634,8 +2634,8 @@ typedef struct {
   /// returns (for example, kernel mappings shared across an isolate group or
   /// retained by the Dart VM service isolate). The buffer and `user_data` must
   /// remain valid until this callback is invoked, and this callback must not
-  /// rely on the FlutterAssetResolver's `user_data` after
-  /// `FlutterEngineShutdown` returns.
+  /// rely on the FlutterAssetResolver's `user_data`, which may already have
+  /// been destroyed.
   VoidCallback asset_free_callback;
 } FlutterAsset;
 
@@ -2664,12 +2664,19 @@ typedef bool (*FlutterFindAssetCallback)(const FlutterFindAssetInfo* info,
 typedef struct {
   /// The size of this struct. Must be sizeof(FlutterAssetResolver).
   size_t struct_size;
-  /// User data passed to `find_asset_callback` via
-  /// `FlutterFindAssetInfo.user_data`. Must remain valid until
-  /// `FlutterEngineShutdown` returns.
+  /// User data passed to `find_asset_callback` (via
+  /// `FlutterFindAssetInfo.user_data`) and `destruction_callback`.
+  /// Must remain valid until `destruction_callback` is invoked.
   void* user_data;
   /// Callback invoked to find and map an asset by name.
   FlutterFindAssetCallback find_asset_callback;
+  /// Optional callback invoked when the engine has finished using the asset
+  /// resolver and will no longer call `find_asset_callback`.
+  /// Only invoked if `FlutterEngineInitialize` succeeds.
+  /// This callback may be called from any thread (including engine worker
+  /// pool threads) and may be called after `FlutterEngineShutdown` returns
+  /// (for example, if a background asset load is still in flight).
+  VoidCallback destruction_callback;
 } FlutterAssetResolver;
 
 typedef struct {

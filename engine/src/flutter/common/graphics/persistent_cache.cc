@@ -30,6 +30,7 @@ namespace flutter {
 
 std::string PersistentCache::cache_base_path_;
 
+std::mutex PersistentCache::asset_manager_mutex_;
 std::shared_ptr<AssetManager> PersistentCache::asset_manager_;
 
 std::mutex PersistentCache::instance_mutex_;
@@ -248,8 +249,8 @@ std::vector<PersistentCache::SkSLCache> PersistentCache::LoadSkSLs() const {
   }
 
   std::unique_ptr<fml::Mapping> mapping = nullptr;
-  if (asset_manager_ != nullptr) {
-    mapping = asset_manager_->GetAsMapping(kAssetFileName);
+  if (auto manager = asset_manager()) {
+    mapping = manager->GetAsMapping(kAssetFileName);
   }
   if (mapping == nullptr) {
     FML_LOG(INFO) << "No sksl asset found.";
@@ -471,17 +472,39 @@ fml::RefPtr<fml::TaskRunner> PersistentCache::GetWorkerTaskRunner() const {
 
 void PersistentCache::SetAssetManager(std::shared_ptr<AssetManager> value) {
   TRACE_EVENT_INSTANT0("flutter", "PersistentCache::SetAssetManager");
-  asset_manager_ = std::move(value);
+  std::shared_ptr<AssetManager> old_asset_manager;
+  {
+    std::scoped_lock lock(asset_manager_mutex_);
+    old_asset_manager = std::move(asset_manager_);
+    asset_manager_ = std::move(value);
+  }
+}
+
+void PersistentCache::ClearAssetManager(
+    const std::shared_ptr<AssetManager>& expected) {
+  std::shared_ptr<AssetManager> old_asset_manager;
+  {
+    std::scoped_lock lock(asset_manager_mutex_);
+    if (asset_manager_ == expected) {
+      old_asset_manager = std::move(asset_manager_);
+    }
+  }
+}
+
+std::shared_ptr<AssetManager> PersistentCache::asset_manager() {
+  std::scoped_lock lock(asset_manager_mutex_);
+  return asset_manager_;
 }
 
 std::vector<std::unique_ptr<fml::Mapping>>
 PersistentCache::GetSkpsFromAssetManager() const {
-  if (!asset_manager_) {
+  auto manager = asset_manager();
+  if (!manager) {
     FML_LOG(ERROR)
         << "PersistentCache::GetSkpsFromAssetManager: Asset manager not set!";
     return std::vector<std::unique_ptr<fml::Mapping>>();
   }
-  return asset_manager_->GetAsMappings(".*\\.skp$", "shaders");
+  return manager->GetAsMappings(".*\\.skp$", "shaders");
 }
 
 }  // namespace flutter

@@ -4340,6 +4340,39 @@ TEST_F(EmbedderTest, AssetResolverInvalidArguments) {
     auto engine = builder.InitializeEngine();
     EXPECT_FALSE(engine.is_valid());
   }
+  // Invalid project args after resolver creation should not invoke
+  // destruction_callback.
+  {
+    EmbedderConfigBuilder builder(context);
+    builder.SetSurface(DlISize(1, 1));
+    std::atomic<int> destruction_calls{0};
+    FlutterAssetResolver resolver = {};
+    resolver.struct_size = sizeof(FlutterAssetResolver);
+    resolver.user_data = &destruction_calls;
+    resolver.find_asset_callback = [](const FlutterFindAssetInfo* info,
+                                      FlutterAsset* asset_out) -> bool {
+      return false;
+    };
+    resolver.destruction_callback = [](void* user_data) {
+      (*static_cast<std::atomic<int>*>(user_data))++;
+    };
+    FlutterProjectArgs project_args = builder.GetProjectArgs();
+    project_args.asset_resolver = &resolver;
+    project_args.dart_entrypoint_argc = 1;
+    project_args.dart_entrypoint_argv = nullptr;
+    FlutterRendererConfig renderer_config = {};
+    renderer_config.type = kSoftware;
+    renderer_config.software.struct_size =
+        sizeof(FlutterSoftwareRendererConfig);
+    renderer_config.software.surface_present_callback =
+        [](void*, const void*, size_t, size_t) { return true; };
+    FlutterEngine raw_engine = nullptr;
+    EXPECT_EQ(FlutterEngineInitialize(FLUTTER_ENGINE_VERSION, &renderer_config,
+                                      &project_args, nullptr, &raw_engine),
+              kInvalidArguments);
+    EXPECT_EQ(raw_engine, nullptr);
+    EXPECT_EQ(destruction_calls.load(), 0);
+  }
 }
 
 TEST_F(EmbedderTest, AssetResolverLifecycle) {
@@ -4350,6 +4383,7 @@ TEST_F(EmbedderTest, AssetResolverLifecycle) {
 
   struct ResolverState {
     std::atomic<int> asset_free_calls{0};
+    std::atomic<int> destruction_calls{0};
   };
 
   static constexpr const char kPayload[] = "hello custom asset";
@@ -4358,6 +4392,9 @@ TEST_F(EmbedderTest, AssetResolverLifecycle) {
   FlutterAssetResolver resolver = {};
   resolver.struct_size = sizeof(FlutterAssetResolver);
   resolver.user_data = &state;
+  resolver.destruction_callback = [](void* user_data) {
+    static_cast<ResolverState*>(user_data)->destruction_calls++;
+  };
   resolver.find_asset_callback = [](const FlutterFindAssetInfo* info,
                                     FlutterAsset* asset_out) -> bool {
     auto* s = static_cast<ResolverState*>(info->user_data);
@@ -4405,11 +4442,13 @@ TEST_F(EmbedderTest, AssetResolverLifecycle) {
   auto* embedder_engine =
       reinterpret_cast<flutter::EmbedderEngine*>(engine.get());
 
+  std::shared_ptr<AssetManager> retained_asset_manager;
   fml::AutoResetWaitableEvent mapping_latch;
   embedder_engine->GetTaskRunners().GetUITaskRunner()->PostTask([&]() {
     auto asset_manager =
         embedder_engine->GetShell().GetEngine()->GetAssetManager();
     ASSERT_NE(asset_manager, nullptr);
+    retained_asset_manager = asset_manager;
 
     // Normal asset.
     auto mapping = asset_manager->GetAsMapping("custom_asset.bin");
@@ -4438,7 +4477,21 @@ TEST_F(EmbedderTest, AssetResolverLifecycle) {
   });
   mapping_latch.Wait();
 
+  EXPECT_EQ(state.destruction_calls.load(), 0);
   engine.reset();
+
+  // Resolver remains alive while an external AssetManager reference is held
+  // (e.g. an in-flight background asset load).
+  EXPECT_EQ(state.destruction_calls.load(), 0);
+  auto post_shutdown_mapping =
+      retained_asset_manager->GetAsMapping("custom_asset.bin");
+  ASSERT_NE(post_shutdown_mapping, nullptr);
+  post_shutdown_mapping.reset();
+  EXPECT_EQ(state.asset_free_calls.load(), 3);
+
+  // Dropping the final AssetManager reference invokes destruction_callback.
+  retained_asset_manager.reset();
+  EXPECT_EQ(state.destruction_calls.load(), 1);
 }
 
 TEST_F(EmbedderTest, AssetResolverWithoutAssetsPath) {

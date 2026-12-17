@@ -2224,9 +2224,17 @@ class EmbedderAssetResolver final : public AssetResolver {
   explicit EmbedderAssetResolver(const FlutterAssetResolver* resolver)
       : user_data_(SAFE_ACCESS(resolver, user_data, nullptr)),
         find_asset_callback_(
-            SAFE_ACCESS(resolver, find_asset_callback, nullptr)) {}
+            SAFE_ACCESS(resolver, find_asset_callback, nullptr)),
+        destruction_callback_(
+            SAFE_ACCESS(resolver, destruction_callback, nullptr)) {}
 
-  ~EmbedderAssetResolver() override = default;
+  ~EmbedderAssetResolver() override {
+    if (destruction_callback_) {
+      destruction_callback_(user_data_);
+    }
+  }
+
+  void DisarmDestructionCallback() { destruction_callback_ = nullptr; }
 
   bool IsValid() const override { return find_asset_callback_ != nullptr; }
 
@@ -2283,12 +2291,14 @@ class EmbedderAssetResolver final : public AssetResolver {
       return false;
     }
     return user_data_ == other_resolver->user_data_ &&
-           find_asset_callback_ == other_resolver->find_asset_callback_;
+           find_asset_callback_ == other_resolver->find_asset_callback_ &&
+           destruction_callback_ == other_resolver->destruction_callback_;
   }
 
  private:
   void* user_data_;
   FlutterFindAssetCallback find_asset_callback_;
+  VoidCallback destruction_callback_;
 
   FML_DISALLOW_COPY_AND_ASSIGN(EmbedderAssetResolver);
 };
@@ -2771,23 +2781,41 @@ FlutterEngineResult FlutterEngineInitialize(size_t version,
     }
   };
 
+  flutter::EmbedderAssetResolver* embedder_asset_resolver = nullptr;
   std::shared_ptr<flutter::AssetManager> asset_manager;
+  std::weak_ptr<flutter::AssetManager> weak_asset_manager;
   if (asset_resolver != nullptr) {
     asset_manager = std::make_shared<flutter::AssetManager>();
-    if (!asset_manager->PushBack(
-            std::make_unique<flutter::EmbedderAssetResolver>(asset_resolver))) {
+    auto resolver =
+        std::make_unique<flutter::EmbedderAssetResolver>(asset_resolver);
+    if (!resolver->IsValid()) {
+      resolver->DisarmDestructionCallback();
       return LOG_EMBEDDER_ERROR(kInvalidArguments,
                                 "Asset resolver was invalid.");
     }
-    std::weak_ptr<flutter::AssetManager> weak_asset_manager = asset_manager;
+    embedder_asset_resolver = resolver.get();
+    asset_manager->PushBack(std::move(resolver));
+    weak_asset_manager = asset_manager;
+    // Use weak pointer in case settings.leak_vm is set.
     settings.vmservice_kernel =
         [weak_asset_manager]() -> std::unique_ptr<fml::Mapping> {
-      if (auto mgr = weak_asset_manager.lock()) {
-        return mgr->GetAsMapping("vmservice_snapshot.dill");
+      if (auto manager = weak_asset_manager.lock()) {
+        return manager->GetAsMapping("vmservice_snapshot.dill");
       }
       return nullptr;
     };
   }
+
+  fml::ScopedCleanupClosure cleanup_asset_resolver([&]() {
+    if (embedder_asset_resolver != nullptr) {
+      embedder_asset_resolver->DisarmDestructionCallback();
+    }
+#if !SLIMPELLER
+    if (auto manager = weak_asset_manager.lock()) {
+      flutter::PersistentCache::ClearAssetManager(manager);
+    }
+#endif
+  });
 
   auto run_configuration = flutter::RunConfiguration::InferFromSettings(
       settings, nullptr, flutter::IsolateLaunchType::kNewGroup,
@@ -2834,6 +2862,8 @@ FlutterEngineResult FlutterEngineInitialize(size_t version,
       on_create_rasterizer,                 //
       std::move(external_texture_resolver)  //
   );
+
+  cleanup_asset_resolver.Release();
 
   // Release the ownership of the embedder engine to the caller.
   *engine_out = reinterpret_cast<FLUTTER_API_SYMBOL(FlutterEngine)>(
