@@ -1208,6 +1208,33 @@ void testMain() {
       }
     });
 
+    // See https://github.com/flutter/flutter/issues/196974
+    test('keeps a dormant autofill of a field typed in before it was reactivated', () async {
+      final (form: EngineAutofillForm form, textField: SemanticTextField textField) =
+          activateGroup();
+      final editable = textField.editableElement as DomHTMLInputElement;
+
+      // The user types, so the framework holds 'abc'. The connection's config
+      // still holds the value from `TextInput.setClient` ('').
+      editable.value = 'abc';
+      editable.dispatchEvent(createDomEvent('Event', 'input'));
+      expect(strategy.lastEditingState?.text, 'abc');
+
+      // The element is detached while the connection stays open, and a
+      // password manager fills the dormant form.
+      strategy.deactivate(textField);
+      final placeholder = form.elements['field1']! as DomHTMLInputElement;
+      expect(placeholder.value, 'abc');
+      placeholder.value = 'user@example.com';
+
+      strategy.activate(textField);
+      // The dormant autofill is reported in a microtask.
+      await Future<void>.delayed(Duration.zero);
+
+      expect(editable.value, 'user@example.com');
+      expect(strategy.lastEditingState?.text, 'user@example.com');
+    });
+
     // See https://github.com/flutter/flutter/issues/195174
     test('hides synthetic autofill elements from assistive technology', () {
       final (form: EngineAutofillForm form, textField: SemanticTextField textField) =

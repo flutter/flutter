@@ -3796,6 +3796,117 @@ Future<void> testMain() async {
       },
     );
 
+    test(
+      'multiTextField Autofill keeps a dormant autofill of a field typed in before TextInput.hide',
+      () async {
+        await connectLoginField(123, focusedField: 'username');
+        final typedElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+        typedElement.value = 'abc';
+        typedElement.dispatchEvent(createDomEvent('Event', 'input'));
+        expect(sentEditingStates(), anyElement(<Object?>[123, 'abc', 3, 3]));
+
+        // The keyboard is hidden on the same connection, and a password manager
+        // fills the dormant form. The connection's config still holds the
+        // value from `TextInput.setClient` (''), but the framework holds 'abc'.
+        const hide = MethodCall('TextInput.hide');
+        sendFrameworkMessage(codec.encodeMethodCall(hide));
+        typedElement.value = 'user@example.com';
+
+        spy.messages.clear();
+        const show = MethodCall('TextInput.show');
+        sendFrameworkMessage(codec.encodeMethodCall(show));
+        final MethodCall setSizeAndTransform = configureSetSizeAndTransformMethodCall(
+          150,
+          50,
+          Matrix4.translationValues(10.0, 20.0, 30.0).storage.toList(),
+        );
+        sendFrameworkMessage(codec.encodeMethodCall(setSizeAndTransform));
+        await Future<void>.delayed(Duration.zero);
+
+        final activeElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+        expect(activeElement.value, 'user@example.com');
+        expect(sentEditingStates().last, <Object?>[123, 'user@example.com', 16, 16]);
+      },
+    );
+
+    test(
+      'multiTextField Autofill lets the app clear a field while the keyboard is hidden',
+      () async {
+        await connectLoginField(123, focusedField: 'username');
+        final typedElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+        typedElement.value = 'abc';
+        typedElement.dispatchEvent(createDomEvent('Event', 'input'));
+
+        // The keyboard is hidden on the same connection and the app clears the
+        // field. The text typed before must not come back as an autofill.
+        const hide = MethodCall('TextInput.hide');
+        sendFrameworkMessage(codec.encodeMethodCall(hide));
+        const setEditingState = MethodCall('TextInput.setEditingState', <String, Object?>{
+          'text': '',
+          'selectionBase': 0,
+          'selectionExtent': 0,
+          'composingBase': -1,
+          'composingExtent': -1,
+        });
+        sendFrameworkMessage(codec.encodeMethodCall(setEditingState));
+
+        spy.messages.clear();
+        const show = MethodCall('TextInput.show');
+        sendFrameworkMessage(codec.encodeMethodCall(show));
+        await Future<void>.delayed(Duration.zero);
+
+        final activeElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+        expect(activeElement.value, '');
+        expect(sentEditingStates().map((List<Object?> state) => state[1]), isNot(contains('abc')));
+      },
+    );
+
+    test(
+      'multiTextField Autofill forwards a sibling autofill again after the app changed its value',
+      () async {
+        await connectLoginField(123, focusedField: 'username');
+        final passwordElement =
+            textEditing!.strategy.inputConfiguration.autofillGroup!.elements['password']!
+                as DomHTMLInputElement;
+
+        // A password manager fills the non-focused password and the value is
+        // forwarded to the framework.
+        passwordElement.value = 'pw-alice';
+        passwordElement.dispatchEvent(createDomEvent('Event', 'input'));
+        closeConnection();
+        await connectLoginField(124, focusedField: 'username', passwordText: 'pw-alice');
+        closeConnection();
+
+        // The app clears the password, for example after a failed login.
+        await connectLoginField(125, focusedField: 'username');
+        expect(passwordElement.value, '');
+        closeConnection();
+
+        // The password manager fills the same value again while the form is
+        // dormant. The framework holds '', so the value must be forwarded.
+        passwordElement.value = 'pw-alice';
+        spy.messages.clear();
+        await connectLoginField(126, focusedField: 'username');
+
+        expect(passwordElement.value, 'pw-alice');
+        expect(
+          sentAutofillMessages().map((PlatformMessage message) => message.methodArguments),
+          anyElement(<Object?>[
+            0,
+            <String, Object?>{
+              'password': <String, Object?>{
+                'text': 'pw-alice',
+                'selectionBase': 8,
+                'selectionExtent': 8,
+                'composingBase': -1,
+                'composingExtent': -1,
+              },
+            },
+          ]),
+        );
+      },
+    );
+
     test('Multi-line mode also works', () async {
       final setClient = MethodCall('TextInput.setClient', <dynamic>[123, flutterMultilineConfig]);
       sendFrameworkMessage(codec.encodeMethodCall(setClient));
