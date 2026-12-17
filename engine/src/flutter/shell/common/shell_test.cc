@@ -433,10 +433,11 @@ std::unique_ptr<Shell> ShellTest::CreateShellWithSnapshot(
   Shell::CreateCallback<Rasterizer> rasterizer_create_callback =
       [](Shell& shell) { return std::make_unique<Rasterizer>(shell); };
   Shell::EngineCreateCallback engine_create_callback =
-      [](Engine::Delegate&, DartVM&, fml::RefPtr<const DartSnapshot>,
-         TaskRunners, const PlatformData&, Settings, std::unique_ptr<Animator>,
-         fml::WeakPtr<IOManager>, fml::RefPtr<SkiaUnrefQueue>,
-         fml::TaskRunnerAffineWeakPtr<SnapshotDelegate>,
+      [](Engine::Delegate&, DartVM&, const fml::RefPtr<const DartSnapshot>&,
+         const TaskRunners&, const PlatformData&, const Settings&,
+         std::unique_ptr<Animator>, const fml::WeakPtr<IOManager>&,
+         const fml::RefPtr<SkiaUnrefQueue>&,
+         const fml::TaskRunnerAffineWeakPtr<SnapshotDelegate>&,
          const std::shared_ptr<fml::SyncSwitch>&,
          const std::shared_future<impeller::RuntimeStageBackend>&) {
         return std::unique_ptr<Engine>(nullptr);
