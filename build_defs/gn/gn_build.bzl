@@ -180,7 +180,7 @@ def _gn_build_impl(ctx):
         for entry in rbe_entries:
             for path in entry.files:
                 name = paths.basename(path)
-                if name == "bootstrap":
+                if name in ("bootstrap", "bootstrap.exe"):
                     reclient_dir = paths.dirname(path)
                 elif name == _BOOTSTRAP_CFG:
                     bootstrap_cfg = path

@@ -507,6 +507,134 @@ class ScratchDirectoryTest(unittest.TestCase):
     )
 
 
+class ReproxyTest(unittest.TestCase):
+  """reclient's proxy around a wrapped build: what each host's is given, without starting one."""
+
+  def setUp(self):
+    directory = tempfile.TemporaryDirectory()
+    self.addCleanup(directory.cleanup)
+    # A task's directory: the checkout, and Bazel's output user root with an
+    # output base whose execution root is the action's working directory.
+    self.task = os.path.realpath(directory.name)
+    self.checkout = os.path.join(self.task, 'cache', 'builder', 'engine', 'src')
+    self.user_root = os.path.join(self.task, 'x', 't', 'bazel_ci', 'output')
+    self.execroot = os.path.join(self.user_root, 'base', 'execroot', '_main')
+    self.scratch = os.path.join(self.user_root, 'base', 'gn', '0123abcd')
+    self.root = os.path.join(self.scratch, 'root')
+    os.makedirs(self.execroot)
+    self.params = {
+        'reclient_dir': os.path.join(self.execroot, 'external', 'reclient'),
+        'bootstrap_cfg': os.path.join(self.execroot, 'external', 'cfgs', 'reclient-win.cfg'),
+    }
+
+  def package(self, record=True):
+    """GN's script linked under the root from the checkout, where its record names the package."""
+    script = write_file(os.path.join(self.checkout, 'build', 'vs_toolchain.py'))
+    place = os.path.join(self.checkout, 'flutter', 'third_party', 'vs_files', '27370823e7')
+    os.makedirs(place)
+    if record:
+      write_file(
+          os.path.join(self.checkout, 'build', 'new_win_toolchain.json'),
+          json.dumps({'path': place, 'version': '2022'})
+      )
+    os.makedirs(os.path.join(self.root, 'build'))
+    os.symlink(script, os.path.join(self.root, 'build', 'vs_toolchain.py'))
+
+  def test_a_windows_hosts_environment_file_is_at_the_user_root(self):
+    execroot = r'C:\b\s\w\ir\x\t\bazel_ci\output\cqbq7di6\execroot\_main'
+    self.assertEqual(
+        gn_build._wrap_rbe_env_path(True, execroot, path=ntpath),
+        r'C:\b\s\w\ir\x\t\bazel_ci\output\wrap_rbe_env.json'
+    )
+    # Outside Bazel's layout there is no telling where it would be.
+    self.assertIsNone(gn_build._wrap_rbe_env_path(True, r'C:\work\checkout', path=ntpath))
+
+  @unittest.skipIf(gn_build.pwd is None, 'a host without pwd has no such home directory')
+  def test_the_other_hosts_environment_file_is_in_the_home(self):
+    path = gn_build._wrap_rbe_env_path()
+    self.assertTrue(path.endswith(os.path.join(os.sep, gn_build.WRAP_RBE_ENV_FILE)), path)
+    self.assertEqual(path, gn_build._wrap_rbe_env_path(False, '/base/execroot/_main'))
+
+  def test_a_windows_hosts_exec_root_holds_the_root_and_the_package(self):
+    self.package()
+    self.assertEqual(gn_build._rbe_exec_root(self.root, True), self.task)
+    # GN's own root serves every other host.
+    self.assertIsNone(gn_build._rbe_exec_root(self.root, False))
+
+  def test_without_the_packages_record_there_is_no_exec_root(self):
+    self.assertIsNone(gn_build._rbe_exec_root(self.root, True))
+    self.package(record=False)
+    self.assertIsNone(gn_build._rbe_exec_root(self.root, True))
+    # A record that is no record of a package.
+    record = os.path.join(self.checkout, 'build', 'new_win_toolchain.json')
+    for text in ('', '[]', '{"version": "2022"}'):
+      write_file(record, text)
+      self.assertIsNone(gn_build._rbe_exec_root(self.root, True), text)
+
+  def test_a_windows_hosts_proxy(self):
+    self.package()
+    # The file bazel_ci.py writes there, at the output user root.
+    written = write_file(
+        os.path.join(self.user_root, gn_build.WRAP_RBE_ENV_NAME),
+        json.dumps({'GCE_METADATA_HOST': '127.0.0.1:38553', 'RBE_use_gce_credentials': 'true'})
+    )
+    with unittest.mock.patch.dict(os.environ):
+      os.environ.pop('GOOGLE_APPLICATION_CREDENTIALS', None)
+      proxy = gn_build.Reproxy(self.params, self.scratch, windows=True, execroot=self.execroot)
+    self.assertEqual(proxy.credentials, written)
+    self.assertEqual(proxy.env['GCE_METADATA_HOST'], '127.0.0.1:38553')
+    self.assertEqual(os.path.basename(proxy.bootstrap), 'bootstrap.exe')
+    self.assertEqual(os.path.basename(proxy.reproxy), 'reproxy.exe')
+    # A pipe of its own: the recipe's proxy has reproxy.pipe.
+    self.assertRegex(proxy.address, r'^pipe://reproxy-[0-9]+\.pipe$')
+    self.assertEqual(proxy.env['RBE_server_address'], proxy.address)
+    logs = os.path.join(self.scratch, 'reproxy')
+    self.assertEqual(proxy.env['RBE_log_dir'], logs)
+    self.assertEqual(proxy.env['TMP'], os.path.join(logs, 'tmp'))
+    self.assertEqual(proxy.env['TEMP'], proxy.env['TMP'])
+    self.assertTrue(os.path.isdir(proxy.env['TMP']))
+    # GN is told the address and the exec root, the latter with slashes.
+    self.assertEqual(
+        proxy.gn_args(self.root), {
+            'rbe_exec_root': '"%s"' % self.task.replace('\\', '/'),
+            'rbe_server_address': '"%s"' % proxy.address,
+        }
+    )
+
+  def test_a_windows_hosts_proxy_without_exec_root_or_credentials(self):
+    with unittest.mock.patch.dict(os.environ):
+      os.environ.pop('GOOGLE_APPLICATION_CREDENTIALS', None)
+      proxy = gn_build.Reproxy(self.params, self.scratch, windows=True, execroot=self.execroot)
+      # No record of a package under the root: no arguments, and no proxy.
+      self.assertIsNone(proxy.gn_args(self.root))
+      # No file at the output user root: it does not start, and says where
+      # the file would be.
+      self.assertIsNone(proxy.credentials)
+      with unittest.mock.patch.object(gn_build, '_log') as log:
+        self.assertFalse(proxy.start())
+      said = log.call_args[0][0]
+      self.assertIn(os.path.join(self.user_root, gn_build.WRAP_RBE_ENV_NAME), said)
+      self.assertIn('the build runs without RBE', said)
+
+  @unittest.skipIf(gn_build.pwd is None, "another host's proxy asks who runs it")
+  def test_the_other_hosts_proxy(self):
+    written = write_file(os.path.join(self.task, 'home', 'wrap_rbe_env.json'), '{"A": 1}')
+    with unittest.mock.patch.object(gn_build, '_wrap_rbe_env_path', return_value=written):
+      proxy = gn_build.Reproxy(self.params, self.scratch)
+    self.assertEqual(proxy.credentials, written)
+    self.assertEqual(proxy.env['A'], '1')
+    self.assertEqual(os.path.basename(proxy.bootstrap), 'bootstrap')
+    self.assertEqual(os.path.basename(proxy.reproxy), 'reproxy')
+    self.assertEqual(proxy.address, 'unix:///tmp/reproxy-%d.sock' % os.getpid())
+    self.assertEqual(proxy.env['RBE_server_address'], proxy.address)
+    tmp = os.path.join(self.scratch, 'reproxy', 'tmp')
+    self.assertEqual((proxy.env['GOMA_TMP_DIR'], proxy.env['TMPDIR']), (tmp, tmp))
+    self.assertTrue(proxy.env['USER'])
+    # The rewrapper takes the address from the environment there, and GN's
+    # root is the exec root: no argument of the host's.
+    self.assertEqual(proxy.gn_args(self.root), {})
+
+
 class HostTest(unittest.TestCase):
 
   def test_the_module_loads_where_there_is_no_pwd(self):
