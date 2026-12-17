@@ -99,5 +99,6 @@ SKWASM_EXPORT void paragraphStyle_setSoftHyphenString(
 SKWASM_EXPORT void paragraphStyle_setFakeMissingFontStyles(
     Skwasm::ParagraphStyle* style,
     bool fake_missing_font_styles) {
-  style->skia_paragraph_style.setFakeMissingFontStyles(fake_missing_font_styles);
+  style->skia_paragraph_style.setFakeMissingFontStyles(
+      fake_missing_font_styles);
 }
