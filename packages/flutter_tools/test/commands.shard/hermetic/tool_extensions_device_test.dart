@@ -1288,10 +1288,12 @@ flutter:
         final Device device = devices.firstWhere((Device d) => d.id == 'fake_test_device');
         final fakeVmServiceHost = FakeVmServiceHost(requests: const <VmServiceExpectation>[]);
         final driver = FlutterDriverService(
-          applicationPackageFactory: _FakeApplicationPackageFactory(),
+          context: TestFlutterDriverServiceContext(
+            applicationPackageFactory: _FakeApplicationPackageFactory(),
+            devtoolsLauncher: FakeDevtoolsLauncher(),
+            toolContext: toolContext,
+          ),
           dartSdkPath: 'dart',
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
           vmServiceConnector: (
             Uri httpUri, {
             ReloadSources? reloadSources,
