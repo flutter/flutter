@@ -274,7 +274,7 @@ void main() {
       expect(fs.directory('/dart_data').existsSync(), isFalse);
     });
 
-    test('passes ArtifactService.serviceNamespace to ensureInitialized', () async {
+    test('forwards ArtifactService namespace and workspace scope to ensureInitialized', () async {
       final manager = _RecordingExtensionManager();
       final artifactManager = ExtensionArtifactManager(
         extensionManager: manager,
@@ -283,6 +283,11 @@ void main() {
       );
 
       expect(await artifactManager.ensureArtifactsDownloaded(), isEmpty);
+      expect(manager.lastIncludeWorkspaceMembers, isTrue);
+      expect(manager.lastRequiredServices, const <String>{ArtifactService.serviceNamespace});
+
+      expect(await artifactManager.ensureArtifactsDownloaded(extensionName: 'my_ext'), isEmpty);
+      expect(manager.lastIncludeWorkspaceMembers, isFalse);
       expect(manager.lastRequiredServices, const <String>{ArtifactService.serviceNamespace});
     });
 
@@ -1522,6 +1527,7 @@ class _UnzipTrackingOsUtils extends FakeOperatingSystemUtils {
 }
 
 final class _RecordingExtensionManager extends FakeExtensionManager {
+  bool? lastIncludeWorkspaceMembers;
   Set<String>? lastRequiredServices;
 
   @override
@@ -1533,6 +1539,7 @@ final class _RecordingExtensionManager extends FakeExtensionManager {
     Set<String>? requiredServices,
     Directory? startDir,
   }) async {
+    lastIncludeWorkspaceMembers = includeWorkspaceMembers;
     lastRequiredServices = requiredServices;
   }
 }

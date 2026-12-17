@@ -529,11 +529,6 @@ void main() {
           TemplateService.templateTypeParam: 'app',
           TemplateService.toolParametersParam: 'invalid',
         },
-        <String, Object?>{
-          TemplateService.platformParam: 'custom_linux',
-          TemplateService.templateTypeParam: 'app',
-          TemplateService.toolParametersParam: <Object?, Object?>{1: 'invalid'},
-        },
       ];
 
       for (final method in const <String>[

@@ -38,7 +38,6 @@ base class ExtensionTemplateManager {
 
   Map<ExtensionTemplateType, Set<String>>? _cachedPlatforms;
   int _cachedGeneration = -1;
-  Future<void>? _loadFuture;
   final _platformOwners = <String, ExtensionConnection>{};
 
   /// Cached custom platform identifiers for [templateType].
@@ -62,15 +61,8 @@ base class ExtensionTemplateManager {
     await _extensionManager.ensureInitialized(
       requiredServices: const <String>{TemplateService.serviceNamespace},
     );
-    // Run at most one load at a time so an older RPC response cannot overwrite
-    // a newer connectionGeneration, and loop to reload if connections change
-    // while a load is in flight.
-    while (_cachedPlatforms == null ||
-        _extensionManager.connectionGeneration != _cachedGeneration) {
-      final Future<void> load = _loadFuture ??= _loadSupportedPlatforms().whenComplete(() {
-        _loadFuture = null;
-      });
-      await load;
+    if (_cachedPlatforms == null || _cachedGeneration != _extensionManager.connectionGeneration) {
+      await _loadSupportedPlatforms();
     }
   }
 
