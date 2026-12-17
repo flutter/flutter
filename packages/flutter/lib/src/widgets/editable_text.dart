@@ -2595,7 +2595,11 @@ class EditableTextState extends State<EditableText>
       _textDelegateHost?.removeAll();
       return span;
     }
-    return (_textDelegateHost ??= TextDelegateHost(context)).attribute(span, plugins);
+    final TextDelegateHost host = _textDelegateHost ??= TextDelegateHost(
+      context,
+      renderObject: () => _editableKey.currentContext?.findRenderObject(),
+    );
+    return host.attribute(span, plugins);
   }
 
   /// Detects whether the clipboard can paste.

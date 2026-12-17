@@ -72,6 +72,66 @@ abstract class TextPlugin {
   /// This must not change the state of the plugin, and it must not call
   /// [TextDelegate.markNeedsAttributes].
   List<TextAttribute> buildAttributes(TextDelegate delegate) => const <TextAttribute>[];
+
+  /// Sorts [delegates] in place into document order: the order in which their
+  /// texts are in the render tree.
+  ///
+  /// A text comes before another if, under their lowest common ancestor, the
+  /// branch that holds it is visited first by [RenderObject.visitChildren].
+  /// The positions of the texts on screen are not used.
+  ///
+  /// A plugin that goes through its texts in order, such as a search that
+  /// moves to the next match, sorts them with this. The framework does not
+  /// keep the delegates of a plugin in any order.
+  ///
+  /// Call this from an event handler or after a frame, and not from
+  /// [didAddText]: a text is put into the render tree after it was added to
+  /// its plugins, and the order is known once the frame has been laid out. A
+  /// delegate whose text is not in the render tree is put last.
+  ///
+  /// This walks the render tree once, and only the branches that hold one of
+  /// the [delegates].
+  static void sortInDocumentOrder(List<TextDelegate> delegates) {
+    if (delegates.length < 2) {
+      return;
+    }
+    // Marks every ancestor of a text, up to its root.
+    final delegatesOf = <RenderObject, List<TextDelegate>>{};
+    final marked = <RenderObject>{};
+    final roots = <RenderObject>[];
+    final notInTree = <TextDelegate>[];
+    for (final delegate in delegates) {
+      final RenderObject? renderObject = delegate._isCurrent ? delegate._host._renderObject : null;
+      if (renderObject == null) {
+        notInTree.add(delegate);
+        continue;
+      }
+      (delegatesOf[renderObject] ??= <TextDelegate>[]).add(delegate);
+      RenderObject? node = renderObject;
+      while (node != null && marked.add(node)) {
+        if (node.parent == null) {
+          roots.add(node);
+        }
+        node = node.parent;
+      }
+    }
+
+    // Walks the marked branches from each root.
+    final sorted = <TextDelegate>[];
+    void visit(RenderObject node) {
+      sorted.addAll(delegatesOf[node] ?? const <TextDelegate>[]);
+      node.visitChildren((RenderObject child) {
+        if (marked.contains(child)) {
+          visit(child);
+        }
+      });
+    }
+
+    roots.forEach(visit);
+    sorted.addAll(notInTree);
+    assert(sorted.length == delegates.length);
+    delegates.setAll(0, sorted);
+  }
 }
 
 /// One text, towards one [TextPlugin].
@@ -159,7 +219,8 @@ bool _debugBuildingAttributes = false;
 /// framework that builds an [InlineSpan] can support text plugins with one
 /// too:
 ///
-///  * It creates the host once, with its [BuildContext].
+///  * It creates the host once, with its [BuildContext] and a function that
+///    returns its render object.
 ///  * Where it builds its span, it passes the span and its plugins to
 ///    [attribute], and lays out the span that is returned.
 ///  * It calls [removeAll] when it is deactivated ([State.deactivate]).
@@ -168,9 +229,28 @@ bool _debugBuildingAttributes = false;
 /// [TextDelegate.markNeedsAttributes].
 class TextDelegateHost {
   /// Creates a host for the text that the widget of [context] builds.
-  TextDelegateHost(BuildContext context) : _element = context as Element;
+  ///
+  /// [renderObject] returns the render object that lays out the text, or
+  /// null if there is none yet. [TextPlugin.sortInDocumentOrder] uses it to
+  /// find the place of the text in the document. A text without it is put
+  /// last.
+  TextDelegateHost(BuildContext context, {RenderObject? Function()? renderObject})
+    : _element = context as Element,
+      // ignore: prefer_initializing_formals
+      _renderObjectGetter = renderObject;
 
   final Element _element;
+  final RenderObject? Function()? _renderObjectGetter;
+
+  // The render object of the text, if the text has plugins and is in the
+  // render tree.
+  RenderObject? get _renderObject {
+    if (_delegates.isEmpty) {
+      return null;
+    }
+    final RenderObject? renderObject = _renderObjectGetter?.call();
+    return renderObject != null && renderObject.attached ? renderObject : null;
+  }
 
   // The delegates, in the order of their plugins.
   Map<TextPlugin, TextDelegate> _delegates = <TextPlugin, TextDelegate>{};

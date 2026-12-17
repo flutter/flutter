@@ -8531,7 +8531,27 @@ class _RichTextElement extends MultiChildRenderObjectElement {
       _host?.removeAll();
       return widget.text;
     }
-    return (_host ??= TextDelegateHost(this)).attribute(widget.text, plugins);
+    final TextDelegateHost host = _host ??= TextDelegateHost(
+      this,
+      renderObject: () => _renderObjectIsAttached ? renderObject : null,
+    );
+    return host.attribute(widget.text, plugins);
+  }
+
+  // Whether the render object of this element is in the render tree. It is
+  // created after the text was given to its plugins for the first time.
+  bool _renderObjectIsAttached = false;
+
+  @override
+  void attachRenderObject(Object? newSlot) {
+    super.attachRenderObject(newSlot);
+    _renderObjectIsAttached = true;
+  }
+
+  @override
+  void detachRenderObject() {
+    _renderObjectIsAttached = false;
+    super.detachRenderObject();
   }
 
   @override
