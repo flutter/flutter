@@ -38,6 +38,7 @@ class CopyFlutterBundle extends Target {
   List<Source> get inputs => const <Source>[
     Source.artifact(Artifact.vmSnapshotData, mode: BuildMode.debug),
     Source.artifact(Artifact.isolateSnapshotData, mode: BuildMode.debug),
+    Source.artifact(Artifact.vmserviceKernelDill, mode: BuildMode.debug),
     Source.pattern('{BUILD_DIR}/app.dill'),
     Source.pattern('{BUILD_DIR}/${LinkHooks.resultFilename}'),
     ...IconTreeShaker.inputs,
@@ -49,6 +50,7 @@ class CopyFlutterBundle extends Target {
     Source.pattern('{OUTPUT_DIR}/vm_snapshot_data'),
     Source.pattern('{OUTPUT_DIR}/isolate_snapshot_data'),
     Source.pattern('{OUTPUT_DIR}/kernel_blob.bin'),
+    Source.pattern('{OUTPUT_DIR}/vmservice_snapshot.dill'),
     Source.pattern('{BUILD_DIR}/${LinkHooks.resultFilename}'),
   ];
 
@@ -76,6 +78,10 @@ class CopyFlutterBundle extends Target {
         Artifact.isolateSnapshotData,
         mode: BuildMode.debug,
       );
+      final String vmserviceDill = environment.artifacts.getArtifactPath(
+        Artifact.vmserviceKernelDill,
+        mode: BuildMode.debug,
+      );
       environment.buildDir
           .childFile('app.dill')
           .copySync(environment.outputDir.childFile('kernel_blob.bin').path);
@@ -85,6 +91,9 @@ class CopyFlutterBundle extends Target {
       environment.fileSystem
           .file(isolateSnapshotData)
           .copySync(environment.outputDir.childFile('isolate_snapshot_data').path);
+      environment.fileSystem
+          .file(vmserviceDill)
+          .copySync(environment.outputDir.childFile('vmservice_snapshot.dill').path);
     }
     final DartHooksResult dartHookResult = await LinkHooks.loadHookResult(environment);
     final Depfile assetDepfile = await copyAssets(

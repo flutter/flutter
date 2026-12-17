@@ -38,7 +38,7 @@ import Foundation
 /// Logger.logLevel = .warning  // Only show warnings and above
 /// Logger.logError("Failed to load asset: \(assetKey)")
 /// ```
-@objc(FlutterLogger) final class Logger: NSObject, @unchecked Sendable {
+@objc(FlutterLogger) public final class Logger: NSObject, @unchecked Sendable {
   private static let shared = Logger()
   private let lock = NSLock()
   private var _outputWriter: OutputWriter
@@ -121,7 +121,7 @@ extension Logger {
   }
 
   /// Logs a message at `LogLevel.info`.
-  static func logInfo(_ message: @autoclosure () -> String) {
+  public static func logInfo(_ message: @autoclosure () -> String) {
     shared.log(level: .info, message())
   }
 
@@ -132,7 +132,7 @@ extension Logger {
   }
 
   /// Logs a message at `LogLevel.important`.
-  static func logImportant(_ message: @autoclosure () -> String) {
+  public static func logImportant(_ message: @autoclosure () -> String) {
     shared.log(level: .important, message())
   }
 
@@ -143,7 +143,7 @@ extension Logger {
   }
 
   /// Logs a message at `LogLevel.warning`.
-  static func logWarning(_ message: @autoclosure () -> String) {
+  public static func logWarning(_ message: @autoclosure () -> String) {
     shared.log(level: .warning, message())
   }
 
@@ -154,7 +154,7 @@ extension Logger {
   }
 
   /// Logs a message at `LogLevel.error`.
-  static func logError(_ message: @autoclosure () -> String) {
+  public static func logError(_ message: @autoclosure () -> String) {
     shared.log(level: .error, message())
   }
 
@@ -166,7 +166,7 @@ extension Logger {
   }
 
   /// Logs a message at `LogLevel.fatal` and immediately terminates the application.
-  static func logFatal(_ message: @autoclosure () -> String) {
+  public static func logFatal(_ message: @autoclosure () -> String) {
     shared.log(level: .fatal, message())
     abort()
   }

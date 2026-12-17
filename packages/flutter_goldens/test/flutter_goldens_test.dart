@@ -470,6 +470,78 @@ void main() {
       );
     });
 
+    test('reads the tryjob ID from a LogDog prefix with a suffix', () async {
+      final fs = MemoryFileSystem();
+      final platform = FakePlatform(
+        environment: <String, String>{
+          'FLUTTER_ROOT': _kFlutterRoot,
+          'GOLDCTL': 'goldctl',
+          'SWARMING_TASK_ID': '4ae997b50dfd4d11',
+          'LOGDOG_STREAM_PREFIX':
+              'buildbucket/cr-buildbucket/8885996262141582672/eb4bcd82f92d0185bef62ae80ef74f95',
+          'GOLD_TRYJOB': 'refs/pull/49815/head',
+        },
+        operatingSystem: 'macos',
+      );
+      fs.directory(_kFlutterRoot).createSync(recursive: true);
+      final Directory workDirectory = fs.directory('/workDirectory')..createSync(recursive: true);
+      final skiaClient = SkiaGoldClient(
+        workDirectory,
+        fs: fs,
+        process: FakeProcessManager(),
+        platform: platform,
+        httpClient: FakeHttpClient(),
+        log: (String message) => fail('skia gold client printed unexpected output: "$message"'),
+      );
+
+      expect(
+        skiaClient.getCIArguments(),
+        equals(<String>[
+          '--changelist',
+          '49815',
+          '--cis',
+          'buildbucket',
+          '--jobid',
+          '8885996262141582672',
+        ]),
+      );
+    });
+
+    test('throws when the LogDog prefix has no Buildbucket build ID', () async {
+      final fs = MemoryFileSystem();
+      final platform = FakePlatform(
+        environment: <String, String>{
+          'FLUTTER_ROOT': _kFlutterRoot,
+          'GOLDCTL': 'goldctl',
+          'SWARMING_TASK_ID': '4ae997b50dfd4d11',
+          'LOGDOG_STREAM_PREFIX': 'buildbucket/cr-buildbucket/eb4bcd82f92d0185bef62ae80ef74f95',
+          'GOLD_TRYJOB': 'refs/pull/49815/head',
+        },
+        operatingSystem: 'macos',
+      );
+      fs.directory(_kFlutterRoot).createSync(recursive: true);
+      final Directory workDirectory = fs.directory('/workDirectory')..createSync(recursive: true);
+      final skiaClient = SkiaGoldClient(
+        workDirectory,
+        fs: fs,
+        process: FakeProcessManager(),
+        platform: platform,
+        httpClient: FakeHttpClient(),
+        log: (String message) => fail('skia gold client printed unexpected output: "$message"'),
+      );
+
+      expect(
+        skiaClient.getCIArguments,
+        throwsA(
+          isA<SkiaException>().having(
+            (SkiaException error) => error.message,
+            'message',
+            contains('Could not find the Buildbucket build ID'),
+          ),
+        ),
+      );
+    });
+
     test('Creates traceID correctly', () async {
       final fs = MemoryFileSystem();
       final platform = FakePlatform(
