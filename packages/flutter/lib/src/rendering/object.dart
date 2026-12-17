@@ -6222,33 +6222,25 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
       final bool isSemanticsHidden =
           configProvider.original.isHidden ||
           (!(parentData?.mergeIntoParent ?? false) && newGeometry.hidden);
-      final sizeChanged = currentGeometry.rect.size != newGeometry.rect.size;
-      final originChanged = currentGeometry.rect.topLeft != newGeometry.rect.topLeft;
+      // The rect is already clipped, so a clip that moves without changing the
+      // visible part of this node, for example while scrolling, is ignored.
+      final bool rectChanged =
+          !(currentGeometry.rect.isEmpty && newGeometry.rect.isEmpty) &&
+          currentGeometry.rect != newGeometry.rect;
       final bool transformChanged = !MatrixUtils.matrixEquals(
         currentGeometry.transform,
         newGeometry.transform,
       );
-      final bool clipChanged =
-          currentGeometry.paintClipRect != newGeometry.paintClipRect ||
-          currentGeometry.semanticsClipRect != newGeometry.semanticsClipRect;
       final visibilityChanged = configProvider.effective.isHidden != isSemanticsHidden;
-      if (!sizeChanged &&
-          !originChanged &&
-          !transformChanged &&
-          !clipChanged &&
-          !visibilityChanged) {
+      if (!rectChanged && !transformChanged && !visibilityChanged) {
         return;
       }
-      // A node that moves without changing its size, clip or visibility needs
-      // a new semantics node, but the geometry of its children stays the same,
-      // because they are positioned relative to this node. The exception are
-      // explicit children in sibling merge groups, which use this node's
-      // transform.
+      // A node whose transform changes needs a new semantics node, but the
+      // geometry of its children stays the same, because they are positioned
+      // relative to this node. The exception are explicit children in sibling
+      // merge groups, which use this node's transform.
       markNeedsBuild();
-      if (sizeChanged ||
-          visibilityChanged ||
-          clipChanged ||
-          (transformChanged && siblingMergeGroups.isNotEmpty)) {
+      if (rectChanged || visibilityChanged || (transformChanged && siblingMergeGroups.isNotEmpty)) {
         _updateChildGeometry();
       }
       return;
