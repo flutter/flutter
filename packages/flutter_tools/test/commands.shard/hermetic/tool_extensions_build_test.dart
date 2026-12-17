@@ -1587,10 +1587,30 @@ void main() {
       expect(capturedContexts[3].treeShakeIcons, isTrue);
     });
 
+    CommandRunner<void> createBuildSubCommandRunner({
+      required ExtensionBuildManager buildManager,
+      required ExtensionBuildTarget target,
+      FakeToolContext? toolContext,
+    }) {
+      final FakeToolContext context =
+          toolContext ?? FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test());
+      return createTestCommandRunner(
+        ExtensionBuildSubCommand(
+          context: TestBuildCommandContext(
+            extensionBuildManager: buildManager,
+            toolContext: context,
+          ),
+          target: target,
+          verboseHelp: false,
+        ),
+        null,
+        context,
+        TestFeatureFlags(isToolExtensionsEnabled: true),
+      );
+    }
+
     test('ExtensionBuildSubCommand gates unsupported build modes and falls back to supported defaultBuildMode', () async {
       final buildManager = _RecordingExtensionBuildManager();
-      final toolContext = FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test());
-      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final debugOnlyTarget = ExtensionBuildTarget(
         description: 'Debug-only restricted target.',
         name: 'restricted-target',
@@ -1598,19 +1618,8 @@ void main() {
         supportedBuildModes: const <BuildMode>{.debug},
         targetPlatforms: const <String>{'linux-x64'},
       );
-      CommandRunner<void> createRunner() => createTestCommandRunner(
-        ExtensionBuildSubCommand(
-          context: TestBuildCommandContext(
-            extensionBuildManager: buildManager,
-            toolContext: toolContext,
-          ),
-          target: debugOnlyTarget,
-          verboseHelp: false,
-        ),
-        null,
-        toolContext,
-        featureFlags,
-      );
+      CommandRunner<void> createRunner() =>
+          createBuildSubCommandRunner(buildManager: buildManager, target: debugOnlyTarget);
 
       for (final modeFlag in const <String>['--release', '--profile']) {
         await expectLater(
@@ -1625,27 +1634,14 @@ void main() {
 
     test('ExtensionBuildSubCommand omits --target-platform for single-platform targets', () async {
       final buildManager = _RecordingExtensionBuildManager();
-      final toolContext = FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test());
-      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final singlePlatformTarget = ExtensionBuildTarget(
         description: 'Single-platform target.',
         name: 'single-platform-target',
         outputDir: '{OUTPUT_DIR}/single/{BUILD_MODE}',
         targetPlatforms: const <String>{'linux-x64'},
       );
-      CommandRunner<void> createRunner() => createTestCommandRunner(
-        ExtensionBuildSubCommand(
-          context: TestBuildCommandContext(
-            extensionBuildManager: buildManager,
-            toolContext: toolContext,
-          ),
-          target: singlePlatformTarget,
-          verboseHelp: false,
-        ),
-        null,
-        toolContext,
-        featureFlags,
-      );
+      CommandRunner<void> createRunner() =>
+          createBuildSubCommandRunner(buildManager: buildManager, target: singlePlatformTarget);
 
       await expectLater(
         () => createRunner().run(<String>[
@@ -1665,27 +1661,14 @@ void main() {
           .file('/pubspec.yaml')
           .writeAsStringSync('name: test_app\nflutter:\n  default-flavor: staging\n');
       final buildManager = _RecordingExtensionBuildManager();
-      final toolContext = FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test());
-      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final noFlavorTarget = ExtensionBuildTarget(
         description: 'Target without flavor support.',
         name: 'no-flavor-target',
         outputDir: '{OUTPUT_DIR}/no_flavor/{BUILD_MODE}',
         targetPlatforms: const <String>{'linux-x64'},
       );
-      CommandRunner<void> createRunner() => createTestCommandRunner(
-        ExtensionBuildSubCommand(
-          context: TestBuildCommandContext(
-            extensionBuildManager: buildManager,
-            toolContext: toolContext,
-          ),
-          target: noFlavorTarget,
-          verboseHelp: false,
-        ),
-        null,
-        toolContext,
-        featureFlags,
-      );
+      CommandRunner<void> createRunner() =>
+          createBuildSubCommandRunner(buildManager: buildManager, target: noFlavorTarget);
 
       await expectLater(
         () => createRunner().run(<String>['no-flavor-target', '--no-pub', '--flavor=dev']),
@@ -1700,9 +1683,6 @@ void main() {
     test(
       'ExtensionBuildSubCommand rejects --analyze-size when supportsSizeAnalysis is false',
       () async {
-        final buildManager = _RecordingExtensionBuildManager();
-        final toolContext = FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test());
-        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
         final noSizeTarget = ExtensionBuildTarget(
           description: 'Target without size analysis support.',
           name: 'no-size-target',
@@ -1711,18 +1691,9 @@ void main() {
         );
 
         await expectLater(
-          () => createTestCommandRunner(
-            ExtensionBuildSubCommand(
-              context: TestBuildCommandContext(
-                extensionBuildManager: buildManager,
-                toolContext: toolContext,
-              ),
-              target: noSizeTarget,
-              verboseHelp: false,
-            ),
-            null,
-            toolContext,
-            featureFlags,
+          () => createBuildSubCommandRunner(
+            buildManager: _RecordingExtensionBuildManager(),
+            target: noSizeTarget,
           ).run(<String>['no-size-target', '--no-pub', '--analyze-size']),
           throwsA(isA<UsageException>()),
         );
@@ -1735,7 +1706,6 @@ void main() {
       late BufferLogger logger;
       late ExtensionBuildTarget sizeTarget;
       late FakeToolContext toolContext;
-      late TestFeatureFlags featureFlags;
 
       setUp(() {
         logger = BufferLogger.test();
@@ -1756,22 +1726,13 @@ void main() {
           targetPlatforms: const <String>{'linux-x64'},
         );
         toolContext = FakeToolContext(cache: cache, fs: fs, logger: logger, platform: platform);
-        featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       });
 
       Future<void> runSizeBuild(ExtensionBuildManager manager, String codeSizePath) {
-        return createTestCommandRunner(
-          ExtensionBuildSubCommand(
-            context: TestBuildCommandContext(
-              extensionBuildManager: manager,
-              toolContext: toolContext,
-            ),
-            target: sizeTarget,
-            verboseHelp: false,
-          ),
-          null,
-          toolContext,
-          featureFlags,
+        return createBuildSubCommandRunner(
+          buildManager: manager,
+          target: sizeTarget,
+          toolContext: toolContext,
         ).run(<String>[
           'size-target',
           '--no-pub',
@@ -2245,6 +2206,31 @@ void main() {
         expect(
           fakeArtifactManager.requestedTargetPlatforms,
           equals(const <String>{'custom-embedder-x64'}),
+        );
+
+        final disabledCommand = AssembleCommand(
+          context: TestAssembleCommandContext(
+            buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+            featureFlags: TestFeatureFlags(),
+            toolContext: FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test()),
+          ),
+        );
+        await expectLater(
+          () => createTestCommandRunner(disabledCommand).run(<String>[
+            'assemble',
+            '-o',
+            '/out',
+            '-d',
+            'TargetPlatform=custom-embedder-x64',
+            'debug_macos_bundle_flutter_assets',
+          ]),
+          throwsA(
+            isA<Exception>().having(
+              (Exception e) => e.toString(),
+              'toString',
+              contains('Unsupported platform name "custom-embedder-x64"'),
+            ),
+          ),
         );
       },
     );

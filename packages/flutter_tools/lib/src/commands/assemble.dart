@@ -225,7 +225,9 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
       return super.requiredArtifacts;
     }
 
-    final TargetPlatform? targetPlatform = tryResolveTargetPlatform(platform);
+    final TargetPlatform? targetPlatform = context.featureFlags.isToolExtensionsEnabled
+        ? tryResolveTargetPlatform(platform)
+        : TargetPlatform.fromName(platform);
     if (targetPlatform == null) {
       return super.requiredArtifacts;
     }
