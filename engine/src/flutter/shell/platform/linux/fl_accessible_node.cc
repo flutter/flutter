@@ -144,6 +144,10 @@ static gboolean is_checked(FlutterSemanticsFlags flags) {
          flags.is_toggled == kFlutterTristateTrue;
 }
 
+static gboolean is_indeterminate(FlutterSemanticsFlags flags) {
+  return flags.is_checked == kFlutterCheckStateMixed;
+}
+
 // Returns TRUE if [flags] indicate this element is focusable.
 static gboolean is_focusable(FlutterSemanticsFlags flags) {
   return flags.is_focused != kFlutterTristateNone;
@@ -401,6 +405,9 @@ static AtkStateSet* fl_accessible_node_ref_state_set(AtkObject* accessible) {
   }
   if (is_checked(priv->flags)) {
     atk_state_set_add_state(state_set, ATK_STATE_CHECKED);
+  }
+  if (is_indeterminate(priv->flags)) {
+    atk_state_set_add_state(state_set, ATK_STATE_INDETERMINATE);
   }
   if (is_focusable(priv->flags)) {
     atk_state_set_add_state(state_set, ATK_STATE_FOCUSABLE);
@@ -799,6 +806,11 @@ static void fl_accessible_node_set_flags_impl(FlAccessibleNode* self,
     atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_CHECKED,
                                    is_checked(priv->flags));
   }
+  if (flag_changed(is_indeterminate(old_flags),
+                   is_indeterminate(priv->flags))) {
+    atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_INDETERMINATE,
+                                   is_indeterminate(priv->flags));
+  }
   if (flag_changed(is_focusable(old_flags), is_focusable(priv->flags))) {
     atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_FOCUSABLE,
                                    is_focusable(priv->flags));
@@ -979,6 +991,39 @@ static void fl_accessible_node_class_init(FlAccessibleNodeClass* klass) {
                                    G_PARAM_STATIC_STRINGS)));
 }
 
+// Performs [action] if this node supports it.
+static gboolean perform_supported_action(FlAccessibleNode* self,
+                                         FlutterSemanticsAction action) {
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
+  for (guint i = 0; i < priv->actions->len; i++) {
+    ActionData* data =
+        static_cast<ActionData*>(g_ptr_array_index(priv->actions, i));
+    if (data->action == action) {
+      fl_accessible_node_perform_action(self, action, nullptr);
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+// Implements AtkComponent::grab_focus.
+static gboolean fl_accessible_node_grab_focus(AtkComponent* component) {
+  return perform_supported_action(FL_ACCESSIBLE_NODE(component),
+                                  kFlutterSemanticsActionFocus);
+}
+
+// Implements AtkComponent::scroll_to.
+static gboolean fl_accessible_node_scroll_to(AtkComponent* component,
+                                             AtkScrollType type) {
+  // Flutter doesn't support positioning, so all types are the same.
+  // Flutter handles this action even if the node doesn't advertise it, by
+  // forwarding it to a scrollable ancestor.
+  fl_accessible_node_perform_action(FL_ACCESSIBLE_NODE(component),
+                                    kFlutterSemanticsActionShowOnScreen,
+                                    nullptr);
+  return TRUE;
+}
+
 // Implements AtkImage::get_image_description.
 static const gchar* fl_accessible_node_get_image_description(AtkImage* image) {
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(image);
@@ -1013,6 +1058,8 @@ static void fl_accessible_node_component_interface_init(
     AtkComponentIface* iface) {
   iface->get_extents = fl_accessible_node_get_extents;
   iface->get_layer = fl_accessible_node_get_layer;
+  iface->grab_focus = fl_accessible_node_grab_focus;
+  iface->scroll_to = fl_accessible_node_scroll_to;
   iface->ref_accessible_at_point = fl_accessible_node_ref_accessible_at_point;
 }
 

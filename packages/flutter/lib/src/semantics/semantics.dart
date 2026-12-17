@@ -1443,7 +1443,9 @@ class SemanticsData with Diagnosticable {
   /// The locale for this semantics node.
   ///
   /// Assistive technologies uses this property to correctly interpret the
-  /// content of this semantics node.
+  /// content of this semantics node. When null, the node's content uses the
+  /// application locale reported via [PlatformDispatcher.setApplicationLocale]
+  /// (or the platform default if none was set).
   final Locale? locale;
 
   /// {@macro flutter.semantics.SemanticsProperties.maxValue}
