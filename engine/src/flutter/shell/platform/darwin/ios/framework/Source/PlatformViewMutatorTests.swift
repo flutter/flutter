@@ -8,12 +8,8 @@ import UIKit
 @testable import InternalFlutterSwift
 
 // The Swift names of the types under test that are still implemented in Objective-C.
-private typealias PlatformViewMutator = FlutterPlatformViewMutator
-private typealias PlatformViewInfo = FlutterPlatformViewInfo
 private typealias PlatformViewLayer = FlutterPlatformViewLayer
 private typealias PlatformViewMutationInfo = FlutterPlatformViewMutationInfo
-private typealias TouchInterceptingView = FlutterTouchInterceptingView
-private typealias ClippingMaskView = FlutterClippingMaskView
 
 /// A platform view that returns a plain view.
 private final class FakePlatformView: NSObject, FlutterPlatformView {
@@ -95,7 +91,7 @@ private struct PlatformViewHierarchy {
 
   /// The visual effect views that the clip view's backdrop filters added, in filter order.
   var backdropFilterViews: [UIVisualEffectView] {
-    (clipView.backdropFilterSubviews() as? [UIVisualEffectView]) ?? []
+    clipView.backdropFilterSubviews
   }
 }
 
@@ -165,7 +161,7 @@ private func breakPlatformViewFilter() -> Bool {
     let layer = PlatformViewLayer(
       viewId: 0, boundingRect: boundingRect, size: boundingRect.size, mutations: mutations)
     mutator.apply(
-      layer, toPlatformView: views.info, flutterView: attached ? views.flutterView : nil,
+      layer, to: views.info, flutterView: attached ? views.flutterView : nil,
       devicePixelRatio: devicePixelRatio)
   }
 

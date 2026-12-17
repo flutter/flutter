@@ -273,8 +273,8 @@ class CupertinoSwitch extends StatefulWidget {
 
   /// The color to use for the accessibility label when the switch is off.
   ///
-  /// Defaults to [Color.fromARGB(255, 179, 179, 179)]
-  /// (or [Color.fromARGB(255, 255, 255, 255)] in high contrast) when null.
+  /// Defaults to `Color.fromARGB(255, 179, 179, 179)`
+  /// (or `Color.fromARGB(255, 255, 255, 255)` in high contrast) when null.
   final Color? offLabelColor;
 
   /// {@macro flutter.material.switch.activeThumbImage}
