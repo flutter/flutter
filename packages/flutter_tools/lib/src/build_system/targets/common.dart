@@ -278,8 +278,8 @@ class KernelSnapshot extends Target {
           TargetPlatform.throwUnsupportedTarget();
         }
         forceLinkPlatform = switch (extensionOsPlatform.os) {
-          .android || .fuchsia || .ios => false,
-          _ => true,
+          .android || .fuchsia || .ios || .tester || .web => false,
+          .linux || .macos || .windows || .unsupported => true,
         };
     }
 
