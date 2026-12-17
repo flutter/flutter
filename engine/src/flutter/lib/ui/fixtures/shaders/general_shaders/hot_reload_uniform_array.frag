@@ -4,16 +4,15 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-// The same uniforms as `uniforms_array.frag`, with `uValues` cut down from
-// four elements to two.
+// Note: Don't update this file without updating `hot_reload_uniform_array_shrunk.frag`.
 
 precision highp float;
 
 layout(location = 0) out vec4 oColor;
 
-uniform float uValues[2];
+uniform float uValues[4];
 uniform vec2 uAfter;
 
 void main() {
-  oColor = vec4(uValues[0], uValues[1], uAfter);
+  oColor = vec4(uValues[0] + uValues[1], uValues[2] + uValues[3], uAfter);
 }

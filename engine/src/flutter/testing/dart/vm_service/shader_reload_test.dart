@@ -273,8 +273,8 @@ void main() {
         'test_shrink_uniform_array_${DateTime.now().millisecondsSinceEpoch}.frag.iplr';
     final String buildDir = Platform.environment['FLUTTER_BUILD_DIRECTORY']!;
     final String assetsDir = path.join(buildDir, 'gen/flutter/lib/ui/assets');
-    final String shaderSrcA = path.join(assetsDir, 'uniforms_array.frag.iplr');
-    final String shaderSrcB = path.join(assetsDir, 'uniforms_array_shrunk.frag.iplr');
+    final String shaderSrcA = path.join(assetsDir, 'hot_reload_uniform_array.frag.iplr');
+    final String shaderSrcB = path.join(assetsDir, 'hot_reload_uniform_array_shrunk.frag.iplr');
     final String shaderSrcC = path.join(assetsDir, testAssetName);
 
     final fileC = File(shaderSrcC);
