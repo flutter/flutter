@@ -264,7 +264,10 @@ class ExtensionBuildTarget {
   final String name;
 
   /// The set of target platform identifiers supported by this build target,
-  /// preserving insertion order.
+  /// preserving insertion order because `targetPlatforms.first` is the default
+  /// `--target-platform` when multiple platforms are declared and the fallback
+  /// when a `TargetDevice` omits `targetPlatform`. Equality (`==`) and
+  /// [hashCode] are order-sensitive because reordering can change that default.
   ///
   /// * When empty (`const <String>{}`), no `--target-platform` CLI option is
   ///   registered and [ExtensionBuildContext.targetPlatform] is `null`.
@@ -553,7 +556,8 @@ class ExtensionBuildResult {
   ///
   /// Throws a [FormatException] if [aotSnapshotFileNameKey] is invalid, if
   /// [bundleDirectoryUriKey] is present and not a valid directory `file:` URI,
-  /// or if [executableUriKey] is present and not a valid artifact `file:` URI.
+  /// or if [executableUriKey] is present and not a valid non-root absolute
+  /// `file:` URI.
   factory ExtensionBuildResult.fromJson(Map<String, Object?> json) {
     final String aotSnapshotFileName = json.optionalField<String>(
       aotSnapshotFileNameKey,
@@ -587,8 +591,11 @@ class ExtensionBuildResult {
   /// during `--analyze-size` inspection.
   final String aotSnapshotFileName;
 
-  /// Optional trailing-slash-terminated `file:` directory URI to the unpacked
-  /// output bundle directory inspected during `--analyze-size`.
+  /// Trailing-slash-terminated `file:` directory URI to the unpacked output
+  /// bundle.
+  ///
+  /// Required when [ExtensionBuildContext.codeSizeDirectory] is non-null
+  /// (`--analyze-size`); the build fails otherwise.
   final Uri? bundleDirectoryUri;
 
   /// Optional absolute `file:` URI to the built application executable or bundle.

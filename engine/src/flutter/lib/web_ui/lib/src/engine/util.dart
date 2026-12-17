@@ -854,7 +854,22 @@ String _generateDebugFilename(String filePrefix) {
   return '$filePrefix-$y-$mo-$d-$h-$mi-$s.json';
 }
 
+/// Callback signature for overriding [downloadDebugInfo] in tests.
+typedef DebugInfoDownloader = void Function(String filePrefix, Map<String, dynamic> json);
+
+/// Optional test override for [downloadDebugInfo] to capture dumped payloads
+/// without triggering browser file downloads.
+@visibleForTesting
+DebugInfoDownloader? debugDownloadDebugInfoOverride;
+
+/// Downloads [json] as a timestamped JSON file prefixed with [filePrefix], or
+/// invokes [debugDownloadDebugInfoOverride] when set in tests.
 void downloadDebugInfo(String filePrefix, Map<String, dynamic> json) {
+  final DebugInfoDownloader? override = debugDownloadDebugInfoOverride;
+  if (override != null) {
+    override(filePrefix, json);
+    return;
+  }
   final String jsonString = const JsonEncoder.withIndent(' ').convert(json);
   final DomBlob blob = createDomBlob([jsonString], {'type': 'application/json'});
   final String url = domWindow.URL.createObjectURL(blob);
