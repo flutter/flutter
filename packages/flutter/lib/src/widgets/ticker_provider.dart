@@ -660,6 +660,11 @@ class _TickerModeNotifier<T> implements ValueListenable<T> {
     for (final listener in listeners) {
       final int registrations = _listeners[listener] ?? 0;
       for (var i = 0; i < registrations; i++) {
+        // Like ChangeNotifier, removals drop the earliest registrations first, so
+        // this one is gone once more than i have been removed during this pass.
+        if (registrations - (_listeners[listener] ?? 0) > i) {
+          continue;
+        }
         try {
           listener();
         } catch (exception, stack) {

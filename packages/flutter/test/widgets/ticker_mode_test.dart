@@ -519,17 +519,25 @@ void main() {
     await tester.pumpWidget(build(false));
     expect(calls, isEmpty);
 
-    // A listener registered twice that removes itself, compared with ValueNotifier.
-    Future<List<String>> selfRemoval(Listenable listenable, Future<void> Function() notify) async {
+    // A listener registered more than once that removes itself, compared with
+    // ValueNotifier.
+    Future<List<String>> selfRemoval(
+      Listenable listenable,
+      Future<void> Function() notify, {
+      required int registrations,
+      required int removals,
+    }) async {
       final selfCalls = <String>[];
       void self() {
         selfCalls.add('self');
-        listenable.removeListener(self);
+        for (var i = 0; i < removals; i++) {
+          listenable.removeListener(self);
+        }
       }
 
-      listenable
-        ..addListener(self)
-        ..addListener(self);
+      for (var i = 0; i < registrations; i++) {
+        listenable.addListener(self);
+      }
       await notify();
       await notify();
       return selfCalls;
@@ -537,16 +545,28 @@ void main() {
 
     final valueNotifier = ValueNotifier<int>(0);
     addTearDown(valueNotifier.dispose);
-    final List<String> expected = await selfRemoval(valueNotifier, () async {
-      valueNotifier.value++;
-    });
     var enabled = false;
-    final List<String> actual = await selfRemoval(notifier, () {
-      enabled = !enabled;
-      return tester.pumpWidget(build(enabled));
-    });
-    expect(actual, expected);
-    expect(actual, isNotEmpty);
+    for (final (int registrations, int removals) in <(int, int)>[(2, 1), (2, 2), (3, 2)]) {
+      final List<String> expected = await selfRemoval(
+        valueNotifier,
+        () async {
+          valueNotifier.value++;
+        },
+        registrations: registrations,
+        removals: removals,
+      );
+      final List<String> actual = await selfRemoval(
+        notifier,
+        () {
+          enabled = !enabled;
+          return tester.pumpWidget(build(enabled));
+        },
+        registrations: registrations,
+        removals: removals,
+      );
+      expect(actual, expected, reason: '$registrations registrations, $removals removals');
+      expect(actual, isNotEmpty);
+    }
   });
 
   testWidgets('Disposing many tickers under one TickerMode unregisters all of them', (
