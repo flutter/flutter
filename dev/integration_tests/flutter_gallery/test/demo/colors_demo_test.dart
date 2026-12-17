@@ -37,6 +37,15 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
 
+    // Verify that the list handled the scroll, so that this test doesn't pass
+    // just because the event was ignored.
+    final ScrollPosition firstTabPosition = tester
+        .state<ScrollableState>(
+          find.descendant(of: find.byType(PaletteTabView).first, matching: find.byType(Scrollable)),
+        )
+        .position;
+    expect(firstTabPosition.pixels, 50.0);
+
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.all());
