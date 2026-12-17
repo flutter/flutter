@@ -1206,7 +1206,7 @@ void main() {
 
   for (final asset in <String>['AppIcon.appiconset', 'LaunchImage.imageset']) {
     test('Warns about malformed $asset Contents.json and exports the IPA', () async {
-      final String contentsPath = 'ios/Runner/Assets.xcassets/$asset/Contents.json';
+      final contentsPath = 'ios/Runner/Assets.xcassets/$asset/Contents.json';
       createMinimalMockProjectFiles();
       fileSystem.file(contentsPath)
         ..createSync(recursive: true)

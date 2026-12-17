@@ -204,9 +204,12 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     return super.validateCommand();
   }
 
-  // A helper function to parse Contents.json of an image asset into a map,
-  // with the key to be _ImageAssetFileKey, and value to be the image file name.
-  // Some assets have size (e.g. app icon) and others do not (e.g. launch image).
+  /// Maps image asset keys to file names from `Contents.json` in [contentsJsonDirName].
+  ///
+  /// Set [requiresSize] to true for app icons and false for launch images.
+  ///
+  /// If the JSON is malformed or its root is not an object, this method
+  /// warns and returns an empty map so IPA export can continue.
   Map<_ImageAssetFileKey, String> _parseImageAssetContentsJson(
     String contentsJsonDirName, {
     required bool requiresSize,
