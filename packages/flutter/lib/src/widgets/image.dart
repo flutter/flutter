@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:ui' as ui;
+///
 /// @docImport 'package:flutter/material.dart';
 ///
 /// @docImport 'app.dart';
@@ -347,7 +349,7 @@ typedef ImageErrorWidgetBuilder = Widget Function(
 ///  * [Ink.image], which is the preferred way to show an image in a
 ///    material application (especially if the image is in a [Material] and will
 ///    have an [InkWell] on top of it).
-///  * [Image](dart-ui/Image-class.html), the class in the [dart:ui] library.
+///  * [ui.Image], the class in the dart:[ui] library.
 ///  * Cookbook: [Display images from the internet](https://docs.flutter.dev/cookbook/images/network-image)
 ///  * Cookbook: [Fade in images with a placeholder](https://docs.flutter.dev/cookbook/images/fading-in-images)
 class Image extends StatefulWidget {
@@ -756,7 +758,7 @@ class Image extends StatefulWidget {
   /// {@macro flutter.painting.imageInfo.scale}
   ///
   /// This only accepts compressed image formats (e.g. PNG). Uncompressed
-  /// formats like rawRgba (the default format of [dart:ui.Image.toByteData])
+  /// formats like rawRgba (the default format of [ui.Image.toByteData])
   /// will lead to exceptions.
   ///
   /// Either the [width] and [height] arguments should be specified, or the
@@ -1163,15 +1165,6 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
   /// true.
   bool _isPaused = false;
 
-  /// The [TickerMode] values that decide [_isPaused].
-  ///
-  /// This is listened to instead of depending on [TickerMode], so that a
-  /// change does not rebuild the image.
-  ValueListenable<TickerModeData>? _tickerModeNotifier;
-
-  /// The [MediaQueryData.disableAnimations] value that decides [_isPaused].
-  bool _disableAnimations = false;
-
   @override
   void initState() {
     super.initState();
@@ -1180,17 +1173,9 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
   }
 
   @override
-  void deactivate() {
-    _tickerModeNotifier?.removeListener(_updatePaused);
-    _tickerModeNotifier = null;
-    super.deactivate();
-  }
-
-  @override
   void dispose() {
     assert(_imageStream != null);
     WidgetsBinding.instance.removeObserver(this);
-    assert(_tickerModeNotifier == null);
     _stopListeningToStream();
     _completerHandle?.dispose();
     _scrollAwareContext.dispose();
@@ -1202,32 +1187,16 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
   void didChangeDependencies() {
     _updateInvertColors();
     _resolveImage();
-    _disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    // _ImageState always has inherited dependencies (MediaQuery and
-    // createLocalImageConfiguration), so Element.activate calls
-    // didChangeDependencies after reparenting; no activate override is needed.
-    _updateTickerModeNotifier();
-    _updatePaused();
-    super.didChangeDependencies();
-  }
 
-  void _updateTickerModeNotifier() {
-    final ValueListenable<TickerModeData> newNotifier = TickerMode.getValuesNotifier(context);
-    if (newNotifier == _tickerModeNotifier) {
-      return;
-    }
-    _tickerModeNotifier?.removeListener(_updatePaused);
-    newNotifier.addListener(_updatePaused);
-    _tickerModeNotifier = newNotifier;
-  }
+    _isPaused = !TickerMode.of(context) || (MediaQuery.maybeDisableAnimationsOf(context) ?? false);
 
-  void _updatePaused() {
-    _isPaused = !_tickerModeNotifier!.value.enabled || _disableAnimations;
     if (_isPaused && _frameNumber != null) {
       _stopListeningToStream(keepStreamAlive: true);
     } else {
       _listenToStream();
     }
+
+    super.didChangeDependencies();
   }
 
   @override
@@ -1312,24 +1281,6 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
   }
 
   void _handleImageFrame(ImageInfo imageInfo, bool synchronousCall) {
-    final ImageInfo? currentImageInfo = _imageInfo;
-    if (synchronousCall &&
-        _frameNumber != null &&
-        currentImageInfo != null &&
-        _lastException == null &&
-        _loadingProgress == null &&
-        imageInfo.isCloneOf(currentImageInfo)) {
-      // The stream sends a clone of the current frame synchronously whenever
-      // a listener is added. When we already show that frame, drop the clone
-      // so that the frame number and wasSynchronouslyLoaded stay unchanged.
-      imageInfo.dispose();
-      // didUpdateWidget may listen again while paused (when a new provider
-      // resolves to the same stream), so stop listening again.
-      if (_isPaused) {
-        _stopListeningToStream(keepStreamAlive: true);
-      }
-      return;
-    }
     setState(() {
       _replaceImage(info: imageInfo);
       _loadingProgress = null;

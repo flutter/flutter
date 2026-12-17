@@ -538,6 +538,84 @@ void main() {
     }
   });
 
+  test('addImg [pre-submit] reads the tryjob ID from a LogDog prefix with a suffix', () async {
+    final fixture = _TestFixture();
+    try {
+      List<String>? initCommand;
+      final SkiaGoldClient client = createClient(
+        fixture,
+        environment: {
+          ...presubmitEnv,
+          'LOGDOG_STREAM_PREFIX':
+              'buildbucket/cr-buildbucket/1234567890/eb4bcd82f92d0185bef62ae80ef74f95',
+        },
+        onRun: (FakeCommandLogEntry entry) {
+          if (entry.command case ['git', ...]) {
+            return io.ProcessResult(0, 0, mockCommitHash, '');
+          }
+          if (entry.command case ['python tools/goldctl.py', 'imgtest', 'init', ...]) {
+            initCommand = entry.command;
+          }
+          return io.ProcessResult(0, 0, '', '');
+        },
+      );
+
+      await client.addImg(
+        'test-name.foo',
+        io.File(p.join(fixture.workDirectory.path, 'temp', 'golden.png')),
+        screenshotSize: 1000,
+      );
+
+      final List<String> ciArguments = initCommand!.sublist(initCommand!.indexOf('--changelist'));
+      expect(ciArguments, <String>[
+        '--changelist',
+        'flutter',
+        '--cis',
+        'buildbucket',
+        '--jobid',
+        '1234567890',
+      ]);
+    } finally {
+      fixture.dispose();
+    }
+  });
+
+  test('addImg [pre-submit] fails if the LogDog prefix has no Buildbucket build ID', () async {
+    final fixture = _TestFixture();
+    try {
+      final SkiaGoldClient client = createClient(
+        fixture,
+        environment: {
+          ...presubmitEnv,
+          'LOGDOG_STREAM_PREFIX': 'buildbucket/cr-buildbucket/eb4bcd82f92d0185bef62ae80ef74f95',
+        },
+        onRun: (FakeCommandLogEntry entry) {
+          if (entry.command case ['git', ...]) {
+            return io.ProcessResult(0, 0, mockCommitHash, '');
+          }
+          fail('goldctl should not run without a Buildbucket build ID');
+        },
+      );
+
+      await expectLater(
+        client.addImg(
+          'test-name.foo',
+          io.File(p.join(fixture.workDirectory.path, 'temp', 'golden.png')),
+          screenshotSize: 1000,
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (StateError error) => error.message,
+            'message',
+            contains('Could not find the Buildbucket build ID'),
+          ),
+        ),
+      );
+    } finally {
+      fixture.dispose();
+    }
+  });
+
   test('addImg [post-submit] executes successfully', () async {
     final fixture = _TestFixture();
     try {
