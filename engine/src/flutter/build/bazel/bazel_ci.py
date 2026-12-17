@@ -754,21 +754,37 @@ def install_command(description):
 WRAP_RBE_ENV_FILE = os.path.join('.cache', 'flutter_engine_bazel', 'wrap_rbe_env.json')
 WRAP_RBE_ENV_METADATA = ('GCE_METADATA_HOST', 'GCE_METADATA_IP', 'GCE_METADATA_ROOT')
 
+# On a Windows bot the file is at Bazel's output user root instead, under
+# this name (gn_build.py's WRAP_RBE_ENV_NAME): an action's environment
+# names no home directory there for gn_build.py to look in, and the
+# machine's outlives the task.
+WRAP_RBE_ENV_NAME = 'wrap_rbe_env.json'
 
-def write_wrap_rbe_env(home=None, environ=None):
-  """Writes WRAP_RBE_ENV_FILE from a bot's environment; its path, or None without the server.
 
-  None on a Windows host as well: a wrapped GN build compiles on the
-  machine there (rbe_config gives the host no WRAP_RBE_FLAG), and nothing
-  would read the file.
+def write_wrap_rbe_env(home=None, environ=None, startup=()):
+  """Writes the wrapped builds' file from a bot's environment; its path, or None without the server.
+
+  WRAP_RBE_ENV_FILE under the home directory. On a Windows host,
+  WRAP_RBE_ENV_NAME at the output user root that `startup` names, the
+  startup options of the Bazel command to come; None there without one.
+  A wrapped build of that host reads it when it is given the flag for its
+  compiles on the workers, which rbe_config does not give yet.
   """
   environ = os.environ if environ is None else environ
-  if on_windows() or not on_bot() or not environ.get('GCE_METADATA_HOST'):
+  if not on_bot() or not environ.get('GCE_METADATA_HOST'):
     return None
+  if on_windows():
+    roots = [
+        option.partition('=')[2] for option in startup if option.startswith('--output_user_root=')
+    ]
+    if not roots:
+      return None
+    path = os.path.join(roots[-1], WRAP_RBE_ENV_NAME)
+  else:
+    path = os.path.join(home or os.path.expanduser('~'), WRAP_RBE_ENV_FILE)
   values = {name: environ[name] for name in WRAP_RBE_ENV_METADATA if environ.get(name)}
   values['RBE_use_gce_credentials'] = 'true'
   values['RBE_use_application_default_credentials'] = 'false'
-  path = os.path.join(home or os.path.expanduser('~'), WRAP_RBE_ENV_FILE)
   os.makedirs(os.path.dirname(path), exist_ok=True)
   with open(path, 'w', encoding='utf-8') as env_file:
     json.dump(values, env_file, indent=2, sort_keys=True)
@@ -833,7 +849,7 @@ def run_install(out_dir):
     return 1
   command = install_command(description)
   print(command_line(command), flush=True)
-  write_wrap_rbe_env()
+  write_wrap_rbe_env(startup=description['startup_options'])
   if not ensure_bazel(description):
     return 1
   result = subprocess.run(
@@ -1146,7 +1162,7 @@ def _run_test_command(description, command_with, logs_dir=None, who='run_tests.p
   command = command_with(options)
   print(f'{who}: ' + command_line(command), file=sys.stderr)
   sys.stderr.flush()
-  write_wrap_rbe_env()
+  write_wrap_rbe_env(startup=description['startup_options'])
   try:
     if not ensure_bazel(description):
       return 1

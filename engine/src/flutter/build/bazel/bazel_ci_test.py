@@ -1366,18 +1366,36 @@ class WindowsHostTest(unittest.TestCase):
       self.assertNotIn('path', description)
       self.assertEqual(bazel_ci.command_environment(description)['PATH'], os.path.dirname(shell))
 
-  def test_a_windows_bot_writes_no_file_for_wrapped_builds(self):
-    # A wrapped GN build compiles on the machine on Windows -- the host's RBE
-    # options have no flag for it -- so with the metadata server's variables
-    # a bot there writes nothing into its home directory.
+  def test_a_windows_bots_wrap_file_is_at_the_output_user_root(self):
+    # An action's environment names no home directory there for gn_build.py
+    # to look in: the file for the wrapped builds goes where the Bazel
+    # command's startup options put the output user root, and nothing goes
+    # into the home directory. (The host's RBE options have no flag yet
+    # that makes a wrapped build read it.)
     self.assertNotIn(bazel_ci.WRAP_RBE_FLAG, bazel_ci.rbe_config())
     environ = {'LUCI_CONTEXT': 'luci_context.json', 'GCE_METADATA_HOST': '127.0.0.1:38553'}
     home = os.path.join(self.tmp.name, 'home')
+    root = os.path.join(self.tmp.name, 'bazel_ci', 'output')
+    startup = ['--output_user_root=' + root, '--max_idle_secs=300']
     with unittest.mock.patch.dict(os.environ, environ):
+      # No startup options, no telling where.
       self.assertIsNone(bazel_ci.write_wrap_rbe_env(home=home, environ=environ))
+      path = bazel_ci.write_wrap_rbe_env(home=home, environ=environ, startup=startup)
+      self.assertEqual(path, os.path.join(root, bazel_ci.WRAP_RBE_ENV_NAME))
+      with open(path, encoding='utf-8') as written:
+        values = json.load(written)
+      self.assertEqual(values['GCE_METADATA_HOST'], '127.0.0.1:38553')
+      self.assertEqual(values['RBE_use_gce_credentials'], 'true')
       self.assertFalse(os.path.exists(home))
+      # Without the metadata server's address there is nothing to write.
+      self.assertIsNone(
+          bazel_ci.write_wrap_rbe_env(home=home, environ={'LUCI_CONTEXT': 'x'}, startup=startup)
+      )
       with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
-        self.assertIsNotNone(bazel_ci.write_wrap_rbe_env(home=home, environ=environ))
+        self.assertEqual(
+            bazel_ci.write_wrap_rbe_env(home=home, environ=environ, startup=startup),
+            os.path.join(home, bazel_ci.WRAP_RBE_ENV_FILE)
+        )
 
   def test_rbe_on_a_windows_host_is_its_compiles_on_the_workers(self):
     # build:rbe_win, and nothing else: the config's platform is the
