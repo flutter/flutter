@@ -397,7 +397,6 @@ class CmdTest(ProbeTestCase):
     self.assertNotIn('EXCEPTION', self.report())
 
 
-@unittest.skipIf(windows_probe.IS_WINDOWS, 'the stand-in for bazelisk is a shell script')
 class WrapRbeTest(ProbeTestCase):
   """A wrapped build with reclient's proxy: when it is tried, its words, what is kept of it."""
 
@@ -518,6 +517,7 @@ class WrapRbeTest(ProbeTestCase):
       self.assertNotIn('0123456789abcdef', text)
 
 
+@unittest.skipIf(windows_probe.IS_WINDOWS, 'the stand-in for bazelisk is a shell script')
 class BazelStageTest(ProbeTestCase):
   """The Bazel stage's commands, with a stand-in for bazelisk that records them."""
 
