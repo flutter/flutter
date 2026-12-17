@@ -298,12 +298,7 @@ class SemanticTextField extends SemanticRole {
   }
 
   @override
-  bool get acceptsPointerEvents {
-    return switch (semanticsObject.hitTestBehavior) {
-      ui.SemanticsHitTestBehavior.transparent => false,
-      _ => true,
-    };
-  }
+  SemanticPointerEvents inferPointerEvents() => SemanticPointerEvents.all;
 
   /// The element used for editing, e.g. `<input>`, `<textarea>`, which is
   /// different from the host [element].

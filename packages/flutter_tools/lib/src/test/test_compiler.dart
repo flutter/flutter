@@ -10,6 +10,7 @@ import 'package:process/process.dart';
 
 import '../artifacts.dart';
 import '../base/config.dart';
+import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
@@ -125,7 +126,7 @@ class TestCompiler {
     this.buildInfo = buildInfo.copyWith(initializeFromDill: testFilePath);
     final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
     // Compiler maintains and updates single incremental dill file.
-    // Incremental compilation requests done for each test copy that file away
+    // Incremental compilation requests done for each test move that file away
     // for independent execution.
     final Directory outputDillDirectory = fs.systemTempDirectory.createTempSync(
       'flutter_test_compiler.',
@@ -311,9 +312,7 @@ class TestCompiler {
         } else {
           final String outputPath = compilerOutput.outputFilename;
           if (shouldCopyDillFile) {
-            final String path = request.mainUri.toFilePath(windows: platform.isWindows);
             final File outputFile = fs.file(outputPath);
-            final File kernelReadyToRun = await outputFile.copy('$path.dill');
             final File testCache = fs.file(testFilePath);
             if (firstCompile ||
                 !testCache.existsSync() ||
@@ -326,8 +325,22 @@ class TestCompiler {
               }
               await outputFile.copy(testFilePath);
             }
+            final String path = request.mainUri.toFilePath(windows: platform.isWindows);
+            final dillPath = '$path.dill';
+            String kernelReadyToRunPath;
+            try {
+              // Bypass ErrorHandlingFile.rename's ToolExit conversion (EXDEV)
+              // and Windows retry backoff on the optimistic rename; fall back
+              // to copy (leaving outputFile to be overwritten on the next
+              // compile and deleted with outputDillDirectory on dispose).
+              kernelReadyToRunPath = outputFile is ErrorHandlingFile
+                  ? (await outputFile.delegate.rename(dillPath)).path
+                  : (await outputFile.rename(dillPath)).path;
+            } on FileSystemException {
+              kernelReadyToRunPath = (await outputFile.copy(dillPath)).path;
+            }
             result = TestCompilerComplete(
-              outputPath: kernelReadyToRun.path,
+              outputPath: kernelReadyToRunPath,
               mainUri: request.mainUri,
             );
           } else {

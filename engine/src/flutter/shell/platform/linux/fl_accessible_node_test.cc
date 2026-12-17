@@ -11,6 +11,7 @@
 #include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
 #include "flutter/shell/platform/linux/fl_accessible_node.h"
 #include "flutter/shell/platform/linux/fl_engine_private.h"
+#include "flutter/shell/platform/linux/public/flutter_linux/fl_standard_message_codec.h"
 #include "flutter/shell/platform/linux/testing/mock_gtk.h"
 
 class FlAccessibleNodeTest : public flutter::testing::LinuxTest {
@@ -696,13 +697,106 @@ TEST_F(FlAccessibleNodeTest, ExposesTextViaAtkText) {
 TEST_F(FlAccessibleNodeTest, SetActions) {
   g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
   fl_accessible_node_set_actions(
-      node, static_cast<FlutterSemanticsAction>(
-                kFlutterSemanticsActionTap | kFlutterSemanticsActionLongPress));
+      node,
+      static_cast<FlutterSemanticsAction>(kFlutterSemanticsActionTap |
+                                          kFlutterSemanticsActionLongPress),
+      nullptr, 0);
 
   EXPECT_EQ(atk_action_get_n_actions(ATK_ACTION(node)), 2);
   EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 0), "Tap");
   EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 1), "LongPress");
 }
+
+// MOCK_ENGINE_PROC is leaky by design
+// NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)
+TEST_F(FlAccessibleNodeTest, GrabFocusAndScrollTo) {
+  StartEngine();
+
+  std::vector<FlutterSemanticsAction> actions;
+  fl_engine_get_embedder_api(engine)->SendSemanticsAction = MOCK_ENGINE_PROC(
+      SendSemanticsAction,
+      ([&actions](auto engine, const FlutterSendSemanticsActionInfo* info) {
+        actions.push_back(info->action);
+        return kSuccess;
+      }));
+
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+
+  // Focus is unsupported, but show on screen is always sent as Flutter
+  // forwards it to a scrollable ancestor.
+  EXPECT_FALSE(atk_component_grab_focus(ATK_COMPONENT(node)));
+  EXPECT_TRUE(
+      atk_component_scroll_to(ATK_COMPONENT(node), ATK_SCROLL_ANYWHERE));
+  EXPECT_EQ(actions, (std::vector<FlutterSemanticsAction>{
+                         kFlutterSemanticsActionShowOnScreen}));
+
+  actions.clear();
+  fl_accessible_node_set_actions(node, kFlutterSemanticsActionFocus, nullptr,
+                                 0);
+  EXPECT_TRUE(atk_component_grab_focus(ATK_COMPONENT(node)));
+  EXPECT_EQ(
+      actions,
+      (std::vector<FlutterSemanticsAction>{kFlutterSemanticsActionFocus}));
+}
+
+TEST_F(FlAccessibleNodeTest, SetCustomActions) {
+  StartEngine();
+
+  FlutterSemanticsAction sent_action = static_cast<FlutterSemanticsAction>(0);
+  int64_t sent_id = -1;
+  fl_engine_get_embedder_api(engine)->SendSemanticsAction = MOCK_ENGINE_PROC(
+      SendSemanticsAction,
+      ([&sent_action, &sent_id](auto engine,
+                                const FlutterSendSemanticsActionInfo* info) {
+        sent_action = info->action;
+        if (info->data_length > 0) {
+          g_autoptr(GBytes) data = g_bytes_new(info->data, info->data_length);
+          g_autoptr(FlStandardMessageCodec) codec =
+              fl_standard_message_codec_new();
+          g_autoptr(FlValue) value = fl_message_codec_decode_message(
+              FL_MESSAGE_CODEC(codec), data, nullptr);
+          sent_id = fl_value_get_int(value);
+        }
+        return kSuccess;
+      }));
+
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+  FlutterSemanticsCustomAction2 pin = {
+      .id = 7,
+      .override_action = kFlutterSemanticsActionLongPress,
+      .label = "",
+      .hint = "Pin"};
+  FlutterSemanticsCustomAction2 archive = {
+      .id = 8,
+      .override_action = static_cast<FlutterSemanticsAction>(-1),
+      .label = "Archive"};
+  const FlutterSemanticsCustomAction2* custom_actions[] = {&pin, &archive};
+  fl_accessible_node_set_actions(
+      node,
+      static_cast<FlutterSemanticsAction>(kFlutterSemanticsActionTap |
+                                          kFlutterSemanticsActionLongPress |
+                                          kFlutterSemanticsActionCustomAction),
+      custom_actions, 2);
+
+  // Overrides describe the standard action, rather than adding an action.
+  EXPECT_EQ(atk_action_get_n_actions(ATK_ACTION(node)), 3);
+  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 0), "Tap");
+  EXPECT_EQ(atk_action_get_description(ATK_ACTION(node), 0), nullptr);
+  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 1), "LongPress");
+  EXPECT_STREQ(atk_action_get_description(ATK_ACTION(node), 1), "Pin");
+  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 2), "Archive");
+  EXPECT_STREQ(atk_action_get_description(ATK_ACTION(node), 2), "Archive");
+
+  EXPECT_TRUE(atk_action_do_action(ATK_ACTION(node), 2));
+  EXPECT_EQ(sent_action, kFlutterSemanticsActionCustomAction);
+  EXPECT_EQ(sent_id, 8);
+
+  EXPECT_TRUE(atk_action_do_action(ATK_ACTION(node), 1));
+  EXPECT_EQ(sent_action, kFlutterSemanticsActionLongPress);
+
+  EXPECT_FALSE(atk_action_do_action(ATK_ACTION(node), 3));
+}
+// NOLINTEND(clang-analyzer-core.StackAddressEscape)
 
 // The AT-SPI bridge can keep nodes alive past engine teardown. Accessing a
 // node after its engine is destroyed must not dereference freed memory.
@@ -712,7 +806,7 @@ TEST_F(FlAccessibleNodeTest, SurvivesEngineDestruction) {
   FlEngine* local_engine = fl_engine_new(project);
   g_autoptr(FlAccessibleNode) node =
       fl_accessible_node_new(local_engine, 123, 0);
-  fl_accessible_node_set_actions(node, kFlutterSemanticsActionTap);
+  fl_accessible_node_set_actions(node, kFlutterSemanticsActionTap, nullptr, 0);
 
   // Destroy the engine while the node is still alive.
   g_object_unref(local_engine);
