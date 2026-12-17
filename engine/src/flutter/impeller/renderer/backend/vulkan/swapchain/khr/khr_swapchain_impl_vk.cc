@@ -148,7 +148,6 @@ KHRSwapchainImplVK::KHRSwapchainImplVK(const std::shared_ptr<Context>& context,
     VALIDATION_LOG << "Swapchain has no supported formats.";
     return;
   }
-  vk_context.SetOffscreenFormat(ToPixelFormat(format.value().format));
 
   const auto composite =
       ChooseAlphaCompositionMode(surface_caps.supportedCompositeAlpha);

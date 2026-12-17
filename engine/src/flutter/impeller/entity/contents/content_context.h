@@ -247,9 +247,9 @@ class ContentContext {
   /// @brief  Sets the pixel format of the color attachment of offscreen render
   ///         targets created from now on.
   ///
-  ///         On Metal, `RenderToTarget` sets this to the format of the render
-  ///         target it draws to, so that the offscreen render targets it
-  ///         creates match that render target.
+  ///         Except on OpenGL ES, `RenderToTarget` sets this to the format of
+  ///         the render target it draws to, so that the offscreen render
+  ///         targets it creates match that render target.
   ///
   ///         Like the rest of this class, this must only be called on the
   ///         thread that renders with it.

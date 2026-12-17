@@ -1302,7 +1302,7 @@ PixelFormat GetNonDefaultColorFormat(const Context& context) {
 
 }  // namespace
 
-TEST_P(AiksTest, RenderToTargetUsesRenderTargetFormatOffscreenOnMetal) {
+TEST_P(AiksTest, RenderToTargetUsesRenderTargetFormatOffscreen) {
   auto allocator = std::make_shared<RecordingRenderTargetAllocator>(
       GetContext()->GetResourceAllocator());
   AiksContext aiks_context(GetContext(), nullptr, allocator);
@@ -1310,8 +1310,8 @@ TEST_P(AiksTest, RenderToTargetUsesRenderTargetFormatOffscreenOnMetal) {
   const PixelFormat default_format =
       GetContext()->GetCapabilities()->GetDefaultColorFormat();
   const PixelFormat other_format = GetNonDefaultColorFormat(*GetContext());
-  const bool is_metal = GetBackend() == PlaygroundBackend::kMetal ||
-                        GetBackend() == PlaygroundBackend::kMetalSDF;
+  const bool is_gles = GetBackend() == PlaygroundBackend::kOpenGLES ||
+                       GetBackend() == PlaygroundBackend::kOpenGLESSDF;
 
   // Draw a rect in a save layer with a blur.
   // Drawing the display list creates offscreen render targets for the save
@@ -1347,10 +1347,9 @@ TEST_P(AiksTest, RenderToTargetUsesRenderTargetFormatOffscreenOnMetal) {
                                /*is_onscreen=*/false));
 
     // Verify that `RenderToTarget` sets the offscreen color format to the
-    // format of the render target on Metal, and doesn't set it on the other
-    // backends.
+    // format of the render target, except on OpenGL ES.
     const PixelFormat expected_format =
-        is_metal ? target_format : default_format;
+        is_gles ? default_format : target_format;
     EXPECT_EQ(content_context.GetOffscreenColorFormat(), expected_format);
 
     // Verify that the render targets of the save layer and the blur are

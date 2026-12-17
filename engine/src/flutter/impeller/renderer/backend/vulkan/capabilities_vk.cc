@@ -563,10 +563,6 @@ bool CapabilitiesVK::SupportsTextureArrays() const {
   return true;
 }
 
-void CapabilitiesVK::SetOffscreenFormat(PixelFormat pixel_format) const {
-  default_color_format_ = pixel_format;
-}
-
 bool CapabilitiesVK::SetPhysicalDevice(
     const vk::PhysicalDevice& device,
     const PhysicalDeviceFeatures& enabled_features) {

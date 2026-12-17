@@ -1427,10 +1427,11 @@ bool RenderToTarget(ContentContext& context,
   // To blit the root layer to `render_target` (when it needs readback), both
   // textures must have the same format.
   //
-  // Only do this on Metal for now.
-  // Vulkan sets the default color format from its swapchain, and OpenGL ES
-  // surfaces are always 8-bit.
-  if (context.GetContext()->GetBackendType() == Context::BackendType::kMetal) {
+  // Don't do this on OpenGL ES.
+  // It can only resolve multisampled render targets to the default color
+  // format.
+  if (context.GetContext()->GetBackendType() !=
+      Context::BackendType::kOpenGLES) {
     const PixelFormat format = render_target.GetRenderTargetPixelFormat();
     if (format != PixelFormat::kUnknown) {
       context.SetOffscreenColorFormat(format);

@@ -232,8 +232,6 @@ class CapabilitiesVK final : public Capabilities,
 
   const vk::PhysicalDeviceProperties& GetPhysicalDeviceProperties() const;
 
-  void SetOffscreenFormat(PixelFormat pixel_format) const;
-
   // |Capabilities|
   bool SupportsOffscreenMSAA() const override;
 
@@ -364,7 +362,7 @@ class CapabilitiesVK final : public Capabilities,
   std::set<OptionalAndroidDeviceExtensionVK>
       optional_android_device_extensions_;
   std::set<OptionalDeviceExtensionVK> optional_device_extensions_;
-  mutable PixelFormat default_color_format_ = PixelFormat::kUnknown;
+  PixelFormat default_color_format_ = PixelFormat::kUnknown;
   PixelFormat default_stencil_format_ = PixelFormat::kUnknown;
   PixelFormat default_depth_stencil_format_ = PixelFormat::kUnknown;
   vk::PhysicalDevice physical_device_;

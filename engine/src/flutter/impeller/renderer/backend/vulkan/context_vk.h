@@ -194,8 +194,6 @@ class ContextVK final : public Context,
 
   const WorkaroundsVK& GetWorkarounds() const;
 
-  void SetOffscreenFormat(PixelFormat pixel_format);
-
   template <typename T>
   bool SetDebugName(T handle, std::string_view label) const {
     return SetDebugName(GetDevice(), handle, label);
