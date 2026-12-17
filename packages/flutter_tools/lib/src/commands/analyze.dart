@@ -5,10 +5,13 @@
 import 'package:meta/meta.dart';
 
 import '../android/android_builder.dart';
+import '../artifacts.dart';
+import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
-import '../context/tool_context.dart';
+import '../base/process.dart';
+import '../base/terminal.dart';
 import '../project.dart';
 import '../project_validator.dart';
 import '../runner/flutter_command.dart';
@@ -19,12 +22,22 @@ import 'android_analyze.dart';
 import 'ios_analyze.dart';
 import 'validate_project.dart';
 
-class AnalyzeCommand extends FlutterCommand with PubAndToolingCommandMixin {
+/// Dependencies required by [AnalyzeCommand].
+abstract interface class AnalyzeCommandContext
+    implements
+        AndroidBuilderProvider,
+        ArtifactsProvider,
+        BotDetectorProvider,
+        ProcessManagerProvider,
+        PubAndToolingCommandContext,
+        TerminalProvider {}
+
+class AnalyzeCommand extends FlutterCommand<AnalyzeCommandContext>
+    with PubAndToolingCommandMixin<AnalyzeCommandContext> {
   AnalyzeCommand({
     required this._allProjectValidators,
     required this._suppressAnalytics,
-    required super.toolContext,
-    this._androidBuilder,
+    required super.context,
     bool verboseHelp = false,
     this.workingDirectory,
   }) {
@@ -218,7 +231,6 @@ class AnalyzeCommand extends FlutterCommand with PubAndToolingCommandMixin {
   final Directory? workingDirectory;
 
   final List<ProjectValidator> _allProjectValidators;
-  final AndroidBuilder? _androidBuilder;
   final bool _suppressAnalytics;
 
   @override
@@ -241,7 +253,7 @@ class AnalyzeCommand extends FlutterCommand with PubAndToolingCommandMixin {
     }
 
     // Or we're not in a project directory.
-    if (!toolContext.fs.file('pubspec.yaml').existsSync()) {
+    if (!context.fs.file('pubspec.yaml').existsSync()) {
       return false;
     }
 
@@ -261,8 +273,11 @@ class AnalyzeCommand extends FlutterCommand with PubAndToolingCommandMixin {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        toolContext;
+    final AnalyzeCommandContext(
+      :FileSystem fs,
+      :Logger logger,
+      :FlutterProjectFactory projectFactory,
+    ) = context;
 
     final int trustFlagCount = <bool>[
       boolArg('trust-plugins'),
@@ -309,7 +324,7 @@ class AnalyzeCommand extends FlutterCommand with PubAndToolingCommandMixin {
         directoryPath = items.first;
       }
       await AndroidAnalyze(
-        androidBuilder: _androidBuilder,
+        androidBuilder: context.androidBuilder,
         fileSystem: fs,
         option: option,
         userPath: directoryPath,
@@ -383,7 +398,7 @@ class AnalyzeCommand extends FlutterCommand with PubAndToolingCommandMixin {
       }
       return ValidateProject(
         allProjectValidators: _allProjectValidators,
-        toolContext: toolContext,
+        toolContext: context.toolContext,
         userPath: directoryPath,
         machine: outputMachineFormat,
       ).run();
@@ -393,14 +408,14 @@ class AnalyzeCommand extends FlutterCommand with PubAndToolingCommandMixin {
         runner!.getRepoPackages(),
         analytics: analytics,
         suppressAnalytics: _suppressAnalytics,
-        toolContext: toolContext,
+        toolContext: context.toolContext,
       ).analyze();
     } else {
       await AnalyzeOnce(
         argResults!,
         runner!.getRepoPackages(),
         suppressAnalytics: _suppressAnalytics,
-        toolContext: toolContext,
+        toolContext: context.toolContext,
         workingDirectory: workingDirectory,
       ).analyze();
     }

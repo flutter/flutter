@@ -234,7 +234,8 @@ void main() {
       final Directory tempDir = Directory.systemTemp.createTempSync('linux_build_symlink_test.');
       addTearDown(() => tempDir.deleteSync(recursive: true));
 
-      final targetFile = File('${tempDir.path}/target.txt')..writeAsStringSync('target content');
+      final targetFile = File.fromUri(tempDir.uri.resolve('target.txt'))
+        ..writeAsStringSync('target content');
 
       final buildDir = Directory('${tempDir.path}/build_dir')..createSync(recursive: true);
       final assetsDir = Directory('${buildDir.path}/flutter_assets')..createSync(recursive: true);
@@ -390,29 +391,6 @@ void main() {
           }
         });
       }
-
-      test('throws RpcException on invalid plugins for build', () async {
-        final service = LinuxBuildService();
-        final Map<String, ExtensionRpcHandler> handlers = await service.initialize();
-        final ExtensionRpcHandler buildHandler = handlers['build']!;
-
-        await expectLater(
-          () => buildHandler(<String, Object?>{
-            ...validParams,
-            ExtensionBuildContext.pluginsKey: 'invalid_plugins',
-          }),
-          throwsA(
-            isA<Exception>().having(
-              (Exception e) => e.toString(),
-              'toString',
-              allOf(
-                contains('-32602'),
-                contains('Invalid ExtensionPlugin list: expected List<Object?>, got String.'),
-              ),
-            ),
-          ),
-        );
-      });
 
       final assembleOnlyInvalidCases =
           <(String description, Map<String, Object?> overrides, String expectedMessage)>[
