@@ -299,11 +299,9 @@ Future<void> buildMacOS({
   final String? archs;
   if (buildInfo.isDebug) {
     // Debug builds default to current host architecture. When the project
-    // excludes the host architecture through EXCLUDED_ARCHS, xcodebuild has no
-    // destination for it, so only specify the platform and let Xcode pick an
-    // architecture the project still builds for.
-    final bool hostArchExcluded = excludedArchs?.contains(RegExp('\\b$hostArch\\b')) ?? false;
-    destination = hostArchExcluded
+    // sets EXCLUDED_ARCHS, xcodebuild may not offer a destination for the host
+    // architecture, so only specify the platform and let Xcode pick the arch.
+    destination = excludedArchs != null
         ? 'platform=${XcodeSdk.MacOSX.displayName}'
         : 'platform=${XcodeSdk.MacOSX.displayName},arch=$hostArch';
     archs = null;
