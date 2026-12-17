@@ -4659,6 +4659,64 @@ TEST_F(EmbedderTest, AssetResolverPrecedenceOverAssetsPath) {
   engine.reset();
 }
 
+TEST_F(EmbedderTest, AssetResolverPlatformMessage) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+
+  struct ResolverState {
+    std::atomic<int> asset_free_calls{0};
+    std::atomic<int> destruction_calls{0};
+  };
+  static constexpr const char kPayload[] = "hello from custom resolver";
+
+  ResolverState state;
+  FlutterAssetResolver resolver = {};
+  resolver.struct_size = sizeof(FlutterAssetResolver);
+  resolver.user_data = &state;
+  resolver.find_asset_callback = [](const FlutterFindAssetInfo* info,
+                                    FlutterAsset* asset_out) -> bool {
+    if (std::string(info->asset_name) == "custom_asset.bin") {
+      asset_out->data = reinterpret_cast<const uint8_t*>(kPayload);
+      asset_out->size = sizeof(kPayload) - 1;
+      asset_out->user_data = info->user_data;
+      asset_out->asset_free_callback = [](void* free_user_data) {
+        static_cast<ResolverState*>(free_user_data)->asset_free_calls++;
+      };
+      return true;
+    }
+    return false;
+  };
+  resolver.destruction_callback = [](void* user_data) {
+    static_cast<ResolverState*>(user_data)->destruction_calls++;
+  };
+
+  fml::AutoResetWaitableEvent latch;
+  std::string loaded_asset;
+  context.AddFfiNativeCallback(
+      "NotifyStringValue", CREATE_FFI_LAMBDA([&](Dart_Handle value) {
+        loaded_asset = tonic::DartConverter<std::string>::FromDart(value);
+        latch.Signal();
+      }));
+
+  EmbedderConfigBuilder builder(context);
+  builder.SetSurface(DlISize(1, 1));
+  builder.SetDartEntrypoint("loadAsset");
+  builder.AddDartEntrypointArgument("custom_asset.bin");
+  builder.GetProjectArgs().asset_resolver = &resolver;
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+
+  latch.Wait();
+  EXPECT_EQ(loaded_asset, kPayload);
+
+  // Shut down the engine before checking asset_free_calls so the UI task
+  // holding the fml::Mapping (and any isolate finalizers for large external
+  // buffers) has finished running.
+  engine.reset();
+  EXPECT_EQ(state.asset_free_calls.load(), 1);
+  EXPECT_EQ(state.destruction_calls.load(), 1);
+}
+
 }  // namespace testing
 }  // namespace flutter
 
