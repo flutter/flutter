@@ -186,7 +186,23 @@ Future<Directory> _createFlutterModuleApp({
     options: <String>['--org', 'dev.flutter.devicelab', '--template=module', moduleName],
     workingDirectory: destinationDir.path,
   );
-  return Directory(path.join(destinationDir.path, moduleName));
+  final moduleDir = Directory(path.join(destinationDir.path, moduleName));
+
+  // Convert to a legacy ephemeral module by removing iosEphemeral: false and deleting ios/.
+  final pubspec = File(path.join(moduleDir.path, 'pubspec.yaml'));
+  final String pubspecContent = pubspec.readAsStringSync();
+  if (!pubspecContent.contains('    iosEphemeral: false\n')) {
+    throw StateError('Expected module pubspec.yaml to contain "iosEphemeral: false".');
+  }
+  pubspec.writeAsStringSync(
+    pubspecContent.replaceFirst('    iosEphemeral: false\n', ''),
+    flush: true,
+  );
+  final iosDir = Directory(path.join(moduleDir.path, 'ios'));
+  checkDirectoryExists(iosDir.path);
+  rmTree(iosDir);
+
+  return moduleDir;
 }
 
 Future<Directory> _createFlutterPlugin({
