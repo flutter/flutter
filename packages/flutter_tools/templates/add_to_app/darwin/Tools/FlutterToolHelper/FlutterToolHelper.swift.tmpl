@@ -72,6 +72,69 @@ public class FlutterToolHelper {
     return filenameWithExtension.contains("simulator")
   }
 
+  /// Validates that the requested build mode transition is supported for the current SDK and
+  /// `FlutterPluginRegistrant` symlink state.
+  ///
+  /// - Parameters:
+  ///   - targetBuildMode: The build mode the app is being built for.
+  ///   - targetPlatform: The platform (iOS or macOS) the app is being built for.
+  ///   - integrationPackagePath: The path to the FlutterNativeIntegration package.
+  ///   - env: A dictionary of environment variables.
+  ///   - fileManager: The file manager to use for file operations.
+  /// - Throws: `XcodeErrorAndExit.error` if the build mode is unsupported on simulator or
+  ///   requires a manual switch away from Profile mode.
+  public static func validateBuildMode(
+    targetBuildMode: String,
+    targetPlatform: FlutterPlatform,
+    integrationPackagePath: String,
+    env: [String: String],
+    fileManager: FlutterToolsFileManager
+  ) throws {
+    if targetBuildMode.lowercased() != "debug" && targetPlatform == .ios {
+      let isSimulatorBuild = try usingSimulatorSDK(env: env)
+      if isSimulatorBuild {
+        throw XcodeErrorAndExit.error([
+          "\(targetBuildMode) is only supported for physical devices. Please use debug mode when running on a simulator."
+        ])
+      }
+    }
+    let currentLinkPath = "\(integrationPackagePath)/FlutterPluginRegistrant"
+    let currentLinkTarget = try? fileManager.destinationOfSymbolicLink(
+      atPath: currentLinkPath
+    )
+    if currentLinkTarget == "./Profile" && targetBuildMode.lowercased() != "profile" {
+      throw XcodeErrorAndExit.error(
+        [
+          "Due to Xcode caching, switching from Profile mode to \(targetBuildMode) must be done manually."
+        ]
+          + pluginInstructions(
+            targetBuildMode: targetBuildMode,
+            packagePath: integrationPackagePath
+          )
+      )
+    }
+  }
+
+  /// Returns user-facing instructions for switching the Flutter build mode manually.
+  ///
+  /// - Parameters:
+  ///   - targetBuildMode: The build mode to switch to.
+  ///   - packagePath: The path to the FlutterNativeIntegration package.
+  /// - Returns: Lines of instructions formatted for Xcode error output.
+  public static func pluginInstructions(
+    targetBuildMode: String,
+    packagePath: String
+  ) -> [String] {
+    return [
+      "   1) Right click on FlutterNativeIntegration in Xcode's Project Navigator and select "
+        + "\"Switch to \(targetBuildMode) Mode\".",
+      "   or",
+      "   2) Run the following in a terminal:",
+      "       cd \(packagePath)",
+      "       swift package plugin --allow-writing-to-package-directory switch-to-\(targetBuildMode.lowercased())",
+    ]
+  }
+
   /// Updates the `FlutterPluginRegistrant` symbolic link within the `FlutterNativeIntegration`
   /// package.
   ///
