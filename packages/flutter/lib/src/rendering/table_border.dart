@@ -5,6 +5,8 @@
 /// @docImport 'package:flutter/material.dart';
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' hide Border;
 
@@ -199,7 +201,8 @@ class TableBorder {
     canvas.drawDRRect(outer, inner, paint);
   }
 
-  /// Creates a copy of this border but with the widths scaled by the factor `t`.
+  /// Creates a copy of this border but with the widths and the [borderRadius]
+  /// scaled by the factor `t`.
   ///
   /// The `t` argument represents the multiplicand, or the position on the
   /// timeline for an interpolation from nothing to `this`, with 0.0 meaning
@@ -222,6 +225,7 @@ class TableBorder {
       left: left.scale(t),
       horizontalInside: horizontalInside.scale(t),
       verticalInside: verticalInside.scale(t),
+      borderRadius: borderRadius * math.max(0.0, t),
     );
   }
 
@@ -248,6 +252,7 @@ class TableBorder {
       left: BorderSide.lerp(a.left, b.left, t),
       horizontalInside: BorderSide.lerp(a.horizontalInside, b.horizontalInside, t),
       verticalInside: BorderSide.lerp(a.verticalInside, b.verticalInside, t),
+      borderRadius: BorderRadius.lerp(a.borderRadius, b.borderRadius, t)!,
     );
   }
 
