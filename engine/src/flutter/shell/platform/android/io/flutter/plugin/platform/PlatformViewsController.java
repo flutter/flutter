@@ -10,7 +10,10 @@ import android.annotation.SuppressLint;
 import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.MutableContextWrapper;
+import android.media.Image;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.SparseArray;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -123,6 +126,9 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
   // Map of unique IDs to views that render overlay layers.
   private final SparseArray<PlatformOverlayView> overlayLayerViews;
 
+  // Map of overlay layer IDs to display-only views presented via Hybrid Composition Frame Packets.
+  private final SparseArray<HybridLayerView> hybridOverlayViews;
+
   // The platform view wrappers that are appended to FlutterView.
   //
   // These platform views use a TextureLayer in the framework. This is different than
@@ -147,6 +153,20 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
 
   // Platform view IDs that were displayed since the start of the current frame.
   private final HashSet<Integer> currentFrameUsedPlatformViewIds;
+
+  // Frame-Packet overlay layer IDs displayed in the current hybrid frame.
+  private final HashSet<Integer> currentFrameUsedHybridOverlayIds;
+
+  // Monotonic generation token guarding deferred View.GONE hybrid overlay removals.
+  private long hybridTeardownGeneration = 0;
+
+  // Whether the current Hybrid Composition Frame Packet supplied a background image.
+  private boolean hasCurrentFrameHybridBackground = false;
+
+  // Whether the engine has presented a Hybrid Composition Frame Packet. An engine that merges the
+  // raster thread instead never does, and its views are not for teardownHybridCompositionViews to
+  // hide.
+  private boolean usesHybridFramePackets = false;
 
   // Used to acquire the original motion events using the motionEventIds.
   private final MotionEventTracker motionEventTracker;
@@ -803,7 +823,9 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
     accessibilityEventsDelegate = new AccessibilityEventsDelegate();
     contextToEmbeddedView = new HashMap<>();
     overlayLayerViews = new SparseArray<>();
+    hybridOverlayViews = new SparseArray<>();
     currentFrameUsedOverlayLayerIds = new HashSet<>();
+    currentFrameUsedHybridOverlayIds = new HashSet<>();
     currentFrameUsedPlatformViewIds = new HashSet<>();
     viewWrappers = new SparseArray<>();
     platformViews = new SparseArray<>();
@@ -865,6 +887,7 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
       platformViewsChannel.setPlatformViewsHandler(null);
     }
     destroyOverlaySurfaces();
+    teardownHybridCompositionViews(true);
     platformViewsChannel = null;
     context = null;
     textureRegistry = null;
@@ -916,6 +939,7 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
 
     destroyOverlaySurfaces();
     removeOverlaySurfaces();
+    teardownHybridCompositionViews(true);
     flutterView = null;
     flutterViewConvertedToImageView = false;
 
@@ -995,10 +1019,12 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
    * PlatformViewsController} detaches from JNI.
    */
   public void onDetachedFromJNI() {
+    teardownHybridCompositionViews(true);
     disposeAllViews();
   }
 
   public void onPreEngineRestart() {
+    teardownHybridCompositionViews(true);
     disposeAllViews();
   }
 
@@ -1457,5 +1483,209 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
   @VisibleForTesting
   public SparseArray<PlatformOverlayView> getOverlayLayerViews() {
     return overlayLayerViews;
+  }
+
+  @VisibleForTesting
+  @NonNull
+  public SparseArray<HybridLayerView> getHybridOverlayViews() {
+    return hybridOverlayViews;
+  }
+
+  private static void releaseImage(@NonNull Image image, @Nullable Runnable releaseCallback) {
+    if (releaseCallback != null) {
+      releaseCallback.run();
+    } else {
+      image.close();
+    }
+  }
+
+  @UiThread
+  public void onBeginHybridFrame(
+      @Nullable Image backgroundImage, @Nullable Runnable releaseCallback) {
+    usesHybridFramePackets = true;
+    ++hybridTeardownGeneration;
+    currentFrameUsedHybridOverlayIds.clear();
+    currentFrameUsedPlatformViewIds.clear();
+    hasCurrentFrameHybridBackground = backgroundImage != null;
+    if (backgroundImage == null) {
+      return;
+    }
+    if (flutterView == null) {
+      releaseImage(backgroundImage, releaseCallback);
+      return;
+    }
+    flutterView.showHybridCompositionBackgroundImage(backgroundImage, releaseCallback);
+  }
+
+  @UiThread
+  public void onDisplayHybridPlatformView(
+      int viewId,
+      int x,
+      int y,
+      int width,
+      int height,
+      int viewWidth,
+      int viewHeight,
+      @NonNull FlutterMutatorsStack mutatorsStack) {
+    if (flutterView == null || !initializePlatformViewIfNeeded(viewId)) {
+      return;
+    }
+    final FlutterMutatorView parentView = platformViewParent.get(viewId);
+    // Opacity is not supported on Hybrid Composition.
+    parentView.readyToDisplay(mutatorsStack, x, y, width, height, /*applyOpacity=*/ false);
+    parentView.setVisibility(View.VISIBLE);
+    parentView.bringToFront();
+
+    final View view = platformViews.get(viewId).getView();
+    if (view != null) {
+      final int gravity = Gravity.LEFT | Gravity.TOP;
+      final ViewGroup.LayoutParams existing = view.getLayoutParams();
+      if (!(existing instanceof FrameLayout.LayoutParams)
+          || existing.width != viewWidth
+          || existing.height != viewHeight
+          || ((FrameLayout.LayoutParams) existing).gravity != gravity) {
+        view.setLayoutParams(new FrameLayout.LayoutParams(viewWidth, viewHeight, gravity));
+      }
+      view.bringToFront();
+    }
+    currentFrameUsedPlatformViewIds.add(viewId);
+  }
+
+  @UiThread
+  public void onDisplayHybridOverlaySurface(
+      int id,
+      int x,
+      int y,
+      int width,
+      int height,
+      @NonNull Image overlayImage,
+      @Nullable Runnable releaseCallback) {
+    if (flutterView == null) {
+      releaseImage(overlayImage, releaseCallback);
+      return;
+    }
+    HybridLayerView overlayView = hybridOverlayViews.get(id);
+    if (overlayView == null) {
+      overlayView = new HybridLayerView(flutterView.getContext(), accessibilityEventsDelegate);
+      hybridOverlayViews.put(id, overlayView);
+    }
+    if (overlayView.getParent() != flutterView) {
+      if (overlayView.getParent() instanceof ViewGroup) {
+        ((ViewGroup) overlayView.getParent()).removeView(overlayView);
+      }
+      flutterView.addView(overlayView);
+    }
+    final int gravity = Gravity.LEFT | Gravity.TOP;
+    final FrameLayout.LayoutParams lp =
+        (overlayView.getLayoutParams() instanceof FrameLayout.LayoutParams)
+            ? (FrameLayout.LayoutParams) overlayView.getLayoutParams()
+            : new FrameLayout.LayoutParams(width, height, gravity);
+    if (lp.width != width
+        || lp.height != height
+        || lp.leftMargin != x
+        || lp.topMargin != y
+        || lp.gravity != gravity
+        || overlayView.getLayoutParams() != lp) {
+      lp.width = width;
+      lp.height = height;
+      lp.leftMargin = x;
+      lp.topMargin = y;
+      lp.gravity = gravity;
+      overlayView.setLayoutParams(lp);
+    }
+    overlayView.setVisibility(View.VISIBLE);
+    overlayView.bringToFront();
+    overlayView.setImage(overlayImage, releaseCallback, x, y);
+    currentFrameUsedHybridOverlayIds.add(id);
+  }
+
+  @UiThread
+  public void onEndHybridFrame(boolean isExitFrame, boolean removeBackgroundAfterTraversal) {
+    for (int i = 0; i < hybridOverlayViews.size(); i++) {
+      final int overlayId = hybridOverlayViews.keyAt(i);
+      if (!isExitFrame && currentFrameUsedHybridOverlayIds.contains(overlayId)) {
+        continue;
+      }
+      final HybridLayerView overlayView = hybridOverlayViews.valueAt(i);
+      overlayView.releaseImages();
+      overlayView.setVisibility(View.GONE);
+      if (flutterView != null && overlayView.getParent() == flutterView) {
+        flutterView.removeView(overlayView);
+      }
+      hybridOverlayViews.removeAt(i);
+      i--;
+    }
+
+    for (int i = 0; i < platformViewParent.size(); i++) {
+      final int viewId = platformViewParent.keyAt(i);
+      platformViewParent
+          .valueAt(i)
+          .setVisibility(
+              !isExitFrame && currentFrameUsedPlatformViewIds.contains(viewId)
+                  ? View.VISIBLE
+                  : View.GONE);
+    }
+
+    if (flutterView != null) {
+      if (isExitFrame && !hasCurrentFrameHybridBackground) {
+        flutterView.removeHybridCompositionBackgroundNow();
+      } else if (isExitFrame || removeBackgroundAfterTraversal) {
+        flutterView.scheduleHybridCompositionBackgroundRemoval();
+      }
+    }
+  }
+
+  @UiThread
+  public void teardownHybridCompositionViews(boolean allowImmediateRemoveView) {
+    if (!usesHybridFramePackets) {
+      return;
+    }
+    final long generation = ++hybridTeardownGeneration;
+    currentFrameUsedHybridOverlayIds.clear();
+    currentFrameUsedPlatformViewIds.clear();
+
+    for (int i = 0; i < hybridOverlayViews.size(); i++) {
+      final HybridLayerView overlayView = hybridOverlayViews.valueAt(i);
+      overlayView.releaseImages();
+      overlayView.setVisibility(View.GONE);
+      if (allowImmediateRemoveView
+          && flutterView != null
+          && overlayView.getParent() == flutterView) {
+        flutterView.removeView(overlayView);
+      }
+    }
+    if (allowImmediateRemoveView) {
+      hybridOverlayViews.clear();
+    } else if (hybridOverlayViews.size() > 0) {
+      new Handler(Looper.getMainLooper())
+          .post(
+              () -> {
+                if (hybridTeardownGeneration != generation) {
+                  return;
+                }
+                for (int i = 0; i < hybridOverlayViews.size(); i++) {
+                  final HybridLayerView overlayView = hybridOverlayViews.valueAt(i);
+                  if (overlayView.getVisibility() == View.GONE) {
+                    if (flutterView != null && overlayView.getParent() == flutterView) {
+                      flutterView.removeView(overlayView);
+                    }
+                    hybridOverlayViews.removeAt(i);
+                    i--;
+                  }
+                }
+              });
+    }
+
+    for (int i = 0; i < platformViewParent.size(); i++) {
+      platformViewParent.valueAt(i).setVisibility(View.GONE);
+    }
+
+    if (flutterView != null) {
+      if (allowImmediateRemoveView) {
+        flutterView.removeHybridCompositionBackgroundNow();
+      } else {
+        flutterView.hideHybridCompositionBackgroundForSurfaceDestroy();
+      }
+    }
   }
 }
