@@ -189,7 +189,7 @@ void main() {
       }
     });
 
-    test('subScreensInBounds does not depend on the order of avoidBounds', () {
+    test('subScreensInBounds with avoidBounds that span the bounds, in any order', () {
       const wantedBounds = Rect.fromLTRB(0, 0, 800, 600);
 
       const verticalFold = Rect.fromLTRB(390, 0, 410, 600);
@@ -225,6 +225,44 @@ void main() {
           bottomBand,
           horizontalFold,
         ]),
+        unorderedEquals(horizontalSubScreens),
+      );
+    });
+
+    test('subScreensInBounds with two display features inside the bounds', () {
+      const wantedBounds = Rect.fromLTRB(0, 0, 800, 600);
+
+      const leftFold = Rect.fromLTRB(250, 0, 270, 600);
+      const rightFold = Rect.fromLTRB(530, 0, 550, 600);
+      const verticalSubScreens = <Rect>[
+        Rect.fromLTRB(0, 0, 250, 600),
+        Rect.fromLTRB(270, 0, 530, 600),
+        Rect.fromLTRB(550, 0, 800, 600),
+      ];
+      expect(
+        DisplayFeatureSubScreen.subScreensInBounds(wantedBounds, <Rect>[leftFold, rightFold]),
+        unorderedEquals(verticalSubScreens),
+      );
+      // The left fold is outside the sub-screen to the right of the right fold.
+      expect(
+        DisplayFeatureSubScreen.subScreensInBounds(wantedBounds, <Rect>[rightFold, leftFold]),
+        unorderedEquals(verticalSubScreens),
+      );
+
+      const topFold = Rect.fromLTRB(0, 190, 800, 210);
+      const bottomFold = Rect.fromLTRB(0, 390, 800, 410);
+      const horizontalSubScreens = <Rect>[
+        Rect.fromLTRB(0, 0, 800, 190),
+        Rect.fromLTRB(0, 210, 800, 390),
+        Rect.fromLTRB(0, 410, 800, 600),
+      ];
+      expect(
+        DisplayFeatureSubScreen.subScreensInBounds(wantedBounds, <Rect>[topFold, bottomFold]),
+        unorderedEquals(horizontalSubScreens),
+      );
+      // The top fold is outside the sub-screen below the bottom fold.
+      expect(
+        DisplayFeatureSubScreen.subScreensInBounds(wantedBounds, <Rect>[bottomFold, topFold]),
         unorderedEquals(horizontalSubScreens),
       );
     });
