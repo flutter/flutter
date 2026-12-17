@@ -4570,6 +4570,95 @@ TEST_F(EmbedderTest, AssetResolverWithoutAssetsPath) {
   engine.reset();
 }
 
+TEST_F(EmbedderTest, AssetResolverPrecedenceOverAssetsPath) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  fml::AutoResetWaitableEvent isolate_latch;
+  context.AddIsolateCreateCallback(
+      [&isolate_latch]() { isolate_latch.Signal(); });
+
+  EmbedderConfigBuilder builder(context);
+  builder.SetSurface(DlISize(1, 1));
+  std::string assets_path = builder.GetProjectArgs().assets_path;
+  ASSERT_FALSE(assets_path.empty());
+
+  // Both assets exist in the fixture directory on disk.
+  auto disk_override_asset = fml::FileMapping::CreateReadOnly(
+      fml::paths::JoinPaths({assets_path, "gradient.png"}));
+  ASSERT_NE(disk_override_asset, nullptr);
+  ASSERT_TRUE(disk_override_asset->IsValid());
+  auto disk_fallback_asset = fml::FileMapping::CreateReadOnly(
+      fml::paths::JoinPaths({assets_path, "compositor.png"}));
+  ASSERT_NE(disk_fallback_asset, nullptr);
+  ASSERT_TRUE(disk_fallback_asset->IsValid());
+
+  struct ResolverState {
+    std::atomic<bool> fallback_queried{false};
+  };
+  ResolverState state;
+
+  static constexpr const char kOverridePayload[] = "overridden_by_resolver";
+
+  FlutterAssetResolver resolver = {};
+  resolver.struct_size = sizeof(FlutterAssetResolver);
+  resolver.user_data = &state;
+  resolver.find_asset_callback = [](const FlutterFindAssetInfo* info,
+                                    FlutterAsset* asset_out) -> bool {
+    auto* s = static_cast<ResolverState*>(info->user_data);
+    std::string name(info->asset_name);
+    if (name == "gradient.png") {
+      asset_out->data = reinterpret_cast<const uint8_t*>(kOverridePayload);
+      asset_out->size = sizeof(kOverridePayload) - 1;
+      return true;
+    }
+    if (name == "compositor.png") {
+      s->fallback_queried = true;
+    }
+    return false;
+  };
+
+  // Both assets_path and asset_resolver are provided.
+  builder.GetProjectArgs().asset_resolver = &resolver;
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+  isolate_latch.Wait();
+
+  auto* embedder_engine =
+      reinterpret_cast<flutter::EmbedderEngine*>(engine.get());
+
+  fml::AutoResetWaitableEvent mapping_latch;
+  embedder_engine->GetTaskRunners().GetUITaskRunner()->PostTask([&]() {
+    auto asset_manager =
+        embedder_engine->GetShell().GetEngine()->GetAssetManager();
+    ASSERT_NE(asset_manager, nullptr);
+
+    // Asset resolver takes precedence over assets_path.
+    auto overridden = asset_manager->GetAsMapping("gradient.png");
+    ASSERT_NE(overridden, nullptr);
+    EXPECT_EQ(overridden->GetSize(), sizeof(kOverridePayload) - 1);
+    EXPECT_EQ(memcmp(overridden->GetMapping(), kOverridePayload,
+                     sizeof(kOverridePayload) - 1),
+              0);
+
+    // Falls back to assets_path when asset resolver returns false.
+    auto fallback = asset_manager->GetAsMapping("compositor.png");
+    EXPECT_TRUE(state.fallback_queried.load());
+    ASSERT_NE(fallback, nullptr);
+    EXPECT_EQ(fallback->GetSize(), disk_fallback_asset->GetSize());
+    EXPECT_EQ(memcmp(fallback->GetMapping(), disk_fallback_asset->GetMapping(),
+                     disk_fallback_asset->GetSize()),
+              0);
+
+    // Asset missing from both resolver and assets_path returns nullptr.
+    EXPECT_EQ(asset_manager->GetAsMapping("nonexistent_asset.bin"), nullptr);
+
+    mapping_latch.Signal();
+  });
+  mapping_latch.Wait();
+
+  engine.reset();
+}
+
 }  // namespace testing
 }  // namespace flutter
 
