@@ -12,6 +12,7 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/flutter_web_platform.dart';
+import 'package:flutter_tools/src/test/test_wrapper.dart';
 import 'package:flutter_tools/src/web/chrome.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/memory_fs.dart';
@@ -53,7 +54,8 @@ void main() {
           packageConfigPath: '.dart_tool/package_config.json',
           treeShakeIcons: false,
         ),
-        chromiumLauncher: chromiumLauncher,
+        browserLauncher: chromiumLauncher,
+        runtime: Runtime.chrome,
         crossOriginIsolation: false,
         flutterProject: FlutterProject.fromDirectoryTest(projectDirectory),
         flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),

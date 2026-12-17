@@ -25,6 +25,7 @@ import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import 'common.dart' show ToolExit, throwToolExit;
+import 'logger.dart';
 import 'platform.dart';
 
 // The Flutter tool hits file system and process errors that only the end-user can address.
@@ -157,6 +158,22 @@ class ErrorHandlingFileSystem extends ForwardingFileSystem {
       }
     }
     return true;
+  }
+
+  /// Best-effort deletion of [entity] that bypasses [ErrorHandlingFileSystem]
+  /// tool-exit handling and logs any [Exception] (including
+  /// [FileSystemException] and [ToolExit]) to [logger] as a trace message.
+  static void deleteIfExistsOrLog(
+    FileSystemEntity entity, {
+    required Logger logger,
+    required String description,
+    bool recursive = false,
+  }) {
+    try {
+      noExitOnFailure(() => deleteIfExists(entity, recursive: recursive));
+    } on Exception catch (error) {
+      logger.printTrace('Failed to delete $description at ${entity.path}: $error');
+    }
   }
 
   static var _noExitOnFailure = false;
