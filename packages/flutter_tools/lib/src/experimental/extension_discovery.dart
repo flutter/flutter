@@ -144,6 +144,7 @@ class ExtensionConnection {
       }
     } else {
       _lastIsolateError = '$error';
+      _lastIsolateStackTrace = null;
       _logger.printError('Extension isolate "$extensionName" unhandled error: $error');
     }
   }
@@ -154,7 +155,7 @@ class ExtensionConnection {
   /// automatically close when the remote isolate exits. Closing [_receivePort]
   /// when the `onExit` port fires causes the JSON-RPC [json_rpc.Peer] to close
   /// immediately, failing any in-flight [sendRequest] calls (such as
-  /// long-running `timeout: null` build requests) with a [StateError] and
+  /// long-running `timeout: null` build requests) with an [ExtensionCrashException] and
   /// closing active notification streams instead of hanging indefinitely.
   void _handleIsolateExit() {
     _isolateExited = true;
@@ -231,7 +232,7 @@ class ExtensionConnection {
   Future<Object?> sendRequest(
     String method, {
     Object? params,
-    Duration? timeout = defaultHandshakeTimeout,
+    Duration? timeout = const Duration(seconds: 5),
   }) async {
     if (isDisposed) {
       if (_isolateExited) {

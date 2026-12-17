@@ -641,12 +641,12 @@ void main() {
       },
     );
 
-    test('throws ToolExit for targeted custom platform when an extension fails to start but ignores built-in platforms', () async {
-      final logger = BufferLogger.test();
+    test('throws ToolExit for unowned custom platform when an extension fails to start '
+        'but ignores built-in and healthy-owned platforms', () async {
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
 
       final extensionManager = ExtensionManager(
-        entryPoints: const <ExtensionEntryPoint>[hungExtensionEntryPoint],
+        entryPoints: const <ExtensionEntryPoint>[hungExtensionEntryPoint, linuxExtensionEntryPoint],
         featureFlags: featureFlags,
         handshakeTimeout: const Duration(seconds: 1),
         toolContext: FakeToolContext(logger: logger),
@@ -656,13 +656,16 @@ void main() {
       final templateManager = ExtensionTemplateManager(
         extensionManager: extensionManager,
         featureFlags: featureFlags,
-        fileSystem: MemoryFileSystem.test(),
+        fileSystem: fs,
         flutterRoot: '/flutter',
         logger: logger,
       );
 
-      // Aggregate platform listing warns and returns empty set.
-      expect(await templateManager.getSupportedPlatforms(.app), isEmpty);
+      // Aggregate platform listing warns and still returns platforms from healthy extensions.
+      expect(
+        await templateManager.getSupportedPlatforms(.app),
+        equals(const <String>{LinuxTemplateService.customLinuxPlatformName}),
+      );
       expect(
         logger.warningText,
         contains(
@@ -671,7 +674,8 @@ void main() {
         ),
       );
 
-      // Built-in platforms are not blocked by unrelated extension startup failures.
+      // Built-in platforms and unsupported template types on a healthy-owned
+      // custom platform are not blocked by unrelated extension startup failures.
       expect(
         await templateManager.resolvePlatformTemplate(
           platform: 'linux',
@@ -680,8 +684,16 @@ void main() {
         ),
         isNull,
       );
+      expect(
+        await templateManager.resolvePlatformTemplate(
+          platform: LinuxTemplateService.customLinuxPlatformName,
+          templateType: .plugin,
+          toolParameters: const <String, Object?>{},
+        ),
+        isNull,
+      );
 
-      // Targeted custom platform surfaces startup failure via ToolExit.
+      // Targeted unowned custom platform surfaces startup failure via ToolExit.
       await expectLater(
         templateManager.resolvePlatformTemplate(
           platform: 'custom_os',

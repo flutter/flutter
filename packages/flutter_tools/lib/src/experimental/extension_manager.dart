@@ -4,13 +4,13 @@
 
 import 'dart:async';
 
-import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:meta/meta.dart';
 
 import '../base/common.dart';
 import '../base/config.dart';
 import '../base/logger.dart';
+import '../base/os.dart';
 import '../base/platform.dart';
 import '../context/tool_context.dart';
 import '../features.dart';
@@ -53,23 +53,16 @@ class ExtensionManager {
   final _deviceExtensions = <DeviceService>[];
   final _startupFailures = <String>[];
 
-  /// Formats a user-facing error explaining that [action] could not complete
-  /// because one or more tool extensions failed to start, or returns `null`
-  /// when no startup failures occurred.
-  String? formatStartupFailureMessage(String action) {
-    if (_isDisposed || _startupFailures.isEmpty) {
-      return null;
-    }
-    final String details = _startupFailures.map((String failure) => '  - $failure').join('\n');
-    return 'Unable to $action because one or more tool extensions failed to start:\n$details';
-  }
-
   /// Throws a [ToolExit] surfacing recorded extension startup failures when
   /// an explicit user-targeted [action] could not be resolved.
   void throwIfStartupFailed(String action) {
-    if (formatStartupFailureMessage(action) case final String message) {
-      throwToolExit(message);
+    if (_startupFailures.isEmpty) {
+      return;
     }
+    final String details = _startupFailures.map((String failure) => '  - $failure').join('\n');
+    throwToolExit(
+      'Unable to $action because one or more tool extensions failed to start:\n$details',
+    );
   }
 
   /// Disables tool extension initialization for the current CLI invocation
@@ -279,13 +272,13 @@ class ExtensionManager {
     _diagnosticsExtensions.clear();
     _configurationExtensions.clear();
     _deviceExtensions.clear();
+    _startupFailures.clear();
     _isInitialized = false;
     try {
       await _initFuture;
     } on Object {
       // Ignore initialization errors during disposal so cleanup still runs.
     }
-    _startupFailures.clear();
     await _discovery.dispose();
   }
 }

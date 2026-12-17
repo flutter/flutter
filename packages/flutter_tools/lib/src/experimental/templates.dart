@@ -189,7 +189,7 @@ base class ExtensionTemplateManager {
 
     final ExtensionConnection? owner = _platformOwners[platform];
     if (owner == null || !cachedPlatforms(templateType).contains(platform)) {
-      if (!kAllCreatePlatforms.contains(platform)) {
+      if (owner == null && !kAllCreatePlatforms.contains(platform)) {
         _extensionManager.throwIfStartupFailed('resolve platform template "$platform"');
       }
       return null;

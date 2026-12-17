@@ -334,12 +334,7 @@ base class ExtensionBuildManager {
 
     final ExtensionConnection? connection = connectionMap[targetName];
     if (connection == null) {
-      final String errorMessage =
-          _extensionManager.formatStartupFailureMessage(
-            'resolve $targetKind target "$targetName"',
-          ) ??
-          'No extension found to handle $targetKind target $targetName.';
-      throw ToolExtensionException(errorMessage);
+      throw ToolExtensionException('No extension found to handle $targetKind target $targetName.');
     }
     return connection;
   }

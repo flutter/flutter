@@ -559,7 +559,6 @@ void main() {
 
       await manager.dispose();
       // Recorded startup failures are cleared on dispose.
-      expect(manager.formatStartupFailureMessage('resolve build target "custom-target"'), isNull);
       manager.throwIfStartupFailed('resolve build target "custom-target"');
     });
   });

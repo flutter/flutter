@@ -1337,9 +1337,6 @@ class FakeExtensionManager extends Fake implements ExtensionManager {
   List<ConfigurationExtension> get configurationExtensions => const <ConfigurationExtension>[];
 
   @override
-  String? formatStartupFailureMessage(String action) => null;
-
-  @override
   void throwIfStartupFailed(String action) {}
 }
 
