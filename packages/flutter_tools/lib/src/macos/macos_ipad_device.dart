@@ -4,6 +4,8 @@
 
 import 'dart:async';
 
+import 'package:meta/meta.dart';
+
 import '../application_package.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
@@ -117,11 +119,13 @@ class MacOSDesignedForIPadDevices extends PollingDeviceDiscovery {
   MacOSDesignedForIPadDevices({
     required this._iosWorkflow,
     required this._mdnsVmServiceDiscovery,
-    required ToolContext super.toolContext,
+    required this.toolContext,
   }) : super('Mac designed for iPad devices');
 
   final IOSWorkflow _iosWorkflow;
   final MDnsVmServiceDiscovery _mdnsVmServiceDiscovery;
+  @protected
+  final ToolContext toolContext;
 
   @override
   bool get supportsPlatform => toolContext.platform.isMacOS;
@@ -130,9 +134,9 @@ class MacOSDesignedForIPadDevices extends PollingDeviceDiscovery {
   /// and discovery is allowed for this command.
   @override
   bool get canListAnything =>
-      _iosWorkflow.canListDevices &&
+      allowDiscovery &&
       toolContext.os.hostPlatform == HostPlatform.darwin_arm64 &&
-      allowDiscovery;
+      _iosWorkflow.canListDevices;
 
   /// Set to show ARM macOS as an iOS device target.
   static bool allowDiscovery = false;

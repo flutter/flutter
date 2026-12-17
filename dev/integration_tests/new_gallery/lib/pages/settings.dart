@@ -111,10 +111,10 @@ class _SettingsPageState extends State<SettingsPage> {
     supportedLocales.removeWhere((Locale locale) => locale == deviceLocale);
 
     final List<MapEntry<Locale, DisplayOption>> displayLocales =
-        Map<Locale, DisplayOption>.fromIterable(
-          supportedLocales,
-          value: (dynamic locale) => _getLocaleDisplayOption(context, locale as Locale?),
-        ).entries.toList()..sort(
+        <Locale, DisplayOption>{
+          for (final Locale locale in supportedLocales)
+            locale: _getLocaleDisplayOption(context, locale),
+        }.entries.toList()..sort(
           (MapEntry<Locale, DisplayOption> l1, MapEntry<Locale, DisplayOption> l2) =>
               compareAsciiUpperCase(l1.value.title, l2.value.title),
         );

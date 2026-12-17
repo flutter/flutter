@@ -27,6 +27,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../general.shard/ios/xcresult_test_data.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_build_command.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -174,6 +175,7 @@ void main() {
     final FileSystem targetFileSystem = fs ?? fileSystem;
     final Platform targetPlatform = platform ?? macosPlatform;
     final BuildCommand command = createFakeBuildCommand(
+      analytics: fakeAnalytics,
       androidSdk: FakeAndroidSdk(),
       artifacts: FakeArtifacts(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
@@ -229,8 +231,6 @@ void main() {
         '-scheme',
         'Runner',
         'BUILD_DIR=/build/ios',
-        '-sdk',
-        if (simulator) ...<String>['iphonesimulator'] else ...<String>['iphoneos'],
         if (deviceId != null) ...<String>[
           '-destination',
           'id=$deviceId',
@@ -288,10 +288,12 @@ void main() {
     fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
 
     final bool supported = BuildIOSCommand(
-      appleContext: FakeAppleContext(),
-      buildSystem: FakeBuildSystem(),
-      templateRenderer: FakeTemplateRenderer(),
-      toolContext: FakeToolContext(logger: BufferLogger.test()),
+      context: TestBuildCommandContext(
+        appleContext: FakeAppleContext(),
+        buildSystem: FakeBuildSystem(),
+        templateRenderer: FakeTemplateRenderer(),
+        toolContext: FakeToolContext(logger: BufferLogger.test()),
+      ),
       verboseHelp: false,
     ).supported;
     await expectLater(
@@ -554,6 +556,31 @@ void main() {
     expect(configFile, exists);
     final String configContent = configFile.readAsStringSync();
     expect(configContent, contains('TRACK_WIDGET_CREATION=false'));
+  });
+
+  test('ios simulator build with device ID does not pass -sdk to xcode build', () async {
+    processManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        simulator: true,
+        deviceId: '1234',
+        onRun: (_) {
+          fileSystem
+              .directory('build/ios/Debug-iphonesimulator/Runner.app')
+              .createSync(recursive: true);
+        },
+      ),
+      ...postBuildCommands(),
+    ]);
+    createMinimalMockProjectFiles();
+
+    await createBuildRunner().run(const <String>[
+      'build',
+      'ios',
+      '--simulator',
+      '--no-pub',
+      '--device-id',
+      '1234',
+    ]);
   });
 
   test('ios build invokes xcode build with verbosity', () async {

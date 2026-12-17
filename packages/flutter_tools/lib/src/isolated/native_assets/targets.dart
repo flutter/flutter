@@ -13,6 +13,7 @@ import 'package:flutter_tools_core/flutter_tools_core.dart'
         ExtensionWindowsCCompilerConfig;
 import 'package:hooks/hooks.dart';
 
+import '../../android/android_sdk.dart' show AndroidSdkLocator;
 import '../../base/common.dart' show throwToolExit;
 import '../../base/file_system.dart' show Directory, FileSystem;
 import '../../base/process.dart' show ProcessUtils;
@@ -32,7 +33,6 @@ import '../../build_info.dart'
 import '../../build_system/exceptions.dart' show MissingDefineException;
 import '../../build_system/targets/extension.dart'
     show hasExtensionPlatformDefines, parseExtensionNativeAssetsConfigs;
-import '../../context/android_context.dart' show AndroidSdkProvider;
 import '../../macos/xcode.dart' as xcode show environmentTypeFromSdkroot;
 import '../../windows/visual_studio.dart';
 import 'android/native_assets.dart'
@@ -80,7 +80,7 @@ sealed class AssetBuildTarget {
     required FileSystem fileSystem,
     required List<SupportedAssetTypes> supportedAssetTypes,
     required Directory? buildDirectory,
-    required AndroidSdkProvider? androidSdkProvider,
+    required AndroidSdkLocator? androidSdkLocator,
     required VisualStudio? visualStudio,
   }) {
     DataAssetTarget dataAssetTarget() => DataAssetTarget(
@@ -132,7 +132,7 @@ sealed class AssetBuildTarget {
           targetPlatform,
           environmentDefines,
           supportedAssetTypes,
-          androidSdkProvider: androidSdkProvider,
+          androidSdkLocator: androidSdkLocator,
         );
       case TargetPlatform.ios:
         return _iosTargets(environmentDefines, fileSystem, supportedAssetTypes);
@@ -213,13 +213,13 @@ sealed class AssetBuildTarget {
     TargetPlatform targetPlatform,
     Map<String, String> environmentDefines,
     List<SupportedAssetTypes> supportedAssetTypes, {
-    required AndroidSdkProvider? androidSdkProvider,
+    required AndroidSdkLocator? androidSdkLocator,
   }) {
     return _androidArchs(targetPlatform, environmentDefines[kAndroidArchs])
         .map(getNativeAndroidArchitecture)
         .map(
           (Architecture architecture) => AndroidAssetTarget(
-            androidSdkProvider: androidSdkProvider,
+            androidSdkLocator: androidSdkLocator,
             architecture: architecture,
             supportedAssetTypes: supportedAssetTypes,
             environmentDefines: environmentDefines,
@@ -492,7 +492,7 @@ final class MacOSAssetTarget extends CodeAssetTarget {
 
 final class AndroidAssetTarget extends CodeAssetTarget {
   AndroidAssetTarget({
-    required this._androidSdkProvider,
+    required this._androidSdkLocator,
     required super.architecture,
     required Map<String, String> environmentDefines,
     required super.supportedAssetTypes,
@@ -501,7 +501,7 @@ final class AndroidAssetTarget extends CodeAssetTarget {
        ),
        super(os: OS.android);
 
-  final AndroidSdkProvider? _androidSdkProvider;
+  final AndroidSdkLocator? _androidSdkLocator;
   final AndroidCodeConfig? _androidCodeConfig;
 
   @override
@@ -509,7 +509,7 @@ final class AndroidAssetTarget extends CodeAssetTarget {
     required ProcessUtils processUtils,
     bool mustMatchAppBuild = true,
   }) async => cCompilerConfigSync = await cCompilerConfigAndroid(
-    androidSdk: _androidSdkProvider?.androidSdk,
+    androidSdk: _androidSdkLocator?.androidSdk,
   );
 
   @override

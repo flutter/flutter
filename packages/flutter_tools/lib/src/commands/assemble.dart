@@ -14,11 +14,13 @@ import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
+import '../android/android_sdk.dart';
 import '../artifacts.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/depfile.dart';
@@ -33,11 +35,9 @@ import '../build_system/targets/macos.dart';
 import '../build_system/targets/native_assets.dart';
 import '../build_system/targets/windows.dart';
 import '../cache.dart';
-import '../context/android_context.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
+import '../experimental/extension_artifact_manager.dart';
 import '../experimental/extension_build_manager.dart';
-import '../features.dart';
 import '../macos/xcode.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
@@ -112,18 +112,23 @@ var _kDefaultTargets = <Target>[
   const ReleaseBundleWindowsAssets(TargetPlatform.windows_arm64),
 ];
 
+/// Dependencies required by [AssembleCommand].
+abstract interface class AssembleCommandContext
+    implements
+        AndroidSdkLocatorProvider,
+        ArtifactsProvider,
+        BuildSystemProvider,
+        ExtensionArtifactManagerProvider,
+        ExtensionBuildManagerProvider,
+        FlutterCommandContext,
+        ProcessManagerProvider,
+        VisualStudioProvider,
+        XcodeProvider {}
+
 /// Assemble provides a low level API to interact with the flutter tool build
 /// system.
-class AssembleCommand extends FlutterCommand {
-  AssembleCommand({
-    required this._androidContext,
-    required this._buildSystem,
-    required this._featureFlags,
-    required super.toolContext,
-    required this._xcode,
-    this._extensionBuildManager,
-    super.verboseHelp = false,
-  }) {
+class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
+  AssembleCommand({required super.context, super.verboseHelp = false}) {
     requiresPubspecYaml();
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       _define,
@@ -200,12 +205,6 @@ class AssembleCommand extends FlutterCommand {
     help: 'The maximum number of concurrent tasks the build system will run.',
   );
 
-  final AndroidContext _androidContext;
-  final BuildSystem _buildSystem;
-  final ExtensionBuildManager? _extensionBuildManager;
-  final FeatureFlags _featureFlags;
-  final Xcode? _xcode;
-
   @override
   bool get hidden => !verboseHelp;
 
@@ -232,7 +231,7 @@ class AssembleCommand extends FlutterCommand {
   late final Future<Map<String, String>> _assembleDefines = _resolveAssembleDefines();
 
   Future<Map<String, String>> _resolveAssembleDefines() async {
-    if (hasExtensionPlatformDefines(_cliDefines) && !_featureFlags.isToolExtensionsEnabled) {
+    if (hasExtensionPlatformDefines(_cliDefines) && !context.featureFlags.isToolExtensionsEnabled) {
       throwToolExit(
         'Extension platform defines ("$kExtensionBuildTarget", "$kExtensionNativeAssetsConfigs", '
         '"$kExtensionPluginPlatformKey") require the tool extensions feature to be enabled '
@@ -246,14 +245,7 @@ class AssembleCommand extends FlutterCommand {
     if (buildTargetName == null || buildTargetName.isEmpty) {
       return _cliDefines;
     }
-    final ExtensionBuildManager? extensionBuildManager = _extensionBuildManager;
-    if (extensionBuildManager == null) {
-      throwToolExit(
-        'Extension build target "$buildTargetName" specified in "$kExtensionBuildTarget" '
-        'cannot be resolved because no extension build manager is configured.',
-      );
-    }
-    final Map<String, String> extensionDefines = await extensionBuildManager
+    final Map<String, String> extensionDefines = await context.extensionBuildManager
         .resolveAssembleEnvironmentDefines(buildTargetName, _cliDefines);
     return <String, String>{..._cliDefines, ...extensionDefines};
   }
@@ -261,11 +253,21 @@ class AssembleCommand extends FlutterCommand {
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async {
     final Map<String, String> defines = await _assembleDefines;
-    final (:TargetPlatform? builtIn, custom: _) = resolveTargetPlatform(defines);
-    if (builtIn == null) {
+    final String? platform = defines[kTargetPlatform]?.trim();
+    if (platform == null || platform.isEmpty) {
       return super.requiredArtifacts;
     }
-    final DevelopmentArtifact? artifact = artifactFromTargetPlatform(builtIn, _featureFlags);
+
+    final TargetPlatform? targetPlatform = context.featureFlags.isToolExtensionsEnabled
+        ? tryResolveTargetPlatform(platform)
+        : TargetPlatform.fromName(platform);
+    if (targetPlatform == null) {
+      return super.requiredArtifacts;
+    }
+    final DevelopmentArtifact? artifact = artifactFromTargetPlatform(
+      targetPlatform,
+      context.featureFlags,
+    );
     if (artifact != null) {
       return <DevelopmentArtifact>{artifact};
     }
@@ -282,19 +284,53 @@ class AssembleCommand extends FlutterCommand {
     final targetMap = <String, Target>{
       for (final Target target in _kDefaultTargets) target.name: target,
     };
-    if (_extensionBuildManager case final ExtensionBuildManager extensionBuildManager?
-        when argumentResults.rest.any((String targetName) => !targetMap.containsKey(targetName))) {
+    if (argumentResults.rest.any((String targetName) => !targetMap.containsKey(targetName))) {
+      final ExtensionBuildManager extensionBuildManager = context.extensionBuildManager;
+      final extensionTargets = <String, (ExtensionAssembleTarget, String)>{};
       for (final ExtensionAssembleTarget target
           in await extensionBuildManager.getAssembleTargets()) {
         final String extensionName = extensionBuildManager.extensionNameForAssembleTarget(
           target.name,
         );
         if (targetMap.containsKey(target.name)) {
-          toolContext.logger.printWarning(
+          context.logger.printWarning(
             'Skipping custom assemble target "${target.name}" from extension "$extensionName" because a target with that name already exists.',
           );
           continue;
         }
+        extensionTargets[target.name] = (target, extensionName);
+      }
+
+      final reachableNames = <String>{};
+      final pending = <String>[...argumentResults.rest];
+      while (pending.isNotEmpty) {
+        final String current = pending.removeLast();
+        if (extensionTargets[current] case (final ExtensionAssembleTarget target, _)
+            when reachableNames.add(current)) {
+          pending.addAll(target.dependencies);
+        }
+      }
+
+      final String? cliTargetPlatform = (await _assembleDefines)[kTargetPlatform];
+      final ExtensionArtifactManager? artifactManager = context.extensionArtifactManager;
+      for (final targetName in reachableNames) {
+        final (ExtensionAssembleTarget target, String extensionName) =
+            extensionTargets[targetName]!;
+        final (
+          :Set<String> artifactNames,
+          :Set<String>? targetPlatforms,
+        ) = customArtifactRequestsForAssembleTarget(
+          target,
+          targetPlatform: cliTargetPlatform ?? target.targetPlatform,
+        );
+        final Map<String, ResolvedExtensionArtifact> extensionArtifacts =
+            artifactManager != null && artifactNames.isNotEmpty
+            ? await artifactManager.ensureArtifactsDownloaded(
+                artifactNames: artifactNames,
+                extensionName: extensionName,
+                targetPlatforms: targetPlatforms,
+              )
+            : const <String, ResolvedExtensionArtifact>{};
         targetMap[target.name] = ExtensionTarget(
           assembleTarget: target,
           buildManager: extensionBuildManager,
@@ -307,6 +343,7 @@ class AssembleCommand extends FlutterCommand {
             }
             return dependency;
           },
+          extensionArtifacts: extensionArtifacts,
         );
       }
     }
@@ -352,11 +389,21 @@ class AssembleCommand extends FlutterCommand {
         'Check your build command and try again.',
       );
     }
-    return _parseDefines(<String>[...getValue(_define), ...decodedDefines]);
+    final Map<String, String> defines = _parseDefines(<String>[
+      ...getValue(_define),
+      ...decodedDefines,
+    ]);
+    if (defines.containsKey(kExtensionConfigDefines)) {
+      throwToolExit(
+        '"$kExtensionConfigDefines" is reserved by the Flutter tool and cannot be set via '
+        '--define.',
+      );
+    }
+    return defines;
   }
 
   Directory _resolveOutputDirectory() {
-    final FileSystem fs = toolContext.fs;
+    final FileSystem fs = context.fs;
     String? output = getValue(_output);
     if (output == null) {
       throwToolExit('--output directory is required for assemble.');
@@ -391,7 +438,7 @@ class AssembleCommand extends FlutterCommand {
     required List<Target> targets,
   }) async {
     final String? buildTargetName = assembleDefines[kExtensionBuildTarget]?.trim();
-    if (!_featureFlags.isNativeAssetsEnabled ||
+    if (!context.featureFlags.isNativeAssetsEnabled ||
         buildTargetName == null ||
         buildTargetName.isEmpty ||
         (assembleDefines[kExtensionNativeAssetsConfigs]?.trim().isNotEmpty ?? false) ||
@@ -401,7 +448,7 @@ class AssembleCommand extends FlutterCommand {
     final ExtensionBuildTarget matchedTarget = extensionBuildManager.cachedTargets.firstWhere(
       (ExtensionBuildTarget t) => t.name == buildTargetName,
     );
-    final ToolContext(:Artifacts artifacts, :Cache cache, :FileSystem fs) = toolContext;
+    final AssembleCommandContext(:Artifacts artifacts, :Cache cache, :FileSystem fs) = context;
     final ParsedAssembleContextDefines parsed = parseAssembleContextDefines(
       assembleDefines,
       fileSystem: fs,
@@ -453,7 +500,7 @@ class AssembleCommand extends FlutterCommand {
     required Map<String, String> defines,
     required Directory outputDir,
   }) {
-    final ToolContext(
+    final AssembleCommandContext(
       :Artifacts artifacts,
       :Cache cache,
       :FileSystem fs,
@@ -462,7 +509,7 @@ class AssembleCommand extends FlutterCommand {
       :Platform platform,
       :ProcessManager processManager,
       :FlutterProjectFactory projectFactory,
-    ) = toolContext;
+    ) = context;
     final FlutterProject project = this.project;
 
     return Environment(
@@ -479,12 +526,12 @@ class AssembleCommand extends FlutterCommand {
       logger: logger,
       processManager: processManager,
       analytics: analytics,
-      androidSdkBuilder: () => _androidContext.androidSdk,
-      featureFlags: _featureFlags,
+      androidSdkBuilder: () => context.androidSdkLocator.androidSdk,
+      featureFlags: context.featureFlags,
       platform: platform,
       projectFactory: projectFactory,
-      visualStudio: VisualStudio(toolContext: toolContext),
-      xcode: _xcode,
+      visualStudio: context.visualStudio,
+      xcode: context.xcode,
       engineVersion: artifacts.usesLocalArtifacts ? null : flutterVersion.engineRevision,
       generateDartPluginRegistry: true,
     );
@@ -527,68 +574,43 @@ class AssembleCommand extends FlutterCommand {
     return results;
   }
 
-  static void _collectExtensionTargets(
-    Target root,
-    Set<String> visited,
-    List<ExtensionTarget> out,
-  ) {
-    if (!visited.add(root.name)) {
-      return;
-    }
-    if (root is ExtensionTarget) {
-      out.add(root);
-    }
-    for (final Target dep in root.dependencies) {
-      _collectExtensionTargets(dep, visited, out);
-    }
-  }
-
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
+    final AssembleCommandContext(
+      :ExtensionBuildManager extensionBuildManager,
+      :FileSystem fs,
+      :Logger logger,
+    ) = context;
     final Map<String, String> assembleDefines = await _assembleDefines;
     final List<Target> targets = await createTargets();
     final Directory outputDir = _resolveOutputDirectory();
     final extraDefines = <String, String>{};
-    if (_extensionBuildManager case final ExtensionBuildManager extensionBuildManager?) {
-      final visited = <String>{
-        for (final Target defaultTarget in _kDefaultTargets) defaultTarget.name,
-      };
-      final extensionTargets = <ExtensionTarget>[];
-      for (final target in targets) {
-        _collectExtensionTargets(target, visited, extensionTargets);
-      }
-      if (extensionTargets.isNotEmpty) {
-        final targetConfigs = <String, Map<String, Object?>>{};
-        for (final extTarget in extensionTargets) {
-          try {
-            final Map<String, Object?> config = await extensionBuildManager
-                .getAssembleTargetConfiguration(extTarget.name);
-            if (config.isNotEmpty) {
-              targetConfigs[extTarget.name] = config;
-            }
-          } on ToolExtensionException catch (e) {
-            throwToolExit(
-              e.message.isNotEmpty
-                  ? 'Failed to resolve configuration for assemble target "${extTarget.name}": ${e.message}'
-                  : 'Failed to resolve configuration for assemble target "${extTarget.name}".',
-            );
-          }
+    final Iterable<String> extensionTargetNames = targets.whereType<ExtensionTarget>().map(
+      (ExtensionTarget target) => target.name,
+    );
+    if (extensionTargetNames.isNotEmpty) {
+      try {
+        final Map<String, Map<String, Object?>> extensionConfigs = await extensionBuildManager
+            .getAssembleConfigurations(extensionTargetNames);
+        if (extensionConfigs.isNotEmpty) {
+          extraDefines[kExtensionConfigDefines] = encodeExtensionConfigDefines(extensionConfigs);
         }
-        if (targetConfigs.isNotEmpty) {
-          extraDefines[kExtensionConfigDefines] = encodeExtensionConfigDefines(targetConfigs);
-        }
+      } on ToolExtensionException catch (e) {
+        throwToolExit(
+          e.message.isNotEmpty
+              ? 'Failed to resolve extension configuration: ${e.message}'
+              : 'Failed to resolve extension configuration.',
+        );
       }
-
-      extraDefines.addAll(
-        await _resolveNativeAssetsDefines(
-          assembleDefines: assembleDefines,
-          extensionBuildManager: extensionBuildManager,
-          outputDir: outputDir,
-          targets: targets,
-        ),
-      );
     }
+    extraDefines.addAll(
+      await _resolveNativeAssetsDefines(
+        assembleDefines: assembleDefines,
+        extensionBuildManager: extensionBuildManager,
+        outputDir: outputDir,
+        targets: targets,
+      ),
+    );
     final Environment environment = _createEnvironment(
       defines: <String, String>{...assembleDefines, ...extraDefines},
       outputDir: outputDir,
@@ -628,7 +650,7 @@ class AssembleCommand extends FlutterCommand {
     } else if (targets.isNotEmpty) {
       target = targets.single;
     }
-    final BuildResult result = await _buildSystem.build(
+    final BuildResult result = await context.buildSystem.build(
       target!,
       environment,
       buildSystemConfig: BuildSystemConfig(

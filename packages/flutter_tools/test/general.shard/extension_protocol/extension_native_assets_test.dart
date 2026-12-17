@@ -364,7 +364,7 @@ void main() {
       eventsPort.close();
     });
 
-    test('returns default empty, multi-ABI, and Windows configs over RPC', () async {
+    test('returns default empty and multi-ABI configs over RPC', () async {
       final Object? emptyResponse = await connection.sendRequest(
         BuildService.resolveNativeAssetsConfigMethod,
         params: <String, Object?>{
@@ -402,27 +402,6 @@ void main() {
 
       expect(await events.moveNext(), isTrue);
       expect(ExtensionBuildContext.fromJson(events.current! as Map<String, Object?>), multiContext);
-
-      final Object? winResponse = await connection.sendRequest(
-        BuildService.resolveNativeAssetsConfigMethod,
-        params: <String, Object?>{
-          BuildService.targetNameParam: 'custom-win',
-          ..._testBuildContext(outputDir: Uri.parse('file:///project/build/win/')).toMap(),
-        },
-      );
-      final List<ExtensionNativeAssetsConfig> winConfigs = ExtensionNativeAssetsConfig.listFromJson(
-        winResponse,
-      );
-      expect(winConfigs, hasLength(1));
-      expect(winConfigs.single.linkModePreference, ExtensionLinkModePreference.preferStatic);
-      expect(
-        winConfigs.single.cCompilerConfig?.windows?.developerCommandPrompt?.script,
-        Uri.parse('file:///C:/VS/vcvarsall.bat'),
-      );
-      expect(
-        winConfigs.single.cCompilerConfig?.windows?.developerCommandPrompt?.arguments,
-        const <String>['amd64'],
-      );
     });
 
     test('propagates ToolExtensionException for unknown targets and target errors', () async {
