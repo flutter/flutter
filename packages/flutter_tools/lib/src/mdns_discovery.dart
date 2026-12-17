@@ -447,7 +447,7 @@ class MDnsVmServiceDiscovery {
   @visibleForTesting
   bool deviceNameMatchesTargetName(String deviceName, String targetName) {
     // Remove `.local` from the name along with any non-word, non-digit characters.
-    final String cleanedTargetName = targetName.toLowerCase().replaceAll(RegExp(r'\.local|\W'), '');
+    final String cleanedTargetName = targetName.toLowerCase().replaceAll(_localOrNonWord, '');
     final pattern = StringBuffer('^');
     var inNonAsciiLetters = false;
     for (final int rune in deviceName.trim().toLowerCase().runes) {
@@ -468,6 +468,7 @@ class MDnsVmServiceDiscovery {
     return RegExp(pattern.toString()).hasMatch(cleanedTargetName);
   }
 
+  static final _localOrNonWord = RegExp(r'\.local|\W');
   static final _asciiWordCharacter = RegExp(r'^\w$');
   static final _letter = RegExp(r'^\p{L}$', unicode: true);
 
