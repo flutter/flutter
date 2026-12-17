@@ -199,7 +199,9 @@ class Table extends RenderObjectWidget {
              ]);
            }
 
-           for (var y = 0; y < children.length; y++) {
+           // The first row defines the column count, so the check starts at
+           // the second row.
+           for (var y = 1; y < children.length; y++) {
              final TableRow row = children[y];
              final List<Widget> cellList = row.children;
              final int cellCount = cellList.length;
@@ -209,15 +211,14 @@ class Table extends RenderObjectWidget {
                throw FlutterError.fromParts(<DiagnosticsNode>[
                  ErrorSummary('Inconsistent number of table cells.'),
                  ErrorDescription(
-                   'Row $y contains $cellCount cells, but each row in this table '
-                   'must contain exactly $expectedColumnCount, like the first row.',
+                   'Row $y contains $cellCount ${cellCount == 1 ? 'cell' : 'cells'}, '
+                   'but each row in this table must contain exactly '
+                   '$expectedColumnCount, like the first row.',
                  ),
                  ErrorHint(
                    'When using colSpan or rowSpan, every TableRow must still '
                    'define the same total number of cells (including placeholder '
-                   'cells such as TableCell.none) to ensure a consistent table grid.',
-                 ),
-                 ErrorDescription(
+                   'cells such as TableCell.none) to ensure a consistent table grid. '
                    'For example, if one cell spans 3 columns, you must still include '
                    'two TableCell.none placeholders to fill the remaining column slots in that row.',
                  ),
@@ -525,10 +526,10 @@ class TableCell extends StatelessWidget {
       child = const SizedBox.shrink();
 
   /// A table cell that acts as a structural placeholder to preserve the
-  /// table’s grid alignment.
+  /// table's grid alignment.
   ///
-  /// This cell must be used in positions covered by another cell’s [colSpan]
-  /// or [rowSpan] to make the table’s structure explicit and maintain a
+  /// This cell must be used in positions covered by another cell's [colSpan]
+  /// or [rowSpan] to make the table's structure explicit and maintain a
   /// consistent layout across all rows and columns.
   ///
   /// Placeholders are only checked in debug builds: a slot that a span covers
@@ -536,6 +537,9 @@ class TableCell extends StatelessWidget {
   /// span, fail an assertion that names the slot. In release builds, a widget
   /// in a slot that a span covers is not laid out, painted or hit tested, so
   /// it is silently dropped.
+  ///
+  /// The [colSpan] and [rowSpan] of this cell are 0. It is not laid out,
+  /// painted or hit tested, and it is not part of the semantics tree.
   static const TableCell none = TableCell._none();
 
   /// How this cell is aligned vertically.
@@ -544,11 +548,12 @@ class TableCell extends StatelessWidget {
   /// The number of columns this cell should span.
   ///
   /// The value represents the number of columns the cell will extend to cover,
-  /// defaults to 1.
+  /// defaults to 1. It must be at least 1, except for [TableCell.none], whose
+  /// [colSpan] is 0.
   ///
   /// When a cell spans multiple columns, you must follow with
   /// the corresponding number of [TableCell.none] in the same row to fill the
-  /// remaining covered columns and maintain the table’s grid structure.
+  /// remaining covered columns and maintain the table's grid structure.
   ///
   /// The cell is laid out at the combined width of the columns it covers. The
   /// column widths themselves are still computed one column at a time, and the
@@ -563,7 +568,8 @@ class TableCell extends StatelessWidget {
   /// The number of rows this cell should span.
   ///
   /// The value represents the number of rows the cell will extend to cover,
-  /// defaults to 1.
+  /// defaults to 1. It must be at least 1, except for [TableCell.none], whose
+  /// [rowSpan] is 0.
   ///
   /// When a cell spans multiple rows, you must follow with
   /// the corresponding number of [TableCell.none] in the following [TableRow]s
@@ -637,8 +643,8 @@ class _TableCell extends ParentDataWidget<TableCellParentData> {
     super.debugFillProperties(properties);
     properties
       ..add(EnumProperty<TableCellVerticalAlignment>('verticalAlignment', verticalAlignment))
-      ..add(IntProperty('colSpan', colSpan))
-      ..add(IntProperty('rowSpan', rowSpan));
+      ..add(IntProperty('colSpan', colSpan, defaultValue: 1))
+      ..add(IntProperty('rowSpan', rowSpan, defaultValue: 1));
   }
 }
 

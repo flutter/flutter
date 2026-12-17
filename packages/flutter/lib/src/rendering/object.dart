@@ -1531,9 +1531,7 @@ base class PipelineOwner with DiagnosticableTreeMixin {
       // that forms semantics node in the subtree.
       //
       // Case 1, this node forms semantics node, then clear the geometry of this node if it is
-      // a relayout boundary. Otherwise, the parent should handle clearing the geometry. Also
-      // clear immediate children's geometry, because this node's layout may move them without
-      // changing their size.
+      // a relayout boundary. Otherwise, the parent should handle clearing the geometry.
       //
       // Case 2, this node does not form semantics node, then clear immediate children's
       // geometry if they form semantics node because this node's transform and clip may affect
@@ -1548,6 +1546,7 @@ base class PipelineOwner with DiagnosticableTreeMixin {
           // If this node is a relayout boundary, it can change size without parent relayout.
           // In this case, we still need to clear its geometry.
           node._semantics.geometry = null;
+          continue;
         }
 
         node._semantics._clearImmediateChildrenGeometry();
@@ -6120,13 +6119,17 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   /// rect doesn't clip the content).
   void ensureGeometry() {
     assert(!geometryDirty);
+    // The root is a relayout boundary, so its geometry is cleared when it is
+    // laid out again. Its layout may move its children without changing their
+    // size, so all of them need a new geometry.
+    final bool rootGeometryCleared = isRoot && geometry == null;
     if (isRoot) {
       if (geometry?.rect != renderObject.semanticBounds) {
         markNeedsBuild();
       }
       geometry = _SemanticsGeometry.root(renderObject.semanticBounds);
     }
-    _updateChildGeometry(onlyDirtyChildren: true);
+    _updateChildGeometry(onlyDirtyChildren: !rootGeometryCleared);
   }
 
   void _updateChildGeometry({bool onlyDirtyChildren = false}) {
@@ -6220,10 +6223,35 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
           configProvider.original.isHidden ||
           (!(parentData?.mergeIntoParent ?? false) && newGeometry.hidden);
       final sizeChanged = currentGeometry.rect.size != newGeometry.rect.size;
+      final originChanged = currentGeometry.rect.topLeft != newGeometry.rect.topLeft;
+      final bool transformChanged = !MatrixUtils.matrixEquals(
+        currentGeometry.transform,
+        newGeometry.transform,
+      );
+      final bool clipChanged =
+          currentGeometry.paintClipRect != newGeometry.paintClipRect ||
+          currentGeometry.semanticsClipRect != newGeometry.semanticsClipRect;
       final visibilityChanged = configProvider.effective.isHidden != isSemanticsHidden;
-      if (!sizeChanged && !visibilityChanged) {
+      if (!sizeChanged &&
+          !originChanged &&
+          !transformChanged &&
+          !clipChanged &&
+          !visibilityChanged) {
         return;
       }
+      // A node that moves without changing its size, clip or visibility needs
+      // a new semantics node, but the geometry of its children stays the same,
+      // because they are positioned relative to this node. The exception are
+      // explicit children in sibling merge groups, which use this node's
+      // transform.
+      markNeedsBuild();
+      if (sizeChanged ||
+          visibilityChanged ||
+          clipChanged ||
+          (transformChanged && siblingMergeGroups.isNotEmpty)) {
+        _updateChildGeometry();
+      }
+      return;
     }
     markNeedsBuild();
     _updateChildGeometry();

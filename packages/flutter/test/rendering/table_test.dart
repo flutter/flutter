@@ -633,8 +633,11 @@ void main() {
 
     group('TableCellVerticalAlignment works correctly with colSpan and rowSpan', () {
       const spannedCellHeight = 50.0;
+      // Taller than the spanning cells, so Row 0 has a height of its own.
+      const row0CellHeight = 70.0;
       const regularCellHeight = 80.0;
-      const tableWidth = 300.0;
+      const tableWidth = 400.0;
+      const double tableHeight = row0CellHeight + regularCellHeight;
 
       // Helper to create a fixed-size RenderBox
       RenderBox createBox(double height) {
@@ -643,13 +646,14 @@ void main() {
 
       // Helper to setup the table structure
       // Layout:
-      // Row 0: | RowSpan 0-1 | ColSpan 1-2         |
-      // Row 1: |             | Reg 1       | Reg 2 |
+      // Row 0: | RowSpan 0-1 | ColSpan 1-2         | Row 0 |
+      // Row 1: |             | Reg 1       | Reg 2 |       |
       (RenderTable, RenderBox, RenderBox) setupTable(TableCellVerticalAlignment alignment) {
-        final table = RenderTable(textDirection: TextDirection.ltr, columns: 3, rows: 2);
+        final table = RenderTable(textDirection: TextDirection.ltr, columns: 4, rows: 2);
 
         final RenderBox rowSpanningCell = createBox(spannedCellHeight);
         final RenderBox colSpanningCell = createBox(spannedCellHeight);
+        final RenderBox row0Cell = createBox(row0CellHeight);
         final RenderBox regularCell1 = createBox(regularCellHeight);
         final RenderBox regularCell2 = createBox(regularCellHeight);
 
@@ -665,11 +669,17 @@ void main() {
           ..verticalAlignment = alignment;
         table.setChild(1, 0, colSpanningCell);
 
+        // Setup the regular cell of Row 0, which gives the row its height.
+        row0Cell.parentData = TableCellParentData()
+          ..verticalAlignment = TableCellVerticalAlignment.top;
+        table.setChild(3, 0, row0Cell);
+
         // Setup Regular Cells (Row 1)
         table.setChild(1, 1, regularCell1);
         table.setChild(2, 1, regularCell2);
 
         table.layout(const BoxConstraints.tightFor(width: tableWidth));
+        expect(table.size.height, tableHeight);
 
         return (table, rowSpanningCell, colSpanningCell);
       }
@@ -679,7 +689,7 @@ void main() {
           TableCellVerticalAlignment.top,
         );
 
-        // Column width logic: 300 width / 3 columns = 100 per column
+        // Column width logic: 400 width / 4 columns = 100 per column
         expect(rowSpanCell.size.width, equals(100.0), reason: 'Spans 1 column');
         expect(colSpanCell.size.width, equals(200.0), reason: 'Spans 2 columns');
 
@@ -691,35 +701,35 @@ void main() {
       });
 
       test('Alignment: Fill', () {
-        final (RenderTable table, RenderBox rowSpanCell, RenderBox colSpanCell) = setupTable(
+        final (_, RenderBox rowSpanCell, RenderBox colSpanCell) = setupTable(
           TableCellVerticalAlignment.fill,
         );
 
-        // In Fill, the cell expands to match the row(s) height.
-        // Row 1 is driven by regularCell (80.0).
-        // Row 0 matches the intrinsic height of the content or the span.
-        // Total Table Height = Row 0 Height + Row 1 Height.
-
+        // In Fill, the cell expands to match the row(s) height and adds no
+        // height of its own. Row 0 is driven by row0Cell (70.0) and Row 1 by
+        // regularCell (80.0).
         expect(
           rowSpanCell.size.height,
-          equals(table.size.height),
+          equals(tableHeight),
           reason: 'RowSpan should fill total table height',
         );
 
         expect(
           colSpanCell.size.height,
-          equals(table.size.height - regularCellHeight),
-          reason: 'ColSpan should fill Row 0 (Total - Row 1)',
+          equals(row0CellHeight),
+          reason: 'ColSpan should fill Row 0',
         );
       });
 
       test('Alignment: IntrinsicHeight', () {
-        final (RenderTable table, RenderBox rowSpanCell, RenderBox colSpanCell) = setupTable(
+        final (_, RenderBox rowSpanCell, RenderBox colSpanCell) = setupTable(
           TableCellVerticalAlignment.intrinsicHeight,
         );
 
-        expect(colSpanCell.size.height, equals(spannedCellHeight));
-        expect(rowSpanCell.size.height, equals(table.size.height));
+        // The cells are as tall as the rows they cover. Row 0 is taller than
+        // the column-spanning cell, so the cell grows to the height of Row 0.
+        expect(colSpanCell.size.height, equals(row0CellHeight));
+        expect(rowSpanCell.size.height, equals(tableHeight));
       });
 
       test('Alignment: Top', () {
@@ -738,7 +748,7 @@ void main() {
       });
 
       test('Alignment: Middle', () {
-        final (RenderTable table, RenderBox rowSpanCell, RenderBox colSpanCell) = setupTable(
+        final (_, RenderBox rowSpanCell, RenderBox colSpanCell) = setupTable(
           TableCellVerticalAlignment.middle,
         );
 
@@ -748,17 +758,13 @@ void main() {
         final rowData = rowSpanCell.parentData! as TableCellParentData;
         final colData = colSpanCell.parentData! as TableCellParentData;
 
-        // Available space calculations
-        final double totalTableHeight = table.size.height;
-        final double row0Height = totalTableHeight - regularCellHeight;
-
         // Math: (AvailableSpace - CellSize) / 2
-        expect(rowData.offset.dy, (totalTableHeight - spannedCellHeight) / 2);
-        expect(colData.offset.dy, (row0Height - spannedCellHeight) / 2);
+        expect(rowData.offset.dy, (tableHeight - spannedCellHeight) / 2);
+        expect(colData.offset.dy, (row0CellHeight - spannedCellHeight) / 2);
       });
 
       test('Alignment: Bottom', () {
-        final (RenderTable table, RenderBox rowSpanCell, RenderBox colSpanCell) = setupTable(
+        final (_, RenderBox rowSpanCell, RenderBox colSpanCell) = setupTable(
           TableCellVerticalAlignment.bottom,
         );
 
@@ -768,12 +774,9 @@ void main() {
         final rowData = rowSpanCell.parentData! as TableCellParentData;
         final colData = colSpanCell.parentData! as TableCellParentData;
 
-        final double totalTableHeight = table.size.height;
-        final double row0Height = totalTableHeight - regularCellHeight;
-
         // Math: AvailableSpace - CellSize
-        expect(rowData.offset.dy, totalTableHeight - spannedCellHeight);
-        expect(colData.offset.dy, row0Height - spannedCellHeight);
+        expect(rowData.offset.dy, tableHeight - spannedCellHeight);
+        expect(colData.offset.dy, row0CellHeight - spannedCellHeight);
       });
 
       test('Alignment: Baseline', () {
@@ -831,17 +834,28 @@ void main() {
         final reg1Data = regularCell1.parentData! as TableCellParentData;
         final reg2Data = regularCell2.parentData! as TableCellParentData;
 
-        // For baseline alignment, cells in the same row should align at their baselines
-        // The larger font (ColSpan 40px) will be positioned higher, smaller font (RowSpan 20px) lower
-        // so that their baselines match
+        // The baseline of a cell in the table: the top of the cell plus the
+        // distance from there to its alphabetic baseline.
+        double baselineOf(RenderParagraph cell, TableCellParentData parentData) {
+          return parentData.offset.dy +
+              cell.getDryBaseline(cell.constraints, TextBaseline.alphabetic)!;
+        }
 
-        // Both cells in row 0 should have aligned baselines
-        // The cell with larger font should start higher (smaller offset.dy)
-        // so its baseline matches the cell with smaller font
+        // For baseline alignment, cells in the same row align at their
+        // baselines. The larger font (ColSpan 40px) is positioned higher than
+        // the smaller font (RowSpan 20px), so that their baselines match.
         expect(colData.offset.dy, lessThan(rowData.offset.dy));
+        expect(
+          baselineOf(colSpanningCell, colData),
+          moreOrLessEquals(baselineOf(rowSpanningCell, rowData)),
+        );
 
-        // For row 1, cells with same font size should have same offset
-        expect(reg1Data.offset.dy, equals(reg2Data.offset.dy));
+        // The cells of row 1 have the same font size, so they have the same
+        // baseline.
+        expect(
+          baselineOf(regularCell1, reg1Data),
+          moreOrLessEquals(baselineOf(regularCell2, reg2Data)),
+        );
       });
 
       test('Baseline: a cell without a baseline is top-aligned', () {
@@ -877,6 +891,46 @@ void main() {
         // fix this was rowTop + beforeBaselineDistance (> 0).
         final boxData = boxCell.parentData! as TableCellParentData;
         expect(boxData.offset.dy, 0.0);
+      });
+
+      test('Baseline: a cell with a negative baseline is aligned by it', () {
+        final table = RenderTable(
+          textDirection: TextDirection.ltr,
+          columns: 2,
+          rows: 1,
+          defaultVerticalAlignment: TableCellVerticalAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+        );
+
+        final textCell = RenderParagraph(
+          const TextSpan(text: 'Text', style: TextStyle(fontSize: 20)),
+          textDirection: TextDirection.ltr,
+        );
+        // The baseline of this cell is 1 above its top.
+        final negativeBaselineCell = RenderBaseline(
+          baseline: -1.0,
+          baselineType: TextBaseline.alphabetic,
+          child: RenderParagraph(
+            const TextSpan(text: 'Text', style: TextStyle(fontSize: 10)),
+            textDirection: TextDirection.ltr,
+          ),
+        );
+
+        table.setChild(0, 0, textCell);
+        table.setChild(1, 0, negativeBaselineCell);
+
+        layout(table, constraints: const BoxConstraints.tightFor(width: 200.0));
+
+        final double textBaseline = textCell.getDryBaseline(
+          textCell.constraints,
+          TextBaseline.alphabetic,
+        )!;
+        final textData = textCell.parentData! as TableCellParentData;
+        final negativeBaselineData = negativeBaselineCell.parentData! as TableCellParentData;
+        // The text has the lower baseline, so it stays at the top of the row,
+        // and the other cell moves down until its baseline is at the same height.
+        expect(textData.offset.dy, 0.0);
+        expect(negativeBaselineData.offset.dy, moreOrLessEquals(textBaseline + 1.0));
       });
 
       test('Baseline: the dry baseline measures a colSpan against its whole span', () {
@@ -1062,6 +1116,38 @@ void main() {
       table.setChild(1, 1, sizedBox(50.0, 20.0));
 
       expect(table.getMinIntrinsicHeight(100.0), equals(40.0));
+    });
+
+    test('placeholder cells do not contribute to the column widths', () {
+      // A placeholder (TableCell.none) sits where a spanning cell already covers
+      // the grid, so whatever it is made of must not be measured.
+      final table = RenderTable(
+        textDirection: TextDirection.ltr,
+        columns: 2,
+        rows: 2,
+        defaultColumnWidth: const IntrinsicColumnWidth(),
+      );
+
+      final RenderBox spanningCell = sizedBox(50.0, 40.0);
+      spanningCell.parentData = TableCellParentData()..rowSpan = 2;
+      table.setChild(0, 0, spanningCell);
+
+      final RenderBox placeholder = sizedBox(500.0, 20.0);
+      placeholder.parentData = TableCellParentData()
+        ..colSpan = 0
+        ..rowSpan = 0;
+      table.setChild(0, 1, placeholder);
+
+      table.setChild(1, 0, sizedBox(30.0, 20.0));
+      table.setChild(1, 1, sizedBox(30.0, 20.0));
+
+      expect(table.column(0), <RenderBox>[spanningCell]);
+      expect(table.getMinIntrinsicWidth(double.infinity), equals(80.0));
+      expect(table.getMaxIntrinsicWidth(double.infinity), equals(80.0));
+
+      layout(table, constraints: const BoxConstraints());
+      expect(spanningCell.size.width, equals(50.0));
+      expect(table.size.width, equals(80.0));
     });
 
     test('colSpan measures the cell against the width of the whole span', () {

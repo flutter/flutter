@@ -1477,6 +1477,7 @@ void main() {
       final errors = <FlutterErrorDetails>[];
       final FlutterExceptionHandler? oldHandler = FlutterError.onError;
       FlutterError.onError = errors.add;
+      addTearDown(() => FlutterError.onError = oldHandler);
 
       await tester.pumpWidget(
         Directionality(
@@ -1494,8 +1495,6 @@ void main() {
         ),
       );
 
-      FlutterError.onError = oldHandler;
-
       expect(errors, isNotEmpty);
       expect(errors.first.exception, isA<FlutterError>());
       expect(errors.first.exception.toString(), contains('Invalid TableCell.colSpan'));
@@ -1505,6 +1504,7 @@ void main() {
       final errors = <FlutterErrorDetails>[];
       final FlutterExceptionHandler? oldHandler = FlutterError.onError;
       FlutterError.onError = errors.add;
+      addTearDown(() => FlutterError.onError = oldHandler);
 
       await tester.pumpWidget(
         Directionality(
@@ -1514,7 +1514,7 @@ void main() {
               TableRow(
                 children: <Widget>[
                   TableCell(rowSpan: 3, child: Text('Too Tall')),
-                  TableCell.none,
+                  Text('Cell 1'),
                 ],
               ),
               TableRow(children: <Widget>[TableCell.none, Text('Cell 2')]),
@@ -1522,8 +1522,6 @@ void main() {
           ),
         ),
       );
-
-      FlutterError.onError = oldHandler;
 
       expect(errors, isNotEmpty);
       expect(errors.first.exception, isA<FlutterError>());
@@ -1536,6 +1534,7 @@ void main() {
       final errors = <FlutterErrorDetails>[];
       final FlutterExceptionHandler? oldHandler = FlutterError.onError;
       FlutterError.onError = errors.add;
+      addTearDown(() => FlutterError.onError = oldHandler);
 
       await tester.pumpWidget(
         Directionality(
@@ -1553,8 +1552,6 @@ void main() {
         ),
       );
 
-      FlutterError.onError = oldHandler;
-
       expect(errors, isNotEmpty);
       expect(errors.first.exception.toString(), contains('must be declared as TableCell.none'));
     });
@@ -1565,6 +1562,7 @@ void main() {
       final errors = <FlutterErrorDetails>[];
       final FlutterExceptionHandler? oldHandler = FlutterError.onError;
       FlutterError.onError = errors.add;
+      addTearDown(() => FlutterError.onError = oldHandler);
 
       await tester.pumpWidget(
         Directionality(
@@ -1588,10 +1586,37 @@ void main() {
         ),
       );
 
-      FlutterError.onError = oldHandler;
-
       expect(errors, isNotEmpty);
       expect(errors.first.exception.toString(), contains('must be declared as TableCell.none'));
+    });
+
+    testWidgets('TableCell.none outside of any span - throws error', (WidgetTester tester) async {
+      final errors = <FlutterErrorDetails>[];
+      final FlutterExceptionHandler? oldHandler = FlutterError.onError;
+      FlutterError.onError = errors.add;
+      addTearDown(() => FlutterError.onError = oldHandler);
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Table(
+            children: const <TableRow>[
+              TableRow(children: <Widget>[Text('Cell 1'), Text('Cell 2')]),
+              TableRow(
+                children: <Widget>[
+                  Text('Cell 3'),
+                  TableCell.none, // no span covers this slot
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+
+      expect(errors, isNotEmpty);
+      final message = errors.first.exception.toString();
+      expect(message, contains('Cell at (1, 1)'));
+      expect(message, contains('a TableCell.none must only appear where it is covered by a span'));
     });
 
     testWidgets('TableCell with colSpan at last column - valid edge case', (
@@ -1675,10 +1700,18 @@ void main() {
         ),
       );
 
-      // Instead of trying to access parentData directly, test the widget properties
-      final TableCell cellWidget = tester.widget(find.byKey(testKey));
-      expect(cellWidget.colSpan, equals(2));
-      expect(cellWidget.rowSpan, equals(3));
+      final RenderTable table = tester.renderObject(find.byType(Table));
+      final RenderBox cell = tester.renderObject(find.byKey(testKey));
+      expect(cell.parent, same(table));
+      final parentData = cell.parentData! as TableCellParentData;
+      expect(parentData.colSpan, equals(2));
+      expect(parentData.rowSpan, equals(3));
+
+      // The placeholders that the span covers have no span of their own.
+      final RenderBox placeholder = table.row(1).first;
+      final placeholderParentData = placeholder.parentData! as TableCellParentData;
+      expect(placeholderParentData.colSpan, equals(0));
+      expect(placeholderParentData.rowSpan, equals(0));
     });
 
     testWidgets('Table with complex colSpan and rowSpan layout', (WidgetTester tester) async {
@@ -1745,16 +1778,21 @@ void main() {
     });
 
     group('TableCellVerticalAlignment works correctly with colSpan and rowSpan', () {
+      // Taller than the spanning cells, so Row 0 has a height of its own.
+      const row0CellHeight = 70.0;
+      const alignmentTableWidth = 400.0;
+      const double tableHeight = row0CellHeight + regularCellHeight;
+
       // Helper to setup the table structure
       // Layout:
-      // Row 0: | RowSpan 0-1 | ColSpan 1-2         |
-      // Row 1: |             | Reg 1       | Reg 2 |
+      // Row 0: | RowSpan 0-1 | ColSpan 1-2         | Row 0 |
+      // Row 1: |             | Reg 1       | Reg 2 |       |
       Widget buildTable({TableCellVerticalAlignment? alignment}) {
         return Directionality(
           textDirection: TextDirection.ltr,
           child: Center(
             child: SizedBox(
-              width: tableWidth,
+              width: alignmentTableWidth,
               child: Table(
                 defaultVerticalAlignment: alignment ?? TableCellVerticalAlignment.fill,
                 children: const <TableRow>[
@@ -1769,6 +1807,10 @@ void main() {
                         child: SizedBox(height: spannedCellHeight, child: Text('ColSpan')),
                       ),
                       TableCell.none,
+                      TableCell(
+                        verticalAlignment: TableCellVerticalAlignment.top,
+                        child: SizedBox(height: row0CellHeight, child: Text('Row0')),
+                      ),
                     ],
                   ),
                   TableRow(
@@ -1779,6 +1821,7 @@ void main() {
                         child: SizedBox(height: regularCellHeight, child: Text('Reg1')),
                       ),
                       SizedBox(height: regularCellHeight, child: Text('Reg2')),
+                      SizedBox.shrink(),
                     ],
                   ),
                 ],
@@ -1790,6 +1833,7 @@ void main() {
 
       Future<void> pumpTable(WidgetTester tester, {TableCellVerticalAlignment? alignment}) async {
         await tester.pumpWidget(buildTable(alignment: alignment));
+        expect(tester.getSize(find.byType(Table)).height, tableHeight);
       }
 
       Rect rowSpanRect(WidgetTester tester) => tester.getRect(find.text('RowSpan'));
@@ -1797,8 +1841,6 @@ void main() {
       Rect colSpanRect(WidgetTester tester) => tester.getRect(find.text('ColSpan'));
 
       Rect tableRect(WidgetTester tester) => tester.getRect(find.byType(Table));
-
-      double row0Height(Rect tableRect) => tableRect.height - regularCellHeight;
 
       testWidgets('Common constraints and dimensions', (WidgetTester tester) async {
         await pumpTable(tester);
@@ -1817,8 +1859,11 @@ void main() {
         final Rect rowSpan = rowSpanRect(tester);
         final Rect colSpan = colSpanRect(tester);
 
-        expect(rowSpan.height, equals(table.height));
-        expect(colSpan.height, equals(table.height - regularCellHeight));
+        // The cells add no height of their own and fill the rows they cover.
+        expect(rowSpan.height, equals(tableHeight));
+        expect(colSpan.height, equals(row0CellHeight));
+        expect(rowSpan.top, equals(table.top));
+        expect(colSpan.top, equals(table.top));
       });
 
       testWidgets('Alignment: IntrinsicHeight', (WidgetTester tester) async {
@@ -1828,8 +1873,12 @@ void main() {
         final Rect rowSpan = rowSpanRect(tester);
         final Rect colSpan = colSpanRect(tester);
 
-        expect(colSpan.height, equals(spannedCellHeight));
-        expect(rowSpan.height, equals(table.height));
+        // The cells are as tall as the rows they cover. Row 0 is taller than
+        // the column-spanning cell, so the cell grows to the height of Row 0.
+        expect(colSpan.height, equals(row0CellHeight));
+        expect(rowSpan.height, equals(tableHeight));
+        expect(rowSpan.top, equals(table.top));
+        expect(colSpan.top, equals(table.top));
       });
 
       testWidgets('Alignment: Top', (WidgetTester tester) async {
@@ -1851,11 +1900,9 @@ void main() {
         final Rect table = tableRect(tester);
         final Rect rowSpan = rowSpanRect(tester);
         final Rect colSpan = colSpanRect(tester);
-        final double rowHeight0 = row0Height(table);
 
-        final double expectedRowSpanTop = table.top + (table.height - spannedCellHeight) / 2;
-
-        final double expectedColSpanTop = table.top + (rowHeight0 - spannedCellHeight) / 2;
+        final double expectedRowSpanTop = table.top + (tableHeight - spannedCellHeight) / 2;
+        final double expectedColSpanTop = table.top + (row0CellHeight - spannedCellHeight) / 2;
 
         expect(rowSpan.top, expectedRowSpanTop);
         expect(colSpan.top, expectedColSpanTop);
@@ -1867,10 +1914,9 @@ void main() {
         final Rect table = tableRect(tester);
         final Rect rowSpan = rowSpanRect(tester);
         final Rect colSpan = colSpanRect(tester);
-        final double rowHeight0 = row0Height(table);
 
-        final double expectedRowSpanTop = table.top + (table.height - spannedCellHeight);
-        final double expectedColSpanTop = table.top + (rowHeight0 - spannedCellHeight);
+        final double expectedRowSpanTop = table.top + (tableHeight - spannedCellHeight);
+        final double expectedColSpanTop = table.top + (row0CellHeight - spannedCellHeight);
 
         expect(rowSpan.top, expectedRowSpanTop);
         expect(colSpan.top, expectedColSpanTop);
@@ -1914,32 +1960,19 @@ void main() {
           ),
         );
 
-        // Get RenderParagraph to calculate baseline offset
-        final RenderParagraph rowSpanRender = tester.renderObject(find.text('RowSpan'));
-        final RenderParagraph colSpanRender = tester.renderObject(find.text('ColSpan'));
-        final RenderParagraph reg1Render = tester.renderObject(find.text('Reg1'));
-        final RenderParagraph reg2Render = tester.renderObject(find.text('Reg2'));
-
-        // Get positions of texts
-        final Rect rowSpanRect = tester.getRect(find.text('RowSpan'));
-        final Rect colSpanRect = tester.getRect(find.text('ColSpan'));
-        final Rect reg1Rect = tester.getRect(find.text('Reg1'));
-        final Rect reg2Rect = tester.getRect(find.text('Reg2'));
-
-        // Calculate baseline positions using text metrics
-        // The baseline is typically at ~80% of the font size from top for alphabetic baseline
-        final double rowSpanBaseline = rowSpanRect.top + rowSpanRender.text.style!.fontSize! * 0.8;
-        final double colSpanBaseline = colSpanRect.top + colSpanRender.text.style!.fontSize! * 0.8;
+        // The baseline of a text: its top plus the distance from there to its
+        // alphabetic baseline.
+        double baselineOf(String text) {
+          final RenderParagraph paragraph = tester.renderObject(find.text(text));
+          return tester.getTopLeft(find.text(text)).dy +
+              paragraph.getDryBaseline(paragraph.constraints, TextBaseline.alphabetic)!;
+        }
 
         // Both cells in row 0 should have the same baseline
-        expect(rowSpanBaseline, closeTo(colSpanBaseline, 1.0));
-
-        // For row 1, cells with same font size should have same top position
-        final double reg1Baseline = reg1Rect.top + reg1Render.text.style!.fontSize! * 0.8;
-        final double reg2Baseline = reg2Rect.top + reg2Render.text.style!.fontSize! * 0.8;
+        expect(baselineOf('RowSpan'), moreOrLessEquals(baselineOf('ColSpan')));
 
         // Both cells in row 1 should have the same baseline
-        expect(reg1Baseline, closeTo(reg2Baseline, 0.5));
+        expect(baselineOf('Reg1'), moreOrLessEquals(baselineOf('Reg2')));
       });
     });
 
@@ -2309,13 +2342,19 @@ void main() {
       });
 
       group('Table VerticalAlignment with Spans', () {
+        // Taller than the spanning cells, so Row 0 has a height of its own.
+        const row0CellHeight = 70.0;
+        const alignmentTableWidth = 400.0;
+
+        // Row 0: | RowSpan 0-1 | ColSpan 1-2         | Row 0 |
+        // Row 1: |             | Reg 1       | Reg 2 |       |
         Widget buildGoldenTable({required TableCellVerticalAlignment alignment}) {
           return RepaintBoundary(
             child: Center(
               child: Directionality(
                 textDirection: TextDirection.ltr,
                 child: SizedBox(
-                  width: tableWidth,
+                  width: alignmentTableWidth,
                   child: Table(
                     border: TableBorder.all(),
                     defaultVerticalAlignment: alignment,
@@ -2341,6 +2380,15 @@ void main() {
                             ),
                           ),
                           TableCell.none,
+                          TableCell(
+                            verticalAlignment: TableCellVerticalAlignment.top,
+                            child: Container(
+                              height: row0CellHeight,
+                              color: const Color(0xFF9C27B0),
+                              alignment: Alignment.center,
+                              child: const Text('Row0'),
+                            ),
+                          ),
                         ],
                       ),
                       TableRow(
@@ -2361,6 +2409,7 @@ void main() {
                             alignment: Alignment.center,
                             child: const Text('Reg2'),
                           ),
+                          const SizedBox.shrink(),
                         ],
                       ),
                     ],
@@ -2660,6 +2709,84 @@ void main() {
         handle.dispose();
       });
 
+      testWidgets('have their semantics in the row they start in when they overlap in RTL', (
+        WidgetTester tester,
+      ) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.rtl,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Table(
+                defaultColumnWidth: const FixedColumnWidth(100.0),
+                children: const <TableRow>[
+                  TableRow(
+                    children: <Widget>[
+                      SizedBox(height: 50.0, child: Text('Cell')),
+                      TableCell(rowSpan: 2, child: SizedBox(height: 50.0, child: Text('Span 1'))),
+                    ],
+                  ),
+                  TableRow(
+                    children: <Widget>[
+                      TableCell(colSpan: 2, child: SizedBox(height: 50.0, child: Text('Span 2'))),
+                      TableCell.none,
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        // In RTL, Span 1 is in the left column and reaches into the second
+        // row, where Span 2 starts in the same column.
+        final SemanticsNode span1 = tester.getSemantics(find.text('Span 1'));
+        final SemanticsNode span2 = tester.getSemantics(find.text('Span 2'));
+        expect(span1.parent!.indexInParent, 0);
+        expect(rectInTable(span1), const Rect.fromLTRB(0.0, 0.0, 100.0, 50.0));
+        expect(span2.parent!.indexInParent, 1);
+        expect(rectInTable(span2), const Rect.fromLTRB(0.0, 50.0, 200.0, 100.0));
+
+        handle.dispose();
+      });
+
+      testWidgets('keep their semantics when they start in a column without width', (
+        WidgetTester tester,
+      ) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Table(
+                columnWidths: const <int, TableColumnWidth>{
+                  0: FixedColumnWidth(0.0),
+                  1: FixedColumnWidth(100.0),
+                },
+                children: const <TableRow>[
+                  TableRow(
+                    children: <Widget>[
+                      TableCell(colSpan: 2, child: SizedBox(height: 50.0, child: Text('Span'))),
+                      TableCell.none,
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        final SemanticsNode span = tester.getSemantics(find.text('Span'));
+        expect(span.attached, isTrue);
+        expect(span.parent!.role, SemanticsRole.row);
+        expect(span.indexInParent, 0);
+        expect(rectInTable(span), const Rect.fromLTRB(0.0, 0.0, 100.0, 50.0));
+
+        handle.dispose();
+      });
+
       testWidgets('keep a row whose only cell spans several rows', (WidgetTester tester) async {
         final SemanticsHandle handle = tester.ensureSemantics();
         await tester.pumpWidget(
@@ -2748,8 +2875,8 @@ void main() {
       testWidgets('keep the position of their semantics when another cell changes', (
         WidgetTester tester,
       ) async {
-        // A cell whose semantics are not rebuilt keeps the transform that moved
-        // it into its row the last time, so it must not be moved again.
+        // A cell whose semantics are not rebuilt keeps its transform in the
+        // table, and the table must still place it in the right row.
         final SemanticsHandle handle = tester.ensureSemantics();
         final label = ValueNotifier<String>('first');
         addTearDown(label.dispose);

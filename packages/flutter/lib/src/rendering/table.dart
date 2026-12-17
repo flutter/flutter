@@ -745,16 +745,27 @@ class RenderTable extends RenderBox {
       // A child of a spanning cell can start below or to the right of where
       // the cell starts, for example when the cell is aligned to the bottom.
       // It still belongs to the row and column that the cell starts in.
+      //
+      // Spans can overlap, so a child that starts where a span starts belongs
+      // to that span, even if it is also inside an earlier span.
+      _Span? enclosingSpan;
       for (final span in spans) {
         final int leftColumn = _leftColumnOf(span);
-        if (y >= span.y &&
+        if (y == span.y && x == leftColumn) {
+          enclosingSpan = null;
+          break;
+        }
+        if (enclosingSpan == null &&
+            y >= span.y &&
             y < span.y + span.rowSpan &&
             x >= leftColumn &&
             x < leftColumn + span.colSpan) {
-          y = span.y;
-          x = leftColumn;
-          break;
+          enclosingSpan = span;
         }
+      }
+      if (enclosingSpan != null) {
+        y = enclosingSpan.y;
+        x = _leftColumnOf(enclosingSpan);
       }
       if (y != -1 && x != -1) {
         rawCells[y][x].add(child);
@@ -795,6 +806,9 @@ class RenderTable extends RenderBox {
       // The list of cells of this Row.
       final cells = <SemanticsNode>[];
 
+      double columnRight(int column) =>
+          column == _columns - 1 ? rowBox.width : _columnLefts!.elementAt(column + 1);
+
       for (var x = 0; x < columns; x++) {
         final List<SemanticsNode> rawChildrens = rawCells[y][x];
         if (rawChildrens.isEmpty) {
@@ -810,41 +824,45 @@ class RenderTable extends RenderBox {
             (rawChildrens.single.role != SemanticsRole.cell &&
                 rawChildrens.single.role != SemanticsRole.columnHeader);
 
-        late final SemanticsNode cell;
-        if (!addCellWrapper) {
-          cell = rawChildrens.single;
-        } else {
-          final index = _Index(y, x);
-          cell = _cachedCells.putIfAbsent(index, () => SemanticsNode())
-            ..updateWith(
-              config: SemanticsConfiguration()..role = SemanticsRole.cell,
-              childrenInInversePaintOrder: rawChildrens,
-            );
+        final double cellLeft = _columnLefts!.elementAt(x);
+        double cellWidth = columnRight(x) - cellLeft;
+        // A column has no width of its own when it is empty, but a cell that
+        // starts in it and spans several columns still reaches to the right
+        // edge of the last column that it covers.
+        if (cellWidth <= 0.0) {
+          for (final span in spans) {
+            if (span.y == y && _leftColumnOf(span) == x) {
+              cellWidth = columnRight(math.min(x + span.colSpan, _columns) - 1) - cellLeft;
+              break;
+            }
+          }
         }
-
-        final double cellWidth = x == _columns - 1
-            ? rowBox.width - _columnLefts!.elementAt(x)
-            : _columnLefts!.elementAt(x + 1) - _columnLefts!.elementAt(x);
 
         // Skip cell if it's invisible
         if (cellWidth <= 0.0) {
           continue;
         }
-        // The rows and cell wrappers have no transform, so their rects and
-        // their children stay in the coordinates of the table.
-        if (addCellWrapper) {
-          // TODO(hm21): These wrapper bounds use a single column width and a
-          // single row height, so a cell spanning multiple columns or rows is
-          // clipped to one cell in the semantics tree. Make them span-aware,
-          // see https://github.com/flutter/flutter/issues/192849. The RTL
+
+        final SemanticsNode cell;
+        if (!addCellWrapper) {
+          cell = rawChildrens.single;
+        } else {
+          // The rows and cell wrappers have no transform, so their rects and
+          // their children stay in the coordinates of the table.
+          //
+          // TODO(hm21): These wrapper bounds use the width of the column the
+          // cell starts in and a single row height, so a cell spanning
+          // multiple columns or rows is clipped to one cell in the semantics
+          // tree. Make them span-aware, see
+          // https://github.com/flutter/flutter/issues/192849. The RTL
           // handling in findColumnIndex is tracked separately in
           // https://github.com/flutter/flutter/issues/192848.
-          cell.rect = Rect.fromLTWH(
-            _columnLefts!.elementAt(x),
-            rowBox.top,
-            cellWidth,
-            rowBox.height,
-          );
+          cell = _cachedCells.putIfAbsent(_Index(y, x), () => SemanticsNode())
+            ..updateWith(
+              config: SemanticsConfiguration()..role = SemanticsRole.cell,
+              childrenInInversePaintOrder: rawChildrens,
+            )
+            ..rect = Rect.fromLTWH(cellLeft, rowBox.top, cellWidth, rowBox.height);
         }
 
         cell.indexInParent = x;
@@ -1152,6 +1170,10 @@ class RenderTable extends RenderBox {
   /// Returns the list of [RenderBox] objects that are in the given
   /// column, in row order, starting from the first row.
   ///
+  /// Hidden placeholder cells, whose [TableCellParentData.colSpan] and
+  /// [TableCellParentData.rowSpan] are 0, are left out, because they are not
+  /// laid out and do not affect the width of the column.
+  ///
   /// This is a lazily-evaluated iterable.
   // The following uses sync* because it is public API documented to return a
   // lazy iterable.
@@ -1159,7 +1181,7 @@ class RenderTable extends RenderBox {
     for (var y = 0; y < rows; y += 1) {
       final int xy = x + y * columns;
       final RenderBox? child = _children[xy];
-      if (child != null) {
+      if (child != null && (child.parentData! as TableCellParentData)._isVisible) {
         yield child;
       }
     }
@@ -1542,11 +1564,11 @@ class RenderTable extends RenderBox {
     // nested lists for better cache locality.
     final spanWidthsInRowMajor = Float64List(rows * columns);
     final baselinesInRowMajor = Float64List(rows * columns);
-    // Sentinel stored in [baselinesInRowMajor] for baseline-aligned cells whose
-    // child has no real baseline. Such cells are top-aligned, so they must not
-    // be offset by the row's baseline distance in the second pass. Real baseline
-    // distances are always >= 0, so a negative value is unambiguous.
-    const kNoBaseline = -1.0;
+    // Stored in [baselinesInRowMajor] for baseline-aligned cells whose child
+    // has no baseline. Such cells are top-aligned, so they must not be offset
+    // by the row's baseline distance in the second pass. A baseline distance
+    // can be negative, so NaN marks the missing baseline instead.
+    const double kNoBaseline = double.nan;
 
     switch (textDirection) {
       case TextDirection.rtl:
@@ -1779,7 +1801,7 @@ class RenderTable extends RenderBox {
             // A child with no real baseline was top-aligned in the first pass;
             // keep it top-aligned here rather than offsetting it by the row's
             // baseline distance.
-            childParentData.offset = childBaseline == kNoBaseline
+            childParentData.offset = childBaseline.isNaN
                 ? Offset(cellX, rowTop)
                 : Offset(cellX, rowTop + beforeBaselineDistance - childBaseline);
           case TableCellVerticalAlignment.top:
