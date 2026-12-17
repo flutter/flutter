@@ -491,7 +491,12 @@ config("compiler") {
     configs = [ "//flutter/tools/fuchsia/gn-sdk/src/config:compiler" ]
   }
 
-  asmflags = cflags
+  # Assign compiler flags to asmflags for non-MASM assemblers. Windows x86/x64
+  # uses ml.exe/ml64.exe, which rejects C/C++ compiler flags such as /GS, /FS,
+  # /guard:cf, -m64, and -fcolor-diagnostics (warning A4018).
+  if (!is_win || current_cpu == "arm64") {
+    asmflags = cflags
+  }
 }
 
 # C++ modules (available and enabled by default in C++20 and above) are
@@ -1060,6 +1065,23 @@ config("optimize") {
 
   ldflags = common_optimize_on_ldflags + lto_flags
   cflags += lto_flags
+
+  # Windows LTO flags live in the separate "win_thin_lto" config below so that
+  # individual targets can opt out of LTO.
+}
+
+# ThinLTO for Windows. This is a default config for optimized Windows builds
+# (see //build/config/BUILDCONFIG.gn). It is kept separate from "optimize" so
+# that targets can remove it to opt out of LTO.
+#
+# On Windows only ThinLTO is supported. clang-cl emits LLVM bitcode objects
+# and lld-link (see //build/toolchain/win) performs the ThinLTO backend
+# automatically when it sees bitcode inputs, so no LTO specific linker flag is
+# needed.
+config("win_thin_lto") {
+  if (is_win && enable_lto && use_thin_lto) {
+    cflags = [ "-flto=thin" ]
+  }
 }
 
 # Turn off optimizations.

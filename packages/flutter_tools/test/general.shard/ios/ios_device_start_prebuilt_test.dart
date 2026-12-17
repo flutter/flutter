@@ -36,7 +36,6 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
-import '../../src/context.dart';
 import '../../src/fake_devices.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -1625,7 +1624,7 @@ void main() {
         await completer.future;
       });
 
-      group('with overriden UserMessage', () {
+      group('with overridden UserMessage', () {
         late BufferLogger testLogger;
         setUp(() {
           testLogger = BufferLogger.test();

@@ -19,6 +19,7 @@ import 'package:flutter_tools/src/dart/analysis.dart';
 import 'package:flutter_tools/src/project_validator.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -409,7 +410,7 @@ void main() {
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
       suppressAnalytics: false,
-      toolContext: FakeToolContext(
+      context: TestAnalyzeCommandContext(
         artifacts: artifacts,
         fs: MemoryFileSystem.test(),
         logger: BufferLogger.test(),
@@ -418,7 +419,9 @@ void main() {
       ),
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(
+      context: TestFlutterCommandRunnerContext.from(command.context),
+    );
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -448,7 +451,7 @@ void main() {
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: TestAnalyzeCommandContext(
         artifacts: artifacts,
         fs: MemoryFileSystem.test(),
         logger: BufferLogger.test(),
@@ -457,7 +460,9 @@ void main() {
       ),
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(
+      context: TestFlutterCommandRunnerContext.from(command.context),
+    );
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -487,7 +492,7 @@ void main() {
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: TestAnalyzeCommandContext(
         artifacts: artifacts,
         fs: fileSystem,
         logger: logger,
@@ -496,7 +501,9 @@ void main() {
       ),
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(
+      context: TestFlutterCommandRunnerContext.from(command.context),
+    );
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -539,7 +546,7 @@ void main() {
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: TestAnalyzeCommandContext(
         artifacts: artifacts,
         fs: MemoryFileSystem.test(),
         logger: logger,
@@ -548,7 +555,9 @@ void main() {
       ),
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(
+      context: TestFlutterCommandRunnerContext.from(command.context),
+    );
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -593,7 +602,7 @@ void main() {
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: TestAnalyzeCommandContext(
         artifacts: artifacts,
         fs: MemoryFileSystem.test(),
         logger: logger,
@@ -602,7 +611,9 @@ void main() {
       ),
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(
+      context: TestFlutterCommandRunnerContext.from(command.context),
+    );
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -641,7 +652,7 @@ void main() {
     final command = AnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: TestAnalyzeCommandContext(
         artifacts: artifacts,
         fs: fileSystem,
         logger: logger,
@@ -650,7 +661,9 @@ void main() {
       ),
     );
 
-    final commandRunner = TestFlutterCommandRunner(toolContext: command.toolContext);
+    final commandRunner = TestFlutterCommandRunner(
+      context: TestFlutterCommandRunnerContext.from(command.context),
+    );
     commandRunner.addCommand(command);
     unawaited(commandRunner.run(<String>['analyze', '--watch']));
     await process.initializeRequest;
@@ -681,5 +694,82 @@ void main() {
     );
     expect(logger.errorText, isEmpty);
     expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('AnalysisService --watch forwards plugin trust flags', () async {
+    Future<void> expectWatchServerFlags({
+      required List<String> analyzeArgs,
+      required List<String> expectedFlags,
+      bool isRunningOnBot = false,
+    }) async {
+      final process = MockLspServerProcess();
+      final processManager = FakeProcessManager.list(<FakeCommand>[
+        FakeCommand(
+          command: <String>[
+            'Artifact.engineDartSdkPath/bin/dart',
+            'language-server',
+            '--dart-sdk',
+            'Artifact.engineDartSdkPath',
+            '--disable-server-feature-completion',
+            '--disable-server-feature-search',
+            '--client-id=flutter-analyze',
+            ...expectedFlags,
+            '--suppress-analytics',
+          ],
+          process: process,
+        ),
+      ]);
+
+      final command = AnalyzeCommand(
+        allProjectValidators: <ProjectValidator>[],
+        suppressAnalytics: true,
+        context: TestAnalyzeCommandContext(
+          artifacts: Artifacts.test(),
+          botDetector: FakeBotDetector(isRunningOnBot),
+          fs: MemoryFileSystem.test(),
+          logger: BufferLogger.test(),
+          platform: FakePlatform(),
+          processManager: processManager,
+        ),
+      );
+
+      unawaited(
+        createTestCommandRunner(command).run(<String>['analyze', '--watch', ...analyzeArgs]),
+      );
+      await process.initializeRequest;
+
+      expect(processManager, hasNoRemainingExpectations);
+    }
+
+    await expectWatchServerFlags(
+      analyzeArgs: <String>['--plugins'],
+      expectedFlags: <String>['--plugins'],
+    );
+    await expectWatchServerFlags(
+      analyzeArgs: <String>['--no-plugins'],
+      expectedFlags: <String>['--no-plugins'],
+    );
+    await expectWatchServerFlags(
+      analyzeArgs: <String>['--trust-plugins'],
+      expectedFlags: <String>['--trust-plugins'],
+    );
+    await expectWatchServerFlags(
+      analyzeArgs: <String>['--always-trust-plugins'],
+      expectedFlags: <String>['--always-trust-plugins'],
+    );
+    await expectWatchServerFlags(
+      analyzeArgs: <String>['--never-trust-plugins'],
+      expectedFlags: <String>['--never-trust-plugins'],
+    );
+    await expectWatchServerFlags(
+      analyzeArgs: const <String>[],
+      expectedFlags: <String>['--plugins'],
+      isRunningOnBot: true,
+    );
+    await expectWatchServerFlags(
+      analyzeArgs: <String>['--never-trust-plugins'],
+      expectedFlags: <String>['--never-trust-plugins'],
+      isRunningOnBot: true,
+    );
   });
 }

@@ -191,6 +191,10 @@ std::shared_ptr<const TextureSourceVK> TextureVK::GetTextureSource() const {
   return source_;
 }
 
+uint64_t TextureVK::GetTextureSourceID() const {
+  return source_->GetUniqueID();
+}
+
 bool TextureVK::SetLayout(const BarrierVK& barrier) const {
   return source_ ? source_->SetLayout(barrier).ok() : false;
 }
@@ -210,11 +214,25 @@ vk::ImageView TextureVK::GetRenderTargetView(uint32_t mip_level,
   return source_->GetRenderTargetView(mip_level, array_layer);
 }
 
-void TextureVK::SetCachedFrameData(const FramebufferAndRenderPass& data,
-                                   SampleCount sample_count,
-                                   uint32_t mip_level,
-                                   uint32_t slice) {
-  source_->SetCachedFrameData(data, sample_count, mip_level, slice);
+void TextureVK::SetCachedFrameData(
+    const FramebufferAndRenderPass& data,
+    SampleCount sample_count,
+    uint32_t mip_level,
+    uint32_t slice,
+    const RenderPassKeyVK& key,
+    const FramebufferAttachmentsVK& attachments) {
+  source_->SetCachedFrameData(data, sample_count, mip_level, slice, key,
+                              attachments);
+}
+
+FramebufferAndRenderPass TextureVK::GetCachedFrameData(
+    SampleCount sample_count,
+    uint32_t mip_level,
+    uint32_t slice,
+    const RenderPassKeyVK& key,
+    const FramebufferAttachmentsVK& attachments) {
+  return source_->GetCachedFrameData(sample_count, mip_level, slice, key,
+                                     attachments);
 }
 
 FramebufferAndRenderPass TextureVK::GetCachedFrameData(SampleCount sample_count,

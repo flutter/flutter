@@ -137,34 +137,24 @@ Add a static `variantOf` method to the component theme widget. It returns the va
 
 With this, a nested component theme that doesn't set `variant` inherits it instead of resetting its subtree to Material 3. This covers themes that only override `style`, and themes that widgets add internally. For example, `ListTile`, `InputDecorator`, and `AppBar` wrap their children in an `IconButtonTheme` without a variant. An explicit `variant: StyleVariant.material3` still opts a subtree out. Only `variant` is inherited. `style` keeps its current behavior, where the closest theme replaces its ancestors.
 
+Implement `variantOf` with the shared `resolveStyleVariant` helper in [`style_variant_lookup.dart`](https://github.com/flutter/packages/blob/main/packages/material_ui/lib/src/style_variant_lookup.dart). Don't copy the ancestor walk into the component theme. `resolveStyleVariant` is `@internal` and isn't exported, so import it directly from `style_variant_lookup.dart`. [flutter/packages#13824](https://github.com/flutter/packages/pull/13824) added it, along with its tests.
+
 Use [`IconButtonTheme.variantOf`](https://github.com/flutter/packages/blob/main/packages/material_ui/lib/src/icon_button_theme.dart) as the reference implementation. [flutter/packages#13263](https://github.com/flutter/packages/pull/13263) added it, along with its docs and tests.
 
 Example:
 
 ```dart
+import 'style_variant_lookup.dart';
+
 class IconButtonTheme extends InheritedTheme {
   // ...
 
   static StyleVariant variantOf(BuildContext context) {
-    InheritedElement? element = context.getElementForInheritedWidgetOfExactType<IconButtonTheme>();
-    while (element != null) {
-      // Depend on every theme that is visited, so that a change to any of them
-      // rebuilds the dependent.
-      context.dependOnInheritedElement(element);
-      final StyleVariant? variant = (element.widget as IconButtonTheme).data.variant;
-      if (variant != null) {
-        return variant;
-      }
-      // Calling getElementForInheritedWidgetOfExactType on the element itself
-      // would return the same element, so continue the search from its parent.
-      Element? parent;
-      element.visitAncestorElements((Element ancestor) {
-        parent = ancestor;
-        return false;
-      });
-      element = parent?.getElementForInheritedWidgetOfExactType<IconButtonTheme>();
-    }
-    return Theme.of(context).iconButtonTheme.variant ?? StyleVariant.material3;
+    return resolveStyleVariant<IconButtonTheme>(
+      context,
+      inheritedComponentVariant: (IconButtonTheme theme) => theme.data.variant,
+      themeDataComponentVariant: (ThemeData theme) => theme.iconButtonTheme.variant,
+    );
   }
 }
 ```
