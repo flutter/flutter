@@ -680,7 +680,10 @@ actions against the one it read from a build. Its very last commands are
 `bazel_ci.py test --rbe` (below), which no step asks for yet: one suite,
 then the targets of the builder's own step but for the VM's test, without
 a disk cache and without the local fallback, so that every compile is one
-that ran on a worker of the RBE instance or came from its cache. The
+that ran on a worker of the RBE instance or came from its cache; and then,
+if those passed, the step's own command as it would be with `--rbe` --
+every label, the config's own fallback, the disk cache the step shares
+with the probe -- which has to pass here before the step may take it. The
 report is
 the step's output; the files too
 large for it go to `FLUTTER_LOGS_DIR`, which the recipe uploads as public
@@ -719,9 +722,10 @@ built most of what they need into the disk cache the two share: 543
 actions and 4,752 results from that cache, again in seven minutes. Later
 that day with eleven labels and nothing built before them: 5,076 actions
 on the bot and 567 results from the cache, in sixteen and a half minutes,
-which is what the step costs on the bot's own cores. The VM's test, the
-twelfth label, has not run in the step yet; in the probe its wrapped build
-took seven minutes, and the step finds it in the cache the two share.)
+which is what the step costs on the bot's own cores. With the VM's test,
+the twelfth label: the same sixteen and a half minutes, 8 tests of 8, the
+VM's result and its wrapped build among the 571 results from the cache the
+step shares with the probe.)
 Unlike the probe, it fails the builder when it fails. It follows GN's
 tests, so that it cannot keep their result from a run. And it asks for no
 convenience links, as the probe's commands did: on Windows `bazel-bin` and
@@ -749,9 +753,21 @@ list of its rc options and the commands a build shows have a label and no
 value; `bazel aquery` and an execution log would have them, and no step
 runs either there. A checkout without that configuration names no workers,
 and a build that asks for the config ends saying so. No step asks for it
-yet, and no Windows machine has run it: the probe's last commands are the
-first to, and the builder's step takes `--rbe` when they have passed on a
-bot and their times say it is worth it.
+yet. The probe's last commands ran it first (16 December), without a disk
+cache and with nothing of this build in the instance's cache.
+`fml_unittests`: 606 compiles on the workers, the suite passing, in 87 s.
+Then the eleven labels of the builder's step: 4,471 compiles on the
+workers in six and a quarter minutes -- the bot's own cores take sixteen
+and a half for the step -- and ten more failing there. Those were the
+sources that embed the shaders: each included its header by the build
+directory's absolute path on the bot, which a worker does not have.
+`impeller/tools/xxd.py` wrote that path on a Windows host where it writes
+the header's file name on the others (it took what follows the last forward
+slash of an absolute path). It takes the base name now, and
+`//build_defs/impeller:xxd_test` holds it to that with a Windows host's
+paths on any host. No sandbox of a Windows host would have shown it: there
+is none. The builder's step takes `--rbe` when its own command with it --
+the probe's third -- has passed on a bot.
 
 `bazel_ci.py test <labels>` runs on a Windows host (`tools/gn --bazel` does
 not yet: no builder file's Windows build is Bazel's). In a checkout with
@@ -837,7 +853,8 @@ the package, and `PATHEXT`), the build passed on a bot the same day: 19
 thousand links in 20 s, GN's generation in 4 s, ninja's 1,825 edges in 375
 s on the bot's 16 cores, and the wrap's test started the VM. `cmd.exe`,
 asked there in a bare environment, gave itself three variables: `COMSPEC`,
-`PROMPT` and a `PATHEXT`.
+`PROMPT` and a `PATHEXT`. The release that the wrapped build is given there
+(`@win_toolchain`'s `VS_VERSION`) is `2022`.
 
 ## What a recipe change would do differently
 

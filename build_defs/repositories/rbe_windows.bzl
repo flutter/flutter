@@ -15,7 +15,7 @@ public one and stands in the root .bazelrc.
 So this repository reads the line on the machine and writes a platform,
 `:workers` -- Windows on x64, with the line's properties as its
 `exec_properties` -- and the root .bazelrc's build:rbe_win names that
-platform by its label. The values are then in no file of the checkout, on
+platform by its label. The values are then in no file of the repository, on
 no command line and in no rc file. What a build prints has a label and no
 more: its command, the options `--announce_rc` lists, the execution
 platform of a command it shows (`--subcommands`, a failed action under
