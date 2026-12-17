@@ -962,9 +962,9 @@ class SliverMultiBoxAdaptorElement extends RenderObjectElement
         (newDelegate.runtimeType != oldDelegate.runtimeType ||
             newDelegate.shouldRebuild(oldDelegate))) {
       performRebuild();
-    }
-    if (oldDelegate.estimatedChildCount != newDelegate.estimatedChildCount) {
-      renderObject.markNeedsLayout();
+      if (oldDelegate.estimatedChildCount != newDelegate.estimatedChildCount) {
+        renderObject.markNeedsLayout();
+      }
     }
   }
 
