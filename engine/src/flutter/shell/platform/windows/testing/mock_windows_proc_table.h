@@ -33,6 +33,13 @@ class MockWindowsProcTable : public WindowsProcTable {
               (UINT32 pointer_id, POINTER_PEN_INFO* pointer_info),
               (const, override));
 
+  MOCK_METHOD(BOOL,
+              GetPointerPenInfoHistory,
+              (UINT32 pointer_id,
+               UINT32* entries_count,
+               POINTER_PEN_INFO* pen_info),
+              (const, override));
+
   MOCK_METHOD(LRESULT,
               GetThreadPreferredUILanguages,
               (DWORD, PULONG, PZZWSTR, PULONG),

@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <vector>
 
 #include "flutter/fml/logging.h"
 #include "flutter/shell/platform/embedder/embedder.h"
@@ -654,7 +655,7 @@ FlutterWindow::HandleMessage(UINT const message,
       auto const x = static_cast<double>(pt.x);
       auto const y = static_cast<double>(pt.y);
       auto const pointerId = GET_POINTERID_WPARAM(wparam);
-      POINTER_INFO pointerInfo;
+      POINTER_INFO pointerInfo = {};
       if (windows_proc_table_->GetPointerInfo(pointerId, &pointerInfo)) {
         UINT32 pressure = 0;
         UINT32 rotation = 0;
@@ -696,6 +697,35 @@ FlutterWindow::HandleMessage(UINT const message,
           OnPointerDown(x, y, device_kind, touch_id, flutter_button, rotation,
                         pressure);
         } else if (message == WM_POINTERUPDATE) {
+          if (pointerInfo.pointerType == PT_PEN &&
+              (pointerInfo.pointerFlags & POINTER_FLAG_INCONTACT) &&
+              pointerInfo.historyCount > 1) {
+            UINT32 count = pointerInfo.historyCount;
+            std::vector<POINTER_PEN_INFO> history(count);
+            if (windows_proc_table_->GetPointerPenInfoHistory(pointerId, &count,
+                                                              history.data()) &&
+                count == history.size()) {
+              // Win32 returns newest first. Index 0 is the current point,
+              // which is always sent below, even if the history query fails.
+              for (UINT32 i = count - 1; i > 0; --i) {
+                const auto& pen = history[i];
+                const auto flags = pen.pointerInfo.pointerFlags;
+                if (!(flags & POINTER_FLAG_INCONTACT)) {
+                  continue;
+                }
+                POINT point = pen.pointerInfo.ptPixelLocation;
+                ScreenToClient(window_handle_, &point);
+                OnPointerMove(
+                    point.x, point.y,
+                    (pen.penFlags & PEN_FLAG_INVERTED)
+                        ? kFlutterPointerDeviceKindInvertedStylus
+                        : kFlutterPointerDeviceKindStylus,
+                    touch_id,
+                    ConvertWinStylusFlagsToFlutterButtons(pen.penFlags, flags),
+                    pen.rotation, pen.pressure, /*modifiers_state=*/0);
+              }
+            }
+          }
           OnPointerMove(x, y, device_kind, touch_id, flutter_button, rotation,
                         pressure,
                         /* modifiers_state=*/0);

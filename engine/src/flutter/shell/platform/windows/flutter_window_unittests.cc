@@ -335,11 +335,13 @@ TEST_F(FlutterWindowTest, OnStylusPointerDown) {
 TEST_F(FlutterWindowTest, OnStylusPointerMove) {
   auto mock_proc_table = std::make_shared<MockWindowsProcTable>();
 
+  EXPECT_CALL(*mock_proc_table, GetPointerPenInfoHistory(_, _, _)).Times(0);
   EXPECT_CALL(*mock_proc_table, GetPointerInfo(_, _))
       .WillRepeatedly([](UINT32 pointer_id, POINTER_INFO* pointer_info) {
         if (pointer_info != nullptr) {
           pointer_info->pointerType = PT_PEN;
           pointer_info->pointerId = pointer_id;
+          pointer_info->historyCount = 1;
           pointer_info->pointerFlags =
               POINTER_FLAG_INCONTACT | POINTER_FLAG_UPDATE;
         }
@@ -370,6 +372,87 @@ TEST_F(FlutterWindowTest, OnStylusPointerMove) {
   WPARAM wparam = static_cast<WPARAM>(pointerId);
   InjectPointerMessageWithClientPoint(win32window, WM_POINTERUPDATE, wparam, 15,
                                       20);
+}
+
+TEST_F(FlutterWindowTest, CoalescedPenMovesPreserveOrderAndPenData) {
+  auto table = std::make_shared<MockWindowsProcTable>();
+  MockFlutterWindow window(100, 100, table);
+  MockWindowBindingHandlerDelegate delegate;
+  window.SetView(&delegate);
+
+  EXPECT_CALL(*table, GetPointerInfo(7, _))
+      .WillOnce([](UINT32 id, POINTER_INFO* info) {
+        info->pointerId = id;
+        info->pointerType = PT_PEN;
+        info->pointerFlags = POINTER_FLAG_INCONTACT | POINTER_FLAG_UPDATE;
+        info->historyCount = 3;
+        return TRUE;
+      });
+  EXPECT_CALL(*table, GetPointerPenInfo(7, _))
+      .WillOnce([](UINT32, POINTER_PEN_INFO* pen) {
+        pen->pressure = 768;
+        pen->rotation = 30;
+        pen->penFlags = PEN_FLAG_NONE;
+        return TRUE;
+      });
+  EXPECT_CALL(*table, GetPointerPenInfoHistory(7, _, _))
+      .WillOnce([&window](UINT32, UINT32* count, POINTER_PEN_INFO* history) {
+        EXPECT_EQ(*count, 3u);
+        // InjectPointerMessageWithClientPoint offsets the window on screen.
+        HWND hwnd = window.FlutterWindow::GetWindowHandle();
+        for (UINT32 i = 0; i < *count; ++i) {
+          auto& pen = history[i];
+          pen.pointerInfo.pointerFlags =
+              POINTER_FLAG_INCONTACT | POINTER_FLAG_UPDATE;
+          POINT point = {10 - 5 * static_cast<LONG>(i), i == 1 ? 9 : 0};
+          EXPECT_TRUE(ClientToScreen(hwnd, &point));
+          pen.pointerInfo.ptPixelLocation = point;
+          pen.pressure = (3 - i) * 256;
+          pen.rotation = (3 - i) * 10;
+          pen.penFlags = i == 1 ? PEN_FLAG_BARREL : PEN_FLAG_NONE;
+        }
+        return TRUE;
+      });
+
+  ::testing::InSequence sequence;
+  constexpr auto contact = kFlutterPointerButtonStylusContact;
+  EXPECT_CALL(delegate, OnPointerMove(0, 0, kFlutterPointerDeviceKindStylus, 0,
+                                      contact, 10, 256, 0));
+  EXPECT_CALL(
+      delegate,
+      OnPointerMove(5, 9, kFlutterPointerDeviceKindStylus, 0,
+                    contact | kFlutterPointerButtonStylusPrimary, 20, 512, 0));
+  EXPECT_CALL(delegate, OnPointerMove(10, 0, kFlutterPointerDeviceKindStylus, 0,
+                                      contact, 30, 768, 0));
+  InjectPointerMessageWithClientPoint(window, WM_POINTERUPDATE, 7, 10, 0);
+}
+
+TEST_F(FlutterWindowTest, PenHistoryFailureStillSendsCurrentMove) {
+  auto table = std::make_shared<MockWindowsProcTable>();
+  MockFlutterWindow window(100, 100, table);
+  MockWindowBindingHandlerDelegate delegate;
+  window.SetView(&delegate);
+  EXPECT_CALL(*table, GetPointerInfo(7, _))
+      .WillOnce([](UINT32 id, POINTER_INFO* info) {
+        info->pointerId = id;
+        info->pointerType = PT_PEN;
+        info->pointerFlags = POINTER_FLAG_INCONTACT | POINTER_FLAG_UPDATE;
+        info->historyCount = 3;
+        return TRUE;
+      });
+  EXPECT_CALL(*table, GetPointerPenInfo(7, _))
+      .WillOnce([](UINT32, POINTER_PEN_INFO* pen) {
+        pen->pressure = 768;
+        pen->rotation = 30;
+        pen->penFlags = PEN_FLAG_NONE;
+        return TRUE;
+      });
+  EXPECT_CALL(*table, GetPointerPenInfoHistory(7, _, _))
+      .WillOnce(Return(FALSE));
+  EXPECT_CALL(delegate,
+              OnPointerMove(10, 0, kFlutterPointerDeviceKindStylus, 0,
+                            kFlutterPointerButtonStylusContact, 30, 768, 0));
+  InjectPointerMessageWithClientPoint(window, WM_POINTERUPDATE, 7, 10, 0);
 }
 
 TEST_F(FlutterWindowTest, OnStylusPointerUp) {
@@ -466,6 +549,7 @@ TEST_F(FlutterWindowTest, OnStylusPointerHover) {
   // handled
   auto mock_proc_table = std::make_shared<MockWindowsProcTable>();
 
+  EXPECT_CALL(*mock_proc_table, GetPointerPenInfoHistory(_, _, _)).Times(0);
   EXPECT_CALL(*mock_proc_table, GetPointerInfo(_, _))
       .WillOnce([](UINT32 pointer_id, POINTER_INFO* pointer_info) {
         if (pointer_info != nullptr) {
@@ -483,6 +567,7 @@ TEST_F(FlutterWindowTest, OnStylusPointerHover) {
           pointer_info->pointerType = PT_PEN;
           // No POINTER_FLAG_INCONTACT - this simulates a hover event
           pointer_info->pointerFlags = POINTER_FLAG_UPDATE;
+          pointer_info->historyCount = 3;
           pointer_info->ptPixelLocation.x = 45;
           pointer_info->ptPixelLocation.y = 50;
         }
