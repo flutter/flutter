@@ -336,6 +336,41 @@ void main() {
       expect(mockLogger.errorText, endsWith('$lastLine\n\n'));
     });
 
+    test('preserves wrap: false after adding the verbose prefix', () {
+      final logger = BufferLogger.test(
+        outputPreferences: OutputPreferences.test(wrapText: true, wrapColumn: 40),
+      );
+      final verboseLogger = VerboseLogger(
+        logger,
+        stopwatchFactory: FakeStopwatchFactory(stopwatch: fakeStopWatch),
+      );
+      // The message fits in 40 columns until the timestamp is added.
+      const message = 'This message should stay on one line';
+      const trace = '#0      main (example.dart:10:20)';
+
+      verboseLogger.printError(message, stackTrace: StackTrace.fromString(trace), wrap: false);
+      verboseLogger.printWarning(message, wrap: false);
+      verboseLogger.printStatus(message, wrap: false);
+
+      expect(logger.errorText, equals('[        ] $message\n           $trace\n'));
+      expect(logger.warningText, equals('[        ] $message\n'));
+      expect(logger.statusText, equals('[        ] $message\n'));
+    });
+
+    test('uses the parent wrapping preference when wrap is omitted', () {
+      final logger = BufferLogger.test(
+        outputPreferences: OutputPreferences.test(wrapText: true, wrapColumn: 40),
+      );
+      final verboseLogger = VerboseLogger(
+        logger,
+        stopwatchFactory: FakeStopwatchFactory(stopwatch: fakeStopWatch),
+      );
+
+      verboseLogger.printStatus('This message should wrap at the prefix');
+
+      expect(logger.statusText, equals('[        ] This message should wrap at\nthe prefix\n'));
+    });
+
     test('non-fatal warnings are not fatal', () async {
       final mockLogger = BufferLogger.test(outputPreferences: OutputPreferences.test());
       final verboseLogger = VerboseLogger(

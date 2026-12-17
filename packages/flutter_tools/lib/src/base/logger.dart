@@ -962,7 +962,8 @@ class VerboseLogger extends DelegatingLogger {
         shouldWrap: wrap ?? _outputPreferences.wrapText,
         columnWidth: _outputPreferences.wrapColumn,
       ),
-      stackTrace,
+      stackTrace: stackTrace,
+      wrap: wrap,
     );
   }
 
@@ -987,8 +988,9 @@ class VerboseLogger extends DelegatingLogger {
         shouldWrap: wrap ?? _outputPreferences.wrapText,
         columnWidth: _outputPreferences.wrapColumn,
       ),
-      stackTrace,
-      fatal,
+      stackTrace: stackTrace,
+      fatal: fatal,
+      wrap: wrap,
     );
   }
 
@@ -1011,6 +1013,7 @@ class VerboseLogger extends DelegatingLogger {
         shouldWrap: wrap ?? _outputPreferences.wrapText,
         columnWidth: _outputPreferences.wrapColumn,
       ),
+      wrap: wrap,
     );
   }
 
@@ -1057,7 +1060,13 @@ class VerboseLogger extends DelegatingLogger {
     )..start();
   }
 
-  void _emit(_LogType type, String message, [StackTrace? stackTrace, bool fatal = true]) {
+  void _emit(
+    _LogType type,
+    String message, {
+    StackTrace? stackTrace,
+    bool fatal = true,
+    bool? wrap,
+  }) {
     if (message.trim().isEmpty) {
       return;
     }
@@ -1082,14 +1091,17 @@ class VerboseLogger extends DelegatingLogger {
 
     switch (type) {
       case _LogType.error:
-        super.printError(prefix + terminal.bolden(indentMessage));
+        super.printError(prefix + terminal.bolden(indentMessage), wrap: wrap);
         if (stackTrace != null) {
-          super.printError(indent + stackTrace.toString().replaceAll('\n', '\n$indent'));
+          super.printError(
+            indent + stackTrace.toString().replaceAll('\n', '\n$indent'),
+            wrap: wrap,
+          );
         }
       case _LogType.warning:
-        super.printWarning(prefix + terminal.bolden(indentMessage), fatal: fatal);
+        super.printWarning(prefix + terminal.bolden(indentMessage), wrap: wrap, fatal: fatal);
       case _LogType.status:
-        super.printStatus(prefix + terminal.bolden(indentMessage));
+        super.printStatus(prefix + terminal.bolden(indentMessage), wrap: wrap);
       case _LogType.trace:
         // This seems wrong, since there is a 'printTrace' to call on the
         // superclass, but it's actually the entire point of this logger: to
