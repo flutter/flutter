@@ -6,6 +6,10 @@
 #define FLUTTER_SHELL_PLATFORM_ANDROID_FLUTTER_MAIN_H_
 
 #include <jni.h>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
 
 #include "flutter/common/settings.h"
 #include "flutter/fml/macros.h"
@@ -22,15 +26,25 @@ class FlutterMain {
 
   static FlutterMain& Get();
 
-  const flutter::Settings& GetSettings() const;
+  static std::unique_ptr<FlutterMain> CreateForTesting(
+      const flutter::Settings& settings,
+      flutter::AndroidRenderingAPI android_rendering_api);
+
+  flutter::Settings GetSettings() const;
   flutter::AndroidRenderingAPI GetAndroidRenderingAPI();
+
+  // Replaces `settings_.application_library_paths` with non-empty entries from
+  // `paths` when `is_vm_running` is false. Returns true if updated.
+  bool UpdateApplicationLibraryPaths(const std::vector<std::string>& paths,
+                                     bool is_vm_running);
 
   static AndroidRenderingAPI SelectedRenderingAPI(
       const flutter::Settings& settings,
       int api_level);
 
  private:
-  const flutter::Settings settings_;
+  mutable std::mutex settings_mutex_;
+  flutter::Settings settings_;
   const flutter::AndroidRenderingAPI android_rendering_api_;
   DartServiceIsolate::CallbackHandle vm_service_uri_callback_ = 0;
 
@@ -46,6 +60,10 @@ class FlutterMain {
                    jstring engineCachesPath,
                    jlong initTimeMillis,
                    jint api_level);
+
+  static jboolean UpdateApplicationLibraryPathsJNI(JNIEnv* env,
+                                                   jclass clazz,
+                                                   jobjectArray jpaths);
 
   void SetupDartVMServiceUriCallback(JNIEnv* env);
 

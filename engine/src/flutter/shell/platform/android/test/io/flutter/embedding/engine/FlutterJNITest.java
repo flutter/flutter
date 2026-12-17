@@ -10,6 +10,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -399,6 +400,55 @@ public class FlutterJNITest {
       verify(flutterJNI, never()).loadFlutterLibraryWithReLinker(any());
     } finally {
       ReflectionHelpers.setStaticField(Build.VERSION.class, "SDK_INT", originalSdkInt);
+    }
+  }
+
+  @Test
+  public void attachToNative_leavesDetachedWhenNativeAttachReturnsZero() {
+    FlutterJNI flutterJNI = spy(new FlutterJNI());
+    doReturn(0L).when(flutterJNI).performNativeAttach(flutterJNI);
+
+    flutterJNI.attachToNative();
+
+    assertFalse(flutterJNI.isAttached());
+
+    // A subsequent attach attempt succeeds once native returns a non-zero handle
+    // (including negative signed 64-bit values such as MTE/PAC tagged arm64 pointers).
+    doReturn(-42L).when(flutterJNI).performNativeAttach(flutterJNI);
+    flutterJNI.attachToNative();
+    assertTrue(flutterJNI.isAttached());
+  }
+
+  @Test
+  public void updateApplicationLibraryPaths_skipsNullOrEmptyAndForwardsNonEmpty() {
+    FlutterJNI flutterJNI = spy(new FlutterJNI());
+
+    assertFalse(flutterJNI.updateApplicationLibraryPaths(null));
+    assertFalse(flutterJNI.updateApplicationLibraryPaths(new String[0]));
+    verify(flutterJNI, never()).performUpdateApplicationLibraryPaths(any());
+
+    String[] freshPaths = new String[] {"/data/app/new/lib/arm64/libapp.so"};
+    doReturn(true).when(flutterJNI).performUpdateApplicationLibraryPaths(freshPaths);
+    assertTrue(flutterJNI.updateApplicationLibraryPaths(freshPaths));
+    verify(flutterJNI, times(1)).performUpdateApplicationLibraryPaths(freshPaths);
+
+    doReturn(false).when(flutterJNI).performUpdateApplicationLibraryPaths(freshPaths);
+    assertFalse(flutterJNI.updateApplicationLibraryPaths(freshPaths));
+  }
+
+  @Test
+  public void performUpdateApplicationLibraryPaths_returnsFalseWhenLibraryNotLoaded() {
+    boolean originalLoadLibraryCalled =
+        ReflectionHelpers.getStaticField(FlutterJNI.class, "loadLibraryCalled");
+    try {
+      ReflectionHelpers.setStaticField(FlutterJNI.class, "loadLibraryCalled", false);
+      FlutterJNI flutterJNI = new FlutterJNI();
+      assertFalse(
+          flutterJNI.updateApplicationLibraryPaths(
+              new String[] {"/data/app/new/lib/arm64/libapp.so"}));
+    } finally {
+      ReflectionHelpers.setStaticField(
+          FlutterJNI.class, "loadLibraryCalled", originalLoadLibraryCalled);
     }
   }
 

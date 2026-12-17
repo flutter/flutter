@@ -5,6 +5,7 @@
 #include "flutter/shell/platform/android/platform_view_android.h"
 
 #include <android/api-level.h>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -16,6 +17,7 @@
 #include "flutter/shell/platform/android/android_shell_holder.h"
 #include "flutter/shell/platform/android/context/android_context.h"
 #include "flutter/shell/platform/android/jni/jni_mock.h"
+#include "flutter/shell/platform/android/jni/mock_jni_env.h"
 #include "flutter/shell/platform/android/jni/platform_view_android_jni.h"
 #include "flutter/testing/post_task_sync.h"
 #include "gmock/gmock.h"
@@ -556,6 +558,75 @@ TEST_F(DefaultPipelineWarmUpTest, DoesNotWarmDefaultPipelinesForVulkan) {
   FlushRasterThread();
 }
 #endif  // !SLIMPELLER
+
+TEST(FlutterMainTest, UpdateApplicationLibraryPathsReplacesPathsWhenIdle) {
+  Settings settings;
+  settings.application_library_paths = {"libapp.so", "/data/app/old/libapp.so"};
+  std::unique_ptr<FlutterMain> flutter_main = FlutterMain::CreateForTesting(
+      settings, AndroidRenderingAPI::kImpellerOpenGLES);
+
+  EXPECT_TRUE(flutter_main->UpdateApplicationLibraryPaths(
+      {"", "/data/app/new/lib/arm64/libapp.so", "",
+       "/data/app/new/base.apk!/lib/arm64-v8a/libapp.so"},
+      /*is_vm_running=*/false));
+  EXPECT_THAT(flutter_main->GetSettings().application_library_paths,
+              ::testing::ElementsAre(
+                  "/data/app/new/lib/arm64/libapp.so",
+                  "/data/app/new/base.apk!/lib/arm64-v8a/libapp.so"));
+}
+
+TEST(FlutterMainTest, UpdateApplicationLibraryPathsRejectsEmptyAndRunningVm) {
+  Settings settings;
+  settings.application_library_paths = {"libapp.so", "/data/app/old/libapp.so"};
+  std::unique_ptr<FlutterMain> flutter_main = FlutterMain::CreateForTesting(
+      settings, AndroidRenderingAPI::kImpellerOpenGLES);
+
+  EXPECT_FALSE(
+      flutter_main->UpdateApplicationLibraryPaths({}, /*is_vm_running=*/false));
+  EXPECT_FALSE(flutter_main->UpdateApplicationLibraryPaths(
+      {"", ""}, /*is_vm_running=*/false));
+  EXPECT_FALSE(flutter_main->UpdateApplicationLibraryPaths(
+      {"/data/app/new/lib/arm64/libapp.so"}, /*is_vm_running=*/true));
+  EXPECT_THAT(flutter_main->GetSettings().application_library_paths,
+              ::testing::ElementsAre("libapp.so", "/data/app/old/libapp.so"));
+}
+
+TEST(FlutterMainTest,
+     RegisterBindsUpdateApplicationLibraryPathsAndGuardsUninitializedOrNull) {
+  using UpdatePathsFn = jboolean (*)(JNIEnv*, jclass, jobjectArray);
+  UpdatePathsFn update_paths_fn = nullptr;
+  std::string captured_signature;
+
+  MockJNIEnv mock_env;
+  const jclass kPlaceholderClass = reinterpret_cast<jclass>(100);
+  EXPECT_CALL(
+      mock_env,
+      FindClass(::testing::StrEq("io/flutter/embedding/engine/FlutterJNI")))
+      .WillOnce(::testing::Return(kPlaceholderClass));
+  EXPECT_CALL(mock_env,
+              RegisterNatives(kPlaceholderClass, ::testing::_, ::testing::_))
+      .WillOnce([&](jclass, const JNINativeMethod* methods, jint count) {
+        for (jint i = 0; i < count; ++i) {
+          if (std::strcmp(methods[i].name,
+                          "nativeUpdateApplicationLibraryPaths") == 0) {
+            captured_signature = methods[i].signature;
+            update_paths_fn = reinterpret_cast<UpdatePathsFn>(methods[i].fnPtr);
+          }
+        }
+        return 0;
+      });
+
+  ASSERT_TRUE(FlutterMain::Register(&mock_env));
+  ASSERT_NE(update_paths_fn, nullptr);
+  EXPECT_EQ(captured_signature, "([Ljava/lang/String;)Z");
+
+  // Returns JNI_FALSE when `g_flutter_main` is uninitialized or `jpaths` is
+  // null.
+  EXPECT_EQ(update_paths_fn(&mock_env, kPlaceholderClass, nullptr), JNI_FALSE);
+  const jobjectArray kDummyArray = reinterpret_cast<jobjectArray>(200);
+  EXPECT_EQ(update_paths_fn(&mock_env, kPlaceholderClass, kDummyArray),
+            JNI_FALSE);
+}
 
 }  // namespace testing
 }  // namespace flutter

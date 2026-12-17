@@ -32,6 +32,8 @@ class DartVMRef {
       fml::RefPtr<const DartSnapshot> vm_snapshot = nullptr,
       fml::RefPtr<const DartSnapshot> isolate_snapshot = nullptr);
 
+  static DartVMRef CreateNullForTesting() { return DartVMRef{nullptr}; }
+
   DartVMRef(const DartVMRef&) = default;
 
   DartVMRef(DartVMRef&&);
@@ -39,8 +41,8 @@ class DartVMRef {
   ~DartVMRef();
 
   // This is an inherently racy way to check if a VM instance is running and
-  // should not be used outside of unit-tests where there is a known threading
-  // model.
+  // should only be used in unit tests or by callers whose VM lifecycle
+  // operations are externally serialized on a single thread.
   static bool IsInstanceRunning();
 
   static std::shared_ptr<const DartVMData> GetVMData();

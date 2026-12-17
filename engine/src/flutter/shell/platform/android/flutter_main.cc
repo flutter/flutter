@@ -7,8 +7,11 @@
 #include <android/log.h>
 #include <sys/system_properties.h>
 #include <cstring>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "common/settings.h"
@@ -20,6 +23,7 @@
 #include "flutter/fml/platform/android/paths_android.h"
 #include "flutter/lib/ui/plugins/callback_cache.h"
 #include "flutter/runtime/dart_vm.h"
+#include "flutter/runtime/dart_vm_lifecycle.h"
 #include "flutter/shell/common/switches.h"
 #include "flutter/shell/platform/android/android_context_vk_impeller.h"
 #include "flutter/shell/platform/android/android_rendering_selector.h"
@@ -78,12 +82,57 @@ FlutterMain& FlutterMain::Get() {
   return *g_flutter_main;
 }
 
-const flutter::Settings& FlutterMain::GetSettings() const {
+std::unique_ptr<FlutterMain> FlutterMain::CreateForTesting(
+    const flutter::Settings& settings,
+    flutter::AndroidRenderingAPI android_rendering_api) {
+  return std::unique_ptr<FlutterMain>(
+      new FlutterMain(settings, android_rendering_api));
+}
+
+flutter::Settings FlutterMain::GetSettings() const {
+  std::scoped_lock lock(settings_mutex_);
   return settings_;
 }
 
 flutter::AndroidRenderingAPI FlutterMain::GetAndroidRenderingAPI() {
   return android_rendering_api_;
+}
+
+bool FlutterMain::UpdateApplicationLibraryPaths(
+    const std::vector<std::string>& paths,
+    bool is_vm_running) {
+  if (is_vm_running) {
+    return false;
+  }
+  std::vector<std::string> non_empty_paths;
+  non_empty_paths.reserve(paths.size());
+  for (const std::string& path : paths) {
+    if (!path.empty()) {
+      non_empty_paths.push_back(path);
+    }
+  }
+  if (non_empty_paths.empty()) {
+    return false;
+  }
+  std::scoped_lock lock(settings_mutex_);
+  settings_.application_library_paths = std::move(non_empty_paths);
+  return true;
+}
+
+// Serialized on the Android main thread with `AttachJNI` and `DestroyJNI`
+// (enforced by `FlutterJNI.ensureRunningOnMainThread()`), so checking
+// `DartVMRef::IsInstanceRunning()` here cannot race with VM creation.
+jboolean FlutterMain::UpdateApplicationLibraryPathsJNI(JNIEnv* env,
+                                                       jclass clazz,
+                                                       jobjectArray jpaths) {
+  if (!g_flutter_main || jpaths == nullptr) {
+    return JNI_FALSE;
+  }
+  std::vector<std::string> paths = fml::jni::StringArrayToVector(env, jpaths);
+  return g_flutter_main->UpdateApplicationLibraryPaths(
+             paths, DartVMRef::IsInstanceRunning())
+             ? JNI_TRUE
+             : JNI_FALSE;
 }
 
 void FlutterMain::Init(JNIEnv* env,
@@ -252,6 +301,11 @@ bool FlutterMain::Register(JNIEnv* env) {
           .name = "nativePrefetchDefaultFontManager",
           .signature = "()V",
           .fnPtr = reinterpret_cast<void*>(&PrefetchDefaultFontManager),
+      },
+      {
+          .name = "nativeUpdateApplicationLibraryPaths",
+          .signature = "([Ljava/lang/String;)Z",
+          .fnPtr = reinterpret_cast<void*>(&UpdateApplicationLibraryPathsJNI),
       },
   };
 

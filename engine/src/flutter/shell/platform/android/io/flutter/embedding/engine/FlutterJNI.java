@@ -231,6 +231,32 @@ public class FlutterJNI {
   }
 
   private static boolean initCalled = false;
+
+  private static native boolean nativeUpdateApplicationLibraryPaths(@NonNull String[] paths);
+
+  /**
+   * Replaces the native AOT shared library search paths before retrying {@link #attachToNative()}.
+   *
+   * <p>Returns true if the native engine accepted the updated paths, or false if the native library
+   * is not loaded, the engine is not initialized, a Dart VM is already running, or {@code paths} is
+   * null or empty.
+   */
+  @UiThread
+  boolean updateApplicationLibraryPaths(@NonNull String[] paths) {
+    ensureRunningOnMainThread();
+    if (paths == null || paths.length == 0) {
+      return false;
+    }
+    return performUpdateApplicationLibraryPaths(paths);
+  }
+
+  @VisibleForTesting
+  boolean performUpdateApplicationLibraryPaths(@NonNull String[] paths) {
+    if (!FlutterJNI.loadLibraryCalled) {
+      return false;
+    }
+    return FlutterJNI.nativeUpdateApplicationLibraryPaths(paths);
+  }
   // END methods related to FlutterLoader
 
   @Nullable private static AsyncWaitForVsyncDelegate asyncWaitForVsyncDelegate;
@@ -435,7 +461,10 @@ public class FlutterJNI {
     ensureNotAttachedToNative();
     shellHolderLock.writeLock().lock();
     try {
-      nativeShellHolderId = performNativeAttach(this);
+      long shellHolderId = performNativeAttach(this);
+      if (shellHolderId != 0) {
+        nativeShellHolderId = shellHolderId;
+      }
     } finally {
       shellHolderLock.writeLock().unlock();
     }

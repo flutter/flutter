@@ -81,6 +81,12 @@ class ShellTest : public FixtureTest {
       const Settings& settings,
       std::optional<TaskRunners> task_runners = {});
   std::unique_ptr<Shell> CreateShell(const Config& config);
+  std::unique_ptr<Shell> CreateShellWithSnapshot(
+      const Settings& settings,
+      const TaskRunners& task_runners,
+      DartVMRef vm,
+      fml::RefPtr<const DartSnapshot> isolate_snapshot,
+      const Shell::CreateCallback<PlatformView>& on_create_platform_view);
   void DestroyShell(std::unique_ptr<Shell> shell);
   void DestroyShell(std::unique_ptr<Shell> shell,
                     const TaskRunners& task_runners);

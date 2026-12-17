@@ -33,6 +33,7 @@
 #include "flutter/fml/message_loop_impl.h"
 #include "flutter/fml/synchronization/count_down_latch.h"
 #include "flutter/fml/synchronization/waitable_event.h"
+#include "flutter/runtime/dart_snapshot.h"
 #include "flutter/runtime/dart_vm.h"
 #include "flutter/shell/common/platform_view.h"
 #include "flutter/shell/common/rasterizer.h"
@@ -458,6 +459,89 @@ TEST_F(ShellTest, InitializeWithInvalidThreads) {
   auto shell = CreateShell(settings, task_runners);
   ASSERT_FALSE(shell);
   ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+}
+
+TEST_F(ShellTest, CreateWithSnapshotReturnsNullForNullVM) {
+  ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+  Settings settings = CreateSettingsForFixture();
+  TaskRunners task_runners = GetTaskRunnersForFixture();
+
+  bool platform_view_created = false;
+  Shell::CreateCallback<PlatformView> on_create_platform_view =
+      [&platform_view_created](Shell& shell) {
+        platform_view_created = true;
+        return ShellTestPlatformViewBuilder({})(shell);
+      };
+
+  std::unique_ptr<Shell> shell = CreateShellWithSnapshot(
+      settings, task_runners, DartVMRef::CreateNullForTesting(), nullptr,
+      on_create_platform_view);
+  EXPECT_EQ(shell, nullptr);
+  EXPECT_FALSE(platform_view_created);
+  ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+}
+
+TEST_F(ShellTest, CreateReturnsNullWhenSnapshotsCannotBeLoaded) {
+#if (FML_OS_WIN || FML_OS_ANDROID) && defined(FLUTTER_JIT_RUNTIME) && \
+    FLUTTER_JIT_RUNTIME
+  GTEST_SKIP() << "Snapshots are statically linked in Windows/Android JIT.";
+#else
+  ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+
+  Settings missing_settings = CreateSettingsForFixture();
+  missing_settings.vm_snapshot_data = nullptr;
+  missing_settings.vm_snapshot_instr = nullptr;
+  missing_settings.isolate_snapshot_data = nullptr;
+  missing_settings.isolate_snapshot_instr = nullptr;
+  missing_settings.application_library_paths = {"/nonexistent/libapp.so"};
+
+  // Host test binaries link and export `kDartSnapshotData` via
+  // `//flutter/lib/snapshot`, so temporarily redirect symbol lookup to a
+  // nonexistent symbol to exercise the missing-snapshot failure path.
+  {
+    const char* original_vm_data_symbol = DartSnapshot::kVMDataSymbol;
+    const char* original_isolate_data_symbol = DartSnapshot::kIsolateDataSymbol;
+    fml::ScopedCleanupClosure restore_symbols(
+        [original_vm_data_symbol, original_isolate_data_symbol]() {
+          DartSnapshot::kVMDataSymbol = original_vm_data_symbol;
+          DartSnapshot::kIsolateDataSymbol = original_isolate_data_symbol;
+        });
+    DartSnapshot::kVMDataSymbol = "kNonExistentDartSnapshotData";
+    DartSnapshot::kIsolateDataSymbol = "kNonExistentDartSnapshotData";
+
+    auto [vm, isolate_snapshot] =
+        Shell::InferVmInitDataFromSettings(missing_settings);
+    EXPECT_FALSE(vm);
+    EXPECT_FALSE(isolate_snapshot);
+    EXPECT_FALSE(DartVMRef::IsInstanceRunning());
+
+    bool platform_view_created = false;
+    ShellTest::Config failed_config{
+        .settings = missing_settings,
+        .platform_view_create_callback =
+            [&platform_view_created](Shell& shell) {
+              platform_view_created = true;
+              return ShellTestPlatformViewBuilder({})(shell);
+            },
+    };
+    std::unique_ptr<Shell> failed_shell = CreateShell(failed_config);
+    EXPECT_EQ(failed_shell, nullptr);
+    EXPECT_FALSE(platform_view_created);
+    EXPECT_FALSE(DartVMRef::IsInstanceRunning());
+  }
+
+  // Failed VM creation must leave zero global state so a subsequent launch with
+  // valid snapshot settings succeeds.
+  Settings valid_settings = CreateSettingsForFixture();
+  TaskRunners task_runners = GetTaskRunnersForFixture();
+  std::unique_ptr<Shell> recovered_shell =
+      CreateShell(valid_settings, task_runners);
+  ASSERT_NE(recovered_shell, nullptr);
+  ASSERT_TRUE(ValidateShell(recovered_shell.get()));
+  ASSERT_TRUE(DartVMRef::IsInstanceRunning());
+  DestroyShell(std::move(recovered_shell), task_runners);
+  ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+#endif
 }
 
 TEST_F(ShellTest, InitializeWithDifferentThreads) {
