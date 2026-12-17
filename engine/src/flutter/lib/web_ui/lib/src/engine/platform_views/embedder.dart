@@ -304,6 +304,9 @@ class PlatformViewEmbedder {
     return _context.pictureToOptimizedCanvasMap![picture]!;
   }
 
+  /// Whether submitting this composition requires a drawing surface.
+  bool get hasPendingPictures => _context.optimizedCanvasRecorders?.isNotEmpty ?? false;
+
   /// Rasterizes the frame before publishing its platform views and canvas order.
   ///
   /// The previous composition stays in place while rasterization is pending.
@@ -322,23 +325,6 @@ class PlatformViewEmbedder {
     final picturesToRasterize = <ui.Picture>[];
 
     try {
-      // A canvas transfer can span several frames. Only wait if this scene
-      // needs a canvas, and only coalesce before leasing overlays or sending
-      // pictures to the raster thread.
-      final Future<void>? pending = frameContext.optimizedCanvasRecorders!.isEmpty
-          ? null
-          : rasterizer.pendingSurfaceInitialization;
-      if (pending != null) {
-        await pending;
-        if (rasterizer.isDisposed) {
-          recorder?.recordRasterFinish();
-          return;
-        }
-        if (rasterizer.queue.supersedeCurrentIfNeeded()) {
-          _discardPendingComposition();
-          return;
-        }
-      }
       for (var i = 0; i < composition.entities.length; i++) {
         final CompositionEntity entity = composition.entities[i];
         if (entity is! CompositionCanvas) {
@@ -362,7 +348,6 @@ class PlatformViewEmbedder {
       if (!rasterizer.isDisposed) {
         allocatedCanvases?.forEach(rasterizer.releaseOverlay);
       }
-      _discardPendingComposition();
       rethrow;
     } finally {
       for (final picture in picturesToRasterize) {
@@ -431,9 +416,10 @@ class PlatformViewEmbedder {
     }
   }
 
-  // Leave the visible composition intact. A later preroll will supply fresh
-  // parameters even for a view shared with the discarded frame.
-  void _discardPendingComposition() {
+  /// Releases the pending recordings without changing the visible composition.
+  void discardPendingComposition() {
+    _context.disposeRecorders();
+    // The next preroll must supply fresh parameters even for shared views.
     for (final int viewId in _compositionOrder) {
       _currentCompositionParams.remove(viewId);
       _viewsToRecomposite.remove(viewId);
