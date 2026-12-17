@@ -67,12 +67,17 @@ class SkwasmCallbackHandler {
 
   void handleCallback(WasmI32 callbackId, WasmI32 context, WasmExternRef? jsContext) {
     final (Completer<JSAny>, Zone)? record = _pendingCallbacks.remove(callbackId.toIntUnsigned());
-    if (record == null && jsContext.isNull && context.toIntUnsigned() == 0) {
+    if (record == null) {
       // A context loss notification may already be on its way from the raster
       // worker when the canvas is replaced or the surface is disposed.
-      return;
+      if (jsContext.isNull && context.toIntUnsigned() == 0) {
+        return;
+      }
+      throw StateError(
+        'Received a result for unregistered callback ${callbackId.toIntUnsigned()}.',
+      );
     }
-    final (Completer<JSAny> completer, Zone zone) = record!;
+    final (Completer<JSAny> completer, Zone zone) = record;
     zone.run(() {
       // Skwasm can either callback with a JS object (an externref) or it can call back
       // with a simple integer, which usually refers to a pointer on its heap. In order
@@ -168,6 +173,10 @@ class SkwasmSurface extends OffscreenSurface {
       if (isDisposed) {
         // The initialization callback is the last user of the native handle.
         surfaceDestroy(handle);
+        if (!_initializedCompleter.isCompleted) {
+          _initializedCompleter.complete();
+        }
+        return;
       }
       final int contextLostId = (contextLostCallbackId as JSNumber).toDartInt;
       if (contextLostId == 0) {
@@ -190,9 +199,6 @@ class SkwasmSurface extends OffscreenSurface {
       if (!_initializedCompleter.isCompleted) {
         _initializedCompleter.complete();
       }
-      if (isDisposed) {
-        return;
-      }
       _contextLossCallbackId = contextLostId;
       SkwasmCallbackHandler.instance.registerCallback(contextLostId).then((_) {
         // The callback may have completed just before it was unregistered.
@@ -206,8 +212,11 @@ class SkwasmSurface extends OffscreenSurface {
   }
 
   @override
-  Future<ByteData> rasterizeImage(ui.Image image, ui.ImageByteFormat format) async {
+  Future<ByteData?> rasterizeImage(ui.Image image, ui.ImageByteFormat format) async {
     await initialized;
+    if (isDisposed) {
+      return null;
+    }
 
     final EngineImage engineImage;
     final SkwasmImage skwasmImage;
@@ -271,6 +280,9 @@ class SkwasmSurface extends OffscreenSurface {
       return <DomImageBitmap>[];
     }
     await initialized;
+    if (isDisposed) {
+      return <DomImageBitmap>[];
+    }
     // The size is sent along with the pictures, so the raster thread resizes and
     // renders in a single message. Messages are processed in order, so no other
     // operation can resize the surface in between.
@@ -329,6 +341,9 @@ class SkwasmSurface extends OffscreenSurface {
       return;
     }
     await initialized;
+    if (isDisposed) {
+      return;
+    }
     final double devicePixelRatio = EngineFlutterDisplay.instance.devicePixelRatio;
     if (_currentSize == size && devicePixelRatio == _currentDevicePixelRatio) {
       return;
