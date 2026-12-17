@@ -582,7 +582,9 @@ def build_options(engine_src, rbe=None):
 # inputs changed. The wrapped GN builds' compiles go there too
 # (WRAP_RBE_FLAG); the engine's tests stay on the bot (TEST_OPTIONS). A
 # Mac's are build:rbe_mac: its C/C++/Objective-C compiles on the same
-# workers (the Apple toolchains' remote mode), the rest on the machine.
+# workers (the Apple toolchains' remote mode), the rest on the machine. A
+# Windows host's are build:rbe_win: its C/C++ compiles on the instance's
+# Windows workers, the rest on the machine, the wrapped GN builds with it.
 #
 # Nothing but its flags makes a bot's build remote, so the builds the
 # infrastructure wants off RBE are off it, and off the remote cache with it:
@@ -629,15 +631,21 @@ WRAP_RBE_FLAG = '--//engine/src/flutter/build/bazel:wrap_rbe'
 
 
 def rbe_config():
-  """This host's RBE options: Linux's `--config=rbe`, a Mac's `--config=rbe_mac`, with the wrap.
+  """This host's RBE options: `--config=rbe`, `rbe_mac` or `rbe_win`, and the wrap's flag.
 
-  Else none. A Linux host runs everything on the workers; a Mac sends its
+  A Linux host runs everything on the workers; a Mac sends its
   C/C++/Objective-C compiles there through the Apple toolchains' remote
   mode (the root .bazelrc's build:rbe_mac) and keeps the rest -- the links,
   the Apple tools, Swift, Dart -- on the machine. Both wrap the GN builds'
   compiles with reclient's proxy (WRAP_RBE_FLAG: the host's reclient and
-  rewrapper configuration, build_defs/gn/gn_build.bzl). Any other host has
-  no workers to speak of.
+  rewrapper configuration, build_defs/gn/gn_build.bzl).
+
+  A Windows host sends its C/C++ compiles to the instance's Windows workers
+  (build:rbe_win) and keeps the rest too. Its wrapped GN builds compile on
+  the machine: no flag for them. The config names the workers through the
+  checkout's reclient configuration (@rbe_windows,
+  build_defs/repositories/rbe_windows.bzl), and in a checkout without one
+  the build ends with that reason.
 
   Off a bot a Linux host's is `--config=rbe_dev`, build:rbe with the links
   on the machine: a link an edit waits a minute for on a worker takes a few
@@ -645,6 +653,8 @@ def rbe_config():
   the same line for a GN build, whose reclient races on a workstation and
   is remote_local_fallback on LUCI.
   """
+  if on_windows():
+    return ['--config=rbe_win']
   if sys.platform.startswith('linux'):
     return ['--config=rbe' if on_bot() else '--config=rbe_dev', WRAP_RBE_FLAG]
   if sys.platform == 'darwin':
@@ -656,7 +666,7 @@ def rbe_options(rbe=None):
   """This host's RBE options (rbe_config) if the flags say RBE (`rbe`, rbe_flag), else none.
 
   A build whose flags say nothing about it runs on the machine, a bot's as
-  a developer's. Never RBE on a host without workers for it (Windows).
+  a developer's.
   """
   return rbe_config() if rbe else []
 
@@ -748,8 +758,9 @@ WRAP_RBE_ENV_METADATA = ('GCE_METADATA_HOST', 'GCE_METADATA_IP', 'GCE_METADATA_R
 def write_wrap_rbe_env(home=None, environ=None):
   """Writes WRAP_RBE_ENV_FILE from a bot's environment; its path, or None without the server.
 
-  None on a Windows host as well: no build wraps a GN build there
-  (rbe_config has nothing for the host), and nothing would read the file.
+  None on a Windows host as well: a wrapped GN build compiles on the
+  machine there (rbe_config gives the host no WRAP_RBE_FLAG), and nothing
+  would read the file.
   """
   environ = os.environ if environ is None else environ
   if on_windows() or not on_bot() or not environ.get('GCE_METADATA_HOST'):
@@ -1309,13 +1320,13 @@ def test_labels(  # pylint: disable=too-many-arguments
   Returns the exit status. The web engine's suites on a bot are no build's
   tests: nothing is built or installed before them, and the task names
   their labels. `rbe` asks for this host's RBE options (rbe_options): the
-  tests' compiles run on the workers, and so does every test that is not
-  tagged for the machine. `prebuilt_engine`, when it is not None, makes the
-  engine the one in bin/cache (PREBUILT_ENGINE_CONFIG): it is the list of
-  the artifact sets `bin/flutter precache` lays there first, beside the
-  ones it always lays (`web`: the web SDK) -- in a try run this commit's
-  own engine (prebuilt_engine_environment). A precache that fails is the
-  exit status, and no test runs.
+  tests' compiles run on the workers, and on a Linux host so does every
+  test that is not tagged for the machine. `prebuilt_engine`, when it is
+  not None, makes the engine the one in bin/cache (PREBUILT_ENGINE_CONFIG):
+  it is the list of the artifact sets `bin/flutter precache` lays there
+  first, beside the ones it always lays (`web`: the web SDK) -- in a try
+  run this commit's own engine (prebuilt_engine_environment). A precache
+  that fails is the exit status, and no test runs.
 
   With a `logs_dir` the logs of the runs that did not pass are copied
   there, as run_tests copies them.

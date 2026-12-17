@@ -28,6 +28,7 @@ load(":git_deps.bzl", "fetched_tree")
 load(":host_files.bzl", "host_files")
 load(":host_platform.bzl", "BIN_CACHE_DART_SDK", "host_platform", "host_platform_values")
 load(":macos_sdk.bzl", "macos_sdk")
+load(":rbe_windows.bzl", "rbe_windows")
 load(":repositories.bzl", "cipd_download_url", "cipd_package", "engine_version_repository", "synced_repository")
 load(":tree_commit.bzl", "tree_commit_repository")
 load(":win_toolchain.bzl", "win_toolchain")
@@ -1024,6 +1025,11 @@ def _synced_deps_impl(mctx):
         build_file = _OVERLAYS + ":win_toolchain/BUILD.win_toolchain.bazel",
     )
 
+    # The Windows workers of Flutter's RBE instance as an execution platform
+    # (rbe_windows.bzl), read from the checkout's reclient configuration:
+    # what the root .bazelrc's build:rbe_win names.
+    rbe_windows(name = "rbe_windows")
+
     # The flutter tool's Dart SDK, HOST_DART_SDK under --config=prebuilt_engine
     # (host_platform.bzl's BIN_CACHE_DART_SDK; fetched only when named).
     synced_repository(
@@ -1047,6 +1053,7 @@ def _synced_deps_impl(mctx):
             "host_files",
             "host_platform",
             "macos_sdk",
+            "rbe_windows",
             "win_toolchain",
         ],
     ))
