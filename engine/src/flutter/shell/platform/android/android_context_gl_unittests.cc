@@ -54,10 +54,6 @@ class TestImpellerContext : public impeller::Context {
     FML_UNREACHABLE();
   }
 
-  bool UpdateOffscreenLayerPixelFormat(impeller::PixelFormat format) override {
-    FML_UNREACHABLE();
-  }
-
   std::shared_ptr<impeller::Allocator> GetResourceAllocator() const override {
     FML_UNREACHABLE();
   }

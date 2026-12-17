@@ -4,7 +4,6 @@
 
 #import "flutter/shell/platform/darwin/ios/ios_surface_metal_impeller.h"
 
-#include "flutter/impeller/renderer/backend/metal/formats_mtl.h"
 #include "flutter/impeller/renderer/context.h"
 #include "flutter/shell/gpu/gpu_surface_metal_impeller.h"
 #include "impeller/display_list/aiks_context.h"
@@ -44,7 +43,6 @@ void IOSSurfaceMetalImpeller::UpdateStorageSizeIfNecessary() {
 // |IOSSurface|
 std::unique_ptr<Surface> IOSSurfaceMetalImpeller::CreateGPUSurface() {
   pixel_format_ = layer_.pixelFormat;
-  impeller_context_->UpdateOffscreenLayerPixelFormat(impeller::FromMTLPixelFormat(pixel_format_));
   return std::make_unique<GPUSurfaceMetalImpeller>(this,          //
                                                    aiks_context_  //
   );

@@ -135,9 +135,6 @@ class Context {
   virtual const std::shared_ptr<const Capabilities>& GetCapabilities()
       const = 0;
 
-  // TODO(129920): Refactor and move to capabilities.
-  virtual bool UpdateOffscreenLayerPixelFormat(PixelFormat format);
-
   //----------------------------------------------------------------------------
   /// @brief      Returns the allocator used to create textures and buffers on
   ///             the device.

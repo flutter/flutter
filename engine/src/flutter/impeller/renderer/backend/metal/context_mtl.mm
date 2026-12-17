@@ -196,8 +196,8 @@ ContextMTL::ContextMTL(
     }
   }
 
-  UpdateOffscreenLayerPixelFormat(
-      pixel_format_override.value_or(PixelFormat::kB8G8R8A8UNormInt));
+  device_capabilities_ = InferMetalCapabilities(
+      device_, pixel_format_override.value_or(PixelFormat::kB8G8R8A8UNormInt));
   command_queue_ip_ = std::make_shared<CommandQueue>();
 #ifdef IMPELLER_DEBUG
   gpu_tracer_ = std::make_shared<GPUTracerMTL>();
@@ -433,29 +433,13 @@ id<MTLDevice> ContextMTL::GetMTLDevice() const {
 }
 
 const std::shared_ptr<const Capabilities>& ContextMTL::GetCapabilities() const {
-  return *current_capabilities_.load(std::memory_order_acquire);
+  return device_capabilities_;
 }
 
 void ContextMTL::SetCapabilities(
     const std::shared_ptr<const Capabilities>& capabilities) {
   FML_DCHECK(capabilities);
-  Lock lock(capabilities_mutex_);
-  // Unlike `UpdateOffscreenLayerPixelFormat`, this may replace (and free) an
-  // existing entry, which is why it's restricted to tests.
-  auto& slot = capabilities_by_format_[capabilities->GetDefaultColorFormat()];
-  slot = capabilities;
-  current_capabilities_.store(&slot, std::memory_order_release);
-}
-
-// |Context|
-bool ContextMTL::UpdateOffscreenLayerPixelFormat(PixelFormat format) {
-  Lock lock(capabilities_mutex_);
-  auto& slot = capabilities_by_format_[format];
-  if (!slot) {
-    slot = InferMetalCapabilities(device_, format);
-  }
-  current_capabilities_.store(&slot, std::memory_order_release);
-  return true;
+  device_capabilities_ = capabilities;
 }
 
 id<MTLCommandBuffer> ContextMTL::CreateMTLCommandBuffer(
