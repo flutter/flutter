@@ -87,6 +87,7 @@ class SwiftPackageManagerUtils {
     required List<String> options,
     List<Pattern>? expectedLines,
     List<String>? unexpectedLines,
+    bool expectFailure = false,
   }) async {
     final List<Pattern> remainingExpectedLines = expectedLines ?? <Pattern>[];
     final List<String> allUnexpectedLines = unexpectedLines ?? <String>[];
@@ -123,9 +124,9 @@ class SwiftPackageManagerUtils {
     }
     expect(
       result.exitCode,
-      0,
+      expectFailure ? isNot(0) : 0,
       reason:
-          'Failed to build app for "${command.join(' ')}":\n'
+          '${expectFailure ? 'Expected build to fail' : 'Failed to build app'} for "${command.join(' ')}":\n'
           'stdout: \n${result.stdout}\n'
           'stderr: \n${result.stderr}\n',
     );
