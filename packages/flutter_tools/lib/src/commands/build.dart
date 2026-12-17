@@ -215,9 +215,10 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
 
   static const String _targetPlatformOption = 'target-platform';
 
-  // Built-in option names read via OptionDescriptor.getValue/hasOption in
-  // FlutterCommand.{getBuildMode,getBuildInfo,_updateCacheAndValidate} even
-  // when omitted from argParser for a specific target capability profile.
+  // Built-in option names read via OptionDescriptor.getValue/wasParsed/hasOption
+  // in FlutterCommand.{verifyThenRunCommand,getBuildMode,getBuildInfo,
+  // _updateCacheAndValidate} even when omitted from argParser for a specific
+  // target capability profile.
   static final _reservedBuiltInOptions = <String>{
     BuildInfoOptions.analyzeSize.name,
     BuildInfoOptions.androidGradleDaemon.name,
@@ -226,6 +227,8 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
     BuildInfoOptions.androidSkipBuildDependencyValidation.name,
     BuildInfoOptions.assumeInitializeFromDillUpToDate.name,
     BuildInfoOptions.codeSizeDirectory.name,
+    BuildInfoOptions.fileSystemRoot.name,
+    BuildInfoOptions.fileSystemScheme.name,
     BuildInfoOptions.flavor.name,
     BuildInfoOptions.frontendServerStarterPath.name,
     BuildInfoOptions.initializeFromDill.name,
@@ -240,6 +243,7 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
     CommonOptions.profileMode.name,
     CommonOptions.releaseMode.name,
     DebuggingOptionDescriptors.enableHcpp.name,
+    DebuggingOptionDescriptors.enableImpeller.name,
     WebOptions.deprecatedJsInterop.name,
     WebOptions.webResourcesCdn.name,
   };
@@ -274,9 +278,7 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
           (existing != null && existing.isFlag && (existing.negatable ?? false));
     }
     final bool collidesWithNoPrefix =
-        isNegatableFlag &&
-        (_reservedBuiltInOptions.contains('no-$name') ||
-            argParser.findByNameOrAlias('no-$name') != null);
+        isNegatableFlag && argParser.findByNameOrAlias('no-$name') != null;
     if (collidesWithExisting || collidesWithNegated || collidesWithNoPrefix) {
       logger.printWarning(
         'Skipping custom build $kind "--$name" on build target "${target.name}" '
@@ -317,12 +319,10 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
       :FileSystem fs,
     ) = context;
 
-    for (final ExtensionFlag(:String? deprecated, :String name) in _registeredFlags) {
-      if (deprecated != null && argResults!.wasParsed(name)) {
-        logger.printWarning('Warning: "--$name" is deprecated: $deprecated');
-      }
-    }
-    for (final ExtensionOption(:String? deprecated, :String name) in _registeredOptions) {
+    for (final (String name, String? deprecated) in <(String, String?)>[
+      for (final ExtensionFlag flag in _registeredFlags) (flag.name, flag.deprecated),
+      for (final ExtensionOption option in _registeredOptions) (option.name, option.deprecated),
+    ]) {
       if (deprecated != null && argResults!.wasParsed(name)) {
         logger.printWarning('Warning: "--$name" is deprecated: $deprecated');
       }

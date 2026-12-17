@@ -6,15 +6,6 @@ import 'dart:io';
 
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
-import 'package:meta/meta.dart';
-
-/// Process runner callback used by [CustomLinuxBuildTarget] to invoke build tools.
-typedef LinuxBuildProcessRunner = Future<int> Function(
-  String executable,
-  List<String> arguments, {
-  Map<String, String>? environment,
-  String? workingDirectory,
-});
 
 /// Platform-specific [ExtensionArtifact] constants contributed by the Linux extension.
 abstract final class LinuxArtifacts {
@@ -39,15 +30,13 @@ const String _kGeneratedConfigCmake = 'generated_config.cmake';
 
 /// Top-level Linux build target contributed by the prototype extension.
 final class CustomLinuxBuildTarget extends BuildTarget {
-  const CustomLinuxBuildTarget({@visibleForTesting this._processRunner = _runProcess})
+  const CustomLinuxBuildTarget()
     : super(
         description: 'A custom Linux build target from prototype extension.',
         outputDir:
             '${BuiltInPlaceholders.outputDir}/$_kCustomLinuxOutputSubdir/${BuiltInPlaceholders.buildMode}',
         targetPlatforms: const <String>{_kLinuxX64Platform},
       );
-
-  final LinuxBuildProcessRunner _processRunner;
 
   /// Custom build flag to write a build metadata marker file in the output directory.
   static const String bundleMetadataFlag = 'bundle-metadata';
@@ -145,7 +134,7 @@ list(APPEND FLUTTER_TOOL_ENVIRONMENT
 
     // TODO(bkonyi): Route extension build output through the host logger.
     stdout.writeln('Running cmake...');
-    final int cmakeExitCode = await _processRunner(
+    final int cmakeExitCode = await _runProcess(
       'cmake',
       <String>[
         '-G',
@@ -163,11 +152,7 @@ list(APPEND FLUTTER_TOOL_ENVIRONMENT
 
     // TODO(bkonyi): Route extension build output through the host logger.
     stdout.writeln('Running ninja...');
-    final int ninjaExitCode = await _processRunner('ninja', <String>[
-      '-C',
-      outputDir.path,
-      'install',
-    ]);
+    final int ninjaExitCode = await _runProcess('ninja', <String>['-C', outputDir.path, 'install']);
     if (ninjaExitCode != 0) {
       throw ToolExtensionException('ninja failed with exit code $ninjaExitCode.');
     }
