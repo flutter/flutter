@@ -78,7 +78,7 @@ void testMain() {
     });
   });
 
-  Future<void> render(int width) {
+  Future<void> render(num width) {
     final recorder = ui.PictureRecorder();
     ui.Canvas(recorder).drawColor(const ui.Color(0xff00ff00), ui.BlendMode.src);
     final ui.Picture picture = recorder.endRecording();
@@ -131,11 +131,13 @@ void testMain() {
     expect(<ui.FrameTiming>[...timings, ...FrameTimingRecorder.debugFrameTimings], hasLength(1));
   });
 
-  test('a zero-sized request cannot supersede a drawable scene', () async {
-    rasterizer.release.complete();
-    await Future.wait(<Future<void>>[render(10), render(0)]);
-    expect(rasterizer.submissions, const <BitmapSize>[BitmapSize(10, 16)]);
-  });
+  for (final width in <double>[0, 0.4]) {
+    test('a width of $width pixels cannot supersede a drawable scene', () async {
+      rasterizer.release.complete();
+      await Future.wait(<Future<void>>[render(10), render(width)]);
+      expect(rasterizer.submissions, const <BitmapSize>[BitmapSize(10, 16)]);
+    });
+  }
 
   test('an empty scene does not initialize the surface', () async {
     rasterizer.release.complete();
