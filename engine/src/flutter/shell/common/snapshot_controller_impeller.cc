@@ -88,29 +88,25 @@ struct SnapshotContext {
 SnapshotContext MakeSnapshotContextCurrent(
     const SnapshotController::Delegate& delegate) {
   SnapshotContext result;
-  if (const std::unique_ptr<Surface>& surface = delegate.GetSurface()) {
-    result.context_result = surface->MakeRenderContextCurrent();
-    if (!result.context_result || !result.context_result->GetResult()) {
-      return result;
-    }
-    result.aiks_context = delegate.GetAiksContext();
-    return result;
-  }
-  // Only backends that need a current context (OpenGL ES) produce a snapshot
-  // surface. Others may have a producer that returns nullptr (Android Vulkan).
-  if (const std::unique_ptr<SnapshotSurfaceProducer>& producer =
-          delegate.GetSnapshotSurfaceProducer()) {
+  // Prefer reusing the AiksContext of the onscreen surface, if any.
+  Surface* surface = delegate.GetSurface().get();
+  // Otherwise, try to create an offscreen surface. Only backends needing a
+  // current context (OpenGL ES) produce one; others may have a producer
+  // returning nullptr (Android Vulkan).
+  const std::unique_ptr<SnapshotSurfaceProducer>& producer =
+      delegate.GetSnapshotSurfaceProducer();
+  if (!surface && producer) {
     result.pbuffer_surface = producer->CreateSnapshotSurface();
+    surface = result.pbuffer_surface.get();
   }
-  if (result.pbuffer_surface) {
-    // The producer makes its offscreen surface current before it constructs
-    // the surface's AiksContext, so reuse that AiksContext rather than asking
-    // the delegate, which would construct yet another one.
-    result.context_result = result.pbuffer_surface->MakeRenderContextCurrent();
-    if (!result.context_result || !result.context_result->GetResult()) {
-      return result;
+  if (surface) {
+    // Use the surface's own AiksContext. For an offscreen surface, the
+    // producer made it current before constructing that AiksContext, so asking
+    // the delegate would needlessly construct yet another one.
+    result.context_result = surface->MakeRenderContextCurrent();
+    if (result.context_result && result.context_result->GetResult()) {
+      result.aiks_context = surface->GetAiksContext();
     }
-    result.aiks_context = result.pbuffer_surface->GetAiksContext();
     return result;
   }
   // No onscreen or offscreen surface. The delegate constructs an AiksContext
