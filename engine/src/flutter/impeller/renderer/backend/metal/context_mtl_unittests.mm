@@ -220,54 +220,5 @@ TEST_P(ContextMTLTest, RepeatedGpuDisableDoesNotWaitOnSatisfiedReceipt) {
   EXPECT_EQ(receipt->GetWaitCount(), 0u);
 }
 
-// Regression test for https://github.com/flutter/flutter/issues/198113.
-//
-// Embedders update the offscreen layer pixel format on the raster thread while
-// other threads (such as image decoding on the concurrent workers and Flutter
-// GPU on the UI thread) read the capabilities. This must not race. Most
-// effective when run under TSAN.
-TEST_P(ContextMTLTest,
-       UpdateOffscreenLayerPixelFormatWhileReadingCapabilitiesOnAnotherThread) {
-  const std::shared_ptr<Context>& context = GetContext();
-  const PixelFormat original_format =
-      context->GetCapabilities()->GetDefaultColorFormat();
-  const PixelFormat depth_stencil_format =
-      context->GetCapabilities()->GetDefaultDepthStencilFormat();
-  constexpr int kIterations = 10000;
-
-  fml::CountDownLatch started(2);
-  std::atomic_int bad_reads = 0;
-  std::thread reader([&]() {
-    started.CountDown();
-    started.Wait();
-    for (int i = 0; i < kIterations; i++) {
-      // Hold a reference across the reads like `ImageDecoderImpeller` does.
-      const std::shared_ptr<const Capabilities>& capabilities =
-          context->GetCapabilities();
-      if (capabilities->GetDefaultDepthStencilFormat() !=
-          depth_stencil_format) {
-        bad_reads++;
-      }
-      PixelFormat color_format = capabilities->GetDefaultColorFormat();
-      if (color_format != PixelFormat::kB8G8R8A8UNormInt &&
-          color_format != PixelFormat::kB10G10R10XR) {
-        bad_reads++;
-      }
-    }
-  });
-
-  started.CountDown();
-  started.Wait();
-  for (int i = 0; i < kIterations; i++) {
-    EXPECT_TRUE(context->UpdateOffscreenLayerPixelFormat(
-        i % 2 == 0 ? PixelFormat::kB10G10R10XR
-                   : PixelFormat::kB8G8R8A8UNormInt));
-  }
-  reader.join();
-
-  EXPECT_EQ(bad_reads, 0);
-  ASSERT_TRUE(context->UpdateOffscreenLayerPixelFormat(original_format));
-}
-
 }  // namespace testing
 }  // namespace impeller

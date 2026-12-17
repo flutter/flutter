@@ -293,7 +293,6 @@ TEST(CapabilitiesVKTest,
 TEST(ContextVKTest, WarmUpFunctionCreatesRenderPass) {
   const std::shared_ptr<ContextVK> context = MockVulkanContextBuilder().Build();
 
-  context->SetOffscreenFormat(PixelFormat::kR8G8B8A8UNormInt);
   context->InitializeCommonlyUsedShadersIfNeeded();
 
   auto functions = GetMockVulkanFunctions(context->GetDevice());

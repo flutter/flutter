@@ -497,6 +497,10 @@ std::shared_ptr<Texture> DisplayListToTexture(
 ///
 /// If [is_onscreen] is true, then the onscreen command buffer will be
 /// submitted via Context::SubmitOnscreen.
+///
+/// Except on OpenGL ES, this sets the offscreen color format of [context] to
+/// the format of [render_target]. See
+/// `ContentContext::SetOffscreenColorFormat`.
 bool RenderToTarget(ContentContext& context,
                     const RenderTarget& render_target,
                     const sk_sp<flutter::DisplayList>& display_list,

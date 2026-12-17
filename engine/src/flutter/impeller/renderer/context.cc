@@ -26,10 +26,6 @@ Context::~Context() = default;
 
 Context::Context(const Flags& flags) : flags_(flags) {}
 
-bool Context::UpdateOffscreenLayerPixelFormat(PixelFormat format) {
-  return false;
-}
-
 bool Context::EnqueueCommandBuffer(
     std::shared_ptr<CommandBuffer> command_buffer) {
   return GetCommandQueue()->Submit({std::move(command_buffer)}).ok();

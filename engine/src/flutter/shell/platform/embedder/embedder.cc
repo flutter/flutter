@@ -1344,7 +1344,6 @@ MakeRenderTargetFromBackingStoreImpeller(
   desc.usage = impeller::TextureUsage::kRenderTarget;
 
   auto& vk_context = impeller::ContextVK::Cast(*aiks_context->GetContext());
-  vk_context.SetOffscreenFormat(format.value());
 
   auto texture_source = impeller::WrapTextureSourceVK(
       vk_context, desc,
@@ -1438,9 +1437,6 @@ MakeRenderTargetFromBackingStoreImpeller(
                    << ", texture is invalid or has a different size).";
     return nullptr;
   }
-
-  aiks_context->GetContext()->UpdateOffscreenLayerPixelFormat(
-      resolve_tex->GetTextureDescriptor().format);
 
   resolve_tex->SetLabel("ImpellerBackingStoreResolve");
 

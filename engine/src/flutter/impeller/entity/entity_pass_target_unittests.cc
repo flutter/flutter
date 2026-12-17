@@ -43,6 +43,44 @@ TEST_P(EntityPassTargetTest, SwapWithMSAATexture) {
   ASSERT_NE(resolve_tex, color0.resolve_texture);
 }
 
+TEST_P(EntityPassTargetTest, FlipKeepsRenderTargetFormat) {
+  if (GetContentContext()
+          .GetDeviceCapabilities()
+          .SupportsImplicitResolvingMSAA()) {
+    GTEST_SKIP() << "Implicit MSAA is used on this device.";
+  }
+  if (GetBackend() == PlaygroundBackend::kOpenGLES ||
+      GetBackend() == PlaygroundBackend::kOpenGLESSDF) {
+    GTEST_SKIP() << "OpenGL ES can't multisample a non-default color format.";
+  }
+  ContentContext& content_context = GetContentContext();
+  const PixelFormat default_format =
+      content_context.GetDeviceCapabilities().GetDefaultColorFormat();
+  const PixelFormat other_format =
+      default_format == PixelFormat::kR8G8B8A8UNormInt
+          ? PixelFormat::kB8G8R8A8UNormInt
+          : PixelFormat::kR8G8B8A8UNormInt;
+  RenderTarget render_target =
+      content_context.GetRenderTargetCache()->CreateOffscreenMSAA(
+          *content_context.GetContext(), {100, 100}, /*mip_count=*/1,
+          "Offscreen MSAA", RenderTarget::kDefaultColorAttachmentConfigMSAA,
+          RenderTarget::kDefaultStencilAttachmentConfig,
+          /*existing_color_msaa_texture=*/nullptr,
+          /*existing_color_resolve_texture=*/nullptr,
+          /*existing_depth_stencil_texture=*/nullptr,
+          /*target_pixel_format=*/other_format);
+  EntityPassTarget entity_pass_target(render_target,
+                                      /*supports_read_from_resolve=*/false,
+                                      /*supports_implicit_msaa=*/false);
+
+  // Verify that the texture `Flip` swaps in has the format of the render
+  // target, not the default color format.
+  entity_pass_target.Flip(content_context);
+
+  EXPECT_EQ(entity_pass_target.GetRenderTarget().GetRenderTargetPixelFormat(),
+            other_format);
+}
+
 TEST_P(EntityPassTargetTest, SwapWithMSAAImplicitResolve) {
   ContentContext& content_context = GetContentContext();
   auto buffer = content_context.GetContext()->CreateCommandBuffer();
