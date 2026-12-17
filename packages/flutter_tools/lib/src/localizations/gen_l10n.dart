@@ -152,7 +152,7 @@ List<String> generateMethodParameters(
       'd' => (type: regular, expr: 'intl_datetime.DateTimeFormat.day(locale: intlLocale)'),
       'E' => (
         type: regular,
-        expr: 'intl_datetime.DateTimeFormat.weekday(locale: intlLocale, length: intl_datetime.DateTimeLength.short)',
+        expr: 'intl_datetime.DateTimeFormat.weekday(locale: intlLocale, length: intl_datetime.DateTimeLength.medium)',
       ),
       'EEEE' => (
         type: regular,
@@ -378,11 +378,10 @@ String _intl4xNumberFormatter(
       'intl_number.NumberFormat.currency(${args(<String?>['locale: intlLocale', 'currency: ${requireCurrencyCode()}', 'notation: intl_number.CompactNotation()', signDisplayArg, digitsArg])})',
     'compactSimpleCurrency' =>
       'intl_number.NumberFormat.currency(${args(<String?>['locale: intlLocale', 'currency: ${requireCurrencyCode()}', 'currencyDisplay: intl_number.CurrencyDisplay.narrowSymbol', 'notation: intl_number.CompactNotation()', signDisplayArg, digitsArg])})',
-    'scientificPattern' =>
-      'intl_number.NumberFormat(${args(<String?>['locale: intlLocale', 'notation: intl_number.ScientificNotation()', signDisplayArg, digitsArg])})',
     _ => throw L10nException(
-      'For the message "${message.resourceId}" the number format $format for the ${placeholder.name} '
-      'placeholder is not supported when "use-intl4x" is enabled in locale "$locale".',
+      'For the message "${message.resourceId}" the number format "$format" for placeholder '
+      '${placeholder.name} is not supported when "use-intl4x" is enabled in locale "$locale". '
+      'Use a supported number format or pre-format the value as a String.',
     ),
   };
 }

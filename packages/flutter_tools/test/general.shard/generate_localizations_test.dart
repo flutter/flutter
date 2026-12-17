@@ -4172,6 +4172,12 @@ flutter:
       "m": { "type": "DateTime", "format": "MMMM" }
     }
   },
+  "abbrWeekday": "Day: {w}",
+  "@abbrWeekday": {
+    "placeholders": {
+      "w": { "type": "DateTime", "format": "E" }
+    }
+  },
   "time24": "Time: {t}",
   "@time24": {
     "placeholders": {
@@ -4206,6 +4212,13 @@ flutter:
         contains(
           'final intl_datetime.DateTimeFormatterStandalone mDateFormat = '
           'intl_datetime.DateTimeFormat.month(locale: intlLocale, length: intl_datetime.DateTimeLength.long);',
+        ),
+      );
+      expect(
+        content,
+        contains(
+          'final intl_datetime.DateTimeFormatter wDateFormat = '
+          'intl_datetime.DateTimeFormat.weekday(locale: intlLocale, length: intl_datetime.DateTimeLength.medium);',
         ),
       );
       expect(
@@ -4294,12 +4307,6 @@ flutter:
         "optionalParameters": { "name": "USD" }
       }
     }
-  },
-  "scientific": "{n}",
-  "@scientific": {
-    "placeholders": {
-      "n": { "type": "double", "format": "scientificPattern" }
-    }
   }
 }''';
       setupLocalizations(<String, String>{'en': arb}, useIntl4x: true);
@@ -4341,13 +4348,6 @@ flutter:
           "intl_number.NumberFormat.currency(locale: intlLocale, currency: 'USD', "
           'currencyDisplay: intl_number.CurrencyDisplay.narrowSymbol, '
           'notation: intl_number.CompactNotation());',
-        ),
-      );
-      expect(
-        content,
-        contains(
-          'intl_number.NumberFormat(locale: intlLocale, '
-          'notation: intl_number.ScientificNotation());',
         ),
       );
     });
@@ -4495,6 +4495,28 @@ flutter:
             (L10nException e) => e.message,
             'message',
             allOf(contains('ISO 4217'), contains('use-intl4x')),
+          ),
+        ),
+      );
+    });
+
+    test('throws L10nException on unsupported NumberFormat scientificPattern', () {
+      const arb = '''
+{
+  "scientific": "{n}",
+  "@scientific": {
+    "placeholders": {
+      "n": { "type": "double", "format": "scientificPattern" }
+    }
+  }
+}''';
+      expect(
+        () => setupLocalizations(<String, String>{'en': arb}, useIntl4x: true),
+        throwsA(
+          isA<L10nException>().having(
+            (L10nException e) => e.message,
+            'message',
+            allOf(contains('"scientificPattern"'), contains('use-intl4x')),
           ),
         ),
       );
