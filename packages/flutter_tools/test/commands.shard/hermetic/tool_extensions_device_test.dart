@@ -9,10 +9,12 @@ import 'dart:isolate';
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/signals.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -23,6 +25,7 @@ import 'package:flutter_tools/src/commands/logs.dart';
 import 'package:flutter_tools/src/commands/screenshot.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/drive/drive_service.dart';
+import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
@@ -35,12 +38,17 @@ import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/vmservice.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart'
     show
+        ArtifactDependency,
+        BuiltInArtifacts,
         BuiltInPlaceholders,
         ExtensionApplicationPackage,
         ExtensionApplicationResolutionContext,
+        ExtensionArtifact,
+        ExtensionBuildContext,
         ExtensionBuildResult,
         ExtensionDebuggingOptions,
         ExtensionFlutterProject,
+        HostPlatform,
         TargetDevice,
         ToolExtensionException;
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
@@ -53,6 +61,7 @@ import '../../src/fake_process_manager.dart';
 import '../../src/fake_vm_services.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
+import '../../src/test_runner_contexts.dart';
 
 final class _TestBuildTarget extends BuildTarget {
   const _TestBuildTarget({
@@ -78,12 +87,12 @@ final class _TestBuildTarget extends BuildTarget {
       'buildMode': context.buildMode.name,
       'mainPath': context.mainPath,
     });
-    return shouldSucceed
-        ? ExtensionBuildResult(
-            success: true,
-            executableUri: Uri.parse('file:///tmp/fake_bundle/${context.buildMode.name}/app'),
-          )
-        : ExtensionBuildResult(success: false, errorMessage: errorMessage ?? 'Build failed.');
+    if (!shouldSucceed) {
+      throw ToolExtensionException(errorMessage ?? 'Build failed.');
+    }
+    return ExtensionBuildResult(
+      executableUri: Uri.parse('file:///tmp/fake_bundle/${context.buildMode.name}/app'),
+    );
   }
 }
 
@@ -344,6 +353,135 @@ ExtensionEntryPoint _createFakeAppLaunchEntryPoint({SendPort? eventSendPort}) {
   };
 }
 
+const _customArtifactName = 'custom_embedder_sdk';
+
+final class _ArtifactAwareBuildTarget extends BuildTarget {
+  const _ArtifactAwareBuildTarget(this._resolvedArtifactsPort)
+    : super(
+        description: 'Build target requiring custom ArtifactService artifact',
+        outputDir: '${BuiltInPlaceholders.outputDir}/custom_embedder',
+        targetPlatform: 'custom-embedder-arm64',
+      );
+
+  final SendPort _resolvedArtifactsPort;
+
+  @override
+  String get name => 'custom-embedder-build';
+
+  @override
+  Set<ExtensionArtifact> get artifacts => const <ExtensionArtifact>{
+    BuiltInArtifacts.icuData,
+    ExtensionArtifact(_customArtifactName),
+  };
+
+  @override
+  Future<ExtensionBuildResult> build(ExtensionBuildContext context) async {
+    _resolvedArtifactsPort.send(context.resolvedArtifacts);
+    return ExtensionBuildResult(
+      executableUri: Uri.file('/tmp/custom_embedder/app', windows: false),
+    );
+  }
+}
+
+final class _ArtifactAwareBuildService extends BuildService {
+  _ArtifactAwareBuildService(this._resolvedArtifactsPort);
+
+  final SendPort _resolvedArtifactsPort;
+
+  @override
+  List<BuildTarget> get buildTargets => <BuildTarget>[
+    _ArtifactAwareBuildTarget(_resolvedArtifactsPort),
+  ];
+}
+
+final class _ArtifactAwareArtifactService extends ArtifactService {
+  _ArtifactAwareArtifactService(this._localSdkUri);
+
+  final Uri _localSdkUri;
+
+  @override
+  Future<List<ArtifactDependency>> listRequiredArtifacts({
+    required String engineVersion,
+    required HostPlatform hostPlatform,
+    Set<String>? targetPlatforms,
+  }) async {
+    return <ArtifactDependency>[
+      ArtifactDependency.local(
+        localUri: _localSdkUri,
+        name: _customArtifactName,
+        hostPlatform: HostPlatform.linux_x64,
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+      ArtifactDependency.remote(
+        name: 'unrequested-release-sdk',
+        sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        url: Uri.parse('https://127.0.0.1:1/unreachable.zip'),
+        hostPlatform: HostPlatform.linux_x64,
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+    ];
+  }
+}
+
+final class _ArtifactAwareDeviceService extends DeviceService {
+  @override
+  Future<List<TargetDevice>> getDevices() async {
+    return const <TargetDevice>[
+      TargetDevice(
+        buildTarget: 'custom-embedder-build',
+        category: Category.mobile,
+        id: 'custom_embedder_device',
+        name: 'Custom Embedder Device',
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+    ];
+  }
+
+  @override
+  Future<bool> isSupportedForProject({
+    required String deviceId,
+    required ExtensionFlutterProject project,
+  }) async => true;
+
+  @override
+  Future<void> launchApp({
+    required String appId,
+    required ExtensionDebuggingOptions debuggingOptions,
+    required String deviceId,
+    required Uri executableUri,
+    bool prebuiltApplication = false,
+  }) async {
+    if (executableUri != Uri.file('/tmp/custom_embedder/app', windows: false)) {
+      throw ToolExtensionException('Unexpected executableUri: $executableUri');
+    }
+  }
+
+  @override
+  Future<Uri?> getVmServiceUri({required String deviceId}) async =>
+      Uri.parse('http://127.0.0.1:9191/ws=/');
+
+  @override
+  Future<void> stopApp({String? appId, required String deviceId}) async {}
+}
+
+ExtensionEntryPoint _createArtifactAwareDeviceEntryPoint({
+  required Uri localSdkUri,
+  required SendPort resolvedArtifactsPort,
+}) {
+  return (SendPort sendPort) {
+    ToolExtensionEntryPoint.run(
+      sendPort,
+      <ToolExtensionService>[
+        _ArtifactAwareArtifactService(localSdkUri),
+        _ArtifactAwareBuildService(resolvedArtifactsPort),
+        _ArtifactAwareDeviceService(),
+      ],
+      extensionName: 'custom_embedder_ext',
+      supportedPlatforms: const <String>{'linux'},
+    );
+  };
+}
+
 ExtensionEntryPoint _createInstallTestEntryPoint(SendPort eventSendPort) {
   return (SendPort sendPort) {
     ToolExtensionEntryPoint.run(
@@ -372,6 +510,7 @@ void main() {
         featureFlags: featureFlags,
       );
       final discovery = ExtensionDevices(
+        extensionArtifactManager: FakeExtensionArtifactManager(),
         extensionBuildManager: ExtensionBuildManager(
           extensionManager: manager,
           featureFlags: featureFlags,
@@ -402,6 +541,7 @@ void main() {
           logger: logger,
           discoverers: <DeviceDiscovery>[
             ExtensionDevices(
+              extensionArtifactManager: FakeExtensionArtifactManager(),
               extensionBuildManager: ExtensionBuildManager(
                 extensionManager: manager,
                 featureFlags: featureFlags,
@@ -501,6 +641,7 @@ flutter:
         featureFlags: featureFlags,
       );
       final discovery = ExtensionDevices(
+        extensionArtifactManager: FakeExtensionArtifactManager(),
         extensionBuildManager: ExtensionBuildManager(
           extensionManager: manager,
           featureFlags: featureFlags,
@@ -543,6 +684,7 @@ flutter:
           logger: logger,
           discoverers: <DeviceDiscovery>[
             ExtensionDevices(
+              extensionArtifactManager: FakeExtensionArtifactManager(),
               extensionBuildManager: ExtensionBuildManager(
                 extensionManager: manager,
                 featureFlags: featureFlags,
@@ -591,6 +733,7 @@ flutter:
           logger: extensionLogger,
           discoverers: <DeviceDiscovery>[
             ExtensionDevices(
+              extensionArtifactManager: FakeExtensionArtifactManager(),
               extensionBuildManager: ExtensionBuildManager(
                 extensionManager: logsExtensionManager!,
                 featureFlags: featureFlags,
@@ -657,6 +800,7 @@ flutter:
         addTearDown(manager.dispose);
 
         final discovery = ExtensionDevices(
+          extensionArtifactManager: FakeExtensionArtifactManager(),
           extensionBuildManager: ExtensionBuildManager(
             extensionManager: manager,
             featureFlags: featureFlags,
@@ -813,6 +957,74 @@ flutter:
           expect(logger.errorText, isEmpty);
         },
       );
+
+      test('resolves custom ArtifactService and built-in artifacts during startApp', () async {
+        final logger = BufferLogger.test();
+        final fileSystem = MemoryFileSystem.test();
+        fileSystem.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: test_app\n');
+        final Directory localSdkDir = fileSystem.directory('/opt/custom_embedder/sdk')
+          ..createSync(recursive: true);
+
+        final resolvedArtifactsPort = ReceivePort();
+        addTearDown(resolvedArtifactsPort.close);
+
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final artifacts = Artifacts.test(fileSystem: fileSystem);
+        final toolContext = FakeToolContext(
+          artifacts: artifacts,
+          fs: fileSystem,
+          logger: logger,
+          os: FakeOperatingSystemUtils(),
+          platform: FakePlatform(),
+        );
+        final manager = ExtensionManager(
+          entryPoints: <ExtensionEntryPoint>[
+            _createArtifactAwareDeviceEntryPoint(
+              localSdkUri: localSdkDir.uri,
+              resolvedArtifactsPort: resolvedArtifactsPort.sendPort,
+            ),
+          ],
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        );
+        addTearDown(manager.dispose);
+
+        final artifactManager = ExtensionArtifactManager(
+          cacheDir: fileSystem.directory('/cache'),
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        );
+        final discovery = ExtensionDevices(
+          artifacts: artifacts,
+          extensionArtifactManager: artifactManager,
+          extensionBuildManager: ExtensionBuildManager(
+            extensionManager: manager,
+            featureFlags: featureFlags,
+            logger: logger,
+          ),
+          extensionManager: manager,
+          fileSystem: fileSystem,
+          logger: logger,
+        );
+
+        final List<Device> devices = await discovery.devices();
+        expect(devices, hasLength(1));
+
+        final LaunchResult launchResult = await devices.single.startApp(
+          ExtensionBackedApplicationPackage(id: 'test_app'),
+          debuggingOptions: DebuggingOptions.enabled(BuildInfo.release),
+          mainPath: 'lib/main.dart',
+        );
+        expect(launchResult.started, isTrue);
+        expect(launchResult.vmServiceUri, Uri.parse('http://127.0.0.1:9191/ws=/'));
+
+        final Object? forwardedArtifacts = await resolvedArtifactsPort.first;
+        expect(forwardedArtifacts, <String, String>{
+          _customArtifactName: '/opt/custom_embedder/sdk',
+          'icuData': 'Artifact.icuData.release',
+        });
+      });
     });
 
     group('InstallCommand, Drive, and IntegrationTest on ExtensionBackedDevice', () {
@@ -861,6 +1073,7 @@ flutter:
             ExtensionDevices(
               cache: cache,
               config: config,
+              extensionArtifactManager: FakeExtensionArtifactManager(),
               extensionBuildManager: ExtensionBuildManager(
                 extensionManager: extensionManager,
                 featureFlags: featureFlags,
@@ -884,7 +1097,6 @@ flutter:
       TestFlutterCommandRunner createRunnerWith(FlutterCommand command) {
         return TestFlutterCommandRunner(
           deviceManager: deviceManager,
-          doctor: FakeDoctor(),
           featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
           toolContext: toolContext,
         )..addCommand(command);
@@ -1119,12 +1331,16 @@ flutter:
         expect(await device.targetPlatform, TargetPlatform.unsupported);
 
         final testDevice = IntegrationTestTestDevice(
-          applicationPackageFactory: _FakeApplicationPackageFactory(),
           compileExpression: null,
+          context: TestIntegrationTestDeviceContext(
+            applicationPackageFactory: _FakeApplicationPackageFactory(),
+            artifacts: toolContext.artifacts,
+            flutterVersion: toolContext.flutterVersion,
+            logger: toolContext.logger,
+          ),
           debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, enableDds: false),
           device: device,
           id: 1,
-          toolContext: toolContext,
           userIdentifier: null,
           vmServiceConnector:
               (
@@ -1199,6 +1415,7 @@ flutter:
           logger: logger,
           discoverers: <DeviceDiscovery>[
             ExtensionDevices(
+              extensionArtifactManager: FakeExtensionArtifactManager(),
               extensionBuildManager: ExtensionBuildManager(
                 extensionManager: manager,
                 featureFlags: featureFlags,

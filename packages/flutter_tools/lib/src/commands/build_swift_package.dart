@@ -162,6 +162,18 @@ class BuildSwiftPackage extends BuildSubCommand<BuildSwiftPackageContext> {
         'Xcode is installed.',
       );
     }
+    _validateModuleLayout();
+  }
+
+  void _validateModuleLayout() {
+    if (_targetPlatform == .ios && project.ios.isEphemeralModule) {
+      logger.printWarning(
+        "When integrating into a native app with Swift Package Manager, it's recommended to "
+        'convert the ephemeral iOS module to use a standard iOS project. Migrating to a standard '
+        'project will make it incompatible with legacy CocoaPods integration.\n\n'
+        '$kConvertIOSEphemeralModule',
+      );
+    }
   }
 
   /// Validates the Flutter project supports the [_targetPlatform].
