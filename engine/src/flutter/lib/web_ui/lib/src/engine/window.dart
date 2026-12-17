@@ -362,9 +362,11 @@ class EngineFlutterView implements ui.FlutterView {
   void _handleBrowserResize(ui.Size? _) {
     StyleManager.scaleSemanticsHost(dom.semanticsHost, devicePixelRatio);
     final ui.Size newPhysicalSize = _computePhysicalSize();
-    final bool isEditingOnMobile =
-        _shouldPreservePhysicalSizeOnResize && !_isRotation(newPhysicalSize);
-    if (!isEditingOnMobile || newPhysicalSize.height > physicalSize.height) {
+    final bool isEditingOnMobile = _shouldPreservePhysicalSizeOnResize;
+    // A rotation updates the physical size, but the keyboard stays up, so the
+    // insets are still computed as for editing.
+    final bool preservePhysicalSize = isEditingOnMobile && !_isRotation(newPhysicalSize);
+    if (!preservePhysicalSize || newPhysicalSize.height > physicalSize.height) {
       _physicalSize = newPhysicalSize;
       // The safe area moves with the size of the view, e.g. when the device is
       // rotated, so it has to be recalculated too.
