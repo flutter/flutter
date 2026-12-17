@@ -61,6 +61,7 @@ import '../../src/fake_process_manager.dart';
 import '../../src/fake_vm_services.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
+import '../../src/test_runner_contexts.dart';
 
 final class _TestBuildTarget extends BuildTarget {
   const _TestBuildTarget({
@@ -1330,12 +1331,16 @@ flutter:
         expect(await device.targetPlatform, TargetPlatform.unsupported);
 
         final testDevice = IntegrationTestTestDevice(
-          applicationPackageFactory: _FakeApplicationPackageFactory(),
           compileExpression: null,
+          context: TestIntegrationTestDeviceContext(
+            applicationPackageFactory: _FakeApplicationPackageFactory(),
+            artifacts: toolContext.artifacts,
+            flutterVersion: toolContext.flutterVersion,
+            logger: toolContext.logger,
+          ),
           debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, enableDds: false),
           device: device,
           id: 1,
-          toolContext: toolContext,
           userIdentifier: null,
           vmServiceConnector:
               (
