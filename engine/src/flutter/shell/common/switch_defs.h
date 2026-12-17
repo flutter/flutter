@@ -295,6 +295,11 @@ DEF_SWITCH(kImpellerLazyShaderMode,
 DEF_SWITCH(kImpellerUseSdFs,
            "impeller-use-sdfs",
            "Whether to use SDFs for rendering in Impeller.")
+DEF_SWITCH(kEnableHybridCompositionThreadMerging,
+           "enable-hybrid-composition-thread-merging",
+           "Android only. Merge the raster thread into the platform thread "
+           "while Hybrid Composition platform views are on screen instead of "
+           "presenting them with Frame Packets. Defaults to false.")
 DEF_SWITCH(kImpellerTopLeftDefaultFramebufferOrigin,
            "impeller-top-left-default-framebuffer-origin",
            "Whether the origin of the default framebuffer (framebuffer 0) is "
