@@ -659,9 +659,9 @@ class RbeStepTest(ProbeTestCase):
         stream.write(text)
       self.assertEqual(windows_probe.engine_step(self.engine_src), [], text)
 
-  def test_one_suite_then_the_steps_targets(self):
+  def test_one_suite_then_the_steps_targets_then_its_own_command(self):
     home, calls = self.tried(self.checkout())
-    self.assertEqual(len(calls), 2, self.report())
+    self.assertEqual(len(calls), 3, self.report())
     for call in calls:
       words = call['words']
       self.assertEqual(call['home'], home)
@@ -669,19 +669,39 @@ class RbeStepTest(ProbeTestCase):
       self.assertEqual(
           words[3], '--repository_cache=' + os.path.join(home, 'o', 'cache', 'repos', 'v1')
       )
-      # The step's own options, then no disk cache and no local fallback.
-      self.assertEqual(
-          words[4:10],
-          self.OPTIONS + ['--disk_cache=', '--noremote_local_fallback', '--keep_going']
-      )
-    suite, step = [call['words'][10:] for call in calls]
-    self.assertEqual(suite, [windows_probe.ENGINE_TEST])
+      self.assertEqual(words[4:7], self.OPTIONS)
+    # The two that measure: after the step's own options, no disk cache and
+    # no local fallback.
+    measured = ['--disk_cache=', '--noremote_local_fallback', '--keep_going']
+    suite, step, real = [call['words'][7:] for call in calls]
+    self.assertEqual(suite, measured + [windows_probe.ENGINE_TEST])
     # The step's labels but for the Dart VM's test.
-    self.assertEqual(step, self.LABELS[:2])
+    self.assertEqual(step, measured + self.LABELS[:2])
+    # The step's own command: every label, the config's own fallback, and
+    # off a bot bazel_ci.py's own disk cache.
+    self.assertEqual(real, ['--keep_going'] + self.LABELS)
     report = self.report()
     self.assertIn("the workers' platform has the properties: container-image OSFamily", report)
     self.assertLess(report.index('-- rbe_suite: exit 0'), report.index('-- rbe_step: exit 0'))
+    self.assertLess(report.index('-- rbe_step: exit 0'), report.index('-- rbe_real: exit 0'))
     self.assertNotIn('EXCEPTION', report)
+
+  def test_on_a_bot_its_own_command_names_the_steps_disk_cache(self):
+    task = os.path.join(self.directory, 'task')
+    os.makedirs(task)
+    bot = {'LUCI_CONTEXT': os.path.join(task, 'luci_context.json'), 'TMPDIR': task}
+    kept = self.checkout()
+    with unittest.mock.patch.dict(os.environ, bot):
+      _, calls = self.tried(kept)
+    self.assertEqual(len(calls), 3, self.report())
+
+    def cache(call):
+      return [word for word in call['words'] if word.startswith('--disk_cache=')]
+
+    shared = '--disk_cache=' + os.path.join(task, 'bazel_ci', 'disk_cache')
+    self.assertEqual([cache(call) for call in calls],
+                     [['--disk_cache='], ['--disk_cache='], [shared]])
+    self.assertNotIn('--noremote_local_fallback', calls[2]['words'])
 
   def test_a_suite_that_does_not_pass_ends_it(self):
     _, calls = self.tried(self.checkout(failing=windows_probe.ENGINE_TEST))
@@ -689,8 +709,17 @@ class RbeStepTest(ProbeTestCase):
     report = self.report()
     self.assertIn('-- rbe_suite: exit 1', report)
     self.assertIn('   0 line(s) of the output name an error\n', report)
-    self.assertIn("the suite did not pass that way: the step's other targets are not tried", report)
+    self.assertIn('rbe_suite did not pass that way: what would follow it is not tried', report)
     self.assertNotIn('-- rbe_step:', report)
+
+  def test_targets_that_do_not_pass_end_it_before_the_third(self):
+    _, calls = self.tried(self.checkout(failing=self.LABELS[1]))
+    self.assertEqual(len(calls), 2)
+    report = self.report()
+    self.assertIn('-- rbe_suite: exit 0', report)
+    self.assertIn('-- rbe_step: exit 1', report)
+    self.assertIn('rbe_step did not pass that way: what would follow it is not tried', report)
+    self.assertNotIn('-- rbe_real:', report)
 
   def test_the_first_error_of_an_output_with_what_follows(self):
     output = os.path.join(self.directory, 'output.txt')
