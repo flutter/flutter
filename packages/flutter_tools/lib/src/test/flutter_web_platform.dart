@@ -20,11 +20,11 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart' hide StackTrace;
 
 import '../artifacts.dart';
-import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/template.dart';
 import '../base/time.dart';
 import '../build_info.dart';
 import '../context/tool_context.dart';
@@ -41,10 +41,6 @@ import 'test_compiler.dart';
 import 'test_config.dart';
 import 'test_golden_comparator.dart';
 import 'test_time_recorder.dart';
-
-/// Dependencies required by [FlutterWebPlatform].
-abstract interface class FlutterWebPlatformContext
-    implements BotDetectorProvider, SystemClockProvider, TestCompilerContext, ToolContextProvider {}
 
 /// Cache-Control header applied to test server assets that remain immutable
 /// for the lifetime of a single `flutter test` invocation.
@@ -177,7 +173,8 @@ class FlutterWebPlatform extends PlatformPlugin {
     required this.webRenderer,
     required this.useWasm,
     required this.crossOriginIsolation,
-    required this._context,
+    required TemplateRenderer templateRenderer,
+    required this._toolContext,
     TestTimeRecorder? testTimeRecorder,
     this._browserManagerFactory,
   }) {
@@ -186,7 +183,7 @@ class FlutterWebPlatform extends PlatformPlugin {
         .add(
           createDirectoryHandler(
             _fileSystem.directory(
-              _fileSystem.path.join(_context.cache.flutterRoot, 'packages', 'flutter_tools'),
+              _fileSystem.path.join(_toolContext.cache.flutterRoot, 'packages', 'flutter_tools'),
             ),
             crossOriginIsolated: crossOriginIsolation,
           ),
@@ -210,33 +207,32 @@ class FlutterWebPlatform extends PlatformPlugin {
       compilerFactory: () => TestCompiler(
         buildInfo,
         flutterProject,
-        context: _context,
+        templateRenderer: templateRenderer,
+        toolContext: _toolContext,
         testTimeRecorder: testTimeRecorder,
       ),
       flutterTesterBinPath: flutterTesterBinPath,
-      fs: _context.fs,
-      logger: _context.logger,
-      processManager: _context.processManager,
+      toolContext: _toolContext,
       environment: <String, String>{
         // Chrome is the only supported browser currently.
         'FLUTTER_TEST_BROWSER': 'chrome',
         'FLUTTER_WEB_RENDERER': webRenderer.name,
         // Pass FLUTTER_ROOT so flutter_goldens can locate the cache directory and resolve repo paths.
-        'FLUTTER_ROOT': _context.cache.flutterRoot,
+        'FLUTTER_ROOT': _toolContext.cache.flutterRoot,
       },
     );
   }
 
   final WebMemoryFS webMemoryFS;
   final BuildInfo buildInfo;
-  FileSystem get _fileSystem => _context.fs;
+  FileSystem get _fileSystem => _toolContext.fs;
   final Directory _buildDirectory;
   final File _testDartJs;
   final File _testHostDartJs;
-  final FlutterWebPlatformContext _context;
+  final ToolContext _toolContext;
   final ChromiumLauncher _chromiumLauncher;
-  Logger get _logger => _context.logger;
-  Artifacts get _artifacts => _context.artifacts;
+  Logger get _logger => _toolContext.logger;
+  Artifacts get _artifacts => _toolContext.artifacts;
   final bool updateGoldens;
   final _webSocketHandler = OneOffHandler();
   final _closeMemo = AsyncMemoizer<void>();
@@ -263,10 +259,11 @@ class FlutterWebPlatform extends PlatformPlugin {
     required BuildInfo buildInfo,
     required Directory buildDirectory,
     required ChromiumLauncher chromiumLauncher,
-    required FlutterWebPlatformContext context,
     required bool crossOriginIsolation,
     required FlutterProject flutterProject,
     required String flutterTesterBinPath,
+    required TemplateRenderer templateRenderer,
+    required ToolContext toolContext,
     required bool useWasm,
     required WebMemoryFS webMemoryFS,
     required WebRendererMode webRenderer,
@@ -278,11 +275,9 @@ class FlutterWebPlatform extends PlatformPlugin {
     @visibleForTesting Future<BrowserManager> Function(Runtime)? browserManagerFactory,
   }) async {
     final shelf.Server server = await serverFactory();
-    final FileSystem fs = context.fs;
+    final FileSystem fs = toolContext.fs;
     if (testPackageUri == null) {
-      final PackageConfig packageConfig = await currentPackageConfig(
-        toolContext: context.toolContext,
-      );
+      final PackageConfig packageConfig = await currentPackageConfig(toolContext: toolContext);
       testPackageUri = packageConfig['test']!.packageUriRoot;
     }
     final String testPackagePath = fs.path.fromUri(testPackageUri);
@@ -303,7 +298,8 @@ class FlutterWebPlatform extends PlatformPlugin {
       testHostDartJs: testHostDartJs,
       buildDirectory: buildDirectory,
       chromiumLauncher: chromiumLauncher,
-      context: context,
+      templateRenderer: templateRenderer,
+      toolContext: toolContext,
       webRenderer: webRenderer,
       useWasm: useWasm,
       crossOriginIsolation: crossOriginIsolation,
@@ -321,7 +317,7 @@ class FlutterWebPlatform extends PlatformPlugin {
   /// The ahem text file.
   File get _ahem => _fileSystem.file(
     _fileSystem.path.join(
-      _context.cache.flutterRoot,
+      _toolContext.cache.flutterRoot,
       'packages',
       'flutter_tools',
       'static',
@@ -392,7 +388,7 @@ class FlutterWebPlatform extends PlatformPlugin {
           ddcModuleLoaderUrl: 'ddc_module_loader.js',
           mapperUrl: 'dart_stack_trace_mapper.js',
           generateLoadingIndicator: false,
-          isWindows: _context.platform.isWindows,
+          isWindows: _toolContext.platform.isWindows,
         ),
         contentType: 'text/javascript',
       );
@@ -420,7 +416,7 @@ class FlutterWebPlatform extends PlatformPlugin {
         entrypoint: 'main.dart',
         nativeNullAssertions: true,
         onLoadEndBootstrap: 'on_load_end_bootstrap.js',
-        isCi: _context.botDetector.isRunningOnBot,
+        isCi: _toolContext.botDetector.isRunningOnBot,
       );
 
       mainModuleSrc +=
@@ -883,7 +879,7 @@ window.\$dartLoader.loader.nextAttempt();
       completer.future,
       headless: !_config.pauseAfterLoad,
       logger: _logger,
-      systemClock: _context.systemClock,
+      systemClock: _toolContext.systemClock,
       webBrowserFlags: const <String>[
         // Enforce high-DPI (3x) device scale factor and standard window size
         // to standardize rendering across platforms and match CI golden baselines.
