@@ -815,6 +815,10 @@ bool CapabilitiesVK::NeedsPartitionedHostBuffer() const {
   return false;
 }
 
+bool CapabilitiesVK::NeedsTextureGradients() const {
+  return false;
+}
+
 ComputeLimits CapabilitiesVK::GetComputeLimits() const {
   const vk::PhysicalDeviceLimits& limits = device_properties_.limits;
   return ComputeLimits{

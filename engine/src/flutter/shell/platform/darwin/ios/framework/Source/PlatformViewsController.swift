@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 import InternalFlutterSwiftCommon
-import Metal
 import UIKit
 
 /// Manages the platform views embedded in a Flutter view.
@@ -13,8 +12,7 @@ import UIKit
 /// platform views and the overlay views that display Flutter content above them to the Flutter view,
 /// and orders them by the frame's composition order.
 ///
-/// This class is main-actor isolated. `IOSExternalViewEmbedder` also calls `flutterViewPixelFormat()`
-/// on the raster thread, which is nonisolated.
+/// This class is main-actor isolated.
 @MainActor
 @objc(FlutterPlatformViewsController)
 final class PlatformViewsController: NSObject {
@@ -84,11 +82,6 @@ final class PlatformViewsController: NSObject {
 
   private weak var _flutterView: UIView?
 
-  /// The layer of `flutterView`, which may be read on any thread. See `flutterViewPixelFormat()`.
-  ///
-  /// Weak references are safe to read concurrently with writes.
-  private nonisolated(unsafe) weak var flutterViewLayer: CALayer?
-
   @objc override init() {
     super.init()
   }
@@ -108,7 +101,6 @@ final class PlatformViewsController: NSObject {
         return
       }
       _flutterView = newValue
-      flutterViewLayer = newValue?.layer
 
       // Clear the platform views' last composited layers so that they are recomposited in the next
       // frame that includes them.
@@ -117,17 +109,6 @@ final class PlatformViewsController: NSObject {
         info.lastCompositedLayer = nil
       }
     }
-  }
-
-  /// The pixel format of `flutterView`'s Metal layer.
-  ///
-  /// Returns `MTLPixelFormatBGRA8Unorm` if there is no Flutter view, or its layer isn't a Metal
-  /// layer.
-  ///
-  /// `IOSExternalViewEmbedder` creates overlay layers with this pixel format, so that they match the
-  /// Flutter view. This may be called on any thread.
-  @objc nonisolated func flutterViewPixelFormat() -> MTLPixelFormat {
-    (flutterViewLayer as? CAMetalLayer)?.pixelFormat ?? .bgra8Unorm
   }
 
   // MARK: - Method channel
@@ -242,7 +223,7 @@ final class PlatformViewsController: NSObject {
       return
     }
 
-    let touchInterceptor = FlutterTouchInterceptingView(
+    let touchInterceptor = TouchInterceptingView(
       embeddedView: platformView,
       platformViewsController: self,
       gestureRecognizersBlockingPolicy: gestureBlockingPolicy)
@@ -333,11 +314,11 @@ final class PlatformViewsController: NSObject {
     gestureRecognizersBlockingPoliciesByType[factoryId] = gestureRecognizersBlockingPolicy
   }
 
-  /// Returns the `FlutterTouchInterceptingView` with the provided view ID.
+  /// Returns the `TouchInterceptingView` with the provided view ID.
   ///
   /// Returns nil if there is no platform view with the provided ID.
   @objc(flutterTouchInterceptingViewForId:)
-  func flutterTouchInterceptingView(forId viewId: Int64) -> FlutterTouchInterceptingView? {
+  func flutterTouchInterceptingView(forId viewId: Int64) -> TouchInterceptingView? {
     platformViews[viewId]?.touchInterceptor
   }
 
@@ -346,7 +327,7 @@ final class PlatformViewsController: NSObject {
   /// Returns nil if there is no platform view with the provided ID.
   @objc(platformViewForId:)
   func platformView(forId viewId: Int64) -> UIView? {
-    flutterTouchInterceptingView(forId: viewId)?.embeddedView()
+    flutterTouchInterceptingView(forId: viewId)?.embeddedView
   }
 
   /// Returns the platform view ID if the platform view (or any of its descendant views) is the
@@ -466,7 +447,7 @@ final class PlatformViewsController: NSObject {
   /// Composites the platform view described by `layer`.
   ///
   /// This method sets the frames of the view's `ChildClippingView` and
-  /// `FlutterTouchInterceptingView`, then applies the layer's mutations.
+  /// `TouchInterceptingView`, then applies the layer's mutations.
   ///
   /// It divides by `devicePixelRatio` to convert the layer from physical pixels to points.
   @objc(compositeLayer:devicePixelRatio:)

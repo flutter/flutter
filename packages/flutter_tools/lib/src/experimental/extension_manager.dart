@@ -134,11 +134,7 @@ class ExtensionManager {
       }
     }
     for (final ExtensionConnection connection in _discovery.connections) {
-      ConfigurationExtensionClient? configClient;
-      if (connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)) {
-        configClient = ConfigurationExtensionClient(connection, logger: _logger);
-      }
-      _registerHostRpcHandlers(connection, configClient: configClient);
+      _registerHostRpcHandlers(connection);
       if (connection.capabilities.services.contains(DiagnosticsExtension.serviceNamespace)) {
         final client = DiagnosticsExtensionClient(connection, logger: _logger);
         await client.fetchTitle();
@@ -147,12 +143,13 @@ class ExtensionManager {
         }
         _diagnosticsExtensions.add(client);
       }
-      if (configClient != null) {
-        await configClient.fetchTitle();
+      if (connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)) {
+        final client = ConfigurationExtensionClient(connection, logger: _logger);
+        await client.fetchTitle();
         if (_isDisposed) {
           return;
         }
-        _configurationExtensions.add(configClient);
+        _configurationExtensions.add(client);
       }
       if (connection.capabilities.services.contains(DeviceService.serviceNamespace)) {
         _deviceExtensions.add(ExtensionDeviceClient(connection, logger: _logger));
@@ -161,25 +158,27 @@ class ExtensionManager {
     _isInitialized = true;
   }
 
-  void _registerHostRpcHandlers(
-    ExtensionConnection connection, {
-    ConfigurationExtensionClient? configClient,
-  }) {
+  /// Resolves the owned `flutter config` values for [connection], returning an
+  /// empty map if the extension does not support the `'config'` service.
+  Future<Map<String, Object?>> resolveConfigurationValues(ExtensionConnection connection) async {
+    if (!connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)) {
+      return const <String, Object?>{};
+    }
+    final ToolContext(:Config config, :Platform platform) = _toolContext;
+    return ExtensionConfiguration.resolveConfigurationValues(
+      config: config,
+      environment: platform.environment,
+      extension: ConfigurationExtensionClient(connection, logger: _logger),
+      extensionName: connection.extensionName,
+    );
+  }
+
+  void _registerHostRpcHandlers(ExtensionConnection connection) {
     connection
-      ..registerRequestHandler(ToolExtensionService.getConfigurationValuesMethod, (
-        Map<String, Object?> _,
-      ) async {
-        if (configClient == null) {
-          return const <String, Object?>{};
-        }
-        final ToolContext(:Config config, :Platform platform) = _toolContext;
-        return ExtensionConfiguration.resolveConfigurationValues(
-          config: config,
-          environment: platform.environment,
-          extension: configClient,
-          extensionName: connection.extensionName,
-        );
-      })
+      ..registerRequestHandler(
+        ToolExtensionService.getConfigurationValuesMethod,
+        (Map<String, Object?> _) => resolveConfigurationValues(connection),
+      )
       ..registerRequestHandler(
         ToolExtensionService.promptForOptionMethod,
         _prompter.handlePromptForOption,
