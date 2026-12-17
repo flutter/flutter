@@ -1760,6 +1760,15 @@ abstract class ParentDataWidget<T extends ParentData> extends ProxyWidget {
 /// still rebuilding any notified dependents, including the child itself.
 /// See [Element.rebuild] for details.
 ///
+/// {@tool dartpad}
+/// This example shows how to use a [StatefulWidget] to update an
+/// [InheritedWidget]'s data. The `FrogColorStateful` widget manages the
+/// color and rebuilds `FrogColor` when it changes, while forwarding its
+/// child widget to avoid unnecessarily recreating the child.
+///
+/// ** See code in examples/api/lib/widgets/framework/inherited_widget.0.dart **
+/// {@end-tool}
+///
 /// {@youtube 560 315 https://www.youtube.com/watch?v=Zbm3hjPjQMk}
 ///
 /// {@tool snippet}
