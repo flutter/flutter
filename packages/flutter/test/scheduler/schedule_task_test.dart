@@ -32,7 +32,19 @@ class _CountingStrategy {
   }
 }
 
+// Counts the post-frame callbacks, which cannot be removed once added.
+class _TestBinding extends AutomatedTestWidgetsFlutterBinding {
+  int postFrameCallbacks = 0;
+
+  @override
+  void addPostFrameCallback(FrameCallback callback, {String debugLabel = 'callback'}) {
+    postFrameCallbacks += 1;
+    super.addPostFrameCallback(callback, debugLabel: debugLabel);
+  }
+}
+
 void main() {
+  final binding = _TestBinding();
   late _CountingStrategy strategy;
 
   void useStrategy(WidgetTester tester, _CountingStrategy value) {
@@ -126,12 +138,25 @@ void main() {
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
 
+  void pauseApp(WidgetTester tester) {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+    expect(tester.binding.framesEnabled, isFalse);
+  }
+
   // Schedules [task] in a zone that counts the timers with a non-zero duration
   // created by the task queue (the polling timers), since the default
   // strategy cannot be wrapped to count its calls without becoming a custom
   // strategy.
+  //
+  // If the task queue spins instead, the zone replaces the strategy after
+  // [_kSpinLimit] turns of the event loop with one that runs the task, so that
+  // a regression shows up as a failed expectation rather than as a test that
+  // never ends.
   int Function() scheduleTaskCountingRetryTimers(WidgetTester tester, VoidCallback task) {
     var retryTimers = 0;
+    var eventLoopCallbacks = 0;
+    addTearDown(() => tester.binding.schedulingStrategy = defaultSchedulingStrategy);
     runZoned<void>(
       () => tester.binding.scheduleTask(task, Priority.idle),
       zoneSpecification: ZoneSpecification(
@@ -139,6 +164,11 @@ void main() {
             (Zone self, ZoneDelegate parent, Zone zone, Duration duration, void Function() f) {
               if (duration > Duration.zero) {
                 retryTimers += 1;
+              } else if (++eventLoopCallbacks > _kSpinLimit) {
+                tester.binding.schedulingStrategy = ({
+                  required int priority,
+                  required SchedulerBinding scheduler,
+                }) => true;
               }
               return parent.createTimer(zone, duration, f);
             },
@@ -147,11 +177,74 @@ void main() {
     return () => retryTimers;
   }
 
-  void pauseApp(WidgetTester tester) {
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
-    expect(tester.binding.framesEnabled, isFalse);
-  }
+  testWidgets('The default strategy is not polled while frames are enabled but none is scheduled', (
+    WidgetTester tester,
+  ) async {
+    // A frame callback registered without scheduling a frame, as
+    // OverlayPortal.overlayChildLayoutBuilder does between frames.
+    final int id = tester.binding.scheduleFrameCallback(
+      (Duration timeStamp) {},
+      scheduleNewFrame: false,
+    );
+    expect(tester.binding.framesEnabled, isTrue);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    var ran = false;
+    final int Function() retryTimers = scheduleTaskCountingRetryTimers(tester, () => ran = true);
+
+    await tester.pump(const Duration(seconds: 10));
+    expect(ran, isFalse);
+    expect(retryTimers(), 0);
+
+    // Cancelling the last frame callback lets the task run without a frame.
+    tester.binding.cancelFrameCallbackWithId(id);
+    await tester.pump(Duration.zero);
+    expect(ran, isTrue);
+    expect(retryTimers(), 0);
+  });
+
+  testWidgets('A queue waiting for a frame registers a single post-frame callback', (
+    WidgetTester tester,
+  ) async {
+    pauseApp(tester);
+    // The frame callback stays registered: no frame comes to clear it.
+    tester.binding.scheduleFrameCallback((Duration timeStamp) {});
+    final int before = binding.postFrameCallbacks;
+    var ran = 0;
+    scheduleTaskCountingRetryTimers(tester, () => ran += 1);
+    await tester.idle(); // Fires timers without producing a frame.
+    for (var i = 1; i < 10; i += 1) {
+      tester.binding.scheduleTask(() => ran += 1, Priority.idle);
+      await tester.idle();
+    }
+    expect(ran, 0);
+    expect(binding.postFrameCallbacks - before, 1);
+
+    // That single callback still lets the tasks run after the next frame.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(Duration.zero);
+    await tester.pump(Duration.zero);
+    expect(ran, 10);
+  });
+
+  testWidgets('A new strategy is consulted as soon as it replaces the one that declined a task', (
+    WidgetTester tester,
+  ) async {
+    pauseApp(tester);
+    // The frame callback stays registered: no frame comes to clear it.
+    tester.binding.scheduleFrameCallback((Duration timeStamp) {});
+    var ran = false;
+    scheduleTaskCountingRetryTimers(tester, () => ran = true);
+    await tester.pump(const Duration(seconds: 1));
+    expect(ran, isFalse);
+
+    useStrategy(
+      tester,
+      _CountingStrategy(({required int priority, required SchedulerBinding scheduler}) => true),
+    );
+    await tester.pump(Duration.zero);
+    expect(ran, isTrue);
+    expect(strategy.calls, 1);
+  });
 
   testWidgets('While frames are disabled, the default strategy is not polled', (
     WidgetTester tester,

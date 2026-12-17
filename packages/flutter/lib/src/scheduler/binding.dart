@@ -74,11 +74,11 @@ typedef TaskCallback<T> = FutureOr<T> Function();
 /// Return true if a task with the given priority should be executed at this
 /// time, false otherwise.
 ///
-/// The strategy is not consulted continuously. After it returns false, it is
-/// consulted again after the next frame if one is scheduled, otherwise after a
-/// delay that grows while it keeps returning false, and whenever a new task is
-/// scheduled. A strategy whose answer depends on state other than the frame
-/// callbacks may therefore notice a change only after such a delay.
+/// The strategy is not consulted continuously. After it returns false, the
+/// task queue waits before consulting it again: for the next frame, for a
+/// new task to be scheduled, or for a delay. A strategy whose answer depends
+/// on anything other than the frame callbacks may therefore see a change
+/// picked up late.
 ///
 /// See also:
 ///
@@ -448,7 +448,22 @@ mixin SchedulerBinding on BindingBase {
   /// The strategy to use when deciding whether to run a task or not.
   ///
   /// Defaults to [defaultSchedulingStrategy].
-  SchedulingStrategy schedulingStrategy = defaultSchedulingStrategy;
+  ///
+  /// A task that the previous strategy declined is reconsidered with the new
+  /// one right away.
+  SchedulingStrategy get schedulingStrategy => _schedulingStrategy;
+  SchedulingStrategy _schedulingStrategy = defaultSchedulingStrategy;
+  set schedulingStrategy(SchedulingStrategy value) {
+    _schedulingStrategy = value;
+    if (_isWaitingToRetryTasks && !locked) {
+      // The task queue waits for the answer of the previous strategy to
+      // change, for example for a frame that does not come while frames are
+      // disabled. The new strategy may accept the task already.
+      _cancelTaskRetry();
+      _taskRetryDelay = _kMinTaskRetryDelay;
+      _ensureEventLoopCallback();
+    }
+  }
 
   static int _taskSorter(_TaskEntry<dynamic> e1, _TaskEntry<dynamic> e2) {
     return -e1.priority.compareTo(e2.priority);
@@ -550,9 +565,10 @@ mixin SchedulerBinding on BindingBase {
   // than for [_taskRetryTimer].
   bool _isWaitingForFrameToRetryTasks = false;
 
-  // Identifies the current wait. Post-frame callbacks cannot be removed, so a
-  // wait that was replaced is ignored when its callback eventually runs.
-  int _taskRetryGeneration = 0;
+  // Whether the post-frame callback that ends a wait for a frame is
+  // registered. Post-frame callbacks cannot be removed, so it is registered
+  // once, and ignored when it runs if the wait already ended.
+  bool _hasTaskRetryPostFrameCallback = false;
 
   Timer? _taskRetryTimer;
 
@@ -569,55 +585,53 @@ mixin SchedulerBinding on BindingBase {
       return;
     }
     _isWaitingToRetryTasks = true;
-    final int generation = ++_taskRetryGeneration;
     if (_shouldWaitForFrameToRetryTasks) {
       _isWaitingForFrameToRetryTasks = true;
-      addPostFrameCallback(
-        (Duration timeStamp) => _retryTasks(generation),
-        debugLabel: 'SchedulerBinding.retryTasks',
-      );
+      if (!_hasTaskRetryPostFrameCallback) {
+        _hasTaskRetryPostFrameCallback = true;
+        addPostFrameCallback((Duration timeStamp) {
+          _hasTaskRetryPostFrameCallback = false;
+          if (_isWaitingForFrameToRetryTasks) {
+            _retryTasks();
+          }
+        }, debugLabel: 'SchedulerBinding.retryTasks');
+      }
     } else {
-      _startTaskRetryTimer(generation);
+      _startTaskRetryTimer();
     }
   }
 
   // Whether the task queue should wait for a frame, rather than poll, before
   // consulting the [schedulingStrategy] again.
   bool get _shouldWaitForFrameToRetryTasks {
-    if (framesEnabled) {
-      // The default strategy declines tasks while transient frame callbacks
-      // are registered, and the next frame clears them.
-      return hasScheduledFrame;
+    if (identical(schedulingStrategy, defaultSchedulingStrategy)) {
+      // The answer of the default strategy can only change when the transient
+      // frame callbacks are cleared: by a frame, or by
+      // [cancelFrameCallbackWithId], which resumes the queue itself. Polling
+      // it would only wake the app up.
+      return true;
     }
-    // While frames are disabled, the answer of the default strategy can only
-    // change when the transient frame callbacks are cleared: by a frame (a
-    // forced frame, or the one scheduled when frames are enabled again), or by
-    // [cancelFrameCallbackWithId], which resumes the queue itself. Polling it
-    // would only wake the app up in the background. A custom strategy may
-    // change its answer at any time, so it is polled.
-    return identical(schedulingStrategy, defaultSchedulingStrategy);
+    // A custom strategy may change its answer at any time. It is polled
+    // unless a frame is about to come.
+    return framesEnabled && hasScheduledFrame;
   }
 
-  void _startTaskRetryTimer(int generation) {
+  void _startTaskRetryTimer() {
     _isWaitingForFrameToRetryTasks = false;
     final Duration delay = _taskRetryDelay;
     final Duration doubled = delay * 2;
     _taskRetryDelay = doubled > _kMaxTaskRetryDelay ? _kMaxTaskRetryDelay : doubled;
-    _taskRetryTimer = Timer(delay, () => _retryTasks(generation));
+    _taskRetryTimer = Timer(delay, _retryTasks);
   }
 
   void _cancelTaskRetry() {
     _taskRetryTimer?.cancel();
     _taskRetryTimer = null;
-    _taskRetryGeneration += 1;
     _isWaitingToRetryTasks = false;
     _isWaitingForFrameToRetryTasks = false;
   }
 
-  void _retryTasks(int generation) {
-    if (generation != _taskRetryGeneration) {
-      return;
-    }
+  void _retryTasks() {
     _taskRetryTimer = null;
     _isWaitingToRetryTasks = false;
     _isWaitingForFrameToRetryTasks = false;
@@ -751,9 +765,9 @@ mixin SchedulerBinding on BindingBase {
     assert(id > 0);
     _transientCallbacks.remove(id);
     _removedIds.add(id);
-    if (_isWaitingForFrameToRetryTasks && !framesEnabled && _transientCallbacks.isEmpty) {
-      // The task queue waits for a frame that may not come while frames are
-      // disabled, and the default strategy may now accept its first task.
+    if (_isWaitingForFrameToRetryTasks && _transientCallbacks.isEmpty) {
+      // The task queue waits for a frame that may not come, and the default
+      // strategy may now accept its first task.
       _cancelTaskRetry();
       if (_taskQueue.isNotEmpty && !locked) {
         _ensureEventLoopCallback();
