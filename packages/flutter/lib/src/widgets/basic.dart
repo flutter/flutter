@@ -6710,7 +6710,10 @@ class RichText extends MultiChildRenderObjectWidget {
   /// The span that is laid out is [text] with the attributes of the plugins.
   /// [text] itself is not changed.
   ///
-  /// If null or empty, no plugin is given this text.
+  /// If null, this text is given the plugins of the enclosing
+  /// [TextPluginScope]s. A list, also an empty one, is used in place of
+  /// those: pass an empty list for a text that no plugin should see or
+  /// change.
   final List<TextPlugin>? textPlugins;
 
   @override
@@ -8523,7 +8526,7 @@ class _RichTextElement extends MultiChildRenderObjectElement {
 
   // The text of [widget] with the attributes of its plugins.
   InlineSpan attribute(RichText widget) {
-    final List<TextPlugin>? plugins = widget.textPlugins;
+    final List<TextPlugin>? plugins = widget.textPlugins ?? TextPluginScope.maybeOf(this);
     if (plugins == null || plugins.isEmpty) {
       _host?.removeAll();
       return widget.text;
