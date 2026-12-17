@@ -1097,7 +1097,6 @@ flutter:
       TestFlutterCommandRunner createRunnerWith(FlutterCommand command) {
         return TestFlutterCommandRunner(
           deviceManager: deviceManager,
-          doctor: FakeDoctor(),
           featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
           toolContext: toolContext,
         )..addCommand(command);

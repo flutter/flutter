@@ -35,6 +35,7 @@ final List<String> allowedExternalPackages = <String>[
   'clock',
   'collection',
   'fake_async',
+  'ffi',
   'intl',
   'leak_tracker',
   'leak_tracker_flutter_testing',
