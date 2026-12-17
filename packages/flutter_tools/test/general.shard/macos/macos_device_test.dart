@@ -242,6 +242,18 @@ void main() {
     expect(device.executablePathForDevice(package, BuildInfo.release), releasePath);
   });
 
+  test('createDevFSWriter returns null so DevFS uses the VM service HTTP writer', () {
+    final device = MacOSDevice(
+      analytics: const NoOpAnalytics(),
+      appleContext: FakeAppleContext(),
+      featureFlags: TestFeatureFlags(),
+      templateRenderer: FakeTemplateRenderer(),
+      toolContext: FakeToolContext(),
+    );
+
+    expect(device.createDevFSWriter(FakeMacOSApp(), ''), isNull);
+  });
+
   group('TCC privacy crash detection', () {
     const logShowCommand = <String>[
       '/usr/bin/log',

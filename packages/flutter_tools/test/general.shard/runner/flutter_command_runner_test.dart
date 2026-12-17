@@ -12,12 +12,14 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/experimental/extension_arg_parser.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/runner/flutter_command_runner.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -201,6 +203,48 @@ void main() {
           expect(version.didCheckFlutterVersionFreshness, false);
         },
       );
+
+      test(
+        'does not check that Flutter installation is up-to-date for daemon command by default',
+        () async {
+          final version = FakeFlutterVersion();
+          final toolContext = FakeToolContext(
+            botDetector: const FakeBotDetector(false),
+            flutterVersion: version,
+            fs: fileSystem,
+            platform: platform,
+          );
+          final FlutterCommand command = DummyFlutterCommand(
+            name: 'daemon',
+            toolContext: toolContext,
+          );
+          final runner =
+              createTestCommandRunner(command, null, toolContext) as FlutterCommandRunner;
+
+          await runner.run(<String>['daemon']);
+
+          expect(version.didCheckFlutterVersionFreshness, false);
+        },
+      );
+
+      test('checks that Flutter installation is up-to-date for daemon command when explicit --version-check', () async {
+        final version = FakeFlutterVersion();
+        final toolContext = FakeToolContext(
+          botDetector: const FakeBotDetector(false),
+          flutterVersion: version,
+          fs: fileSystem,
+          platform: platform,
+        );
+        final FlutterCommand command = DummyFlutterCommand(
+          name: 'daemon',
+          toolContext: toolContext,
+        );
+        final runner = createTestCommandRunner(command, null, toolContext) as FlutterCommandRunner;
+
+        await runner.run(<String>['daemon', '--version-check']);
+
+        expect(version.didCheckFlutterVersionFreshness, true);
+      });
 
       test('Fetches tags when --version is used', () async {
         final os = FakeOperatingSystemUtils();
@@ -445,21 +489,71 @@ void main() {
           await runner.run(<String>['--wrap', 'fake']);
           expect(fakeCommand.preferences.wrapText, isTrue);
         });
-      });
 
-      group('toolContext', () {
-        test('is preserved when provided to constructor', () {
-          final fakeToolContext = FakeToolContext();
-          final runner = TestFlutterCommandRunner(toolContext: fakeToolContext);
-          expect(runner.toolContext, same(fakeToolContext));
+        test('checks that logger output is not wrapped when --no-wrap is set and writing to a terminal', () async {
+          final outputPreferences = OutputPreferences.test(wrapText: true, wrapColumn: 20);
+          final logger = BufferLogger.test(outputPreferences: outputPreferences);
+          final toolContext = FakeToolContext(
+            fs: fileSystem,
+            logger: logger,
+            outputPreferences: outputPreferences,
+            processManager: FakeProcessManager.any(),
+            stdio: FakeStdio(hasFakeTerminal: true),
+          );
+          final runner = createTestCommandRunner(
+            DummyFlutterCommand(toolContext: toolContext),
+          ) as FlutterCommandRunner;
+          final fakeCommand = FakeFlutterCommand(toolContext: toolContext)
+            ..onRun = () => logger.printError('an error message longer than twenty columns');
+          runner.addCommand(fakeCommand);
+          await runner.run(<String>['--no-wrap', 'fake']);
+          expect(logger.errorText, 'an error message longer than twenty columns\n');
         });
 
-        test('command preserves provided toolContext', () {
+        test('checks that output wrapping is turned off by default when run by an AI agent and writing to a terminal', () async {
+          final toolContext = FakeToolContext(
+            fs: fileSystem,
+            outputPreferences: OutputPreferences.test(wrapText: true),
+            platform: FakePlatform(environment: <String, String>{'CLAUDECODE': '1'}),
+            processManager: FakeProcessManager.any(),
+            stdio: FakeStdio(hasFakeTerminal: true),
+          );
+          final runner = createTestCommandRunner(
+            DummyFlutterCommand(toolContext: toolContext),
+          ) as FlutterCommandRunner;
+          final fakeCommand = FakeFlutterCommand(toolContext: toolContext);
+          runner.addCommand(fakeCommand);
+          await runner.run(<String>['fake']);
+          expect(fakeCommand.preferences.wrapText, isFalse);
+        });
+
+        test('checks that output wrapping is turned on when set on the command line and run by an AI agent', () async {
+          final toolContext = FakeToolContext(
+            fs: fileSystem,
+            outputPreferences: OutputPreferences.test(),
+            platform: FakePlatform(environment: <String, String>{'CLAUDECODE': '1'}),
+            processManager: FakeProcessManager.any(),
+            stdio: FakeStdio(hasFakeTerminal: true),
+          );
+          final runner = createTestCommandRunner(
+            DummyFlutterCommand(toolContext: toolContext),
+          ) as FlutterCommandRunner;
+          final fakeCommand = FakeFlutterCommand(toolContext: toolContext);
+          runner.addCommand(fakeCommand);
+          await runner.run(<String>['--wrap', 'fake']);
+          expect(fakeCommand.preferences.wrapText, isTrue);
+        });
+      });
+
+      group('context', () {
+        test('is preserved when provided to constructor', () {
           final fakeToolContext = FakeToolContext();
+          final commandContext = TestFlutterCommandContext(toolContext: fakeToolContext);
+          final command = FakeFlutterCommand(context: commandContext);
           final runner = TestFlutterCommandRunner(toolContext: fakeToolContext);
-          final command = FakeFlutterCommand(toolContext: fakeToolContext);
           runner.addCommand(command);
-          expect(command.toolContext, same(fakeToolContext));
+          expect(command.context, same(commandContext));
+          expect(command.context.toolContext, same(fakeToolContext));
         });
       });
 
@@ -895,7 +989,7 @@ void main() {
 
             Artifacts? artifactsInsideCommand;
             fakeCommand.onRun = () {
-              artifactsInsideCommand = fakeCommand.toolContext.artifacts;
+              artifactsInsideCommand = fakeCommand.context.toolContext.artifacts;
             };
 
             await runner.run(<String>[
@@ -919,8 +1013,9 @@ void main() {
   });
 }
 
-class FakeFlutterCommand extends FlutterCommand {
-  FakeFlutterCommand({required super.toolContext});
+class FakeFlutterCommand extends FlutterCommand<FlutterCommandContext> {
+  FakeFlutterCommand({FlutterCommandContext? context, ToolContext? toolContext})
+    : super(context: context ?? TestFlutterCommandContext(toolContext: toolContext));
 
   bool ran = false;
   late OutputPreferences preferences;
@@ -929,7 +1024,7 @@ class FakeFlutterCommand extends FlutterCommand {
   @override
   Future<FlutterCommandResult> runCommand() {
     ran = true;
-    preferences = toolContext.outputPreferences;
+    preferences = context.outputPreferences;
     onRun?.call();
     return Future<FlutterCommandResult>.value(const FlutterCommandResult(ExitStatus.success));
   }
@@ -958,8 +1053,11 @@ class FakeStdio extends Stdio {
   bool get supportsAnsiEscapes => hasFakeTerminal;
 }
 
-final class _FlutterCommandWithItsOwnMachineFlag extends FlutterCommand {
-  _FlutterCommandWithItsOwnMachineFlag({required bool verboseHelp, required super.toolContext}) {
+final class _FlutterCommandWithItsOwnMachineFlag extends FlutterCommand<FlutterCommandContext> {
+  _FlutterCommandWithItsOwnMachineFlag({
+    required bool verboseHelp,
+    required ToolContext toolContext,
+  }) : super(context: TestFlutterCommandContext(toolContext: toolContext)) {
     CommonOptions.machine.addTo(argParser, verboseHelp: verboseHelp);
   }
 
@@ -975,8 +1073,9 @@ final class _FlutterCommandWithItsOwnMachineFlag extends FlutterCommand {
   String get description => 'does nothing, this time with --machine';
 }
 
-final class _FakeParentFlutterCommand extends FlutterCommand {
-  _FakeParentFlutterCommand({required FlutterCommand subcommand, required super.toolContext}) {
+final class _FakeParentFlutterCommand extends FlutterCommand<FlutterCommandContext> {
+  _FakeParentFlutterCommand({required FlutterCommand subcommand, required ToolContext toolContext})
+    : super(context: TestFlutterCommandContext(toolContext: toolContext)) {
     addSubcommand(subcommand);
   }
 
@@ -992,12 +1091,13 @@ final class _FakeParentFlutterCommand extends FlutterCommand {
   }
 }
 
-final class _FakeDynamicFlutterCommand extends FlutterCommand with ExtensionArgParserMixin {
+final class _FakeDynamicFlutterCommand extends FlutterCommand<FlutterCommandContext>
+    with ExtensionArgParserMixin<FlutterCommandContext> {
   _FakeDynamicFlutterCommand({
-    required super.toolContext,
+    required ToolContext toolContext,
     this.commandName = 'dynamic-cmd',
     FlutterCommand? subcommand,
-  }) {
+  }) : super(context: TestFlutterCommandContext(toolContext: toolContext)) {
     if (subcommand != null) {
       addSubcommand(subcommand);
     }

@@ -4,7 +4,10 @@
 
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterTextureRegistrar.h"
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterEngine_Internal.h"
+
+FLUTTER_ASSERT_ARC
 
 @implementation FlutterTextureRegistrar {
   __weak id<FlutterTextureRegistrarDelegate> _delegate;

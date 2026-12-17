@@ -90,6 +90,11 @@ abstract class AotAssemblyBase extends Target {
     }
     final String? codeSizeDirectory = environment.defines[kCodeSizeDirectory];
 
+    // sdkRoot is the SDK being built against (Xcode's SDKROOT for app
+    // builds), so xcrun reports that exact SDK's version. Look it up once
+    // here rather than once per architecture.
+    final String sdkVersion = await environment.xcode!.sdkVersion(sdkRoot);
+
     // If we're building multiple iOS archs the binaries need to be lipo'd
     // together.
     final pending = <Future<int>>[];
@@ -112,7 +117,7 @@ abstract class AotAssemblyBase extends Target {
           mainPath: environment.buildDir.childFile('app.dill').path,
           outputPath: environment.fileSystem.path.join(buildOutputPath, cpuArch.darwinArchName),
           cpuArch: cpuArch,
-          sdkRoot: sdkRoot,
+          sdkVersion: sdkVersion,
           quiet: true,
           splitDebugInfo: splitDebugInfo,
           dartObfuscation: dartObfuscation,
@@ -641,7 +646,7 @@ class DebugIosLLDBInit extends Target {
       environment.projectDir,
       logger: environment.logger,
     );
-    if (flutterProject.isModule) {
+    if (flutterProject.ios.isEphemeralModule) {
       var anyLLDBInitFound = false;
       await for (final FileSystemEntity entity in xcodeProjectDir.list(recursive: true)) {
         if (environment.fileSystem.path.extension(entity.path) == '.xcscheme' && entity is File) {

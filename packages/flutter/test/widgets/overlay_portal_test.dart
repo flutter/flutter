@@ -3056,6 +3056,130 @@ void main() {
     });
   });
 
+  for (final useLayoutBuilder in <bool>[false, true]) {
+    for (final entryHasBaseline in <bool>[false, true]) {
+      testWidgets(
+        'Overlay inside Baseline excludes portal baseline, layoutBuilder: $useLayoutBuilder, entry baseline: $entryHasBaseline',
+        (WidgetTester tester) async {
+          final controller = OverlayPortalController()..show();
+          late final OverlayEntry entry;
+          addTearDown(() {
+            entry.remove();
+            entry.dispose();
+          });
+          const Widget overlayChild = Text('Portal baseline');
+          final Widget entryChild = entryHasBaseline
+              ? const Text('Entry baseline', style: TextStyle(fontSize: 20.0))
+              : const SizedBox.shrink();
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: Baseline(
+                baseline: 30.0,
+                baselineType: TextBaseline.alphabetic,
+                child: Overlay(
+                  initialEntries: <OverlayEntry>[
+                    entry = OverlayEntry(
+                      builder: (BuildContext context) => useLayoutBuilder
+                          ? OverlayPortal.overlayChildLayoutBuilder(
+                              controller: controller,
+                              overlayChildBuilder: (
+                                BuildContext context,
+                                OverlayChildLayoutInfo info,
+                              ) => overlayChild,
+                              child: entryChild,
+                            )
+                          : OverlayPortal(
+                              controller: controller,
+                              overlayChildBuilder: (BuildContext context) => overlayChild,
+                              child: entryChild,
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+          expect(tester.takeException(), isNull);
+          final RenderBox theater = tester.renderObject(find.byType(Overlay));
+          final double? entryBaseline = entryHasBaseline
+              ? tester
+                    .renderObject<RenderBox>(find.text('Entry baseline'))
+                    .getDryBaseline(theater.constraints, TextBaseline.alphabetic)
+              : null;
+          expect(
+            theater.getDryBaseline(theater.constraints, TextBaseline.alphabetic),
+            entryBaseline,
+          );
+          // Query again after deferred layout has completed, with unchanged constraints.
+          tester.renderObject(find.byType(Baseline)).markNeedsLayout();
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  for (final useLayoutBuilder in <bool>[false, true]) {
+    testWidgets(
+      'Overlay intrinsic dimensions exclude the overlay child, layoutBuilder: $useLayoutBuilder',
+      (WidgetTester tester) async {
+        final controller = OverlayPortalController()..show();
+        late final OverlayEntry entry;
+        addTearDown(() {
+          entry.remove();
+          entry.dispose();
+        });
+
+        const Widget overlayChild = Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: 350.0, height: 250.0),
+        );
+
+        const Widget entryChild = Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: 100.0, height: 50.0),
+        );
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Overlay(
+              initialEntries: <OverlayEntry>[
+                entry = OverlayEntry(
+                  builder: (BuildContext context) => useLayoutBuilder
+                      ? OverlayPortal.overlayChildLayoutBuilder(
+                          controller: controller,
+                          overlayChildBuilder: (
+                            BuildContext context,
+                            OverlayChildLayoutInfo info,
+                          ) => overlayChild,
+                          child: entryChild,
+                        )
+                      : OverlayPortal(
+                          controller: controller,
+                          overlayChildBuilder: (BuildContext context) => overlayChild,
+                          child: entryChild,
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        expect(find.byWidget(overlayChild), findsOneWidget);
+
+        final RenderBox theater = tester.renderObject(find.byType(Overlay));
+
+        // The entry is 100x50 and the overlay child is 350x250.
+        expect(theater.getMinIntrinsicWidth(double.infinity), 100.0);
+        expect(theater.getMaxIntrinsicWidth(double.infinity), 100.0);
+        expect(theater.getMinIntrinsicHeight(double.infinity), 50.0);
+        expect(theater.getMaxIntrinsicHeight(double.infinity), 50.0);
+      },
+    );
+  }
+
   group('Semantics', () {
     testWidgets('ordering and transform', (WidgetTester tester) async {
       final semantics = SemanticsTester(tester);
