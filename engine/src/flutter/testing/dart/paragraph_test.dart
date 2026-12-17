@@ -251,6 +251,8 @@ void main() {
     addTearDown(paragraph.dispose);
     paragraph.layout(const ParagraphConstraints(width: double.infinity));
 
+    // Both offsets need 17 bits. Truncating the packed result to 32 bits
+    // would discard the start offset.
     final int start = firstLine.length + 1;
     expect(
       paragraph.getLineBoundary(TextPosition(offset: start)),
@@ -319,6 +321,7 @@ void main() {
     expect(paragraph.getLineMetricsAt(0)?.lineNumber, 0);
     expect(paragraph.getLineMetricsAt(1), isNull);
 
+    // Both halves of the packed result must decode to -1 for TextRange.empty.
     expect(paragraph.getLineBoundary(const TextPosition(offset: 200)), TextRange.empty);
 
     expect(paragraph.getLineNumberAt(-1), isNull);
