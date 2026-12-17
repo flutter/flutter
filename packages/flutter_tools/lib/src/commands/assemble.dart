@@ -224,7 +224,7 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
   late final Future<Map<String, String>> _assembleDefines = _resolveAssembleDefines();
 
   Future<Map<String, String>> _resolveAssembleDefines() async {
-    if (hasExtensionPlatformDefines(_cliDefines) && !_featureFlags.isToolExtensionsEnabled) {
+    if (hasExtensionPlatformDefines(_cliDefines) && !context.featureFlags.isToolExtensionsEnabled) {
       throwToolExit(
         'Extension platform defines ("$kExtensionBuildTarget", "$kExtensionPluginPlatformKey") '
         'require the tool extensions feature to be enabled '
@@ -238,14 +238,7 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
     if (buildTargetName == null || buildTargetName.isEmpty) {
       return _cliDefines;
     }
-    final ExtensionBuildManager? extensionBuildManager = _extensionBuildManager;
-    if (extensionBuildManager == null) {
-      throwToolExit(
-        'Extension build target "$buildTargetName" specified in "$kExtensionBuildTarget" '
-        'cannot be resolved because no extension build manager is configured.',
-      );
-    }
-    final Map<String, String> extensionDefines = await extensionBuildManager
+    final Map<String, String> extensionDefines = await context.extensionBuildManager
         .resolveAssembleEnvironmentDefines(buildTargetName, _cliDefines);
     return <String, String>{..._cliDefines, ...extensionDefines};
   }
@@ -311,7 +304,7 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
         }
       }
 
-      final String? cliTargetPlatform = _cliDefines[kTargetPlatform];
+      final String? cliTargetPlatform = (await _assembleDefines)[kTargetPlatform];
       final ExtensionArtifactManager? artifactManager = context.extensionArtifactManager;
       for (final targetName in reachableNames) {
         final (ExtensionAssembleTarget target, String extensionName) =

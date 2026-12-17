@@ -42,7 +42,9 @@ const _standardAssembleDefineKeys = <String>{
   kDartDefines,
   kDartObfuscation,
   kDeferredComponents,
+  kExtensionBuildTarget,
   kExtensionConfigDefines,
+  kExtensionPluginPlatformKey,
   kExtraFrontEndOptions,
   kExtraGenSnapshotOptions,
   kFileSystemRoots,
@@ -205,7 +207,7 @@ String? resolveCustomPluginPlatformKey(Map<String, String> defines) {
   if (raw == null || raw.isEmpty) {
     return (builtIn: null, custom: null);
   }
-  final TargetPlatform? builtIn = _tryResolveTargetPlatform(raw);
+  final TargetPlatform? builtIn = tryResolveTargetPlatform(raw);
   if (builtIn != null) {
     return (builtIn: builtIn, custom: null);
   }

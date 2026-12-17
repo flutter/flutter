@@ -86,10 +86,29 @@ final class _BuiltInPlatformBuildTarget extends BuildTarget {
       const ExtensionBuildResult();
 }
 
+final class _ArtifactAssembleTarget extends AssembleTarget {
+  const _ArtifactAssembleTarget()
+    : super(description: 'Assemble target with a custom artifact.', targetPlatform: 'fallback');
+
+  @override
+  String get name => 'custom_artifact_target';
+
+  @override
+  List<ExtensionSource> get inputs => const <ExtensionSource>[
+    ExtensionSource.artifact(ExtensionArtifact('custom_sdk')),
+  ];
+
+  @override
+  Future<void> build(ExtensionAssembleContext context) async {}
+}
+
 final class _PluginCapturingBuildService extends BuildService {
   _PluginCapturingBuildService(this._eventsPort);
 
   final SendPort _eventsPort;
+
+  @override
+  List<AssembleTarget> get assembleTargets => const <AssembleTarget>[_ArtifactAssembleTarget()];
 
   @override
   List<BuildTarget> get buildTargets => <BuildTarget>[
@@ -144,8 +163,8 @@ ExtensionEntryPoint _createPluginCapturingEntryPoint(SendPort eventsPort) {
   };
 }
 
-final class _TestBuildInfoCommand extends FlutterCommand {
-  _TestBuildInfoCommand({required super.toolContext}) {
+final class _TestBuildInfoCommand extends FlutterCommand<FlutterCommandContext> {
+  _TestBuildInfoCommand({required super.context}) {
     registerOptionBundle(const BuildModeOptionsBundle());
     registerOptionBundle(const BuildInfoOptionsBundle());
     registerOptionBundle(const DartCompileOptionsBundle());
@@ -168,8 +187,7 @@ final class _TrackingExtensionManager extends ExtensionManager {
   _TrackingExtensionManager({
     required super.entryPoints,
     required super.featureFlags,
-    required super.hostPlatform,
-    required super.logger,
+    required super.toolContext,
   });
 
   int ensureInitializedCalls = 0;
@@ -191,6 +209,7 @@ typedef _CustomPluginProject = ({
 });
 
 typedef _AssembleHarness = ({
+  FakeExtensionArtifactManager artifactManager,
   AssembleCommand command,
   Environment? Function() capturedEnvironment,
   _TrackingExtensionManager extensionManager,
@@ -790,11 +809,13 @@ flutter:
         writePackageConfigFiles(directory: projectDir, mainLibName: 'my_app');
 
         final command = _TestBuildInfoCommand(
-          toolContext: FakeToolContext(
-            cache: FakeCache(fileSystem: fileSystem, flutterRoot: '/flutter'),
-            fs: fileSystem,
-            logger: logger,
-            signals: FakeSignals(),
+          context: TestFlutterCommandContext(
+            toolContext: FakeToolContext(
+              cache: FakeCache(fileSystem: fileSystem, flutterRoot: '/flutter'),
+              fs: fileSystem,
+              logger: logger,
+              signals: FakeSignals(),
+            ),
           ),
         );
         await expectLater(
@@ -899,47 +920,47 @@ flutter:
     }
 
     _AssembleHarness createAssembleHarness({
-      bool includeBuildManager = true,
       bool isLinuxEnabled = false,
       bool isToolExtensionsEnabled = true,
     }) {
       final _CustomPluginProject project = setUpCustomPluginProject(
         isToolExtensionsEnabled: isToolExtensionsEnabled,
       );
+      final artifactManager = FakeExtensionArtifactManager();
       Environment? capturedEnv;
       final command = AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (Target _, Environment env) {
-          capturedEnv = env;
-        }),
-        extensionBuildManager: includeBuildManager ? project.buildManager : null,
-        featureFlags: TestFeatureFlags(
-          isLinuxEnabled: isLinuxEnabled,
-          isToolExtensionsEnabled: isToolExtensionsEnabled,
+        context: TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (Target _, Environment env) {
+            capturedEnv = env;
+          }),
+          extensionArtifactManager: artifactManager,
+          extensionBuildManager: project.buildManager,
+          featureFlags: TestFeatureFlags(
+            isLinuxEnabled: isLinuxEnabled,
+            isToolExtensionsEnabled: isToolExtensionsEnabled,
+          ),
+          toolContext: project.toolContext,
         ),
-        toolContext: FakeToolContext(
-          cache: FakeCache(fileSystem: fileSystem, flutterRoot: '/flutter'),
-          fs: fileSystem,
-          logger: logger,
-          signals: FakeSignals(),
-        ),
-        xcode: null,
       );
       return (
+        artifactManager: artifactManager,
         command: command,
         capturedEnvironment: () => capturedEnv,
         extensionManager: project.extensionManager,
       );
     }
 
-    Future<void> runAssemble(AssembleCommand command, List<String> defines) =>
-        createTestCommandRunner(command).run(<String>[
-          'assemble',
-          '--output=/project/build/out',
-          ...defines,
-          '-dBuildMode=debug',
-          'copy_assets',
-        ]);
+    Future<void> runAssemble(
+      AssembleCommand command,
+      List<String> defines, {
+      String target = 'copy_assets',
+    }) => createTestCommandRunner(command).run(<String>[
+      'assemble',
+      '--output=/project/build/out',
+      ...defines,
+      '-dBuildMode=debug',
+      target,
+    ]);
 
     test('ExtensionBuildSubCommand forwards resolved custom plugins including dev_dependencies in debug', () async {
       final _CustomPluginProject setup = setUpCustomPluginProject();
@@ -1023,6 +1044,15 @@ flutter:
 
       expect(harness.capturedEnvironment()!.defines[kTargetPlatform], 'custom-arm64');
       expect(harness.capturedEnvironment()!.defines[kExtensionPluginPlatformKey], 'custom_os');
+
+      final _AssembleHarness artifactHarness = createAssembleHarness();
+      await runAssemble(artifactHarness.command, <String>[
+        '-d$kExtensionBuildTarget=custom-pkg',
+      ], target: 'custom_artifact_target');
+      expect(
+        artifactHarness.artifactManager.requestedTargetPlatforms,
+        equals(const <String>{'custom-arm64'}),
+      );
     });
 
     test('AssembleCommand populates requiredArtifacts and analytics from built-in ExtensionBuildTarget platform', () async {
@@ -1076,15 +1106,6 @@ flutter:
         );
       },
     );
-
-    test('AssembleCommand rejects ExtensionBuildTarget when build manager is null', () async {
-      await expectLater(
-        () => runAssemble(createAssembleHarness(includeBuildManager: false).command, <String>[
-          '-d$kExtensionBuildTarget=custom-pkg',
-        ]),
-        throwsToolExit(message: 'no extension build manager is configured'),
-      );
-    });
 
     test('AssembleCommand rejects ExtensionBuildTarget and ExtensionPluginPlatformKey when tool extensions are disabled', () async {
       final disabledCases = <List<String>>[

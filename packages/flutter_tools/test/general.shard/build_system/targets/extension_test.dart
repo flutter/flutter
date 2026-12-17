@@ -1178,9 +1178,11 @@ void main() {
         kExtraGenSnapshotOptions: '--gs-opt1',
         kTrackWidgetCreation: 'false',
         kIconTreeShakerFlag: 'true',
+        kExtensionBuildTarget: 'custom-pkg',
         kExtensionConfigDefines: encodeExtensionConfigDefines(const <String, Map<String, Object?>>{
           'custom_extension': <String, Object?>{'sdk-dir': '/opt/custom', 'enable-feature': true},
         }),
+        kExtensionPluginPlatformKey: 'custom_os',
         'CustomUserDefine': 'user-val',
       },
       inputs: <String, String>{},
