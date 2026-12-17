@@ -418,6 +418,160 @@ void main() {
       }
     });
   });
+
+  group('FileSystemLocking.runLocked', () {
+    const retryCases = <(String, String, OSError?)>[
+      ('macos EACCES', 'macos', OSError('Permission denied', 13)),
+      ('macos EAGAIN', 'macos', OSError('Resource temporarily unavailable', 35)),
+      ('linux EAGAIN', 'linux', OSError('Resource temporarily unavailable', 11)),
+      ('linux EACCES', 'linux', OSError('Permission denied', 13)),
+      ('windows ERROR_SHARING_VIOLATION', 'windows', OSError('Sharing violation', 32)),
+      ('windows ERROR_LOCK_VIOLATION', 'windows', OSError('Lock violation', 33)),
+      ('missing OSError', 'macos', null),
+      ('OSError with noErrorCode', 'macos', OSError('Lock failed')),
+    ];
+
+    for (final (String label, String os, OSError? osError) in retryCases) {
+      test('retries on $label and succeeds once released', () async {
+        var remainingFailures = 2;
+        final fs = _LockingTestFileSystem(
+          MemoryFileSystem.test(),
+          onLock: () {
+            if (remainingFailures > 0) {
+              remainingFailures--;
+              throw FileSystemException('lock failed', '/dir/.lock', osError);
+            }
+          },
+        );
+        final logger = BufferLogger.test();
+        var scopeRan = false;
+
+        await fs.runLocked<void>(
+          lockPath: '/dir/.lock',
+          platform: FakePlatform(operatingSystem: os),
+          logger: logger,
+          scope: () {
+            scopeRan = true;
+          },
+        );
+
+        expect(scopeRan, isTrue);
+        expect(fs.lockAttempts, 3);
+        expect(fs.closeCount, 3);
+        expect(
+          logger.warningText,
+          contains('Waiting for another flutter command to release the lock...'),
+        );
+      });
+    }
+
+    const unsupportedCases = <(String, String, OSError)>[
+      ('macos ENOTSUP (SMB)', 'macos', OSError('Operation not supported', 45)),
+      ('macos ENOLCK', 'macos', OSError('No locks available', 77)),
+      ('macos ENOSYS', 'macos', OSError('Function not implemented', 78)),
+      ('macos EOPNOTSUPP', 'macos', OSError('Operation not supported on socket', 102)),
+      ('macos EINVAL', 'macos', OSError('Invalid argument', 22)),
+      ('macos EDEADLK (Linux EAGAIN value 11)', 'macos', OSError('Resource deadlock avoided', 11)),
+      ('linux ENOLCK', 'linux', OSError('No record locks available', 37)),
+      ('linux ENOSYS', 'linux', OSError('Function not implemented', 38)),
+      ('linux EOPNOTSUPP', 'linux', OSError('Operation not supported', 95)),
+      ('linux EINVAL', 'linux', OSError('Invalid argument', 22)),
+      ('linux EDEADLK (macOS EAGAIN value 35)', 'linux', OSError('Resource deadlock avoided', 35)),
+      ('windows ERROR_INVALID_FUNCTION', 'windows', OSError('Incorrect function', 1)),
+      ('windows ERROR_NOT_SUPPORTED', 'windows', OSError('The request is not supported', 50)),
+    ];
+
+    for (final (String label, String os, OSError osError) in unsupportedCases) {
+      test('proceeds without lock on non-contention error ($label)', () async {
+        var remainingFailures = 20;
+        addTearDown(() => remainingFailures = 0);
+        final fs = _LockingTestFileSystem(
+          MemoryFileSystem.test(),
+          onLock: () {
+            if (remainingFailures > 0) {
+              remainingFailures--;
+              throw FileSystemException('lock failed', '/dir/.lock', osError);
+            }
+          },
+        );
+        final logger = BufferLogger.test();
+        var scopeRan = false;
+
+        await fs
+            .runLocked<void>(
+              lockPath: '/dir/.lock',
+              platform: FakePlatform(operatingSystem: os),
+              logger: logger,
+              scope: () {
+                scopeRan = true;
+              },
+            )
+            .timeout(const Duration(seconds: 1));
+
+        expect(scopeRan, isTrue);
+        expect(fs.lockAttempts, 1);
+        expect(fs.closeCount, 1);
+        expect(logger.warningText, isEmpty);
+        expect(logger.traceText, contains('proceeding without lock'));
+      });
+    }
+  });
+}
+
+class _LockingTestFileSystem extends ForwardingFileSystem {
+  _LockingTestFileSystem(super.delegate, {required this.onLock});
+
+  final void Function() onLock;
+  int lockAttempts = 0;
+  int closeCount = 0;
+
+  @override
+  File file(Object? path) => _LockingTestFile(this, delegate.file(path));
+}
+
+class _LockingTestFile extends ForwardingFileSystemEntity<File, io.File> with ForwardingFile {
+  _LockingTestFile(this._fileSystem, this.delegate);
+
+  final _LockingTestFileSystem _fileSystem;
+
+  @override
+  final io.File delegate;
+
+  @override
+  FileSystem get fileSystem => _fileSystem;
+
+  @override
+  File wrapFile(io.File delegate) => _fileSystem.file(delegate.path);
+
+  @override
+  Directory wrapDirectory(io.Directory delegate) => _fileSystem.directory(delegate.path);
+
+  @override
+  Link wrapLink(io.Link delegate) => _fileSystem.link(delegate.path);
+
+  @override
+  RandomAccessFile openSync({FileMode mode = FileMode.read}) {
+    return _LockingTestRandomAccessFile(_fileSystem, super.openSync(mode: mode));
+  }
+}
+
+class _LockingTestRandomAccessFile extends Fake implements RandomAccessFile {
+  _LockingTestRandomAccessFile(this._fileSystem, this._delegate);
+
+  final _LockingTestFileSystem _fileSystem;
+  final RandomAccessFile _delegate;
+
+  @override
+  void lockSync([FileLock mode = FileLock.exclusive, int start = 0, int end = -1]) {
+    _fileSystem.lockAttempts++;
+    _fileSystem.onLock();
+  }
+
+  @override
+  void closeSync() {
+    _fileSystem.closeCount++;
+    _delegate.closeSync();
+  }
 }
 
 class FakeProcessSignal extends Fake implements io.ProcessSignal {

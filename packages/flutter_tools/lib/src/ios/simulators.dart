@@ -103,7 +103,7 @@ class IOSSimulatorUtils {
   final ToolContext _toolContext;
 
   Future<List<IOSSimulator>> getAttachedDevices() async {
-    if (!_xcode.isInstalledAndMeetsVersionCheck || !_xcode.isSimctlInstalled) {
+    if (!_xcode.isInstalledAndMeetsVersionCheck) {
       return <IOSSimulator>[];
     }
 
@@ -234,7 +234,7 @@ class SimControl {
 
   /// Returns all the connected simulator devices.
   Future<List<BootedSimDevice>> getConnectedDevices() async {
-    if (!_xcode.isSimctlInstalled) {
+    if (!await _xcode.isSimctlInstalledAsync()) {
       _logger.printTrace('Skipping iOS simulator discovery because simctl is not available.');
       return <BootedSimDevice>[];
     }
@@ -408,7 +408,7 @@ class IOSSimulator extends Device {
     required this._simControl,
     required this.simulatorCategory,
     required this._templateRenderer,
-    required ToolContext super.toolContext,
+    required this.toolContext,
     required this._xcode,
     required this._xcodeProjectInterpreter,
   }) : super(
@@ -417,6 +417,9 @@ class IOSSimulator extends Device {
          logger: toolContext.logger,
          platformType: PlatformType.ios,
        );
+
+  @protected
+  final ToolContext toolContext;
 
   @override
   final String name;
@@ -1213,4 +1216,9 @@ class _IOSSimulatorDevicePortForwarder extends DevicePortForwarder {
       await unforward(port);
     }
   }
+}
+
+/// Provides access to [IOSSimulatorUtils].
+abstract interface class IOSSimulatorUtilsProvider {
+  IOSSimulatorUtils get iosSimulatorUtils;
 }
