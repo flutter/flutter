@@ -7,8 +7,6 @@ import("//flutter/testing/testing.gni")
 
 source_set("external_view_embedder") {
   sources = [
-    "external_view_embedder.cc",
-    "external_view_embedder.h",
     "external_view_embedder_2.cc",
     "external_view_embedder_2.h",
     "external_view_embedder_wrapper.cc",
@@ -50,7 +48,6 @@ executable("android_external_view_embedder_unittests") {
   sources = [
     "../surface/deferred_root_surface_unittests.cc",
     "external_view_embedder_unittests.cc",
-    "external_view_embedder_wrapper_unittests.cc",
     "frame_packet_view_embedder_unittests.cc",
     "hybrid_frame_packet_unittests.cc",
     "surface_pool_unittests.cc",

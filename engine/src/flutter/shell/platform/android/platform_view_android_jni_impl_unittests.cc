@@ -447,7 +447,7 @@ struct LocalRefTracker {
 }  // namespace
 
 TEST_F(PlatformViewAndroidJNIImplTest,
-       FlutterViewOnDisplayPlatformViewDeletesLocalRefs) {
+       FlutterViewOnDisplayHybridPlatformViewDeletesLocalRefs) {
   MockJNIEnvProvider env_provider;
   MockJNIEnv& mock_env = env_provider.env();
   LocalRefTracker tracker;
@@ -482,92 +482,11 @@ TEST_F(PlatformViewAndroidJNIImplTest,
   stack.PushClipRSE(DlRoundSuperellipse::MakeRectRadius(
       DlRect::MakeLTRB(0, 0, 20, 20), 3.0f));
 
-  android_jni.FlutterViewOnDisplayPlatformView(1, 0, 0, 100, 100, 100, 100,
-                                               stack);
+  android_jni.FlutterViewOnDisplayHybridPlatformView(1, 0, 0, 100, 100, 100,
+                                                     100, stack);
 
-  // 4 mutator pushes + 1 final onDisplayPlatformView call.
+  // 4 mutator pushes + 1 final onDisplayHybridPlatformView call.
   EXPECT_EQ(void_calls, 5);
-  EXPECT_EQ(tracker.frames.size(), 1u);
-  EXPECT_EQ(tracker.ActiveCount(), 0u);
-}
-
-TEST_F(PlatformViewAndroidJNIImplTest,
-       FlutterViewOnDisplayPlatformViewForwardsOpacityAndClipPath) {
-  MockJNIEnvProvider env_provider;
-  MockJNIEnv& mock_env = env_provider.env();
-  LocalRefTracker tracker;
-  tracker.InstallDefaults(mock_env);
-
-  const jobject kFlutterJniObj = reinterpret_cast<jobject>(0x1001);
-  jobject mutators_stack_obj = nullptr;
-  jobject path_obj = nullptr;
-
-  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
-  // 1st NewObjectV: FlutterMutatorsStack; 2nd NewObjectV: android.graphics.Path
-  EXPECT_CALL(mock_env, NewObjectV(_, _, _))
-      .Times(2)
-      .WillOnce([&](jclass, jmethodID, va_list) -> jobject {
-        mutators_stack_obj = tracker.AllocateNew<jobject>();
-        return mutators_stack_obj;
-      })
-      .WillOnce([&](jclass, jmethodID, va_list) -> jobject {
-        path_obj = tracker.AllocateNew<jobject>();
-        return path_obj;
-      });
-  // Path.FillType enum constants are cached at Register() time.
-  EXPECT_CALL(mock_env, GetStaticObjectField(_, _)).Times(0);
-  EXPECT_CALL(mock_env, NewFloatArray(_))
-      .WillRepeatedly([&](jsize) -> jfloatArray {
-        return tracker.AllocateNew<jfloatArray>();
-      });
-  EXPECT_CALL(mock_env, SetFloatArrayRegion(_, _, _, _))
-      .WillRepeatedly(Return());
-
-  int mutator_stack_calls = 0;
-  int path_calls = 0;
-  int display_calls = 0;
-  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
-      .WillRepeatedly([&](jobject obj, jmethodID, va_list) {
-        if (obj == mutators_stack_obj) {
-          ++mutator_stack_calls;
-        } else if (obj == path_obj) {
-          ++path_calls;
-        } else if (obj == kFlutterJniObj) {
-          ++display_calls;
-        }
-      });
-
-  fml::jni::JavaObjectWeakGlobalRef flutter_jni_ref(&mock_env, kFlutterJniObj);
-  PlatformViewAndroidJNIImpl android_jni(flutter_jni_ref);
-
-  DlPathBuilder path_builder;
-  path_builder.SetFillType(DlPathFillType::kOdd)
-      .MoveTo({0.0f, 0.0f})
-      .LineTo({10.0f, 5.0f})
-      .QuadraticCurveTo({15.0f, 0.0f}, {20.0f, 10.0f})
-      .ConicCurveTo({25.0f, 15.0f}, {30.0f, 10.0f}, 0.707f)
-      .CubicCurveTo({35.0f, 0.0f}, {40.0f, 20.0f}, {50.0f, 10.0f})
-      .Close();
-
-  MutatorsStack stack;
-  stack.PushTransform(DlMatrix::MakeTranslation({2.0f, 3.0f}));
-  stack.PushClipRect(DlRect::MakeLTRB(0.0f, 0.0f, 40.0f, 40.0f));
-  stack.PushClipRRect(
-      DlRoundRect::MakeRectRadius(DlRect::MakeLTRB(0, 0, 20, 20), 4.0f));
-  stack.PushClipRSE(DlRoundSuperellipse::MakeRectRadius(
-      DlRect::MakeLTRB(0, 0, 20, 20), 4.0f));
-  stack.PushOpacity(180);
-  stack.PushClipPath(path_builder.TakePath());
-
-  android_jni.FlutterViewOnDisplayPlatformView(3, 0, 0, 100, 100, 100, 100,
-                                               stack);
-
-  // 6 mutators: transform, clipRect, clipRRect, clipRSE, opacity, clipPath.
-  EXPECT_EQ(mutator_stack_calls, 6);
-  // 8 Path methods: setFillType, moveTo, lineTo, quadTo, conicTo, cubicTo,
-  // implicit closing lineTo from SkPath::Iter, close.
-  EXPECT_EQ(path_calls, 8);
-  EXPECT_EQ(display_calls, 1);
   EXPECT_EQ(tracker.frames.size(), 1u);
   EXPECT_EQ(tracker.ActiveCount(), 0u);
 }
@@ -731,8 +650,8 @@ TEST_F(PlatformViewAndroidJNIImplDeathTest,
               });
 
           if (variant == 0) {
-            android_jni.FlutterViewOnDisplayPlatformView(1, 0, 0, 100, 100, 100,
-                                                         100, stack);
+            android_jni.FlutterViewOnDisplayHybridPlatformView(
+                1, 0, 0, 100, 100, 100, 100, stack);
           } else {
             android_jni.onDisplayPlatformView2(1, 0, 0, 100, 100, 100, 100,
                                                stack);
@@ -822,7 +741,8 @@ TEST_F(PlatformViewAndroidJNIImplTest,
         return nullptr;
       });
 
-  for (int variant = 0; variant < 2; ++variant) {
+  // Two calls in a row, each of which must leave no local reference behind.
+  for (int pass = 0; pass < 2; ++pass) {
     from_surface_calls = 0;
     last_surface_arg = nullptr;
     jobject overlay_obj = nullptr;
@@ -832,13 +752,11 @@ TEST_F(PlatformViewAndroidJNIImplTest,
         .Times(2)
         .WillOnce([&](jobject obj, jmethodID, va_list args) -> jobject {
           EXPECT_EQ(obj, kFlutterJniObj);
-          if (variant == 1) {
-            va_list args_copy;
-            va_copy(args_copy, args);
-            EXPECT_EQ(va_arg(args_copy, jint), 1080);
-            EXPECT_EQ(va_arg(args_copy, jint), 2400);
-            va_end(args_copy);
-          }
+          va_list args_copy;
+          va_copy(args_copy, args);
+          EXPECT_EQ(va_arg(args_copy, jint), 1080);
+          EXPECT_EQ(va_arg(args_copy, jint), 2400);
+          va_end(args_copy);
           overlay_obj = tracker.AllocateNew<jobject>();
           return overlay_obj;
         })
@@ -850,14 +768,12 @@ TEST_F(PlatformViewAndroidJNIImplTest,
     EXPECT_CALL(mock_env, CallIntMethodV(_, _, _))
         .WillOnce([&](jobject obj, jmethodID, va_list) -> jint {
           EXPECT_EQ(obj, overlay_obj);
-          return 42 + variant;
+          return 42 + pass;
         });
 
-    auto metadata = (variant == 0)
-                        ? android_jni.FlutterViewCreateOverlaySurface()
-                        : android_jni.createOverlaySurface2(1080, 2400);
+    auto metadata = android_jni.createOverlaySurface2(1080, 2400);
     ASSERT_NE(metadata, nullptr);
-    EXPECT_EQ(metadata->id, 42 + variant);
+    EXPECT_EQ(metadata->id, 42 + pass);
     EXPECT_EQ(from_surface_calls, 1);
     EXPECT_EQ(last_surface_arg, surface_obj);
     EXPECT_EQ(tracker.frames.size(), 1u);

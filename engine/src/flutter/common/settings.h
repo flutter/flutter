@@ -251,12 +251,6 @@ struct Settings {
   // Whether to use SDFs for rendering in Impeller.
   bool impeller_use_sdfs = false;
 
-  // Android only. Whether Hybrid Composition merges the raster thread into
-  // the platform thread while platform views are on screen instead of
-  // presenting them with Frame Packets. A kill switch for the Frame Packet
-  // implementation.
-  bool enable_hybrid_composition_thread_merging = false;
-
   // Whether the origin of the default framebuffer (framebuffer 0) is the
   // top-left of the window rather than OpenGL's usual bottom-left.
   //

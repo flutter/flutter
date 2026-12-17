@@ -166,9 +166,6 @@ class PlatformViewAndroid final : public PlatformView {
   const std::shared_ptr<std::atomic<uint64_t>> surface_generation_ =
       std::make_shared<std::atomic<uint64_t>>(0);
   bool android_meets_hcpp_criteria_ = false;
-  // Whether Hybrid Composition merges the raster thread into the platform
-  // thread instead of using Frame Packets.
-  bool hybrid_composition_thread_merging_ = false;
 
   // |PlatformView|
   void UpdateSemantics(

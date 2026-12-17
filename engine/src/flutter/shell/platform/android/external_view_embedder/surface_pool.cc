@@ -15,14 +15,9 @@ OverlayLayer::OverlayLayer(int id,
                            std::unique_ptr<Surface> surface)
     : id(id),
       android_surface(std::move(android_surface)),
-      surface(std::move(surface)) {};
+      surface(std::move(surface)) {}
 
 OverlayLayer::~OverlayLayer() = default;
-
-SurfacePool::SurfacePool(bool use_new_surface_methods)
-    : use_new_surface_methods_(use_new_surface_methods) {}
-
-SurfacePool::~SurfacePool() = default;
 
 std::shared_ptr<OverlayLayer> SurfacePool::GetLayer(
     GrDirectContext* gr_context,
@@ -30,103 +25,68 @@ std::shared_ptr<OverlayLayer> SurfacePool::GetLayer(
     const std::shared_ptr<PlatformViewAndroidJNI>& jni_facade,
     const std::shared_ptr<AndroidSurfaceFactory>& surface_factory) {
   std::lock_guard lock(mutex_);
-  if (pending_java_destroy_) {
-    // Flush any Java overlay surfaces orphaned by an earlier |TakeLayers| call
-    // before allocating a new overlay surface. During a dynamic thread merge,
-    // an earlier-queued raster task can run on the platform thread ahead of the
-    // cleanup task posted by |ReleaseOverlayLayers|.
-    DestroyJavaLayersLocked(jni_facade);
-  }
   if (requested_frame_size_ != current_frame_size_) {
-    if (use_new_surface_methods_) {
-      // The overlay surface is persistent, so resize it in place. Nothing else
-      // resizes the swapchain: |Surface::AcquireFrame| ignores the size it is
-      // handed.
-      for (const std::shared_ptr<OverlayLayer>& layer : layers_) {
-        layer->android_surface->OnScreenSurfaceResize(requested_frame_size_);
-      }
-    } else {
-      // Destroy current layers in the pool if the frame size has changed.
-      DestroyLayersLocked(jni_facade);
+    // Persistent HCPP overlay surface: resize swapchain in place.
+    for (const std::shared_ptr<OverlayLayer>& layer : layers_) {
+      layer->android_surface->OnScreenSurfaceResize(requested_frame_size_);
     }
   }
   intptr_t gr_context_key = reinterpret_cast<intptr_t>(gr_context);
-  // Allocate a new surface if there isn't one available.
   if (available_layer_index_ >= layers_.size()) {
     std::unique_ptr<AndroidSurface> android_surface =
         surface_factory->CreateSurface();
-
     FML_CHECK(android_surface && android_surface->IsValid())
         << "Could not create an OpenGL, Vulkan or Software surface to set up "
            "rendering.";
 
     std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata> java_metadata =
-        use_new_surface_methods_
-            ? jni_facade->createOverlaySurface2(requested_frame_size_.width,
-                                                requested_frame_size_.height)
-            : jni_facade->FlutterViewCreateOverlaySurface();
+        jni_facade->createOverlaySurface2(requested_frame_size_.width,
+                                          requested_frame_size_.height);
 
-    std::unique_ptr<Surface> surface;
-    if (use_new_surface_methods_) {
-      if (!java_metadata) {
-        FML_LOG(WARNING)
-            << "Could not create overlay surface: JNI returned null metadata.";
-        return nullptr;
-      }
-      if (java_metadata->window) {
-        has_java_overlay_ = true;
-      }
-      if (!java_metadata->window || (!java_metadata->window->IsValid() &&
-                                     !java_metadata->window->IsFakeWindow())) {
-        FML_LOG(WARNING)
-            << "Could not create overlay surface: invalid native window.";
-        return nullptr;
-      }
-      if (!android_surface->SetNativeWindow(java_metadata->window,
-                                            jni_facade)) {
-        FML_LOG(WARNING) << "Could not set native window on overlay surface.";
-        return nullptr;
-      }
-      android_surface->SetupImpellerSurface();
+    if (!java_metadata) {
+      FML_LOG(WARNING)
+          << "Could not create overlay surface: JNI returned null metadata.";
+      return nullptr;
+    }
+    if (java_metadata->window) {
+      has_java_overlay_ = true;
+    }
+    if (!java_metadata->window || (!java_metadata->window->IsValid() &&
+                                   !java_metadata->window->IsFakeWindow())) {
+      FML_LOG(WARNING)
+          << "Could not create overlay surface: invalid native window.";
+      return nullptr;
+    }
+    if (!android_surface->SetNativeWindow(java_metadata->window, jni_facade)) {
+      FML_LOG(WARNING) << "Could not set native window on overlay surface.";
+      return nullptr;
+    }
+    android_surface->SetupImpellerSurface();
 
-      surface = android_surface->CreateGPUSurface(gr_context);
-      if (!surface) {
-        FML_LOG(WARNING) << "Could not create GPU surface for overlay.";
-        return nullptr;
-      }
-      // Run any fallback resize only after CreateGPUSurface() returns non-null
-      // so AndroidSurfaceDynamicImpeller has initialized its inner surface and
-      // swapchain.
-      if (!requested_frame_size_.IsEmpty() &&
-          java_metadata->window->GetSize() != requested_frame_size_) {
-        android_surface->OnScreenSurfaceResize(requested_frame_size_);
-      }
-    } else {
-      FML_CHECK(java_metadata && java_metadata->window);
-      android_surface->SetNativeWindow(java_metadata->window, jni_facade);
-      android_surface->SetupImpellerSurface();
-      surface = android_surface->CreateGPUSurface(gr_context);
+    std::unique_ptr<Surface> surface =
+        android_surface->CreateGPUSurface(gr_context);
+    if (!surface) {
+      FML_LOG(WARNING) << "Could not create GPU surface for overlay.";
+      return nullptr;
+    }
+    // Run any fallback resize only after CreateGPUSurface() returns non-null
+    // so AndroidSurfaceDynamicImpeller has initialized its inner surface and
+    // swapchain.
+    if (!requested_frame_size_.IsEmpty() &&
+        java_metadata->window->GetSize() != requested_frame_size_) {
+      android_surface->OnScreenSurfaceResize(requested_frame_size_);
     }
 
-    std::shared_ptr<OverlayLayer> layer =
-        std::make_shared<OverlayLayer>(java_metadata->id,           //
-                                       std::move(android_surface),  //
-                                       std::move(surface)           //
-        );
+    auto layer = std::make_shared<OverlayLayer>(
+        java_metadata->id, std::move(android_surface), std::move(surface));
     layer->gr_context_key = gr_context_key;
     layers_.push_back(layer);
   }
 
   std::shared_ptr<OverlayLayer> layer = layers_[available_layer_index_];
-  // Since the surfaces are recycled, it's possible that the GrContext is
-  // different.
   if (gr_context_key != layer->gr_context_key) {
     layer->gr_context_key = gr_context_key;
-    // The overlay already exists, but the GrContext was changed so we need to
-    // recreate the rendering surface with the new GrContext.
-    std::unique_ptr<Surface> surface =
-        layer->android_surface->CreateGPUSurface(gr_context);
-    layer->surface = std::move(surface);
+    layer->surface = layer->android_surface->CreateGPUSurface(gr_context);
   }
   available_layer_index_++;
   current_frame_size_ = requested_frame_size_;
@@ -143,63 +103,22 @@ bool SurfacePool::HasLayers() {
   return !layers_.empty();
 }
 
-void SurfacePool::DestroyLayers(
-    const std::shared_ptr<PlatformViewAndroidJNI>& jni_facade) {
-  std::lock_guard lock(mutex_);
-  DestroyLayersLocked(jni_facade);
-}
-
-void SurfacePool::DestroyPendingLayers(
-    const std::shared_ptr<PlatformViewAndroidJNI>& jni_facade) {
-  std::lock_guard lock(mutex_);
-  if (!pending_java_destroy_) {
-    return;
-  }
-  DestroyJavaLayersLocked(jni_facade);
-}
-
-std::vector<std::shared_ptr<OverlayLayer>> SurfacePool::TakeLayers() {
-  std::lock_guard lock(mutex_);
-  std::vector<std::shared_ptr<OverlayLayer>> layers;
-  layers.swap(layers_);
-  available_layer_index_ = 0;
-  if (!layers.empty()) {
-    pending_java_destroy_ = true;
-  }
-  return layers;
-}
-
-bool SurfacePool::HasPendingDestroy() {
-  std::lock_guard lock(mutex_);
-  return pending_java_destroy_;
-}
-
 bool SurfacePool::HasJavaOverlay() {
   std::lock_guard lock(mutex_);
   return has_java_overlay_;
 }
 
-void SurfacePool::DestroyLayersLocked(
+void SurfacePool::DestroyLayers(
     const std::shared_ptr<PlatformViewAndroidJNI>& jni_facade) {
-  if (layers_.empty() && !pending_java_destroy_ && !has_java_overlay_) {
+  std::lock_guard lock(mutex_);
+  if (layers_.empty() && !has_java_overlay_) {
     return;
   }
-  DestroyJavaLayersLocked(jni_facade);
+  has_java_overlay_ = false;
+  jni_facade->destroyOverlaySurface2();
   layers_.clear();
   available_layer_index_ = 0;
 }
-
-void SurfacePool::DestroyJavaLayersLocked(
-    const std::shared_ptr<PlatformViewAndroidJNI>& jni_facade) {
-  pending_java_destroy_ = false;
-  has_java_overlay_ = false;
-  if (use_new_surface_methods_) {
-    jni_facade->destroyOverlaySurface2();
-  } else {
-    jni_facade->FlutterViewDestroyOverlaySurfaces();
-  }
-}
-
 std::vector<std::shared_ptr<OverlayLayer>> SurfacePool::GetUnusedLayers() {
   std::lock_guard lock(mutex_);
   std::vector<std::shared_ptr<OverlayLayer>> results;
@@ -224,4 +143,5 @@ void SurfacePool::TrimLayers() {
   layers_.erase(layers_.begin() + available_layer_index_, layers_.end());
   available_layer_index_ = 0;
 }
+
 }  // namespace flutter

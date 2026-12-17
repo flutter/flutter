@@ -91,16 +91,6 @@ Because the native view is being displayed directly, just as it would be in non-
 
 This display mode requires SDK 19 or later.
 
-### Thread merging
-
-Hybrid Composition used to run Flutter's composition on the platform thread for as long as a platform view was on screen. That implementation is still available. If the current one causes a problem in your app, please file an issue, and switch back by adding this to the `<application>` block of your `AndroidManifest.xml`:
-
-```xml
-<meta-data
-    android:name="io.flutter.embedding.android.EnableHybridCompositionThreadMerging"
-    android:value="true" />
-```
-
 ## Texture Layer Hybrid Composition
 
 This mode, introduced in Flutter 3.0, attempted to address the limitations of the modes above, and was originally intended to replace both. Like Hybrid Composition, the view is actually placed on the screen at the correct location. However, as with Virtual Display the drawing uses a `Texture`, which in this case is populated by redirecting [`draw`](https://developer.android.com/reference/android/view/View#draw(android.graphics.Canvas)).

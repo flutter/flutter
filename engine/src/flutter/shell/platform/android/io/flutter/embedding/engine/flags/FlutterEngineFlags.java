@@ -257,19 +257,6 @@ public final class FlutterEngineFlags {
   private static final Flag IMPELLER_USE_SDFS = new Flag("--impeller-use-sdfs", "EnableSDFs", true);
 
   /**
-   * Makes Hybrid Composition merge the raster thread into the platform thread while platform views
-   * are on screen, instead of presenting them with Frame Packets.
-   *
-   * <p>Allowed in release so that an app can turn the Frame Packet implementation off in production
-   * if it regresses. Only settable via the manifest.
-   */
-  private static final Flag ENABLE_HYBRID_COMPOSITION_THREAD_MERGING =
-      new Flag(
-          "--enable-hybrid-composition-thread-merging",
-          "EnableHybridCompositionThreadMerging",
-          true);
-
-  /**
    * Fake flag used for integration testing of the Android embedding processing engine flags.
    *
    * <p>Settable via the command line and the manifest.
@@ -504,7 +491,6 @@ public final class FlutterEngineFlags {
               ENABLE_FLUTTER_GPU,
               IMPELLER_LAZY_SHADER_MODER,
               IMPELLER_USE_SDFS,
-              ENABLE_HYBRID_COMPOSITION_THREAD_MERGING,
               IMPELLER_OPENGL_GPU_TRACING,
               IMPELLER_VULKAN_GPU_TRACING,
               ENABLE_HCPP));
