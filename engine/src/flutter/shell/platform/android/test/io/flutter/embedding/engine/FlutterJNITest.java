@@ -7,9 +7,16 @@ package io.flutter.embedding.engine;
 import static io.flutter.Build.API_LEVELS;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -19,11 +26,15 @@ import static org.mockito.Mockito.when;
 
 import android.annotation.TargetApi;
 import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.os.Build;
 import android.os.LocaleList;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import com.getkeepsafe.relinker.ReLinker;
+import com.getkeepsafe.relinker.ReLinkerInstance;
 import io.flutter.embedding.engine.dart.DartExecutor;
 import io.flutter.embedding.engine.mutatorsstack.FlutterMutatorsStack;
 import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener;
@@ -32,9 +43,17 @@ import io.flutter.embedding.engine.systemchannels.LocalizationChannel;
 import io.flutter.plugin.localization.LocalizationPlugin;
 import io.flutter.plugin.platform.PlatformViewsController;
 import io.flutter.plugin.platform.PlatformViewsController2;
+import java.io.File;
+import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.annotation.Config;
@@ -43,6 +62,11 @@ import org.robolectric.util.ReflectionHelpers;
 @RunWith(AndroidJUnit4.class)
 @TargetApi(API_LEVELS.API_24) // LocaleList and scriptCode are API 24+.
 public class FlutterJNITest {
+  @After
+  public void tearDown() {
+    ReflectionHelpers.setStaticField(FlutterJNI.class, "loadLibraryCalled", false);
+  }
+
   @Test
   public void itAllowsFirstFrameListenersToRemoveThemselvesInline() {
     // --- Test Setup ---
@@ -365,17 +389,239 @@ public class FlutterJNITest {
 
   @Test
   @Config(sdk = API_LEVELS.API_36)
-  public void loadLibrary_usesReLinkerBelowApi37() {
+  public void loadLibrary_usesSystemLinkerFirstBelowApi37() {
     FlutterJNI flutterJNI = spy(new FlutterJNI());
     Context context = mock(Context.class);
-    // Avoid actually loading the native library during the test.
-    doNothing().when(flutterJNI).loadFlutterLibraryWithReLinker(any());
     doNothing().when(flutterJNI).loadFlutterLibraryWithSystemLinker();
 
     flutterJNI.loadLibrary(context);
 
-    verify(flutterJNI, times(1)).loadFlutterLibraryWithReLinker(context);
-    verify(flutterJNI, never()).loadFlutterLibraryWithSystemLinker();
+    verify(flutterJNI, times(1)).loadFlutterLibraryWithSystemLinker();
+    verify(flutterJNI, never()).loadFlutterLibraryWithReLinker(any(), nullable(String.class));
+    verify(context, never()).getPackageManager();
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_36)
+  public void loadLibrary_fallsBackToVersionedReLinkerBelowApi37() throws Exception {
+    FlutterJNI flutterJNI = spy(new FlutterJNI());
+    Context context = mock(Context.class);
+    PackageManager packageManager = mock(PackageManager.class);
+    PackageInfo packageInfo = new PackageInfo();
+    packageInfo.setLongVersionCode(42L);
+    packageInfo.lastUpdateTime = 1700000000000L;
+    when(context.getPackageManager()).thenReturn(packageManager);
+    when(context.getPackageName()).thenReturn("com.example.app");
+    when(packageManager.getPackageInfo(
+            eq("com.example.app"), argThat(flags -> flags != null && flags.getValue() == 0L)))
+        .thenReturn(packageInfo);
+    doThrow(new UnsatisfiedLinkError("missing"))
+        .when(flutterJNI)
+        .loadFlutterLibraryWithSystemLinker();
+    doNothing().when(flutterJNI).loadFlutterLibraryWithReLinker(any(), nullable(String.class));
+
+    flutterJNI.loadLibrary(context);
+
+    verify(flutterJNI, times(1)).loadFlutterLibraryWithSystemLinker();
+    verify(flutterJNI, times(1)).loadFlutterLibraryWithReLinker(context, "42-1700000000000");
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_27)
+  @SuppressWarnings("deprecation")
+  public void loadLibrary_usesLegacyVersionCodeForReLinkerBelowApi28() throws Exception {
+    FlutterJNI flutterJNI = spy(new FlutterJNI());
+    Context context = mock(Context.class);
+    PackageManager packageManager = mock(PackageManager.class);
+    PackageInfo packageInfo = new PackageInfo();
+    packageInfo.versionCode = 7;
+    packageInfo.lastUpdateTime = 9000L;
+    when(context.getPackageManager()).thenReturn(packageManager);
+    when(context.getPackageName()).thenReturn("com.example.app");
+    when(packageManager.getPackageInfo("com.example.app", 0)).thenReturn(packageInfo);
+    doThrow(new UnsatisfiedLinkError("missing"))
+        .when(flutterJNI)
+        .loadFlutterLibraryWithSystemLinker();
+    doNothing().when(flutterJNI).loadFlutterLibraryWithReLinker(any(), nullable(String.class));
+
+    flutterJNI.loadLibrary(context);
+
+    verify(flutterJNI, times(1)).loadFlutterLibraryWithReLinker(context, "7-9000");
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_32)
+  @SuppressWarnings("deprecation")
+  public void loadLibrary_usesLongVersionCodeWithLegacyGetPackageInfoBetweenApi28And32()
+      throws Exception {
+    FlutterJNI flutterJNI = spy(new FlutterJNI());
+    Context context = mock(Context.class);
+    PackageManager packageManager = mock(PackageManager.class);
+    PackageInfo packageInfo = new PackageInfo();
+    packageInfo.setLongVersionCode(1L << 33);
+    packageInfo.lastUpdateTime = 1234L;
+    when(context.getPackageManager()).thenReturn(packageManager);
+    when(context.getPackageName()).thenReturn("com.example.app");
+    when(packageManager.getPackageInfo("com.example.app", 0)).thenReturn(packageInfo);
+    doThrow(new UnsatisfiedLinkError("missing"))
+        .when(flutterJNI)
+        .loadFlutterLibraryWithSystemLinker();
+    doNothing().when(flutterJNI).loadFlutterLibraryWithReLinker(any(), nullable(String.class));
+
+    flutterJNI.loadLibrary(context);
+
+    verify(flutterJNI, times(1)).loadFlutterLibraryWithReLinker(context, (1L << 33) + "-1234");
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_36)
+  public void loadLibrary_passesNullVersionWhenPackageInfoUnavailable() throws Exception {
+    assertNull(FlutterJNI.ReLinkerVersionHelper.getLibraryVersion(null));
+
+    Context nullPmCtx = mock(Context.class);
+    when(nullPmCtx.getPackageManager()).thenReturn(null);
+    when(nullPmCtx.getPackageName()).thenReturn("com.example.app");
+    assertNull(FlutterJNI.ReLinkerVersionHelper.getLibraryVersion(nullPmCtx));
+
+    Context nullPkgCtx = mock(Context.class);
+    when(nullPkgCtx.getPackageManager()).thenReturn(mock(PackageManager.class));
+    when(nullPkgCtx.getPackageName()).thenReturn(null);
+    assertNull(FlutterJNI.ReLinkerVersionHelper.getLibraryVersion(nullPkgCtx));
+
+    Context emptyPkgCtx = mock(Context.class);
+    when(emptyPkgCtx.getPackageManager()).thenReturn(mock(PackageManager.class));
+    when(emptyPkgCtx.getPackageName()).thenReturn("");
+    assertNull(FlutterJNI.ReLinkerVersionHelper.getLibraryVersion(emptyPkgCtx));
+
+    Context nullInfoCtx = mock(Context.class);
+    PackageManager nullInfoPm = mock(PackageManager.class);
+    when(nullInfoCtx.getPackageManager()).thenReturn(nullInfoPm);
+    when(nullInfoCtx.getPackageName()).thenReturn("com.example.app");
+    when(nullInfoPm.getPackageInfo(
+            eq("com.example.app"), argThat(flags -> flags != null && flags.getValue() == 0L)))
+        .thenReturn(null);
+    assertNull(FlutterJNI.ReLinkerVersionHelper.getLibraryVersion(nullInfoCtx));
+
+    Context throwingCtx = mock(Context.class);
+    when(throwingCtx.getPackageManager()).thenThrow(new RuntimeException("dead system"));
+    assertNull(FlutterJNI.ReLinkerVersionHelper.getLibraryVersion(throwingCtx));
+
+    Context runtimeErrCtx = mock(Context.class);
+    PackageManager runtimeErrPm = mock(PackageManager.class);
+    when(runtimeErrCtx.getPackageManager()).thenReturn(runtimeErrPm);
+    when(runtimeErrCtx.getPackageName()).thenReturn("com.example.app");
+    when(runtimeErrPm.getPackageInfo(
+            eq("com.example.app"), argThat(flags -> flags != null && flags.getValue() == 0L)))
+        .thenThrow(new RuntimeException("binder failure"));
+    assertNull(FlutterJNI.ReLinkerVersionHelper.getLibraryVersion(runtimeErrCtx));
+
+    FlutterJNI flutterJNI = spy(new FlutterJNI());
+    Context context = mock(Context.class);
+    PackageManager packageManager = mock(PackageManager.class);
+    when(context.getPackageManager()).thenReturn(packageManager);
+    when(context.getPackageName()).thenReturn("com.example.app");
+    when(packageManager.getPackageInfo(
+            eq("com.example.app"), argThat(flags -> flags != null && flags.getValue() == 0L)))
+        .thenThrow(new PackageManager.NameNotFoundException("missing"));
+    doThrow(new UnsatisfiedLinkError("missing"))
+        .when(flutterJNI)
+        .loadFlutterLibraryWithSystemLinker();
+    doNothing().when(flutterJNI).loadFlutterLibraryWithReLinker(any(), nullable(String.class));
+
+    flutterJNI.loadLibrary(context);
+
+    verify(flutterJNI, times(1)).loadFlutterLibraryWithReLinker(context, null);
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_36)
+  public void loadFlutterLibraryWithReLinker_cleansUpOldVersionsAndForcesWhenNull()
+      throws Exception {
+    File appLibDir = Files.createTempDirectory("flutter_relinker_test").toFile();
+    try {
+      File legacyUnversioned = new File(appLibDir, "libflutter.so");
+      File olderVersioned = new File(appLibDir, "libflutter.so.1-1000");
+      File unrelatedSibling = new File(appLibDir, "libflutter_other.so");
+      Files.write(legacyUnversioned.toPath(), "old".getBytes(StandardCharsets.UTF_8));
+      Files.write(olderVersioned.toPath(), "v1".getBytes(StandardCharsets.UTF_8));
+      Files.write(unrelatedSibling.toPath(), "keep".getBytes(StandardCharsets.UTF_8));
+
+      Context context = mock(Context.class);
+      when(context.getDir("lib", Context.MODE_PRIVATE)).thenReturn(appLibDir);
+
+      List<String> loadedPaths = new ArrayList<>();
+      AtomicInteger installCount = new AtomicInteger(0);
+      ReLinker.LibraryLoader failingLoader =
+          new ReLinker.LibraryLoader() {
+            @Override
+            public void loadLibrary(String libraryName) {
+              throw new UnsatisfiedLinkError("stale");
+            }
+
+            @Override
+            public void loadPath(String libraryPath) {
+              loadedPaths.add(libraryPath);
+            }
+
+            @Override
+            public String mapLibraryName(String libraryName) {
+              return "lib" + libraryName + ".so";
+            }
+
+            @Override
+            public String unmapLibraryName(String mappedLibraryName) {
+              return mappedLibraryName.substring(3, mappedLibraryName.length() - 3);
+            }
+
+            @Override
+            public String[] supportedAbis() {
+              return new String[] {"arm64-v8a"};
+            }
+          };
+      ReLinker.LibraryInstaller fakeInstaller =
+          (ctx, abis, mappedLibraryName, destination, instance) -> {
+            installCount.incrementAndGet();
+            try {
+              Files.write(destination.toPath(), "fresh".getBytes(StandardCharsets.UTF_8));
+            } catch (IOException e) {
+              throw new RuntimeException(e);
+            }
+          };
+
+      FlutterJNI flutterJNI = new FlutterJNI();
+      ReLinkerInstance reLinker = new ReLinkerInstance(failingLoader, fakeInstaller) {};
+      flutterJNI.loadFlutterLibraryWithReLinker(reLinker, context, "2-2000");
+
+      File currentVersioned = new File(appLibDir, "libflutter.so.2-2000");
+      assertFalse(legacyUnversioned.exists());
+      assertFalse(olderVersioned.exists());
+      assertTrue(unrelatedSibling.exists());
+      assertTrue(currentVersioned.exists());
+      assertEquals(1, installCount.get());
+      assertEquals(Collections.singletonList(currentVersioned.getAbsolutePath()), loadedPaths);
+
+      // Re-running with the same version reuses the existing extracted file without re-extracting.
+      ReLinkerInstance sameVersionReLinker = new ReLinkerInstance(failingLoader, fakeInstaller) {};
+      flutterJNI.loadFlutterLibraryWithReLinker(sameVersionReLinker, context, "2-2000");
+      assertEquals(1, installCount.get());
+
+      // When version is null, force() re-extracts instead of reusing a stale unversioned file.
+      Files.write(legacyUnversioned.toPath(), "stale".getBytes(StandardCharsets.UTF_8));
+      ReLinkerInstance nullVersionReLinker = new ReLinkerInstance(failingLoader, fakeInstaller) {};
+      flutterJNI.loadFlutterLibraryWithReLinker(nullVersionReLinker, context, null);
+      assertEquals(2, installCount.get());
+      assertEquals("fresh", Files.readString(legacyUnversioned.toPath()));
+      assertFalse(currentVersioned.exists());
+      assertTrue(unrelatedSibling.exists());
+    } finally {
+      File[] files = appLibDir.listFiles();
+      if (files != null) {
+        for (File file : files) {
+          file.delete();
+        }
+      }
+      appLibDir.delete();
+    }
   }
 
   @Test
@@ -390,16 +636,33 @@ public class FlutterJNITest {
       FlutterJNI flutterJNI = spy(new FlutterJNI());
       Context context = mock(Context.class);
       // Avoid actually loading the native library during the test.
-      doNothing().when(flutterJNI).loadFlutterLibraryWithReLinker(any());
+      doNothing().when(flutterJNI).loadFlutterLibraryWithReLinker(any(), nullable(String.class));
       doNothing().when(flutterJNI).loadFlutterLibraryWithSystemLinker();
 
       flutterJNI.loadLibrary(context);
 
       verify(flutterJNI, times(1)).loadFlutterLibraryWithSystemLinker();
-      verify(flutterJNI, never()).loadFlutterLibraryWithReLinker(any());
+      verify(flutterJNI, never()).loadFlutterLibraryWithReLinker(any(), nullable(String.class));
     } finally {
       ReflectionHelpers.setStaticField(Build.VERSION.class, "SDK_INT", originalSdkInt);
     }
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_37)
+  public void loadLibrary_rethrowsWithoutReLinkerOnApi37AndAbove() {
+    FlutterJNI flutterJNI = spy(new FlutterJNI());
+    Context context = mock(Context.class);
+    UnsatisfiedLinkError expected = new UnsatisfiedLinkError("missing");
+    doThrow(expected).when(flutterJNI).loadFlutterLibraryWithSystemLinker();
+
+    UnsatisfiedLinkError actual =
+        assertThrows(UnsatisfiedLinkError.class, () -> flutterJNI.loadLibrary(context));
+
+    assertSame(expected, actual);
+    verify(flutterJNI, never()).loadFlutterLibraryWithReLinker(any(), nullable(String.class));
+    verify(context, never()).getPackageManager();
+    assertFalse(ReflectionHelpers.getStaticField(FlutterJNI.class, "loadLibraryCalled"));
   }
 
   static class FlutterJNITester extends FlutterJNI {
