@@ -15,7 +15,7 @@ import WebKit
 final class TouchInterceptingView: UIView {
 
   /// The plugin-provided view that this view wraps.
-  private(set) weak var embeddedView: UIView?
+  let embeddedView: UIView
 
   /// The gesture recognizers blocking policy of the platform view.
   @objc let blockingPolicy: FlutterPlatformViewGestureRecognizersBlockingPolicy
@@ -116,9 +116,6 @@ final class TouchInterceptingView: UIView {
   /// Works around web views whose links aren't tappable after `blockGesture()` ends the delaying
   /// recognizer.
   private func applyWebViewWorkarounds() {
-    guard let embeddedView else {
-      return
-    }
     if #available(iOS 26.4, *) {
       // Skip workaround as this non-tappable web view bug has been fixed on iOS 26.4.
       // See: https://github.com/WebKit/WebKit/pull/57358.
