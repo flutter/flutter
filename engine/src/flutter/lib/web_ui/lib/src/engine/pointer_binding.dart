@@ -1191,16 +1191,8 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
   /// host are not captured, so those elements keep receiving their own pointer
   /// events.
   ///
-  /// `lostpointercapture` is intentionally not treated as a cancellation:
-  /// losing capture only returns the pointer to normal uncaptured routing, and
-  /// Chrome on macOS can dispatch `lostpointercapture` (and `pointermove` with
-  /// `buttons: 0`) before `pointerup` on normal mouse clicks. As a trade-off,
-  /// if capture is lost without a later `pointerup` or `pointercancel` (for
-  /// example after `releasePointerCapture`, capture moving to another element,
-  /// or window blur), a held mouse press is only ended as an `up` on the next
-  /// `pointermove` or `pointerleave` with `buttons: 0` instead of a `cancel`,
-  /// and an abandoned touch outside iOS is not recovered.
-  /// See https://github.com/flutter/flutter/issues/198698
+  /// Capture loss (`lostpointercapture`) is intentionally not handled as a
+  /// cancellation; see [setup].
   void _capturePointerIfFlutterContent(DomPointerEvent event) {
     // Only capture when `event.target` is the view root (`<flutter-view>`) or
     // the glass pane (`_view.dom.platformViewsHost`, i.e. `<flt-glass-pane>`).
@@ -1359,6 +1351,17 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
         _callback(event, pointerData);
       }
     }, checkModifiers: false);
+
+    // Do not register a `lostpointercapture` listener to cancel active
+    // pointers: losing capture only returns the pointer to normal uncaptured
+    // routing, and Chrome on macOS can dispatch `lostpointercapture` (and
+    // `pointermove` with `buttons: 0`) before `pointerup` on normal mouse
+    // clicks. As a trade-off, if capture is lost without a later `pointerup` or
+    // `pointercancel` (for example after `releasePointerCapture`, capture
+    // moving to another element, or window blur), a held mouse press is only
+    // ended as an `up` on the next `pointermove` or `pointerleave` with
+    // `buttons: 0` instead of a `cancel`, and an abandoned touch outside iOS is
+    // not recovered. See https://github.com/flutter/flutter/issues/198698
 
     // Safety net for touches the browser abandons without a `pointerup` or a
     // `pointercancel`. See [_cancelAbandonedTouches].
