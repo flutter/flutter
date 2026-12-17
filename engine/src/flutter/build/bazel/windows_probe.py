@@ -82,7 +82,7 @@ PREFIX = 'windows_probe_'
 # the Dart VM, on the machine's own cores -- GN's build of it inside a Bazel
 # action, and where that fails its ninja once more -- and then the engine's
 # targets with their compiles on remote workers, for a time of their own
-# (RBE_SUITE_SECS, RBE_STEP_SECS).
+# (RBE_SUITE_SECS, RBE_STEP_SECS, RBE_REAL_SECS).
 BUDGET_SECS = 45 * 60
 WATCHDOG_GRACE_SECS = 3 * 60
 
@@ -1680,12 +1680,14 @@ CI_OUTPUT_ROOT = 'output'
 # (engine_step).
 BUILDER_FILE = os.path.join('flutter', 'ci', 'builders', 'standalone', 'windows_unopt.json')
 
-# The seconds the two commands of rbe_step get: one suite, then the
-# targets of the builder's step. On the bot's own cores that step's first
-# run takes a quarter of an hour: a run on the workers that is not done in
-# a little more has said what it costs.
+# The seconds the commands of rbe_step get: one suite, then the targets of
+# the builder's step, then that step's own command. On the bot's own cores
+# the step's first run takes a quarter of an hour: a run on the workers
+# that is not done in a little more has said what it costs. The last
+# command builds the Dart VM besides, on the machine.
 RBE_SUITE_SECS = 10 * 60
 RBE_STEP_SECS = 18 * 60
+RBE_REAL_SECS = 20 * 60
 
 
 def named_action_path(output):
@@ -2039,25 +2041,36 @@ def rbe_step(probe, home, output_root, windows=IS_WINDOWS):
   on the workers that the checkout's reclient configuration names
   (@rbe_windows) and everything else runs here. No step of a builder asks
   for that yet; these commands say whether one can, and what it costs.
-  Both run without a disk cache, so that every compile is the instance's --
-  run on a worker, or found in its cache -- and without the local fallback,
-  so that a compile the service fails is a failure in this report and not a
-  compile on this machine. First one suite (ENGINE_TEST): whether a compile
-  runs on a worker at all. Then, if that passed, what the builder's own
-  step builds and tests (engine_step) but for the Dart VM's test, whose
+
+  Two of them measure. They run without a disk cache, so that every compile
+  is the instance's -- run on a worker, or found in its cache -- and without
+  the local fallback, so that a compile the service fails is a failure in
+  this report and not a compile on this machine. First one suite
+  (ENGINE_TEST): whether a compile runs on a worker at all, and in a later
+  run whether another machine's results are found. Then what the builder's
+  own step builds and tests (engine_step) but for the Dart VM's test, whose
   wrapped build compiles on the machine under either config: Bazel's time,
-  and its count of the actions by where they ran. Of a command that does
-  not pass, the first error is said besides its end (first_error). The
-  workers' platform is not for a log: its values are taken out of what the
-  commands print before any of it is kept (hidden). `windows` is whether
-  the host is one whose `--rbe` this is.
+  and its count of the actions by where they ran.
+
+  The third is the step's own command as it would be with `--rbe`: every
+  label of the step, the Dart VM's test too, with the config's own fallback
+  and, on a bot, the disk cache the builder's steps share (step_disk_cache).
+  It is the command that has to pass here before the builder's step may
+  take `--rbe`. Under the config the wrapped build of the VM is another
+  action than without it, and runs here once more.
+
+  Each command runs if the one before it passed. Of one that does not, the
+  first error is said besides its end (first_error). The workers' platform
+  is not for a log: its values are taken out of what the commands print
+  before any of it is kept (hidden). `windows` is whether the host is one
+  whose `--rbe` this is.
   """
   if not windows:
     probe.say('`bazel_ci.py test --rbe` is not tried: it is another config on this host')
     return
   script = os.path.join(probe.engine_src, 'flutter', 'build', 'bazel', 'bazel_ci.py')
   words = engine_step(probe.engine_src)
-  labels = [word for word in words if word.startswith('//') and word != VM_TEST]
+  labels = [word for word in words if word.startswith('//')]
   if not os.path.isfile(script) or not labels:
     probe.say(
         '`bazel_ci.py test --rbe` is not tried: no bazel_ci.py, or no step of %s to try it with' %
@@ -2072,42 +2085,35 @@ def rbe_step(probe, home, output_root, windows=IS_WINDOWS):
   if not properties:
     probe.say('`bazel_ci.py test --rbe` is not tried: the checkout names no workers')
     return
-  environment = dict(os.environ, BAZEL_CI_HOME=home)
-  tests = [
+  asked = [
       sys.executable, script, 'test', '--rbe', '--lockfile_mode=off',
       '--repository_cache=' + os.path.join(output_root, 'cache', 'repos', 'v1')
-  ] + [word for word in words if not word.startswith('//')] + [
-      # After bazel_ci.py's own option of that name: Bazel takes the last.
-      '--disk_cache=',
-      '--noremote_local_fallback',
-      '--keep_going'
-  ]
-  verdict, output = probe.run(
-      'rbe_suite',
-      tests + [ENGINE_TEST],
-      RBE_SUITE_SECS,
-      cwd=probe.repo_root,
-      env=environment,
-      show=120,
-      hide=hidden(properties)
+  ] + [word for word in words if not word.startswith('//')]
+  # After bazel_ci.py's own option of that name: Bazel takes the last.
+  measured = asked + ['--disk_cache=', '--noremote_local_fallback', '--keep_going']
+  shared = step_disk_cache(os.environ)
+  as_the_step = asked + (['--disk_cache=' + shared] if shared else []) + ['--keep_going']
+  commands = (
+      ('rbe_suite', measured + [ENGINE_TEST], RBE_SUITE_SECS, 120),
+      ('rbe_step', measured + [label for label in labels if label != VM_TEST], RBE_STEP_SECS, 160),
+      ('rbe_real', as_the_step + labels, RBE_REAL_SECS, 160),
   )
-  if verdict == 'not run':
+  for name, command, limit, show in commands:
+    verdict, output = probe.run(
+        name,
+        command,
+        limit,
+        cwd=probe.repo_root,
+        env=dict(os.environ, BAZEL_CI_HOME=home),
+        show=show,
+        hide=hidden(properties)
+    )
+    if verdict == 'exit 0':
+      continue
+    if verdict != 'not run':
+      first_error(probe, output)
+      probe.say('%s did not pass that way: what would follow it is not tried' % name)
     return
-  if verdict != 'exit 0':
-    first_error(probe, output)
-    probe.say("the suite did not pass that way: the step's other targets are not tried")
-    return
-  verdict, output = probe.run(
-      'rbe_step',
-      tests + labels,
-      RBE_STEP_SECS,
-      cwd=probe.repo_root,
-      env=environment,
-      show=160,
-      hide=hidden(properties)
-  )
-  if verdict not in ('exit 0', 'not run'):
-    first_error(probe, output)
 
 
 def bazel(probe, home):
