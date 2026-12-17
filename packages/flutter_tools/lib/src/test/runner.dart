@@ -226,13 +226,16 @@ interface class FlutterTestRunner {
         return cleanupFuture ??= () async {
           final platformToClose = webPlatform;
           webPlatform = null;
-          await platformToClose?.close();
-          ErrorHandlingFileSystem.deleteIfExistsOrLog(
-            tempBuildDir,
-            recursive: true,
-            logger: logger,
-            description: 'temporary web test build directory',
-          );
+          try {
+            await platformToClose?.close();
+          } finally {
+            ErrorHandlingFileSystem.deleteIfExistsOrLog(
+              tempBuildDir,
+              recursive: true,
+              logger: logger,
+              description: 'temporary web test build directory',
+            );
+          }
         }();
       }
 
@@ -275,7 +278,7 @@ interface class FlutterTestRunner {
           _ => throw UnsupportedError('Unsupported web test runtime: ${runtime.name}.'),
         };
         testWrapper.registerPlatformPlugin(<Runtime>[runtime], () async {
-          return webPlatform = await FlutterWebPlatform.start(
+          final FlutterWebPlatform started = await FlutterWebPlatform.start(
             flutterProject.directory.path,
             buildDirectory: tempBuildDir,
             buildInfo: debuggingOptions.buildInfo,
@@ -297,6 +300,11 @@ interface class FlutterTestRunner {
             testTimeRecorder: spec.testTimeRecorder,
             updateGoldens: spec.updateGoldens,
           );
+          if (cleanupFuture != null) {
+            await started.close();
+            throw StateError('Web test runner shut down while starting FlutterWebPlatform.');
+          }
+          return webPlatform = started;
         });
         await testWrapper.main(testArgs);
         return exitCode;

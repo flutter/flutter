@@ -1540,6 +1540,16 @@ void main() {
       )..createSync(recursive: true);
       canvasKitDir.childFile('canvaskit.js').writeAsStringSync('// ck js');
       canvasKitDir.childFile('canvaskit.wasm').writeAsBytesSync(<int>[0, 97, 115, 109]);
+      fs.file(localArtifacts.getHostArtifact(kDDCSdkArtifactMap[WebRendererMode.canvaskit]!).path)
+        ..createSync(recursive: true)
+        ..writeAsStringSync('// sdk');
+      fs.file(
+          localArtifacts
+              .getHostArtifact(kDDCSdkSourcemapsArtifactMap[WebRendererMode.canvaskit]!)
+              .path,
+        )
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{}');
 
       final recordingLauncher = _RecordingWebTestBrowserLauncher();
       final (
@@ -1607,6 +1617,32 @@ void main() {
       );
       expect(ckWasmResponse.headers['Cross-Origin-Embedder-Policy'], isNull);
       await ckWasmResponse.read().drain<void>();
+
+      final (
+        webPlatform: FlutterWebPlatform ddcPlatform,
+        server: FakeServer ddcServer,
+        logger: _,
+      ) = await startNonBlinkPlatform(
+        fs: fs,
+        runtime: Runtime.firefox,
+        launcher: _RecordingWebTestBrowserLauncher(),
+        crossOriginIsolation: true,
+        webRenderer: WebRendererMode.canvaskit,
+      );
+      final shelf.Response sdkJsResponse = await ddcServer.mountedHandler!(
+        shelf.Request('GET', Uri.parse('http://localhost/dart_sdk.js')),
+      );
+      expect(sdkJsResponse.statusCode, HttpStatus.ok);
+      expect(sdkJsResponse.headers['Cross-Origin-Embedder-Policy'], 'require-corp');
+      await sdkJsResponse.read().drain<void>();
+
+      final shelf.Response sdkMapResponse = await ddcServer.mountedHandler!(
+        shelf.Request('GET', Uri.parse('http://localhost/dart_sdk.js.map')),
+      );
+      expect(sdkMapResponse.statusCode, HttpStatus.ok);
+      expect(sdkMapResponse.headers['Cross-Origin-Embedder-Policy'], isNull);
+      await sdkMapResponse.read().drain<void>();
+      await ddcPlatform.close();
 
       try {
         await webPlatform.load(
@@ -2014,6 +2050,109 @@ void main() {
       expect(loadError, isA<StateError>());
     });
 
+    test('FlutterWebPlatform.close awaits browser teardown when called in the microtask between _launchBrowser and load', () async {
+      // Probe microtask offsets 0..5 after BrowserManager._ constructs so we
+      // hit the exact microtask after _launchBrowser clears _inFlightLaunch
+      // and before load() resumes to assign _browserManager.
+      for (var microtaskDelay = 0; microtaskDelay <= 5; microtaskDelay++) {
+        final fs = MemoryFileSystem.test();
+        final localArtifacts = Artifacts.test(fileSystem: fs);
+        final Directory projectDir = fs.systemTempDirectory.createTempSync('project.');
+        final closeCompleter = Completer<void>();
+        late FlutterWebPlatform webPlatform;
+        var platformClosed = false;
+        Future<void>? closeFuture;
+        var onExitAccessCount = 0;
+
+        void scheduleCloseAfter(int remaining) {
+          if (remaining <= 0) {
+            closeFuture = webPlatform.close().then((_) => platformClosed = true);
+            return;
+          }
+          scheduleMicrotask(() => scheduleCloseAfter(remaining - 1));
+        }
+
+        final browser = _CloseTrackingBrowser(
+          closeCompleter: closeCompleter,
+          onExitAccessed: () {
+            onExitAccessCount++;
+            // BrowserManager.start reads onExit once; BrowserManager._ reads
+            // it right before completer.complete(manager).
+            if (onExitAccessCount == 2) {
+              scheduleCloseAfter(microtaskDelay);
+            }
+          },
+        );
+
+        io.WebSocket? clientSocket;
+        final launcher = _WebSocketConnectingBrowserLauncher(
+          browser,
+          onLaunchUrl: (String launchUrl) async {
+            final String managerUrl = Uri.parse(launchUrl).queryParameters['managerUrl']!;
+            clientSocket = await io.WebSocket.connect(managerUrl);
+          },
+        );
+
+        webPlatform = await FlutterWebPlatform.start(
+          projectDir.path,
+          buildDirectory: projectDir.childDirectory('build'),
+          buildInfo: const BuildInfo(
+            BuildMode.debug,
+            '',
+            packageConfigPath: '.dart_tool/package_config.json',
+            treeShakeIcons: false,
+          ),
+          browserLauncher: launcher,
+          runtime: Runtime.firefox,
+          crossOriginIsolation: false,
+          flutterProject: FlutterProject.fromDirectoryTest(projectDir),
+          flutterTesterBinPath: localArtifacts.getArtifactPath(Artifact.flutterTester),
+          toolContext: FakeToolContext(
+            artifacts: localArtifacts,
+            fs: fs,
+            logger: BufferLogger.test(),
+            processManager: FakeProcessManager.empty(),
+          ),
+          useWasm: false,
+          webMemoryFS: WebMemoryFS(),
+          webRenderer: WebRendererMode.canvaskit,
+          testPackageUri: Uri.parse('test'),
+          templateRenderer: const MustacheTemplateRenderer(),
+        );
+
+        Object? loadError;
+        final Future<void> loadFuture = webPlatform
+            .load(
+              'test/microtask_gap_test.dart',
+              SuitePlatform(Runtime.firefox),
+              SuiteConfiguration.empty,
+              Object(),
+            )
+            .then<void>((_) {}, onError: (Object e) => loadError = e);
+
+        // Wait until the loopback WebSocket connects and schedules close().
+        for (var i = 0; i < 50 && closeFuture == null; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(closeFuture, isNotNull, reason: 'microtaskDelay=$microtaskDelay');
+        // Close the client WebSocket so IOServer.close() can finish without
+        // waiting on the open socket; platformClosed must still stay false
+        // until browser.close() (closeCompleter) completes.
+        await clientSocket?.close();
+        await pumpEventQueue();
+
+        expect(browser.closed, isTrue, reason: 'microtaskDelay=$microtaskDelay');
+        expect(platformClosed, isFalse, reason: 'microtaskDelay=$microtaskDelay');
+
+        closeCompleter.complete();
+        await closeFuture;
+        await loadFuture;
+
+        expect(platformClosed, isTrue, reason: 'microtaskDelay=$microtaskDelay');
+        expect(loadError, isNotNull, reason: 'microtaskDelay=$microtaskDelay');
+      }
+    });
+
     test(
       'BrowserManager.start awaits browser.close() on premature onExit and WebSocket future error',
       () async {
@@ -2300,10 +2439,16 @@ class _RecordingWebTestBrowserLauncher implements WebTestBrowserLauncher {
 }
 
 class _CloseTrackingBrowser implements WebTestBrowser {
-  _CloseTrackingBrowser({this.closeCompleter, this.closeError, this.recentLogs = const <String>[]});
+  _CloseTrackingBrowser({
+    this.closeCompleter,
+    this.closeError,
+    this.recentLogs = const <String>[],
+    this.onExitAccessed,
+  });
 
   final Completer<void>? closeCompleter;
   final Error? closeError;
+  final void Function()? onExitAccessed;
   @override
   final List<String> recentLogs;
   final _exitCompleter = Completer<int>();
@@ -2322,7 +2467,10 @@ class _CloseTrackingBrowser implements WebTestBrowser {
   int? get pid => 4242;
 
   @override
-  Future<int> get onExit => _exitCompleter.future;
+  Future<int> get onExit {
+    onExitAccessed?.call();
+    return _exitCompleter.future;
+  }
 
   @override
   Uri? get remoteDebuggerUrl => null;
@@ -2356,6 +2504,24 @@ class _FixedBrowserLauncher implements WebTestBrowserLauncher {
     Future<void>? cancel,
   }) async {
     lastHeadless = headless;
+    return browser;
+  }
+}
+
+class _WebSocketConnectingBrowserLauncher implements WebTestBrowserLauncher {
+  _WebSocketConnectingBrowserLauncher(this.browser, {required this.onLaunchUrl});
+
+  final WebTestBrowser browser;
+  final void Function(String url) onLaunchUrl;
+
+  @override
+  Future<WebTestBrowser> launch(
+    String url, {
+    bool headless = false,
+    List<String> webBrowserFlags = const <String>[],
+    Future<void>? cancel,
+  }) async {
+    scheduleMicrotask(() => onLaunchUrl(url));
     return browser;
   }
 }

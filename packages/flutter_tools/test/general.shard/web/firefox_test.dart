@@ -52,11 +52,17 @@ const _kXvfbCommand = <String>[
 ];
 
 class _FakeServer implements shelf.Server {
+  _FakeServer({this.closeError});
+
+  final Error? closeError;
   bool closed = false;
 
   @override
   Future<void> close() async {
     closed = true;
+    if (closeError != null) {
+      throw closeError!;
+    }
   }
 
   @override
@@ -727,8 +733,8 @@ void main() {
             .launch('http://localhost:8080/index.html', headless: true)
             .then<void>((_) {}, onError: (Object error) => caughtError = error);
 
-        // 10s Xvfb startup timeout + 5s SIGTERM grace period -> SIGKILL.
-        time.elapse(const Duration(seconds: 16));
+        // 10s Xvfb startup timeout + 1s SIGTERM grace period -> SIGKILL.
+        time.elapse(const Duration(seconds: 12));
 
         expect(caughtError, isA<ToolExit>());
         expect(xvfbProcess.killedSignals, <io.ProcessSignal>[
@@ -1004,6 +1010,26 @@ void main() {
         expect(profileDir, isNot(exists));
       });
     });
+
+    test('LaunchCancelToken.delay cancels pending timer immediately on cancellation', () {
+      FakeAsync().run((FakeAsync time) {
+        final cancelCompleter = Completer<void>();
+        var delayCompleted = false;
+        LaunchCancelToken.create(cancelCompleter.future).then((LaunchCancelToken token) {
+          token.delay(const Duration(seconds: 30)).then((_) => delayCompleted = true);
+        });
+
+        time.flushMicrotasks();
+        expect(delayCompleted, isFalse);
+        expect(time.pendingTimers, hasLength(1));
+
+        cancelCompleter.complete();
+        time.flushMicrotasks();
+
+        expect(delayCompleted, isTrue);
+        expect(time.pendingTimers, isEmpty);
+      });
+    });
   });
 
   group('matchesWebSuitePlatform and FlutterTestRunner web path', () {
@@ -1139,7 +1165,11 @@ void main() {
           debuggingOptions: DebuggingOptions.enabled(
             buildInfo,
             platformOptions: const <PlatformDebuggingOptions>[
-              WebDebugConfig(useWasm: true, renderer: WebRendererMode.skwasm),
+              WebDebugConfig(
+                useWasm: true,
+                renderer: WebRendererMode.skwasm,
+                browserFlags: <String>['-devtools', '--window-size=1024,768'],
+              ),
             ],
           ),
           buildInfo: buildInfo,
@@ -1167,6 +1197,10 @@ void main() {
       final createdFirefoxPlatform = testWrapper.createdPlatform! as FlutterWebPlatform;
       expect(createdFirefoxPlatform.browserLauncher, isA<FirefoxLauncher>());
       expect(createdFirefoxPlatform.headless, isTrue);
+      expect(createdFirefoxPlatform.webBrowserFlags, <String>[
+        '-devtools',
+        '--window-size=1024,768',
+      ]);
       // Finally block closed webPlatform and deleted tempBuildDir.
       expect(server.closed, isTrue);
       expect(fs.directory(compiler.lastTestOutputDir), isNot(exists));
@@ -1212,6 +1246,7 @@ void main() {
       final createdChromePlatform = failingWrapper.createdPlatform! as FlutterWebPlatform;
       expect(createdChromePlatform.browserLauncher, isA<ChromiumLauncher>());
       expect(createdChromePlatform.headless, isFalse);
+      expect(createdChromePlatform.webBrowserFlags, isEmpty);
       expect(chromeServer.closed, isTrue);
       expect(fs.directory(chromeCompiler.lastTestOutputDir), isNot(exists));
 
@@ -1330,6 +1365,103 @@ void main() {
         ),
         throwsStateError,
       );
+    });
+
+    test('FlutterTestRunner.runTests deletes tempBuildDir when close throws and closes late-starting platform after shutdown hook', () async {
+      final fs = MemoryFileSystem.test();
+      final Directory projectDir = fs.directory('/project')..createSync(recursive: true);
+      final File webTest = projectDir.childFile('test/widget_test.dart')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('void main() {}\n');
+      const buildInfo = BuildInfo(
+        BuildMode.debug,
+        '',
+        packageConfigPath: '.dart_tool/package_config.json',
+        treeShakeIcons: false,
+      );
+
+      // 1. If webPlatform.close() throws, tempBuildDir is still deleted.
+      final throwCompiler = _RecordingWebTestCompiler();
+      final throwRunner = FlutterTestRunner(
+        analytics: const NoOpAnalytics(),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: FakeToolContext(
+          artifacts: Artifacts.test(fileSystem: fs),
+          fs: fs,
+          logger: BufferLogger.test(),
+          platform: FakePlatform(),
+          processManager: FakeProcessManager.empty(),
+          shutdownHooks: FakeShutdownHooks(),
+        ),
+        webTestCompiler: throwCompiler,
+        webServerFactory: () async => _FakeServer(closeError: StateError('server close failed')),
+        testPackageUri: Uri.parse('file:///test_pkg/'),
+      );
+
+      await expectLater(
+        () => throwRunner.runTests(
+          _RecordingTestWrapper(),
+          <Uri>[webTest.uri],
+          TestExecutionSpecification(
+            debuggingOptions: DebuggingOptions.enabled(buildInfo),
+            buildInfo: buildInfo,
+            flutterProject: FlutterProject.fromDirectoryTest(projectDir),
+            web: true,
+            webRuntime: Runtime.firefox,
+          ),
+        ),
+        throwsStateError,
+      );
+      expect(fs.directory(throwCompiler.lastTestOutputDir), isNot(exists));
+
+      // 2. If a shutdown hook runs cleanup() while FlutterWebPlatform.start is
+      // still awaiting, the late-starting platform is closed immediately.
+      final serverCompleter = Completer<shelf.Server>();
+      final lateServer = _FakeServer();
+      final lateCompiler = _RecordingWebTestCompiler();
+      final lateShutdownHooks = FakeShutdownHooks();
+      final lateRunner = FlutterTestRunner(
+        analytics: const NoOpAnalytics(),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: FakeToolContext(
+          artifacts: Artifacts.test(fileSystem: fs),
+          fs: fs,
+          logger: BufferLogger.test(),
+          platform: FakePlatform(),
+          processManager: FakeProcessManager.empty(),
+          shutdownHooks: lateShutdownHooks,
+        ),
+        webTestCompiler: lateCompiler,
+        webServerFactory: () => serverCompleter.future,
+        testPackageUri: Uri.parse('file:///test_pkg/'),
+      );
+
+      Object? caughtError;
+      final Future<void> runFuture = lateRunner
+          .runTests(
+            _RecordingTestWrapper(),
+            <Uri>[webTest.uri],
+            TestExecutionSpecification(
+              debuggingOptions: DebuggingOptions.enabled(buildInfo),
+              buildInfo: buildInfo,
+              flutterProject: FlutterProject.fromDirectoryTest(projectDir),
+              web: true,
+              webRuntime: Runtime.firefox,
+            ),
+          )
+          .then<void>((_) {}, onError: (Object error) => caughtError = error);
+
+      await pumpEventQueue();
+      expect(lateShutdownHooks.registeredHooks, isNotEmpty);
+      for (final FutureOr<void> Function() hook in lateShutdownHooks.registeredHooks) {
+        await hook();
+      }
+      expect(fs.directory(lateCompiler.lastTestOutputDir), isNot(exists));
+
+      serverCompleter.complete(lateServer);
+      await runFuture;
+      expect(lateServer.closed, isTrue);
+      expect(caughtError, isA<StateError>());
     });
   });
 }

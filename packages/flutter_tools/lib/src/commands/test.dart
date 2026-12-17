@@ -315,7 +315,7 @@ class TestCommand extends FlutterCommand<TestCommandContext>
           'This value is intended for testing the Flutter framework '
           'itself and may be removed at any time.',
       'firefox':
-          'Run tests using the Mozilla Firefox web browser. '
+          '(deprecated) Run tests using the Mozilla Firefox web browser. '
           'This value is intended for testing the Flutter framework '
           'itself and may be removed at any time.',
     },

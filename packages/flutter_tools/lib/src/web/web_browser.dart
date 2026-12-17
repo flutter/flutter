@@ -150,7 +150,21 @@ final class LaunchCancelToken {
     if (_isCanceled) {
       return Future<void>.value();
     }
-    return Future.any<void>(<Future<void>>[Future<void>.delayed(duration), _cancel]);
+    final completer = Completer<void>();
+    final timer = Timer(duration, () {
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+    });
+    unawaited(
+      _cancel.then<void>((_) {
+        timer.cancel();
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
+      }),
+    );
+    return completer.future;
   }
 }
 

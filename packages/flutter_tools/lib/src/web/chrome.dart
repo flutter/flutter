@@ -295,6 +295,7 @@ class ChromiumLauncher implements WebTestBrowserLauncher {
       }
     }
 
+    cancelToken.throwIfCanceled('Chromium launch canceled.');
     final Directory userDataDir = _createUserDataDirectory(webBrowserFlags);
 
     if (cacheDir != null) {
@@ -358,7 +359,6 @@ class ChromiumLauncher implements WebTestBrowserLauncher {
       url,
     ];
 
-    cancelToken.throwIfCanceled('Chromium launch canceled.');
     final _SpawnResult(:Process process, :int port, :String host, :Iterable<String> logBuffer) =
         await _spawnChromiumProcess(buildArgs, debugPort, cancelToken: cancelToken);
 

@@ -134,6 +134,21 @@ const _kNonBlinkCrossOriginIsolationHeaders = <String, String>{
   'Cross-Origin-Embedder-Policy': 'require-corp',
 };
 
+bool _needsCrossOriginIsolationHeaders(
+  String path, {
+  required bool crossOriginIsolated,
+  required Map<String, String> headers,
+}) {
+  if (!crossOriginIsolated) {
+    return false;
+  }
+  if (path.endsWith('.html')) {
+    return true;
+  }
+  return headers['Cross-Origin-Embedder-Policy'] == 'require-corp' &&
+      (path.endsWith('.js') || path.endsWith('.mjs'));
+}
+
 shelf.Response _serveFileFromDirectory(
   Directory directory,
   Iterable<String> segments, {
@@ -144,11 +159,11 @@ shelf.Response _serveFileFromDirectory(
   if (file == null) {
     return shelf.Response.notFound('Not Found');
   }
-  final bool needsCrossOriginIsolated =
-      crossOriginIsolated &&
-      (file.path.endsWith('.html') ||
-          (crossOriginIsolationHeaders['Cross-Origin-Embedder-Policy'] == 'require-corp' &&
-              (file.path.endsWith('.js') || file.path.endsWith('.mjs'))));
+  final bool needsCrossOriginIsolated = _needsCrossOriginIsolationHeaders(
+    file.path,
+    crossOriginIsolated: crossOriginIsolated,
+    headers: crossOriginIsolationHeaders,
+  );
   return _cachedFileResponse(
     file,
     contentType: mime.lookupMimeType(file.path),
@@ -264,6 +279,10 @@ class FlutterWebPlatform extends PlatformPlugin {
   @visibleForTesting
   bool get headless => _headless;
   final List<String> _webBrowserFlags;
+
+  /// Additional command-line flags passed to the target web browser on launch.
+  @visibleForTesting
+  List<String> get webBrowserFlags => _webBrowserFlags;
   Logger get _logger => _toolContext.logger;
   Artifacts get _artifacts => _toolContext.artifacts;
   final bool updateGoldens;
@@ -540,8 +559,11 @@ window.\$dartLoader.loader.nextAttempt();
     if (!file.existsSync()) {
       return shelf.Response.notFound('Not Found');
     }
-    final bool needsCrossOriginIsolated =
-        crossOriginIsolation && !_runtime.isBlink && contentType == 'text/javascript';
+    final bool needsCrossOriginIsolated = _needsCrossOriginIsolationHeaders(
+      path,
+      crossOriginIsolated: crossOriginIsolation,
+      headers: _crossOriginIsolationHeaders,
+    );
     return _cachedFileResponse(
       file,
       contentType: contentType,
@@ -712,8 +734,11 @@ window.\$dartLoader.loader.nextAttempt();
         return shelf.Response.internalServerError(body: error);
     }
 
-    final bool needsCrossOriginIsolated =
-        crossOriginIsolation && !_runtime.isBlink && extension == '.js';
+    final bool needsCrossOriginIsolated = _needsCrossOriginIsolationHeaders(
+      canvasKitFile.path,
+      crossOriginIsolated: crossOriginIsolation,
+      headers: _crossOriginIsolationHeaders,
+    );
     return _cachedFileResponse(
       canvasKitFile,
       contentType: contentType,
@@ -1018,7 +1043,9 @@ window.\$dartLoader.loader.nextAttempt();
     );
     _inFlightLaunch = launchFuture;
     try {
-      return await launchFuture;
+      final BrowserManager manager = await launchFuture;
+      _browserManager = manager;
+      return manager;
     } finally {
       if (identical(_inFlightLaunch, launchFuture)) {
         _inFlightLaunch = null;

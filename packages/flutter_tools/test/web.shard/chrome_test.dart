@@ -1644,6 +1644,40 @@ ${List<String>.generate(200, (int i) => '[CHROME STDOUT]: line-${i + 50}').join(
       expect(processManager, hasNoRemainingExpectations);
     });
 
+    test('ChromiumLauncher.launch canceled during verbose chrome --version does not create userDataDir', () async {
+      final versionCompleter = Completer<void>();
+      processManager.addCommand(
+        FakeCommand(
+          command: const <String>['example_chrome', '--version'],
+          stdout: 'Google Chrome 130.0.0.0\n',
+          completer: versionCompleter,
+        ),
+      );
+      final verboseLauncher = ChromiumLauncher(
+        fileSystem: fileSystem,
+        platform: platform,
+        processManager: processManager,
+        operatingSystemUtils: operatingSystemUtils,
+        browserFinder: findChromeExecutable,
+        logger: BufferLogger.test(verbose: true),
+      );
+      final cancelCompleter = Completer<void>();
+
+      Object? caughtError;
+      final Future<void> launchFuture = verboseLauncher
+          .launch('example_url', skipCheck: true, cancel: cancelCompleter.future)
+          .then<void>((_) {}, onError: (Object error) => caughtError = error);
+
+      await pumpEventQueue();
+      cancelCompleter.complete();
+      versionCompleter.complete();
+      await launchFuture;
+
+      expect(caughtError, isA<StateError>());
+      expect(fileSystem.systemTempDirectory.listSync(), isEmpty);
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
     test(
       'ChromiumLauncher.connect cancels immediately while getTabs is pending and closes Chrome',
       () async {
