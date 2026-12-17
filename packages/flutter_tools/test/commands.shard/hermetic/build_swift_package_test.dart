@@ -905,8 +905,9 @@ let package = Package(
         final fs = MemoryFileSystem.test();
         final logger = BufferLogger.test();
         final Directory packageDirectory = fs.directory(debugPackagesDirectoryPath);
-        final Directory cacheDirectory = fs.directory(cacheDirectoryPath);
-        final Directory tempDir = cacheDirectory.childDirectory('temp_debug');
+        final Directory cacheDirectory = fs.directory(cacheDirectoryPath)
+          ..createSync(recursive: true);
+        final Directory tempDir = cacheDirectory.childDirectory('temp_debug_rand0');
 
         final processManager = FakeProcessManager.list([
           FakeCommand(
@@ -982,7 +983,8 @@ let package = Package(
         final fs = MemoryFileSystem.test();
         final logger = BufferLogger.test();
         final Directory packageDirectory = fs.directory(debugPackagesDirectoryPath);
-        final Directory cacheDirectory = fs.directory(cacheDirectoryPath);
+        final Directory cacheDirectory = fs.directory(cacheDirectoryPath)
+          ..createSync(recursive: true);
         fs.file('$_flutterRoot/bin/cache/artifacts/engine/ios-release/artifacts.zip.checksum.json')
           ..createSync(recursive: true)
           ..writeAsStringSync(
@@ -1011,7 +1013,7 @@ let package = Package(
           remote: true,
         );
         expect(processManager, hasNoRemainingExpectations);
-        expect(cacheDirectory.childDirectory('temp_release').existsSync(), isFalse);
+        expect(cacheDirectory.childDirectory('temp_release_rand0').existsSync(), isFalse);
         expect(
           cacheDirectory.childFile('Release/flutter_framework_checksum.json').existsSync(),
           isFalse,
@@ -1036,8 +1038,9 @@ let package = Package(
           final fs = MemoryFileSystem.test();
           final logger = BufferLogger.test();
           final Directory packageDirectory = fs.directory(debugPackagesDirectoryPath);
-          final Directory cacheDirectory = fs.directory(cacheDirectoryPath);
-          final Directory tempDir = cacheDirectory.childDirectory('temp_release');
+          final Directory cacheDirectory = fs.directory(cacheDirectoryPath)
+            ..createSync(recursive: true);
+          final Directory tempDir = cacheDirectory.childDirectory('temp_release_rand0');
           fs.file(
               '$_flutterRoot/bin/cache/artifacts/engine/ios-release/artifacts.zip.checksum.json',
             )
