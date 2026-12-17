@@ -716,7 +716,8 @@ class BuildIOSFrameworkCommand extends BuildFrameworkCommand {
     if (buildInfos.any((BuildInfo info) => info.isProfile)) {
       logger.printWarning(
         'Profile mode is not supported by "flutter build ios-framework". '
-        'Please migrate to "flutter build swift-package --platform ios" to use profile mode.',
+        'Please migrate to "flutter build swift-package --platform ios" to use profile mode.\n',
+        'For more information, see: https://docs.flutter.dev/add-to-app/ios/project-setup'
       );
     }
 

@@ -259,8 +259,7 @@ public class FlutterAssembleToolHelper {
     if expectsVmService {
       throw XcodeErrorAndExit.error(
         [
-          "The Flutter framework's build mode does not match the currently targeted build mode.",
-          "Expected VMService.framework to be embedded for \(targetBuildMode) at \(embeddedVmServiceFrameworkPath).",
+          "The VMService.framework was expected to be embedded for \(targetBuildMode) at \(embeddedVmServiceFrameworkPath).",
           "Please complete one of the following:",
         ]
           + FlutterToolHelper.pluginInstructions(
