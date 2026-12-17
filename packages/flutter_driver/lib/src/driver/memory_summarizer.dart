@@ -6,9 +6,9 @@ import 'percentile_utils.dart';
 import 'timeline.dart';
 
 /// Summarizes GPU/Device Memory allocations performed by Impeller.
-class GPUMemorySumarizer {
+class GPUMemorySummarizer {
   /// Creates a RasterCacheSummarizer given the timeline events.
-  GPUMemorySumarizer(List<TimelineEvent> gpuEvents) {
+  GPUMemorySummarizer(List<TimelineEvent> gpuEvents) {
     for (final event in gpuEvents) {
       final Object? value = event.arguments!['MemoryBudgetUsageMB'];
       if (value is String) {

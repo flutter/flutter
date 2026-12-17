@@ -116,7 +116,7 @@ const oldestConsideredGradleVersion = '4.10.1';
 // Supported here means tooling is aware of this versions
 // gradle/AGP compatibility and does not imply broader flutter support.
 @visibleForTesting
-const oldestDocumentedKgpCompatabilityVersion = '1.6.20';
+const oldestDocumentedKgpCompatibilityVersion = '1.6.20';
 
 // Oldest documented version of AGP that has a listed minimum
 // compatible Java version.
@@ -657,7 +657,7 @@ bool validateGradleAndKGP(Logger logger, {required String? kgpV, required String
   // Documented max is 1.6.21.
   if (isWithinVersionRange(
     kgpV,
-    min: oldestDocumentedKgpCompatabilityVersion,
+    min: oldestDocumentedKgpCompatibilityVersion,
     max: '1.7.0',
     inclusiveMax: false,
   )) {
