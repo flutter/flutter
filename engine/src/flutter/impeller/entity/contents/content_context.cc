@@ -510,25 +510,9 @@ void ContentContextOptions::ApplyToPipelineDescriptor(
   desc.SetPolygonMode(PolygonMode::kFill);
 }
 
-template <typename PipelineT>
-static std::unique_ptr<PipelineT> CreateDefaultPipeline(
-    const Context& context) {
-  auto desc = PipelineT::Builder::MakeDefaultPipelineDescriptor(context);
-  if (!desc.has_value()) {
-    return nullptr;
-  }
-  // Apply default ContentContextOptions to the descriptor.
-  const auto default_color_format =
-      context.GetCapabilities()->GetDefaultColorFormat();
-  ContentContextOptions{.sample_count = SampleCount::kCount4,
-                        .primitive_type = PrimitiveType::kTriangleStrip,
-                        .color_attachment_pixel_format = default_color_format}
-      .ApplyToPipelineDescriptor(*desc);
-  return std::make_unique<PipelineT>(context, desc);
-}
-
 std::unique_ptr<ContentContext::Pipelines>
-ContentContext::CreateDefaultPipelines(const Context& context) {
+ContentContext::CreateDefaultPipelines(const Context& context,
+                                       PixelFormat default_color_format) {
   auto pipelines = std::make_unique<Pipelines>();
 
   // A warmed variant is only used if its options match, field for field, the
@@ -539,8 +523,6 @@ ContentContext::CreateDefaultPipelines(const Context& context) {
   const SampleCount pass_sample_count =
       context.GetCapabilities()->SupportsOffscreenMSAA() ? SampleCount::kCount4
                                                          : SampleCount::kCount1;
-  const PixelFormat default_color_format =
-      context.GetCapabilities()->GetDefaultColorFormat();
   // For contents that draw triangle lists, such as text and shadows.
   const auto options_triangle = ContentContextOptions{
       .sample_count = pass_sample_count,
@@ -848,7 +830,8 @@ void ContentContext::WarmDefaultPipelines(const Context& context) {
   // The returned pipelines are discarded right away. The pipelines they
   // requested stay in the context's pipeline library, compiled or in flight,
   // where the ContentContexts created later on find them.
-  CreateDefaultPipelines(context);
+  CreateDefaultPipelines(context,
+                         context.GetCapabilities()->GetDefaultColorFormat());
 }
 
 ContentContext::ContentContext(
@@ -911,7 +894,8 @@ ContentContext::ContentContext(
     }
   }
 
-  std::unique_ptr<Pipelines> pipelines = CreateDefaultPipelines(*context_);
+  std::unique_ptr<Pipelines> pipelines =
+      CreateDefaultPipelines(*context_, GetOffscreenColorFormat());
   if (!pipelines) {
     return;
   }

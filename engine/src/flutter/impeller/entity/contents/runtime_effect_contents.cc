@@ -152,8 +152,7 @@ bool RuntimeEffectContents::BootstrapShader(
     return false;
   }
   ContentContextOptions options;
-  options.color_attachment_pixel_format =
-      renderer.GetContext()->GetCapabilities()->GetDefaultColorFormat();
+  options.color_attachment_pixel_format = renderer.GetOffscreenColorFormat();
   CreatePipeline(renderer, options, /*async=*/true);
   return true;
 }
@@ -216,10 +215,8 @@ RuntimeEffectContents::CreatePipeline(const ContentContext& renderer,
                                       bool async) const {
   const std::shared_ptr<Context>& context = renderer.GetContext();
   const std::shared_ptr<ShaderLibrary>& library = context->GetShaderLibrary();
-  const std::shared_ptr<const Capabilities>& caps = context->GetCapabilities();
-  const PixelFormat color_attachment_format = caps->GetDefaultColorFormat();
   const PixelFormat stencil_attachment_format =
-      caps->GetDefaultDepthStencilFormat();
+      context->GetCapabilities()->GetDefaultDepthStencilFormat();
 
   using VS = RuntimeEffectVertexShader;
 
@@ -239,8 +236,8 @@ RuntimeEffectContents::CreatePipeline(const ContentContext& renderer,
       runtime_stage_->GetDescriptorSetLayouts().data(),
       runtime_stage_->GetDescriptorSetLayouts().size());
   desc.SetVertexDescriptor(std::move(vertex_descriptor));
-  desc.SetColorAttachmentDescriptor(
-      0u, {.format = color_attachment_format, .blending_enabled = true});
+  // Leave the format unset. `ApplyToPipelineDescriptor` sets it from `options`.
+  desc.SetColorAttachmentDescriptor(0u, {.blending_enabled = true});
 
   desc.SetStencilAttachmentDescriptors(StencilAttachmentDescriptor{});
   desc.SetStencilPixelFormat(stencil_attachment_format);

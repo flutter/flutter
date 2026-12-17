@@ -403,10 +403,14 @@ class ContentContext {
   /// Requests the default variant of every pipeline from the pipeline library
   /// of `context`.
   ///
+  /// Each default variant draws to a color attachment of
+  /// `default_color_format`.
+  ///
   /// @return     The pipelines holding the default variants, or nullptr if a
   ///             default pipeline descriptor could not be created.
   static std::unique_ptr<Pipelines> CreateDefaultPipelines(
-      const Context& context);
+      const Context& context,
+      PixelFormat default_color_format);
 
   bool is_valid_ = false;
   std::shared_ptr<Tessellator> tessellator_;

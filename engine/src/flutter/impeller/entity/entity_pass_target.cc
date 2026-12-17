@@ -41,8 +41,16 @@ std::shared_ptr<Texture> EntityPassTarget::Flip(
     // The second texture is allocated lazily to avoid unused allocations.
     TextureDescriptor new_descriptor =
         color0.resolve_texture->GetTextureDescriptor();
+    // Request the format of the resolve texture in order to swap the two
+    // textures without changing the format of the render target.
     RenderTarget target = renderer.GetRenderTargetCache()->CreateOffscreenMSAA(
-        *renderer.GetContext(), new_descriptor.size, 1);
+        *renderer.GetContext(), new_descriptor.size, /*mip_count=*/1,
+        "Offscreen MSAA", RenderTarget::kDefaultColorAttachmentConfigMSAA,
+        RenderTarget::kDefaultStencilAttachmentConfig,
+        /*existing_color_msaa_texture=*/nullptr,
+        /*existing_color_resolve_texture=*/nullptr,
+        /*existing_depth_stencil_texture=*/nullptr,
+        /*target_pixel_format=*/new_descriptor.format);
     secondary_color_texture_ = target.GetRenderTargetTexture();
 
     if (!secondary_color_texture_) {
