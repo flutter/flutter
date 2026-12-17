@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/command_help.dart';
@@ -14,23 +15,32 @@ import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart' as io;
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/net.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/bundle.dart';
 import 'package:flutter_tools/src/compile.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
+import 'package:flutter_tools/src/isolated/web_flutter_device.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
+import 'package:flutter_tools/src/run_cold.dart';
 import 'package:flutter_tools/src/run_hot.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/vmservice.dart';
+import 'package:flutter_tools/src/web/web_debug_config.dart';
+import 'package:flutter_tools/src/web/web_device.dart';
+import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
@@ -1232,12 +1242,15 @@ flutter:
   });
 
   test('ResidentRunner printHelpDetails hides v on web in profile mode', () async {
-    final FlutterDevice flutterDevice = await FlutterDevice.create(
-      FakeDevice(targetPlatform: TargetPlatform.web_javascript),
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
-      buildInfo: BuildInfo.profile,
-      target: 'lib/main.dart',
-    );
+    final FlutterDevice flutterDevice =
+        await WebServerDevice(
+          logger: logger,
+          webFlutterDeviceBuilder: _buildWebFlutterDevice,
+        ).createFlutterDevice(
+          buildInfo: BuildInfo.profile,
+          flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+          toolContext: FakeToolContext(artifacts: Artifacts.test()),
+        );
 
     final ResidentRunner residentRunner = createHotRunner(
       <FlutterDevice>[flutterDevice],
@@ -1252,7 +1265,8 @@ flutter:
     final CommandHelp commandHelp = residentRunner.commandHelp;
 
     expect(residentRunner.isRunningDebug, false);
-    expect(logger.statusText, isNot(contains(commandHelp.v)));
+    expect(residentRunner.supportsServiceProtocol, false);
+    expect(logger.statusText, isNot(contains(commandHelp.v.toString())));
   });
 
   test(
@@ -1593,16 +1607,15 @@ flutter:
     fakeVmServiceHost = FakeVmServiceHost(requests: <VmServiceExpectation>[]);
     final device = FakeDevice(targetPlatform: TargetPlatform.web_javascript);
     final residentCompiler =
-        (await FlutterDevice.create(
-              device,
-              toolContext: toolContext,
+        (await device.createFlutterDevice(
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
                 treeShakeIcons: false,
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              target: null,
+              flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+              toolContext: toolContext,
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1635,9 +1648,7 @@ flutter:
     final device = FakeDevice();
 
     final residentCompiler =
-        (await FlutterDevice.create(
-              device,
-              toolContext: FakeToolContext(),
+        (await device.createFlutterDevice(
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1645,7 +1656,8 @@ flutter:
                 extraFrontEndOptions: <String>[],
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              target: null,
+              flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+              toolContext: FakeToolContext(),
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1660,9 +1672,7 @@ flutter:
     final device = FakeDevice();
 
     final residentCompiler =
-        (await FlutterDevice.create(
-              device,
-              toolContext: FakeToolContext(),
+        (await device.createFlutterDevice(
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1671,7 +1681,8 @@ flutter:
                 initializeFromDill: '/foo/bar.dill',
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              target: null,
+              flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+              toolContext: FakeToolContext(),
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1684,9 +1695,7 @@ flutter:
     final device = FakeDevice();
 
     final residentCompiler =
-        (await FlutterDevice.create(
-              device,
-              toolContext: FakeToolContext(),
+        (await device.createFlutterDevice(
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1695,7 +1704,8 @@ flutter:
                 assumeInitializeFromDillUpToDate: true,
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              target: null,
+              flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+              toolContext: FakeToolContext(),
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1707,9 +1717,7 @@ flutter:
     final device = FakeDevice();
 
     final residentCompiler =
-        (await FlutterDevice.create(
-              device,
-              toolContext: FakeToolContext(),
+        (await device.createFlutterDevice(
               buildInfo: const BuildInfo(
                 BuildMode.debug,
                 '',
@@ -1717,7 +1725,8 @@ flutter:
                 frontendServerStarterPath: '/foo/bar/frontend_server_starter.dart',
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
-              target: null,
+              flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+              toolContext: FakeToolContext(),
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1930,20 +1939,26 @@ flutter:
   );
 
   test('HotRunner evicts a changed .shaderbundle asset generically on web', () async {
-    final webFlutterDevice = FakeFlutterDevice()
-      ..vmServiceHost = (() => fakeVmServiceHost)
-      ..fakeDevFS = devFS
-      ..targetPlatform = TargetPlatform.web_javascript;
+    final FlutterDevice webFlutterDevice =
+        await WebServerDevice(
+            logger: logger,
+            webFlutterDeviceBuilder: _buildWebFlutterDevice,
+          ).createFlutterDevice(
+            buildInfo: BuildInfo.debug,
+            flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
+            toolContext: FakeToolContext(artifacts: Artifacts.test()),
+          )
+          ..devFS = devFS;
     fakeVmServiceHost = FakeVmServiceHost(
       requests: <VmServiceExpectation>[
         listViews,
-        setAssetBundlePath,
         const FakeVmServiceRequest(
           method: 'ext.flutter.evict',
           args: <String, Object>{'value': 'foo.shaderbundle', 'isolateId': '1'},
         ),
       ],
     );
+    webFlutterDevice.vmService = fakeVmServiceHost!.vmService;
     residentRunner = createHotRunner(
       <FlutterDevice>[webFlutterDevice],
       stayResident: false,
@@ -1953,11 +1968,15 @@ flutter:
       toolContext: toolContext,
     );
 
-    // The Flutter GPU reload extension is unavailable on web, so the bundle
-    // falls back to the generic asset eviction.
-    (webFlutterDevice.devFS! as FakeDevFS).assetPathsToEvict = <String>{'foo.shaderbundle'};
+    // The Flutter GPU reload extension and setAssetDirectory are unavailable
+    // on web, so the bundle falls back to generic asset eviction and shaders
+    // are skipped.
+    (webFlutterDevice.devFS! as FakeDevFS)
+      ..assetPathsToEvict = <String>{'foo.shaderbundle'}
+      ..shaderPathsToEvict = <String>{'foo.frag'};
 
     await (residentRunner as HotRunner).evictDirtyAssets();
+    expect(webFlutterDevice.devFS!.hasSetAssetDirectory, false);
     expect(fakeVmServiceHost!.hasRemainingExpectations, false);
   });
 
@@ -2112,7 +2131,7 @@ flutter:
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(config: localConfig, fs: localFs),
         ),
         assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -2137,7 +2156,9 @@ flutter:
     });
 
     test('correctly caches Web Device compilation', () {
-      flutterDevice.targetPlatform = TargetPlatform.web_javascript;
+      flutterDevice
+        ..targetPlatform = TargetPlatform.web_javascript
+        ..extraFrontEndOptionsForCacheOverride = kDdcLibraryBundleFlags;
       residentRunner.testCacheInitialDillCompilation();
 
       final String expectedPath = getDefaultCachedKernelPath(
@@ -2188,11 +2209,11 @@ flutter:
     });
   });
 
-  test('FlutterDevice.create uses provided ResidentCompilerFactory', () async {
+  test('FlutterDevice.createDefault uses provided ResidentCompilerFactory', () async {
     final expectedCompiler = FakeResidentCompiler();
     final compilerFactory = _FakeResidentCompilerFactory(expectedCompiler);
     final device = FakeDevice();
-    final FlutterDevice flutterDevice = await FlutterDevice.create(
+    final FlutterDevice flutterDevice = await FlutterDevice.createDefault(
       device,
       toolContext: FakeToolContext(
         artifacts: Artifacts.test(),
@@ -2201,7 +2222,6 @@ flutter:
         processManager: FakeProcessManager.any(),
       ),
       buildInfo: BuildInfo.debug,
-      target: null,
       residentCompilerFactory: compilerFactory,
       targetModelOverride: TargetModel.flutterRunner,
     );
@@ -2210,6 +2230,252 @@ flutter:
     expect(compilerFactory.lastTargetPlatform, TargetPlatform.android_arm);
     expect(compilerFactory.lastTargetModelOverride, TargetModel.flutterRunner);
   });
+
+  group('Runner seams', () {
+    test('detach followed by exit leaves app running and keeps exited false', () async {
+      final fs = MemoryFileSystem.test();
+      final fakeDevice = FakeDevice();
+      var exitAppsCount = 0;
+      final device = _LifecycleFakeFlutterDevice(fakeDevice, onExitApps: () => exitAppsCount += 1);
+      final HotRunner runner = createHotRunner(
+        <FlutterDevice>[device],
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
+        stayResident: false,
+        target: 'main.dart',
+        toolContext: FakeToolContext(
+          cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
+          fs: fs,
+        ),
+      );
+
+      await runner.detach();
+      await runner.exit();
+
+      expect(exitAppsCount, 0);
+      expect(runner.exited, false);
+    });
+
+    test(
+      'evictDirtyAssets skips null vmService and delegates confirmAssetDirectory to FlutterDevice',
+      () async {
+        final fs = MemoryFileSystem.test();
+        var confirmCalls = 0;
+        final nullVmDevice = _LifecycleFakeFlutterDevice(
+          FakeDevice(),
+          onConfirmAssetDirectory: (_) => confirmCalls += 1,
+        )..fakeDevFS = (FakeDevFS()..assetPathsToEvict = <String>{'asset'});
+
+        final HotRunner nullVmRunner = createHotRunner(
+          <FlutterDevice>[nullVmDevice],
+          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+          stayResident: false,
+          target: 'main.dart',
+          toolContext: FakeToolContext(
+            cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
+            fs: fs,
+          ),
+        );
+
+        await nullVmRunner.evictDirtyAssets();
+        expect(confirmCalls, 0);
+        expect(nullVmDevice.devFS!.assetPathsToEvict, contains('asset'));
+
+        final vmServiceHost = FakeVmServiceHost(requests: <VmServiceExpectation>[listViews, evict]);
+        final connectedDevice =
+            _LifecycleFakeFlutterDevice(
+                FakeDevice(),
+                onConfirmAssetDirectory: (_) => confirmCalls += 1,
+              )
+              ..vmServiceHost = (() => vmServiceHost)
+              ..fakeDevFS = (FakeDevFS()..assetPathsToEvict = <String>{'asset'});
+
+        final HotRunner connectedRunner = createHotRunner(
+          <FlutterDevice>[connectedDevice],
+          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+          stayResident: false,
+          target: 'main.dart',
+          toolContext: FakeToolContext(
+            cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
+            fs: fs,
+          ),
+        );
+
+        await connectedRunner.evictDirtyAssets();
+        expect(confirmCalls, 1);
+        expect(vmServiceHost.hasRemainingExpectations, false);
+      },
+    );
+
+    test('FlutterDevice capability defaults and base behavior', () async {
+      final fs = MemoryFileSystem.test();
+      final toolContext = FakeToolContext(
+        artifacts: Artifacts.test(),
+        cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
+        fs: fs,
+      );
+      const buildInfo = BuildInfo(
+        BuildMode.debug,
+        '',
+        extraFrontEndOptions: <String>['--extra'],
+        treeShakeIcons: false,
+        packageConfigPath: '.dart_tool/package_config.json',
+      );
+      final device = FlutterDevice(
+        FakeDevice(),
+        buildInfo: buildInfo,
+        developmentShaderCompiler: const FakeShaderCompiler(),
+        generator: FakeResidentCompiler(),
+        targetPlatform: TargetPlatform.android_arm,
+        toolContext: toolContext,
+      );
+
+      expect(device.defersServiceProtocolConnection, false);
+      expect(device.alwaysReloadSources, false);
+      expect(device.hotRestartTimingVariableName, 'restart');
+      expect(device.supportsRestart(hotMode: true), true);
+      expect(device.supportsRestart(hotMode: false), false);
+      expect(device.supportsPerformanceOverlay, true);
+      expect(device.supportsVmServiceScreenshot, false);
+      expect(device.supportsDebugRuntime, true);
+      expect(device.supportsProfileServiceProtocol, true);
+      expect(device.usesSharedDartPluginRegistry, true);
+      expect(device.supportsShaderReload, true);
+      expect(device.supportsIsolatePauseEventLookup, true);
+      expect(device.usesHotRunner(hotMode: true), true);
+      expect(device.usesHotRunner(hotMode: false), false);
+      expect(device.extraFrontEndOptionsForCache(buildInfo), <String>['--extra']);
+      expect(await device.takeVmServiceScreenshot(), isNull);
+      expect(
+        () => device.handleConnectionException(Exception('boom'), StackTrace.current),
+        throwsA(isA<Exception>()),
+      );
+
+      final releaseDevice = FlutterDevice(
+        FakeDevice(),
+        buildInfo: BuildInfo.release,
+        developmentShaderCompiler: const FakeShaderCompiler(),
+        generator: FakeResidentCompiler(),
+        targetPlatform: TargetPlatform.android_arm,
+        toolContext: toolContext,
+      );
+      expect(releaseDevice.supportsRestart(hotMode: true), false);
+
+      final ColdRunner coldRunner = createColdRunner(
+        <FlutterDevice>[device],
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
+        target: 'main.dart',
+        toolContext: toolContext,
+      );
+      expect(await device.performRestart(runner: coldRunner), isNull);
+
+      final vmServiceHost = FakeVmServiceHost(
+        requests: <VmServiceExpectation>[
+          listViews,
+          const FakeVmServiceRequest(
+            method: 'ext.flutter.connectedVmServiceUri',
+            args: <String, Object>{'value': 'ws://localhost:1234/ws', 'isolateId': '1'},
+          ),
+        ],
+      );
+      device.vmService = vmServiceHost.vmService;
+      await device.invokeExtensionRpcOnFirstView(
+        'ext.flutter.connectedVmServiceUri',
+        params: <String, Object?>{'value': 'ws://localhost:1234/ws'},
+      );
+      expect(vmServiceHost.hasRemainingExpectations, false);
+    });
+
+    for (final (String description, void Function()? onDestroy, bool expectTrace)
+        in <(String, void Function()?, bool)>[
+          ('destroys devFS and disposes underlying device', null, false),
+          (
+            'traces devFS destroy errors and still disposes underlying device',
+            () => throw Exception('destroy boom'),
+            true,
+          ),
+        ]) {
+      test('FlutterDevice.dispose $description', () async {
+        final fs = MemoryFileSystem.test();
+        final logger = BufferLogger.test();
+        final toolContext = FakeToolContext(
+          artifacts: Artifacts.test(),
+          cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
+          fs: fs,
+          logger: logger,
+        );
+        final rawDevice = FakeDevice();
+        final devFS = _RecordingDestroyDevFS(onDestroy: onDestroy);
+        final device = FlutterDevice(
+          rawDevice,
+          buildInfo: BuildInfo.debug,
+          developmentShaderCompiler: const FakeShaderCompiler(),
+          generator: FakeResidentCompiler(),
+          targetPlatform: TargetPlatform.android_arm,
+          toolContext: toolContext,
+        )..devFS = devFS;
+
+        await device.dispose();
+
+        expect(devFS.destroyCount, 1);
+        expect(device.devFS, isNull);
+        expect(rawDevice.disposed, true);
+        expect(
+          logger.traceText,
+          expectTrace
+              ? contains('Ignored error while cleaning up DevFS:')
+              : isNot(contains('Ignored error while cleaning up DevFS:')),
+        );
+      });
+    }
+  });
+
+  test('FlutterDevice.runHot and runCold report targetPlatformDisplayName when ExtensionBackedDevice package is null', () async {
+    final extensionDevice = _FakeExtensionBackedDevice();
+    final extensionFlutterDevice = FlutterDevice(
+      extensionDevice,
+      buildInfo: BuildInfo.debug,
+      developmentShaderCompiler: const FakeShaderCompiler(),
+      generator: FakeResidentCompiler(),
+      targetPlatform: TargetPlatform.unsupported,
+      toolContext: toolContext,
+    );
+    final HotRunner hotRunner = createHotRunner(
+      <FlutterDevice>[extensionFlutterDevice],
+      debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+      target: 'lib/main.dart',
+      toolContext: toolContext,
+    );
+    final ColdRunner coldRunner = createColdRunner(
+      <FlutterDevice>[extensionFlutterDevice],
+      debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
+      target: 'lib/main.dart',
+      toolContext: toolContext,
+    );
+
+    expect(await extensionFlutterDevice.runHot(hotRunner: hotRunner), 1);
+    expect(logger.errorText, 'No application found for custom-embedder-arm64.\n');
+
+    logger.clear();
+    expect(await extensionFlutterDevice.runCold(coldRunner: coldRunner), 1);
+    expect(logger.errorText, 'No application found for custom-embedder-arm64.\n');
+  });
+}
+
+class _FakeExtensionBackedDevice extends Fake implements ExtensionBackedDevice {
+  @override
+  String get displayName => 'Custom Extension Device';
+
+  @override
+  Future<TargetPlatform> get targetPlatform async => TargetPlatform.unsupported;
+
+  @override
+  Future<String> get targetPlatformDisplayName async => 'custom-embedder-arm64';
+
+  @override
+  Future<ApplicationPackage?> resolveApplicationPackage({
+    File? applicationBinary,
+    BuildInfo? buildInfo,
+  }) async => null;
 }
 
 class _FakeResidentCompilerFactory implements ResidentCompilerFactory {
@@ -2236,6 +2502,65 @@ class _FakeResidentCompilerFactory implements ResidentCompilerFactory {
     lastTargetPlatform = targetPlatform;
     lastTargetModelOverride = targetModelOverride;
     return _compiler;
+  }
+}
+
+FlutterDevice _buildWebFlutterDevice(
+  Device device, {
+  required BuildInfo buildInfo,
+  required DevelopmentShaderCompiler developmentShaderCompiler,
+  required FlutterProject flutterProject,
+  required ResidentCompiler? generator,
+  required TargetPlatform targetPlatform,
+  required ToolContext toolContext,
+  Map<String, Object?> platformArgs = const <String, Object?>{},
+  UrlTunneller? urlTunneller,
+  String? userIdentifier,
+  WebDebugConfig webConfig = const WebDebugConfig(),
+}) => WebFlutterDevice(
+  device,
+  buildInfo: buildInfo,
+  developmentShaderCompiler: developmentShaderCompiler,
+  flutterProject: flutterProject,
+  generator: generator,
+  targetPlatform: targetPlatform,
+  templateRenderer: FakeTemplateRenderer(),
+  toolContext: toolContext,
+  platformArgs: platformArgs,
+  urlTunneller: urlTunneller,
+  userIdentifier: userIdentifier,
+  webConfig: webConfig,
+);
+
+class _LifecycleFakeFlutterDevice extends FakeFlutterDevice {
+  _LifecycleFakeFlutterDevice(Device rawDevice, {this.onConfirmAssetDirectory, this.onExitApps}) {
+    device = rawDevice;
+  }
+
+  final void Function(List<FlutterView> views)? onConfirmAssetDirectory;
+  final void Function()? onExitApps;
+
+  @override
+  Future<void> confirmAssetDirectory(List<FlutterView> views) async {
+    onConfirmAssetDirectory?.call(views);
+  }
+
+  @override
+  Future<void> exitApps({Duration timeoutDelay = const Duration(seconds: 10)}) async {
+    onExitApps?.call();
+  }
+}
+
+class _RecordingDestroyDevFS extends FakeDevFS {
+  _RecordingDestroyDevFS({this.onDestroy});
+
+  final void Function()? onDestroy;
+  int destroyCount = 0;
+
+  @override
+  Future<void> destroy() async {
+    destroyCount += 1;
+    onDestroy?.call();
   }
 }
 

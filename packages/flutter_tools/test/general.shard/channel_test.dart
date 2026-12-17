@@ -14,6 +14,7 @@ import 'package:flutter_tools/src/git.dart';
 import 'package:flutter_tools/src/version.dart';
 
 import '../src/common.dart';
+import '../src/contexts.dart';
 import '../src/fake_process_manager.dart';
 import '../src/fakes.dart';
 import '../src/test_flutter_command_runner.dart';
@@ -552,7 +553,7 @@ void main() {
       expect(fakeProcessManager, hasNoRemainingExpectations);
     });
 
-    test('resolves dependencies from the injected ToolContext rather than the Zone', () async {
+    test('resolves dependencies from the injected context rather than the Zone', () async {
       final contextLogger = BufferLogger.test();
       final localFs = MemoryFileSystem.test();
       final localFakeProcessManager = FakeProcessManager.list(<FakeCommand>[
@@ -572,7 +573,7 @@ void main() {
       final fakePlatform = FakePlatform();
       final git = Git(currentPlatform: fakePlatform, runProcessWith: processUtils);
 
-      final toolContext = FakeToolContext(
+      final context = _TestChannelCommandContext(
         fs: localFs,
         logger: contextLogger,
         platform: fakePlatform,
@@ -582,8 +583,8 @@ void main() {
         flutterVersion: FakeFlutterVersion(),
       );
 
-      final command = ChannelCommand(toolContext: toolContext);
-      expect(command.toolContext, same(toolContext));
+      final command = ChannelCommand(context: context);
+      expect(command.context, same(context));
       final CommandRunner<void> runner = createTestCommandRunner(command);
 
       await runner.run(<String>['channel']);
@@ -594,6 +595,29 @@ void main() {
       expect(localFakeProcessManager, hasNoRemainingExpectations);
     });
   });
+}
+
+class _TestChannelCommandContext extends TestFlutterCommandContext
+    implements ChannelCommandContext, ProcessManagerProvider {
+  _TestChannelCommandContext({
+    required this.git,
+    required this.processManager,
+    required this.processUtils,
+    super.cache,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    super.platform,
+  });
+
+  @override
+  final Git git;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  final ProcessUtils processUtils;
 }
 
 ChannelCommand createChannelCommand({
@@ -613,7 +637,7 @@ ChannelCommand createChannelCommand({
   final ProcessUtils resolvedProcessUtils =
       processUtils ?? ProcessUtils(processManager: resolvedProcessManager, logger: resolvedLogger);
   return ChannelCommand(
-    toolContext: FakeToolContext(
+    context: _TestChannelCommandContext(
       fs: resolvedFs,
       logger: resolvedLogger,
       platform: resolvedPlatform,

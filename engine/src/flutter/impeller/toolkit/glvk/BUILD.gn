@@ -4,6 +4,10 @@
 
 import("../../tools/impeller.gni")
 
+impeller_component("trampoline_shaders") {
+  sources = [ "trampoline_shaders.h" ]
+}
+
 impeller_component("glvk") {
   sources = [
     "proc_table.cc",
@@ -12,6 +16,8 @@ impeller_component("glvk") {
     "trampoline.h",
   ]
 
+  deps = [ ":trampoline_shaders" ]
+
   public_deps = [
     "../../renderer",
     "../../renderer/backend/gles",
@@ -19,5 +25,16 @@ impeller_component("glvk") {
     "../../toolkit/egl",
     "../../toolkit/gles",
     "//flutter/fml",
+  ]
+}
+
+impeller_component("glvk_unittests") {
+  testonly = true
+
+  sources = [ "trampoline_shaders_unittests.cc" ]
+
+  deps = [
+    ":trampoline_shaders",
+    "//flutter/testing:testing_lib",
   ]
 }
