@@ -16,19 +16,24 @@ import android.os.Build;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewTreeObserver;
+import androidx.annotation.DoNotInline;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import androidx.annotation.VisibleForTesting;
+import io.flutter.Log;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Display-only {@link View} presenting {@link Image} frames pushed by Hybrid Composition Frame
  * Packets (used for both the synchronized background layer and interleaved overlay layers).
  */
 public class HybridLayerView extends View {
+  private static final String TAG = "HybridLayerView";
+
   // Bound how many consecutive ViewRootImpl frame commits may skip onDraw()
   // (e.g. clipped offscreen) before releasing a retiring Image anyway so
   // ImageReader slots cannot stay pinned indefinitely.
@@ -49,10 +54,16 @@ public class HybridLayerView extends View {
   @Nullable private Runnable currentRelease;
   private boolean currentDrawn = false;
   @Nullable private Bitmap currentBitmap;
+  @VisibleForTesting @Nullable Bitmap wrappedBitmapOverride;
   private int srcOffsetX = 0;
   private int srcOffsetY = 0;
   private final List<RetiringEntry> retiringEntries = new ArrayList<>();
 
+  /**
+   * Constructs a new {@link HybridLayerView} with the given context.
+   *
+   * @param context The Android context.
+   */
   public HybridLayerView(@NonNull Context context) {
     this(context, null);
   }
@@ -85,6 +96,14 @@ public class HybridLayerView extends View {
    */
   public void setImage(
       @NonNull Image image, @Nullable Runnable releaseCallback, int srcOffsetX, int srcOffsetY) {
+    if (currentImage == image) {
+      if (this.srcOffsetX != srcOffsetX || this.srcOffsetY != srcOffsetY) {
+        this.srcOffsetX = srcOffsetX;
+        this.srcOffsetY = srcOffsetY;
+        invalidate();
+      }
+      return;
+    }
     if (currentImage != null) {
       final Runnable prevRelease = releaseAction(currentImage, currentRelease);
       currentImage = null;
@@ -174,29 +193,13 @@ public class HybridLayerView extends View {
     if (vto == null || !vto.isAlive()) {
       return false;
     }
-    vto.registerFrameCommitCallback(callback);
+    Api29Impl.registerFrameCommitCallback(vto, callback);
     return true;
-  }
-
-  @RequiresApi(API_LEVELS.API_29)
-  @VisibleForTesting
-  @Nullable
-  Bitmap wrapHardwareBuffer(@NonNull HardwareBuffer buffer) {
-    return Bitmap.wrapHardwareBuffer(buffer, ColorSpace.get(ColorSpace.Named.SRGB));
   }
 
   private void updateBitmapFromImage(@NonNull Image image) {
     if (Build.VERSION.SDK_INT >= API_LEVELS.API_29) {
-      currentBitmap = null;
-      final HardwareBuffer buffer = image.getHardwareBuffer();
-      if (buffer == null) {
-        return;
-      }
-      try {
-        currentBitmap = wrapHardwareBuffer(buffer);
-      } finally {
-        buffer.close();
-      }
+      currentBitmap = Api29Impl.wrapHardwareBuffer(image, wrappedBitmapOverride);
     } else {
       final Image.Plane[] planes = image.getPlanes();
       if (planes == null || planes.length != 1) {
@@ -204,15 +207,40 @@ public class HybridLayerView extends View {
         return;
       }
       final Image.Plane plane = planes[0];
-      final int desiredWidth = plane.getRowStride() / plane.getPixelStride();
+      final int pixelStride = plane.getPixelStride();
+      if (pixelStride <= 0) {
+        currentBitmap = null;
+        return;
+      }
+      final int desiredWidth = plane.getRowStride() / pixelStride;
       final int desiredHeight = image.getHeight();
+      if (desiredWidth <= 0 || desiredHeight <= 0) {
+        currentBitmap = null;
+        return;
+      }
+      final ByteBuffer buffer = plane.getBuffer();
+      if (buffer == null) {
+        currentBitmap = null;
+        return;
+      }
       if (currentBitmap == null
           || currentBitmap.getWidth() != desiredWidth
           || currentBitmap.getHeight() != desiredHeight) {
         currentBitmap = Bitmap.createBitmap(desiredWidth, desiredHeight, Bitmap.Config.ARGB_8888);
       }
-      final ByteBuffer buffer = plane.getBuffer();
       buffer.rewind();
+      final int requiredBytes = currentBitmap.getByteCount();
+      if (buffer.remaining() < requiredBytes) {
+        Log.w(
+            TAG,
+            String.format(
+                Locale.US,
+                "Skipping HybridLayerView plane copy: buffer has %d bytes, expected at least %d",
+                buffer.remaining(),
+                requiredBytes));
+        currentBitmap = null;
+        return;
+      }
       currentBitmap.copyPixelsFromBuffer(buffer);
     }
   }
@@ -233,7 +261,7 @@ public class HybridLayerView extends View {
       if (Build.VERSION.SDK_INT < API_LEVELS.API_29 || softwareWindowOnApi29Plus) {
         if (softwareWindowOnApi29Plus
             && currentBitmap != null
-            && currentBitmap.getConfig() == Bitmap.Config.HARDWARE) {
+            && Api29Impl.isHardwareBitmap(currentBitmap)) {
           currentBitmap = currentBitmap.copy(Bitmap.Config.ARGB_8888, false);
         }
         flushPendingCommitReleases();
@@ -249,7 +277,7 @@ public class HybridLayerView extends View {
     if (currentBitmap != null) {
       if (Build.VERSION.SDK_INT >= API_LEVELS.API_29
           && !canvas.isHardwareAccelerated()
-          && currentBitmap.getConfig() == Bitmap.Config.HARDWARE) {
+          && Api29Impl.isHardwareBitmap(currentBitmap)) {
         final Bitmap softwareBitmap = currentBitmap.copy(Bitmap.Config.ARGB_8888, false);
         if (softwareBitmap != null) {
           canvas.drawBitmap(softwareBitmap, -srcOffsetX, -srcOffsetY, null);
@@ -292,5 +320,42 @@ public class HybridLayerView extends View {
   @VisibleForTesting
   int getPendingCommitReleaseCountForTest() {
     return retiringEntries.size();
+  }
+
+  /**
+   * Isolates API 26+/29+ references ({@link HardwareBuffer}, {@link ColorSpace}, {@link
+   * Bitmap.Config#HARDWARE}, and {@link ViewTreeObserver#registerFrameCommitCallback}) so ART's
+   * class verifier does not attempt to resolve them when loading {@link HybridLayerView} on older
+   * API levels.
+   */
+  @RequiresApi(API_LEVELS.API_29)
+  private static final class Api29Impl {
+    @DoNotInline
+    static void registerFrameCommitCallback(
+        @NonNull ViewTreeObserver viewTreeObserver, @NonNull Runnable callback) {
+      viewTreeObserver.registerFrameCommitCallback(callback);
+    }
+
+    @DoNotInline
+    @Nullable
+    static Bitmap wrapHardwareBuffer(@NonNull Image image, @Nullable Bitmap wrappedBitmapOverride) {
+      final HardwareBuffer buffer = image.getHardwareBuffer();
+      if (buffer == null) {
+        return null;
+      }
+      try {
+        if (wrappedBitmapOverride != null) {
+          return wrappedBitmapOverride;
+        }
+        return Bitmap.wrapHardwareBuffer(buffer, ColorSpace.get(ColorSpace.Named.SRGB));
+      } finally {
+        buffer.close();
+      }
+    }
+
+    @DoNotInline
+    static boolean isHardwareBitmap(@NonNull Bitmap bitmap) {
+      return bitmap.getConfig() == Bitmap.Config.HARDWARE;
+    }
   }
 }
