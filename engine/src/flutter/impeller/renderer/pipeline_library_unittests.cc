@@ -165,6 +165,29 @@ TEST(MockPipelineLibrary, PipelineCompletionRunsAtOnceForABuiltPipeline) {
   EXPECT_EQ(completed, pipeline);
 }
 
+// A future without a descriptor is already finished, and completes at once.
+TEST(MockPipelineLibrary, PipelineCompletionRunsAtOnceWithoutADescriptor) {
+  MockPipelineLibrary pipeline_library;
+  PipelineDescriptor desc;
+  desc.SetLabel("pipeline");
+  std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline =
+      std::make_shared<TestPipeline>(desc);
+  PipelinePromise promise;
+  promise.set_value(pipeline);
+  PipelineFuture<PipelineDescriptor> future{std::nullopt,
+                                            promise.get_future().share()};
+
+  std::shared_ptr<Pipeline<PipelineDescriptor>> completed;
+  int completions = 0;
+  pipeline_library.AddPipelineCompletion(
+      future, [&](std::shared_ptr<Pipeline<PipelineDescriptor>> result) {
+        completed = std::move(result);
+        completions++;
+      });
+  EXPECT_EQ(completions, 1);
+  EXPECT_EQ(completed, pipeline);
+}
+
 // A pipeline that is still building completes when the backend says so, on
 // the thread that built it, and only once.
 TEST(MockPipelineLibrary, PipelineCompletionRunsWhenThePipelineIsBuilt) {

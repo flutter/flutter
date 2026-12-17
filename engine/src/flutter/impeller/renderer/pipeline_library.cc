@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "flutter/fml/logging.h"
 #include "impeller/base/thread.h"
 #include "impeller/renderer/pipeline_descriptor.h"
 
@@ -70,11 +71,15 @@ PipelineUsageMap PipelineLibrary::GetPipelineUsage() const {
 
 void PipelineLibrary::PerformEagerly(const PipelineDescriptor& descriptor) {}
 
-static bool IsReady(
+namespace {
+
+bool IsReady(
     const std::shared_future<std::shared_ptr<Pipeline<PipelineDescriptor>>>&
         future) {
   return future.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 }
+
+}  // namespace
 
 void PipelineLibrary::AddPipelineCompletion(
     const PipelineFuture<PipelineDescriptor>& future,
@@ -86,11 +91,18 @@ void PipelineLibrary::AddPipelineCompletion(
     completion(nullptr);
     return;
   }
+  if (!future.descriptor.has_value()) {
+    // Only finished futures lack a descriptor, and nothing would complete an
+    // unfinished one, so never wait on it.
+    FML_DCHECK(IsReady(future.future));
+    completion(IsReady(future.future) ? future.future.get() : nullptr);
+    return;
+  }
   {
     Lock lock(completions_mutex_);
     // Checked under the lock, so that a pipeline finishing on another thread
     // either is seen here or sees the completion in `DidCompletePipeline`.
-    if (future.descriptor.has_value() && !IsReady(future.future)) {
+    if (!IsReady(future.future)) {
       pending_completions_[future.descriptor.value()].push_back(
           {future.future, std::move(completion)});
       return;
