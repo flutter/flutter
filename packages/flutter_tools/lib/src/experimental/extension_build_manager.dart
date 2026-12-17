@@ -11,7 +11,6 @@ import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 
 import '../base/common.dart';
-import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../build_info.dart'
     show kExtensionBuildTarget, kExtensionPluginPlatformKey, kTargetPlatform;
@@ -62,13 +61,6 @@ base class ExtensionBuildManager {
   List<ExtensionAssembleTarget>? _cachedAssembleTargets;
   final _buildTargetToConnection = <String, ExtensionConnection>{};
   final _assembleTargetToConnection = <String, ExtensionConnection>{};
-
-  /// Deletes `.dart_tool/flutter_build/extension_plugins.stamp` under
-  /// [projectDir] if present (for example, when `flutter create --overwrite`
-  /// re-scaffolds platform runner directories).
-  void deletePluginsStamp(Directory projectDir) {
-    ExtensionPluginInjector.deletePluginsStamp(projectDir);
-  }
 
   /// See [ExtensionPluginInjector.injectPlugins].
   Future<void> injectPlugins(

@@ -8,8 +8,7 @@ library;
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
-import 'package:convert/convert.dart' show AccumulatorSink;
-import 'package:crypto/crypto.dart' show Digest, sha256;
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:json_rpc_2/error_code.dart' as json_rpc_error;
@@ -20,7 +19,6 @@ import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../convert.dart';
-import '../dart/package_map.dart';
 import '../features.dart';
 import '../flutter_plugins.dart';
 import '../package_graph.dart';
@@ -61,36 +59,26 @@ final class ExtensionPluginInjector {
     'web',
     'windows',
   };
-  static const _kDillStampFileSuffix = '.dill.stamp';
-  static const _kDotDartToolDirName = '.dart_tool';
-  static const _kExtensionPluginsStampFileName = 'extension_plugins.stamp';
-  static const _kExtensionsDirName = 'extensions';
-  static const _kFlutterBuildDirName = 'flutter_build';
-  static const _kFlutterToolsDirName = 'flutter_tools';
-  static const _kNewlineBytes = <int>[0x0A];
-  static const _kPackageConfigFileName = 'package_config.json';
-  static const _kPubCacheExtraDataKey = 'pubCache';
-  static const _kPubspecFileName = 'pubspec.yaml';
   static const _kStampDeclaredPlatformsKey = 'declaredPlatforms';
-  static const _kStampDillStampHashKey = 'dillStampHash';
-  static const _kStampExistingRunnerDirectoriesKey = 'existingRunnerDirectories';
-  static const _kStampLocalPluginPubspecsHashKey = 'localPluginPubspecsHash';
-  static const _kStampPackageConfigHashKey = 'packageConfigHash';
-  static const _kStampPluginsDependenciesHashKey = 'pluginsDependenciesHash';
-  static const _kStampProjectPubspecHashKey = 'projectPubspecHash';
-  static const _kStampReleaseModeKey = 'releaseMode';
 
   /// Deletes `.dart_tool/flutter_build/extension_plugins.stamp` under
   /// [projectDir] if present (for example, when `flutter create --overwrite`
   /// re-scaffolds platform runner directories).
-  static void deletePluginsStamp(Directory projectDir) {
-    ErrorHandlingFileSystem.deleteIfExists(_pluginsStampFile(projectDir));
+  static void deletePluginsStamp(Directory projectDir, {Logger? logger}) {
+    final File stampFile = _pluginsStampFile(projectDir);
+    try {
+      ErrorHandlingFileSystem.noExitOnFailure(() {
+        ErrorHandlingFileSystem.deleteIfExists(stampFile);
+      });
+    } on FileSystemException catch (e) {
+      logger?.printTrace('Failed to delete extension plugins stamp at ${stampFile.path}: $e');
+    }
   }
 
   static File _pluginsStampFile(Directory projectDir) => projectDir
-      .childDirectory(_kDotDartToolDirName)
-      .childDirectory(_kFlutterBuildDirName)
-      .childFile(_kExtensionPluginsStampFileName);
+      .childDirectory('.dart_tool')
+      .childDirectory('flutter_build')
+      .childFile('extension_plugins.stamp');
 
   void _logWarning(String action, Object error) {
     final Object detail = error is ToolExtensionException ? error.message : error;
@@ -213,57 +201,152 @@ final class ExtensionPluginInjector {
     PubspecCache? pubspecCache,
     bool releaseMode = false,
   }) async {
+    // Return before touching or clearing any existing stamp when extensions are
+    // disabled or already disposed.
     if (!_featureFlags.isToolExtensionsEnabled ||
         _extensionManager.isDisabled ||
         _extensionManager.isDisposed ||
-        !_existsBestEffort(project.pubspecFile)) {
+        !project.pubspecFile.existsSync()) {
       return;
     }
 
     final File stampFile = _pluginsStampFile(project.directory);
-    if (_isStampUpToDate(project, releaseMode: releaseMode, stampFile: stampFile)) {
-      return;
+    try {
+      final String? rawStamp = ErrorHandlingFileSystem.noExitOnFailure(
+        () => stampFile.existsSync() ? stampFile.readAsStringSync() : null,
+      );
+      if (rawStamp != null) {
+        final Object? decoded = json.decode(rawStamp);
+        if (decoded is Map<String, Object?>) {
+          final List<ExtensionPluginPlatform> storedPlatforms =
+              ExtensionPluginPlatform.listFromJson(decoded[_kStampDeclaredPlatformsKey]);
+          final List<ExtensionPluginInjectionContext> contexts = await _buildInjectionContexts(
+            project,
+            storedPlatforms,
+            packageConfig: packageConfig,
+            packageGraph: packageGraph,
+            pubspecCache: pubspecCache,
+            releaseMode: releaseMode,
+          );
+          if (rawStamp ==
+              _encodeStamp(project, contexts: contexts, declaredPlatforms: storedPlatforms)) {
+            return;
+          }
+        }
+      }
+    } on FileSystemException {
+      // Unreadable stamp; fall through to the cold path.
+    } on FormatException {
+      // Malformed stamp JSON; fall through to the cold path.
     }
+
+    // Clear any stale stamp before fetching or invoking RPCs so a failed or
+    // interrupted run retries cleanly instead of leaving a stale entry behind.
+    deletePluginsStamp(project.directory, logger: _logger);
 
     final (List<_ResolvedPluginPlatform> platforms, bool fetchHadErrors) =
         await _fetchPluginPlatforms();
-    if (_extensionManager.isDisposed) {
+    var hadErrors = fetchHadErrors;
+    final declaredPlatforms = <ExtensionPluginPlatform>[
+      for (final entry in platforms) entry.platform,
+    ];
+    final List<ExtensionPluginInjectionContext> contexts = await _buildInjectionContexts(
+      project,
+      declaredPlatforms,
+      packageConfig: packageConfig,
+      packageGraph: packageGraph,
+      pubspecCache: pubspecCache,
+      releaseMode: releaseMode,
+    );
+
+    if (contexts.isNotEmpty) {
+      final connectionsByRunnerUri = <Uri, ExtensionConnection>{
+        for (final entry in platforms)
+          _resolveRunnerDirectory(project.directory, entry.runnerDirectory).absolute.uri:
+              entry.connection,
+      };
+      for (final context in contexts) {
+        final ExtensionConnection connection = connectionsByRunnerUri[context.runnerDirectory]!;
+        try {
+          await connection.sendRequest(
+            BuildService.injectPluginsMethod,
+            params: context.toMap(),
+            // Plugin injection may run native code generators or build-file
+            // tools with unbounded duration.
+            timeout: null,
+          );
+        } on Object catch (e) {
+          _logWarning(
+            'Failed to inject "${context.pluginPlatformKey}" plugins via extension '
+            '"${connection.extensionName}"',
+            e,
+          );
+          hadErrors = true;
+        }
+      }
+    }
+
+    if (hadErrors || _extensionManager.isDisabled || _extensionManager.isDisposed) {
       return;
     }
-    var hadErrors = fetchHadErrors;
 
-    final matchingPlatforms = <(_ResolvedPluginPlatform, Directory)>[
-      for (final _ResolvedPluginPlatform entry in platforms)
-        if (_resolveRunnerDirectory(project.directory, entry.runnerDirectory)
-            case final Directory runnerDir when _existsBestEffort(runnerDir))
-          (entry, runnerDir),
-    ];
+    final String stamp = _encodeStamp(
+      project,
+      contexts: contexts,
+      declaredPlatforms: declaredPlatforms,
+    );
+    try {
+      ErrorHandlingFileSystem.noExitOnFailure(() {
+        stampFile.parent.createSync(recursive: true);
+        stampFile.writeAsStringSync(stamp, flush: true);
+      });
+    } on FileSystemException catch (e) {
+      _logger.printTrace('Failed to write extension plugins stamp at ${stampFile.path}: $e');
+    }
+  }
 
-    if (matchingPlatforms.isNotEmpty) {
-      final neededKeys = <String>{
-        for (final (_ResolvedPluginPlatform entry, _) in matchingPlatforms) entry.platform.key,
-      };
-      final List<Plugin> foundPlugins = await findPlugins(
-        project,
-        extraPlatformKeys: neededKeys,
-        logger: _logger,
-        packageConfig: packageConfig,
-        packageGraph: packageGraph,
-        pubspecCache: pubspecCache,
-        throwOnError: false,
-      );
-      final ExtensionFlutterProject extensionProject = project.toExtensionProject();
-      final FileSystem fileSystem = project.directory.fileSystem;
-      final pluginsByPlatform = <String, List<ExtensionPlugin>>{};
+  Future<List<ExtensionPluginInjectionContext>> _buildInjectionContexts(
+    FlutterProject project,
+    List<ExtensionPluginPlatform> declaredPlatforms, {
+    required bool releaseMode,
+    PackageConfig? packageConfig,
+    PackageGraph? packageGraph,
+    PubspecCache? pubspecCache,
+  }) async {
+    final matchingPlatforms = <(ExtensionPluginPlatform, Directory)>[];
+    for (final platform in declaredPlatforms) {
+      final String? runnerDir = platform.runnerDirectory;
+      if (runnerDir == null) {
+        continue;
+      }
+      final Directory dir = _resolveRunnerDirectory(project.directory, runnerDir);
+      if (dir.existsSync()) {
+        matchingPlatforms.add((platform, dir));
+      }
+    }
+    if (matchingPlatforms.isEmpty) {
+      return const <ExtensionPluginInjectionContext>[];
+    }
 
-      // Delete any pre-existing stamp before invoking injection RPCs so a
-      // failed or interrupted run never leaves a stale stamp matching reverted
-      // inputs over partially rewritten runner files.
-      _deleteStampBestEffort(stampFile);
+    final neededKeys = <String>{
+      for (final (ExtensionPluginPlatform platform, _) in matchingPlatforms) platform.key,
+    };
+    final List<Plugin> foundPlugins = await findPlugins(
+      project,
+      extraPlatformKeys: neededKeys,
+      logger: _logger,
+      packageConfig: packageConfig,
+      packageGraph: packageGraph,
+      pubspecCache: pubspecCache,
+      throwOnError: false,
+    );
+    final ExtensionFlutterProject extensionProject = project.toExtensionProject();
+    final FileSystem fileSystem = project.directory.fileSystem;
+    final pluginsByPlatform = <String, List<ExtensionPlugin>>{};
 
-      for (final (_ResolvedPluginPlatform entry, Directory runnerDir) in matchingPlatforms) {
-        final ExtensionPluginPlatform platform = entry.platform;
-        final context = ExtensionPluginInjectionContext(
+    return <ExtensionPluginInjectionContext>[
+      for (final (ExtensionPluginPlatform platform, Directory runnerDir) in matchingPlatforms)
+        ExtensionPluginInjectionContext(
           pluginPlatformKey: platform.key,
           plugins: pluginsByPlatform.putIfAbsent(
             platform.key,
@@ -278,247 +361,41 @@ final class ExtensionPluginInjector {
           project: extensionProject,
           releaseMode: releaseMode,
           runnerDirectory: runnerDir.absolute.uri,
-        );
-        try {
-          await entry.connection.sendRequest(
-            BuildService.injectPluginsMethod,
-            params: context.toMap(),
-            // Plugin injection may run native code generators or build-file
-            // tools with unbounded duration.
-            timeout: null,
-          );
-        } on Object catch (e) {
-          _logWarning(
-            'Failed to inject "${platform.key}" plugins via extension '
-            '"${entry.connection.extensionName}"',
-            e,
-          );
-          hadErrors = true;
-        }
-      }
-    }
-
-    if (hadErrors || _extensionManager.isDisposed) {
-      _deleteStampBestEffort(stampFile);
-      return;
-    }
-
-    final String stamp = _encodeExtensionPluginsStamp(
-      project,
-      declaredPlatforms: <ExtensionPluginPlatform>[
-        for (final _ResolvedPluginPlatform entry in platforms) entry.platform,
-      ],
-      releaseMode: releaseMode,
-    );
-    try {
-      ErrorHandlingFileSystem.noExitOnFailure(() {
-        stampFile.parent.createSync(recursive: true);
-        stampFile.writeAsStringSync(stamp, flush: true);
-      });
-    } on FileSystemException catch (e) {
-      _logger.printTrace('Failed to write extension plugins stamp at ${stampFile.path}: $e');
-    }
+        ),
+    ];
   }
 
-  void _deleteStampBestEffort(File stampFile) {
-    try {
-      ErrorHandlingFileSystem.noExitOnFailure(() {
-        ErrorHandlingFileSystem.deleteIfExists(stampFile);
-      });
-    } on FileSystemException catch (e) {
-      _logger.printTrace('Failed to delete extension plugins stamp at ${stampFile.path}: $e');
-    }
-  }
-
-  static bool _isStampUpToDate(
+  // `package_config.json` and `frameworkRevision` invalidate on dependency or
+  // SDK upgrades.
+  // TODO(bkonyi): Validate local extension source changes with ExtensionKernelCompiler, https://github.com/flutter/flutter/issues/190755.
+  String _encodeStamp(
     FlutterProject project, {
-    required bool releaseMode,
-    required File stampFile,
-  }) {
-    final String? rawStamp;
-    final Object? decoded;
-    try {
-      rawStamp = ErrorHandlingFileSystem.noExitOnFailure(() {
-        if (!stampFile.existsSync()) {
-          return null;
-        }
-        return stampFile.readAsStringSync();
-      });
-      if (rawStamp == null) {
-        return false;
-      }
-      decoded = json.decode(rawStamp);
-    } on FileSystemException {
-      return false;
-    } on FormatException {
-      return false;
-    }
-    if (decoded is! Map<String, Object?>) {
-      return false;
-    }
-    final List<ExtensionPluginPlatform> storedPlatforms;
-    try {
-      storedPlatforms = ExtensionPluginPlatform.listFromJson(decoded[_kStampDeclaredPlatformsKey]);
-    } on FormatException {
-      return false;
-    }
-    final String expectedStamp = _encodeExtensionPluginsStamp(
-      project,
-      declaredPlatforms: storedPlatforms,
-      releaseMode: releaseMode,
-    );
-    return rawStamp == expectedStamp;
-  }
-
-  // Note: Warm-path validation checks `.dill.stamp`, `package_config.json`,
-  // project `pubspec.yaml`, `.flutter-plugins-dependencies`, and local
-  // non-pub-cache package `pubspec.yaml` files without spawning extension
-  // isolates. Edits to a local path extension's Dart source invalidate this
-  // stamp once its `.dill.stamp` updates (or `package_config.json` changes).
-  static String _encodeExtensionPluginsStamp(
-    FlutterProject project, {
+    required List<ExtensionPluginInjectionContext> contexts,
     required List<ExtensionPluginPlatform> declaredPlatforms,
-    required bool releaseMode,
   }) {
-    File packageConfigFile;
+    String? packageConfigHash;
     try {
-      packageConfigFile = ErrorHandlingFileSystem.noExitOnFailure(
-        () => findPackageConfigFileOrDefault(project.directory),
-      );
+      final Uint8List? bytes = ErrorHandlingFileSystem.noExitOnFailure(() {
+        final File file = project.packageConfig;
+        return file.existsSync() ? file.readAsBytesSync() : null;
+      });
+      if (bytes != null) {
+        packageConfigHash = sha256.convert(bytes).toString();
+      }
     } on FileSystemException {
-      packageConfigFile = project.directory
-          .childDirectory(_kDotDartToolDirName)
-          .childFile(_kPackageConfigFileName);
+      packageConfigHash = null;
     }
-    final Uint8List? packageConfigBytes = _readFileBytesIfExists(packageConfigFile);
-    final Directory extensionsDir = packageConfigFile.parent
-        .childDirectory(_kFlutterToolsDirName)
-        .childDirectory(_kExtensionsDirName);
-    final existingRunnerDirectories = <String>[
-      for (final ExtensionPluginPlatform platform in declaredPlatforms)
-        if (platform.runnerDirectory case final String runnerDir
-            when _existsBestEffort(_resolveRunnerDirectory(project.directory, runnerDir)))
-          runnerDir,
+    final serializedContexts = <Map<String, Object?>>[
+      for (final context in contexts) context.toMap(),
     ];
     return json.encode(<String, Object?>{
+      'contextsHash': sha256.convert(utf8.encode(json.encode(serializedContexts))).toString(),
       _kStampDeclaredPlatformsKey: <Map<String, Object?>>[
-        for (final ExtensionPluginPlatform platform in declaredPlatforms) platform.toMap(),
+        for (final platform in declaredPlatforms) platform.toMap(),
       ],
-      _kStampDillStampHashKey: _hashExtensionDillStamps(extensionsDir),
-      _kStampExistingRunnerDirectoriesKey: existingRunnerDirectories,
-      _kStampLocalPluginPubspecsHashKey: _hashLocalPluginPubspecs(
-        project,
-        packageConfigFile,
-        packageConfigBytes,
-      ),
-      _kStampPackageConfigHashKey: packageConfigBytes == null
-          ? null
-          : sha256.convert(packageConfigBytes).toString(),
-      _kStampPluginsDependenciesHashKey: _hashFileIfExists(project.flutterPluginsDependenciesFile),
-      _kStampProjectPubspecHashKey: _hashFileIfExists(project.pubspecFile),
-      _kStampReleaseModeKey: releaseMode,
+      'frameworkRevision': _extensionManager.frameworkRevision,
+      'packageConfigHash': packageConfigHash,
     });
-  }
-
-  static String? _hashExtensionDillStamps(Directory extensionsDir) {
-    final List<({File file, String relPath})> stampEntries;
-    try {
-      stampEntries = ErrorHandlingFileSystem.noExitOnFailure(() {
-        if (!extensionsDir.existsSync()) {
-          return const <({File file, String relPath})>[];
-        }
-        final FileSystem fileSystem = extensionsDir.fileSystem;
-        return <({File file, String relPath})>[
-          for (final FileSystemEntity entity in extensionsDir.listSync(
-            recursive: true,
-            followLinks: false,
-          ))
-            if (entity is File && entity.path.endsWith(_kDillStampFileSuffix))
-              (
-                file: entity,
-                relPath: fileSystem.path
-                    .split(fileSystem.path.relative(entity.path, from: extensionsDir.path))
-                    .join('/'),
-              ),
-        ];
-      });
-    } on FileSystemException {
-      return null;
-    }
-    if (stampEntries.isEmpty) {
-      return null;
-    }
-    final List<({File file, String relPath})> sortedEntries = stampEntries.sortedBy(
-      (({File file, String relPath}) entry) => entry.relPath,
-    );
-    final digestSink = AccumulatorSink<Digest>();
-    final ByteConversionSink hashSink = sha256.startChunkedConversion(digestSink);
-    var hasEntries = false;
-    for (final (:File file, :String relPath) in sortedEntries) {
-      final Uint8List? bytes = _readFileBytesIfExists(file);
-      if (bytes == null) {
-        continue;
-      }
-      hasEntries = true;
-      hashSink
-        ..add(utf8.encode('$relPath:${bytes.length}\n'))
-        ..add(bytes)
-        ..add(_kNewlineBytes);
-    }
-    hashSink.close();
-    return hasEntries ? digestSink.events.single.toString() : null;
-  }
-
-  static String? _hashLocalPluginPubspecs(
-    FlutterProject project,
-    File packageConfigFile,
-    Uint8List? packageConfigBytes,
-  ) {
-    if (packageConfigBytes == null) {
-      return null;
-    }
-    final PackageConfig parsedConfig;
-    try {
-      parsedConfig = PackageConfig.parseBytes(packageConfigBytes, packageConfigFile.absolute.uri);
-    } on FormatException {
-      return null;
-    } on PackageConfigError {
-      return null;
-    }
-    final FileSystem fileSystem = project.directory.fileSystem;
-    String? pubCachePath;
-    if (parsedConfig.extraData case {_kPubCacheExtraDataKey: final String rawPubCache}) {
-      final Uri? pubCacheUri = Uri.tryParse(rawPubCache);
-      if (pubCacheUri != null && pubCacheUri.isScheme('file') && pubCacheUri.hasAbsolutePath) {
-        pubCachePath = fileSystem.path.normalize(fileSystem.directory(pubCacheUri).absolute.path);
-      }
-    }
-    final List<Package> sortedPackages = parsedConfig.packages.sortedBy(
-      (Package package) => package.name,
-    );
-    final entries = <String>[];
-    for (final package in sortedPackages) {
-      final Uri rootUri = package.root;
-      if (!rootUri.isScheme('file') || !rootUri.hasAbsolutePath) {
-        continue;
-      }
-      final Directory packageDir = fileSystem.directory(rootUri);
-      if (pubCachePath != null) {
-        final String packagePath = fileSystem.path.normalize(packageDir.absolute.path);
-        if (fileSystem.path.isWithin(pubCachePath, packagePath) ||
-            fileSystem.path.equals(pubCachePath, packagePath)) {
-          continue;
-        }
-      }
-      final File pubspecFile = packageDir.childFile(_kPubspecFileName);
-      if (_hashFileIfExists(pubspecFile) case final String pubspecHash) {
-        entries.add('${package.name}:$pubspecHash');
-      }
-    }
-    if (entries.isEmpty) {
-      return null;
-    }
-    return sha256.convert(utf8.encode(entries.join('\n'))).toString();
   }
 
   static Directory _resolveRunnerDirectory(Directory projectDirectory, String runnerDir) {
@@ -526,31 +403,5 @@ final class ExtensionPluginInjector {
     return fileSystem.directory(
       fileSystem.path.joinAll(<String>[projectDirectory.path, ...runnerDir.split('/')]),
     );
-  }
-
-  static bool _existsBestEffort(FileSystemEntity entity) {
-    try {
-      return ErrorHandlingFileSystem.noExitOnFailure(entity.existsSync);
-    } on FileSystemException {
-      return false;
-    }
-  }
-
-  static Uint8List? _readFileBytesIfExists(File file) {
-    try {
-      return ErrorHandlingFileSystem.noExitOnFailure(() {
-        if (!file.existsSync()) {
-          return null;
-        }
-        return file.readAsBytesSync();
-      });
-    } on FileSystemException {
-      return null;
-    }
-  }
-
-  static String? _hashFileIfExists(File file) {
-    final Uint8List? bytes = _readFileBytesIfExists(file);
-    return bytes == null ? null : sha256.convert(bytes).toString();
   }
 }

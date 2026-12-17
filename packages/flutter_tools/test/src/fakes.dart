@@ -1318,6 +1318,9 @@ class FakeEmulatorManager extends Fake implements EmulatorManager {
 
 class FakeExtensionManager extends Fake implements ExtensionManager {
   @override
+  String get frameworkRevision => '11111111111111111111';
+
+  @override
   bool isDisabled = false;
 
   @override

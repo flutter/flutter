@@ -26,6 +26,7 @@ import '../convert.dart';
 import '../dart/pub.dart';
 import '../darwin/darwin.dart';
 import '../experimental/extension_build_manager.dart';
+import '../experimental/extension_plugin_injector.dart';
 import '../features.dart';
 import '../flutter_manifest.dart';
 import '../flutter_project_metadata.dart';
@@ -631,8 +632,11 @@ class CreateCommand extends FlutterCommand<CreateCommandContext>
 
     _generatePubspecLock(relativeDir, flutterRoot: flutterRoot);
     if (overwrite) {
-      extensionBuildManager?.deletePluginsStamp(relativeDir);
-      extensionBuildManager?.deletePluginsStamp(relativeDir.childDirectory('example'));
+      ExtensionPluginInjector.deletePluginsStamp(relativeDir, logger: logger);
+      ExtensionPluginInjector.deletePluginsStamp(
+        relativeDir.childDirectory('example'),
+        logger: logger,
+      );
     }
 
     if (shouldCallPubGet) {
