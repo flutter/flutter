@@ -658,32 +658,21 @@ built unoptimized and optimized with the checkout's clang-cl against the
 package, and run,
 and the first engine suite with Windows branches in its BUILD files,
 `fml_unittests`, built and run through gtest-parallel as on the other
-hosts. Last, tests go the way a step of CI goes -- `bazel_ci.py test`,
-which makes its commands by itself (below): the build's own rules' and
-scripts' (`//build_defs:tests`, a Linux bot's step), then what the port has
-reached and has not passed on a Windows machine, while there is any, and
-the wrapped GN build of the Dart VM with its small test. That one has
-passed there and is a label of the builder's own step; the probe's command
-stays, since it fills the disk cache that step reads and the probe reads
-what the build left. Before it the probe lists the prebuilt
-Dart SDK's programs as the host names them (they are inputs of that
-build); after it, the Visual Studio release the build was given and what
-the build left behind (its `args.gn`, the
-toolchain's variables in GN's environment file, the end of
-ninja's log, the arguments GN's files declare there); and where the build
-failed with its `build.ninja` written, the probe runs its ninja once more
-with `-k 0`, so that one run on a bot brings home every edge that fails and
-not the first: their count, each kind of error with its count, the first
-failed edge as ninja printed it, and the whole output as a file -- and the
-probe holds the `PATH` the first command names for the
-actions against the one it read from a build. Its very last commands are
-`bazel_ci.py test --rbe` (below), which no step asks for yet: one suite,
-then the targets of the builder's own step but for the VM's test, without
-a disk cache and without the local fallback, so that every compile is one
-that ran on a worker of the RBE instance or came from its cache; and then,
-if those passed, the step's own command as it would be with `--rbe` --
-every label, the config's own fallback, the disk cache the step shares
-with the probe -- which has to pass here before the step may take it. The
+hosts. Tests that go the way a step of CI goes -- `bazel_ci.py test`,
+which makes its commands by itself (below) -- were the probe's last
+commands for as long as they had not passed on a Windows machine: the
+build's own rules' and scripts' (`//build_defs:tests`, a Linux bot's step);
+the port's first suites and builds; the wrapped GN build of the Dart VM
+with its small test, with what such a build left behind read after it and,
+where it failed with its `build.ninja` written, its ninja once more with
+`-k 0`, so that one run on a bot brought home every edge that fails and not
+the first; and `bazel_ci.py test --rbe` (below) -- one suite, then the
+targets of the builder's own step, without a disk cache and without the
+local fallback, so that every compile was one that ran on a worker of the
+RBE instance or came from its cache, and then that step's own command as
+it would be with the option. Each of them has passed there and is the
+builder's own steps' since. The probe has none of them now; it gets such a
+command again when the port's next targets are to be tried. The
 report is
 the step's output; the files too
 large for it go to `FLUTTER_LOGS_DIR`, which the recipe uploads as public
@@ -696,10 +685,8 @@ host. The machine's home directory outlives the task, and what a build
 leaves in the checkout the next build has to clear away; so the Bazel
 commands in the repository leave both as they were: they do not rewrite
 `MODULE.bazel.lock`, keep their downloads in the task's temporary directory
-instead of the caches the root `.bazelrc` names, use no disk cache but one
-in that directory -- its last commands, `bazel_ci.py`'s, the one of the
-builder's own Bazel step there, which then compiles nothing a second time
--- and make no convenience links (one command only reads
+instead of the caches the root `.bazelrc` names, use no disk cache, and
+make no convenience links (one command only reads
 the lock file, and fails where a step of CI, with Bazel's default, would
 rewrite it). The
 build's `download_bazelisk` brings bazelisk, as
@@ -707,7 +694,8 @@ on the other hosts. The step goes when the first Windows build under Bazel
 takes its place.
 
 The builder's last test steps are the port's real ones. The first:
-`bazel_ci.py test --experimental_convenience_symlinks=ignore -c dbg` over
+`bazel_ci.py test --rbe --experimental_convenience_symlinks=ignore -c dbg`
+over
 what has passed inside the probe on a bot: the six suites of GN's builder
 there that take no Dart VM, built and run (`fml_unittests`, the testing
 library's, the geometry's, the assets' and the display list's unit tests,
@@ -725,7 +713,9 @@ on the bot and 567 results from the cache, in sixteen and a half minutes,
 which is what the step costs on the bot's own cores. With the VM's test,
 the twelfth label: the same sixteen and a half minutes, 8 tests of 8, the
 VM's result and its wrapped build among the 571 results from the cache the
-step shares with the probe.)
+step shared with the probe. Those runs were without `--rbe`. The step has
+the option since 17 December, its own command with it having passed in the
+probe: below.)
 Unlike the probe, it fails the builder when it fails. It follows GN's
 tests, so that it cannot keep their result from a run. And it asks for no
 convenience links, as the probe's commands did: on Windows `bazel-bin` and
@@ -752,8 +742,9 @@ names that platform by its label
 list of its rc options and the commands a build shows have a label and no
 value; `bazel aquery` and an execution log would have them, and no step
 runs either there. A checkout without that configuration names no workers,
-and a build that asks for the config ends saying so. No step asks for it
-yet. The probe's last commands ran it first (16 December), without a disk
+and a build that asks for the config ends saying so. The builder's first
+Bazel step asks for it (above). The probe ran it first (16 December),
+without a disk
 cache and with nothing of this build in the instance's cache.
 `fml_unittests`: 606 compiles on the workers, the suite passing, in 87 s.
 Then the eleven labels of the builder's step: 4,471 compiles on the
@@ -766,8 +757,15 @@ the header's file name on the others (it took what follows the last forward
 slash of an absolute path). It takes the base name now, and
 `//build_defs/impeller:xxd_test` holds it to that with a Windows host's
 paths on any host. No sandbox of a Windows host would have shown it: there
-is none. The builder's step takes `--rbe` when its own command with it --
-the probe's third -- has passed on a bot.
+is none. The next run (17 December) was on another bot. Of `fml_unittests`
+all 606 compiles came from the instance's cache, and the suite passed in
+31 s: a compile's key does not depend on the bot. Of the eleven labels'
+compiles 4,470 came from the cache and 11 ran, the ten among them; 7 tests
+of 7 passed, in 85 s. And the step's own command with `--rbe` passed, 8
+tests of 8, which is what the step waited for. What the option leaves on
+the machine in every build is the wrapped GN build of the Dart VM, seven
+minutes of a bot's 16 cores: the instance takes no result from a client,
+so the next build finds nothing that a bot built itself.
 
 `bazel_ci.py test <labels>` runs on a Windows host (`tools/gn --bazel` does
 not yet: no builder file's Windows build is Bazel's). In a checkout with
