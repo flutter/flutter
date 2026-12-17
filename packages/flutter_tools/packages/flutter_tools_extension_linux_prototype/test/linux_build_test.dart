@@ -234,7 +234,8 @@ void main() {
       final Directory tempDir = Directory.systemTemp.createTempSync('linux_build_symlink_test.');
       addTearDown(() => tempDir.deleteSync(recursive: true));
 
-      final targetFile = File('${tempDir.path}/target.txt')..writeAsStringSync('target content');
+      final targetFile = File.fromUri(tempDir.uri.resolve('target.txt'))
+        ..writeAsStringSync('target content');
 
       final buildDir = Directory('${tempDir.path}/build_dir')..createSync(recursive: true);
       final assetsDir = Directory('${buildDir.path}/flutter_assets')..createSync(recursive: true);

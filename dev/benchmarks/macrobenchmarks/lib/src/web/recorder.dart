@@ -277,7 +277,7 @@ abstract class SceneBuilderRecorder extends Recorder {
   Profile? get profile => _profile;
   Profile? _profile;
 
-  /// Called from [dart:ui.PlatformDispatcher.onBeginFrame].
+  /// Called from [PlatformDispatcher.onBeginFrame].
   @mustCallSuper
   void onBeginFrame() {}
 
@@ -285,7 +285,7 @@ abstract class SceneBuilderRecorder extends Recorder {
   ///
   /// An implementation should exercise the [sceneBuilder] to build a frame.
   /// However, it must not call [SceneBuilder.build] or
-  /// [dart:ui.FlutterView.render]. Instead the benchmark harness will call them
+  /// [FlutterView.render]. Instead the benchmark harness will call them
   /// and time them appropriately.
   void onDrawFrame(SceneBuilder sceneBuilder);
 

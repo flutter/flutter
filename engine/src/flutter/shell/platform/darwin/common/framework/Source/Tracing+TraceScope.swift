@@ -68,7 +68,7 @@ extension Tracing {
   ///   - name: The name of the tracing scope.
   ///   - work: The block of work to synchronously execute, optionally returning a value.
   /// - Returns: The value returned by the `work` block.
-  static func withTrace<T>(_ name: String, _ work: () throws -> T) rethrows -> T {
+  public static func withTrace<T>(_ name: String, _ work: () throws -> T) rethrows -> T {
     let scope = beginScope(name)
     defer { scope.end() }
     return try work()
