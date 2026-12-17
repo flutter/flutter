@@ -148,19 +148,29 @@ class Xcode {
   }
 
   bool? _isSimctlInstalled;
+  Future<bool>? _isSimctlInstalledFuture;
+
+  List<String> _simctlInstalledCommand() => <String>[
+    ...xcrunCommand(),
+    'simctl',
+    'list',
+    'devices',
+    'booted',
+  ];
 
   /// Verifies that simctl is installed by trying to run it.
   bool get isSimctlInstalled {
     // This command will error if additional components need to be installed in
     // xcode 9.2 and above.
-    _isSimctlInstalled ??= _toolContext.processUtils.exitsHappySync(<String>[
-      ...xcrunCommand(),
-      'simctl',
-      'list',
-      'devices',
-      'booted',
-    ]);
+    _isSimctlInstalled ??= _toolContext.processUtils.exitsHappySync(_simctlInstalledCommand());
     return _isSimctlInstalled ?? false;
+  }
+
+  /// Asynchronously verifies that `simctl` is installed by trying to run it
+  /// without blocking the Dart isolate.
+  Future<bool> isSimctlInstalledAsync() async {
+    return _isSimctlInstalled ??= await (_isSimctlInstalledFuture ??= _toolContext.processUtils
+        .exitsHappy(_simctlInstalledCommand()));
   }
 
   bool? _isDevicectlInstalled;

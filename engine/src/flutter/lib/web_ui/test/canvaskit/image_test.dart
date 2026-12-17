@@ -302,7 +302,7 @@ void testMain() {
         final canvas = ui.Canvas(recorder);
         canvas.drawImage(image, ui.Offset.zero, ui.Paint());
         final picture = recorder.endRecording() as EnginePicture;
-        final skPicture = (picture.backendPicture as CkPicture).skiaObject as SkDeletable;
+        final SkPicture skPicture = (picture.backendPicture as CkPicture).skiaObject;
 
         // Simulate GC collection of the undisposed EngineImage while CkPicture is alive.
         mockFinalizer.trigger(image.box);
