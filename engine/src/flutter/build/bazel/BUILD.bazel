@@ -454,12 +454,9 @@ checkout_script_test(
 # first step"): what the probe promises a Windows CI machine -- it ends,
 # with status 0; a command over its limit is ended; of the environment only
 # names and a fixed few values reach the report -- held to on this host.
-# bazel_ci.py is the one the probe's last commands run: a test drives it
-# against a stand-in for bazelisk.
 checkout_script_test(
     name = "windows_probe_test",
     srcs = [
-        "bazel_ci.py",
         "windows_probe.py",
         "windows_probe_test.py",
     ],

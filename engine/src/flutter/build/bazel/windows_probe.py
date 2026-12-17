@@ -28,15 +28,15 @@ the GN build, in the same checkout, and reports
     root .bazelrc's strict action environment and with links for runfiles,
     a remote action on the Windows workers), and how far the repository
     itself gets (its modules, its repositories, its packages, and the
-    Windows toolchain's own test, built and run), with tests at the end as
-    a step of CI would run them, through bazel_ci.py, which makes its
-    commands by itself: the build's own rules' and scripts', then what has
-    not passed on a Windows machine -- the suites that need no Dart VM,
-    while there are any -- and the wrapped GN build of the Dart VM with its
-    test (where that build fails, what it left, and its ninja once more,
-    not stopping at a failure); last, the engine's targets of the builder's
-    own step with their compiles on the Windows workers of Flutter's RBE
-    instance (`bazel_ci.py test --rbe`), which no step asks for yet.
+    Windows toolchain's own test, built and run).
+
+What has passed here through bazel_ci.py, the way a step of CI runs its
+tests, is the builder's own steps' since and no longer this script's: the
+tests of the build's rules and scripts; the engine's first suites and
+builds and the wrapped GN build of the Dart VM with its test, and these
+with `--rbe`, which puts Bazel's own C++ compiles on the Windows workers of
+Flutter's RBE instance. What the port's next targets need to know of the
+machine is asked here again before they become a step.
 
 Every stage and every command has a time limit, a watchdog ends the script
 when the stages have not, and the exit status is always 0: a probe that
@@ -53,12 +53,9 @@ printed.
 """
 
 import argparse
-import collections
-import glob
 import json
 import os
 import platform
-import re
 import shutil
 import signal
 import stat
@@ -78,11 +75,10 @@ EXE = '.exe' if IS_WINDOWS else ''
 PREFIX = 'windows_probe_'
 
 # Seconds for all the stages together; the watchdog ends the script that much
-# later than this at the latest. The last commands of the Bazel stage build
-# the Dart VM, on the machine's own cores -- GN's build of it inside a Bazel
-# action, and where that fails its ninja once more -- and then the engine's
-# targets with their compiles on remote workers, for a time of their own
-# (RBE_SUITE_SECS, RBE_STEP_SECS, RBE_REAL_SECS).
+# later than this at the latest. The stages take a few minutes as they are;
+# the room is for the commands that try the port's next targets before they
+# become a step of the builder (GN's build of the Dart VM inside a Bazel
+# action took seven minutes of the machine's own cores here).
 BUDGET_SECS = 45 * 60
 WATCHDOG_GRACE_SECS = 3 * 60
 
@@ -1626,496 +1622,6 @@ def response_files(directory):
   return sorted(found)
 
 
-# The step a Linux bot runs after its build: the tests of the build's own
-# rules and scripts, through bazel_ci.py, the way every Bazel step of CI
-# goes (ci.md).
-CI_TESTS = '//build_defs:tests'
-
-# The engine's targets with Windows branches that have not passed on a
-# Windows machine and need no Dart VM: none now. (What has passed, through
-# bazel_ci.py in this script -- the six suites, the font subsetter with its
-# archive and its test, Impeller's shader compiler, the tessellator's DLL,
-# the text library's suite built as GN's Windows builder has it -- is a step
-# of the builder's own since: ci/builders/standalone/windows_unopt.json.)
-# The next ones take the Dart VM ...
-SUITES = []
-
-# ... GN's build of the Dart VM, wrapped in one Bazel action
-# (build_defs/gn's gn_build): the wrap's small test links the VM library
-# and dart:io's glue and starts the VM. It passed here, and is a label of
-# the builder's step since. The command stays: it fills the disk cache that
-# step reads, so the step builds nothing a second time, and what the build
-# left is read after it (wrapped_builds).
-VM_TEST = '//engine/src/flutter/build/bazel/dart_wrap/tests:dart_vm_smoke_test'
-
-# The package of the wrapped builds of Dart, under bazel-bin: where an
-# action leaves its GN root (`<name>.gn`, gn_build.py's scratch directory).
-WRAP_PACKAGE = os.path.join('engine', 'src', 'flutter', 'build', 'bazel', 'dart_wrap')
-
-# The root target of the wrapped builds there (dart_wrap/BUILD.gn), and what
-# their ninja is asked for (gn_build.py: the root target's directory and
-# dart_wrap/BUILD.bazel's ninja_target).
-WRAP_ROOT_TARGET = '//flutter/build/bazel/dart_wrap'
-WRAP_NINJA_TARGET = 'flutter/build/bazel/dart_wrap:dart_wrap'
-
-# The seconds a wrapped build's ninja gets when it is run once more
-# (ninja_goes_on), how much of its output is read, and how many kinds of
-# error the report names.
-WRAP_NINJA_SECS = 25 * 60
-WRAP_NINJA_BYTES = 64 * 1024 * 1024
-WRAP_NINJA_KINDS = 30
-
-# The prebuilt Dart SDK that bootstraps the wrapped build (DEPS), whose
-# programs are inputs of it under the host's names
-# (third_party/dart/BUILD.dart.bazel's build_tree).
-BOOTSTRAP_SDK_BIN = os.path.join(
-    'flutter', 'third_party', 'dart', 'tools', 'sdks', 'dart-sdk', 'bin'
-)
-
-# The directory under bazel_ci.py's home that is its output root.
-CI_OUTPUT_ROOT = 'output'
-
-# The builder file this script is a step of. Its first step that has
-# bazel_ci.py test ENGINE_TEST is the engine's targets under Bazel
-# (engine_step).
-BUILDER_FILE = os.path.join('flutter', 'ci', 'builders', 'standalone', 'windows_unopt.json')
-
-# The seconds the commands of rbe_step get: one suite, then the targets of
-# the builder's step, then that step's own command. On the bot's own cores
-# the step's first run takes a quarter of an hour: a run on the workers
-# that is not done in a little more has said what it costs. The last
-# command builds the Dart VM besides, on the machine.
-RBE_SUITE_SECS = 10 * 60
-RBE_STEP_SECS = 18 * 60
-RBE_REAL_SECS = 20 * 60
-
-
-def named_action_path(output):
-  """The PATH that a command bazel_ci.py printed names for the actions, or None.
-
-  `output` is the file with what bazel_ci.py said. The option is followed by
-  the one for the tools the build runs; Windows' quotes are around each when
-  the value has a space.
-  """
-  try:
-    with open(output, encoding='utf-8', errors='replace') as stream:
-      match = re.search(r'--action_env=PATH=(.*?)"? "?--host_action_env=PATH=', stream.read())
-  except OSError:
-    return None
-  return match.group(1) if match else None
-
-
-def path_held_against(probe, output, action_path):
-  """Says the PATH a command of bazel_ci.py names for the actions, and whether it is `action_path`.
-
-  `output` is the file with what bazel_ci.py said; `action_path` the PATH
-  read from a build of the scratch workspace, with the runtime before it.
-  """
-  named = named_action_path(output)
-  if named is None:
-    probe.say('bazel_ci.py named no PATH for the actions')
-    return
-  probe.say('the PATH bazel_ci.py named for the actions: %s' % bounded(named, 1200))
-  if not action_path:
-    probe.say('no PATH was read in the scratch workspace to hold it against')
-  elif named == action_path:
-    probe.say('it is the one read in the scratch workspace, with the runtime before it')
-  elif named.lower() == action_path.lower():
-    probe.say('it is the one read in the scratch workspace but for the case of its letters')
-  else:
-    probe.say('it is NOT the one read in the scratch workspace: %s' % bounded(action_path, 1200))
-
-
-def toolchain_release(probe, output_root):
-  """Says the Visual Studio release @win_toolchain hands on, under an output root.
-
-  The repository's package.bzl (build_defs/repositories/win_toolchain.bzl):
-  `VS_VERSION`, read from depot_tools' record of the package, which a
-  wrapped GN build is given as GYP_MSVS_VERSION (build/bazel/dart_wrap).
-  The file is there once a build has loaded that package.
-  """
-  found = sorted(
-      glob.glob(os.path.join(output_root, '*', 'external', '*win_toolchain', 'package.bzl'))
-  )
-  if not found:
-    probe.say('no package.bzl of @win_toolchain under %s' % output_root)
-    return
-  for path in found[:2]:
-    try:
-      with open(path, encoding='utf-8', errors='replace') as stream:
-        lines = [line.strip() for line in stream if line.startswith('VS_VERSION')]
-    except OSError as error:
-      lines = ['(not read: %s)' % error]
-    probe.say("@win_toolchain's package.bzl says: %s" % bounded('; '.join(lines) or '(nothing)'))
-
-
-def wrapped_builds(probe, output_root):
-  """Says what the wrapped GN builds left under an output root, and what GN says of their arguments.
-
-  gn_build.py lays its GN root beside the action's outputs -- on a Windows
-  host at the output base, where the paths are short enough for every
-  program (its _scratch_directory) -- and Windows has no sandbox that would
-  take it away with the action: args.gn as the action wrote it, GN's
-  Windows toolchain's environment file where it got as far (the toolchain's
-  variables in it), the end of
-  ninja's log, and the arguments GN's files declare there (`gn args --list
-  --short`) -- the list that `gn gen --fail-on-unused-args` holds the build
-  file's against. Read after the build, passed or failed. Returns the
-  directories read: the first two, in the order of their paths.
-  """
-  beside = os.path.join(
-      output_root, '*', 'execroot', '_main', 'bazel-out', '*', 'bin', WRAP_PACKAGE, '*.gn'
-  )
-  at_the_base = os.path.join(output_root, '*', 'gn', '*')
-  found = sorted(
-      path for pattern in (beside, at_the_base) for path in glob.glob(pattern)
-      if os.path.isdir(path)
-  )
-  if not found:
-    probe.say('no wrapped GN build left its directory under %s' % output_root)
-    return []
-  if len(found) > 2:
-    probe.say('%d wrapped GN builds left a directory: the first two are read' % len(found))
-  gn_exe = os.path.join(probe.engine_src, 'flutter', 'third_party', 'gn', 'gn' + EXE)
-  for index, scratch in enumerate(found[:2]):
-    root = os.path.join(scratch, 'root')
-    out = os.path.join(root, 'out', 'bazel')
-    probe.say('a wrapped GN build left %s (%d characters)' % (scratch, len(scratch)))
-    for name in ('args.gn', 'build.ninja', 'toolchain.ninja', 'environment.x64'):
-      path = os.path.join(out, name)
-      size = '%d bytes' % os.path.getsize(path) if os.path.isfile(path) else 'not there'
-      probe.say('   %s: %s' % (name, size))
-    if os.path.isfile(os.path.join(out, 'environment.x64')):
-      # What GN's toolchain script kept of the action's environment for the
-      # tools it wraps, the linker first.
-      environment_file(probe, os.path.join(out, 'environment.x64'))
-    probe.say('   args.gn:')
-    probe.tail(os.path.join(out, 'args.gn'), 60)
-    probe.say("   the end of ninja's log:")
-    probe.tail(os.path.join(scratch, 'ninja.log'), 40)
-    if os.path.isfile(gn_exe) and os.path.isdir(out):
-      probe.run(
-          'wrapped_gn_args' + ('_%d' % index if index else ''), [
-              gn_exe, 'args', out, '--list', '--short', '--root=' + root,
-              '--root-target=' + WRAP_ROOT_TARGET, '--script-executable=' + sys.executable
-          ],
-          300,
-          cwd=root,
-          show=200
-      )
-  return found[:2]
-
-
-# A line that names an error: clang-cl's and the linker's (`error:`, `fatal
-# error:`, Microsoft's `error C1083:` and `error LNK2019:`), ninja's own,
-# and the last line of a Python script that raised (`FileNotFoundError:`).
-ERROR_LINE = re.compile(r'(?:(?:fatal )?error(?: [A-Z]+[0-9]+)?:|\b[A-Za-z]+Error:).*')
-
-# How ninja begins the line of an edge it has run, where no terminal is.
-EDGE_LINE = re.compile(r'\[\d+/\d+\] ')
-
-
-def failed_edges(text):
-  """What failed in ninja's output.
-
-  Returns the failed edges (the outputs ninja names after `FAILED:`), the
-  kinds of error as (message, count, the first failed edge that has it),
-  the most frequent first, and the first failed edge as ninja printed it.
-  An error is counted by its message without the place before it, so that
-  one cause is one line however many files meet it.
-  """
-  edges = []
-  counts = collections.Counter()
-  where = {}
-  first = []
-  current = None
-  for line in text.splitlines():
-    if line.startswith('FAILED: '):
-      current = line[len('FAILED: '):].strip()
-      edges.append(current)
-    elif EDGE_LINE.match(line) or line.startswith('ninja: '):
-      current = None
-    if current is None:
-      continue
-    if len(edges) == 1:
-      first.append(line)
-    match = ERROR_LINE.search(line)
-    if match and not line.startswith('FAILED: '):
-      counts[match.group(0)] += 1
-      where.setdefault(match.group(0), current)
-  kinds = [(message, count, where[message]) for message, count in counts.most_common()]
-  return edges, kinds, first
-
-
-def ninja_goes_on(probe, scratch, environment, index=0):
-  """Runs a wrapped build's ninja once more where its action left it, not stopping at a failure.
-
-  The action's ninja stops at the first edge that fails, and a round on a
-  bot would show one fault of a first build that may have many. Here it
-  goes on (`-k 0`) over everything that can still be built, so that one
-  round brings every failed edge home: their count, each kind of error with
-  its count, the first edge as ninja said it, and the whole output as a
-  file. Where GN did not get as far as build.ninja there is nothing to go
-  on with. Returns ninja's verdict, or None when it was not run.
-  """
-  out = os.path.join(scratch, 'root', 'out', 'bazel')
-  if not os.path.isfile(os.path.join(out, 'build.ninja')):
-    probe.say('   no build.ninja there: GN did not finish, and ninja has nothing to go on with')
-    return None
-  ninja = find_ninja(probe.engine_src)
-  if not ninja:
-    probe.say('   no ninja to go on with')
-    return None
-  name = 'wrapped_ninja' + ('_%d' % index if index else '')
-  verdict, output = probe.run(
-      name, [ninja, '-C', out, '-k', '0', WRAP_NINJA_TARGET],
-      WRAP_NINJA_SECS,
-      env=environment,
-      show=0,
-      big=True
-  )
-  try:
-    with open(output, 'rb') as stream:
-      text = stream.read(WRAP_NINJA_BYTES).decode('utf-8', errors='replace')
-  except OSError as error:
-    probe.say('   (no output: %s)' % bounded(str(error)))
-    return verdict
-  edges, kinds, first = failed_edges(text)
-  probe.say('   %d failed edge(s); %d kind(s) of error' % (len(edges), len(kinds)))
-  for message, count, edge in kinds[:WRAP_NINJA_KINDS]:
-    probe.say('   %6d x %s (first in: %s)' % (count, bounded(message, 200), bounded(edge, 120)))
-  if len(kinds) > WRAP_NINJA_KINDS:
-    probe.say('   ... (%d more kinds, in the file)' % (len(kinds) - WRAP_NINJA_KINDS))
-  if first:
-    probe.say('   the first failed edge, as ninja said it:')
-    for line in first[:40]:
-      probe.say('   | ' + bounded(line))
-  else:
-    probe.tail(output, 30)
-  probe.archive(name, [output])
-  return verdict
-
-
-def step_disk_cache(environment):
-  """The disk cache of the builder's own Bazel steps on a bot, or None off one.
-
-  bazel_ci.py's, where its bazel_home puts it for a step that names no home
-  of its own: under `bazel_ci` in the task's temporary directory. The
-  stage's commands write what they build there too, so that the builder's
-  step after them compiles nothing a second time; a result is keyed by its
-  command and its inputs' contents, so the step takes from it what it would
-  have built itself.
-  """
-  if 'LUCI_CONTEXT' not in environment:
-    return None
-  # As bazel_home reads the task's temporary directory.
-  task_tmp = environment.get('TMPDIR') or os.path.dirname(
-      os.path.abspath(environment['LUCI_CONTEXT'])
-  )
-  return os.path.join(task_tmp, 'bazel_ci', 'disk_cache')
-
-
-def ci_step(probe, home, output_root, action_path):
-  """Tests through bazel_ci.py, as a step of CI runs them: the build's own, then the port's.
-
-  bazel_ci.py makes its commands by itself -- bazelisk, the directory of the
-  C++ runtime before PATH, the shell, the actions' PATH -- from this
-  process's environment as the task gave it: nothing the stage worked out
-  is handed to it. Its state goes under `home` (BAZEL_CI_HOME: bazelisk's
-  download is the stage's own, the output root is a new one beside the
-  stage's), and the options that leave the checkout and the home directory
-  as they are go before the labels; the repository cache is the stage's,
-  under `output_root`, and on a bot the disk cache is the one of the
-  builder's own steps (step_disk_cache). First the tests of the build's
-  rules and scripts (CI_TESTS), with a word on the PATH the command names
-  for the actions (path_held_against); then the targets that have not
-  passed on a Windows machine, built unoptimized: the suites that need no
-  Dart VM while there are any (SUITES), and last the wrapped GN build of
-  the Dart VM with its test (VM_TEST) -- before it the prebuilt SDK's
-  programs as this host names them, after it the Visual Studio release the
-  build was given (toolchain_release), what that build left
-  (wrapped_builds) and, when it failed, its ninja once more, not stopping
-  at a failure (ninja_goes_on).
-  """
-  script = os.path.join(probe.engine_src, 'flutter', 'build', 'bazel', 'bazel_ci.py')
-  if not os.path.isfile(script):
-    probe.say('%s is not there: its step is not tried' % script)
-    return
-  environment = dict(os.environ, BAZEL_CI_HOME=home)
-  tests = [
-      sys.executable, script, 'test', '--lockfile_mode=off',
-      '--repository_cache=' + os.path.join(output_root, 'cache', 'repos', 'v1'),
-      '--experimental_convenience_symlinks=ignore'
-  ]
-  shared = step_disk_cache(os.environ)
-  if shared:
-    # After bazel_ci.py's own option of that name: Bazel takes the last.
-    tests.append('--disk_cache=' + shared)
-  _, output = probe.run(
-      'ci_step',
-      tests + ['--keep_going', CI_TESTS],
-      600,
-      cwd=probe.repo_root,
-      env=environment,
-      show=80
-  )
-  path_held_against(probe, output, action_path)
-  if SUITES:
-    probe.run(
-        'ci_step_suites',
-        tests + ['-c', 'dbg', '--keep_going'] + SUITES,
-        1800,
-        cwd=probe.repo_root,
-        env=environment,
-        show=80
-    )
-  # The wrapped build's inputs that have the host's names: the prebuilt
-  # SDK's programs.
-  listing(probe, os.path.join(probe.engine_src, BOOTSTRAP_SDK_BIN), 2, limit=80)
-  verdict, _ = probe.run(
-      'ci_step_vm',
-      tests + ['-c', 'dbg', '--keep_going', VM_TEST],
-      2400,
-      cwd=probe.repo_root,
-      env=environment,
-      show=160
-  )
-  toolchain_release(probe, os.path.join(home, CI_OUTPUT_ROOT))
-  left = wrapped_builds(probe, os.path.join(home, CI_OUTPUT_ROOT))
-  if verdict == 'exit 0':
-    return
-  # The first of them in which something fails says what; a build in which
-  # nothing does (another configuration's, which passed) is passed over.
-  for index, scratch in enumerate(left):
-    probe.say("the wrapped build's ninja once more in %s, not stopping at a failure:" % scratch)
-    if ninja_goes_on(probe, scratch, environment, index) not in (None, 'exit 0'):
-      break
-
-
-def engine_step(engine_src):
-  """The words after `test` of the builder's Bazel step for the engine's targets; [] if unread.
-
-  The first test of BUILDER_FILE that bazel_ci.py runs with ENGINE_TEST
-  among its words: the step's options and its labels, as the file has them.
-  """
-  try:
-    with open(os.path.join(engine_src, BUILDER_FILE), encoding='utf-8') as stream:
-      tests = json.load(stream).get('tests')
-  except (OSError, ValueError, AttributeError):
-    return []
-  for test in tests if isinstance(tests, list) else []:
-    if not isinstance(test, dict) or not str(test.get('script')).endswith('bazel_ci.py'):
-      continue
-    words = test.get('parameters')
-    if isinstance(words, list) and words[:1] == ['test'] and ENGINE_TEST in words:
-      return [word for word in words[1:] if isinstance(word, str)]
-  return []
-
-
-def first_error(probe, output, count=30):
-  """Says how many lines of a Bazel command's output name an error, and the first with what follows.
-
-  The end of such an output is the last of many failures and the summary;
-  what the first one said -- the action's command, where it ran, what its
-  program printed -- stands far above it.
-  """
-  try:
-    with open(output, encoding='utf-8', errors='replace') as stream:
-      lines = stream.read().splitlines()
-  except OSError as error:
-    probe.say('   (no output: %s)' % bounded(str(error)))
-    return
-  errors = [index for index, line in enumerate(lines) if 'ERROR: ' in line]
-  probe.say('   %d line(s) of the output name an error' % len(errors))
-  if errors:
-    probe.say('   the first of them, with what follows it:')
-    for line in lines[errors[0]:errors[0] + count]:
-      probe.say('   | ' + bounded(line, 600))
-
-
-def rbe_step(probe, home, output_root, windows=IS_WINDOWS):
-  """The engine's targets with their compiles on the instance's Windows workers: `test --rbe`.
-
-  bazel_ci.py's own command once more (ci_step), with `--rbe`: on a Windows
-  host the root .bazelrc's build:rbe_win, under which the C++ compiles run
-  on the workers that the checkout's reclient configuration names
-  (@rbe_windows) and everything else runs here. No step of a builder asks
-  for that yet; these commands say whether one can, and what it costs.
-
-  Two of them measure. They run without a disk cache, so that every compile
-  is the instance's -- run on a worker, or found in its cache -- and without
-  the local fallback, so that a compile the service fails is a failure in
-  this report and not a compile on this machine. First one suite
-  (ENGINE_TEST): whether a compile runs on a worker at all, and in a later
-  run whether another machine's results are found. Then what the builder's
-  own step builds and tests (engine_step) but for the Dart VM's test, whose
-  wrapped build compiles on the machine under either config: Bazel's time,
-  and its count of the actions by where they ran.
-
-  The third is the step's own command as it would be with `--rbe`: every
-  label of the step, the Dart VM's test too, with the config's own fallback
-  and, on a bot, the disk cache the builder's steps share (step_disk_cache).
-  It is the command that has to pass here before the builder's step may
-  take `--rbe`. Under the config the wrapped build of the VM is another
-  action than without it, and runs here once more.
-
-  Each command runs if the one before it passed. Of one that does not, the
-  first error is said besides its end (first_error). The workers' platform
-  is not for a log: its values are taken out of what the commands print
-  before any of it is kept (hidden). `windows` is whether the host is one
-  whose `--rbe` this is.
-  """
-  if not windows:
-    probe.say('`bazel_ci.py test --rbe` is not tried: it is another config on this host')
-    return
-  script = os.path.join(probe.engine_src, 'flutter', 'build', 'bazel', 'bazel_ci.py')
-  words = engine_step(probe.engine_src)
-  labels = [word for word in words if word.startswith('//')]
-  if not os.path.isfile(script) or not labels:
-    probe.say(
-        '`bazel_ci.py test --rbe` is not tried: no bazel_ci.py, or no step of %s to try it with' %
-        BUILDER_FILE
-    )
-    return
-  properties = workers_platform(probe.engine_src)
-  probe.say(
-      "the workers' platform has the properties: %s" %
-      ' '.join(item.split('=')[0] for item in properties)
-  )
-  if not properties:
-    probe.say('`bazel_ci.py test --rbe` is not tried: the checkout names no workers')
-    return
-  asked = [
-      sys.executable, script, 'test', '--rbe', '--lockfile_mode=off',
-      '--repository_cache=' + os.path.join(output_root, 'cache', 'repos', 'v1')
-  ] + [word for word in words if not word.startswith('//')]
-  # After bazel_ci.py's own option of that name: Bazel takes the last.
-  measured = asked + ['--disk_cache=', '--noremote_local_fallback', '--keep_going']
-  shared = step_disk_cache(os.environ)
-  as_the_step = asked + (['--disk_cache=' + shared] if shared else []) + ['--keep_going']
-  commands = (
-      ('rbe_suite', measured + [ENGINE_TEST], RBE_SUITE_SECS, 120),
-      ('rbe_step', measured + [label for label in labels if label != VM_TEST], RBE_STEP_SECS, 160),
-      ('rbe_real', as_the_step + labels, RBE_REAL_SECS, 160),
-  )
-  for name, command, limit, show in commands:
-    verdict, output = probe.run(
-        name,
-        command,
-        limit,
-        cwd=probe.repo_root,
-        env=dict(os.environ, BAZEL_CI_HOME=home),
-        show=show,
-        hide=hidden(properties)
-    )
-    if verdict == 'exit 0':
-      continue
-    if verdict != 'not run':
-      first_error(probe, output)
-      probe.say('%s did not pass that way: what would follow it is not tried' % name)
-    return
-
-
 def bazel(probe, home):
   """Bazel's first steps: the release, a scratch workspace, the repository."""
   environment = dict(os.environ)
@@ -2143,8 +1649,6 @@ def bazel(probe, home):
   # commands shown name their response files only.
   if output_path and os.path.isdir(output_path):
     probe.archive('toolchain_params', response_files(output_path)[:400], root=output_path)
-  ci_step(probe, home, output_root, action_path)
-  rbe_step(probe, home, output_root)
 
 
 def is_bazel_server(process_id):
@@ -2266,10 +1770,8 @@ def main(argv):
       continue
     probe.stage(name, function, *parameters)
   probe.finish()
-  # The stage's own server, and the one bazel_ci.py started (ci_step), which
-  # nobody has shut down.
-  for output_root in ('o', CI_OUTPUT_ROOT):
-    end_servers(probe, os.path.join(home, output_root))
+  # The stage's own server, which nobody has shut down.
+  end_servers(probe, os.path.join(home, 'o'))
   remove_tree(probe.scratch)
   return 0
 
