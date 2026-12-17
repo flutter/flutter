@@ -404,6 +404,7 @@ android_java_sources = [
   "io/flutter/plugin/text/ProcessTextPlugin.java",
   "io/flutter/plugin/view/SensitiveContentPlugin.java",
   "io/flutter/util/HandlerCompat.java",
+  "io/flutter/util/NativeLibraryPaths.java",
   "io/flutter/util/PathUtils.java",
   "io/flutter/util/Preconditions.java",
   "io/flutter/util/TraceSection.java",
