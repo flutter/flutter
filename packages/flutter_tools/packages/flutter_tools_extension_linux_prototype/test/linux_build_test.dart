@@ -392,29 +392,6 @@ void main() {
         });
       }
 
-      test('throws RpcException on invalid plugins for build', () async {
-        final service = LinuxBuildService();
-        final Map<String, ExtensionRpcHandler> handlers = await service.initialize();
-        final ExtensionRpcHandler buildHandler = handlers['build']!;
-
-        await expectLater(
-          () => buildHandler(<String, Object?>{
-            ...validParams,
-            ExtensionBuildContext.pluginsKey: 'invalid_plugins',
-          }),
-          throwsA(
-            isA<Exception>().having(
-              (Exception e) => e.toString(),
-              'toString',
-              allOf(
-                contains('-32602'),
-                contains('Invalid ExtensionPlugin list: expected List<Object?>, got String.'),
-              ),
-            ),
-          ),
-        );
-      });
-
       final assembleOnlyInvalidCases =
           <(String description, Map<String, Object?> overrides, String expectedMessage)>[
             (

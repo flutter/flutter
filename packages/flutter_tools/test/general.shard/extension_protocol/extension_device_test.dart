@@ -21,7 +21,6 @@ import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/features.dart';
-import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide BuildMode, Category;
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
@@ -399,9 +398,6 @@ _FakeExtensionBuildManager _createBuildManager({
   );
 }
 
-FlutterProjectFactory _createProjectFactory(FileSystem fs, Logger logger) =>
-    FlutterProjectFactory(config: FakeConfig(), fileSystem: fs, logger: logger);
-
 Matcher _isInvalidParamsRpcException() => isA<json_rpc.RpcException>().having(
   (json_rpc.RpcException e) => e.code,
   'code',
@@ -444,15 +440,13 @@ void main() {
       final List<TargetDevice> targetDevices = await client.getDevices();
       expect(targetDevices, hasLength(2));
 
-      final fs = MemoryFileSystem.test();
       final device = ExtensionBackedDevice(
         artifactManager: FakeExtensionArtifactManager(),
         buildManager: _createBuildManager(logger: logger),
         connection: conn,
         deviceService: client,
-        fileSystem: fs,
+        fileSystem: MemoryFileSystem.test(),
         logger: logger,
-        projectFactory: _createProjectFactory(fs, logger),
         targetDevice: targetDevices.first,
       );
 
@@ -512,15 +506,13 @@ void main() {
 
         final client = ExtensionDeviceClient(conn, logger: logger);
         final List<TargetDevice> targetDevices = await client.getDevices();
-        final fs = MemoryFileSystem.test();
         final device = ExtensionBackedDevice(
           artifactManager: FakeExtensionArtifactManager(),
           buildManager: _createBuildManager(logger: logger),
           connection: conn,
           deviceService: client,
-          fileSystem: fs,
+          fileSystem: MemoryFileSystem.test(),
           logger: logger,
-          projectFactory: _createProjectFactory(fs, logger),
           targetDevice: targetDevices.firstWhere((TargetDevice d) => d.id == _primaryDeviceId),
         );
         addTearDown(device.dispose);
@@ -766,15 +758,13 @@ void main() {
         final client = ExtensionDeviceClient(conn, logger: logger);
         final List<TargetDevice> targetDevices = await client.getDevices();
 
-        final fs = MemoryFileSystem.test();
         final deviceWithAppId = ExtensionBackedDevice(
           artifactManager: FakeExtensionArtifactManager(),
           buildManager: _createBuildManager(logger: logger),
           connection: conn,
           deviceService: client,
-          fileSystem: fs,
+          fileSystem: MemoryFileSystem.test(),
           logger: logger,
-          projectFactory: _createProjectFactory(fs, logger),
           targetDevice: targetDevices.first,
         );
         addTearDown(deviceWithAppId.dispose);
@@ -797,9 +787,8 @@ void main() {
           buildManager: _createBuildManager(logger: logger),
           connection: conn,
           deviceService: client,
-          fileSystem: fs,
+          fileSystem: MemoryFileSystem.test(),
           logger: logger,
-          projectFactory: _createProjectFactory(fs, logger),
           targetDevice: targetDevices.first,
         );
         addTearDown(deviceWithEmptyAppId.dispose);
@@ -851,15 +840,13 @@ void main() {
 
       final client = ExtensionDeviceClient(conn, logger: logger);
       final List<TargetDevice> targetDevices = await client.getDevices();
-      final fs = MemoryFileSystem.test();
       final device = ExtensionBackedDevice(
         artifactManager: FakeExtensionArtifactManager(),
         buildManager: _createBuildManager(logger: logger),
         connection: conn,
         deviceService: client,
-        fileSystem: fs,
+        fileSystem: MemoryFileSystem.test(),
         logger: logger,
-        projectFactory: _createProjectFactory(fs, logger),
         targetDevice: targetDevices.first,
       );
       addTearDown(device.dispose);
@@ -910,14 +897,12 @@ void main() {
       );
       addTearDown(manager.dispose);
 
-      final fs = MemoryFileSystem.test();
       final discovery = ExtensionDevices(
         extensionArtifactManager: FakeExtensionArtifactManager(),
         extensionBuildManager: _createBuildManager(extensionManager: manager, logger: logger),
         extensionManager: manager,
-        fileSystem: fs,
+        fileSystem: MemoryFileSystem.test(),
         logger: logger,
-        projectFactory: _createProjectFactory(fs, logger),
       );
       addTearDown(discovery.dispose);
 
@@ -973,15 +958,13 @@ void main() {
       addTearDown(conn.dispose);
 
       final client = ExtensionDeviceClient(conn, logger: logger);
-      final fs = MemoryFileSystem.test();
       final device = ExtensionBackedDevice(
         artifactManager: FakeExtensionArtifactManager(),
         buildManager: _createBuildManager(logger: logger, targets: const <ExtensionBuildTarget>[]),
         connection: conn,
         deviceService: client,
-        fileSystem: fs,
+        fileSystem: MemoryFileSystem.test(),
         logger: logger,
-        projectFactory: _createProjectFactory(fs, logger),
         targetDevice: const TargetDevice(
           buildTarget: 'custom-linux-build',
           category: Category.desktop,
@@ -1049,7 +1032,6 @@ version: 1.2.3+7
         deviceService: ExtensionDeviceClient(conn, logger: logger),
         fileSystem: fs,
         logger: logger,
-        projectFactory: _createProjectFactory(fs, logger),
         targetDevice: const TargetDevice(
           buildTarget: 'custom-linux-build',
           category: Category.desktop,
@@ -1485,14 +1467,12 @@ version: 1.2.3+7
       );
       addTearDown(manager.dispose);
 
-      final fs = MemoryFileSystem.test();
       final discovery = ExtensionDevices(
         extensionArtifactManager: FakeExtensionArtifactManager(),
         extensionBuildManager: _createBuildManager(extensionManager: manager, logger: logger),
         extensionManager: manager,
-        fileSystem: fs,
+        fileSystem: MemoryFileSystem.test(),
         logger: logger,
-        projectFactory: _createProjectFactory(fs, logger),
       );
       addTearDown(discovery.dispose);
 
@@ -2553,7 +2533,6 @@ version: 1.2.3+7
         deviceService: ExtensionDeviceClient(conn, logger: logger),
         fileSystem: fs,
         logger: logger,
-        projectFactory: _createProjectFactory(fs, logger),
         targetDevice: target,
       );
       addTearDown(device.dispose);
@@ -2818,7 +2797,6 @@ version: 1.2.3+7
           ),
           fileSystem: fs,
           logger: logger,
-          projectFactory: _createProjectFactory(fs, logger),
           targetDevice: targetDevice,
         );
         logger.clear();

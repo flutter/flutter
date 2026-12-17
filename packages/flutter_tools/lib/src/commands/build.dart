@@ -223,7 +223,7 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
     );
     final List<ExtensionPlugin> plugins = await resolveExtensionBuildTargetPlugins(
       logger: logger,
-      project: flutterProject,
+      project: project,
       releaseMode: buildInfo.mode.isRelease,
       target: target,
     );
@@ -240,6 +240,7 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
       includeFlavor: target.supportsFlavors,
       mainPath: fs.file(targetFile).absolute.path,
       outputDir: outputDir,
+      plugins: plugins,
       projectDir: projectDir,
       resolvedArtifacts: resolvedArtifacts,
       targetDeviceId: targetDeviceId,

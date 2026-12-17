@@ -313,7 +313,6 @@ void main() {
         extensionManager: manager,
         fileSystem: toolContext.fs,
         logger: logger,
-        projectFactory: toolContext.projectFactory,
       );
       final probeCommand = _ExtensionDevicesProbeCommand(
         context: TestFlutterCommandContext(featureFlags: featureFlags, toolContext: toolContext),

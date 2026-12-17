@@ -18,13 +18,13 @@ import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/flutter_plugins.dart';
 import 'package:flutter_tools/src/platform_plugins.dart';
 import 'package:flutter_tools/src/plugins.dart';
-import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide Category;
 import 'package:flutter_tools_core/flutter_tools_core.dart' as core show Category;
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:yaml/yaml.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -81,17 +81,19 @@ final class _CustomDeviceService extends DeviceService {
   }) async => true;
 
   @override
-  Future<bool> launchApp({
+  Future<void> launchApp({
+    required String appId,
     required ExtensionDebuggingOptions debuggingOptions,
     required String deviceId,
     required Uri executableUri,
-  }) async => true;
+    bool prebuiltApplication = false,
+  }) async {}
 
   @override
   Future<Uri?> getVmServiceUri({required String deviceId}) async => null;
 
   @override
-  Future<bool> stopApp({required String deviceId}) async => true;
+  Future<void> stopApp({required String deviceId, String? appId}) async {}
 }
 
 ExtensionEntryPoint _createPluginCapturingEntryPoint(SendPort eventsPort) {
@@ -110,7 +112,8 @@ typedef _CustomPluginProject = ({
   List<ExtensionPlugin> expectedCustomPlugins,
   ExtensionManager extensionManager,
   StreamIterator<Object?> events,
-  FlutterProjectFactory projectFactory,
+  TestFeatureFlags featureFlags,
+  FakeToolContext toolContext,
 });
 
 Plugin _parsePlugin(
@@ -440,17 +443,17 @@ platforms:
   });
 
   group('Extension build and device plugin forwarding', () {
-    _CustomPluginProject setUpCustomPluginProject({bool includeDevPlugin = false}) {
+    _CustomPluginProject setUpCustomPluginProject() {
       final Directory projectDir = fileSystem.directory('/project')..createSync(recursive: true);
       fileSystem.directory('/flutter').createSync(recursive: true);
       fileSystem.currentDirectory = projectDir;
       writePackageConfigFiles(
         directory: projectDir,
         mainLibName: 'my_app',
-        devDependencies: includeDevPlugin ? <String>['integration_test_custom'] : const <String>[],
-        packages: <String, String>{
+        devDependencies: const <String>['integration_test_custom'],
+        packages: const <String, String>{
           'camera_custom': '/camera_custom',
-          if (includeDevPlugin) 'integration_test_custom': '/integration_test_custom',
+          'integration_test_custom': '/integration_test_custom',
           'url_launcher_linux': '/url_launcher_linux',
         },
       );
@@ -461,7 +464,9 @@ dependencies:
     sdk: flutter
   camera_custom: 1.0.0
   url_launcher_linux: 1.0.0
-${includeDevPlugin ? 'dev_dependencies:\n  integration_test_custom: 1.0.0\n' : ''}''');
+dev_dependencies:
+  integration_test_custom: 1.0.0
+''');
       projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
       writePluginPubspec('camera_custom', '''
 flutter:
@@ -470,14 +475,12 @@ flutter:
       custom_os:
         pluginClass: CameraCustomPlugin
         archivePath: pkg/camera.pkg''');
-      if (includeDevPlugin) {
-        writePluginPubspec('integration_test_custom', '''
+      writePluginPubspec('integration_test_custom', '''
 flutter:
   plugin:
     platforms:
       custom_os:
         pluginClass: IntegrationTestCustomPlugin''');
-      }
       writePluginPubspec('url_launcher_linux', '''
 flutter:
   plugin:
@@ -501,21 +504,21 @@ flutter:
       final events = StreamIterator<Object?>(eventsPort);
       addTearDown(events.cancel);
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+      final toolContext = FakeToolContext(
+        cache: FakeCache(fileSystem: fileSystem, flutterRoot: '/flutter'),
+        fs: fileSystem,
+        logger: logger,
+        signals: FakeSignals(),
+      );
       final extensionManager = ExtensionManager(
         entryPoints: <ExtensionEntryPoint>[_createPluginCapturingEntryPoint(eventsPort.sendPort)],
         featureFlags: featureFlags,
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: toolContext,
       );
       addTearDown(extensionManager.dispose);
       final buildManager = ExtensionBuildManager(
         extensionManager: extensionManager,
         featureFlags: featureFlags,
-        logger: logger,
-      );
-      final projectFactory = FlutterProjectFactory(
-        config: FakeConfig(),
-        fileSystem: fileSystem,
         logger: logger,
       );
 
@@ -524,29 +527,32 @@ flutter:
         expectedCustomPlugins: expectedCustomPlugins,
         extensionManager: extensionManager,
         events: events,
-        projectFactory: projectFactory,
+        featureFlags: featureFlags,
+        toolContext: toolContext,
       );
     }
 
     test('ExtensionBuildSubCommand forwards resolved custom plugins including dev_dependencies in debug', () async {
-      final _CustomPluginProject setup = setUpCustomPluginProject(includeDevPlugin: true);
+      final _CustomPluginProject setup = setUpCustomPluginProject();
       final List<ExtensionBuildTarget> targets = await setup.buildManager.getBuildTargets();
       final ExtensionBuildTarget customPkgTarget = targets.singleWhere(
         (ExtensionBuildTarget target) => target.name == 'custom-pkg',
       );
 
       final subCommand = ExtensionBuildSubCommand(
-        buildManager: setup.buildManager,
-        target: customPkgTarget,
-        toolContext: FakeToolContext(
-          cache: FakeCache(fileSystem: fileSystem, flutterRoot: '/flutter'),
-          fs: fileSystem,
-          logger: logger,
-          signals: FakeSignals(),
+        context: TestBuildCommandContext(
+          extensionBuildManager: setup.buildManager,
+          toolContext: setup.toolContext,
         ),
+        target: customPkgTarget,
         verboseHelp: false,
       );
-      await createTestCommandRunner(subCommand).run(<String>['custom-pkg', '--debug', '--no-pub']);
+      await createTestCommandRunner(
+        subCommand,
+        null,
+        setup.toolContext,
+        setup.featureFlags,
+      ).run(<String>['custom-pkg', '--debug', '--no-pub']);
       expect(await setup.events.moveNext(), isTrue);
       expect(
         setup.events.current,
@@ -562,17 +568,18 @@ flutter:
     });
 
     test('ExtensionBackedDevice.startApp forwards resolved custom plugins and strips dev_dependencies in release', () async {
-      final _CustomPluginProject setup = setUpCustomPluginProject(includeDevPlugin: true);
+      final _CustomPluginProject setup = setUpCustomPluginProject();
       final discovery = ExtensionDevices(
+        extensionArtifactManager: FakeExtensionArtifactManager(),
         extensionBuildManager: setup.buildManager,
         extensionManager: setup.extensionManager,
         fileSystem: fileSystem,
         logger: logger,
-        projectFactory: setup.projectFactory,
       );
+      addTearDown(discovery.dispose);
       final List<Device> devices = await discovery.devices();
       final LaunchResult launchResult = await devices.single.startApp(
-        null,
+        ExtensionBackedApplicationPackage(id: 'my_app'),
         mainPath: 'lib/main.dart',
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
       );

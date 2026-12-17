@@ -89,6 +89,7 @@ ExtensionBuildContext createExtensionBuildContext({
   required Map<String, String> resolvedArtifacts,
   String? defaultBuildName,
   String? defaultBuildNumber,
+  List<ExtensionPlugin> plugins = const <ExtensionPlugin>[],
   String? targetDeviceId,
   String? targetPlatform,
 }) {
@@ -113,6 +114,7 @@ ExtensionBuildContext createExtensionBuildContext({
     flutterRoot: flutterRoot,
     mainPath: mainPath,
     outputDir: outputDir.uri,
+    plugins: plugins,
     projectRoot: projectDir.uri,
     resolvedArtifacts: resolvedArtifacts,
     splitDebugInfo: resolveOptionalDirectoryUri(

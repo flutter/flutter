@@ -571,7 +571,6 @@ class ExtensionDevices extends PollingDeviceDiscovery {
     required this._extensionManager,
     required this._fileSystem,
     required this._logger,
-    required this._projectFactory,
     this._artifacts,
     this._cache,
     this._config,
@@ -585,7 +584,6 @@ class ExtensionDevices extends PollingDeviceDiscovery {
   final ExtensionManager _extensionManager;
   final FileSystem _fileSystem;
   final Logger _logger;
-  final FlutterProjectFactory _projectFactory;
   final _devicesByKey = <(ExtensionConnection, String), ExtensionBackedDevice>{};
   final _diagnosticsByConnection = <ExtensionConnection, String>{};
 
@@ -669,7 +667,6 @@ class ExtensionDevices extends PollingDeviceDiscovery {
             deviceService: service,
             fileSystem: _fileSystem,
             logger: _logger,
-            projectFactory: _projectFactory,
             targetDevice: targetDevice,
           );
           _devicesByKey[key] = device;
@@ -725,7 +722,6 @@ class ExtensionBackedDevice extends Device {
     required this._deviceService,
     required this._fileSystem,
     required super.logger,
-    required this._projectFactory,
     required this._targetDevice,
     this._artifacts,
     this._cache,
@@ -745,7 +741,6 @@ class ExtensionBackedDevice extends Device {
   final ExtensionConnection connection;
   final DeviceService _deviceService;
   final FileSystem _fileSystem;
-  final FlutterProjectFactory _projectFactory;
   TargetDevice _targetDevice;
   Future<ExtensionDeviceLogReader>? _logReader;
   bool _disposed = false;
@@ -1129,6 +1124,12 @@ class ExtensionBackedDevice extends Device {
       config: _config,
       logger: logger,
     );
+    final List<ExtensionPlugin> plugins = await resolveExtensionBuildTargetPlugins(
+      logger: logger,
+      project: project,
+      releaseMode: buildMode.isRelease,
+      target: target,
+    );
 
     final ExtensionBuildResult result;
     try {
@@ -1142,6 +1143,7 @@ class ExtensionBackedDevice extends Device {
           includeFlavor: target.supportsFlavors,
           mainPath: targetMainPath,
           outputDir: outputDir,
+          plugins: plugins,
           projectDir: projectDir,
           resolvedArtifacts: resolvedArtifacts,
           targetDeviceId: id,

@@ -699,8 +699,8 @@ class CustomPlatformPlugin extends PluginPlatform implements NativePlugin, DartP
     'platformKey': platformKey,
     kPluginClass: ?pluginClass,
     if (ffiPlugin) kFfiPlugin: ffiPlugin,
-    'dartPluginClass': ?dartPluginClass,
-    'dartFileName': ?dartFileName,
+    kDartPluginClass: ?dartPluginClass,
+    kDartFileName: ?dartFileName,
   };
 }
 
