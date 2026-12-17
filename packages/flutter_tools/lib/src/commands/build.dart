@@ -257,6 +257,21 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
     return FlutterCommandResult.success();
   }
 
+  /// Validates the extension's `--analyze-size` outputs, runs
+  /// [SizeAnalyzer.analyzeAotSnapshot] for [targetPlatform], and writes the
+  /// resulting JSON report to
+  /// `~/.flutter-devtools/<targetPlatform>-code-size-analysis_NN.json`.
+  ///
+  /// [codeSizeDirectory] must contain `snapshot.<targetPlatform>.json` and
+  /// `trace.<targetPlatform>.json`, and
+  /// [ExtensionBuildResult.bundleDirectoryUri] must point to the unpacked
+  /// bundle containing [ExtensionBuildResult.aotSnapshotFileName]. Missing
+  /// outputs exit via [throwToolExit].
+  ///
+  /// Only called when [ExtensionBuildContext.codeSizeDirectory] is non-null.
+  /// That requires [ExtensionBuildTarget.supportsSizeAnalysis] and a non-empty
+  /// [ExtensionBuildTarget.targetPlatforms] set, so [targetPlatform] is always
+  /// present.
   Future<void> _writeCodeSizeAnalysis({
     required Uri codeSizeDirectory,
     required ExtensionBuildResult result,
@@ -264,6 +279,8 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
   }) async {
     final ExtensionBuildSubCommandContext(:FileSystem fs, :FileSystemUtils fileSystemUtils) =
         context;
+    // bundleDirectoryUri is optional on normal builds, but required when
+    // --analyze-size is requested.
     final Uri? bundleDirectoryUri = result.bundleDirectoryUri;
     if (bundleDirectoryUri == null) {
       throwToolExit(
@@ -272,6 +289,10 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
       );
     }
 
+    // Extensions must write the snapshot profile and precompiler trace as
+    // snapshot.<targetPlatform>.json and trace.<targetPlatform>.json. Check up
+    // front so a missing file throws a ToolExit instead of a
+    // FileSystemException from SizeAnalyzer.
     final Directory codeSizeDir = fs.directory(codeSizeDirectory);
     final File codeSizeFile = codeSizeDir.childFile('snapshot.$targetPlatform.json');
     final File precompilerTrace = codeSizeDir.childFile('trace.$targetPlatform.json');
@@ -283,6 +304,10 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
       );
     }
 
+    // Check that the bundle directory and AOT snapshot exist before calling
+    // SizeAnalyzer. A missing directory throws FileSystemException, and a
+    // missing snapshot only triggers an assert, leaving snapshot data attached
+    // under the root node when asserts are disabled.
     final Directory bundleDir = fs.directory(bundleDirectoryUri);
     final bool hasAotSnapshot =
         bundleDir.existsSync() &&
@@ -297,6 +322,8 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
       );
     }
 
+    // Pass result.aotSnapshotFileName as a literal Pattern for exact matching
+    // when an extension does not use the default libapp.so name.
     final sizeAnalyzer = SizeAnalyzer(
       fileSystem: fs,
       logger: logger,
@@ -310,6 +337,9 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
       type: target.name,
     );
 
+    // Write to a unique file under ~/.flutter-devtools matching built-in build
+    // commands so repeated runs do not overwrite earlier reports, and print the
+    // DevTools launch command.
     final File outputFile = fileSystemUtils.getUniqueFile(
       fs.directory(fileSystemUtils.homeDirPath).childDirectory('.flutter-devtools'),
       '$targetPlatform-code-size-analysis',
