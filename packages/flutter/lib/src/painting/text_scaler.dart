@@ -104,7 +104,14 @@ final class _LinearTextScaler implements TextScaler {
     if (identical(this, other)) {
       return true;
     }
-    return other is _LinearTextScaler && other.textScaleFactor == textScaleFactor;
+    return switch (other) {
+      _LinearTextScaler() => other.textScaleFactor == textScaleFactor,
+      // Other TextScalers that don't scale the text, such as a SystemTextScaler
+      // whose scale factor is 1.0, may compare equal to TextScaler.noScaling.
+      // Defer to them to keep the equality symmetric.
+      TextScaler() => textScaleFactor == 1.0 && other == this,
+      _ => false,
+    };
   }
 
   @override
