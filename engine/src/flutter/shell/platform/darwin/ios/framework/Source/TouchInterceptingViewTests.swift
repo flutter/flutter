@@ -8,10 +8,6 @@ import WebKit
 
 @testable import InternalFlutterSwift
 
-// The Swift names of the types under test that are still implemented in Objective-C.
-private typealias DelayingGestureRecognizer = FlutterDelayingGestureRecognizer
-private typealias TouchInterceptingView = FlutterTouchInterceptingView
-
 /// A gesture recognizer that records changes to `isEnabled`.
 @objc(FakeTouchEventsGestureRecognizer)
 private final class FakeTouchEventsGestureRecognizer: UIGestureRecognizer {
