@@ -321,13 +321,17 @@ build:rbe_mac --experimental_remote_merkle_tree_cache
 # action's result is not uploaded (this instance takes none from a
 # client). The Merkle-tree cache keeps the package's header directories
 # (7,400 files) from being hashed into every compile's input tree afresh.
-# bazel_ci.py adds the config for `test --rbe` on a Windows host. A CI
-# machine has run it through the probe (windows_probe.py), without a disk
-# cache and with nothing of this build in the instance's cache: the 606
-# compiles of fml_unittests on the workers, and the suite passing, in 87 s;
-# 4,471 of the builder step's in six minutes, where the machine's own 16
-# cores take sixteen and a half for the step. No builder's step asks for
-# the config yet.
+# bazel_ci.py adds the config for `test --rbe` on a Windows host, and the
+# Windows builder's step asks for it
+# (ci/builders/standalone/windows_unopt.json). CI machines ran it first
+# through the probe (windows_probe.py), without a disk cache. With nothing
+# of this build in the instance's cache: the 606 compiles of fml_unittests
+# on the workers, and the suite passing, in 87 s; 4,471 of the builder
+# step's in six minutes, where the machine's own 16 cores take sixteen and
+# a half for the step. A day later, on another machine: all 606 from the
+# cache, in 31 s, and the step's labels but the Dart VM's test built and
+# tested in 85 s. (The VM's wrapped GN build compiles on the machine with
+# this config as without it: seven minutes of those 16 cores.)
 build:rbe_win --remote_executor=grpcs://remotebuildexecution.googleapis.com
 build:rbe_win --remote_instance_name=projects/flutter-rbe-prod/instances/default
 build:rbe_win --google_default_credentials
