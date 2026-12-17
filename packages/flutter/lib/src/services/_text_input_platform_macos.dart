@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show PlatformDispatcher, Rect, Size, TextRange;
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 
 import 'text_editing_delta.dart';
@@ -543,7 +544,7 @@ class _MacOSTextInputBridge {
       _onPerformSelector,
     );
 
-    final Pointer<_FlutterTextInputCallbacks> callbacks = _allocator<_FlutterTextInputCallbacks>();
+    final Pointer<_FlutterTextInputCallbacks> callbacks = calloc<_FlutterTextInputCallbacks>();
     callbacks.ref
       ..getSubstring = _getSubstringCallable!.nativeFunction
       ..getSelectedRange = _getSelectedRangeCallable!.nativeFunction
@@ -555,7 +556,7 @@ class _MacOSTextInputBridge {
       ..performSelector = _performSelectorCallable!.nativeFunction;
 
     _nativeInitialize(_engineId, callbacks);
-    _allocator.free(callbacks);
+    calloc.free(callbacks);
   }
 
   void dispose() {
@@ -612,7 +613,7 @@ class _MacOSTextInputBridge {
 
   // Native FFI callback trampolines.
 
-  Pointer<Uint16> _onGetSubstring(
+  Pointer<Utf16> _onGetSubstring(
     int location,
     int length,
     Pointer<_FlutterTextInputRange> outActualRange,
@@ -630,7 +631,10 @@ class _MacOSTextInputBridge {
     outActualRange.ref
       ..location = result.actualRange.start
       ..length = result.actualRange.end - result.actualRange.start;
-    return result.text.toNativeUtf16();
+    if (result.text.isEmpty) {
+      return nullptr;
+    }
+    return result.text.toNativeUtf16(allocator: calloc);
   }
 
   void _onGetSelectedRange(Pointer<_FlutterTextInputRange> outRange) {
@@ -673,12 +677,14 @@ class _MacOSTextInputBridge {
   }
 
   void _onInsertText(
-    Pointer<Uint16> textPtr,
+    Pointer<Utf16> textPtr,
     int textLength,
     int replacementLocation,
     int replacementLength,
   ) {
-    final String text = _fromNativeUtf16(textPtr, textLength);
+    final String text = textPtr == nullptr || textLength <= 0
+        ? ''
+        : textPtr.toDartString(length: textLength);
     _delegate?.handleInsertText(
       text,
       replacementLocation: replacementLocation,
@@ -687,14 +693,16 @@ class _MacOSTextInputBridge {
   }
 
   void _onSetMarkedText(
-    Pointer<Uint16> textPtr,
+    Pointer<Utf16> textPtr,
     int textLength,
     int selectedLocation,
     int selectedLength,
     int replacementLocation,
     int replacementLength,
   ) {
-    final String text = _fromNativeUtf16(textPtr, textLength);
+    final String text = textPtr == nullptr || textLength <= 0
+        ? ''
+        : textPtr.toDartString(length: textLength);
     _delegate?.handleSetMarkedText(
       text,
       selectedLocation: selectedLocation,
@@ -708,11 +716,11 @@ class _MacOSTextInputBridge {
     _delegate?.handleUnmarkText();
   }
 
-  void _onPerformSelector(Pointer<Uint16> selectorPtr, int length) {
+  void _onPerformSelector(Pointer<Utf16> selectorPtr, int length) {
     if (selectorPtr == nullptr || length <= 0) {
       return;
     }
-    _delegate?.handlePerformSelector(_fromNativeUtf16(selectorPtr, length));
+    _delegate?.handlePerformSelector(selectorPtr.toDartString(length: length));
   }
 }
 
@@ -740,17 +748,17 @@ final class _FlutterTextInputRect extends Struct {
   external double height;
 }
 
-typedef _GetSubstringNative = Pointer<Uint16> Function(
+typedef _GetSubstringNative = Pointer<Utf16> Function(
   Int64,
   Int64,
   Pointer<_FlutterTextInputRange>,
 );
 typedef _GetRangeNative = Void Function(Pointer<_FlutterTextInputRange>);
 typedef _GetFirstRectNative = Bool Function(Int64, Int64, Pointer<_FlutterTextInputRect>);
-typedef _InsertTextNative = Void Function(Pointer<Uint16>, Int64, Int64, Int64);
-typedef _SetMarkedTextNative = Void Function(Pointer<Uint16>, Int64, Int64, Int64, Int64, Int64);
+typedef _InsertTextNative = Void Function(Pointer<Utf16>, Int64, Int64, Int64);
+typedef _SetMarkedTextNative = Void Function(Pointer<Utf16>, Int64, Int64, Int64, Int64, Int64);
 typedef _UnmarkTextNative = Void Function();
-typedef _PerformSelectorNative = Void Function(Pointer<Uint16>, Int64);
+typedef _PerformSelectorNative = Void Function(Pointer<Utf16>, Int64);
 
 final class _FlutterTextInputCallbacks extends Struct {
   external Pointer<NativeFunction<_GetSubstringNative>> getSubstring;
@@ -788,52 +796,3 @@ external void _nativeUpdateConfig(int engineId, bool enableAutocomplete, int con
 
 @Native<Void Function(Int64)>(symbol: 'InternalFlutter_TextInput_DiscardMarkedText')
 external void _nativeDiscardMarkedText(int engineId);
-
-// FFI allocator & UTF-16 helpers (matching _window_macos.dart).
-
-typedef _PosixCallocNative = Pointer<Void> Function(IntPtr num, IntPtr size);
-
-@Native<_PosixCallocNative>(symbol: 'calloc')
-external Pointer<Void> _posixCalloc(int num, int size);
-
-@Native<Void Function(Pointer<NativeType>)>(symbol: 'free')
-external void _posixFree(Pointer<NativeType> ptr);
-
-const _CallocAllocator _allocator = _CallocAllocator._();
-
-final class _CallocAllocator implements Allocator {
-  const _CallocAllocator._();
-
-  @override
-  Pointer<T> allocate<T extends NativeType>(int byteCount, {int? alignment}) {
-    final Pointer<T> result = _posixCalloc(byteCount, 1).cast();
-    if (result.address == 0) {
-      throw ArgumentError('Could not allocate $byteCount bytes.');
-    }
-    return result;
-  }
-
-  @override
-  void free(Pointer<NativeType> pointer) {
-    _posixFree(pointer);
-  }
-}
-
-String _fromNativeUtf16(Pointer<Uint16> codeUnits, int length) {
-  if (codeUnits == nullptr || length <= 0) {
-    return '';
-  }
-  return String.fromCharCodes(codeUnits.asTypedList(length));
-}
-
-extension _StringUtf16Pointer on String {
-  Pointer<Uint16> toNativeUtf16({Allocator allocator = _allocator}) {
-    final List<int> units = codeUnits;
-    if (units.isEmpty) {
-      return nullptr;
-    }
-    final Pointer<Uint16> result = allocator<Uint16>(units.length);
-    result.asTypedList(units.length).setAll(0, units);
-    return result;
-  }
-}
