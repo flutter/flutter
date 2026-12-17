@@ -254,12 +254,16 @@ class HelpersTest(ProbeTestCase):
       self.assertNotIn(' = "",', text)
 
   def test_what_of_the_workers_platform_is_hidden(self):
+    # Each property, each value of some length, and what a message may
+    # quote of an image short of all of it: without its scheme, and before
+    # and after its `@` (this digest is too short a word to hide).
     self.assertEqual(
         windows_probe.hidden(['container-image=docker://image@sha256:abc', 'OSFamily=Windows']), [
             'container-image=docker://image@sha256:abc', 'OSFamily=Windows',
-            'docker://image@sha256:abc'
+            'docker://image@sha256:abc', 'image@sha256:abc', 'docker://image'
         ]
     )
+    self.assertEqual(windows_probe.hidden([]), [])
 
   def test_a_listing_keeps_to_its_depth_and_marks_links(self):
     self.touch('tree', 'one', 'two', 'three.txt')
@@ -582,6 +586,185 @@ class CiStepTest(ProbeTestCase):
     self.assertNotIn('EXCEPTION', report)
 
 
+class RbeStepTest(ProbeTestCase):
+  """The stage's commands with `--rbe`: when they run, their words, what is kept of their output."""
+
+  IMAGE = 'docker://registry.example/windows@sha256:' + '0123456789abcdef' * 4
+  OPTIONS = ['--experimental_convenience_symlinks=ignore', '-c', 'dbg']
+  LABELS = [windows_probe.ENGINE_TEST, '//engine/src/flutter/a:a_unittests', windows_probe.VM_TEST]
+
+  def checkout(self, said='', failing=None, workers=True, step=True):
+    """A checkout for the commands; the file in which its stand-in for bazel_ci.py keeps its words.
+
+    The stand-in keeps the words it was given and the home it was named, a
+    call a line, says `said` and fails for the label `failing`. With
+    `workers`, the reclient configuration that names them; with `step`, a
+    builder file whose second step of bazel_ci.py is the engine's.
+    """
+    kept = os.path.join(self.directory, 'words.txt')
+    flutter = os.path.join(self.engine_src, 'flutter')
+    for directory in (('build', 'bazel'), ('build', 'rbe'), ('ci', 'builders', 'standalone')):
+      os.makedirs(os.path.join(flutter, *directory))
+    with open(os.path.join(flutter, 'build', 'bazel', 'bazel_ci.py'), 'w',
+              encoding='utf-8') as stream:
+      stream.write(
+          'import json\nimport os\nimport sys\n'
+          'with open(%r, "a", encoding="utf-8") as stream:\n'
+          '  call = {"home": os.environ.get("BAZEL_CI_HOME"), "words": sys.argv[1:]}\n'
+          '  stream.write(json.dumps(call) + "\\n")\n'
+          'print(%r)\n'
+          'sys.exit(1 if %r in sys.argv else 0)\n' % (kept, said, failing)
+      )
+    if workers:
+      with open(os.path.join(flutter, 'build', 'rbe', 'rewrapper-windows-x64.cfg'), 'w',
+                encoding='utf-8') as stream:
+        stream.write('platform=container-image=%s,OSFamily=Windows\n' % self.IMAGE)
+    if step:
+      script = 'flutter/build/bazel/bazel_ci.py'
+      tests = [
+          {'script': 'flutter/testing/run_tests.py', 'parameters': ['--type', 'engine']},
+          {'script': script, 'parameters': ['test', '//build_defs:tests']},
+          {'script': script, 'parameters': ['test'] + self.OPTIONS + self.LABELS},
+      ]
+      with open(os.path.join(self.engine_src, windows_probe.BUILDER_FILE), 'w',
+                encoding='utf-8') as stream:
+        json.dump({'name': 'a builder', 'tests': tests}, stream)
+    return kept
+
+  def tried(self, kept, budget=600):
+    """Runs the commands as on a Windows host; the home, and the stand-in's calls."""
+    home = os.path.join(self.directory, 'home')
+    probe = self.probe(budget)
+    windows_probe.rbe_step(probe, home, os.path.join(home, 'o'), windows=True)
+    try:
+      with open(kept, encoding='utf-8') as stream:
+        return home, [json.loads(line) for line in stream]
+    except OSError:
+      return home, []
+
+  def test_the_builders_step_is_the_one_with_the_engines_suite(self):
+    self.assertEqual(windows_probe.engine_step(self.engine_src), [])
+    self.checkout()
+    self.assertEqual(windows_probe.engine_step(self.engine_src), self.OPTIONS + self.LABELS)
+    # A file that is no builder file, or one without such a step.
+    without = {
+        'tests': [
+            7, {'script': 'bazel_ci.py'},
+            {'script': 'bazel_ci.py', 'parameters': ['test', '//a:b']}
+        ]
+    }
+    for text in ('', '[]', '{"tests": 7}', json.dumps(without)):
+      with open(os.path.join(self.engine_src, windows_probe.BUILDER_FILE), 'w',
+                encoding='utf-8') as stream:
+        stream.write(text)
+      self.assertEqual(windows_probe.engine_step(self.engine_src), [], text)
+
+  def test_one_suite_then_the_steps_targets(self):
+    home, calls = self.tried(self.checkout())
+    self.assertEqual(len(calls), 2, self.report())
+    for call in calls:
+      words = call['words']
+      self.assertEqual(call['home'], home)
+      self.assertEqual(words[:3], ['test', '--rbe', '--lockfile_mode=off'])
+      self.assertEqual(
+          words[3], '--repository_cache=' + os.path.join(home, 'o', 'cache', 'repos', 'v1')
+      )
+      # The step's own options, then no disk cache and no local fallback.
+      self.assertEqual(
+          words[4:10],
+          self.OPTIONS + ['--disk_cache=', '--noremote_local_fallback', '--keep_going']
+      )
+    suite, step = [call['words'][10:] for call in calls]
+    self.assertEqual(suite, [windows_probe.ENGINE_TEST])
+    # The step's labels but for the Dart VM's test.
+    self.assertEqual(step, self.LABELS[:2])
+    report = self.report()
+    self.assertIn("the workers' platform has the properties: container-image OSFamily", report)
+    self.assertLess(report.index('-- rbe_suite: exit 0'), report.index('-- rbe_step: exit 0'))
+    self.assertNotIn('EXCEPTION', report)
+
+  def test_a_suite_that_does_not_pass_ends_it(self):
+    _, calls = self.tried(self.checkout(failing=windows_probe.ENGINE_TEST))
+    self.assertEqual(len(calls), 1)
+    report = self.report()
+    self.assertIn('-- rbe_suite: exit 1', report)
+    self.assertIn('   0 line(s) of the output name an error\n', report)
+    self.assertIn("the suite did not pass that way: the step's other targets are not tried", report)
+    self.assertNotIn('-- rbe_step:', report)
+
+  def test_the_first_error_of_an_output_with_what_follows(self):
+    output = os.path.join(self.directory, 'output.txt')
+    with open(output, 'w', encoding='utf-8') as stream:
+      stream.write(
+          '(10:00:00) INFO: Analyzed 1 target\n'
+          '(10:00:01) ERROR: a/BUILD.bazel:1:1: Compiling a.cc failed: (Exit 1)\n'
+          '  clang-cl.exe @a.params\n'
+          'fatal error: no such file\n'
+          '(10:00:02) ERROR: b/BUILD.bazel:2:2: Compiling b.cc failed: (Exit 1)\n'
+          '(10:00:03) INFO: Elapsed time: 3 s\n'
+      )
+    probe = self.probe()
+    windows_probe.first_error(probe, output, count=3)
+    windows_probe.first_error(probe, os.path.join(self.directory, 'none.txt'))
+    report = self.report()
+    self.assertIn(
+        '   2 line(s) of the output name an error\n'
+        '   the first of them, with what follows it:\n'
+        '   | (10:00:01) ERROR: a/BUILD.bazel:1:1: Compiling a.cc failed: (Exit 1)\n'
+        '   |   clang-cl.exe @a.params\n'
+        '   | fatal error: no such file\n'
+        '   (no output: ', report
+    )
+    self.assertNotIn('b.cc', report)
+
+  def test_the_platforms_values_are_in_no_report_and_no_log(self):
+    # A service that quotes the platform it refuses: the property, the
+    # image, the image without its scheme, its digest.
+    image = self.IMAGE
+    parts = (image, image.split('://')[1], image.split('@')[1])
+    said = 'ERROR: no worker for container-image=%s (%s; %s; %s)' % ((image,) + parts)
+    self.tried(self.checkout(said=said, failing=windows_probe.ENGINE_TEST))
+    report = self.report()
+    # Once at the output's end, once as its first error.
+    quoted = 'ERROR: no worker for (not printed) ((not printed); (not printed); (not printed))'
+    self.assertEqual(report.count(quoted), 2, report)
+    names = os.listdir(self.logs)
+    self.assertIn(windows_probe.PREFIX + 'rbe_suite.txt', names)
+    for name in names:
+      with open(os.path.join(self.logs, name), encoding='utf-8') as stream:
+        text = stream.read()
+      for part in parts + (image.split('@')[0],):
+        self.assertNotIn(part, text, name)
+
+  def test_it_is_not_tried_on_another_host(self):
+    kept = self.checkout()
+    home = os.path.join(self.directory, 'home')
+    windows_probe.rbe_step(self.probe(), home, os.path.join(home, 'o'), windows=False)
+    self.assertFalse(os.path.exists(kept))
+    self.assertIn('is not tried: it is another config on this host', self.report())
+
+  def test_when_the_time_is_up_nothing_runs(self):
+    _, calls = self.tried(self.checkout(), budget=0)
+    self.assertEqual(calls, [])
+    report = self.report()
+    self.assertIn('-- rbe_suite: not run, the time is up', report)
+    self.assertNotIn('did not pass that way', report)
+    self.assertNotIn('name an error', report)
+    self.assertNotIn('rbe_step', report)
+
+  def test_it_is_not_tried_without_the_builders_step(self):
+    _, calls = self.tried(self.checkout(step=False))
+    self.assertEqual(calls, [])
+    self.assertIn('is not tried: no bazel_ci.py, or no step of ', self.report())
+
+  def test_it_is_not_tried_in_a_checkout_that_names_no_workers(self):
+    _, calls = self.tried(self.checkout(workers=False))
+    self.assertEqual(calls, [])
+    report = self.report()
+    self.assertIn("the workers' platform has the properties: \n", report)
+    self.assertIn('is not tried: the checkout names no workers', report)
+
+
 class FailedEdgesTest(unittest.TestCase):
   """What the probe reads in the output of a ninja that went on."""
 
@@ -713,6 +896,19 @@ class WrappedBuildsTest(ProbeTestCase):
         '  PATHEXT=\n     .COM\n     .EXE\n', report
     )
     self.assertNotIn('secret', report)
+
+  def test_the_release_the_wrap_is_given(self):
+    # @win_toolchain's package.bzl, where a build's output base has the
+    # repository; an output root without one.
+    probe = self.probe()
+    windows_probe.toolchain_release(probe, self.output_root)
+    self.assertIn('no package.bzl of @win_toolchain under ' + self.output_root, self.report())
+    repository = os.path.join(self.output_root, 'h', 'external', '+synced_deps+win_toolchain')
+    os.makedirs(repository)
+    with open(os.path.join(repository, 'package.bzl'), 'w', encoding='utf-8') as stream:
+      stream.write('"""The package."""\n\n# The release.\nVS_VERSION = "2022"\n')
+    windows_probe.toolchain_release(probe, self.output_root)
+    self.assertIn('@win_toolchain\'s package.bzl says: VS_VERSION = "2022"\n', self.report())
 
   @unittest.skipIf(windows_probe.IS_WINDOWS, 'the stand-in for GN is a shell script')
   def test_gn_is_asked_for_the_arguments_its_files_declare(self):
