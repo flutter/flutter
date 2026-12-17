@@ -223,7 +223,7 @@ final class PlatformViewsController: NSObject {
       return
     }
 
-    let touchInterceptor = FlutterTouchInterceptingView(
+    let touchInterceptor = TouchInterceptingView(
       embeddedView: platformView,
       platformViewsController: self,
       gestureRecognizersBlockingPolicy: gestureBlockingPolicy)
@@ -314,11 +314,11 @@ final class PlatformViewsController: NSObject {
     gestureRecognizersBlockingPoliciesByType[factoryId] = gestureRecognizersBlockingPolicy
   }
 
-  /// Returns the `FlutterTouchInterceptingView` with the provided view ID.
+  /// Returns the `TouchInterceptingView` with the provided view ID.
   ///
   /// Returns nil if there is no platform view with the provided ID.
   @objc(flutterTouchInterceptingViewForId:)
-  func flutterTouchInterceptingView(forId viewId: Int64) -> FlutterTouchInterceptingView? {
+  func flutterTouchInterceptingView(forId viewId: Int64) -> TouchInterceptingView? {
     platformViews[viewId]?.touchInterceptor
   }
 
@@ -327,7 +327,7 @@ final class PlatformViewsController: NSObject {
   /// Returns nil if there is no platform view with the provided ID.
   @objc(platformViewForId:)
   func platformView(forId viewId: Int64) -> UIView? {
-    flutterTouchInterceptingView(forId: viewId)?.embeddedView()
+    flutterTouchInterceptingView(forId: viewId)?.embeddedView
   }
 
   /// Returns the platform view ID if the platform view (or any of its descendant views) is the
@@ -447,7 +447,7 @@ final class PlatformViewsController: NSObject {
   /// Composites the platform view described by `layer`.
   ///
   /// This method sets the frames of the view's `ChildClippingView` and
-  /// `FlutterTouchInterceptingView`, then applies the layer's mutations.
+  /// `TouchInterceptingView`, then applies the layer's mutations.
   ///
   /// It divides by `devicePixelRatio` to convert the layer from physical pixels to points.
   @objc(compositeLayer:devicePixelRatio:)
