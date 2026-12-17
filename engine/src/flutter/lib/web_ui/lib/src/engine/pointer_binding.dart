@@ -1071,23 +1071,29 @@ class _ButtonSanitizer {
     return null;
   }
 
-  _SanitizedDetails? sanitizeLeaveEvent({required int buttons}) {
+  List<_SanitizedDetails> sanitizeLeaveEvent({required int buttons}) {
     final int newPressedButtons = _htmlButtonsToFlutterButtons(buttons);
 
-    // The move event already handles the case where the pointer is currently
-    // down, in which case handling the leave event as well is superfluous.
-    if (newPressedButtons == 0) {
-      _pressedButtons = 0;
-
-      return _SanitizedDetails(change: ui.PointerChange.hover, buttons: _pressedButtons);
+    // When buttons are still held, `_globalTarget`'s `pointermove` listener
+    // already tracks the pointer outside the view, so emitting a leave event
+    // here is superfluous.
+    if (newPressedButtons != 0) {
+      return const <_SanitizedDetails>[];
     }
 
-    return null;
+    final _SanitizedDetails? up = sanitizeMissingUp(buttons: buttons);
+    const hover = _SanitizedDetails(change: ui.PointerChange.hover, buttons: 0);
+    if (up != null) {
+      return <_SanitizedDetails>[up, hover];
+    }
+    return const <_SanitizedDetails>[hover];
   }
 
   _SanitizedDetails? sanitizeUpEvent({required int? buttons}) {
-    // The pointer could have been released by a `pointerout` event, in which
-    // case `pointerup` should have no effect.
+    // The pointer could already have been released via `sanitizeMissingUp`
+    // (for example on `pointermove`, `pointerleave`, or `pointerdown` with
+    // `buttons: 0`) or cancelled via `pointercancel`, in which case `pointerup`
+    // should have no effect.
     if (_pressedButtons == 0) {
       return null;
     }
@@ -1307,14 +1313,10 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
       final int device = _getPointerId(event);
       final _ButtonSanitizer sanitizer = _ensureSanitizer(device);
       final pointerData = <ui.PointerData>[];
-      final int buttons = event.buttons!.toInt();
-      // Must run before `sanitizeLeaveEvent`, which clears `_pressedButtons` on `buttons == 0`.
-      final _SanitizedDetails? up = sanitizer.sanitizeMissingUp(buttons: buttons);
-      if (up != null) {
-        _convertEventsToPointerData(data: pointerData, event: event, details: up);
-      }
-      final _SanitizedDetails? details = sanitizer.sanitizeLeaveEvent(buttons: buttons);
-      if (details != null) {
+      final List<_SanitizedDetails> sanitizedEvents = sanitizer.sanitizeLeaveEvent(
+        buttons: event.buttons!.toInt(),
+      );
+      for (final details in sanitizedEvents) {
         _convertEventsToPointerData(data: pointerData, event: event, details: details);
       }
       if (pointerData.isNotEmpty) {

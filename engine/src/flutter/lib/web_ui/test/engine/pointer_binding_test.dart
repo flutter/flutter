@@ -3342,6 +3342,9 @@ void testMain() {
     );
     expect(packets, isEmpty);
 
+    rootElement.dispatchEvent(context.mouseLeave(buttons: 1, clientX: 20, clientY: 10));
+    expect(packets, isEmpty);
+
     rootElement.dispatchEvent(context.primaryMove(clientX: 30, clientY: 10));
     rootElement.dispatchEvent(context.primaryUp(clientX: 30, clientY: 10));
     expect(pointerChanges(packets), <ui.PointerChange>[ui.PointerChange.move, ui.PointerChange.up]);
