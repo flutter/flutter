@@ -23,13 +23,13 @@ import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
 import '../context/tool_context.dart';
 import '../device.dart';
+import '../experimental/extension_device_manager.dart';
 import '../features.dart' show FeatureFlags;
 import '../hook_runner.dart' show FlutterHookRunner;
 import '../project.dart';
 import '../resident_runner.dart';
 import '../version.dart';
 import '../vmservice.dart';
-import '../web/web_runner.dart';
 import 'web_driver_service.dart';
 
 class FlutterDriverFactory {
@@ -44,7 +44,6 @@ class FlutterDriverFactory {
     required this._featureFlags,
     required this._toolContext,
     this._flutterHookRunner,
-    this._webRunnerFactory,
   });
 
   final Analytics _analytics;
@@ -57,7 +56,6 @@ class FlutterDriverFactory {
   final FeatureFlags _featureFlags;
   final FlutterHookRunner? _flutterHookRunner;
   final ToolContext _toolContext;
-  final WebRunnerFactory? _webRunnerFactory;
 
   /// Create a driver service for running `flutter drive`.
   DriverService createDriverService(bool web) {
@@ -72,7 +70,6 @@ class FlutterDriverFactory {
         featureFlags: _featureFlags,
         flutterHookRunner: _flutterHookRunner,
         toolContext: _toolContext,
-        webRunnerFactory: _webRunnerFactory,
       );
     }
     return FlutterDriverService(
@@ -196,13 +193,16 @@ class FlutterDriverService extends DriverService {
       );
     }
     _device = device;
-    final TargetPlatform targetPlatform = await device.targetPlatform;
-    final ApplicationPackage? package = await _applicationPackageFactory.getPackageForPlatform(
-      targetPlatform,
+    final ApplicationPackage? package = await _applicationPackageFactory.getPackageForDevice(
+      device,
       buildInfo: buildInfo,
       applicationBinary: applicationBinary,
     );
     if (package == null) {
+      if (device is ExtensionBackedDevice) {
+        throwToolExit('No application found for ${await device.targetPlatformDisplayName}.');
+      }
+      final TargetPlatform targetPlatform = await device.targetPlatform;
       String? hint;
       if (applicationBinary == null) {
         final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;

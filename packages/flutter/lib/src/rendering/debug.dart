@@ -223,7 +223,7 @@ typedef ProfilePaintCallback = void Function(RenderObject renderObject);
 /// See also:
 ///
 ///  * [debugProfilePaintsEnabled], which does something similar but adds
-///    [dart:developer.Timeline] events instead of invoking a callback.
+///    [Timeline] events instead of invoking a callback.
 ///  * [debugOnRebuildDirtyWidget], which does something similar for widgets
 ///    being built.
 ///  * [WidgetInspectorService], which uses the [debugOnProfilePaint]
