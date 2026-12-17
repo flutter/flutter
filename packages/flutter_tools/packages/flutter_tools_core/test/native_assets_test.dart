@@ -212,6 +212,7 @@ void main() {
       expect(parsed, configs);
       expect(ExtensionNativeAssetsConfig.listFromJson(const <Object?>[]), isEmpty);
 
+      expect(() => ExtensionNativeAssetsConfig.listFromJson(null), throwsFormatException);
       expect(() => ExtensionNativeAssetsConfig.listFromJson('not-a-list'), throwsFormatException);
       expect(
         () => ExtensionNativeAssetsConfig.listFromJson(const <Object?>['not-a-map']),
