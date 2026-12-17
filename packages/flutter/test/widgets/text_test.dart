@@ -180,13 +180,22 @@ void main() {
     await tester.pumpWidget(
       const Directionality(
         textDirection: TextDirection.ltr,
-        child: Text.rich(TextSpan(text: 'test')),
+        child: Text.rich(
+          TextSpan(
+            text: 'test',
+            children: <InlineSpan>[
+              TextSpan(text: 'two\nlines'),
+              TextSpan(children: <InlineSpan>[TextSpan(text: 'nested')]),
+              WidgetSpan(child: SizedBox.shrink()),
+            ],
+          ),
+        ),
       ),
     );
 
     final String textLine = tester.element(find.byType(Text)).toStringDeep().split('\n').first;
     expect(textLine, startsWith('Text('));
-    expect(textLine, contains('textSpan: TextSpan'));
+    expect(textLine, contains(r'textSpan: ["test", "two\nlines", "nested", WidgetSpan]'));
     expect(textLine, isNot(contains('═')));
   });
 
