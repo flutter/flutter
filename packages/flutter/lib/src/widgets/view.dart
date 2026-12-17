@@ -246,8 +246,10 @@ class _ViewState extends State<View> with WidgetsBindingObserver {
   /// [ViewFocusEvent] since.
   ///
   /// Some platforms, such as the web, answer the request with a
-  /// [ViewFocusEvent] for this view. That event reports a focus change that the
-  /// framework already made, so it must not move the focus again.
+  /// [ViewFocusEvent] for this view, either from inside the request or later,
+  /// for example once a page that loaded in the background gets focus. That
+  /// event reports a focus change that the framework already made, so it must
+  /// not move the focus again.
   bool _viewFocusRequested = false;
 
   @override
