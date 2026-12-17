@@ -47,6 +47,7 @@ const _standardAssembleDefineKeys = <String>{
   kDeferredComponents,
   kExtensionBuildTarget,
   kExtensionConfigDefines,
+  kExtensionNativeAssetsConfigs,
   kExtensionPluginPlatformKey,
   kExtraFrontEndOptions,
   kExtraGenSnapshotOptions,

@@ -445,10 +445,14 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
         !_hasNativeAssetsTarget(targets)) {
       return const <String, String>{};
     }
-    final ExtensionBuildTarget matchedTarget = extensionBuildManager.cachedTargets.firstWhere(
-      (ExtensionBuildTarget t) => t.name == buildTargetName,
-    );
-    final AssembleCommandContext(:Artifacts artifacts, :Cache cache, :FileSystem fs) = context;
+    final ExtensionBuildTarget matchedTarget = (await extensionBuildManager.getBuildTargets())
+        .firstWhere((ExtensionBuildTarget t) => t.name == buildTargetName);
+    final AssembleCommandContext(
+      :Artifacts artifacts,
+      :Cache cache,
+      :ExtensionArtifactManager? extensionArtifactManager,
+      :FileSystem fs,
+    ) = context;
     final ParsedAssembleContextDefines parsed = parseAssembleContextDefines(
       assembleDefines,
       fileSystem: fs,
@@ -458,6 +462,15 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
     final String? targetPlatform = (rawTargetPlatform != null && rawTargetPlatform.isNotEmpty)
         ? rawTargetPlatform
         : null;
+    final Set<String> customArtifactNames = customArtifactNamesForBuildTarget(matchedTarget);
+    final Map<String, ResolvedExtensionArtifact> extensionArtifacts =
+        extensionArtifactManager != null && customArtifactNames.isNotEmpty
+        ? await extensionArtifactManager.ensureArtifactsDownloaded(
+            artifactNames: customArtifactNames,
+            extensionName: extensionBuildManager.extensionNameForBuildTarget(matchedTarget.name),
+            targetPlatforms: targetPlatform != null ? <String>{targetPlatform} : null,
+          )
+        : const <String, ResolvedExtensionArtifact>{};
     final List<ExtensionNativeAssetsConfig> configs = await extensionBuildManager
         .resolveNativeAssetsConfig(
           context: ExtensionBuildContext(
@@ -477,6 +490,7 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
             resolvedArtifacts: resolveExtensionBuildTargetArtifacts(
               artifacts: artifacts,
               buildMode: parsed.buildMode,
+              extensionArtifacts: extensionArtifacts,
               target: matchedTarget,
               targetPlatform: targetPlatform,
             ),

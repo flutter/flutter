@@ -136,9 +136,8 @@ base class ExtensionBuildManager {
 
     final Object? result;
     try {
-      final Map<String, Object?> resolvedConfiguration = await _resolveExtensionConfiguration(
-        connection,
-      );
+      final Map<String, Object?> resolvedConfiguration = await _extensionManager
+          .resolveConfigurationValues(connection);
       final Map<String, Object?> contextParams = context.toMap();
       if (resolvedConfiguration.isNotEmpty) {
         contextParams[ExtensionBuildContext.configurationKey] = resolvedConfiguration;

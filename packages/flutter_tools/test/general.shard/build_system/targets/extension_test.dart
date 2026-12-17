@@ -1182,6 +1182,7 @@ void main() {
         kExtensionConfigDefines: encodeExtensionConfigDefines(const <String, Map<String, Object?>>{
           'custom_extension': <String, Object?>{'sdk-dir': '/opt/custom', 'enable-feature': true},
         }),
+        kExtensionNativeAssetsConfigs: 'W10=',
         kExtensionPluginPlatformKey: 'custom_os',
         'CustomUserDefine': 'user-val',
       },

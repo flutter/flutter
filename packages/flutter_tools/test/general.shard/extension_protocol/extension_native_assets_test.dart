@@ -19,6 +19,7 @@ import 'package:flutter_tools/src/build_system/targets/extension.dart';
 import 'package:flutter_tools/src/build_system/targets/native_assets.dart';
 import 'package:flutter_tools/src/commands/assemble.dart';
 import 'package:flutter_tools/src/convert.dart';
+import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
@@ -34,6 +35,7 @@ import 'package:json_rpc_2/error_code.dart' as error_code;
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -150,7 +152,10 @@ final class _HooksTestBuildService extends BuildService {
     _TestHooksBuildTarget(
       name: 'custom-linux-artifact',
       outputDir: '{OUTPUT_DIR}/custom_linux',
-      artifacts: const <ExtensionArtifact>{BuiltInArtifacts.genSnapshot},
+      artifacts: const <ExtensionArtifact>{
+        BuiltInArtifacts.genSnapshot,
+        ExtensionArtifact('custom-toolchain'),
+      },
       configs: <ExtensionNativeAssetsConfig>[
         ExtensionNativeAssetsConfig(targetArchitecture: 'arm64', targetOs: 'linux'),
       ],
@@ -164,29 +169,6 @@ final class _HooksTestBuildService extends BuildService {
         ExtensionNativeAssetsConfig(targetArchitecture: 'arm64', targetOs: 'linux'),
       ],
       eventsPort: _eventsPort,
-    ),
-    _TestHooksBuildTarget(
-      name: 'custom-win',
-      outputDir: '{OUTPUT_DIR}/custom_win',
-      configs: <ExtensionNativeAssetsConfig>[
-        ExtensionNativeAssetsConfig(
-          targetArchitecture: 'x64',
-          targetOs: 'windows',
-          cCompilerConfig: ExtensionCCompilerConfig(
-            ar: Uri.parse('file:///C:/VS/lib.exe'),
-            cc: Uri.parse('file:///C:/VS/cl.exe'),
-            ld: Uri.parse('file:///C:/VS/link.exe'),
-            windows: ExtensionWindowsCCompilerConfig(
-              developerCommandPrompt: ExtensionDeveloperCommandPrompt(
-                script: Uri.parse('file:///C:/VS/vcvarsall.bat'),
-                arguments: const <String>['amd64'],
-              ),
-            ),
-          ),
-          linkModePreference: .preferStatic,
-        ),
-      ],
-      targetPlatforms: const <String>{'custom-win-x64'},
     ),
     const _TestHooksBuildTarget(
       name: 'custom-failing',
@@ -251,8 +233,7 @@ final class _TrackingExtensionManager extends ExtensionManager {
   _TrackingExtensionManager({
     required super.entryPoints,
     required super.featureFlags,
-    required super.hostPlatform,
-    required super.logger,
+    required super.toolContext,
   });
 
   int ensureInitializedCalls = 0;
@@ -325,8 +306,7 @@ _createBuildManager({
           _createEntryPoint('custom_hooks_extension', _HooksTestBuildService(eventsPort.sendPort)),
         ],
     featureFlags: featureFlags,
-    hostPlatform: HostPlatform.linux_x64,
-    logger: logger,
+    toolContext: FakeToolContext(logger: logger),
   );
   addTearDown(extensionManager.dispose);
   return (
@@ -473,7 +453,7 @@ void main() {
       logger = BufferLogger.test();
     });
 
-    test('resolves empty, multi-ABI, and Windows configs and rejects unknown targets', () async {
+    test('resolves empty and multi-ABI configs and rejects unknown targets', () async {
       final (
         :ExtensionBuildManager buildManager,
         :_TrackingExtensionManager extensionManager,
@@ -508,22 +488,6 @@ void main() {
 
       expect(await events.moveNext(), isTrue);
       expect(ExtensionBuildContext.fromJson(events.current! as Map<String, Object?>), multiContext);
-
-      final List<ExtensionNativeAssetsConfig> winConfigs = await buildManager
-          .resolveNativeAssetsConfig(
-            context: _testBuildContext(outputDir: Uri.parse('file:///project/build/win/')),
-            targetName: 'custom-win',
-          );
-      expect(winConfigs, hasLength(1));
-      expect(winConfigs.single.linkModePreference, ExtensionLinkModePreference.preferStatic);
-      expect(
-        winConfigs.single.cCompilerConfig?.windows?.developerCommandPrompt?.script,
-        Uri.parse('file:///C:/VS/vcvarsall.bat'),
-      );
-      expect(
-        winConfigs.single.cCompilerConfig?.windows?.developerCommandPrompt?.arguments,
-        const <String>['amd64'],
-      );
 
       await expectLater(
         () => buildManager.resolveNativeAssetsConfig(
@@ -937,7 +901,7 @@ void main() {
         fileSystem: fileSystem,
         supportedAssetTypes: const <SupportedAssetTypes>[SupportedAssetTypes.dataAssets],
         buildDirectory: null,
-        androidSdkProvider: null,
+        androidSdkLocator: null,
         visualStudio: null,
       );
       expect(devfsTargets, hasLength(1));
@@ -1205,7 +1169,11 @@ dependencies:
       _TrackingExtensionManager extensionManager,
       StreamIterator<Object?> events,
     })
-    createHarness({bool isNativeAssetsEnabled = true, bool isToolExtensionsEnabled = true}) {
+    createHarness({
+      ExtensionArtifactManager? artifactManager,
+      bool isNativeAssetsEnabled = true,
+      bool isToolExtensionsEnabled = true,
+    }) {
       final (
         :ExtensionBuildManager buildManager,
         :_TrackingExtensionManager extensionManager,
@@ -1221,20 +1189,23 @@ dependencies:
       Future<Environment?> runAssemble(List<String> args) async {
         Environment? capturedEnv;
         final command = AssembleCommand(
-          androidContext: FakeAndroidContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true), (Target _, Environment env) {
-            capturedEnv = env;
-          }),
-          extensionBuildManager: buildManager,
-          featureFlags: featureFlags,
-          toolContext: FakeToolContext(
+          context: TestAssembleCommandContext(
+            androidContext: FakeAndroidContext(),
             artifacts: Artifacts.test(),
+            buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+              Target _,
+              Environment env,
+            ) {
+              capturedEnv = env;
+            }),
             cache: cache,
+            extensionArtifactManager: artifactManager,
+            extensionBuildManager: buildManager,
+            featureFlags: featureFlags,
             fs: fileSystem,
             logger: logger,
             signals: FakeSignals(),
           ),
-          xcode: null,
         );
         await createTestCommandRunner(command).run(<String>['assemble', ...args]);
         return capturedEnv;
@@ -1342,11 +1313,18 @@ dependencies:
     });
 
     test('invokes resolveNativeAssetsConfig with absolute mainPath, targetPlatform override, blank define handling, and dependent ExtensionTarget', () async {
+      final artifactManager = FakeExtensionArtifactManager(
+        downloadedArtifacts: const <String, ResolvedExtensionArtifact>{
+          'custom-toolchain': ResolvedExtensionArtifact(path: '/cache/custom-toolchain'),
+        },
+      );
       final (
         :Future<Environment?> Function(List<String>) runAssemble,
         :_TrackingExtensionManager extensionManager,
         :StreamIterator<Object?> events,
-      ) = createHarness();
+      ) = createHarness(
+        artifactManager: artifactManager,
+      );
 
       // 1. Direct install_code_assets with relative TargetFile and blank ExtensionNativeAssetsConfigs.
       final Environment? firstEnv = await runAssemble(<String>[
@@ -1366,6 +1344,7 @@ dependencies:
       expect(firstContext.plugins, isEmpty);
       expect(firstContext.targetPlatform, 'custom-multi');
       expect(firstContext.resolvedArtifacts.containsKey('icuData'), isTrue);
+      expect(artifactManager.ensureArtifactsDownloadedCalled, isFalse);
 
       final List<ExtensionNativeAssetsConfig> decoded = parseExtensionNativeAssetsConfigs(
         firstEnv!.defines,
@@ -1388,6 +1367,11 @@ dependencies:
       );
       expect(overrideContext.targetPlatform, 'linux-arm64');
       expect(overrideContext.resolvedArtifacts['genSnapshot'], contains('linux_arm64'));
+      expect(artifactManager.ensureArtifactsDownloadedCalled, isTrue);
+      expect(artifactManager.requestedArtifactNames, const <String>{'custom-toolchain'});
+      expect(artifactManager.requestedExtensionName, 'custom_hooks_extension');
+      expect(artifactManager.requestedTargetPlatforms, const <String>{'linux-arm64'});
+      expect(overrideContext.resolvedArtifacts['custom-toolchain'], '/cache/custom-toolchain');
 
       // 3. Platform-agnostic BuildTarget (empty targetPlatforms) resolves without TargetPlatform.
       final Environment? platformlessEnv = await runAssemble(<String>[
