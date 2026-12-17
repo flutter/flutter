@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/config.dart';
@@ -15,7 +16,9 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/test/flutter_web_platform.dart';
+import 'package:flutter_tools/src/test/integration_test_device.dart';
 import 'package:flutter_tools/src/test/test_compiler.dart';
+import 'package:flutter_tools/src/version.dart';
 
 import 'fake_process_manager.dart';
 import 'fakes.dart';
@@ -23,17 +26,17 @@ import 'fakes.dart';
 /// Shared strict test context for [TestCompiler].
 class TestCompilerTestContext implements TestCompilerContext {
   TestCompilerTestContext({
+    required this.fs,
     Artifacts? artifacts,
     Cache? cache,
     Config? config,
-    required this.fs,
     Logger? logger,
     Platform? platform,
     ProcessManager? processManager,
     ShutdownHooks? shutdownHooks,
     TemplateRenderer? templateRenderer,
   }) : artifacts = artifacts ?? FakeArtifacts(),
-       cache = cache ?? Cache.test(processManager: FakeProcessManager.any()),
+       cache = cache ?? Cache.test(fileSystem: fs, processManager: FakeProcessManager.any()),
        config = config ?? Config.test(),
        logger = logger ?? BufferLogger.test(),
        platform = platform ?? FakePlatform(),
@@ -108,4 +111,28 @@ class TestFlutterWebPlatformContext implements FlutterWebPlatformContext {
 
   @override
   TemplateRenderer get templateRenderer => const MustacheTemplateRenderer();
+}
+
+/// Shared strict test context for [IntegrationTestTestDevice].
+class TestIntegrationTestDeviceContext implements IntegrationTestTestDeviceContext {
+  TestIntegrationTestDeviceContext({
+    required this.applicationPackageFactory,
+    Artifacts? artifacts,
+    FlutterVersion? flutterVersion,
+    Logger? logger,
+  }) : artifacts = artifacts ?? Artifacts.test(),
+       flutterVersion = flutterVersion ?? FakeFlutterVersion(),
+       logger = logger ?? BufferLogger.test();
+
+  @override
+  final ApplicationPackageFactory applicationPackageFactory;
+
+  @override
+  final Artifacts artifacts;
+
+  @override
+  final FlutterVersion flutterVersion;
+
+  @override
+  final Logger logger;
 }

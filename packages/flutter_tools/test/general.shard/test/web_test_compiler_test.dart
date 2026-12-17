@@ -324,7 +324,7 @@ class _TestWebTestCompilerContext implements WebTestCompilerContext {
     required this.platform,
     required this.processManager,
     required this.shutdownHooks,
-  }) : cache = Cache.test(processManager: FakeProcessManager.any());
+  }) : cache = Cache.test(fileSystem: fs, processManager: FakeProcessManager.any());
 
   @override
   final Analytics analytics;

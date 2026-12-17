@@ -11,7 +11,6 @@ import 'package:stream_channel/stream_channel.dart';
 import 'package:test_core/src/platform.dart'; // ignore: implementation_imports
 import 'package:vm_service/vm_service.dart';
 
-import '../application_package.dart';
 import '../base/async_guard.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
@@ -41,8 +40,8 @@ import 'watcher.dart';
 /// Dependencies required by [FlutterPlatform].
 abstract interface class FlutterPlatformContext
     implements
-        ApplicationPackageFactoryProvider,
         FlutterTesterTestDeviceContext,
+        IntegrationTestTestDeviceContext,
         TestCompilerContext {}
 
 /// The address at which our WebSocket server resides and at which the sky_shell
@@ -488,13 +487,10 @@ class FlutterPlatform extends PlatformPlugin {
   TestDevice _createTestDevice(int ourTestCount) {
     if (_isIntegrationTest) {
       return IntegrationTestTestDevice(
-        applicationPackageFactory: _context.applicationPackageFactory,
-        artifacts: _context.artifacts,
+        context: _context,
         id: ourTestCount,
         device: integrationTestDevice!,
         debuggingOptions: debuggingOptions,
-        flutterVersion: _context.flutterVersion,
-        logger: _context.logger,
         userIdentifier: integrationTestUserIdentifier,
         compileExpression: _compileExpressionService,
         vmServiceConnector: _vmServiceConnector,

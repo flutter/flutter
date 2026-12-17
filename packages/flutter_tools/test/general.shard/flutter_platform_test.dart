@@ -8,19 +8,15 @@ import 'dart:io' as io;
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
-import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
-import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/flutter_manifest.dart';
-import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/native_assets.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/flutter_platform.dart';
@@ -35,6 +31,7 @@ import 'package:vm_service/src/vm_service.dart';
 import '../src/common.dart';
 import '../src/fake_process_manager.dart';
 import '../src/fakes.dart';
+import '../src/test_runner_contexts.dart';
 
 void main() {
   late FileSystem fileSystem;
@@ -804,55 +801,29 @@ class _FakeApplicationPackageFactory implements ApplicationPackageFactory {
   }
 }
 
-class _TestFlutterPlatformContext implements FlutterPlatformContext {
+class _TestFlutterPlatformContext extends TestCompilerTestContext
+    implements FlutterPlatformContext {
   _TestFlutterPlatformContext({
-    required this.fs,
+    required super.fs,
     Artifacts? artifacts,
-    Logger? logger,
-    Platform? platform,
+    super.logger,
+    super.platform,
     ProcessManager? processManager,
     ShutdownHooks? shutdownHooks,
-  }) : artifacts = artifacts ?? Artifacts.test(fileSystem: fs),
-       logger = logger ?? BufferLogger.test(),
-       platform = platform ?? FakePlatform(),
-       processManager = processManager ?? FakeProcessManager.empty(),
-       shutdownHooks = shutdownHooks ?? ShutdownHooks();
+  }) : super(
+         artifacts: artifacts ?? Artifacts.test(fileSystem: fs),
+         processManager: processManager ?? FakeProcessManager.empty(),
+         shutdownHooks: shutdownHooks ?? ShutdownHooks(),
+       );
 
   @override
   final ApplicationPackageFactory applicationPackageFactory = _FakeApplicationPackageFactory();
 
   @override
-  final Artifacts artifacts;
-
-  @override
-  late final Cache cache = Cache.test(fileSystem: fs, processManager: FakeProcessManager.any());
-
-  @override
-  final Config config = Config.test();
-
-  @override
   final FlutterVersion flutterVersion = FakeFlutterVersion();
 
   @override
-  final FileSystem fs;
-
-  @override
-  final Logger logger;
-
-  @override
   TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => null;
-
-  @override
-  final Platform platform;
-
-  @override
-  final ProcessManager processManager;
-
-  @override
-  final ShutdownHooks shutdownHooks;
-
-  @override
-  final TemplateRenderer templateRenderer = const MustacheTemplateRenderer();
 
   @override
   late final ToolContext toolContext = FakeToolContext(

@@ -126,12 +126,11 @@ class TestCompiler {
   TestCompiler(
     BuildInfo buildInfo,
     this.flutterProject, {
-    required TestCompilerContext context,
+    required this._context,
     String? precompiledDillPath,
     this.testTimeRecorder,
-  }) : _context = context,
-       testFilePath =
-           precompiledDillPath ?? _computeTestFilePath(context, flutterProject, buildInfo),
+  }) : testFilePath =
+           precompiledDillPath ?? _computeTestFilePath(_context, flutterProject, buildInfo),
        shouldCopyDillFile = precompiledDillPath == null {
     this.buildInfo = buildInfo.copyWith(initializeFromDill: testFilePath);
     final TestCompilerContext(:FileSystem fs, :Logger logger) = _context;

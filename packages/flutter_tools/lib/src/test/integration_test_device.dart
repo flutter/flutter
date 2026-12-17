@@ -21,25 +21,27 @@ const kIntegrationTestExtension = 'Flutter.IntegrationTest';
 const kIntegrationTestData = 'data';
 const kIntegrationTestMethod = 'ext.flutter.integrationTest';
 
+/// Dependencies required by [IntegrationTestTestDevice].
+abstract interface class IntegrationTestTestDeviceContext
+    implements
+        ApplicationPackageFactoryProvider,
+        ArtifactsProvider,
+        FlutterVersionProvider,
+        LoggerProvider {}
+
 class IntegrationTestTestDevice extends TestDevice {
   IntegrationTestTestDevice({
-    required this.applicationPackageFactory,
-    required this._artifacts,
     required this.compileExpression,
+    required this._context,
     required this.debuggingOptions,
     required this.device,
-    required this._flutterVersion,
     required this.id,
-    required this._logger,
     required this.userIdentifier,
     this.ddsShutdownTimeout = const Duration(seconds: 5),
     this._vmServiceConnector = connectToVmService,
   });
 
-  final ApplicationPackageFactory applicationPackageFactory;
-  final Artifacts _artifacts;
-  final FlutterVersion _flutterVersion;
-  final Logger _logger;
+  final IntegrationTestTestDeviceContext _context;
   final int id;
   final Device device;
   final DebuggingOptions debuggingOptions;
@@ -47,7 +49,7 @@ class IntegrationTestTestDevice extends TestDevice {
   final CompileExpression? compileExpression;
   final Duration ddsShutdownTimeout;
   final VMServiceConnector _vmServiceConnector;
-  late final _ddsLauncher = DartDevelopmentService(logger: _logger);
+  late final _ddsLauncher = DartDevelopmentService(logger: _context.logger);
 
   ApplicationPackage? _applicationPackage;
   final _finished = Completer<void>();
@@ -58,7 +60,7 @@ class IntegrationTestTestDevice extends TestDevice {
   /// [entrypointPath] must be a path to an un-compiled source file.
   @override
   Future<StreamChannel<String>> start(String entrypointPath) async {
-    _applicationPackage = await applicationPackageFactory.getPackageForDevice(
+    _applicationPackage = await _context.applicationPackageFactory.getPackageForDevice(
       device,
       buildInfo: debuggingOptions.buildInfo,
     );
@@ -91,29 +93,30 @@ class IntegrationTestTestDevice extends TestDevice {
     // No need to set up the log reader because the logs are captured and
     // streamed to the package:test_core runner.
 
+    final Logger logger = _context.logger;
     if (debuggingOptions.enableDds) {
-      _logger.printTrace('test $id: Starting Dart Development Service');
+      logger.printTrace('test $id: Starting Dart Development Service');
       await _ddsLauncher.startDartDevelopmentServiceFromDebuggingOptions(
         vmServiceUri,
-        artifacts: _artifacts,
+        artifacts: _context.artifacts,
         appName:
             'Kind: Flutter - Device: ${device.displayName} - '
             'Package: ${package.name}',
         debuggingOptions: debuggingOptions,
       );
-      _logger.printTrace(
+      logger.printTrace(
         'test $id: Dart Development Service started at ${_ddsLauncher.uri}, forwarding to VM service at $vmServiceUri.',
       );
       vmServiceUri = _ddsLauncher.uri;
     }
 
-    _logger.printTrace('test $id: Connecting to vm service');
+    logger.printTrace('test $id: Connecting to vm service');
     final FlutterVmService vmService =
         await _vmServiceConnector(
           vmServiceUri!,
           compileExpression: compileExpression,
-          flutterVersion: _flutterVersion,
-          logger: _logger,
+          flutterVersion: _context.flutterVersion,
+          logger: logger,
         ).timeout(
           const Duration(seconds: 5),
           onTimeout: () => throw TimeoutException('Connecting to the VM Service timed out.'),
@@ -124,7 +127,7 @@ class IntegrationTestTestDevice extends TestDevice {
 
     _gotProcessVmServiceUri.complete(vmServiceUri);
 
-    _logger.printTrace(
+    logger.printTrace(
       'test $id: Finding the correct isolate with the integration test service extension',
     );
     final vm_service.IsolateRef isolateRef = await vmService.findExtensionIsolate(
@@ -160,14 +163,15 @@ class IntegrationTestTestDevice extends TestDevice {
 
   @override
   Future<void> kill() async {
+    final Logger logger = _context.logger;
     final ApplicationPackage? applicationPackage = _applicationPackage;
     if (applicationPackage != null) {
       if (!await device.stopApp(applicationPackage, userIdentifier: userIdentifier)) {
-        _logger.printTrace('Could not stop the Integration Test app.');
+        logger.printTrace('Could not stop the Integration Test app.');
       }
       if (debuggingOptions.uninstallApp) {
         if (!await device.uninstallApp(applicationPackage, userIdentifier: userIdentifier)) {
-          _logger.printTrace('Could not uninstall the Integration Test app.');
+          logger.printTrace('Could not uninstall the Integration Test app.');
         }
       }
     }
@@ -176,9 +180,9 @@ class IntegrationTestTestDevice extends TestDevice {
     try {
       await _ddsLauncher.shutdown().timeout(ddsShutdownTimeout);
     } on TimeoutException {
-      _logger.printTrace('Warning: Dart Development Service shutdown timed out.');
+      logger.printTrace('Warning: Dart Development Service shutdown timed out.');
     } on Object catch (error) {
-      _logger.printTrace('Warning: Failed to shut down Dart Development Service: $error');
+      logger.printTrace('Warning: Failed to shut down Dart Development Service: $error');
     }
     _finished.complete();
   }
