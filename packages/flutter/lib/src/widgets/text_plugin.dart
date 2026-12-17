@@ -6,6 +6,7 @@
 /// @docImport 'text.dart';
 library;
 
+import 'package:flutter/animation.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -209,6 +210,33 @@ final class TextDelegate {
       _host._markNeedsAttributes();
     }
   }
+
+  /// Scrolls the enclosing viewports so that [range] of [text] is visible.
+  ///
+  /// The rectangle of the range is computed from the layout of the text, and
+  /// every enclosing viewport is asked to reveal it
+  /// ([RenderObject.showOnScreen]), as for a text field that gets the focus.
+  /// A range that wraps is revealed as the union of its boxes. So a range in
+  /// a text that is longer than the screen is revealed, and not the start of
+  /// the text.
+  ///
+  /// The plugin does not get the rectangle. A plugin has no access to the
+  /// layout of a text.
+  ///
+  /// Call this from an event handler, such as the handler of a "next match"
+  /// button, and not from [TextPlugin.didAddText], [TextPlugin.didUpdateText]
+  /// or [TextPlugin.buildAttributes]: the text has to have a layout. For a
+  /// text that is not in the tree any more or has no layout yet, this does
+  /// nothing.
+  void ensureVisible(
+    TextRange range, {
+    Duration duration = Duration.zero,
+    Curve curve = Curves.ease,
+  }) {
+    if (_isCurrent) {
+      _host._ensureVisible(range, duration, curve);
+    }
+  }
 }
 
 // Whether a plugin is building its attributes right now, for any text.
@@ -235,15 +263,27 @@ class TextDelegateHost {
   ///
   /// [renderObject] returns the render object that lays out the text, or
   /// null if there is none yet. [TextPlugin.sortInDocumentOrder] uses it to
-  /// find the place of the text in the document. A text without it is put
-  /// last.
-  TextDelegateHost(BuildContext context, {RenderObject? Function()? renderObject})
-    : _element = context as Element,
-      // ignore: prefer_initializing_formals
-      _renderObjectGetter = renderObject;
+  /// find the place of the text in the document, and
+  /// [TextDelegate.ensureVisible] uses it to scroll to a range of the text.
+  /// A text without it is put last, and is not scrolled to.
+  ///
+  /// [getBoxesForSelection] returns the boxes of a range of the text, in the
+  /// coordinates of that render object. [TextDelegate.ensureVisible] reveals
+  /// their union. It can be left out for a [RenderParagraph] and for a
+  /// [RenderEditable], which are asked for their boxes.
+  TextDelegateHost(
+    BuildContext context, {
+    RenderObject? Function()? renderObject,
+    List<TextBox> Function(TextSelection selection)? getBoxesForSelection,
+  }) : _element = context as Element,
+       // ignore: prefer_initializing_formals
+       _renderObjectGetter = renderObject,
+       // ignore: prefer_initializing_formals
+       _getBoxesForSelection = getBoxesForSelection;
 
   final Element _element;
   final RenderObject? Function()? _renderObjectGetter;
+  final List<TextBox> Function(TextSelection selection)? _getBoxesForSelection;
 
   // The render object of the text, if the text has plugins and is in the
   // render tree.
@@ -415,6 +455,26 @@ class TextDelegateHost {
         _element.markNeedsBuild();
       }
     }, debugLabel: 'TextDelegate.markNeedsAttributes');
+  }
+
+  void _ensureVisible(TextRange range, Duration duration, Curve curve) {
+    final RenderObject? renderObject = _renderObject;
+    if (renderObject is! RenderBox || !renderObject.hasSize) {
+      return;
+    }
+    final selection = TextSelection(baseOffset: range.start, extentOffset: range.end);
+    final List<TextBox> boxes =
+        _getBoxesForSelection?.call(selection) ??
+        switch (renderObject) {
+          final RenderParagraph paragraph => paragraph.getBoxesForSelection(selection),
+          final RenderEditable editable => editable.getBoxesForSelection(selection),
+          _ => const <TextBox>[],
+        };
+    Rect? rect;
+    for (final box in boxes) {
+      rect = rect?.expandToInclude(box.toRect()) ?? box.toRect();
+    }
+    renderObject.showOnScreen(rect: rect, duration: duration, curve: curve);
   }
 }
 
