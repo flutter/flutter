@@ -2578,7 +2578,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   vc.scrollInertiaEventAppKitDeadline = 100.0;
 
   // Event at or after deadline should not emit inertia cancel.
-  id lateEvent = OCMClassMock([UIEvent class]);
+  UIEvent* lateEvent = OCMClassMock([UIEvent class]);
   OCMStub([lateEvent type]).andReturn(UIEventTypeScroll);
   OCMStub([lateEvent timestamp]).andReturn(150.0);
   XCTAssertTrue([vc gestureRecognizer:mockPan shouldReceiveEvent:lateEvent]);
@@ -2586,7 +2586,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   XCTAssertEqual(vc.scrollInertiaEventAppKitDeadline, 100.0);
 
   // Event before deadline emits trackpad kScrollInertiaCancel and resets the deadline.
-  id earlyEvent = OCMClassMock([UIEvent class]);
+  UIEvent* earlyEvent = OCMClassMock([UIEvent class]);
   OCMStub([earlyEvent type]).andReturn(UIEventTypeScroll);
   OCMStub([earlyEvent timestamp]).andReturn(50.0);
   XCTAssertTrue([vc gestureRecognizer:mockPan shouldReceiveEvent:earlyEvent]);
@@ -2607,7 +2607,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                                                     nibName:nil
                                                                      bundle:nil];
   id vcMock = OCMPartialMock(vc);
-  id mockScreen = OCMClassMock([UIScreen class]);
+  UIScreen* mockScreen = OCMClassMock([UIScreen class]);
   OCMStub([mockScreen scale]).andReturn(2.0);
   OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
   vc.scrollInertiaEventStartline = DBL_MAX;
@@ -2654,7 +2654,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                                                     nibName:nil
                                                                      bundle:nil];
   id vcMock = OCMPartialMock(vc);
-  id mockScreen = OCMClassMock([UIScreen class]);
+  UIScreen* mockScreen = OCMClassMock([UIScreen class]);
   OCMStub([mockScreen scale]).andReturn(2.0);
   OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
 
@@ -2694,7 +2694,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                                                     nibName:nil
                                                                      bundle:nil];
   id vcMock = OCMPartialMock(vc);
-  id mockScreen = OCMClassMock([UIScreen class]);
+  UIScreen* mockScreen = OCMClassMock([UIScreen class]);
   OCMStub([mockScreen scale]).andReturn(2.0);
   OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
 
@@ -2727,7 +2727,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                                                     nibName:nil
                                                                      bundle:nil];
   id vcMock = OCMPartialMock(vc);
-  id mockScreen = OCMClassMock([UIScreen class]);
+  UIScreen* mockScreen = OCMClassMock([UIScreen class]);
   OCMStub([mockScreen scale]).andReturn(3.0);
   OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
 
@@ -2770,7 +2770,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                                                     nibName:nil
                                                                      bundle:nil];
   id vcMock = OCMPartialMock(vc);
-  id mockScreen = OCMClassMock([UIScreen class]);
+  UIScreen* mockScreen = OCMClassMock([UIScreen class]);
   OCMStub([mockScreen scale]).andReturn(2.0);
   OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
 
@@ -2813,20 +2813,20 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
                                                                     nibName:nil
                                                                      bundle:nil];
-  id mockRotation = OCMClassMock([UIRotationGestureRecognizer class]);
+  UIRotationGestureRecognizer* mockRotation = OCMClassMock([UIRotationGestureRecognizer class]);
   OCMStub([mockRotation rotation]).andReturn(0.5);
   vc.rotationGestureRecognizer = mockRotation;
 
-  id pinchBegan = OCMClassMock([UIPinchGestureRecognizer class]);
+  UIPinchGestureRecognizer* pinchBegan = OCMClassMock([UIPinchGestureRecognizer class]);
   OCMStub([pinchBegan state]).andReturn(UIGestureRecognizerStateBegan);
   [vc pinchEvent:pinchBegan];
 
-  id pinchChanged = OCMClassMock([UIPinchGestureRecognizer class]);
+  UIPinchGestureRecognizer* pinchChanged = OCMClassMock([UIPinchGestureRecognizer class]);
   OCMStub([pinchChanged state]).andReturn(UIGestureRecognizerStateChanged);
   OCMStub([pinchChanged scale]).andReturn(2.5);
   [vc pinchEvent:pinchChanged];
 
-  id pinchEnded = OCMClassMock([UIPinchGestureRecognizer class]);
+  UIPinchGestureRecognizer* pinchEnded = OCMClassMock([UIPinchGestureRecognizer class]);
   OCMStub([pinchEnded state]).andReturn(UIGestureRecognizerStateEnded);
   [vc pinchEvent:pinchEnded];
 
