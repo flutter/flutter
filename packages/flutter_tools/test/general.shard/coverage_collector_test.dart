@@ -6,10 +6,6 @@ import 'dart:convert' show jsonEncode;
 
 import 'package:coverage/coverage.dart' show HitMap;
 import 'package:flutter_tools/src/base/file_system.dart';
-import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/os.dart';
-import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/test/coverage_collector.dart';
 import 'package:flutter_tools/src/test/test_device.dart' show TestDevice;
 import 'package:flutter_tools/src/test/test_time_recorder.dart';
@@ -18,7 +14,6 @@ import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart';
 
 import '../src/common.dart';
-import '../src/fake_process_manager.dart';
 import '../src/fake_vm_services.dart';
 import '../src/fakes.dart';
 import '../src/logging_logger.dart';
@@ -372,10 +367,10 @@ void main() {
 
       final String packagesPath = packagesFile.path;
       final collector = CoverageCollector(
-        context: _TestCoverageCollectorContext(fs: fileSystem),
         libraryNames: <String>{'foo', 'bar'},
         packagesPath: packagesPath,
         resolver: await CoverageCollector.getResolver(packagesPath),
+        toolContext: FakeToolContext(fs: fileSystem),
         verbose: false,
       );
       await collector.collectCoverage(
@@ -454,10 +449,10 @@ void main() {
 
       final String packagesPath = packagesFile.path;
       final collector = CoverageCollector(
-        context: _TestCoverageCollectorContext(fs: fileSystem),
         libraryNames: <String>{'foo', 'bar'},
         packagesPath: packagesPath,
         resolver: await CoverageCollector.getResolver(packagesPath),
+        toolContext: FakeToolContext(fs: fileSystem),
         verbose: false,
       );
       await collector.collectCoverage(
@@ -497,10 +492,10 @@ void main() {
 
       final String packagesPath = packagesFile.path;
       var collector = CoverageCollector(
-        context: _TestCoverageCollectorContext(fs: fileSystem),
         libraryNames: <String>{'foo', 'bar'},
         packagesPath: packagesPath,
         resolver: await CoverageCollector.getResolver(packagesPath),
+        toolContext: FakeToolContext(fs: fileSystem),
         verbose: false,
       );
       await collector.collectCoverage(
@@ -515,10 +510,10 @@ void main() {
       expect(report, contains('bar.dart'));
 
       collector = CoverageCollector(
-        context: _TestCoverageCollectorContext(fs: fileSystem),
         libraryNames: <String>{'foo'},
         packagesPath: packagesPath,
         resolver: await CoverageCollector.getResolver(packagesPath),
+        toolContext: FakeToolContext(fs: fileSystem),
         verbose: false,
       );
       await collector.collectCoverage(
@@ -550,11 +545,11 @@ void main() {
       final logger = LoggingLogger();
       final testTimeRecorder = TestTimeRecorder(logger);
       final collector = CoverageCollector(
-        context: _TestCoverageCollectorContext(fs: fileSystem, logger: logger),
         libraryNames: <String>{'foo', 'bar'},
         packagesPath: packagesPath,
         resolver: await CoverageCollector.getResolver(packagesPath),
         testTimeRecorder: testTimeRecorder,
+        toolContext: FakeToolContext(fs: fileSystem, logger: logger),
         verbose: false,
       );
       await collector.collectCoverage(
@@ -793,29 +788,6 @@ FakeVmServiceHost createFakeVmServiceHostWithFooAndBar({
         ).toJson(),
       ),
     ],
-  );
-}
-
-class _TestCoverageCollectorContext implements CoverageCollectorContext {
-  _TestCoverageCollectorContext({required this.fs, Logger? logger})
-    : logger = logger ?? BufferLogger.test();
-
-  @override
-  final FileSystem fs;
-
-  @override
-  final Logger logger;
-
-  @override
-  final OperatingSystemUtils os = FakeOperatingSystemUtils();
-
-  @override
-  final Platform platform = FakePlatform();
-
-  @override
-  late final ProcessUtils processUtils = ProcessUtils(
-    logger: logger,
-    processManager: FakeProcessManager.empty(),
   );
 }
 
