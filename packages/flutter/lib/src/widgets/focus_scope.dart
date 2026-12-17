@@ -553,6 +553,7 @@ class _FocusState extends State<Focus> {
   late bool _hadPrimaryFocus;
   late bool _couldRequestFocus;
   bool? _ancestorsAllowFocus;
+  Iterable<FocusNode> _observedAncestors = const <FocusNode>[];
   late bool _descendantsWereFocusable;
   late bool _descendantsWereTraversable;
   bool _didAutofocus = false;
@@ -604,6 +605,7 @@ class _FocusState extends State<Focus> {
   void dispose() {
     // Regardless of the node owner, we need to remove it from the tree and stop
     // listening to it.
+    _updateAncestorListeners(const <FocusNode>[]);
     focusNode.removeListener(_handleFocusChanged);
     _focusAttachment!.detach();
 
@@ -709,16 +711,40 @@ class _FocusState extends State<Focus> {
     }
   }
 
+  // FocusNode caches the ancestor list until the node is reparented.
+  void _updateAncestorListeners(Iterable<FocusNode> ancestors) {
+    if (identical(_observedAncestors, ancestors)) {
+      return;
+    }
+    for (final FocusNode ancestor in _observedAncestors) {
+      ancestor.removeListener(_handleAncestorChanged);
+    }
+    _observedAncestors = ancestors;
+    for (final ancestor in ancestors) {
+      ancestor.addListener(_handleAncestorChanged);
+    }
+  }
+
+  bool get _focusTreeAllowsFocus =>
+      focusNode.ancestors.every((FocusNode ancestor) => ancestor.descendantsAreFocusable);
+
+  void _handleAncestorChanged() {
+    if (_ancestorsAllowFocus != _focusTreeAllowsFocus) {
+      setState(() {
+        // Recompute focusability in _reparent with the current focus ancestors.
+      });
+    }
+  }
+
   void _reparent() {
     _focusAttachment!.reparent(parent: widget.parentNode);
-    // Reparenting already depends on the inherited scope for an implicit parent.
-    // An explicit parent can put this node in a different focus subtree.
-    final _FocusInheritedScope? parentScope = context
-        .getInheritedWidgetOfExactType<_FocusInheritedScope>();
-    final bool ancestorsAllowFocus =
-        parentScope != null && identical(parentScope.notifier, focusNode.parent)
-        ? parentScope.descendantsAreFocusable
-        : focusNode.ancestors.every((FocusNode ancestor) => ancestor.descendantsAreFocusable);
+    // Reparenting depends on the inherited scope for an implicit parent. The
+    // root scope and explicit parents can be outside the widget ancestry.
+    final _FocusInheritedScope? parentScope = widget.parentNode == null
+        ? context.getInheritedWidgetOfExactType<_FocusInheritedScope>()
+        : null;
+    _updateAncestorListeners(parentScope == null ? focusNode.ancestors : const <FocusNode>[]);
+    final bool ancestorsAllowFocus = parentScope?.descendantsAreFocusable ?? _focusTreeAllowsFocus;
 
     // Ancestor changes can affect focusability without notifying this node.
     // Keep changes to the node itself on the usual focus notification path.

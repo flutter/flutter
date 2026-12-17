@@ -535,6 +535,71 @@ void main() {
       expect((await pumpWithParent(null)).hasAction(SemanticsAction.focus), isTrue);
     });
 
+    testWidgets('Focus semantics track changes to a fixed explicit parent and its ancestors', (
+      WidgetTester tester,
+    ) async {
+      final parent = FocusNode();
+      final child = FocusNode();
+      addTearDown(parent.dispose);
+      addTearDown(child.dispose);
+      // Keep the target outside ExcludeFocus and reuse it across builds.
+      final target = Focus.withExternalFocusNode(
+        focusNode: child,
+        parentNode: parent,
+        onFocusChange: (bool focused) => fail('Changing focusability should not move focus.'),
+        child: const Text('Target', textDirection: TextDirection.ltr),
+      );
+
+      Future<void> pump({required bool excluding}) async {
+        await tester.pumpWidget(
+          FocusScope(
+            child: Column(
+              children: <Widget>[
+                ExcludeFocus(
+                  excluding: excluding,
+                  child: Focus.withExternalFocusNode(focusNode: parent, child: const SizedBox()),
+                ),
+                target,
+              ],
+            ),
+          ),
+        );
+      }
+
+      Future<void> expectFocusable(bool focusable) async {
+        await tester.pumpAndSettle();
+        expect(child.canRequestFocus, focusable);
+        final SemanticsData data = tester.getSemantics(find.text('Target')).getSemanticsData();
+        expect(data.hasAction(SemanticsAction.focus), focusable);
+      }
+
+      await pump(excluding: false);
+      await expectFocusable(true);
+      parent.descendantsAreFocusable = false;
+      await expectFocusable(false);
+      parent.descendantsAreFocusable = true;
+      await expectFocusable(true);
+
+      await pump(excluding: true);
+      await expectFocusable(false);
+      await pump(excluding: false);
+      await expectFocusable(true);
+    });
+
+    testWidgets('Focus semantics track changes to the root scope', (WidgetTester tester) async {
+      final FocusScopeNode root = FocusManager.instance.rootScope;
+      final bool initialValue = root.descendantsAreFocusable;
+      addTearDown(() => root.descendantsAreFocusable = initialValue);
+      await tester.pumpWidget(const Focus(child: Text('Target', textDirection: TextDirection.ltr)));
+
+      for (final focusable in <bool>[true, false, true]) {
+        root.descendantsAreFocusable = focusable;
+        await tester.pumpAndSettle();
+        final SemanticsData data = tester.getSemantics(find.text('Target')).getSemanticsData();
+        expect(data.hasAction(SemanticsAction.focus), focusable);
+      }
+    });
+
     testWidgets('Setting parentNode determines focus scope tree hierarchy.', (
       WidgetTester tester,
     ) async {
@@ -1955,39 +2020,43 @@ void main() {
       expect(data.hasAction(SemanticsAction.focus), isFalse);
     });
 
-    testWidgets('Toggling exclusion updates focus semantics across a traversal group', (
-      WidgetTester tester,
-    ) async {
-      final node = FocusNode();
-      addTearDown(node.dispose);
-      // Reuse the subtree so that only changes to inherited focus state rebuild it.
-      final Widget child = FocusTraversalGroup(
-        child: Focus.withExternalFocusNode(
+    for (final useScope in <bool>[false, true]) {
+      final intermediate = useScope ? 'FocusScope' : 'FocusTraversalGroup';
+      testWidgets('Toggling exclusion updates focus semantics across a $intermediate', (
+        WidgetTester tester,
+      ) async {
+        final node = FocusNode();
+        addTearDown(node.dispose);
+        // Reuse the subtree so that only changes to inherited focus state rebuild it.
+        final target = Focus.withExternalFocusNode(
           focusNode: node,
           child: const Text('Action', textDirection: TextDirection.ltr),
-        ),
-      );
+        );
+        final Widget child = useScope
+            ? FocusScope(child: target)
+            : FocusTraversalGroup(child: target);
 
-      Future<SemanticsData> pump({required bool excluding}) async {
-        await tester.pumpWidget(ExcludeFocus(excluding: excluding, child: child));
-        await tester.pumpAndSettle();
-        return tester.getSemantics(find.text('Action')).getSemanticsData();
-      }
+        Future<SemanticsData> pump({required bool excluding}) async {
+          await tester.pumpWidget(ExcludeFocus(excluding: excluding, child: child));
+          await tester.pumpAndSettle();
+          return tester.getSemantics(find.text('Action')).getSemanticsData();
+        }
 
-      SemanticsData data = await pump(excluding: false);
-      expect(data.flagsCollection.isFocused, Tristate.isFalse);
-      expect(data.hasAction(SemanticsAction.focus), isTrue);
+        SemanticsData data = await pump(excluding: false);
+        expect(data.flagsCollection.isFocused, Tristate.isFalse);
+        expect(data.hasAction(SemanticsAction.focus), isTrue);
 
-      data = await pump(excluding: true);
-      expect(node.canRequestFocus, isFalse);
-      expect(data.flagsCollection.isFocused, Tristate.none);
-      expect(data.hasAction(SemanticsAction.focus), isFalse);
+        data = await pump(excluding: true);
+        expect(node.canRequestFocus, isFalse);
+        expect(data.flagsCollection.isFocused, Tristate.none);
+        expect(data.hasAction(SemanticsAction.focus), isFalse);
 
-      data = await pump(excluding: false);
-      expect(node.canRequestFocus, isTrue);
-      expect(data.flagsCollection.isFocused, Tristate.isFalse);
-      expect(data.hasAction(SemanticsAction.focus), isTrue);
-    });
+        data = await pump(excluding: false);
+        expect(node.canRequestFocus, isTrue);
+        expect(data.flagsCollection.isFocused, Tristate.isFalse);
+        expect(data.hasAction(SemanticsAction.focus), isTrue);
+      });
+    }
 
     testWidgets("Descendants of ExcludeFocus aren't focusable.", (WidgetTester tester) async {
       final GlobalKey key1 = GlobalKey(debugLabel: '1');

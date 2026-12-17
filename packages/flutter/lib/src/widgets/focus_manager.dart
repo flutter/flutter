@@ -1127,8 +1127,8 @@ class FocusNode with DiagnosticableTreeMixin, ChangeNotifier {
 
   @mustCallSuper
   void _notify() {
-    if (_parent == null) {
-      // no longer part of the tree, so don't notify.
+    if (_parent == null && !identical(this, _manager?.rootScope)) {
+      // Detached nodes have no parent, but the root scope is still in the tree.
       return;
     }
     if (hasPrimaryFocus) {
