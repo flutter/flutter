@@ -671,8 +671,11 @@ targets of the builder's own step, without a disk cache and without the
 local fallback, so that every compile was one that ran on a worker of the
 RBE instance or came from its cache, and then that step's own command as
 it would be with the option. Each of them has passed there and is the
-builder's own steps' since. The probe has none of them now; it gets such a
-command again when the port's next targets are to be tried. The
+builder's own steps' since. The probe has none of them now. What it tries
+instead is a wrapped build's compiles on those workers (below): the Dart
+VM's small test through `bazel_ci.py test --rbe` with the wrap's flag, in
+the probe's own home, and after it what the build said of its proxy and
+what the proxy left. The
 report is
 the step's output; the files too
 large for it go to `FLUTTER_LOGS_DIR`, which the recipe uploads as public
@@ -786,9 +789,19 @@ does, and one bot has it in its system directory where the next has not. A
 checkout without the package, a developer's with an installed Visual
 Studio, gets none of the three. A Windows bot's commands have no `TMPDIR`
 of their own: Bazel hands its actions `TMP` there, and has no sandbox to
-keep them to it. Nor does a Windows bot get the file for the wrapped GN
-builds in its home directory: it is for their compiles on the RBE workers,
-and a wrapped build compiles on the machine there. And a Windows
+keep them to it. A Windows bot's file for the wrapped GN builds -- the
+task's metadata server, for the reclient proxy inside their action -- is
+not in its home directory but at the output user root of the Bazel
+command: an action's environment names no home directory there for
+`gn_build.py` to look in, and the machine's home outlives the task. A
+wrapped build reads it when it has the flag for its compiles on the RBE
+workers, which `--rbe` does not add on that host yet: a wrapped build
+compiles on the machine there, six minutes of a bot's cores for the Dart
+VM. With the flag the proxy listens on a named pipe of its own, and
+reclient's exec root is the directory that holds both the build's GN root
+and the checkout -- GN finds the Visual Studio package where depot_tools
+laid it, in the checkout, and reclient takes no input from outside its
+exec root. Only the probe gives the flag there so far. And a Windows
 bot's test command ends with its server's shutdown (`end_server`): the
 bot's Bazel state is in the task's directory, which the machine removes
 with the task, and Windows removes no file that a process has open, as the

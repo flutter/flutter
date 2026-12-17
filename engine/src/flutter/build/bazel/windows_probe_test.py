@@ -17,6 +17,7 @@ is //engine/src/flutter/build/bazel:windows_probe_test.
 
 import contextlib
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -397,6 +398,126 @@ class CmdTest(ProbeTestCase):
 
 
 @unittest.skipIf(windows_probe.IS_WINDOWS, 'the stand-in for bazelisk is a shell script')
+class WrapRbeTest(ProbeTestCase):
+  """A wrapped build with reclient's proxy: when it is tried, its words, what is kept of it."""
+
+  IMAGE = 'docker://registry.example/windows@sha256:' + '0123456789abcdef' * 4
+
+  def checkout(self, said='', workers=True):
+    """A checkout for the command; the file in which its stand-in for bazel_ci.py keeps its words.
+
+    The stand-in keeps the words it was given and the home it was named, a
+    call a line, and says `said`. With `workers`, the reclient
+    configuration that names them.
+    """
+    kept = os.path.join(self.directory, 'words.txt')
+    flutter = os.path.join(self.engine_src, 'flutter')
+    for directory in (('build', 'bazel'), ('build', 'rbe')):
+      os.makedirs(os.path.join(flutter, *directory))
+    with open(os.path.join(flutter, 'build', 'bazel', 'bazel_ci.py'), 'w',
+              encoding='utf-8') as stream:
+      stream.write(
+          'import json\nimport os\nimport sys\n'
+          'with open(%r, "a", encoding="utf-8") as stream:\n'
+          '  call = {"home": os.environ.get("BAZEL_CI_HOME"), "words": sys.argv[1:]}\n'
+          '  stream.write(json.dumps(call) + "\\n")\n'
+          'print(%r)\n' % (kept, said)
+      )
+    if workers:
+      with open(os.path.join(flutter, 'build', 'rbe', 'rewrapper-windows-x64.cfg'), 'w',
+                encoding='utf-8') as stream:
+        stream.write('platform=container-image=%s,OSFamily=Windows\n' % self.IMAGE)
+    return kept
+
+  def tried(self, kept):
+    """Runs the command as on a Windows host; the home, and the stand-in's calls."""
+    home = os.path.join(self.directory, 'home')
+    windows_probe.wrap_rbe(self.probe(), home, os.path.join(home, 'o'), windows=True)
+    try:
+      with open(kept, encoding='utf-8') as stream:
+        return home, [json.loads(line) for line in stream]
+    except OSError:
+      return home, []
+
+  def kept_files(self):
+    """The text of every file in the logs directory, and the report's."""
+    texts = [self.report()]
+    for name in os.listdir(self.logs):
+      with open(os.path.join(self.logs, name), encoding='utf-8', errors='replace') as stream:
+        texts.append(stream.read())
+    return texts
+
+  def test_it_is_not_tried_where_wrapped_builds_have_a_proxy(self):
+    kept = self.checkout()
+    windows_probe.wrap_rbe(self.probe(), self.directory, self.directory, windows=False)
+    self.assertFalse(os.path.exists(kept))
+    self.assertIn('wrapped builds have one already', self.report())
+
+  def test_it_is_not_tried_in_a_checkout_that_names_no_workers(self):
+    kept = self.checkout(workers=False)
+    _, calls = self.tried(kept)
+    self.assertEqual(calls, [])
+    self.assertIn('the checkout names no workers', self.report())
+
+  def test_the_vms_test_with_rbe_and_the_wraps_flag_in_its_home(self):
+    built = 'gn_build //flutter/build/bazel/dart_wrap: 19321 links 20.0s, reproxy 1.1s'
+    kept = self.checkout(said='INFO: From GN build of //x:\n' + built + '\nplatform ' + self.IMAGE)
+    home, calls = self.tried(kept)
+    self.assertEqual(len(calls), 1, self.report())
+    self.assertEqual(calls[0]['home'], home)
+    self.assertEqual(
+        calls[0]['words'], [
+            'test', '--rbe', '--lockfile_mode=off',
+            '--repository_cache=' + os.path.join(home, 'o', 'cache', 'repos', 'v1'),
+            windows_probe.WRAP_RBE_FLAG, '--experimental_convenience_symlinks=ignore', '-c', 'dbg',
+            '--keep_going', windows_probe.WRAP_RBE_TEST
+        ]
+    )
+    report = self.report()
+    self.assertIn('-- wrap_rbe: exit 0', report)
+    # What the build said of itself is said once more, by its own lines.
+    self.assertIn('what the wrapped build said of itself: 1 line(s)', report)
+    self.assertIn('   | ' + built, report)
+    # No proxy ran under the stand-in.
+    self.assertIn('no proxy left a directory under ' + os.path.join(home, 'output'), report)
+    # The platform's value, which the stand-in printed, is nowhere.
+    for text in self.kept_files():
+      self.assertNotIn(self.IMAGE, text)
+      self.assertNotIn('0123456789abcdef', text)
+
+  def test_what_a_proxy_left_is_said_without_the_platform(self):
+    kept = self.checkout()
+    home = os.path.join(self.directory, 'home')
+    left = os.path.join(home, windows_probe.CI_OUTPUT_ROOT, 'h', 'gn', '0123abcd', 'reproxy')
+    os.makedirs(os.path.join(left, 'tmp'))
+    files = {
+        'rbe_metrics.txt':
+            'stats {\n  name: "CompletionStatus"\n  counts_by_value {\n'
+            '    name: "STATUS_REMOTE_EXECUTION"\n    count: 1820\n  }\n}\n',
+        'reproxy_2026.rrpl':
+            'command { platform { key: "container-image" value: "%s" } } '
+            'status: STATUS_LOCAL_FALLBACK msg: "input outside the exec root"\n'
+            'status: STATUS_REMOTE_EXECUTION\nstatus: STATUS_REMOTE_EXECUTION\n' % self.IMAGE,
+        'reproxy_outerr.log': 'started\nlistening on a pipe\n',
+    }
+    for name, text in files.items():
+      with open(os.path.join(left, name), 'w', encoding='utf-8') as stream:
+        stream.write(text)
+    self.tried(kept)
+    report = self.report()
+    self.assertIn('a proxy left ' + left, report)
+    self.assertIn('-- wrap_rbe_proxy: exit 0', report)
+    self.assertIn('== rbe_metrics.txt', report)
+    self.assertIn('count: 1820', report)
+    self.assertIn('statuses STATUS_REMOTE_EXECUTION 2, STATUS_LOCAL_FALLBACK 1', report)
+    self.assertIn('   msg: input outside the exec root', report)
+    self.assertIn('== the end of reproxy_outerr.log', report)
+    self.assertIn('listening on a pipe', report)
+    for text in self.kept_files():
+      self.assertNotIn(self.IMAGE, text)
+      self.assertNotIn('0123456789abcdef', text)
+
+
 class BazelStageTest(ProbeTestCase):
   """The Bazel stage's commands, with a stand-in for bazelisk that records them."""
 
