@@ -188,8 +188,6 @@ void main() {
       );
       final CommandRunner<void> runner = TestFlutterCommandRunner(
         analytics: fakeAnalytics,
-        gradleUtils: gradleUtils,
-        pub: pub,
         toolContext: toolContext,
       )..addCommand(command);
       await runner.run(<String>[
