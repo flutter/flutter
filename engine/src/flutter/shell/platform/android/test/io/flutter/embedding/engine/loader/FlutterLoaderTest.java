@@ -39,6 +39,7 @@ import android.util.DisplayMetrics;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import io.flutter.embedding.engine.FlutterJNI;
+import io.flutter.embedding.engine.FlutterJNITest;
 import io.flutter.embedding.engine.flags.FlutterEngineFlags;
 import java.io.File;
 import java.io.IOException;
@@ -58,6 +59,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
 import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(AndroidJUnit4.class)
 public class FlutterLoaderTest {
@@ -2140,6 +2142,37 @@ public class FlutterLoaderTest {
         emptyArgs);
 
     assertNotNull(new FlutterLoader().getDeviceAbisForProcessBitness());
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  public void startInitialization_runsLegacyReLinkerCleanupOnBackgroundInitTask() throws Exception {
+    File legacyLibDir = new File(ctx.getDataDir(), "app_lib");
+    assertTrue("Failed to create test app_lib directory: " + legacyLibDir, legacyLibDir.mkdirs());
+    File legacyFlutterLib = new File(legacyLibDir, "libflutter.so");
+    assertTrue(legacyFlutterLib.createNewFile());
+
+    try {
+      FlutterJNI spyFlutterJNI = FlutterJNITest.createSpyWithStubbedLinker();
+      ExecutorService mockExecutorService = mock(ExecutorService.class);
+      FlutterLoader flutterLoader = new FlutterLoader(spyFlutterJNI, mockExecutorService);
+      flutterLoader.startInitialization(ctx);
+
+      assertTrue(
+          "Expected legacy cleanup not to run synchronously on the main thread: "
+              + legacyFlutterLib,
+          legacyFlutterLib.exists());
+
+      ArgumentCaptor<Callable<?>> initTaskCaptor = ArgumentCaptor.forClass(Callable.class);
+      verify(mockExecutorService, times(1)).submit(initTaskCaptor.capture());
+      initTaskCaptor.getValue().call();
+
+      assertFalse(
+          "Expected legacy app_lib/libflutter.so to be deleted by initTask: " + legacyFlutterLib,
+          legacyFlutterLib.exists());
+    } finally {
+      ReflectionHelpers.setStaticField(FlutterJNI.class, "loadLibraryCalled", false);
+    }
   }
 
   private FlutterLoader createInitializedLoader(
