@@ -21,7 +21,6 @@
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine+Test.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsTestHelper.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTouchInterceptingView+Test.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterView.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewController_Internal.h"
 #import "flutter/shell/platform/darwin/ios/ios_external_view_embedder.h"
@@ -480,7 +479,7 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 }
 
 - (void)testReleasesBackdropFilterSubviewsOnChildClippingViewDealloc {
-  __weak NSMutableArray<UIVisualEffectView*>* weakBackdropFilterSubviews = nil;
+  __weak NSArray<UIVisualEffectView*>* weakBackdropFilterSubviews = nil;
   __weak UIVisualEffectView* weakVisualEffectView1 = nil;
   __weak UIVisualEffectView* weakVisualEffectView2 = nil;
 

@@ -1595,7 +1595,7 @@ typedef struct {
 typedef struct {
   /// The size of this struct. Must be sizeof(FlutterLocaleStringAttribute).
   size_t struct_size;
-  // The locale of this attribute.
+  /// The locale of this attribute as a BCP 47 language tag.
   const char* locale;
 } FlutterLocaleStringAttribute;
 
@@ -1818,6 +1818,19 @@ typedef struct {
   /// This is usually used for UI testing with tools that work by querying the
   /// native accessibility, like UI Automator, XCUITest, or Appium.
   const char* identifier;
+  /// The locale of the content of this node, such as its label, value, and
+  /// hint, as a BCP 47 language tag.
+  ///
+  /// Always non-null. An empty string indicates that no locale was set on this
+  /// node or any of its ancestors, in which case the embedder should fall back
+  /// to the application's locale (or the platform default if none was set).
+  /// The framework propagates a locale set on a node onto each of its
+  /// descendants, so embedders do not need to walk ancestor nodes.
+  ///
+  /// Substring ranges within `label`, `hint`, or `value` may override this
+  /// locale via `FlutterLocaleStringAttribute` entries in their corresponding
+  /// attribute arrays.
+  const char* locale;
 } FlutterSemanticsNode2;
 
 /// `FlutterSemanticsCustomAction` ID used as a sentinel to signal the end of a
