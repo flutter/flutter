@@ -525,8 +525,11 @@ gn_build(
     # build/toolchain/win/setup_toolchain.py holds the environment it makes
     # from the package's JSON, with this one's variables, against the one
     # cmd.exe prints after the package's SetEnv.cmd, and cmd.exe gives
-    # itself a PATHEXT where it inherits none. (Read from the two scripts:
-    # neither has run in a wrapped build on a Windows machine yet.)
+    # itself a PATHEXT where it inherits none (a Windows CI machine's did,
+    # asked in a bare environment). With the two the build passes on such a
+    # machine. Without them it has not run there: what would happen is read
+    # from the two scripts, and the first one, run on Linux over a record
+    # like the machine's, does go looking for depot_tools.
     env = select({
         "//engine/src/flutter/build/bazel:host_os_is_win": {
             "GYP_MSVS_VERSION": VS_VERSION,

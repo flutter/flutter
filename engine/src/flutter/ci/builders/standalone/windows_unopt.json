@@ -76,7 +76,8 @@
                 "//engine/src/flutter/tools/font_subset:font_subset",
                 "//engine/src/flutter/impeller/compiler:impellerc",
                 "//engine/src/flutter/impeller/tessellator:tessellator_shared",
-                "//engine/src/flutter/txt:txt_unittests_binary"
+                "//engine/src/flutter/txt:txt_unittests_binary",
+                "//engine/src/flutter/build/bazel/dart_wrap/tests:dart_vm_smoke_test"
             ]
         },
         {

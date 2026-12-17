@@ -661,10 +661,14 @@ and the first engine suite with Windows branches in its BUILD files,
 hosts. Last, tests go the way a step of CI goes -- `bazel_ci.py test`,
 which makes its commands by itself (below): the build's own rules' and
 scripts' (`//build_defs:tests`, a Linux bot's step), then what the port has
-reached and has not passed on a Windows machine -- now the wrapped GN build
-of the Dart VM with its small test. Before it the probe lists the prebuilt
+reached and has not passed on a Windows machine, while there is any, and
+the wrapped GN build of the Dart VM with its small test. That one has
+passed there and is a label of the builder's own step; the probe's command
+stays, since it fills the disk cache that step reads and the probe reads
+what the build left. Before it the probe lists the prebuilt
 Dart SDK's programs as the host names them (they are inputs of that
-build); after it, what the build left behind (its `args.gn`, the
+build); after it, the Visual Studio release the build was given and what
+the build left behind (its `args.gn`, the
 toolchain's variables in GN's environment file, the end of
 ninja's log, the arguments GN's files declare there); and where the build
 failed with its `build.ninja` written, the probe runs its ninja once more
@@ -672,7 +676,12 @@ with `-k 0`, so that one run on a bot brings home every edge that fails and
 not the first: their count, each kind of error with its count, the first
 failed edge as ninja printed it, and the whole output as a file -- and the
 probe holds the `PATH` the first command names for the
-actions against the one it read from a build. The report is
+actions against the one it read from a build. Its very last commands are
+`bazel_ci.py test --rbe` (below), which no step asks for yet: one suite,
+then the targets of the builder's own step but for the VM's test, without
+a disk cache and without the local fallback, so that every compile is one
+that ran on a worker of the RBE instance or came from its cache. The
+report is
 the step's output; the files too
 large for it go to `FLUTTER_LOGS_DIR`, which the recipe uploads as public
 logs -- so the probe prints the environment's names and a fixed few of its
@@ -702,14 +711,17 @@ library's, the geometry's, the assets' and the display list's unit tests,
 and the display list's rendering tests), the font subsetter's test with
 its archive, and, built, the shader compiler with Skia, the tessellator's
 DLL and the text library's suite, which GN's builder builds there and does
-not run. (12-15, as the step began with the first suite and the compiler:
-2,311 actions in seven minutes, all on the bot's own cores -- a Windows
-host has no RBE options yet. 12-16, with nine labels, after the probe had
+not run; and the small test of the Dart VM over its wrapped GN build.
+(12-15, as the step began with the first suite and the compiler:
+2,311 actions in seven minutes, all on the bot's own cores. 12-16, with
+nine labels, after the probe had
 built most of what they need into the disk cache the two share: 543
 actions and 4,752 results from that cache, again in seven minutes. Later
 that day with eleven labels and nothing built before them: 5,076 actions
 on the bot and 567 results from the cache, in sixteen and a half minutes,
-which is what the step costs while a Windows host has no RBE options.)
+which is what the step costs on the bot's own cores. The VM's test, the
+twelfth label, has not run in the step yet; in the probe its wrapped build
+took seven minutes, and the step finds it in the cache the two share.)
 Unlike the probe, it fails the builder when it fails. It follows GN's
 tests, so that it cannot keep their result from a run. And it asks for no
 convenience links, as the probe's commands did: on Windows `bazel-bin` and
@@ -720,9 +732,26 @@ step when it has passed in the probe on a bot.
 A second step follows it, a Linux bot's by its name and its command:
 `Tests of the Bazel rules and scripts`, `bazel_ci.py test` over
 `//build_defs:tests` (with the same word on the convenience links) -- the
-tests of the build's own rules and scripts, 16 on a Windows host, which
-passed in the probe on a bot on 12-16. In the run before, one of them had
+tests of the build's own rules and scripts, which first passed in the probe
+on a bot on 12-16, 16 of them then. In the run before, one of them had
 found a fault in the wrapped builds' script that only a Windows host shows.
+
+`bazel_ci.py test --rbe` on a Windows host adds the root `.bazelrc`'s
+`--config=rbe_win`: the C++ compiles run on Windows workers of the RBE
+instance, the ones GN's reclient build there uses, and everything else on
+the machine, the wrapped GN builds included. The workers are not named in
+the repository. Their platform's properties are an internal package's, in
+the reclient configuration that gclient's `use_rbe` syncs into a checkout;
+`@rbe_windows` reads them on the machine into a platform, and the config
+names that platform by its label
+(`build_defs/repositories/rbe_windows.bzl`). So a printed command, Bazel's
+list of its rc options and the commands a build shows have a label and no
+value; `bazel aquery` and an execution log would have them, and no step
+runs either there. A checkout without that configuration names no workers,
+and a build that asks for the config ends saying so. No step asks for it
+yet, and no Windows machine has run it: the probe's last commands are the
+first to, and the builder's step takes `--rbe` when they have passed on a
+bot and their times say it is worth it.
 
 `bazel_ci.py test <labels>` runs on a Windows host (`tools/gn --bazel` does
 not yet: no builder file's Windows build is Bazel's). In a checkout with
@@ -801,7 +830,14 @@ scripts' interpreter by a path relative to the build directory, ran its
 first script with no interpreter at all (`Could not execute interpreter`):
 a Windows GN looks for a relative name in its own working directory and
 along `PATH`. So a wrapped build names the interpreter as a file of GN's
-root, on every host (`docs/wrapped_gn_builds.md`).
+root, on every host (`docs/wrapped_gn_builds.md`). With that, and with two
+variables that the scripts of GN's Windows toolchain read from the
+environment and an action's does not have (the Visual Studio release of
+the package, and `PATHEXT`), the build passed on a bot the same day: 19
+thousand links in 20 s, GN's generation in 4 s, ninja's 1,825 edges in 375
+s on the bot's 16 cores, and the wrap's test started the VM. `cmd.exe`,
+asked there in a bare environment, gave itself three variables: `COMSPEC`,
+`PROMPT` and a `PATHEXT`.
 
 ## What a recipe change would do differently
 

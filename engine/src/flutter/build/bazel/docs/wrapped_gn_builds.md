@@ -127,8 +127,12 @@ its record of the package for a stale one and looks for depot_tools to
 write it anew, from a GN root that has none. And `PATHEXT`:
 `build/toolchain/win/setup_toolchain.py` holds the environment it computes
 against the one `cmd.exe` prints, that variable among them, and `cmd.exe`
-gives itself one where it inherits none. Both are read from the scripts: no
-run on a Windows machine had got as far as either when they were written.
+gives itself one where it inherits none -- a Windows CI machine's did when
+asked in a bare environment. With the two the wrapped build passes on such
+a machine. Without them it has not run there: that it would stop is read
+from the two scripts, and for the first also seen on Linux, where
+`vs_toolchain.py` over a record like the machine's goes looking for
+depot_tools unless the variable names the record's release.
 
 Known limits. Some outputs carry the absolute path of the build directory,
 as a GN build's carry the checkout's. Inside a sandbox that directory has
