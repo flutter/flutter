@@ -2120,13 +2120,7 @@ class FakeDevice extends Fake with DefaultCreateFlutterDevice implements Device 
   Future<String> get sdkNameAndVersion => Future<String>.value(_sdkNameAndVersion);
 
   @override
-  Future<String> get analyticsSdkNameAndVersion => sdkNameAndVersion;
-
-  @override
   Future<String> get targetPlatformDisplayName async => (await targetPlatform).getName();
-
-  @override
-  Future<String> get analyticsTargetPlatformName async => (await targetPlatform).getName();
 
   @override
   DeviceLogReader getLogReader({ApplicationPackage? app, bool includePastLogs = false}) {
@@ -2206,9 +2200,6 @@ class FakeIOSDevice extends Fake implements IOSDevice {
   Future<String> get sdkNameAndVersion => Future<String>.value(_sdkNameAndVersion);
 
   @override
-  Future<String> get analyticsSdkNameAndVersion => sdkNameAndVersion;
-
-  @override
   final DeviceConnectionInterface connectionInterface;
 
   @override
@@ -2216,9 +2207,6 @@ class FakeIOSDevice extends Fake implements IOSDevice {
 
   @override
   Future<TargetPlatform> get targetPlatform async => TargetPlatform.ios;
-
-  @override
-  Future<String> get analyticsTargetPlatformName async => (await targetPlatform).getName();
 }
 
 class TestRunCommandForUsageValues extends RunCommand {

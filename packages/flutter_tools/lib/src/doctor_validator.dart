@@ -43,9 +43,6 @@ abstract class DoctorValidator {
   /// This is displayed in the CLI.
   final String title;
 
-  /// Whether doctor reports this validator's result in analytics.
-  bool get shouldReportAnalytics => true;
-
   String get slowWarning => 'This is taking an unexpectedly long time...';
 
   static const _slowWarningDuration = Duration(seconds: 10);

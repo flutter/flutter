@@ -37,9 +37,6 @@ class ExtensionDoctorValidator extends DoctorValidator {
   final Logger _logger;
 
   @override
-  bool get shouldReportAnalytics => false;
-
-  @override
   String get title => switch (extension) {
     DiagnosticsExtensionClient(:final ExtensionConnection connection) =>
       '${extension.title} (package:${connection.extensionName})',

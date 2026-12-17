@@ -23,6 +23,7 @@ import 'compile.dart';
 import 'convert.dart';
 import 'devfs.dart';
 import 'device.dart';
+import 'experimental/extension_device_manager.dart';
 import 'resident_runner.dart';
 import 'vmservice.dart';
 

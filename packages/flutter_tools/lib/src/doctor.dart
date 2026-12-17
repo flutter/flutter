@@ -420,7 +420,7 @@ class Doctor {
         if (validator is GroupedValidator) {
           for (var i = 0; i < validator.subValidators.length; i++) {
             final DoctorValidator subValidator = validator.subValidators[i];
-            if (!subValidator.shouldReportAnalytics) {
+            if (subValidator is ExtensionDoctorValidator) {
               continue;
             }
 
@@ -443,7 +443,7 @@ class Doctor {
               ),
             );
           }
-        } else if (validator.shouldReportAnalytics) {
+        } else if (validator is! ExtensionDoctorValidator) {
           _analytics.send(
             Event.doctorValidatorResult(
               validatorName: validator.title,

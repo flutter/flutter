@@ -766,13 +766,7 @@ class ExtensionBackedDevice extends Device {
       _targetDevice.sdkNameAndVersion ?? 'Tool Extension Device';
 
   @override
-  Future<String> get analyticsSdkNameAndVersion async => kExtensionAnalyticsName;
-
-  @override
   Future<String> get targetPlatformDisplayName async => _targetDevice.targetPlatform ?? 'custom';
-
-  @override
-  Future<String> get analyticsTargetPlatformName async => kExtensionAnalyticsName;
 
   @override
   Future<TargetPlatform> get targetPlatform async {
@@ -1457,6 +1451,19 @@ class ExtensionEmulators extends EmulatorDiscovery {
     }
     return providers;
   }
+}
+
+/// Analytics helpers on [Device] that anonymize tool extension identifiers.
+extension DeviceAnalytics on Device {
+  /// Platform name for analytics only, returning [kExtensionAnalyticsName] for
+  /// [ExtensionBackedDevice] instances.
+  Future<String> get analyticsTargetPlatformName async =>
+      this is ExtensionBackedDevice ? kExtensionAnalyticsName : (await targetPlatform).getName();
+
+  /// SDK name and version for analytics only, returning
+  /// [kExtensionAnalyticsName] for [ExtensionBackedDevice] instances.
+  Future<String> get analyticsSdkNameAndVersion async =>
+      this is ExtensionBackedDevice ? kExtensionAnalyticsName : await sdkNameAndVersion;
 }
 
 String _extractErrorDetail(Object error) => switch (error) {

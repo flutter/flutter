@@ -20,6 +20,7 @@ import '../base/time.dart';
 import '../build_info.dart';
 import '../compile.dart' show ResidentCompilerFactory;
 import '../device.dart';
+import '../experimental/extension_device_manager.dart';
 import '../features.dart';
 import '../ios/devices.dart';
 import '../project.dart';
