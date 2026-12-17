@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:typed_data';
 
@@ -11,43 +12,123 @@ import 'package:ui/src/engine.dart';
 import 'package:ui/src/engine/skwasm/skwasm_impl.dart';
 import 'package:ui/ui.dart' as ui;
 
+import '../common/fake_asset_manager.dart';
 import '../common/test_initialization.dart';
+import '../ui/utils.dart';
 
 void main() {
   internalBootstrapBrowserTest(() => testMain);
 }
 
-/// The number of native images currently alive.
+/// Reads the live native object count at [index] in `skwasmGetLiveObjectCounts`.
 ///
-/// The index matches `imageCount` in `SkwasmRenderer.dumpDebugInfo`.
-int _liveImageCount() => withStackScope((StackScope scope) {
+/// Indices match the order in `SkwasmRenderer.dumpDebugInfo`.
+int _liveObjectCount(int index) => withStackScope((StackScope scope) {
   final Pointer<Uint32> counts = scope.allocUint32Array(28);
   skwasmGetLiveObjectCounts(counts);
-  return counts[17];
+  return counts[index];
 });
 
-/// The number of native pictures currently alive.
-///
-/// The index matches `pictureCount` in `SkwasmRenderer.dumpDebugInfo`.
-int _livePictureCount() => withStackScope((StackScope scope) {
-  final Pointer<Uint32> counts = scope.allocUint32Array(28);
-  skwasmGetLiveObjectCounts(counts);
-  return counts[20];
-});
+int _liveTextStyleCount() => _liveObjectCount(7);
+int _liveTypefaceCount() => _liveObjectCount(15);
+int _liveImageCount() => _liveObjectCount(17);
+int _livePaintCount() => _liveObjectCount(18);
+int _livePictureCount() => _liveObjectCount(20);
+int _livePictureRecorderCount() => _liveObjectCount(21);
+int _liveShaderCount() => _liveObjectCount(22);
+int _liveRuntimeEffectCount() => _liveObjectCount(23);
+int _liveStringCount() => _liveObjectCount(24);
 
-/// The number of native picture recorders currently alive.
-///
-/// The index matches `pictureRecorderCount` in `SkwasmRenderer.dumpDebugInfo`.
-int _livePictureRecorderCount() => withStackScope((StackScope scope) {
-  final Pointer<Uint32> counts = scope.allocUint32Array(28);
-  skwasmGetLiveObjectCounts(counts);
-  return counts[21];
-});
+({int textStyles, int paints, int strings}) _liveStyleResourceCounts() =>
+    (textStyles: _liveTextStyleCount(), paints: _livePaintCount(), strings: _liveStringCount());
+
+String _shaderBundle(String source, {List<Object?> uniforms = const <Object?>[]}) =>
+    jsonEncode(<String, Object?>{
+      'sksl': <String, Object?>{
+        'entrypoint': 'main',
+        'shader': source,
+        'stage': 1,
+        'uniforms': uniforms,
+      },
+    });
 
 void testMain() {
   setUpUnitTests(setUpTestViewDimensions: false);
 
   group('Skwasm native memory', () {
+    test('EngineFragmentProgram.dispose releases its native runtime effect once', () {
+      final int runtimeEffectsBefore = _liveRuntimeEffectCount();
+      final program = EngineFragmentProgram.fromBytes(
+        'valid',
+        utf8.encode(_shaderBundle('half4 main(float2 fragCoord) { return half4(1.0); }')),
+      );
+      expect(_liveRuntimeEffectCount(), runtimeEffectsBefore + 1);
+
+      program.dispose();
+      expect(_liveRuntimeEffectCount(), runtimeEffectsBefore);
+
+      program.dispose();
+      expect(_liveRuntimeEffectCount(), runtimeEffectsBefore);
+    });
+
+    test('Rebuilding a FragmentShader after a uniform change releases the old native shader', () {
+      final program = EngineFragmentProgram.fromBytes(
+        'uniform',
+        utf8.encode(
+          _shaderBundle(
+            'uniform float u_value;\nhalf4 main(float2 fragCoord) { return half4(u_value); }',
+            uniforms: <Object?>[
+              <String, Object?>{
+                'array_elements': 0,
+                'bit_width': 32,
+                'columns': 1,
+                'location': 0,
+                'name': 'u_value',
+                'rows': 1,
+                'type': 10,
+              },
+            ],
+          ),
+        ),
+      );
+      final shader = program.fragmentShader() as EngineFragmentShader;
+      final int shadersBefore = _liveShaderCount();
+
+      for (var i = 0; i < 3; i++) {
+        shader.setFloat(0, i.toDouble());
+        expect(shader.backendShader.debugDisposed, isFalse);
+        expect(_liveShaderCount(), shadersBefore + 1, reason: 'after rebuild $i');
+      }
+
+      shader.dispose();
+      expect(_liveShaderCount(), shadersBefore);
+      program.dispose();
+    });
+
+    test(
+      'Invalid SkSL does not leak native runtime effects or strings',
+      () {
+        final int runtimeEffectsBefore = _liveRuntimeEffectCount();
+        final int stringsBefore = _liveStringCount();
+        expect(
+          () => EngineFragmentProgram.fromBytes(
+            'invalid',
+            utf8.encode(_shaderBundle('half4 main(float2 fragCoord) { return undefinedColor; }')),
+          ),
+          throwsA(
+            isA<Exception>().having(
+              (Exception e) => e.toString(),
+              'toString()',
+              contains('\nSkSL Error:\n'),
+            ),
+          ),
+        );
+        expect(_liveRuntimeEffectCount(), runtimeEffectsBefore);
+        expect(_liveStringCount(), stringsBefore);
+      },
+      skip: isWimp, // https://github.com/flutter/flutter/issues/175431
+    );
+
     test('SkwasmImage.clone share same handle and box', () {
       final pixels = Uint8List(4);
       final SkwasmImage backendImage = createSkwasmImageFromPixels(
@@ -263,16 +344,236 @@ void testMain() {
         }
       },
     );
+
+    test('SkwasmTypeface skips finalizer registration, disposes idempotently, and asserts after disposal', () async {
+      final _MockFinalizer mockFinalizer = _installMockFinalizer();
+      final skwasmRenderer = renderer as SkwasmRenderer;
+      final Uint8List ahemBytes = (await httpFetchByteBuffer(ahemFontUrl)).asUint8List();
+      final int baseline = _liveTypefaceCount();
+
+      expect(await skwasmRenderer.skwasmFontCollection.createTypeface(Uint8List(0)), isNull);
+      expect(_liveTypefaceCount(), baseline);
+
+      final typeface =
+          (await skwasmRenderer.skwasmFontCollection.createTypeface(ahemBytes))! as SkwasmTypeface;
+      try {
+        expect(mockFinalizer.attachHistory, isEmpty);
+        expect(_liveTypefaceCount(), baseline + 1);
+        expect(typeface.familyName, 'Ahem');
+      } finally {
+        typeface.dispose();
+      }
+      expect(_liveTypefaceCount(), baseline);
+
+      // Second dispose must be a no-op and not underflow the native counter.
+      typeface.dispose();
+      expect(_liveTypefaceCount(), baseline);
+
+      expect(() => typeface.handle, throwsA(isA<AssertionError>()));
+      expect(() => typeface.familyName, throwsA(isA<AssertionError>()));
+      final int stringsBefore = _liveStringCount();
+      expect(
+        () => skwasmRenderer.skwasmFontCollection.registerTypeface(typeface, 'DisposedFamily'),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(_liveStringCount(), stringsBefore);
+
+      expect(
+        await skwasmRenderer.fontCollection.loadFontFromBytes(
+          ahemBytes,
+          fontFamily: 'NativeMemoryTestAhem',
+        ),
+        isTrue,
+      );
+      expect(await skwasmRenderer.fontCollection.loadFontFromBytes(ahemBytes), isTrue);
+      expect(mockFinalizer.attachHistory, isEmpty);
+      expect(_liveTypefaceCount(), baseline);
+    });
+
+    test('SkwasmNativeTextStyle skips finalizer registration, disposes idempotently, and asserts after disposal', () {
+      final _MockFinalizer mockFinalizer = _installMockFinalizer();
+      final int baseline = _liveTextStyleCount();
+      final defaultStyle = SkwasmNativeTextStyle.defaultTextStyle();
+      SkwasmNativeTextStyle? copiedStyle;
+      SkwasmNativeTextStyle? childCopy;
+      try {
+        copiedStyle = defaultStyle.copy();
+        expect(mockFinalizer.attachHistory, isEmpty);
+        expect(_liveTextStyleCount(), baseline + 2);
+
+        // Disposing the parent leaves its copied child alive and copyable.
+        defaultStyle.dispose();
+        expect(_liveTextStyleCount(), baseline + 1);
+        expect(() => defaultStyle.handle, throwsA(isA<AssertionError>()));
+        expect(defaultStyle.copy, throwsA(isA<AssertionError>()));
+
+        childCopy = copiedStyle.copy();
+        expect(_liveTextStyleCount(), baseline + 2);
+
+        copiedStyle.dispose();
+        expect(_liveTextStyleCount(), baseline + 1);
+
+        // Second dispose must be a no-op and not underflow the native counter.
+        copiedStyle.dispose();
+        expect(_liveTextStyleCount(), baseline + 1);
+        expect(() => copiedStyle!.handle, throwsA(isA<AssertionError>()));
+        expect(copiedStyle.copy, throwsA(isA<AssertionError>()));
+        expect(mockFinalizer.attachHistory, isEmpty);
+      } finally {
+        childCopy?.dispose();
+        copiedStyle?.dispose();
+        defaultStyle.dispose();
+      }
+      expect(_liveTextStyleCount(), baseline);
+    });
+
+    test('ParagraphBuilder skips text style finalizers and frees scratch text styles', () {
+      final _MockFinalizer mockFinalizer = _installMockFinalizer();
+      final skwasmRenderer = renderer as SkwasmRenderer;
+      final int baseline = _liveTextStyleCount();
+
+      final rawBuilder = SkwasmParagraphBuilder(
+        const EngineParagraphStyle(fontSize: 16),
+        skwasmRenderer.skwasmFontCollection,
+      );
+      try {
+        rawBuilder.pushStyle(EngineTextStyle(fontSize: 20));
+        rawBuilder.addText('hello');
+        final SkwasmParagraph rawParagraph = rawBuilder.build();
+        rawParagraph.dispose();
+      } finally {
+        rawBuilder.dispose();
+      }
+      expect(mockFinalizer.attachHistory, isEmpty);
+      expect(_liveTextStyleCount(), baseline);
+
+      final builder = EngineParagraphBuilder(const EngineParagraphStyle(fontSize: 16));
+      expect(mockFinalizer.attachHistory, hasLength(1));
+      expect(mockFinalizer.attachHistory.single.target, same(builder));
+
+      builder.pushStyle(EngineTextStyle(fontSize: 20));
+      expect(mockFinalizer.attachHistory, hasLength(1));
+      builder.addText('hello');
+      final EngineParagraph paragraph = builder.build();
+      paragraph.dispose();
+      expect(
+        mockFinalizer.attachHistory.where((pair) => pair.target is SkwasmNativeTextStyle),
+        isEmpty,
+      );
+      expect(_liveTextStyleCount(), baseline);
+    });
+
+    test('SkwasmParagraphBuilder disposes scratch native text style when style throws', () {
+      final SkwasmFontCollection collection = (renderer as SkwasmRenderer).skwasmFontCollection;
+      final ({int textStyles, int paints, int strings}) baseline = _liveStyleResourceCounts();
+
+      final cases = <({String label, EngineParagraphStyle style})>[
+        (
+          label: 'getTextStyle throws',
+          style: const _ThrowingParagraphStyle(throwOnGetTextStyle: true),
+        ),
+        (
+          label: 'Color.toARGB32 throws',
+          style: _ThrowingParagraphStyle(textStyle: EngineTextStyle(color: const _ThrowingColor())),
+        ),
+        (
+          label: 'FontVariation.axis throws in effectiveFontVariations after native paint and string properties',
+          style: _ThrowingParagraphStyle(textStyle: _createLateThrowingTextStyle()),
+        ),
+      ];
+
+      for (final (:String label, :EngineParagraphStyle style) in cases) {
+        expect(() => SkwasmParagraphBuilder(style, collection), throwsStateError, reason: label);
+        expect(_liveStyleResourceCounts(), baseline, reason: label);
+      }
+    });
+
+    test('SkwasmParagraphBuilder.pushStyle disposes scratch native text style and stays usable when style throws', () {
+      final SkwasmFontCollection collection = (renderer as SkwasmRenderer).skwasmFontCollection;
+      final builder = SkwasmParagraphBuilder(const EngineParagraphStyle(fontSize: 16), collection);
+      addTearDown(builder.dispose);
+      final ({int textStyles, int paints, int strings}) baseline = _liveStyleResourceCounts();
+
+      for (final failingStyle in <EngineTextStyle>[
+        EngineTextStyle(color: const _ThrowingColor()),
+        _createLateThrowingTextStyle(),
+      ]) {
+        expect(() => builder.pushStyle(failingStyle), throwsStateError);
+        expect(_liveStyleResourceCounts(), baseline);
+      }
+
+      builder.pushStyle(EngineTextStyle(color: const ui.Color(0xFF000000)));
+      builder.addText('hello');
+      builder.pop();
+      final SkwasmParagraph paragraph = builder.build();
+      addTearDown(paragraph.dispose);
+      paragraph.layout(200);
+
+      expect(paragraph.maxIntrinsicWidth, greaterThan(0));
+      expect(_liveStyleResourceCounts(), baseline);
+    });
   });
+}
+
+_MockFinalizer _installMockFinalizer() {
+  final Finalizer originalFinalizer = UniqueRef.finalizer;
+  final mockFinalizer = _MockFinalizer();
+  UniqueRef.finalizer = mockFinalizer;
+  addTearDown(() => UniqueRef.finalizer = originalFinalizer);
+  return mockFinalizer;
+}
+
+class _ThrowingParagraphStyle extends EngineParagraphStyle {
+  const _ThrowingParagraphStyle({this.textStyle, this.throwOnGetTextStyle = false});
+
+  final EngineTextStyle? textStyle;
+  final bool throwOnGetTextStyle;
+
+  @override
+  EngineTextStyle getTextStyle() {
+    if (throwOnGetTextStyle) {
+      throw StateError('getTextStyle failed');
+    }
+    return textStyle ?? super.getTextStyle();
+  }
+}
+
+class _ThrowingColor extends ui.Color {
+  const _ThrowingColor() : super(0);
+
+  @override
+  int toARGB32() => throw StateError('color failed');
+}
+
+EngineTextStyle _createLateThrowingTextStyle() => EngineTextStyle(
+  locale: const ui.Locale('en', 'US'),
+  background: ui.Paint()..color = const ui.Color(0xFFFF0000),
+  fontFeatures: const <ui.FontFeature>[ui.FontFeature.enable('liga')],
+  fontVariations: const <ui.FontVariation>[_ThrowingFontVariation()],
+);
+
+class _ThrowingFontVariation extends ui.FontVariation {
+  const _ThrowingFontVariation() : super('wght', 400);
+
+  @override
+  String get axis => throw StateError('FontVariation.axis failed');
 }
 
 class _MockFinalizer extends NativeMemoryFinalizer {
   _MockFinalizer() : super((_) {});
+
+  /// Append-only history of every [attach] call, even after [detach], so tests
+  /// can assert zero transient finalizer registrations.
+  final List<({Object target, Object value, Object? detach})> attachHistory =
+      <({Object target, Object value, Object? detach})>[];
+
+  /// Active finalizer registrations that have not yet been detached.
   final List<({Object target, Object value, Object? detach})> registeredPairs =
       <({Object target, Object value, Object? detach})>[];
 
   @override
   void attach(Object target, Object value, {Object? detach}) {
+    attachHistory.add((target: target, value: value, detach: detach));
     registeredPairs.add((target: target, value: value, detach: detach));
   }
 

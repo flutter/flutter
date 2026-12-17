@@ -70,6 +70,27 @@ void main() {
       expect(devices, isEmpty);
     });
 
+    test('discovery not allowed does not query iosWorkflow.canListDevices', () async {
+      final discoverer = MacOSDesignedForIPadDevices(
+        iosWorkflow: _UnusedIOSWorkflow(),
+        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          analytics: const NoOpAnalytics(),
+          logger: BufferLogger.test(),
+          platform: FakePlatform(operatingSystem: 'macos'),
+        ),
+        toolContext: FakeToolContext(
+          fs: MemoryFileSystem.test(),
+          logger: BufferLogger.test(),
+          os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
+          platform: FakePlatform(operatingSystem: 'macos'),
+          processManager: FakeProcessManager.any(),
+        ),
+      );
+
+      expect(discoverer.canListAnything, isFalse);
+      expect(await discoverer.devices(), isEmpty);
+    });
+
     test('no device on x86', () async {
       MacOSDesignedForIPadDevices.allowDiscovery = true;
       final discoverer = MacOSDesignedForIPadDevices(
@@ -199,6 +220,8 @@ class FakeIOSWorkflow extends Fake implements IOSWorkflow {
   @override
   final bool canListDevices;
 }
+
+class _UnusedIOSWorkflow extends Fake implements IOSWorkflow {}
 
 class FakeApplicationPackage extends Fake implements ApplicationPackage {}
 

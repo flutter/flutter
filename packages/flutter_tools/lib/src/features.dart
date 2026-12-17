@@ -116,6 +116,14 @@ abstract class FeatureFlags {
   /// Prefer using one of the specific getters above instead of this API.
   bool isEnabled(Feature feature);
 
+  /// Returns the configured value for [feature] (from `pubspec.yaml`, global
+  /// `flutter config`, or environment override), or `null` if not configured or
+  /// unavailable on the current channel.
+  ///
+  /// The base implementation returns `null` for subclasses that do not read
+  /// project or user feature configuration.
+  bool? explicitSetting(Feature feature) => null;
+
   /// All current Flutter feature flags.
   List<Feature> get allFeatures => allFlutterFeatures;
 
@@ -501,4 +509,9 @@ final class FeatureChannelSetting {
   String toString() {
     return 'FeatureChannelSetting <available: $available, enabledByDefault: $enabledByDefault>';
   }
+}
+
+/// Provides access to [FeatureFlags].
+abstract interface class FeatureFlagsProvider {
+  FeatureFlags get featureFlags;
 }
