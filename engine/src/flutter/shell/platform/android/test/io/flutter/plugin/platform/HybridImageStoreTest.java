@@ -16,11 +16,13 @@ import static org.mockito.Mockito.when;
 
 import android.media.Image;
 import android.media.ImageReader;
+import android.os.Build;
 import android.view.Surface;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import io.flutter.embedding.engine.FlutterOverlaySurface;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.annotation.Config;
 
 @RunWith(AndroidJUnit4.class)
 public class HybridImageStoreTest {
@@ -83,5 +85,24 @@ public class HybridImageStoreTest {
     assertEquals(0, store.getPendingImageCount());
     verify(image, times(1)).close();
     verify(reader, times(1)).close();
+  }
+
+  @Test
+  @Config(sdk = Build.VERSION_CODES.N)
+  public void acquireLatestImageOnApi24SkipsSyncFenceAndLoadsDeclaredMethods() {
+    final ImageReader reader = mock(ImageReader.class);
+    final Surface surface = mock(Surface.class);
+    final Image image = mock(Image.class);
+    when(reader.getSurface()).thenReturn(surface);
+    when(reader.acquireLatestImage()).thenReturn(image);
+
+    final HybridImageStore store =
+        new HybridImageStore((w, h) -> reader, /* disableFence= */ false);
+    final FlutterOverlaySurface overlay = store.createSurface(TEST_WIDTH, TEST_HEIGHT);
+    assertNotNull(overlay);
+    assertTrue(store.acquireLatestImage(overlay.getId()) > 0);
+    assertTrue(HybridImageStore.class.getDeclaredMethods().length > 0);
+    assertTrue(HybridImageStore.ReaderEntry.class.getDeclaredMethods().length > 0);
+    store.releaseAll();
   }
 }

@@ -14,6 +14,7 @@ import android.media.Image;
 import android.media.ImageReader;
 import android.os.Build;
 import android.view.Surface;
+import androidx.annotation.DoNotInline;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
@@ -54,7 +55,9 @@ public class HybridImageStore {
 
   /** Acquired {@link Image} paired with an idempotent release callback into its reader. */
   public static final class AcquiredImage {
+    /** The acquired {@link Image} instance. */
     @NonNull public final Image image;
+
     @NonNull private final ReaderEntry reader;
     private final AtomicBoolean released = new AtomicBoolean(false);
 
@@ -63,6 +66,7 @@ public class HybridImageStore {
       this.reader = reader;
     }
 
+    /** Releases the acquired image back to its reader. This operation is idempotent. */
     public void release() {
       if (released.compareAndSet(false, true)) {
         reader.releaseImage(image);
@@ -120,31 +124,12 @@ public class HybridImageStore {
       }
       if (!ignoringFence) {
         if (Build.VERSION.SDK_INT >= API_LEVELS.API_33) {
-          waitOnFence(image);
+          Api33Impl.waitOnFence(image);
         } else {
           ignoringFence = true;
         }
       }
       return image;
-    }
-
-    @RequiresApi(API_LEVELS.API_33)
-    private static void waitOnFence(@NonNull Image image) {
-      try (TraceSection trace = TraceSection.scoped("HybridImageStore.waitOnFence");
-          SyncFence fence = image.getFence()) {
-        if (fence != null && fence.isValid()) {
-          if (!fence.await(Duration.ofMillis(SYNC_FENCE_TIMEOUT_MS))) {
-            Log.w(
-                TAG,
-                String.format(
-                    Locale.US,
-                    "Timed out after %dms waiting on HybridImageStore SyncFence",
-                    SYNC_FENCE_TIMEOUT_MS));
-          }
-        }
-      } catch (IOException | RuntimeException ex) {
-        Log.w(TAG, "Failed waiting on HybridImageStore SyncFence", ex);
-      }
     }
 
     void releaseImage(@NonNull Image image) {
@@ -192,6 +177,7 @@ public class HybridImageStore {
   private final ConcurrentHashMap<Integer, ReaderEntry> readers = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<Long, AcquiredImage> acquiredImages = new ConcurrentHashMap<>();
 
+  /** Creates a store backed by the platform's default {@link ImageReader} factory. */
   public HybridImageStore() {
     this(HybridImageStore::createDefaultImageReader, false);
   }
@@ -219,15 +205,57 @@ public class HybridImageStore {
               clampedHeight));
     }
     if (Build.VERSION.SDK_INT >= API_LEVELS.API_29) {
+      return Api29Impl.createImageReader(clampedWidth, clampedHeight);
+    }
+    return ImageReader.newInstance(
+        clampedWidth, clampedHeight, PixelFormat.RGBA_8888, MAX_ACQUIRED_IMAGES);
+  }
+
+  /**
+   * Isolates API 29+ {@link ImageReader} usage-flag creation and {@link HardwareBuffer} constants
+   * so ART's class verifier does not resolve them when loading {@link HybridImageStore} on older
+   * API levels.
+   */
+  @RequiresApi(API_LEVELS.API_29)
+  private static final class Api29Impl {
+    @SuppressLint("WrongConstant")
+    @DoNotInline
+    @NonNull
+    static ImageReader createImageReader(int width, int height) {
       return ImageReader.newInstance(
-          clampedWidth,
-          clampedHeight,
+          width,
+          height,
           PixelFormat.RGBA_8888,
           MAX_ACQUIRED_IMAGES,
           HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE | HardwareBuffer.USAGE_GPU_COLOR_OUTPUT);
     }
-    return ImageReader.newInstance(
-        clampedWidth, clampedHeight, PixelFormat.RGBA_8888, MAX_ACQUIRED_IMAGES);
+  }
+
+  /**
+   * Isolates API 33+ {@link SyncFence} and {@link Duration} references so ART's class verifier does
+   * not attempt to resolve them when loading {@link HybridImageStore} or {@link ReaderEntry} on
+   * older API levels.
+   */
+  @RequiresApi(API_LEVELS.API_33)
+  private static final class Api33Impl {
+    @DoNotInline
+    static void waitOnFence(@NonNull Image image) {
+      try (TraceSection trace = TraceSection.scoped("HybridImageStore.waitOnFence");
+          SyncFence fence = image.getFence()) {
+        if (fence != null && fence.isValid()) {
+          if (!fence.await(Duration.ofMillis(SYNC_FENCE_TIMEOUT_MS))) {
+            Log.w(
+                TAG,
+                String.format(
+                    Locale.US,
+                    "Timed out after %dms waiting on HybridImageStore SyncFence",
+                    SYNC_FENCE_TIMEOUT_MS));
+          }
+        }
+      } catch (IOException | RuntimeException ex) {
+        Log.w(TAG, "Failed waiting on HybridImageStore SyncFence", ex);
+      }
+    }
   }
 
   /** Allocates a new ref-counted {@link ImageReader} surface on any thread. */
