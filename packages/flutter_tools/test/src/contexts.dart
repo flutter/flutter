@@ -509,6 +509,7 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
     super.cache,
     this._cocoaPods,
     super.config,
+    this._extensionBuildManager,
     super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
@@ -540,6 +541,7 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
     super.cache,
     CocoaPods? cocoaPods,
     super.config,
+    ExtensionBuildManager? extensionBuildManager,
     super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
@@ -565,6 +567,12 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
            cocoaPods ??
            appleContext?.cocoaPods ??
            _fromProvider<CocoaPodsProvider, CocoaPods>(other, (p) => p.cocoaPods),
+       _extensionBuildManager =
+           extensionBuildManager ??
+           _fromProvider<ExtensionBuildManagerProvider, ExtensionBuildManager>(
+             other,
+             (p) => p.extensionBuildManager,
+           ),
        _gradleUtils =
            gradleUtils ??
            androidContext?.gradleUtils ??
@@ -586,6 +594,7 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
        super.from();
 
   final CocoaPods? _cocoaPods;
+  final ExtensionBuildManager? _extensionBuildManager;
   final GradleUtils? _gradleUtils;
   final PlistParser? _plistParser;
   final Pub? _pub;
@@ -594,6 +603,15 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
 
   @override
   late final CocoaPods cocoaPods = _cocoaPods ?? _appleContext?.cocoaPods ?? FakeCocoaPods();
+
+  @override
+  late final ExtensionBuildManager extensionBuildManager =
+      _extensionBuildManager ??
+      ExtensionBuildManager(
+        extensionManager: FakeExtensionManager(),
+        featureFlags: featureFlags,
+        logger: logger,
+      );
 
   @override
   late final GradleUtils gradleUtils =
@@ -698,6 +716,7 @@ class TestPubAndTargetDevicesCommandContext extends TestPubAndToolingCommandCont
     super.config,
     this._deviceManager,
     this._doctor,
+    super.extensionBuildManager,
     super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
@@ -731,6 +750,7 @@ class TestPubAndTargetDevicesCommandContext extends TestPubAndToolingCommandCont
     super.config,
     DeviceManager? deviceManager,
     Doctor? doctor,
+    super.extensionBuildManager,
     super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
@@ -931,6 +951,7 @@ class TestAnalyzeCommandContext extends TestPubAndToolingCommandContext
     super.cache,
     super.cocoaPods,
     super.config,
+    super.extensionBuildManager,
     super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
@@ -1090,6 +1111,7 @@ class TestCreateCommandContext extends TestPubAndToolingCommandContext
     super.cache,
     super.cocoaPods,
     super.config,
+    super.extensionBuildManager,
     super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
@@ -1252,6 +1274,7 @@ class TestPackagesCommandContext extends TestPubAndToolingCommandContext
     super.cache,
     super.cocoaPods,
     super.config,
+    super.extensionBuildManager,
     super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
@@ -1463,7 +1486,6 @@ class TestBuildCommandContext extends TestPubAndToolingCommandContext
     this._buildSystem,
     this._buildTargets,
     this.extensionArtifactManager,
-    this._extensionBuildManager,
     this._processManager,
     this._processUtils,
     this._terminal,
@@ -1476,6 +1498,7 @@ class TestBuildCommandContext extends TestPubAndToolingCommandContext
     super.cache,
     super.cocoaPods,
     super.config,
+    super.extensionBuildManager,
     super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
@@ -1512,7 +1535,6 @@ class TestBuildCommandContext extends TestPubAndToolingCommandContext
   final BotDetector? _botDetector;
   final BuildSystem? _buildSystem;
   final BuildTargets? _buildTargets;
-  final ExtensionBuildManager? _extensionBuildManager;
   final ProcessManager? _processManager;
   final ProcessUtils? _processUtils;
   final AnsiTerminal? _terminal;
@@ -1555,15 +1577,6 @@ class TestBuildCommandContext extends TestPubAndToolingCommandContext
 
   @override
   final ExtensionArtifactManager? extensionArtifactManager;
-
-  @override
-  late final ExtensionBuildManager extensionBuildManager =
-      _extensionBuildManager ??
-      ExtensionBuildManager(
-        extensionManager: FakeExtensionManager(),
-        featureFlags: featureFlags,
-        logger: logger,
-      );
 
   @override
   late final ProcessManager processManager =
@@ -1728,6 +1741,7 @@ class TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
     super.config,
     super.deviceManager,
     super.doctor,
+    super.extensionBuildManager,
     super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,

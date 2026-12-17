@@ -202,9 +202,7 @@ abstract base class BuildService extends ToolExtensionService {
   /// injection via [injectPlugins].
   ///
   /// Every entry must have a unique [ExtensionPluginPlatform.key], and non-null
-  /// [ExtensionPluginPlatform.runnerDirectory] values must be unique. When
-  /// non-empty, every [BuildTarget] with a non-null
-  /// [BuildTarget.pluginPlatformKey] must reference a key declared here.
+  /// [ExtensionPluginPlatform.runnerDirectory] values must be unique.
   Set<ExtensionPluginPlatform> get pluginPlatforms => const <ExtensionPluginPlatform>{};
 
   /// Generates native plugin registrants and build inputs inside
@@ -231,23 +229,7 @@ abstract base class BuildService extends ToolExtensionService {
   Future<void> shutdown() async {}
 
   Future<List<Map<String, Object?>>> _getBuildTargetsRpc(Map<String, Object?> _) async {
-    final List<BuildTarget> targets = buildTargets;
-    final Set<ExtensionPluginPlatform> declaredPlatforms = pluginPlatforms;
-    if (declaredPlatforms.isNotEmpty) {
-      final declaredKeys = <String>{
-        for (final ExtensionPluginPlatform platform in declaredPlatforms) platform.key,
-      };
-      for (final target in targets) {
-        final String? platformKey = target.pluginPlatformKey;
-        if (platformKey != null && !declaredKeys.contains(platformKey)) {
-          throw StateError(
-            'BuildTarget "${target.name}" declares pluginPlatformKey "$platformKey", '
-            'which is not present in BuildService.pluginPlatforms ($declaredKeys).',
-          );
-        }
-      }
-    }
-    return targets
+    return buildTargets
         .map(
           (BuildTarget target) => ExtensionBuildTarget(
             artifacts: target.artifacts,

@@ -28,49 +28,22 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 import '../../src/test_flutter_command_runner.dart';
 
-final class _SimpleBuildTarget extends BuildTarget {
-  const _SimpleBuildTarget({required this.name, this.pluginPlatformKey})
-    : super(
-        description: 'Test target',
-        outputDir: '${BuiltInPlaceholders.outputDir}/custom',
-        targetPlatforms: const <String>{'custom-arm64'},
-      );
-
-  @override
-  final String name;
-
-  @override
-  final String? pluginPlatformKey;
-
-  @override
-  Future<ExtensionBuildResult> build(ExtensionBuildContext context) async =>
-      const ExtensionBuildResult();
-}
-
 final class _TestPluginBuildService extends BuildService {
-  _TestPluginBuildService({
-    this.buildTargets = const <BuildTarget>[],
-    this.onInject,
-    this.pluginPlatforms = const <ExtensionPluginPlatform>{},
-  });
-
-  @override
-  final List<BuildTarget> buildTargets;
+  _TestPluginBuildService({required this.onInject, required this.pluginPlatforms});
 
   @override
   final Set<ExtensionPluginPlatform> pluginPlatforms;
 
-  final Future<void> Function(ExtensionPluginInjectionContext context)? onInject;
+  final Future<void> Function(ExtensionPluginInjectionContext context) onInject;
 
   @override
-  Future<void> injectPlugins(ExtensionPluginInjectionContext context) async {
-    await onInject?.call(context);
-  }
+  Future<void> injectPlugins(ExtensionPluginInjectionContext context) => onInject(context);
 }
 
 final class _CountingFakeConnection extends Fake implements ExtensionConnection {
@@ -166,8 +139,9 @@ final class _RecordingInjectBuildManager extends ExtensionBuildManager {
   }
 }
 
-final class _RegenerateToolingTestCommand extends FlutterCommand with PubAndToolingCommandMixin {
-  _RegenerateToolingTestCommand({required this.targetProject, required super.toolContext});
+final class _RegenerateToolingTestCommand extends FlutterCommand<PubAndToolingCommandContext>
+    with PubAndToolingCommandMixin<PubAndToolingCommandContext> {
+  _RegenerateToolingTestCommand({required super.context, required this.targetProject});
 
   final FlutterProject targetProject;
 
@@ -247,99 +221,34 @@ Directory _writePluginPackage(
   return dir;
 }
 
-ExtensionBuildManager _createBuildManager(
-  List<ExtensionConnection> connections,
-  Logger logger, {
-  bool enabled = true,
-}) => ExtensionBuildManager(
-  extensionManager: _CountingFakeExtensionManager(connections: connections),
-  featureFlags: TestFeatureFlags(isToolExtensionsEnabled: enabled),
-  logger: logger,
-);
-
-({ExtensionBuildManager buildManager, ExtensionManager extensionManager})
-_createIsolatedBuildManager({
-  required String extensionName,
-  required Set<ExtensionPluginPlatform> pluginPlatforms,
-  required Logger logger,
-  List<BuildTarget> buildTargets = const <BuildTarget>[],
-  SendPort? injectedPort,
-}) {
-  final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-  final extensionManager = ExtensionManager(
-    entryPoints: <ExtensionEntryPoint>[
-      (SendPort sendPort) {
-        ToolExtensionEntryPoint.run(
-          sendPort,
-          <ToolExtensionService>[
-            _TestPluginBuildService(
-              buildTargets: buildTargets,
-              pluginPlatforms: pluginPlatforms,
-              onInject: injectedPort == null
-                  ? null
-                  : (ExtensionPluginInjectionContext context) async {
-                      injectedPort.send(context.toMap());
-                    },
-            ),
-          ],
-          extensionName: extensionName,
-          supportedPlatforms: const <String>{'linux', 'macos', 'windows'},
-        );
-      },
-    ],
-    featureFlags: featureFlags,
-    hostPlatform: HostPlatform.linux_x64,
-    logger: logger,
-  );
-  addTearDown(extensionManager.dispose);
-  return (
-    buildManager: ExtensionBuildManager(
-      extensionManager: extensionManager,
-      featureFlags: featureFlags,
+ExtensionBuildManager _createBuildManager(List<ExtensionConnection> connections, Logger logger) =>
+    ExtensionBuildManager(
+      extensionManager: _CountingFakeExtensionManager(connections: connections),
+      featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
       logger: logger,
-    ),
-    extensionManager: extensionManager,
+    );
+
+// Top-level so the isolate closure only captures the sendable [SendPort].
+ExtensionEntryPoint _elinuxEntryPoint(SendPort injectedPort) => (SendPort sendPort) {
+  ToolExtensionEntryPoint.run(
+    sendPort,
+    <ToolExtensionService>[
+      _TestPluginBuildService(
+        onInject: (ExtensionPluginInjectionContext context) async {
+          injectedPort.send(context.toMap());
+        },
+        pluginPlatforms: <ExtensionPluginPlatform>{
+          ExtensionPluginPlatform(key: 'linux', runnerDirectory: 'elinux'),
+          ExtensionPluginPlatform(key: 'custom_os', runnerDirectory: 'missing_runner'),
+        },
+      ),
+    ],
+    extensionName: 'elinux_ext',
+    supportedPlatforms: const <String>{'linux', 'macos', 'windows'},
   );
-}
+};
 
 void main() {
-  group('BuildService.pluginPlatforms RPC and validation', () {
-    test('validates BuildTarget.pluginPlatformKey against non-empty pluginPlatforms', () async {
-      final mismatchService = _TestPluginBuildService(
-        pluginPlatforms: <ExtensionPluginPlatform>{
-          ExtensionPluginPlatform(key: 'tizen', runnerDirectory: 'tizen'),
-        },
-        buildTargets: const <BuildTarget>[
-          _SimpleBuildTarget(name: 'wrong-target', pluginPlatformKey: 'undeclared_os'),
-        ],
-      );
-      final Map<String, ExtensionRpcHandler> mismatchHandlers = await mismatchService.initialize();
-      await expectLater(
-        () => mismatchHandlers['getBuildTargets']!(const <String, Object?>{}),
-        throwsA(
-          isA<StateError>().having(
-            (StateError e) => e.message,
-            'message',
-            contains('undeclared_os'),
-          ),
-        ),
-      );
-
-      final standaloneService = _TestPluginBuildService(
-        buildTargets: const <BuildTarget>[
-          _SimpleBuildTarget(name: 'standalone-target', pluginPlatformKey: 'custom_os'),
-        ],
-      );
-      final Map<String, ExtensionRpcHandler> standaloneHandlers = await standaloneService
-          .initialize();
-      final List<ExtensionBuildTarget> targets = ExtensionBuildTarget.listFromJson(
-        await standaloneHandlers['getBuildTargets']!(const <String, Object?>{}),
-      );
-      expect(targets, hasLength(1));
-      expect(targets.single.pluginPlatformKey, 'custom_os');
-    });
-  });
-
   group('ExtensionBuildManager plugin platform validation', () {
     test('allows built-in key reuse and rejects reserved dirs, duplicates, and overlapping runner paths preserving original casing', () async {
       final fileSystem = MemoryFileSystem.test();
@@ -406,8 +315,8 @@ void main() {
             .map((ExtensionPluginInjectionContext c) => (c.pluginPlatformKey, c.runnerDirectory))
             .toList(),
         equals(<(String, Uri)>[
-          ('linux', appDir.childDirectory('my_linux').absolute.uri),
           ('tizen_tv', appDir.childDirectory('tizen_tv').absolute.uri),
+          ('linux', appDir.childDirectory('my_linux').absolute.uri),
         ]),
       );
       for (final expected in const <String>[
@@ -506,28 +415,17 @@ void main() {
         });
         addTearDown(sub.cancel);
 
-        final (
-          :ExtensionBuildManager buildManager,
-          :ExtensionManager extensionManager,
-        ) = _createIsolatedBuildManager(
-          extensionName: 'elinux_ext',
-          pluginPlatforms: <ExtensionPluginPlatform>{
-            ExtensionPluginPlatform(key: 'linux', runnerDirectory: 'elinux'),
-            ExtensionPluginPlatform(key: 'custom_os', runnerDirectory: 'missing_runner'),
-            ExtensionPluginPlatform(key: 'custom_dart_only'),
-          },
-          buildTargets: const <BuildTarget>[
-            _SimpleBuildTarget(name: 'elinux-app', pluginPlatformKey: 'linux'),
-            _SimpleBuildTarget(name: 'custom-dart', pluginPlatformKey: 'custom_dart_only'),
-          ],
-          injectedPort: receivedPort.sendPort,
-          logger: logger,
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final extensionManager = ExtensionManager(
+          entryPoints: <ExtensionEntryPoint>[_elinuxEntryPoint(receivedPort.sendPort)],
+          featureFlags: featureFlags,
+          toolContext: FakeToolContext(logger: logger),
         );
-
-        final List<ExtensionBuildTarget> targets = await buildManager.getBuildTargets();
-        expect(
-          targets.map((ExtensionBuildTarget t) => t.name),
-          containsAll(<String>['elinux-app', 'custom-dart']),
+        addTearDown(extensionManager.dispose);
+        final buildManager = ExtensionBuildManager(
+          extensionManager: extensionManager,
+          featureFlags: featureFlags,
+          logger: logger,
         );
 
         await buildManager.injectPlugins(relativeProject, releaseMode: true);
@@ -679,7 +577,7 @@ void main() {
       );
       final toolContext = FakeToolContext(cache: cache, fs: fileSystem, logger: logger);
       final featureFlags = TestFeatureFlags(isLinuxEnabled: true, isToolExtensionsEnabled: true);
-      final templatePathProvider = TemplatePathProvider(flutterRoot: cache.flutterRoot);
+      final templateLocator = TemplateLocator(flutterRoot: cache.flutterRoot);
       const templateRenderer = MustacheTemplateRenderer();
 
       Future<void> runTooling(
@@ -695,7 +593,7 @@ void main() {
         linuxPlatform: linuxPlatform,
         plistParser: FakePlistParser(),
         releaseMode: false,
-        templatePathProvider: templatePathProvider,
+        templateLocator: templateLocator,
         templateRenderer: templateRenderer,
         toolContext: toolContext,
       );
@@ -738,36 +636,25 @@ void main() {
     });
 
     test(
-      'FlutterCommand.regeneratePlatformSpecificTooling forwards runner.extensionBuildManager',
+      'FlutterCommand.regeneratePlatformSpecificTooling forwards context.extensionBuildManager',
       () async {
-        Cache.disableLocking();
-        addTearDown(Cache.enableLocking);
         final fileSystem = MemoryFileSystem.test();
         final logger = BufferLogger.test();
-        final cache = Cache.test(
-          flutterRoot: '/flutter',
-          rootOverride: fileSystem.directory('/flutter'),
-          fileSystem: fileSystem,
-          logger: logger,
-          platform: FakePlatform(),
-          processManager: FakeProcessManager.any(),
-        );
-        final toolContext = FakeToolContext(cache: cache, fs: fileSystem, logger: logger);
-        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
         final FlutterProject project = FlutterProject.fromDirectoryTest(
           _createAppWithPlugins(fileSystem, appPath: '/workspace/cmd_app'),
         );
         final recorder = _RecordingInjectBuildManager(logger: logger);
-        final runner = TestFlutterCommandRunner(
-          extensionBuildManager: recorder,
-          featureFlags: featureFlags,
-          templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
-          toolContext: toolContext,
-        );
-        runner.addCommand(
-          _RegenerateToolingTestCommand(targetProject: project, toolContext: toolContext),
-        );
-        await runner.run(<String>['regen-test']);
+        await createTestCommandRunner(
+          _RegenerateToolingTestCommand(
+            context: TestPubAndToolingCommandContext(
+              extensionBuildManager: recorder,
+              featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+              fs: fileSystem,
+              logger: logger,
+            ),
+            targetProject: project,
+          ),
+        ).run(<String>['regen-test']);
         expect(recorder.injectedProjects, hasLength(1));
       },
     );

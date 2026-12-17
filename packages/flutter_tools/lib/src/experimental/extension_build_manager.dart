@@ -62,11 +62,7 @@ base class ExtensionBuildManager {
   final _buildTargetToConnection = <String, ExtensionConnection>{};
   final _assembleTargetToConnection = <String, ExtensionConnection>{};
 
-  /// Invokes `BuildService.injectPlugins` for each extension-declared platform
-  /// whose runner directory exists under [project].
-  ///
-  /// Initialization, discovery, or RPC failures log a warning so `pub get` and
-  /// `create` still succeed.
+  /// See [ExtensionPluginInjector.injectPlugins].
   Future<void> injectPlugins(
     FlutterProject project, {
     PackageConfig? packageConfig,

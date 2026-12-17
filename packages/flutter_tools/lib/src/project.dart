@@ -776,10 +776,16 @@ class FlutterProject {
     if (isPlugin) {
       return;
     }
+    await extensionBuildManager?.injectPlugins(
+      this,
+      packageConfig: packageConfig,
+      packageGraph: packageGraph,
+      pubspecCache: pubspecCache,
+      releaseMode: releaseMode,
+    );
 
-    // When no built-in platforms are enabled, nothing reads the built-in plugin
-    // list or injected per-platform files, though tool extensions may still
-    // inject plugins for custom platform runner directories.
+    // When no platforms are enabled, nothing reads the plugin list or the
+    // injected per-platform files.
     final bool anyPlatformEnabled =
         androidPlatform ||
         iosPlatform ||
@@ -787,75 +793,68 @@ class FlutterProject {
         macOSPlatform ||
         windowsPlatform ||
         webPlatform;
-    if (anyPlatformEnabled) {
-      await refreshPluginsList(
-        this,
-        cocoaPods: cocoaPods,
-        featureFlags: featureFlags,
+    if (!anyPlatformEnabled) {
+      return;
+    }
+    await refreshPluginsList(
+      this,
+      cocoaPods: cocoaPods,
+      featureFlags: featureFlags,
+      toolContext: toolContext,
+      iosPlatform: iosPlatform,
+      macOSPlatform: macOSPlatform,
+      pubspecCache: pubspecCache,
+      packageGraph: packageGraph,
+      packageConfig: packageConfig,
+    );
+    if (androidPlatform) {
+      await android.ensureReadyForPlatformSpecificTooling(
         toolContext: toolContext,
-        iosPlatform: iosPlatform,
-        macOSPlatform: macOSPlatform,
-        pubspecCache: pubspecCache,
-        packageGraph: packageGraph,
-        packageConfig: packageConfig,
-      );
-      if (androidPlatform) {
-        await android.ensureReadyForPlatformSpecificTooling(
-          toolContext: toolContext,
-          gradleUtils: gradleUtils,
-          templateLocator: templateLocator,
-          templateRenderer: templateRenderer,
-          deprecationBehavior: deprecationBehavior,
-        );
-      }
-      if (iosPlatform) {
-        await ios.ensureReadyForPlatformSpecificTooling(
-          plistParser: plistParser,
-          templateLocator: templateLocator,
-          templateRenderer: templateRenderer,
-          toolContext: toolContext,
-        );
-      }
-      if (linuxPlatform) {
-        await linux.ensureReadyForPlatformSpecificTooling();
-      }
-      if (macOSPlatform) {
-        await macos.ensureReadyForPlatformSpecificTooling(toolContext: toolContext);
-      }
-      if (windowsPlatform) {
-        await windows.ensureReadyForPlatformSpecificTooling();
-      }
-      if (webPlatform) {
-        await web.ensureReadyForPlatformSpecificTooling(
-          logger: logger,
-          templateRenderer: templateRenderer,
-        );
-      }
-      await injectPlugins(
-        this,
-        analytics: analytics,
-        androidPlatform: androidPlatform,
-        cocoaPods: cocoaPods,
-        featureFlags: featureFlags,
-        iosPlatform: iosPlatform,
-        linuxPlatform: linuxPlatform,
-        macOSPlatform: macOSPlatform,
-        releaseMode: releaseMode,
+        gradleUtils: gradleUtils,
+        templateLocator: templateLocator,
         templateRenderer: templateRenderer,
-        toolContext: toolContext,
-        windowsPlatform: windowsPlatform,
-        pubspecCache: pubspecCache,
-        packageGraph: packageGraph,
-        packageConfig: packageConfig,
+        deprecationBehavior: deprecationBehavior,
       );
     }
-
-    await extensionBuildManager?.injectPlugins(
+    if (iosPlatform) {
+      await ios.ensureReadyForPlatformSpecificTooling(
+        plistParser: plistParser,
+        templateLocator: templateLocator,
+        templateRenderer: templateRenderer,
+        toolContext: toolContext,
+      );
+    }
+    if (linuxPlatform) {
+      await linux.ensureReadyForPlatformSpecificTooling();
+    }
+    if (macOSPlatform) {
+      await macos.ensureReadyForPlatformSpecificTooling(toolContext: toolContext);
+    }
+    if (windowsPlatform) {
+      await windows.ensureReadyForPlatformSpecificTooling();
+    }
+    if (webPlatform) {
+      await web.ensureReadyForPlatformSpecificTooling(
+        logger: logger,
+        templateRenderer: templateRenderer,
+      );
+    }
+    await injectPlugins(
       this,
-      packageConfig: packageConfig,
-      packageGraph: packageGraph,
-      pubspecCache: pubspecCache,
+      analytics: analytics,
+      androidPlatform: androidPlatform,
+      cocoaPods: cocoaPods,
+      featureFlags: featureFlags,
+      iosPlatform: iosPlatform,
+      linuxPlatform: linuxPlatform,
+      macOSPlatform: macOSPlatform,
       releaseMode: releaseMode,
+      templateRenderer: templateRenderer,
+      toolContext: toolContext,
+      windowsPlatform: windowsPlatform,
+      pubspecCache: pubspecCache,
+      packageGraph: packageGraph,
+      packageConfig: packageConfig,
     );
   }
 

@@ -32,6 +32,7 @@ import '../dart/package_map.dart';
 import '../dart/pub.dart';
 import '../device.dart';
 import '../doctor.dart';
+import '../experimental/extension_build_manager.dart';
 import '../features.dart';
 import '../flutter_plugins.dart';
 import '../ios/plist_parser.dart';
@@ -211,6 +212,7 @@ abstract interface class FlutterCommandContext
 abstract interface class PubAndToolingCommandContext
     implements
         CocoaPodsProvider,
+        ExtensionBuildManagerProvider,
         FlutterCommandContext,
         GradleUtilsProvider,
         PlistParserProvider,
