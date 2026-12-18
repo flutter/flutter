@@ -11,7 +11,7 @@ import 'package:xml/xml.dart';
 /// specified at [projectDirectory].
 ///
 /// If any one key in [keyPairs] is already in the manifest, then its value
-/// is overriden with the value specified in [keyPairs].
+/// is overridden with the value specified in [keyPairs].
 ///
 /// [projectDirectory] is assumed to point to the root of the Flutter project.
 void addMetadataToManifest(String projectDirectory, List<(String, String)> keyPairs) {
