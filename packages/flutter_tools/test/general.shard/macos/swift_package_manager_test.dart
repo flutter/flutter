@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
 
@@ -974,6 +975,15 @@ let package = Package(
               );
               // valid_plugin_2 is still copied since it's a dependency of another plugin.
               expect(project.relativeSwiftPackagesDirectory.childLink('valid_plugin_2'), exists);
+              // Failed parses are not written to the manifest cache.
+              expect(
+                fs.file('$buildSourcePackagesPath/.manifest_cache/valid_plugin_1/manifest.json'),
+                isNot(exists),
+              );
+              expect(
+                fs.file('$buildSourcePackagesPath/.manifest_cache/valid_plugin_2/manifest.json'),
+                exists,
+              );
               expect(processManager, hasNoRemainingExpectations);
             });
 
@@ -1211,15 +1221,18 @@ let package = Package(
               );
 
               final processManager = FakeProcessManager.list([
-                // valid_plugin_1's dependencies. valid_plugin_1's manifest is not parsed since
-                // none of its dependencies declare a deployment target.
+                // valid_plugin_1's direct and transitive dependencies.
                 _dumpPackageCommand('${validPlugin2.path}/${platform.name}/valid_plugin_2'),
-                // valid_plugin_2's dependencies.
                 _dumpPackageCommand(
                   '${validPlugin3.path}/${platform.name}/valid_plugin_3',
                   stdout: _platformsJson(platform, highVersion),
                 ),
-                // valid_plugin_2's own manifest is not parsed again since the result is cached.
+                // valid_plugin_1 already satisfies valid_plugin_3's deployment target.
+                _dumpPackageCommand(
+                  '${validPlugin1.path}/${platform.name}/valid_plugin_1',
+                  stdout: _platformsJson(platform, highVersion),
+                ),
+                // valid_plugin_2 and valid_plugin_3 are not parsed again since results are cached.
                 _rsyncCommand(
                   source: validPlugin2.path,
                   destination: '$buildSourcePackagesPath/valid_plugin_2-1.0.0',
@@ -1280,6 +1293,820 @@ let package = Package(
               expect(
                 project.relativeSwiftPackagesDirectory.childLink('valid_plugin_3').targetSync(),
                 '$buildSourcePackagesPath/valid_plugin_3-1.0.0/${platform.name}/valid_plugin_3',
+              );
+              expect(logger.errorText, isEmpty);
+              expect(processManager, hasNoRemainingExpectations);
+            });
+
+            testWithoutContext('overrides platforms across transitive plugin dependencies without affecting unrelated plugins', () async {
+              final fs = MemoryFileSystem();
+              final logger = BufferLogger.test();
+              final project = FakeXcodeProject(platform: platform.name, fileSystem: fs);
+
+              // valid_plugin_1 (low) -> valid_plugin_2 (mid) -> valid_plugin_3 (high)
+              // unrelated_plugin_1 (low) -> unrelated_plugin_2 (low)
+              final validPlugin1 = FakePlugin(
+                name: 'valid_plugin_1',
+                platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+              );
+              const plugin1ManifestContents = '''
+let package = Package(
+    name: "valid_plugin_1",
+    dependencies: [
+        .package(name: "valid_plugin_2", path: "../valid_plugin_2")
+    ]
+)
+''';
+              fs.file('${validPlugin1.path}/${platform.name}/${validPlugin1.name}/Package.swift')
+                ..createSync(recursive: true)
+                ..writeAsStringSync(plugin1ManifestContents);
+
+              final validPlugin2 = FakePlugin(
+                name: 'valid_plugin_2',
+                platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+              );
+              const plugin2ManifestContents = '''
+let package = Package(
+    name: "valid_plugin_2",
+    dependencies: [
+        .package(name: "valid_plugin_3", path: "../valid_plugin_3")
+    ]
+)
+''';
+              fs.file('${validPlugin2.path}/${platform.name}/${validPlugin2.name}/Package.swift')
+                ..createSync(recursive: true)
+                ..writeAsStringSync(plugin2ManifestContents);
+
+              final validPlugin3 = FakePlugin(
+                name: 'valid_plugin_3',
+                platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+              );
+              fs
+                  .file('${validPlugin3.path}/${platform.name}/${validPlugin3.name}/Package.swift')
+                  .createSync(recursive: true);
+
+              final unrelatedPlugin1 = FakePlugin(
+                name: 'unrelated_plugin_1',
+                platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+              );
+              fs.file(
+                  '${unrelatedPlugin1.path}/${platform.name}/${unrelatedPlugin1.name}/Package.swift',
+                )
+                ..createSync(recursive: true)
+                ..writeAsStringSync('''
+let package = Package(
+    name: "unrelated_plugin_1",
+    dependencies: [
+        .package(name: "unrelated_plugin_2", path: "../unrelated_plugin_2")
+    ]
+)
+''');
+
+              final unrelatedPlugin2 = FakePlugin(
+                name: 'unrelated_plugin_2',
+                platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+              );
+              fs
+                  .file(
+                    '${unrelatedPlugin2.path}/${platform.name}/${unrelatedPlugin2.name}/Package.swift',
+                  )
+                  .createSync(recursive: true);
+
+              final File plugin1CopiedManifest = fs.file(
+                '$buildSourcePackagesPath/valid_plugin_1-1.0.0/${platform.name}/valid_plugin_1/Package.swift',
+              );
+              final File plugin2CopiedManifest = fs.file(
+                '$buildSourcePackagesPath/valid_plugin_2-1.0.0/${platform.name}/valid_plugin_2/Package.swift',
+              );
+              final File plugin3CopiedManifest = fs.file(
+                '$buildSourcePackagesPath/valid_plugin_3-1.0.0/${platform.name}/valid_plugin_3/Package.swift',
+              );
+              final File unrelatedPlugin2CopiedManifest = fs.file(
+                '$buildSourcePackagesPath/unrelated_plugin_2-1.0.0/${platform.name}/unrelated_plugin_2/Package.swift',
+              );
+
+              final processManager = FakeProcessManager.list([
+                // All reachable dependencies across plugins are parsed in parallel first.
+                _dumpPackageCommand(
+                  '${validPlugin2.path}/${platform.name}/valid_plugin_2',
+                  stdout: _platformsJson(platform, midVersion),
+                ),
+                _dumpPackageCommand(
+                  '${validPlugin3.path}/${platform.name}/valid_plugin_3',
+                  stdout: _platformsJson(platform, highVersion),
+                ),
+                _dumpPackageCommand(
+                  '${unrelatedPlugin2.path}/${platform.name}/unrelated_plugin_2',
+                  stdout: _platformsJson(platform, lowVersion),
+                ),
+                // Each plugin's own manifest is parsed once its dependencies finish.
+                // valid_plugin_2 and valid_plugin_3 are reused from the cache.
+                _dumpPackageCommand(
+                  '${validPlugin1.path}/${platform.name}/valid_plugin_1',
+                  stdout: _platformsJson(platform, lowVersion),
+                ),
+                _dumpPackageCommand(
+                  '${unrelatedPlugin1.path}/${platform.name}/unrelated_plugin_1',
+                  stdout: _platformsJson(platform, lowVersion),
+                ),
+                _rsyncCommand(
+                  source: validPlugin1.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_1-1.0.0',
+                  copiedManifest: plugin1CopiedManifest,
+                ),
+                _rsyncCommand(
+                  source: validPlugin2.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_2-1.0.0',
+                  copiedManifest: plugin2CopiedManifest,
+                ),
+                _rsyncCommand(
+                  source: validPlugin3.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_3-1.0.0',
+                  copiedManifest: plugin3CopiedManifest,
+                ),
+                _rsyncCommand(
+                  source: unrelatedPlugin2.path,
+                  destination: '$buildSourcePackagesPath/unrelated_plugin_2-1.0.0',
+                  copiedManifest: unrelatedPlugin2CopiedManifest,
+                ),
+              ]);
+
+              final spm = SwiftPackageManager(
+                templateRenderer: const MustacheTemplateRenderer(),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  fs: fs,
+                  logger: logger,
+                  processManager: processManager,
+                ),
+              );
+              await spm.generatePluginsSwiftPackage(
+                <Plugin>[
+                  validPlugin1,
+                  validPlugin2,
+                  validPlugin3,
+                  unrelatedPlugin1,
+                  unrelatedPlugin2,
+                ],
+                platform,
+                project,
+              );
+
+              // valid_plugin_1 gets valid_plugin_3's highVersion, not valid_plugin_2's midVersion.
+              expect(
+                plugin1CopiedManifest.readAsStringSync(),
+                '$plugin1ManifestContents\n\n'
+                '// Overriding platform to match minimum of dependencies.\n'
+                'package.platforms = [$platformDisplayName("$highVersion")]\n\n'
+                '// Basename of original plugin: valid_plugin_1-1.0.0',
+              );
+              expect(
+                project.relativeSwiftPackagesDirectory
+                    .childLink('valid_plugin_1-1.0.0')
+                    .targetSync(),
+                '$buildSourcePackagesPath/valid_plugin_1-1.0.0/${platform.name}/valid_plugin_1',
+              );
+
+              expect(
+                plugin2CopiedManifest.readAsStringSync(),
+                '$plugin2ManifestContents\n\n'
+                '// Overriding platform to match minimum of dependencies.\n'
+                'package.platforms = [$platformDisplayName("$highVersion")]\n\n'
+                '// Basename of original plugin: valid_plugin_2-1.0.0',
+              );
+              expect(
+                project.relativeSwiftPackagesDirectory.childLink('valid_plugin_2').targetSync(),
+                '$buildSourcePackagesPath/valid_plugin_2-1.0.0/${platform.name}/valid_plugin_2',
+              );
+
+              expect(
+                plugin3CopiedManifest.readAsStringSync(),
+                isNot(contains('package.platforms')),
+              );
+
+              // Unrelated dependency chain is not raised to highVersion.
+              expect(
+                project.relativeSwiftPackagesDirectory
+                    .childLink('unrelated_plugin_1-1.0.0')
+                    .targetSync(),
+                '${unrelatedPlugin1.path}/${platform.name}/unrelated_plugin_1',
+              );
+              expect(
+                unrelatedPlugin2CopiedManifest.readAsStringSync(),
+                isNot(contains('package.platforms')),
+              );
+              expect(logger.errorText, isEmpty);
+              expect(processManager, hasNoRemainingExpectations);
+            });
+
+            testWithoutContext('handles cyclic plugin dependencies when resolving deployment overrides', () async {
+              final fs = MemoryFileSystem();
+              final logger = BufferLogger.test();
+              final project = FakeXcodeProject(platform: platform.name, fileSystem: fs);
+
+              // valid_plugin_1 (low) <-> valid_plugin_2 (high)
+              final validPlugin1 = FakePlugin(
+                name: 'valid_plugin_1',
+                platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+              );
+              const plugin1ManifestContents = '''
+let package = Package(
+    name: "valid_plugin_1",
+    dependencies: [
+        .package(name: "valid_plugin_2", path: "../valid_plugin_2")
+    ]
+)
+''';
+              fs.file('${validPlugin1.path}/${platform.name}/${validPlugin1.name}/Package.swift')
+                ..createSync(recursive: true)
+                ..writeAsStringSync(plugin1ManifestContents);
+
+              final validPlugin2 = FakePlugin(
+                name: 'valid_plugin_2',
+                platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+              );
+              const plugin2ManifestContents = '''
+let package = Package(
+    name: "valid_plugin_2",
+    dependencies: [
+        .package(name: "valid_plugin_1", path: "../valid_plugin_1")
+    ]
+)
+''';
+              fs.file('${validPlugin2.path}/${platform.name}/${validPlugin2.name}/Package.swift')
+                ..createSync(recursive: true)
+                ..writeAsStringSync(plugin2ManifestContents);
+
+              final File plugin1CopiedManifest = fs.file(
+                '$buildSourcePackagesPath/valid_plugin_1-1.0.0/${platform.name}/valid_plugin_1/Package.swift',
+              );
+              final File plugin2CopiedManifest = fs.file(
+                '$buildSourcePackagesPath/valid_plugin_2-1.0.0/${platform.name}/valid_plugin_2/Package.swift',
+              );
+
+              final processManager = FakeProcessManager.list([
+                _dumpPackageCommand(
+                  '${validPlugin2.path}/${platform.name}/valid_plugin_2',
+                  stdout: _platformsJson(platform, highVersion),
+                ),
+                _dumpPackageCommand(
+                  '${validPlugin1.path}/${platform.name}/valid_plugin_1',
+                  stdout: _platformsJson(platform, lowVersion),
+                ),
+                _rsyncCommand(
+                  source: validPlugin1.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_1-1.0.0',
+                  copiedManifest: plugin1CopiedManifest,
+                ),
+                _rsyncCommand(
+                  source: validPlugin2.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_2-1.0.0',
+                  copiedManifest: plugin2CopiedManifest,
+                ),
+              ]);
+
+              final spm = SwiftPackageManager(
+                templateRenderer: const MustacheTemplateRenderer(),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  fs: fs,
+                  logger: logger,
+                  processManager: processManager,
+                ),
+              );
+              await spm.generatePluginsSwiftPackage(
+                <Plugin>[validPlugin1, validPlugin2],
+                platform,
+                project,
+              );
+
+              expect(
+                plugin1CopiedManifest.readAsStringSync(),
+                '$plugin1ManifestContents\n\n'
+                '// Overriding platform to match minimum of dependencies.\n'
+                'package.platforms = [$platformDisplayName("$highVersion")]\n\n'
+                '// Basename of original plugin: valid_plugin_1-1.0.0',
+              );
+              expect(
+                plugin2CopiedManifest.readAsStringSync(),
+                isNot(contains('package.platforms')),
+              );
+              expect(logger.errorText, isEmpty);
+              expect(processManager, hasNoRemainingExpectations);
+            });
+
+            testWithoutContext('caches parsed manifest stdout in build cache and re-parses when manifest changes', () async {
+              final fs = MemoryFileSystem();
+              final logger = BufferLogger.test();
+              final project = FakeXcodeProject(platform: platform.name, fileSystem: fs);
+
+              final validPlugin1 = FakePlugin(
+                name: 'valid_plugin_1',
+                platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+              );
+              const plugin1ManifestContents = '''
+let package = Package(
+    name: "valid_plugin_1",
+    dependencies: [
+        .package(name: "valid_plugin_2", path: "../valid_plugin_2")
+    ]
+)
+''';
+              fs.file('${validPlugin1.path}/${platform.name}/${validPlugin1.name}/Package.swift')
+                ..createSync(recursive: true)
+                ..writeAsStringSync(plugin1ManifestContents);
+
+              final validPlugin2 = FakePlugin(
+                name: 'valid_plugin_2',
+                platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+              );
+              final File plugin2Manifest =
+                  fs.file(
+                      '${validPlugin2.path}/${platform.name}/${validPlugin2.name}/Package.swift',
+                    )
+                    ..createSync(recursive: true)
+                    ..writeAsStringSync('// version 1');
+
+              final File plugin1CopiedManifest = fs.file(
+                '$buildSourcePackagesPath/valid_plugin_1-1.0.0/${platform.name}/valid_plugin_1/Package.swift',
+              );
+              final File plugin2CopiedManifest = fs.file(
+                '$buildSourcePackagesPath/valid_plugin_2-1.0.0/${platform.name}/valid_plugin_2/Package.swift',
+              );
+              final File plugin1CachedManifest = fs.file(
+                '$buildSourcePackagesPath/.manifest_cache/valid_plugin_1/manifest.json',
+              );
+              final File plugin2CachedManifest = fs.file(
+                '$buildSourcePackagesPath/.manifest_cache/valid_plugin_2/manifest.json',
+              );
+
+              final String lowJson = _platformsJson(platform, lowVersion);
+              final String midJson = _platformsJson(platform, midVersion);
+              final String highJson = _platformsJson(platform, highVersion);
+
+              // First run parses both manifests and writes their stdout to the build cache.
+              final firstProcessManager = FakeProcessManager.list([
+                _dumpPackageCommand(
+                  '${validPlugin2.path}/${platform.name}/valid_plugin_2',
+                  stdout: midJson,
+                ),
+                _dumpPackageCommand(
+                  '${validPlugin1.path}/${platform.name}/valid_plugin_1',
+                  stdout: lowJson,
+                ),
+                _rsyncCommand(
+                  source: validPlugin1.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_1-1.0.0',
+                  copiedManifest: plugin1CopiedManifest,
+                ),
+                _rsyncCommand(
+                  source: validPlugin2.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_2-1.0.0',
+                  copiedManifest: plugin2CopiedManifest,
+                ),
+              ]);
+              await SwiftPackageManager(
+                templateRenderer: const MustacheTemplateRenderer(),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  fs: fs,
+                  logger: logger,
+                  processManager: firstProcessManager,
+                ),
+              ).generatePluginsSwiftPackage(
+                <Plugin>[validPlugin1, validPlugin2],
+                platform,
+                project,
+              );
+
+              expect(plugin1CachedManifest.readAsStringSync(), lowJson);
+              expect(plugin2CachedManifest.readAsStringSync(), midJson);
+              expect(
+                plugin1CopiedManifest.readAsStringSync(),
+                contains('package.platforms = [$platformDisplayName("$midVersion")]'),
+              );
+              expect(firstProcessManager, hasNoRemainingExpectations);
+
+              // Second run with a new SwiftPackageManager reuses cached stdout without running
+              // `swift package dump-package`.
+              final secondProcessManager = FakeProcessManager.list([
+                _rsyncCommand(
+                  source: validPlugin1.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_1-1.0.0',
+                  copiedManifest: plugin1CopiedManifest,
+                ),
+                _rsyncCommand(
+                  source: validPlugin2.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_2-1.0.0',
+                  copiedManifest: plugin2CopiedManifest,
+                ),
+              ]);
+              await SwiftPackageManager(
+                templateRenderer: const MustacheTemplateRenderer(),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  fs: fs,
+                  logger: logger,
+                  processManager: secondProcessManager,
+                ),
+              ).generatePluginsSwiftPackage(
+                <Plugin>[validPlugin1, validPlugin2],
+                platform,
+                project,
+              );
+
+              expect(
+                plugin1CopiedManifest.readAsStringSync(),
+                contains('package.platforms = [$platformDisplayName("$midVersion")]'),
+              );
+              expect(secondProcessManager, hasNoRemainingExpectations);
+
+              // Third run after modifying valid_plugin_2's manifest only re-parses valid_plugin_2.
+              plugin2Manifest.writeAsStringSync('// version 2');
+              final thirdProcessManager = FakeProcessManager.list([
+                _dumpPackageCommand(
+                  '${validPlugin2.path}/${platform.name}/valid_plugin_2',
+                  stdout: highJson,
+                ),
+                _rsyncCommand(
+                  source: validPlugin1.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_1-1.0.0',
+                  copiedManifest: plugin1CopiedManifest,
+                ),
+                _rsyncCommand(
+                  source: validPlugin2.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_2-1.0.0',
+                  copiedManifest: plugin2CopiedManifest,
+                ),
+              ]);
+              await SwiftPackageManager(
+                templateRenderer: const MustacheTemplateRenderer(),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  fs: fs,
+                  logger: logger,
+                  processManager: thirdProcessManager,
+                ),
+              ).generatePluginsSwiftPackage(
+                <Plugin>[validPlugin1, validPlugin2],
+                platform,
+                project,
+              );
+
+              expect(plugin2CachedManifest.readAsStringSync(), highJson);
+              expect(
+                plugin1CopiedManifest.readAsStringSync(),
+                contains('package.platforms = [$platformDisplayName("$highVersion")]'),
+              );
+              expect(thirdProcessManager, hasNoRemainingExpectations);
+
+              // Fourth run after upgrading valid_plugin_2 to a new path re-parses it even when
+              // the manifest contents are identical.
+              final validPlugin2Upgraded = FakePlugin(
+                name: 'valid_plugin_2',
+                platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+                path: '/local/path/to/plugins/valid_plugin_2-2.0.0',
+              );
+              fs.file(
+                  '${validPlugin2Upgraded.path}/${platform.name}/${validPlugin2Upgraded.name}/Package.swift',
+                )
+                ..createSync(recursive: true)
+                ..writeAsStringSync('// version 2');
+              final File plugin2UpgradedCopiedManifest = fs.file(
+                '$buildSourcePackagesPath/valid_plugin_2-2.0.0/${platform.name}/valid_plugin_2/Package.swift',
+              );
+              final fourthProcessManager = FakeProcessManager.list([
+                _dumpPackageCommand(
+                  '${validPlugin2Upgraded.path}/${platform.name}/valid_plugin_2',
+                  stdout: midJson,
+                ),
+                _rsyncCommand(
+                  source: validPlugin1.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_1-1.0.0',
+                  copiedManifest: plugin1CopiedManifest,
+                ),
+                _rsyncCommand(
+                  source: validPlugin2Upgraded.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_2-2.0.0',
+                  copiedManifest: plugin2UpgradedCopiedManifest,
+                ),
+              ]);
+              await SwiftPackageManager(
+                templateRenderer: const MustacheTemplateRenderer(),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  fs: fs,
+                  logger: logger,
+                  processManager: fourthProcessManager,
+                ),
+              ).generatePluginsSwiftPackage(
+                <Plugin>[validPlugin1, validPlugin2Upgraded],
+                platform,
+                project,
+              );
+
+              expect(plugin2CachedManifest.readAsStringSync(), midJson);
+              expect(
+                plugin1CopiedManifest.readAsStringSync(),
+                contains('package.platforms = [$platformDisplayName("$midVersion")]'),
+              );
+              expect(logger.errorText, isEmpty);
+              expect(fourthProcessManager, hasNoRemainingExpectations);
+            });
+
+            testWithoutContext('re-parses manifest when cached manifest json is invalid', () async {
+              final fs = MemoryFileSystem();
+              final logger = BufferLogger.test();
+              final project = FakeXcodeProject(platform: platform.name, fileSystem: fs);
+
+              final validPlugin1 = FakePlugin(
+                name: 'valid_plugin_1',
+                platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+              );
+              fs.file('${validPlugin1.path}/${platform.name}/${validPlugin1.name}/Package.swift')
+                ..createSync(recursive: true)
+                ..writeAsStringSync('''
+let package = Package(
+    name: "valid_plugin_1",
+    dependencies: [
+        .package(name: "valid_plugin_2", path: "../valid_plugin_2")
+    ]
+)
+''');
+
+              final validPlugin2 = FakePlugin(
+                name: 'valid_plugin_2',
+                platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+              );
+              fs
+                  .file('${validPlugin2.path}/${platform.name}/${validPlugin2.name}/Package.swift')
+                  .createSync(recursive: true);
+
+              final File plugin1CopiedManifest = fs.file(
+                '$buildSourcePackagesPath/valid_plugin_1-1.0.0/${platform.name}/valid_plugin_1/Package.swift',
+              );
+              final File plugin2CopiedManifest = fs.file(
+                '$buildSourcePackagesPath/valid_plugin_2-1.0.0/${platform.name}/valid_plugin_2/Package.swift',
+              );
+              final File plugin1CachedManifest = fs.file(
+                '$buildSourcePackagesPath/.manifest_cache/valid_plugin_1/manifest.json',
+              );
+              final File plugin2CachedManifest = fs.file(
+                '$buildSourcePackagesPath/.manifest_cache/valid_plugin_2/manifest.json',
+              );
+
+              final String lowJson = _platformsJson(platform, lowVersion);
+              final String highJson = _platformsJson(platform, highVersion);
+
+              final firstProcessManager = FakeProcessManager.list([
+                _dumpPackageCommand(
+                  '${validPlugin2.path}/${platform.name}/valid_plugin_2',
+                  stdout: highJson,
+                ),
+                _dumpPackageCommand(
+                  '${validPlugin1.path}/${platform.name}/valid_plugin_1',
+                  stdout: lowJson,
+                ),
+                _rsyncCommand(
+                  source: validPlugin1.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_1-1.0.0',
+                  copiedManifest: plugin1CopiedManifest,
+                ),
+                _rsyncCommand(
+                  source: validPlugin2.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_2-1.0.0',
+                  copiedManifest: plugin2CopiedManifest,
+                ),
+              ]);
+              await SwiftPackageManager(
+                templateRenderer: const MustacheTemplateRenderer(),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  fs: fs,
+                  logger: logger,
+                  processManager: firstProcessManager,
+                ),
+              ).generatePluginsSwiftPackage(
+                <Plugin>[validPlugin1, validPlugin2],
+                platform,
+                project,
+              );
+
+              // Corrupt both cached files: one with malformed JSON, one with a non-object JSON value.
+              plugin2CachedManifest.writeAsStringSync('not json');
+              plugin1CachedManifest.writeAsStringSync('[]');
+
+              final secondProcessManager = FakeProcessManager.list([
+                _dumpPackageCommand(
+                  '${validPlugin2.path}/${platform.name}/valid_plugin_2',
+                  stdout: highJson,
+                ),
+                _dumpPackageCommand(
+                  '${validPlugin1.path}/${platform.name}/valid_plugin_1',
+                  stdout: lowJson,
+                ),
+                _rsyncCommand(
+                  source: validPlugin1.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_1-1.0.0',
+                  copiedManifest: plugin1CopiedManifest,
+                ),
+                _rsyncCommand(
+                  source: validPlugin2.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_2-1.0.0',
+                  copiedManifest: plugin2CopiedManifest,
+                ),
+              ]);
+              await SwiftPackageManager(
+                templateRenderer: const MustacheTemplateRenderer(),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  fs: fs,
+                  logger: logger,
+                  processManager: secondProcessManager,
+                ),
+              ).generatePluginsSwiftPackage(
+                <Plugin>[validPlugin1, validPlugin2],
+                platform,
+                project,
+              );
+
+              expect(plugin1CachedManifest.readAsStringSync(), lowJson);
+              expect(plugin2CachedManifest.readAsStringSync(), highJson);
+              expect(
+                plugin1CopiedManifest.readAsStringSync(),
+                contains('package.platforms = [$platformDisplayName("$highVersion")]'),
+              );
+              expect(logger.errorText, isEmpty);
+              expect(firstProcessManager, hasNoRemainingExpectations);
+              expect(secondProcessManager, hasNoRemainingExpectations);
+            });
+
+            testWithoutContext('parses plugin manifests in parallel', () async {
+              final fs = MemoryFileSystem();
+              final logger = BufferLogger.test();
+              final project = FakeXcodeProject(platform: platform.name, fileSystem: fs);
+
+              // valid_plugin_1 (low) -> valid_plugin_3 (high), valid_plugin_4 (mid)
+              // valid_plugin_2 (low) -> valid_plugin_3 (high)
+              final validPlugin1 = FakePlugin(
+                name: 'valid_plugin_1',
+                platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+              );
+              fs.file('${validPlugin1.path}/${platform.name}/${validPlugin1.name}/Package.swift')
+                ..createSync(recursive: true)
+                ..writeAsStringSync('''
+let package = Package(
+    name: "valid_plugin_1",
+    dependencies: [
+        .package(name: "valid_plugin_3", path: "../valid_plugin_3"),
+        .package(name: "valid_plugin_4", path: "../valid_plugin_4")
+    ]
+)
+''');
+
+              final validPlugin2 = FakePlugin(
+                name: 'valid_plugin_2',
+                platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+              );
+              fs.file('${validPlugin2.path}/${platform.name}/${validPlugin2.name}/Package.swift')
+                ..createSync(recursive: true)
+                ..writeAsStringSync('''
+let package = Package(
+    name: "valid_plugin_2",
+    dependencies: [
+        .package(name: "valid_plugin_3", path: "../valid_plugin_3")
+    ]
+)
+''');
+
+              final validPlugin3 = FakePlugin(
+                name: 'valid_plugin_3',
+                platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+              );
+              fs
+                  .file('${validPlugin3.path}/${platform.name}/${validPlugin3.name}/Package.swift')
+                  .createSync(recursive: true);
+
+              final validPlugin4 = FakePlugin(
+                name: 'valid_plugin_4',
+                platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+              );
+              fs
+                  .file('${validPlugin4.path}/${platform.name}/${validPlugin4.name}/Package.swift')
+                  .createSync(recursive: true);
+
+              final File plugin1CopiedManifest = fs.file(
+                '$buildSourcePackagesPath/valid_plugin_1-1.0.0/${platform.name}/valid_plugin_1/Package.swift',
+              );
+              final File plugin2CopiedManifest = fs.file(
+                '$buildSourcePackagesPath/valid_plugin_2-1.0.0/${platform.name}/valid_plugin_2/Package.swift',
+              );
+              final File plugin3CopiedManifest = fs.file(
+                '$buildSourcePackagesPath/valid_plugin_3-1.0.0/${platform.name}/valid_plugin_3/Package.swift',
+              );
+              final File plugin4CopiedManifest = fs.file(
+                '$buildSourcePackagesPath/valid_plugin_4-1.0.0/${platform.name}/valid_plugin_4/Package.swift',
+              );
+
+              final plugin1Started = Completer<void>();
+              final plugin2Started = Completer<void>();
+              final plugin3Started = Completer<void>();
+              final plugin4Started = Completer<void>();
+              final plugin1Completer = Completer<void>();
+              final plugin2Completer = Completer<void>();
+              final plugin3Completer = Completer<void>();
+              final plugin4Completer = Completer<void>();
+
+              final processManager = FakeProcessManager.list([
+                _dumpPackageCommand(
+                  '${validPlugin3.path}/${platform.name}/valid_plugin_3',
+                  stdout: _platformsJson(platform, highVersion),
+                  completer: plugin3Completer,
+                  onRun: (_) => plugin3Started.complete(),
+                ),
+                _dumpPackageCommand(
+                  '${validPlugin4.path}/${platform.name}/valid_plugin_4',
+                  stdout: _platformsJson(platform, midVersion),
+                  completer: plugin4Completer,
+                  onRun: (_) => plugin4Started.complete(),
+                ),
+                _dumpPackageCommand(
+                  '${validPlugin2.path}/${platform.name}/valid_plugin_2',
+                  stdout: _platformsJson(platform, lowVersion),
+                  completer: plugin2Completer,
+                  onRun: (_) => plugin2Started.complete(),
+                ),
+                _dumpPackageCommand(
+                  '${validPlugin1.path}/${platform.name}/valid_plugin_1',
+                  stdout: _platformsJson(platform, lowVersion),
+                  completer: plugin1Completer,
+                  onRun: (_) => plugin1Started.complete(),
+                ),
+                _rsyncCommand(
+                  source: validPlugin1.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_1-1.0.0',
+                  copiedManifest: plugin1CopiedManifest,
+                ),
+                _rsyncCommand(
+                  source: validPlugin2.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_2-1.0.0',
+                  copiedManifest: plugin2CopiedManifest,
+                ),
+                _rsyncCommand(
+                  source: validPlugin3.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_3-1.0.0',
+                  copiedManifest: plugin3CopiedManifest,
+                ),
+                _rsyncCommand(
+                  source: validPlugin4.path,
+                  destination: '$buildSourcePackagesPath/valid_plugin_4-1.0.0',
+                  copiedManifest: plugin4CopiedManifest,
+                ),
+              ]);
+
+              final spm = SwiftPackageManager(
+                templateRenderer: const MustacheTemplateRenderer(),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  fs: fs,
+                  logger: logger,
+                  processManager: processManager,
+                ),
+              );
+              final Future<void> generateFuture = spm.generatePluginsSwiftPackage(
+                <Plugin>[validPlugin1, validPlugin2, validPlugin3, validPlugin4],
+                platform,
+                project,
+              );
+
+              // Both dependencies start before either finishes, and the shared valid_plugin_3 is
+              // only parsed once.
+              await Future.wait<void>(<Future<void>>[plugin3Started.future, plugin4Started.future]);
+              expect(plugin1Started.isCompleted, isFalse);
+              expect(plugin2Started.isCompleted, isFalse);
+
+              // Completing valid_plugin_3 unblocks valid_plugin_2 without waiting on
+              // valid_plugin_4.
+              plugin3Completer.complete();
+              await plugin2Started.future;
+              expect(plugin1Started.isCompleted, isFalse);
+
+              // Completing valid_plugin_4 starts valid_plugin_1 while valid_plugin_2 is still
+              // running.
+              plugin4Completer.complete();
+              await plugin1Started.future;
+
+              plugin2Completer.complete();
+              plugin1Completer.complete();
+              await generateFuture;
+
+              expect(
+                plugin1CopiedManifest.readAsStringSync(),
+                contains('package.platforms = [$platformDisplayName("$highVersion")]'),
+              );
+              expect(
+                plugin2CopiedManifest.readAsStringSync(),
+                contains('package.platforms = [$platformDisplayName("$highVersion")]'),
               );
               expect(logger.errorText, isEmpty);
               expect(processManager, hasNoRemainingExpectations);
@@ -1698,11 +2525,18 @@ let package = Package(
   });
 }
 
-FakeCommand _dumpPackageCommand(String workingDirectory, {String stdout = '{}'}) {
+FakeCommand _dumpPackageCommand(
+  String workingDirectory, {
+  String stdout = '{}',
+  Completer<void>? completer,
+  void Function(List<String> command)? onRun,
+}) {
   return FakeCommand(
     command: const <String>['swift', 'package', 'dump-package'],
     workingDirectory: workingDirectory,
     stdout: stdout,
+    completer: completer,
+    onRun: onRun,
   );
 }
 

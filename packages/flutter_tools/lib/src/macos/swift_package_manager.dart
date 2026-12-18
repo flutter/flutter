@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:collection';
+
 import 'package:collection/collection.dart';
 import 'package:process/process.dart';
 
@@ -9,6 +11,7 @@ import '../base/common.dart';
 import '../base/config.dart';
 import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
+import '../base/fingerprint.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
@@ -32,6 +35,10 @@ const kFlutterGeneratedFrameworkSwiftPackageTargetName = 'FlutterFramework';
 
 const kSwiftPackageCacheDirectoryName = 'SourcePackages';
 
+/// Subdirectory inside [kSwiftPackageCacheDirectoryName] where parsed `Package.swift` JSON outputs
+/// and their fingerprints are cached across runs.
+const _kManifestCacheDirectoryName = '.manifest_cache';
+
 const kDisableSwiftPMInstructions =
     'You can also disable Swift Package Manager for the project by following these instructions:\n'
     '  https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-app-developers#how-to-turn-off-swift-package-manager\n'
@@ -54,9 +61,10 @@ class SwiftPackageManager {
   final TemplateRenderer _templateRenderer;
   final ToolContext _toolContext;
 
-  /// Cache of parsed Swift package manifests, keyed by the manifest's path.
+  /// In-memory cache of parsed Swift package manifests, keyed by the manifest's path.
   ///
-  /// Running `swift package dump-package` is expensive, so the result is cached.
+  /// Running `swift package dump-package` is expensive, so the result is cached both in memory
+  /// and on disk in the build directory.
   final Map<String, Future<Map<String, Object?>?>> _parsedManifestCache = {};
 
   Future<void> generatePluginsSwiftPackage(
@@ -276,9 +284,10 @@ class SwiftPackageManager {
   ///
   ///    Swift Package Manager requires a package's minimum deployment target to be greater than or
   ///    equal to the minimum deployment target of its dependencies. If the plugin depends on
-  ///    another plugin with a higher minimum deployment target, the plugin is copied so that its
-  ///    manifest can be updated with the higher minimum deployment target. These plugins can still
-  ///    be symlinked by basename unless they also fall under reason 1.
+  ///    another plugin (directly or transitively) with a higher minimum deployment target, the
+  ///    plugin is copied so that its manifest can be updated with the higher minimum deployment
+  ///    target. These plugins can still be symlinked by basename unless they also fall under
+  ///    reason 1.
   Future<
     ({
       Set<Plugin> pluginsRequiringPluginNameSymlink,
@@ -290,8 +299,11 @@ class SwiftPackageManager {
     required FlutterDarwinPlatform platform,
   }) async {
     final FileSystem fileSystem = _toolContext.fs;
-    final Set<Plugin> pluginsRequiringPluginNameSymlink = {};
-    final Map<Plugin, SwiftPackageSupportedPlatform> minimumDeploymentOverrides = {};
+    final pluginsRequiringPluginNameSymlink = <Plugin>{};
+    final manifestsByPlugin = <Plugin, File>{};
+    final dependenciesByPlugin = <Plugin, List<Plugin>>{};
+
+    // Pass 1: collect each SwiftPM plugin's manifest and direct plugin dependencies.
     for (final plugin in plugins) {
       if (!plugin.supportSwiftPackageManagerForPlatform(fileSystem, platform.name)) {
         continue;
@@ -309,19 +321,35 @@ class SwiftPackageManager {
         continue;
       }
       final File manifest = fileSystem.file(manifestPath);
-      final (List<Plugin> pluginDependencies, SwiftPackageSupportedPlatform? supportedPlatform) =
-          await _getPluginDependencies(manifest, plugins, platform);
-
-      // Plugins that are depended on by other plugins cannot use the basename
-      // since their dependency paths are relative using the name of the plugin.
-      pluginsRequiringPluginNameSymlink.addAll(pluginDependencies);
-
-      // Plugins that depend on plugins with a higher minimum deployment target need their
-      // minimum deployment target overridden.
-      if (supportedPlatform != null) {
-        minimumDeploymentOverrides[plugin] = supportedPlatform;
+      manifestsByPlugin[plugin] = manifest;
+      final List<Plugin> pluginDependencies = _getPluginDependencies(manifest, plugins, platform);
+      if (pluginDependencies.isNotEmpty) {
+        // Plugins that are depended on by other plugins cannot use the basename
+        // since their dependency paths are relative using the name of the plugin.
+        pluginsRequiringPluginNameSymlink.addAll(pluginDependencies);
+        dependenciesByPlugin[plugin] = pluginDependencies;
       }
     }
+
+    // Pass 2: resolve minimum deployment target overrides across direct and transitive plugin
+    // dependencies once the full dependency graph is known. Run in parallel since
+    // `swift package dump-package` is slow; [_parsedManifestCache] deduplicates concurrent parses
+    // of the same manifest.
+    final minimumDeploymentOverrides = <Plugin, SwiftPackageSupportedPlatform>{};
+    await Future.wait<void>(
+      dependenciesByPlugin.keys.map((Plugin plugin) async {
+        final SwiftPackageSupportedPlatform? supportedPlatform =
+            await _getMinimumDeploymentOverride(
+              plugin: plugin,
+              dependenciesByPlugin: dependenciesByPlugin,
+              manifestsByPlugin: manifestsByPlugin,
+              platform: platform,
+            );
+        if (supportedPlatform != null) {
+          minimumDeploymentOverrides[plugin] = supportedPlatform;
+        }
+      }),
+    );
 
     return (
       pluginsRequiringPluginNameSymlink: pluginsRequiringPluginNameSymlink,
@@ -383,9 +411,8 @@ class SwiftPackageManager {
     }
   }
 
-  /// Returns a list of [Plugin]s that the given plugin's [manifest] declares a dependency on, along
-  /// with a [SwiftPackageSupportedPlatform] override for [platform] if any of those plugin
-  /// dependencies require a higher minimum deployment target than the plugin itself.
+  /// Returns a list of [Plugin]s that the given plugin's [manifest] directly declares a dependency
+  /// on and that support Swift Package Manager for [platform].
   ///
   /// Plugins can declare a SwiftPM dependency on another plugin in their Package.swift like this:
   /// ```swift
@@ -393,23 +420,17 @@ class SwiftPackageManager {
   ///   .package(name: "plugin_1", path: "../plugin_1")
   /// ]
   /// ```
-  ///
-  /// The override is the highest minimum deployment target declared by any of the plugin
-  /// dependencies. It is `null` if none of the plugin dependencies declare a minimum deployment
-  /// target for [platform], if the plugin's own [manifest] fails to parse, or if the plugin's own
-  /// minimum deployment target is already greater than or equal to the override.
-  Future<(List<Plugin>, SwiftPackageSupportedPlatform?)> _getPluginDependencies(
+  List<Plugin> _getPluginDependencies(
     File manifest,
     List<Plugin> plugins,
     FlutterDarwinPlatform platform,
-  ) async {
+  ) {
     final FileSystem fileSystem = _toolContext.fs;
     final String manifestContent = manifest.readAsStringSync();
     // Matches relative paths to sibling packages, such as "../plugin_1", capturing the package name.
     final dependencyPattern = RegExp(r'"\.\.\/([^"]+)"');
     final Iterable<Match> matches = dependencyPattern.allMatches(manifestContent);
-    final List<Plugin> pluginDependencies = [];
-    SwiftPackageSupportedPlatform? highestDependencyVersion;
+    final pluginDependencies = <Plugin>[];
 
     for (final match in matches) {
       final String? path = match.group(0);
@@ -418,49 +439,99 @@ class SwiftPackageManager {
         continue;
       }
       final Plugin? pluginDependency = plugins.firstWhereOrNull((plugin) => plugin.name == name);
-      if (pluginDependency == null) {
-        continue;
-      }
-
-      final String? dependencyManifestPath = pluginDependency.pluginSwiftPackageManifestPath(
-        fileSystem,
-        platform.name,
-      );
-      if (dependencyManifestPath == null) {
-        continue;
-      }
-      final File dependencyManifest = fileSystem.file(dependencyManifestPath);
-      if (!dependencyManifest.existsSync()) {
+      if (pluginDependency == null ||
+          !pluginDependency.supportSwiftPackageManagerForPlatform(fileSystem, platform.name)) {
         continue;
       }
       pluginDependencies.add(pluginDependency);
+    }
+    return pluginDependencies;
+  }
 
-      // Track the highest minimum deployment target required by any plugin dependency.
-      final Map<String, Object?>? dependencyManifestAsJson = await _parseAndCacheSwiftPackage(
-        dependencyManifest,
+  /// Returns a [SwiftPackageSupportedPlatform] override for [plugin] on [platform] if any of its
+  /// direct or transitive plugin dependencies require a higher minimum deployment target than
+  /// [plugin] itself.
+  ///
+  /// The override is the highest minimum deployment target declared by any reachable plugin
+  /// dependency, since overriding an intermediate dependency raises its effective minimum to match
+  /// its own dependencies. Returns `null` if no reachable plugin dependency declares a minimum
+  /// deployment target for [platform], if [plugin]'s own manifest fails to parse, or if [plugin]'s
+  /// own minimum deployment target is already greater than or equal to the override.
+  Future<SwiftPackageSupportedPlatform?> _getMinimumDeploymentOverride({
+    required Plugin plugin,
+    required Map<Plugin, List<Plugin>> dependenciesByPlugin,
+    required Map<Plugin, File> manifestsByPlugin,
+    required FlutterDarwinPlatform platform,
+  }) async {
+    final File? manifest = manifestsByPlugin[plugin];
+    final List<Plugin>? directDependencies = dependenciesByPlugin[plugin];
+    if (manifest == null || directDependencies == null || directDependencies.isEmpty) {
+      return null;
+    }
+
+    // Traverse all reachable plugin dependencies with BFS so overrides propagate across chains
+    // (e.g. A -> B -> C) while guarding against cycles. Start parsing each manifest without
+    // awaiting so `swift package dump-package` runs in parallel.
+    final visited = <Plugin>{plugin};
+    final queue = Queue<Plugin>.of(directDependencies);
+    final dependencyManifestFutures = <Future<Map<String, Object?>?>>[];
+
+    while (queue.isNotEmpty) {
+      final Plugin dependency = queue.removeFirst();
+      if (!visited.add(dependency)) {
+        continue;
+      }
+      final List<Plugin>? transitiveDependencies = dependenciesByPlugin[dependency];
+      if (transitiveDependencies != null) {
+        queue.addAll(transitiveDependencies);
+      }
+
+      final File? dependencyManifest = manifestsByPlugin[dependency];
+      if (dependencyManifest == null) {
+        continue;
+      }
+
+      dependencyManifestFutures.add(
+        _parseAndCacheSwiftPackage(
+          plugin: dependency,
+          swiftPackageManifest: dependencyManifest,
+          platform: platform,
+        ),
       );
-      if (dependencyManifestAsJson != null) {
-        final SwiftPackageSupportedPlatform? dependencySupportedVersion =
-            parseSwiftPackageSupportedPlatform(dependencyManifestAsJson, platform);
-        if (dependencySupportedVersion != null &&
-            (highestDependencyVersion == null ||
-                dependencySupportedVersion.version > highestDependencyVersion.version)) {
-          highestDependencyVersion = dependencySupportedVersion;
-        }
+    }
+
+    // Track the highest minimum deployment target required by any reachable plugin dependency.
+    SwiftPackageSupportedPlatform? highestDependencyVersion;
+    for (final Map<String, Object?>? dependencyManifestAsJson in await Future.wait(
+      dependencyManifestFutures,
+    )) {
+      if (dependencyManifestAsJson == null) {
+        continue;
+      }
+      final SwiftPackageSupportedPlatform? dependencySupportedVersion =
+          parseSwiftPackageSupportedPlatform(dependencyManifestAsJson, platform);
+      if (dependencySupportedVersion != null &&
+          (highestDependencyVersion == null ||
+              dependencySupportedVersion.version > highestDependencyVersion.version)) {
+        highestDependencyVersion = dependencySupportedVersion;
       }
     }
 
     // No plugin dependency declares a minimum deployment target, so no override is needed. Return
     // early to avoid parsing the plugin's own manifest unnecessarily.
     if (highestDependencyVersion == null) {
-      return (pluginDependencies, null);
+      return null;
     }
 
     // If the plugin's manifest fails to parse, the plugin's own minimum deployment target is
     // unknown, so no override is determined.
-    final Map<String, Object?>? manifestAsJson = await _parseAndCacheSwiftPackage(manifest);
+    final Map<String, Object?>? manifestAsJson = await _parseAndCacheSwiftPackage(
+      plugin: plugin,
+      swiftPackageManifest: manifest,
+      platform: platform,
+    );
     if (manifestAsJson == null) {
-      return (pluginDependencies, null);
+      return null;
     }
     final SwiftPackageSupportedPlatform? pluginSupportedVersion =
         parseSwiftPackageSupportedPlatform(manifestAsJson, platform);
@@ -468,9 +539,9 @@ class SwiftPackageManager {
     // Only override when a plugin dependency requires a higher minimum deployment target.
     if (pluginSupportedVersion == null ||
         highestDependencyVersion.version > pluginSupportedVersion.version) {
-      return (pluginDependencies, highestDependencyVersion);
+      return highestDependencyVersion;
     }
-    return (pluginDependencies, null);
+    return null;
   }
 
   /// Copy the [plugin] to the build directory and update the manifest with a comment containing
@@ -695,25 +766,72 @@ class SwiftPackageManager {
   ];
 
   /// Parses the Swift package manifest using [_parseSwiftPackage] and caches
-  /// the result in [_parsedManifestCache] so the same manifest is not parsed
-  /// more than once.
-  Future<Map<String, Object?>?> _parseAndCacheSwiftPackage(File swiftPackageManifest) {
-    return _parsedManifestCache.putIfAbsent(
-      swiftPackageManifest.path,
-      () => _parseSwiftPackage(
+  /// the result in [_parsedManifestCache] and in the platform's Swift package
+  /// build cache so the same unchanged manifest is not parsed more than once
+  /// across runs.
+  Future<Map<String, Object?>?> _parseAndCacheSwiftPackage({
+    required Plugin plugin,
+    required File swiftPackageManifest,
+    required FlutterDarwinPlatform platform,
+  }) {
+    return _parsedManifestCache.putIfAbsent(swiftPackageManifest.path, () {
+      final ToolContext(
+        :Config config,
+        fs: FileSystem fileSystem,
+        :Logger logger,
+        :ProcessManager processManager,
+      ) = _toolContext;
+      final Directory cacheDirectory = fileSystem.directory(
+        fileSystem.path.join(
+          platform.buildDirectory(config: config, fileSystem: fileSystem),
+          kSwiftPackageCacheDirectoryName,
+          _kManifestCacheDirectoryName,
+          plugin.name,
+        ),
+      );
+      return _parseSwiftPackage(
         swiftPackageManifest: swiftPackageManifest,
-        processManager: _toolContext.processManager,
-        logger: _toolContext.logger,
-      ),
-    );
+        cacheDirectory: cacheDirectory,
+        fileSystem: fileSystem,
+        processManager: processManager,
+        logger: logger,
+      );
+    });
   }
 
-  /// Uses `swift` command line tool to convert Package.swift to json.
+  /// Uses `swift` command line tool to convert Package.swift to json, reusing
+  /// the cached stdout in [cacheDirectory] when the manifest is unchanged and
+  /// saving new stdout there after a successful parse.
   static Future<Map<String, Object?>?> _parseSwiftPackage({
     required File swiftPackageManifest,
+    required Directory cacheDirectory,
+    required FileSystem fileSystem,
     required ProcessManager processManager,
     required Logger logger,
   }) async {
+    final File cachedManifest = cacheDirectory.childFile('manifest.json');
+    final fingerprinter = Fingerprinter(
+      fingerprintPath: cacheDirectory.childFile('manifest.fingerprint').path,
+      paths: <String>[swiftPackageManifest.path],
+      fileSystem: fileSystem,
+      logger: logger,
+    );
+    if (cachedManifest.existsSync() && fingerprinter.doesFingerprintMatch()) {
+      try {
+        final Object? decoded = json.decode(cachedManifest.readAsStringSync());
+        if (decoded is Map<String, Object?>) {
+          return decoded;
+        }
+        logger.printTrace(
+          'Ignoring cached manifest at ${cachedManifest.path}: expected a JSON object.',
+        );
+      } on Exception catch (e) {
+        logger.printTrace('Failed to read cached manifest at ${cachedManifest.path}: $e');
+      }
+    }
+
+    final String stdout;
+    final Map<String, Object?> decodedManifest;
     try {
       final ProcessResult parsedManifest = await processManager.run(
         convertSwiftPackageManifestToJsonCommand,
@@ -728,7 +846,8 @@ class SwiftPackageManager {
         );
         return null;
       }
-      return json.decode(parsedManifest.stdout.toString()) as Map<String, Object?>;
+      stdout = parsedManifest.stdout.toString();
+      decodedManifest = json.decode(stdout) as Map<String, Object?>;
     } on Exception catch (e, stackTrace) {
       logger.printError(
         'Failed to decode ${swiftPackageManifest.path}. $kFileAnIssue and include this file '
@@ -736,6 +855,16 @@ class SwiftPackageManager {
       );
       return null;
     }
+
+    try {
+      cachedManifest.createSync(recursive: true);
+      cachedManifest.writeAsStringSync(stdout);
+      fingerprinter.writeFingerprint();
+    } on FileSystemException catch (e) {
+      // Caching is only a performance optimization; do not fail parsing if writing fails.
+      logger.printTrace('Failed to write cached manifest at ${cachedManifest.path}: $e');
+    }
+    return decodedManifest;
   }
 
   /// Parses the Swift package manifest to determine the [SwiftPackageSupportedPlatform].
