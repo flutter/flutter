@@ -7,14 +7,17 @@ import 'dart:async';
 import 'package:args/command_runner.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/android/android_cli.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_workflow.dart';
 import 'package:flutter_tools/src/android/java.dart';
+import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
+import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/doctor.dart';
@@ -24,6 +27,7 @@ import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
 import 'package:flutter_tools/src/doctor_validator.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
+import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/web/workflow.dart';
 import 'package:flutter_tools/src/windows/windows_workflow.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide Category;
@@ -35,6 +39,7 @@ import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
+import '../../src/throwing_file_system.dart';
 
 void main() {
   late BufferLogger logger;
@@ -318,6 +323,84 @@ void main() {
         ),
       );
     });
+
+    test(
+      'redacts paths and exception text from AndroidLicenseValidator Android CLI messages',
+      () async {
+        fs.file('/Users/secret_user/sdk/licenses/android-sdk-license')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('hash');
+        final throwingFs = ThrowingFileSystem(
+          fs,
+          throwOnOpen: <String>{'/Users/secret_user/sdk/licenses/android-sdk-license'},
+          errorMessage: 'SECRET_OS_REASON',
+        );
+        final pm = FakeProcessManager.any();
+
+        Future<String> runRedacted(_LicenseFakeAndroidSdk sdk) async {
+          logger.clear();
+          final validator = AndroidLicenseValidator(
+            java: FakeJava(),
+            androidSdk: sdk,
+            processManager: pm,
+            platform: FakePlatform(),
+            stdio: FakeStdio(),
+            logger: logger,
+            userMessages: UserMessages(),
+          );
+          await _SingleValidatorDoctor(logger, validator).diagnose(showPii: false);
+          return logger.statusText;
+        }
+
+        // Unreadable.
+        final String unreadableOut = await runRedacted(
+          _LicenseFakeAndroidSdk(
+            directory: throwingFs.directory('/Users/secret_user/sdk'),
+            tool: const AndroidCliTool(AndroidCli('/Users/secret_user/bin/android')),
+          ),
+        );
+        expect(unreadableOut, isNot(contains('secret_user')));
+        expect(unreadableOut, isNot(contains('SECRET_OS_REASON')));
+        expect(unreadableOut, contains('Unable to read Android SDK license file.'));
+
+        // Invalid layout.
+        fs.file('/Users/secret_user/bad/licenses').createSync(recursive: true);
+        final String invalidOut = await runRedacted(
+          _LicenseFakeAndroidSdk(
+            directory: fs.directory('/Users/secret_user/bad'),
+            tool: const AndroidCliTool(AndroidCli('/Users/secret_user/bin/android')),
+          ),
+        );
+        expect(invalidOut, isNot(contains('secret_user')));
+        expect(invalidOut, contains('unexpected file type'));
+
+        // UnusableAndroidCliTool.
+        final String unusableOut = await runRedacted(
+          _LicenseFakeAndroidSdk(
+            directory: fs.directory('/Users/secret_user/sdk'),
+            tool: const UnusableAndroidCliTool(
+              '/Users/secret_user/sdk/cmdline-tools/23/bin/android',
+              AndroidCliUnusableReason.notExecutable,
+            ),
+          ),
+        );
+        expect(unusableOut, isNot(contains('secret_user')));
+        expect(unusableOut, contains('not executable'));
+        expect(unusableOut, isNot(contains('cmdline-tools, but')));
+
+        final String incompleteOut = await runRedacted(
+          _LicenseFakeAndroidSdk(
+            directory: fs.directory('/Users/secret_user/sdk'),
+            tool: const UnusableAndroidCliTool(
+              '/Users/secret_user/sdk/cmdline-tools/23',
+              AndroidCliUnusableReason.incompleteInstallation,
+            ),
+          ),
+        );
+        expect(incompleteOut, isNot(contains('secret_user')));
+        expect(incompleteOut, contains('incomplete'));
+      },
+    );
   });
 
   group('doctor diagnosis wrapper', () {
@@ -890,6 +973,37 @@ void main() {
       expect(fakeDoctor.diagnoseCalled, isTrue);
       expect(fakeDoctor.androidLicensesPassed, isTrue);
       expect(fakeDoctor.androidLicenseValidatorPassed, isA<AndroidLicenseValidator>());
+    });
+
+    test('doctor --android-licenses propagates ToolExit with null exitCode, distinct from warning on false', () async {
+      fs.directory('/sdk/licenses').createSync(recursive: true);
+      final sdk = _LicenseFakeAndroidSdk(
+        directory: fs.directory('/sdk'),
+        tool: const AndroidCliTool(AndroidCli('/opt/android')),
+      );
+      final realDoctor = _SingleValidatorDoctor(logger, PassingValidator('Unused'));
+      final throwingCommand = _CapturingDoctorCommand(
+        context: _TestDoctorCommandContext(
+          androidContext: FakeAndroidContext(androidSdk: sdk),
+          doctor: realDoctor,
+          toolContext: FakeToolContext(fs: fs, logger: logger, processManager: fakeProcessManager),
+        ),
+      );
+      await expectLater(
+        createTestCommandRunner(throwingCommand).run(<String>['doctor', '--android-licenses']),
+        throwsA(isA<ToolExit>().having((ToolExit e) => e.exitCode, 'exitCode', isNull)),
+      );
+
+      // When runLicenseManager returns false (no Android SDK), DoctorCommand returns ExitStatus.warning.
+      final warningCommand = _CapturingDoctorCommand(
+        context: _TestDoctorCommandContext(
+          androidContext: FakeAndroidContext(),
+          doctor: realDoctor,
+          toolContext: FakeToolContext(fs: fs, logger: logger, processManager: fakeProcessManager),
+        ),
+      );
+      await createTestCommandRunner(warningCommand).run(<String>['doctor', '--android-licenses']);
+      expect(warningCommand.lastResult?.exitStatus, ExitStatus.warning);
     });
 
     test(
@@ -1641,4 +1755,57 @@ class _TestDoctorCommandContext extends TestFlutterCommandContext implements Doc
 
   @override
   ProcessManager get processManager => toolContext.processManager;
+}
+
+final class _SingleValidatorDoctor extends Doctor {
+  _SingleValidatorDoctor(Logger logger, this._validator)
+    : super(
+        analytics: const NoOpAnalytics(),
+        cache: Cache.test(processManager: FakeProcessManager.any()),
+        clock: const SystemClock(),
+        logger: logger,
+        stopwatchFactory: FakeStopwatchFactory(),
+        validatorsProviderBuilder: _fakeValidatorsProviderBuilder,
+      );
+
+  final DoctorValidator _validator;
+
+  @override
+  late final validators = <DoctorValidator>[_validator];
+}
+
+final class _CapturingDoctorCommand extends DoctorCommand {
+  _CapturingDoctorCommand({required super.context});
+
+  FlutterCommandResult? lastResult;
+
+  @override
+  Future<FlutterCommandResult> runCommand() async {
+    final FlutterCommandResult result = await super.runCommand();
+    lastResult = result;
+    return result;
+  }
+}
+
+final class _LicenseFakeAndroidSdkVersion extends Fake implements AndroidSdkVersion {
+  @override
+  String get buildToolsVersionName => '35.0.0';
+}
+
+final class _LicenseFakeAndroidSdk extends Fake implements AndroidSdk {
+  _LicenseFakeAndroidSdk({required this.directory, this.tool});
+
+  @override
+  final Directory directory;
+
+  final AndroidSdkTool? tool;
+
+  @override
+  AndroidSdkVersion? get latestVersion => _LicenseFakeAndroidSdkVersion();
+
+  @override
+  List<String> validateSdkWellFormed() => const <String>[];
+
+  @override
+  AndroidSdkTool? resolveSdkTool() => tool;
 }
