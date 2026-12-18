@@ -525,6 +525,31 @@ public class FlutterLoaderTest {
   }
 
   @Test
+  public void itSetsAndroidPerformanceHintsFromMetaData() {
+    testFlagFromMetadataPresent(
+        "io.flutter.embedding.android.EnableAndroidPerformanceHints",
+        false,
+        "--enable-android-performance-hints=false");
+    testFlagFromMetadataPresentInReleaseMode(
+        "io.flutter.embedding.android.EnableAndroidPerformanceHints",
+        false,
+        "--enable-android-performance-hints=false");
+    testFlagFromMetadataPresentInReleaseMode(
+        "io.flutter.embedding.android.EnableAndroidPerformanceHints",
+        true,
+        "--enable-android-performance-hints=true");
+  }
+
+  @Test
+  public void itSetsAndroidPerformanceHintsFromEngineShellArgsInReleaseMode() {
+    testMultipleFlagsFromManifestMetadata(
+        "[\"--enable-android-performance-hints=false\"]",
+        new String[] {"--enable-android-performance-hints=false"},
+        true,
+        true);
+  }
+
+  @Test
   public void itSetsShaderInitModeFromMetaData() {
     FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
     FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
