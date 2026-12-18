@@ -9,6 +9,7 @@
 /// @docImport 'image_provider.dart';
 library;
 
+import 'dart:async';
 import 'dart:developer';
 
 import 'package:flutter/foundation.dart';
@@ -595,6 +596,33 @@ abstract class _CachedImageBase {
     assert(debugMaybeDispatchCreated('painting', '_CachedImageBase', this));
   }
 
+  static final List<VoidCallback> _pendingIdleDisposals = <VoidCallback>[];
+  static Zone? _scheduledMicrotaskZone;
+  static bool _postFrameFallbackScheduled = false;
+
+  static void _flushPendingIdleDisposals() {
+    _scheduledMicrotaskZone = null;
+    if (_pendingIdleDisposals.isEmpty) {
+      return;
+    }
+    final disposals = List<VoidCallback>.of(_pendingIdleDisposals);
+    _pendingIdleDisposals.clear();
+    for (final disposeHandle in disposals) {
+      try {
+        disposeHandle();
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'image resource service',
+            context: ErrorDescription('while disposing a cached image handle'),
+          ),
+        );
+      }
+    }
+  }
+
   final ImageStreamCompleter completer;
   int? sizeBytes;
   ImageStreamCompleterHandle? handle;
@@ -603,13 +631,50 @@ abstract class _CachedImageBase {
   void dispose() {
     assert(handle != null);
     assert(debugMaybeDispatchDisposed(this));
-    // Give any interested parties a chance to listen to the stream before we
-    // potentially dispose it.
-    SchedulerBinding.instance.addPostFrameCallback((Duration timeStamp) {
+    void disposeHandle() {
       assert(handle != null);
-      handle?.dispose();
+      final ImageStreamCompleterHandle? handleToDispose = handle;
       handle = null;
-    }, debugLabel: 'CachedImage.disposeHandle');
+      handleToDispose?.dispose();
+    }
+
+    // Give any interested parties (e.g. a caller of ImageCache.putIfAbsent that
+    // subscribes synchronously after it returns) a chance to listen to the
+    // stream before we potentially dispose it. Normally this waits until the
+    // end of the current or next frame. When the scheduler is idle and either
+    // no frame is scheduled (including static foreground screens) or frames are
+    // disabled (e.g. while backgrounded, even if a frame was previously
+    // scheduled), a post-frame callback would not run for an arbitrarily long
+    // time, so defer via a microtask in the calling zone instead. In that idle
+    // state the subscribe window is the current synchronous turn.
+    //
+    // A single post-frame fallback is also registered so handles queued from an
+    // unflushed zone (such as an expired FakeAsync zone in tests) are still
+    // drained on the next frame rather than leaking.
+    //
+    // Disposals during SchedulerPhase.postFrameCallbacks intentionally remain
+    // on the post-frame path so callers such as precacheImage, which remove
+    // their listener in a post-frame callback, keep the stream alive until the
+    // next frame.
+    final SchedulerBinding scheduler = SchedulerBinding.instance;
+    if (scheduler.schedulerPhase == SchedulerPhase.idle &&
+        (!scheduler.hasScheduledFrame || !scheduler.framesEnabled)) {
+      _pendingIdleDisposals.add(disposeHandle);
+      final Zone currentZone = Zone.current;
+      if (_scheduledMicrotaskZone != currentZone) {
+        _scheduledMicrotaskZone = currentZone;
+        scheduleMicrotask(_flushPendingIdleDisposals);
+      }
+      if (!_postFrameFallbackScheduled) {
+        _postFrameFallbackScheduled = true;
+        scheduler.addPostFrameCallback((_) {
+          _postFrameFallbackScheduled = false;
+          _flushPendingIdleDisposals();
+        }, debugLabel: 'CachedImage.disposeHandle');
+      }
+      return;
+    }
+    scheduler.addPostFrameCallback((_) => disposeHandle(), debugLabel: 'CachedImage.disposeHandle');
   }
 }
 
