@@ -851,9 +851,9 @@ import PluginB
         final Directory packageDirectory = fs.directory(debugPackagesDirectoryPath);
         await flutterFrameworkDependency.generateSwiftPackage(
           packageDirectory,
-          cacheDirectory: fs.directory(cacheDirectoryPath),
           buildMode: BuildMode.debug,
           remote: false,
+          requiredArtifacts: const <DevelopmentArtifact>{.iOS},
         );
         expect(packageDirectory.existsSync(), isTrue);
         final File manifest = packageDirectory
@@ -901,26 +901,28 @@ let package = Package(
         );
       });
 
-      test('generateSwiftPackage with remote = true', () async {
+      test('generateSwiftPackage with remote = true uses checksum from engine cache', () async {
         final fs = MemoryFileSystem.test();
         final logger = BufferLogger.test();
         final Directory packageDirectory = fs.directory(debugPackagesDirectoryPath);
-        final Directory cacheDirectory = fs.directory(cacheDirectoryPath)
-          ..createSync(recursive: true);
-        final Directory tempDir = cacheDirectory.childDirectory('temp_debug_rand0');
+        fs.file('$_flutterRoot/bin/cache/artifacts/engine/ios-release/artifacts.zip.checksum.json')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            json.encode(<String, String>{
+              'url':
+                  'https://storage.googleapis.com/flutter_infra_release/flutter/$_engineVersion/ios-release/artifacts.zip',
+              'checksum': 'engine_cache_checksum_67890',
+            }),
+          );
 
-        final processManager = FakeProcessManager.list([
-          FakeCommand(
-            command: const ['xcrun', 'swift', 'package', 'compute-checksum', 'artifacts.zip'],
-            workingDirectory: tempDir.path,
-            stdout: 'fake_checksum_12345\n',
-          ),
-        ]);
+        final processManager = FakeProcessManager.empty();
+        final cache = FakeCache(fs, _flutterRoot);
         const FlutterDarwinPlatform targetPlatform = .ios;
         final BuildSwiftPackageUtils testUtils = _createTestUtils(
           fs: fs,
           logger: logger,
           processManager: processManager,
+          cache: cache,
         );
         final flutterFrameworkDependency = FlutterFrameworkDependency(
           targetPlatform: targetPlatform,
@@ -928,21 +930,13 @@ let package = Package(
         );
         await flutterFrameworkDependency.generateSwiftPackage(
           packageDirectory,
-          cacheDirectory: cacheDirectory,
-          buildMode: BuildMode.debug,
+          buildMode: BuildMode.release,
           remote: true,
-        );
-
-        // Run again to verify checksum is cached and not downloaded/computed again
-        await flutterFrameworkDependency.generateSwiftPackage(
-          packageDirectory,
-          cacheDirectory: cacheDirectory,
-          buildMode: BuildMode.debug,
-          remote: true,
+          requiredArtifacts: const <DevelopmentArtifact>{.iOS},
         );
         expect(processManager, hasNoRemainingExpectations);
+        expect(cache.updateAllCalls, isEmpty);
         expect(packageDirectory.existsSync(), isTrue);
-        expect(tempDir.existsSync(), isFalse);
         final File manifest = packageDirectory
             .childDirectory('FlutterFramework')
             .childFile('Package.swift');
@@ -971,29 +965,37 @@ let package = Package(
         ),
         .binaryTarget(
             name: "Flutter",
-            url: "https://storage.googleapis.com/flutter_infra_release/flutter/$_engineVersion/ios/artifacts.zip",
-            checksum: "fake_checksum_12345"
+            url: "https://storage.googleapis.com/flutter_infra_release/flutter/$_engineVersion/ios-release/artifacts.zip",
+            checksum: "engine_cache_checksum_67890"
         )
     ]
 )
 ''');
       });
 
-      test('generateSwiftPackage with remote = true uses checksum from engine cache', () async {
+      test('generateSwiftPackage with remote = true force updates cache when checksum is missing', () async {
         final fs = MemoryFileSystem.test();
         final logger = BufferLogger.test();
         final Directory packageDirectory = fs.directory(debugPackagesDirectoryPath);
-        final Directory cacheDirectory = fs.directory(cacheDirectoryPath)
-          ..createSync(recursive: true);
-        fs.file('$_flutterRoot/bin/cache/artifacts/engine/ios-release/artifacts.zip.checksum.json')
-          ..createSync(recursive: true)
-          ..writeAsStringSync(
-            json.encode(<String, String>{
-              'url':
-                  'https://storage.googleapis.com/flutter_infra_release/flutter/$_engineVersion/ios-release/artifacts.zip',
-              'checksum': 'engine_cache_checksum_67890',
-            }),
-          );
+        final File checksumFile = fs.file(
+          '$_flutterRoot/bin/cache/artifacts/engine/ios/artifacts.zip.checksum.json',
+        );
+        const expectedUrl =
+            'https://storage.googleapis.com/flutter_infra_release/flutter/$_engineVersion/ios/artifacts.zip';
+        final cache = FakeCache(
+          fs,
+          _flutterRoot,
+          onUpdateAll: () {
+            checksumFile
+              ..createSync(recursive: true)
+              ..writeAsStringSync(
+                json.encode(<String, String>{
+                  'url': expectedUrl,
+                  'checksum': 'fake_checksum_12345',
+                }),
+              );
+          },
+        );
 
         final processManager = FakeProcessManager.empty();
         const FlutterDarwinPlatform targetPlatform = .ios;
@@ -1001,6 +1003,7 @@ let package = Package(
           fs: fs,
           logger: logger,
           processManager: processManager,
+          cache: cache,
         );
         final flutterFrameworkDependency = FlutterFrameworkDependency(
           targetPlatform: targetPlatform,
@@ -1008,16 +1011,23 @@ let package = Package(
         );
         await flutterFrameworkDependency.generateSwiftPackage(
           packageDirectory,
-          cacheDirectory: cacheDirectory,
-          buildMode: BuildMode.release,
+          buildMode: BuildMode.debug,
           remote: true,
+          requiredArtifacts: const <DevelopmentArtifact>{.iOS},
+        );
+
+        // Run again to verify checksum is read from cache without re-downloading.
+        await flutterFrameworkDependency.generateSwiftPackage(
+          packageDirectory,
+          buildMode: BuildMode.debug,
+          remote: true,
+          requiredArtifacts: const <DevelopmentArtifact>{.iOS},
         );
         expect(processManager, hasNoRemainingExpectations);
-        expect(cacheDirectory.childDirectory('temp_release_rand0').existsSync(), isFalse);
-        expect(
-          cacheDirectory.childFile('Release/flutter_framework_checksum.json').existsSync(),
-          isFalse,
-        );
+        expect(cache.updateAllCalls, hasLength(1));
+        expect(cache.updateAllCalls.single.artifacts, <DevelopmentArtifact>{.iOS});
+        expect(cache.updateAllCalls.single.offline, isFalse);
+        expect(cache.updateAllCalls.single.force, isTrue);
         final File manifest = packageDirectory
             .childDirectory('FlutterFramework')
             .childFile('Package.swift');
@@ -1026,62 +1036,54 @@ let package = Package(
           contains('''
         .binaryTarget(
             name: "Flutter",
-            url: "https://storage.googleapis.com/flutter_infra_release/flutter/$_engineVersion/ios-release/artifacts.zip",
-            checksum: "engine_cache_checksum_67890"
+            url: "$expectedUrl",
+            checksum: "fake_checksum_12345"
         )'''),
         );
       });
 
-      test(
-        'generateSwiftPackage with remote = true ignores engine cache checksum for a different URL',
-        () async {
-          final fs = MemoryFileSystem.test();
-          final logger = BufferLogger.test();
-          final Directory packageDirectory = fs.directory(debugPackagesDirectoryPath);
-          final Directory cacheDirectory = fs.directory(cacheDirectoryPath)
-            ..createSync(recursive: true);
-          final Directory tempDir = cacheDirectory.childDirectory('temp_release_rand0');
-          fs.file(
-              '$_flutterRoot/bin/cache/artifacts/engine/ios-release/artifacts.zip.checksum.json',
-            )
-            ..createSync(recursive: true)
-            ..writeAsStringSync(
-              json.encode(<String, String>{
-                'url': 'https://storage.googleapis.com/flutter_infra_release/flutter/other_engine_version/ios-release/artifacts.zip',
-                'checksum': 'stale_checksum',
-              }),
-            );
+      test('generateSwiftPackage with remote = true throws ToolExit when checksum is still missing after force update', () async {
+        final fs = MemoryFileSystem.test();
+        final logger = BufferLogger.test();
+        final Directory packageDirectory = fs.directory(debugPackagesDirectoryPath);
+        final cache = FakeCache(fs, _flutterRoot);
+        final processManager = FakeProcessManager.empty();
+        const FlutterDarwinPlatform targetPlatform = .ios;
+        final BuildSwiftPackageUtils testUtils = _createTestUtils(
+          fs: fs,
+          logger: logger,
+          processManager: processManager,
+          cache: cache,
+        );
+        final flutterFrameworkDependency = FlutterFrameworkDependency(
+          targetPlatform: targetPlatform,
+          utils: testUtils,
+        );
 
-          final processManager = FakeProcessManager.list([
-            FakeCommand(
-              command: const ['xcrun', 'swift', 'package', 'compute-checksum', 'artifacts.zip'],
-              workingDirectory: tempDir.path,
-              stdout: 'computed_checksum\n',
-            ),
-          ]);
-          const FlutterDarwinPlatform targetPlatform = .ios;
-          final BuildSwiftPackageUtils testUtils = _createTestUtils(
-            fs: fs,
-            logger: logger,
-            processManager: processManager,
-          );
-          final flutterFrameworkDependency = FlutterFrameworkDependency(
-            targetPlatform: targetPlatform,
-            utils: testUtils,
-          );
-          await flutterFrameworkDependency.generateSwiftPackage(
+        await expectLater(
+          () => flutterFrameworkDependency.generateSwiftPackage(
             packageDirectory,
-            cacheDirectory: cacheDirectory,
             buildMode: BuildMode.release,
             remote: true,
-          );
-          expect(processManager, hasNoRemainingExpectations);
-          final File manifest = packageDirectory
-              .childDirectory('FlutterFramework')
-              .childFile('Package.swift');
-          expect(manifest.readAsStringSync(), contains('checksum: "computed_checksum"'));
-        },
-      );
+            requiredArtifacts: const <DevelopmentArtifact>{.iOS},
+          ),
+          throwsToolExit(
+            message:
+                'Failed to get checksum for remote Flutter.xcframework. '
+                'Please file an issue at https://github.com/flutter/flutter/issues/new/choose '
+                'and include the verbose logs.',
+          ),
+        );
+        expect(processManager, hasNoRemainingExpectations);
+        expect(cache.updateAllCalls, hasLength(1));
+        expect(cache.updateAllCalls.single.artifacts, <DevelopmentArtifact>{.iOS});
+        expect(cache.updateAllCalls.single.offline, isFalse);
+        expect(cache.updateAllCalls.single.force, isTrue);
+        final File manifest = packageDirectory
+            .childDirectory('FlutterFramework')
+            .childFile('Package.swift');
+        expect(manifest.existsSync(), isFalse);
+      });
     });
 
     group('AppFrameworkAndNativeAssetsDependencies', () {
@@ -3842,6 +3844,7 @@ BuildSwiftPackageUtils _createTestUtils({
   required ProcessManager processManager,
   bool isModule = false,
   BuildSystem? buildSystem,
+  Cache? cache,
   CocoaPods? cocoaPods,
   FlutterProject? project,
 }) {
@@ -3857,7 +3860,7 @@ BuildSwiftPackageUtils _createTestUtils({
     templateRenderer: const MustacheTemplateRenderer(),
     toolContext: FakeToolContext(
       artifacts: FakeArtifacts(_engineArtifactPath),
-      cache: FakeCache(fs, _flutterRoot),
+      cache: cache ?? FakeCache(fs, _flutterRoot),
       config: Config.test(),
       flutterVersion: FakeFlutterVersion(engineRevision: _engineVersion),
       fs: fs,
@@ -3980,9 +3983,12 @@ class FakeBuildSystem extends Fake implements BuildSystem {
 }
 
 class FakeCache extends Fake implements Cache {
-  FakeCache(this._fileSystem, this.flutterRoot);
+  FakeCache(this._fileSystem, this.flutterRoot, {this.onUpdateAll});
 
   final FileSystem _fileSystem;
+  final void Function()? onUpdateAll;
+  final updateAllCalls = <({Set<DevelopmentArtifact> artifacts, bool offline, bool force})>[];
+
   @override
   final String flutterRoot;
 
@@ -3991,11 +3997,6 @@ class FakeCache extends Fake implements Cache {
 
   @override
   String get engineRevision => _engineVersion;
-
-  @override
-  Future<void> downloadFile(String message, Uri url, Directory location) async {
-    location.childFile(_fileSystem.path.basename(url.path)).createSync(recursive: true);
-  }
 
   @override
   set flutterRoot(String? value) {}
@@ -4014,7 +4015,14 @@ class FakeCache extends Fake implements Cache {
   Future<void> lock() async {}
 
   @override
-  Future<void> updateAll(Set<DevelopmentArtifact> artifacts, {bool offline = false}) async {}
+  Future<void> updateAll(
+    Set<DevelopmentArtifact> requiredArtifacts, {
+    bool offline = false,
+    bool force = false,
+  }) async {
+    updateAllCalls.add((artifacts: requiredArtifacts, offline: offline, force: force));
+    onUpdateAll?.call();
+  }
 
   @override
   void releaseLock() {}

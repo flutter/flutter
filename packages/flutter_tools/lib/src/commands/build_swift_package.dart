@@ -356,7 +356,6 @@ class BuildSwiftPackage extends BuildSubCommand<BuildSwiftPackageContext> {
         xcodeBuildConfiguration: xcodeBuildConfiguration,
         buildMode: buildInfo.mode,
         xcframeworkOutput: xcframeworkOutput,
-        cacheDirectory: cacheDirectory,
       );
     }
     await flutterNativeIntegrationSwiftPackage.generateSwiftPackages(
@@ -422,7 +421,6 @@ class BuildSwiftPackage extends BuildSubCommand<BuildSwiftPackageContext> {
     required String xcodeBuildConfiguration,
     required BuildMode buildMode,
     required Directory xcframeworkOutput,
-    required Directory cacheDirectory,
   }) async {
     final Status status = logger.startProgress('   ├─Generating swift packages...');
     try {
@@ -433,9 +431,9 @@ class BuildSwiftPackage extends BuildSubCommand<BuildSwiftPackageContext> {
 
       await flutterFrameworkDependency.generateSwiftPackage(
         packagesForConfiguration,
-        cacheDirectory: cacheDirectory,
         buildMode: buildMode,
         remote: useRemoteFlutterFramework,
+        requiredArtifacts: await requiredArtifacts,
       );
 
       await pluginRegistrant.generateSwiftPackage(
@@ -703,9 +701,9 @@ class FlutterFrameworkDependency {
   /// package vends the Flutter xcframework.
   Future<void> generateSwiftPackage(
     Directory packagesForConfiguration, {
-    required Directory cacheDirectory,
     required BuildMode buildMode,
     required bool remote,
+    required Set<DevelopmentArtifact> requiredArtifacts,
   }) async {
     final flutterFrameworkPackage = SwiftPackage(
       manifest: packagesForConfiguration
@@ -726,10 +724,10 @@ class FlutterFrameworkDependency {
           dependencies: [SwiftPackageTargetDependency.target(name: _targetPlatform.binaryName)],
         ),
         await binaryTarget(
-          cacheDirectory: cacheDirectory,
           remote: remote,
           platform: _targetPlatform,
           mode: buildMode,
+          requiredArtifacts: requiredArtifacts,
         ),
       ],
       templateRenderer: _utils.templateRenderer,
@@ -767,15 +765,15 @@ class FlutterFrameworkDependency {
   /// Otherwise, returns a local binary target pointing to the copied XCFramework.
   Future<SwiftPackageTarget> binaryTarget({
     required bool remote,
-    required Directory cacheDirectory,
     required FlutterDarwinPlatform platform,
     required BuildMode mode,
+    required Set<DevelopmentArtifact> requiredArtifacts,
   }) async {
     if (remote) {
       final (:Uri url, :String checksum) = await _getRemoteArtifactUrlAndChecksum(
-        cacheDirectory: cacheDirectory,
         platform: platform,
         mode: mode,
+        requiredArtifacts: requiredArtifacts,
       );
       return SwiftPackageTarget.remoteBinaryTarget(
         name: platform.binaryName,
@@ -793,14 +791,50 @@ class FlutterFrameworkDependency {
   ///
   /// Uses the checksum recorded in the Flutter engine artifact cache when the artifact zip was
   /// downloaded (see [SwiftPackageChecksumArtifact]), if it was recorded for the same URL. If
-  /// unavailable, restores the checksum from [cacheDirectory] if the URL has not changed;
-  /// otherwise, downloads the artifact zip, computes the checksum, and caches it for subsequent
-  /// runs.
+  /// unavailable, forces a re-download of [requiredArtifacts] and checks the cache again.
+  ///
+  /// Throws a [ToolExit] if the checksum is still unavailable after re-downloading.
   Future<({Uri url, String checksum})> _getRemoteArtifactUrlAndChecksum({
-    required Directory cacheDirectory,
     required FlutterDarwinPlatform platform,
     required BuildMode mode,
+    required Set<DevelopmentArtifact> requiredArtifacts,
   }) async {
+    // First try to get the checksum from the engine cache
+    final ({String checksum, Uri url})? results = _restoreChecksumFromCache(
+      platform: platform,
+      mode: mode,
+    );
+    if (results != null) {
+      return (url: results.url, checksum: results.checksum);
+    }
+
+    // If unable to find the checksum, try re-downloading the cached artifacts and then try again.
+    // The checksum may be missing if it failed to calculate on download, such as if Xcode was not
+    // installed at initial download time.
+    await _utils.cache.updateAll(requiredArtifacts, force: true);
+
+    final ({String checksum, Uri url})? retryResults = _restoreChecksumFromCache(
+      platform: platform,
+      mode: mode,
+    );
+    if (retryResults != null) {
+      return (url: retryResults.url, checksum: retryResults.checksum);
+    }
+
+    throwToolExit(
+      'Failed to get checksum for remote ${platform.xcframeworkName}. $_kFileAnIssue and include '
+      'the verbose logs.',
+    );
+  }
+
+  /// Returns the remote URL and cached Swift package checksum for the [platform] and [mode]
+  /// Flutter framework artifact zip from the Flutter engine artifact cache.
+  ///
+  /// Returns null if the checksum is missing, invalid, or recorded for a different URL.
+  ({Uri url, String checksum})? _restoreChecksumFromCache({
+    required FlutterDarwinPlatform platform,
+    required BuildMode mode,
+  }) {
     final String zipFileName = platform.artifactZip;
     final Uri url = Uri.parse(
       '${_utils.cache.storageBaseUrl}/flutter_infra_release/flutter/${_utils.cache.engineRevision}'
@@ -822,33 +856,11 @@ class FlutterFrameworkDependency {
     if (engineCacheChecksum != null) {
       return (url: url, checksum: engineCacheChecksum);
     }
-
-    // Next, try to get the checksum from this command's build cache
-    final File buildCacheChecksumFile = cacheDirectory
-        .childDirectory(mode.uppercaseName)
-        .childFile('flutter_framework_checksum.json');
-    final String? buildCacheChecksum = _restoreChecksumFromCachedFile(
-      cachedChecksumFile: buildCacheChecksumFile,
-      url: url,
-    );
-    if (buildCacheChecksum != null) {
-      return (url: url, checksum: buildCacheChecksum);
-    }
-
-    // If fails to get checksum from both caches, download and compute the checksum and save it to
-    // the cache for next time.
-    final String checksum = await _downloadAndComputeChecksum(
-      url: url,
-      cacheDirectory: cacheDirectory,
-      artifactZip: zipFileName,
-      mode: mode,
-    );
-    _saveChecksumToCache(cachedChecksumFile: buildCacheChecksumFile, url: url, checksum: checksum);
-    return (url: url, checksum: checksum);
+    return null;
   }
 
-  /// Returns the cached checksum from [cachedChecksumFile] if the file exists and the cached URL
-  /// matches [url]. Otherwise, returns null.
+  /// Returns the cached checksum from [cachedChecksumFile] if the file exists, can be read as JSON
+  /// with a non-empty checksum, and has a cached URL matching [url]. Otherwise, returns null.
   String? _restoreChecksumFromCachedFile({required File cachedChecksumFile, required Uri url}) {
     if (!cachedChecksumFile.existsSync()) {
       return null;
@@ -865,53 +877,6 @@ class FlutterFrameworkDependency {
       _utils.logger.printTrace('Failed to read cached checksum: $e');
     }
     return null;
-  }
-
-  /// Downloads the framework artifact zip from [url] to a temporary directory in
-  /// [cacheDirectory] and computes its Swift package checksum.
-  Future<String> _downloadAndComputeChecksum({
-    required Uri url,
-    required Directory cacheDirectory,
-    required String artifactZip,
-    required BuildMode mode,
-  }) async {
-    final Directory destination = cacheDirectory.createTempSync('temp_${mode}_');
-    try {
-      await _utils.cache.downloadFile('Preparing remote Flutter framework...', url, destination);
-      try {
-        final ProcessResult checksumResult = await _utils.processManager.run([
-          ..._utils.xcode.xcrunCommand(),
-          'swift',
-          'package',
-          'compute-checksum',
-          artifactZip,
-        ], workingDirectory: destination.path);
-        if (checksumResult.exitCode != 0) {
-          throwToolExit('Failed to compute checksum for $artifactZip: ${checksumResult.stderr}');
-        }
-        return checksumResult.stdout.toString().trim();
-      } on ProcessException catch (e) {
-        throwToolExit(
-          'Failed to run "swift package compute-checksum". '
-          'Please ensure Xcode is installed.\n'
-          'Error: ${e.message}',
-        );
-      }
-    } finally {
-      ErrorHandlingFileSystem.deleteIfExists(destination, recursive: true);
-    }
-  }
-
-  /// Saves the [url] and [checksum] to [cachedChecksumFile] to avoid re-downloading on subsequent
-  /// runs.
-  void _saveChecksumToCache({
-    required File cachedChecksumFile,
-    required Uri url,
-    required String checksum,
-  }) {
-    cachedChecksumFile
-      ..createSync(recursive: true)
-      ..writeAsStringSync(json.encode({'url': url.toString(), 'checksum': checksum}));
   }
 }
 
