@@ -225,7 +225,7 @@ final class PlatformViewsController: NSObject {
 
     let touchInterceptor = TouchInterceptingView(
       embeddedView: platformView,
-      platformViewsController: self,
+      touchTargetProvider: { [weak self] in self?.flutterViewController },
       gestureRecognizersBlockingPolicy: gestureBlockingPolicy)
 
     let clippingView = ChildClippingView(frame: .zero)
