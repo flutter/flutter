@@ -234,12 +234,9 @@ TEST_F(AccessibilityBridgeMacWindowTest,
   auto bridge = std::static_pointer_cast<AccessibilityBridgeMacSpy>(
       viewController.accessibilityBridge.lock());
 
-  FlutterSemanticsNode2 root;
+  FlutterSemanticsNode2 root{sizeof(FlutterSemanticsNode2), 0};
   FlutterSemanticsFlags flags = FlutterSemanticsFlags{.is_text_field = true, .is_read_only = true};
-  root.id = 0;
   root.flags2 = &flags;
-  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
-  root.actions = static_cast<FlutterSemanticsAction>(0);
   root.text_selection_base = -1;
   root.text_selection_extent = -1;
   root.label = "";
@@ -258,7 +255,7 @@ TEST_F(AccessibilityBridgeMacWindowTest,
   ASSERT_TRUE(platform_node_delegate);
   id native_node = platform_node_delegate->GetNativeViewAccessible();
   // A read-only text field is not backed by a FlutterTextField.
-  ASSERT_FALSE([native_node isKindOfClass:FlutterTextField.class]);
+  ASSERT_FALSE([native_node isKindOfClass:[FlutterTextField class]]);
 
   [bridge->actual_notifications removeAllObjects];
   root.value = "a word";

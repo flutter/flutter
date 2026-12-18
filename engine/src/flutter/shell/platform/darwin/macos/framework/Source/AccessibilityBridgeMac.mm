@@ -167,7 +167,7 @@ AccessibilityBridgeMac::MacOSEventsFromAXEvent(ui::AXEventGenerator::Event event
       // Read-only and disabled text fields are not backed by a
       // FlutterTextField, so they get the regular notification below.
       if (ax_node.data().role == ax::mojom::Role::kTextField &&
-          [native_node isKindOfClass:FlutterTextField.class]) {
+          [native_node isKindOfClass:[FlutterTextField class]]) {
         // If it is a text field, the value change notifications are handled by
         // the FlutterTextField directly. Only need to make sure it is the
         // first responder.
