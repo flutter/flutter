@@ -108,6 +108,11 @@ class FakeWidgetPreviewScaffoldDtdServices extends Fake implements WidgetPreview
 class FakeTerminal extends Fake implements AnsiTerminal {}
 
 class FakeAnalysisServer extends Fake implements AnalysisServer {
+  final _onExitCompleter = Completer<int?>();
+
+  @override
+  Future<int?> get onExit => _onExitCompleter.future;
+
   @override
   String get sdkPath => 'fake/sdk';
 
@@ -121,7 +126,12 @@ class FakeAnalysisServer extends Fake implements AnalysisServer {
   Future<void> connectToDtd({required Uri dtdUri}) async {}
 
   @override
-  Future<bool?> dispose() async => true;
+  Future<bool?> dispose() async {
+    if (!_onExitCompleter.isCompleted) {
+      _onExitCompleter.complete(0);
+    }
+    return true;
+  }
 
   @override
   Stream<bool> get onAnalyzing => const Stream<bool>.empty();
