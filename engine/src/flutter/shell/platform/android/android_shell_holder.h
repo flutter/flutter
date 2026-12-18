@@ -146,6 +146,8 @@ class AndroidShellHolder {
 
   bool IsNDKImageDecoderAvailable();
 
+  void SetupShell(Shell* shell);
+
   FML_DISALLOW_COPY_AND_ASSIGN(AndroidShellHolder);
 };
 
