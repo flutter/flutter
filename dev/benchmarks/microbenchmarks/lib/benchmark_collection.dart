@@ -36,6 +36,7 @@ import 'stocks/layout_bench.dart' as layout_bench;
 import 'ui/image_bench.dart' as image_bench;
 import 'ui/paragraph_build_bench.dart' as paragraph_build_bench;
 import 'ui/paragraph_get_line_boundary_bench.dart' as paragraph_get_line_boundary_bench;
+import 'ui/paragraph_layout_bench.dart' as paragraph_layout_bench;
 
 typedef Benchmark = (String name, Future<void> Function() value);
 
@@ -70,6 +71,7 @@ Future<void> main() async {
     ('ui/image_bench.dart', image_bench.execute),
     ('ui/paragraph_build_bench.dart', paragraph_build_bench.execute),
     ('ui/paragraph_get_line_boundary_bench.dart', paragraph_get_line_boundary_bench.execute),
+    ('ui/paragraph_layout_bench.dart', paragraph_layout_bench.execute),
     ('layout/text_intrinsic_bench.dart', text_intrinsic_bench.execute),
     (
       'foundation/all_elements_bench.dart',
