@@ -1153,6 +1153,27 @@ void main() {
     expect(mockCodec.disposed, true);
   });
 
+  testWidgets('Codec is disposed if it resolves after MultiFrameImageStreamCompleter is disposed', (
+    WidgetTester tester,
+  ) async {
+    final mockCodec = MockCodec()..frameCount = 1;
+    final codecCompleter = Completer<Codec>();
+    final ImageStreamCompleter imageStream = MultiFrameImageStreamCompleter(
+      codec: codecCompleter.future,
+      scale: 1.0,
+    );
+
+    final listener = ImageStreamListener((ImageInfo image, bool synchronousCall) {});
+    imageStream
+      ..addListener(listener)
+      ..removeListener(listener);
+
+    codecCompleter.complete(mockCodec);
+    await tester.idle();
+
+    expect(mockCodec.disposed, true);
+  });
+
   testWidgets('ImageInfo.isCloneOf returns false when scales differ', (WidgetTester tester) async {
     final Image image = image20x10.clone();
     addTearDown(image.dispose);
