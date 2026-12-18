@@ -107,7 +107,7 @@ class SoftwareSurface final : public SurfaceProducerSurface {
   zx::event release_event_;  // Signalled by scenic that reading is finished.
   zx::vmo surface_vmo_;      // VMO that is backing the surface memory.
 
-  uint32_t surface_size_bytes_;  // Size of the surface memory, in bytes.
+  uint32_t surface_size_bytes_{0};  // Size of the surface memory, in bytes.
   size_t age_{0};  // Number of frames since surface was last written to.
 
   bool needs_cache_clean_{false};

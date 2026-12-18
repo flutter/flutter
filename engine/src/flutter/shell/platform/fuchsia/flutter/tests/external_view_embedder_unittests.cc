@@ -154,6 +154,9 @@ class FakeSurfaceProducer : public SurfaceProducer {
   // |SurfaceProducer|
   std::unique_ptr<SurfaceProducerSurface> ProduceSurface(
       const SkISize& size) override {
+    if (fail_produce_surface_) {
+      return nullptr;
+    }
     auto [buffer_export_token, buffer_import_token] =
         BufferCollectionTokenPair::New();
     fuchsia::sysmem2::BufferCollectionTokenHandle sysmem_token;
@@ -185,7 +188,10 @@ class FakeSurfaceProducer : public SurfaceProducer {
   void SubmitSurfaces(
       std::vector<std::unique_ptr<SurfaceProducerSurface>> surfaces) override {}
 
+  void SetFailProduceSurface(bool fail) { fail_produce_surface_ = fail; }
+
   fuchsia::ui::composition::AllocatorPtr flatland_allocator_;
+  bool fail_produce_surface_ = false;
 };
 
 Matcher<fuchsia::ui::composition::ImageProperties> IsImageProperties(
@@ -1746,6 +1752,63 @@ TEST_F(ExternalViewEmbedderTest, ViewportWithoutInputInterceptorWhenFlagFalse) {
                   /* height */ 16.f,
                   /* hit_test */
                   fuchsia::ui::composition::HitTestInteraction::DEFAULT)})}));
+}
+
+TEST_F(ExternalViewEmbedderTest, SubmitFlutterViewHandlesNullSurface) {
+  fuchsia::ui::composition::ParentViewportWatcherPtr parent_viewport_watcher;
+  fuchsia::ui::views::ViewportCreationToken viewport_creation_token;
+  fuchsia::ui::views::ViewCreationToken view_creation_token;
+  fuchsia::ui::views::ViewRef view_ref_clone;
+  auto view_creation_token_status = zx::channel::create(
+      0u, &viewport_creation_token.value, &view_creation_token.value);
+  ASSERT_EQ(view_creation_token_status, ZX_OK);
+
+  fuchsia::ui::views::ViewRefControl view_ref_control;
+  fuchsia::ui::views::ViewRef view_ref;
+  auto status = zx::eventpair::create(
+      /*options*/ 0u, &view_ref_control.reference, &view_ref.reference);
+  ASSERT_EQ(status, ZX_OK);
+  view_ref_control.reference.replace(
+      ZX_DEFAULT_EVENTPAIR_RIGHTS & (~ZX_RIGHT_DUPLICATE),
+      &view_ref_control.reference);
+  view_ref.reference.replace(ZX_RIGHTS_BASIC, &view_ref.reference);
+  view_ref.Clone(&view_ref_clone);
+
+  ExternalViewEmbedder external_view_embedder(
+      std::move(view_creation_token),
+      fuchsia::ui::views::ViewIdentityOnCreation{
+          .view_ref = std::move(view_ref),
+          .view_ref_control = std::move(view_ref_control),
+      },
+      fuchsia::ui::composition::ViewBoundProtocols{},
+      parent_viewport_watcher.NewRequest(), flatland_connection(),
+      fake_surface_producer());
+  flatland_connection()->Present();
+  loop().RunUntilIdle();
+  fake_flatland().FireOnNextFrameBeginEvent(WithPresentCredits(1u));
+  loop().RunUntilIdle();
+  EXPECT_THAT(fake_flatland().graph(),
+              IsFlutterGraph(parent_viewport_watcher, viewport_creation_token,
+                             view_ref_clone));
+
+  // Simulate surface production failing (e.g. during Scenic disconnect).
+  fake_surface_producer()->SetFailProduceSurface(true);
+
+  const DlISize frame_size_signed = DlISize(512, 512);
+  DrawSimpleFrame(external_view_embedder, frame_size_signed, 1.f,
+                  [](flutter::DlCanvas* canvas) {
+                    const DlSize canvas_size(canvas->GetBaseLayerDimensions());
+                    flutter::DlPaint rect_paint;
+                    rect_paint.setColor(flutter::DlColor::kGreen());
+                    canvas->DrawRect(DlRect::MakeSize(canvas_size / 32.f),
+                                     rect_paint);
+                  });
+  loop().RunUntilIdle();
+
+  // Submitting should succeed without crashing and skip the missing layer.
+  EXPECT_THAT(fake_flatland().graph(),
+              IsFlutterGraph(parent_viewport_watcher, viewport_creation_token,
+                             view_ref_clone, /*layers=*/{}));
 }
 
 }  // namespace flutter_runner::testing
