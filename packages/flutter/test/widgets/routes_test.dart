@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'button_tester.dart';
 import 'editable_text_tester.dart';
+import 'route_tester.dart';
 import 'semantics_tester.dart';
 
 const Color _transparent = Color(0x00000000);
@@ -2252,6 +2253,101 @@ void main() {
         expect(focusNodeOnPageOne.hasFocus, isTrue);
       },
     );
+
+    testWidgets('popping the next route does not refocus a child that was unfocused', (
+      WidgetTester tester,
+    ) async {
+      // Regression test for https://github.com/flutter/flutter/issues/145155
+      final navigatorKey = GlobalKey<NavigatorState>();
+      final focusNode = FocusNode(debugLabel: 'child');
+      addTearDown(focusNode.dispose);
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          navigatorKey: navigatorKey,
+          home: Focus(focusNode: focusNode, child: const Text('page one')),
+        ),
+      );
+
+      focusNode.requestFocus();
+      await tester.pump();
+      expect(focusNode.hasPrimaryFocus, isTrue);
+
+      FocusScope.of(tester.element(find.text('page one'))).unfocus();
+      await tester.pump();
+      expect(focusNode.hasFocus, isFalse);
+
+      navigatorKey.currentState!.push<void>(
+        PageRouteBuilder<void>(pageBuilder: (BuildContext context, _, _) => const Text('page two')),
+      );
+      await tester.pumpAndSettle();
+      navigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+
+      expect(find.text('page one'), findsOneWidget);
+      expect(focusNode.hasFocus, isFalse);
+    });
+
+    testWidgets('popping the next route refocuses a child that was focused', (
+      WidgetTester tester,
+    ) async {
+      final navigatorKey = GlobalKey<NavigatorState>();
+      final focusNode = FocusNode(debugLabel: 'child');
+      addTearDown(focusNode.dispose);
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          navigatorKey: navigatorKey,
+          home: Focus(focusNode: focusNode, child: const Text('page one')),
+        ),
+      );
+
+      focusNode.requestFocus();
+      await tester.pump();
+      expect(focusNode.hasPrimaryFocus, isTrue);
+
+      navigatorKey.currentState!.push<void>(
+        PageRouteBuilder<void>(pageBuilder: (BuildContext context, _, _) => const Text('page two')),
+      );
+      await tester.pumpAndSettle();
+      expect(focusNode.hasFocus, isFalse);
+
+      navigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+
+      expect(find.text('page one'), findsOneWidget);
+      expect(focusNode.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('popping the next route focuses a route that was added below it', (
+      WidgetTester tester,
+    ) async {
+      Widget buildNavigator(List<Page<void>> pages) {
+        return TestWidgetsApp(
+          home: Navigator(pages: pages, onDidRemovePage: (Page<Object?> page) {}),
+        );
+      }
+
+      const pageTwo = ZeroTransitionPage<void>(
+        key: ValueKey<String>('two'),
+        child: Text('page two'),
+      );
+      await tester.pumpWidget(buildNavigator(const <Page<void>>[pageTwo]));
+      await tester.pumpAndSettle();
+
+      // Adds page one below page two, so page one has never had focus.
+      await tester.pumpWidget(
+        buildNavigator(const <Page<void>>[
+          ZeroTransitionPage<void>(key: ValueKey<String>('one'), child: Text('page one')),
+          pageTwo,
+        ]),
+      );
+      await tester.pumpAndSettle();
+
+      tester.state<NavigatorState>(find.byType(Navigator).last).pop();
+      await tester.pumpAndSettle();
+
+      expect(find.text('page one'), findsOneWidget);
+      expect(FocusScope.of(tester.element(find.text('page one'))).hasFocus, isTrue);
+    });
 
     testWidgets('child with local history can be disposed', (WidgetTester tester) async {
       // Regression test: https://github.com/flutter/flutter/issues/52478
