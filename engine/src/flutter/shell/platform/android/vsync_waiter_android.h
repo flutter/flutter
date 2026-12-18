@@ -7,6 +7,8 @@
 
 #include <jni.h>
 
+#include <atomic>
+#include <cstdint>
 #include <memory>
 
 #include "flutter/fml/macros.h"
@@ -15,18 +17,38 @@
 namespace flutter {
 
 class AndroidChoreographer;
+class AndroidPerformanceHintManager;
 
 class VsyncWaiterAndroid final : public VsyncWaiter {
  public:
   static bool Register(JNIEnv* env);
 
-  explicit VsyncWaiterAndroid(const flutter::TaskRunners& task_runners);
+  // Visible for testing. Invokes OnUpdateRefreshRate() with `refresh_rate`.
+  static void UpdateRefreshRateForTesting(float refresh_rate);
+
+  // Visible for testing. Resets cached display refresh-rate state to its
+  // initial uninitialized state.
+  static void ResetRefreshRateForTesting();
+
+  explicit VsyncWaiterAndroid(const flutter::TaskRunners& task_runners,
+                              std::weak_ptr<AndroidPerformanceHintManager>
+                                  ui_performance_hint_manager = {},
+                              std::weak_ptr<AndroidPerformanceHintManager>
+                                  raster_performance_hint_manager = {});
 
   ~VsyncWaiterAndroid() override;
+
+  // Visible for testing. Invokes the ADPF target-duration notification
+  // performed in AwaitVSync() without touching Choreographer or JNI.
+  void NotifyPerformanceHintManagersForTesting() {
+    NotifyPerformanceHintManagers();
+  }
 
  private:
   // |VsyncWaiter|
   void AwaitVSync() override;
+
+  void NotifyPerformanceHintManagers();
 
   static void OnVsyncFromNDK(int64_t frame_nanos, void* data);
 
@@ -43,6 +65,10 @@ class VsyncWaiterAndroid final : public VsyncWaiter {
   static void OnUpdateRefreshRate(JNIEnv* env,
                                   jclass jcaller,
                                   jfloat refresh_rate);
+
+  std::weak_ptr<AndroidPerformanceHintManager> ui_performance_hint_manager_;
+  std::weak_ptr<AndroidPerformanceHintManager> raster_performance_hint_manager_;
+  std::atomic<uint64_t> last_notified_generation_{0};
 
   FML_DISALLOW_COPY_AND_ASSIGN(VsyncWaiterAndroid);
 };

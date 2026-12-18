@@ -143,7 +143,10 @@ PlatformViewAndroid::PlatformViewAndroid(
     PlatformView::Delegate& delegate,
     const flutter::TaskRunners& task_runners,
     const std::shared_ptr<PlatformViewAndroidJNI>& jni_facade,
-    AndroidRenderingAPI rendering_api)
+    AndroidRenderingAPI rendering_api,
+    std::weak_ptr<AndroidPerformanceHintManager> ui_performance_hint_manager,
+    std::weak_ptr<AndroidPerformanceHintManager>
+        raster_performance_hint_manager)
     : PlatformViewAndroid(
           delegate,
           task_runners,
@@ -154,16 +157,24 @@ PlatformViewAndroid::PlatformViewAndroid(
               delegate.OnPlatformViewGetSettings().enable_opengl_gpu_tracing,
               CreateContextSettings(delegate.OnPlatformViewGetSettings(),
                                     android_get_device_api_level()),
-              delegate.OnPlatformViewGetShutdownSafeIOTaskRunner())) {}
+              delegate.OnPlatformViewGetShutdownSafeIOTaskRunner()),
+          std::move(ui_performance_hint_manager),
+          std::move(raster_performance_hint_manager)) {}
 
 PlatformViewAndroid::PlatformViewAndroid(
     PlatformView::Delegate& delegate,
     const flutter::TaskRunners& task_runners,
     const std::shared_ptr<PlatformViewAndroidJNI>& jni_facade,
-    const std::shared_ptr<flutter::AndroidContext>& android_context)
+    const std::shared_ptr<flutter::AndroidContext>& android_context,
+    std::weak_ptr<AndroidPerformanceHintManager> ui_performance_hint_manager,
+    std::weak_ptr<AndroidPerformanceHintManager>
+        raster_performance_hint_manager)
     : PlatformView(delegate, task_runners),
       jni_facade_(jni_facade),
       android_context_(android_context),
+      ui_performance_hint_manager_(std::move(ui_performance_hint_manager)),
+      raster_performance_hint_manager_(
+          std::move(raster_performance_hint_manager)),
       platform_view_android_delegate_(jni_facade),
       platform_message_handler_(new PlatformMessageHandlerAndroid(jni_facade)) {
   if (android_context_) {
@@ -452,7 +463,9 @@ void PlatformViewAndroid::RegisterImageTexture(
 
 // |PlatformView|
 std::unique_ptr<VsyncWaiter> PlatformViewAndroid::CreateVSyncWaiter() {
-  return std::make_unique<VsyncWaiterAndroid>(task_runners_);
+  return std::make_unique<VsyncWaiterAndroid>(task_runners_,
+                                              ui_performance_hint_manager_,
+                                              raster_performance_hint_manager_);
 }
 
 // |PlatformView|
