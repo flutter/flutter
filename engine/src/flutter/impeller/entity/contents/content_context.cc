@@ -960,12 +960,15 @@ absl::StatusOr<RenderTarget> ContentContext::MakeSubpass(
         /*existing_color_msaa_texture=*/nullptr,
         /*existing_color_resolve_texture=*/nullptr,
         /*existing_depth_stencil_texture=*/nullptr,
-        /*target_pixel_format=*/std::nullopt);
+        /*target_pixel_format=*/GetOffscreenColorFormat());
   } else {
     subpass_target = GetRenderTargetCache()->CreateOffscreen(
         *context, texture_size,
         /*mip_count=*/mip_count, label,
-        RenderTarget::kDefaultColorAttachmentConfig, depth_stencil_config);
+        RenderTarget::kDefaultColorAttachmentConfig, depth_stencil_config,
+        /*existing_color_texture=*/nullptr,
+        /*existing_depth_stencil_texture=*/nullptr,
+        /*target_pixel_format=*/GetOffscreenColorFormat());
   }
   return MakeSubpass(label, subpass_target, command_buffer, subpass_callback);
 }
@@ -1019,6 +1022,15 @@ std::shared_ptr<Context> ContentContext::GetContext() const {
 
 const Capabilities& ContentContext::GetDeviceCapabilities() const {
   return *context_->GetCapabilities();
+}
+
+PixelFormat ContentContext::GetOffscreenColorFormat() const {
+  return offscreen_color_format_.value_or(
+      context_->GetCapabilities()->GetDefaultColorFormat());
+}
+
+void ContentContext::SetOffscreenColorFormat(PixelFormat format) {
+  offscreen_color_format_ = format;
 }
 
 PipelineRef ContentContext::GetCachedRuntimeEffectPipeline(

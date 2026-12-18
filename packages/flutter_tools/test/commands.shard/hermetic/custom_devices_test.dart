@@ -7,10 +7,12 @@ import 'dart:typed_data';
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
@@ -21,7 +23,6 @@ import 'package:flutter_tools/src/custom_devices/custom_device.dart';
 import 'package:flutter_tools/src/custom_devices/custom_device_config.dart';
 import 'package:flutter_tools/src/custom_devices/custom_devices_config.dart';
 import 'package:flutter_tools/src/device.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
 import '../../src/contexts.dart';
@@ -246,13 +247,32 @@ CustomDevicesCommand createCustomDevicesCommand({
 
 class _TestCustomDevicesCommandContext extends TestFlutterCommandContext
     implements CustomDevicesCommandContext {
-  _TestCustomDevicesCommandContext({required super.toolContext, super.featureFlags});
+  _TestCustomDevicesCommandContext({
+    required super.toolContext,
+    super.featureFlags,
+    this._buildSystem,
+  });
+
+  final BuildSystem? _buildSystem;
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  late final BuildSystem buildSystem =
+      _buildSystem ?? FlutterBuildSystem(fileSystem: fs, logger: logger, platform: platform);
+
+  @override
+  BuildTargets get buildTargets => const NoOpBuildTargets();
 
   @override
   CustomDevicesConfig get customDevicesConfig => toolContext.customDevicesConfig;
 
   @override
   ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
 
   @override
   AnsiTerminal get terminal => toolContext.terminal;
@@ -1044,11 +1064,11 @@ void main() {
       );
       final customDevice = CustomDevice(
         config: customDeviceConfig,
-        featureFlags: TestFeatureFlags(areCustomDevicesEnabled: true),
-        analytics: const NoOpAnalytics(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const NoOpBuildTargets(),
-        toolContext: FakeToolContext(logger: BufferLogger.test(), processManager: processManager),
+        context: _TestCustomDevicesCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          featureFlags: TestFeatureFlags(areCustomDevicesEnabled: true),
+          toolContext: FakeToolContext(logger: BufferLogger.test(), processManager: processManager),
+        ),
       );
       final DeviceLogReader logReader = await customDevice.getLogReader();
       expect(logReader.logLines, emitsInOrder(expectedLogLines));
