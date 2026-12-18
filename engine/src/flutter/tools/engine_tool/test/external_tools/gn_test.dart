@@ -261,4 +261,55 @@ void main() {
       contains(contains('Skipping //foo/bar:1_invalid')),
     );
   });
+
+  group('unknown target types', () {
+    const descOutput = '''
+      {
+        "//foo/bar:baz_sources": {
+          "testonly": false,
+          "type": "source_set"
+        },
+        "//foo/bar:baz_group": {
+          "deps": [],
+          "testonly": true,
+          "type": "group"
+        }
+      }
+    ''';
+
+    test('are skipped without a warning by default', () async {
+      final testEnv = TestEnvironment.withTestEngine(
+        cannedProcesses: [
+          CannedProcess((List<String> command) => command.contains('desc'), stdout: descOutput),
+        ],
+      );
+      addTearDown(testEnv.cleanup);
+
+      final gn = Gn.fromEnvironment(testEnv.environment);
+      final List<BuildTarget> targets = await gn.desc('out/Release', TargetPattern('//...'));
+
+      expect(targets.map((t) => t.label), [Label('//foo/bar', 'baz_group')]);
+      expect(testEnv.testLogs, isEmpty);
+    });
+
+    test('are reported at the info (verbose) level', () async {
+      final testEnv = TestEnvironment.withTestEngine(
+        logLevel: Logger.infoLevel,
+        cannedProcesses: [
+          CannedProcess((List<String> command) => command.contains('desc'), stdout: descOutput),
+        ],
+      );
+      addTearDown(testEnv.cleanup);
+
+      final gn = Gn.fromEnvironment(testEnv.environment);
+      await gn.desc('out/Release', TargetPattern('//...'));
+
+      final List<LogRecord> unknown = testEnv.testLogs
+          .where((r) => r.message.contains('Unknown target type'))
+          .toList();
+      expect(unknown, hasLength(1));
+      expect(unknown.single.level, Logger.infoLevel);
+      expect(unknown.single.message, contains('//foo/bar:baz_sources: type=source_set'));
+    });
+  });
 }
