@@ -1541,6 +1541,121 @@ void main() {
     });
   });
 
+  group('TextInputPlatform', () {
+    setUp(() {
+      TextInputPlatform.debugResetInstance();
+    });
+
+    tearDown(() {
+      TextInputPlatform.debugResetInstance();
+      // Re-initialize default platform channel handler for subsequent tests.
+      TextInputPlatform.instance;
+      TextInput.restorePlatformInputControl();
+    });
+
+    test('lazily creates MethodChannelTextInputPlatform on first access', () {
+      expect(TextInputPlatform.instance, isA<MethodChannelTextInputPlatform>());
+    });
+
+    test('cannot be set more than once', () {
+      final first = FakeTextInputPlatform();
+      final second = FakeTextInputPlatform();
+      TextInputPlatform.instance = first;
+      expect(TextInputPlatform.instance, same(first));
+      expect(() => TextInputPlatform.instance = second, throwsStateError);
+    });
+
+    test('cannot be set after default instance has been accessed', () {
+      expect(TextInputPlatform.instance, isA<MethodChannelTextInputPlatform>());
+      expect(() => TextInputPlatform.instance = FakeTextInputPlatform(), throwsStateError);
+    });
+
+    test('overriding TextInputPlatform bypasses SystemChannels.textInput', () async {
+      final fakePlatform = FakeTextInputPlatform();
+      final channelCalls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.textInput,
+        (MethodCall call) async {
+          channelCalls.add(call);
+          return null;
+        },
+      );
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.textInput, null),
+      );
+
+      TextInputPlatform.instance = fakePlatform;
+      expect(fakePlatform.initialized, isTrue);
+      expect(fakePlatform.disposed, isFalse);
+
+      final client = FakeTextInputClient(TextEditingValue.empty);
+      final TextInputConnection connection = TextInput.attach(
+        client,
+        const TextInputConfiguration(),
+      );
+      connection.show();
+      connection.setEditingState(const TextEditingValue(text: 'hello'));
+      connection.close();
+
+      expect(fakePlatform.methodCalls, <String>['attach', 'show', 'setEditingState', 'detach']);
+      expect(channelCalls, isEmpty);
+
+      TextInputPlatform.debugResetInstance();
+      expect(fakePlatform.disposed, isTrue);
+    });
+
+    test('incoming events via TextInputPlatformDelegate reach TextInputClient', () {
+      final fakePlatform = FakeTextInputPlatform();
+      TextInputPlatform.instance = fakePlatform;
+
+      final client = FakeTextInputClient(TextEditingValue.empty);
+      final TextInputConnection connection = TextInput.attach(
+        client,
+        const TextInputConfiguration(),
+      );
+      addTearDown(connection.close);
+
+      final TextInputPlatformDelegate delegate = fakePlatform.delegate!;
+      expect(delegate.hasCustomInputControl, isFalse);
+
+      delegate.updateEditingValue(const TextEditingValue(text: 'typed'));
+      expect(client.latestMethodCall, 'updateEditingValue');
+
+      delegate.performAction(TextInputAction.done);
+      expect(client.latestMethodCall, 'performAction');
+
+      delegate.performSelector('insertNewline:');
+      expect(client.latestMethodCall, 'performSelector');
+
+      delegate.showToolbar();
+      expect(client.latestMethodCall, 'showToolbar');
+
+      delegate.setScribbleInProgress(true);
+      expect(connection.scribbleInProgress, isTrue);
+      delegate.setScribbleInProgress(false);
+      expect(connection.scribbleInProgress, isFalse);
+
+      delegate.connectionClosed();
+      expect(client.latestMethodCall, 'connectionClosed');
+    });
+
+    test('hasCustomInputControl reflects TextInput.setInputControl', () {
+      final fakePlatform = FakeTextInputPlatform();
+      TextInputPlatform.instance = fakePlatform;
+      final TextInputPlatformDelegate delegate = fakePlatform.delegate!;
+
+      expect(delegate.hasCustomInputControl, isFalse);
+
+      final customControl = FakeTextInputControl();
+      TextInput.setInputControl(customControl);
+      expect(delegate.hasCustomInputControl, isTrue);
+
+      TextInput.restorePlatformInputControl();
+      expect(delegate.hasCustomInputControl, isFalse);
+    });
+  });
+
   test('SystemContextMenuController debugFillProperties', () {
     final controller = SystemContextMenuController(onSystemHide: () {});
     final List<DiagnosticsNode> diagnosticsNodes = controller.toDiagnosticsNode().getProperties();
@@ -2359,5 +2474,49 @@ class FakeTextInputControl with TextInputControl {
   @override
   void requestAutofill() {
     methodCalls.add('requestAutofill');
+  }
+}
+
+class FakeTextInputPlatform extends TextInputPlatform {
+  final List<String> methodCalls = <String>[];
+  TextInputPlatformDelegate? delegate;
+  bool initialized = false;
+  bool disposed = false;
+
+  @override
+  void initialize(TextInputPlatformDelegate delegate) {
+    this.delegate = delegate;
+    initialized = true;
+  }
+
+  @override
+  void dispose() {
+    disposed = true;
+    delegate = null;
+  }
+
+  @override
+  void attach(TextInputClient client, TextInputConfiguration configuration) {
+    methodCalls.add('attach');
+  }
+
+  @override
+  void detach(TextInputClient client) {
+    methodCalls.add('detach');
+  }
+
+  @override
+  void show() {
+    methodCalls.add('show');
+  }
+
+  @override
+  void hide() {
+    methodCalls.add('hide');
+  }
+
+  @override
+  void setEditingState(TextEditingValue value) {
+    methodCalls.add('setEditingState');
   }
 }
