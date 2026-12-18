@@ -59,6 +59,42 @@ TEST_P(EntityTest, TiledTextureContentsRendersWithCorrectPipeline) {
   }
 }
 
+// The texture itself can be the snapshot only when the geometry is exactly the
+// texture's bounds. For a smaller rect inside them, the snapshot must be
+// rendered, so the texture is cropped by the rect instead of stretched over it.
+TEST_P(EntityTest, TiledTextureContentsSnapshotCropsToGeometry) {
+  TextureDescriptor texture_desc;
+  texture_desc.size = {100, 100};
+  texture_desc.type = TextureType::kTexture2D;
+  texture_desc.format = PixelFormat::kR8G8B8A8UNormInt;
+  texture_desc.storage_mode = StorageMode::kDevicePrivate;
+  auto texture =
+      GetContext()->GetResourceAllocator()->CreateTexture(texture_desc);
+
+  Entity entity;
+  entity.SetTransform(Matrix::MakeTranslation({10, 20}) *
+                      Matrix::MakeScale(Vector2(2, 2)));
+
+  // The geometry is the texture's bounds: the texture itself is the snapshot,
+  // placed by the entity transform.
+  auto full_geom = Geometry::MakeRect(Rect::MakeXYWH(0, 0, 100, 100));
+  TiledTextureContents full_contents(full_geom.get());
+  full_contents.SetTexture(texture);
+  std::optional<Snapshot> snapshot =
+      full_contents.RenderToSnapshot(GetContentContext(), entity, {});
+  ASSERT_TRUE(snapshot.has_value());
+  EXPECT_EQ(snapshot->texture, texture);
+  EXPECT_EQ(snapshot->transform, entity.GetTransform());
+
+  // The geometry is inside the texture's bounds: the snapshot is rendered.
+  auto inner_geom = Geometry::MakeRect(Rect::MakeXYWH(25, 25, 50, 50));
+  TiledTextureContents inner_contents(inner_geom.get());
+  inner_contents.SetTexture(texture);
+  snapshot = inner_contents.RenderToSnapshot(GetContentContext(), entity, {});
+  ASSERT_TRUE(snapshot.has_value());
+  EXPECT_NE(snapshot->texture, texture);
+}
+
 // GL_OES_EGL_image_external isn't supported on MacOS hosts.
 #if !defined(FML_OS_MACOSX)
 TEST_P(EntityTest, TiledTextureContentsRendersWithCorrectPipelineExternalOES) {

@@ -229,22 +229,16 @@ std::optional<Snapshot> TiledTextureContents::RenderToSnapshot(
   if (!texture_) {
     return std::nullopt;
   }
-  std::optional<Rect> geometry_coverage = GetGeometry()->GetCoverage({});
+  // With an identity effect transform, the texture's pixel (x, y) is drawn at
+  // the local point (x, y). So the texture itself is the snapshot only when the
+  // geometry is exactly the texture's bounds. For a smaller rect, the texture
+  // would be stretched over the rect instead of cropped by it.
   if (GetInverseEffectTransform().IsIdentity() &&
       GetGeometry()->IsAxisAlignedRect() &&
-      (!geometry_coverage.has_value() ||
-       Rect::MakeSize(texture_->GetSize())
-           .Contains(geometry_coverage.value()))) {
-    auto coverage = GetCoverage(entity);
-    if (!coverage.has_value()) {
-      return std::nullopt;
-    }
-    auto scale = Vector2(coverage->GetSize() / Size(texture_->GetSize()));
-
+      GetGeometry()->GetCoverage({}) == Rect::MakeSize(texture_->GetSize())) {
     return Snapshot{
         .texture = texture_,
-        .transform = Matrix::MakeTranslation(coverage->GetOrigin()) *
-                     Matrix::MakeScale(scale),
+        .transform = entity.GetTransform(),
         .sampler_descriptor =
             options.sampler_descriptor.value_or(sampler_descriptor_),
         .opacity = GetOpacityFactor(),

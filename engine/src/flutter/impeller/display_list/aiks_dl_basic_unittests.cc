@@ -360,6 +360,58 @@ TEST_P(AiksTest, CanRenderTiledTextureClampWithTranslate) {
                         Matrix::MakeTranslation({172.f, 172.f, 0.f}));
 }
 
+// Checks that a rect filled with an image shader shows the part of the image
+// under the rect, when the rect is smaller than the image and the contents are
+// snapshotted. That happens with SDF rendering, with an image filter and with a
+// mask blur. The snapshot used to be the whole image stretched over the rect.
+//
+// Expected result: four squares, each showing the same crop of kalimba.jpg
+// (the wood around the sound hole). Top left: the image shader rect. Top
+// right: the same crop drawn with drawImageRect, as a reference. Bottom left:
+// the image shader rect with a blur image filter. Bottom right: the image
+// shader rect with a blur mask filter. A square showing the whole kalimba
+// shrunk into it means the image was stretched instead of cropped.
+TEST_P(AiksTest, ImageShaderRectSmallerThanImageIsCropped) {
+  auto image = DlImageImpeller::Make(CreateTextureForFixture("kalimba.jpg"));
+  // Inside the 664x418 image. The image shader is in local space, so each
+  // square below samples this same region of the image.
+  const DlRect rect = DlRect::MakeXYWH(200, 100, 150, 150);
+
+  DlPaint shader_paint;
+  shader_paint.setColorSource(
+      DlColorSource::MakeImage(image, DlTileMode::kClamp, DlTileMode::kClamp));
+
+  DisplayListBuilder builder;
+  builder.Translate(-150, -50);
+
+  // Top left: the image shader rect.
+  builder.DrawRect(rect, shader_paint);
+
+  // Top right: the reference crop, drawn with drawImageRect.
+  builder.DrawImageRect(image, rect, rect.Shift(200, 0),
+                        DlImageSampling::kLinear);
+
+  // Bottom left: the image shader rect with a blur image filter.
+  builder.Save();
+  builder.Translate(0, 200);
+  DlPaint image_filter_paint = shader_paint;
+  image_filter_paint.setImageFilter(
+      DlImageFilter::MakeBlur(2, 2, DlTileMode::kDecal));
+  builder.DrawRect(rect, image_filter_paint);
+  builder.Restore();
+
+  // Bottom right: the image shader rect with a blur mask filter.
+  builder.Save();
+  builder.Translate(200, 200);
+  DlPaint mask_filter_paint = shader_paint;
+  mask_filter_paint.setMaskFilter(
+      DlBlurMaskFilter::Make(DlBlurStyle::kNormal, 4));
+  builder.DrawRect(rect, mask_filter_paint);
+  builder.Restore();
+
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
 TEST_P(AiksTest, CanRenderImageRect) {
   DisplayListBuilder builder;
   auto image = DlImageImpeller::Make(CreateTextureForFixture("kalimba.jpg"));
