@@ -842,6 +842,16 @@ public class TextInputPlugin implements ListenableEditingState.EditingStateWatch
         child.setAutofillHints(autofill.hints);
       }
       child.setAutofillType(View.AUTOFILL_TYPE_TEXT);
+      if (config.inputType != null) {
+        child.setInputType(
+            inputTypeFromTextInputType(
+                config.inputType,
+                config.obscureText,
+                config.autocorrect,
+                config.enableSuggestions,
+                config.enableIMEPersonalizedLearning,
+                config.textCapitalization));
+      }
       child.setVisibility(View.VISIBLE);
       if (autofill.hintText != null) {
         child.setHint(autofill.hintText);
