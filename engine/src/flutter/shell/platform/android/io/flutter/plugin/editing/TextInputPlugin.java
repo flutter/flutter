@@ -852,7 +852,6 @@ public class TextInputPlugin implements ListenableEditingState.EditingStateWatch
                 config.enableIMEPersonalizedLearning,
                 config.textCapitalization));
       }
-      child.setDataIsSensitive(config.obscureText);
       child.setVisibility(View.VISIBLE);
       if (autofill.hintText != null) {
         child.setHint(autofill.hintText);

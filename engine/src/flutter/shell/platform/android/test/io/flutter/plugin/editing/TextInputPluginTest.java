@@ -2123,7 +2123,6 @@ public class TextInputPluginTest {
             verify(children[1]).setDimens(anyInt(), anyInt(), anyInt(), anyInt(), gt(0), gt(0));
             verify(children[1], times(0)).setHint(any());
 
-            verify(children[0]).setDataIsSensitive(false);
             ArgumentCaptor<Integer> normalInputTypeCaptor = ArgumentCaptor.forClass(Integer.class);
             verify(children[0]).setInputType(normalInputTypeCaptor.capture());
             int normalInputType = normalInputTypeCaptor.getValue();
@@ -2131,7 +2130,6 @@ public class TextInputPluginTest {
                 (normalInputType & InputType.TYPE_MASK_VARIATION)
                     != InputType.TYPE_TEXT_VARIATION_PASSWORD);
 
-            verify(children[1]).setDataIsSensitive(true);
             ArgumentCaptor<Integer> passwordInputTypeCaptor =
                 ArgumentCaptor.forClass(Integer.class);
             verify(children[1]).setInputType(passwordInputTypeCaptor.capture());
