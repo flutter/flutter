@@ -21,6 +21,7 @@ import 'package:flutter_tools/src/darwin/darwin.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
+import 'package:flutter_tools/src/macos/swift_package_manager.dart';
 import 'package:flutter_tools/src/macos/swift_packages.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/platform_plugins.dart';
@@ -218,7 +219,6 @@ void main() {
           projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
 
           final runner = TestFlutterCommandRunner(
-            templateRenderer: const MustacheTemplateRenderer(),
             toolContext: command.context.toolContext,
             verboseHelp: true,
           );
@@ -259,7 +259,6 @@ void main() {
           projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
 
           final runner = TestFlutterCommandRunner(
-            templateRenderer: const MustacheTemplateRenderer(),
             toolContext: command.context.toolContext,
             verboseHelp: true,
           );
@@ -284,6 +283,56 @@ void main() {
             reason: 'Directory should exist at /custom_output/.cache',
           );
         });
+      });
+
+      test('module layout validation warns when targeting iOS with an ephemeral module', () async {
+        final fs = MemoryFileSystem.test();
+        final logger = BufferLogger.test();
+        final processManager = FakeProcessManager.list([]);
+        final BuildSwiftPackage command = createCommand(
+          fs: fs,
+          logger: logger,
+          processManager: processManager,
+        );
+
+        final Directory projectDir = fs.directory('/project')..createSync(recursive: true);
+        fs.currentDirectory = projectDir;
+        projectDir.childDirectory('.ios').createSync();
+        projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: my_module
+flutter:
+  module:
+    iosBundleIdentifier: com.example.my_module
+''');
+        projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
+
+        final runner = TestFlutterCommandRunner(
+          toolContext: command.context.toolContext,
+          verboseHelp: true,
+        );
+        runner.addCommand(command);
+
+        await expectLater(
+          () => runner.run(<String>[
+            'swift-package',
+            '--platform',
+            'ios',
+            '--target',
+            '/project/lib/main.dart',
+            '--no-pub',
+          ]),
+          throwsToolExit(),
+        );
+
+        expect(
+          logger.warningText,
+          contains(
+            "When integrating into a native app with Swift Package Manager, it's recommended to "
+            'convert the ephemeral iOS module to use a standard iOS project. Migrating to a standard '
+            'project will make it incompatible with legacy CocoaPods integration.\n\n'
+            '$kConvertIOSEphemeralModule',
+          ),
+        );
       });
     });
 
@@ -1257,6 +1306,306 @@ let package = Package(
             name: "App",
             path: "Frameworks/App.xcframework"
         )''');
+      });
+
+      for (final targetPlatform in const <FlutterDarwinPlatform>[.ios, .macos]) {
+        test(
+          'generateDependencies includes VMService only when present (${targetPlatform.name})',
+          () {
+            final fs = MemoryFileSystem.test();
+            final logger = BufferLogger.test();
+            final processManager = FakeProcessManager.empty();
+            final Directory frameworksDirectory = fs.directory(debugFrameworksDirectoryPath)
+              ..createSync(recursive: true);
+            final BuildSwiftPackageUtils testUtils = _createTestUtils(
+              fs: fs,
+              logger: logger,
+              processManager: processManager,
+            );
+            final appAndNativeAssetsDependencies = AppFrameworkAndNativeAssetsDependencies(
+              targetPlatform: targetPlatform,
+              utils: testUtils,
+            );
+
+            final (
+              List<SwiftPackageTargetDependency> depsWithoutVmService,
+              List<SwiftPackageTarget> targetsWithoutVmService,
+            ) = appAndNativeAssetsDependencies.generateDependencies(
+              xcframeworkOutput: frameworksDirectory,
+            );
+            expect(depsWithoutVmService.length, 1);
+            expect(targetsWithoutVmService.length, 1);
+            expect(depsWithoutVmService[0].format(), contains('.target(name: "App")'));
+
+            frameworksDirectory.childDirectory('VMService.xcframework').createSync(recursive: true);
+            final (
+              List<SwiftPackageTargetDependency> depsWithVmService,
+              List<SwiftPackageTarget> targetsWithVmService,
+            ) = appAndNativeAssetsDependencies.generateDependencies(
+              xcframeworkOutput: frameworksDirectory,
+            );
+            expect(depsWithVmService.length, 2);
+            expect(targetsWithVmService.length, 2);
+            expect(depsWithVmService[0].format(), contains('.target(name: "App")'));
+            expect(targetsWithVmService[0].format(), '''
+.binaryTarget(
+            name: "App",
+            path: "Frameworks/App.xcframework"
+        )''');
+            expect(depsWithVmService[1].format(), contains('.target(name: "VMService")'));
+            expect(targetsWithVmService[1].format(), '''
+.binaryTarget(
+            name: "VMService",
+            path: "Frameworks/VMService.xcframework"
+        )''');
+          },
+        );
+      }
+
+      test('generateArtifacts creates VMService.xcframework only in profile mode', () async {
+        final fs = MemoryFileSystem.test();
+        final logger = BufferLogger.test();
+        const profileFrameworksDirectoryPath =
+            '$nativeIntegrationSwiftPackagePath/Profile/Frameworks';
+        const releaseFrameworksDirectoryPath =
+            '$nativeIntegrationSwiftPackagePath/Release/Frameworks';
+        final Directory profileXcframeworkOutput = fs.directory(profileFrameworksDirectoryPath);
+        final Directory releaseXcframeworkOutput = fs.directory(releaseFrameworksDirectoryPath);
+        final Directory cacheDirectory = fs.directory(cacheDirectoryPath);
+        final Directory appDirectory = fs.directory(_flutterAppPath)..createSync(recursive: true);
+        fs.currentDirectory = appDirectory;
+
+        final Directory generatedAppFramework = cacheDirectory.childDirectory(
+          'Profile/iphoneos/App.framework',
+        )..createSync(recursive: true);
+        generatedAppFramework.childFile('flutter_assets/NativeAssetsManifest.json')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('{"native-assets":{}}');
+        final Directory generatedVmServiceFramework = cacheDirectory.childDirectory(
+          'Profile/iphoneos/VMService.framework',
+        )..createSync(recursive: true);
+        final Directory generatedAppSimulatorFramework = cacheDirectory.childDirectory(
+          'Profile/iphonesimulator/App.framework',
+        )..createSync(recursive: true);
+        generatedAppSimulatorFramework.childFile('flutter_assets/NativeAssetsManifest.json')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('{"native-assets":{}}');
+        final Directory generatedVmServiceSimulatorFramework = cacheDirectory.childDirectory(
+          'Profile/iphonesimulator/VMService.framework',
+        )..createSync(recursive: true);
+        final Directory generatedReleaseAppFramework = cacheDirectory.childDirectory(
+          'Release/iphoneos/App.framework',
+        )..createSync(recursive: true);
+        generatedReleaseAppFramework.childFile('flutter_assets/NativeAssetsManifest.json')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('{"native-assets":{}}');
+        final Directory generatedReleaseAppSimulatorFramework = cacheDirectory.childDirectory(
+          'Release/iphonesimulator/App.framework',
+        )..createSync(recursive: true);
+        generatedReleaseAppSimulatorFramework.childFile('flutter_assets/NativeAssetsManifest.json')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('{"native-assets":{}}');
+
+        final processManager = FakeProcessManager.list(<FakeCommand>[
+          FakeCommand(
+            command: <String>[
+              'xcrun',
+              'xcodebuild',
+              '-create-xcframework',
+              '-framework',
+              generatedAppFramework.path,
+              '-framework',
+              generatedAppSimulatorFramework.path,
+              '-output',
+              '$profileFrameworksDirectoryPath/App.xcframework',
+            ],
+          ),
+          const FakeCommand(
+            command: <String>[
+              'codesign',
+              '--force',
+              '--sign',
+              codesignIdentity,
+              '--timestamp=none',
+              '$profileFrameworksDirectoryPath/App.xcframework',
+            ],
+          ),
+          FakeCommand(
+            command: <String>[
+              'xcrun',
+              'xcodebuild',
+              '-create-xcframework',
+              '-framework',
+              generatedVmServiceFramework.path,
+              '-framework',
+              generatedVmServiceSimulatorFramework.path,
+              '-output',
+              '$profileFrameworksDirectoryPath/VMService.xcframework',
+            ],
+            onRun: (_) {
+              profileXcframeworkOutput
+                  .childDirectory('VMService.xcframework')
+                  .createSync(recursive: true);
+            },
+          ),
+          const FakeCommand(
+            command: <String>[
+              'codesign',
+              '--force',
+              '--sign',
+              codesignIdentity,
+              '--timestamp=none',
+              '$profileFrameworksDirectoryPath/VMService.xcframework',
+            ],
+          ),
+          FakeCommand(
+            command: <String>[
+              'xcrun',
+              'xcodebuild',
+              '-create-xcframework',
+              '-framework',
+              generatedReleaseAppFramework.path,
+              '-framework',
+              generatedReleaseAppSimulatorFramework.path,
+              '-output',
+              '$releaseFrameworksDirectoryPath/App.xcframework',
+            ],
+          ),
+          const FakeCommand(
+            command: <String>[
+              'codesign',
+              '--force',
+              '--sign',
+              codesignIdentity,
+              '$releaseFrameworksDirectoryPath/App.xcframework',
+            ],
+          ),
+        ]);
+        const FlutterDarwinPlatform targetPlatform = .ios;
+        final BuildSwiftPackageUtils testUtils = _createTestUtils(
+          fs: fs,
+          logger: logger,
+          processManager: processManager,
+          buildSystem: FakeBuildSystem(
+            expectations: <BuildExpectations>[
+              BuildExpectations(
+                expectedTargetName: 'profile_ios_bundle_flutter_assets',
+                expectedProjectDirPath: _flutterAppPath,
+                expectedPackageConfigPath: '$flutterAppDartToolPath/package_config.json',
+                expectedOutputDirPath: '$cacheDirectoryPath/Profile/iphoneos',
+                expectedBuildDirPath: '$flutterAppBuildPath/',
+                expectedCacheDirPath: _flutterCachePath,
+                expectedFlutterRootDirPath: _flutterRoot,
+                expectedEngineVersion: _engineVersion,
+                expectedDefines: <String, String>{
+                  'TargetFile': 'lib/main.dart',
+                  'TargetPlatform': 'ios',
+                  'IosArchs': 'arm64',
+                  'SdkRoot': _iosSdkRoot,
+                  'BuildMode': 'profile',
+                  'DartObfuscation': 'false',
+                  'TrackWidgetCreation': 'false',
+                  'TreeShakeIcons': 'true',
+                  'BuildSwiftPackage': 'true',
+                },
+                expectedGenerateDartPluginRegistry: true,
+              ),
+              BuildExpectations(
+                expectedTargetName: 'debug_ios_bundle_flutter_assets',
+                expectedProjectDirPath: _flutterAppPath,
+                expectedPackageConfigPath: '$flutterAppDartToolPath/package_config.json',
+                expectedOutputDirPath: '$cacheDirectoryPath/Profile/iphonesimulator',
+                expectedBuildDirPath: '$flutterAppBuildPath/',
+                expectedCacheDirPath: _flutterCachePath,
+                expectedFlutterRootDirPath: _flutterRoot,
+                expectedEngineVersion: _engineVersion,
+                expectedDefines: <String, String>{
+                  'TargetFile': 'lib/main.dart',
+                  'TargetPlatform': 'ios',
+                  'IosArchs': 'x86_64 arm64',
+                  'SdkRoot': _iosSdkRoot,
+                  'BuildMode': 'profile',
+                  'DartObfuscation': 'false',
+                  'TrackWidgetCreation': 'false',
+                  'TreeShakeIcons': 'true',
+                  'BuildSwiftPackage': 'true',
+                },
+                expectedGenerateDartPluginRegistry: true,
+              ),
+              BuildExpectations(
+                expectedTargetName: 'release_ios_bundle_flutter_assets',
+                expectedProjectDirPath: _flutterAppPath,
+                expectedPackageConfigPath: '$flutterAppDartToolPath/package_config.json',
+                expectedOutputDirPath: '$cacheDirectoryPath/Release/iphoneos',
+                expectedBuildDirPath: '$flutterAppBuildPath/',
+                expectedCacheDirPath: _flutterCachePath,
+                expectedFlutterRootDirPath: _flutterRoot,
+                expectedEngineVersion: _engineVersion,
+                expectedDefines: <String, String>{
+                  'TargetFile': 'lib/main.dart',
+                  'TargetPlatform': 'ios',
+                  'IosArchs': 'arm64',
+                  'SdkRoot': _iosSdkRoot,
+                  'BuildMode': 'release',
+                  'DartObfuscation': 'false',
+                  'TrackWidgetCreation': 'false',
+                  'TreeShakeIcons': 'true',
+                  'BuildSwiftPackage': 'true',
+                },
+                expectedGenerateDartPluginRegistry: true,
+              ),
+              BuildExpectations(
+                expectedTargetName: 'debug_ios_bundle_flutter_assets',
+                expectedProjectDirPath: _flutterAppPath,
+                expectedPackageConfigPath: '$flutterAppDartToolPath/package_config.json',
+                expectedOutputDirPath: '$cacheDirectoryPath/Release/iphonesimulator',
+                expectedBuildDirPath: '$flutterAppBuildPath/',
+                expectedCacheDirPath: _flutterCachePath,
+                expectedFlutterRootDirPath: _flutterRoot,
+                expectedEngineVersion: _engineVersion,
+                expectedDefines: <String, String>{
+                  'TargetFile': 'lib/main.dart',
+                  'TargetPlatform': 'ios',
+                  'IosArchs': 'x86_64 arm64',
+                  'SdkRoot': _iosSdkRoot,
+                  'BuildMode': 'release',
+                  'DartObfuscation': 'false',
+                  'TrackWidgetCreation': 'false',
+                  'TreeShakeIcons': 'true',
+                  'BuildSwiftPackage': 'true',
+                },
+                expectedGenerateDartPluginRegistry: true,
+              ),
+            ],
+          ),
+        );
+        final appAndNativeAssetsDependencies = AppFrameworkAndNativeAssetsDependencies(
+          targetPlatform: targetPlatform,
+          utils: testUtils,
+        );
+
+        await appAndNativeAssetsDependencies.generateArtifacts(
+          buildInfo: BuildInfo.profile,
+          cacheDirectory: cacheDirectory,
+          packageConfigPath: '$flutterAppDartToolPath/package_config.json',
+          targetFile: 'lib/main.dart',
+          xcframeworkOutput: profileXcframeworkOutput,
+          codesignIdentity: codesignIdentity,
+        );
+        expect(profileXcframeworkOutput.childDirectory('VMService.xcframework'), exists);
+
+        await appAndNativeAssetsDependencies.generateArtifacts(
+          buildInfo: BuildInfo.release,
+          cacheDirectory: cacheDirectory,
+          packageConfigPath: '$flutterAppDartToolPath/package_config.json',
+          targetFile: 'lib/main.dart',
+          xcframeworkOutput: releaseXcframeworkOutput,
+          codesignIdentity: codesignIdentity,
+        );
+        expect(releaseXcframeworkOutput.childDirectory('VMService.xcframework'), isNot(exists));
+
+        expect(processManager, hasNoRemainingExpectations);
+        expect(logger.warningText, isEmpty);
       });
 
       test('determineTarget', () {
@@ -2702,6 +3051,136 @@ public func RegisterGeneratedPlugins(registry: FlutterPluginRegistry) {
         )''');
       });
 
+      test('generateArtifacts creates VMService.xcframework in profile mode on macos', () async {
+        final fs = MemoryFileSystem.test();
+        final logger = BufferLogger.test();
+        const profileFrameworksDirectoryPath =
+            '$nativeIntegrationSwiftPackagePath/Profile/Frameworks';
+        final Directory xcframeworkOutput = fs.directory(profileFrameworksDirectoryPath);
+        final Directory cacheDirectory = fs.directory(cacheDirectoryPath);
+        final Directory appDirectory = fs.directory(_flutterAppPath)..createSync(recursive: true);
+        fs.currentDirectory = appDirectory;
+
+        final Directory generatedAppFramework = cacheDirectory.childDirectory(
+          'Profile/macosx/App.framework',
+        )..createSync(recursive: true);
+        generatedAppFramework.childFile('Resources/flutter_assets/NativeAssetsManifest.json')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('{"native-assets":{}}');
+        final Directory generatedVmServiceFramework = cacheDirectory
+            .childDirectory('Profile')
+            .childDirectory('macosx')
+            .childDirectory('VMService.framework');
+        final Directory vmServiceVersionA = generatedVmServiceFramework
+            .childDirectory('Versions')
+            .childDirectory('A');
+        vmServiceVersionA.childFile('VMService').createSync(recursive: true);
+        vmServiceVersionA
+            .childDirectory('Resources')
+            .childFile('Info.plist')
+            .createSync(recursive: true);
+        generatedVmServiceFramework.childDirectory('Versions').childLink('Current').createSync('A');
+        generatedVmServiceFramework.childLink('VMService').createSync('Versions/Current/VMService');
+        generatedVmServiceFramework.childLink('Resources').createSync('Versions/Current/Resources');
+
+        final processManager = FakeProcessManager.list([
+          FakeCommand(
+            command: <String>[
+              'xcrun',
+              'xcodebuild',
+              '-create-xcframework',
+              '-framework',
+              generatedAppFramework.path,
+              '-output',
+              '$profileFrameworksDirectoryPath/App.xcframework',
+            ],
+          ),
+          const FakeCommand(
+            command: <String>[
+              'codesign',
+              '--force',
+              '--sign',
+              codesignIdentity,
+              '--timestamp=none',
+              '$profileFrameworksDirectoryPath/App.xcframework',
+            ],
+          ),
+          FakeCommand(
+            command: <String>[
+              'xcrun',
+              'xcodebuild',
+              '-create-xcframework',
+              '-framework',
+              generatedVmServiceFramework.path,
+              '-output',
+              '$profileFrameworksDirectoryPath/VMService.xcframework',
+            ],
+            onRun: (_) {
+              xcframeworkOutput.childDirectory('VMService.xcframework').createSync(recursive: true);
+            },
+          ),
+          const FakeCommand(
+            command: <String>[
+              'codesign',
+              '--force',
+              '--sign',
+              codesignIdentity,
+              '--timestamp=none',
+              '$profileFrameworksDirectoryPath/VMService.xcframework',
+            ],
+          ),
+        ]);
+        const FlutterDarwinPlatform targetPlatform = .macos;
+        final BuildSwiftPackageUtils testUtils = _createTestUtils(
+          fs: fs,
+          logger: logger,
+          processManager: processManager,
+          buildSystem: FakeBuildSystem(
+            expectations: <BuildExpectations>[
+              BuildExpectations(
+                expectedTargetName: 'profile_macos_bundle_flutter_assets',
+                expectedProjectDirPath: _flutterAppPath,
+                expectedPackageConfigPath: '$flutterAppDartToolPath/package_config.json',
+                expectedOutputDirPath: '$cacheDirectoryPath/Profile/macosx',
+                expectedBuildDirPath: '$flutterAppBuildPath/',
+                expectedCacheDirPath: _flutterCachePath,
+                expectedFlutterRootDirPath: _flutterRoot,
+                expectedEngineVersion: _engineVersion,
+                expectedDefines: <String, String>{
+                  'TargetFile': 'lib/main.dart',
+                  'TargetPlatform': 'darwin',
+                  'DarwinArchs': 'x86_64 arm64',
+                  'SdkRoot': _macosSdkRoot,
+                  'BuildMode': 'profile',
+                  'DartObfuscation': 'false',
+                  'TrackWidgetCreation': 'false',
+                  'TreeShakeIcons': 'true',
+                  'BuildSwiftPackage': 'true',
+                },
+                expectedGenerateDartPluginRegistry: true,
+              ),
+            ],
+          ),
+        );
+        final appAndNativeAssetsDependencies = AppFrameworkAndNativeAssetsDependencies(
+          targetPlatform: targetPlatform,
+          utils: testUtils,
+        );
+
+        await appAndNativeAssetsDependencies.generateArtifacts(
+          buildInfo: BuildInfo.profile,
+          cacheDirectory: cacheDirectory,
+          packageConfigPath: '$flutterAppDartToolPath/package_config.json',
+          targetFile: 'lib/main.dart',
+          xcframeworkOutput: xcframeworkOutput,
+          codesignIdentity: codesignIdentity,
+        );
+
+        expect(processManager, hasNoRemainingExpectations);
+        expect(logger.warningText, isEmpty);
+        expect(xcframeworkOutput.childDirectory('VMService.xcframework').existsSync(), isTrue);
+      });
+
       test('determineTarget', () {
         final fs = MemoryFileSystem.test();
         final logger = BufferLogger.test();
@@ -3559,7 +4038,8 @@ class FakeCache extends Fake implements Cache {
 }
 
 class FakeFlutterProject extends Fake implements FlutterProject {
-  FakeFlutterProject({required this.directory, this.isModule = false});
+  FakeFlutterProject({required this.directory, this.isModule = false, bool? isEphemeralModule})
+    : _isEphemeralModule = isEphemeralModule ?? isModule;
 
   @override
   final Directory directory;
@@ -3567,23 +4047,25 @@ class FakeFlutterProject extends Fake implements FlutterProject {
   @override
   final bool isModule;
 
+  final bool _isEphemeralModule;
+
   @override
   Directory get dartTool => directory.childDirectory('.dart_tool');
 
   @override
-  late final ios = FakeIosProject(directory: directory, isModule: isModule);
+  late final ios = FakeIosProject(directory: directory, isEphemeralModule: _isEphemeralModule);
 
   @override
   late final macos = FakeMacosProject(directory: directory);
 }
 
 class FakeIosProject extends Fake implements IosProject {
-  FakeIosProject({required this.directory, this.isModule = false});
+  FakeIosProject({required this.directory, this.isEphemeralModule = false});
 
   final Directory directory;
 
   @override
-  final bool isModule;
+  final bool isEphemeralModule;
 
   @override
   Directory get hostAppRoot {
@@ -3619,14 +4101,14 @@ class FakeIosProject extends Fake implements IosProject {
 
   @override
   Directory get pluginRegistrantHost {
-    return isModule
+    return isEphemeralModule
         ? hostAppRoot.childDirectory('Flutter').childDirectory('FlutterPluginRegistrant')
         : hostAppRoot.childDirectory('Runner');
   }
 
   @override
   File get pluginRegistrantHeader {
-    final Directory registryDirectory = isModule
+    final Directory registryDirectory = isEphemeralModule
         ? pluginRegistrantHost.childDirectory('Classes')
         : pluginRegistrantHost;
     return registryDirectory.childFile('GeneratedPluginRegistrant.h');
@@ -3634,7 +4116,7 @@ class FakeIosProject extends Fake implements IosProject {
 
   @override
   File get pluginRegistrantImplementation {
-    final Directory registryDirectory = isModule
+    final Directory registryDirectory = isEphemeralModule
         ? pluginRegistrantHost.childDirectory('Classes')
         : pluginRegistrantHost;
     return registryDirectory.childFile('GeneratedPluginRegistrant.m');

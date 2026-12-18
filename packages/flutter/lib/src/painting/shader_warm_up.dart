@@ -82,8 +82,6 @@ abstract class ShaderWarmUp {
 
   /// Construct an offscreen image of [size], and execute [warmUpOnCanvas] on a
   /// canvas associated with that image.
-  ///
-  /// Currently, this has no effect when [kIsWeb] is true.
   Future<void> execute() async {
     final recorder = ui.PictureRecorder();
     final canvas = ui.Canvas(recorder);

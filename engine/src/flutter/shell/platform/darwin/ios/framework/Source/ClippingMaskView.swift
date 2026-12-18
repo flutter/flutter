@@ -13,7 +13,6 @@ import UIKit
 /// A single path, or any number of rects, is drawn by the backing `CAShapeLayer`. Multiple clips that
 /// include a non-rect path are drawn in software, in `draw(_:)`, since computing the intersection of
 /// arbitrary paths is hard.
-@objc(FlutterClippingMaskView)
 final class ClippingMaskView: UIView {
 
   /// A scale transform that reverses the device pixel ratio.
@@ -219,11 +218,10 @@ final class ClippingMaskView: UIView {
 /// A pool of `ClippingMaskView`s.
 ///
 /// When asked for a mask view, the pool reuses one of its available mask views, or creates a new
-/// one if there are none. Mask views are returned to the pool with `insertView(toPoolIfNeeded:)`,
-/// which keeps at most `capacity` of them.
+/// one if there are none. Mask views are returned to the pool with `recycle(_:)`, which keeps at
+/// most `capacity` of them.
 @MainActor
-@objc(FlutterClippingMaskViewPool)
-final class ClippingMaskViewPool: NSObject {
+final class ClippingMaskViewPool {
 
   /// The maximum number of mask views the pool keeps, which limits the memory it uses.
   private let capacity: Int
@@ -232,10 +230,8 @@ final class ClippingMaskViewPool: NSObject {
   private var pool: Set<ClippingMaskView> = []
 
   /// Creates a pool that keeps at most `capacity` mask views for reuse.
-  @objc(initWithCapacity:)
   init(capacity: Int) {
     self.capacity = capacity
-    super.init()
   }
 
   /// Returns a mask view from the pool, reset with `frame` and `devicePixelRatio`, or a new mask
@@ -243,8 +239,7 @@ final class ClippingMaskViewPool: NSObject {
   ///
   /// `devicePixelRatio` is the number of physical pixels per point that the mask view converts its
   /// clips with.
-  @objc(getMaskViewWithFrame:devicePixelRatio:)
-  func getMaskView(withFrame frame: CGRect, devicePixelRatio: CGFloat) -> ClippingMaskView {
+  func dequeueMaskView(frame: CGRect, devicePixelRatio: CGFloat) -> ClippingMaskView {
     assert(pool.count <= capacity)
     guard let maskView = pool.popFirst() else {
       return ClippingMaskView(frame: frame, devicePixelRatio: devicePixelRatio)
@@ -257,8 +252,7 @@ final class ClippingMaskViewPool: NSObject {
   }
 
   /// Returns `maskView` to the pool, unless the pool is full.
-  @objc(insertViewToPoolIfNeeded:)
-  func insertView(toPoolIfNeeded maskView: ClippingMaskView) {
+  func recycle(_ maskView: ClippingMaskView) {
     assert(!pool.contains(maskView))
     assert(pool.count <= capacity)
     guard pool.count < capacity else {

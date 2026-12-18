@@ -6,7 +6,6 @@ import 'dart:async';
 
 import 'package:async/async.dart';
 import 'package:meta/meta.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 import 'package:uuid/uuid.dart';
 
 import '../android/android_sdk.dart';
@@ -14,7 +13,6 @@ import '../android/android_workflow.dart';
 import '../android/java.dart';
 import '../application_package.dart';
 import '../artifacts.dart';
-import '../asset.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
@@ -23,9 +21,6 @@ import '../base/platform.dart';
 import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
-import '../context/android_context.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
 import '../daemon.dart';
@@ -34,7 +29,7 @@ import '../device_port_forwarder.dart';
 import '../device_vm_service_discovery_for_attach.dart';
 import '../emulator.dart';
 import '../features.dart';
-import '../hook_runner.dart' show FlutterHookRunner;
+import '../hook_runner.dart';
 import '../ios/ios_workflow.dart';
 import '../macos/xcode.dart';
 import '../project.dart';
@@ -49,50 +44,42 @@ import '../web/web_debug_config.dart';
 
 const protocolVersion = '0.6.1';
 
+/// Lean dependencies required by [Daemon] for app lifecycle (`AppDomain`) and
+/// shared daemon domains used by `flutter attach` and `flutter run`.
+abstract interface class AppDaemonContext
+    implements
+        DevtoolsLauncherProvider,
+        FlutterDeviceFactoryContext,
+        FlutterHookRunnerProvider,
+        ResidentRunnerContext,
+        StdioProvider {}
+
+/// Dependencies required by [DaemonCommand].
+abstract interface class DaemonCommandContext
+    implements
+        AndroidSdkLocatorProvider,
+        AndroidWorkflowProvider,
+        AppDaemonContext,
+        DeviceManagerProvider,
+        EmulatorManagerProvider,
+        FlutterCommandContext,
+        IOSWorkflowProvider,
+        JavaLocatorProvider {}
+
 /// A server process command. This command will start up a long-lived server.
 /// It reads JSON-RPC based commands from stdin, executes them, and returns
 /// JSON-RPC based responses and events to stdout.
 ///
 /// It can be shutdown with a `daemon.shutdown` command (or by killing the
 /// process).
-class DaemonCommand extends FlutterCommand<FlutterCommandContext> {
-  DaemonCommand({
-    required this._androidContext,
-    required this._assetBundleFactory,
-    required this._buildSystem,
-    required this._buildTargets,
-    required this._devtoolsLauncher,
-    required super.context,
-    required this._xcode,
-    this._androidWorkflow,
-    super.applicationPackages,
-    this._deviceManager,
-    this._emulatorManager,
-    this._flutterHookRunner,
-    this.hidden = false,
-  }) {
+class DaemonCommand extends FlutterCommand<DaemonCommandContext> {
+  DaemonCommand({required super.context, this.hidden = false}) {
     argParser.addOption(
       'listen-on-tcp-port',
       help: 'If specified, the daemon will be listening for commands on the specified port instead of stdio.',
       valueHelp: 'port',
     );
   }
-
-  ToolContext get toolContext => context.toolContext;
-
-  final AndroidContext _androidContext;
-  final AssetBundleFactory _assetBundleFactory;
-  final BuildSystem _buildSystem;
-  final BuildTargets _buildTargets;
-  final DevtoolsLauncher _devtoolsLauncher;
-  final FlutterHookRunner? _flutterHookRunner;
-  final Xcode? _xcode;
-  final AndroidWorkflow? _androidWorkflow;
-  final DeviceManager? _deviceManager;
-  final EmulatorManager? _emulatorManager;
-
-  AndroidSdk? get _androidSdk => _androidContext.androidSdk;
-  Java? get _java => _androidContext.java;
 
   @override
   final name = 'daemon';
@@ -108,12 +95,12 @@ class DaemonCommand extends FlutterCommand<FlutterCommandContext> {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(
+    final DaemonCommandContext(
       :Logger logger,
-      :Stdio stdio,
-      :AnsiTerminal terminal,
       :OutputPreferences outputPreferences,
-    ) = toolContext;
+      :Stdio stdio,
+      :Terminal terminal,
+    ) = context;
 
     if (argResults!['listen-on-tcp-port'] != null) {
       int? port;
@@ -124,19 +111,7 @@ class DaemonCommand extends FlutterCommand<FlutterCommandContext> {
       }
 
       await DaemonServer(
-        analytics: analytics,
-        androidSdk: _androidSdk,
-        androidWorkflow: _androidWorkflow,
-        applicationPackageFactory: applicationPackages,
-        assetBundleFactory: _assetBundleFactory,
-        buildSystem: _buildSystem,
-        buildTargets: _buildTargets,
-        deviceManager: _deviceManager,
-        devtoolsLauncher: _devtoolsLauncher,
-        emulatorManager: _emulatorManager,
-        featureFlags: runner!.featureFlags,
-        flutterHookRunner: _flutterHookRunner,
-        java: _java,
+        context: context,
         logger: StdoutLogger(
           terminal: terminal,
           stdio: stdio,
@@ -144,8 +119,6 @@ class DaemonCommand extends FlutterCommand<FlutterCommandContext> {
         ),
         notifyingLogger: asLogger<NotifyingLogger>(logger),
         port: port,
-        toolContext: toolContext,
-        xcode: _xcode,
       ).run();
       return FlutterCommandResult.success();
     }
@@ -154,22 +127,14 @@ class DaemonCommand extends FlutterCommand<FlutterCommandContext> {
         daemonStreams: DaemonStreams.fromStdio(stdio, logger: logger),
         logger: logger,
       ),
-      analytics: analytics,
-      androidSdk: _androidSdk,
-      androidWorkflow: _androidWorkflow,
-      applicationPackageFactory: applicationPackages,
-      assetBundleFactory: _assetBundleFactory,
-      buildSystem: _buildSystem,
-      buildTargets: _buildTargets,
-      deviceManager: _deviceManager,
-      devtoolsLauncher: _devtoolsLauncher,
-      emulatorManager: _emulatorManager,
-      featureFlags: runner!.featureFlags,
-      flutterHookRunner: _flutterHookRunner,
-      java: _java,
+      context: context,
+      androidSdkLocator: context.androidSdkLocator,
+      androidWorkflow: context.androidWorkflow,
+      deviceManager: context.deviceManager,
+      emulatorManager: context.emulatorManager,
+      iosWorkflow: context.iosWorkflow,
+      javaLocator: context.javaLocator,
       notifyingLogger: asLogger<NotifyingLogger>(logger),
-      toolContext: toolContext,
-      xcode: _xcode,
     );
     logger.printStatus('Device daemon started.');
     final int code = await daemon.onExit;
@@ -183,50 +148,21 @@ class DaemonCommand extends FlutterCommand<FlutterCommandContext> {
 @visibleForTesting
 class DaemonServer {
   DaemonServer({
-    required this.analytics,
-    required this.applicationPackageFactory,
-    required this.assetBundleFactory,
-    required this.buildSystem,
-    required this.buildTargets,
-    required this.devtoolsLauncher,
-    required this.featureFlags,
+    required this._context,
     required this.logger,
-    required this.toolContext,
-    required this.xcode,
-    this.androidSdk,
-    this.androidWorkflow,
     @visibleForTesting this._bind = ServerSocket.bind,
-    this.deviceManager,
-    this.emulatorManager,
-    this.flutterHookRunner,
-    this.java,
     this.notifyingLogger,
     this.port,
   });
 
+  final DaemonCommandContext _context;
   final int? port;
-  final ApplicationPackageFactory applicationPackageFactory;
-  final AssetBundleFactory assetBundleFactory;
-  final BuildSystem buildSystem;
-  final BuildTargets buildTargets;
-  final DevtoolsLauncher devtoolsLauncher;
-  final FlutterHookRunner? flutterHookRunner;
-  final ToolContext toolContext;
-  final Xcode? xcode;
 
   /// Stdout logger used to print general server-related errors.
   final Logger logger;
 
   // Logger that sends the message to the other end of daemon connection.
   final NotifyingLogger? notifyingLogger;
-
-  final Analytics analytics;
-  final DeviceManager? deviceManager;
-  final EmulatorManager? emulatorManager;
-  final Java? java;
-  final AndroidSdk? androidSdk;
-  final FeatureFlags featureFlags;
-  final AndroidWorkflow? androidWorkflow;
 
   final Future<ServerSocket> Function(InternetAddress address, int port) _bind;
 
@@ -260,22 +196,14 @@ class DaemonServer {
           daemonStreams: DaemonStreams.fromSocket(socket, logger: logger),
           logger: logger,
         ),
-        analytics: analytics,
-        androidSdk: androidSdk,
-        androidWorkflow: androidWorkflow,
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: assetBundleFactory,
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        deviceManager: deviceManager,
-        devtoolsLauncher: devtoolsLauncher,
-        emulatorManager: emulatorManager,
-        featureFlags: featureFlags,
-        flutterHookRunner: flutterHookRunner,
-        java: java,
+        context: _context,
+        androidSdkLocator: _context.androidSdkLocator,
+        androidWorkflow: _context.androidWorkflow,
+        deviceManager: _context.deviceManager,
+        emulatorManager: _context.emulatorManager,
+        iosWorkflow: _context.iosWorkflow,
+        javaLocator: _context.javaLocator,
         notifyingLogger: notifyingLogger,
-        toolContext: toolContext,
-        xcode: xcode,
       );
       await daemon.onExit;
       await socketDone;
@@ -299,67 +227,42 @@ typedef CommandHandlerWithBinary = Future<Object?> Function(
 class Daemon {
   Daemon(
     this.connection, {
-    required Analytics analytics,
-    required ApplicationPackageFactory applicationPackageFactory,
-    required AssetBundleFactory assetBundleFactory,
-    required BuildSystem buildSystem,
-    required BuildTargets buildTargets,
-    required DevtoolsLauncher devtoolsLauncher,
-    required FeatureFlags featureFlags,
-    required this._toolContext,
-    required Xcode? xcode,
-    AndroidSdk? androidSdk,
+    required this._context,
+    AndroidSdkLocator androidSdkLocator = const AndroidSdkLocator.fixed(null),
     AndroidWorkflow? androidWorkflow,
     DeviceManager? deviceManager,
     EmulatorManager? emulatorManager,
     FileTransfer fileTransfer = const FileTransfer(),
-    FlutterHookRunner? flutterHookRunner,
-    Java? java,
+    IOSWorkflow? iosWorkflow,
+    JavaLocator javaLocator = const JavaLocator.fixed(null),
     this.logToStdout = false,
     this.notifyingLogger,
   }) {
-    final Platform platform = _toolContext.platform;
+    final AppDaemonContext(:FeatureFlags featureFlags, :Platform platform, :Xcode xcode) = _context;
     final AndroidWorkflow workflow =
         androidWorkflow ??
-        AndroidWorkflow(androidSdkBuilder: () => androidSdk, featureFlags: featureFlags);
-    final IOSWorkflow? iosWorkflow = xcode == null
-        ? null
-        : IOSWorkflow(featureFlags: featureFlags, xcode: xcode, platform: platform);
+        AndroidWorkflow(
+          androidSdkBuilder: () => androidSdkLocator.androidSdk,
+          featureFlags: featureFlags,
+        );
+    final IOSWorkflow resolvedIOSWorkflow =
+        iosWorkflow ?? IOSWorkflow(featureFlags: featureFlags, xcode: xcode, platform: platform);
 
     // Set up domains.
-    registerDomain(daemonDomain = DaemonDomain(this, featureFlags: featureFlags));
-    registerDomain(
-      appDomain = AppDomain(
-        this,
-        analytics: analytics,
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: assetBundleFactory,
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        featureFlags: featureFlags,
-        flutterHookRunner: flutterHookRunner,
-        xcode: xcode,
-      ),
-    );
-    registerDomain(
-      deviceDomain = DeviceDomain(
-        this,
-        applicationPackageFactory: applicationPackageFactory,
-        deviceManager: deviceManager,
-      ),
-    );
+    registerDomain(daemonDomain = DaemonDomain(this));
+    registerDomain(appDomain = AppDomain(this));
+    registerDomain(deviceDomain = DeviceDomain(this, deviceManager: deviceManager));
     registerDomain(
       emulatorDomain = EmulatorDomain(
         this,
         androidWorkflow: workflow,
-        iosWorkflow: iosWorkflow,
-        xcode: xcode,
-        androidSdk: androidSdk,
+        iosWorkflow: resolvedIOSWorkflow,
+        androidSdkLocator: androidSdkLocator,
         emulatorManager: emulatorManager,
-        java: java,
+        javaLocator: javaLocator,
       ),
     );
-    registerDomain(devToolsDomain = DevToolsDomain(this, devtoolsLauncher: devtoolsLauncher));
+    registerDomain(devToolsDomain = DevToolsDomain(this));
     registerDomain(proxyDomain = ProxyDomain(this, fileTransfer: fileTransfer));
 
     // Start listening.
@@ -374,54 +277,29 @@ class Daemon {
     );
   }
 
-  factory Daemon.createMachineDaemon({
-    required Analytics analytics,
-    required ApplicationPackageFactory applicationPackageFactory,
-    required AssetBundleFactory assetBundleFactory,
-    required BuildSystem buildSystem,
-    required BuildTargets buildTargets,
-    required DevtoolsLauncher devtoolsLauncher,
-    required FeatureFlags featureFlags,
-    required ToolContext toolContext,
-    required Xcode? xcode,
-    AndroidSdk? androidSdk,
-    AndroidWorkflow? androidWorkflow,
-    DeviceManager? deviceManager,
-    EmulatorManager? emulatorManager,
-    FlutterHookRunner? flutterHookRunner,
-    Java? java,
-  }) {
-    final ToolContext(:Logger logger, :Stdio stdio) = toolContext;
-    final daemon = Daemon(
+  factory Daemon.createMachineDaemon({required DaemonCommandContext context}) {
+    final DaemonCommandContext(:Logger logger, :Stdio stdio) = context;
+    return Daemon(
       DaemonConnection(
         daemonStreams: DaemonStreams.fromStdio(stdio, logger: logger),
         logger: logger,
       ),
-      analytics: analytics,
-      androidSdk: androidSdk,
-      androidWorkflow: androidWorkflow,
-      applicationPackageFactory: applicationPackageFactory,
-      assetBundleFactory: assetBundleFactory,
-      buildSystem: buildSystem,
-      buildTargets: buildTargets,
-      deviceManager: deviceManager,
-      devtoolsLauncher: devtoolsLauncher,
-      emulatorManager: emulatorManager,
-      featureFlags: featureFlags,
-      flutterHookRunner: flutterHookRunner,
-      java: java,
+      context: context,
+      androidSdkLocator: context.androidSdkLocator,
+      androidWorkflow: context.androidWorkflow,
+      deviceManager: context.deviceManager,
+      emulatorManager: context.emulatorManager,
+      iosWorkflow: context.iosWorkflow,
+      javaLocator: context.javaLocator,
       logToStdout: true,
       notifyingLogger: (logger is NotifyingLogger)
           ? logger
           : NotifyingLogger(verbose: logger.isVerbose, parent: logger),
-      toolContext: toolContext,
-      xcode: xcode,
     );
-    return daemon;
   }
 
   final DaemonConnection connection;
-  final ToolContext _toolContext;
+  final AppDaemonContext _context;
 
   late DaemonDomain daemonDomain;
   late AppDomain appDomain;
@@ -451,7 +329,7 @@ class Daemon {
     final Object? id = request.data['id'];
 
     if (id == null) {
-      _toolContext.stdio.stderrWrite('no id for request: $request\n');
+      _context.stdio.stderrWrite('no id for request: $request\n');
       return;
     }
 
@@ -502,7 +380,10 @@ abstract class Domain {
   final String name;
 
   @protected
-  ToolContext get toolContext => daemon._toolContext;
+  AppDaemonContext get context => daemon._context;
+
+  @protected
+  ToolContext get toolContext => daemon._context.toolContext;
 
   final _handlers = <String, CommandHandler>{};
   final _handlersWithBinary = <String, CommandHandlerWithBinary>{};
@@ -591,7 +472,7 @@ abstract class Domain {
 ///
 /// This domain fires the `daemon.logMessage` event.
 class DaemonDomain extends Domain {
-  DaemonDomain(Daemon daemon, {required this._featureFlags}) : super(daemon, 'daemon') {
+  DaemonDomain(Daemon daemon) : super(daemon, 'daemon') {
     registerHandler('version', version);
     registerHandler('shutdown', shutdown);
     registerHandler('getSupportedPlatforms', getSupportedPlatforms);
@@ -629,8 +510,6 @@ class DaemonDomain extends Domain {
       }
     });
   }
-
-  final FeatureFlags _featureFlags;
 
   Logger get _logger => daemon.notifyingLogger ?? toolContext.logger;
 
@@ -679,6 +558,7 @@ class DaemonDomain extends Domain {
     final platformTypes = <String>[];
     final platformTypesMap = <String, Object>{};
     try {
+      final FeatureFlags featureFlags = context.featureFlags;
       final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
       final FlutterProject flutterProject = projectFactory.fromDirectory(fs.directory(projectRoot));
       final Set<SupportedPlatform> supportedPlatforms = flutterProject
@@ -689,7 +569,7 @@ class DaemonDomain extends Domain {
         final reasons = <Map<String, Object>>[];
         switch (platform) {
           case PlatformType.linux:
-            if (!_featureFlags.isLinuxEnabled) {
+            if (!featureFlags.isLinuxEnabled) {
               reasons.add(<String, Object>{
                 'reasonText': 'the Linux feature is not enabled',
                 'fixText': 'Run "flutter config --enable-linux-desktop"',
@@ -704,7 +584,7 @@ class DaemonDomain extends Domain {
               });
             }
           case PlatformType.macos:
-            if (!_featureFlags.isMacOSEnabled) {
+            if (!featureFlags.isMacOSEnabled) {
               reasons.add(<String, Object>{
                 'reasonText': 'the macOS feature is not enabled',
                 'fixText': 'Run "flutter config --enable-macos-desktop"',
@@ -719,7 +599,7 @@ class DaemonDomain extends Domain {
               });
             }
           case PlatformType.windows:
-            if (!_featureFlags.isWindowsEnabled) {
+            if (!featureFlags.isWindowsEnabled) {
               reasons.add(<String, Object>{
                 'reasonText': 'the Windows feature is not enabled',
                 'fixText': 'Run "flutter config --enable-windows-desktop"',
@@ -735,7 +615,7 @@ class DaemonDomain extends Domain {
               });
             }
           case PlatformType.ios:
-            if (!_featureFlags.isIOSEnabled) {
+            if (!featureFlags.isIOSEnabled) {
               reasons.add(<String, Object>{
                 'reasonText': 'the iOS feature is not enabled',
                 'fixText': 'Run "flutter config --enable-ios"',
@@ -750,7 +630,7 @@ class DaemonDomain extends Domain {
               });
             }
           case PlatformType.android:
-            if (!_featureFlags.isAndroidEnabled) {
+            if (!featureFlags.isAndroidEnabled) {
               reasons.add(<String, Object>{
                 'reasonText': 'the Android feature is not enabled',
                 'fixText': 'Run "flutter config --enable-android"',
@@ -766,7 +646,7 @@ class DaemonDomain extends Domain {
               });
             }
           case PlatformType.web:
-            if (!_featureFlags.isWebEnabled) {
+            if (!featureFlags.isWebEnabled) {
               reasons.add(<String, Object>{
                 'reasonText': 'the Web feature is not enabled',
                 'fixText': 'Run "flutter config --enable-web"',
@@ -781,7 +661,7 @@ class DaemonDomain extends Domain {
               });
             }
           case PlatformType.fuchsia:
-            if (!_featureFlags.isFuchsiaEnabled) {
+            if (!featureFlags.isFuchsiaEnabled) {
               reasons.add(<String, Object>{
                 'reasonText': 'the Fuchsia feature is not enabled',
                 'fixText': 'Run "flutter config --enable-fuchsia"',
@@ -797,7 +677,7 @@ class DaemonDomain extends Domain {
               });
             }
           case PlatformType.custom:
-            if (!_featureFlags.areCustomDevicesEnabled) {
+            if (!featureFlags.areCustomDevicesEnabled) {
               reasons.add(<String, Object>{
                 'reasonText': 'the custom devices feature is not enabled',
                 'fixText': 'Run "flutter config --enable-custom-devices"',
@@ -862,31 +742,12 @@ typedef RunOrAttach = Future<void> Function({
 ///
 /// It fires events for application start, stop, and stdout and stderr.
 class AppDomain extends Domain {
-  AppDomain(
-    Daemon daemon, {
-    required this._analytics,
-    required this._applicationPackageFactory,
-    required this._assetBundleFactory,
-    required this._buildSystem,
-    required this._buildTargets,
-    required this._featureFlags,
-    required this._xcode,
-    this._flutterHookRunner,
-  }) : super(daemon, 'app') {
+  AppDomain(Daemon daemon) : super(daemon, 'app') {
     registerHandler('restart', restart);
     registerHandler('callServiceExtension', callServiceExtension);
     registerHandler('stop', stop);
     registerHandler('detach', detach);
   }
-
-  final Analytics _analytics;
-  final ApplicationPackageFactory _applicationPackageFactory;
-  final AssetBundleFactory _assetBundleFactory;
-  final BuildSystem _buildSystem;
-  final BuildTargets _buildTargets;
-  final FeatureFlags _featureFlags;
-  final FlutterHookRunner? _flutterHookRunner;
-  final Xcode? _xcode;
 
   static const _uuidGenerator = Uuid();
 
@@ -919,8 +780,8 @@ class AppDomain extends Domain {
       );
     }
 
-    final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        toolContext;
+    final AppDaemonContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
+        context;
 
     // We change the current working directory for the duration of the `start` command.
     final Directory cwd = fs.currentDirectory;
@@ -929,9 +790,9 @@ class AppDomain extends Domain {
 
     final FlutterDevice flutterDevice = await device.createFlutterDevice(
       buildInfo: options.buildInfo,
+      context: context,
       debuggingOptions: options,
       flutterProject: flutterProject,
-      toolContext: toolContext,
       urlTunneller: daemon.daemonDomain.exposeUrl,
       userIdentifier: userIdentifier,
     );
@@ -940,40 +801,26 @@ class AppDomain extends Domain {
     final ResidentRunner runner = useHotRunner
         ? HotRunner(
             <FlutterDevice>[flutterDevice],
-            analytics: _analytics,
+            context: context,
             applicationBinary: applicationBinary,
-            applicationPackageFactory: _applicationPackageFactory,
-            assetBundleFactory: _assetBundleFactory,
-            buildSystem: _buildSystem,
-            buildTargets: _buildTargets,
-            dartBuilder: _flutterHookRunner,
+            dartBuilder: context.flutterHookRunner,
             debuggingOptions: options,
             dillOutputPath: dillOutputPath,
-            featureFlags: _featureFlags,
             hostIsIde: true,
             hotMode: enableHotReload,
             machine: machine,
             projectRootPath: projectRootPath,
             target: target,
-            toolContext: toolContext,
-            xcode: _xcode,
           )
         : ColdRunner(
             <FlutterDevice>[flutterDevice],
-            analytics: _analytics,
+            context: context,
             applicationBinary: applicationBinary,
-            applicationPackageFactory: _applicationPackageFactory,
-            assetBundleFactory: _assetBundleFactory,
-            buildSystem: _buildSystem,
-            buildTargets: _buildTargets,
-            dartBuilder: _flutterHookRunner,
+            dartBuilder: context.flutterHookRunner,
             debuggingOptions: options,
-            featureFlags: _featureFlags,
             machine: machine,
             projectRootPath: projectRootPath,
             target: target,
-            toolContext: toolContext,
-            xcode: _xcode,
           );
 
     return launch(
@@ -1268,8 +1115,7 @@ typedef _DeviceEventHandler = void Function(Device device);
 /// It exports a `getDevices()` call, as well as firing `device.added` and
 /// `device.removed` events.
 class DeviceDomain extends Domain {
-  DeviceDomain(Daemon daemon, {required this._applicationPackageFactory, this._deviceManager})
-    : super(daemon, 'device') {
+  DeviceDomain(Daemon daemon, {this._deviceManager}) : super(daemon, 'device') {
     registerHandler('getDevices', getDevices);
     registerHandler('discoverDevices', discoverDevices);
     registerHandler('enable', enable);
@@ -1294,7 +1140,6 @@ class DeviceDomain extends Domain {
     _deviceManager?.deviceDiscoverers.forEach(addDeviceDiscoverer);
   }
 
-  final ApplicationPackageFactory _applicationPackageFactory;
   final DeviceManager? _deviceManager;
 
   Logger get _logger => daemon.notifyingLogger ?? toolContext.logger;
@@ -1427,7 +1272,7 @@ class DeviceDomain extends Domain {
     final File applicationBinary = daemon.proxyDomain.tempDirectory.childFile(
       _getStringArg(args, 'applicationBinary', required: true)!,
     );
-    final ApplicationPackage? applicationPackage = await _applicationPackageFactory
+    final ApplicationPackage? applicationPackage = await context.applicationPackageFactory
         .getPackageForPlatform(targetPlatform, applicationBinary: applicationBinary);
     final id = 'application_package_${_id++}';
     _applicationPackages[id] = applicationPackage;
@@ -1661,20 +1506,18 @@ class DeviceDomain extends Domain {
 }
 
 class DevToolsDomain extends Domain {
-  DevToolsDomain(Daemon daemon, {required this._devtoolsLauncher}) : super(daemon, 'devtools') {
+  DevToolsDomain(Daemon daemon) : super(daemon, 'devtools') {
     registerHandler('serve', serve);
   }
 
-  final DevtoolsLauncher _devtoolsLauncher;
-
   Future<Map<String, Object?>> serve([Map<String, Object?>? args]) async {
-    final DevToolsServerAddress? server = await _devtoolsLauncher.serve();
+    final DevToolsServerAddress? server = await context.devtoolsLauncher.serve();
     return <String, Object?>{'host': server?.host, 'port': server?.port};
   }
 
   @override
   Future<void> dispose() async {
-    await _devtoolsLauncher.close();
+    await context.devtoolsLauncher.close();
   }
 }
 
@@ -1902,21 +1745,20 @@ class EmulatorDomain extends Domain {
   EmulatorDomain(
     Daemon daemon, {
     required AndroidWorkflow androidWorkflow,
-    required IOSWorkflow? iosWorkflow,
-    required Xcode? xcode,
-    AndroidSdk? androidSdk,
+    required IOSWorkflow iosWorkflow,
+    AndroidSdkLocator androidSdkLocator = const AndroidSdkLocator.fixed(null),
     EmulatorManager? emulatorManager,
-    Java? java,
+    JavaLocator javaLocator = const JavaLocator.fixed(null),
   }) : super(daemon, 'emulator') {
     emulators =
         emulatorManager ??
         EmulatorManager(
           androidWorkflow: androidWorkflow,
           iosWorkflow: iosWorkflow,
-          javaBuilder: () => java,
+          javaBuilder: () => javaLocator.java,
           toolContext: toolContext,
-          xcode: xcode,
-          androidSdkBuilder: () => androidSdk,
+          xcode: context.xcode,
+          androidSdkBuilder: () => androidSdkLocator.androidSdk,
         );
     registerHandler('getEmulators', getEmulators);
     registerHandler('launch', launch);
