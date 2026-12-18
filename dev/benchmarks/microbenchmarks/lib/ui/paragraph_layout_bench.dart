@@ -7,8 +7,9 @@ import 'dart:ui';
 import '../common.dart';
 
 const int _kWarmUpIterations = 50;
-// Larger than SkParagraph's 128-entry ParagraphCache, so cycling through the
-// pool never hits the cache.
+
+/// Larger than SkParagraph's 128-entry ParagraphCache, so cycling through the
+/// pool never hits the cache.
 const int _kPoolSize = 256;
 const Duration _kCaseDuration = Duration(seconds: 1);
 
@@ -93,8 +94,8 @@ Future<void> execute() async {
   printer.printToStdout();
 }
 
-// Times fresh paragraph layout of `text * repeat` (plus an optional UTF-16
-// `wordBoundaryOffset` lookup) and records the mean to `printer`.
+/// Times fresh paragraph layout of `text * repeat` (plus an optional UTF-16
+/// [wordBoundaryOffset] lookup) and records the mean to [printer].
 void _measure(
   BenchmarkResultPrinter printer, {
   required String name,
