@@ -346,6 +346,21 @@ public class KeyboardManagerTest {
     }
   }
 
+  /** Sends one down event from {@code source} and returns the device type the embedder saw. */
+  static DeviceType deviceTypeOfDownEventFrom(int source, int scanCode, int keyCode) {
+    final KeyboardTester tester = new KeyboardTester();
+    final ArrayList<CallRecord> calls = new ArrayList<>();
+
+    tester.recordEmbedderCallsTo(calls);
+    tester.respondToTextInputWith(true);
+
+    assertTrue(
+        tester.keyboardManager.handleEvent(
+            new FakeKeyEvent(ACTION_DOWN, scanCode, keyCode, 0, '\0', 0, source)));
+    assertEquals(1, calls.size());
+    return calls.get(0).keyData.deviceType;
+  }
+
   static KeyData buildKeyData(
       Type type,
       long physicalKey,
@@ -2121,5 +2136,72 @@ public class KeyboardManagerTest {
               DeviceType.kHdmi),
         });
     calls.clear();
+  }
+
+  // Regression test for https://github.com/flutter/flutter/issues/168886.
+  @Test
+  public void deviceTypeFromCombinedInputSources() {
+    // A key event's source is a bit mask, so it cannot be compared for equality, which is what the
+    // code this test covers used to do. The masks below are the combinations Android composes for
+    // key-capable devices; the last two are defensive rather than observed.
+
+    // An Android TV remote: a directional pad on a device that is also a keyboard.
+    assertEquals(
+        DeviceType.kDirectionalPad,
+        deviceTypeOfDownEventFrom(
+            InputDevice.SOURCE_DPAD | InputDevice.SOURCE_KEYBOARD,
+            SCAN_ARROW_LEFT,
+            KEYCODE_DPAD_LEFT));
+
+    // A game controller, which is what most pads report, since a hat is an axis rather than a
+    // directional pad.
+    assertEquals(
+        DeviceType.kGamepad,
+        deviceTypeOfDownEventFrom(
+            InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_KEYBOARD,
+            SCAN_ARROW_LEFT,
+            KEYCODE_BUTTON_A));
+
+    // A controller that also maps KEYCODE_DPAD_CENTER: gamepad is the more specific description of
+    // the device, so it wins over the directional pad.
+    assertEquals(
+        DeviceType.kGamepad,
+        deviceTypeOfDownEventFrom(
+            InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_DPAD | InputDevice.SOURCE_KEYBOARD,
+            SCAN_ARROW_LEFT,
+            KEYCODE_DPAD_LEFT));
+
+    // A CEC remote enumerated as an input device rather than injected by the HDMI service.
+    assertEquals(
+        DeviceType.kHdmi,
+        deviceTypeOfDownEventFrom(
+            InputDevice.SOURCE_HDMI | InputDevice.SOURCE_KEYBOARD,
+            SCAN_ARROW_LEFT,
+            KEYCODE_DPAD_LEFT));
+
+    // The same remote advertising a directional pad as well: the control wins over the transport,
+    // so moving the HDMI test above the directional pad one would break this.
+    assertEquals(
+        DeviceType.kDirectionalPad,
+        deviceTypeOfDownEventFrom(
+            InputDevice.SOURCE_HDMI | InputDevice.SOURCE_DPAD | InputDevice.SOURCE_KEYBOARD,
+            SCAN_ARROW_LEFT,
+            KEYCODE_DPAD_LEFT));
+
+    // A joystick with buttons. Android builds a key event's source from the keyboard, directional
+    // pad and gamepad classes only, so this mask reaches the branch through injection rather than
+    // from a device.
+    assertEquals(
+        DeviceType.kJoystick,
+        deviceTypeOfDownEventFrom(
+            InputDevice.SOURCE_JOYSTICK | InputDevice.SOURCE_KEYBOARD,
+            SCAN_ARROW_LEFT,
+            KEYCODE_BUTTON_A));
+
+    // A source with no control this enum knows falls back to keyboard.
+    assertEquals(
+        DeviceType.kKeyboard,
+        deviceTypeOfDownEventFrom(
+            InputDevice.SOURCE_TOUCHSCREEN | InputDevice.SOURCE_KEYBOARD, SCAN_KEY_A, KEYCODE_A));
   }
 }

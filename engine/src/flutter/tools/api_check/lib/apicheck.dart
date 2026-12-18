@@ -51,6 +51,30 @@ Future<List<String>> getDartClassFields({
   return fields;
 }
 
+/// Returns all values in the Dart enum [enumName].
+///
+/// Enum values are expected to be of the form `fooBar,`, one per line. Values
+/// stop at the `;` that ends the value list, so an enum that also declares
+/// members returns only its values.
+List<String> getDartEnumValues({required String sourcePath, required String enumName}) {
+  final List<String> lines = _getBlockStartingWith(
+    source: File(sourcePath).readAsStringSync(),
+    startExp: RegExp('enum $enumName {'),
+  );
+  final valueExp = RegExp(r'^\s*([a-z]\w*)\s*[,;]');
+  final values = <String>[];
+  for (final String line in lines) {
+    final RegExpMatch? match = valueExp.firstMatch(line);
+    if (match != null) {
+      values.add(match.group(1)!);
+    }
+    if (line.trimRight().endsWith(';')) {
+      break;
+    }
+  }
+  return values;
+}
+
 /// Returns all values in [enumName].
 ///
 /// Enum values are expected to be of the form `kEnumNameFooBar`; prefixed with
@@ -83,14 +107,15 @@ List<String> getCppEnumClassValues({required String sourcePath, required String 
 
 /// Returns all values in [enumName].
 ///
-/// Enum value declarations are expected to be of the form `FOO_BAR(1 << N)`;
-/// in all caps.
+/// Enum value declarations are expected to be of the form `FOO_BAR(1 << N)`,
+/// in all caps, or of the form `kFooBar(N)`, mirroring a C++ enum. Both are in
+/// use in the engine; the `k` prefix is kept, as it is in the C++ readers.
 List<String> getJavaEnumValues({required String sourcePath, required String enumName}) {
   final List<String> lines = _getBlockStartingWith(
     source: File(sourcePath).readAsStringSync(),
     startExp: RegExp('enum $enumName {'),
   );
-  final valueExp = RegExp(r'^\s*([A-Z_]*)\(');
+  final valueExp = RegExp(r'^\s*(k[A-Z]\w*|[A-Z][A-Z_]*)\(');
   return _extractMatchingExpression(lines: lines, regexp: valueExp);
 }
 

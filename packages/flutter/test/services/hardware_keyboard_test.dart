@@ -102,6 +102,35 @@ void main() {
     expect(HardwareKeyboard.instance.lockModesEnabled, equals(<KeyboardLockMode>{}));
   }, variant: KeySimulatorTransitModeVariant.keyDataThenRawKeyData());
 
+  testWidgets('KeyEvent reports the device type the engine sent', (WidgetTester tester) async {
+    final List<KeyEvent> events = <KeyEvent>[];
+    bool handler(KeyEvent event) {
+      events.add(event);
+      return true;
+    }
+
+    HardwareKeyboard.instance.addHandler(handler);
+    addTearDown(() => HardwareKeyboard.instance.removeHandler(handler));
+
+    // A synthesized event is dispatched without waiting for a raw event to pair it with, which is
+    // what lets this test hand the key data straight to the manager.
+    ServicesBinding.instance.keyEventManager.handleKeyData(
+      ui.KeyData(
+        timeStamp: Duration.zero,
+        type: ui.KeyEventType.down,
+        logical: LogicalKeyboardKey.arrowLeft.keyId,
+        physical: PhysicalKeyboardKey.arrowLeft.usbHidUsage,
+        character: null,
+        synthesized: true,
+        deviceType: ui.KeyEventDeviceType.directionalPad,
+      ),
+    );
+
+    expect(events, hasLength(1));
+    expect(events.single, isA<KeyDownEvent>());
+    expect(events.single.deviceType, ui.KeyEventDeviceType.directionalPad);
+  }, variant: KeySimulatorTransitModeVariant.keyDataThenRawKeyData());
+
   testWidgets('KeyEvent can tell which keys are pressed', (WidgetTester tester) async {
     await tester.pumpWidget(const Focus(autofocus: true, child: SizedBox()));
     await tester.pump();
