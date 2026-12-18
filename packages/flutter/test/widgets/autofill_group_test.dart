@@ -264,7 +264,7 @@ void main() {
     expect(tester.testTextInput.log.single, _matchesCommit);
   });
 
-  testWidgets('AutofillGroup sends the autofillHintText of all its clients', (
+  testWidgets('AutofillGroup sends the autofillDescription of all its clients', (
     WidgetTester tester,
   ) async {
     final usernameController = TextEditingController();
@@ -288,7 +288,7 @@ void main() {
                 style: const TextStyle(),
                 cursorColor: const Color(0xFFFF0000),
                 backgroundCursorColor: const Color(0xFF000000),
-                autofillHintText: 'Username',
+                autofillDescription: 'Username',
               ),
               EditableText(
                 controller: passwordController,
@@ -296,7 +296,7 @@ void main() {
                 style: const TextStyle(),
                 cursorColor: const Color(0xFFFF0000),
                 backgroundCursorColor: const Color(0xFF000000),
-                autofillHintText: 'Password',
+                autofillDescription: 'Password',
               ),
             ],
           ),

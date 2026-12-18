@@ -682,7 +682,7 @@ void main() {
     expect(editableText.cursorHeight, isNull);
     expect(editableText.textHeightBehavior, isNull);
     expect(editableText.hintLocales, isNull);
-    expect(editableText.autofillHintText, isNull);
+    expect(editableText.autofillDescription, isNull);
   });
 
   testWidgets('when backgroundCursorColor is updated, RenderEditable should be updated', (
@@ -19232,8 +19232,8 @@ void main() {
     skip: kIsWeb,
   );
 
-  group('autofillHintText', () {
-    testWidgets('sends autofillHintText in AutofillConfiguration when set', (
+  group('autofillDescription', () {
+    testWidgets('sends autofillDescription in AutofillConfiguration when set', (
       WidgetTester tester,
     ) async {
       final controller = TextEditingController();
@@ -19250,7 +19250,7 @@ void main() {
               style: textStyle,
               cursorColor: cursorColor,
               backgroundCursorColor: const Color(0xFF000000),
-              autofillHintText: 'Enter your email',
+              autofillDescription: 'Enter your email',
             ),
           ),
         ),
@@ -19268,7 +19268,9 @@ void main() {
       );
     });
 
-    testWidgets('ignores autofillHintText when autofillHints is null', (WidgetTester tester) async {
+    testWidgets('ignores autofillDescription when autofillHints is null', (
+      WidgetTester tester,
+    ) async {
       final controller = TextEditingController();
       addTearDown(controller.dispose);
       final focusNode = FocusNode();
@@ -19284,7 +19286,7 @@ void main() {
               cursorColor: cursorColor,
               backgroundCursorColor: const Color(0xFF000000),
               autofillHints: null,
-              autofillHintText: 'Enter your email',
+              autofillDescription: 'Enter your email',
             ),
           ),
         ),
@@ -19298,7 +19300,7 @@ void main() {
       expect(tester.testTextInput.setClientArgs?['autofill'], isNull);
     });
 
-    testWidgets('updates autofillHintText when widget rebuilds and refocuses', (
+    testWidgets('updates autofillDescription when widget rebuilds and refocuses', (
       WidgetTester tester,
     ) async {
       final controller = TextEditingController();
@@ -19315,7 +19317,7 @@ void main() {
               style: textStyle,
               cursorColor: cursorColor,
               backgroundCursorColor: const Color(0xFF000000),
-              autofillHintText: hintText,
+              autofillDescription: hintText,
             ),
           ),
         );
@@ -19338,7 +19340,7 @@ void main() {
       );
     });
 
-    testWidgets('custom autofillClient overrides autofillHintText', (WidgetTester tester) async {
+    testWidgets('custom autofillClient overrides autofillDescription', (WidgetTester tester) async {
       final controller = TextEditingController();
       addTearDown(controller.dispose);
       final focusNode = FocusNode();
@@ -19359,7 +19361,7 @@ void main() {
               style: textStyle,
               cursorColor: cursorColor,
               backgroundCursorColor: const Color(0xFF000000),
-              autofillHintText: 'Ignored hint',
+              autofillDescription: 'Ignored hint',
               autofillClient: customClient,
             ),
           ),
@@ -19375,7 +19377,7 @@ void main() {
       );
     });
 
-    testWidgets('debugFillProperties includes autofillHintText', (WidgetTester tester) async {
+    testWidgets('debugFillProperties includes autofillDescription', (WidgetTester tester) async {
       final controller = TextEditingController();
       addTearDown(controller.dispose);
       final focusNode = FocusNode();
@@ -19393,7 +19395,7 @@ void main() {
         defaultBuilder.properties
             .where((DiagnosticsNode node) => !node.isFiltered(DiagnosticLevel.info))
             .map((DiagnosticsNode node) => node.name),
-        isNot(contains('autofillHintText')),
+        isNot(contains('autofillDescription')),
       );
 
       final customBuilder = DiagnosticPropertiesBuilder();
@@ -19403,13 +19405,13 @@ void main() {
         style: textStyle,
         cursorColor: cursorColor,
         backgroundCursorColor: const Color(0xFF000000),
-        autofillHintText: 'Enter your email',
+        autofillDescription: 'Enter your email',
       ).debugFillProperties(customBuilder);
       expect(
         customBuilder.properties
             .where((DiagnosticsNode node) => !node.isFiltered(DiagnosticLevel.info))
             .map((DiagnosticsNode node) => node.toString()),
-        contains('autofillHintText: "Enter your email"'),
+        contains('autofillDescription: "Enter your email"'),
       );
     });
   });
