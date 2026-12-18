@@ -398,6 +398,95 @@ class CmdTest(ProbeTestCase):
     self.assertNotIn('EXCEPTION', self.report())
 
 
+class CompilerPlaceTest(ProbeTestCase):
+  """Where a wrapped build's compiler is, a file of its own or a link, and what it is asked."""
+
+  def place(self, linked=False):
+    """A build's directories with a compiler in the root; the proxy's, the compiler, its real path.
+
+    With `linked` the compiler and one of its headers are links into another
+    directory, as a wrapped build's root has them. The compiler is a script
+    that says a word and its own words.
+    """
+    # By the directory's real path: a temporary directory is a link itself
+    # on some hosts, and the compiler's real path is told from its path.
+    base = os.path.realpath(self.directory)
+    scratch = os.path.join(base, 'gn', '0123abcd')
+    proxy = os.path.join(scratch, 'reproxy')
+    clang = os.path.join(scratch, 'root', 'flutter', 'buildtools', 'host', 'clang')
+    real = os.path.join(base, 'checkout', 'clang') if linked else clang
+    for directory in (proxy, os.path.join(clang, 'bin'), os.path.join(real, 'bin')):
+      os.makedirs(directory, exist_ok=True)
+    for directory in {clang, real}:
+      os.makedirs(os.path.join(directory, 'lib', 'clang', '24', 'include'))
+    files = (
+        os.path.join('bin', 'clang-cl'), os.path.join('lib', 'clang', '24', 'include', 'stddef.h')
+    )
+    with open(os.path.join(real, files[0]), 'w', encoding='utf-8') as stream:
+      stream.write('#!/bin/sh\necho "its own directory $*"\n')
+    os.chmod(os.path.join(real, files[0]), 0o755)
+    with open(os.path.join(real, files[1]), 'w', encoding='utf-8') as stream:
+      stream.write('// a header\n')
+    if linked:
+      for name in files:
+        try:
+          os.symlink(os.path.join(real, name), os.path.join(clang, name))
+        except OSError:
+          self.skipTest('no symbolic links for this user on this host')
+    return proxy, os.path.join(clang, files[0]), os.path.realpath(os.path.join(real, files[0]))
+
+  def test_the_compilers_place_when_it_is_a_file_of_its_own(self):
+    proxy, compiler, _ = self.place()
+    windows_probe.compiler_place(self.probe(), proxy)
+    report = self.report()
+    self.assertIn('the compiler in the root, %s, is a file of its own' % compiler, report)
+    self.assertIn('   intrin0.h in the root: not there', report)
+    self.assertIn('   stddef.h in the root: a file', report)
+    self.assertIn('   stddef.h in the real place: a file', report)
+    # It is asked three times for its directory.
+    for index in range(3):
+      self.assertIn('-- wrap_rbe_compiler_%d: ' % index, report)
+
+  def test_the_compilers_place_through_a_link(self):
+    proxy, compiler, real = self.place(linked=True)
+    windows_probe.compiler_place(self.probe(), proxy)
+    report = self.report()
+    self.assertIn(
+        'the compiler in the root, %s, is a symbolic link; its real path is %s' % (compiler, real),
+        report
+    )
+    self.assertIn('   stddef.h in the root: a symbolic link', report)
+    self.assertIn('   stddef.h in the real place: a file', report)
+    self.assertIn('   intrin0.h in the real place: not there', report)
+
+  @unittest.skipIf(windows_probe.IS_WINDOWS, 'the stand-in for the compiler is a shell script')
+  def test_the_compiler_is_asked_with_the_option_and_without(self):
+    proxy, _, _ = self.place()
+    windows_probe.compiler_place(self.probe(), proxy)
+    said = []
+    for index in range(3):
+      path = os.path.join(self.logs, windows_probe.PREFIX + 'wrap_rbe_compiler_%d.txt' % index)
+      with open(path, encoding='utf-8') as stream:
+        said.append(stream.read().strip())
+    self.assertEqual(
+        said, [
+            'its own directory -print-resource-dir',
+            'its own directory /clang:-print-resource-dir',
+            'its own directory -no-canonical-prefixes /clang:-print-resource-dir',
+        ]
+    )
+
+  def test_no_compiler_under_the_root(self):
+    proxy = os.path.join(self.directory, 'gn', '0123abcd', 'reproxy')
+    os.makedirs(proxy)
+    windows_probe.compiler_place(self.probe(), proxy)
+    self.assertIn(
+        'no clang-cl under ' +
+        os.path.join(self.directory, 'gn', '0123abcd', 'root', 'flutter', 'buildtools'),
+        self.report()
+    )
+
+
 class WrapRbeTest(ProbeTestCase):
   """A wrapped build with reclient's proxy: when it is tried, its words, what is kept of it."""
 
@@ -622,6 +711,71 @@ class WrapRbeTest(ProbeTestCase):
     self.assertIn('== the end of ' + name, report)
     self.assertIn('a line of no such form', report)
 
+  def test_the_workers_errors_by_kind_and_the_files_sent(self):
+    clang = 'x\\t\\root\\flutter\\buildtools\\windows-x64\\clang\\'
+    own = [clang + 'lib\\clang\\24\\include\\' + name for name in ('stddef.h', 'stdint.h')]
+    package = 'cache\\vs_files\\fedcba9876\\VC\\Tools\\MSVC\\14.34\\include\\limits'
+
+    def record(source, status, inputs):
+      """A compile's record as reclient writes it whole: a field a line, three line ends."""
+      failed = status == 'NON_ZERO_EXIT'
+      completion = 'STATUS_LOCAL_FALLBACK' if failed else 'STATUS_REMOTE_EXECUTION'
+      lines = ['command: {', '  exec_root: "C:\\\\b"', '  input: {']
+      lines += ['    inputs: "%s"' % name.replace('\\', '\\\\') for name in inputs]
+      lines += ['  }', '  args: "%s"' % (clang + 'bin\\clang-cl.exe').replace('\\', '\\\\')]
+      lines += ['  args: "/c"', '  args: "%s"' % source, '}', 'remote_metadata: {', '  result: {']
+      lines += ['    status: %s' % status, '  }', '}', 'completion_status: %s' % completion]
+      return '\n'.join(lines) + '\n\n\n'
+
+    compiler = clang + 'bin\\clang-cl.exe'
+    records = (
+        record('../../a.c', 'SUCCESS', [compiler, own[0], 'x\\t\\root\\a.c']) +
+        record('../../b.cc', 'NON_ZERO_EXIT', [compiler] + own + [package, 'x\\t\\root\\b.cc']) +
+        record('../../c.cc', 'NON_ZERO_EXIT', [compiler] + own + [package, 'x\\t\\root\\c.cc'])
+    )
+    refused = (
+        'W1217 20:05:01.1   46532 server.go:722] ffecb3a1-2a3b-4ec5-aa67-7d8e9f00112%d: Remote '
+        'execution failed with &{ExitCode:1 Status:NonZeroExitResultStatus Err:<nil>}\n'
+        ' stdout: In file included from ..\\..\\vs\\include\\xmemory:13:\n'
+        "..\\..\\vs\\include\\limits(14,10): fatal error: 'intrin0.h' file not found\n"
+        '   14 | #include <intrin0.h>\n1 error generated.\n'
+    )
+    log = ''.join(
+        refused % number for number in range(3)
+    ) + 'a.cc(3,1): error: unknown type name 9\n'
+    name = 'reproxy.exe.HOST.chrome_bot.log.WARNING.20261217-195858.46532'
+    kept = self.checkout(proxy={name: log, 'reproxy_2026-12-17_19_58_58.rrpl': records})
+    self.tried(kept)
+    record = os.path.join(self.logs, windows_probe.PREFIX + 'wrap_rbe_proxy.txt')
+    with open(record, encoding='utf-8') as stream:
+      report = stream.read()
+    # The three failures are one kind of line, whatever their ids.
+    self.assertIn('== the kinds of lines in %s: 1' % name, report)
+    self.assertIn(
+        '       3  server.go:722] ID: Remote execution failed with &{ExitCode:N '
+        'Status:NonZeroExitResultStatus', report
+    )
+    self.assertIn("== headers a worker's compile did not find in %s: 1" % name, report)
+    self.assertIn('       3  intrin0.h from limits', report)
+    self.assertIn('== other errors of a compile in %s: 1' % name, report)
+    self.assertIn('       1  unknown type name N', report)
+    self.assertIn(
+        'statuses NON_ZERO_EXIT 2, STATUS_LOCAL_FALLBACK 2, SUCCESS 1, STATUS_REMOTE_EXECUTION 1',
+        report
+    )
+    # The files of the first compile of each kind, not of the later ones.
+    self.assertIn('== the files sent for a compile that failed on a worker: 5', report)
+    self.assertIn('   its first words: %s /c' % compiler, report)
+    self.assertIn('   its source: ../../b.cc', report)
+    self.assertNotIn('../../c.cc', report)
+    self.assertIn("   of the compiler's own headers: 2, in 1 place(s)", report)
+    self.assertIn('       2  ' + clang[:-1], report)
+    self.assertIn('   by name: stddef.h stdint.h', report)
+    self.assertIn('   intrin0.h among the files sent: no', report)
+    self.assertIn('   programs among them: ' + compiler, report)
+    self.assertIn('== the files sent for a compile that was compiled on a worker: 3', report)
+    self.assertIn('   its source: ../../a.c', report)
+
   def test_the_record_without_a_build_directory_and_a_long_source(self):
     left = os.path.join(self.directory, 'gn', 'reproxy')
     os.makedirs(left)
@@ -673,6 +827,11 @@ class WrapRbeTest(ProbeTestCase):
     self.assertIn('   msg: input outside the exec root', report)
     self.assertIn('== the end of reproxy_outerr.log', report)
     self.assertIn('listening on a pipe', report)
+    # And the compiler's place is asked for: the stand-in left none.
+    self.assertIn(
+        'no clang-cl under ' + os.path.join(os.path.dirname(left), 'root', 'flutter', 'buildtools'),
+        report
+    )
     for text in self.kept_files():
       self.assertNotIn(self.IMAGE, text)
       self.assertNotIn('0123456789abcdef', text)

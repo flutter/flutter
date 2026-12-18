@@ -549,6 +549,19 @@ class ReproxyTest(unittest.TestCase):
     os.symlink(place, self.params['reclient_dir'], target_is_directory=True)
     return place
 
+  def compiler(self, place=None, headers=True):
+    """clang-cl linked under the root from a package, the checkout's unless told; its place."""
+    package = place or os.path.join(self.checkout, 'flutter', 'buildtools', 'windows-x64', 'clang')
+    program = write_file(os.path.join(package, 'bin', 'clang-cl.exe'))
+    if headers:
+      write_file(os.path.join(package, 'lib', 'clang', '24', 'include', 'intrin0.h'))
+    link = os.path.join(
+        self.root, 'flutter', 'buildtools', 'windows-x64', 'clang', 'bin', 'clang-cl.exe'
+    )
+    os.makedirs(os.path.dirname(link))
+    os.symlink(program, link)
+    return package
+
   def test_a_windows_hosts_environment_file_is_at_the_user_root(self):
     execroot = r'C:\b\s\w\ir\x\t\bazel_ci\output\cqbq7di6\execroot\_main'
     self.assertEqual(
@@ -599,6 +612,8 @@ class ReproxyTest(unittest.TestCase):
     self.assertEqual(proxy.env['TMP'], os.path.join(logs, 'tmp'))
     self.assertEqual(proxy.env['TEMP'], proxy.env['TMP'])
     self.assertTrue(os.path.isdir(proxy.env['TMP']))
+    # Its record of the compiles is the whole one there, with the files sent.
+    self.assertEqual(proxy.env['RBE_log_format'], 'text')
     # GN is told the address and the exec root, the latter with slashes.
     self.assertEqual(
         proxy.gn_args(self.root), {
@@ -606,6 +621,46 @@ class ReproxyTest(unittest.TestCase):
             'rbe_server_address': '"%s"' % proxy.address,
         }
     )
+
+  def test_gn_is_told_of_the_compiler_where_it_really_is(self):
+    self.package()
+    package = self.compiler()
+    # The root has it by a link; its own headers are beside the real one,
+    # and that is where a worker's compiler is to look for them.
+    self.assertEqual(gn_build_windows.clang_base_path(self.root, self.task), package)
+    with unittest.mock.patch.dict(os.environ):
+      os.environ.pop('GOOGLE_APPLICATION_CREDENTIALS', None)
+      proxy = gn_build.Reproxy(self.params, self.scratch, windows=True, execroot=self.execroot)
+    args = proxy.gn_args(self.root)
+    self.assertEqual(args['clang_base_path'], '"%s"' % package.replace('\\', '/'))
+    self.assertEqual(sorted(args), ['clang_base_path', 'rbe_exec_root', 'rbe_server_address'])
+
+  def test_a_compiler_that_cannot_be_placed_stays_gns_own(self):
+    self.package()
+    # Headers under the root and no compiler there.
+    write_file(
+        os.path.join(
+            self.root, 'flutter', 'buildtools', 'windows-x64', 'clang', 'lib', 'clang', '24',
+            'include', 'stddef.h'
+        )
+    )
+    self.assertIsNone(gn_build_windows.clang_base_path(self.root, self.task))
+    # A compiler whose real place has none of its own headers beside it.
+    self.compiler(headers=False)
+    self.assertIsNone(gn_build_windows.clang_base_path(self.root, self.task))
+    self.assertNotIn('clang_base_path', gn_build_windows.gn_args(self.root, 'pipe://p'))
+
+  def test_a_compiler_outside_the_exec_root_stays_gns_own(self):
+    self.package()
+    elsewhere = tempfile.TemporaryDirectory()
+    self.addCleanup(elsewhere.cleanup)
+    package = self.compiler(place=os.path.join(os.path.realpath(elsewhere.name), 'clang'))
+    # reclient would take neither the compiler nor its headers from there.
+    self.assertIsNone(gn_build_windows.clang_base_path(self.root, self.task))
+    self.assertNotIn('clang_base_path', gn_build_windows.gn_args(self.root, 'pipe://p'))
+    # Under an exec root that holds it too, it is named.
+    wide = os.path.commonpath([self.task, package])
+    self.assertEqual(gn_build_windows.clang_base_path(self.root, wide), package)
 
   def test_a_windows_hosts_programs_by_their_real_paths(self):
     # Started through the execution root's link, reproxy does not find the
@@ -626,7 +681,7 @@ class ReproxyTest(unittest.TestCase):
     loaded = gn_build._windows_host()
     self.assertEqual(os.path.realpath(loaded.__file__), os.path.realpath(gn_build_windows.__file__))
     self.assertEqual(loaded.address(41), 'pipe://reproxy-41.pipe')
-    self.assertEqual(loaded.environment('t'), {'TMP': 't', 'TEMP': 't'})
+    self.assertEqual(loaded.environment('t'), {'TMP': 't', 'TEMP': 't', 'RBE_log_format': 'text'})
 
   def test_a_windows_hosts_proxy_without_exec_root_or_credentials(self):
     with unittest.mock.patch.dict(os.environ):
@@ -662,6 +717,8 @@ class ReproxyTest(unittest.TestCase):
     tmp = os.path.join(self.scratch, 'reproxy', 'tmp')
     self.assertEqual((proxy.env['GOMA_TMP_DIR'], proxy.env['TMPDIR']), (tmp, tmp))
     self.assertTrue(proxy.env['USER'])
+    # The record without the files sent, as it was.
+    self.assertEqual(proxy.env['RBE_log_format'], 'reducedtext')
     # The rewrapper takes the address from the environment there, and GN's
     # root is the exec root: no argument of the host's.
     self.assertEqual(proxy.gn_args(self.root), {})
