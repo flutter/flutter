@@ -121,7 +121,12 @@ class PackagesCommand extends FlutterCommand<PackagesCommandContext> {
     addSubcommand(PackagesForwardCommand('login', 'Log into pub.dev.', context: context));
     addSubcommand(PackagesForwardCommand('logout', 'Log out of pub.dev.', context: context));
     addSubcommand(
-      PackagesForwardCommand('global', 'Work with Pub global packages.', context: context),
+      PackagesForwardCommand(
+        'global',
+        '(Deprecated) Work with global packages. '
+            'Use `dart install` or `dart run <package>@` instead.',
+        context: context,
+      ),
     );
     addSubcommand(
       PackagesForwardCommand(
