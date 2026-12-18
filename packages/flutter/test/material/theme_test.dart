@@ -1376,6 +1376,11 @@ class _TextStyleProxy implements TextStyle {
   TextStyle merge(TextStyle? other) {
     throw UnimplementedError();
   }
+
+  @override
+  TextStyle mergeOverriding(TextStyle? other) {
+    throw UnimplementedError();
+  }
 }
 
 class FakeFlutterView extends TestFlutterView {

@@ -503,6 +503,89 @@ void main() {
     expect(lerp12.shadows?[1].offset, Offset.lerp(shadow2.offset, shadow4.offset, 0.5));
   });
 
+  test('TextStyle.mergeOverriding lets the other style win over a Paint', () {
+    const red = Color.fromARGB(255, 255, 0, 0);
+    const blue = Color.fromARGB(255, 0, 0, 255);
+    final foreground = Paint()..color = red;
+    final background = Paint()..color = blue;
+    final paints = TextStyle(foreground: foreground, background: background, fontSize: 20);
+
+    // Without a Paint to drop it is the same as merge.
+    const plain = TextStyle(color: red, fontSize: 20);
+    expect(plain.mergeOverriding(null), same(plain));
+    expect(
+      plain.mergeOverriding(const TextStyle(color: blue)),
+      plain.merge(const TextStyle(color: blue)),
+    );
+    expect(paints.mergeOverriding(const TextStyle(fontSize: 30)), paints.copyWith(fontSize: 30));
+    const notInherited = TextStyle(inherit: false, color: blue);
+    expect(paints.mergeOverriding(notInherited), same(notInherited));
+
+    // A color of the other style replaces the Paint. merge keeps the Paint.
+    expect(paints.merge(const TextStyle(color: blue)).foreground, same(foreground));
+    expect(
+      paints.mergeOverriding(const TextStyle(color: blue)),
+      TextStyle(color: blue, background: background, fontSize: 20),
+    );
+    expect(
+      paints.mergeOverriding(const TextStyle(backgroundColor: red)),
+      TextStyle(foreground: foreground, backgroundColor: red, fontSize: 20),
+    );
+    expect(
+      paints.mergeOverriding(const TextStyle(color: blue, backgroundColor: red)),
+      const TextStyle(color: blue, backgroundColor: red, fontSize: 20),
+    );
+    // A Paint of the other style wins as it does in merge.
+    final otherForeground = Paint()..color = blue;
+    expect(
+      paints.mergeOverriding(TextStyle(foreground: otherForeground)).foreground,
+      same(otherForeground),
+    );
+  });
+
+  test('TextStyle.mergeOverriding keeps the package when it drops a Paint', () {
+    const red = Color.fromARGB(255, 255, 0, 0);
+    final base = TextStyle(
+      foreground: Paint(),
+      fontFamily: 'Family1',
+      fontFamilyFallback: const <String>['Fallback1'],
+      package: 'pkg1',
+    );
+
+    // The other style has no package: the package of this style is kept, and
+    // is used for the font family of the other style, as in merge.
+    final TextStyle samePackage = base.mergeOverriding(
+      const TextStyle(color: red, fontFamily: 'Other'),
+    );
+    expect(samePackage.fontFamily, 'packages/pkg1/Other');
+    expect(samePackage.fontFamilyFallback, <String>['packages/pkg1/Fallback1']);
+    expect(
+      samePackage,
+      const TextStyle(
+        color: red,
+        fontFamily: 'Other',
+        fontFamilyFallback: <String>['Fallback1'],
+        package: 'pkg1',
+      ),
+    );
+
+    // The other style has its own package: the prefix is not added twice.
+    final TextStyle otherPackage = base.mergeOverriding(
+      const TextStyle(color: red, fontFamily: 'Family2', package: 'pkg2'),
+    );
+    expect(otherPackage.fontFamily, 'packages/pkg2/Family2');
+    expect(otherPackage.fontFamilyFallback, <String>['packages/pkg2/Fallback1']);
+    expect(
+      otherPackage,
+      const TextStyle(
+        color: red,
+        fontFamily: 'Family2',
+        fontFamilyFallback: <String>['Fallback1'],
+        package: 'pkg2',
+      ),
+    );
+  });
+
   test('TextStyle foreground and color combos', () {
     const red = Color.fromARGB(255, 255, 0, 0);
     const blue = Color.fromARGB(255, 0, 0, 255);

@@ -1121,6 +1121,65 @@ class TextStyle with Diagnosticable {
     );
   }
 
+  /// Returns a new text style like [merge], but where `other` wins for every
+  /// property that it sets.
+  ///
+  /// [merge] alone does not do that for two pairs of properties. A style has
+  /// either a color or a [Paint] for its glyphs ([color] or [foreground]), and
+  /// for its background ([backgroundColor] or [background]), and [merge] keeps
+  /// the [Paint] when either side has one. Here a [foreground] of this style
+  /// is dropped if `other` has a [color], and a [background] of this style is
+  /// dropped if `other` has a [backgroundColor].
+  ///
+  /// For example, `TextAttribute.applyAll` uses this so that a later attribute
+  /// wins over an earlier one.
+  ///
+  /// See also:
+  ///
+  ///  * [merge], which gives a [Paint] preference over a color.
+  TextStyle mergeOverriding(TextStyle? other) {
+    if (other == null) {
+      return this;
+    }
+    // A style cannot have both of a pair, so an `other` that has the color has
+    // no Paint of its own.
+    final bool dropForeground = foreground != null && other.color != null;
+    final bool dropBackground = background != null && other.backgroundColor != null;
+    if (!other.inherit || (!dropForeground && !dropBackground)) {
+      return merge(other);
+    }
+    // [copyWith] cannot set a property to null, so the style is built again.
+    // This has to list every property of [TextStyle].
+    return TextStyle(
+      inherit: inherit,
+      color: color,
+      backgroundColor: backgroundColor,
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      fontStyle: fontStyle,
+      letterSpacing: letterSpacing,
+      wordSpacing: wordSpacing,
+      textBaseline: textBaseline,
+      height: height,
+      leadingDistribution: leadingDistribution,
+      locale: locale,
+      foreground: dropForeground ? null : foreground,
+      background: dropBackground ? null : background,
+      shadows: shadows,
+      fontFeatures: fontFeatures,
+      fontVariations: fontVariations,
+      decoration: decoration,
+      decorationColor: decorationColor,
+      decorationStyle: decorationStyle,
+      decorationThickness: decorationThickness,
+      debugLabel: debugLabel,
+      fontFamily: _fontFamily,
+      fontFamilyFallback: _fontFamilyFallback,
+      package: _package,
+      overflow: overflow,
+    ).merge(other);
+  }
+
   /// Interpolate between two text styles for animated transitions.
   ///
   /// Interpolation will not work well if the styles don't specify the same fields.
