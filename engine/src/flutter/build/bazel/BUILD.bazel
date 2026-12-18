@@ -457,7 +457,6 @@ checkout_script_test(
 checkout_script_test(
     name = "windows_probe_test",
     srcs = [
-        "bazel_ci.py",
         "windows_probe.py",
         "windows_probe_test.py",
     ],
