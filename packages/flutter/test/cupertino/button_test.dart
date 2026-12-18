@@ -653,11 +653,7 @@ void main() {
       ),
     );
 
-    final TestGesture gesture = await tester.createGesture(
-      kind: PointerDeviceKind.mouse,
-      pointer: 1,
-    );
-    await gesture.addPointer(location: const Offset(10, 10));
+    final TestGesture gesture = await tester.startHoverAt(const Offset(10, 10), pointer: 1);
     await tester.pumpAndSettle();
     expect(
       RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
@@ -977,15 +973,9 @@ void main() {
     }
 
     // Test default mouse cursor
-    final TestGesture gesture = await tester.createGesture(
-      kind: PointerDeviceKind.mouse,
-      pointer: 1,
-    );
-    addTearDown(gesture.removePointer);
     await tester.pumpWidget(buildButton(enabled: true, cursor: const _ButtonMouseCursor()));
-    await gesture.addPointer(location: tester.getCenter(find.byType(CupertinoButton)));
-    await tester.pump();
-    await gesture.moveTo(tester.getCenter(find.byType(CupertinoButton)));
+    final TestGesture gesture = await tester.startHover(find.byType(CupertinoButton), pointer: 1);
+    addTearDown(gesture.removePointer);
     expect(
       RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
       SystemMouseCursors.basic,

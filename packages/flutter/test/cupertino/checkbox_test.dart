@@ -10,7 +10,6 @@ library;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -539,12 +538,8 @@ void main() {
     }
 
     await tester.pumpWidget(buildApp(value: false));
-    final TestGesture gesture = await tester.createGesture(
-      kind: PointerDeviceKind.mouse,
-      pointer: 1,
-    );
+    final TestGesture gesture = await tester.startHover(find.byType(CupertinoCheckbox), pointer: 1);
     addTearDown(gesture.removePointer);
-    await gesture.addPointer(location: tester.getCenter(find.byType(CupertinoCheckbox)));
     await tester.pump();
     await gesture.moveTo(tester.getCenter(find.byType(CupertinoCheckbox)));
     expect(
@@ -589,12 +584,11 @@ void main() {
 
     // Test unselected case.
     await tester.pumpWidget(buildCheckbox(value: false, enabled: true));
-    final TestGesture gesture1 = await tester.createGesture(
-      kind: PointerDeviceKind.mouse,
+    final TestGesture gesture1 = await tester.startHover(
+      find.byType(CupertinoCheckbox),
       pointer: 1,
     );
     addTearDown(gesture1.removePointer);
-    await gesture1.addPointer(location: tester.getCenter(find.byType(CupertinoCheckbox)));
     await tester.pump();
     await gesture1.moveTo(tester.getCenter(find.byType(CupertinoCheckbox)));
     expect(
@@ -845,10 +839,8 @@ void main() {
     expect(getCheckboxRenderer(), paints..rrect(color: focusedFillColor));
 
     // Start hovering.
-    final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await gesture.addPointer();
+    final TestGesture gesture = await tester.startHover(find.byType(CupertinoCheckbox));
     addTearDown(gesture.removePointer);
-    await gesture.moveTo(tester.getCenter(find.byType(CupertinoCheckbox)));
     await tester.pumpAndSettle();
 
     expect(getCheckboxRenderer(), paints..rrect(color: hoveredFillColor));
