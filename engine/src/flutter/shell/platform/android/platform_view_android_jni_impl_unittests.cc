@@ -345,6 +345,7 @@ TEST_F(PlatformViewAndroidJNIImplTest,
   const jfieldID kPlaceholderFieldID = reinterpret_cast<jfieldID>(200);
   const jmethodID kPlaceholderMethodID = reinterpret_cast<jmethodID>(300);
   const jmethodID kPostVsyncMethodID = reinterpret_cast<jmethodID>(301);
+  const jobject kPlaceholderObject = reinterpret_cast<jobject>(400);
 
   EXPECT_CALL(mock_env, GetObjectRefType(_))
       .WillRepeatedly(Return(JNILocalRefType));
@@ -359,6 +360,8 @@ TEST_F(PlatformViewAndroidJNIImplTest,
       .WillRepeatedly(Return(kPlaceholderMethodID));
   EXPECT_CALL(mock_env, GetStaticFieldID(_, _, _))
       .WillRepeatedly(Return(kPlaceholderFieldID));
+  EXPECT_CALL(mock_env, GetStaticObjectField(_, _))
+      .WillRepeatedly(Return(kPlaceholderObject));
   EXPECT_CALL(mock_env, GetStaticMethodID(_, _, _))
       .WillRepeatedly([&](jclass, const char* name, const char* sig) {
         if (strcmp(name, "postVsyncToMainLooper") == 0 &&
