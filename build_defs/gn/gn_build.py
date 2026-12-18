@@ -25,6 +25,7 @@ directory is at the output base, by an absolute path (_scratch_directory).
 """
 
 import hashlib
+import importlib.util
 import json
 import os
 import posixpath
@@ -86,56 +87,27 @@ def _run(argv, cwd=None, log_path=None, env=None):
 # on the loopback interface and two switches.
 WRAP_RBE_ENV_FILE = os.path.join(".cache", "flutter_engine_bazel", "wrap_rbe_env.json")
 
-# On a Windows host the file is at Bazel's output user root instead, under
-# this name: an action's environment names no home directory there, and
-# the machine's outlives the task.
-WRAP_RBE_ENV_NAME = "wrap_rbe_env.json"
 
+def _wrap_rbe_env_path():
+    """Where bazel_ci.py left the proxy's environment: WRAP_RBE_ENV_FILE in the home directory of who runs the action.
 
-def _wrap_rbe_env_path(windows=False, execroot=None, path=os.path):
-    """Where bazel_ci.py left the proxy's environment; None where the place cannot be told.
-
-    WRAP_RBE_ENV_FILE in the home directory of who runs the action. On a
-    Windows host, WRAP_RBE_ENV_NAME at the output user root, which is two
-    directories above the execution roots: `execroot`, the action's
-    working directory, is <output user root>/<base>/execroot/<workspace>.
-    Anywhere else there is no telling.
+    A Windows host's is elsewhere (gn_build_windows.py's wrap_rbe_env_path).
     """
-    if not windows:
-        return os.path.join(pwd.getpwuid(os.getuid()).pw_dir, WRAP_RBE_ENV_FILE)
-    workspaces = path.dirname(execroot)
-    if path.basename(workspaces) != "execroot":
-        return None
-    return path.join(path.dirname(path.dirname(workspaces)), WRAP_RBE_ENV_NAME)
+    return os.path.join(pwd.getpwuid(os.getuid()).pw_dir, WRAP_RBE_ENV_FILE)
 
 
-def _rbe_exec_root(root, windows, path=os.path):
-    """reclient's exec root for a wrapped build on a Windows host; None where GN's default serves.
+def _windows_host():
+    """gn_build_windows.py, beside this file: what the proxy needs differently on a Windows host.
 
-    reclient takes no input from outside its exec root, which GN makes its
-    own root (rbe.gni's rbe_exec_root): on the other hosts all a compile
-    reads is linked under it. A Windows host's Visual Studio package is
-    not. build/vs_toolchain.py finds its own real place through the link
-    and reads the record beside it (new_win_toolchain.json), the
-    checkout's; so GN is told of the package where depot_tools laid it,
-    and the compiles reach it by a path that leads out of the GN root
-    (setup_toolchain.py's /winsysroot, relative to the build directory).
-    The exec root there is the directory that holds both, the GN root and
-    the package: on a bot the task's directory, which has the checkout and
-    Bazel's output base. Read as GN's script reads it. None too where
-    there is no such record or no such directory (another drive): the
-    build then compiles on the machine.
+    Loaded on such a host only, and an input of a wrapped build there only
+    (gn_build.bzl): a change of that file is none of this one, and leaves
+    the other hosts' wrapped builds as they were.
     """
-    if not windows:
-        return None
-    script = path.realpath(path.join(root, "build", "vs_toolchain.py"))
-    record = path.join(path.dirname(script), "new_win_toolchain.json")
-    try:
-        with open(record) as f:
-            package = json.load(f)["path"]
-        return path.commonpath([path.realpath(root), path.realpath(package)])
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gn_build_windows.py")
+    spec = importlib.util.spec_from_file_location("gn_build_windows", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class Reproxy:
@@ -157,20 +129,25 @@ class Reproxy:
     (`remote_local_fallback` does not cover Unauthenticated), and a wrapped
     build is better slow than failed.
 
-    On a Windows host (`windows`) the programs have their `.exe`, and the
-    proxy listens on a named pipe of its own. GN's rewrapper has to be
-    told that address, since the host's rewrapper configuration names the
-    pipe of the recipe's proxy, and an exec root that holds the Visual
-    Studio package too (_rbe_exec_root): both are GN arguments there
-    (gn_args). `execroot` is the action's working directory.
+    What a Windows host (`windows`) needs differently is in
+    gn_build_windows.py (_windows_host): the programs with their `.exe` and
+    by their real paths, a named pipe of its own for the proxy, the
+    environment file at Bazel's output user root, and two GN arguments
+    (gn_args) -- the pipe's address, since the host's rewrapper
+    configuration names the pipe of the recipe's proxy, and an exec root
+    that holds the Visual Studio package too. `execroot` is the action's
+    working directory.
     """
 
     def __init__(self, params, scratch, windows=False, execroot=None):
         self.params = params
-        self.windows = windows
-        exe = ".exe" if windows else ""
-        self.bootstrap = os.path.abspath(os.path.join(params["reclient_dir"], "bootstrap" + exe))
-        self.reproxy = os.path.abspath(os.path.join(params["reclient_dir"], "reproxy" + exe))
+        # A Windows host's part of what follows; None on the other hosts.
+        self.host = _windows_host() if windows else None
+        if self.host:
+            self.bootstrap, self.reproxy = self.host.programs(params["reclient_dir"])
+        else:
+            self.bootstrap = os.path.abspath(os.path.join(params["reclient_dir"], "bootstrap"))
+            self.reproxy = os.path.abspath(os.path.join(params["reclient_dir"], "reproxy"))
         self.cfg = os.path.abspath(params["bootstrap_cfg"])
         logs = os.path.abspath(os.path.join(scratch, "reproxy"))
         tmp = os.path.join(logs, "tmp")
@@ -180,19 +157,24 @@ class Reproxy:
         self.logs = logs
         self.env = dict(os.environ)
         self.credentials = None
-        self.env_path = _wrap_rbe_env_path(windows, execroot or os.getcwd())
+        if self.host:
+            self.env_path = self.host.wrap_rbe_env_path(execroot or os.getcwd())
+        else:
+            self.env_path = _wrap_rbe_env_path()
         if self.env_path and os.path.exists(self.env_path):
             with open(self.env_path) as f:
                 self.env.update({str(key): str(value) for key, value in json.load(f).items()})
             self.credentials = self.env_path
         elif self.env.get("GOOGLE_APPLICATION_CREDENTIALS"):
             self.credentials = "GOOGLE_APPLICATION_CREDENTIALS"
-        if not windows and not self.env.get("USER"):
+        if not self.host and not self.env.get("USER"):
             # The strict action environment has no USER; the scanner compares
             # it with the owner of its files.
             self.env["USER"] = pwd.getpwuid(os.getuid()).pw_name
-        address = "pipe://reproxy-%d.pipe" if windows else "unix:///tmp/reproxy-%d.sock"
-        self.address = address % os.getpid()
+        if self.host:
+            self.address = self.host.address(os.getpid())
+        else:
+            self.address = "unix:///tmp/reproxy-%d.sock" % os.getpid()
         self.env.update({
             "RBE_server_address": self.address,
             "RBE_log_dir": logs,
@@ -201,9 +183,8 @@ class Reproxy:
             "RBE_cache_dir": os.path.join(logs, "deps_cache"),
             "RBE_log_format": "reducedtext",
         })
-        if windows:
-            # A Windows program's temporary directory.
-            self.env.update({"TMP": tmp, "TEMP": tmp})
+        if self.host:
+            self.env.update(self.host.environment(tmp))
         else:
             # The dependency scanner's temporary files: left to itself it
             # picks the user's runtime directory (/run/user/<uid>), which a
@@ -216,19 +197,13 @@ class Reproxy:
     def gn_args(self, root):
         """A Windows host's GN arguments for the proxy besides the rule's; None if it cannot serve.
 
-        The proxy's address and the exec root (_rbe_exec_root), as GN
-        strings; nothing on the other hosts, whose rewrapper takes the
+        The proxy's address and the exec root there (gn_build_windows.py's
+        gn_args); nothing on the other hosts, whose rewrapper takes the
         address from the environment and GN's own root for the exec root.
         """
-        if not self.windows:
+        if not self.host:
             return {}
-        exec_root = _rbe_exec_root(root, True)
-        if not exec_root:
-            return None
-        return {
-            "rbe_exec_root": '"%s"' % exec_root.replace("\\", "/"),
-            "rbe_server_address": '"%s"' % self.address,
-        }
+        return self.host.gn_args(root, self.address)
 
     def start(self):
         """Starts the proxy; True when it runs."""

@@ -755,7 +755,7 @@ WRAP_RBE_ENV_FILE = os.path.join('.cache', 'flutter_engine_bazel', 'wrap_rbe_env
 WRAP_RBE_ENV_METADATA = ('GCE_METADATA_HOST', 'GCE_METADATA_IP', 'GCE_METADATA_ROOT')
 
 # On a Windows bot the file is at Bazel's output user root instead, under
-# this name (gn_build.py's WRAP_RBE_ENV_NAME): an action's environment
+# this name (gn_build_windows.py's WRAP_RBE_ENV_NAME): an action's environment
 # names no home directory there for gn_build.py to look in, and the
 # machine's outlives the task.
 WRAP_RBE_ENV_NAME = 'wrap_rbe_env.json'
