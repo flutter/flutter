@@ -641,6 +641,49 @@ void main() {
       expect(verticalController.position.activity!.velocity, 0.0);
     });
 
+    for (final DiagonalDragBehavior behavior in DiagonalDragBehavior.values) {
+      testWidgets('Removing the scroll view during a gesture does not throw with $behavior', (
+        WidgetTester tester,
+      ) async {
+        // Regression test for https://github.com/flutter/flutter/issues/198047
+        late final TwoDimensionalChildBuilderDelegate delegate;
+        addTearDown(() => delegate.dispose());
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: SimpleBuilderTableView(
+              diagonalDragBehavior: behavior,
+              delegate: delegate = TwoDimensionalChildBuilderDelegate(
+                maxXIndex: 100,
+                maxYIndex: 100,
+                builder: (BuildContext context, ChildVicinity vicinity) {
+                  // A competing tap recognizer keeps the gesture arena open,
+                  // so the pan recognizer stays in the possible state.
+                  return GestureDetector(onTap: () {}, child: Text('$vicinity'));
+                },
+              ),
+            ),
+          ),
+        );
+
+        final TestGesture gesture = await tester.startGesture(
+          tester.getCenter(find.byType(TwoDimensionalScrollable)),
+        );
+        await tester.pump();
+
+        // Remove the scroll view while the pointer is still down. The inner
+        // horizontal scrollable unmounts before the outer vertical one, whose
+        // recognizer then cancels the gesture as it is disposed.
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(tester.takeException(), isNull);
+
+        await gesture.up();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     group('Can drag horizontally when there is not enough vertical content', () {
       testWidgets('DiagonalDragBehavior.free', (WidgetTester tester) async {
         // Regression test for https://github.com/flutter/flutter/issues/144982
