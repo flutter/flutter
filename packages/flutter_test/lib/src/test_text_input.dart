@@ -32,7 +32,13 @@ export 'package:flutter/services.dart' show TextEditingValue, TextInputAction;
 ///
 /// The [enterText], [updateEditingValue], [receiveAction], and
 /// [closeConnection] methods can be used even when the [TestTextInput] is not
-/// registered. All other methods will assert if [isRegistered] is false.
+/// registered, but only while assertions are enabled (in debug mode). Without
+/// registration these messages are addressed to client ID -1, which the
+/// framework only accepts while assertions are enabled. In profile and
+/// release mode, for example in an `integration_test` run with
+/// `flutter drive --profile`, they throw instead of being dropped; call
+/// [register] first. All other methods will assert if [isRegistered] is
+/// false.
 ///
 /// See also:
 ///
@@ -84,6 +90,44 @@ class TestTextInput {
       .checkMockMessageHandler(SystemChannels.textInput.name, _handleTextInputCall);
 
   int? _client;
+
+  /// Whether assertions are enabled, which is the case in debug mode.
+  ///
+  /// Messages sent while this [TestTextInput] is not [register]ed only reach
+  /// the framework when this is true. Tests of this class override it to
+  /// check the behavior in profile and release mode.
+  @protected
+  @visibleForTesting
+  bool get assertionsEnabled {
+    var enabled = false;
+    assert(() {
+      enabled = true;
+      return true;
+    }());
+    return enabled;
+  }
+
+  /// Throws if a message sent by [method] would be dropped by the framework.
+  ///
+  /// Without [register], the message is addressed to client ID -1, which
+  /// `TextInput` only accepts while assertions are enabled.
+  void _checkCanSendUnregistered(String method) {
+    if (isRegistered || assertionsEnabled) {
+      return;
+    }
+    throw FlutterError.fromParts(<DiagnosticsNode>[
+      ErrorSummary('TestTextInput.$method was called while TestTextInput is not registered.'),
+      ErrorDescription(
+        'Without registration, the message is addressed to client ID -1, which the '
+        'framework only accepts while assertions are enabled. Assertions are disabled '
+        'here (profile or release mode), so the message would be ignored.',
+      ),
+      ErrorHint(
+        'Call binding.testTextInput.register() before entering text, for example at the '
+        'start of an integration test that runs in profile or release mode.',
+      ),
+    ]);
+  }
 
   /// Whether there are any active clients listening to text input.
   bool get hasAnyClients {
@@ -210,6 +254,7 @@ class TestTextInput {
   ///  * [enterText], which is similar but takes only a String and resets the
   ///    selection.
   void updateEditingValue(TextEditingValue value) {
+    _checkCanSendUnregistered('updateEditingValue');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
       SystemChannels.textInput.name,
       SystemChannels.textInput.codec.encodeMethodCall(
@@ -231,6 +276,7 @@ class TestTextInput {
   /// for example when using the [integration_test] library, there is a risk
   /// that the real IME will become confused as to the current state of input.
   Future<void> receiveAction(TextInputAction action) async {
+    _checkCanSendUnregistered('receiveAction');
     return TestAsyncUtils.guard(() {
       final completer = Completer<void>();
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
@@ -270,6 +316,7 @@ class TestTextInput {
   /// example when using the [integration_test] library, there is a risk that
   /// the real IME will become confused as to the current state of input.
   void closeConnection() {
+    _checkCanSendUnregistered('closeConnection');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
       SystemChannels.textInput.name,
       SystemChannels.textInput.codec.encodeMethodCall(
