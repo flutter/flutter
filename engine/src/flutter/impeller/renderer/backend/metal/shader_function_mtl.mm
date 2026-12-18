@@ -4,6 +4,9 @@
 
 #include "impeller/renderer/backend/metal/shader_function_mtl.h"
 
+#include <TargetConditionals.h>
+#include <dispatch/dispatch.h>
+
 namespace impeller {
 
 ShaderFunctionMTL::ShaderFunctionMTL(UniqueID parent_library_id,
@@ -31,6 +34,25 @@ void ShaderFunctionMTL::GetMTLFunctionSpecialized(
     index++;
   }
   CompileCallback callback_value = callback;
+#if defined(__x86_64__) && TARGET_OS_OSX
+  // Legacy Mac1 Metal implementations can block when a specialized-function
+  // completion immediately starts another compiler request. Execute the
+  // synchronous specialization on a serial worker outside Metal's callback.
+  if (![library_.device supportsFamily:MTLGPUFamilyMac2]) {
+    static dispatch_queue_t shader_compile_queue = dispatch_queue_create(
+        "io.flutter.impeller.shader_compile", DISPATCH_QUEUE_SERIAL);
+    id<MTLLibrary> library = library_;
+    NSString* name = @(GetName().data());
+    dispatch_async(shader_compile_queue, ^{
+      NSError* error = nil;
+      id<MTLFunction> function = [library newFunctionWithName:name
+                                               constantValues:constantValues
+                                                        error:&error];
+      callback_value(function);
+    });
+    return;
+  }
+#endif
   [library_ newFunctionWithName:@(GetName().data())
                  constantValues:constantValues
               completionHandler:^(id<MTLFunction> _Nullable function,
