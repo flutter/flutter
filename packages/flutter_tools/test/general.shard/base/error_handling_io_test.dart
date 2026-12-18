@@ -2250,6 +2250,55 @@ Please ensure that the SDK and/or project is installed in a location that has re
     });
   });
 
+  group('ErrorHandlingProcessManager ProcessPackageException handling', () {
+    const expectedMessage =
+        'The Flutter tool could not locate an executable with suitable permissions';
+    const command = <String>['foo'];
+
+    test(
+      'throws tool exit when ProcessPackageException reports insufficient permissions',
+      () async {
+        const exception = ProcessPackageException(
+          'foo',
+          message: 'Found candidates, but lacked sufficient permissions to execute "foo".',
+        );
+        final fakeProcessManager = FakeProcessManager.list(<FakeCommand>[
+          const FakeCommand(command: command, exception: exception),
+          const FakeCommand(command: command, exception: exception),
+          const FakeCommand(command: command, exception: exception),
+        ]);
+        final ProcessManager processManager = createProcessManager(
+          delegate: fakeProcessManager,
+          platform: linuxPlatform,
+        );
+
+        await expectLater(processManager.start(command), throwsToolExit(message: expectedMessage));
+        await expectLater(processManager.run(command), throwsToolExit(message: expectedMessage));
+        expect(() => processManager.runSync(command), throwsToolExit(message: expectedMessage));
+      },
+    );
+
+    test('rethrows ProcessPackageException when executable is not found', () async {
+      const exception = ProcessPackageException(
+        'foo',
+        message: 'Failed to find "foo" in the search path.',
+      );
+      final fakeProcessManager = FakeProcessManager.list(<FakeCommand>[
+        const FakeCommand(command: command, exception: exception),
+        const FakeCommand(command: command, exception: exception),
+        const FakeCommand(command: command, exception: exception),
+      ]);
+      final ProcessManager processManager = createProcessManager(
+        delegate: fakeProcessManager,
+        platform: linuxPlatform,
+      );
+
+      await expectLater(processManager.start(command), throwsA(isA<ProcessPackageException>()));
+      await expectLater(processManager.run(command), throwsA(isA<ProcessPackageException>()));
+      expect(() => processManager.runSync(command), throwsA(isA<ProcessPackageException>()));
+    });
+  });
+
   group('CopySync', () {
     const eaccess = 13;
     late FileExceptionHandler exceptionHandler;
