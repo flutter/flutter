@@ -999,6 +999,7 @@ class DebuggingOptions {
     this.uninstallApp = true,
     this.enableDartProfiling = true,
     this.enableHcpp,
+    this.enableSkunicodeApple,
     this.profileStartup = false,
     this.enableEmbedderApi = false,
     this.usingCISystem = false,
@@ -1024,6 +1025,7 @@ class DebuggingOptions {
     this.uninstallApp = true,
     this.enableDartProfiling = true,
     this.enableHcpp,
+    this.enableSkunicodeApple,
     this.profileStartup = false,
     this.enableEmbedderApi = false,
     this.usingCISystem = false,
@@ -1096,6 +1098,7 @@ class DebuggingOptions {
     required this.uninstallApp,
     required this.enableDartProfiling,
     required this.enableHcpp,
+    required this.enableSkunicodeApple,
     required this.profileStartup,
     required this.enableEmbedderApi,
     required this.usingCISystem,
@@ -1155,6 +1158,14 @@ class DebuggingOptions {
   /// at launch, so the `io.flutter.embedding.android.EnableHcpp` value in the
   /// manifest of the installed artifact decides.
   final bool? enableHcpp;
+
+  /// Whether Apple Unicode (`SkUnicode_apple`) was explicitly enabled or
+  /// disabled with `--[no-]enable-skunicode-apple`.
+  ///
+  /// When null the flag was not passed, and no override is sent to the device
+  /// at launch, so `FLTEnableSkUnicodeApple` in `Info.plist` (defaulting to
+  /// false) decides on iOS and macOS.
+  final bool? enableSkunicodeApple;
   final bool profileStartup;
   final bool enableEmbedderApi;
   final bool usingCISystem;
@@ -1219,6 +1230,8 @@ class DebuggingOptions {
       if (enableImpeller == ImpellerStatus.enabled) '--enable-impeller=true',
       if (enableImpeller == ImpellerStatus.disabled) '--enable-impeller=false',
       if (enableFlutterGpu) '--enable-flutter-gpu',
+      if (enableSkunicodeApple ?? false) '--enable-skunicode-apple=true',
+      if (enableSkunicodeApple == false) '--enable-skunicode-apple=false',
       if (environmentType == EnvironmentType.physical && deviceVmServicePort != null)
         '--vm-service-port=$deviceVmServicePort',
       // The simulator "device" is actually on the host machine so no ports will be forwarded.
@@ -1267,6 +1280,7 @@ class DebuggingOptions {
     'uninstallApp': uninstallApp,
     'enableDartProfiling': enableDartProfiling,
     'enableHcpp': enableHcpp,
+    'enableSkunicodeApple': enableSkunicodeApple,
     'profileStartup': profileStartup,
     'enableEmbedderApi': enableEmbedderApi,
     'usingCISystem': usingCISystem,
@@ -1323,6 +1337,7 @@ class DebuggingOptions {
     uninstallApp: (json['uninstallApp'] as bool?) ?? true,
     enableDartProfiling: (json['enableDartProfiling'] as bool?) ?? true,
     enableHcpp: json['enableHcpp'] as bool?,
+    enableSkunicodeApple: json['enableSkunicodeApple'] as bool?,
     profileStartup: (json['profileStartup'] as bool?) ?? false,
     enableEmbedderApi: (json['enableEmbedderApi'] as bool?) ?? false,
     usingCISystem: (json['usingCISystem'] as bool?) ?? false,
@@ -1433,6 +1448,7 @@ class DebuggingOptions {
         .platformDefault => null,
       },
       if (enableFlutterGpu) 'enable-flutter-gpu=true',
+      if (enableSkunicodeApple != null) 'enable-skunicode-apple=$enableSkunicodeApple',
       // Options only supported when there is a VM Service connection between
       // the tool and the device, usually in debug or profile mode.
       if (debuggingEnabled) ...<String>[
