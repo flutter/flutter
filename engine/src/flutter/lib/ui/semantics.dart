@@ -423,7 +423,7 @@ enum SemanticsRole {
   /// For example, the next and previous month button of a [CalendarDatePicker].
   spinButton,
 
-  /// A input field with a dropdown list box attached.
+  /// An input field with a dropdown list box attached.
   ///
   /// For example, a [DropdownMenu]
   comboBox,

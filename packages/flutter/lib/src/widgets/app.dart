@@ -622,7 +622,7 @@ class WidgetsApp extends StatefulWidget {
   final BackButtonDispatcher? backButtonDispatcher;
 
   /// {@template flutter.widgets.widgetsApp.routeInformationProvider}
-  /// A object that provides route information through the
+  /// An object that provides route information through the
   /// [RouteInformationProvider.value] and notifies its listener when its value
   /// changes.
   ///

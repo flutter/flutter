@@ -227,7 +227,7 @@ class Badge extends StatelessWidget {
     final defaultOffset = textDirection == TextDirection.ltr
         ? const Offset(4, -4)
         : const Offset(-4, -4);
-    // Adds a offset const Offset(0, 8) to avoiding breaking customers after
+    // Adds an offset of const Offset(0, 8) to avoid breaking customers after
     // the offset calculation changes.
     // See https://github.com/flutter/flutter/pull/146853.
     final Offset effectiveOffset =
