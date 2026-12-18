@@ -1359,7 +1359,7 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
     // its bounds do not change.
     // https://developer.apple.com/documentation/uikit/automatic-observation-tracking
     [self setViewportMetricsDisplayFeatures:[[FlutterDisplayFeatureList alloc]
-                                                initWithView:self.flutterView]];
+                                                initWithView:self.view]];
   }
   [self updateViewportMetricsIfNeeded];
   [self updateEngineDisplays];
