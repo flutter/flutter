@@ -45,6 +45,7 @@ import '../migrations/xcode_script_build_phase_migration.dart';
 import '../migrations/xcode_thin_binary_build_phase_input_paths_migration.dart';
 import '../plugins.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import '../reporting/crash_reporting.dart';
 import 'application_package.dart';
 import 'code_signing.dart';
@@ -61,6 +62,32 @@ import 'plist_parser.dart';
 import 'xcode_build_settings.dart';
 import 'xcodeproj.dart';
 import 'xcresult.dart';
+
+/// Dependencies required by [removeExtendedAttributesForProject].
+abstract interface class RemoveExtendedAttributesContext
+    implements
+        ConfigProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        ProcessUtilsProvider,
+        XcodeProjectInterpreterProvider {}
+
+/// Dependencies required by [buildXcodeProject].
+abstract interface class BuildXcodeProjectContext
+    implements
+        AnalyticsProvider,
+        ArtifactsProvider,
+        BotDetectorProvider,
+        CocoaPodsProvider,
+        FeatureFlagsProvider,
+        OperatingSystemUtilsProvider,
+        PlatformProvider,
+        PlistParserProvider,
+        RemoveExtendedAttributesContext,
+        TemplateRendererProvider,
+        // TODO(chingjun): Drop ToolContextProvider once iOS build helpers take narrow contexts.
+        ToolContextProvider,
+        XcodeProvider {}
 
 const kConcurrentRunFailureMessage1 = 'database is locked';
 const kConcurrentRunFailureMessage2 = 'there are two concurrent builds running';
@@ -119,16 +146,9 @@ class IMobileDevice {
 }
 
 Future<XcodeBuildResult> buildXcodeProject({
-  required Analytics analytics,
   required BuildableIOSApp app,
   required BuildInfo buildInfo,
-  required CocoaPods cocoaPods,
-  required FeatureFlags featureFlags,
-  required PlistParser plistParser,
-  required TemplateRenderer templateRenderer,
-  required ToolContext toolContext,
-  required Xcode xcode,
-  required XcodeProjectInterpreter xcodeProjectInterpreter,
+  required BuildXcodeProjectContext context,
   String? targetOverride,
   EnvironmentType environmentType = EnvironmentType.physical,
   CpuArch? activeArch,
@@ -139,16 +159,24 @@ Future<XcodeBuildResult> buildXcodeProject({
   bool disablePortPublication = false,
   bool verboseLogging = false,
 }) async {
-  final ToolContext(
+  final BuildXcodeProjectContext(
+    :Analytics analytics,
     :Artifacts artifacts,
     :BotDetector botDetector,
+    :CocoaPods cocoaPods,
     :Config config,
+    :FeatureFlags featureFlags,
     :FileSystem fs,
     :Logger logger,
     :OperatingSystemUtils os,
     :Platform platform,
+    :PlistParser plistParser,
     :ProcessUtils processUtils,
-  ) = toolContext;
+    :TemplateRenderer templateRenderer,
+    :ToolContext toolContext,
+    :Xcode xcode,
+    :XcodeProjectInterpreter xcodeProjectInterpreter,
+  ) = context;
   final bool isVerbose = verboseLogging || logger.isVerbose;
 
   if (!upgradePbxProjWithFlutterAssets(app.project, logger)) {
@@ -227,11 +255,7 @@ Future<XcodeBuildResult> buildXcodeProject({
     featureFlags: featureFlags,
   );
 
-  await removeExtendedAttributesForProject(
-    xcodeProject: app.project,
-    toolContext: toolContext,
-    xcodeProjectInterpreter: xcodeProjectInterpreter,
-  );
+  await removeExtendedAttributesForProject(xcodeProject: app.project, context: context);
 
   final XcodeProjectInfo? projectInfo = await app.project.projectInfo();
   if (projectInfo == null) {
@@ -839,15 +863,15 @@ bool publicHeadersChanged({
 /// See https://github.com/flutter/flutter/pull/81435.
 Future<void> removeExtendedAttributesForProject({
   required XcodeBasedProject xcodeProject,
-  required ToolContext toolContext,
-  required XcodeProjectInterpreter xcodeProjectInterpreter,
+  required RemoveExtendedAttributesContext context,
 }) async {
-  final ToolContext(
+  final RemoveExtendedAttributesContext(
     :Config config,
     fs: FileSystem fileSystem,
     :Logger logger,
     :ProcessUtils processUtils,
-  ) = toolContext;
+    :XcodeProjectInterpreter xcodeProjectInterpreter,
+  ) = context;
   final Directory projectDirectory = xcodeProject.parent.directory;
   final futures = <Future<void>>[];
 

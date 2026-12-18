@@ -13,6 +13,7 @@ import 'android/android_workflow.dart';
 import 'android/java.dart';
 import 'base/file_system.dart';
 import 'base/logger.dart';
+import 'base/platform.dart';
 import 'base/process.dart';
 import 'context/tool_context.dart';
 import 'device.dart';
@@ -33,8 +34,13 @@ class EmulatorManager {
     this._androidSdkBuilder,
     ExtensionManager? extensionManager,
   }) {
-    final ToolContext(:FileSystem fs, :Logger logger, :ProcessManager processManager) =
-        _toolContext;
+    final ToolContext(
+      :FileSystem fs,
+      :Logger logger,
+      :Platform platform,
+      :ProcessManager processManager,
+      :ProcessUtils processUtils,
+    ) = _toolContext;
     _androidEmulators = AndroidEmulators(
       androidSdkBuilder: _androidSdkBuilder,
       androidWorkflow: androidWorkflow,
@@ -43,7 +49,13 @@ class EmulatorManager {
       processManager: processManager,
     );
     _emulatorDiscoverers.add(
-      IOSEmulators(iosWorkflow: iosWorkflow, toolContext: _toolContext, xcode: xcode),
+      IOSEmulators(
+        iosWorkflow: iosWorkflow,
+        logger: logger,
+        platform: platform,
+        processUtils: processUtils,
+        xcode: xcode,
+      ),
     );
     _emulatorDiscoverers.add(_androidEmulators);
     final ExtensionEmulators? extensionEmulators = extensionManager != null

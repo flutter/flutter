@@ -1947,13 +1947,19 @@ class TestDesktopDevicesContext
   final Analytics analytics;
 
   @override
-  late final AppleContext appleContext = FakeAppleContext();
-
-  @override
   final BotDetector botDetector;
 
   @override
+  late final CocoaPods cocoaPods = FakeCocoaPods();
+
+  @override
+  late final Config config = toolContext.config;
+
+  @override
   final FeatureFlags featureFlags;
+
+  @override
+  late final FileSystemUtils fileSystemUtils = toolContext.fileSystemUtils;
 
   @override
   final FileSystem fs;
@@ -1972,17 +1978,26 @@ class TestDesktopDevicesContext
   final Platform platform;
 
   @override
+  late final PlistParser plistParser = FakePlistParser();
+
+  @override
   final ProcessManager processManager;
+
+  @override
+  late final ProcessUtils processUtils = toolContext.processUtils;
 
   @override
   late final FlutterProjectFactory projectFactory = FlutterProjectFactory(
     fileSystem: fs,
     logger: logger,
-    config: FakeConfig(),
+    config: config,
   );
 
   @override
   late final TemplateRenderer templateRenderer = FakeTemplateRenderer();
+
+  @override
+  late final AnsiTerminal terminal = toolContext.terminal;
 
   @override
   late final ToolContext toolContext = FakeToolContext(
@@ -1996,6 +2011,15 @@ class TestDesktopDevicesContext
   );
 
   @override
+  late final UserMessages userMessages = toolContext.userMessages;
+
+  @override
   late final WindowsWorkflow windowsWorkflow =
       _windowsWorkflow ?? WindowsWorkflow(featureFlags: featureFlags, platform: platform);
+
+  @override
+  late final Xcode xcode = FakeXcode();
+
+  @override
+  late final XcodeProjectInterpreter xcodeProjectInterpreter = FakeXcodeProjectInterpreter();
 }
