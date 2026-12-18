@@ -364,6 +364,7 @@ if (enable_ios_unittests) {
       "framework/Source/SemanticsNodeTestBuilder.h",
       "framework/Source/SemanticsObjectTest.mm",
       "framework/Source/SemanticsObjectTestMocks.h",
+      "framework/Source/SemanticsUpdateConversionTest.mm",
       "framework/Source/UIViewController_FlutterScreenAndSceneIfLoadedTest.mm",
       "framework/Source/VsyncWaiterIOSTest.mm",
       "framework/Source/accessibility_bridge_test.mm",

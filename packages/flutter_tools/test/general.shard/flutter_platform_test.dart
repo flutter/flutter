@@ -8,16 +8,16 @@ import 'dart:io' as io;
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/flutter_manifest.dart';
-import 'package:flutter_tools/src/native_assets.dart';
+import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/flutter_platform.dart';
 import 'package:flutter_tools/src/test/test_compiler.dart';
@@ -31,7 +31,6 @@ import 'package:vm_service/src/vm_service.dart';
 import '../src/common.dart';
 import '../src/fake_process_manager.dart';
 import '../src/fakes.dart';
-import '../src/test_runner_contexts.dart';
 
 void main() {
   late FileSystem fileSystem;
@@ -56,7 +55,16 @@ void main() {
         debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, hostVmServicePort: 1234),
         enableVmService: false,
         buildInfo: BuildInfo.debug,
-        context: _TestFlutterPlatformContext(fs: fileSystem),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: FakeToolContext(
+          fs: fileSystem,
+          logger: BufferLogger.test(),
+          artifacts: Artifacts.test(fileSystem: fileSystem),
+          config: Config.test(),
+          platform: FakePlatform(),
+          processManager: FakeProcessManager.empty(),
+          shutdownHooks: ShutdownHooks(),
+        ),
       );
       flutterPlatform.loadChannel('test1.dart', fakeSuitePlatform);
 
@@ -71,7 +79,16 @@ void main() {
         precompiledDillPath: 'example.dill',
         enableVmService: false,
         buildInfo: BuildInfo.debug,
-        context: _TestFlutterPlatformContext(fs: fileSystem),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: FakeToolContext(
+          fs: fileSystem,
+          logger: BufferLogger.test(),
+          artifacts: Artifacts.test(fileSystem: fileSystem),
+          config: Config.test(),
+          platform: FakePlatform(),
+          processManager: FakeProcessManager.empty(),
+          shutdownHooks: ShutdownHooks(),
+        ),
       );
       flutterPlatform.loadChannel('test1.dart', fakeSuitePlatform);
 
@@ -82,6 +99,7 @@ void main() {
       final testDevice = _UnstartableDevice();
       final logger = BufferLogger.test();
       final flutterPlatform = FlutterPlatform(
+        applicationPackageFactory: _FakeApplicationPackageFactory(),
         debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         flutterTesterBinPath: '/',
         enableVmService: false,
@@ -90,7 +108,16 @@ void main() {
         host: InternetAddress.anyIPv4,
         updateGoldens: false,
         buildInfo: BuildInfo.debug,
-        context: _TestFlutterPlatformContext(fs: fileSystem, logger: logger),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: FakeToolContext(
+          fs: fileSystem,
+          logger: logger,
+          artifacts: Artifacts.test(fileSystem: fileSystem),
+          config: Config.test(),
+          platform: FakePlatform(),
+          processManager: FakeProcessManager.empty(),
+          shutdownHooks: ShutdownHooks(),
+        ),
       );
 
       await expectLater(
@@ -113,6 +140,7 @@ void main() {
 
       final shutdownHooks = ShutdownHooks();
       final flutterPlatform = FlutterPlatform(
+        applicationPackageFactory: _FakeApplicationPackageFactory(),
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
         flutterTesterBinPath: '/',
         enableVmService: false,
@@ -121,9 +149,14 @@ void main() {
         host: InternetAddress.anyIPv4,
         updateGoldens: false,
         buildInfo: BuildInfo.debug,
-        context: _TestFlutterPlatformContext(
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: FakeToolContext(
           fs: fileSystem,
           logger: logger,
+          artifacts: Artifacts.test(fileSystem: fileSystem),
+          config: Config.test(),
+          platform: FakePlatform(),
+          processManager: FakeProcessManager.empty(),
           shutdownHooks: shutdownHooks,
         ),
       );
@@ -143,7 +176,16 @@ void main() {
           flutterTesterBinPath: 'abc',
           debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, startPaused: true),
           buildInfo: BuildInfo.debug,
-          context: _TestFlutterPlatformContext(fs: fileSystem),
+          templateRenderer: const MustacheTemplateRenderer(),
+          toolContext: FakeToolContext(
+            fs: fileSystem,
+            logger: BufferLogger.test(),
+            artifacts: Artifacts.test(fileSystem: fileSystem),
+            config: Config.test(),
+            platform: FakePlatform(),
+            processManager: FakeProcessManager.empty(),
+            shutdownHooks: ShutdownHooks(),
+          ),
         ),
         throwsAssertionError,
       );
@@ -157,7 +199,16 @@ void main() {
             hostVmServicePort: 123,
           ),
           buildInfo: BuildInfo.debug,
-          context: _TestFlutterPlatformContext(fs: fileSystem),
+          templateRenderer: const MustacheTemplateRenderer(),
+          toolContext: FakeToolContext(
+            fs: fileSystem,
+            logger: BufferLogger.test(),
+            artifacts: Artifacts.test(fileSystem: fileSystem),
+            config: Config.test(),
+            platform: FakePlatform(),
+            processManager: FakeProcessManager.empty(),
+            shutdownHooks: ShutdownHooks(),
+          ),
         ),
         throwsAssertionError,
       );
@@ -184,7 +235,16 @@ void main() {
           capturedPlatform = platform;
         },
         buildInfo: BuildInfo.debug,
-        context: _TestFlutterPlatformContext(fs: fileSystem),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: FakeToolContext(
+          fs: fileSystem,
+          logger: BufferLogger.test(),
+          artifacts: Artifacts.test(fileSystem: fileSystem),
+          config: Config.test(),
+          platform: FakePlatform(),
+          processManager: FakeProcessManager.empty(),
+          shutdownHooks: ShutdownHooks(),
+        ),
       );
 
       expect(identical(capturedPlatform, flutterPlatform), equals(true));
@@ -351,10 +411,15 @@ void main() {
         host: InternetAddress.anyIPv4,
         updateGoldens: false,
         buildInfo: BuildInfo.debug,
-        context: _TestFlutterPlatformContext(
-          artifacts: artifacts,
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: FakeToolContext(
           fs: fileSystem,
+          logger: BufferLogger.test(),
+          artifacts: artifacts,
+          config: Config.test(),
+          platform: FakePlatform(),
           processManager: processManager,
+          shutdownHooks: ShutdownHooks(),
         ),
         vmServiceConnector: _fakeVmServiceConnector(() => throw UnimplementedError()),
       );
@@ -399,6 +464,7 @@ void main() {
       addFlutterTesterDeviceExpectation();
 
       final flutterPlatform = FlutterPlatform(
+        applicationPackageFactory: _FakeApplicationPackageFactory(),
         debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
         flutterTesterBinPath: 'flutter_tester',
         enableVmService: false,
@@ -407,10 +473,15 @@ void main() {
         host: InternetAddress.anyIPv4,
         updateGoldens: false,
         buildInfo: BuildInfo.debug,
-        context: _TestFlutterPlatformContext(
-          artifacts: artifacts,
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: FakeToolContext(
           fs: fileSystem,
+          logger: BufferLogger.test(),
+          artifacts: artifacts,
+          config: Config.test(),
+          platform: FakePlatform(),
           processManager: processManager,
+          shutdownHooks: ShutdownHooks(),
         ),
         vmServiceConnector: _fakeVmServiceConnector(() => flutterVmService),
       );
@@ -476,6 +547,7 @@ void main() {
       Platform? platform,
     }) {
       return FlutterPlatform(
+        applicationPackageFactory: _FakeApplicationPackageFactory(),
         debuggingOptions: DebuggingOptions.disabled(.debug),
         flutterTesterBinPath: 'flutter_tester',
         enableVmService: false,
@@ -484,11 +556,15 @@ void main() {
         host: InternetAddress.anyIPv4,
         updateGoldens: false,
         buildInfo: .debug,
-        context: _TestFlutterPlatformContext(
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: FakeToolContext(
           fs: fs,
           logger: logger,
-          platform: platform,
+          artifacts: Artifacts.test(fileSystem: fs),
+          config: Config.test(),
+          platform: platform ?? FakePlatform(),
           processManager: processManager,
+          shutdownHooks: ShutdownHooks(),
         ),
         vmServiceConnector: _fakeVmServiceConnector(_FakeFlutterVmService.new),
       );
@@ -799,44 +875,6 @@ class _FakeApplicationPackageFactory implements ApplicationPackageFactory {
     applicationBinaryRequested = applicationBinary;
     return applicationPackage;
   }
-}
-
-class _TestFlutterPlatformContext extends TestCompilerTestContext
-    implements FlutterPlatformContext {
-  _TestFlutterPlatformContext({
-    required super.fs,
-    Artifacts? artifacts,
-    super.logger,
-    super.platform,
-    ProcessManager? processManager,
-    ShutdownHooks? shutdownHooks,
-  }) : super(
-         artifacts: artifacts ?? Artifacts.test(fileSystem: fs),
-         processManager: processManager ?? FakeProcessManager.empty(),
-         shutdownHooks: shutdownHooks ?? ShutdownHooks(),
-       );
-
-  @override
-  final ApplicationPackageFactory applicationPackageFactory = _FakeApplicationPackageFactory();
-
-  @override
-  final FlutterVersion flutterVersion = FakeFlutterVersion();
-
-  @override
-  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => null;
-
-  @override
-  late final ToolContext toolContext = FakeToolContext(
-    artifacts: artifacts,
-    cache: cache,
-    config: config,
-    flutterVersion: flutterVersion,
-    fs: fs,
-    logger: logger,
-    platform: platform,
-    processManager: processManager,
-    shutdownHooks: shutdownHooks,
-  );
 }
 
 class _FakeApplicationPackage extends Fake implements ApplicationPackage {}

@@ -15,7 +15,7 @@ vars = {
   'skia_git': 'https://skia.googlesource.com',
   'llvm_git': 'https://llvm.googlesource.com',
   'dart_ai_rev': '9c96bfe5f091c9451eff5b59c9bffeb2e806b875',
-  'skia_revision': '8246d6fb412ec3bf6326293cf156b305ce419d3f',
+  'skia_revision': '93ac4c9a33ba51c0cc7342f171ced1c34eaff316',
 
   # Do not download the Emscripten SDK by default.
   # This prevents us from downloading the Emscripten toolchain for builds
@@ -839,7 +839,7 @@ deps = {
      'packages': [
        {
         'package': 'fuchsia/sdk/core/linux-amd64',
-        'version': 'PUlXytlE9EVUYZytaWtnWR30LLEA1_lSvLnSkZeAWv8C'
+        'version': 'N8iudmG4L7O-C5RrDBW5rvFYeRXfB27L5ZvIw3v3niUC'
        }
      ],
      'condition': 'download_fuchsia_deps and not download_fuchsia_sdk',
