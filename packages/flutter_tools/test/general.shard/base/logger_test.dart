@@ -336,6 +336,19 @@ void main() {
       expect(mockLogger.errorText, endsWith('$lastLine\n\n'));
     });
 
+    test('verbose wrapping', () {
+      final logger = BufferLogger.test(
+        outputPreferences: OutputPreferences.test(wrapText: true, wrapColumn: 40),
+      );
+      final verboseLogger = VerboseLogger(
+        logger,
+        stopwatchFactory: FakeStopwatchFactory(stopwatch: fakeStopWatch),
+      );
+      const message = 'This message should stay on one line';
+      verboseLogger.printError(message, wrap: false);
+      expect(logger.errorText, equals('[        ] $message\n'));
+    });
+
     test('non-fatal warnings are not fatal', () async {
       final mockLogger = BufferLogger.test(outputPreferences: OutputPreferences.test());
       final verboseLogger = VerboseLogger(
