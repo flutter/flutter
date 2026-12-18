@@ -324,6 +324,28 @@ static UITextContentType ToUITextContentType(NSArray<NSString*>* hints) {
     return UITextContentTypeNewPassword;
   }
 
+  if (@available(iOS 17.0, *)) {
+    static NSDictionary<NSString*, UITextContentType>* const kIOS17ContentTypes = @{
+      @"birthday" : UITextContentTypeBirthdate,
+      @"birthdayDay" : UITextContentTypeBirthdateDay,
+      @"birthdayMonth" : UITextContentTypeBirthdateMonth,
+      @"birthdayYear" : UITextContentTypeBirthdateYear,
+      @"creditCardExpirationDate" : UITextContentTypeCreditCardExpiration,
+      @"creditCardExpirationMonth" : UITextContentTypeCreditCardExpirationMonth,
+      @"creditCardExpirationYear" : UITextContentTypeCreditCardExpirationYear,
+      @"creditCardFamilyName" : UITextContentTypeCreditCardFamilyName,
+      @"creditCardGivenName" : UITextContentTypeCreditCardGivenName,
+      @"creditCardMiddleName" : UITextContentTypeCreditCardMiddleName,
+      @"creditCardName" : UITextContentTypeCreditCardName,
+      @"creditCardSecurityCode" : UITextContentTypeCreditCardSecurityCode,
+      @"creditCardType" : UITextContentTypeCreditCardType,
+    };
+    UITextContentType contentType = kIOS17ContentTypes[hint];
+    if (contentType) {
+      return contentType;
+    }
+  }
+
   return hints[0];
 }
 
