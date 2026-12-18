@@ -148,7 +148,7 @@ void main() {
           'APP_NAME': '',
           'FLUTTER_TEST_IMPELLER': 'true',
           'PATH':
-              '${FakeNativeAssetsBuilder().windowsBuildDirectory(project, config: Config.test(), fileSystem: fileSystem)};${platform.environment['PATH']}',
+              '${FakeNativeAssetsBuilder().windowsBuildDirectory(project, config: Config.test())};${platform.environment['PATH']}',
         },
       ),
     );
@@ -407,7 +407,6 @@ class _TestFlutterTesterTestDeviceContext implements FlutterTesterTestDeviceCont
     required this.artifacts,
     required this.config,
     required this.flutterVersion,
-    required this.fs,
     required this.logger,
     required this.nativeAssetsBuilder,
     required this.platform,
@@ -422,9 +421,6 @@ class _TestFlutterTesterTestDeviceContext implements FlutterTesterTestDeviceCont
 
   @override
   final FlutterVersion flutterVersion;
-
-  @override
-  final FileSystem fs;
 
   @override
   final Logger logger;
@@ -462,7 +458,6 @@ class TestFlutterTesterDevice extends FlutterTesterTestDevice {
            artifacts: Artifacts.test(),
            config: Config.test(),
            flutterVersion: FakeFlutterVersion(),
-           fs: fileSystem,
            logger: BufferLogger.test(),
            nativeAssetsBuilder: FakeNativeAssetsBuilder(),
            platform: platform,
@@ -532,9 +527,6 @@ class FakeFontConfigManager extends Fake implements FontConfigManager {
 
 class FakeNativeAssetsBuilder extends Fake implements TestCompilerNativeAssetsBuilder {
   @override
-  String windowsBuildDirectory(
-    FlutterProject project, {
-    required Config config,
-    required FileSystem fileSystem,
-  }) => r'C:\native_assets\path';
+  String windowsBuildDirectory(FlutterProject project, {required Config config}) =>
+      r'C:\native_assets\path';
 }

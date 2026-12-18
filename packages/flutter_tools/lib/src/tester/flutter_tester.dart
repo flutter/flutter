@@ -200,7 +200,7 @@ class FlutterTesterDevice extends Device {
           'FLUTTER_TEST': 'true',
           if (platform.isWindows && nativeAssetsBuilder != null)
             'PATH':
-                '${nativeAssetsBuilder.windowsBuildDirectory(project, config: config, fileSystem: fs)};${platform.environment['PATH']}',
+                '${nativeAssetsBuilder.windowsBuildDirectory(project, config: config)};${platform.environment['PATH']}',
         },
       );
       if (!debuggingOptions.debuggingEnabled) {

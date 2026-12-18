@@ -12,7 +12,6 @@ import 'package:stream_channel/stream_channel.dart';
 import '../artifacts.dart';
 import '../base/config.dart';
 import '../base/dds.dart';
-import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
@@ -32,7 +31,6 @@ abstract interface class FlutterTesterTestDeviceContext
     implements
         ArtifactsProvider,
         ConfigProvider,
-        FileSystemProvider,
         FlutterVersionProvider,
         LoggerProvider,
         NativeAssetsBuilderProvider,
@@ -94,7 +92,6 @@ class FlutterTesterTestDevice extends TestDevice {
     final FlutterTesterTestDeviceContext(
       :Artifacts artifacts,
       :Config config,
-      :FileSystem fs,
       :Logger logger,
       :TestCompilerNativeAssetsBuilder? nativeAssetsBuilder,
       :Platform platform,
@@ -159,7 +156,7 @@ class FlutterTesterTestDevice extends TestDevice {
       'UNIT_TEST_ASSETS': ?testAssetDirectory,
       if (platform.isWindows && nativeAssetsBuilder != null && flutterProject != null)
         'PATH':
-            '${nativeAssetsBuilder.windowsBuildDirectory(flutterProject!, config: config, fileSystem: fs)};${platform.environment['PATH']}',
+            '${nativeAssetsBuilder.windowsBuildDirectory(flutterProject!, config: config)};${platform.environment['PATH']}',
     };
 
     logger.printTrace(

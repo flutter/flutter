@@ -42,12 +42,8 @@ class TestCompilerNativeAssetsBuilderImpl implements TestCompilerNativeAssetsBui
   }) => testCompilerBuildNativeAssets(buildInfo, context: context);
 
   @override
-  String windowsBuildDirectory(
-    FlutterProject project, {
-    required Config config,
-    required FileSystem fileSystem,
-  }) {
-    final String buildDir = getBuildDirectory(config, fileSystem);
+  String windowsBuildDirectory(FlutterProject project, {required Config config}) {
+    final String buildDir = getBuildDirectory(config, project.directory.fileSystem);
     return project.directory.uri.resolve('$buildDir/native_assets/windows/').toFilePath();
   }
 }

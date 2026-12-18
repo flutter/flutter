@@ -49,11 +49,7 @@ abstract class TestCompilerNativeAssetsBuilder {
   /// return value of this function, DLLs in the native assets build directory can
   /// be found by the dynamic linker. This is necessary to support native asset
   /// libraries that dynamically link to other libraries.
-  String windowsBuildDirectory(
-    FlutterProject project, {
-    required Config config,
-    required FileSystem fileSystem,
-  });
+  String windowsBuildDirectory(FlutterProject project, {required Config config});
 }
 
 /// Provides optional access to [TestCompilerNativeAssetsBuilder].

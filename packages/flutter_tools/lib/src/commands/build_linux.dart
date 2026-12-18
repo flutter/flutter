@@ -9,7 +9,6 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
 import '../features.dart';
 import '../linux/build_linux.dart';
 import '../runner/flutter_command.dart';
@@ -17,7 +16,7 @@ import 'build.dart';
 
 /// Dependencies required by [BuildLinuxCommand].
 abstract interface class BuildLinuxCommandContext
-    implements BuildLinuxContext, BuildSystemProvider, PubAndToolingCommandContext {}
+    implements BuildLinuxContext, PubAndToolingCommandContext {}
 
 /// A command to build a linux desktop target through a build shell script.
 class BuildLinuxCommand extends BuildSubCommand<BuildLinuxCommandContext> {

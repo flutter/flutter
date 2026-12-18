@@ -9,7 +9,6 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
 import '../features.dart';
 import '../runner/flutter_command.dart';
 import '../windows/build_windows.dart';
@@ -17,7 +16,7 @@ import 'build.dart';
 
 /// Dependencies required by [BuildWindowsCommand].
 abstract interface class BuildWindowsCommandContext
-    implements BuildSystemProvider, BuildWindowsContext, PubAndToolingCommandContext {}
+    implements BuildWindowsContext, PubAndToolingCommandContext {}
 
 /// A command to build a windows desktop target through a build shell script.
 class BuildWindowsCommand extends BuildSubCommand<BuildWindowsCommandContext> {

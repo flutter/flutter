@@ -118,18 +118,17 @@ Future<void> buildLinux(
 
   final Status status = logger.startProgress('Building Linux application...');
   final String buildModeName = buildInfo.mode.cliName;
+  final String linuxBuildDirectory = getLinuxBuildDirectory(
+    targetPlatform,
+    config: config,
+    fileSystem: fs,
+    operatingSystemUtils: os,
+    platform: platform,
+    flavor: buildInfo.flavor,
+  );
   final Directory platformBuildDirectory = fs
       .directory(linuxProject.parent.directory.path)
-      .childDirectory(
-        getLinuxBuildDirectory(
-          targetPlatform,
-          config: config,
-          fileSystem: fs,
-          operatingSystemUtils: os,
-          platform: platform,
-          flavor: buildInfo.flavor,
-        ),
-      );
+      .childDirectory(linuxBuildDirectory);
   final Directory buildDirectory = platformBuildDirectory.childDirectory(buildModeName);
   try {
     await _runCmake(
@@ -175,20 +174,7 @@ Future<void> buildLinux(
     final Map<String, Object?> output = await sizeAnalyzer.analyzeAotSnapshot(
       aotSnapshot: codeSizeFile,
       // This analysis is only supported for release builds.
-      outputDirectory: fs.directory(
-        fs.path.join(
-          getLinuxBuildDirectory(
-            targetPlatform,
-            config: config,
-            fileSystem: fs,
-            operatingSystemUtils: os,
-            platform: platform,
-            flavor: buildInfo.flavor,
-          ),
-          'release',
-          'bundle',
-        ),
-      ),
+      outputDirectory: fs.directory(fs.path.join(linuxBuildDirectory, 'release', 'bundle')),
       precompilerTrace: precompilerTrace,
       type: 'linux',
     );
