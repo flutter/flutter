@@ -137,6 +137,7 @@ export 'src/widgets/scroll_view.dart';
 export 'src/widgets/scrollable.dart';
 export 'src/widgets/scrollable_helpers.dart';
 export 'src/widgets/scrollbar.dart';
+export 'src/widgets/search_in_page.dart';
 export 'src/widgets/selectable_region.dart';
 export 'src/widgets/selection_container.dart';
 export 'src/widgets/semantics_debugger.dart';
