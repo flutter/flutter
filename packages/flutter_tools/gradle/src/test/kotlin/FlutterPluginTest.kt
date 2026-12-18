@@ -8,6 +8,7 @@ import com.android.build.api.dsl.ApplicationDefaultConfig
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.dsl.LibraryBuildType
 import com.android.build.api.dsl.LibraryExtension
+import com.android.build.api.dsl.Ndk
 import com.android.build.api.variant.AndroidComponentsExtension
 import com.android.build.api.variant.ApplicationVariant
 import com.android.build.api.variant.BuiltArtifactsLoader
@@ -17,9 +18,6 @@ import com.android.build.api.variant.Sources
 import com.android.build.api.variant.Variant
 import com.android.build.api.variant.VariantBuilder
 import com.android.build.api.variant.VariantOutput
-import com.android.build.gradle.AbstractAppExtension
-import com.android.build.gradle.BaseExtension
-import com.android.build.gradle.api.AndroidSourceDirectorySet
 import com.flutter.gradle.tasks.CopyFlutterApksTask
 import com.flutter.gradle.tasks.CopyFlutterAssetsTask
 import com.flutter.gradle.tasks.CopyFlutterJniLibsTask
@@ -757,9 +755,85 @@ class FlutterPluginTest {
         verify { mockFlutterTask.codeSizeDirectory = "code/size" }
     }
 
+    @Test
+    fun `apply sets defaultConfig abiFilters to default ABIs when target-platform is unset`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        val abiFilters = applyPluginCapturingAbiFilters(env, mutableSetOf("x86"))
+
+        assertEquals(setOf("armeabi-v7a", "arm64-v8a", "x86_64"), abiFilters)
+    }
+
+    @Test
+    fun `apply sets defaultConfig abiFilters to single target-platform`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.hasProperty("target-platform") } returns true
+        every { env.project.property("target-platform") } returns "android-arm64"
+        val abiFilters = applyPluginCapturingAbiFilters(env, mutableSetOf("x86", "armeabi-v7a"))
+
+        assertEquals(setOf("arm64-v8a"), abiFilters)
+    }
+
+    @Test
+    fun `apply sets defaultConfig abiFilters to multiple target-platforms`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.hasProperty("target-platform") } returns true
+        every { env.project.property("target-platform") } returns "android-arm,android-x64"
+        val abiFilters = applyPluginCapturingAbiFilters(env, mutableSetOf("x86", "arm64-v8a"))
+
+        assertEquals(setOf("armeabi-v7a", "x86_64"), abiFilters)
+    }
+
+    @Test
+    fun `apply leaves defaultConfig abiFilters unchanged when disable-abi-filtering is true`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.hasProperty("target-platform") } returns true
+        every { env.project.property("target-platform") } returns "android-arm64"
+        every { env.project.findProperty("disable-abi-filtering") } returns "true"
+        val abiFilters = applyPluginCapturingAbiFilters(env, mutableSetOf("x86"))
+
+        assertEquals(setOf("x86"), abiFilters)
+    }
+
+    @Test
+    fun `apply leaves defaultConfig abiFilters unchanged when split-per-abi is true`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.hasProperty("target-platform") } returns true
+        every { env.project.property("target-platform") } returns "android-arm64"
+        every { env.project.findProperty("split-per-abi") } returns "true"
+        val abiFilters = applyPluginCapturingAbiFilters(env, mutableSetOf("x86"))
+
+        assertEquals(setOf("x86"), abiFilters)
+    }
+
+    private fun applyPluginCapturingAbiFilters(
+        env: TestProjectEnvironment,
+        abiFilters: MutableSet<String>
+    ): MutableSet<String> {
+        val appExtension = setupMockApplicationExtension(env.project)
+        val mockNdk = mockk<Ndk>(relaxed = true)
+        every { mockNdk.abiFilters } returns abiFilters
+        every { appExtension.defaultConfig.ndk(any<Ndk.() -> Unit>()) } answers {
+            firstArg<Ndk.() -> Unit>().invoke(mockNdk)
+        }
+        setupMockComponentsExtension(env.project)
+        setupMockNativePluginLoader(env.project, env.flutterExtension)
+        FlutterPlugin().apply(env.project)
+        return abiFilters
+    }
+
     /**
      * Applies the plugin to [env]'s project, runs its `finalizeDsl` callbacks as AGP would, and
-     * returns its `onVariants` callback.
+     * returns a function that invokes all of its `onVariants` callbacks.
      */
     private fun applyPluginCapturingVariantCallback(
         env: TestProjectEnvironment,
@@ -776,12 +850,13 @@ class FlutterPluginTest {
 
         val finalizeDslCallbacks = mutableListOf<(Any) -> Unit>()
         every { mockComponentsExtension.finalizeDsl(capture(finalizeDslCallbacks)) } returns Unit
-        val onVariantSlot = slot<(Variant) -> Unit>()
-        every { mockComponentsExtension.onVariants(any(), capture(onVariantSlot)) } returns Unit
+        val onVariantCallbacks = mutableListOf<(Variant) -> Unit>()
+        every { mockComponentsExtension.onVariants(any(), capture(onVariantCallbacks)) } returns Unit
 
         FlutterPlugin().apply(env.project)
         finalizeDslCallbacks.forEach { callback -> callback(appExtension) }
-        return onVariantSlot.captured
+        assertTrue(onVariantCallbacks.isNotEmpty(), "Expected FlutterPlugin.apply to register at least one onVariants callback")
+        return { variant -> onVariantCallbacks.forEach { callback -> callback(variant) } }
     }
 
     /** [applyPluginCapturingVariantCallback] for an add-to-app module (Android library plugin). */
@@ -813,11 +888,12 @@ class FlutterPluginTest {
 
         val mockComponentsExtension = setupMockComponentsExtension(project)
         setupMockNativePluginLoader(project, env.flutterExtension)
-        val onVariantSlot = slot<(Variant) -> Unit>()
-        every { mockComponentsExtension.onVariants(any(), capture(onVariantSlot)) } returns Unit
+        val onVariantCallbacks = mutableListOf<(Variant) -> Unit>()
+        every { mockComponentsExtension.onVariants(any(), capture(onVariantCallbacks)) } returns Unit
 
         FlutterPlugin().apply(project)
-        return onVariantSlot.captured
+        assertTrue(onVariantCallbacks.isNotEmpty(), "Expected FlutterPlugin.apply to register at least one onVariants callback")
+        return { variant -> onVariantCallbacks.forEach { callback -> callback(variant) } }
     }
 
     /**
@@ -1006,19 +1082,10 @@ class FlutterPluginTest {
                 every { isDebuggable } returns false
             }
     ): ApplicationExtension {
-        val mockAbstractAppExtension =
-            mockk<AbstractAppExtension>(
-                moreInterfaces = arrayOf(ApplicationExtension::class),
-                relaxed = true
-            )
-        val mockApplicationExtension = mockAbstractAppExtension as ApplicationExtension
+        val mockApplicationExtension = mockk<ApplicationExtension>(relaxed = true)
         val mockLibraryExtension = mockk<LibraryExtension>(relaxed = true)
-        every { project.extensions.findByType(AbstractAppExtension::class.java) } returns mockAbstractAppExtension
-        every { project.extensions.getByType(AbstractAppExtension::class.java) } returns mockAbstractAppExtension
         every { project.extensions.getByType(LibraryExtension::class.java) } returns mockLibraryExtension
-        every { project.extensions.findByName("android") } returns mockAbstractAppExtension
-
-        every { project.extensions.findByType(BaseExtension::class.java) } returns mockk(relaxed = true)
+        every { project.extensions.findByName("android") } returns mockApplicationExtension
         every { project.extensions.findByType(ApplicationExtension::class.java) } returns mockApplicationExtension
         every { project.extensions.getByType(ApplicationExtension::class.java) } returns mockApplicationExtension
 
@@ -1032,18 +1099,10 @@ class FlutterPluginTest {
         }
         every { mockApplicationExtension.buildTypes } returns container
 
-        val mockApplicationDefaultConfig =
-            mockk<com.android.build.gradle.internal.dsl.DefaultConfig>(
-                moreInterfaces = arrayOf(ApplicationDefaultConfig::class),
-                relaxed = true
-            )
+        val mockApplicationDefaultConfig = mockk<ApplicationDefaultConfig>(relaxed = true)
         every { mockApplicationExtension.defaultConfig } returns mockApplicationDefaultConfig
         val mockDirectory = mockk<Directory>(relaxed = true)
         every { project.layout.buildDirectory.get() } returns mockDirectory
-        val mockAndroidSourceSet = mockk<com.android.build.gradle.api.AndroidSourceSet>(relaxed = true)
-        val mockAndroidSourceDirectorySet = mockk<AndroidSourceDirectorySet>(relaxed = true)
-        every { mockAndroidSourceSet.jniLibs.srcDir(any()) } returns mockAndroidSourceDirectorySet
-        every { mockAbstractAppExtension.sourceSets.getByName("main") } returns mockAndroidSourceSet
 
         return mockApplicationExtension
     }

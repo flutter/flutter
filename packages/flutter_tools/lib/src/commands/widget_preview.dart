@@ -10,29 +10,27 @@ import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:process/process.dart';
 
-import '../application_package.dart';
 import '../artifacts.dart';
-import '../asset.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
+import '../base/template.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
 import '../cache.dart';
 import '../convert.dart';
 import '../dart/analysis.dart';
 import '../dart/pub.dart';
+import '../devfs.dart';
 import '../device.dart';
 import '../features.dart';
 import '../hook_runner.dart';
-import '../isolated/resident_web_runner.dart';
 import '../migrations/widget_preview_gitignore_migration.dart';
 import '../project.dart';
 import '../resident_runner.dart';
+import '../run_hot.dart';
 import '../runner/flutter_command.dart';
 import '../template.dart';
 import '../web/web_debug_config.dart';
@@ -47,6 +45,18 @@ import '../widget_preview/preview_pubspec_builder.dart';
 import '../widget_preview/utils.dart';
 import 'create_base.dart';
 
+/// Dependencies required by [WidgetPreviewCommand] and its subcommands.
+abstract interface class WidgetPreviewCommandContext
+    implements
+        DeviceManagerProvider,
+        FlutterCommandContext,
+        FlutterDeviceFactoryContext,
+        FlutterHookRunnerProvider,
+        PubProvider,
+        ResidentRunnerContext,
+        TemplateLocatorProvider,
+        TemplateRendererProvider {}
+
 typedef ResidentRunnerFactory = ResidentRunner Function(
   FlutterDevice device, {
   required DebuggingOptions debuggingOptions,
@@ -55,40 +65,24 @@ typedef ResidentRunnerFactory = ResidentRunner Function(
   required String target,
 });
 
-class WidgetPreviewCommand extends FlutterCommand {
+class WidgetPreviewCommand extends FlutterCommand<WidgetPreviewCommandContext> {
   WidgetPreviewCommand({
-    required AssetBundleFactory assetBundleFactory,
-    required BuildSystem buildSystem,
-    required BuildTargets buildTargets,
-    required DeviceManager deviceManager,
-    required Pub pub,
-    required TemplatePathProvider templatePathProvider,
-    required super.toolContext,
+    required super.context,
     @visibleForTesting Future<AnalysisServer> Function()? analysisServerFactoryOverride,
-    ApplicationPackageFactory? applicationPackages,
     @visibleForTesting WidgetPreviewDtdServices? dtdServicesOverride,
-    FlutterHookRunner? flutterHookRunner,
     @visibleForTesting ResidentRunnerFactory? residentRunnerFactoryOverride,
     bool verboseHelp = false,
-  }) : super(applicationPackages: applicationPackages) {
+  }) {
     addSubcommand(
       WidgetPreviewStartCommand(
-        assetBundleFactory: assetBundleFactory,
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        deviceManager: deviceManager,
-        pub: pub,
-        templatePathProvider: templatePathProvider,
-        toolContext: toolContext,
+        context: context,
         analysisServerFactoryOverride: analysisServerFactoryOverride,
-        applicationPackages: applicationPackages,
         dtdServicesOverride: dtdServicesOverride,
-        flutterHookRunner: flutterHookRunner,
         residentRunnerFactoryOverride: residentRunnerFactoryOverride,
         verbose: verboseHelp,
       ),
     );
-    addSubcommand(WidgetPreviewCleanCommand(toolContext: toolContext));
+    addSubcommand(WidgetPreviewCleanCommand(context: context));
   }
 
   @override
@@ -105,12 +99,13 @@ class WidgetPreviewCommand extends FlutterCommand {
   Future<FlutterCommandResult> runCommand() async => FlutterCommandResult.fail();
 }
 
-abstract base class WidgetPreviewSubCommandBase extends FlutterCommand {
-  WidgetPreviewSubCommandBase({required super.toolContext, super.applicationPackages});
+abstract base class WidgetPreviewSubCommandBase<C extends FlutterCommandContext>
+    extends FlutterCommand<C> {
+  WidgetPreviewSubCommandBase({required super.context});
 
-  FileSystem get fs => toolContext.fs;
-  Logger get logger => toolContext.logger;
-  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+  FileSystem get fs => context.fs;
+  Logger get logger => context.logger;
+  FlutterProjectFactory get projectFactory => context.projectFactory;
 
   FlutterProject getRootProject() {
     final ArgResults results = argResults!;
@@ -149,26 +144,21 @@ abstract base class WidgetPreviewSubCommandBase extends FlutterCommand {
 /// The type of reload operation queued to run once [WidgetPreviewStartCommand._reloadMutex]
 /// is available.
 enum _PendingReload {
-  /// Perform a hot reload (`restart(fullRestart: false)`).
+  /// Perform a hot reload, falling back to a hot restart if the reload is
+  /// rejected due to unsupported changes.
   hotReload,
 
   /// Perform a full hot restart (`restart(fullRestart: true)`).
   hotRestart,
 }
 
-final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with CreateBase {
+final class WidgetPreviewStartCommand
+    extends WidgetPreviewSubCommandBase<WidgetPreviewCommandContext>
+    with CreateBase<WidgetPreviewCommandContext> {
   WidgetPreviewStartCommand({
-    required this._assetBundleFactory,
-    required this._buildSystem,
-    required this._buildTargets,
-    required this._deviceManager,
-    required this._pub,
-    required this.templatePathProvider,
-    required super.toolContext,
+    required super.context,
     @visibleForTesting Future<AnalysisServer> Function()? analysisServerFactoryOverride,
-    super.applicationPackages,
     @visibleForTesting WidgetPreviewDtdServices? dtdServicesOverride,
-    this._flutterHookRunner,
     @visibleForTesting this._residentRunnerFactoryOverride,
     this.verbose = false,
   }) {
@@ -229,6 +219,9 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
       'Failed to locate browser. Make sure you are using an up-to-date Chrome or Edge. '
       'Otherwise, consider running with --$kWebServer instead.';
 
+  @visibleForTesting
+  static const kHotReloadRejectedMessage = 'Performing hot restart instead...';
+
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async => const <DevelopmentArtifact>{
     // Ensure the Flutter Web SDK is installed.
@@ -244,28 +237,23 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
   final bool verbose;
 
   @override
-  final TemplatePathProvider templatePathProvider;
-
-  final AssetBundleFactory _assetBundleFactory;
-  final BuildSystem _buildSystem;
-  final BuildTargets _buildTargets;
-  final DeviceManager _deviceManager;
-  final FlutterHookRunner? _flutterHookRunner;
-  final Pub _pub;
+  TemplateLocator get templateLocator => context.templateLocator;
 
   @override
-  WidgetPreviewMachineAwareLogger get logger =>
-      toolContext.logger as WidgetPreviewMachineAwareLogger;
+  TemplateRenderer get templateRenderer => context.templateRenderer;
 
-  Cache get cache => toolContext.cache;
+  @override
+  WidgetPreviewMachineAwareLogger get logger => context.logger as WidgetPreviewMachineAwareLogger;
 
-  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+  Cache get cache => context.cache;
 
-  ProcessManager get processManager => toolContext.processManager;
+  ShutdownHooks get shutdownHooks => context.shutdownHooks;
 
-  Artifacts get artifacts => toolContext.artifacts;
+  ProcessManager get processManager => context.processManager;
 
-  late final previewAnalytics = WidgetPreviewAnalytics(analytics: analytics);
+  Artifacts get artifacts => context.artifacts;
+
+  late final previewAnalytics = WidgetPreviewAnalytics(analytics: context.analytics);
 
   late final FlutterProject rootProject = getRootProject();
 
@@ -273,7 +261,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
     logger: logger,
     offline: offline,
     previewManifest: _previewManifest,
-    pub: _pub,
+    pub: context.pub,
     rootProject: rootProject,
     verbose: verbose,
   );
@@ -284,8 +272,8 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
     onPubspecChangeDetected: _onPubspecChangeDetected,
     previewAnalytics: previewAnalytics,
     project: rootProject,
-    suppressAnalytics: !analytics.okToSend,
-    toolContext: toolContext,
+    suppressAnalytics: !context.analytics.okToSend,
+    toolContext: context.toolContext,
     analysisServerFactory: _analysisServerFactoryOverride,
     onNonDartFileChangeDetected: _onNonDartFileChangeDetected,
   );
@@ -335,7 +323,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
   _PendingReload? _pendingReload;
   @override
   Future<FlutterCommandResult> runCommand() async {
-    assert(toolContext.logger is WidgetPreviewMachineAwareLogger);
+    assert(context.logger is WidgetPreviewMachineAwareLogger);
 
     // Start the timer tracking how long it takes to launch the preview environment.
     previewAnalytics.initializeLaunchStopwatch();
@@ -500,7 +488,18 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
         return;
       }
       try {
-        await _widgetPreviewApp?.restart(fullRestart: pending == .hotRestart);
+        switch (pending) {
+          case .hotReload:
+            final OperationResult? result = await _widgetPreviewApp?.restart();
+            if (result case OperationResult(
+              updateFSReport: UpdateFSReport(hotReloadRejected: true),
+            )) {
+              logger.printStatus(kHotReloadRejectedMessage);
+              await _widgetPreviewApp?.restart(fullRestart: true);
+            }
+          case .hotRestart:
+            await _widgetPreviewApp?.restart(fullRestart: true);
+        }
       } on Object catch (e, st) {
         logger.printTrace('Error during widget preview reload: $e\n$st');
       }
@@ -559,7 +558,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
       // triggered while the preview scaffold is launching and establishing its
       // debug connection are gated until the previewer is ready.
       await _reloadMutex.runGuarded(() async {
-        final FeatureFlags featureFlags = runner!.featureFlags;
+        final FeatureFlags featureFlags = context.featureFlags;
         // In the rare case that Flutter Web is disabled, the device manager will not return any web
         // devices which will cause us to crash.
         if (!featureFlags.isWebEnabled) {
@@ -574,7 +573,9 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
           try {
             // The web-server device is hidden by default, make it visible before trying to look it up.
             WebServerDevice.showWebServerDevice = true;
-            devices = await _deviceManager.getDevicesById(WebServerDevice.kWebServerDeviceId);
+            devices = await context.deviceManager.getDevicesById(
+              WebServerDevice.kWebServerDeviceId,
+            );
           } finally {
             // Reset the flag to false to avoid affecting other commands.
             WebServerDevice.showWebServerDevice = false;
@@ -584,7 +585,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
         } else {
           // Since the only target supported by the widget preview scaffold is the web
           // device, only a single web device should be returned.
-          final List<Device> devices = await _deviceManager.getDevices(
+          final List<Device> devices = await context.deviceManager.getDevices(
             filter: DeviceDiscoveryFilter(
               supportFilter:
                   DeviceDiscoverySupportFilter.excludeDevicesUnsupportedByFlutterOrProject(
@@ -641,9 +642,9 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
             .path;
         final FlutterDevice flutterDevice = await device.createFlutterDevice(
           buildInfo: debuggingOptions.buildInfo,
+          context: context,
           debuggingOptions: debuggingOptions,
           flutterProject: widgetPreviewScaffoldProject,
-          toolContext: toolContext,
         );
 
         if (boolArg(kLaunchPreviewer)) {
@@ -657,19 +658,11 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
                   flutterProject: widgetPreviewScaffoldProject,
                   projectRootPath: widgetPreviewScaffoldProject.directory.absolute.path,
                 )
-              : ResidentWebRunner(
-                  flutterDevice,
-                  applicationPackageFactory: applicationPackages,
-                  assetBundleFactory: _assetBundleFactory,
-                  buildSystem: _buildSystem,
-                  buildTargets: _buildTargets,
-                  dartBuilder: _flutterHookRunner,
-                  featureFlags: featureFlags,
-                  toolContext: toolContext,
-                  target: target,
+              : HotRunner(
+                  <FlutterDevice>[flutterDevice],
+                  context: context,
+                  dartBuilder: context.flutterHookRunner,
                   debuggingOptions: debuggingOptions,
-                  analytics: analytics,
-                  flutterProject: widgetPreviewScaffoldProject,
                   // Explicitly provide the project root path rather than relying on the current directory
                   // as the current directory exists within $TMP. At least on MacOS, when setting the
                   // current directory to the widget_preview_scaffold project created under
@@ -679,6 +672,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
                   // TODO(bkonyi): consider removing if we stop placing the scaffold in $TMP.
                   // See https://github.com/flutter/flutter/issues/179036
                   projectRootPath: widgetPreviewScaffoldProject.directory.absolute.path,
+                  target: target,
                 );
           unawaited(
             _widgetPreviewApp!.run(
@@ -727,8 +721,8 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
   }
 }
 
-final class WidgetPreviewCleanCommand extends WidgetPreviewSubCommandBase {
-  WidgetPreviewCleanCommand({required super.toolContext});
+final class WidgetPreviewCleanCommand extends WidgetPreviewSubCommandBase<FlutterCommandContext> {
+  WidgetPreviewCleanCommand({required super.context});
 
   @override
   String get description => 'Cleans up widget preview state.';

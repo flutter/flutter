@@ -244,6 +244,22 @@ void main() {
     expect(line.end, 10);
   });
 
+  test('getLineBoundary preserves offsets larger than 16 bits', () {
+    final String firstLine = 'a' * (1 << 16);
+    final builder = ParagraphBuilder(ParagraphStyle())..addText('$firstLine\nbc');
+    final Paragraph paragraph = builder.build();
+    addTearDown(paragraph.dispose);
+    paragraph.layout(const ParagraphConstraints(width: double.infinity));
+
+    // Both offsets need 17 bits. Truncating the packed result to 32 bits
+    // would discard the start offset.
+    final int start = firstLine.length + 1;
+    expect(
+      paragraph.getLineBoundary(TextPosition(offset: start)),
+      TextRange(start: start, end: start + 2),
+    );
+  });
+
   test('getLineMetricsAt', () {
     const fontSize = 10.0;
     final builder = ParagraphBuilder(
@@ -304,6 +320,9 @@ void main() {
     expect(paragraph.getLineMetricsAt(-1), isNull);
     expect(paragraph.getLineMetricsAt(0)?.lineNumber, 0);
     expect(paragraph.getLineMetricsAt(1), isNull);
+
+    // Both halves of the packed result must decode to -1 for TextRange.empty.
+    expect(paragraph.getLineBoundary(const TextPosition(offset: 200)), TextRange.empty);
 
     expect(paragraph.getLineNumberAt(-1), isNull);
     expect(paragraph.getLineNumberAt(0), 0);
