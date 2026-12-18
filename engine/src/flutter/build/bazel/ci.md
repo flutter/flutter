@@ -670,19 +670,14 @@ the first; and `bazel_ci.py test --rbe` (below) -- one suite, then the
 targets of the builder's own step, without a disk cache and without the
 local fallback, so that every compile was one that ran on a worker of the
 RBE instance or came from its cache, and then that step's own command as
-it would be with the option. Each of them has passed there and is the
-builder's own steps' since. The probe has none of them now. What it tries
-instead is a wrapped build's compiles on those workers (below): the Dart
-VM's small test through `bazel_ci.py test --rbe` with the wrap's flag, in
-a home of its own beside the builder's and named as long (`bazel_w0`
-beside `bazel_ci`), so that the wrapped build's directory is as long and
-as deep as in the builder's step; and after it what the build said of its
-proxy and what the proxy left: its files, its count of the compiles by how
-they ended, the kinds of lines in each log with their counts, the
-headers its scanner did not find, each with the length of its path, the
-headers a worker's compile did not find, and the files that were sent for
-a compile that failed on a worker; then where the build's compiler is and
-where it says its own headers are. The
+it would be with the option; and last a wrapped build's compiles on those
+workers (below) -- the Dart VM's small test through `bazel_ci.py test
+--rbe` with the wrap's flag, in a home of its own beside the builder's and
+named as long (`bazel_w0` beside `bazel_ci`), so that the wrapped build's
+directory was as long and as deep as in the builder's step, and after it
+what the build said of its proxy, what the proxy left, and where the
+compiler said its own headers were. Each of them has passed there and is
+the builder's own steps' since. The probe has none of them now. The
 report is
 the step's output; the files too
 large for it go to `FLUTTER_LOGS_DIR`, which the recipe uploads as public
