@@ -1370,9 +1370,9 @@ class WindowsHostTest(unittest.TestCase):
     # An action's environment names no home directory there for gn_build.py
     # to look in: the file for the wrapped builds goes where the Bazel
     # command's startup options put the output user root, and nothing goes
-    # into the home directory. (The host's RBE options have no flag yet
-    # that makes a wrapped build read it.)
-    self.assertNotIn(bazel_ci.WRAP_RBE_FLAG, bazel_ci.rbe_config())
+    # into the home directory. The host's RBE options have the flag that
+    # makes a wrapped build read it.
+    self.assertIn(bazel_ci.WRAP_RBE_FLAG, bazel_ci.rbe_config())
     environ = {'LUCI_CONTEXT': 'luci_context.json', 'GCE_METADATA_HOST': '127.0.0.1:38553'}
     home = os.path.join(self.tmp.name, 'home')
     root = os.path.join(self.tmp.name, 'bazel_ci', 'output')
@@ -1398,10 +1398,12 @@ class WindowsHostTest(unittest.TestCase):
         )
 
   def test_rbe_on_a_windows_host_is_its_compiles_on_the_workers(self):
-    # build:rbe_win, and nothing else: the config's platform is the
-    # checkout's to name (@rbe_windows), and this module reads none of it.
-    self.assertEqual(bazel_ci.rbe_config(), ['--config=rbe_win'])
-    self.assertEqual(bazel_ci.rbe_options(True), ['--config=rbe_win'])
+    # build:rbe_win -- the config's platform is the checkout's to name
+    # (@rbe_windows), and this module reads none of it -- and the flag that
+    # takes a wrapped GN build's compiles to the same workers.
+    windows = ['--config=rbe_win', bazel_ci.WRAP_RBE_FLAG]
+    self.assertEqual(bazel_ci.rbe_config(), windows)
+    self.assertEqual(bazel_ci.rbe_options(True), windows)
     for say in (False, None):
       self.assertEqual(bazel_ci.rbe_options(say), [])
     shell = self.touch('git', 'bin', 'bash.exe')
@@ -1416,11 +1418,12 @@ class WindowsHostTest(unittest.TestCase):
       asked = run.call_args.args[0]
       self.assertEqual(bazel_ci.test_labels(self.engine_src, labels), 0)
       unasked = run.call_args.args[0]
-    # `test --rbe`: the config follows --config=ci, ahead of the caches and
-    # of what the step names; without --rbe the command has none.
-    self.assertEqual(asked[asked.index('--config=ci') + 1], '--config=rbe_win')
+    # `test --rbe`: the two follow --config=ci, ahead of the caches and of
+    # what the step names; without --rbe the command has neither.
+    after = asked.index('--config=ci') + 1
+    self.assertEqual(asked[after:after + 2], windows)
     self.assertEqual(asked[-3:], labels)
-    self.assertEqual([word for word in asked if word not in unasked], ['--config=rbe_win'])
+    self.assertEqual([word for word in asked if word not in unasked], windows)
     # Any other host's options are its own.
     with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
       self.assertNotIn('--config=rbe_win', bazel_ci.rbe_config())

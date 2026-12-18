@@ -612,8 +612,8 @@ class ReproxyTest(unittest.TestCase):
     self.assertEqual(proxy.env['TMP'], os.path.join(logs, 'tmp'))
     self.assertEqual(proxy.env['TEMP'], proxy.env['TMP'])
     self.assertTrue(os.path.isdir(proxy.env['TMP']))
-    # Its record of the compiles is the whole one there, with the files sent.
-    self.assertEqual(proxy.env['RBE_log_format'], 'text')
+    # Its record of the compiles is every host's, without the files sent.
+    self.assertEqual(proxy.env['RBE_log_format'], 'reducedtext')
     # GN is told the address and the exec root, the latter with slashes.
     self.assertEqual(
         proxy.gn_args(self.root), {
@@ -681,7 +681,7 @@ class ReproxyTest(unittest.TestCase):
     loaded = gn_build._windows_host()
     self.assertEqual(os.path.realpath(loaded.__file__), os.path.realpath(gn_build_windows.__file__))
     self.assertEqual(loaded.address(41), 'pipe://reproxy-41.pipe')
-    self.assertEqual(loaded.environment('t'), {'TMP': 't', 'TEMP': 't', 'RBE_log_format': 'text'})
+    self.assertEqual(loaded.environment('t'), {'TMP': 't', 'TEMP': 't'})
 
   def test_a_windows_hosts_proxy_without_exec_root_or_credentials(self):
     with unittest.mock.patch.dict(os.environ):

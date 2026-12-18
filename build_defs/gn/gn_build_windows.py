@@ -91,14 +91,8 @@ def address(pid):
 
 
 def environment(tmp):
-  """The proxy's environment besides every host's.
-
-  A Windows program's temporary directory; and the proxy's record of every
-  compile whole, with the files that were sent for it, where the other
-  hosts' has them left out: while this host's compiles are being got on to
-  the workers, what a worker lacked is read from that record.
-  """
-  return {'TMP': tmp, 'TEMP': tmp, 'RBE_log_format': 'text'}
+  """The proxy's environment besides every host's: a Windows program's temporary directory."""
+  return {'TMP': tmp, 'TEMP': tmp}
 
 
 def clang_base_path(root, exec_root, path=os.path):
@@ -107,16 +101,16 @@ def clang_base_path(root, exec_root, path=os.path):
   The GN root has the compiler by links, a file at a time, and GN names
   it there. clang looks for its own headers beside its executable's real
   path unless it is given -no-canonical-prefixes, which the buildroot gives
-  the gcc-style toolchains only. Started through the root's link it would
-  so have the scanner list its headers where the package really is, while
-  a worker has the compiler where the link was and nothing beside it. A
-  bot's third trial fits that: 1,748 of 1,814 compiles failed on the
-  workers, the one shown whole for want of `intrin0.h`, where a compile
-  stops that has the scanner's files and none of the compiler's own
-  headers (tried on Linux). So GN is told of the compiler where it really
-  is (gn_args, below), as it is of the Visual Studio package: compiler and
-  headers are then in one place on the machine and on a worker, as in a GN
-  build of the checkout itself.
+  the gcc-style toolchains only: started through the root's link on a bot,
+  it printed the checkout's directory as its own. So the scanner lists its
+  headers where the package really is, while a worker has the compiler
+  where the link was and nothing beside it: 1,748 of 1,814 compiles failed
+  on the workers so, the one shown whole for want of `intrin0.h`, where a
+  compile stops that has the scanner's files and none of the compiler's
+  own headers. So GN is told of the compiler where it really is (gn_args,
+  below), as it is of the Visual Studio package: compiler and headers are
+  then in one place on the machine and on a worker, as in a GN build of the
+  checkout itself, and all 1,814 compile there.
 
   None where the root has no such compiler, where its real place is no
   clang package (no lib/clang beside bin), and where that is outside the

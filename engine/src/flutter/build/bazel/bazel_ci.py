@@ -584,7 +584,8 @@ def build_options(engine_src, rbe=None):
 # Mac's are build:rbe_mac: its C/C++/Objective-C compiles on the same
 # workers (the Apple toolchains' remote mode), the rest on the machine. A
 # Windows host's are build:rbe_win: its C/C++ compiles on the instance's
-# Windows workers, the rest on the machine, the wrapped GN builds with it.
+# Windows workers, the rest on the machine; a wrapped GN build's compiles
+# go to those workers as well, through reclient (WRAP_RBE_FLAG).
 #
 # Nothing but its flags makes a bot's build remote, so the builds the
 # infrastructure wants off RBE are off it, and off the remote cache with it:
@@ -641,9 +642,12 @@ def rbe_config():
   rewrapper configuration, build_defs/gn/gn_build.bzl).
 
   A Windows host sends its C/C++ compiles to the instance's Windows workers
-  (build:rbe_win) and keeps the rest too. Its wrapped GN builds compile on
-  the machine: no flag for them. The config names the workers through the
-  checkout's reclient configuration (@rbe_windows,
+  (build:rbe_win) and keeps the rest too. Its wrapped GN builds' compiles
+  go to the same workers through reclient's proxy, as the other hosts' do
+  (WRAP_RBE_FLAG; what the proxy needs on that host is
+  build_defs/gn/gn_build_windows.py's): the Dart VM's 1,814, which a bot's
+  own cores compile in every build otherwise. The config names the workers
+  through the checkout's reclient configuration (@rbe_windows,
   build_defs/repositories/rbe_windows.bzl), and in a checkout without one
   the build ends with that reason.
 
@@ -654,7 +658,7 @@ def rbe_config():
   is remote_local_fallback on LUCI.
   """
   if on_windows():
-    return ['--config=rbe_win']
+    return ['--config=rbe_win', WRAP_RBE_FLAG]
   if sys.platform.startswith('linux'):
     return ['--config=rbe' if on_bot() else '--config=rbe_dev', WRAP_RBE_FLAG]
   if sys.platform == 'darwin':
@@ -768,7 +772,7 @@ def write_wrap_rbe_env(home=None, environ=None, startup=()):
   WRAP_RBE_ENV_NAME at the output user root that `startup` names, the
   startup options of the Bazel command to come; None there without one.
   A wrapped build of that host reads it when it is given the flag for its
-  compiles on the workers, which rbe_config does not give yet.
+  compiles on the workers, which rbe_config gives there as on the others.
   """
   environ = os.environ if environ is None else environ
   if not on_bot() or not environ.get('GCE_METADATA_HOST'):
