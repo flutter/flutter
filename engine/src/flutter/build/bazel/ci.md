@@ -743,9 +743,11 @@ found a fault in the wrapped builds' script that only a Windows host shows.
 `bazel_ci.py test --rbe` on a Windows host adds the root `.bazelrc`'s
 `--config=rbe_win`: the C++ compiles run on Windows workers of the RBE
 instance, the ones GN's reclient build there uses, and everything else on
-the machine, the wrapped GN builds included. The workers are not named in
-the repository. Their platform's properties are an internal package's, in
-the reclient configuration that gclient's `use_rbe` syncs into a checkout;
+the machine -- but for a wrapped GN build's compiles, which the wrap's flag
+beside the config takes to the same workers (further down). The workers
+are not named in the repository. Their platform's properties are an
+internal package's, in the reclient configuration that gclient's `use_rbe`
+syncs into a checkout;
 `@rbe_windows` reads them on the machine into a platform, and the config
 names that platform by its label
 (`build_defs/repositories/rbe_windows.bzl`). So a printed command, Bazel's
@@ -772,10 +774,12 @@ all 606 compiles came from the instance's cache, and the suite passed in
 31 s: a compile's key does not depend on the bot. Of the eleven labels'
 compiles 4,470 came from the cache and 11 ran, the ten among them; 7 tests
 of 7 passed, in 85 s. And the step's own command with `--rbe` passed, 8
-tests of 8, which is what the step waited for. What the option leaves on
+tests of 8, which is what the step waited for. What the config leaves on
 the machine in every build is the wrapped GN build of the Dart VM, seven
 minutes of a bot's 16 cores: the instance takes no result from a client,
-so the next build finds nothing that a bot built itself.
+so the next build finds nothing that a bot built itself. Hence the wrap's
+flag, which sends that build's compiles to the workers one by one (further
+down).
 
 `bazel_ci.py test <labels>` runs on a Windows host (`tools/gn --bazel` does
 not yet: no builder file's Windows build is Bazel's). In a checkout with
@@ -802,9 +806,10 @@ not in its home directory but at the output user root of the Bazel
 command: an action's environment names no home directory there for
 `gn_build.py` to look in, and the machine's home outlives the task. A
 wrapped build reads it when it has the flag for its compiles on the RBE
-workers, which `--rbe` does not add on that host yet: a wrapped build
-compiles on the machine there, six minutes of a bot's cores for the Dart
-VM. With the flag the proxy listens on a named pipe of its own, and
+workers, which `--rbe` adds on that host as on the others since the
+probe's fourth trial of it (below); without the flag a wrapped build
+compiles on the machine, six minutes of a bot's cores for the Dart VM.
+With the flag the proxy listens on a named pipe of its own, and
 reclient's exec root is the directory that holds both the build's GN root
 and the checkout -- GN finds the Visual Studio package where depot_tools
 laid it, in the checkout, and reclient takes no input from outside its
@@ -833,16 +838,24 @@ would send and none of the compiler's own. The wrapped build's root has
 the compiler by links, a file at a time, and started through a link clang
 on Linux takes its executable's real path to find its own headers: on the
 bot that would have the scanner list them in the checkout, and a worker,
-with the compiler where the link was, find none beside it. So GN is now
+with the compiler where the link was, find none beside it. So GN is
 told of the compiler where it really is (`clang_base_path`), as it is of
-the Visual Studio package. Whether that was it the next trial says, and
-for it the proxy's record of the compiles is the whole one on that host,
-with the files sent for each (`RBE_log_format`), for the probe to read.
+the Visual Studio package. The fourth trial had it so. Started through the
+root's link the compiler printed the checkout's directory as its own, and
+the root's only with `-no-canonical-prefixes`: clang does resolve the link
+on that host. And all 1,814 compiles were compiled on the workers, none on
+the bot, and the Dart VM's test passed. With nothing of the build in the
+instance's cache that took nine minutes, where the builder's step takes
+five and a half on the bot's own cores: each compile waited six minutes at
+the median for a worker, the instance's Windows workers taking seven or
+eight to work through 1,800 compiles at once. That is a first run's price;
+the compiles are in the instance's cache since, for every build that makes
+the same ones.
 What the script does for the proxy on that host is a file of its own,
 `build_defs/gn/gn_build_windows.py`, loaded there and an input of a
 Windows host's wrapped builds only: it is found out a run of a bot at a
 time, and a change of it runs no other host's wrapped build again.
-Only the probe gives the flag there so far. And a Windows
+The builder's step has the flag since, through `--rbe`. And a Windows
 bot's test command ends with its server's shutdown (`end_server`): the
 bot's Bazel state is in the task's directory, which the machine removes
 with the task, and Windows removes no file that a process has open, as the

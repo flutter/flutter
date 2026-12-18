@@ -304,8 +304,9 @@ build:rbe_mac --experimental_remote_merkle_tree_cache
 # (@win_toolchain//:compile_files), and the commands name both by paths
 # relative to the execution root. Everything else stays on the machine, as
 # on a Mac -- the links, the archives, the Dart and impellerc tools,
-# python, the tests, and the wrapped GN builds, which do not go through
-# reclient there. Hence the strategies: the default list without `remote`,
+# python, the tests, and the wrapped GN builds, which this config sends
+# nowhere (their compiles go to the workers by a flag of their own, at the
+# end of this). Hence the strategies: the default list without `remote`,
 # and `remote` first for the compile mnemonic alone, with the local
 # fallback when the service fails an action. The workers are not named
 # here. Their platform's properties, a container image among them, are an
@@ -330,8 +331,13 @@ build:rbe_mac --experimental_remote_merkle_tree_cache
 # step's in six minutes, where the machine's own 16 cores take sixteen and
 # a half for the step. A day later, on another machine: all 606 from the
 # cache, in 31 s, and the step's labels but the Dart VM's test built and
-# tested in 85 s. (The VM's wrapped GN build compiles on the machine with
-# this config as without it: seven minutes of those 16 cores.)
+# tested in 85 s. The VM's wrapped GN build compiles on the machine with
+# this config as without it, seven minutes of those 16 cores. With the
+# wrap's flag beside the config (bazel_ci.py's WRAP_RBE_FLAG, which its
+# `test --rbe` adds on this host as on the others) reclient's proxy inside
+# that action takes the build's 1,814 compiles to the same workers: nine
+# minutes with none of them in the instance's cache, most of it their wait
+# for a worker.
 build:rbe_win --remote_executor=grpcs://remotebuildexecution.googleapis.com
 build:rbe_win --remote_instance_name=projects/flutter-rbe-prod/instances/default
 build:rbe_win --google_default_credentials
