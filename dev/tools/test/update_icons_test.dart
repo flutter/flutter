@@ -68,4 +68,11 @@ void main() {
     // Exact match
     expect(Icon(const MapEntry<String, String>('prompt_suggestion', '')).isMirroredInRTL, true);
   });
+
+  // Regression test for https://github.com/flutter/flutter/issues/145907.
+  test('platform-adaptive arrow_back uses the centered iOS icon', () {
+    // arrow_back_ios is not horizontally centered.
+    expect(platformAdaptiveIdentifiers['arrow_back'], <String>['arrow_back', 'arrow_back_ios_new']);
+    expect(Icon(const MapEntry<String, String>('arrow_back_ios_new', '')).isMirroredInRTL, true);
+  });
 }
