@@ -109,6 +109,18 @@ class OnTapPage extends StatelessWidget {
   }
 }
 
+/// A route whose description can't be read once the route has been disposed.
+class _NavigatorDescribingRoute extends PageRouteBuilder<void> {
+  _NavigatorDescribingRoute()
+    : super(
+        pageBuilder: (BuildContext context, Animation<double> _, Animation<double> _) =>
+            const SizedBox.shrink(),
+      );
+
+  @override
+  String toString() => '_NavigatorDescribingRoute(mounted: ${navigator!.mounted})';
+}
+
 class SlideInOutPageRoute<T> extends PageRouteBuilder<T> {
   SlideInOutPageRoute({required WidgetBuilder bodyBuilder, super.settings})
     : super(
@@ -3778,6 +3790,224 @@ void main() {
         '   HeroController.\n',
       ),
     );
+  });
+
+  group('Navigator with no routes', () {
+    // These are named so that the tests can look for them in stack traces.
+    void popFromNamedHelper(NavigatorState navigator) => navigator.pop();
+    void removeRouteFromNamedHelper(NavigatorState navigator, Route<dynamic> route) =>
+        navigator.removeRoute(route);
+
+    Widget buildApp(GlobalKey<NavigatorState> navigatorKey) {
+      return TestWidgetsApp(navigatorKey: navigatorKey, home: const Text('home'));
+    }
+
+    PageRouteBuilder<void> buildRoute(String name) {
+      return PageRouteBuilder<void>(
+        settings: RouteSettings(name: name),
+        pageBuilder: (BuildContext context, Animation<double> _, Animation<double> _) => Text(name),
+      );
+    }
+
+    FlutterError takeNoRoutesError(WidgetTester tester) {
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.diagnostics.first.toString(), 'The Navigator has no routes to display.');
+      return error;
+    }
+
+    void expectRemovedBy(
+      FlutterError error, {
+      required String method,
+      required String caller,
+      required String route,
+    }) {
+      expect(
+        error.toString(),
+        allOf(contains(route), contains('was removed by a call to $method.')),
+      );
+      final DiagnosticsStackTrace trace = error.diagnostics
+          .whereType<DiagnosticsStackTrace>()
+          .single;
+      expect(trace.name, 'The call to $method that removed the last route was');
+      // Stack traces on web are insufficiently predictable.
+      if (!kIsWeb) {
+        expect(trace.toStringDeep(), contains(caller));
+      }
+    }
+
+    testWidgets('reports the call to Navigator.pop that removed the last route', (
+      WidgetTester tester,
+    ) async {
+      final navigatorKey = GlobalKey<NavigatorState>();
+      Widget buildAppWithButton() {
+        return TestWidgetsApp(
+          navigatorKey: navigatorKey,
+          home: Builder(
+            builder: (BuildContext context) {
+              return TestButton(
+                onPressed: () => popFromNamedHelper(Navigator.of(context)),
+                child: const Text('pop'),
+              );
+            },
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildAppWithButton());
+      await tester.tap(find.text('pop'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // Rebuild the Navigator, as a hot reload would.
+      await tester.pumpWidget(buildAppWithButton());
+
+      final FlutterError error = takeNoRoutesError(tester);
+      expectRemovedBy(
+        error,
+        method: 'Navigator.pop()',
+        caller: 'popFromNamedHelper',
+        route: 'RouteSettings("/", null)',
+      );
+      expect(error.toString(), contains('Navigator.maybePop()'));
+      expect(error.toString(), contains('Navigator.canPop()'));
+    });
+
+    testWidgets('allows popping the last route if another route is pushed before the next build', (
+      WidgetTester tester,
+    ) async {
+      final navigatorKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(buildApp(navigatorKey));
+      navigatorKey.currentState!.pop();
+      navigatorKey.currentState!.push(buildRoute('second'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(buildApp(navigatorKey));
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('second'), findsOneWidget);
+    });
+
+    testWidgets('does not report a pop that was followed by a push', (WidgetTester tester) async {
+      final navigatorKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(buildApp(navigatorKey));
+      // Pop the only route, then recover by pushing a new one.
+      popFromNamedHelper(navigatorKey.currentState!);
+      final PageRouteBuilder<void> secondRoute = buildRoute('second');
+      navigatorKey.currentState!.push(secondRoute);
+      await tester.pumpAndSettle();
+
+      // Removing the current route rebuilds the Navigator.
+      removeRouteFromNamedHelper(navigatorKey.currentState!, secondRoute);
+      await tester.pumpAndSettle();
+
+      final FlutterError error = takeNoRoutesError(tester);
+      expectRemovedBy(
+        error,
+        method: 'Navigator.removeRoute()',
+        caller: 'removeRouteFromNamedHelper',
+        route: 'RouteSettings("second", null)',
+      );
+      expect(error.toString(), isNot(contains('Navigator.pop()')));
+      expect(error.toString(), isNot(contains('Navigator.maybePop()')));
+    });
+
+    testWidgets('does not report a pop that was handled by local history', (
+      WidgetTester tester,
+    ) async {
+      final navigatorKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(buildApp(navigatorKey));
+      final ModalRoute<dynamic> route = ModalRoute.of(tester.element(find.text('home')))!;
+      route.addLocalHistoryEntry(LocalHistoryEntry());
+
+      // The route handles this pop internally, so it stays in the Navigator.
+      popFromNamedHelper(navigatorKey.currentState!);
+      expect(route.isCurrent, isTrue);
+      removeRouteFromNamedHelper(navigatorKey.currentState!, route);
+      await tester.pump();
+
+      final FlutterError error = takeNoRoutesError(tester);
+      expectRemovedBy(
+        error,
+        method: 'Navigator.removeRoute()',
+        caller: 'removeRouteFromNamedHelper',
+        route: 'RouteSettings("/", null)',
+      );
+      expect(error.toString(), isNot(contains('Navigator.pop()')));
+    });
+
+    testWidgets('describes the route as it was before it was disposed', (
+      WidgetTester tester,
+    ) async {
+      final navigatorKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(buildApp(navigatorKey));
+
+      // The new route is popped before it is built, so it is disposed during the
+      // call to pop.
+      final route = _NavigatorDescribingRoute();
+      navigatorKey.currentState!.pushReplacement(route);
+      popFromNamedHelper(navigatorKey.currentState!);
+      expect(route.navigator, isNull);
+      expect(route.toString, throwsA(isA<TypeError>()));
+      await tester.pumpAndSettle();
+
+      expectRemovedBy(
+        takeNoRoutesError(tester),
+        method: 'Navigator.pop()',
+        caller: 'popFromNamedHelper',
+        route: '_NavigatorDescribingRoute(mounted: true)',
+      );
+    });
+
+    testWidgets('reports removing the bottom route while the top route is still popping', (
+      WidgetTester tester,
+    ) async {
+      final navigatorKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(buildApp(navigatorKey));
+      final ModalRoute<dynamic> bottomRoute = ModalRoute.of(tester.element(find.text('home')))!;
+      navigatorKey.currentState!.push(buildRoute('second'));
+      await tester.pumpAndSettle();
+
+      popFromNamedHelper(navigatorKey.currentState!);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('second'), findsOneWidget);
+      removeRouteFromNamedHelper(navigatorKey.currentState!, bottomRoute);
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(buildApp(navigatorKey));
+
+      final FlutterError error = takeNoRoutesError(tester);
+      expectRemovedBy(
+        error,
+        method: 'Navigator.removeRoute()',
+        caller: 'removeRouteFromNamedHelper',
+        route: 'RouteSettings("/", null)',
+      );
+      expect(error.toString(), isNot(contains('Navigator.pop()')));
+    });
+
+    testWidgets('keeps reporting the pop if the popping route is then removed', (
+      WidgetTester tester,
+    ) async {
+      final navigatorKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(buildApp(navigatorKey));
+      final ModalRoute<dynamic> route = ModalRoute.of(tester.element(find.text('home')))!;
+
+      popFromNamedHelper(navigatorKey.currentState!);
+      // This does nothing, because the route is already being popped.
+      removeRouteFromNamedHelper(navigatorKey.currentState!, route);
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(buildApp(navigatorKey));
+
+      final FlutterError error = takeNoRoutesError(tester);
+      expectRemovedBy(
+        error,
+        method: 'Navigator.pop()',
+        caller: 'popFromNamedHelper',
+        route: 'RouteSettings("/", null)',
+      );
+      expect(error.toString(), isNot(contains('Navigator.removeRoute()')));
+    });
   });
 
   group('Page api', () {
