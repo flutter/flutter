@@ -1901,6 +1901,14 @@ class EditableText extends StatefulWidget {
   /// in use (the name of the service can typically be found in your mobile
   /// device's system settings).
   ///
+  /// Even when an autofill hint is supported, the autofill service decides
+  /// whether to offer suggestions for a field. For example, some autofill
+  /// services on Android only fill granular address hints like
+  /// [AutofillHints.addressCity] and [AutofillHints.countryName] as part of a
+  /// full address. If those fields don't show suggestions on their own, include
+  /// a field with a broader address hint like [AutofillHints.postalAddress] in
+  /// the same [AutofillGroup].
+  ///
   /// #### Autofill UI refuses to show up when I tap on the text field
   ///
   /// Check the device's system settings and make sure autofill is turned on,
