@@ -189,14 +189,36 @@ class IconThemeData with Diagnosticable {
     return IconThemeData(
       size: ui.lerpDouble(a?.size, b?.size, t),
       fill: ui.lerpDouble(a?.fill, b?.fill, t),
-      weight: ui.lerpDouble(a?.weight, b?.weight, t),
+      weight: _lerpWithFallback(a?.weight, b?.weight, const IconThemeData.fallback().weight!, t),
       grade: ui.lerpDouble(a?.grade, b?.grade, t),
-      opticalSize: ui.lerpDouble(a?.opticalSize, b?.opticalSize, t),
+      opticalSize: _lerpWithFallback(
+        a?.opticalSize,
+        b?.opticalSize,
+        const IconThemeData.fallback().opticalSize!,
+        t,
+      ),
       color: Color.lerp(a?.color, b?.color, t),
       opacity: ui.lerpDouble(a?.opacity, b?.opacity, t),
       shadows: Shadow.lerpList(a?.shadows, b?.shadows, t),
       applyTextScaling: t < 0.5 ? a?.applyTextScaling : b?.applyTextScaling,
     );
+  }
+
+  // A null weight or optical size is resolved to the fallback value by
+  // [IconTheme.of]. Zero is not a valid value for either, so a missing value is
+  // interpolated from the fallback instead of from zero. At the ends, the
+  // original value is kept so that a null can still be inherited.
+  static double? _lerpWithFallback(double? a, double? b, double fallback, double t) {
+    if (a == null && b == null) {
+      return null;
+    }
+    if (t == 0.0) {
+      return a;
+    }
+    if (t == 1.0) {
+      return b;
+    }
+    return ui.lerpDouble(a ?? fallback, b ?? fallback, t);
   }
 
   @override
