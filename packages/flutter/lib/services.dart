@@ -14,6 +14,7 @@ export 'src/services/app_version.dart';
 export 'src/services/asset_bundle.dart';
 export 'src/services/asset_manifest.dart';
 export 'src/services/autofill.dart';
+export 'src/services/autofill_password_rule.dart';
 export 'src/services/binary_messenger.dart';
 export 'src/services/binding.dart';
 export 'src/services/browser_context_menu.dart';
