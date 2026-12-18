@@ -9,7 +9,10 @@
 #include <algorithm>
 
 #include "flutter/fml/logging.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterSurface.h"
+
+FLUTTER_ASSERT_ARC
 
 @implementation FlutterSurfacePresentInfo
 @end

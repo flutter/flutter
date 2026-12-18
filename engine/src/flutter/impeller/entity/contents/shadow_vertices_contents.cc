@@ -34,7 +34,14 @@ std::shared_ptr<ShadowVerticesContents> ShadowVerticesContents::Make(
 
 std::optional<Rect> ShadowVerticesContents::GetCoverage(
     const Entity& entity) const {
-  return geometry_->GetBounds();
+  // The shadow vertices are stored in the local coordinate space of the
+  // entity and transformed in the vertex shader, so the bounds must be
+  // transformed into the entity's coordinate space here as well.
+  std::optional<Rect> bounds = geometry_->GetBounds();
+  if (!bounds.has_value()) {
+    return std::nullopt;
+  }
+  return bounds->TransformBounds(entity.GetTransform());
 }
 
 void ShadowVerticesContents::SetColor(Color color) {

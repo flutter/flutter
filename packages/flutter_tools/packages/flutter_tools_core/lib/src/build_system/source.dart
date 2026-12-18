@@ -219,7 +219,12 @@ final class ExtensionArtifactSource extends ExtensionSource {
   /// Optional build mode override for resolving the artifact.
   final BuildMode? mode;
 
-  /// Optional target platform name override for resolving the artifact.
+  /// Optional target platform name override for resolving built-in artifacts
+  /// (`BuiltInArtifacts`).
+  ///
+  /// Applies only to built-in artifacts; any non-null value (including `''`) is
+  /// rejected by the host for custom extension artifacts, which must use
+  /// distinct names per target platform.
   final String? platform;
 
   @override

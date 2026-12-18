@@ -17,13 +17,11 @@ void main() {
       test('serializes and deserializes information, error, and hint messages', () {
         const infoMsg = ValidationMessage(
           'Host tool at /home/alice/sdk',
-          contextUrl: 'https://flutter.dev',
           piiStrippedMessage: 'Host tool at <redacted>',
         );
         final Map<String, Object?> infoMap = infoMsg.toMap();
         expect(infoMap[ValidationMessage.typeKey], 'information');
         expect(infoMap[ValidationMessage.messageKey], 'Host tool at /home/alice/sdk');
-        expect(infoMap[ValidationMessage.contextUrlKey], 'https://flutter.dev');
         expect(infoMap[ValidationMessage.piiStrippedMessageKey], 'Host tool at <redacted>');
         expect(ValidationMessage.fromJson(infoMap), equals(infoMsg));
         expect(infoMsg.toString(), 'Host tool at /home/alice/sdk');
@@ -41,48 +39,31 @@ void main() {
         expect(hintMsg.isHint, isTrue);
       });
 
-      test(
-        'defaults piiStrippedMessage to message at construction and omits contextUrl when null',
-        () {
-          const constructed = ValidationMessage('Host tool version OK');
-          expect(constructed.piiStrippedMessage, 'Host tool version OK');
-          expect(constructed.contextUrl, isNull);
-          expect(constructed.toMap().containsKey(ValidationMessage.contextUrlKey), isFalse);
+      test('defaults piiStrippedMessage to message at construction', () {
+        const constructed = ValidationMessage('Host tool version OK');
+        expect(constructed.piiStrippedMessage, 'Host tool version OK');
 
-          final parsed = ValidationMessage.fromJson(const <String, Object?>{
-            ValidationMessage.typeKey: 'information',
-            ValidationMessage.messageKey: 'Host tool version OK',
-            ValidationMessage.piiStrippedMessageKey: 'Host tool version OK',
-          });
-          expect(parsed, equals(constructed));
-        },
-      );
+        final parsed = ValidationMessage.fromJson(const <String, Object?>{
+          ValidationMessage.typeKey: 'information',
+          ValidationMessage.messageKey: 'Host tool version OK',
+          ValidationMessage.piiStrippedMessageKey: 'Host tool version OK',
+        });
+        expect(parsed, equals(constructed));
+      });
 
-      test('equality and hashCode cover type, message, contextUrl, and piiStrippedMessage', () {
-        const baseline = ValidationMessage(
-          'Path /home/alice',
-          contextUrl: 'https://flutter.dev',
-          piiStrippedMessage: 'Path <user>',
-        );
+      test('equality and hashCode cover type, message, and piiStrippedMessage', () {
+        const baseline = ValidationMessage('Path /home/alice', piiStrippedMessage: 'Path <user>');
         const identicalFields = ValidationMessage(
           'Path /home/alice',
-          contextUrl: 'https://flutter.dev',
           piiStrippedMessage: 'Path <user>',
         );
         const differentPii = ValidationMessage(
           'Path /home/alice',
-          contextUrl: 'https://flutter.dev',
           piiStrippedMessage: 'Path <other>',
         );
-        const defaultPii = ValidationMessage('Path /home/alice', contextUrl: 'https://flutter.dev');
-        const differentUrl = ValidationMessage(
-          'Path /home/alice',
-          contextUrl: 'https://dart.dev',
-          piiStrippedMessage: 'Path <user>',
-        );
+        const defaultPii = ValidationMessage('Path /home/alice');
         const differentMessage = ValidationMessage(
           'Path /home/bob',
-          contextUrl: 'https://flutter.dev',
           piiStrippedMessage: 'Path <user>',
         );
         const differentType = ValidationMessage.error(
@@ -96,7 +77,6 @@ void main() {
         expect(baseline, isNot(equals(differentPii)));
         expect(baseline.hashCode, isNot(equals(differentPii.hashCode)));
         expect(baseline, isNot(equals(defaultPii)));
-        expect(baseline, isNot(equals(differentUrl)));
         expect(baseline, isNot(equals(differentMessage)));
         expect(baseline, isNot(equals(differentType)));
       });
@@ -166,33 +146,6 @@ void main() {
             ValidationMessage.piiStrippedMessageKey: 123,
           }),
           _throwsFormatExceptionContaining('Invalid "${ValidationMessage.piiStrippedMessageKey}"'),
-        );
-        expect(
-          () => ValidationMessage.fromJson(const <String, Object?>{
-            ValidationMessage.typeKey: 'information',
-            ValidationMessage.messageKey: 'ok',
-            ValidationMessage.piiStrippedMessageKey: 'ok',
-            ValidationMessage.contextUrlKey: 123,
-          }),
-          _throwsFormatExceptionContaining('Invalid "${ValidationMessage.contextUrlKey}"'),
-        );
-        expect(
-          () => ValidationMessage.fromJson(const <String, Object?>{
-            ValidationMessage.typeKey: 'error',
-            ValidationMessage.messageKey: 'ok',
-            ValidationMessage.piiStrippedMessageKey: 'ok',
-            ValidationMessage.contextUrlKey: 'https://flutter.dev',
-          }),
-          _throwsFormatExceptionContaining('Invalid "${ValidationMessage.contextUrlKey}"'),
-        );
-        expect(
-          () => ValidationMessage.fromJson(const <String, Object?>{
-            ValidationMessage.typeKey: 'hint',
-            ValidationMessage.messageKey: 'ok',
-            ValidationMessage.piiStrippedMessageKey: 'ok',
-            ValidationMessage.contextUrlKey: 'https://flutter.dev',
-          }),
-          _throwsFormatExceptionContaining('Invalid "${ValidationMessage.contextUrlKey}"'),
         );
       });
     });

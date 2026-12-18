@@ -509,8 +509,6 @@ abstract class FlutterVersion {
       await cache.getStampFileFor(VersionCheckStamp.flutterVersionCheckStampFile).delete();
     } on FileSystemException {
       // Ignore, since we don't mind if the file didn't exist in the first place.
-    } on UnsupportedError {
-      // In testWithoutContext.
     }
   }
 }
@@ -1537,4 +1535,9 @@ bool _isStandardRemote(String remote, {required Platform platform}) {
     }
   }
   return false;
+}
+
+/// Provides access to [FlutterVersion].
+abstract interface class FlutterVersionProvider {
+  FlutterVersion get flutterVersion;
 }
