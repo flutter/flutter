@@ -5,6 +5,7 @@
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
+import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
 import '../../common/matchers.dart';
 
@@ -92,6 +93,28 @@ void doTests() {
       // Didn't set other styles.
       expect(semanticsHost.style.position, isEmpty);
       expect(semanticsHost.style.transformOrigin, isEmpty);
+    });
+
+    test('applyGlobalCssRulesToSheet disables tap highlight on the view root on Safari', () {
+      ui_web.browser.debugBrowserEngineOverride = ui_web.BrowserEngine.webkit;
+      addTearDown(() {
+        ui_web.browser.debugBrowserEngineOverride = null;
+      });
+
+      final DomHTMLStyleElement styleWithPrefix = createDomHTMLStyleElement(null);
+      applyGlobalCssRulesToSheet(
+        styleWithPrefix,
+        defaultCssFont: StyleManager.defaultCssFont,
+        cssSelectorPrefix: 'flutter-view',
+      );
+      expect(
+        styleWithPrefix.text,
+        contains('flutter-view, flutter-view * {  -webkit-tap-highlight-color: transparent;}'),
+      );
+
+      final DomHTMLStyleElement styleNoPrefix = createDomHTMLStyleElement(null);
+      applyGlobalCssRulesToSheet(styleNoPrefix, defaultCssFont: StyleManager.defaultCssFont);
+      expect(styleNoPrefix.text, contains('* {  -webkit-tap-highlight-color: transparent;}'));
     });
   });
 }

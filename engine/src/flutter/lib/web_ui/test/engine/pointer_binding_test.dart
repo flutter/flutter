@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
@@ -3473,6 +3474,120 @@ void testMain() {
 
   group('ClickDebouncer', () {
     _testClickDebouncer(getBinding: () => instance);
+  });
+
+  group('iOS Safari pending touch tap and view click', () {
+    late PointerBinding iosBinding;
+
+    setUp(() {
+      instance.dispose();
+      debugEmulateIosSafari = true;
+      iosBinding = PointerBinding(view);
+      iosBinding.debugOverrideKeyboardConverter(keyboardConverter);
+    });
+
+    tearDown(() {
+      iosBinding.dispose();
+      textEditing.debugResetPendingTouchTap();
+      debugEmulateIosSafari = false;
+    });
+
+    test('touch pointerup on rootElement marks pending touch tap and clears after turn', () async {
+      final context = _PointerEventContext();
+      bool? seenDuringPacket;
+      bool? seenInMicrotask;
+
+      ui.PlatformDispatcher.instance.onPointerDataPacket = (ui.PointerDataPacket packet) {
+        if (packet.data.any((ui.PointerData d) => d.change == ui.PointerChange.up)) {
+          seenDuringPacket = textEditing.isPendingTouchTapForView(view.viewId);
+          scheduleMicrotask(() {
+            seenInMicrotask = textEditing.isPendingTouchTapForView(view.viewId);
+          });
+        }
+      };
+
+      context
+          .multiTouchDown(const <_TouchDetails>[
+            _TouchDetails(pointer: 1, clientX: 10, clientY: 10),
+          ])
+          .forEach(rootElement.dispatchEvent);
+      context
+          .multiTouchUp(const <_TouchDetails>[_TouchDetails(pointer: 1, clientX: 10, clientY: 10)])
+          .forEach(rootElement.dispatchEvent);
+
+      expect(seenDuringPacket, isTrue);
+      await Future<void>.microtask(() {});
+      expect(seenInMicrotask, isTrue);
+
+      await Future<void>.delayed(Duration.zero);
+      expect(textEditing.isPendingTouchTapForView(view.viewId), isFalse);
+    });
+
+    test('touch pointerup directly on an input element does not mark pending touch tap', () {
+      final context = _PointerEventContext();
+      final DomHTMLInputElement input = createDomHTMLInputElement();
+      view.dom.textEditingHost.append(input);
+      addTearDown(() => input.remove());
+
+      bool? seenDuringPacket;
+      ui.PlatformDispatcher.instance.onPointerDataPacket = (ui.PointerDataPacket packet) {
+        if (packet.data.any((ui.PointerData d) => d.change == ui.PointerChange.up)) {
+          seenDuringPacket = textEditing.isPendingTouchTapForView(view.viewId);
+        }
+      };
+
+      context
+          .multiTouchDown(const <_TouchDetails>[
+            _TouchDetails(pointer: 1, clientX: 10, clientY: 10),
+          ])
+          .forEach(input.dispatchEvent);
+      context
+          .multiTouchUp(const <_TouchDetails>[_TouchDetails(pointer: 1, clientX: 10, clientY: 10)])
+          .forEach(input.dispatchEvent);
+
+      expect(seenDuringPacket, isFalse);
+      expect(textEditing.isPendingTouchTapForView(view.viewId), isFalse);
+    });
+
+    test('mouse pointerup does not mark pending touch tap', () {
+      final context = _PointerEventContext();
+      bool? seenDuringPacket;
+      ui.PlatformDispatcher.instance.onPointerDataPacket = (ui.PointerDataPacket packet) {
+        if (packet.data.any((ui.PointerData d) => d.change == ui.PointerChange.up)) {
+          seenDuringPacket = textEditing.isPendingTouchTapForView(view.viewId);
+        }
+      };
+
+      rootElement.dispatchEvent(context.primaryDown(clientX: 10, clientY: 10));
+      rootElement.dispatchEvent(context.primaryUp(clientX: 10, clientY: 10));
+
+      expect(seenDuringPacket, isFalse);
+      expect(textEditing.isPendingTouchTapForView(view.viewId), isFalse);
+    });
+
+    test(
+      'click on rootElement clears pending touch tap without incrementing semantics activation',
+      () {
+        final enabler = MobileSemanticsEnabler();
+        final SemanticsEnabler previousEnabler =
+            EngineSemantics.instance.semanticsHelper.semanticsEnabler;
+        EngineSemantics.instance.semanticsHelper.semanticsEnabler = enabler;
+        addTearDown(() {
+          enabler.dispose();
+          EngineSemantics.instance.semanticsHelper.semanticsEnabler = previousEnabler;
+        });
+
+        final int attemptsBefore = enabler.semanticsActivationAttempts;
+        textEditing.beginPendingTouchTap(view.viewId);
+        expect(textEditing.isPendingTouchTapForView(view.viewId), isTrue);
+
+        rootElement.dispatchEvent(createDomMouseEvent('click', <String, Object>{'bubbles': true}));
+
+        expect(textEditing.isPendingTouchTapForView(view.viewId), isFalse);
+        expect(enabler.semanticsActivationAttempts, attemptsBefore);
+        expect(textEditing.isEditing, isFalse);
+      },
+    );
   });
 }
 

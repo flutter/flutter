@@ -185,6 +185,12 @@ Future<void> doTests() async {
       late DomElement host;
       late EngineFlutterView view;
       late DomHTMLInputElement input;
+      late IOSTextEditingStrategy iosStrategy;
+
+      setUpAll(() {
+        iosStrategy = IOSTextEditingStrategy(textEditing);
+        textEditing.debugTextEditingStrategyOverride = iosStrategy;
+      });
 
       setUp(() {
         host = createDomElement('div');
@@ -199,6 +205,10 @@ Future<void> doTests() async {
       });
 
       tearDown(() {
+        textEditing.debugResetPendingTouchTap();
+        if (textEditing.isEditing) {
+          textEditing.stopEditing();
+        }
         viewManager.disposeAndUnregisterView(view.viewId);
         host.remove();
       });
@@ -222,6 +232,80 @@ Future<void> doTests() async {
         await pending;
 
         expect(domDocument.activeElement, input);
+      });
+
+      test('keeps focus when element remains the active text editing element without a new focus event', () async {
+        final bool previousIsEditing = textEditing.isEditing;
+        final DomHTMLElement? previousDomElement = textEditing.strategy.domElement;
+        addTearDown(() {
+          textEditing.isEditing = previousIsEditing;
+          textEditing.strategy.domElement = previousDomElement;
+        });
+
+        input.focusWithoutScroll();
+        expect(domDocument.activeElement, input);
+
+        // Element stays focused (no blur / no new DOM focus event), and is
+        // re-claimed as the active text editing element before safeBlur runs.
+        final Future<void> pending = viewManager.safeBlur(input);
+        textEditing.isEditing = true;
+        textEditing.strategy.domElement = input;
+        await pending;
+
+        expect(domDocument.activeElement, input);
+      });
+
+      test(
+        'defers safeBlur and safeRemove while a touch-tap text input focus is pending',
+        () async {
+          platformDispatcher.viewManager.registerView(view);
+          addTearDown(() => platformDispatcher.viewManager.unregisterView(view.viewId));
+
+          final DomHTMLInputElement input2 = createDomHTMLInputElement();
+          view.dom.rootElement.append(input2);
+          addTearDown(() => input2.remove());
+
+          input.focusWithoutScroll();
+          expect(domDocument.activeElement, input);
+
+          textEditing.beginPendingTouchTap(view.viewId);
+          textEditing.configuration = InputConfiguration(viewId: view.viewId);
+          textEditing.isEditing = true;
+          iosStrategy.enable(textEditing.configuration!, onChange: (_, _) {}, onAction: (_) {});
+          expect(textEditing.hasPendingTapFocus, isTrue);
+
+          // Both safeBlur and safeRemove defer while the next input awaits click.
+          await Future.wait(<Future<void>>[
+            viewManager.safeBlur(input),
+            viewManager.safeRemove(input2),
+          ]);
+          expect(domDocument.activeElement, input);
+          expect(input2.isConnected, isTrue);
+
+          // Once handleViewClick focuses the new element, deferred cleanups
+          // flush without stealing focus to the view root.
+          final DomHTMLElement newEditingElement = iosStrategy.activeDomElement;
+          textEditing.handleViewClick(
+            view.viewId,
+            createDomMouseEvent('click', <String, Object>{'bubbles': true}),
+          );
+          expect(domDocument.activeElement, newEditingElement);
+          expect(input2.isConnected, isFalse);
+        },
+      );
+
+      test('flushes deferred safeRemove when pending tap focus is cancelled by disable', () async {
+        input.focusWithoutScroll();
+        textEditing.beginPendingTouchTap(view.viewId);
+        textEditing.configuration = InputConfiguration(viewId: view.viewId);
+        textEditing.isEditing = true;
+        iosStrategy.enable(textEditing.configuration!, onChange: (_, _) {}, onAction: (_) {});
+
+        await viewManager.safeRemove(input);
+        expect(input.isConnected, isTrue);
+
+        textEditing.stopEditing();
+        expect(input.isConnected, isFalse);
       });
     });
   });
