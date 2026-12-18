@@ -2,6 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'package:flutter/widgets.dart';
+library;
+
 import 'package:flutter/foundation.dart';
 
 import 'text_input.dart';
@@ -14,6 +17,15 @@ export 'text_input.dart'
 /// Each hint is pre-defined on at least one supported platform. See their
 /// documentation for their availability on each platform, and the platform
 /// values each autofill hint corresponds to.
+///
+/// Autofill hints are only a signal to the autofill service in use. The
+/// service decides whether to offer suggestions for a field, even when the
+/// hint is pre-defined on that platform. For example, some autofill services
+/// on Android do not offer suggestions for a field using a granular address
+/// hint like [addressCity] or [countryName] on its own, but do fill it as part
+/// of a full address. To get suggestions for these fields, include a field
+/// with a broader address hint like [postalAddress] in the same
+/// [AutofillGroup].
 abstract final class AutofillHints {
   /// The input field expects an address locality (city/town).
   ///
