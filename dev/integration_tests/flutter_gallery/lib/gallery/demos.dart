@@ -574,13 +574,12 @@ final Set<GalleryDemoCategory> kAllGalleryDemoCategories = kAllGalleryDemos
     .toSet();
 
 final Map<GalleryDemoCategory, List<GalleryDemo>> kGalleryCategoryToDemos =
-    <GalleryDemoCategory, List<GalleryDemo>>{
-      for (final GalleryDemoCategory category in kAllGalleryDemoCategories)
-        category: <GalleryDemo>[
-          for (final GalleryDemo demo in kAllGalleryDemos)
-            if (demo.category == category) demo,
-        ],
-    };
+    Map<GalleryDemoCategory, List<GalleryDemo>>.fromIterable(
+      kAllGalleryDemoCategories,
+      value: (dynamic category) {
+        return kAllGalleryDemos.where((GalleryDemo demo) => demo.category == category).toList();
+      },
+    );
 
 final Map<String, String?> kDemoDocumentationUrl = <String, String?>{
   for (final GalleryDemo demo in kAllGalleryDemos)

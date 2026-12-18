@@ -26,7 +26,6 @@ import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../../src/common.dart';
-import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fake_vm_services.dart';
 import '../../src/fakes.dart';
@@ -483,12 +482,10 @@ void main() {
     final processManager = FakeProcessManager.empty();
     final logReader = FakeDeviceLogReader();
     final DriverService driverService = FlutterDriverService(
-      context: TestFlutterDriverServiceContext(
-        applicationPackageFactory: FakeApplicationPackageFactory(FakeApplicationPackage()),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(artifacts: Artifacts.test(), processManager: processManager),
-      ),
+      applicationPackageFactory: FakeApplicationPackageFactory(FakeApplicationPackage()),
       dartSdkPath: 'dart',
+      devtoolsLauncher: FakeDevtoolsLauncher(),
+      toolContext: FakeToolContext(artifacts: Artifacts.test(), processManager: processManager),
       logFlushDelay: Duration.zero,
       vmServiceConnector:
           (
@@ -562,18 +559,16 @@ FlutterDriverService setUpDriverService({
   FlutterVmService? vmService,
 }) {
   return FlutterDriverService(
-    context: TestFlutterDriverServiceContext(
-      applicationPackageFactory:
-          applicationPackageFactory ?? FakeApplicationPackageFactory(FakeApplicationPackage()),
-      devtoolsLauncher: devtoolsLauncher ?? FakeDevtoolsLauncher(),
-      toolContext: FakeToolContext(
-        artifacts: Artifacts.test(),
-        logger: logger,
-        platform: platform,
-        processManager: processManager,
-      ),
-    ),
+    applicationPackageFactory:
+        applicationPackageFactory ?? FakeApplicationPackageFactory(FakeApplicationPackage()),
     dartSdkPath: 'dart',
+    devtoolsLauncher: devtoolsLauncher ?? FakeDevtoolsLauncher(),
+    toolContext: FakeToolContext(
+      artifacts: Artifacts.test(),
+      logger: logger,
+      platform: platform,
+      processManager: processManager,
+    ),
     vmServiceConnector:
         (
           Uri httpUri, {

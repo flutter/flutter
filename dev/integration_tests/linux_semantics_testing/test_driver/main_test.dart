@@ -45,7 +45,7 @@ void main() {
       }
       // The plug is the Flutter view, which enables semantics when an
       // assistive technology reads its role.
-      await plugs.single.getRole();
+      await plugs.single.getRoleName();
       final List<AtspiAccessible> roots = await plugs.single.getChildren();
       if (roots.length != 1) {
         return false;
@@ -77,10 +77,7 @@ void main() {
     setUp(() => showPage('button', 'Increment'));
 
     test('properties', timeout: Timeout.none, () async {
-      final AtspiAccessible button = await content.findByRole(
-        AtspiRole.pushButton,
-        name: 'Increment',
-      );
+      final AtspiAccessible button = await content.findByRole('button', name: 'Increment');
       expect(
         await button.getStates(),
         containsAll(<String>['enabled', 'focusable', 'sensitive', 'showing', 'visible']),
@@ -89,19 +86,13 @@ void main() {
     });
 
     test('disabled', timeout: Timeout.none, () async {
-      final AtspiAccessible button = await content.findByRole(
-        AtspiRole.pushButton,
-        name: 'Disabled',
-      );
+      final AtspiAccessible button = await content.findByRole('button', name: 'Disabled');
       expect(await button.getStates(), isNot(anyOf(contains('enabled'), contains('focusable'))));
       expect(await button.getActionNames(), isNot(contains('Tap')));
     });
 
     test('press', timeout: Timeout.none, () async {
-      final AtspiAccessible button = await content.findByRole(
-        AtspiRole.pushButton,
-        name: 'Increment',
-      );
+      final AtspiAccessible button = await content.findByRole('button', name: 'Increment');
       expect(await hasNode('Pressed 0 times'), isTrue);
       await button.doAction('Tap');
       await waitFor(() => hasNode('Pressed 1 times'));
@@ -112,10 +103,7 @@ void main() {
     setUp(() => showPage('checkbox', 'Check me'));
 
     test('properties', timeout: Timeout.none, () async {
-      final AtspiAccessible checkbox = await content.findByRole(
-        AtspiRole.checkBox,
-        name: 'Check me',
-      );
+      final AtspiAccessible checkbox = await content.findByRole('check box', name: 'Check me');
       final Set<String> states = await checkbox.getStates();
       expect(states, containsAll(<String>['checkable', 'enabled', 'focusable']));
       expect(states, isNot(contains('checked')));
@@ -123,10 +111,7 @@ void main() {
     });
 
     test('toggle', timeout: Timeout.none, () async {
-      final AtspiAccessible checkbox = await content.findByRole(
-        AtspiRole.checkBox,
-        name: 'Check me',
-      );
+      final AtspiAccessible checkbox = await content.findByRole('check box', name: 'Check me');
       await atspi.registerEvent('object:state-changed');
       final Future<AtspiEvent> checkedEvent = atspi
           .events('Object')
@@ -142,13 +127,13 @@ void main() {
     setUp(() => showPage('slider', 'Volume'));
 
     test('properties', timeout: Timeout.none, () async {
-      final AtspiAccessible slider = await content.findByRole(AtspiRole.slider, name: 'Volume');
+      final AtspiAccessible slider = await content.findByRole('slider', name: 'Volume');
       expect(await slider.getStates(), containsAll(<String>['enabled', 'focusable']));
       expect(await slider.getActionNames(), containsAll(<String>['Increase', 'Decrease']));
     });
 
     test('increase', timeout: Timeout.none, () async {
-      final AtspiAccessible slider = await content.findByRole(AtspiRole.slider, name: 'Volume');
+      final AtspiAccessible slider = await content.findByRole('slider', name: 'Volume');
       await slider.doAction('Increase');
       await waitFor(() => hasNode('Volume is 60'));
     });
@@ -158,7 +143,7 @@ void main() {
       timeout: Timeout.none,
       skip: 'The AT-SPI Value interface is not implemented', // https://github.com/flutter/flutter/issues/194638
       () async {
-        final AtspiAccessible slider = await content.findByRole(AtspiRole.slider, name: 'Volume');
+        final AtspiAccessible slider = await content.findByRole('slider', name: 'Volume');
         expect(await slider.getMinimumValue(), 0);
         expect(await slider.getMaximumValue(), 100);
         expect(await slider.getCurrentValue(), 50);
@@ -172,7 +157,7 @@ void main() {
     setUp(() => showPage('text_field', 'Name'));
 
     test('properties', timeout: Timeout.none, () async {
-      final AtspiAccessible textField = await content.findByRole(AtspiRole.entry, name: 'Name');
+      final AtspiAccessible textField = await content.findByRole('entry', name: 'Name');
       final Set<String> states = await textField.getStates();
       expect(states, containsAll(<String>['editable', 'enabled', 'focusable']));
       expect(states, isNot(contains('focused')));
@@ -180,7 +165,7 @@ void main() {
     });
 
     test('edit', timeout: Timeout.none, () async {
-      final AtspiAccessible textField = await content.findByRole(AtspiRole.entry, name: 'Name');
+      final AtspiAccessible textField = await content.findByRole('entry', name: 'Name');
 
       // Text can only be set once the field has focus.
       await textField.doAction('Tap');
@@ -194,24 +179,21 @@ void main() {
     setUp(() => showPage('semantics', 'Settings'));
 
     test('header', timeout: Timeout.none, () async {
-      await content.findByRole(AtspiRole.header, name: 'Settings');
+      await content.findByRole('header', name: 'Settings');
     });
 
     test('link', timeout: Timeout.none, () async {
-      final AtspiAccessible link = await content.findByRole(AtspiRole.link, name: 'Help');
+      final AtspiAccessible link = await content.findByRole('link', name: 'Help');
       await link.doAction('Tap');
       await waitFor(() => hasNode('Last action: link'));
     });
 
     test('image', timeout: Timeout.none, () async {
-      await content.findByRole(AtspiRole.image, name: 'Flutter logo');
+      await content.findByRole('image', name: 'Flutter logo');
     });
 
     test('actions', timeout: Timeout.none, () async {
-      final AtspiAccessible button = await content.findByRole(
-        AtspiRole.pushButton,
-        name: 'Custom button',
-      );
+      final AtspiAccessible button = await content.findByRole('button', name: 'Custom button');
       expect(await button.getActionNames(), containsAll(<String>['Tap', 'LongPress', 'Dismiss']));
       await button.doAction('LongPress');
       await waitFor(() => hasNode('Last action: long press'));
@@ -220,10 +202,7 @@ void main() {
     });
 
     test('toggled', timeout: Timeout.none, () async {
-      final AtspiAccessible toggle = await content.findByRole(
-        AtspiRole.toggleButton,
-        name: 'Wi-Fi',
-      );
+      final AtspiAccessible toggle = await content.findByRole('toggle button', name: 'Wi-Fi');
       expect(await toggle.getStates(), containsAll(<String>['checkable', 'checked']));
     });
 

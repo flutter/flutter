@@ -29,8 +29,6 @@ import 'package:vm_service/vm_service.dart' as vm_service;
 import '../src/common.dart';
 import '../src/fake_vm_services.dart';
 import '../src/fakes.dart';
-import 'resident_runner_helpers.dart'
-    show TestFlutterDeviceContext, TestFlutterDeviceFactoryContext;
 
 final fakeUnpausedIsolate = vm_service.Isolate(
   id: '1',
@@ -1354,13 +1352,11 @@ void main() {
     final residentRunner = FakeResidentRunner(
       FlutterDevice(
         FakeDevice(),
-        context: TestFlutterDeviceContext(
-          toolContext: FakeToolContext(
-            artifacts: Artifacts.test(),
-            fs: fs,
-            logger: testLogger,
-            processInfo: processInfo,
-          ),
+        toolContext: FakeToolContext(
+          artifacts: Artifacts.test(),
+          fs: fs,
+          logger: testLogger,
+          processInfo: processInfo,
         ),
         targetPlatform: .unsupported,
         buildInfo: BuildInfo.debug,
@@ -1733,13 +1729,11 @@ TerminalHandler setUpTerminalHandler(
   final terminal = Terminal.test();
   final FileSystem localFileSystem = fileSystem ?? MemoryFileSystem.test();
   final processInfo = ProcessInfo.test(MemoryFileSystem.test());
-  final deviceContext = TestFlutterDeviceFactoryContext(
-    toolContext: FakeToolContext(
-      artifacts: Artifacts.test(),
-      fs: localFileSystem,
-      logger: testLogger,
-      processInfo: processInfo,
-    ),
+  final toolContext = FakeToolContext(
+    artifacts: Artifacts.test(),
+    fs: localFileSystem,
+    logger: testLogger,
+    processInfo: processInfo,
   );
   final buildInfo = BuildInfo(
     buildMode,
@@ -1752,16 +1746,16 @@ TerminalHandler setUpTerminalHandler(
       ? WebFlutterDevice(
           fakeDevice,
           buildInfo: buildInfo,
-          context: deviceContext,
           developmentShaderCompiler: const FakeShaderCompiler(),
           flutterProject: FlutterProject.fromDirectoryTest(localFileSystem.currentDirectory),
           generator: FakeResidentCompiler(),
           targetPlatform: TargetPlatform.web_javascript,
           templateRenderer: FakeTemplateRenderer(),
+          toolContext: toolContext,
         )
       : FlutterDevice(
           fakeDevice,
-          context: deviceContext,
+          toolContext: toolContext,
           buildInfo: buildInfo,
           generator: FakeResidentCompiler(),
           developmentShaderCompiler: const FakeShaderCompiler(),

@@ -609,9 +609,8 @@ class _FakePub extends Fake implements Pub {
     FlutterProject? project,
     required PubContext context,
     required String command,
-    PubOutputMode outputMode = PubOutputMode.all,
-    bool suppressAnalytics = true,
     bool touchesPackageConfig = false,
+    PubOutputMode outputMode = PubOutputMode.all,
   }) async {
     if (project == null) {
       throw ArgumentError('project must not be null');

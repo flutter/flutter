@@ -298,85 +298,6 @@ void main() {
           ], workingDirectory: buildDir.childDirectory('FlutterNativeIntegration').path);
           expect(pluginResult.exitCode, 0, reason: pluginResult.stderr.toString());
           expect(pluginRegistrantLink.targetSync(), './Profile');
-
-          // Verify native build in Profile mode embeds VMService.framework.
-          await _buildNativeProject(
-            nativeProjectPath: nativeProject.path,
-            nativeProjectName: nativeProjectName,
-            buildDir: nativeBuildDir.path,
-            buildMode: 'Release',
-            flutterBuildMode: 'Profile',
-            sdk: sdk,
-            platform: targetPlatform,
-            buildSettings: [r'ENABLE_USER_SCRIPT_SANDBOXING=NO'],
-            codesign: codesign,
-            expectedOutput: ['Verification complete.'],
-          );
-          if (targetPlatform == .ios) {
-            await _buildNativeProject(
-              nativeProjectPath: nativeProject.path,
-              nativeProjectName: nativeProjectName,
-              buildDir: nativeBuildDir.path,
-              buildMode: 'Release',
-              flutterBuildMode: 'Profile',
-              sdk: XcodeSdk.IPhoneSimulator,
-              platform: targetPlatform,
-              buildSettings: [r'ENABLE_USER_SCRIPT_SANDBOXING=NO'],
-              codesign: false,
-              expectFailure: true,
-              expectedOutput: [
-                'Profile is only supported for physical devices. Please use debug mode when running on a simulator.',
-              ],
-              unexpectedOutput: ['Verification complete.'],
-            );
-            expect(pluginRegistrantLink.targetSync(), './Profile');
-          }
-
-          // Switching from Profile back to Release directly must fail with manual switch guidance
-          // and leave the symlink pointing at ./Profile.
-          await _buildNativeProject(
-            nativeProjectPath: nativeProject.path,
-            nativeProjectName: nativeProjectName,
-            buildDir: nativeBuildDir.path,
-            buildMode: 'Release',
-            sdk: sdk,
-            platform: targetPlatform,
-            buildSettings: [r'ENABLE_USER_SCRIPT_SANDBOXING=NO'],
-            codesign: codesign,
-            expectFailure: true,
-            expectedOutput: [
-              'Due to Xcode caching, switching from Profile mode to Release must be done manually.',
-              'switch-to-release',
-            ],
-            unexpectedOutput: ['There is no XCFramework found', 'Verification complete.'],
-          );
-          expect(pluginRegistrantLink.targetSync(), './Profile');
-
-          // Switch back to Release manually via the SwiftPM plugin, then re-run and verify
-          // VMService.framework is neither embedded nor linked.
-          final ProcessResult releasePluginResult = await processManager.run(<String>[
-            'swift',
-            'package',
-            'plugin',
-            '--allow-writing-to-package-directory',
-            'switch-to-release',
-          ], workingDirectory: buildDir.childDirectory('FlutterNativeIntegration').path);
-          expect(releasePluginResult.exitCode, 0, reason: releasePluginResult.stderr.toString());
-          expect(pluginRegistrantLink.targetSync(), './Release');
-
-          await _buildNativeProject(
-            nativeProjectPath: nativeProject.path,
-            nativeProjectName: nativeProjectName,
-            buildDir: nativeBuildDir.path,
-            buildMode: 'Release',
-            sdk: sdk,
-            platform: targetPlatform,
-            buildSettings: [r'ENABLE_USER_SCRIPT_SANDBOXING=NO'],
-            codesign: codesign,
-            expectedOutput: ['Verification complete.'],
-            unexpectedOutput: ['FlutterPluginRegistrant symlink updated'],
-          );
-          expect(pluginRegistrantLink.targetSync(), './Release');
         } finally {
           ErrorHandlingFileSystem.deleteIfExists(workingDirectory, recursive: true);
         }
@@ -708,7 +629,6 @@ Future<String> _buildNativeProject({
   required String nativeProjectName,
   required String buildDir,
   required String buildMode,
-  String? flutterBuildMode,
   required XcodeSdk sdk,
   required FlutterDarwinPlatform platform,
   required List<String> buildSettings,
@@ -754,7 +674,6 @@ Future<String> _buildNativeProject({
     ...codesignArguments,
     'FLUTTER_SWIFT_PACKAGE_OUTPUT=\$SRCROOT/../$appName/build/${platform.name}/SwiftPackages',
     r'VERBOSE_SCRIPT_LOGGING=YES',
-    if (flutterBuildMode != null) 'FLUTTER_BUILD_MODE=$flutterBuildMode',
     ...buildSettings,
   ], workingDirectory: nativeProjectPath);
 
@@ -767,66 +686,21 @@ Future<String> _buildNativeProject({
     expect(output, isNot(contains(unexpectedLog)), reason: output);
   }
   if (!expectFailure) {
-    final String targetFlutterBuildMode = flutterBuildMode ?? buildMode;
     final modeDirName = platform == FlutterDarwinPlatform.macos
         ? buildMode
         : '$buildMode-${sdk.platformName}';
-    final Directory appBundle = fileSystem
-        .directory(buildDir)
-        .childDirectory(modeDirName)
-        .childDirectory('$nativeProjectName.app');
     final plistPath = platform == FlutterDarwinPlatform.macos
         ? 'Contents/Frameworks/${platform.binaryName}.framework/Resources/Info.plist'
         : 'Frameworks/${platform.binaryName}.framework/Info.plist';
-    final String expectedBuildMode = sdk == XcodeSdk.IPhoneSimulator
-        ? 'debug'
-        : targetFlutterBuildMode.toLowerCase();
     expect(
-      appBundle.childFile(plistPath).readAsStringSync(),
-      contains('<string>$expectedBuildMode</string>'),
+      fileSystem
+          .directory(buildDir)
+          .childDirectory(modeDirName)
+          .childDirectory('$nativeProjectName.app')
+          .childFile(plistPath)
+          .readAsStringSync(),
+      contains('<string>${buildMode.toLowerCase()}</string>'),
     );
-    final vmServiceFrameworkPath = platform == .macos
-        ? 'Contents/Frameworks/VMService.framework'
-        : 'Frameworks/VMService.framework';
-    final Directory embeddedVmService = appBundle.childDirectory(vmServiceFrameworkPath);
-    expect(embeddedVmService.existsSync(), targetFlutterBuildMode == 'Profile');
-    if (targetFlutterBuildMode == 'Profile') {
-      if (platform == .macos) {
-        expect(embeddedVmService.childDirectory('Versions').childLink('Current').targetSync(), 'A');
-        expect(embeddedVmService.childLink('VMService').targetSync(), 'Versions/Current/VMService');
-        expect(embeddedVmService.childLink('Resources').targetSync(), 'Versions/Current/Resources');
-        expect(
-          embeddedVmService
-              .childDirectory('Versions')
-              .childDirectory('A')
-              .childDirectory('Resources')
-              .childFile('Info.plist'),
-          exists,
-        );
-      } else {
-        expect(embeddedVmService.childFile('VMService'), exists);
-        expect(embeddedVmService.childFile('Info.plist'), exists);
-      }
-    } else {
-      final File appExecutable = platform == .macos
-          ? appBundle
-                .childDirectory('Contents')
-                .childDirectory('MacOS')
-                .childFile(nativeProjectName)
-          : appBundle.childFile(nativeProjectName);
-      expect(appExecutable, exists);
-      final File debugDylib = fileSystem.file('${appExecutable.path}.debug.dylib');
-      for (final candidate in <File>[appExecutable, if (debugDylib.existsSync()) debugDylib]) {
-        final ProcessResult otoolResult = await processManager.run(<String>[
-          'xcrun',
-          'otool',
-          '-L',
-          candidate.path,
-        ]);
-        expect(otoolResult.exitCode, 0, reason: otoolResult.stderr.toString());
-        expect(otoolResult.stdout.toString(), isNot(contains('VMService.framework')));
-      }
-    }
   }
   return output;
 }
@@ -999,34 +873,6 @@ void _verifyFilesForBuildMode({
     buildDir.childDirectory('FlutterNativeIntegration/$buildMode/Frameworks/App.xcframework'),
     exists,
   );
-  final Directory vmServiceXcframework = buildDir.childDirectory(
-    'FlutterNativeIntegration/$buildMode/Frameworks/VMService.xcframework',
-  );
-  expect(vmServiceXcframework, buildMode == 'Profile' ? exists : isNot(exists));
-  if (buildMode == 'Profile') {
-    if (platform == .macos) {
-      final Directory macosVmService = vmServiceXcframework
-          .childDirectory('macos-arm64_x86_64')
-          .childDirectory('VMService.framework');
-      expect(macosVmService.childLink('VMService').targetSync(), 'Versions/Current/VMService');
-      expect(
-        macosVmService
-            .childDirectory('Versions')
-            .childDirectory('A')
-            .childDirectory('Resources')
-            .childFile('Info.plist'),
-        exists,
-      );
-    } else {
-      for (final platformDir in const <String>['ios-arm64', 'ios-arm64_x86_64-simulator']) {
-        final Directory iosVmService = vmServiceXcframework
-            .childDirectory(platformDir)
-            .childDirectory('VMService.framework');
-        expect(iosVmService.childFile('VMService'), exists);
-        expect(iosVmService.childFile('Info.plist'), exists);
-      }
-    }
-  }
   expect(
     buildDir.childDirectory(
       'FlutterNativeIntegration/$buildMode/Frameworks/CocoaPods/$cocoaPodsPluginName.xcframework',
@@ -1086,8 +932,6 @@ Future<void> _verifyCodeSigning({
 }) async {
   final frameworks = <String>[
     'FlutterNativeIntegration/$buildMode/Frameworks/App.xcframework',
-    if (buildMode == 'Profile')
-      'FlutterNativeIntegration/$buildMode/Frameworks/VMService.xcframework',
     'FlutterNativeIntegration/$buildMode/Frameworks/CocoaPods/$cocoaPodsPluginName.xcframework',
     if (!remote)
       'FlutterNativeIntegration/$buildMode/Frameworks/${platform.binaryName}.xcframework',

@@ -1624,7 +1624,7 @@ void main() {
         await completer.future;
       });
 
-      group('with overridden UserMessage', () {
+      group('with overriden UserMessage', () {
         late BufferLogger testLogger;
         setUp(() {
           testLogger = BufferLogger.test();

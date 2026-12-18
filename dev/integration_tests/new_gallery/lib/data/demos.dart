@@ -108,9 +108,11 @@ Future<void> pumpDeferredLibraries() {
 class Demos {
   static Map<String?, GalleryDemo> asSlugToDemoMap(BuildContext context) {
     final GalleryLocalizations localizations = GalleryLocalizations.of(context)!;
-    return <String?, GalleryDemo>{
-      for (final GalleryDemo demo in all(localizations)) demo.slug: demo,
-    };
+    return Map<String?, GalleryDemo>.fromIterable(
+      all(localizations),
+      // ignore: avoid_dynamic_calls
+      key: (dynamic demo) => demo.slug as String?,
+    );
   }
 
   static List<GalleryDemo> all(GalleryLocalizations localizations) =>

@@ -48,7 +48,7 @@ void main() {
     return featuresConfig.isEnabled(feature);
   }
 
-  test('returns null if cannot be overridden', () {
+  test('returns null if cannot be overriden', () {
     expect(
       isEnabled(
         _noConfigFeature,

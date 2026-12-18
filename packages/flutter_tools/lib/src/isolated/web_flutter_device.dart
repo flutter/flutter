@@ -25,6 +25,7 @@ import '../base/utils.dart';
 import '../build_info.dart';
 import '../cache.dart';
 import '../compile.dart';
+import '../context/tool_context.dart';
 import '../convert.dart';
 import '../dart/language_version.dart';
 import '../dart/package_map.dart';
@@ -66,17 +67,17 @@ class WebFlutterDevice extends FlutterDevice {
   WebFlutterDevice(
     super.device, {
     required super.buildInfo,
-    required FlutterDeviceFactoryContext super.context,
     required super.developmentShaderCompiler,
     required this._flutterProject,
     required super.generator,
     required super.targetPlatform,
     required this._templateRenderer,
+    required this._toolContext,
     this._platformArgs = const <String, Object?>{},
     this._urlTunneller,
     super.userIdentifier,
     this._webConfig = const WebDebugConfig(),
-  });
+  }) : super(toolContext: _toolContext);
 
   static const _kNoLaunchChromeArg = 'no-launch-chrome';
   static const _kUriArg = 'uri';
@@ -102,12 +103,9 @@ class WebFlutterDevice extends FlutterDevice {
   final FlutterProject _flutterProject;
   final Map<String, Object?> _platformArgs;
   final TemplateRenderer _templateRenderer;
+  final ToolContext _toolContext;
   final UrlTunneller? _urlTunneller;
   final WebDebugConfig _webConfig;
-
-  @override
-  @protected
-  FlutterDeviceFactoryContext get context => super.context as FlutterDeviceFactoryContext;
 
   late final Analytics _analytics;
   late final Uri _launchUrl;
@@ -121,8 +119,8 @@ class WebFlutterDevice extends FlutterDevice {
   var _resetCompilerOnNextUpdate = false;
   var _disposed = false;
 
-  FileSystem get _fs => context.fs;
-  Logger get _logger => context.logger;
+  FileSystem get _fs => _toolContext.fs;
+  Logger get _logger => _toolContext.logger;
 
   ChromiumLauncher? get _chromiumLauncher {
     final Device? targetDevice = device;
@@ -266,7 +264,7 @@ class WebFlutterDevice extends FlutterDevice {
       onConnected(DebugConnectionInfo());
       return;
     }
-    final FlutterDeviceFactoryContext(:FlutterVersion flutterVersion, :Logger logger) = context;
+    final ToolContext(:FlutterVersion flutterVersion, :Logger logger) = _toolContext;
     final DebuggingOptions debuggingOptions = hotRunner.debuggingOptions;
     assert(_connectDebug != null);
     unawaited(
@@ -615,7 +613,7 @@ class WebFlutterDevice extends FlutterDevice {
     required ApplicationPackageFactory applicationPackageFactory,
     required String target,
   }) async {
-    final FlutterDeviceFactoryContext(:FileSystem fs, :Logger logger) = context;
+    final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
     package = await applicationPackageFactory.getPackageForPlatform(
       TargetPlatform.web_javascript,
       buildInfo: buildInfo,
@@ -659,7 +657,7 @@ class WebFlutterDevice extends FlutterDevice {
       useLocalCanvasKit: buildInfo.useLocalCanvasKit,
       rootDirectory: _fs.directory(runner.projectRootPath),
       useDwdsWebSocketConnection: useDwdsWebSocketConnection,
-      context: context,
+      toolContext: _toolContext,
       webConfig: _webConfig,
     );
     Uri url = await devFS!.create();
@@ -713,7 +711,7 @@ class WebFlutterDevice extends FlutterDevice {
     if (existingDirectory != null) {
       return existingDirectory.childFile(_kWebEntrypointFileName).absolute.uri;
     }
-    final FlutterDeviceFactoryContext(:Cache cache, :FileSystem fs, :Logger logger) = context;
+    final ToolContext(:Cache cache, :FileSystem fs, :Logger logger) = _toolContext;
     final Directory entrypointDirectory = fs.systemTempDirectory.createTempSync('flutter_tools.');
     _generatedEntrypointDirectory = entrypointDirectory;
     final File result = entrypointDirectory.childFile(_kWebEntrypointFileName);
@@ -767,7 +765,7 @@ class WebFlutterDevice extends FlutterDevice {
       buildSystem: runner.buildSystem,
       buildTargets: runner.buildTargets,
       featureFlags: runner.featureFlags,
-      toolContext: context.toolContext,
+      toolContext: _toolContext,
     );
     await webBuilder.buildWeb(
       _flutterProject,

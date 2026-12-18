@@ -20,9 +20,16 @@ const kFlutterTestOutputsDirEnvName = 'FLUTTER_TEST_OUTPUTS_DIR';
 class ColdRunner extends ResidentRunner {
   ColdRunner(
     super.flutterDevices, {
-    required super.context,
+    required super.analytics,
+    required super.applicationPackageFactory,
+    required super.assetBundleFactory,
+    required super.buildSystem,
+    required super.buildTargets,
     required super.debuggingOptions,
+    required super.featureFlags,
     required super.target,
+    required super.toolContext,
+    required super.xcode,
     this.applicationBinary,
     this.awaitFirstFrameWhenTracing = true,
     super.dartBuilder,
@@ -154,7 +161,7 @@ class ColdRunner extends ResidentRunner {
       return OperationResult(1, 'A restart is already in progress.');
     }
     _isRestarting = true;
-    final SystemClock systemClock = context.systemClock;
+    final SystemClock systemClock = toolContext.systemClock;
     final DateTime start = systemClock.now();
     final Status status = logger.startProgress(
       'Performing hot restart...',

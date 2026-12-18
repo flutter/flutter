@@ -47,8 +47,6 @@ import 'package:flutter_tools/src/custom_devices/custom_devices_config.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
-import 'package:flutter_tools/src/drive/drive_service.dart';
-import 'package:flutter_tools/src/drive/web_driver_service.dart';
 import 'package:flutter_tools/src/emulator.dart';
 import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
@@ -63,11 +61,8 @@ import 'package:flutter_tools/src/ios/simulators.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
-import 'package:flutter_tools/src/linux/linux_device.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/cocoapods_validator.dart';
-import 'package:flutter_tools/src/macos/macos_device.dart';
-import 'package:flutter_tools/src/macos/macos_workflow.dart';
 import 'package:flutter_tools/src/macos/xcdevice.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/native_assets.dart';
@@ -82,8 +77,6 @@ import 'package:flutter_tools/src/runner/local_engine.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/windows/visual_studio.dart';
-import 'package:flutter_tools/src/windows/windows_device.dart';
-import 'package:flutter_tools/src/windows/windows_workflow.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import 'android_common.dart';
@@ -1863,139 +1856,4 @@ class TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
 
   @override
   late final Xcode xcode = _xcode ?? _appleContext?.xcode ?? FakeXcode();
-}
-
-/// Shared strict test context for [WebDriverService].
-class TestWebDriverServiceContext extends TestAppDaemonContext implements WebDriverServiceContext {
-  TestWebDriverServiceContext({super.toolContext})
-    : super(
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        featureFlags: TestFeatureFlags(isWebEnabled: true),
-      );
-
-  @override
-  late final ProcessUtils processUtils =
-      _toolContext?.processUtils ?? ProcessUtils(processManager: processManager, logger: logger);
-}
-
-/// Shared strict test context for [FlutterDriverService].
-class TestFlutterDriverServiceContext implements FlutterDriverServiceContext {
-  TestFlutterDriverServiceContext({
-    required this.applicationPackageFactory,
-    required this.devtoolsLauncher,
-    required this._toolContext,
-  });
-
-  final ToolContext _toolContext;
-
-  @override
-  final ApplicationPackageFactory applicationPackageFactory;
-
-  @override
-  Artifacts get artifacts => _toolContext.artifacts;
-
-  @override
-  final DevtoolsLauncher devtoolsLauncher;
-
-  @override
-  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
-
-  @override
-  FileSystem get fs => _toolContext.fs;
-
-  @override
-  Logger get logger => _toolContext.logger;
-
-  @override
-  Platform get platform => _toolContext.platform;
-
-  @override
-  ProcessUtils get processUtils => _toolContext.processUtils;
-
-  @override
-  FlutterProjectFactory get projectFactory => _toolContext.projectFactory;
-}
-
-/// Shared strict test context for desktop devices and device discoveries
-/// ([LinuxDevices], [MacOSDevices], and [WindowsDevices]).
-class TestDesktopDevicesContext
-    implements LinuxDevicesContext, MacOSDevicesContext, WindowsDevicesContext {
-  TestDesktopDevicesContext({
-    this.analytics = const NoOpAnalytics(),
-    this.botDetector = const FakeBotDetector(false),
-    this._cache,
-    FeatureFlags? featureFlags,
-    FileSystem? fs,
-    Logger? logger,
-    this._macOSWorkflow,
-    OperatingSystemUtils? os,
-    Platform? platform,
-    ProcessManager? processManager,
-    this._windowsWorkflow,
-  }) : featureFlags = featureFlags ?? TestFeatureFlags(),
-       fs = fs ?? MemoryFileSystem.test(),
-       logger = logger ?? BufferLogger.test(),
-       os = os ?? FakeOperatingSystemUtils(),
-       platform = platform ?? FakePlatform(),
-       processManager = processManager ?? FakeProcessManager.any();
-
-  final Cache? _cache;
-  final MacOSWorkflow? _macOSWorkflow;
-  final WindowsWorkflow? _windowsWorkflow;
-
-  @override
-  final Analytics analytics;
-
-  @override
-  late final AppleContext appleContext = FakeAppleContext();
-
-  @override
-  final BotDetector botDetector;
-
-  @override
-  final FeatureFlags featureFlags;
-
-  @override
-  final FileSystem fs;
-
-  @override
-  final Logger logger;
-
-  @override
-  late final MacOSWorkflow macOSWorkflow =
-      _macOSWorkflow ?? MacOSWorkflow(featureFlags: featureFlags, platform: platform);
-
-  @override
-  final OperatingSystemUtils os;
-
-  @override
-  final Platform platform;
-
-  @override
-  final ProcessManager processManager;
-
-  @override
-  late final FlutterProjectFactory projectFactory = FlutterProjectFactory(
-    fileSystem: fs,
-    logger: logger,
-    config: FakeConfig(),
-  );
-
-  @override
-  late final TemplateRenderer templateRenderer = FakeTemplateRenderer();
-
-  @override
-  late final ToolContext toolContext = FakeToolContext(
-    botDetector: botDetector,
-    cache: _cache,
-    fs: fs,
-    logger: logger,
-    os: os,
-    platform: platform,
-    processManager: processManager,
-  );
-
-  @override
-  late final WindowsWorkflow windowsWorkflow =
-      _windowsWorkflow ?? WindowsWorkflow(featureFlags: featureFlags, platform: platform);
 }

@@ -4,16 +4,21 @@
 
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
+import '../application_package.dart';
 import '../artifacts.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
+import '../base/template.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
+import '../context/tool_context.dart';
 import '../device.dart';
+import '../native_assets.dart';
 import '../project.dart';
 import '../web/chrome.dart';
 import '../web/memory_fs.dart';
@@ -24,15 +29,6 @@ import 'test_time_recorder.dart';
 import 'test_wrapper.dart';
 import 'watcher.dart';
 import 'web_test_compiler.dart';
-
-/// Dependencies required by [FlutterTestRunner].
-abstract interface class FlutterTestRunnerContext
-    implements
-        FlutterWebPlatformContext,
-        OperatingSystemUtilsProvider,
-        TerminalProvider,
-        WebTestCompilerContext,
-        loader.FlutterPlatformContext {}
 
 /// Immutable specification of test filtering, selection, and sharding options for `package:test`.
 @immutable
@@ -87,6 +83,7 @@ class TestExecutionSpecification {
     this.integrationTestDevice,
     this.integrationTestUserIdentifier,
     this.testTimeRecorder,
+    this.nativeAssetsBuilder,
   });
 
   final DebuggingOptions debuggingOptions;
@@ -113,6 +110,7 @@ class TestExecutionSpecification {
   final Device? integrationTestDevice;
   final String? integrationTestUserIdentifier;
   final TestTimeRecorder? testTimeRecorder;
+  final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
 
   /// Computes the command-line arguments passed to `package:test`.
   List<String> toPackageTestArgs({required bool supportsColor, bool pauseAfterLoad = false}) {
@@ -144,9 +142,17 @@ class TestExecutionSpecification {
 
 /// Launching the `flutter_tester` process from the test runner.
 interface class FlutterTestRunner {
-  const FlutterTestRunner({required this._context});
+  const FlutterTestRunner({
+    required this._analytics,
+    required this._templateRenderer,
+    required this._toolContext,
+    this._applicationPackageFactory,
+  });
 
-  final FlutterTestRunnerContext _context;
+  final Analytics _analytics;
+  final ApplicationPackageFactory? _applicationPackageFactory;
+  final TemplateRenderer _templateRenderer;
+  final ToolContext _toolContext;
 
   /// Runs tests using package:test and the Flutter engine.
   Future<int> runTests(
@@ -154,7 +160,7 @@ interface class FlutterTestRunner {
     List<Uri> testFiles,
     TestExecutionSpecification spec,
   ) async {
-    final FlutterTestRunnerContext(
+    final ToolContext(
       :Artifacts artifacts,
       :FileSystem fs,
       :Logger logger,
@@ -162,7 +168,7 @@ interface class FlutterTestRunner {
       :Platform platform,
       :ProcessManager processManager,
       :AnsiTerminal terminal,
-    ) = _context;
+    ) = _toolContext;
 
     // Configure package:test to use the Flutter engine for child processes.
     final String flutterTesterBinPath = artifacts.getArtifactPath(Artifact.flutterTester);
@@ -187,14 +193,15 @@ interface class FlutterTestRunner {
           .absolute
           .uri
           .toFilePath();
-      final WebMemoryFS result = await WebTestCompiler(context: _context).initialize(
-        projectDirectory: flutterProject!.directory,
-        testOutputDir: tempBuildDir,
-        testFiles: testFiles.map((Uri uri) => uri.toFilePath()).toList(),
-        buildInfo: debuggingOptions.buildInfo,
-        webRenderer: debuggingOptions.webConfig.renderer,
-        useWasm: debuggingOptions.webConfig.useWasm,
-      );
+      final WebMemoryFS result =
+          await WebTestCompiler(analytics: _analytics, toolContext: _toolContext).initialize(
+            projectDirectory: flutterProject!.directory,
+            testOutputDir: tempBuildDir,
+            testFiles: testFiles.map((Uri uri) => uri.toFilePath()).toList(),
+            buildInfo: debuggingOptions.buildInfo,
+            webRenderer: debuggingOptions.webConfig.renderer,
+            useWasm: debuggingOptions.webConfig.useWasm,
+          );
       testArgs
         ..add('--platform=chrome')
         ..add('--')
@@ -212,10 +219,11 @@ interface class FlutterTestRunner {
             browserFinder: findChromeExecutable,
             logger: logger,
           ),
-          context: _context,
           crossOriginIsolation: debuggingOptions.webConfig.crossOriginIsolation,
           flutterProject: flutterProject,
           flutterTesterBinPath: flutterTesterBinPath,
+          templateRenderer: _templateRenderer,
+          toolContext: _toolContext,
           useWasm: debuggingOptions.webConfig.useWasm,
           webMemoryFS: result,
           webRenderer: debuggingOptions.webConfig.renderer,
@@ -238,15 +246,18 @@ interface class FlutterTestRunner {
 
     final loader.FlutterPlatform platformInstance = loader.installHook(
       buildInfo: spec.buildInfo,
-      context: _context,
       debuggingOptions: debuggingOptions,
       flutterTesterBinPath: flutterTesterBinPath,
+      templateRenderer: _templateRenderer,
+      toolContext: _toolContext,
+      applicationPackageFactory: _applicationPackageFactory,
       enableVmService: spec.enableVmService,
       flutterProject: flutterProject,
       icudtlPath: spec.icudtlPath,
       integrationTestDevice: spec.integrationTestDevice,
       integrationTestUserIdentifier: spec.integrationTestUserIdentifier,
       machine: spec.machine,
+      nativeAssetsBuilder: spec.nativeAssetsBuilder,
       precompiledDillFiles: spec.precompiledDillFiles,
       precompiledDillPath: spec.precompiledDillPath,
       projectRootDirectory: fs.currentDirectory.uri,

@@ -1713,7 +1713,7 @@ typedef struct {
 ///
 /// @see https://api.flutter.dev/flutter/semantics/SemanticsNode-class.html
 typedef struct {
-  /// The size of this struct. Must be sizeof(FlutterSemanticsNode2).
+  /// The size of this struct. Must be sizeof(FlutterSemanticsNode).
   size_t struct_size;
   /// The unique identifier for this node.
   int32_t id;
@@ -1831,22 +1831,6 @@ typedef struct {
   /// locale via `FlutterLocaleStringAttribute` entries in their corresponding
   /// attribute arrays.
   const char* locale;
-  /// The minimum value of the node. Used in conjunction with `value` to define
-  /// the current value and range of a node. A typical usage is for progress
-  /// indicators, where `value` represents the current progress and `min_value`
-  /// defines the minimum possible value.
-  ///
-  /// Always non-null. An empty string indicates that no minimum value was set.
-  /// This string might not be numeric.
-  const char* min_value;
-  /// The maximum value of the node. Used in conjunction with `value` to define
-  /// the current value and range of a node. A typical usage is for progress
-  /// indicators, where `value` represents the current progress and `max_value`
-  /// defines the maximum possible value.
-  ///
-  /// Always non-null. An empty string indicates that no maximum value was set.
-  /// This string might not be numeric.
-  const char* max_value;
 } FlutterSemanticsNode2;
 
 /// `FlutterSemanticsCustomAction` ID used as a sentinel to signal the end of a
@@ -1899,7 +1883,7 @@ typedef struct {
 /// @see
 /// https://api.flutter.dev/flutter/semantics/CustomSemanticsAction-class.html
 typedef struct {
-  /// The size of the struct. Must be sizeof(FlutterSemanticsCustomAction2).
+  /// The size of the struct. Must be sizeof(FlutterSemanticsCustomAction).
   size_t struct_size;
   /// The unique custom action or action override ID.
   int32_t id;
@@ -3900,7 +3884,7 @@ typedef FlutterEngineResult (*FlutterEngineSendViewFocusEventFnPtr)(
 
 /// Function-pointer-based versions of the APIs above.
 typedef struct {
-  /// The size of this struct. Must be sizeof(FlutterEngineProcTable).
+  /// The size of this struct. Must be sizeof(FlutterEngineProcs).
   size_t struct_size;
 
   FlutterEngineCreateAOTDataFnPtr CreateAOTData;

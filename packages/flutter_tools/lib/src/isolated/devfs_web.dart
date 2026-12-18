@@ -23,6 +23,7 @@ import '../build_info.dart';
 import '../build_system/tools/asset_transformer.dart';
 import '../build_system/tools/shader_compiler.dart';
 import '../compile.dart';
+import '../context/tool_context.dart';
 import '../devfs.dart';
 import '../project.dart';
 import '../vmservice.dart';
@@ -69,16 +70,16 @@ class WebDevFS implements DevFS {
     required this.webConfig,
     required this.useLocalCanvasKit,
     required this.rootDirectory,
-    required this._context,
+    required this._toolContext,
     this.useDwdsWebSocketConnection = false,
     this.testMode = false,
   }) {
-    final WebDevFSContext(
+    final ToolContext(
       :Artifacts artifacts,
       :FileSystem fs,
       :Logger logger,
       :ProcessManager processManager,
-    ) = _context;
+    ) = _toolContext;
     _assetTransformer = DevelopmentAssetTransformer(
       transformer: AssetTransformer(
         processManager: processManager,
@@ -104,7 +105,7 @@ class WebDevFS implements DevFS {
   final bool useLocalCanvasKit;
   final bool useDwdsWebSocketConnection;
   final WebDebugConfig webConfig;
-  final WebDevFSContext _context;
+  final ToolContext _toolContext;
 
   late WebAssetServer webAssetServer;
 
@@ -132,7 +133,7 @@ class WebDevFS implements DevFS {
     bool useDebugExtension, {
     @visibleForTesting VmServiceFactory vmServiceFactory = createVmServiceDelegate,
   }) {
-    final Logger logger = _context.logger;
+    final Logger logger = _toolContext.logger;
     final firstConnection = Completer<ConnectionResult>();
     // Note there is an asynchronous gap between this being set to true and
     // [firstConnection] completing; thus test the boolean to determine if
@@ -199,7 +200,7 @@ class WebDevFS implements DevFS {
       testMode: testMode,
       webConfig: webConfig,
       useDwdsWebSocketConnection: useDwdsWebSocketConnection,
-      toolContext: _context.toolContext,
+      toolContext: _toolContext,
     );
     return baseUri;
   }
@@ -232,14 +233,14 @@ class WebDevFS implements DevFS {
   final Directory rootDirectory;
 
   Future<void> _validateTemplateFile(String filename) async {
-    final File file = _context.fs.currentDirectory.childDirectory('web').childFile(filename);
+    final File file = _toolContext.fs.currentDirectory.childDirectory('web').childFile(filename);
     if (!file.existsSync()) {
       return;
     }
 
     final template = WebTemplate(await file.readAsString());
     for (final WebTemplateWarning warning in template.getWarnings()) {
-      _context.logger.printWarning(
+      _toolContext.logger.printWarning(
         'Warning: In $filename:${warning.lineNumber}: ${warning.warningText}',
       );
     }
@@ -264,8 +265,8 @@ class WebDevFS implements DevFS {
     String? projectRootPath,
     File? dartPluginRegistrant,
   }) async {
-    final WebDevFSContext(:Config config, :FileSystem fs, :Logger logger, :Platform platform) =
-        _context;
+    final ToolContext(:Config config, :FileSystem fs, :Logger logger, :Platform platform) =
+        _toolContext;
     _shaderPathsToEvict.clear();
     _assetPathsToEvict.clear();
     lastPackageConfig = packageConfig;
@@ -430,7 +431,7 @@ class WebDevFS implements DevFS {
 
   @visibleForTesting
   File get ddcModuleLoaderJS {
-    final WebDevFSContext(:Artifacts artifacts, :FileSystem fs) = _context;
+    final ToolContext(:Artifacts artifacts, :FileSystem fs) = _toolContext;
     return fs.file(
       fs.path.join(
         artifacts.getArtifactPath(
@@ -447,7 +448,7 @@ class WebDevFS implements DevFS {
 
   @visibleForTesting
   File get flutterJs {
-    final WebDevFSContext(:Artifacts artifacts, :FileSystem fs) = _context;
+    final ToolContext(:Artifacts artifacts, :FileSystem fs) = _toolContext;
     return fs.file(
       fs.path.join(artifacts.getHostArtifact(HostArtifact.flutterJsDirectory).path, 'flutter.js'),
     );
@@ -455,7 +456,7 @@ class WebDevFS implements DevFS {
 
   @visibleForTesting
   File get stackTraceMapper {
-    final WebDevFSContext(:Artifacts artifacts, :FileSystem fs) = _context;
+    final ToolContext(:Artifacts artifacts, :FileSystem fs) = _toolContext;
     return fs.file(
       fs.path.join(
         artifacts.getArtifactPath(

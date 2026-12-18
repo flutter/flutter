@@ -56,14 +56,6 @@ public class FlutterAssembleToolHelper {
     )
     let appPath = try flutterApplicationPath(env: env, fileManager: fileManager)
 
-    try FlutterToolHelper.validateBuildMode(
-      targetBuildMode: targetBuildMode,
-      targetPlatform: targetPlatform,
-      integrationPackagePath: packagePath,
-      env: env,
-      fileManager: fileManager
-    )
-
     if sandboxing == "YES" {
       try runInSandbox(
         appPath: appPath,
@@ -164,21 +156,9 @@ public class FlutterAssembleToolHelper {
         integrationPackagePath: packagePath,
         fileManager: fileManager
       )
-      var hasStaleVmService = false
-      if targetBuildMode.lowercased() != "profile",
-        let embeddedFrameworks = try? embeddedFrameworksDirectory(env: env)
-      {
-        hasStaleVmService = fileManager.fileExists(
-          atPath: "\(embeddedFrameworks)/VMService.framework"
-        )
-      }
-      let nextStepInstruction =
-        hasStaleVmService
-        ? "Please clean your build folder (Product > Clean Build Folder) and re-run."
-        : "Please re-run."
       throw XcodeErrorAndExit.error(
         [
-          nextStepInstruction,
+          "Please re-run.",
           "To avoid this error when switching build modes, you can set ENABLE_USER_SCRIPT_SANDBOXING=NO.",
           "Or you can complete one of the following actions before building:",
         ]
@@ -232,7 +212,15 @@ public class FlutterAssembleToolHelper {
     }
 
     // Verify build mode of framework in TARGET_BUILD_DIR/FRAMEWORKS_FOLDER_PATH
-    let embeddedFrameworks = try embeddedFrameworksDirectory(env: env)
+    let targetBuildDir = try FlutterToolHelper.findOrExit(
+      env: env,
+      key: "TARGET_BUILD_DIR"
+    )
+    let frameworksFolderPath = try FlutterToolHelper.findOrExit(
+      env: env,
+      key: "FRAMEWORKS_FOLDER_PATH"
+    )
+    let embeddedFrameworks = "\(targetBuildDir)/\(frameworksFolderPath)"
     try verifyFrameworkBuildMode(
       buildDirectory: embeddedFrameworks,
       expectedBuildMode: expectedBuildMode,
@@ -242,70 +230,10 @@ public class FlutterAssembleToolHelper {
       env: env,
       fileManager: fileManager
     )
-    try verifyEmbeddedVmServiceFramework(
-      embeddedFrameworks: embeddedFrameworks,
-      packagePath: packagePath,
-      targetBuildMode: targetBuildMode,
-      fileManager: fileManager
-    )
 
     FlutterToolHelper.xcodeNote(
       message: "Verification complete."
     )
-  }
-
-  /// Verifies that `VMService.framework` is embedded if and only if building in Profile mode.
-  ///
-  /// - Parameters:
-  ///   - embeddedFrameworks: The path to the embedded frameworks directory.
-  ///   - packagePath: The path to the native integration package.
-  ///   - targetBuildMode: The build mode the app is being built for.
-  ///   - fileManager: The file manager to use for file operations.
-  /// - Throws: `XcodeErrorAndExit.error` if `VMService.framework` presence does not match the build mode.
-  private static func verifyEmbeddedVmServiceFramework(
-    embeddedFrameworks: String,
-    packagePath: String,
-    targetBuildMode: String,
-    fileManager: FlutterToolsFileManager
-  ) throws {
-    let embeddedVmServiceFrameworkPath = "\(embeddedFrameworks)/VMService.framework"
-    let hasEmbeddedVmService = fileManager.fileExists(atPath: embeddedVmServiceFrameworkPath)
-    let expectsVmService = targetBuildMode.lowercased() == "profile"
-    if expectsVmService == hasEmbeddedVmService {
-      return
-    }
-    if expectsVmService {
-      throw XcodeErrorAndExit.error(
-        [
-          "The VMService.framework was expected to be embedded for \(targetBuildMode) at \(embeddedVmServiceFrameworkPath).",
-          "Please complete one of the following:",
-        ]
-          + FlutterToolHelper.pluginInstructions(
-            targetBuildMode: targetBuildMode,
-            packagePath: packagePath
-          )
-      )
-    }
-    throw XcodeErrorAndExit.error([
-      "Unexpected VMService.framework found for \(targetBuildMode) at \(embeddedVmServiceFrameworkPath). Please clean your build folder (Product > Clean Build Folder) and re-run."
-    ])
-  }
-
-  /// Resolves the embedded frameworks directory (`$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH`).
-  ///
-  /// - Parameter env: A dictionary of environment variables.
-  /// - Returns: The path to the embedded frameworks directory.
-  /// - Throws: `XcodeErrorAndExit.error` if required environment variables are missing.
-  private static func embeddedFrameworksDirectory(env: [String: String]) throws -> String {
-    let targetBuildDir = try FlutterToolHelper.findOrExit(
-      env: env,
-      key: "TARGET_BUILD_DIR"
-    )
-    let frameworksFolderPath = try FlutterToolHelper.findOrExit(
-      env: env,
-      key: "FRAMEWORKS_FOLDER_PATH"
-    )
-    return "\(targetBuildDir)/\(frameworksFolderPath)"
   }
 
   /// Verifies the Flutter framework's build mode.
@@ -503,21 +431,6 @@ public class FlutterAssembleToolHelper {
         fileManager: fileManager,
         processManager: processManager
       )
-      let embeddedFrameworks = try embeddedFrameworksDirectory(env: env)
-      let embeddedVmServiceFrameworkPath = "\(embeddedFrameworks)/VMService.framework"
-      if targetBuildMode.lowercased() == "profile" {
-        try copyAndCodesignFramework(
-          frameworkName: "VMService",
-          packagePath: packagePath,
-          targetBuildMode: targetBuildMode,
-          targetPlatform: targetPlatform,
-          env: env,
-          fileManager: fileManager,
-          processManager: processManager
-        )
-      } else if fileManager.fileExists(atPath: embeddedVmServiceFrameworkPath) {
-        try fileManager.removeItem(atPath: embeddedVmServiceFrameworkPath)
-      }
       updated = true
     }
     if updated {
@@ -737,7 +650,15 @@ public class FlutterAssembleToolHelper {
       ])
     }
 
-    let embeddedFrameworks = try embeddedFrameworksDirectory(env: env)
+    let targetBuildDir = try FlutterToolHelper.findOrExit(
+      env: env,
+      key: "TARGET_BUILD_DIR"
+    )
+    let frameworksFolderPath = try FlutterToolHelper.findOrExit(
+      env: env,
+      key: "FRAMEWORKS_FOLDER_PATH"
+    )
+    let embeddedFrameworks = "\(targetBuildDir)/\(frameworksFolderPath)"
     do {
       // Find the framework for the platform
       let frameworkPath = try findPlatformFramework(

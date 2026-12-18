@@ -21,9 +21,9 @@ import 'package:flutter_tools/src/macos/macos_device.dart';
 import 'package:flutter_tools/src/project.dart';
 
 import 'package:test/fake.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import '../src/common.dart';
-import '../src/contexts.dart';
 import '../src/fake_process_manager.dart' hide FakeProcess;
 import '../src/fakes.dart';
 
@@ -399,7 +399,7 @@ void main() {
   test('macOS devices print warning if Dart VM not found within timeframe in CI', () async {
     final logger = BufferLogger.test();
     final device = FakeMacOSDevice(
-      context: TestDesktopDevicesContext(
+      toolContext: FakeToolContext(
         botDetector: const FakeBotDetector(true),
         fs: MemoryFileSystem.test(),
         logger: logger,
@@ -710,7 +710,7 @@ FakeDesktopDevice setUpDesktopDevice({
   bool nullExecutablePathForDevice = false,
 }) {
   return FakeDesktopDevice(
-    context: TestDesktopDevicesContext(
+    toolContext: FakeToolContext(
       fs: fileSystem ?? MemoryFileSystem.test(),
       logger: logger ?? BufferLogger.test(),
       os: operatingSystemUtils ?? FakeOperatingSystemUtils(),
@@ -722,9 +722,9 @@ FakeDesktopDevice setUpDesktopDevice({
 }
 
 /// A trivial subclass of DesktopDevice for testing the shared functionality.
-class FakeDesktopDevice extends DesktopDevice<DesktopDeviceContext> {
+class FakeDesktopDevice extends DesktopDevice {
   FakeDesktopDevice({
-    required super.context,
+    required super.toolContext,
     this.portForwarder = const NoOpDevicePortForwarder(),
     this.nullExecutablePathForDevice = false,
   }) : super('dummy', platformType: PlatformType.linux, ephemeral: false);
@@ -799,7 +799,13 @@ class FakeOperatingSystemUtils extends Fake implements OperatingSystemUtils {
 }
 
 class FakeMacOSDevice extends MacOSDevice {
-  FakeMacOSDevice({required super.context});
+  FakeMacOSDevice({required super.toolContext})
+    : super(
+        analytics: const NoOpAnalytics(),
+        appleContext: FakeAppleContext(),
+        featureFlags: TestFeatureFlags(),
+        templateRenderer: FakeTemplateRenderer(),
+      );
 
   @override
   String get name => 'dummy';

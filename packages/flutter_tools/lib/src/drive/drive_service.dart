@@ -4,56 +4,80 @@
 
 import 'dart:async';
 
+import 'package:file/file.dart';
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config_types.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../application_package.dart';
 import '../artifacts.dart';
+import '../asset.dart';
 import '../base/common.dart';
 import '../base/dds.dart';
-import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../build_info.dart';
+import '../build_system/build_system.dart';
+import '../build_system/build_targets.dart';
+import '../context/tool_context.dart';
 import '../device.dart';
 import '../experimental/extension_device_manager.dart';
+import '../features.dart' show FeatureFlags;
+import '../hook_runner.dart' show FlutterHookRunner;
 import '../project.dart';
 import '../resident_runner.dart';
 import '../version.dart';
 import '../vmservice.dart';
 import 'web_driver_service.dart';
 
-/// Dependencies required by [FlutterDriverService].
-abstract interface class FlutterDriverServiceContext
-    implements
-        ApplicationPackageFactoryProvider,
-        ArtifactsProvider,
-        DevtoolsLauncherProvider,
-        FileSystemProvider,
-        FlutterProjectFactoryProvider,
-        FlutterVersionProvider,
-        LoggerProvider,
-        PlatformProvider,
-        ProcessUtilsProvider {}
-
-/// Dependencies required by [FlutterDriverFactory].
-abstract interface class FlutterDriverFactoryContext
-    implements FlutterDriverServiceContext, WebDriverServiceContext {}
-
 class FlutterDriverFactory {
-  FlutterDriverFactory({required this._context, required this._dartSdkPath});
+  FlutterDriverFactory({
+    required this._analytics,
+    required this._applicationPackageFactory,
+    required this._assetBundleFactory,
+    required this._buildSystem,
+    required this._buildTargets,
+    required this._dartSdkPath,
+    required this._devtoolsLauncher,
+    required this._featureFlags,
+    required this._toolContext,
+    this._flutterHookRunner,
+  });
 
-  final FlutterDriverFactoryContext _context;
+  final Analytics _analytics;
+  final ApplicationPackageFactory _applicationPackageFactory;
+  final AssetBundleFactory _assetBundleFactory;
+  final BuildSystem _buildSystem;
+  final BuildTargets _buildTargets;
   final String _dartSdkPath;
+  final DevtoolsLauncher _devtoolsLauncher;
+  final FeatureFlags _featureFlags;
+  final FlutterHookRunner? _flutterHookRunner;
+  final ToolContext _toolContext;
 
   /// Create a driver service for running `flutter drive`.
   DriverService createDriverService(bool web) {
     if (web) {
-      return WebDriverService(context: _context, dartSdkPath: _dartSdkPath);
+      return WebDriverService(
+        analytics: _analytics,
+        applicationPackageFactory: _applicationPackageFactory,
+        assetBundleFactory: _assetBundleFactory,
+        buildSystem: _buildSystem,
+        buildTargets: _buildTargets,
+        dartSdkPath: _dartSdkPath,
+        featureFlags: _featureFlags,
+        flutterHookRunner: _flutterHookRunner,
+        toolContext: _toolContext,
+      );
     }
-    return FlutterDriverService(context: _context, dartSdkPath: _dartSdkPath);
+    return FlutterDriverService(
+      applicationPackageFactory: _applicationPackageFactory,
+      dartSdkPath: _dartSdkPath,
+      devtoolsLauncher: _devtoolsLauncher,
+      toolContext: _toolContext,
+    );
   }
 }
 
@@ -93,6 +117,11 @@ class DriveTestSpecification {
 
 /// An interface for the `flutter driver` integration test operations.
 abstract class DriverService {
+  DriverService({required this.toolContext});
+
+  @protected
+  final ToolContext toolContext;
+
   /// Install and launch the application for the provided [device].
   Future<void> start(
     BuildInfo buildInfo,
@@ -123,16 +152,19 @@ abstract class DriverService {
 /// applications.
 class FlutterDriverService extends DriverService {
   FlutterDriverService({
-    required this._context,
+    required this._applicationPackageFactory,
     required this._dartSdkPath,
+    required this._devtoolsLauncher,
+    required super.toolContext,
     @visibleForTesting this._logFlushDelay = const Duration(milliseconds: 500),
     @visibleForTesting this._vmServiceConnector = connectToVmService,
   });
 
   static const _kLaunchAttempts = 3;
 
-  final FlutterDriverServiceContext _context;
+  final ApplicationPackageFactory _applicationPackageFactory;
   final String _dartSdkPath;
+  final DevtoolsLauncher _devtoolsLauncher;
   final VMServiceConnector _vmServiceConnector;
   final Duration _logFlushDelay;
 
@@ -161,8 +193,11 @@ class FlutterDriverService extends DriverService {
       );
     }
     _device = device;
-    final ApplicationPackage? package = await _context.applicationPackageFactory
-        .getPackageForDevice(device, buildInfo: buildInfo, applicationBinary: applicationBinary);
+    final ApplicationPackage? package = await _applicationPackageFactory.getPackageForDevice(
+      device,
+      buildInfo: buildInfo,
+      applicationBinary: applicationBinary,
+    );
     if (package == null) {
       if (device is ExtensionBackedDevice) {
         throwToolExit('No application found for ${await device.targetPlatformDisplayName}.');
@@ -170,8 +205,7 @@ class FlutterDriverService extends DriverService {
       final TargetPlatform targetPlatform = await device.targetPlatform;
       String? hint;
       if (applicationBinary == null) {
-        final FlutterDriverServiceContext(:FileSystem fs, :FlutterProjectFactory projectFactory) =
-            _context;
+        final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
         hint = await getMissingPackageHintForPlatform(
           targetPlatform,
           fileSystem: fs,
@@ -200,7 +234,7 @@ class FlutterDriverService extends DriverService {
       // On attempts past 1, assume the application is built correctly and re-use it.
       attempt += 1;
       prebuiltApplication = true;
-      _context.logger.printError('Application failed to start on attempt: $attempt');
+      toolContext.logger.printError('Application failed to start on attempt: $attempt');
     }
     if (result == null || !result.started) {
       throwToolExit('Application failed to start. Will not run test. Quitting.', exitCode: 1);
@@ -214,11 +248,8 @@ class FlutterDriverService extends DriverService {
     Device device,
     DebuggingOptions debuggingOptions,
   ) async {
-    final FlutterDriverServiceContext(
-      :Artifacts artifacts,
-      :FlutterVersion flutterVersion,
-      :Logger logger,
-    ) = _context;
+    final ToolContext(:Artifacts artifacts, :FlutterVersion flutterVersion, :Logger logger) =
+        toolContext;
     Uri uri;
     if (vmServiceUri.scheme == 'ws') {
       final List<String> segments = vmServiceUri.pathSegments.toList();
@@ -267,21 +298,17 @@ class FlutterDriverService extends DriverService {
 
   @override
   Future<int> startTest(String testFile, DriveTestSpecification spec) async {
-    final FlutterDriverServiceContext(
-      :DevtoolsLauncher devtoolsLauncher,
-      :Platform platform,
-      :ProcessUtils processUtils,
-    ) = _context;
+    final ToolContext(:Platform platform, :ProcessUtils processUtils) = toolContext;
     final String? profileMemory = spec.profileMemory;
     if (profileMemory != null) {
       unawaited(
-        devtoolsLauncher.launch(
+        _devtoolsLauncher.launch(
           Uri.parse(_vmServiceUri),
           additionalArguments: <String>['--record-memory-profile=$profileMemory'],
         ),
       );
       // When profiling memory the original launch future will never complete.
-      await devtoolsLauncher.processStart;
+      await _devtoolsLauncher.processStart;
     }
     try {
       final int result = await processUtils.stream(
@@ -291,14 +318,14 @@ class FlutterDriverService extends DriverService {
       return result;
     } finally {
       if (profileMemory != null) {
-        await devtoolsLauncher.close();
+        await _devtoolsLauncher.close();
       }
     }
   }
 
   @override
   Future<void> stop({String? userIdentifier}) async {
-    final Logger logger = _context.logger;
+    final Logger logger = toolContext.logger;
     // If the application package is available, stop and uninstall.
     final ApplicationPackage? package = _applicationPackage;
     if (package != null) {

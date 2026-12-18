@@ -10,7 +10,6 @@ import 'package:process/process.dart';
 
 import '../artifacts.dart';
 import '../base/config.dart';
-import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
@@ -20,23 +19,11 @@ import '../build_info.dart';
 import '../bundle.dart';
 import '../cache.dart';
 import '../compile.dart';
+import '../context/tool_context.dart';
 import '../dart/language_version.dart';
 import '../flutter_plugins.dart';
 import '../project.dart';
 import 'test_time_recorder.dart';
-
-/// Dependencies required by [TestCompiler].
-abstract interface class TestCompilerContext
-    implements
-        ArtifactsProvider,
-        CacheProvider,
-        ConfigProvider,
-        FileSystemProvider,
-        LoggerProvider,
-        PlatformProvider,
-        ProcessManagerProvider,
-        ShutdownHooksProvider,
-        TemplateRendererProvider {}
 
 /// A request to the [TestCompiler] for recompilation.
 final class _CompilationRequest {
@@ -127,16 +114,18 @@ class TestCompiler {
   TestCompiler(
     BuildInfo buildInfo,
     this.flutterProject, {
-    required this._context,
+    required this.templateRenderer,
+    required ToolContext toolContext,
     String? precompiledDillPath,
     this.testTimeRecorder,
-  }) : testFilePath =
-           precompiledDillPath ?? _computeTestFilePath(_context, flutterProject, buildInfo),
+  }) : _toolContext = toolContext,
+       testFilePath =
+           precompiledDillPath ?? _computeTestFilePath(toolContext, flutterProject, buildInfo),
        shouldCopyDillFile = precompiledDillPath == null {
     this.buildInfo = buildInfo.copyWith(initializeFromDill: testFilePath);
-    final TestCompilerContext(:FileSystem fs, :Logger logger) = _context;
+    final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
     // Compiler maintains and updates single incremental dill file.
-    // Incremental compilation requests done for each test move that file away
+    // Incremental compilation requests done for each test copy that file away
     // for independent execution.
     final Directory outputDillDirectory = fs.systemTempDirectory.createTempSync(
       'flutter_test_compiler.',
@@ -156,11 +145,11 @@ class TestCompiler {
   }
 
   static String _computeTestFilePath(
-    TestCompilerContext context,
+    ToolContext toolContext,
     FlutterProject? flutterProject,
     BuildInfo buildInfo,
   ) {
-    final TestCompilerContext(:Config config, :FileSystem fs) = context;
+    final ToolContext(:Config config, :FileSystem fs) = toolContext;
     return fs.path.join(
       flutterProject!.directory.path,
       getBuildDirectory(config, fs),
@@ -185,7 +174,8 @@ class TestCompiler {
   final TestTimeRecorder? testTimeRecorder;
   final ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory();
 
-  final TestCompilerContext _context;
+  final TemplateRenderer templateRenderer;
+  final ToolContext _toolContext;
 
   ResidentCompiler? compiler;
   late File outputDill;
@@ -224,7 +214,7 @@ class TestCompiler {
   /// Create the resident compiler used to compile the test.
   @visibleForTesting
   Future<ResidentCompiler?> createCompiler() async {
-    final TestCompilerContext(
+    final ToolContext(
       :Artifacts artifacts,
       :Config config,
       :FileSystem fs,
@@ -232,7 +222,7 @@ class TestCompiler {
       :Platform platform,
       :ProcessManager processManager,
       :ShutdownHooks shutdownHooks,
-    ) = _context;
+    ) = _toolContext;
     final ResidentCompiler residentCompiler = residentCompilerFactory.create(
       artifacts: artifacts,
       logger: logger,
@@ -258,13 +248,8 @@ class TestCompiler {
     if (!isEmpty) {
       return;
     }
-    final TestCompilerContext(
-      :Cache cache,
-      :FileSystem fs,
-      :Logger logger,
-      :Platform platform,
-      :TemplateRenderer templateRenderer,
-    ) = _context;
+    final ToolContext(:Cache cache, :FileSystem fs, :Logger logger, :Platform platform) =
+        _toolContext;
     while (compilationQueue.isNotEmpty) {
       final _CompilationRequest request = compilationQueue.first;
       logger.printTrace('Compiling ${request.mainUri}');
@@ -326,7 +311,9 @@ class TestCompiler {
         } else {
           final String outputPath = compilerOutput.outputFilename;
           if (shouldCopyDillFile) {
+            final String path = request.mainUri.toFilePath(windows: platform.isWindows);
             final File outputFile = fs.file(outputPath);
+            final File kernelReadyToRun = await outputFile.copy('$path.dill');
             final File testCache = fs.file(testFilePath);
             if (firstCompile ||
                 !testCache.existsSync() ||
@@ -339,22 +326,8 @@ class TestCompiler {
               }
               await outputFile.copy(testFilePath);
             }
-            final String path = request.mainUri.toFilePath(windows: platform.isWindows);
-            final dillPath = '$path.dill';
-            String kernelReadyToRunPath;
-            try {
-              // Bypass ErrorHandlingFile.rename's ToolExit conversion (EXDEV)
-              // and Windows retry backoff on the optimistic rename; fall back
-              // to copy (leaving outputFile to be overwritten on the next
-              // compile and deleted with outputDillDirectory on dispose).
-              kernelReadyToRunPath = outputFile is ErrorHandlingFile
-                  ? (await outputFile.delegate.rename(dillPath)).path
-                  : (await outputFile.rename(dillPath)).path;
-            } on FileSystemException {
-              kernelReadyToRunPath = (await outputFile.copy(dillPath)).path;
-            }
             result = TestCompilerComplete(
-              outputPath: kernelReadyToRunPath,
+              outputPath: kernelReadyToRun.path,
               mainUri: request.mainUri,
             );
           } else {

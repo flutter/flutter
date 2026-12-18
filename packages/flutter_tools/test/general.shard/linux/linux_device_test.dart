@@ -10,7 +10,6 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/device.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/linux/application_package.dart';
 import 'package:flutter_tools/src/linux/linux_device.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -18,7 +17,6 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
-import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -28,7 +26,16 @@ final windows = FakePlatform(operatingSystem: 'windows');
 
 void main() {
   test('LinuxDevice defaults', () async {
-    final device = LinuxDevice(context: _linuxDevicesContext());
+    final device = LinuxDevice(
+      analytics: const NoOpAnalytics(),
+      featureFlags: TestFeatureFlags(isLinuxEnabled: true),
+      toolContext: FakeToolContext(
+        fs: MemoryFileSystem.test(),
+        logger: BufferLogger.test(),
+        os: FakeOperatingSystemUtils(),
+        processManager: FakeProcessManager.any(),
+      ),
+    );
 
     final linuxApp = PrebuiltLinuxApp(executable: 'foo');
     expect(await device.targetPlatform, TargetPlatform.linux_x64);
@@ -48,8 +55,13 @@ void main() {
 
   test('LinuxDevice on arm64 hosts is arm64', () async {
     final deviceArm64Host = LinuxDevice(
-      context: _linuxDevicesContext(
+      analytics: const NoOpAnalytics(),
+      featureFlags: TestFeatureFlags(isLinuxEnabled: true),
+      toolContext: FakeToolContext(
+        fs: MemoryFileSystem.test(),
+        logger: BufferLogger.test(),
         os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.linux_arm64),
+        processManager: FakeProcessManager.any(),
       ),
     );
     expect(await deviceArm64Host.targetPlatform, TargetPlatform.linux_arm64);
@@ -57,7 +69,17 @@ void main() {
 
   test('LinuxDevice: no devices listed if platform unsupported', () async {
     expect(
-      await LinuxDevices(context: _linuxDevicesContext(platform: windows)).devices(),
+      await LinuxDevices(
+        analytics: const NoOpAnalytics(),
+        featureFlags: TestFeatureFlags(isLinuxEnabled: true),
+        toolContext: FakeToolContext(
+          fs: MemoryFileSystem.test(),
+          logger: BufferLogger.test(),
+          os: FakeOperatingSystemUtils(),
+          platform: windows,
+          processManager: FakeProcessManager.any(),
+        ),
+      ).devices(),
       <Device>[],
     );
   });
@@ -65,7 +87,15 @@ void main() {
   test('LinuxDevice: no devices listed if Linux feature flag disabled', () async {
     expect(
       await LinuxDevices(
-        context: _linuxDevicesContext(featureFlags: TestFeatureFlags(), platform: linux),
+        analytics: const NoOpAnalytics(),
+        featureFlags: TestFeatureFlags(),
+        toolContext: FakeToolContext(
+          fs: MemoryFileSystem.test(),
+          logger: BufferLogger.test(),
+          os: FakeOperatingSystemUtils(),
+          platform: linux,
+          processManager: FakeProcessManager.any(),
+        ),
       ).devices(),
       <Device>[],
     );
@@ -73,21 +103,51 @@ void main() {
 
   test('LinuxDevice: devices', () async {
     expect(
-      await LinuxDevices(context: _linuxDevicesContext(platform: linux)).devices(),
+      await LinuxDevices(
+        analytics: const NoOpAnalytics(),
+        featureFlags: TestFeatureFlags(isLinuxEnabled: true),
+        toolContext: FakeToolContext(
+          fs: MemoryFileSystem.test(),
+          logger: BufferLogger.test(),
+          os: FakeOperatingSystemUtils(),
+          platform: linux,
+          processManager: FakeProcessManager.any(),
+        ),
+      ).devices(),
       hasLength(1),
     );
   });
 
   test('LinuxDevice has well known id "linux"', () async {
-    expect(LinuxDevices(context: _linuxDevicesContext(platform: linux)).wellKnownIds, <String>[
-      'linux',
-    ]);
+    expect(
+      LinuxDevices(
+        analytics: const NoOpAnalytics(),
+        featureFlags: TestFeatureFlags(isLinuxEnabled: true),
+        toolContext: FakeToolContext(
+          fs: MemoryFileSystem.test(),
+          logger: BufferLogger.test(),
+          os: FakeOperatingSystemUtils(),
+          platform: linux,
+          processManager: FakeProcessManager.any(),
+        ),
+      ).wellKnownIds,
+      <String>['linux'],
+    );
   });
 
   test('LinuxDevice: discoverDevices', () async {
     // Timeout ignored.
-    final List<Device> devices = await LinuxDevices(context: _linuxDevicesContext(platform: linux))
-        .discoverDevices(timeout: const Duration(seconds: 10));
+    final List<Device> devices = await LinuxDevices(
+      analytics: const NoOpAnalytics(),
+      featureFlags: TestFeatureFlags(isLinuxEnabled: true),
+      toolContext: FakeToolContext(
+        fs: MemoryFileSystem.test(),
+        logger: BufferLogger.test(),
+        os: FakeOperatingSystemUtils(),
+        platform: linux,
+        processManager: FakeProcessManager.any(),
+      ),
+    ).discoverDevices(timeout: const Duration(seconds: 10));
     expect(devices, hasLength(1));
   });
 
@@ -98,8 +158,16 @@ void main() {
     final FlutterProject flutterProject = setUpFlutterProject(fileSystem.currentDirectory);
 
     expect(
-      LinuxDevice(context: _linuxDevicesContext(fs: fileSystem))
-          .isSupportedForProject(flutterProject),
+      LinuxDevice(
+        analytics: const NoOpAnalytics(),
+        featureFlags: TestFeatureFlags(isLinuxEnabled: true),
+        toolContext: FakeToolContext(
+          fs: fileSystem,
+          logger: BufferLogger.test(),
+          os: FakeOperatingSystemUtils(),
+          processManager: FakeProcessManager.any(),
+        ),
+      ).isSupportedForProject(flutterProject),
       true,
     );
   });
@@ -110,15 +178,32 @@ void main() {
     final FlutterProject flutterProject = setUpFlutterProject(fileSystem.currentDirectory);
 
     expect(
-      LinuxDevice(context: _linuxDevicesContext(fs: fileSystem))
-          .isSupportedForProject(flutterProject),
+      LinuxDevice(
+        analytics: const NoOpAnalytics(),
+        featureFlags: TestFeatureFlags(isLinuxEnabled: true),
+        toolContext: FakeToolContext(
+          fs: fileSystem,
+          logger: BufferLogger.test(),
+          os: FakeOperatingSystemUtils(),
+          processManager: FakeProcessManager.any(),
+        ),
+      ).isSupportedForProject(flutterProject),
       false,
     );
   });
 
   test('LinuxDevice.executablePathForDevice uses the correct package executable', () async {
     final mockApp = FakeLinuxApp();
-    final device = LinuxDevice(context: _linuxDevicesContext());
+    final device = LinuxDevice(
+      analytics: const NoOpAnalytics(),
+      featureFlags: TestFeatureFlags(isLinuxEnabled: true),
+      toolContext: FakeToolContext(
+        fs: MemoryFileSystem.test(),
+        logger: BufferLogger.test(),
+        os: FakeOperatingSystemUtils(),
+        processManager: FakeProcessManager.any(),
+      ),
+    );
 
     expect(device.executablePathForDevice(mockApp, BuildInfo.debug), 'debug/executable');
     expect(device.executablePathForDevice(mockApp, BuildInfo.profile), 'profile/executable');
@@ -157,10 +242,13 @@ void main() {
         const FakeCommand(command: <String>['ninja', '-C', '/build/linux/x64/debug', 'install']),
       ]);
       final device = LinuxDevice(
-        context: _linuxDevicesContext(
-          analytics: fakeAnalytics,
+        analytics: fakeAnalytics,
+        featureFlags: TestFeatureFlags(isLinuxEnabled: true),
+        toolContext: FakeToolContext(
           cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: '/flutter'),
           fs: fileSystem,
+          logger: BufferLogger.test(),
+          os: FakeOperatingSystemUtils(),
           processManager: processManager,
         ),
       );
@@ -187,26 +275,6 @@ void main() {
     });
   });
 }
-
-TestDesktopDevicesContext _linuxDevicesContext({
-  Analytics analytics = const NoOpAnalytics(),
-  Cache? cache,
-  FeatureFlags? featureFlags,
-  FileSystem? fs,
-  Logger? logger,
-  OperatingSystemUtils? os,
-  Platform? platform,
-  ProcessManager? processManager,
-}) => TestDesktopDevicesContext(
-  analytics: analytics,
-  cache: cache,
-  featureFlags: featureFlags ?? TestFeatureFlags(isLinuxEnabled: true),
-  fs: fs,
-  logger: logger,
-  os: os ?? FakeOperatingSystemUtils(),
-  platform: platform ?? linux,
-  processManager: processManager,
-);
 
 FlutterProject setUpFlutterProject(Directory directory) {
   final flutterProjectFactory = FlutterProjectFactory(

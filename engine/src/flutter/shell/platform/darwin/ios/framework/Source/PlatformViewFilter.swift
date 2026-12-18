@@ -15,7 +15,8 @@ import UIKit
 /// `blurRadius`. If Apple changes the implementation of `UIVisualEffectView` so that the filter
 /// can't be found, `init` returns nil.
 @MainActor
-final class PlatformViewFilter {
+@objc(PlatformViewFilter)
+final class PlatformViewFilter: NSObject {
 
   /// The Gaussian blur `CAFilter` found in `UIVisualEffectView`'s backdrop view, which is copied
   /// for each filter.
@@ -55,6 +56,7 @@ final class PlatformViewFilter {
   ///
   /// Returns nil if the implementation of `UIVisualEffectView` has changed in a way that prevents
   /// setting the blur radius.
+  @objc
   init?(
     frame: CGRect, blurRadius: CGFloat, cornerRadius: CGFloat, isRoundedSuperellipse: Bool,
     visualEffectView: UIVisualEffectView
@@ -64,6 +66,7 @@ final class PlatformViewFilter {
     self.cornerRadius = cornerRadius
     self.isRoundedSuperellipse = isRoundedSuperellipse
     self.visualEffectView = visualEffectView
+    super.init()
 
     Self.prepareOnce(visualEffectView)
     if !Self.isUIVisualEffectViewImplementationValid {
@@ -77,7 +80,7 @@ final class PlatformViewFilter {
   /// The view that blurs the area behind the platform view.
   ///
   /// It's a `UIVisualEffectView` modified to use `blurRadius`, without adding any color saturation.
-  var backdropFilterView: UIVisualEffectView {
+  @objc var backdropFilterView: UIVisualEffectView {
     if !backdropFilterViewConfigured {
       updateVisualEffectView(visualEffectView)
       backdropFilterViewConfigured = true
@@ -86,7 +89,7 @@ final class PlatformViewFilter {
   }
 
   /// Clears what `prepareOnce(_:)` found, for testing.
-  static func resetPreparation() {
+  @objc static func resetPreparation() {
     preparedOnce = false
     gaussianBlurFilter = nil
     indexOfBackdropView = nil
@@ -147,11 +150,13 @@ final class PlatformViewFilter {
 
 /// The root view of a platform view, which clips the platform view to its bounds and displays its
 /// backdrop filters.
-@objc
+@objc(ChildClippingView)
 final class ChildClippingView: UIView {
 
-  /// The views that display the filters applied by the last call to `applyBlurBackdropFilters(_:)`,
-  /// in the same order.
+  /// The filters applied by the last call to `applyBlurBackdropFilters(_:)`.
+  private var filters: [PlatformViewFilter] = []
+
+  /// The views that display `filters`, in the same order.
   @objc private(set) var backdropFilterSubviews: [UIVisualEffectView] = []
 
   // This view's frame is the bounding rect of the platform view. Only hit test and consume touches
@@ -168,7 +173,13 @@ final class ChildClippingView: UIView {
 
   /// Applies `filters` as blur backdrop filters to this view, reusing the views of the previous
   /// filters where possible.
+  @objc
   func applyBlurBackdropFilters(_ filters: [PlatformViewFilter]) {
+    assert(self.filters.count == backdropFilterSubviews.count)
+    if self.filters.isEmpty && filters.isEmpty {
+      return
+    }
+    self.filters = filters
     for (index, filter) in filters.enumerated() {
       if index < backdropFilterSubviews.count {
         filter.updateVisualEffectView(backdropFilterSubviews[index])

@@ -36,35 +36,6 @@ import '../src/fake_vm_services.dart';
 import '../src/fakes.dart';
 import '../src/logging_logger.dart';
 
-class _TestDevFSContext implements DevFSContext {
-  _TestDevFSContext({
-    required this.artifacts,
-    Config? config,
-    required this.fs,
-    required this.logger,
-    required this.os,
-    required this.processManager,
-  }) : config = config ?? Config.test();
-
-  @override
-  final Artifacts artifacts;
-
-  @override
-  final Config config;
-
-  @override
-  final FileSystem fs;
-
-  @override
-  final Logger logger;
-
-  @override
-  final OperatingSystemUtils os;
-
-  @override
-  final ProcessManager processManager;
-}
-
 final createDevFSRequest = FakeVmServiceRequest(
   method: '_createDevFS',
   args: <String, Object>{'fsName': 'test'},
@@ -182,7 +153,7 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      context: _TestDevFSContext(
+      toolContext: FakeToolContext(
         artifacts: Artifacts.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
@@ -201,7 +172,7 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: .debug,
-      context: _TestDevFSContext(
+      toolContext: FakeToolContext(
         artifacts: Artifacts.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
@@ -353,7 +324,7 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      context: _TestDevFSContext(
+      toolContext: FakeToolContext(
         artifacts: Artifacts.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
@@ -397,7 +368,7 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      context: _TestDevFSContext(
+      toolContext: FakeToolContext(
         artifacts: Artifacts.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
@@ -468,7 +439,7 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      context: _TestDevFSContext(
+      toolContext: FakeToolContext(
         artifacts: Artifacts.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
@@ -513,7 +484,7 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      context: _TestDevFSContext(
+      toolContext: FakeToolContext(
         artifacts: Artifacts.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
@@ -560,7 +531,7 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      context: _TestDevFSContext(
+      toolContext: FakeToolContext(
         artifacts: Artifacts.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
@@ -614,7 +585,7 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      context: _TestDevFSContext(
+      toolContext: FakeToolContext(
         artifacts: Artifacts.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
@@ -694,7 +665,7 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      context: _TestDevFSContext(
+      toolContext: FakeToolContext(
         artifacts: Artifacts.test(),
         fs: fileSystem,
         logger: BufferLogger.test(),
@@ -748,7 +719,7 @@ void main() {
       'test',
       fileSystem.currentDirectory,
       buildMode: BuildMode.debug,
-      context: _TestDevFSContext(
+      toolContext: FakeToolContext(
         artifacts: Artifacts.test(),
         config: Config.test(),
         fs: fileSystem,
@@ -866,7 +837,7 @@ void main() {
         'test',
         fileSystem.currentDirectory,
         buildMode: BuildMode.debug,
-        context: _TestDevFSContext(
+        toolContext: FakeToolContext(
           artifacts: Artifacts.test(),
           config: Config.test(),
           fs: fileSystem,
@@ -927,7 +898,7 @@ void main() {
         'test',
         fileSystem.currentDirectory,
         buildMode: BuildMode.debug,
-        context: _TestDevFSContext(
+        toolContext: FakeToolContext(
           artifacts: Artifacts.test(),
           config: Config.test(),
           fs: fileSystem,
@@ -1019,7 +990,7 @@ void main() {
         'test',
         fileSystem.currentDirectory,
         buildMode: BuildMode.debug,
-        context: _TestDevFSContext(
+        toolContext: FakeToolContext(
           artifacts: artifacts,
           config: Config.test(),
           fs: fileSystem,
@@ -1100,7 +1071,7 @@ void main() {
         'test',
         fileSystem.currentDirectory,
         buildMode: BuildMode.debug,
-        context: _TestDevFSContext(
+        toolContext: FakeToolContext(
           artifacts: artifacts,
           config: Config.test(),
           fs: fileSystem,

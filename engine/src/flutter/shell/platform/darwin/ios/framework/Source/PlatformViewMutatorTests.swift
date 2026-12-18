@@ -10,6 +10,7 @@ import UIKit
 // The Swift names of the types under test that are still implemented in Objective-C.
 private typealias PlatformViewLayer = FlutterPlatformViewLayer
 private typealias PlatformViewMutationInfo = FlutterPlatformViewMutationInfo
+private typealias TouchInterceptingView = FlutterTouchInterceptingView
 
 /// A platform view that returns a plain view.
 private final class FakePlatformView: NSObject, FlutterPlatformView {
@@ -79,15 +80,10 @@ private enum Mutation {
 private struct PlatformViewHierarchy {
   let flutterView = UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
   let clipView = ChildClippingView(frame: .zero)
-  /// Kept alive here, since the touch interceptor holds it weakly.
-  let platformViewsController = PlatformViewsController()
-  let touchInterceptor: TouchInterceptingView
+  let touchInterceptor = TouchInterceptingView(frame: .zero)
   let info: PlatformViewInfo
 
   init() {
-    touchInterceptor = TouchInterceptingView(
-      embeddedView: UIView(), platformViewsController: platformViewsController,
-      gestureRecognizersBlockingPolicy: FlutterPlatformViewGestureRecognizersBlockingPolicyEager)
     clipView.addSubview(touchInterceptor)
     flutterView.addSubview(clipView)
     info = PlatformViewInfo(

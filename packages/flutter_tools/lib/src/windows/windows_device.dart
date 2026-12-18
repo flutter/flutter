@@ -4,6 +4,9 @@
 
 import 'dart:async';
 
+import 'package:meta/meta.dart';
+import 'package:unified_analytics/unified_analytics.dart';
+
 import '../base/file_system.dart';
 import '../base/os.dart';
 import '../build_info.dart';
@@ -12,28 +15,17 @@ import '../desktop_device.dart';
 import '../device.dart';
 import '../features.dart';
 import '../project.dart';
-import '../reporting/analytics_provider.dart';
 import 'application_package.dart';
 import 'build_windows.dart';
 import 'windows_workflow.dart';
 
-/// Dependencies required by [WindowsDevice].
-abstract interface class WindowsDeviceContext
-    implements
-        AnalyticsProvider,
-        DesktopDeviceContext,
-        FeatureFlagsProvider,
-        FlutterProjectFactoryProvider,
-        ToolContextProvider {}
-
-/// Dependencies required by [WindowsDevices].
-abstract interface class WindowsDevicesContext
-    implements WindowsDeviceContext, WindowsWorkflowProvider {}
-
 /// A device that represents a desktop Windows target.
-class WindowsDevice extends DesktopDevice<WindowsDeviceContext> {
-  WindowsDevice({required super.context})
+class WindowsDevice extends DesktopDevice {
+  WindowsDevice({required this._analytics, required this._featureFlags, required super.toolContext})
     : super('windows', platformType: PlatformType.windows, ephemeral: false);
+
+  final Analytics _analytics;
+  final FeatureFlags _featureFlags;
 
   @override
   Future<bool> isSupported() async => true;
@@ -47,13 +39,13 @@ class WindowsDevice extends DesktopDevice<WindowsDeviceContext> {
   @override
   Future<TargetPlatform> get targetPlatform async => _targetPlatform;
 
-  TargetPlatform get _targetPlatform => switch (context.os.hostPlatform) {
+  TargetPlatform get _targetPlatform => switch (toolContext.os.hostPlatform) {
     HostPlatform.windows_arm64 => TargetPlatform.windows_arm64,
     _ => TargetPlatform.windows_x64,
   };
 
   @override
-  Future<CpuArch> get cpuArch async => context.os.hostPlatform.cpuArch;
+  Future<CpuArch> get cpuArch async => toolContext.os.hostPlatform.cpuArch;
 
   @override
   bool isSupportedForProject(FlutterProject flutterProject) {
@@ -66,15 +58,15 @@ class WindowsDevice extends DesktopDevice<WindowsDeviceContext> {
     required BuildInfo buildInfo,
     bool usingCISystem = false,
   }) async {
-    final WindowsDeviceContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = context;
+    final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
     await buildWindows(
       projectFactory.fromDirectory(fs.currentDirectory).windows,
       buildInfo,
       _targetPlatform,
-      analytics: context.analytics,
-      featureFlags: context.featureFlags,
+      analytics: _analytics,
+      featureFlags: _featureFlags,
       target: mainPath,
-      toolContext: context.toolContext,
+      toolContext: toolContext,
     );
   }
 
@@ -85,15 +77,24 @@ class WindowsDevice extends DesktopDevice<WindowsDeviceContext> {
 }
 
 class WindowsDevices extends PollingDeviceDiscovery {
-  WindowsDevices({required this._context}) : super('windows devices');
+  WindowsDevices({
+    required this._analytics,
+    required this._featureFlags,
+    required this.toolContext,
+    required this._windowsWorkflow,
+  }) : super('windows devices');
 
-  final WindowsDevicesContext _context;
+  final Analytics _analytics;
+  final FeatureFlags _featureFlags;
+  @protected
+  final ToolContext toolContext;
+  final WindowsWorkflow _windowsWorkflow;
 
   @override
-  bool get supportsPlatform => _context.windowsWorkflow.appliesToHostPlatform;
+  bool get supportsPlatform => _windowsWorkflow.appliesToHostPlatform;
 
   @override
-  bool get canListAnything => _context.windowsWorkflow.canListDevices;
+  bool get canListAnything => _windowsWorkflow.canListDevices;
 
   @override
   Future<List<Device>> pollingGetDevices({
@@ -103,7 +104,9 @@ class WindowsDevices extends PollingDeviceDiscovery {
     if (!canListAnything) {
       return const <Device>[];
     }
-    return <Device>[WindowsDevice(context: _context)];
+    return <Device>[
+      WindowsDevice(analytics: _analytics, featureFlags: _featureFlags, toolContext: toolContext),
+    ];
   }
 
   @override

@@ -9,7 +9,6 @@
 #include <utility>
 
 #include "flutter/fml/cpu_affinity.h"
-#include "flutter/fml/logging.h"
 #include "flutter/fml/thread.h"
 #include "flutter/fml/trace_event.h"
 #include "impeller/base/validation.h"
@@ -230,14 +229,9 @@ void FenceWaiterVK::Terminate() {
   }
   wait_set_cv_.notify_one();
   std::scoped_lock join_lock(join_mutex_);
-  if (waiter_thread_ && waiter_thread_->joinable()) {
-    FML_DCHECK(waiter_thread_->get_id() != std::this_thread::get_id())
-        << "FenceWaiterVK is being terminated on its own thread. This usually "
-           "means a fence completion callback dropped the last ContextVK "
-           "reference.";
-    if (waiter_thread_->get_id() != std::this_thread::get_id()) {
-      waiter_thread_->join();
-    }
+  if (waiter_thread_ && waiter_thread_->joinable() &&
+      waiter_thread_->get_id() != std::this_thread::get_id()) {
+    waiter_thread_->join();
   }
 }
 

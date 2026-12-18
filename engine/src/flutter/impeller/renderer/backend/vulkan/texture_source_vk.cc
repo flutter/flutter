@@ -49,10 +49,6 @@ vk::ImageLayout TextureSourceVK::SetLayoutWithoutEncoding(
 }
 
 absl::Status TextureSourceVK::SetLayout(const BarrierVK& barrier) const {
-  vk::Image image = GetImage();
-  if (!image) {
-    return absl::FailedPreconditionError("Texture image is null.");
-  }
   const vk::ImageLayout old_layout =
       SetLayoutWithoutEncoding(barrier.new_layout);
   vk::ImageMemoryBarrier image_barrier;
@@ -60,7 +56,7 @@ absl::Status TextureSourceVK::SetLayout(const BarrierVK& barrier) const {
   image_barrier.dstAccessMask = barrier.dst_access;
   image_barrier.oldLayout = old_layout;
   image_barrier.newLayout = barrier.new_layout;
-  image_barrier.image = image;
+  image_barrier.image = GetImage();
   image_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
   image_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
   image_barrier.subresourceRange.aspectMask = ToImageAspectFlags(desc_.format);
@@ -115,11 +111,10 @@ T* UseMostRecent(std::vector<T>& items, const Matches& matches) {
 }  // namespace
 
 const TextureSourceVK::CachedFrameDataEntry* TextureSourceVK::FindFrameData(
-    const std::vector<CachedFrameDataEntry>& entries,
     SampleCount sample_count,
     uint32_t mip_level,
-    uint32_t slice) {
-  for (const auto& entry : entries) {
+    uint32_t slice) const {
+  for (const auto& entry : frame_data_) {
     if (entry.sample_count == sample_count && entry.mip_level == mip_level &&
         entry.slice == slice) {
       return &entry;
@@ -129,12 +124,11 @@ const TextureSourceVK::CachedFrameDataEntry* TextureSourceVK::FindFrameData(
 }
 
 TextureSourceVK::CachedFrameDataEntry* TextureSourceVK::FindFrameData(
-    std::vector<CachedFrameDataEntry>& entries,
     SampleCount sample_count,
     uint32_t mip_level,
     uint32_t slice) {
   return const_cast<CachedFrameDataEntry*>(
-      FindFrameData(std::as_const(entries), sample_count, mip_level, slice));
+      std::as_const(*this).FindFrameData(sample_count, mip_level, slice));
 }
 
 void TextureSourceVK::SetCachedFrameData(
@@ -144,11 +138,9 @@ void TextureSourceVK::SetCachedFrameData(
     uint32_t slice,
     const RenderPassKeyVK& key,
     const FramebufferAttachmentsVK& attachments) {
-  Lock lock(frame_data_->mutex);
-  CachedFrameDataEntry* entry =
-      FindFrameData(frame_data_->entries, sample_count, mip_level, slice);
+  CachedFrameDataEntry* entry = FindFrameData(sample_count, mip_level, slice);
   if (!entry) {
-    entry = &frame_data_->entries.emplace_back();
+    entry = &frame_data_.emplace_back();
     entry->sample_count = sample_count;
     entry->mip_level = mip_level;
     entry->slice = slice;
@@ -179,10 +171,8 @@ FramebufferAndRenderPass TextureSourceVK::GetCachedFrameData(
     uint32_t slice,
     const RenderPassKeyVK& key,
     const FramebufferAttachmentsVK& attachments) {
-  Lock lock(frame_data_->mutex);
   FramebufferAndRenderPass result;
-  CachedFrameDataEntry* entry =
-      FindFrameData(frame_data_->entries, sample_count, mip_level, slice);
+  CachedFrameDataEntry* entry = FindFrameData(sample_count, mip_level, slice);
   if (!entry) {
     return result;
   }
@@ -205,10 +195,9 @@ FramebufferAndRenderPass TextureSourceVK::GetCachedFrameData(
     SampleCount sample_count,
     uint32_t mip_level,
     uint32_t slice) const {
-  Lock lock(frame_data_->mutex);
   FramebufferAndRenderPass result;
   const CachedFrameDataEntry* entry =
-      FindFrameData(frame_data_->entries, sample_count, mip_level, slice);
+      FindFrameData(sample_count, mip_level, slice);
   if (!entry) {
     return result;
   }

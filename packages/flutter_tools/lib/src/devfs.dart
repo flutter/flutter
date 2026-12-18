@@ -14,42 +14,13 @@ import 'base/file_system.dart';
 import 'base/io.dart';
 import 'base/logger.dart';
 import 'base/os.dart';
-import 'base/platform.dart';
-import 'base/process.dart';
 import 'build_info.dart';
 import 'build_system/tools/asset_transformer.dart';
 import 'build_system/tools/shader_compiler.dart';
-import 'cache.dart';
 import 'compile.dart';
 import 'context/tool_context.dart';
 import 'convert.dart' show base64, utf8;
-import 'version.dart';
 import 'vmservice.dart';
-
-/// Dependencies required by [DevFS].
-abstract interface class DevFSContext
-    implements
-        ArtifactsProvider,
-        ConfigProvider,
-        FileSystemProvider,
-        LoggerProvider,
-        OperatingSystemUtilsProvider,
-        ProcessManagerProvider {}
-
-/// Dependencies required by the web asset server.
-abstract interface class WebAssetServerContext
-    implements
-        ArtifactsProvider,
-        CacheProvider,
-        ConfigProvider,
-        FileSystemProvider,
-        FlutterVersionProvider,
-        LoggerProvider,
-        PlatformProvider,
-        ToolContextProvider {}
-
-/// Dependencies required by web [DevFS] implementations.
-abstract interface class WebDevFSContext implements DevFSContext, WebAssetServerContext {}
 
 class DevFSConfig {
   /// Should DevFS assume that symlink targets are stable?
@@ -462,31 +433,32 @@ class DevFS {
     this.fsName,
     this.rootDirectory, {
     required BuildMode buildMode,
-    required this._context,
+    required ToolContext toolContext,
     HttpClient? httpClient,
     this._stopwatchFactory = const StopwatchFactory(),
     Duration? uploadRetryThrottle,
-  }) : _vmService = serviceProtocol,
+  }) : _toolContext = toolContext,
+       _vmService = serviceProtocol,
        _httpWriter = _DevFSHttpWriter(
          fsName,
          serviceProtocol,
-         osUtils: _context.os,
-         logger: _context.logger,
+         osUtils: toolContext.os,
+         logger: toolContext.logger,
          uploadRetryThrottle: uploadRetryThrottle,
          httpClient: httpClient ?? HttpClient(),
        ),
        _assetTransformer = DevelopmentAssetTransformer(
          transformer: AssetTransformer(
-           processManager: _context.processManager,
-           fileSystem: _context.fs,
-           dartBinaryPath: _context.artifacts.getArtifactPath(Artifact.engineDartBinary),
+           processManager: toolContext.processManager,
+           fileSystem: toolContext.fs,
+           dartBinaryPath: toolContext.artifacts.getArtifactPath(Artifact.engineDartBinary),
            buildMode: buildMode,
          ),
-         fileSystem: _context.fs,
-         logger: _context.logger,
+         fileSystem: toolContext.fs,
+         logger: toolContext.logger,
        );
 
-  final DevFSContext _context;
+  final ToolContext _toolContext;
   final FlutterVmService _vmService;
   final _DevFSHttpWriter _httpWriter;
   final StopwatchFactory _stopwatchFactory;
@@ -537,7 +509,7 @@ class DevFS {
   );
 
   Future<Uri> create() async {
-    final Logger logger = _context.logger;
+    final Logger logger = _toolContext.logger;
     logger.printTrace('DevFS: Creating new filesystem on the device ($_baseUri)');
     Uri? baseUri;
     var retried = false;
@@ -579,7 +551,7 @@ class DevFS {
   }
 
   Future<void> destroy() async {
-    final Logger logger = _context.logger;
+    final Logger logger = _toolContext.logger;
     logger.printTrace('DevFS: Deleting filesystem on the device ($_baseUri)');
     await _vmService.deleteDevFS(fsName);
     logger.printTrace('DevFS: Deleted filesystem on the device ($_baseUri)');
@@ -622,7 +594,7 @@ class DevFS {
     bool resetCompiler = false,
     File? dartPluginRegistrant,
   }) async {
-    final DevFSContext(:Config config, :FileSystem fs, :Logger logger) = _context;
+    final ToolContext(:Config config, :FileSystem fs, :Logger logger) = _toolContext;
     final candidateCompileTime = DateTime.now();
     lastPackageConfig = packageConfig;
 

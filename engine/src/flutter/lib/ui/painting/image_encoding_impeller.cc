@@ -38,34 +38,27 @@ std::optional<SkColorType> ToSkColorType(impeller::PixelFormat format) {
   }
 }
 
-struct ReadbackPixels {
-  // Keeps ContextVK (and therefore the VMA mapping) alive until Skia releases
-  // the pixels. Declared before |buffer| so |buffer| is destroyed before
-  // |context| in ~ReadbackPixels(). The image is transient: it lives for one
-  // IO-thread encode and is never handed to Dart.
-  std::shared_ptr<impeller::Context> context;
-  std::shared_ptr<impeller::DeviceBuffer> buffer;
-};
-
 sk_sp<SkImage> ConvertBufferToSkImage(
-    std::shared_ptr<impeller::DeviceBuffer> buffer,
-    std::shared_ptr<impeller::Context> context,
-    uint8_t* contents,
+    const std::shared_ptr<impeller::DeviceBuffer>& buffer,
     SkColorType color_type,
     SkISize dimensions) {
   SkImageInfo image_info = SkImageInfo::Make(dimensions, color_type,
                                              SkAlphaType::kPremul_SkAlphaType);
   SkBitmap bitmap;
-  auto func = [](void* addr, void* ctx) {
-    delete static_cast<ReadbackPixels*>(ctx);
+  auto func = [](void* addr, void* context) {
+    auto buffer =
+        static_cast<std::shared_ptr<impeller::DeviceBuffer>*>(context);
+    buffer->reset();
+    delete buffer;
   };
   auto bytes_per_pixel = image_info.bytesPerPixel();
-  bitmap.installPixels(
-      image_info, contents, dimensions.width() * bytes_per_pixel, func,
-      new ReadbackPixels{std::move(context), std::move(buffer)});
+  bitmap.installPixels(image_info, buffer->OnGetContents(),
+                       dimensions.width() * bytes_per_pixel, func,
+                       new std::shared_ptr<impeller::DeviceBuffer>(buffer));
   bitmap.setImmutable();
 
-  return SkImages::RasterFromBitmap(bitmap);
+  sk_sp<SkImage> raster_image = SkImages::RasterFromBitmap(bitmap);
+  return raster_image;
 }
 
 [[nodiscard]] absl::Status DoConvertImageToRasterImpeller(
@@ -225,36 +218,17 @@ void ImageEncodingImpeller::ConvertDlImageToSkImage(
   pass->SetLabel("BlitTextureToBuffer Blit Pass");
   pass->AddCopy(texture, buffer);
   pass->EncodeCommands();
-  // Capture Context weakly so FenceWaiterVK never pins ContextVK while waiting
-  // or drops the last ContextVK reference on error paths (which would self-join
-  // FenceWaiterVK::Terminate()).
-  std::weak_ptr<impeller::Context> weak_context = impeller_context;
-  auto completion = [buffer = std::move(buffer),
-                     weak_context = std::move(weak_context),
-                     color_type = color_type.value(), dimensions,
+  auto completion = [buffer, color_type = color_type.value(), dimensions,
                      encode_task = std::move(encode_task)](
-                        impeller::CommandBuffer::Status status) mutable {
+                        impeller::CommandBuffer::Status status) {
     if (status != impeller::CommandBuffer::Status::kCompleted) {
       encode_task(absl::Status(absl::StatusCode::kUnknown, ""));
       return;
     }
     buffer->Invalidate();
-    uint8_t* contents = buffer->OnGetContents();
-    if (!contents) {
-      encode_task(absl::Status(absl::StatusCode::kUnavailable,
-                               "Readback buffer was invalidated."));
-      return;
-    }
-    auto context = weak_context.lock();
-    if (!context) {
-      encode_task(absl::Status(absl::StatusCode::kUnavailable,
-                               "Impeller context was destroyed."));
-      return;
-    }
     auto sk_image =
-        ConvertBufferToSkImage(std::move(buffer), std::move(context), contents,
-                               color_type, ToSkISize(dimensions));
-    encode_task(std::move(sk_image));
+        ConvertBufferToSkImage(buffer, color_type, ToSkISize(dimensions));
+    encode_task(sk_image);
   };
 
   if (!impeller_context->GetCommandQueue()

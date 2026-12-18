@@ -9,13 +9,11 @@ import 'package:process/process.dart';
 
 import 'application_package.dart';
 import 'base/bot_detector.dart';
-import 'base/file_system.dart';
 import 'base/io.dart';
 import 'base/logger.dart';
-import 'base/os.dart';
-import 'base/process.dart';
 import 'base/utils.dart';
 import 'build_info.dart';
+import 'context/tool_context.dart';
 import 'devfs.dart';
 import 'device.dart';
 import 'device_port_forwarder.dart';
@@ -23,27 +21,18 @@ import 'macos/macos_device.dart';
 import 'protocol_discovery.dart';
 import 'vmservice.dart';
 
-/// Dependencies required by [DesktopDevice].
-abstract interface class DesktopDeviceContext
-    implements
-        BotDetectorProvider,
-        FileSystemProvider,
-        LoggerProvider,
-        OperatingSystemUtilsProvider,
-        ProcessManagerProvider {}
-
 /// A partial implementation of Device for desktop-class devices to inherit
 /// from, containing implementations that are common to all desktop devices.
-abstract class DesktopDevice<C extends DesktopDeviceContext> extends Device {
+abstract class DesktopDevice extends Device {
   DesktopDevice(
     super.id, {
     required PlatformType super.platformType,
     required super.ephemeral,
-    required this.context,
-  }) : super(category: Category.desktop, logger: context.logger);
+    required this.toolContext,
+  }) : super(category: Category.desktop, logger: toolContext.logger);
 
   @protected
-  final C context;
+  final ToolContext toolContext;
 
   /// How long [dispose] waits for tracked processes to report their exit, since a
   /// crashed app's exit can arrive after the VM service disconnect that
@@ -57,7 +46,7 @@ abstract class DesktopDevice<C extends DesktopDeviceContext> extends Device {
 
   @override
   DevFSWriter? createDevFSWriter(ApplicationPackage? app, String? userIdentifier) {
-    return LocalDevFSWriter(fileSystem: context.fs);
+    return LocalDevFSWriter(fileSystem: toolContext.fs);
   }
 
   // Since the host and target devices are the same, no work needs to be done
@@ -90,7 +79,7 @@ abstract class DesktopDevice<C extends DesktopDeviceContext> extends Device {
   DevicePortForwarder get portForwarder => const NoOpDevicePortForwarder();
 
   @override
-  Future<String> get sdkNameAndVersion async => context.os.name;
+  Future<String> get sdkNameAndVersion async => toolContext.os.name;
 
   @override
   bool supportsRuntimeMode(BuildMode buildMode) => buildMode != BuildMode.jitRelease;
@@ -114,11 +103,8 @@ abstract class DesktopDevice<C extends DesktopDeviceContext> extends Device {
     bool prebuiltApplication = false,
     String? userIdentifier,
   }) async {
-    final DesktopDeviceContext(
-      :BotDetector botDetector,
-      :Logger logger,
-      :ProcessManager processManager,
-    ) = context;
+    final ToolContext(:BotDetector botDetector, :Logger logger, :ProcessManager processManager) =
+        toolContext;
     if (!prebuiltApplication) {
       await buildForDevice(
         buildInfo: debuggingOptions.buildInfo,
@@ -224,7 +210,7 @@ abstract class DesktopDevice<C extends DesktopDeviceContext> extends Device {
 
   @override
   Future<bool> stopApp(ApplicationPackage? app, {String? userIdentifier}) async {
-    final ProcessManager processManager = context.processManager;
+    final ProcessManager processManager = toolContext.processManager;
     var succeeded = true;
     // Walk a copy of _runningProcesses, since the exit handler removes from the
     // set.
