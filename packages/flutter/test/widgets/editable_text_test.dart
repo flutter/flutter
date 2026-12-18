@@ -14876,6 +14876,75 @@ void main() {
       variant: TargetPlatformVariant.all(),
       skip: kIsWeb, // [intended]
     );
+
+    // Regression tests for https://github.com/flutter/flutter/issues/197474.
+    testWidgets(
+      'first edit after swapping to TextEditingController(text: ...) while focused can be undone',
+      (WidgetTester tester) async {
+        final controller1 = TextEditingController(text: 'apple');
+        addTearDown(controller1.dispose);
+        final controller2 = TextEditingController(text: 'banana');
+        addTearDown(controller2.dispose);
+        final controller3 = TextEditingController();
+        addTearDown(controller3.dispose);
+        final undoController = UndoHistoryController();
+        addTearDown(undoController.dispose);
+
+        Widget buildField(TextEditingController activeController) {
+          return MaterialApp(
+            home: EditableText(
+              controller: activeController,
+              undoController: undoController,
+              focusNode: focusNode,
+              style: textStyle,
+              cursorColor: Colors.blue,
+              backgroundCursorColor: Colors.grey,
+              cursorOpacityAnimates: true,
+              autofillHints: null,
+            ),
+          );
+        }
+
+        await tester.pumpWidget(buildField(controller1));
+        focusNode.requestFocus();
+        await tester.pump();
+        await waitForThrottling(tester);
+
+        // Edit controller1 without waiting for the full throttle duration, then swap.
+        await tester.enterText(find.byType(EditableText), 'apples');
+        await tester.pump(const Duration(milliseconds: 200));
+
+        // Swap to controller2 (which has invalid selection, -1) while field remains focused.
+        await tester.pumpWidget(buildField(controller2));
+        await waitForThrottling(tester);
+        expect(undoController.value.canUndo, isFalse);
+
+        // First edit on controller2 should enable undo and revert to 'banana'.
+        await tester.enterText(find.byType(EditableText), 'bananas');
+        await waitForThrottling(tester);
+        expect(undoController.value.canUndo, isTrue);
+
+        await sendUndo(tester);
+        expect(controller2.text, 'banana');
+        expect(controller2.selection, const TextSelection.collapsed(offset: 6));
+        expect(undoController.value.canUndo, isFalse);
+
+        // Swap to an empty controller (TextEditingController(), invalid selection -1).
+        await tester.pumpWidget(buildField(controller3));
+        await tester.pump();
+        expect(undoController.value.canUndo, isFalse);
+
+        await tester.enterText(find.byType(EditableText), 'hello');
+        await waitForThrottling(tester);
+        expect(undoController.value.canUndo, isTrue);
+
+        await sendUndo(tester);
+        expect(controller3.text, '');
+        expect(controller3.selection, const TextSelection.collapsed(offset: 0));
+      },
+      variant: TargetPlatformVariant.all(),
+      skip: kIsWeb, // [intended]
+    );
   });
 
   testWidgets(

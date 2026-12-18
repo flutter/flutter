@@ -5934,6 +5934,10 @@ class EditableTextState extends State<EditableText>
                     userUpdateTextEditingValue(value, SelectionChangedCause.keyboard);
                   },
                   shouldChangeUndoStack: (TextEditingValue? oldValue, TextEditingValue newValue) {
+                    if (oldValue == null && _hasFocus) {
+                      return true;
+                    }
+
                     if (!newValue.selection.isValid) {
                       return false;
                     }
@@ -5963,13 +5967,22 @@ class EditableTextState extends State<EditableText>
                         oldValue.composing != newValue.composing;
                   },
                   undoStackModifier: (TextEditingValue value) {
+                    // When a focused field receives a new controller whose selection
+                    // is invalid (such as TextEditingController(text: '...')), place
+                    // the baseline caret at the end of the text so the initial state
+                    // can be restored cleanly on undo.
+                    final TextEditingValue adjustedValue = !value.selection.isValid
+                        ? value.copyWith(
+                            selection: TextSelection.collapsed(offset: value.text.length),
+                          )
+                        : value;
                     // On Android we should discard the composing region when pushing
                     // a new entry to the undo stack. This prevents the TextInputPlugin
                     // from restarting the input on every undo/redo when the composing
                     // region is changed by the framework.
                     return defaultTargetPlatform == TargetPlatform.android
-                        ? value.copyWith(composing: TextRange.empty)
-                        : value;
+                        ? adjustedValue.copyWith(composing: TextRange.empty)
+                        : adjustedValue;
                   },
                   focusNode: widget.focusNode,
                   controller: widget.undoController,
