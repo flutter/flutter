@@ -14,6 +14,7 @@ import 'android/gradle.dart';
 import 'base/common.dart';
 import 'base/error_handling_io.dart';
 import 'base/file_system.dart';
+import 'base/io.dart';
 import 'base/logger.dart';
 import 'base/os.dart';
 import 'base/platform.dart';
@@ -1385,6 +1386,22 @@ void handleSymlinkException(
   }
 }
 
+bool _linkMatchesTarget(Link link, String expectedTarget) {
+  // Check that the entry is a symlink before calling targetSync(): both dart:io
+  // and MemoryFileSystem report errno = 2 (ENOENT / ERROR_FILE_NOT_FOUND) for
+  // non-links, which ErrorHandlingLink.targetSync turns into a "not found" ToolExit.
+  if (!link.existsSync()) {
+    return false;
+  }
+  final FileSystem fileSystem = link.fileSystem;
+  try {
+    final String target = link.targetSync();
+    return fileSystem.path.canonicalize(target) == fileSystem.path.canonicalize(expectedTarget);
+  } on FileSystemException {
+    return false;
+  }
+}
+
 /// Creates [symlinkDirectory] containing symlinks to each plugin listed in [platformPlugins].
 ///
 /// If [force] is true, the directory will be created only if missing.
@@ -1415,14 +1432,8 @@ void _createPlatformPluginSymlinks(
     // ERROR_ALREADY_EXISTS on Windows or EEXIST on POSIX).
     final FileSystemEntityType entityType = link.fileSystem.typeSync(link.path, followLinks: false);
     if (entityType == FileSystemEntityType.link) {
-      try {
-        final String target = link.targetSync();
-        if (link.fileSystem.path.canonicalize(target) == link.fileSystem.path.canonicalize(path) &&
-            link.existsSync()) {
-          continue;
-        }
-      } on FileSystemException {
-        // Fall through to delete and recreate if resolving target throws.
+      if (_linkMatchesTarget(link, path)) {
+        continue;
       }
       ErrorHandlingFileSystem.deleteIfExists(link);
     } else if (entityType != FileSystemEntityType.notFound) {
@@ -1430,6 +1441,18 @@ void _createPlatformPluginSymlinks(
     }
     try {
       link.createSync(path);
+    } on PathExistsException catch (e) {
+      if (_linkMatchesTarget(link, path)) {
+        continue;
+      }
+      throwToolExit(
+        'Failed to create plugin symlink at "${link.path}" to "$path" because a conflicting entry '
+        'already exists.\n'
+        '$e\n'
+        'Another Flutter process may be modifying plugin symlinks concurrently. '
+        'Wait for any other Flutter commands to finish, ensure "${link.path}" can be removed, '
+        'and try again.',
+      );
     } on FileSystemException catch (e) {
       handleSymlinkException(e, platform: platform, os: os, destination: link.path, source: path);
       rethrow;
