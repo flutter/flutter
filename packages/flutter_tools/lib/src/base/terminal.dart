@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:collection';
 
 import '../convert.dart';
 import '../features.dart';
@@ -10,7 +11,6 @@ import 'io.dart' as io;
 import 'logger.dart';
 import 'platform.dart';
 import 'process.dart';
-import 'utils.dart';
 
 enum TerminalColor { red, green, blue, cyan, yellow, magenta, grey }
 
@@ -372,26 +372,76 @@ class AnsiTerminal implements Terminal {
   @override
   bool get stdinHasTerminal => _stdio.stdinHasTerminal;
 
+  static const _noElementMessage = 'No element';
+
+  Stream<List<int>>? _broadcastStdIn;
+
+  Stream<List<int>> get _stdIn {
+    return _broadcastStdIn ??= _stdio.stdin.asBroadcastStream(
+      onListen: (StreamSubscription<List<int>> subscription) => subscription.resume(),
+      onCancel: (StreamSubscription<List<int>> subscription) => subscription.pause(),
+    );
+  }
+
   Stream<String>? _broadcastStdInString;
 
   @override
   Stream<String> get keystrokes {
-    return _broadcastStdInString ??= _stdio.stdin
-        .transform<String>(const AsciiDecoder(allowInvalid: true))
-        .asBroadcastStream();
+    return _broadcastStdInString ??= _stdIn.transform<String>(
+      const AsciiDecoder(allowInvalid: true),
+    );
   }
 
-  Stream<String>? _broadcastStdInLines;
+  final _pendingLines = ListQueue<String>();
+  final _lineWaiters = ListQueue<Completer<String>>();
+  late final Sink<List<int>> _lineByteSink = utf8AllowMalformed.decoder.startChunkedConversion(
+    const LineSplitter().startChunkedConversion(_LineSink(_pendingLines.add)),
+  );
+  StreamSubscription<List<int>>? _lineSubscription;
+  var _stdInDone = false;
 
   @override
   Future<String> readLine() {
-    return (_broadcastStdInLines ??= _stdio.stdin
-            .transform<String>(utf8AllowMalformedLineDecoder)
-            .asBroadcastStream(
-              onListen: (StreamSubscription<String> subscription) => subscription.resume(),
-              onCancel: (StreamSubscription<String> subscription) => subscription.pause(),
-            ))
-        .first;
+    if (_pendingLines.isNotEmpty) {
+      return Future<String>.value(_pendingLines.removeFirst());
+    }
+    if (_stdInDone) {
+      return Future<String>.error(StateError(_noElementMessage));
+    }
+    final completer = Completer<String>();
+    _lineWaiters.add(completer);
+    // Cancel the line subscription once no callers are waiting so `_stdIn`
+    // pauses the underlying stdin stream and does not buffer later keystrokes.
+    _lineSubscription ??= _stdIn.listen(
+      (List<int> chunk) {
+        _lineByteSink.add(chunk);
+        _drainLineWaiters();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        _lineWaiters.removeFirst().completeError(error, stackTrace);
+        _drainLineWaiters();
+      },
+      onDone: () {
+        _lineSubscription = null;
+        _stdInDone = true;
+        _lineByteSink.close();
+        _drainLineWaiters();
+        while (_lineWaiters.isNotEmpty) {
+          _lineWaiters.removeFirst().completeError(StateError(_noElementMessage));
+        }
+      },
+    );
+    return completer.future;
+  }
+
+  void _drainLineWaiters() {
+    while (_lineWaiters.isNotEmpty && _pendingLines.isNotEmpty) {
+      _lineWaiters.removeFirst().complete(_pendingLines.removeFirst());
+    }
+    if (_lineWaiters.isEmpty) {
+      unawaited(_lineSubscription?.cancel());
+      _lineSubscription = null;
+    }
   }
 
   @override
@@ -585,4 +635,16 @@ abstract interface class TerminalProvider {
 /// Provides access to [OutputPreferences].
 abstract interface class OutputPreferencesProvider {
   OutputPreferences get outputPreferences;
+}
+
+final class _LineSink implements Sink<String> {
+  _LineSink(this._onAdd);
+
+  final void Function(String) _onAdd;
+
+  @override
+  void add(String data) => _onAdd(data);
+
+  @override
+  void close() {}
 }

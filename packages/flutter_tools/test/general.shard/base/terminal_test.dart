@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
@@ -252,6 +254,54 @@ void main() {
       expect(await terminalUnderTest.readLine(), 'first');
       expect(await terminalUnderTest.readLine(), 'second');
       expect(await terminalUnderTest.readLine(), 'third');
+    });
+
+    test('interleaved readLine, keystrokes, and readLine do not leak keystrokes', () async {
+      var canceled = false;
+      final controller = StreamController<List<int>>(onCancel: () => canceled = true);
+      final stdio = FakeStdio().._stdin = controller.stream;
+      final terminal = AnsiTerminal(stdio: stdio, platform: const LocalPlatform());
+
+      final Future<String> firstLine = terminal.readLine();
+      controller.add('first\n'.codeUnits);
+      expect(await firstLine, 'first');
+
+      final keystrokes = <String>[];
+      final StreamSubscription<String> subscription = terminal.keystrokes.listen(keystrokes.add);
+      controller.add('r'.codeUnits);
+      await pumpEventQueue();
+      expect(keystrokes, <String>['r']);
+      await subscription.cancel();
+      expect(controller.isPaused, isTrue);
+      expect(canceled, isFalse);
+
+      final Future<String> secondLine = terminal.readLine();
+      expect(controller.isPaused, isFalse);
+      controller.add('second\n'.codeUnits);
+      expect(await secondLine, 'second');
+      expect(controller.isPaused, isTrue);
+      expect(canceled, isFalse);
+    });
+
+    test('readLine flushes trailing partial line on EOF and resolves concurrent calls', () async {
+      final controller = StreamController<List<int>>();
+      final stdio = FakeStdio().._stdin = controller.stream;
+      final terminal = AnsiTerminal(stdio: stdio, platform: const LocalPlatform());
+
+      final Future<List<String>> lines = Future.wait<String>(<Future<String>>[
+        terminal.readLine(),
+        terminal.readLine(),
+      ]);
+      controller
+        ..add('one\ntwo\n'.codeUnits)
+        ..add('tail'.codeUnits);
+      final Future<void> closed = controller.close();
+
+      expect(await lines, <String>['one', 'two']);
+      expect(controller.isPaused, isTrue);
+      expect(await terminal.readLine(), 'tail');
+      await expectLater(terminal.readLine(), throwsStateError);
+      await closed;
     });
 
     test('Does not set single char mode when a terminal is not attached', () {
