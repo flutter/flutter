@@ -428,43 +428,4 @@ abstract class InlineSpan extends DiagnosticableTree {
     properties.defaultDiagnosticsTreeStyle = DiagnosticsTreeStyle.whitespace;
     style?.debugFillProperties(properties);
   }
-
-  @override
-  DiagnosticsNode toDiagnosticsNode({String? name, DiagnosticsTreeStyle? style}) {
-    return _InlineSpanDiagnosticsNode(name: name, value: this, style: style);
-  }
-}
-
-/// A [DiagnosticableTreeNode] for an [InlineSpan] that, when its parent lays
-/// out its properties on a single line, describes the span tree as a list of
-/// the text of each span instead of only the span's type.
-///
-/// Each [TextSpan] with text contributes its quoted text and any other span,
-/// such as a `WidgetSpan`, contributes its type name, so the
-/// boundaries between spans stay visible. For example, a [TextSpan] with the
-/// text `'Hello '` and a child [TextSpan] with the text `'world'` is described
-/// as `["Hello ", "world"]`.
-class _InlineSpanDiagnosticsNode extends DiagnosticableTreeNode {
-  _InlineSpanDiagnosticsNode({super.name, required InlineSpan super.value, required super.style});
-
-  @override
-  String toDescription({TextTreeConfiguration? parentConfiguration}) {
-    if (parentConfiguration == null || parentConfiguration.lineBreakProperties) {
-      return super.toDescription(parentConfiguration: parentConfiguration);
-    }
-    final segments = <String>[];
-    (value as InlineSpan).visitChildren((InlineSpan span) {
-      if (span is TextSpan) {
-        final String? text = span.text;
-        if (text != null) {
-          // Escape line breaks so the description stays on a single line.
-          segments.add('"${text.replaceAll('\n', r'\n')}"');
-        }
-      } else {
-        segments.add(objectRuntimeType(span, 'InlineSpan'));
-      }
-      return true;
-    });
-    return '[${segments.join(', ')}]';
-  }
 }
