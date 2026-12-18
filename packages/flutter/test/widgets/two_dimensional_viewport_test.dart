@@ -1644,9 +1644,9 @@ void main() {
         );
         addTearDown(viewport.dispose);
 
-        // Default is viewport(0.8)
+        // Default is viewport(1.0)
         expect(viewport.cacheExtentStyle, CacheExtentStyle.viewport);
-        expect(viewport.cacheExtent, 0.8);
+        expect(viewport.cacheExtent, 1.0);
 
         // Setting a typical pixel value (250)
         viewport.cacheExtent = 250.0;

@@ -1615,7 +1615,7 @@ void main() {
         ),
       );
 
-      // Should have only created the first 23 items.
+      // Should have only created the first 25 items.
       expect(itemsCreated, <int>{
         0,
         1,
@@ -1640,6 +1640,8 @@ void main() {
         20,
         21,
         22,
+        23,
+        24,
       });
     });
 
