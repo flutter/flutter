@@ -801,7 +801,16 @@ VM. With the flag the proxy listens on a named pipe of its own, and
 reclient's exec root is the directory that holds both the build's GN root
 and the checkout -- GN finds the Visual Studio package where depot_tools
 laid it, in the checkout, and reclient takes no input from outside its
-exec root. Only the probe gives the flag there so far. And a Windows
+exec root. The proxy is started by its real path, not through Bazel's
+execution root: a repository there is a junction, and the proxy, which
+resolves its own place to find the dependency scanner beside itself, does
+not get through one (the probe's first trial: the proxy stopped saying
+that the scanner was not beside it, and the build compiled on the bot).
+What the script does for that host alone is a file of its own,
+`build_defs/gn/gn_build_windows.py`, loaded there and an input of a
+Windows host's wrapped builds only: it is found out a run of a bot at a
+time, and a change of it runs no other host's wrapped build again.
+Only the probe gives the flag there so far. And a Windows
 bot's test command ends with its server's shutdown (`end_server`): the
 bot's Bazel state is in the task's directory, which the machine removes
 with the task, and Windows removes no file that a process has open, as the

@@ -48,6 +48,12 @@ _SCRATCH_SUFFIX = ".gn"
 _BOOTSTRAP_CFG = "reclient-%s.cfg" % HOST_OS
 _REWRAPPER_CFG = "rewrapper-%s.cfg" % HOST_BUILDTOOLS
 
+# What gn_build.py loads on this host besides itself: on a Windows host its
+# part for reclient's proxy there (gn_build_windows.py). By the host, so
+# that the file is no input of another host's wrapped builds and a change
+# of it runs none of them again.
+_HOST_SCRIPTS = [Label(":gn_build_windows.py")] if HOST_OS == "win" else []
+
 # Where the trees sit under the GN root: buildtools' reclient (rbe.gni's
 # rbe_dir; tools/gn names the host's directory, as gn_build does below),
 # flutter/build/rbe (the toolchain's wrapper scripts), and on a Mac the
@@ -242,7 +248,10 @@ def _gn_build_impl(ctx):
         executable = ctx.executable._python,
         # -B: no bytecode caches next to the script.
         arguments = ["-B", ctx.file._script.path, params_file.path],
-        inputs = depset([ctx.file._script, params_file, ctx.file.build_file], transitive = tree_inputs),
+        inputs = depset(
+            [ctx.file._script, params_file, ctx.file.build_file] + ctx.files._host_scripts,
+            transitive = tree_inputs,
+        ),
         tools = depset(
             [ctx.file._gn, ctx.file._ninja, ctx.file.ar] + ctx.files.install_name_tool,
             transitive = [ctx.attr._python_runtime[DefaultInfo].files],
@@ -379,6 +388,10 @@ _gn_build = rule(
         "_script": attr.label(
             default = ":gn_build.py",
             allow_single_file = True,
+        ),
+        "_host_scripts": attr.label_list(
+            default = _HOST_SCRIPTS,
+            allow_files = True,
         ),
         "_python": attr.label(
             default = "@cpython3//:bin/python3",

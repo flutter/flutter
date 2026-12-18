@@ -27,6 +27,7 @@ import unittest
 import unittest.mock
 
 import gn_build
+import gn_build_windows
 
 
 def write_file(path, text='x'):
@@ -540,42 +541,47 @@ class ReproxyTest(unittest.TestCase):
     os.makedirs(os.path.join(self.root, 'build'))
     os.symlink(script, os.path.join(self.root, 'build', 'vs_toolchain.py'))
 
+  def linked_repository(self):
+    """reclient's repository behind a link under the execution root, as Bazel lays it; its place."""
+    place = os.path.join(self.user_root, 'base', 'external', 'reclient')
+    os.makedirs(place)
+    os.makedirs(os.path.dirname(self.params['reclient_dir']))
+    os.symlink(place, self.params['reclient_dir'], target_is_directory=True)
+    return place
+
   def test_a_windows_hosts_environment_file_is_at_the_user_root(self):
     execroot = r'C:\b\s\w\ir\x\t\bazel_ci\output\cqbq7di6\execroot\_main'
     self.assertEqual(
-        gn_build._wrap_rbe_env_path(True, execroot, path=ntpath),
+        gn_build_windows.wrap_rbe_env_path(execroot, path=ntpath),
         r'C:\b\s\w\ir\x\t\bazel_ci\output\wrap_rbe_env.json'
     )
     # Outside Bazel's layout there is no telling where it would be.
-    self.assertIsNone(gn_build._wrap_rbe_env_path(True, r'C:\work\checkout', path=ntpath))
+    self.assertIsNone(gn_build_windows.wrap_rbe_env_path(r'C:\work\checkout', path=ntpath))
 
   @unittest.skipIf(gn_build.pwd is None, 'a host without pwd has no such home directory')
   def test_the_other_hosts_environment_file_is_in_the_home(self):
     path = gn_build._wrap_rbe_env_path()
     self.assertTrue(path.endswith(os.path.join(os.sep, gn_build.WRAP_RBE_ENV_FILE)), path)
-    self.assertEqual(path, gn_build._wrap_rbe_env_path(False, '/base/execroot/_main'))
 
   def test_a_windows_hosts_exec_root_holds_the_root_and_the_package(self):
     self.package()
-    self.assertEqual(gn_build._rbe_exec_root(self.root, True), self.task)
-    # GN's own root serves every other host.
-    self.assertIsNone(gn_build._rbe_exec_root(self.root, False))
+    self.assertEqual(gn_build_windows.rbe_exec_root(self.root), self.task)
 
   def test_without_the_packages_record_there_is_no_exec_root(self):
-    self.assertIsNone(gn_build._rbe_exec_root(self.root, True))
+    self.assertIsNone(gn_build_windows.rbe_exec_root(self.root))
     self.package(record=False)
-    self.assertIsNone(gn_build._rbe_exec_root(self.root, True))
+    self.assertIsNone(gn_build_windows.rbe_exec_root(self.root))
     # A record that is no record of a package.
     record = os.path.join(self.checkout, 'build', 'new_win_toolchain.json')
     for text in ('', '[]', '{"version": "2022"}'):
       write_file(record, text)
-      self.assertIsNone(gn_build._rbe_exec_root(self.root, True), text)
+      self.assertIsNone(gn_build_windows.rbe_exec_root(self.root), text)
 
   def test_a_windows_hosts_proxy(self):
     self.package()
     # The file bazel_ci.py writes there, at the output user root.
     written = write_file(
-        os.path.join(self.user_root, gn_build.WRAP_RBE_ENV_NAME),
+        os.path.join(self.user_root, gn_build_windows.WRAP_RBE_ENV_NAME),
         json.dumps({'GCE_METADATA_HOST': '127.0.0.1:38553', 'RBE_use_gce_credentials': 'true'})
     )
     with unittest.mock.patch.dict(os.environ):
@@ -601,6 +607,27 @@ class ReproxyTest(unittest.TestCase):
         }
     )
 
+  def test_a_windows_hosts_programs_by_their_real_paths(self):
+    # Started through the execution root's link, reproxy does not find the
+    # scanner that is beside it.
+    place = self.linked_repository()
+    with unittest.mock.patch.dict(os.environ):
+      os.environ.pop('GOOGLE_APPLICATION_CREDENTIALS', None)
+      proxy = gn_build.Reproxy(self.params, self.scratch, windows=True, execroot=self.execroot)
+    self.assertEqual(proxy.bootstrap, os.path.join(place, 'bootstrap.exe'))
+    self.assertEqual(proxy.reproxy, os.path.join(place, 'reproxy.exe'))
+    self.assertEqual(
+        gn_build_windows.programs(self.params['reclient_dir']), (proxy.bootstrap, proxy.reproxy)
+    )
+
+  def test_a_windows_hosts_part_is_the_file_beside_the_script(self):
+    # Loaded by its place, not by its name: an action's script has no
+    # module path of its own.
+    loaded = gn_build._windows_host()
+    self.assertEqual(os.path.realpath(loaded.__file__), os.path.realpath(gn_build_windows.__file__))
+    self.assertEqual(loaded.address(41), 'pipe://reproxy-41.pipe')
+    self.assertEqual(loaded.environment('t'), {'TMP': 't', 'TEMP': 't'})
+
   def test_a_windows_hosts_proxy_without_exec_root_or_credentials(self):
     with unittest.mock.patch.dict(os.environ):
       os.environ.pop('GOOGLE_APPLICATION_CREDENTIALS', None)
@@ -613,18 +640,23 @@ class ReproxyTest(unittest.TestCase):
       with unittest.mock.patch.object(gn_build, '_log') as log:
         self.assertFalse(proxy.start())
       said = log.call_args[0][0]
-      self.assertIn(os.path.join(self.user_root, gn_build.WRAP_RBE_ENV_NAME), said)
+      self.assertIn(os.path.join(self.user_root, gn_build_windows.WRAP_RBE_ENV_NAME), said)
       self.assertIn('the build runs without RBE', said)
 
   @unittest.skipIf(gn_build.pwd is None, "another host's proxy asks who runs it")
   def test_the_other_hosts_proxy(self):
+    self.linked_repository()
     written = write_file(os.path.join(self.task, 'home', 'wrap_rbe_env.json'), '{"A": 1}')
-    with unittest.mock.patch.object(gn_build, '_wrap_rbe_env_path', return_value=written):
+    # A Windows host's part is none of theirs: it is not even loaded.
+    loads = unittest.mock.patch.object(gn_build, '_windows_host', side_effect=AssertionError)
+    with unittest.mock.patch.object(gn_build, '_wrap_rbe_env_path', return_value=written), loads:
       proxy = gn_build.Reproxy(self.params, self.scratch)
+    self.assertIsNone(proxy.host)
     self.assertEqual(proxy.credentials, written)
     self.assertEqual(proxy.env['A'], '1')
-    self.assertEqual(os.path.basename(proxy.bootstrap), 'bootstrap')
-    self.assertEqual(os.path.basename(proxy.reproxy), 'reproxy')
+    # The programs as the rule names them, through the execution root.
+    self.assertEqual(proxy.bootstrap, os.path.join(self.params['reclient_dir'], 'bootstrap'))
+    self.assertEqual(proxy.reproxy, os.path.join(self.params['reclient_dir'], 'reproxy'))
     self.assertEqual(proxy.address, 'unix:///tmp/reproxy-%d.sock' % os.getpid())
     self.assertEqual(proxy.env['RBE_server_address'], proxy.address)
     tmp = os.path.join(self.scratch, 'reproxy', 'tmp')

@@ -18,6 +18,7 @@ package(default_visibility = ["//visibility:public"])
 exports_files([
     "gn_action.bzl",
     "gn_build.py",
+    "gn_build_windows.py",
     "stage_build_directory.py",
 ])
 
@@ -30,6 +31,7 @@ checkout_script_test(
     srcs = [
         "gn_build.py",
         "gn_build_test.py",
+        "gn_build_windows.py",
     ],
     script = "gn_build_test.py",
 )
