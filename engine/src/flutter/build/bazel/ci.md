@@ -678,8 +678,11 @@ a home of its own beside the builder's and named as long (`bazel_w0`
 beside `bazel_ci`), so that the wrapped build's directory is as long and
 as deep as in the builder's step; and after it what the build said of its
 proxy and what the proxy left: its files, its count of the compiles by how
-they ended, the kinds of lines in each log with their counts, and the
-headers its scanner did not find, each with the length of its path. The
+they ended, the kinds of lines in each log with their counts, the
+headers its scanner did not find, each with the length of its path, the
+headers a worker's compile did not find, and the files that were sent for
+a compile that failed on a worker; then where the build's compiler is and
+where it says its own headers are. The
 report is
 the step's output; the files too
 large for it go to `FLUTTER_LOGS_DIR`, which the recipe uploads as public
@@ -819,7 +822,22 @@ the four lookups its log shows were 260 characters long each, the files
 that named them 245 to 254, and 260 is Windows' limit for a program not
 built for long paths. The trial ran under the probe's own home then, four
 characters longer and a directory deeper than a step's; in a home of a
-step's shape (above) the same headers come to 253.
+step's shape (above) the same headers come to 253. The third trial ran in
+such a home: the scanner found every header, all 1,814 compiles went to
+the workers, and 1,748 of them failed there and were compiled on the bot,
+which made the build slower than with no proxy. The one failure the
+report showed whole was for want of a header, `intrin0.h`, which the
+compiler itself brings; and a compile on Linux stops at the same line
+with the same error when it has the package's headers that the scanner
+would send and none of the compiler's own. The wrapped build's root has
+the compiler by links, a file at a time, and started through a link clang
+on Linux takes its executable's real path to find its own headers: on the
+bot that would have the scanner list them in the checkout, and a worker,
+with the compiler where the link was, find none beside it. So GN is now
+told of the compiler where it really is (`clang_base_path`), as it is of
+the Visual Studio package. Whether that was it the next trial says, and
+for it the proxy's record of the compiles is the whole one on that host,
+with the files sent for each (`RBE_log_format`), for the probe to read.
 What the script does for the proxy on that host is a file of its own,
 `build_defs/gn/gn_build_windows.py`, loaded there and an input of a
 Windows host's wrapped builds only: it is found out a run of a bot at a

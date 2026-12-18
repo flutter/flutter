@@ -1662,12 +1662,18 @@ WRAP_RBE_HOMES = tuple('bazel_w%d' % number for number in range(10))
 # record of every compile (*.rrpl) the kinds of its lines that name a
 # status, with their counts, and the first messages; and of each log the
 # kinds of its lines with their counts (a kind is the place in the source
-# that wrote the line and its first words, with paths and numbers left
-# out), the headers the dependency scanner did not find, and its end. A
-# header not found is given with the length of the path it would have
-# beside the file that names it, from the wrapped build's directory, which
-# is where the scanner forms its paths: the one directory of the root's
-# `out` beside the proxy's (gn_build.py's layout).
+# that wrote the line and its first words, with paths, ids and numbers left
+# out), the headers the dependency scanner did not find, the headers a
+# worker's compile did not find and its other errors, and the log's end. A
+# header the scanner did not find is given with the length of the path it
+# would have beside the file that names it, from the wrapped build's
+# directory, which is where the scanner forms its paths: the one directory
+# of the root's `out` beside the proxy's (gn_build.py's layout). And of the
+# record, when it is the whole one (a Windows host's: gn_build_windows.py),
+# the files that were sent for the first compile that failed on a worker
+# and for the first that was compiled there: how many, the compiler's own
+# headers among them by place and by name, the headers the workers did not
+# find, and the programs.
 PROXY_RECORD = r"""
 import collections, glob, os, re, sys
 directory = sys.argv[1]
@@ -1678,6 +1684,22 @@ for name in names:
 def lines_of(name, limit):
     with open(os.path.join(directory, name), encoding='utf-8', errors='replace') as stream:
         return stream.read(limit).splitlines()
+def records_of(name):
+    block = []
+    with open(os.path.join(directory, name), encoding='utf-8', errors='replace') as stream:
+        for line in stream:
+            line = line.rstrip('\r\n')
+            if line:
+                block.append(line)
+            elif block and block[-1] == '':
+                yield block[:-1]
+                block = []
+            elif block:
+                block.append('')
+    while block and block[-1] == '':
+        block.pop()
+    if block:
+        yield block
 builds = glob.glob(os.path.join(os.path.dirname(directory), 'root', 'out', '*'))
 build = builds[0] if len(builds) == 1 else None
 if build:
@@ -1690,6 +1712,7 @@ def kinds_of(lines):
         match = re.match(r'[IWEF]\d+ [\d:.]+\s+\d+ ([\w.]+:\d+)\] (.*)', line)
         if match:
             words = re.sub(r'\S*[\\/]\S*', '<path>', match.group(2)[:300])
+            words = re.sub(r'\b(?=[0-9a-f-]*-)[0-9a-f-]{12,}\b', 'ID', words)
             kinds[match.group(1) + '] ' + re.sub(r'\d+', 'N', words)[:100]] += 1
     return kinds
 def missed_of(lines):
@@ -1700,8 +1723,30 @@ def missed_of(lines):
             if match:
                 missed[match.groups()] += 1
     return missed
+def refused_of(lines):
+    lacked = collections.Counter()
+    errors = collections.Counter()
+    for line in lines:
+        if 'error:' in line:
+            match = re.search(r"([^\\/\s(]+)\(\d+,\d+\): fatal error: '([^']+)' file not found", line)
+            if match:
+                lacked[(match.group(2), match.group(1))] += 1
+                continue
+            match = re.search(r'(?:fatal )?error: (.{1,90})', line)
+            if match and not re.match(r'[IWEF]\d+ ', line):
+                errors[re.sub(r'\d+', 'N', re.sub(r'\S*[\\/]\S*', '<path>', match.group(1)))] += 1
+    return lacked, errors
 def beside(header, source):
     return source[:max(source.rfind('/'), source.rfind('\\')) + 1] + header
+def plain(text):
+    return text.replace('\\\\', '\\')
+logs = {}
+lacking = set()
+for name in names:
+    if '.log' in name or 'outerr' in name:
+        lines = lines_of(name, 1 << 26)
+        logs[name] = (kinds_of(lines), missed_of(lines), refused_of(lines), lines[-40:])
+        lacking.update(header for header, _ in logs[name][2][0])
 for name in names:
     if name == 'rbe_metrics.txt':
         print('== ' + name)
@@ -1710,24 +1755,54 @@ for name in names:
     elif name.endswith('.rrpl'):
         statuses = collections.Counter()
         messages = []
-        for line in lines_of(name, 1 << 26):
-            for status in re.findall(r'status:\s*"?([A-Za-z_]+)', line):
-                statuses[status] += 1
-            for message in re.findall(r'msg:\s*"((?:[^"\\]|\\.){1,300})', line):
-                if message not in messages and len(messages) < 12:
-                    messages.append(message)
+        sent = {}
+        for block in records_of(name):
+            found = []
+            for line in block:
+                if 'status' not in line and 'msg:' not in line:
+                    continue
+                found += re.findall(r'status:\s*"?([A-Za-z_]+)', line)
+                for message in re.findall(r'msg:\s*"((?:[^"\\]|\\.){1,300})', line):
+                    if message not in messages and len(messages) < 12:
+                        messages.append(message)
+            statuses.update(found)
+            if 'NON_ZERO_EXIT' in found:
+                kind = 'failed on a worker'
+            elif 'STATUS_REMOTE_EXECUTION' in found:
+                kind = 'was compiled on a worker'
+            else:
+                continue
+            if kind not in sent:
+                inputs = [plain(m.group(1)) for m in (re.match(r'\s*inputs: "(.*)"$', l) for l in block) if m]
+                words = [plain(m.group(1)) for m in (re.match(r'\s*args: "(.*)"$', l) for l in block) if m]
+                if inputs:
+                    sent[kind] = (inputs, words)
         counts = ', '.join('%s %d' % item for item in statuses.most_common())
         print('== ' + name + ': statuses ' + counts)
         for message in messages:
             print('   msg: ' + message)
-    elif '.log' in name or 'outerr' in name:
-        lines = lines_of(name, 1 << 26)
-        kinds = kinds_of(lines)
+        for kind, (inputs, words) in sorted(sent.items()):
+            print('== the files sent for a compile that %s: %d' % (kind, len(inputs)))
+            print('   its first words: ' + ' '.join(words[:2])[:400])
+            sources = [word for word in words if re.search(r'\.(c|cc|cpp|S|asm)$', word)]
+            print('   its source: ' + ' '.join(sources)[:300])
+            own = [one for one in inputs if re.search(r'[\\/]lib[\\/]clang[\\/]', one)]
+            places = collections.Counter(re.sub(r'[\\/]lib[\\/]clang[\\/].*', '', one) for one in own)
+            print('   of the compiler\'s own headers: %d, in %d place(s)' % (len(own), len(places)))
+            for place, count in places.most_common(4):
+                print('%8d  %s' % (count, place))
+            print('   by name: ' + ' '.join(sorted(re.split(r'[\\/]', one)[-1] for one in own))[:1500])
+            for header in sorted(lacking):
+                where = [one for one in inputs if re.split(r'[\\/]', one)[-1] == header]
+                print('   %s among the files sent: %s' % (header, '; '.join(where)[:500] or 'no'))
+            programs = [one for one in inputs if one.lower().endswith('.exe')]
+            print('   programs among them: ' + '; '.join(programs)[:600])
+    elif name in logs:
+        kinds, missed, (lacked, errors), end = logs[name]
         if kinds:
             print('== the kinds of lines in %s: %d' % (name, len(kinds)))
             for kind, count in kinds.most_common(15):
                 print('%8d  %s' % (count, kind))
-        missed = missed_of(lines)
         if missed:
             print('== headers the scanner did not find in %s: %d' % (name, len(missed)))
             for (header, source), count in missed.most_common(20):
@@ -1739,8 +1814,16 @@ for name in names:
                 if len(source) > 120:
                     source = '...' + source[-117:]
                 print('%8d  %s: %s from %s' % (count, length, header, source))
+        if lacked:
+            print('== headers a worker\'s compile did not find in %s: %d' % (name, len(lacked)))
+            for (header, source), count in lacked.most_common(20):
+                print('%8d  %s from %s' % (count, header, source))
+        if errors:
+            print('== other errors of a compile in %s: %d' % (name, len(errors)))
+            for error, count in errors.most_common(10):
+                print('%8d  %s' % (count, error))
         print('== the end of ' + name)
-        for line in lines[-40:]:
+        for line in end:
             print(line[:400])
 """
 
@@ -1760,6 +1843,59 @@ def proxy_record(probe, directory, hide, index=0):
       show=120,
       hide=hide
   )
+
+
+def compiler_place(probe, directory):
+  """Says where the wrapped build's compiler is, and where it says its own headers are.
+
+  `directory` is a proxy's, beside the build's GN root. The compiler there
+  is a link into the checkout, as every file of the root is, and clang
+  finds its own headers from the path of its executable -- its real path,
+  unless it is told not to resolve it (-no-canonical-prefixes, which the
+  build gives the gcc-style toolchains only). What the scanner then lists
+  for a compile, and where a worker's compiler looks, depend on which it
+  is: so the link and its real path are said, two of clang's own headers
+  where the root has them and where the checkout has them, and what the
+  compiler prints as its directory, started through the root, with the
+  option and without.
+  """
+  root = os.path.join(os.path.dirname(directory), 'root')
+  found = sorted(
+      glob.glob(os.path.join(root, 'flutter', 'buildtools', '*', 'clang', 'bin', 'clang-cl*'))
+  )
+  if not found:
+    probe.say('no clang-cl under %s' % os.path.join(root, 'flutter', 'buildtools'))
+    return
+  compiler = found[0]
+  real = os.path.realpath(compiler)
+  if os.path.islink(compiler):
+    kind = 'a symbolic link; its real path is %s' % real
+  elif real != compiler:
+    kind = 'reached through a link; its real path is %s' % real
+  else:
+    kind = 'a file of its own'
+  probe.say('the compiler in the root, %s, is %s' % (compiler, kind))
+  places = (
+      ('the root', os.path.dirname(os.path.dirname(compiler))),
+      ('the real place', os.path.dirname(os.path.dirname(real))),
+  )
+  for name in ('intrin0.h', 'stddef.h'):
+    for place, base in places:
+      there = glob.glob(os.path.join(base, 'lib', 'clang', '*', 'include', name))
+      if not there:
+        what = 'not there'
+      elif os.path.islink(there[0]):
+        what = 'a symbolic link'
+      else:
+        what = 'a file'
+      probe.say('   %s in %s: %s' % (name, place, what))
+  asked = (
+      ['-print-resource-dir'],
+      ['/clang:-print-resource-dir'],
+      ['-no-canonical-prefixes', '/clang:-print-resource-dir'],
+  )
+  for index, words in enumerate(asked):
+    probe.run('wrap_rbe_compiler_%d' % index, [compiler] + words, 60, cwd=root, show=10)
 
 
 def wrap_rbe_home(parent):
@@ -1851,6 +1987,8 @@ def wrap_rbe(probe, output_root, windows=IS_WINDOWS, parent=None):
   for index, directory in enumerate(left[:2]):
     probe.say('a proxy left %s' % directory)
     proxy_record(probe, directory, hide, index)
+  if left:
+    compiler_place(probe, left[0])
 
 
 def bazel(probe, home):

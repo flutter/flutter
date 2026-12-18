@@ -21,6 +21,11 @@ import os
 # task.
 WRAP_RBE_ENV_NAME = 'wrap_rbe_env.json'
 
+# Where GN's Windows toolchain has clang under its root
+# (build/toolchain/win/BUILD.gn's default_clang_base_path, with the engine's
+# buildtools directory).
+CLANG = ('flutter', 'buildtools', 'windows-x64', 'clang')
+
 
 def wrap_rbe_env_path(execroot, path=os.path):
   """Where bazel_ci.py left the proxy's environment; None where the place cannot be told.
@@ -86,8 +91,46 @@ def address(pid):
 
 
 def environment(tmp):
-  """The proxy's environment besides every host's: a Windows program's temporary directory."""
-  return {'TMP': tmp, 'TEMP': tmp}
+  """The proxy's environment besides every host's.
+
+  A Windows program's temporary directory; and the proxy's record of every
+  compile whole, with the files that were sent for it, where the other
+  hosts' has them left out: while this host's compiles are being got on to
+  the workers, what a worker lacked is read from that record.
+  """
+  return {'TMP': tmp, 'TEMP': tmp, 'RBE_log_format': 'text'}
+
+
+def clang_base_path(root, exec_root, path=os.path):
+  """The real place of the build's clang, if it is one under the exec root; else None.
+
+  The GN root has the compiler by links, a file at a time, and GN names
+  it there. clang looks for its own headers beside its executable's real
+  path unless it is given -no-canonical-prefixes, which the buildroot gives
+  the gcc-style toolchains only. Started through the root's link it would
+  so have the scanner list its headers where the package really is, while
+  a worker has the compiler where the link was and nothing beside it. A
+  bot's third trial fits that: 1,748 of 1,814 compiles failed on the
+  workers, the one shown whole for want of `intrin0.h`, where a compile
+  stops that has the scanner's files and none of the compiler's own
+  headers (tried on Linux). So GN is told of the compiler where it really
+  is (gn_args, below), as it is of the Visual Studio package: compiler and
+  headers are then in one place on the machine and on a worker, as in a GN
+  build of the checkout itself.
+
+  None where the root has no such compiler, where its real place is no
+  clang package (no lib/clang beside bin), and where that is outside the
+  exec root, from where reclient takes no input: GN's default stays then.
+  """
+  compiler = path.realpath(path.join(root, *CLANG, 'bin', 'clang-cl.exe'))
+  base = path.dirname(path.dirname(compiler))
+  if not path.isfile(compiler) or not path.isdir(path.join(base, 'lib', 'clang')):
+    return None
+  try:
+    inside = path.commonpath([exec_root, base]) == path.commonpath([exec_root])
+  except ValueError:
+    inside = False
+  return base if inside else None
 
 
 def gn_args(root, proxy_address):
@@ -95,12 +138,17 @@ def gn_args(root, proxy_address):
 
   The exec root (rbe_exec_root) and the proxy's address, as GN strings:
   the host's rewrapper configuration names the pipe of the recipe's proxy,
-  and GN's default exec root is its own root.
+  and GN's default exec root is its own root. And the compiler's real
+  place where it can be told (clang_base_path).
   """
   exec_root = rbe_exec_root(root)
   if not exec_root:
     return None
-  return {
+  args = {
       'rbe_exec_root': '"%s"' % exec_root.replace('\\', '/'),
       'rbe_server_address': '"%s"' % proxy_address,
   }
+  clang = clang_base_path(root, exec_root)
+  if clang:
+    args['clang_base_path'] = '"%s"' % clang.replace('\\', '/')
+  return args
