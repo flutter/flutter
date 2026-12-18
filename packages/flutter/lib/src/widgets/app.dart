@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:ui';
+///
 /// @docImport 'package:flutter/cupertino.dart';
 /// @docImport 'package:flutter/material.dart';
 ///
@@ -608,8 +610,9 @@ class WidgetsApp extends StatefulWidget {
   ///
   /// This object will be used by the underlying [Router].
   ///
-  /// If this is not provided, the widgets app will create a
-  /// [RootBackButtonDispatcher] by default.
+  /// If neither this property nor [RouterConfig.backButtonDispatcher] is
+  /// provided, this widget creates and owns a default [RootBackButtonDispatcher].
+  /// A supplied dispatcher remains owned by its creator.
   ///
   /// See also:
   ///
@@ -627,7 +630,7 @@ class WidgetsApp extends StatefulWidget {
   ///
   /// If this is not provided, the widgets app will create a
   /// [PlatformRouteInformationProvider] with initial route name equal to the
-  /// [dart:ui.PlatformDispatcher.defaultRouteName] by default.
+  /// [PlatformDispatcher.defaultRouteName] by default.
   ///
   /// See also:
   ///
@@ -643,10 +646,14 @@ class WidgetsApp extends StatefulWidget {
   /// [routeInformationParser], [routeInformationProvider], [routerDelegate],
   /// and [backButtonDispatcher], must all be null.
   ///
+  /// If [RouterConfig.backButtonDispatcher] is null, this widget creates and
+  /// owns a [RootBackButtonDispatcher] to handle system back button requests.
+  /// It stops using the default when a dispatcher is supplied. The supplied
+  /// dispatcher remains owned by its creator.
+  ///
   /// See also:
   ///
-  ///  * [Router.withConfig], which receives this object when this
-  ///    widget builds the [Router].
+  ///  * [Router], which is configured by this object.
   /// {@endtemplate}
   final RouterConfig<Object>? routerConfig;
 
@@ -744,7 +751,7 @@ class WidgetsApp extends StatefulWidget {
   /// {@template flutter.widgets.widgetsApp.initialRoute}
   /// The name of the first route to show, if a [Navigator] is built.
   ///
-  /// Defaults to [dart:ui.PlatformDispatcher.defaultRouteName], which may be
+  /// Defaults to [PlatformDispatcher.defaultRouteName], which may be
   /// overridden by the code that launched the application.
   ///
   /// If the route name starts with a slash, then it is treated as a "deep link",
@@ -1508,10 +1515,12 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
   }
 
   void _updateRouting({WidgetsApp? oldWidget}) {
-    if (_usesRouterWithDelegates) {
-      assert(!_usesNavigator && !_usesRouterWithConfig);
+    if (_usesRouterWithDelegates || _usesRouterWithConfig) {
+      assert(!_usesNavigator && !(_usesRouterWithDelegates && _usesRouterWithConfig));
       _clearNavigatorResource();
-      if (widget.routeInformationProvider == null && widget.routeInformationParser != null) {
+      if (_usesRouterWithDelegates &&
+          widget.routeInformationProvider == null &&
+          widget.routeInformationParser != null) {
         _defaultRouteInformationProvider ??= PlatformRouteInformationProvider(
           initialRouteInformation: RouteInformation(uri: Uri.parse(_initialRouteName)),
         );
@@ -1519,8 +1528,11 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
         _defaultRouteInformationProvider?.dispose();
         _defaultRouteInformationProvider = null;
       }
-      if (widget.backButtonDispatcher == null) {
+      if (widget.backButtonDispatcher == null &&
+          widget.routerConfig?.backButtonDispatcher == null) {
         _defaultBackButtonDispatcher ??= RootBackButtonDispatcher();
+      } else {
+        _defaultBackButtonDispatcher = null;
       }
     } else if (_usesNavigator) {
       assert(!_usesRouterWithDelegates && !_usesRouterWithConfig);
@@ -1530,8 +1542,8 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
       }
       assert(_navigator != null);
     } else {
-      assert(widget.builder != null || _usesRouterWithConfig);
-      assert(!_usesRouterWithDelegates && !_usesNavigator);
+      assert(widget.builder != null);
+      assert(!_usesRouterWithDelegates && !_usesNavigator && !_usesRouterWithConfig);
       _clearRouterResource();
       _clearNavigatorResource();
     }
@@ -1553,7 +1565,9 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
       widget.routeInformationProvider ?? _defaultRouteInformationProvider;
   PlatformRouteInformationProvider? _defaultRouteInformationProvider;
   BackButtonDispatcher get _effectiveBackButtonDispatcher =>
-      widget.backButtonDispatcher ?? _defaultBackButtonDispatcher!;
+      widget.routerConfig?.backButtonDispatcher ??
+      widget.backButtonDispatcher ??
+      _defaultBackButtonDispatcher!;
   RootBackButtonDispatcher? _defaultBackButtonDispatcher;
 
   // NAVIGATOR
@@ -1740,9 +1754,13 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
         reportsRouteUpdateToEngine: true,
       );
     } else if (_usesRouterWithConfig) {
-      routing = Router<Object>.withConfig(
+      final RouterConfig<Object> config = widget.routerConfig!;
+      routing = Router<Object>(
         restorationScopeId: 'router',
-        config: widget.routerConfig!,
+        routeInformationProvider: config.routeInformationProvider,
+        routeInformationParser: config.routeInformationParser,
+        routerDelegate: config.routerDelegate,
+        backButtonDispatcher: _effectiveBackButtonDispatcher,
       );
     }
 
@@ -1844,7 +1862,7 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
         // parameter.
         builder: (BuildContext context) {
           final String title = widget.onGenerateTitle!(context);
-          return Title(title: title, color: widget.color.withOpacity(1.0), child: result);
+          return Title(title: title, color: widget.color.withValues(alpha: 1.0), child: result);
         },
       );
     } else if (widget.title == null && kIsWeb) {
@@ -1853,7 +1871,11 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
       // Refer to https://github.com/flutter/flutter/pull/152003 for more info.
       title = null;
     } else {
-      title = Title(title: widget.title ?? '', color: widget.color.withOpacity(1.0), child: result);
+      title = Title(
+        title: widget.title ?? '',
+        color: widget.color.withValues(alpha: 1.0),
+        child: result,
+      );
     }
 
     return RootRestorationScope(

@@ -162,6 +162,18 @@ class BuildSwiftPackage extends BuildSubCommand<BuildSwiftPackageContext> {
         'Xcode is installed.',
       );
     }
+    _validateModuleLayout();
+  }
+
+  void _validateModuleLayout() {
+    if (_targetPlatform == .ios && project.ios.isEphemeralModule) {
+      logger.printWarning(
+        "When integrating into a native app with Swift Package Manager, it's recommended to "
+        'convert the ephemeral iOS module to use a standard iOS project. Migrating to a standard '
+        'project will make it incompatible with legacy CocoaPods integration.\n\n'
+        '$kConvertIOSEphemeralModule',
+      );
+    }
   }
 
   /// Validates the Flutter project supports the [_targetPlatform].
@@ -1134,6 +1146,7 @@ class AppFrameworkAndNativeAssetsDependencies {
   final BuildSwiftPackageUtils _utils;
 
   static const String _appBinaryName = 'App';
+  static const String _vmServiceBinaryName = 'VMService';
 
   /// Builds an App.framework for every sdk and then combines them into a single XCFramework.
   /// Also, builds any native assets for each sdk and bundles them into XCFrameworks.
@@ -1151,6 +1164,7 @@ class AppFrameworkAndNativeAssetsDependencies {
     final ToolContext(:Logger logger, :ProcessManager processManager) = _utils.toolContext;
     final String xcodeBuildConfiguration = buildInfo.mode.uppercaseName;
     final appFrameworks = <Directory>[];
+    final vmServiceFrameworks = <Directory>[];
     final Map<String, List<({XcodeSdk sdk, String path})>> nativeAssetFrameworks = {};
     final List<String> warnings = [];
 
@@ -1175,6 +1189,12 @@ class AppFrameworkAndNativeAssetsDependencies {
           '$_appBinaryName.framework',
         );
         appFrameworks.add(appFramework);
+        if (buildInfo.isProfile) {
+          final Directory vmServiceFramework = outputBuildDirectory.childDirectory(
+            '$_vmServiceBinaryName.framework',
+          );
+          vmServiceFrameworks.add(vmServiceFramework);
+        }
         _findNativeAssetFrameworks(outputBuildDirectory, nativeAssetFrameworks, sdk: sdk);
       }
 
@@ -1187,6 +1207,17 @@ class AppFrameworkAndNativeAssetsDependencies {
         codesignIdentity: codesignIdentity,
         buildMode: buildInfo.mode,
       );
+
+      if (buildInfo.isProfile) {
+        await _produceXCFramework(
+          frameworks: vmServiceFrameworks,
+          frameworkBinaryName: _vmServiceBinaryName,
+          outputDirectory: xcframeworkOutput,
+          processManager: processManager,
+          codesignIdentity: codesignIdentity,
+          buildMode: buildInfo.mode,
+        );
+      }
 
       // Create native assets XCFrameworks
       final Directory nativeAssetOutput = xcframeworkOutput.childDirectory(_kNativeAssets);
@@ -1436,8 +1467,8 @@ class AppFrameworkAndNativeAssetsDependencies {
     relativePath: '$_kFrameworks/$_appBinaryName.xcframework',
   );
 
-  /// Generate target dependencies and binary targets for the App.xcframework and any native
-  /// assets.
+  /// Generate target dependencies and binary targets for the App.xcframework,
+  /// VMService.xcframework, and any native assets.
   (List<SwiftPackageTargetDependency>, List<SwiftPackageTarget>) generateDependencies({
     required Directory xcframeworkOutput,
   }) {
@@ -1451,6 +1482,15 @@ class AppFrameworkAndNativeAssetsDependencies {
     );
     targetDependencies.add(appTargetDependency);
     packageTargets.add(appBinaryTarget);
+    if (xcframeworkOutput.childDirectory('$_vmServiceBinaryName.xcframework').existsSync()) {
+      targetDependencies.add(SwiftPackageTargetDependency.target(name: _vmServiceBinaryName));
+      packageTargets.add(
+        SwiftPackageTarget.binaryTarget(
+          name: _vmServiceBinaryName,
+          relativePath: '$_kFrameworks/$_vmServiceBinaryName.xcframework',
+        ),
+      );
+    }
     return (targetDependencies, packageTargets);
   }
 }

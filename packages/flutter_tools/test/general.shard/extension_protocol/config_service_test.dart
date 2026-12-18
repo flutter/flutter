@@ -238,16 +238,23 @@ void main() {
       expect(groups.first.title, 'Secondary Configuration Extension');
     });
 
-    test('ConfigurationExtensionClient warns on invalid and malformed RPC payloads', () async {
+    test('ConfigurationExtensionClient throws ToolExtensionException on invalid, malformed, and failing RPC payloads', () async {
       final logger = BufferLogger.test();
       final invalidTypeClient = ConfigurationExtensionClient(
         _FakeExtensionConnection(response: 'not-a-list', extensionName: 'bad_ext'),
         logger: logger,
       );
-      expect(await invalidTypeClient.getFeatureFlags(), isEmpty);
-      expect(logger.warningText, contains('Extension "bad_ext" returned an invalid'));
+      await expectLater(
+        invalidTypeClient.getFeatureFlags,
+        throwsA(
+          isA<ToolExtensionException>().having(
+            (ToolExtensionException e) => e.message,
+            'message',
+            contains('Extension "bad_ext" returned an invalid'),
+          ),
+        ),
+      );
 
-      logger.clear();
       final malformedElementClient = ConfigurationExtensionClient(
         _FakeExtensionConnection(
           response: const <Object?>[
@@ -257,8 +264,44 @@ void main() {
         ),
         logger: logger,
       );
-      expect(await malformedElementClient.getConfigurations(), isEmpty);
-      expect(logger.warningText, contains('Extension "malformed_ext" returned malformed'));
+      await expectLater(
+        malformedElementClient.getConfigurations,
+        throwsA(
+          isA<ToolExtensionException>().having(
+            (ToolExtensionException e) => e.message,
+            'message',
+            contains('Extension "malformed_ext" returned malformed'),
+          ),
+        ),
+      );
+
+      final failingClient = ConfigurationExtensionClient(
+        _FakeExtensionConnection(
+          onSendRequest: () => Future<Object?>.error(StateError('RPC crash')),
+          extensionName: 'crashing_ext',
+        ),
+        logger: logger,
+      );
+      await expectLater(
+        failingClient.getConfigurations,
+        throwsA(
+          isA<ToolExtensionException>().having(
+            (ToolExtensionException e) => e.message,
+            'message',
+            contains('Failed to fetch config option(s) from extension "crashing_ext"'),
+          ),
+        ),
+      );
+
+      // ExtensionConfiguration.fetchExtensionSettings catches and warns without failing others.
+      final config = ExtensionConfiguration(
+        extensions: <ConfigurationExtension>[invalidTypeClient, _SecondaryConfigurationExtension()],
+        logger: logger,
+      );
+      final List<ExtensionSettingsGroup> groups = await config.fetchExtensionSettings();
+      expect(groups, hasLength(1));
+      expect(groups.single.title, 'Secondary Configuration Extension');
+      expect(logger.warningText, contains('Extension "bad_ext" returned an invalid'));
     });
 
     test('ExtensionConfiguration logs warning with extension name and skips extension on ToolExtensionException', () async {
