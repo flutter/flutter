@@ -214,7 +214,9 @@ void main() {
     });
 
     test('validates targetPlatforms, supportedBuildModes, and supportsSizeAnalysis', () {
+      expect(ExtensionBuildTarget.isValidTargetPlatform('linux-x64'), isTrue);
       for (final invalidPlatform in const <String>['', '.', '..', '../escape', 'a/b', r'a\b']) {
+        expect(ExtensionBuildTarget.isValidTargetPlatform(invalidPlatform), isFalse);
         expect(
           () => ExtensionBuildTarget(
             description: 'Invalid platform in targetPlatforms',
@@ -256,12 +258,32 @@ void main() {
         throwsA(isA<AssertionError>()),
       );
       expect(
-        () => ExtensionBuildTarget.fromJson(const <String, Object?>{
+        () => ExtensionBuildTarget(
+          description: 'Size analysis without release mode',
+          name: 'custom-size-no-release',
+          outputDir: '{OUTPUT_DIR}/invalid',
+          supportedBuildModes: const <BuildMode>{.debug, .profile},
+          supportsSizeAnalysis: true,
+          targetPlatforms: const <String>{'linux-x64'},
+        ),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        ExtensionBuildTarget.fromJson(const <String, Object?>{
           'description': 'Missing supportedBuildModes',
-          'name': 'custom-invalid',
-          'outputDir': '{OUTPUT_DIR}/invalid',
-        }),
-        throwsFormatException,
+          'name': 'custom-default-modes',
+          'outputDir': '{OUTPUT_DIR}/default',
+        }).supportedBuildModes,
+        equals(const <BuildMode>{.debug, .profile, .release}),
+      );
+      expect(
+        ExtensionBuildTarget.fromJson(const <String, Object?>{
+          'description': 'Null supportedBuildModes',
+          'name': 'custom-null-modes',
+          'outputDir': '{OUTPUT_DIR}/default',
+          'supportedBuildModes': null,
+        }).supportedBuildModes,
+        equals(const <BuildMode>{.debug, .profile, .release}),
       );
       expect(
         () => ExtensionBuildTarget.fromJson(const <String, Object?>{
@@ -291,6 +313,17 @@ void main() {
         }),
         throwsFormatException,
       );
+      expect(
+        () => ExtensionBuildTarget.fromJson(const <String, Object?>{
+          'description': 'Size analysis without release mode',
+          'name': 'custom-invalid',
+          'outputDir': '{OUTPUT_DIR}/invalid',
+          'supportedBuildModes': <String>['debug', 'profile'],
+          'supportsSizeAnalysis': true,
+          'targetPlatforms': <String>['linux-x64'],
+        }),
+        throwsFormatException,
+      );
     });
 
     test('fromJson throws FormatException on missing required fields or malformed fields', () {
@@ -313,7 +346,7 @@ void main() {
       expect(
         () => ExtensionBuildTarget.fromJson(<String, Object?>{
           ...validRequired,
-          'supportedBuildModes': null,
+          'supportedBuildModes': 123,
         }),
         throwsFormatException,
       );

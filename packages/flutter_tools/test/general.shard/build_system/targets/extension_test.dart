@@ -1293,6 +1293,41 @@ void main() {
     );
   });
 
+  test('ExtensionTarget resolveInputs and build let built-in defines[kTargetPlatform] override custom targetPlatform', () async {
+    final buildManager = FakeExtensionBuildManager();
+    final ExtensionTarget target = _createTarget(
+      buildManager: buildManager,
+      inputs: const <ExtensionSource>[ExtensionSource.artifact(BuiltInArtifacts.genSnapshot)],
+      targetPlatform: 'custom-embedder-arm64',
+    );
+    final overrideEnvironment = Environment.test(
+      fileSystem.currentDirectory,
+      defines: <String, String>{
+        kBuildMode: BuildMode.release.cliName,
+        kTargetPlatform: 'linux-arm64',
+      },
+      inputs: <String, String>{},
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+      artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
+      processManager: FakeProcessManager.any(),
+    );
+
+    final ResolvedFiles resolvedInputs = target.resolveInputs(overrideEnvironment);
+    expect(
+      resolvedInputs.sources.map((File f) => f.path),
+      contains('Artifact.genSnapshot.TargetPlatform.linux_arm64.release'),
+    );
+
+    await target.build(overrideEnvironment);
+    expect(buildManager.invokedContext!.targetPlatform, 'linux-arm64');
+    expect(
+      buildManager.invokedContext!.resolvedArtifacts[BuiltInArtifacts.genSnapshot.name],
+      equals('Artifact.genSnapshot.TargetPlatform.linux_arm64.release'),
+    );
+  });
+
   test('resolveOptionalDirectoryUri normalizes dot-dot segments and relative baseDir', () {
     fileSystem.currentDirectory = fileSystem.directory('/workspace')..createSync(recursive: true);
     final Directory relativeBase = fileSystem.directory('app/sub');

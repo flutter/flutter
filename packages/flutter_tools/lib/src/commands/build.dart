@@ -312,7 +312,7 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
     final bool hasAotSnapshot =
         bundleDir.existsSync() &&
         bundleDir
-            .listSync(recursive: true, followLinks: false)
+            .listSync(recursive: true)
             .whereType<File>()
             .any((File file) => file.basename == result.aotSnapshotFileName);
     if (!hasAotSnapshot) {

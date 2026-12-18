@@ -70,10 +70,13 @@ final class _TestBuildTarget extends BuildTarget {
     this.eventSendPort,
     super.outputDir = '${BuiltInPlaceholders.outputDir}/custom',
     this.shouldSucceed = true,
-  }) : super(targetPlatforms: const <String>{'linux-x64'});
+  }) : super(targetPlatforms: const <String>{'custom-embedder-arm64'});
 
   @override
   final String name;
+
+  @override
+  bool get supportsFlavors => true;
 
   final String? errorMessage;
   final SendPort? eventSendPort;

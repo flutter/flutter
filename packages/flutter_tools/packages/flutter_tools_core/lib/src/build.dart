@@ -113,6 +113,10 @@ class ExtensionBuildTarget {
          !supportsSizeAnalysis || targetPlatforms.isNotEmpty,
          _invalidSupportsSizeAnalysisMessage,
        ),
+       assert(
+         !supportsSizeAnalysis || supportedBuildModes.contains(BuildMode.release),
+         _invalidSupportsSizeAnalysisModeMessage,
+       ),
        assert(targetPlatforms.every(_isValidFileName), _invalidTargetPlatformMessage);
 
   /// Deserializes an [ExtensionBuildTarget] from a JSON-serializable map.
@@ -121,20 +125,26 @@ class ExtensionBuildTarget {
     if (!isValidName(name)) {
       throw FormatException('Invalid "$nameKey" field: "$name". $_invalidNameMessage');
     }
-    final modes = <BuildMode>{};
-    for (final String rawMode in json.stringIterable(supportedBuildModesKey)) {
-      try {
-        modes.add(BuildMode.fromCliName(rawMode));
-      } on ArgumentError {
-        throw FormatException(
-          'Invalid "$supportedBuildModesKey" element in ExtensionBuildTarget: "$rawMode".',
+    final Set<BuildMode> supportedBuildModes;
+    if (json[supportedBuildModesKey] == null) {
+      supportedBuildModes = _defaultSupportedBuildModes;
+    } else {
+      final modes = <BuildMode>{};
+      for (final String rawMode in json.stringIterable(supportedBuildModesKey)) {
+        try {
+          modes.add(BuildMode.fromCliName(rawMode));
+        } on ArgumentError {
+          throw FormatException(
+            'Invalid "$supportedBuildModesKey" element in ExtensionBuildTarget: "$rawMode".',
+          );
+        }
+      }
+      if (modes.isEmpty) {
+        throw const FormatException(
+          'Invalid "$supportedBuildModesKey" in ExtensionBuildTarget: must not be empty.',
         );
       }
-    }
-    if (modes.isEmpty) {
-      throw const FormatException(
-        'Invalid "$supportedBuildModesKey" in ExtensionBuildTarget: must not be empty.',
-      );
+      supportedBuildModes = Set<BuildMode>.unmodifiable(modes);
     }
     final Set<String> targetPlatforms = json.stringSet(targetPlatformsKey);
     for (final platform in targetPlatforms) {
@@ -154,6 +164,12 @@ class ExtensionBuildTarget {
         '$_invalidSupportsSizeAnalysisMessage',
       );
     }
+    if (supportsSizeAnalysis && !supportedBuildModes.contains(BuildMode.release)) {
+      throw const FormatException(
+        'Invalid "$supportsSizeAnalysisKey" in ExtensionBuildTarget: '
+        '$_invalidSupportsSizeAnalysisModeMessage',
+      );
+    }
     return ExtensionBuildTarget(
       description: json.requiredField<String>(descriptionKey),
       name: name,
@@ -165,7 +181,7 @@ class ExtensionBuildTarget {
         for (final String name in json.stringIterable(hostArtifactsKey))
           ExtensionHostArtifact(name),
       },
-      supportedBuildModes: Set<BuildMode>.unmodifiable(modes),
+      supportedBuildModes: supportedBuildModes,
       supportsFlavors: json.optionalField<bool>(supportsFlavorsKey, defaultValue: false),
       supportsSizeAnalysis: supportsSizeAnalysis,
       targetPlatforms: targetPlatforms,
@@ -179,6 +195,8 @@ class ExtensionBuildTarget {
       'only lowercase ASCII letters, digits, underscores, and hyphens.';
   static const String _invalidSupportsSizeAnalysisMessage =
       'supportsSizeAnalysis requires at least one entry in targetPlatforms.';
+  static const String _invalidSupportsSizeAnalysisModeMessage =
+      'supportsSizeAnalysis requires BuildMode.release in supportedBuildModes.';
   static const String _invalidTargetPlatformMessage =
       'Target platform names must be non-empty single path segments without path separators.';
 
@@ -188,6 +206,12 @@ class ExtensionBuildTarget {
   /// may contain only lowercase ASCII letters, digits (`0-9`), underscores
   /// (`_`), and hyphens (`-`).
   static bool isValidName(String name) => _validNamePattern.hasMatch(name);
+
+  /// Returns whether [platform] is a valid target platform identifier.
+  ///
+  /// A valid target platform must be non-empty, must not be `'.'` or `'..'`,
+  /// and must not contain `/` or `\` path separators.
+  static bool isValidTargetPlatform(String platform) => _isValidFileName(platform);
 
   /// Map key for [artifacts].
   static const String artifactsKey = 'artifacts';
@@ -263,7 +287,8 @@ class ExtensionBuildTarget {
   /// Whether this target supports `--analyze-size` and `--code-size-directory`
   /// on `flutter build <name>`.
   ///
-  /// Setting this to `true` requires at least one entry in [targetPlatforms].
+  /// Setting this to `true` requires at least one entry in [targetPlatforms]
+  /// and [BuildMode.release] in [supportedBuildModes].
   final bool supportsSizeAnalysis;
 
   /// Host-side build tool or library artifacts required by this build target.
@@ -432,6 +457,9 @@ class ExtensionAssembleTarget {
   /// This is an open [String] rather than an enum so that extensions for custom
   /// embedders can declare platform identifiers that are not built into Flutter.
   /// Used as the default artifact platform when it matches a built-in Flutter target platform.
+  ///
+  /// When provided at invocation time, `-dTargetPlatform` (`kTargetPlatform` in
+  /// `Environment.defines`) overrides this value.
   final String targetPlatform;
 
   /// The names of other targets that this target depends on.

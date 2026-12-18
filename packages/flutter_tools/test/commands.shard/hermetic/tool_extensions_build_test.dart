@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:convert';
 import 'dart:isolate';
 
 import 'package:args/command_runner.dart';
@@ -1728,17 +1729,24 @@ void main() {
         toolContext = FakeToolContext(cache: cache, fs: fs, logger: logger, platform: platform);
       });
 
-      Future<void> runSizeBuild(ExtensionBuildManager manager, String codeSizePath) {
+      Future<void> runSizeBuild(
+        ExtensionBuildManager manager,
+        String codeSizePath, {
+        List<String> extraArgs = const <String>[],
+        ExtensionBuildTarget? target,
+      }) {
+        final ExtensionBuildTarget buildTarget = target ?? sizeTarget;
         return createBuildSubCommandRunner(
           buildManager: manager,
-          target: sizeTarget,
+          target: buildTarget,
           toolContext: toolContext,
         ).run(<String>[
-          'size-target',
+          buildTarget.name,
           '--no-pub',
           '--release',
           '--analyze-size',
           '--code-size-directory=$codeSizePath',
+          ...extraArgs,
         ]);
       }
 
@@ -1761,12 +1769,79 @@ void main() {
             '/home/tester/.flutter-devtools/linux-x64-code-size-analysis_01.json',
           );
           expect(analysisJson.existsSync(), isTrue);
+          final decoded = jsonDecode(analysisJson.readAsStringSync())! as Map<String, Object?>;
+          expect(decoded['type'], 'size-target');
+          expect(decoded.containsKey('precompiler-trace'), isTrue);
+          var node = decoded;
+          for (final segment in const <String>['bundle', 'lib', 'custom_app.so (Dart AOT)']) {
+            node = (node['children']! as List<Object?>).cast<Map<String, Object?>>().singleWhere(
+              (Map<String, Object?> child) => child['n'] == segment,
+            );
+          }
+          expect(
+            node['children'],
+            contains(allOf(containsPair('n', 'new RangeError.range'), containsPair('value', 3920))),
+          );
           expect(
             logger.statusText,
             contains('A summary of your size-target bundle analysis can be found at:'),
           );
         },
       );
+
+      test('follows symlinked AOT snapshot inside bundleDirectoryUri', () async {
+        final File realSnapshot = fs.file('/external/custom_app.so')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(List<int>.filled(2048, 1));
+        final Directory libDir = bundleDir.childDirectory('lib');
+        libDir.childFile('custom_app.so').deleteSync();
+        libDir.childLink('custom_app.so').createSync(realSnapshot.path);
+        final buildManager = _RecordingExtensionBuildManager(
+          resultToReturn: ExtensionBuildResult(
+            aotSnapshotFileName: 'custom_app.so',
+            bundleDirectoryUri: bundleDir.uri,
+          ),
+        );
+
+        await runSizeBuild(buildManager, codeSizeDir.path);
+        expect(
+          fs
+              .file('/home/tester/.flutter-devtools/linux-x64-code-size-analysis_01.json')
+              .existsSync(),
+          isTrue,
+        );
+      });
+
+      test('writes platform-specific code size analysis for multi-platform target', () async {
+        final multiPlatformTarget = ExtensionBuildTarget(
+          description: 'Multi-platform target supporting code size analysis.',
+          name: 'multi-size-target',
+          outputDir: '{OUTPUT_DIR}/multi_size/{TARGET_PLATFORM}/{BUILD_MODE}',
+          supportsSizeAnalysis: true,
+          targetPlatforms: const <String>{'linux-x64', 'linux-arm64'},
+        );
+        codeSizeDir.childFile('snapshot.linux-arm64.json').writeAsStringSync(_sampleAotSizeJson);
+        codeSizeDir.childFile('trace.linux-arm64.json').writeAsStringSync('{}');
+        final buildManager = _RecordingExtensionBuildManager(
+          resultToReturn: ExtensionBuildResult(
+            aotSnapshotFileName: 'custom_app.so',
+            bundleDirectoryUri: bundleDir.uri,
+          ),
+        );
+
+        await runSizeBuild(
+          buildManager,
+          codeSizeDir.path,
+          extraArgs: const <String>['--target-platform=linux-arm64'],
+          target: multiPlatformTarget,
+        );
+        final File analysisJson = fs.file(
+          '/home/tester/.flutter-devtools/linux-arm64-code-size-analysis_01.json',
+        );
+        expect(analysisJson.existsSync(), isTrue);
+        final decoded = jsonDecode(analysisJson.readAsStringSync())! as Map<String, Object?>;
+        expect(decoded['type'], 'multi-size-target');
+      });
 
       test('throws ToolExit when code size snapshot or trace files are missing', () async {
         final buildManager = _RecordingExtensionBuildManager(

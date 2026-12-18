@@ -68,7 +68,8 @@ abstract base class BuildTarget {
   /// Whether this target supports `--analyze-size` and
   /// `--code-size-directory` on `flutter build <name>`.
   ///
-  /// Setting this to `true` requires at least one entry in [targetPlatforms].
+  /// Setting this to `true` requires at least one entry in [targetPlatforms]
+  /// and [BuildMode.release] in [supportedBuildModes].
   bool get supportsSizeAnalysis => false;
 
   /// Engine artifacts required by this build target, resolved for the active
@@ -102,6 +103,9 @@ abstract base class AssembleTarget {
   /// This is an open [String] rather than an enum so that extensions for custom
   /// embedders can declare platform identifiers that are not built into Flutter.
   /// Used as the default artifact platform when it matches a built-in Flutter target platform.
+  ///
+  /// When provided at invocation time, `-dTargetPlatform` (`kTargetPlatform` in
+  /// `Environment.defines`) overrides this value.
   final String targetPlatform;
 
   /// The names of other assemble targets that this target depends on.
