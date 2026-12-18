@@ -42,7 +42,10 @@ class DlDeferredImageGPUImpeller final : public impeller::DlImageImpeller {
 
   // |DlImageImpeller|
   std::shared_ptr<impeller::Texture> GetImpellerTexture(
-      const std::shared_ptr<impeller::Context>& context) const override;
+      impeller::ContentContext& renderer) const override;
+
+  // |DlImageImpeller|
+  std::shared_ptr<impeller::Texture> GetResolvedTexture() const override;
 
   // |DlImage|
   flutter::DlColorSpace GetColorSpace() const override;

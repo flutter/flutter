@@ -7,7 +7,7 @@
 #include "flutter/fml/closure.h"
 #include "flutter/fml/logging.h"
 #include "flutter/fml/make_copyable.h"
-#include "fml/status.h"
+#include "third_party/abseil-cpp/absl/status/status.h"
 
 #include "impeller/base/backend_cast.h"
 #include "impeller/core/formats.h"
@@ -64,6 +64,10 @@ static bool ConfigureAttachment(const Attachment& desc,
   attachment.texture = TextureMTL::Cast(*desc.texture).GetMTLTexture();
   attachment.loadAction = ToMTLLoadAction(desc.load_action);
   attachment.storeAction = ToMTLStoreAction(desc.store_action);
+  // mip_level/slice select the subresource of the primary texture. The
+  // resolve texture, if any, resolves into its own level 0 / slice 0.
+  attachment.level = desc.mip_level;
+  attachment.slice = desc.slice;
 
   if (!ConfigureResolveTextureAttachment(desc, attachment)) {
     return false;
@@ -200,7 +204,10 @@ static bool Bind(PassBindingsCacheMTL& pass,
     return false;
   }
 
-  auto buffer = DeviceBufferMTL::Cast(*device_buffer).GetMTLBuffer();
+  // Every bind of every draw lands here, and `device_buffer` outlives the call,
+  // so this doesn't pay for reference counting.
+  __unsafe_unretained id<MTLBuffer> buffer =
+      DeviceBufferMTL::Cast(*device_buffer).GetMTLBuffer();
   // The Metal call is a void return and we don't want to make it on nil.
   if (!buffer) {
     return false;
@@ -218,26 +225,31 @@ static bool Bind(PassBindingsCacheMTL& pass,
     return false;
   }
 
-  if (texture.NeedsMipmapGeneration()) {
-    // TODO(127697): generate mips when the GPU is available on iOS.
-#if !FML_OS_IOS
-    VALIDATION_LOG
-        << "Texture at binding index " << bind_index
-        << " has a mip count > 1, but the mipmap has not been generated.";
-    return false;
-#endif  // !FML_OS_IOS
-  }
-
+  const TextureMTL& texture_mtl = TextureMTL::Cast(texture);
+  __unsafe_unretained id<MTLTexture> resolved_texture =
+      texture_mtl.GetResolvedMTLTexture();
   return pass.SetTexture(stage, bind_index,
-                         TextureMTL::Cast(texture).GetMTLTexture()) &&
+                         resolved_texture ? resolved_texture
+                                          : texture_mtl.GetMTLTexture()) &&
          pass.SetSampler(stage, bind_index,
                          SamplerMTL::Cast(*sampler).GetMTLSamplerState());
 }
 
 // |RenderPass|
 void RenderPassMTL::SetPipeline(PipelineRef pipeline) {
+  if (!pipeline) {
+    has_valid_pipeline_ = false;
+    bound_pipeline_ = PipelineRef();
+    return;
+  }
+  CountPipelineUse(pipeline);
+  has_valid_pipeline_ = true;
+  if (pipeline == bound_pipeline_) {
+    return;
+  }
+  bound_pipeline_ = pipeline;
+
   const PipelineDescriptor& pipeline_desc = pipeline->GetDescriptor();
-  context_->GetPipelineLibrary()->LogPipelineUsage(pipeline_desc);
   primitive_type_ = pipeline_desc.GetPrimitiveType();
   pass_bindings_.SetRenderPipelineState(
       PipelineMTL::Cast(*pipeline).GetMTLRenderPipelineState());
@@ -251,7 +263,6 @@ void RenderPassMTL::SetPipeline(PipelineRef pipeline) {
   [encoder_ setCullMode:ToMTLCullMode(pipeline_desc.GetCullMode())];
   [encoder_ setTriangleFillMode:ToMTLTriangleFillMode(
                                     pipeline_desc.GetPolygonMode())];
-  has_valid_pipeline_ = true;
 }
 
 // |RenderPass|
@@ -329,9 +340,9 @@ bool RenderPassMTL::SetIndexBuffer(BufferView index_buffer,
 }
 
 // |RenderPass|
-fml::Status RenderPassMTL::Draw() {
+absl::Status RenderPassMTL::Draw() {
   if (!has_valid_pipeline_) {
-    return fml::Status(fml::StatusCode::kCancelled, "Invalid pipeline.");
+    return absl::Status(absl::StatusCode::kCancelled, "Invalid pipeline.");
   }
 
   if (!index_buffer_) {
@@ -347,7 +358,7 @@ fml::Status RenderPassMTL::Draw() {
                    vertexCount:vertex_count_];
     }
   } else {
-    id<MTLBuffer> mtl_index_buffer =
+    __unsafe_unretained id<MTLBuffer> mtl_index_buffer =
         DeviceBufferMTL::Cast(*index_buffer_.GetBuffer()).GetMTLBuffer();
     if (instance_count_ != 1u) {
       [encoder_ drawIndexedPrimitives:ToMTLPrimitiveType(primitive_type_)
@@ -380,7 +391,7 @@ fml::Status RenderPassMTL::Draw() {
   has_valid_pipeline_ = false;
   has_label_ = false;
 
-  return fml::Status();
+  return absl::OkStatus();
 }
 
 // |RenderPass|

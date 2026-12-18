@@ -62,8 +62,8 @@ abstract class FlowPaintingContext {
 ///  * [Flow]
 ///  * [RenderFlow]
 abstract class FlowDelegate {
-  /// The flow will repaint whenever [repaint] notifies its listeners.
-  const FlowDelegate({Listenable? repaint}) : _repaint = repaint;
+  /// The flow will repaint whenever [_repaint] notifies its listeners.
+  const FlowDelegate({this._repaint});
 
   final Listenable? _repaint;
 
@@ -187,10 +187,9 @@ class RenderFlow extends RenderBox
   /// [isRepaintBoundary].
   RenderFlow({
     List<RenderBox>? children,
-    required FlowDelegate delegate,
-    Clip clipBehavior = Clip.hardEdge,
-  }) : _delegate = delegate,
-       _clipBehavior = clipBehavior {
+    required this._delegate,
+    this._clipBehavior = Clip.hardEdge,
+  }) {
     addAll(children);
   }
 
@@ -224,13 +223,20 @@ class RenderFlow extends RenderBox
         newDelegate.shouldRelayout(oldDelegate)) {
       markNeedsLayout();
     } else if (newDelegate.shouldRepaint(oldDelegate)) {
-      markNeedsPaint();
+      _handleRepaint();
     }
 
     if (attached) {
-      oldDelegate._repaint?.removeListener(markNeedsPaint);
-      newDelegate._repaint?.addListener(markNeedsPaint);
+      oldDelegate._repaint?.removeListener(_handleRepaint);
+      newDelegate._repaint?.addListener(_handleRepaint);
     }
+  }
+
+  // The delegate sets the transforms of the children during paint, so a repaint
+  // can also change the semantics geometry of the children.
+  void _handleRepaint() {
+    markNeedsPaint();
+    markNeedsSemanticsUpdate();
   }
 
   /// {@macro flutter.material.Material.clipBehavior}
@@ -249,12 +255,12 @@ class RenderFlow extends RenderBox
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    _delegate._repaint?.addListener(markNeedsPaint);
+    _delegate._repaint?.addListener(_handleRepaint);
   }
 
   @override
   void detach() {
-    _delegate._repaint?.removeListener(markNeedsPaint);
+    _delegate._repaint?.removeListener(_handleRepaint);
     super.detach();
   }
 
@@ -422,6 +428,18 @@ class RenderFlow extends RenderBox
   void dispose() {
     _clipRectLayer.layer = null;
     super.dispose();
+  }
+
+  @override
+  Rect? describeApproximatePaintClip(RenderObject child) {
+    switch (clipBehavior) {
+      case Clip.none:
+        return null;
+      case Clip.hardEdge:
+      case Clip.antiAlias:
+      case Clip.antiAliasWithSaveLayer:
+        return Offset.zero & size;
+    }
   }
 
   @override

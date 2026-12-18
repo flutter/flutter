@@ -641,7 +641,7 @@ Future<void> testMain() async {
       );
     });
 
-    test('push pop balance enfocement is consistent', () async {
+    test('push pop balance enforcement is consistent', () async {
       final sceneBuilder = ui.SceneBuilder();
       // Normally pop() must follow a previously non-popped layer push. However,
       // the Flutter engine chooses to be lenient and allows calling pop() with
@@ -651,6 +651,22 @@ Future<void> testMain() async {
       // Just checking that a scene can be built without crashing after a stray
       // pop() from above.
       sceneBuilder.build();
+    });
+
+    test('constructs LayerSceneBuilder and builds LayerScene directly', () {
+      final sceneBuilder = ui.SceneBuilder();
+      expect(sceneBuilder, isA<LayerSceneBuilder>());
+
+      final ui.OffsetEngineLayer offsetLayer = sceneBuilder.pushOffset(10, 20);
+      expect(offsetLayer, isA<OffsetEngineLayer>());
+      sceneBuilder.pop();
+
+      final ui.Scene scene = sceneBuilder.build();
+      expect(scene, isA<LayerScene>());
+      final layerScene = scene as LayerScene;
+      expect(layerScene.layerTree.rootLayer.children, <Layer>[offsetLayer as Layer]);
+      offsetLayer.dispose();
+      scene.dispose();
     });
   });
 }

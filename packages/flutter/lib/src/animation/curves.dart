@@ -2,13 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'package:flutter/cupertino.dart';
 /// @docImport 'package:flutter/material.dart';
 library;
 
 import 'dart:math' as math;
 import 'dart:ui';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 
 export 'dart:ui' show Offset;
@@ -136,8 +136,8 @@ class SawTooth extends Curve {
 
   @override
   double transformInternal(double t) {
-    t *= count;
-    return t - t.truncateToDouble();
+    final double scaledT = t * count;
+    return scaledT - scaledT.truncateToDouble();
   }
 
   @override
@@ -401,6 +401,15 @@ class Cubic extends Curve {
 
   @override
   double transformInternal(double t) {
+    if (t.isNaN) {
+      throw ArgumentError.value(t, 't', 'must not be NaN');
+    }
+    if (t <= 0.0) {
+      return 0.0;
+    }
+    if (t >= 1.0) {
+      return 1.0;
+    }
     var start = 0.0;
     var end = 1.0;
     while (true) {
@@ -733,8 +742,8 @@ class CatmullRomSpline extends Curve2D {
   CatmullRomSpline(
     List<Offset> controlPoints, {
     double tension = 0.0,
-    Offset? startHandle,
-    Offset? endHandle,
+    this._startHandle,
+    this._endHandle,
   }) : assert(tension <= 1.0, 'tension $tension must not be greater than 1.0.'),
        assert(tension >= 0.0, 'tension $tension must not be negative.'),
        assert(
@@ -742,8 +751,6 @@ class CatmullRomSpline extends Curve2D {
          'There must be at least four control points to create a CatmullRomSpline.',
        ),
        _controlPoints = controlPoints,
-       _startHandle = startHandle,
-       _endHandle = endHandle,
        _tension = tension,
        _cubicSegments = <List<Offset>>[];
 
@@ -1258,8 +1265,8 @@ class _DecelerateCurve extends Curve {
     // Intended to match the behavior of:
     // https://android.googlesource.com/platform/frameworks/base/+/main/core/java/android/view/animation/DecelerateInterpolator.java
     // ...as of December 2016.
-    t = 1.0 - t;
-    return 1.0 - t * t;
+    final double invertedT = 1.0 - t;
+    return 1.0 - invertedT * invertedT;
   }
 }
 
@@ -1339,8 +1346,8 @@ class ElasticInCurve extends Curve {
   @override
   double transformInternal(double t) {
     final double s = period / 4.0;
-    t = t - 1.0;
-    return -math.pow(2.0, 10.0 * t) * math.sin((t - s) * (math.pi * 2.0) / period);
+    final double shiftedT = t - 1.0;
+    return -math.pow(2.0, 10.0 * shiftedT) * math.sin((shiftedT - s) * (math.pi * 2.0) / period);
   }
 
   @override

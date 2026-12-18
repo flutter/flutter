@@ -3,7 +3,9 @@
 // found in the LICENSE file.
 
 import 'dart:ui';
+
 import 'package:flutter/foundation.dart';
+
 import '_window.dart';
 
 /// Defines how a child window will be placed relative to the anchor rectangle
@@ -129,57 +131,57 @@ enum WindowPositionerAnchor {
 
   WindowPositionerAnchor _flipX() {
     return switch (this) {
-      WindowPositionerAnchor.center => WindowPositionerAnchor.center,
-      WindowPositionerAnchor.top => WindowPositionerAnchor.top,
-      WindowPositionerAnchor.bottom => WindowPositionerAnchor.bottom,
-      WindowPositionerAnchor.left => WindowPositionerAnchor.right,
-      WindowPositionerAnchor.right => WindowPositionerAnchor.left,
-      WindowPositionerAnchor.topLeft => WindowPositionerAnchor.topRight,
-      WindowPositionerAnchor.bottomLeft => WindowPositionerAnchor.bottomRight,
-      WindowPositionerAnchor.topRight => WindowPositionerAnchor.topLeft,
-      WindowPositionerAnchor.bottomRight => WindowPositionerAnchor.bottomLeft,
+      center => center,
+      top => top,
+      bottom => bottom,
+      left => right,
+      right => left,
+      topLeft => topRight,
+      bottomLeft => bottomRight,
+      topRight => topLeft,
+      bottomRight => bottomLeft,
     };
   }
 
   WindowPositionerAnchor _flipY() {
     return switch (this) {
-      WindowPositionerAnchor.center => WindowPositionerAnchor.center,
-      WindowPositionerAnchor.top => WindowPositionerAnchor.bottom,
-      WindowPositionerAnchor.bottom => WindowPositionerAnchor.top,
-      WindowPositionerAnchor.left => WindowPositionerAnchor.left,
-      WindowPositionerAnchor.right => WindowPositionerAnchor.right,
-      WindowPositionerAnchor.topLeft => WindowPositionerAnchor.bottomLeft,
-      WindowPositionerAnchor.bottomLeft => WindowPositionerAnchor.topLeft,
-      WindowPositionerAnchor.topRight => WindowPositionerAnchor.bottomRight,
-      WindowPositionerAnchor.bottomRight => WindowPositionerAnchor.topRight,
+      center => center,
+      top => bottom,
+      bottom => top,
+      left => left,
+      right => right,
+      topLeft => bottomLeft,
+      bottomLeft => topLeft,
+      topRight => bottomRight,
+      bottomRight => topRight,
     };
   }
 
   Offset _offsetFor(Size size) {
     return switch (this) {
-      WindowPositionerAnchor.center => Offset(-size.width / 2.0, -size.height / 2.0),
-      WindowPositionerAnchor.top => Offset(-size.width / 2.0, 0.0),
-      WindowPositionerAnchor.bottom => Offset(-size.width / 2.0, -size.height),
-      WindowPositionerAnchor.left => Offset(0.0, -size.height / 2.0),
-      WindowPositionerAnchor.right => Offset(-size.width, -size.height / 2.0),
-      WindowPositionerAnchor.topLeft => Offset.zero,
-      WindowPositionerAnchor.bottomLeft => Offset(0.0, -size.height),
-      WindowPositionerAnchor.topRight => Offset(-size.width, 0.0),
-      WindowPositionerAnchor.bottomRight => Offset(-size.width, -size.height),
+      center => Offset(-size.width / 2.0, -size.height / 2.0),
+      top => Offset(-size.width / 2.0, 0.0),
+      bottom => Offset(-size.width / 2.0, -size.height),
+      left => Offset(0.0, -size.height / 2.0),
+      right => Offset(-size.width, -size.height / 2.0),
+      topLeft => Offset.zero,
+      bottomLeft => Offset(0.0, -size.height),
+      topRight => Offset(-size.width, 0.0),
+      bottomRight => Offset(-size.width, -size.height),
     };
   }
 
   Offset _anchorPositionFor(Rect rect) {
     return switch (this) {
-      WindowPositionerAnchor.center => rect.center,
-      WindowPositionerAnchor.top => rect.topCenter,
-      WindowPositionerAnchor.bottom => rect.bottomCenter,
-      WindowPositionerAnchor.left => rect.centerLeft,
-      WindowPositionerAnchor.right => rect.centerRight,
-      WindowPositionerAnchor.topLeft => rect.topLeft,
-      WindowPositionerAnchor.bottomLeft => rect.bottomLeft,
-      WindowPositionerAnchor.topRight => rect.topRight,
-      WindowPositionerAnchor.bottomRight => rect.bottomRight,
+      center => rect.center,
+      top => rect.topCenter,
+      bottom => rect.bottomCenter,
+      left => rect.centerLeft,
+      right => rect.centerRight,
+      topLeft => rect.topLeft,
+      bottomLeft => rect.bottomLeft,
+      topRight => rect.topRight,
+      bottomRight => rect.bottomRight,
     };
   }
 }

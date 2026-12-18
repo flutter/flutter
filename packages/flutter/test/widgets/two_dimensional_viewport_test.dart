@@ -78,47 +78,36 @@ void main() {
         }
       }, variant: TargetPlatformVariant.all());
 
-      testWidgets(
-        'will return null from build for exceeding maxXIndex and maxYIndex',
-        (WidgetTester tester) async {
-          late BuildContext capturedContext;
-          final delegate = TwoDimensionalChildBuilderDelegate(
-            // Only build 1 child
-            maxXIndex: 0,
-            maxYIndex: 0,
-            addRepaintBoundaries: false,
-            builder: (BuildContext context, ChildVicinity vicinity) {
-              capturedContext = context;
-              return SizedBox.square(
-                dimension: 200,
-                child: Center(child: Text('C${vicinity.xIndex}:R${vicinity.yIndex}')),
-              );
-            },
-          );
-          addTearDown(delegate.dispose);
+      testWidgets('will return null from build for exceeding maxXIndex and maxYIndex', (
+        WidgetTester tester,
+      ) async {
+        late BuildContext capturedContext;
+        final delegate = TwoDimensionalChildBuilderDelegate(
+          // Only build 1 child
+          maxXIndex: 0,
+          maxYIndex: 0,
+          addRepaintBoundaries: false,
+          builder: (BuildContext context, ChildVicinity vicinity) {
+            capturedContext = context;
+            return SizedBox.square(
+              dimension: 200,
+              child: Center(child: Text('C${vicinity.xIndex}:R${vicinity.yIndex}')),
+            );
+          },
+        );
+        addTearDown(delegate.dispose);
 
-          await tester.pumpWidget(simpleBuilderTest(delegate: delegate));
-          await tester.pumpAndSettle();
-          // maxXIndex
-          expect(
-            delegate.build(capturedContext, const ChildVicinity(xIndex: 1, yIndex: 0)),
-            isNull,
-          );
+        await tester.pumpWidget(simpleBuilderTest(delegate: delegate));
+        await tester.pumpAndSettle();
+        // maxXIndex
+        expect(delegate.build(capturedContext, const ChildVicinity(xIndex: 1, yIndex: 0)), isNull);
 
-          // maxYIndex
-          expect(
-            delegate.build(capturedContext, const ChildVicinity(xIndex: 0, yIndex: 1)),
-            isNull,
-          );
+        // maxYIndex
+        expect(delegate.build(capturedContext, const ChildVicinity(xIndex: 0, yIndex: 1)), isNull);
 
-          // Both
-          expect(
-            delegate.build(capturedContext, const ChildVicinity(xIndex: 1, yIndex: 1)),
-            isNull,
-          );
-        },
-        variant: TargetPlatformVariant.all(),
-      );
+        // Both
+        expect(delegate.build(capturedContext, const ChildVicinity(xIndex: 1, yIndex: 1)), isNull);
+      }, variant: TargetPlatformVariant.all());
 
       test('maxXIndex and maxYIndex assertions', () {
         final delegate = TwoDimensionalChildBuilderDelegate(
@@ -544,38 +533,36 @@ void main() {
         }
       }, variant: TargetPlatformVariant.all());
 
-      testWidgets(
-        'will return null for a ChildVicinity outside of list bounds',
-        (WidgetTester tester) async {
-          final children = <List<Widget>>[];
-          children.add(<Widget>[
-            const SizedBox(height: 200, width: 200, child: Center(child: Text('R0:C0'))),
-          ]);
-          final delegate = TwoDimensionalChildListDelegate(
-            // Only builds 1 child
-            children: children,
-          );
-          addTearDown(delegate.dispose);
+      testWidgets('will return null for a ChildVicinity outside of list bounds', (
+        WidgetTester tester,
+      ) async {
+        final children = <List<Widget>>[];
+        children.add(<Widget>[
+          const SizedBox(height: 200, width: 200, child: Center(child: Text('R0:C0'))),
+        ]);
+        final delegate = TwoDimensionalChildListDelegate(
+          // Only builds 1 child
+          children: children,
+        );
+        addTearDown(delegate.dispose);
 
-          // X index
-          expect(
-            delegate.build(_NullBuildContext(), const ChildVicinity(xIndex: 1, yIndex: 0)),
-            isNull,
-          );
-          // Y index
-          expect(
-            delegate.build(_NullBuildContext(), const ChildVicinity(xIndex: 0, yIndex: 1)),
-            isNull,
-          );
+        // X index
+        expect(
+          delegate.build(_NullBuildContext(), const ChildVicinity(xIndex: 1, yIndex: 0)),
+          isNull,
+        );
+        // Y index
+        expect(
+          delegate.build(_NullBuildContext(), const ChildVicinity(xIndex: 0, yIndex: 1)),
+          isNull,
+        );
 
-          // Both
-          expect(
-            delegate.build(_NullBuildContext(), const ChildVicinity(xIndex: 1, yIndex: 1)),
-            isNull,
-          );
-        },
-        variant: TargetPlatformVariant.all(),
-      );
+        // Both
+        expect(
+          delegate.build(_NullBuildContext(), const ChildVicinity(xIndex: 1, yIndex: 1)),
+          isNull,
+        );
+      }, variant: TargetPlatformVariant.all());
 
       testWidgets('shouldRebuild', (WidgetTester tester) async {
         final children = <List<Widget>>[];
@@ -858,98 +845,94 @@ void main() {
       expect(scrollable.horizontalScrollable.position.pixels, 0.0);
     }, variant: TargetPlatformVariant.all());
 
-    testWidgets(
-      'creates fallback ScrollControllers if not provided by ScrollableDetails',
-      (WidgetTester tester) async {
-        late BuildContext capturedContext;
-        final delegate = TwoDimensionalChildBuilderDelegate(
-          maxXIndex: 0,
-          maxYIndex: 0,
-          builder: (BuildContext context, ChildVicinity vicinity) {
-            capturedContext = context;
-            return const SizedBox.square(dimension: 200);
-          },
-        );
-        addTearDown(delegate.dispose);
+    testWidgets('creates fallback ScrollControllers if not provided by ScrollableDetails', (
+      WidgetTester tester,
+    ) async {
+      late BuildContext capturedContext;
+      final delegate = TwoDimensionalChildBuilderDelegate(
+        maxXIndex: 0,
+        maxYIndex: 0,
+        builder: (BuildContext context, ChildVicinity vicinity) {
+          capturedContext = context;
+          return const SizedBox.square(dimension: 200);
+        },
+      );
+      addTearDown(delegate.dispose);
 
-        await tester.pumpWidget(simpleBuilderTest(delegate: delegate));
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(simpleBuilderTest(delegate: delegate));
+      await tester.pumpAndSettle();
 
-        // Vertical
-        final ScrollableState vertical = Scrollable.of(capturedContext, axis: Axis.vertical);
-        expect(vertical.widget.controller, isNotNull);
-        // Horizontal
-        final ScrollableState horizontal = Scrollable.of(capturedContext, axis: Axis.horizontal);
-        expect(horizontal.widget.controller, isNotNull);
-      },
-      variant: TargetPlatformVariant.all(),
-    );
+      // Vertical
+      final ScrollableState vertical = Scrollable.of(capturedContext, axis: Axis.vertical);
+      expect(vertical.widget.controller, isNotNull);
+      // Horizontal
+      final ScrollableState horizontal = Scrollable.of(capturedContext, axis: Axis.horizontal);
+      expect(horizontal.widget.controller, isNotNull);
+    }, variant: TargetPlatformVariant.all());
 
-    testWidgets(
-      'asserts the axis directions do not conflict with one another',
-      (WidgetTester tester) async {
-        final exceptions = <Object>[];
-        final FlutterExceptionHandler? oldHandler = FlutterError.onError;
-        FlutterError.onError = (FlutterErrorDetails details) {
-          exceptions.add(details.exception);
-        };
-        // Horizontal mismatch
-        await tester.pumpWidget(
-          TwoDimensionalScrollable(
-            horizontalDetails: const ScrollableDetails.horizontal(),
-            verticalDetails: const ScrollableDetails.horizontal(),
-            viewportBuilder:
-                (
-                  BuildContext context,
-                  ViewportOffset verticalPosition,
-                  ViewportOffset horizontalPosition,
-                ) {
-                  return Container();
-                },
-          ),
-        );
+    testWidgets('asserts the axis directions do not conflict with one another', (
+      WidgetTester tester,
+    ) async {
+      final exceptions = <Object>[];
+      final FlutterExceptionHandler? oldHandler = FlutterError.onError;
+      FlutterError.onError = (FlutterErrorDetails details) {
+        exceptions.add(details.exception);
+      };
+      // Horizontal mismatch
+      await tester.pumpWidget(
+        TwoDimensionalScrollable(
+          horizontalDetails: const ScrollableDetails.horizontal(),
+          verticalDetails: const ScrollableDetails.horizontal(),
+          viewportBuilder:
+              (
+                BuildContext context,
+                ViewportOffset verticalPosition,
+                ViewportOffset horizontalPosition,
+              ) {
+                return Container();
+              },
+        ),
+      );
 
-        // Vertical mismatch
-        await tester.pumpWidget(
-          TwoDimensionalScrollable(
-            horizontalDetails: const ScrollableDetails.vertical(),
-            verticalDetails: const ScrollableDetails.vertical(),
-            viewportBuilder:
-                (
-                  BuildContext context,
-                  ViewportOffset verticalPosition,
-                  ViewportOffset horizontalPosition,
-                ) {
-                  return Container();
-                },
-          ),
-        );
+      // Vertical mismatch
+      await tester.pumpWidget(
+        TwoDimensionalScrollable(
+          horizontalDetails: const ScrollableDetails.vertical(),
+          verticalDetails: const ScrollableDetails.vertical(),
+          viewportBuilder:
+              (
+                BuildContext context,
+                ViewportOffset verticalPosition,
+                ViewportOffset horizontalPosition,
+              ) {
+                return Container();
+              },
+        ),
+      );
 
-        // Both
-        await tester.pumpWidget(
-          TwoDimensionalScrollable(
-            horizontalDetails: const ScrollableDetails.vertical(),
-            verticalDetails: const ScrollableDetails.horizontal(),
-            viewportBuilder:
-                (
-                  BuildContext context,
-                  ViewportOffset verticalPosition,
-                  ViewportOffset horizontalPosition,
-                ) {
-                  return Container();
-                },
-          ),
-        );
+      // Both
+      await tester.pumpWidget(
+        TwoDimensionalScrollable(
+          horizontalDetails: const ScrollableDetails.vertical(),
+          verticalDetails: const ScrollableDetails.horizontal(),
+          viewportBuilder:
+              (
+                BuildContext context,
+                ViewportOffset verticalPosition,
+                ViewportOffset horizontalPosition,
+              ) {
+                return Container();
+              },
+        ),
+      );
 
-        expect(exceptions.length, 3);
-        for (final exception in exceptions) {
-          expect(exception, isAssertionError);
-          expect((exception as AssertionError).message, contains('are not Axis'));
-        }
-        FlutterError.onError = oldHandler;
-      },
-      variant: TargetPlatformVariant.all(),
-    );
+      expect(exceptions.length, 3);
+      for (final exception in exceptions) {
+        expect(exception, isAssertionError);
+        expect((exception as AssertionError).message, contains('are not Axis'));
+      }
+      FlutterError.onError = oldHandler;
+    }, variant: TargetPlatformVariant.all());
 
     testWidgets('correctly sets restorationIds', (WidgetTester tester) async {
       late BuildContext capturedContext;
@@ -1061,144 +1044,142 @@ void main() {
       await restoreScrollAndVerify(tester);
     }, variant: TargetPlatformVariant.all());
 
-    testWidgets(
-      'Inner Scrollables receive the correct details from TwoDimensionalScrollable',
-      (WidgetTester tester) async {
-        // Default
-        late BuildContext capturedContext;
-        await tester.pumpWidget(
-          TwoDimensionalScrollable(
-            horizontalDetails: const ScrollableDetails.horizontal(),
-            verticalDetails: const ScrollableDetails.vertical(),
-            viewportBuilder:
-                (
-                  BuildContext context,
-                  ViewportOffset verticalPosition,
-                  ViewportOffset horizontalPosition,
-                ) {
-                  return SizedBox.square(
-                    dimension: 200,
-                    child: Builder(
-                      builder: (BuildContext context) {
-                        capturedContext = context;
-                        return Container();
-                      },
-                    ),
-                  );
-                },
+    testWidgets('Inner Scrollables receive the correct details from TwoDimensionalScrollable', (
+      WidgetTester tester,
+    ) async {
+      // Default
+      late BuildContext capturedContext;
+      await tester.pumpWidget(
+        TwoDimensionalScrollable(
+          horizontalDetails: const ScrollableDetails.horizontal(),
+          verticalDetails: const ScrollableDetails.vertical(),
+          viewportBuilder:
+              (
+                BuildContext context,
+                ViewportOffset verticalPosition,
+                ViewportOffset horizontalPosition,
+              ) {
+                return SizedBox.square(
+                  dimension: 200,
+                  child: Builder(
+                    builder: (BuildContext context) {
+                      capturedContext = context;
+                      return Container();
+                    },
+                  ),
+                );
+              },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Vertical
+      ScrollableState vertical = Scrollable.of(capturedContext, axis: Axis.vertical);
+      expect(vertical.widget.key, isNotNull);
+      expect(vertical.widget.axisDirection, AxisDirection.down);
+      expect(vertical.widget.controller, isNotNull);
+      expect(vertical.widget.physics, isNull);
+      expect(vertical.widget.clipBehavior, Clip.hardEdge);
+      expect(vertical.widget.incrementCalculator, isNull);
+      expect(vertical.widget.excludeFromSemantics, isFalse);
+      expect(vertical.widget.restorationId, 'OuterVerticalTwoDimensionalScrollable');
+      expect(vertical.widget.dragStartBehavior, DragStartBehavior.start);
+
+      // Horizontal
+      ScrollableState horizontal = Scrollable.of(capturedContext, axis: Axis.horizontal);
+      expect(horizontal.widget.key, isNotNull);
+      expect(horizontal.widget.axisDirection, AxisDirection.right);
+      expect(horizontal.widget.controller, isNotNull);
+      expect(horizontal.widget.physics, isNull);
+      expect(horizontal.widget.clipBehavior, Clip.hardEdge);
+      expect(horizontal.widget.incrementCalculator, isNull);
+      expect(horizontal.widget.excludeFromSemantics, isFalse);
+      expect(horizontal.widget.restorationId, 'InnerHorizontalTwoDimensionalScrollable');
+      expect(horizontal.widget.dragStartBehavior, DragStartBehavior.start);
+
+      // Customized
+      final horizontalController = ScrollController();
+      addTearDown(horizontalController.dispose);
+      final verticalController = ScrollController();
+      addTearDown(verticalController.dispose);
+      double calculator(_) => 0.0;
+      await tester.pumpWidget(
+        TwoDimensionalScrollable(
+          incrementCalculator: calculator,
+          excludeFromSemantics: true,
+          dragStartBehavior: DragStartBehavior.down,
+          horizontalDetails: ScrollableDetails.horizontal(
+            reverse: true,
+            controller: horizontalController,
+            physics: const ClampingScrollPhysics(),
+            decorationClipBehavior: Clip.antiAlias,
           ),
-        );
-        await tester.pumpAndSettle();
-
-        // Vertical
-        ScrollableState vertical = Scrollable.of(capturedContext, axis: Axis.vertical);
-        expect(vertical.widget.key, isNotNull);
-        expect(vertical.widget.axisDirection, AxisDirection.down);
-        expect(vertical.widget.controller, isNotNull);
-        expect(vertical.widget.physics, isNull);
-        expect(vertical.widget.clipBehavior, Clip.hardEdge);
-        expect(vertical.widget.incrementCalculator, isNull);
-        expect(vertical.widget.excludeFromSemantics, isFalse);
-        expect(vertical.widget.restorationId, 'OuterVerticalTwoDimensionalScrollable');
-        expect(vertical.widget.dragStartBehavior, DragStartBehavior.start);
-
-        // Horizontal
-        ScrollableState horizontal = Scrollable.of(capturedContext, axis: Axis.horizontal);
-        expect(horizontal.widget.key, isNotNull);
-        expect(horizontal.widget.axisDirection, AxisDirection.right);
-        expect(horizontal.widget.controller, isNotNull);
-        expect(horizontal.widget.physics, isNull);
-        expect(horizontal.widget.clipBehavior, Clip.hardEdge);
-        expect(horizontal.widget.incrementCalculator, isNull);
-        expect(horizontal.widget.excludeFromSemantics, isFalse);
-        expect(horizontal.widget.restorationId, 'InnerHorizontalTwoDimensionalScrollable');
-        expect(horizontal.widget.dragStartBehavior, DragStartBehavior.start);
-
-        // Customized
-        final horizontalController = ScrollController();
-        addTearDown(horizontalController.dispose);
-        final verticalController = ScrollController();
-        addTearDown(verticalController.dispose);
-        double calculator(_) => 0.0;
-        await tester.pumpWidget(
-          TwoDimensionalScrollable(
-            incrementCalculator: calculator,
-            excludeFromSemantics: true,
-            dragStartBehavior: DragStartBehavior.down,
-            horizontalDetails: ScrollableDetails.horizontal(
-              reverse: true,
-              controller: horizontalController,
-              physics: const ClampingScrollPhysics(),
-              decorationClipBehavior: Clip.antiAlias,
-            ),
-            verticalDetails: ScrollableDetails.vertical(
-              reverse: true,
-              controller: verticalController,
-              physics: const AlwaysScrollableScrollPhysics(),
-              decorationClipBehavior: Clip.antiAliasWithSaveLayer,
-            ),
-            viewportBuilder:
-                (
-                  BuildContext context,
-                  ViewportOffset verticalPosition,
-                  ViewportOffset horizontalPosition,
-                ) {
-                  return SizedBox.square(
-                    dimension: 200,
-                    child: Builder(
-                      builder: (BuildContext context) {
-                        capturedContext = context;
-                        return Container();
-                      },
-                    ),
-                  );
-                },
+          verticalDetails: ScrollableDetails.vertical(
+            reverse: true,
+            controller: verticalController,
+            physics: const AlwaysScrollableScrollPhysics(),
+            decorationClipBehavior: Clip.antiAliasWithSaveLayer,
           ),
-        );
-        await tester.pumpAndSettle();
+          viewportBuilder:
+              (
+                BuildContext context,
+                ViewportOffset verticalPosition,
+                ViewportOffset horizontalPosition,
+              ) {
+                return SizedBox.square(
+                  dimension: 200,
+                  child: Builder(
+                    builder: (BuildContext context) {
+                      capturedContext = context;
+                      return Container();
+                    },
+                  ),
+                );
+              },
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        // Vertical
-        vertical = Scrollable.of(capturedContext, axis: Axis.vertical);
-        expect(vertical.widget.key, isNotNull);
-        expect(vertical.widget.axisDirection, AxisDirection.up);
-        expect(vertical.widget.controller, verticalController);
-        expect(vertical.widget.physics, const AlwaysScrollableScrollPhysics());
-        expect(vertical.widget.clipBehavior, Clip.antiAliasWithSaveLayer);
-        expect(
-          vertical.widget.incrementCalculator!(
-            ScrollIncrementDetails(
-              type: ScrollIncrementType.line,
-              metrics: verticalController.position,
-            ),
+      // Vertical
+      vertical = Scrollable.of(capturedContext, axis: Axis.vertical);
+      expect(vertical.widget.key, isNotNull);
+      expect(vertical.widget.axisDirection, AxisDirection.up);
+      expect(vertical.widget.controller, verticalController);
+      expect(vertical.widget.physics, const AlwaysScrollableScrollPhysics());
+      expect(vertical.widget.clipBehavior, Clip.antiAliasWithSaveLayer);
+      expect(
+        vertical.widget.incrementCalculator!(
+          ScrollIncrementDetails(
+            type: ScrollIncrementType.line,
+            metrics: verticalController.position,
           ),
-          0.0,
-        );
-        expect(vertical.widget.excludeFromSemantics, isTrue);
-        expect(vertical.widget.restorationId, 'OuterVerticalTwoDimensionalScrollable');
-        expect(vertical.widget.dragStartBehavior, DragStartBehavior.down);
+        ),
+        0.0,
+      );
+      expect(vertical.widget.excludeFromSemantics, isTrue);
+      expect(vertical.widget.restorationId, 'OuterVerticalTwoDimensionalScrollable');
+      expect(vertical.widget.dragStartBehavior, DragStartBehavior.down);
 
-        // Horizontal
-        horizontal = Scrollable.of(capturedContext, axis: Axis.horizontal);
-        expect(horizontal.widget.key, isNotNull);
-        expect(horizontal.widget.axisDirection, AxisDirection.left);
-        expect(horizontal.widget.controller, horizontalController);
-        expect(horizontal.widget.physics, const ClampingScrollPhysics());
-        expect(horizontal.widget.clipBehavior, Clip.antiAlias);
-        expect(
-          horizontal.widget.incrementCalculator!(
-            ScrollIncrementDetails(
-              type: ScrollIncrementType.line,
-              metrics: horizontalController.position,
-            ),
+      // Horizontal
+      horizontal = Scrollable.of(capturedContext, axis: Axis.horizontal);
+      expect(horizontal.widget.key, isNotNull);
+      expect(horizontal.widget.axisDirection, AxisDirection.left);
+      expect(horizontal.widget.controller, horizontalController);
+      expect(horizontal.widget.physics, const ClampingScrollPhysics());
+      expect(horizontal.widget.clipBehavior, Clip.antiAlias);
+      expect(
+        horizontal.widget.incrementCalculator!(
+          ScrollIncrementDetails(
+            type: ScrollIncrementType.line,
+            metrics: horizontalController.position,
           ),
-          0.0,
-        );
-        expect(horizontal.widget.excludeFromSemantics, isTrue);
-        expect(horizontal.widget.restorationId, 'InnerHorizontalTwoDimensionalScrollable');
-        expect(horizontal.widget.dragStartBehavior, DragStartBehavior.down);
-      },
-      variant: TargetPlatformVariant.all(),
-    );
+        ),
+        0.0,
+      );
+      expect(horizontal.widget.excludeFromSemantics, isTrue);
+      expect(horizontal.widget.restorationId, 'InnerHorizontalTwoDimensionalScrollable');
+      expect(horizontal.widget.dragStartBehavior, DragStartBehavior.down);
+    }, variant: TargetPlatformVariant.all());
 
     group('DiagonalDragBehavior', () {
       testWidgets('none (default)', (WidgetTester tester) async {
@@ -1497,6 +1478,26 @@ void main() {
         await tester.pumpAndSettle();
       });
     });
+
+    testWidgets('TwoDimensionalScrollable does not crash at zero area', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox.shrink(
+              child: TwoDimensionalScrollable(
+                horizontalDetails: const ScrollableDetails.horizontal(),
+                verticalDetails: const ScrollableDetails.vertical(),
+                viewportBuilder: (_, _, _) => const Placeholder(),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.getSize(find.byType(TwoDimensionalScrollable)), Size.zero);
+    });
   });
 
   testWidgets('TwoDimensionalViewport asserts against axes mismatch', (WidgetTester tester) async {
@@ -1621,6 +1622,44 @@ void main() {
   });
 
   group('RenderTwoDimensionalViewport', () {
+    testWidgets(
+      'ISSUE 1: RenderTwoDimensionalViewport.cacheExtent setter fails to switch style from default',
+      (WidgetTester tester) async {
+        final horizontalOffset = ViewportOffset.fixed(0.0);
+        addTearDown(horizontalOffset.dispose);
+        final verticalOffset = ViewportOffset.fixed(0.0);
+        addTearDown(verticalOffset.dispose);
+        final childManager = _SimpleChildManager();
+        final delegate = _SimpleDelegate();
+        addTearDown(delegate.dispose);
+
+        final viewport = _SimpleTwoDimensionalViewport(
+          horizontalOffset: horizontalOffset,
+          horizontalAxisDirection: AxisDirection.right,
+          verticalOffset: verticalOffset,
+          verticalAxisDirection: AxisDirection.down,
+          delegate: delegate,
+          mainAxis: Axis.vertical,
+          childManager: childManager,
+        );
+        addTearDown(viewport.dispose);
+
+        // Default is viewport(0.8)
+        expect(viewport.cacheExtentStyle, CacheExtentStyle.viewport);
+        expect(viewport.cacheExtent, 0.8);
+
+        // Setting a typical pixel value (250)
+        viewport.cacheExtent = 250.0;
+
+        // BUG: It remains viewport style, resulting in viewport(250.0)
+        expect(
+          viewport.cacheExtentStyle,
+          CacheExtentStyle.pixel,
+          reason: 'Style should have switched to pixel for backward compatibility',
+        );
+      },
+    );
+
     testWidgets('asserts against axes mismatch', (WidgetTester tester) async {
       // Horizontal mismatch
       expect(
@@ -1731,7 +1770,7 @@ void main() {
       addTearDown(renderViewport.dispose);
 
       expect(renderViewport.clipBehavior, Clip.hardEdge);
-      expect(renderViewport.cacheExtent, RenderAbstractViewport.defaultCacheExtent);
+      expect(renderViewport.scrollCacheExtent, RenderAbstractViewport.kDefaultScrollCacheExtent);
       expect(renderViewport.isRepaintBoundary, isTrue);
       expect(renderViewport.sizedByParent, isTrue);
       // No size yet, should assert.
@@ -2250,39 +2289,37 @@ void main() {
       expect(viewport.testGetChildFor(const ChildVicinity(xIndex: 10, yIndex: 10)), isNull);
     }, variant: TargetPlatformVariant.all());
 
-    testWidgets(
-      'asserts vicinity is valid when children are asked to build',
-      (WidgetTester tester) async {
-        final childKeys = <ChildVicinity, UniqueKey>{};
-        final delegate = TwoDimensionalChildBuilderDelegate(
-          maxXIndex: 5,
-          maxYIndex: 5,
-          builder: (BuildContext context, ChildVicinity vicinity) {
-            childKeys[vicinity] = childKeys[vicinity] ?? UniqueKey();
-            return SizedBox.square(key: childKeys[vicinity], dimension: 200);
-          },
-        );
-        addTearDown(delegate.dispose);
+    testWidgets('asserts vicinity is valid when children are asked to build', (
+      WidgetTester tester,
+    ) async {
+      final childKeys = <ChildVicinity, UniqueKey>{};
+      final delegate = TwoDimensionalChildBuilderDelegate(
+        maxXIndex: 5,
+        maxYIndex: 5,
+        builder: (BuildContext context, ChildVicinity vicinity) {
+          childKeys[vicinity] = childKeys[vicinity] ?? UniqueKey();
+          return SizedBox.square(key: childKeys[vicinity], dimension: 200);
+        },
+      );
+      addTearDown(delegate.dispose);
 
-        await tester.pumpWidget(simpleBuilderTest(delegate: delegate));
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(simpleBuilderTest(delegate: delegate));
+      await tester.pumpAndSettle();
 
-        final RenderTwoDimensionalViewport viewport = getViewport(tester, childKeys.values.first);
-        expect(
-          () {
-            viewport.buildOrObtainChildFor(ChildVicinity.invalid);
-          },
-          throwsA(
-            isA<AssertionError>().having(
-              (AssertionError error) => error.toString(),
-              'description',
-              contains('ChildVicinity.invalid'),
-            ),
+      final RenderTwoDimensionalViewport viewport = getViewport(tester, childKeys.values.first);
+      expect(
+        () {
+          viewport.buildOrObtainChildFor(ChildVicinity.invalid);
+        },
+        throwsA(
+          isA<AssertionError>().having(
+            (AssertionError error) => error.toString(),
+            'description',
+            contains('ChildVicinity.invalid'),
           ),
-        );
-      },
-      variant: TargetPlatformVariant.all(),
-    );
+        ),
+      );
+    }, variant: TargetPlatformVariant.all());
 
     testWidgets('asserts that content dimensions have been applied', (WidgetTester tester) async {
       final delegate = TwoDimensionalChildBuilderDelegate(
@@ -2361,31 +2398,29 @@ void main() {
       expect(error.message, contains('was not provided a layoutOffset'));
     }, variant: TargetPlatformVariant.all());
 
-    testWidgets(
-      'asserts the children have a size after layoutChildSequence',
-      (WidgetTester tester) async {
-        final delegate = TwoDimensionalChildBuilderDelegate(
-          maxXIndex: 5,
-          maxYIndex: 5,
-          builder: (BuildContext context, ChildVicinity vicinity) {
-            return const SizedBox.square(dimension: 200);
-          },
-        );
-        addTearDown(delegate.dispose);
+    testWidgets('asserts the children have a size after layoutChildSequence', (
+      WidgetTester tester,
+    ) async {
+      final delegate = TwoDimensionalChildBuilderDelegate(
+        maxXIndex: 5,
+        maxYIndex: 5,
+        builder: (BuildContext context, ChildVicinity vicinity) {
+          return const SizedBox.square(dimension: 200);
+        },
+      );
+      addTearDown(delegate.dispose);
 
-        await tester.pumpWidget(
-          simpleBuilderTest(
-            delegate: delegate,
-            // Will cause the test implementation to not actually layout the
-            // children it asked for.
-            forgetToLayoutChild: true,
-          ),
-        );
-        final error = tester.takeException() as AssertionError;
-        expect(error.toString(), contains('child.hasSize'));
-      },
-      variant: TargetPlatformVariant.all(),
-    );
+      await tester.pumpWidget(
+        simpleBuilderTest(
+          delegate: delegate,
+          // Will cause the test implementation to not actually layout the
+          // children it asked for.
+          forgetToLayoutChild: true,
+        ),
+      );
+      final error = tester.takeException() as AssertionError;
+      expect(error.toString(), contains('child.hasSize'));
+    }, variant: TargetPlatformVariant.all());
 
     testWidgets('does not support intrinsics', (WidgetTester tester) async {
       final childKeys = <ChildVicinity, UniqueKey>{};
@@ -2860,59 +2895,57 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets(
-      'correctly reorders children and wont throw assertion failure',
-      (WidgetTester tester) async {
-        final delegate1 = TwoDimensionalChildBuilderDelegate(
-          maxXIndex: 5,
-          maxYIndex: 5,
-          addAutomaticKeepAlives: false,
-          addRepaintBoundaries: false,
-          builder: (BuildContext context, ChildVicinity vicinity) {
-            final ValueKey<int>? key = switch (vicinity) {
-              ChildVicinity(xIndex: 1, yIndex: 1) => const ValueKey<int>(1),
-              ChildVicinity(xIndex: 1, yIndex: 2) => const ValueKey<int>(2),
-              _ => null,
-            };
-            return SizedBox.square(key: key, dimension: 200);
-          },
-        );
-        final delegate2 = TwoDimensionalChildBuilderDelegate(
-          maxXIndex: 5,
-          maxYIndex: 5,
-          addAutomaticKeepAlives: false,
-          addRepaintBoundaries: false,
-          builder: (BuildContext context, ChildVicinity vicinity) {
-            ValueKey<int>? key;
-            if (vicinity == const ChildVicinity(xIndex: 0, yIndex: 0)) {
-              key = const ValueKey<int>(1);
-            } else if (vicinity == const ChildVicinity(xIndex: 1, yIndex: 1)) {
-              key = const ValueKey<int>(2);
-            }
-            return SizedBox.square(key: key, dimension: 200);
-          },
-        );
-        addTearDown(delegate1.dispose);
-        addTearDown(delegate2.dispose);
+    testWidgets('correctly reorders children and wont throw assertion failure', (
+      WidgetTester tester,
+    ) async {
+      final delegate1 = TwoDimensionalChildBuilderDelegate(
+        maxXIndex: 5,
+        maxYIndex: 5,
+        addAutomaticKeepAlives: false,
+        addRepaintBoundaries: false,
+        builder: (BuildContext context, ChildVicinity vicinity) {
+          final ValueKey<int>? key = switch (vicinity) {
+            ChildVicinity(xIndex: 1, yIndex: 1) => const ValueKey<int>(1),
+            ChildVicinity(xIndex: 1, yIndex: 2) => const ValueKey<int>(2),
+            _ => null,
+          };
+          return SizedBox.square(key: key, dimension: 200);
+        },
+      );
+      final delegate2 = TwoDimensionalChildBuilderDelegate(
+        maxXIndex: 5,
+        maxYIndex: 5,
+        addAutomaticKeepAlives: false,
+        addRepaintBoundaries: false,
+        builder: (BuildContext context, ChildVicinity vicinity) {
+          ValueKey<int>? key;
+          if (vicinity == const ChildVicinity(xIndex: 0, yIndex: 0)) {
+            key = const ValueKey<int>(1);
+          } else if (vicinity == const ChildVicinity(xIndex: 1, yIndex: 1)) {
+            key = const ValueKey<int>(2);
+          }
+          return SizedBox.square(key: key, dimension: 200);
+        },
+      );
+      addTearDown(delegate1.dispose);
+      addTearDown(delegate2.dispose);
 
-        await tester.pumpWidget(simpleBuilderTest(delegate: delegate1));
-        expect(
-          tester.getRect(find.byKey(const ValueKey<int>(1))),
-          const Rect.fromLTWH(200.0, 200.0, 200.0, 200.0),
-        );
-        await tester.pumpWidget(simpleBuilderTest(delegate: delegate2));
-        expect(
-          tester.getRect(find.byKey(const ValueKey<int>(1))),
-          const Rect.fromLTWH(0.0, 0.0, 200.0, 200.0),
-        );
-        await tester.pumpWidget(simpleBuilderTest(delegate: delegate1));
-        expect(
-          tester.getRect(find.byKey(const ValueKey<int>(1))),
-          const Rect.fromLTWH(200.0, 200.0, 200.0, 200.0),
-        );
-      },
-      variant: TargetPlatformVariant.all(),
-    );
+      await tester.pumpWidget(simpleBuilderTest(delegate: delegate1));
+      expect(
+        tester.getRect(find.byKey(const ValueKey<int>(1))),
+        const Rect.fromLTWH(200.0, 200.0, 200.0, 200.0),
+      );
+      await tester.pumpWidget(simpleBuilderTest(delegate: delegate2));
+      expect(
+        tester.getRect(find.byKey(const ValueKey<int>(1))),
+        const Rect.fromLTWH(0.0, 0.0, 200.0, 200.0),
+      );
+      await tester.pumpWidget(simpleBuilderTest(delegate: delegate1));
+      expect(
+        tester.getRect(find.byKey(const ValueKey<int>(1))),
+        const Rect.fromLTWH(200.0, 200.0, 200.0, 200.0),
+      );
+    }, variant: TargetPlatformVariant.all());
 
     testWidgets('state is preserved after reordering', (WidgetTester tester) async {
       final delegate1 = TwoDimensionalChildBuilderDelegate(
@@ -3050,6 +3083,153 @@ void main() {
         }
       }
     }, variant: TargetPlatformVariant.all());
+
+    testWidgets('TwoDimensionalViewport clips the semantics rect of an overflowing child', (
+      WidgetTester tester,
+    ) async {
+      final delegate = TwoDimensionalChildBuilderDelegate(
+        maxXIndex: 0,
+        maxYIndex: 1,
+        builder: (BuildContext context, ChildVicinity vicinity) {
+          if (vicinity == const ChildVicinity(xIndex: 0, yIndex: 1)) {
+            return Semantics(
+              label: 'target',
+              container: true,
+              child: const SizedBox(width: 200, height: 200),
+            );
+          }
+          return const SizedBox(width: 200, height: 200);
+        },
+      );
+      addTearDown(delegate.dispose);
+
+      Widget buildViewport(Clip clipBehavior) {
+        return TestWidgetsApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 200, maxHeight: 300),
+              child: SimpleBuilderTableView(clipBehavior: clipBehavior, delegate: delegate),
+            ),
+          ),
+        );
+      }
+
+      // Only the top half of the second 200x200 child is inside the 200x300 clip.
+      await tester.pumpWidget(buildViewport(Clip.hardEdge));
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('target')).rect,
+        const Rect.fromLTRB(0, 0, 200, 100),
+      );
+
+      // Without clipping, the whole child is visible.
+      await tester.pumpWidget(buildViewport(Clip.none));
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('target')).rect,
+        const Rect.fromLTRB(0, 0, 200, 200),
+      );
+    });
+
+    testWidgets('TwoDimensionalViewport keeps children in the cache extent in the semantics tree', (
+      WidgetTester tester,
+    ) async {
+      final delegate = TwoDimensionalChildBuilderDelegate(
+        maxXIndex: 2,
+        maxYIndex: 2,
+        builder: (BuildContext context, ChildVicinity vicinity) {
+          return Semantics(
+            label: '${vicinity.xIndex},${vicinity.yIndex}',
+            container: true,
+            child: const SizedBox(width: 200, height: 200),
+          );
+        },
+      );
+      addTearDown(delegate.dispose);
+
+      Future<void> pumpViewport(double cacheExtent, CacheExtentStyle style) {
+        return tester.pumpWidget(
+          TestWidgetsApp(
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 200,
+                height: 200,
+                child: SimpleBuilderTableView(
+                  cacheExtent: cacheExtent,
+                  cacheExtentStyle: style,
+                  useCacheExtent: true,
+                  delegate: delegate,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      Matcher isHiddenNode(bool hidden) => isA<SemanticsNode>().having(
+        (SemanticsNode node) => node.flagsCollection.isHidden,
+        'isHidden',
+        hidden,
+      );
+      SemanticsNode nodeFor(String label) => tester.getSemantics(find.bySemanticsLabel(label));
+
+      for (final (double cacheExtent, CacheExtentStyle style) in <(double, CacheExtentStyle)>[
+        (100, CacheExtentStyle.pixel),
+        (0.5, CacheExtentStyle.viewport),
+      ]) {
+        await pumpViewport(cacheExtent, style);
+        expect(nodeFor('0,0'), isHiddenNode(false));
+        // Only the part of each child inside the cache extent is included.
+        expect(nodeFor('1,0'), isHiddenNode(true));
+        expect(nodeFor('1,0').rect, const Rect.fromLTRB(0, 0, 100, 200));
+        expect(nodeFor('0,1'), isHiddenNode(true));
+        expect(nodeFor('0,1').rect, const Rect.fromLTRB(0, 0, 200, 100));
+        expect(nodeFor('1,1'), isHiddenNode(true));
+        expect(nodeFor('1,1').rect, const Rect.fromLTRB(0, 0, 100, 100));
+      }
+    });
+
+    testWidgets('TwoDimensionalViewport only reports a paint clip when children overflow', (
+      WidgetTester tester,
+    ) async {
+      final delegate = TwoDimensionalChildBuilderDelegate(
+        maxXIndex: 0,
+        maxYIndex: 1,
+        builder: (BuildContext context, ChildVicinity vicinity) {
+          return SizedBox(
+            key: vicinity.yIndex == 0 ? const Key('child') : null,
+            width: 200,
+            height: 200,
+          );
+        },
+      );
+      addTearDown(delegate.dispose);
+
+      Future<Rect?> paintClipForHeight(double height) async {
+        await tester.pumpWidget(
+          TestWidgetsApp(
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: 200, maxHeight: height),
+                child: SimpleBuilderTableView(delegate: delegate),
+              ),
+            ),
+          ),
+        );
+        final RenderTwoDimensionalViewport viewport = getViewport(tester, const Key('child'));
+        RenderObject directChild = tester.renderObject(find.byKey(const Key('child')));
+        while (directChild.parent != viewport) {
+          directChild = directChild.parent!;
+        }
+        return viewport.describeApproximatePaintClip(directChild);
+      }
+
+      expect(await paintClipForHeight(400), isNull);
+      expect(await paintClipForHeight(300), const Rect.fromLTRB(0, 0, 200, 300));
+      // The overflow is reset once the children fit again.
+      expect(await paintClipForHeight(400), isNull);
+    });
   });
 }
 
@@ -3220,4 +3400,29 @@ class _SomeRenderTwoDimensionalViewport extends RenderTwoDimensionalViewport {
 
   @override
   void layoutChildSequence() {}
+}
+
+class _SimpleTwoDimensionalViewport extends RenderTwoDimensionalViewport {
+  _SimpleTwoDimensionalViewport({
+    required super.horizontalOffset,
+    required super.horizontalAxisDirection,
+    required super.verticalOffset,
+    required super.verticalAxisDirection,
+    required super.delegate,
+    required super.mainAxis,
+    required super.childManager,
+  });
+
+  @override
+  void layoutChildSequence() {}
+}
+
+class _SimpleChildManager extends TwoDimensionalChildManager {}
+
+class _SimpleDelegate extends TwoDimensionalChildDelegate {
+  _SimpleDelegate();
+  @override
+  Widget? build(BuildContext context, ChildVicinity vicinity) => null;
+  @override
+  bool shouldRebuild(covariant TwoDimensionalChildDelegate oldDelegate) => false;
 }

@@ -8,17 +8,6 @@ import 'package:ui/ui.dart' as ui;
 
 import 'canvaskit_api.dart';
 
-/// An error related to the CanvasKit rendering backend.
-class CanvasKitError extends Error {
-  CanvasKitError(this.message);
-
-  /// Describes this error.
-  final String message;
-
-  @override
-  String toString() => 'CanvasKitError: $message';
-}
-
 /// Creates a new color array.
 Float32List makeFreshSkColor(ui.Color color) {
   final result = Float32List(4);
@@ -106,4 +95,26 @@ void drawSkShadow(
     tonalColors.spot,
     flags.toDouble(),
   );
+}
+
+/// Rethrows [error] unchanged if it is a Dart [Error] or [Exception]; otherwise
+/// wraps it in a [StateError] prefixed with [messagePrefix], preserving
+/// [stackTrace].
+///
+/// CanvasKit may throw bare JavaScript values (such as strings or raw JS
+/// objects) that are not Dart errors. Wrapping them prevents bare JS values
+/// from escaping `dart:ui` or CanvasKit surface operations.
+Never rethrowOrWrapJsError(Object error, StackTrace stackTrace, String messagePrefix) {
+  if (error is Error || error is Exception) {
+    Error.throwWithStackTrace(error, stackTrace);
+  }
+  Error.throwWithStackTrace(StateError('$messagePrefix: ${_describeJsError(error)}'), stackTrace);
+}
+
+String _describeJsError(Object error) {
+  try {
+    return error.toString();
+  } catch (_) {
+    return '<unprintable JavaScript error>';
+  }
 }

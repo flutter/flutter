@@ -18,14 +18,42 @@
 #include "impeller/typographer/glyph_atlas.h"
 
 namespace impeller {
+namespace {
+
+// On Linux we use FreeType and on Windows we use DirectWrite/GDI to rasterize
+// glyphs. Because we render in linear space, light text on a dark background
+// would look too thin without correction. To compensate, we calculate a
+// contrast/gamma correction factor based on the text color's luminance, which
+// is used in the shader to adjust the glyph's coverage.
+constexpr bool kPlatformGammaCorrectionDefault =
+#if FML_OS_LINUX || FML_OS_WIN
+    true;
+#else
+    false;
+#endif
+
+// The contrast/gamma exponent applied in the shader ranges from 1.0 for black
+// text to 1.0 + kMaxGammaCorrection for white text. This interpolates the
+// exponent based on the text color's luminance. On Linux, 1.2 equates to a
+// maximum 2.2 sRGB gamma. On Windows, DirectWrite and GDI employ higher base
+// gamma and contrast enhancement, so 1.6 is used to match Skia's perceived
+// visual weight and edge sharpness.
+constexpr Scalar kMaxGammaCorrection =
+#if FML_OS_WIN
+    1.6f;
+#else
+    1.2f;
+#endif
+
 Point SizeToPoint(Size size) {
   return Point(size.width, size.height);
 }
+}  // namespace
 
 using VS = GlyphAtlasPipeline::VertexShader;
 using FS = GlyphAtlasPipeline::FragmentShader;
 
-TextContents::TextContents() = default;
+TextContents::TextContents() {}
 
 TextContents::~TextContents() = default;
 
@@ -58,9 +86,7 @@ void TextContents::SetForceTextColor(bool value) {
 }
 
 std::optional<Rect> TextContents::GetCoverage(const Entity& entity) const {
-  const Matrix entity_offset_transform =
-      entity.GetTransform() * Matrix::MakeTranslation(position_);
-  return frame_->GetBounds().TransformBounds(entity_offset_transform);
+  return frame_->GetBounds().TransformBounds(entity.GetTransform());
 }
 
 void TextContents::SetTextProperties(
@@ -69,7 +95,9 @@ void TextContents::SetTextProperties(
   if (frame_->HasColor()) {
     // Alpha is always applied when rendering, remove it here so
     // we do not double-apply the alpha.
-    properties_.color = color.WithAlpha(1.0);
+    properties_.tone_or_color = color.WithAlpha(1.0);
+  } else {
+    properties_.tone_or_color = GlyphProperties::ComputeTone(color);
   }
   properties_.stroke = stroke;
 }
@@ -90,13 +118,13 @@ Scalar AttractToOne(Scalar x) {
 
 }  // namespace
 
-void TextContents::ComputeVertexData(
+size_t TextContents::ComputeVertexData(
     VS::PerVertexData* vtx_contents,
-    const Matrix& entity_transform,
+    const Matrix& entity_offset_transform,
     const std::shared_ptr<TextFrame>& frame,
     Point position,
     const Matrix& screen_transform,
-    std::optional<GlyphProperties> glyph_properties,
+    GlyphProperties glyph_properties,
     const std::shared_ptr<GlyphAtlas>& atlas) {
   // Common vertex information for all glyphs.
   // All glyphs are given the same vertex information in the form of a
@@ -107,9 +135,6 @@ void TextContents::ComputeVertexData(
 
   constexpr std::array<Point, 4> unit_points = {Point{0, 0}, Point{1, 0},
                                                 Point{0, 1}, Point{1, 1}};
-
-  Matrix entity_offset_transform =
-      entity_transform * Matrix::MakeTranslation(position);
 
   ISize atlas_size = atlas->GetTexture()->GetSize();
   bool is_translation_scale = entity_offset_transform.IsTranslationScaleOnly();
@@ -179,12 +204,12 @@ void TextContents::ComputeVertexData(
           font_atlas->FindGlyphBounds(subpixel_glyph).value_or(FrameBounds{});
 
       // If frame_bounds.is_placeholder is true, either this set of attributes
-      // were not captured by the FirstPass dispatcher or this is the first
+      // were not captured by the FirstPass dispatcher, this is the first
       // frame the glyph has been rendered and so its atlas position was not
-      // known when the glyph was recorded. Perform a slow lookup into the
-      // glyph atlas hash table.
+      // known when the glyph was recorded, or the glyph didn't fit in the
+      // atlas. The glyph is skipped.
       if (frame_bounds.is_placeholder) {
-        VALIDATION_LOG << "Frame bounds are not present in the atlas "
+        FML_DLOG(INFO) << "Frame bounds are not present in the atlas "
                        << font_atlas;
         continue;
       }
@@ -226,6 +251,7 @@ void TextContents::ComputeVertexData(
       }
     }
   }
+  return i / unit_points.size();
 }
 
 bool TextContents::Render(const ContentContext& renderer,
@@ -244,6 +270,40 @@ bool TextContents::Render(const ContentContext& renderer,
   if (!atlas || !atlas->IsValid()) {
     VALIDATION_LOG << "Cannot render glyphs without prepared atlas.";
     return false;
+  }
+
+  HostBuffer& data_host_buffer = renderer.GetTransientsDataBuffer();
+  HostBuffer& indexes_host_buffer = renderer.GetTransientsIndexesBuffer();
+  size_t glyph_count = 0;
+  for (const auto& run : frame_->GetRuns()) {
+    glyph_count += run.GetGlyphPositions().size();
+  }
+  size_t vertex_count = glyph_count * 4;
+
+  // Glyphs that aren't in the atlas are skipped, so fewer glyphs than
+  // `glyph_count` may be written. Only the written glyphs may be drawn, the
+  // rest of the vertex buffer is uninitialized.
+  //
+  // The vertex data is computed before anything is bound to `pass` so that
+  // if no glyphs are written we can return without leaving stale bindings on
+  // the pass for the next draw.
+  size_t written_glyph_count = 0;
+  BufferView buffer_view =
+      data_host_buffer.Emplace(vertex_count * sizeof(VS::PerVertexData),
+                               alignof(VS::PerVertexData), [&](uint8_t* data) {
+                                 VS::PerVertexData* vtx_contents =
+                                     reinterpret_cast<VS::PerVertexData*>(data);
+                                 written_glyph_count = ComputeVertexData(
+                                     /*vtx_contents=*/vtx_contents,
+                                     /*entity_transform=*/entity.GetTransform(),
+                                     /*frame=*/frame_,
+                                     /*position=*/position_,
+                                     /*screen_transform=*/screen_transform_,
+                                     /*glyph_properties=*/properties_,
+                                     /*atlas=*/atlas);
+                               });
+  if (written_glyph_count == 0) {
+    return true;
   }
 
   // Information shared by all glyph draw calls.
@@ -266,6 +326,16 @@ bool TextContents::Render(const ContentContext& renderer,
   frag_info.use_text_color = force_text_color_ ? 1.0 : 0.0;
   frag_info.text_color = ToVector(color.Premultiply());
   frag_info.is_color_glyph = type == GlyphAtlas::Type::kColorBitmap;
+  bool enable_gamma_correction = frame_->GetEnableGammaCorrection().value_or(
+      kPlatformGammaCorrectionDefault);
+  if (enable_gamma_correction) {
+    // Calculate relative luminance using Rec. 709 luma coefficients.
+    Scalar luma =
+        color.red * 0.2126f + color.green * 0.7152f + color.blue * 0.0722f;
+    frag_info.text_contrast = 1.0f + luma * kMaxGammaCorrection;
+  } else {
+    frag_info.text_contrast = 1.0f;
+  }
 
   FS::BindFragInfo(
       pass, renderer.GetTransientsDataBuffer().EmplaceUniform(frag_info));
@@ -315,33 +385,12 @@ bool TextContents::Render(const ContentContext& renderer,
           sampler_desc)  // sampler
   );
 
-  HostBuffer& data_host_buffer = renderer.GetTransientsDataBuffer();
-  HostBuffer& indexes_host_buffer = renderer.GetTransientsIndexesBuffer();
-  size_t glyph_count = 0;
-  for (const auto& run : frame_->GetRuns()) {
-    glyph_count += run.GetGlyphPositions().size();
-  }
-  size_t vertex_count = glyph_count * 4;
-  size_t index_count = glyph_count * 6;
-
-  BufferView buffer_view = data_host_buffer.Emplace(
-      vertex_count * sizeof(VS::PerVertexData), alignof(VS::PerVertexData),
-      [&](uint8_t* data) {
-        VS::PerVertexData* vtx_contents =
-            reinterpret_cast<VS::PerVertexData*>(data);
-        ComputeVertexData(/*vtx_contents=*/vtx_contents,
-                          /*entity_transform=*/entity.GetTransform(),
-                          /*frame=*/frame_,
-                          /*position=*/position_,
-                          /*screen_transform=*/screen_transform_,
-                          /*glyph_properties=*/GetGlyphProperties(),
-                          /*atlas=*/atlas);
-      });
+  size_t index_count = written_glyph_count * 6;
   BufferView index_buffer_view = indexes_host_buffer.Emplace(
       index_count * sizeof(uint16_t), alignof(uint16_t), [&](uint8_t* data) {
         uint16_t* indices = reinterpret_cast<uint16_t*>(data);
         size_t j = 0;
-        for (auto i = 0u; i < glyph_count; i++) {
+        for (auto i = 0u; i < written_glyph_count; i++) {
           size_t base = i * 4;
           indices[j++] = base + 0;
           indices[j++] = base + 1;
@@ -357,12 +406,6 @@ bool TextContents::Render(const ContentContext& renderer,
   pass.SetElementCount(index_count);
 
   return pass.Draw().ok();
-}
-
-std::optional<GlyphProperties> TextContents::GetGlyphProperties() const {
-  return (properties_.stroke || frame_->HasColor())
-             ? std::optional<GlyphProperties>(properties_)
-             : std::nullopt;
 }
 
 }  // namespace impeller

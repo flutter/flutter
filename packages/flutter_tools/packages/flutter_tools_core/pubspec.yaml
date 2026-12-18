@@ -1,0 +1,15 @@
+name: flutter_tools_core
+description: Core shared data models, interfaces, and DTO contracts for Flutter tool extensions.
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0-0
+
+dependencies:
+  collection: 1.19.1
+  meta: 1.19.0
+
+dev_dependencies:
+  test: 1.34.0
+
+# PUBSPEC CHECKSUM: q4a3cs

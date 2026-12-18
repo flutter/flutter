@@ -10,7 +10,6 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
-import android.graphics.Paint;
 import android.graphics.Path;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -22,6 +21,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 import io.flutter.embedding.android.AndroidTouchProcessor;
+import io.flutter.plugin.platform.PlatformViewGestureTracker;
 import io.flutter.util.ViewUtils;
 
 /**
@@ -35,7 +35,7 @@ public class FlutterMutatorView extends FrameLayout {
   private int top;
 
   private final AndroidTouchProcessor androidTouchProcessor;
-  private Paint paint;
+  private final PlatformViewGestureTracker gestureTracker = new PlatformViewGestureTracker();
 
   /**
    * Initialize the FlutterMutatorView. Use this to set the screenDensity, which will be used to
@@ -48,7 +48,6 @@ public class FlutterMutatorView extends FrameLayout {
     super(context, null);
     this.screenDensity = screenDensity;
     this.androidTouchProcessor = androidTouchProcessor;
-    this.paint = new Paint();
   }
 
   /** Initialize the FlutterMutatorView. */
@@ -95,10 +94,33 @@ public class FlutterMutatorView extends FrameLayout {
   }
 
   /**
-   * Pass the necessary parameters to the view so it can apply correct mutations to its children.
+   * Pass the necessary parameters to the view so it can apply correct mutations to its children,
+   * including opacity from {@link FlutterMutatorsStack#getFinalOpacity()}.
    */
   public void readyToDisplay(
       @NonNull FlutterMutatorsStack mutatorsStack, int left, int top, int width, int height) {
+    readyToDisplay(mutatorsStack, left, top, width, height, /*applyOpacity=*/ true);
+  }
+
+  /**
+   * Pass the necessary parameters to the view so it can apply correct mutations to its children.
+   *
+   * @param mutatorsStack The mutator stack containing clipping paths, transforms, and opacity.
+   * @param left The left offset of this view in its parent.
+   * @param top The top offset of this view in its parent.
+   * @param width The width of this view.
+   * @param height The height of this view.
+   * @param applyOpacity Whether to update this view's alpha from {@link
+   *     FlutterMutatorsStack#getFinalOpacity()}. When {@code false}, the view's alpha and layer
+   *     type are left unchanged.
+   */
+  public void readyToDisplay(
+      @NonNull FlutterMutatorsStack mutatorsStack,
+      int left,
+      int top,
+      int width,
+      int height,
+      boolean applyOpacity) {
     this.mutatorsStack = mutatorsStack;
     this.left = left;
     this.top = top;
@@ -108,6 +130,22 @@ public class FlutterMutatorView extends FrameLayout {
     layoutParams.topMargin = top;
     setLayoutParams(layoutParams);
     setWillNotDraw(false);
+    if (applyOpacity) {
+      updateOpacity();
+    }
+  }
+
+  // Apply opacity via View.setAlpha rather than View.LAYER_TYPE_HARDWARE. Flutter's minSdk (24) is
+  // above API 23, where HWUI automatically uses a transient offscreen layer when 0 < alpha < 1 and
+  // hasOverlappingRendering() is true, and releases it once alpha returns to 1.0 (or skips drawing
+  // at 0.0). Guarding on getAlpha() avoids allocating View.TransformationInfo for opaque views.
+  private void updateOpacity() {
+    final float finalOpacity = mutatorsStack.getFinalOpacity();
+    final float clampedOpacity =
+        Float.isNaN(finalOpacity) ? 0.0f : Math.max(0.0f, Math.min(1.0f, finalOpacity));
+    if (getAlpha() != clampedOpacity) {
+      setAlpha(clampedOpacity);
+    }
   }
 
   @Override
@@ -124,13 +162,6 @@ public class FlutterMutatorView extends FrameLayout {
       Path pathCopy = new Path(path);
       pathCopy.offset(-left, -top);
       canvas.clipPath(pathCopy);
-    }
-
-    int newAlpha = (int) (255 * mutatorsStack.getFinalOpacity());
-    boolean shouldApplyOpacity = paint.getAlpha() != newAlpha;
-    if (shouldApplyOpacity) {
-      paint.setAlpha((int) (255 * mutatorsStack.getFinalOpacity()));
-      this.setLayerType(View.LAYER_TYPE_HARDWARE, paint);
     }
 
     super.draw(canvas);
@@ -191,12 +222,46 @@ public class FlutterMutatorView extends FrameLayout {
     return super.requestSendAccessibilityEvent(child, event);
   }
 
+  /**
+   * Informs this view that Flutter has won the gesture arena for the active touch sequence.
+   *
+   * <p>Subsequent {@link MotionEvent#ACTION_MOVE} events will request unbuffered dispatch to
+   * minimize latency and prevent stutter for Flutter-driven gestures (e.g., scrolling).
+   *
+   * @param gestureId The identifier (downTime) of the gesture that Flutter won. Unbuffered dispatch
+   *     is only enabled if this matches the currently active gesture's downTime.
+   */
+  public void onFlutterWonGesture(long gestureId) {
+    gestureTracker.onFlutterWonGesture(gestureId);
+  }
+
+  @VisibleForTesting
+  public boolean getFlutterWonGesture() {
+    return gestureTracker.getFlutterWonGesture();
+  }
+
+  @VisibleForTesting
+  boolean isGestureActive() {
+    return gestureTracker.isGestureActive();
+  }
+
+  @VisibleForTesting
+  long getCurrentDownTime() {
+    return gestureTracker.getCurrentDownTime();
+  }
+
+  @VisibleForTesting
+  void requestUnbuffered(MotionEvent event) {
+    requestUnbufferedDispatch(event);
+  }
+
   @Override
   @SuppressLint("ClickableViewAccessibility")
   public boolean onTouchEvent(MotionEvent event) {
     if (androidTouchProcessor == null) {
       return super.onTouchEvent(event);
     }
+    gestureTracker.onTouchEvent(event, this::requestUnbuffered);
     final Matrix screenMatrix = new Matrix();
     screenMatrix.postTranslate(getLeft(), getTop());
     return androidTouchProcessor.onTouchEvent(event, screenMatrix);

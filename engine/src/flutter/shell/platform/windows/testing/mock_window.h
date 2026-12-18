@@ -44,6 +44,7 @@ class MockWindow : public FlutterWindow {
                double,
                FlutterPointerDeviceKind,
                int32_t,
+               uint64_t,
                uint32_t,
                uint32_t,
                int),
@@ -54,13 +55,13 @@ class MockWindow : public FlutterWindow {
                double,
                FlutterPointerDeviceKind,
                int32_t,
-               UINT,
+               uint64_t,
                uint32_t,
                uint32_t),
               (override));
   MOCK_METHOD(void,
               OnPointerUp,
-              (double, double, FlutterPointerDeviceKind, int32_t, UINT),
+              (double, double, FlutterPointerDeviceKind, int32_t, uint64_t),
               (override));
   MOCK_METHOD(void,
               OnPointerLeave,
@@ -109,6 +110,8 @@ class MockWindow : public FlutterWindow {
               Win32DefWindowProc,
               (HWND, UINT, WPARAM, LPARAM),
               (override));
+
+  MOCK_METHOD(BOOL, Win32PeekMessage, (LPMSG, UINT, UINT, UINT), (override));
 
  private:
   FML_DISALLOW_COPY_AND_ASSIGN(MockWindow);

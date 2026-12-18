@@ -4,6 +4,7 @@
 
 import '../../artifacts.dart';
 import '../../base/file_system.dart';
+import '../../base/logger.dart';
 import '../../build_info.dart';
 import '../../convert.dart';
 import '../../devfs.dart';
@@ -75,7 +76,10 @@ class UnpackLinux extends Target {
       fileSystem: environment.fileSystem,
       engineSourcePath: engineSourcePath,
       outputDirectory: outputDirectory,
-      artifacts: _kLinuxArtifacts,
+      artifacts: <String>[
+        ..._kLinuxArtifacts,
+        if (buildMode == BuildMode.profile) 'libvmservice_snapshot.so',
+      ],
       clientSourcePaths: <String>[headersPath],
       icuDataPath: environment.artifacts.getArtifactPath(
         Artifact.icuData,
@@ -123,13 +127,25 @@ abstract class BundleLinuxAssets extends Target {
       outputDirectory.createSync();
     }
 
-    // Only copy the kernel blob in debug mode.
+    // Only copy the kernel blob and vmservice in debug mode.
     if (buildMode == BuildMode.debug) {
       environment.buildDir
           .childFile('app.dill')
           .copySync(outputDirectory.childFile('kernel_blob.bin').path);
+
+      final String vmserviceDill = environment.artifacts.getArtifactPath(
+        Artifact.vmserviceKernelDill,
+        mode: BuildMode.debug,
+      );
+      environment.fileSystem
+          .file(vmserviceDill)
+          .copySync(outputDirectory.childFile('vmservice_snapshot.dill').path);
     }
-    final String versionInfo = getVersionInfo(environment.defines);
+    final String versionInfo = getVersionInfo(
+      environment.defines,
+      fileSystem: environment.fileSystem,
+      logger: environment.logger,
+    );
     final DartHooksResult dartHookResult = await LinkHooks.loadHookResult(environment);
     final Depfile depfile = await copyAssets(
       environment,
@@ -137,6 +153,7 @@ abstract class BundleLinuxAssets extends Target {
       dartHookResult: dartHookResult,
       targetPlatform: targetPlatform,
       buildMode: buildMode,
+      flavor: environment.defines[kFlavor],
       additionalContent: <String, DevFSContent>{
         'version.json': DevFSStringContent(versionInfo),
         'NativeAssetsManifest.json': DevFSFileContent(
@@ -151,9 +168,14 @@ abstract class BundleLinuxAssets extends Target {
   }
 
   /// Return json encoded string that contains data about version for package_info
-  String getVersionInfo(Map<String, String> defines) {
-    final versionInfo =
-        jsonDecode(FlutterProject.current().getVersionInfo()) as Map<String, dynamic>;
+  String getVersionInfo(
+    Map<String, String> defines, {
+    required FileSystem fileSystem,
+    required Logger logger,
+  }) {
+    final versionInfo = jsonDecode(
+      FlutterProject.current(fileSystem, logger: logger).getVersionInfo(),
+    ) as Map<String, Object?>;
 
     if (defines.containsKey(kBuildNumber)) {
       versionInfo['build_number'] = defines[kBuildNumber];
@@ -202,14 +224,18 @@ class DebugBundleLinuxAssets extends BundleLinuxAssets {
   const DebugBundleLinuxAssets(super.targetPlatform);
 
   @override
-  String get name => 'debug_bundle_${getNameForTargetPlatform(targetPlatform)}_assets';
+  String get name => 'debug_bundle_${targetPlatform.getName()}_assets';
 
   @override
-  List<Source> get inputs => <Source>[const Source.pattern('{BUILD_DIR}/app.dill')];
+  List<Source> get inputs => <Source>[
+    const Source.pattern('{BUILD_DIR}/app.dill'),
+    const Source.artifact(Artifact.vmserviceKernelDill, mode: BuildMode.debug),
+  ];
 
   @override
   List<Source> get outputs => <Source>[
     const Source.pattern('{OUTPUT_DIR}/flutter_assets/kernel_blob.bin'),
+    const Source.pattern('{OUTPUT_DIR}/flutter_assets/vmservice_snapshot.dill'),
   ];
 }
 
@@ -217,7 +243,7 @@ class ProfileBundleLinuxAssets extends BundleLinuxAssets {
   const ProfileBundleLinuxAssets(super.targetPlatform);
 
   @override
-  String get name => 'profile_bundle_${getNameForTargetPlatform(targetPlatform)}_assets';
+  String get name => 'profile_bundle_${targetPlatform.getName()}_assets';
 
   @override
   List<Source> get outputs => const <Source>[];
@@ -233,7 +259,7 @@ class ReleaseBundleLinuxAssets extends BundleLinuxAssets {
   const ReleaseBundleLinuxAssets(super.targetPlatform);
 
   @override
-  String get name => 'release_bundle_${getNameForTargetPlatform(targetPlatform)}_assets';
+  String get name => 'release_bundle_${targetPlatform.getName()}_assets';
 
   @override
   List<Source> get outputs => const <Source>[];

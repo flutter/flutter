@@ -243,7 +243,7 @@ bool isSingleButton(int buttons) => buttons != 0 && (smallestButton(buttons) == 
 ///
 /// See also:
 ///
-///  * [dart:ui.FlutterView.devicePixelRatio], which defines the device's
+///  * [FlutterView.devicePixelRatio], which defines the device's
 ///    current resolution.
 ///  * [Listener], a widget that calls callbacks in response to common pointer
 ///    events.
@@ -1236,9 +1236,7 @@ class PointerEnterEvent extends PointerEvent with _PointerEventDescription, _Cop
     super.down,
     super.synthesized,
     super.embedderId,
-  }) : // Dart doesn't support comparing enums with == in const contexts yet.
-       // https://github.com/dart-lang/language/issues/1811
-       assert(!identical(kind, PointerDeviceKind.trackpad)),
+  }) : assert(kind != PointerDeviceKind.trackpad),
        super(pressure: 0.0);
 
   /// Creates an enter event from a [PointerEvent].
@@ -1384,7 +1382,7 @@ class PointerExitEvent extends PointerEvent with _PointerEventDescription, _Copy
     super.down,
     super.synthesized,
     super.embedderId,
-  }) : assert(!identical(kind, PointerDeviceKind.trackpad)),
+  }) : assert(kind != PointerDeviceKind.trackpad),
        super(pressure: 0.0);
 
   /// Creates an exit event from a [PointerEvent].
@@ -1520,7 +1518,7 @@ class PointerDownEvent extends PointerEvent with _PointerEventDescription, _Copy
     super.orientation,
     super.tilt,
     super.embedderId,
-  }) : assert(!identical(kind, PointerDeviceKind.trackpad)),
+  }) : assert(kind != PointerDeviceKind.trackpad),
        super(down: true, distance: 0.0);
 
   @override
@@ -1636,7 +1634,7 @@ class PointerMoveEvent extends PointerEvent with _PointerEventDescription, _Copy
     super.platformData,
     super.synthesized,
     super.embedderId,
-  }) : assert(!identical(kind, PointerDeviceKind.trackpad)),
+  }) : assert(kind != PointerDeviceKind.trackpad),
        super(down: true, distance: 0.0);
 
   @override
@@ -1750,7 +1748,7 @@ class PointerUpEvent extends PointerEvent with _PointerEventDescription, _CopyPo
     super.orientation,
     super.tilt,
     super.embedderId,
-  }) : assert(!identical(kind, PointerDeviceKind.trackpad)),
+  }) : assert(kind != PointerDeviceKind.trackpad),
        super(down: false);
 
   @override
@@ -1888,8 +1886,8 @@ class PointerScrollEvent extends PointerSignalEvent
     super.position,
     this.scrollDelta = Offset.zero,
     super.embedderId,
-    RespondPointerEventCallback? onRespond,
-  }) : _onRespond = onRespond;
+    this._onRespond,
+  });
 
   @override
   final Offset scrollDelta;
@@ -2219,16 +2217,45 @@ class _TransformedPointerPanZoomStartEvent extends _TransformedPointerEvent
 }
 
 mixin _CopyPointerPanZoomUpdateEvent on PointerEvent {
-  /// The total pan offset of the pan/zoom.
+  /// The total pan offset of the pan/zoom in global coordinates.
+  ///
+  /// See also:
+  ///
+  ///  * [localPan], which is the [pan] transformed into the local coordinate
+  ///    system of the event receiver.
   Offset get pan;
 
-  /// The total pan offset of the pan/zoom, transformed into local coordinates.
+  /// The [pan] transformed into the event receiver's local coordinate system
+  /// according to [transform].
+  ///
+  /// Because a pan/zoom gesture starts at [position] and moves to
+  /// `position + pan` in global coordinates, `localPosition + localPan` equals
+  /// `position + pan` transformed into local coordinates.
+  ///
+  /// If this event has not been transformed, [pan] is returned as-is.
+  ///
+  /// See also:
+  ///
+  ///  * [pan], which is the total pan offset in global coordinates.
   Offset get localPan;
 
-  /// The amount the pan offset changed since the last event.
+  /// The amount the pan offset changed since the last event in global
+  /// coordinates.
+  ///
+  /// See also:
+  ///
+  ///  * [localPanDelta], which is the [panDelta] transformed into the local
+  ///    coordinate system of the event receiver.
   Offset get panDelta;
 
-  /// The amount the pan offset changed since the last event, transformed into local coordinates.
+  /// The [panDelta] transformed into the event receiver's local coordinate
+  /// system according to [transform].
+  ///
+  /// If this event has not been transformed, [panDelta] is returned as-is.
+  ///
+  /// See also:
+  ///
+  ///  * [panDelta], which is the pan offset delta in global coordinates.
   Offset get localPanDelta;
 
   /// The scale (zoom factor) of the pan/zoom.
@@ -2337,11 +2364,15 @@ class _TransformedPointerPanZoomUpdateEvent extends _TransformedPointerEvent
     implements PointerPanZoomUpdateEvent {
   _TransformedPointerPanZoomUpdateEvent(this.original, this.transform);
 
+  // In global coordinates, the pan gesture starts at `position` and is
+  // currently at `position + pan`.
+  late final Offset _localPanPosition = PointerEvent.transformPosition(transform, position + pan);
+
   @override
   Offset get pan => original.pan;
 
   @override
-  late final Offset localPan = PointerEvent.transformPosition(transform, pan);
+  late final Offset localPan = _localPanPosition - localPosition;
 
   @override
   Offset get panDelta => original.panDelta;
@@ -2350,8 +2381,8 @@ class _TransformedPointerPanZoomUpdateEvent extends _TransformedPointerEvent
   late final Offset localPanDelta = PointerEvent.transformDeltaViaPositions(
     transform: transform,
     untransformedDelta: panDelta,
-    untransformedEndPosition: pan,
-    transformedEndPosition: localPan,
+    untransformedEndPosition: position + pan,
+    transformedEndPosition: _localPanPosition,
   );
 
   @override
@@ -2536,7 +2567,7 @@ class PointerCancelEvent extends PointerEvent
     super.orientation,
     super.tilt,
     super.embedderId,
-  }) : assert(!identical(kind, PointerDeviceKind.trackpad)),
+  }) : assert(kind != PointerDeviceKind.trackpad),
        super(down: false, pressure: 0.0);
 
   @override

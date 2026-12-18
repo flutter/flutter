@@ -39,21 +39,20 @@ export 'package:flutter/services.dart'
 // late FocusNode myFocusNode;
 
 /// Signature for the [TextField.buildCounter] callback.
-typedef InputCounterWidgetBuilder =
-    Widget? Function(
-      /// The build context for the TextField.
-      BuildContext context, {
+typedef InputCounterWidgetBuilder = Widget? Function(
+  /// The build context for the TextField.
+  BuildContext context, {
 
-      /// The length of the string currently in the input.
-      required int currentLength,
+  /// The length of the string currently in the input.
+  required int currentLength,
 
-      /// The maximum string length that can be entered into the TextField.
-      required int? maxLength,
+  /// The maximum string length that can be entered into the TextField.
+  required int? maxLength,
 
-      /// Whether or not the TextField is currently focused. Mainly provided for
-      /// the [liveRegion] parameter in the [Semantics] widget for accessibility.
-      required bool isFocused,
-    });
+  /// Whether or not the TextField is currently focused. Mainly provided for
+  /// the `liveRegion` parameter in the [Semantics] widget for accessibility.
+  required bool isFocused,
+});
 
 class _TextFieldSelectionGestureDetectorBuilder extends TextSelectionGestureDetectorBuilder {
   _TextFieldSelectionGestureDetectorBuilder({required _TextFieldState state})
@@ -416,7 +415,7 @@ class TextField extends StatefulWidget {
   /// cause the focus to change, and will not make the keyboard visible.
   ///
   /// This widget builds an [EditableText] and will ensure that the keyboard is
-  /// showing when it is tapped by calling [EditableTextState.requestKeyboard()].
+  /// showing when it is tapped by calling [EditableTextState.requestKeyboard].
   final FocusNode? focusNode;
 
   /// The decoration to show around the text field.
@@ -1881,6 +1880,8 @@ TextStyle _m2CounterErrorStyle(BuildContext context) =>
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 TextStyle? _m3StateInputStyle(BuildContext context) => WidgetStateTextStyle.resolveWith((Set<WidgetState> states) {

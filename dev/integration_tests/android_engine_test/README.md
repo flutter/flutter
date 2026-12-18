@@ -21,6 +21,7 @@ See [`dev/bots/suite_runners/run_android_engine_tests.dart`](../../bots/suite_ru
 # TIP: If golden-files do not exist locally, this command will fail locally.
 SHARD=android_engine_vulkan_tests bin/cache/dart-sdk/bin/dart dev/bots/test.dart
 SHARD=android_engine_opengles_tests bin/cache/dart-sdk/bin/dart dev/bots/test.dart
+SHARD=android_engine_hcpp_tests bin/cache/dart-sdk/bin/dart dev/bots/test.dart
 ```
 
 ## Running the apps and tests
@@ -31,10 +32,12 @@ on an Android device or emulator.
 - [`flutter_rendered_blue_rectangle`](#flutter_rendered_blue_rectangle)
 - [`external_texture/surface_producer_smiley_face`](#external_texturesurface_producer_smiley_face)
 - [`external_texture/surface_texture_smiley_face`](#external_texturesurface_texture_smiley_face)
+- [`platform_view/hybrid_composition_clippath`](#platform_viewhybrid_composition_clippath)
 - [`platform_view/hybrid_composition_platform_view`](#platform_viewhybrid_composition_platform_view)
 - [`platform_view/texture_layer_hybrid_composition_platform_view`](#platform_viewtexture_layer_hybrid_composition_platform_view)
 - [`platform_view/virtual_display_platform_view`](#platform_viewvirtual_display_platform_view)
 - [`platform_view_tap_color_change`](#platform_view_tap_color_change)
+- [`system_ui_mode_transitions`](#system_ui_mode_transitions)
 
 ### `flutter_rendered_blue_rectangle`
 
@@ -91,6 +94,22 @@ $ flutter run lib/external_texture/surface_texture_smiley_face_main.dart
 $ flutter drive lib/external_texture/surface_texture_smiley_face_main.dart
 ```
 
+### `platform_view/hybrid_composition_clippath`
+
+This app wraps a Classic Hybrid Composition (`initExpensiveAndroidView`)
+platform view inside a `ClipOval` and toggleable `ClipPath` clippers (triangle,
+cubic wave, overlapping `nonZero`, overlapping `evenOdd`, and nested
+combinations). It verifies that `MutatorType::kClipPath` is applied to Classic
+Hybrid Composition platform views.
+
+```sh
+# Run the app
+$ flutter run lib/platform_view/hybrid_composition_clippath_main.dart
+
+# Run the test
+$ flutter drive lib/platform_view/hybrid_composition_clippath_main.dart
+```
+
 ### `platform_view/hybrid_composition_platform_view`
 
 This app displays a blue orange gradient, the app is backgrounded, and then
@@ -141,6 +160,29 @@ $ flutter run lib/platform_view_tap_color_change_main.dart
 
 # Run the test
 $ flutter drive lib/platform_view_tap_color_change_main_test.dart
+```
+
+### `system_ui_mode_transitions`
+
+This app exposes a Flutter Driver `requestData` handler that applies
+`SystemUiMode` values in sequence and reads the resulting decor-view
+`systemUiVisibility` flags via the `native_driver` method channel. The
+companion test driver asserts that switching to `edgeToEdge` from any
+hiding mode (`leanBack`/`immersive`/`immersiveSticky`) clears
+`FLAG_FULLSCREEN`/`FLAG_HIDE_NAVIGATION`, and that switching from
+`edgeToEdge` to a hiding mode applies the expected immersive flags.
+
+The regression-named test reproduces
+[#186723](https://github.com/flutter/flutter/issues/186723) on the
+`immersiveSticky → edgeToEdge` cell. Requires Android 10 (API 29) or
+later; older API levels skip.
+
+```sh
+# Run the app
+$ flutter run lib/system_ui_mode_transitions_main.dart
+
+# Run the test
+$ flutter drive lib/system_ui_mode_transitions_main.dart
 ```
 
 ## Deflaking

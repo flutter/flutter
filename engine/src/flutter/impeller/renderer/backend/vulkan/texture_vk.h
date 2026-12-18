@@ -29,7 +29,15 @@ class TextureVK final : public Texture, public BackendCast<TextureVK, Texture> {
 
   vk::ImageView GetImageView() const;
 
-  vk::ImageView GetRenderTargetView() const;
+  /// The view to sample this texture through.
+  ///
+  /// This is `GetImageView` everywhere except on drivers that generate corrupt
+  /// mip levels, where a texture mipped by that generation is sampled through a
+  /// view that stops at the base level.
+  vk::ImageView GetSampledImageView() const;
+
+  vk::ImageView GetRenderTargetView(uint32_t mip_level = 0,
+                                    uint32_t array_layer = 0) const;
 
   bool SetLayout(const BarrierVK& barrier) const;
 
@@ -38,6 +46,9 @@ class TextureVK final : public Texture, public BackendCast<TextureVK, Texture> {
   vk::ImageLayout GetLayout() const;
 
   std::shared_ptr<const TextureSourceVK> GetTextureSource() const;
+
+  /// The `TextureSourceVK::GetUniqueID` of this texture's source.
+  uint64_t GetTextureSourceID() const;
 
   // |Texture|
   ISize GetSize() const override;
@@ -49,21 +60,39 @@ class TextureVK final : public Texture, public BackendCast<TextureVK, Texture> {
   std::shared_ptr<SamplerVK> GetImmutableSamplerVariant(
       const SamplerVK& sampler) const;
 
-  /// Store the last framebuffer and render pass object used with this texture.
+  /// Store the framebuffer and render pass used to render into the
+  /// `(sample_count, mip_level, slice)` subresource of this texture, keyed on
+  /// the render pass `key` and the framebuffer `attachments`.
   ///
-  /// This method is only called if this texture is used as the resolve texture
-  /// of a render pass. By construction, this framebuffer should be compatible
-  /// with any future render passes.
+  /// Only called when this texture is being used as the resolve (or
+  /// non-MSAA color) target of a render pass.
   void SetCachedFrameData(const FramebufferAndRenderPass& data,
-                          SampleCount sample_count);
+                          SampleCount sample_count,
+                          uint32_t mip_level,
+                          uint32_t slice,
+                          const RenderPassKeyVK& key,
+                          const FramebufferAttachmentsVK& attachments);
 
-  /// Retrieve the last framebuffer and render pass object used with this
-  /// texture.
+  /// Retrieve the cached render pass made for `key` and the cached
+  /// framebuffer made for `attachments`, for the given
+  /// `(sample_count, mip_level, slice)` subresource. Either is null if no
+  /// matching entry exists. What is returned becomes the most recently used
+  /// entry.
+  FramebufferAndRenderPass GetCachedFrameData(
+      SampleCount sample_count,
+      uint32_t mip_level,
+      uint32_t slice,
+      const RenderPassKeyVK& key,
+      const FramebufferAttachmentsVK& attachments);
+
+  /// Retrieve the framebuffer and render pass most recently stored for the
+  /// given `(sample_count, mip_level, slice)` subresource. Returns an empty
+  /// `FramebufferAndRenderPass` if no entry exists.
   ///
-  /// An empty FramebufferAndRenderPass is returned if there is no cached data
-  /// for a particular sample count.
-  const FramebufferAndRenderPass& GetCachedFrameData(
-      SampleCount sample_count) const;
+  /// Visible for testing.
+  FramebufferAndRenderPass GetCachedFrameData(SampleCount sample_count,
+                                              uint32_t mip_level = 0u,
+                                              uint32_t slice = 0u) const;
 
  private:
   std::weak_ptr<Context> context_;

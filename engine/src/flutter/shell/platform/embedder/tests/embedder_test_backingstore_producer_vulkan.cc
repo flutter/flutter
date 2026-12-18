@@ -82,8 +82,10 @@ bool EmbedderTestBackingStoreProducerVulkan::Create(
     return false;
   }
   backing_store_out->type = kFlutterBackingStoreTypeVulkan;
+  backing_store_out->vulkan.struct_size = sizeof(FlutterVulkanBackingStore);
 
   FlutterVulkanImage* image = new FlutterVulkanImage();
+  image->struct_size = sizeof(FlutterVulkanImage);
   image->image = reinterpret_cast<uint64_t>(image_info.fImage);
   image->format = VK_FORMAT_R8G8B8A8_UNORM;
   backing_store_out->vulkan.image = image;

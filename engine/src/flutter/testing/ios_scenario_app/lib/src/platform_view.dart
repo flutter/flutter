@@ -7,8 +7,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui';
+
 import 'package:vector_math/vector_math_64.dart';
 
+import 'channel_util.dart';
 import 'scenario.dart';
 import 'scenarios.dart';
 
@@ -544,7 +546,7 @@ class PlatformViewClipRectScenario extends Scenario with _BasePlatformViewScenar
 /// Platform view with clip rect, with multiple clips.
 class PlatformViewClipRectMultipleClipsScenario extends Scenario
     with _BasePlatformViewScenarioMixin {
-  /// Constructs a platform view with clip rect scenario.
+  /// Constructs a platform view with clip rect and multiple clips.
   PlatformViewClipRectMultipleClipsScenario(super.view, {required this.id});
 
   /// The platform view identifier.
@@ -616,7 +618,7 @@ class PlatformViewClipRectAfterMovedScenario extends Scenario with _BasePlatform
 /// The clip rect moves with the same transform matrix with the PlatformView.
 class PlatformViewClipRectAfterMovedMultipleClipsScenario extends Scenario
     with _BasePlatformViewScenarioMixin {
-  /// Constructs a platform view with clip rect scenario.
+  /// Constructs a platform view with clip rect after moved and multiple clips.
   PlatformViewClipRectAfterMovedMultipleClipsScenario(super.view, {required this.id});
 
   /// The platform view identifier.
@@ -690,7 +692,7 @@ class PlatformViewClipRRectScenario extends PlatformViewScenario {
 
 /// Platform view with clip rrect, with multiple clips.
 class PlatformViewClipRRectMultipleClipsScenario extends PlatformViewScenario {
-  /// Constructs a platform view with clip rrect scenario.
+  /// Constructs a platform view with clip rrect and multiple clips.
   PlatformViewClipRRectMultipleClipsScenario(super.view, {super.id = 0});
 
   @override
@@ -707,6 +709,56 @@ class PlatformViewClipRRectMultipleClipsScenario extends PlatformViewScenario {
           topRight: const Radius.circular(50),
           bottomLeft: const Radius.circular(50),
         ),
+      )
+      ..pushClipRect(const Rect.fromLTRB(200, 0, 600, 600));
+
+    addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
+
+    finishBuilder(builder);
+  }
+}
+
+/// Platform view with clip rsuperellipse.
+///
+/// Rounded superellipse clipped natively with `cornerCurve` set to
+/// `kCACornerCurveContinuous`, rather than by the circular corner curve used
+/// for a plain rrect.
+class PlatformViewClipRSuperellipseScenario extends PlatformViewScenario {
+  /// Constructs a platform view with clip rsuperellipse scenario.
+  PlatformViewClipRSuperellipseScenario(super.view, {super.id = 0});
+
+  @override
+  void onBeginFrame(Duration duration) {
+    final builder = SceneBuilder();
+    // Uniform radii on purpose.
+    //
+    // iOS renders a rounded-superellipse clip by setting `CALayer.cornerCurve`
+    // to `kCACornerCurveContinuous`, which only applies when the clip can be
+    // expressed as a single `cornerRadius`. Asymmetric radii fall back to a
+    // mask path that renders identically to a plain rrect, so they would not
+    // exercise the superellipse at all.
+    builder.pushClipRSuperellipse(
+      RSuperellipse.fromRectXY(const Rect.fromLTRB(100, 100, 400, 400), 50, 50),
+    );
+
+    addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
+
+    finishBuilder(builder);
+  }
+}
+
+/// Platform view with clip rsuperellipse, with multiple clips.
+class PlatformViewClipRSuperellipseMultipleClipsScenario extends PlatformViewScenario {
+  /// Constructs a platform view with clip rsuperellipse and multiple clips.
+  PlatformViewClipRSuperellipseMultipleClipsScenario(super.view, {super.id = 0});
+
+  @override
+  void onBeginFrame(Duration duration) {
+    final builder = SceneBuilder();
+    // See `PlatformViewClipRSuperellipseScenario` for why the radii are uniform.
+    builder
+      ..pushClipRSuperellipse(
+        RSuperellipse.fromRectXY(const Rect.fromLTRB(100, 100, 400, 400), 50, 50),
       )
       ..pushClipRect(const Rect.fromLTRB(200, 0, 600, 600));
 
@@ -746,7 +798,7 @@ class PlatformViewLargeClipRRectScenario extends PlatformViewScenario {
 /// Platform view with clip rrect, with multiple clips.
 /// The bounding rect of the rrect is the same as PlatformView and only the corner radii clips the PlatformView.
 class PlatformViewLargeClipRRectMultipleClipsScenario extends PlatformViewScenario {
-  /// Constructs a platform view with large clip rrect scenario.
+  /// Constructs a platform view with large clip rrect and multiple clips.
   PlatformViewLargeClipRRectMultipleClipsScenario(super.view, {super.id = 0});
 
   @override
@@ -794,7 +846,7 @@ class PlatformViewClipPathScenario extends PlatformViewScenario {
 
 /// Platform view with clip path, with multiple clips.
 class PlatformViewClipPathMultipleClipsScenario extends PlatformViewScenario {
-  /// Constructs a platform view with clip path scenario.
+  /// Constructs a platform view with clip path and multiple clips.
   PlatformViewClipPathMultipleClipsScenario(super.view, {super.id = 0});
 
   @override
@@ -845,7 +897,7 @@ class PlatformViewClipRectWithTransformScenario extends PlatformViewScenario {
 
 /// Platform view with clip rect after transformed, with multiple clips.
 class PlatformViewClipRectWithTransformMultipleClipsScenario extends PlatformViewScenario {
-  /// Constructs a platform view with clip rect with transform scenario.
+  /// Constructs a platform view with clip rect with transform and multiple clips.
   PlatformViewClipRectWithTransformMultipleClipsScenario(super.view, {super.id = 0});
 
   @override
@@ -912,7 +964,7 @@ class PlatformViewClipRRectWithTransformScenario extends PlatformViewScenario {
 
 /// Platform view with clip rrect after transformed, with multiple clips.
 class PlatformViewClipRRectWithTransformMultipleClipsScenario extends PlatformViewScenario {
-  /// Constructs a platform view with clip rrect with transform scenario.
+  /// Constructs a platform view with clip rrect with transform and multiple clips.
   PlatformViewClipRRectWithTransformMultipleClipsScenario(super.view, {super.id = 0});
 
   @override
@@ -991,7 +1043,7 @@ class PlatformViewLargeClipRRectWithTransformScenario extends PlatformViewScenar
 /// Platform view with clip rrect after transformed, with multiple clips.
 /// The bounding rect of the rrect is the same as PlatformView and only the corner radii clips the PlatformView.
 class PlatformViewLargeClipRRectWithTransformMultipleClipsScenario extends PlatformViewScenario {
-  /// Constructs a platform view with large clip rrect with transform scenario.
+  /// Constructs a platform view with large clip rrect with transform and multiple clips.
   PlatformViewLargeClipRRectWithTransformMultipleClipsScenario(super.view, {super.id = 0});
 
   @override
@@ -1065,7 +1117,7 @@ class PlatformViewClipPathWithTransformScenario extends PlatformViewScenario {
 
 /// Platform view with clip path after transformed, with multiple clips.
 class PlatformViewClipPathWithTransformMultipleClipsScenario extends PlatformViewScenario {
-  /// Constructs a platform view with clip path with transform scenario.
+  /// Constructs a platform view with clip path with transform and multiple clips.
   PlatformViewClipPathWithTransformMultipleClipsScenario(super.view, {super.id = 0});
 
   @override
@@ -1590,6 +1642,101 @@ class PlatformViewForTouchIOSScenario extends Scenario with _BasePlatformViewSce
     const Rect rect2 = .fromLTWH(5, 5, 500, 500);
     final bool hasPlatformView = rect1.contains(request.offset) || rect2.contains(request.offset);
     return HitTestResponse(hasPlatformView: hasPlatformView);
+  }
+}
+
+/// A full-screen platform view with Flutter UI covering its left half.
+///
+/// Responds to touches like the framework does: a hit test finds the platform view only on the
+/// right half, a pointer down on the left half rejects the gesture, and a pointer up on the right
+/// half accepts it. Reports the position of each pointer down on the `display_data` channel.
+class PlatformViewUnderFlutterUIScenario extends Scenario with _BasePlatformViewScenarioMixin {
+  /// Creates the PlatformViewUnderFlutterUIScenario.
+  PlatformViewUnderFlutterUIScenario(
+    super.view, {
+    required this.id,
+    this.rejectUntilTouchesEnded = false,
+    this.presentShareSheet = false,
+  });
+
+  /// The platform view identifier.
+  final int id;
+
+  /// Whether touches should be rejected until the gesture ends.
+  final bool rejectUntilTouchesEnded;
+
+  /// Whether to present a share sheet once the platform view is created.
+  final bool presentShareSheet;
+
+  bool _requestedShareSheet = false;
+
+  String get _viewType => rejectUntilTouchesEnded
+      ? 'scenarios/textPlatformView_blockPolicyUntilTouchesEnded'
+      : 'scenarios/textPlatformView';
+
+  bool _isUnderFlutterUI(double physicalX) => physicalX < view.physicalSize.width / 2;
+
+  @override
+  void onBeginFrame(Duration duration) {
+    final Size size = view.physicalSize;
+    final builder = SceneBuilder();
+    addPlatformView(
+      id,
+      dispatcher: view.platformDispatcher,
+      sceneBuilder: builder,
+      width: size.width,
+      height: size.height,
+      viewType: _viewType,
+    );
+    final recorder = PictureRecorder();
+    Canvas(recorder).drawRect(
+      Rect.fromLTWH(0, 0, size.width / 2, size.height),
+      Paint()..color = const Color(0xFFABCDEF),
+    );
+    final Picture picture = recorder.endRecording();
+    builder.addPicture(Offset.zero, picture);
+    final Scene scene = builder.build();
+    view.render(scene);
+    scene.dispose();
+  }
+
+  @override
+  void onDrawFrame() {
+    super.onDrawFrame();
+    if (presentShareSheet &&
+        !_requestedShareSheet &&
+        _createdPlatformViews.containsKey('$_viewType-$id')) {
+      _requestedShareSheet = true;
+      view.platformDispatcher.sendPlatformMessage('present_share_sheet', null, null);
+    }
+  }
+
+  @override
+  void onPointerDataPacket(PointerDataPacket packet) {
+    for (final PointerData data in packet.data) {
+      final bool isUnderFlutterUI = _isUnderFlutterUI(data.physicalX);
+      if (data.change == PointerChange.down) {
+        final int x = (data.physicalX / view.devicePixelRatio).round();
+        final int y = (data.physicalY / view.devicePixelRatio).round();
+        sendJsonMessage(
+          dispatcher: view.platformDispatcher,
+          channel: 'display_data',
+          json: <String, dynamic>{'data': 'pointer_down:$x,$y'},
+        );
+        if (isUnderFlutterUI) {
+          _sendGestureDecision('rejectGesture', id: id, dispatcher: view.platformDispatcher);
+        }
+      } else if (data.change == PointerChange.up && !isUnderFlutterUI) {
+        _sendGestureDecision('acceptGesture', id: id, dispatcher: view.platformDispatcher);
+      }
+    }
+  }
+
+  @override
+  HitTestResponse onHitTest(HitTestRequest request) {
+    return HitTestResponse(
+      hasPlatformView: !_isUnderFlutterUI(request.offset.dx * view.devicePixelRatio),
+    );
   }
 }
 
@@ -2301,6 +2448,28 @@ void addPlatformView(
     _createdPlatformViews[platformViewKey] = textureId;
     dispatcher.scheduleFrame();
   });
+}
+
+/// Sends `acceptGesture` or `rejectGesture` for the platform view with the given [id].
+void _sendGestureDecision(
+  String method, {
+  required int id,
+  required PlatformDispatcher dispatcher,
+}) {
+  const valueString = 7;
+  const valueInt32 = 3;
+  const valueMap = 13;
+  final message = Uint8List.fromList(<int>[
+    valueString,
+    ..._encodeString(method),
+    valueMap,
+    1,
+    valueString,
+    ..._encodeString('id'),
+    valueInt32,
+    ..._to32(id),
+  ]);
+  dispatcher.sendPlatformMessage('flutter/platform_views', message.buffer.asByteData(), null);
 }
 
 /// Adds the platform view to the scene builder.

@@ -91,8 +91,10 @@ static void activate_system_cursor(const gchar* kind, gpointer user_data) {
     populate_system_cursor_table(self->system_cursor_table);
   }
 
-  const gchar* cursor_name = reinterpret_cast<const gchar*>(
-      g_hash_table_lookup(self->system_cursor_table, kind));
+  const gchar* cursor_name =
+      kind != nullptr ? reinterpret_cast<const gchar*>(g_hash_table_lookup(
+                            self->system_cursor_table, kind))
+                      : nullptr;
   if (cursor_name == nullptr) {
     cursor_name = kFallbackCursor;
   }
@@ -124,7 +126,9 @@ static void fl_mouse_cursor_handler_class_init(
 }
 
 static void fl_mouse_cursor_handler_init(FlMouseCursorHandler* self) {
-  self->cursor_name = g_strdup("");
+  // Start with a valid cursor name: FlView applies the cursor before the
+  // framework activates one, and GDK warns when asked to load an empty name.
+  self->cursor_name = g_strdup(kFallbackCursor);
 }
 
 static FlMouseCursorChannelVTable mouse_cursor_vtable = {

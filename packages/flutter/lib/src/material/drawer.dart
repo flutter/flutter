@@ -327,7 +327,7 @@ class DrawerController extends StatefulWidget {
   ///
   /// The [child] argument is typically a [Drawer].
   const DrawerController({
-    GlobalKey? key,
+    GlobalKey? super.key,
     required this.child,
     required this.alignment,
     this.isDrawerOpen = false,
@@ -337,7 +337,7 @@ class DrawerController extends StatefulWidget {
     this.edgeDragWidth,
     this.enableOpenDragGesture = true,
     this.drawerBarrierDismissible = true,
-  }) : super(key: key);
+  });
 
   /// The widget below this widget in the tree.
   ///
@@ -773,6 +773,8 @@ class _DrawerDefaultsM2 extends DrawerThemeData {
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 class _DrawerDefaultsM3 extends DrawerThemeData {

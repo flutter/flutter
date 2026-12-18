@@ -1017,9 +1017,10 @@ class _MaterialSwitchState extends State<_MaterialSwitch>
         widget.focusColor ??
         switchTheme.overlayColor?.resolve(focusedStates) ??
         (applyCupertinoTheme
-            ? HSLColor.fromColor(
-                cupertinoPrimaryColor.withOpacity(0.80),
-              ).withLightness(0.69).withSaturation(0.835).toColor()
+            ? HSLColor.fromColor(cupertinoPrimaryColor.withOpacity(0.80))
+                  .withLightness(0.69)
+                  .withSaturation(0.835)
+                  .toColor()
             : null) ??
         defaults.overlayColor!.resolve(focusedStates)!;
 
@@ -2171,6 +2172,8 @@ class _SwitchDefaultsM2 extends SwitchThemeData {
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 class _SwitchDefaultsM3 extends SwitchThemeData {

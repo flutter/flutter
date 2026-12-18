@@ -13,6 +13,7 @@
 #include "flutter/shell/platform/common/engine_switches.h"
 #include "flutter/shell/platform/embedder/embedder.h"
 #include "flutter/shell/platform/linux/fl_accessibility_handler.h"
+#include "flutter/shell/platform/linux/fl_at_spi_monitor.h"
 #include "flutter/shell/platform/linux/fl_binary_messenger_private.h"
 #include "flutter/shell/platform/linux/fl_display_monitor.h"
 #include "flutter/shell/platform/linux/fl_engine_private.h"
@@ -58,6 +59,9 @@ struct _FlEngine {
 
   // Implements the flutter/settings channel.
   FlSettingsHandler* settings_handler;
+
+  // Watches for accessibility clients.
+  FlAtSpiMonitor* at_spi_monitor;
 
   // Implements the flutter/platform channel.
   FlPlatformHandler* platform_handler;
@@ -287,15 +291,16 @@ static bool create_opengl_backing_store(
     return false;
   }
 
-  GLint sized_format = GL_RGBA8;
   GLint general_format = GL_RGBA;
+  GLint sized_format = GL_RGBA8;
   if (epoxy_has_gl_extension("GL_EXT_texture_format_BGRA8888")) {
-    sized_format = GL_BGRA8_EXT;
     general_format = GL_BGRA_EXT;
+    sized_format = GL_BGRA8_EXT;
   }
 
-  FlFramebuffer* framebuffer = fl_framebuffer_new(
-      general_format, config->size.width, config->size.height, FALSE);
+  FlFramebuffer* framebuffer = fl_framebuffer_new_multisample(
+      general_format, config->size.width, config->size.height,
+      fl_dart_project_get_enable_impeller(self->project));
   if (!framebuffer) {
     g_warning("Failed to create backing store");
     return false;
@@ -306,7 +311,8 @@ static bool create_opengl_backing_store(
   backing_store_out->open_gl.framebuffer.user_data = framebuffer;
   backing_store_out->open_gl.framebuffer.name =
       fl_framebuffer_get_id(framebuffer);
-  backing_store_out->open_gl.framebuffer.target = sized_format;
+  backing_store_out->open_gl.framebuffer.target =
+      fl_framebuffer_get_texture_id(framebuffer) != 0 ? sized_format : GL_RGBA8;
   backing_store_out->open_gl.framebuffer.destruction_callback = [](void* p) {
     // Backing store destroyed in fl_compositor_opengl_collect_backing_store(),
     // set on FlutterCompositor.collect_backing_store_callback during engine
@@ -562,7 +568,7 @@ static FlPluginRegistrar* fl_engine_get_registrar_for_plugin(
     const gchar* name) {
   FlEngine* self = FL_ENGINE(registry);
 
-  return fl_plugin_registrar_new(nullptr, self->binary_messenger,
+  return fl_plugin_registrar_new(self, nullptr, self->binary_messenger,
                                  self->texture_registrar);
 }
 
@@ -613,6 +619,7 @@ static void fl_engine_dispose(GObject* object) {
   g_clear_object(&self->texture_registrar);
   g_clear_object(&self->binary_messenger);
   g_clear_object(&self->settings_handler);
+  g_clear_object(&self->at_spi_monitor);
   g_clear_object(&self->platform_handler);
   g_clear_object(&self->accessibility_handler);
   g_clear_object(&self->keyboard_manager);
@@ -756,6 +763,11 @@ FlDisplayMonitor* fl_engine_get_display_monitor(FlEngine* self) {
   return self->display_monitor;
 }
 
+static void at_spi_enabled_cb(FlEngine* self) {
+  fl_engine_update_semantics_enabled(
+      self, fl_at_spi_monitor_get_enabled(self->at_spi_monitor));
+}
+
 gboolean fl_engine_start(FlEngine* self, GError** error) {
   g_return_val_if_fail(FL_IS_ENGINE(self), FALSE);
 
@@ -812,11 +824,50 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
       break;
   }
 
+  const std::vector<std::string> env_switches =
+      flutter::GetSwitchesFromEnvironment();
+
+  gboolean enable_impeller = fl_dart_project_get_enable_impeller(self->project);
+  gboolean has_enable_impeller = FALSE;
+  for (const auto& env_switch : env_switches) {
+    if (env_switch == "--enable-impeller" ||
+        env_switch == "--enable-impeller=true") {
+      enable_impeller = TRUE;
+      has_enable_impeller = TRUE;
+    } else if (env_switch == "--enable-impeller=false") {
+      enable_impeller = FALSE;
+      has_enable_impeller = TRUE;
+    }
+  }
+
   g_autoptr(GPtrArray) command_line_args =
       g_ptr_array_new_with_free_func(g_free);
   g_ptr_array_insert(command_line_args, 0, g_strdup("flutter"));
-  for (const auto& env_switch : flutter::GetSwitchesFromEnvironment()) {
+  for (const auto& env_switch : env_switches) {
     g_ptr_array_add(command_line_args, g_strdup(env_switch.c_str()));
+  }
+  // Linux (and other desktop platforms) always uses SDFs.
+  g_ptr_array_add(command_line_args, g_strdup("--impeller-use-sdfs"));
+
+  if (enable_impeller && !has_enable_impeller) {
+    g_ptr_array_add(command_line_args, g_strdup("--enable-impeller"));
+  }
+
+  // Forward the project's Flutter GPU setting unless an environment switch
+  // already carries it (the switch is presence based, so it is only ever
+  // added, never negated).
+  if (fl_dart_project_get_enable_flutter_gpu(self->project)) {
+    gboolean has_enable_flutter_gpu = FALSE;
+    for (const auto& env_switch : env_switches) {
+      if (env_switch == "--enable-flutter-gpu" ||
+          env_switch == "--enable-flutter-gpu=true") {
+        has_enable_flutter_gpu = TRUE;
+        break;
+      }
+    }
+    if (!has_enable_flutter_gpu) {
+      g_ptr_array_add(command_line_args, g_strdup("--enable-flutter-gpu"));
+    }
   }
 
   gchar** dart_entrypoint_args =
@@ -888,10 +939,11 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
 
   setup_keyboard(self);
 
-  result = self->embedder_api.UpdateSemanticsEnabled(self->engine, TRUE);
-  if (result != kSuccess) {
-    g_warning("Failed to enable accessibility features on Flutter engine");
-  }
+  self->at_spi_monitor = fl_at_spi_monitor_new();
+  g_signal_connect_object(self->at_spi_monitor, "notify::enabled",
+                          G_CALLBACK(at_spi_enabled_cb), self,
+                          G_CONNECT_SWAPPED);
+  fl_at_spi_monitor_start(self->at_spi_monitor);
 
   fl_display_monitor_start(self->display_monitor);
 
@@ -1141,6 +1193,18 @@ GBytes* fl_engine_send_platform_message_finish(FlEngine* self,
   return static_cast<GBytes*>(g_task_propagate_pointer(G_TASK(result), error));
 }
 
+void fl_engine_schedule_frame(FlEngine* self) {
+  g_return_if_fail(FL_IS_ENGINE(self));
+
+  if (self->engine == nullptr) {
+    return;
+  }
+
+  if (self->embedder_api.ScheduleFrame(self->engine) != kSuccess) {
+    g_warning("Failed to schedule frame");
+  }
+}
+
 void fl_engine_send_window_metrics_event(FlEngine* self,
                                          FlutterEngineDisplayId display_id,
                                          FlutterViewId view_id,
@@ -1182,7 +1246,9 @@ void fl_engine_send_mouse_pointer_event(FlEngine* self,
                                         FlutterPointerDeviceKind device_kind,
                                         double scroll_delta_x,
                                         double scroll_delta_y,
-                                        int64_t buttons) {
+                                        int64_t buttons,
+                                        double rotation,
+                                        double pressure) {
   g_return_if_fail(FL_IS_ENGINE(self));
 
   if (self->engine == nullptr) {
@@ -1204,6 +1270,16 @@ void fl_engine_send_mouse_pointer_event(FlEngine* self,
   fl_event.buttons = buttons;
   fl_event.device = kMousePointerDeviceId;
   fl_event.view_id = view_id;
+  // GDK reports tablet pressure through GDK_AXIS_PRESSURE. The GDK input device
+  // documentation defines pressure as normalized from 0.0 to 1.0, which matches
+  // Flutter's expected pressure range.
+  // See: https://refspecs.linuxbase.org/gtk/2.6/gdk/gdk-Input-Devices.html
+  fl_event.pressure = pressure;
+  fl_event.pressure_min = 0.0;
+  fl_event.pressure_max = 1.0;
+  // GTK reports rotation in degrees, so convert it to radians for
+  // FlutterPointerEvent.rotation.
+  fl_event.rotation = rotation * G_PI / 180.0;
   if (self->embedder_api.SendPointerEvent(self->engine, &fl_event, 1) !=
       kSuccess) {
     g_warning("Failed to send pointer event");
@@ -1222,7 +1298,7 @@ void fl_engine_send_touch_up_event(FlEngine* self,
     return;
   }
 
-  FlutterPointerEvent event;
+  FlutterPointerEvent event = {};
   event.timestamp = timestamp;
   event.x = x;
   event.y = y;
@@ -1251,7 +1327,7 @@ void fl_engine_send_touch_down_event(FlEngine* self,
     return;
   }
 
-  FlutterPointerEvent event;
+  FlutterPointerEvent event = {};
   event.timestamp = timestamp;
   event.x = x;
   event.y = y;
@@ -1280,7 +1356,7 @@ void fl_engine_send_touch_move_event(FlEngine* self,
     return;
   }
 
-  FlutterPointerEvent event;
+  FlutterPointerEvent event = {};
   event.timestamp = timestamp;
   event.x = x;
   event.y = y;
@@ -1297,6 +1373,35 @@ void fl_engine_send_touch_move_event(FlEngine* self,
   }
 }
 
+void fl_engine_send_touch_cancel_event(FlEngine* self,
+                                       FlutterViewId view_id,
+                                       size_t timestamp,
+                                       double x,
+                                       double y,
+                                       int32_t device) {
+  g_return_if_fail(FL_IS_ENGINE(self));
+
+  if (self->engine == nullptr) {
+    return;
+  }
+
+  FlutterPointerEvent event = {};
+  event.timestamp = timestamp;
+  event.x = x;
+  event.y = y;
+  event.device_kind = kFlutterPointerDeviceKindTouch;
+  event.device = device;
+  event.buttons = 0;
+  event.view_id = view_id;
+  event.phase = FlutterPointerPhase::kCancel;
+  event.struct_size = sizeof(event);
+
+  if (self->embedder_api.SendPointerEvent(self->engine, &event, 1) !=
+      kSuccess) {
+    g_warning("Failed to send touch cancel event");
+  }
+}
+
 void fl_engine_send_touch_add_event(FlEngine* self,
                                     FlutterViewId view_id,
                                     size_t timestamp,
@@ -1309,7 +1414,7 @@ void fl_engine_send_touch_add_event(FlEngine* self,
     return;
   }
 
-  FlutterPointerEvent event;
+  FlutterPointerEvent event = {};
   event.timestamp = timestamp;
   event.x = x;
   event.y = y;
@@ -1338,7 +1443,7 @@ void fl_engine_send_touch_remove_event(FlEngine* self,
     return;
   }
 
-  FlutterPointerEvent event;
+  FlutterPointerEvent event = {};
   event.timestamp = timestamp;
   event.x = x;
   event.y = y;
@@ -1523,6 +1628,19 @@ void fl_engine_update_accessibility_features(FlEngine* self, int32_t flags) {
           self->engine, static_cast<FlutterAccessibilityFeature>(flags)) !=
       kSuccess) {
     g_warning("Failed to update accessibility features");
+  }
+}
+
+void fl_engine_update_semantics_enabled(FlEngine* self, gboolean enabled) {
+  g_return_if_fail(FL_IS_ENGINE(self));
+
+  if (self->engine == nullptr) {
+    return;
+  }
+
+  if (self->embedder_api.UpdateSemanticsEnabled(self->engine, enabled) !=
+      kSuccess) {
+    g_warning("Failed to update semantics enabled");
   }
 }
 

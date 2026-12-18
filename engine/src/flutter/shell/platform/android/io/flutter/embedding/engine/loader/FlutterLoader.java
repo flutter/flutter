@@ -4,9 +4,12 @@
 
 package io.flutter.embedding.engine.loader;
 
+import static io.flutter.Build.API_LEVELS;
+
 import android.app.ActivityManager;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.hardware.display.DisplayManager;
@@ -22,9 +25,10 @@ import androidx.annotation.VisibleForTesting;
 import io.flutter.BuildConfig;
 import io.flutter.FlutterInjector;
 import io.flutter.Log;
-import io.flutter.embedding.engine.FlutterEngineFlags;
 import io.flutter.embedding.engine.FlutterJNI;
+import io.flutter.embedding.engine.flags.FlutterEngineFlags;
 import io.flutter.util.HandlerCompat;
+import io.flutter.util.NativeLibraryPaths;
 import io.flutter.util.PathUtils;
 import io.flutter.util.TraceSection;
 import io.flutter.view.VsyncWaiter;
@@ -34,6 +38,8 @@ import java.util.*;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import org.json.JSONArray;
+import org.json.JSONException;
 
 /** Finds Flutter resources in an application APK and also loads Flutter's native library. */
 public class FlutterLoader {
@@ -48,6 +54,51 @@ public class FlutterLoader {
   private static final String DEFAULT_LIBRARY = "libflutter.so";
   private static final String DEFAULT_KERNEL_BLOB = "kernel_blob.bin";
   private static final String VMSERVICE_SNAPSHOT_LIBRARY = "libvmservice_snapshot.so";
+  private static final String VMSERVICE_SNAPSHOT_KERNEL = "vmservice_snapshot.dill";
+
+  // The manifest metadata key for engine flags specified via the command line
+  // that are injected into the application merged manifest to be loaded here in the
+  // Flutter Android embedding.
+  //
+  // The key is set in the custom Gradle task found in
+  // packages/flutter_tools/gradle/src/main/kotlin/tasks/GenerateEngineFlagsManifestTask.kt.
+  // The command line flags set there are later loaded by ensureInitializationComplete.
+  private static final String ANDROID_ENGINE_SHELL_ARGS_KEY =
+      "io.flutter.app.androidEngineShellArgs";
+
+  /**
+   * Reads the {@code io.flutter.app.androidEngineShellArgs} metadata from the application manifest
+   * and parses it into a List of Strings.
+   *
+   * @param applicationMetaData The application's metadata bundle.
+   * @return A List of shell arguments if present and valid, otherwise null.
+   */
+  @Nullable
+  public static List<String> getManifestEngineShellArgs(@Nullable Bundle applicationMetaData) {
+    if (applicationMetaData == null) {
+      return null;
+    }
+    String androidEngineShellArgsValue =
+        applicationMetaData.getString(ANDROID_ENGINE_SHELL_ARGS_KEY);
+    if (androidEngineShellArgsValue != null && !androidEngineShellArgsValue.isEmpty()) {
+      try {
+        JSONArray shellArgsJson = new JSONArray(androidEngineShellArgsValue);
+        List<String> parsedArgs = new ArrayList<>();
+        for (int i = 0; i < shellArgsJson.length(); i++) {
+          parsedArgs.add(shellArgsJson.getString(i));
+        }
+        return parsedArgs;
+      } catch (JSONException e) {
+        Log.e(
+            TAG,
+            "Exception parsing shell arguments "
+                + androidEngineShellArgsValue
+                + " from manifest: "
+                + e);
+      }
+    }
+    return null;
+  }
 
   private static FlutterLoader instance;
 
@@ -87,6 +138,7 @@ public class FlutterLoader {
   @Nullable private Settings settings;
   private long initStartTimestampMillis;
   private FlutterApplicationInfo flutterApplicationInfo;
+  @Nullable private Long initialVersionCode;
   private FlutterJNI flutterJNI;
   private ExecutorService executorService;
 
@@ -140,6 +192,12 @@ public class FlutterLoader {
       this.settings = settings;
 
       initStartTimestampMillis = SystemClock.uptimeMillis();
+      // Below API 33, Android's INSTALL_DONT_KILL_APP can install a new version without killing the
+      // process (CVE-2022-20005). Read before loading flutterApplicationInfo so it cannot be newer
+      // than that snapshot; see the matching read in ensureInitializationComplete.
+      if (Build.VERSION.SDK_INT < API_LEVELS.API_33) {
+        initialVersionCode = getVersionCode(appContext);
+      }
       flutterApplicationInfo = ApplicationInfoLoader.load(appContext);
 
       final DisplayManager dm =
@@ -299,11 +357,21 @@ public class FlutterLoader {
       // Add engine flags provided by metadata in the application manifest. These settings will take
       // precedent over any defaults set below, but will be overridden if additionally set by the
       // command line.
+
+      // Do not replace this with getPackageInfo(..., GET_META_DATA).applicationInfo to save a call:
+      // in AOSP only getApplicationInfo runs maybeAdjustApplicationInfo, which adjusts
+      // nativeLibraryDir for multiArch secondary-ABI processes.
       ApplicationInfo applicationInfo =
           applicationContext
               .getPackageManager()
               .getApplicationInfo(
                   applicationContext.getPackageName(), PackageManager.GET_META_DATA);
+      // Below API 33, Android's INSTALL_DONT_KILL_APP can update the app without killing it
+      // (CVE-2022-20005). Read after getApplicationInfo so it is at least as new as
+      // applicationInfo; compared with initialVersionCode to skip fallbacks if the version changed.
+      @Nullable
+      Long freshVersionCode =
+          Build.VERSION.SDK_INT < API_LEVELS.API_33 ? getVersionCode(applicationContext) : null;
       Bundle applicationMetaData = applicationInfo.metaData;
       boolean oldGenHeapSizeSet = false;
       boolean isLeakVMSet = false;
@@ -402,6 +470,43 @@ public class FlutterLoader {
             shellArgs.add(arg);
           }
         }
+
+        // Add engine flags specified by the command line that have been injected into
+        // the manifest. These settings will take precedent over any flag configurations
+        // specified by appplication manifest metadata.
+        if (isRelease) {
+          List<String> parsedArgs = getManifestEngineShellArgs(applicationMetaData);
+          if (parsedArgs != null) {
+            for (String arg : parsedArgs) {
+              FlutterEngineFlags.Flag flag = FlutterEngineFlags.getFlagByEngineArgument(arg);
+              if (flag == null) {
+                // TODO(camsim99): Reject unknown flags specified on the command line:
+                // https://github.com/flutter/flutter/issues/182557.
+                shellArgs.add(arg);
+                continue;
+              } else if (flag.equals(FlutterEngineFlags.TEST_FLAG)) {
+                Log.w(
+                    TAG,
+                    "For testing purposes only: test flag specified on the command line was loaded by the FlutterLoader.");
+                continue;
+              } else if (!flag.allowedInRelease) {
+                Log.e(
+                    TAG, "Flag " + arg + " is not allowed in release builds and will be ignored.");
+                continue;
+              } else if (flag.equals(FlutterEngineFlags.AOT_SHARED_LIBRARY_NAME)
+                  || flag.equals(FlutterEngineFlags.DEPRECATED_AOT_SHARED_LIBRARY_NAME)) {
+                // Perform security check for path containing application's compiled Dart
+                // code and potentially user-provided compiled native code.
+                String aotSharedLibraryPath = arg.substring(flag.engineArgument.length());
+                maybeAddAotSharedLibraryNameArg(
+                    applicationContext, aotSharedLibraryPath, shellArgs);
+                continue;
+              }
+
+              shellArgs.add(arg);
+            }
+          }
+        }
       }
 
       // Add any remaining engine flags provided by the command line. These settings will take
@@ -446,7 +551,7 @@ public class FlutterLoader {
       // by command line args or application manifest metadata.
 
       String kernelPath = null;
-      if (BuildConfig.DEBUG || BuildConfig.JIT_RELEASE) {
+      if (!isAotMode()) {
         String snapshotAssetPath =
             result.dataDirPath + File.separator + flutterApplicationInfo.flutterAssetsDir;
         kernelPath = snapshotAssetPath + File.separator + DEFAULT_KERNEL_BLOB;
@@ -458,21 +563,8 @@ public class FlutterLoader {
             FlutterEngineFlags.ISOLATE_SNAPSHOT_DATA.engineArgument
                 + flutterApplicationInfo.isolateSnapshotData);
       } else {
-        // Add default AOT shared library name arg. Note that if a different library
-        // is set in the manifest, that value will take precendence and the default
-        // libraries will be used as fallbacks in the order that they are added.
-        shellArgs.add(
-            FlutterEngineFlags.AOT_SHARED_LIBRARY_NAME.engineArgument
-                + flutterApplicationInfo.aotSharedLibraryName);
-
-        // Some devices cannot load the an AOT shared library based on the library name
-        // with no directory path. So, we provide a fully qualified path to the default library
-        // as a workaround for devices where that fails.
-        shellArgs.add(
-            FlutterEngineFlags.AOT_SHARED_LIBRARY_NAME.engineArgument
-                + flutterApplicationInfo.nativeLibraryDir
-                + File.separator
-                + flutterApplicationInfo.aotSharedLibraryName);
+        addDefaultAotSharedLibraryNameArgs(
+            applicationInfo, shouldAllowFreshAotFallbacks(freshVersionCode), shellArgs);
 
         // In profile mode, provide a separate library containing a snapshot for
         // launching the Dart VM service isolate.
@@ -498,8 +590,7 @@ public class FlutterLoader {
         activityManager.getMemoryInfo(memInfo);
         int oldGenHeapSizeMegaBytes = (int) (memInfo.totalMem / 1e6 / 2);
         shellArgs.add(
-            FlutterEngineFlags.OLD_GEN_HEAP_SIZE.engineArgument
-                + String.valueOf(oldGenHeapSizeMegaBytes));
+            FlutterEngineFlags.OLD_GEN_HEAP_SIZE.engineArgument + oldGenHeapSizeMegaBytes);
       }
 
       DisplayMetrics displayMetrics = applicationContext.getResources().getDisplayMetrics();
@@ -532,6 +623,140 @@ public class FlutterLoader {
       Log.e(TAG, "Flutter initialization failed.", e);
       throw new RuntimeException(e);
     }
+  }
+
+  /**
+   * Returns the package's current version code, or null if it cannot be read from {@link
+   * PackageManager}.
+   */
+  @Nullable
+  @VisibleForTesting
+  @SuppressWarnings("deprecation")
+  static Long getVersionCode(@NonNull Context context) {
+    try {
+      PackageManager packageManager = context.getPackageManager();
+      String packageName = context.getPackageName();
+      if (packageManager == null || packageName == null) {
+        return null;
+      }
+      PackageInfo packageInfo =
+          Build.VERSION.SDK_INT >= API_LEVELS.API_33
+              ? packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+              : packageManager.getPackageInfo(packageName, 0);
+      if (packageInfo == null) {
+        return null;
+      }
+      // Inline rather than calling ResourceExtractor.getVersionCode to avoid triggering
+      // ResourceExtractor's static initializer on the main thread in release builds.
+      return Build.VERSION.SDK_INT >= API_LEVELS.API_28
+          ? packageInfo.getLongVersionCode()
+          : packageInfo.versionCode;
+    } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+      // Fail closed so a PackageManager error cannot leave startInitialization half-done with
+      // settings already set.
+      return null;
+    }
+  }
+
+  /** Returns whether this build loads Dart code from an AOT shared library. */
+  @VisibleForTesting
+  boolean isAotMode() {
+    return !BuildConfig.DEBUG && !BuildConfig.JIT_RELEASE;
+  }
+
+  /**
+   * Returns whether fresh fallback AOT library paths can be appended safely.
+   *
+   * <p>Always returns true on API 33+. Android 13 is the first release where every device has the
+   * CVE-2022-20005 fix (it was also backported to Android 10-12L in the 2022-05 security patch),
+   * which drops {@code INSTALL_DONT_KILL_APP} on full installs and when replacing or removing
+   * existing APKs, and additive split installs must keep the same version code. On API 24-32,
+   * returns true only if the version code was read in both {@link #startInitialization} and {@link
+   * #ensureInitializationComplete} and matches.
+   */
+  @VisibleForTesting
+  boolean shouldAllowFreshAotFallbacks(@Nullable Long freshVersionCode) {
+    if (Build.VERSION.SDK_INT >= API_LEVELS.API_33) {
+      return true;
+    }
+    return initialVersionCode != null && initialVersionCode.equals(freshVersionCode);
+  }
+
+  /**
+   * Appends default {@code --aot-shared-library-name} arguments to {@code shellArgs}.
+   *
+   * <p>Adds the configured library name and, when non-empty, the cached {@code nativeLibraryDir}
+   * path, after any override already added from the manifest or command line. When {@code
+   * allowFreshFallbacks} is true and the name is a plain filename, also appends the updated {@code
+   * nativeLibraryDir} (if it changed) and {@code <apk>!/lib/<abi>/<lib>} paths so the engine can
+   * still find the library after an {@code INSTALL_DONT_KILL_APP} split install deletes the old
+   * install dir. For each ABI, tries {@code split_config.<abi>.apk} (with {@code '-'} replaced by
+   * {@code '_'}), then {@code sourceDir}, then other splits.
+   */
+  @VisibleForTesting
+  void addDefaultAotSharedLibraryNameArgs(
+      @NonNull ApplicationInfo applicationInfo,
+      boolean allowFreshFallbacks,
+      @NonNull List<String> shellArgs) {
+    String libraryName = flutterApplicationInfo.aotSharedLibraryName;
+    String argPrefix = FlutterEngineFlags.AOT_SHARED_LIBRARY_NAME.engineArgument;
+
+    // Add default AOT shared library name arg. Note that if a different library
+    // is set in the manifest, that value will take precedence and the default
+    // libraries will be used as fallbacks in the order that they are added.
+    shellArgs.add(argPrefix + libraryName);
+
+    // Some devices cannot load the AOT shared library based on the library name
+    // with no directory path. So, we provide a fully qualified path to the default library
+    // as a workaround for devices where that fails.
+    // See https://github.com/flutter/flutter/issues/35838.
+    String cachedNativeLibDir = flutterApplicationInfo.nativeLibraryDir;
+    if (cachedNativeLibDir != null && !cachedNativeLibDir.isEmpty()) {
+      shellArgs.add(argPrefix + cachedNativeLibDir + File.separator + libraryName);
+    }
+
+    // After a same-version INSTALL_DONT_KILL_APP split install removes the old install dir, the
+    // linker namespace can still point at it while PackageManager has the new paths. The engine
+    // stops at the first candidate with the snapshot symbols, so these are unused on normal
+    // launches.
+    if (!allowFreshFallbacks || !isPlainFileName(libraryName)) {
+      return;
+    }
+
+    String freshNativeLibDir = applicationInfo.nativeLibraryDir;
+    if (freshNativeLibDir != null
+        && !freshNativeLibDir.isEmpty()
+        && !freshNativeLibDir.equals(cachedNativeLibDir)) {
+      shellArgs.add(argPrefix + freshNativeLibDir + File.separator + libraryName);
+    }
+
+    for (String apkLibraryPath :
+        NativeLibraryPaths.getApkLibraryPaths(
+            applicationInfo, libraryName, getDeviceAbisForProcessBitness())) {
+      shellArgs.add(argPrefix + apkLibraryPath);
+    }
+  }
+
+  // AOTSharedLibraryName can be set in the manifest to a full path (handled earlier by
+  // getSafeAotSharedLibraryName). Only append fresh dir/APK fallbacks for a plain filename like
+  // "libapp.so", not a path or empty/dot segment.
+  private static boolean isPlainFileName(@Nullable String libraryName) {
+    return libraryName != null
+        && !libraryName.isEmpty()
+        && !libraryName.equals(".")
+        && !libraryName.equals("..")
+        && !libraryName.contains("/");
+  }
+
+  /**
+   * Returns the device's supported ABIs for the current process's bitness, in preference order.
+   * This comes from {@link Build} rather than the ABIs Flutter supports or bundles in the APK,
+   * since {@code ApplicationInfo.primaryCpuAbi} is hidden.
+   */
+  @NonNull
+  @VisibleForTesting
+  String[] getDeviceAbisForProcessBitness() {
+    return NativeLibraryPaths.getDeviceAbisForProcessBitness();
   }
 
   /**
@@ -693,7 +918,8 @@ public class FlutterLoader {
       resourceExtractor
           .addResource(fullAssetPathFrom(flutterApplicationInfo.vmSnapshotData))
           .addResource(fullAssetPathFrom(flutterApplicationInfo.isolateSnapshotData))
-          .addResource(fullAssetPathFrom(DEFAULT_KERNEL_BLOB));
+          .addResource(fullAssetPathFrom(DEFAULT_KERNEL_BLOB))
+          .addResource(fullAssetPathFrom(VMSERVICE_SNAPSHOT_KERNEL));
 
       resourceExtractor.start();
     }

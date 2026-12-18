@@ -175,8 +175,24 @@ vk::ImageView TextureVK::GetImageView() const {
   return source_->GetImageView();
 }
 
+vk::ImageView TextureVK::GetSampledImageView() const {
+  // Mip levels this driver generated cannot be trusted, so sample through a
+  // view that stops at the base level. The view only exists on drivers with
+  // that defect.
+  if (mipmap_generated_) {
+    if (vk::ImageView base_mip = source_->GetBaseMipImageView()) {
+      return base_mip;
+    }
+  }
+  return source_->GetImageView();
+}
+
 std::shared_ptr<const TextureSourceVK> TextureVK::GetTextureSource() const {
   return source_;
+}
+
+uint64_t TextureVK::GetTextureSourceID() const {
+  return source_->GetUniqueID();
 }
 
 bool TextureVK::SetLayout(const BarrierVK& barrier) const {
@@ -193,18 +209,36 @@ vk::ImageLayout TextureVK::GetLayout() const {
   return source_ ? source_->GetLayout() : vk::ImageLayout::eUndefined;
 }
 
-vk::ImageView TextureVK::GetRenderTargetView() const {
-  return source_->GetRenderTargetView();
+vk::ImageView TextureVK::GetRenderTargetView(uint32_t mip_level,
+                                             uint32_t array_layer) const {
+  return source_->GetRenderTargetView(mip_level, array_layer);
 }
 
-void TextureVK::SetCachedFrameData(const FramebufferAndRenderPass& data,
-                                   SampleCount sample_count) {
-  source_->SetCachedFrameData(data, sample_count);
+void TextureVK::SetCachedFrameData(
+    const FramebufferAndRenderPass& data,
+    SampleCount sample_count,
+    uint32_t mip_level,
+    uint32_t slice,
+    const RenderPassKeyVK& key,
+    const FramebufferAttachmentsVK& attachments) {
+  source_->SetCachedFrameData(data, sample_count, mip_level, slice, key,
+                              attachments);
 }
 
-const FramebufferAndRenderPass& TextureVK::GetCachedFrameData(
-    SampleCount sample_count) const {
-  return source_->GetCachedFrameData(sample_count);
+FramebufferAndRenderPass TextureVK::GetCachedFrameData(
+    SampleCount sample_count,
+    uint32_t mip_level,
+    uint32_t slice,
+    const RenderPassKeyVK& key,
+    const FramebufferAttachmentsVK& attachments) {
+  return source_->GetCachedFrameData(sample_count, mip_level, slice, key,
+                                     attachments);
+}
+
+FramebufferAndRenderPass TextureVK::GetCachedFrameData(SampleCount sample_count,
+                                                       uint32_t mip_level,
+                                                       uint32_t slice) const {
+  return source_->GetCachedFrameData(sample_count, mip_level, slice);
 }
 
 void TextureVK::SetMipMapGenerated() {

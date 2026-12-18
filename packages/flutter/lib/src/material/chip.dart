@@ -1729,8 +1729,8 @@ class _ChipRenderTheme {
 
 class _RenderChip extends RenderBox with SlottedContainerRenderObjectMixin<_ChipSlot, RenderBox> {
   _RenderChip({
-    required _ChipRenderTheme theme,
-    required TextDirection textDirection,
+    required this._theme,
+    required this._textDirection,
     this.value,
     this.isEnabled,
     required this.checkmarkAnimation,
@@ -1738,12 +1738,9 @@ class _RenderChip extends RenderBox with SlottedContainerRenderObjectMixin<_Chip
     required this.deleteDrawerAnimation,
     required this.enableAnimation,
     this.avatarBorder,
-    BoxConstraints? avatarBoxConstraints,
-    BoxConstraints? deleteIconBoxConstraints,
-  }) : _theme = theme,
-       _textDirection = textDirection,
-       _avatarBoxConstraints = avatarBoxConstraints,
-       _deleteIconBoxConstraints = deleteIconBoxConstraints;
+    this._avatarBoxConstraints,
+    this._deleteIconBoxConstraints,
+  });
 
   bool? value;
   bool? isEnabled;
@@ -2490,6 +2487,8 @@ class _RenderEnsureMinSemanticsSize extends RenderProxyBox {
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 class _ChipDefaultsM3 extends ChipThemeData {

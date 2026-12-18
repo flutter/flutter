@@ -6,7 +6,6 @@ import 'dart:typed_data';
 
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
-import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
@@ -15,21 +14,21 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build.dart';
 import 'package:flutter_tools/src/commands/build_ios.dart';
-import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
+import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../general.shard/ios/xcresult_test_data.dart';
 import '../../src/common.dart';
-import '../../src/context.dart';
+import '../../src/contexts.dart';
+import '../../src/fake_build_command.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
-import '../../src/throwing_pub.dart';
 
 class FakeXcodeProjectInterpreterWithBuildSettings extends FakeXcodeProjectInterpreter {
   FakeXcodeProjectInterpreterWithBuildSettings({Map<String, String>? overrides, Version? version})
@@ -40,7 +39,7 @@ class FakeXcodeProjectInterpreterWithBuildSettings extends FakeXcodeProjectInter
   Map<String, String> get overrides => _overrides;
   @override
   Future<Map<String, String>> getBuildSettings(
-    String projectPath, {
+    XcodeBasedProject xcodeProject, {
     XcodeProjectBuildContext? buildContext,
     Duration timeout = const Duration(minutes: 1),
   }) async {
@@ -118,8 +117,7 @@ void main() {
     fileSystem
         .file(fileSystem.path.join('ios', 'Flutter', 'Flutter.xcodeproj', 'project.pbxproj'))
         .createSync();
-    final packageConfigPath =
-        '${Cache.flutterRoot!}/packages/flutter_tools/.dart_tool/package_config.json';
+    const packageConfigPath = '/packages/flutter_tools/.dart_tool/package_config.json';
     fileSystem.file(packageConfigPath)
       ..createSync(recursive: true)
       ..writeAsStringSync('''
@@ -138,12 +136,34 @@ void main() {
     createCoreMockProjectFiles();
   }
 
-  const xattrCommand1 = FakeCommand(
-    command: <String>['xattr', '-r', '-d', 'com.apple.FinderInfo', '/'],
-  );
-  const xattrCommand2 = FakeCommand(
-    command: <String>['xattr', '-r', '-d', 'com.apple.provenance', '/'],
-  );
+  BuildCommand createBuildCommand({
+    Platform? platform,
+    XcodeProjectInterpreter? xcodeProjectInterpreter,
+  }) {
+    final Platform targetPlatform = platform ?? macosPlatform;
+    final XcodeProjectInterpreter interpreter =
+        xcodeProjectInterpreter ?? FakeXcodeProjectInterpreterWithBuildSettings();
+    return createFakeBuildCommand(
+      analytics: fakeAnalytics,
+      androidSdk: FakeAndroidSdk(),
+      artifacts: FakeArtifacts(),
+      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+      cache: FakeCache(flutterRoot: '/'),
+      config: FakeConfig(),
+      fileSystem: fileSystem,
+      fileSystemUtils: FileSystemUtils(fileSystem: fileSystem, platform: targetPlatform),
+      flutterVersion: FakeFlutterVersion(),
+      logger: logger,
+      osUtils: FakeOperatingSystemUtils(),
+      platform: targetPlatform,
+      plistParser: plistUtils,
+      processManager: fakeProcessManager,
+      templateRenderer: FakeTemplateRenderer(),
+      terminal: FakeTerminal(),
+      xcode: FakeXcode(currentVersion: interpreter.version),
+      xcodeProjectInterpreter: interpreter,
+    );
+  }
 
   // Sets up xcresulttool command for Xcode versions below 16.
   FakeCommand setUpLegacyXCResultCommand({
@@ -185,8 +205,6 @@ void main() {
         'Runner.xcworkspace',
         '-scheme',
         'Runner',
-        '-sdk',
-        'iphoneos',
         '-destination',
         'generic/platform=iOS',
         '-resultBundlePath',
@@ -237,228 +255,75 @@ void main() {
     );
   }
 
-  testUsingContext(
-    'ipa build fails when there is no ios project',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
+  test('ipa build fails when there is no ios project', () async {
+    final BuildCommand command = createBuildCommand();
+    createCoreMockProjectFiles();
+
+    expect(
+      createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']),
+      throwsToolExit(message: 'Application not configured for iOS'),
+    );
+  });
+
+  test('ipa build fails in debug with code analysis', () async {
+    final BuildCommand command = createBuildCommand();
+    createCoreMockProjectFiles();
+
+    expect(
+      createTestCommandRunner(command)
+          .run(const <String>['build', 'ipa', '--no-pub', '--debug', '--analyze-size']),
+      throwsToolExit(message: '--analyze-size" can only be used on release builds'),
+    );
+  });
+
+  test('ipa build fails on non-macOS platform', () async {
+    final BuildCommand command = createBuildCommand(platform: notMacosPlatform);
+    fileSystem.file('pubspec.yaml').createSync();
+    writePackageConfigFiles(directory: fileSystem.currentDirectory, mainLibName: 'my_app');
+    fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
+
+    final bool supported = BuildIOSArchiveCommand(
+      context: TestBuildCommandContext(
+        appleContext: FakeAppleContext(),
+        buildSystem: FakeBuildSystem(),
         templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      createCoreMockProjectFiles();
+        toolContext: FakeToolContext(logger: BufferLogger.test()),
+      ),
+      verboseHelp: false,
+    ).supported;
+    expect(
+      createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']),
+      supported ? throwsToolExit() : throwsA(isA<UsageException>()),
+    );
+  });
 
-      expect(
-        createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']),
-        throwsToolExit(message: 'Application not configured for iOS'),
-      );
-    },
-    overrides: <Type, Generator>{
-      Platform: () => macosPlatform,
-      FileSystem: () => fileSystem,
-      ProcessManager: () => fakeProcessManager,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-    },
-  );
+  test('ipa build fails when export plist does not exist', () async {
+    final BuildCommand command = createBuildCommand();
+    createMinimalMockProjectFiles();
 
-  testUsingContext(
-    'ipa build fails in debug with code analysis',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      createCoreMockProjectFiles();
+    await expectToolExitLater(
+      createTestCommandRunner(command)
+          .run(<String>['build', 'ipa', '--export-options-plist', 'bogus.plist', '--no-pub']),
+      contains('property list does not exist'),
+    );
+  });
 
-      expect(
-        createTestCommandRunner(
-          command,
-        ).run(const <String>['build', 'ipa', '--no-pub', '--debug', '--analyze-size']),
-        throwsToolExit(message: '--analyze-size" can only be used on release builds'),
-      );
-    },
-    overrides: <Type, Generator>{
-      Platform: () => macosPlatform,
-      FileSystem: () => fileSystem,
-      ProcessManager: () => fakeProcessManager,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-    },
-  );
+  test('ipa build fails when export plist is not a file', () async {
+    final Directory bogus = fileSystem.directory('bogus')..createSync();
+    final BuildCommand command = createBuildCommand();
+    createMinimalMockProjectFiles();
 
-  testUsingContext(
-    'ipa build fails on non-macOS platform',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fileSystem.file('pubspec.yaml').createSync();
-      writePackageConfigFiles(directory: fileSystem.currentDirectory, mainLibName: 'my_app');
-      fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
+    await expectToolExitLater(
+      createTestCommandRunner(command)
+          .run(<String>['build', 'ipa', '--export-options-plist', bogus.path, '--no-pub']),
+      contains('is not a file.'),
+    );
+  });
 
-      final bool supported = BuildIOSArchiveCommand(
-        logger: BufferLogger.test(),
-        verboseHelp: false,
-      ).supported;
-      expect(
-        createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']),
-        supported ? throwsToolExit() : throwsA(isA<UsageException>()),
-      );
-    },
-    overrides: <Type, Generator>{
-      Platform: () => notMacosPlatform,
-      Logger: () => logger,
-      FileSystem: () => fileSystem,
-      ProcessManager: () => fakeProcessManager,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-    },
-  );
-
-  testUsingContext(
-    'ipa build fails when export plist does not exist',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      createMinimalMockProjectFiles();
-
-      await expectToolExitLater(
-        createTestCommandRunner(
-          command,
-        ).run(<String>['build', 'ipa', '--export-options-plist', 'bogus.plist', '--no-pub']),
-        contains('property list does not exist'),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-    },
-  );
-
-  testUsingContext(
-    'ipa build fails when export plist is not a file',
-    () async {
-      final Directory bogus = fileSystem.directory('bogus')..createSync();
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      createMinimalMockProjectFiles();
-
-      await expectToolExitLater(
-        createTestCommandRunner(
-          command,
-        ).run(<String>['build', 'ipa', '--export-options-plist', bogus.path, '--no-pub']),
-        contains('is not a file.'),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => fakeProcessManager,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-    },
-  );
-
-  testUsingContext(
+  test(
     'ipa build fails when --export-options-plist and --export-method are used together',
     () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
+      final BuildCommand command = createBuildCommand();
       createMinimalMockProjectFiles();
 
       await expectToolExitLater(
@@ -474,101 +339,41 @@ void main() {
         contains('"--export-options-plist" is not compatible with "--export-method"'),
       );
     },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => fakeProcessManager,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-    },
   );
 
-  testUsingContext(
-    'ipa build reports method from --export-method when used',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+  test('ipa build reports method from --export-method when used', () async {
+    final BuildCommand command = createBuildCommand();
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
+    createMinimalMockProjectFiles();
+    await createTestCommandRunner(command)
+        .run(const <String>['build', 'ipa', '--export-method', 'ad-hoc', '--no-pub']);
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
-      createMinimalMockProjectFiles();
-      await createTestCommandRunner(
-        command,
-      ).run(const <String>['build', 'ipa', '--export-method', 'ad-hoc', '--no-pub']);
+    expect(logger.statusText, contains('build/ios/archive/Runner.xcarchive'));
+    expect(logger.statusText, contains('Building ad-hoc IPA'));
+  });
 
-      expect(logger.statusText, contains('build/ios/archive/Runner.xcarchive'));
-      expect(logger.statusText, contains('Building ad-hoc IPA'));
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+  test('ipa build uses "debugging" export method for development distribution', () async {
+    final File cachedExportOptionsPlist = fileSystem.file('/CachedExportOptions.plist');
+    final BuildCommand command = createBuildCommand(
+      xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
+        version: Version(16, null, null),
+      ),
+    );
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(),
+      exportArchiveCommand(
+        exportOptionsPlist: _exportOptionsPlist,
+        cachePlist: cachedExportOptionsPlist,
+      ),
+    ]);
+    createMinimalMockProjectFiles();
+    await createTestCommandRunner(command)
+        .run(const <String>['build', 'ipa', '--export-method', 'development', '--no-pub']);
 
-  testUsingContext(
-    'ipa build uses "debugging" export method for development distribution',
-    () async {
-      final File cachedExportOptionsPlist = fileSystem.file('/CachedExportOptions.plist');
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
-
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(),
-        exportArchiveCommand(
-          exportOptionsPlist: _exportOptionsPlist,
-          cachePlist: cachedExportOptionsPlist,
-        ),
-      ]);
-      createMinimalMockProjectFiles();
-      await createTestCommandRunner(
-        command,
-      ).run(const <String>['build', 'ipa', '--export-method', 'development', '--no-pub']);
-
-      const expectedIpaPlistContents = '''
+    const expectedIpaPlistContents = '''
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -581,64 +386,33 @@ void main() {
 </plist>
 ''';
 
-      final String actualIpaPlistContents = fileSystem
-          .file(cachedExportOptionsPlist)
-          .readAsStringSync();
+    final String actualIpaPlistContents = fileSystem
+        .file(cachedExportOptionsPlist)
+        .readAsStringSync();
 
-      expect(actualIpaPlistContents, expectedIpaPlistContents);
-      expect(logger.statusText, contains('Building debugging IPA'));
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () =>
-          FakeXcodeProjectInterpreterWithBuildSettings(version: Version(16, null, null)),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    expect(actualIpaPlistContents, expectedIpaPlistContents);
+    expect(logger.statusText, contains('Building debugging IPA'));
+  });
 
-  testUsingContext(
-    'ipa build uses new "release-testing" export method for ad-hoc distribution',
-    () async {
-      final File cachedExportOptionsPlist = fileSystem.file('/CachedExportOptions.plist');
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+  test('ipa build uses new "release-testing" export method for ad-hoc distribution', () async {
+    final File cachedExportOptionsPlist = fileSystem.file('/CachedExportOptions.plist');
+    final BuildCommand command = createBuildCommand(
+      xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
+        version: Version(16, null, null),
+      ),
+    );
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(),
+      exportArchiveCommand(
+        exportOptionsPlist: _exportOptionsPlist,
+        cachePlist: cachedExportOptionsPlist,
+      ),
+    ]);
+    createMinimalMockProjectFiles();
+    await createTestCommandRunner(command)
+        .run(const <String>['build', 'ipa', '--export-method', 'ad-hoc', '--no-pub']);
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(),
-        exportArchiveCommand(
-          exportOptionsPlist: _exportOptionsPlist,
-          cachePlist: cachedExportOptionsPlist,
-        ),
-      ]);
-      createMinimalMockProjectFiles();
-      await createTestCommandRunner(
-        command,
-      ).run(const <String>['build', 'ipa', '--export-method', 'ad-hoc', '--no-pub']);
-
-      const expectedIpaPlistContents = '''
+    const expectedIpaPlistContents = '''
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -651,64 +425,33 @@ void main() {
 </plist>
 ''';
 
-      final String actualIpaPlistContents = fileSystem
-          .file(cachedExportOptionsPlist)
-          .readAsStringSync();
+    final String actualIpaPlistContents = fileSystem
+        .file(cachedExportOptionsPlist)
+        .readAsStringSync();
 
-      expect(actualIpaPlistContents, expectedIpaPlistContents);
-      expect(logger.statusText, contains('Building release-testing IPA'));
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () =>
-          FakeXcodeProjectInterpreterWithBuildSettings(version: Version(16, null, null)),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    expect(actualIpaPlistContents, expectedIpaPlistContents);
+    expect(logger.statusText, contains('Building release-testing IPA'));
+  });
 
-  testUsingContext(
-    'ipa build uses "app-store-connect" export method for app-store distribution',
-    () async {
-      final File cachedExportOptionsPlist = fileSystem.file('/CachedExportOptions.plist');
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+  test('ipa build uses "app-store-connect" export method for app-store distribution', () async {
+    final File cachedExportOptionsPlist = fileSystem.file('/CachedExportOptions.plist');
+    final BuildCommand command = createBuildCommand(
+      xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
+        version: Version(16, null, null),
+      ),
+    );
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(),
+      exportArchiveCommand(
+        exportOptionsPlist: _exportOptionsPlist,
+        cachePlist: cachedExportOptionsPlist,
+      ),
+    ]);
+    createMinimalMockProjectFiles();
+    await createTestCommandRunner(command)
+        .run(const <String>['build', 'ipa', '--export-method', 'app-store', '--no-pub']);
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(),
-        exportArchiveCommand(
-          exportOptionsPlist: _exportOptionsPlist,
-          cachePlist: cachedExportOptionsPlist,
-        ),
-      ]);
-      createMinimalMockProjectFiles();
-      await createTestCommandRunner(
-        command,
-      ).run(const <String>['build', 'ipa', '--export-method', 'app-store', '--no-pub']);
-
-      const expectedIpaPlistContents = '''
+    const expectedIpaPlistContents = '''
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -721,111 +464,49 @@ void main() {
 </plist>
 ''';
 
-      final String actualIpaPlistContents = fileSystem
-          .file(cachedExportOptionsPlist)
-          .readAsStringSync();
+    final String actualIpaPlistContents = fileSystem
+        .file(cachedExportOptionsPlist)
+        .readAsStringSync();
 
-      expect(actualIpaPlistContents, expectedIpaPlistContents);
-      expect(logger.statusText, contains('Building App Store IPA'));
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () =>
-          FakeXcodeProjectInterpreterWithBuildSettings(version: Version(16, null, null)),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    expect(actualIpaPlistContents, expectedIpaPlistContents);
+    expect(logger.statusText, contains('Building App Store IPA'));
+  });
 
-  testUsingContext(
-    'ipa build accepts "enterprise" export method when on Xcode versions <= 15.3',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+  test('ipa build accepts "enterprise" export method when on Xcode versions <= 15.3', () async {
+    final BuildCommand command = createBuildCommand(
+      xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
+        version: Version(15, 3, null),
+      ),
+    );
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
+    createMinimalMockProjectFiles();
+    await createTestCommandRunner(command)
+        .run(const <String>['build', 'ipa', '--export-method', 'enterprise', '--no-pub']);
+    expect(logger.statusText, contains('Building enterprise IPA'));
+  });
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
-      createMinimalMockProjectFiles();
-      await createTestCommandRunner(
-        command,
-      ).run(const <String>['build', 'ipa', '--export-method', 'enterprise', '--no-pub']);
-      expect(logger.statusText, contains('Building enterprise IPA'));
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () =>
-          FakeXcodeProjectInterpreterWithBuildSettings(version: Version(15, 3, null)),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+  test('ipa build accepts "enterprise" export method', () async {
+    final File cachedExportOptionsPlist = fileSystem.file('/CachedExportOptions.plist');
+    final BuildCommand command = createBuildCommand(
+      xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
+        version: Version(16, null, null),
+      ),
+    );
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(),
+      exportArchiveCommand(
+        exportOptionsPlist: _exportOptionsPlist,
+        cachePlist: cachedExportOptionsPlist,
+      ),
+    ]);
+    createMinimalMockProjectFiles();
+    await createTestCommandRunner(command)
+        .run(const <String>['build', 'ipa', '--export-method', 'enterprise', '--no-pub']);
 
-  testUsingContext(
-    'ipa build accepts "enterprise" export method',
-    () async {
-      final File cachedExportOptionsPlist = fileSystem.file('/CachedExportOptions.plist');
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
-
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(),
-        exportArchiveCommand(
-          exportOptionsPlist: _exportOptionsPlist,
-          cachePlist: cachedExportOptionsPlist,
-        ),
-      ]);
-      createMinimalMockProjectFiles();
-      await createTestCommandRunner(
-        command,
-      ).run(const <String>['build', 'ipa', '--export-method', 'enterprise', '--no-pub']);
-
-      const expectedIpaPlistContents = '''
+    const expectedIpaPlistContents = '''
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -838,289 +519,123 @@ void main() {
 </plist>
 ''';
 
-      final String actualIpaPlistContents = fileSystem
-          .file(cachedExportOptionsPlist)
-          .readAsStringSync();
+    final String actualIpaPlistContents = fileSystem
+        .file(cachedExportOptionsPlist)
+        .readAsStringSync();
 
-      expect(actualIpaPlistContents, expectedIpaPlistContents);
-      expect(logger.statusText, contains('Building enterprise IPA'));
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () =>
-          FakeXcodeProjectInterpreterWithBuildSettings(version: Version(16, null, null)),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    expect(actualIpaPlistContents, expectedIpaPlistContents);
+    expect(logger.statusText, contains('Building enterprise IPA'));
+  });
 
-  testUsingContext(
-    'ipa build accepts legacy methods when on Xcode versions <= 15.3',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+  test('ipa build accepts legacy methods when on Xcode versions <= 15.3', () async {
+    final BuildCommand command = createBuildCommand(
+      xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
+        version: Version(15, 3, null),
+      ),
+    );
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
+    createMinimalMockProjectFiles();
+    await createTestCommandRunner(command)
+        .run(const <String>['build', 'ipa', '--export-method', 'app-store', '--no-pub']);
+    expect(logger.statusText, contains('Building App Store IPA'));
+  });
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
-      createMinimalMockProjectFiles();
-      await createTestCommandRunner(
-        command,
-      ).run(const <String>['build', 'ipa', '--export-method', 'app-store', '--no-pub']);
-      expect(logger.statusText, contains('Building App Store IPA'));
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () =>
-          FakeXcodeProjectInterpreterWithBuildSettings(version: Version(15, 3, null)),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+  test('ipa build reports method from --export-options-plist when used', () async {
+    final File exportOptions = fileSystem.file('/ExportOptions.plist')..createSync();
+    createMinimalMockProjectFiles();
 
-  testUsingContext(
-    'ipa build reports method from --export-options-plist when used',
-    () async {
-      final File exportOptions = fileSystem.file('/ExportOptions.plist')..createSync();
-      createMinimalMockProjectFiles();
+    plistUtils.fileContents[exportOptions.path] = <String, String>{
+      'CFBundleIdentifier': 'io.flutter.someProject',
+      'method': 'enterprise',
+    };
 
-      plistUtils.fileContents[exportOptions.path] = <String, String>{
-        'CFBundleIdentifier': 'io.flutter.someProject',
-        'method': 'enterprise',
-      };
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(),
+      exportArchiveCommand(exportOptionsPlist: exportOptions.path),
+    ]);
+    final BuildCommand command = createBuildCommand();
+    await createTestCommandRunner(command)
+        .run(<String>['build', 'ipa', '--export-options-plist', exportOptions.path, '--no-pub']);
 
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+    expect(logger.statusText, contains('build/ios/archive/Runner.xcarchive'));
+    expect(logger.statusText, contains('Building enterprise IPA'));
+  });
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(),
-        exportArchiveCommand(exportOptionsPlist: exportOptions.path),
-      ]);
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      await createTestCommandRunner(
-        command,
-      ).run(<String>['build', 'ipa', '--export-options-plist', exportOptions.path, '--no-pub']);
+  test('ipa build reports when IPA fails', () async {
+    final BuildCommand command = createBuildCommand();
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(),
+      const FakeCommand(
+        command: <String>[
+          'xcrun',
+          'xcodebuild',
+          '-exportArchive',
+          '-allowProvisioningDeviceRegistration',
+          '-allowProvisioningUpdates',
+          '-archivePath',
+          '/build/ios/archive/Runner.xcarchive',
+          '-exportPath',
+          '/build/ios/ipa',
+          '-exportOptionsPlist',
+          _exportOptionsPlist,
+        ],
+        exitCode: 1,
+        stderr: 'error: exportArchive: "Runner.app" requires a provisioning profile.',
+      ),
+    ]);
+    createMinimalMockProjectFiles();
 
-      expect(logger.statusText, contains('build/ios/archive/Runner.xcarchive'));
-      expect(logger.statusText, contains('Building enterprise IPA'));
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      PlistParser: () => plistUtils,
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    fileSystem.directory('build/ios/archive/Runner.xcarchive').createSync(recursive: true);
 
-  testUsingContext(
-    'ipa build reports when IPA fails',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+    await createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']);
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(),
-        const FakeCommand(
-          command: <String>[
-            'xcrun',
-            'xcodebuild',
-            '-exportArchive',
-            '-allowProvisioningDeviceRegistration',
-            '-allowProvisioningUpdates',
-            '-archivePath',
-            '/build/ios/archive/Runner.xcarchive',
-            '-exportPath',
-            '/build/ios/ipa',
-            '-exportOptionsPlist',
-            _exportOptionsPlist,
-          ],
-          exitCode: 1,
-          stderr: 'error: exportArchive: "Runner.app" requires a provisioning profile.',
-        ),
-      ]);
-      createMinimalMockProjectFiles();
+    expect(logger.statusText, contains('Built build/ios/archive/Runner.xcarchive'));
+    expect(logger.statusText, contains('Building App Store IPA'));
+    expect(logger.errorText, contains('Encountered error while creating the IPA:'));
+    expect(
+      logger.errorText,
+      contains('error: exportArchive: "Runner.app" requires a provisioning profile.'),
+    );
+    expect(logger.errorText, contains('Try distributing the app in Xcode:'));
+    expect(logger.errorText, contains('open /build/ios/archive/Runner.xcarchive'));
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
 
-      fileSystem.directory('build/ios/archive/Runner.xcarchive').createSync(recursive: true);
+  test('ipa build ignores deletion failure if generatedExportPlist does not exist', () async {
+    final File cachedExportOptionsPlist = fileSystem.file('/CachedExportOptions.plist');
+    final BuildCommand command = createBuildCommand();
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(),
+      exportArchiveCommand(
+        exportOptionsPlist: _exportOptionsPlist,
+        cachePlist: cachedExportOptionsPlist,
+        deleteExportOptionsPlist: true,
+      ),
+    ]);
+    createMinimalMockProjectFiles();
 
-      await createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']);
+    await createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']);
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
 
-      expect(logger.statusText, contains('Built build/ios/archive/Runner.xcarchive'));
-      expect(logger.statusText, contains('Building App Store IPA'));
-      expect(logger.errorText, contains('Encountered error while creating the IPA:'));
-      expect(
-        logger.errorText,
-        contains('error: exportArchive: "Runner.app" requires a provisioning profile.'),
-      );
-      expect(logger.errorText, contains('Try distributing the app in Xcode:'));
-      expect(logger.errorText, contains('open /build/ios/archive/Runner.xcarchive'));
-      expect(fakeProcessManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+  test('ipa build invokes xcodebuild and archives for app store', () async {
+    final File cachedExportOptionsPlist = fileSystem.file('/CachedExportOptions.plist');
+    final BuildCommand command = createBuildCommand();
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(),
+      exportArchiveCommand(
+        exportOptionsPlist: _exportOptionsPlist,
+        cachePlist: cachedExportOptionsPlist,
+      ),
+    ]);
+    createMinimalMockProjectFiles();
 
-  testUsingContext(
-    'ipa build ignores deletion failure if generatedExportPlist does not exist',
-    () async {
-      final File cachedExportOptionsPlist = fileSystem.file('/CachedExportOptions.plist');
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+    await createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']);
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(),
-        exportArchiveCommand(
-          exportOptionsPlist: _exportOptionsPlist,
-          cachePlist: cachedExportOptionsPlist,
-          deleteExportOptionsPlist: true,
-        ),
-      ]);
-      createMinimalMockProjectFiles();
-
-      await createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']);
-      expect(fakeProcessManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
-
-  testUsingContext(
-    'ipa build invokes xcodebuild and archives for app store',
-    () async {
-      final File cachedExportOptionsPlist = fileSystem.file('/CachedExportOptions.plist');
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
-
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(),
-        exportArchiveCommand(
-          exportOptionsPlist: _exportOptionsPlist,
-          cachePlist: cachedExportOptionsPlist,
-        ),
-      ]);
-      createMinimalMockProjectFiles();
-
-      await createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']);
-
-      const expectedIpaPlistContents = '''
+    const expectedIpaPlistContents = '''
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -1133,69 +648,35 @@ void main() {
 </plist>
 ''';
 
-      final String actualIpaPlistContents = fileSystem
-          .file(cachedExportOptionsPlist)
-          .readAsStringSync();
-      expect(actualIpaPlistContents, expectedIpaPlistContents);
+    final String actualIpaPlistContents = fileSystem
+        .file(cachedExportOptionsPlist)
+        .readAsStringSync();
+    expect(actualIpaPlistContents, expectedIpaPlistContents);
 
-      expect(logger.statusText, contains('build/ios/archive/Runner.xcarchive'));
-      expect(logger.statusText, contains('Building App Store IPA'));
-      expect(logger.statusText, contains(RegExp(r'Built IPA to build/ios/ipa \(\d+\.\d+MB\)')));
-      expect(logger.statusText, contains('To upload to the App Store'));
-      expect(logger.statusText, contains('Apple Transporter macOS app'));
-      expect(fakeProcessManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    expect(logger.statusText, contains('build/ios/archive/Runner.xcarchive'));
+    expect(logger.statusText, contains('Building App Store IPA'));
+    expect(logger.statusText, contains(RegExp(r'Built IPA to build/ios/ipa \(\d+\.\d+MB\)')));
+    expect(logger.statusText, contains('To upload to the App Store'));
+    expect(logger.statusText, contains('Apple Transporter macOS app'));
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
 
-  testUsingContext(
-    'ipa build invokes xcodebuild and archives for ad-hoc distribution',
-    () async {
-      final File cachedExportOptionsPlist = fileSystem.file('/CachedExportOptions.plist');
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+  test('ipa build invokes xcodebuild and archives for ad-hoc distribution', () async {
+    final File cachedExportOptionsPlist = fileSystem.file('/CachedExportOptions.plist');
+    final BuildCommand command = createBuildCommand();
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(),
+      exportArchiveCommand(
+        exportOptionsPlist: _exportOptionsPlist,
+        cachePlist: cachedExportOptionsPlist,
+      ),
+    ]);
+    createMinimalMockProjectFiles();
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(),
-        exportArchiveCommand(
-          exportOptionsPlist: _exportOptionsPlist,
-          cachePlist: cachedExportOptionsPlist,
-        ),
-      ]);
-      createMinimalMockProjectFiles();
+    await createTestCommandRunner(command)
+        .run(const <String>['build', 'ipa', '--no-pub', '--export-method', 'ad-hoc']);
 
-      await createTestCommandRunner(
-        command,
-      ).run(const <String>['build', 'ipa', '--no-pub', '--export-method', 'ad-hoc']);
-
-      const expectedIpaPlistContents = '''
+    const expectedIpaPlistContents = '''
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -1208,69 +689,35 @@ void main() {
 </plist>
 ''';
 
-      final String actualIpaPlistContents = fileSystem
-          .file(cachedExportOptionsPlist)
-          .readAsStringSync();
-      expect(actualIpaPlistContents, expectedIpaPlistContents);
+    final String actualIpaPlistContents = fileSystem
+        .file(cachedExportOptionsPlist)
+        .readAsStringSync();
+    expect(actualIpaPlistContents, expectedIpaPlistContents);
 
-      expect(logger.statusText, contains('build/ios/archive/Runner.xcarchive'));
-      expect(logger.statusText, contains('Building ad-hoc IPA'));
-      expect(logger.statusText, contains(RegExp(r'Built IPA to build/ios/ipa \(\d+\.\d+MB\)')));
-      // Don't instruct how to upload to the App Store.
-      expect(logger.statusText, isNot(contains('To upload')));
-      expect(fakeProcessManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    expect(logger.statusText, contains('build/ios/archive/Runner.xcarchive'));
+    expect(logger.statusText, contains('Building ad-hoc IPA'));
+    expect(logger.statusText, contains(RegExp(r'Built IPA to build/ios/ipa \(\d+\.\d+MB\)')));
+    // Don't instruct how to upload to the App Store.
+    expect(logger.statusText, isNot(contains('To upload')));
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
 
-  testUsingContext(
-    'ipa build invokes xcodebuild and archives for enterprise distribution',
-    () async {
-      final File cachedExportOptionsPlist = fileSystem.file('/CachedExportOptions.plist');
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+  test('ipa build invokes xcodebuild and archives for enterprise distribution', () async {
+    final File cachedExportOptionsPlist = fileSystem.file('/CachedExportOptions.plist');
+    final BuildCommand command = createBuildCommand();
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(),
+      exportArchiveCommand(
+        exportOptionsPlist: _exportOptionsPlist,
+        cachePlist: cachedExportOptionsPlist,
+      ),
+    ]);
+    createMinimalMockProjectFiles();
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(),
-        exportArchiveCommand(
-          exportOptionsPlist: _exportOptionsPlist,
-          cachePlist: cachedExportOptionsPlist,
-        ),
-      ]);
-      createMinimalMockProjectFiles();
+    await createTestCommandRunner(command)
+        .run(const <String>['build', 'ipa', '--no-pub', '--export-method', 'enterprise']);
 
-      await createTestCommandRunner(
-        command,
-      ).run(const <String>['build', 'ipa', '--no-pub', '--export-method', 'enterprise']);
-
-      const expectedIpaPlistContents = '''
+    const expectedIpaPlistContents = '''
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -1283,275 +730,109 @@ void main() {
 </plist>
 ''';
 
-      final String actualIpaPlistContents = fileSystem
-          .file(cachedExportOptionsPlist)
-          .readAsStringSync();
-      expect(actualIpaPlistContents, expectedIpaPlistContents);
+    final String actualIpaPlistContents = fileSystem
+        .file(cachedExportOptionsPlist)
+        .readAsStringSync();
+    expect(actualIpaPlistContents, expectedIpaPlistContents);
 
-      expect(logger.statusText, contains('build/ios/archive/Runner.xcarchive'));
-      expect(logger.statusText, contains('Building enterprise IPA'));
-      expect(logger.statusText, contains(RegExp(r'Built IPA to build/ios/ipa \(\d+\.\d+MB\)')));
-      // Don'ltruct how to upload to the App Store.
-      expect(logger.statusText, isNot(contains('To upload')));
-      expect(fakeProcessManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    expect(logger.statusText, contains('build/ios/archive/Runner.xcarchive'));
+    expect(logger.statusText, contains('Building enterprise IPA'));
+    expect(logger.statusText, contains(RegExp(r'Built IPA to build/ios/ipa \(\d+\.\d+MB\)')));
+    // Don'ltruct how to upload to the App Store.
+    expect(logger.statusText, isNot(contains('To upload')));
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
 
-  testUsingContext(
-    'ipa build invokes xcode build with verbosity',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+  test('ipa build invokes xcode build with verbosity', () async {
+    final BuildCommand command = createBuildCommand();
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(verbose: true),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
+    createMinimalMockProjectFiles();
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(verbose: true),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
-      createMinimalMockProjectFiles();
+    await createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub', '-v']);
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
 
-      await createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub', '-v']);
-      expect(fakeProcessManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+  test('ipa build invokes xcode build without disablePortPublication', () async {
+    final BuildCommand command = createBuildCommand();
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
+    createMinimalMockProjectFiles();
 
-  testUsingContext(
-    'ipa build invokes xcode build without disablePortPublication',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+    await createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub', '--ci']);
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
-      createMinimalMockProjectFiles();
+  test('ipa build --no-codesign skips codesigning and IPA creation', () async {
+    final BuildCommand command = createBuildCommand();
+    fakeProcessManager.addCommands(<FakeCommand>[
+      const FakeCommand(
+        command: <String>[
+          'xcrun',
+          'xcodebuild',
+          '-configuration',
+          'Release',
+          '-quiet',
+          '-workspace',
+          'Runner.xcworkspace',
+          '-scheme',
+          'Runner',
+          '-destination',
+          'generic/platform=iOS',
+          'CODE_SIGNING_ALLOWED=NO',
+          'CODE_SIGNING_REQUIRED=NO',
+          'CODE_SIGNING_IDENTITY=""',
+          '-resultBundlePath',
+          '/.tmp_rand0/flutter_ios_build_temp_dirrand0/temporary_xcresult_bundle',
+          '-resultBundleVersion',
+          '3',
+          'FLUTTER_SUPPRESS_ANALYTICS=true',
+          'COMPILER_INDEX_STORE_ENABLE=NO',
+          '-archivePath',
+          '/build/ios/archive/Runner',
+          'archive',
+        ],
+      ),
+    ]);
+    createMinimalMockProjectFiles();
 
-      await createTestCommandRunner(
-        command,
-      ).run(const <String>['build', 'ipa', '--no-pub', '--ci']);
-      expect(fakeProcessManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    await createTestCommandRunner(command)
+        .run(const <String>['build', 'ipa', '--no-pub', '--no-codesign']);
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+    expect(logger.statusText, contains('Codesigning disabled with --no-codesign, skipping IPA'));
+  });
 
-  testUsingContext(
-    'ipa build --no-codesign skips codesigning and IPA creation',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+  test('code size analysis fails when app not found', () async {
+    final BuildCommand command = createBuildCommand();
+    createMinimalMockProjectFiles();
 
-        xattrCommand2,
-        const FakeCommand(
-          command: <String>[
-            'xcrun',
-            'xcodebuild',
-            '-configuration',
-            'Release',
-            '-quiet',
-            '-workspace',
-            'Runner.xcworkspace',
-            '-scheme',
-            'Runner',
-            '-sdk',
-            'iphoneos',
-            '-destination',
-            'generic/platform=iOS',
-            'CODE_SIGNING_ALLOWED=NO',
-            'CODE_SIGNING_REQUIRED=NO',
-            'CODE_SIGNING_IDENTITY=""',
-            '-resultBundlePath',
-            '/.tmp_rand0/flutter_ios_build_temp_dirrand0/temporary_xcresult_bundle',
-            '-resultBundleVersion',
-            '3',
-            'FLUTTER_SUPPRESS_ANALYTICS=true',
-            'COMPILER_INDEX_STORE_ENABLE=NO',
-            '-archivePath',
-            '/build/ios/archive/Runner',
-            'archive',
-          ],
-        ),
-      ]);
-      createMinimalMockProjectFiles();
+    fakeProcessManager.addCommand(setUpFakeXcodeBuildHandler());
+    await expectToolExitLater(
+      createTestCommandRunner(command)
+          .run(const <String>['build', 'ipa', '--no-pub', '--analyze-size']),
+      contains('Could not find app to analyze code size'),
+    );
+  });
 
-      await createTestCommandRunner(
-        command,
-      ).run(const <String>['build', 'ipa', '--no-pub', '--no-codesign']);
-      expect(fakeProcessManager, hasNoRemainingExpectations);
-      expect(logger.statusText, contains('Codesigning disabled with --no-codesign, skipping IPA'));
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+  test('Performs code size analysis and sends analytics', () async {
+    final BuildCommand command = createBuildCommand();
+    createMinimalMockProjectFiles();
 
-  testUsingContext(
-    'code size analysis fails when app not found',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      createMinimalMockProjectFiles();
-
-      fakeProcessManager.addCommand(setUpFakeXcodeBuildHandler());
-      await expectToolExitLater(
-        createTestCommandRunner(
-          command,
-        ).run(const <String>['build', 'ipa', '--no-pub', '--analyze-size']),
-        contains('Could not find app to analyze code size'),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
-
-  testUsingContext(
-    'Performs code size analysis and sends analytics',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      createMinimalMockProjectFiles();
-
-      fileSystem.file(
-          'build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Frameworks/App.framework/App',
-        )
-        ..createSync(recursive: true)
-        ..writeAsBytesSync(List<int>.generate(10000, (int index) => 0));
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
-
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          onRun: (_) {
-            fileSystem.file('build/flutter_size_01/snapshot.arm64.json')
-              ..createSync(recursive: true)
-              ..writeAsStringSync('''
+    fileSystem.file(
+        'build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Frameworks/App.framework/App',
+      )
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(List<int>.generate(10000, (int index) => 0));
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        onRun: (_) {
+          fileSystem.file('build/flutter_size_01/snapshot.arm64.json')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('''
 [
   {
     "l": "dart:_internal",
@@ -1560,776 +841,385 @@ void main() {
     "s": 2400
   }
 ]''');
-            fileSystem.file('build/flutter_size_01/trace.arm64.json')
-              ..createSync(recursive: true)
-              ..writeAsStringSync('{}');
-          },
+          fileSystem.file('build/flutter_size_01/trace.arm64.json')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('{}');
+        },
+      ),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
+
+    await createTestCommandRunner(
+      command,
+      fakeAnalytics,
+    ).run(const <String>['build', 'ipa', '--no-pub', '--analyze-size']);
+
+    expect(logger.statusText, contains('A summary of your iOS bundle analysis can be found at'));
+    expect(logger.statusText, contains('dart devtools --appSizeBase='));
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+    expect(fakeAnalytics.sentEvents, contains(Event.codeSizeAnalysis(platform: 'ios')));
+  });
+
+  test('ipa build invokes xcode build export archive when passed plist', () async {
+    final String outputPath = fileSystem.path.relative(fileSystem.path.join('build', 'ios', 'ipa'));
+    final File exportOptions = fileSystem.file('ExportOptions.plist')..createSync();
+    final BuildCommand command = createBuildCommand();
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(),
+      exportArchiveCommand(),
+    ]);
+    createMinimalMockProjectFiles();
+
+    await createTestCommandRunner(command)
+        .run(<String>['build', 'ipa', '--no-pub', '--export-options-plist', exportOptions.path]);
+
+    expect(
+      logger.statusText,
+      contains(
+        RegExp(
+          'Built IPA to $outputPath '
+          r'\(\d+\.\d+MB\)',
         ),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
+      ),
+    );
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
 
-      await createTestCommandRunner(
-        command,
-      ).run(const <String>['build', 'ipa', '--no-pub', '--analyze-size']);
+  test('Trace error if xcresult is empty.', () async {
+    final BuildCommand command = createBuildCommand();
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        exitCode: 1,
+        onRun: (_) {
+          fileSystem.systemTempDirectory.childDirectory(_xcBundleFilePath).createSync();
+        },
+      ),
+      setUpLegacyXCResultCommand(),
+    ]);
+    createMinimalMockProjectFiles();
 
-      expect(logger.statusText, contains('A summary of your iOS bundle analysis can be found at'));
-      expect(logger.statusText, contains('dart devtools --appSizeBase='));
-      expect(fakeProcessManager, hasNoRemainingExpectations);
-      expect(fakeAnalytics.sentEvents, contains(Event.codeSizeAnalysis(platform: 'ios')));
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      FileSystemUtils: () => FileSystemUtils(fileSystem: fileSystem, platform: macosPlatform),
-      Analytics: () => fakeAnalytics,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    await expectLater(
+      createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']),
+      throwsToolExit(),
+    );
 
-  testUsingContext(
-    'ipa build invokes xcode build export archive when passed plist',
-    () async {
-      final String outputPath = fileSystem.path.relative(
-        fileSystem.path.join('build', 'ios', 'ipa'),
-      );
-      final File exportOptions = fileSystem.file('ExportOptions.plist')..createSync();
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+    expect(logger.traceText, contains('xcresult parser: Unrecognized top level json format.'));
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(),
-        exportArchiveCommand(),
-      ]);
-      createMinimalMockProjectFiles();
+  test('Display xcresult issues on console if parsed.', () async {
+    final BuildCommand command = createBuildCommand();
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        exitCode: 1,
+        onRun: (_) {
+          fileSystem.systemTempDirectory.childDirectory(_xcBundleFilePath).createSync();
+        },
+      ),
+      setUpLegacyXCResultCommand(stdout: kSampleResultJsonWithIssues),
+    ]);
+    createMinimalMockProjectFiles();
 
-      await createTestCommandRunner(
-        command,
-      ).run(<String>['build', 'ipa', '--no-pub', '--export-options-plist', exportOptions.path]);
+    await expectLater(
+      createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']),
+      throwsToolExit(),
+    );
 
-      expect(
-        logger.statusText,
-        contains(
-          RegExp(
-            'Built IPA to $outputPath '
-            r'\(\d+\.\d+MB\)',
-          ),
-        ),
-      );
-      expect(fakeProcessManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    expect(logger.errorText, contains("Use of undeclared identifier 'asdas'"));
+    expect(
+      logger.errorText,
+      contains('/Users/m/Projects/test_create/ios/Runner/AppDelegate.m:7:56'),
+    );
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
 
-  testUsingContext(
-    'Trace error if xcresult is empty.',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+  test('Do not display xcresult issues that needs to be discarded.', () async {
+    final BuildCommand command = createBuildCommand();
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        exitCode: 1,
+        onRun: (_) {
+          fileSystem.systemTempDirectory.childDirectory(_xcBundleFilePath).createSync();
+        },
+      ),
+      setUpLegacyXCResultCommand(stdout: kSampleResultJsonWithIssuesToBeDiscarded),
+    ]);
+    createMinimalMockProjectFiles();
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          exitCode: 1,
-          onRun: (_) {
-            fileSystem.systemTempDirectory.childDirectory(_xcBundleFilePath).createSync();
-          },
-        ),
-        setUpLegacyXCResultCommand(),
-      ]);
-      createMinimalMockProjectFiles();
+    await expectLater(
+      createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']),
+      throwsToolExit(),
+    );
 
-      await expectLater(
-        createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']),
-        throwsToolExit(),
-      );
+    expect(logger.errorText, contains("Use of undeclared identifier 'asdas'"));
+    expect(
+      logger.errorText,
+      contains('/Users/m/Projects/test_create/ios/Runner/AppDelegate.m:7:56'),
+    );
+    expect(
+      logger.errorText,
+      isNot(contains('Command PhaseScriptExecution failed with a nonzero exit code')),
+    );
+    expect(
+      logger.warningText,
+      isNot(contains('but the range of supported deployment target versions')),
+    );
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
 
-      expect(logger.traceText, contains('xcresult parser: Unrecognized top level json format.'));
-      expect(fakeProcessManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+  test('Trace if xcresult bundle does not exist.', () async {
+    final BuildCommand command = createBuildCommand();
+    fakeProcessManager.addCommands(<FakeCommand>[setUpFakeXcodeBuildHandler(exitCode: 1)]);
+    createMinimalMockProjectFiles();
 
-  testUsingContext(
-    'Display xcresult issues on console if parsed.',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+    await expectLater(
+      createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']),
+      throwsToolExit(),
+    );
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          exitCode: 1,
-          onRun: (_) {
-            fileSystem.systemTempDirectory.childDirectory(_xcBundleFilePath).createSync();
-          },
-        ),
-        setUpLegacyXCResultCommand(stdout: kSampleResultJsonWithIssues),
-      ]);
-      createMinimalMockProjectFiles();
+    expect(
+      logger.traceText,
+      contains('The xcresult bundle are not generated. Displaying xcresult is disabled.'),
+    );
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
 
-      await expectLater(
-        createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']),
-        throwsToolExit(),
-      );
+  test('Extra error message for provision profile issue in xcresult bundle.', () async {
+    final BuildCommand command = createBuildCommand();
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        exitCode: 1,
+        onRun: (_) {
+          fileSystem.systemTempDirectory.childDirectory(_xcBundleFilePath).createSync();
+        },
+      ),
+      setUpLegacyXCResultCommand(stdout: kSampleResultJsonWithProvisionIssue),
+    ]);
+    createMinimalMockProjectFiles();
 
-      expect(logger.errorText, contains("Use of undeclared identifier 'asdas'"));
-      expect(
-        logger.errorText,
-        contains('/Users/m/Projects/test_create/ios/Runner/AppDelegate.m:7:56'),
-      );
-      expect(fakeProcessManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    await expectLater(
+      createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']),
+      throwsToolExit(),
+    );
 
-  testUsingContext(
-    'Do not display xcresult issues that needs to be discarded.',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+    expect(logger.errorText, contains('Some Provisioning profile issue.'));
+    expect(logger.errorText, contains('Error: could not code sign the application.'));
+    expect(logger.errorText, contains('To resolve this issue, try the following steps:'));
+    expect(logger.errorText, contains('open ios/Runner.xcworkspace'));
+    expect(logger.errorText, contains('In Runner > Signing & Capabilities, verify:'));
+    expect(
+      logger.errorText,
+      contains('In Xcode Settings > Accounts, verify the correct Apple Developer account is added'),
+    );
+    expect(
+      logger.errorText,
+      contains('Run Product > Build and fix any code signing issues shown by Xcode.'),
+    );
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          exitCode: 1,
-          onRun: (_) {
-            fileSystem.systemTempDirectory.childDirectory(_xcBundleFilePath).createSync();
-          },
-        ),
-        setUpLegacyXCResultCommand(stdout: kSampleResultJsonWithIssuesToBeDiscarded),
-      ]);
-      createMinimalMockProjectFiles();
+  test('Validate basic Xcode settings with missing settings', () async {
+    const plistPath =
+        'build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Info.plist';
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        onRun: (_) {
+          fileSystem.file(plistPath).createSync(recursive: true);
+        },
+      ),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
 
-      await expectLater(
-        createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']),
-        throwsToolExit(),
-      );
+    createMinimalMockProjectFiles();
 
-      expect(logger.errorText, contains("Use of undeclared identifier 'asdas'"));
-      expect(
-        logger.errorText,
-        contains('/Users/m/Projects/test_create/ios/Runner/AppDelegate.m:7:56'),
-      );
-      expect(
-        logger.errorText,
-        isNot(contains('Command PhaseScriptExecution failed with a nonzero exit code')),
-      );
-      expect(
-        logger.warningText,
-        isNot(contains('but the range of supported deployment target versions')),
-      );
-      expect(fakeProcessManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    plistUtils.fileContents[plistPath] = <String, String>{
+      'CFBundleIdentifier': 'io.flutter.someProject',
+    };
 
-  testUsingContext(
-    'Trace if xcresult bundle does not exist.',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+    final BuildCommand command = createBuildCommand();
+    await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(exitCode: 1),
-      ]);
-      createMinimalMockProjectFiles();
+    expect(
+      logger.statusText,
+      contains(
+        '[!] App Settings Validation\n'
+        '    ! Version Number: Missing\n'
+        '    ! Build Number: Missing\n'
+        '    ! Display Name: Missing\n'
+        '    ! Deployment Target: Missing\n'
+        '    • Bundle Identifier: io.flutter.someProject\n'
+        '    ! You must set up the missing app settings.\n',
+      ),
+    );
+    expect(
+      logger.statusText,
+      contains('To update the settings, please refer to https://flutter.dev/to/ios-deploy'),
+    );
+  });
 
-      await expectLater(
-        createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']),
-        throwsToolExit(),
-      );
+  test('Validate basic Xcode settings with full settings', () async {
+    const plistPath =
+        'build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Info.plist';
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        onRun: (_) {
+          fileSystem.file(plistPath).createSync(recursive: true);
+        },
+      ),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
 
-      expect(
-        logger.traceText,
-        contains('The xcresult bundle are not generated. Displaying xcresult is disabled.'),
-      );
-      expect(fakeProcessManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    createMinimalMockProjectFiles();
 
-  testUsingContext(
-    'Extra error message for provision profile issue in xcresult bundle.',
-    () async {
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+    plistUtils.fileContents[plistPath] = <String, String>{
+      'CFBundleIdentifier': 'io.flutter.someProject',
+      'CFBundleDisplayName': 'Awesome Gallery',
+      // Will not use CFBundleName since CFBundleDisplayName is present.
+      'CFBundleName': 'Awesome Gallery 2',
+      'MinimumOSVersion': '18.0',
+      'CFBundleVersion': '666',
+      'CFBundleShortVersionString': '12.34.56',
+    };
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          exitCode: 1,
-          onRun: (_) {
-            fileSystem.systemTempDirectory.childDirectory(_xcBundleFilePath).createSync();
-          },
-        ),
-        setUpLegacyXCResultCommand(stdout: kSampleResultJsonWithProvisionIssue),
-      ]);
-      createMinimalMockProjectFiles();
+    final BuildCommand command = createBuildCommand();
+    await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
 
-      await expectLater(
-        createTestCommandRunner(command).run(const <String>['build', 'ipa', '--no-pub']),
-        throwsToolExit(),
-      );
+    expect(
+      logger.statusText,
+      contains(
+        '[✓] App Settings Validation\n'
+        '    • Version Number: 12.34.56\n'
+        '    • Build Number: 666\n'
+        '    • Display Name: Awesome Gallery\n'
+        '    • Deployment Target: 18.0\n'
+        '    • Bundle Identifier: io.flutter.someProject\n',
+      ),
+    );
+    expect(
+      logger.statusText,
+      contains('To update the settings, please refer to https://flutter.dev/to/ios-deploy'),
+    );
+  });
 
-      expect(logger.errorText, contains('Some Provisioning profile issue.'));
-      expect(logger.errorText, contains('Error: could not code sign the application.'));
-      expect(logger.errorText, contains('To resolve this issue, try the following steps:'));
-      expect(logger.errorText, contains('open ios/Runner.xcworkspace'));
-      expect(logger.errorText, contains('In Runner > Signing & Capabilities, verify:'));
-      expect(
-        logger.errorText,
-        contains(
-          'In Xcode Settings > Accounts, verify the correct Apple Developer account is added',
-        ),
-      );
-      expect(
-        logger.errorText,
-        contains('Run Product > Build and fix any code signing issues shown by Xcode.'),
-      );
-      expect(fakeProcessManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+  test('Validate basic Xcode settings with CFBundleDisplayName fallback to CFBundleName', () async {
+    const plistPath =
+        'build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Info.plist';
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        onRun: (_) {
+          fileSystem.file(plistPath).createSync(recursive: true);
+        },
+      ),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
 
-  testUsingContext(
-    'Validate basic Xcode settings with missing settings',
-    () async {
-      const plistPath =
-          'build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Info.plist';
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+    createMinimalMockProjectFiles();
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          onRun: (_) {
-            fileSystem.file(plistPath).createSync(recursive: true);
-          },
-        ),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
+    plistUtils.fileContents[plistPath] = <String, String>{
+      'CFBundleIdentifier': 'io.flutter.someProject',
+      // Will use CFBundleName since CFBundleDisplayName is absent.
+      'CFBundleName': 'Awesome Gallery',
+      'MinimumOSVersion': '18.0',
+      'CFBundleVersion': '666',
+      'CFBundleShortVersionString': '12.34.56',
+    };
 
-      createMinimalMockProjectFiles();
+    final BuildCommand command = createBuildCommand();
+    await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
 
-      plistUtils.fileContents[plistPath] = <String, String>{
-        'CFBundleIdentifier': 'io.flutter.someProject',
-      };
+    expect(
+      logger.statusText,
+      contains(
+        '[✓] App Settings Validation\n'
+        '    • Version Number: 12.34.56\n'
+        '    • Build Number: 666\n'
+        '    • Display Name: Awesome Gallery\n'
+        '    • Deployment Target: 18.0\n'
+        '    • Bundle Identifier: io.flutter.someProject\n',
+      ),
+    );
+    expect(
+      logger.statusText,
+      contains('To update the settings, please refer to https://flutter.dev/to/ios-deploy'),
+    );
+  });
 
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
+  test('Validate basic Xcode settings with default bundle identifier prefix', () async {
+    const plistPath =
+        'build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Info.plist';
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        onRun: (_) {
+          fileSystem.file(plistPath).createSync(recursive: true);
+        },
+      ),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
 
-      expect(
-        logger.statusText,
-        contains(
-          '[!] App Settings Validation\n'
-          '    ! Version Number: Missing\n'
-          '    ! Build Number: Missing\n'
-          '    ! Display Name: Missing\n'
-          '    ! Deployment Target: Missing\n'
-          '    • Bundle Identifier: io.flutter.someProject\n'
-          '    ! You must set up the missing app settings.\n',
-        ),
-      );
-      expect(
-        logger.statusText,
-        contains('To update the settings, please refer to https://flutter.dev/to/ios-deploy'),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      PlistParser: () => plistUtils,
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    createMinimalMockProjectFiles();
 
-  testUsingContext(
-    'Validate basic Xcode settings with full settings',
-    () async {
-      const plistPath =
-          'build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Info.plist';
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+    plistUtils.fileContents[plistPath] = <String, String>{
+      'CFBundleIdentifier': 'com.example.my_app',
+    };
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          onRun: (_) {
-            fileSystem.file(plistPath).createSync(recursive: true);
-          },
-        ),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
+    final BuildCommand command = createBuildCommand();
+    await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
 
-      createMinimalMockProjectFiles();
+    expect(
+      logger.statusText,
+      contains(
+        '    ! Your application still contains the default "com.example" bundle identifier.',
+      ),
+    );
+  });
 
-      plistUtils.fileContents[plistPath] = <String, String>{
-        'CFBundleIdentifier': 'io.flutter.someProject',
-        'CFBundleDisplayName': 'Awesome Gallery',
-        // Will not use CFBundleName since CFBundleDisplayName is present.
-        'CFBundleName': 'Awesome Gallery 2',
-        'MinimumOSVersion': '18.0',
-        'CFBundleVersion': '666',
-        'CFBundleShortVersionString': '12.34.56',
-      };
+  test('Validate basic Xcode settings with custom bundle identifier prefix', () async {
+    const plistPath =
+        'build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Info.plist';
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        onRun: (_) {
+          fileSystem.file(plistPath).createSync(recursive: true);
+        },
+      ),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
 
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
+    createMinimalMockProjectFiles();
 
-      expect(
-        logger.statusText,
-        contains(
-          '[✓] App Settings Validation\n'
-          '    • Version Number: 12.34.56\n'
-          '    • Build Number: 666\n'
-          '    • Display Name: Awesome Gallery\n'
-          '    • Deployment Target: 18.0\n'
-          '    • Bundle Identifier: io.flutter.someProject\n',
-        ),
-      );
-      expect(
-        logger.statusText,
-        contains('To update the settings, please refer to https://flutter.dev/to/ios-deploy'),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      PlistParser: () => plistUtils,
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    plistUtils.fileContents[plistPath] = <String, String>{
+      'CFBundleIdentifier': 'com.my_company.my_app',
+    };
 
-  testUsingContext(
-    'Validate basic Xcode settings with CFBundleDisplayName fallback to CFBundleName',
-    () async {
-      const plistPath =
-          'build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Info.plist';
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+    final BuildCommand command = createBuildCommand();
+    await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          onRun: (_) {
-            fileSystem.file(plistPath).createSync(recursive: true);
-          },
-        ),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
-
-      createMinimalMockProjectFiles();
-
-      plistUtils.fileContents[plistPath] = <String, String>{
-        'CFBundleIdentifier': 'io.flutter.someProject',
-        // Will use CFBundleName since CFBundleDisplayName is absent.
-        'CFBundleName': 'Awesome Gallery',
-        'MinimumOSVersion': '18.0',
-        'CFBundleVersion': '666',
-        'CFBundleShortVersionString': '12.34.56',
-      };
-
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
-
-      expect(
-        logger.statusText,
-        contains(
-          '[✓] App Settings Validation\n'
-          '    • Version Number: 12.34.56\n'
-          '    • Build Number: 666\n'
-          '    • Display Name: Awesome Gallery\n'
-          '    • Deployment Target: 18.0\n'
-          '    • Bundle Identifier: io.flutter.someProject\n',
-        ),
-      );
-      expect(
-        logger.statusText,
-        contains('To update the settings, please refer to https://flutter.dev/to/ios-deploy'),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      PlistParser: () => plistUtils,
-      Artifacts: () => Artifacts.test(),
-    },
-  );
-
-  testUsingContext(
-    'Validate basic Xcode settings with default bundle identifier prefix',
-    () async {
-      const plistPath =
-          'build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Info.plist';
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
-
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          onRun: (_) {
-            fileSystem.file(plistPath).createSync(recursive: true);
-          },
-        ),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
-
-      createMinimalMockProjectFiles();
-
-      plistUtils.fileContents[plistPath] = <String, String>{
-        'CFBundleIdentifier': 'com.example.my_app',
-      };
-
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
-
-      expect(
-        logger.statusText,
+    expect(
+      logger.statusText,
+      isNot(
         contains(
           '    ! Your application still contains the default "com.example" bundle identifier.',
         ),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      PlistParser: () => plistUtils,
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+      ),
+    );
+  });
 
-  testUsingContext(
-    'Validate basic Xcode settings with custom bundle identifier prefix',
-    () async {
-      const plistPath =
-          'build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Info.plist';
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
+  test('Validate template app icons with conflicts', () async {
+    const projectIconContentsJsonPath =
+        'ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
+    const projectIconImagePath =
+        'ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png';
+    const templateIconContentsJsonPath =
+        '/packages/flutter_tools/templates/app/ios.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
+    const templateIconImagePath =
+        '/flutter_template_images/templates/app/ios.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png';
 
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          onRun: (_) {
-            fileSystem.file(plistPath).createSync(recursive: true);
-          },
-        ),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
-
-      createMinimalMockProjectFiles();
-
-      plistUtils.fileContents[plistPath] = <String, String>{
-        'CFBundleIdentifier': 'com.my_company.my_app',
-      };
-
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
-
-      expect(
-        logger.statusText,
-        isNot(
-          contains(
-            '    ! Your application still contains the default "com.example" bundle identifier.',
-          ),
-        ),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Platform: () => macosPlatform,
-      Pub: ThrowingPub.new,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      PlistParser: () => plistUtils,
-      Artifacts: () => Artifacts.test(),
-    },
-  );
-
-  testUsingContext(
-    'Validate template app icons with conflicts',
-    () async {
-      const projectIconContentsJsonPath =
-          'ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
-      const projectIconImagePath =
-          'ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png';
-      final templateIconContentsJsonPath =
-          '${Cache.flutterRoot!}/packages/flutter_tools/templates/app/ios.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
-      const templateIconImagePath =
-          '/flutter_template_images/templates/app/ios.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png';
-
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
-
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          onRun: (_) {
-            fileSystem.file(templateIconContentsJsonPath)
-              ..createSync(recursive: true)
-              ..writeAsStringSync('''
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        onRun: (_) {
+          fileSystem.file(templateIconContentsJsonPath)
+            ..createSync(recursive: true)
+            ..writeAsStringSync('''
 {
   "images": [
     {
@@ -2345,13 +1235,13 @@ void main() {
   }
 }
 ''');
-            fileSystem.file(templateIconImagePath)
-              ..createSync(recursive: true)
-              ..writeAsBytes(<int>[1, 2, 3]);
+          fileSystem.file(templateIconImagePath)
+            ..createSync(recursive: true)
+            ..writeAsBytes(<int>[1, 2, 3]);
 
-            fileSystem.file(projectIconContentsJsonPath)
-              ..createSync(recursive: true)
-              ..writeAsStringSync('''
+          fileSystem.file(projectIconContentsJsonPath)
+            ..createSync(recursive: true)
+            ..writeAsStringSync('''
 {
   "images": [
     {
@@ -2367,76 +1257,41 @@ void main() {
   }
 }
 ''');
-            fileSystem.file(projectIconImagePath)
-              ..createSync(recursive: true)
-              ..writeAsBytes(<int>[1, 2, 3]);
-          },
-        ),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
+          fileSystem.file(projectIconImagePath)
+            ..createSync(recursive: true)
+            ..writeAsBytes(<int>[1, 2, 3]);
+        },
+      ),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
 
-      createMinimalMockProjectFiles();
+    createMinimalMockProjectFiles();
 
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
+    final BuildCommand command = createBuildCommand();
+    await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
 
-      expect(
-        logger.statusText,
-        contains(
-          '    ! App icon is set to the default placeholder icon. Replace with unique icons.',
-        ),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    expect(
+      logger.statusText,
+      contains('    ! App icon is set to the default placeholder icon. Replace with unique icons.'),
+    );
+  });
 
-  testUsingContext(
-    'Validate template app icons without conflicts',
-    () async {
-      const projectIconContentsJsonPath =
-          'ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
-      const projectIconImagePath =
-          'ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png';
-      final templateIconContentsJsonPath =
-          '${Cache.flutterRoot!}/packages/flutter_tools/templates/app/ios.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
-      const templateIconImagePath =
-          '/flutter_template_images/templates/app/ios.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png';
+  test('Validate template app icons without conflicts', () async {
+    const projectIconContentsJsonPath =
+        'ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
+    const projectIconImagePath =
+        'ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png';
+    const templateIconContentsJsonPath =
+        '/packages/flutter_tools/templates/app/ios.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
+    const templateIconImagePath =
+        '/flutter_template_images/templates/app/ios.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png';
 
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
-
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          onRun: (_) {
-            fileSystem.file(templateIconContentsJsonPath)
-              ..createSync(recursive: true)
-              ..writeAsStringSync('''
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        onRun: (_) {
+          fileSystem.file(templateIconContentsJsonPath)
+            ..createSync(recursive: true)
+            ..writeAsStringSync('''
 {
   "images": [
     {
@@ -2452,13 +1307,13 @@ void main() {
   }
 }
 ''');
-            fileSystem.file(templateIconImagePath)
-              ..createSync(recursive: true)
-              ..writeAsBytes(<int>[1, 2, 3]);
+          fileSystem.file(templateIconImagePath)
+            ..createSync(recursive: true)
+            ..writeAsBytes(<int>[1, 2, 3]);
 
-            fileSystem.file(projectIconContentsJsonPath)
-              ..createSync(recursive: true)
-              ..writeAsStringSync('''
+          fileSystem.file(projectIconContentsJsonPath)
+            ..createSync(recursive: true)
+            ..writeAsStringSync('''
 {
   "images": [
     {
@@ -2474,72 +1329,39 @@ void main() {
   }
 }
 ''');
-            fileSystem.file(projectIconImagePath)
-              ..createSync(recursive: true)
-              ..writeAsBytes(<int>[4, 5, 6]);
-          },
-        ),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
+          fileSystem.file(projectIconImagePath)
+            ..createSync(recursive: true)
+            ..writeAsBytes(<int>[4, 5, 6]);
+        },
+      ),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
 
-      createMinimalMockProjectFiles();
+    createMinimalMockProjectFiles();
 
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
+    final BuildCommand command = createBuildCommand();
+    await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
 
-      expect(
-        logger.statusText,
-        isNot(
-          contains('! App icon is set to the default placeholder icon. Replace with unique icons.'),
-        ),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    expect(
+      logger.statusText,
+      isNot(
+        contains('! App icon is set to the default placeholder icon. Replace with unique icons.'),
+      ),
+    );
+  });
 
-  testUsingContext(
-    'Validate app icon using the wrong width',
-    () async {
-      const projectIconContentsJsonPath =
-          'ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
-      const projectIconImagePath =
-          'ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png';
+  test('Validate app icon using the wrong width', () async {
+    const projectIconContentsJsonPath =
+        'ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
+    const projectIconImagePath =
+        'ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png';
 
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
-
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          onRun: (_) {
-            fileSystem.file(projectIconContentsJsonPath)
-              ..createSync(recursive: true)
-              ..writeAsStringSync('''
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        onRun: (_) {
+          fileSystem.file(projectIconContentsJsonPath)
+            ..createSync(recursive: true)
+            ..writeAsStringSync('''
 {
   "images": [
     {
@@ -2555,80 +1377,44 @@ void main() {
   }
 }
 ''');
-            fileSystem.file(projectIconImagePath)
-              ..createSync(recursive: true)
-              ..writeAsBytes(Uint8List(16))
-              // set width to 1 pixel
-              ..writeAsBytes(
-                Uint8List(4)..buffer.asByteData().setInt32(0, 1),
-                mode: FileMode.append,
-              )
-              // set height to 40 pixels
-              ..writeAsBytes(
-                Uint8List(4)..buffer.asByteData().setInt32(0, 40),
-                mode: FileMode.append,
-              );
-          },
-        ),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
+          fileSystem.file(projectIconImagePath)
+            ..createSync(recursive: true)
+            ..writeAsBytes(Uint8List(16))
+            // set width to 1 pixel
+            ..writeAsBytes(Uint8List(4)..buffer.asByteData().setInt32(0, 1), mode: FileMode.append)
+            // set height to 40 pixels
+            ..writeAsBytes(
+              Uint8List(4)..buffer.asByteData().setInt32(0, 40),
+              mode: FileMode.append,
+            );
+        },
+      ),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
 
-      createMinimalMockProjectFiles();
+    createMinimalMockProjectFiles();
 
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
+    final BuildCommand command = createBuildCommand();
+    await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
 
-      expect(
-        logger.statusText,
-        contains('    ! App icon is using the incorrect size (e.g. Icon-App-20x20@2x.png).'),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    expect(
+      logger.statusText,
+      contains('    ! App icon is using the incorrect size (e.g. Icon-App-20x20@2x.png).'),
+    );
+  });
 
-  testUsingContext(
-    'Validate app icon using the wrong height',
-    () async {
-      const projectIconContentsJsonPath =
-          'ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
-      const projectIconImagePath =
-          'ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png';
+  test('Validate app icon using the wrong height', () async {
+    const projectIconContentsJsonPath =
+        'ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
+    const projectIconImagePath =
+        'ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png';
 
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
-
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          onRun: (_) {
-            fileSystem.file(projectIconContentsJsonPath)
-              ..createSync(recursive: true)
-              ..writeAsStringSync('''
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        onRun: (_) {
+          fileSystem.file(projectIconContentsJsonPath)
+            ..createSync(recursive: true)
+            ..writeAsStringSync('''
 {
   "images": [
     {
@@ -2644,80 +1430,41 @@ void main() {
   }
 }
 ''');
-            fileSystem.file(projectIconImagePath)
-              ..createSync(recursive: true)
-              ..writeAsBytes(Uint8List(16))
-              // set width to 40 pixels
-              ..writeAsBytes(
-                Uint8List(4)..buffer.asByteData().setInt32(0, 40),
-                mode: FileMode.append,
-              )
-              // set height to 1 pixel
-              ..writeAsBytes(
-                Uint8List(4)..buffer.asByteData().setInt32(0, 1),
-                mode: FileMode.append,
-              );
-          },
-        ),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
+          fileSystem.file(projectIconImagePath)
+            ..createSync(recursive: true)
+            ..writeAsBytes(Uint8List(16))
+            // set width to 40 pixels
+            ..writeAsBytes(Uint8List(4)..buffer.asByteData().setInt32(0, 40), mode: FileMode.append)
+            // set height to 1 pixel
+            ..writeAsBytes(Uint8List(4)..buffer.asByteData().setInt32(0, 1), mode: FileMode.append);
+        },
+      ),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
 
-      createMinimalMockProjectFiles();
+    createMinimalMockProjectFiles();
 
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
+    final BuildCommand command = createBuildCommand();
+    await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
 
-      expect(
-        logger.statusText,
-        contains('    ! App icon is using the incorrect size (e.g. Icon-App-20x20@2x.png).'),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    expect(
+      logger.statusText,
+      contains('    ! App icon is using the incorrect size (e.g. Icon-App-20x20@2x.png).'),
+    );
+  });
 
-  testUsingContext(
-    'Validate app icon using the correct width and height',
-    () async {
-      const projectIconContentsJsonPath =
-          'ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
-      const projectIconImagePath =
-          'ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png';
+  test('Validate app icon using the correct width and height', () async {
+    const projectIconContentsJsonPath =
+        'ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
+    const projectIconImagePath =
+        'ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png';
 
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
-
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          onRun: (_) {
-            fileSystem.file(projectIconContentsJsonPath)
-              ..createSync(recursive: true)
-              ..writeAsStringSync('''
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        onRun: (_) {
+          fileSystem.file(projectIconContentsJsonPath)
+            ..createSync(recursive: true)
+            ..writeAsStringSync('''
 {
   "images": [
     {
@@ -2733,81 +1480,45 @@ void main() {
   }
 }
 ''');
-            fileSystem.file(projectIconImagePath)
-              ..createSync(recursive: true)
-              ..writeAsBytes(Uint8List(16))
-              // set width to 40 pixels
-              ..writeAsBytes(
-                Uint8List(4)..buffer.asByteData().setInt32(0, 40),
-                mode: FileMode.append,
-              )
-              // set height to 40 pixel
-              ..writeAsBytes(
-                Uint8List(4)..buffer.asByteData().setInt32(0, 40),
-                mode: FileMode.append,
-              );
-          },
-        ),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
+          fileSystem.file(projectIconImagePath)
+            ..createSync(recursive: true)
+            ..writeAsBytes(Uint8List(16))
+            // set width to 40 pixels
+            ..writeAsBytes(Uint8List(4)..buffer.asByteData().setInt32(0, 40), mode: FileMode.append)
+            // set height to 40 pixel
+            ..writeAsBytes(
+              Uint8List(4)..buffer.asByteData().setInt32(0, 40),
+              mode: FileMode.append,
+            );
+        },
+      ),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
 
-      createMinimalMockProjectFiles();
+    createMinimalMockProjectFiles();
 
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
+    final BuildCommand command = createBuildCommand();
+    await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
 
-      expect(
-        logger.statusText,
-        isNot(contains('    ! App icon is using the incorrect size (e.g. Icon-App-20x20@2x.png).')),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    expect(
+      logger.statusText,
+      isNot(contains('    ! App icon is using the incorrect size (e.g. Icon-App-20x20@2x.png).')),
+    );
+  });
 
-  testUsingContext(
-    'Validate app icon should skip validation for unknown format version',
-    () async {
-      const projectIconContentsJsonPath =
-          'ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
-      const projectIconImagePath =
-          'ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png';
+  test('Validate app icon should skip validation for unknown format version', () async {
+    const projectIconContentsJsonPath =
+        'ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
+    const projectIconImagePath =
+        'ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png';
 
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
-
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          onRun: (_) {
-            // Uses unknown format version 123.
-            fileSystem.file(projectIconContentsJsonPath)
-              ..createSync(recursive: true)
-              ..writeAsStringSync('''
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        onRun: (_) {
+          // Uses unknown format version 123.
+          fileSystem.file(projectIconContentsJsonPath)
+            ..createSync(recursive: true)
+            ..writeAsStringSync('''
 {
   "images": [
     {
@@ -2823,94 +1534,55 @@ void main() {
   }
 }
 ''');
-            fileSystem.file(projectIconImagePath)
-              ..createSync(recursive: true)
-              ..writeAsBytes(Uint8List(16))
-              // set width to 1 pixel
-              ..writeAsBytes(
-                Uint8List(4)..buffer.asByteData().setInt32(0, 1),
-                mode: FileMode.append,
-              )
-              // set height to 1 pixel
-              ..writeAsBytes(
-                Uint8List(4)..buffer.asByteData().setInt32(0, 1),
-                mode: FileMode.append,
-              );
-          },
-        ),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
+          fileSystem.file(projectIconImagePath)
+            ..createSync(recursive: true)
+            ..writeAsBytes(Uint8List(16))
+            // set width to 1 pixel
+            ..writeAsBytes(Uint8List(4)..buffer.asByteData().setInt32(0, 1), mode: FileMode.append)
+            // set height to 1 pixel
+            ..writeAsBytes(Uint8List(4)..buffer.asByteData().setInt32(0, 1), mode: FileMode.append);
+        },
+      ),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
 
-      createMinimalMockProjectFiles();
+    createMinimalMockProjectFiles();
 
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
+    final BuildCommand command = createBuildCommand();
+    await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
 
-      // The validation should be skipped, even when the icon size is incorrect.
-      expect(
-        logger.statusText,
-        isNot(contains('    ! App icon is using the incorrect size (e.g. Icon-App-20x20@2x.png).')),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+    // The validation should be skipped, even when the icon size is incorrect.
+    expect(
+      logger.statusText,
+      isNot(contains('    ! App icon is using the incorrect size (e.g. Icon-App-20x20@2x.png).')),
+    );
+  });
 
-  testUsingContext(
-    'Validate app icon should skip validation of an icon image if invalid format',
-    () async {
-      const projectIconContentsJsonPath =
-          'ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
-      final imageFileNames = <String>[
-        'Icon-App-20x20@1x.png',
-        'Icon-App-20x20@2x.png',
-        'Icon-App-20x20@3x.png',
-        'Icon-App-29x29@1x.png',
-        'Icon-App-29x29@2x.png',
-        'Icon-App-29x29@3x.png',
-      ];
+  test('Validate app icon should skip validation of an icon image if invalid format', () async {
+    const projectIconContentsJsonPath =
+        'ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
+    final imageFileNames = <String>[
+      'Icon-App-20x20@1x.png',
+      'Icon-App-20x20@2x.png',
+      'Icon-App-20x20@3x.png',
+      'Icon-App-29x29@1x.png',
+      'Icon-App-29x29@2x.png',
+      'Icon-App-29x29@3x.png',
+    ];
 
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
-
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          onRun: (_) {
-            // The following json contains examples of:
-            // - invalid size
-            // - invalid scale
-            // - missing size
-            // - missing idiom
-            // - missing filename
-            // - missing scale
-            fileSystem.file(projectIconContentsJsonPath)
-              ..createSync(recursive: true)
-              ..writeAsStringSync('''
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        onRun: (_) {
+          // The following json contains examples of:
+          // - invalid size
+          // - invalid scale
+          // - missing size
+          // - missing idiom
+          // - missing filename
+          // - missing scale
+          fileSystem.file(projectIconContentsJsonPath)
+            ..createSync(recursive: true)
+            ..writeAsStringSync('''
 {
   "images": [
     {
@@ -2953,280 +1625,186 @@ void main() {
 }
 ''');
 
-            // Resize all related images to 1x1.
-            for (final imageFileName in imageFileNames) {
-              fileSystem.file('ios/Runner/Assets.xcassets/AppIcon.appiconset/$imageFileName')
-                ..createSync(recursive: true)
-                ..writeAsBytes(Uint8List(16))
-                // set width to 1 pixel
-                ..writeAsBytes(
-                  Uint8List(4)..buffer.asByteData().setInt32(0, 1),
-                  mode: FileMode.append,
-                )
-                // set height to 1 pixel
-                ..writeAsBytes(
-                  Uint8List(4)..buffer.asByteData().setInt32(0, 1),
-                  mode: FileMode.append,
-                );
-            }
-          },
-        ),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
-
-      createMinimalMockProjectFiles();
-
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
-
-      // The validation should be skipped, even when the image size is incorrect.
-      for (final imageFileName in imageFileNames) {
-        expect(
-          logger.statusText,
-          isNot(contains('    ! App icon is using the incorrect size (e.g. $imageFileName).')),
-        );
-      }
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
-
-  testUsingContext(
-    'Validate template launch images with conflicts',
-    () async {
-      const projectLaunchImageContentsJsonPath =
-          'ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json';
-      const projectLaunchImagePath =
-          'ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png';
-      final templateLaunchImageContentsJsonPath =
-          '${Cache.flutterRoot!}/packages/flutter_tools/templates/app/ios.tmpl/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json';
-      const templateLaunchImagePath =
-          '/flutter_template_images/templates/app/ios.tmpl/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png';
-
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
-
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          onRun: (_) {
-            fileSystem.file(templateLaunchImageContentsJsonPath)
+          // Resize all related images to 1x1.
+          for (final imageFileName in imageFileNames) {
+            fileSystem.file('ios/Runner/Assets.xcassets/AppIcon.appiconset/$imageFileName')
               ..createSync(recursive: true)
-              ..writeAsStringSync('''
-{
-  "images": [
-    {
-      "idiom": "iphone",
-      "filename": "LaunchImage@2x.png",
-      "scale": "2x"
-    }
-  ],
-  "info": {
-    "version": 1,
-    "author": "xcode"
-  }
-}
-''');
-            fileSystem.file(templateLaunchImagePath)
-              ..createSync(recursive: true)
-              ..writeAsBytes(<int>[1, 2, 3]);
+              ..writeAsBytes(Uint8List(16))
+              // set width to 1 pixel
+              ..writeAsBytes(
+                Uint8List(4)..buffer.asByteData().setInt32(0, 1),
+                mode: FileMode.append,
+              )
+              // set height to 1 pixel
+              ..writeAsBytes(
+                Uint8List(4)..buffer.asByteData().setInt32(0, 1),
+                mode: FileMode.append,
+              );
+          }
+        },
+      ),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
 
-            fileSystem.file(projectLaunchImageContentsJsonPath)
-              ..createSync(recursive: true)
-              ..writeAsStringSync('''
-{
-  "images": [
-    {
-      "idiom": "iphone",
-      "filename": "LaunchImage@2x.png",
-      "scale": "2x"
-    }
-  ],
-  "info": {
-    "version": 1,
-    "author": "xcode"
-  }
-}
-''');
-            fileSystem.file(projectLaunchImagePath)
-              ..createSync(recursive: true)
-              ..writeAsBytes(<int>[1, 2, 3]);
-          },
-        ),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
+    createMinimalMockProjectFiles();
 
-      createMinimalMockProjectFiles();
+    final BuildCommand command = createBuildCommand();
+    await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
 
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
-
+    // The validation should be skipped, even when the image size is incorrect.
+    for (final imageFileName in imageFileNames) {
       expect(
         logger.statusText,
+        isNot(contains('    ! App icon is using the incorrect size (e.g. $imageFileName).')),
+      );
+    }
+  });
+
+  test('Validate template launch images with conflicts', () async {
+    const projectLaunchImageContentsJsonPath =
+        'ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json';
+    const projectLaunchImagePath =
+        'ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png';
+    const templateLaunchImageContentsJsonPath =
+        '/packages/flutter_tools/templates/app/ios.tmpl/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json';
+    const templateLaunchImagePath =
+        '/flutter_template_images/templates/app/ios.tmpl/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png';
+
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        onRun: (_) {
+          fileSystem.file(templateLaunchImageContentsJsonPath)
+            ..createSync(recursive: true)
+            ..writeAsStringSync('''
+{
+  "images": [
+    {
+      "idiom": "iphone",
+      "filename": "LaunchImage@2x.png",
+      "scale": "2x"
+    }
+  ],
+  "info": {
+    "version": 1,
+    "author": "xcode"
+  }
+}
+''');
+          fileSystem.file(templateLaunchImagePath)
+            ..createSync(recursive: true)
+            ..writeAsBytes(<int>[1, 2, 3]);
+
+          fileSystem.file(projectLaunchImageContentsJsonPath)
+            ..createSync(recursive: true)
+            ..writeAsStringSync('''
+{
+  "images": [
+    {
+      "idiom": "iphone",
+      "filename": "LaunchImage@2x.png",
+      "scale": "2x"
+    }
+  ],
+  "info": {
+    "version": 1,
+    "author": "xcode"
+  }
+}
+''');
+          fileSystem.file(projectLaunchImagePath)
+            ..createSync(recursive: true)
+            ..writeAsBytes(<int>[1, 2, 3]);
+        },
+      ),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
+
+    createMinimalMockProjectFiles();
+
+    final BuildCommand command = createBuildCommand();
+    await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
+
+    expect(
+      logger.statusText,
+      contains(
+        '    ! Launch image is set to the default placeholder icon. Replace with unique launch image.',
+      ),
+    );
+  });
+
+  test('Validate template launch images without conflicts', () async {
+    const projectLaunchImageContentsJsonPath =
+        'ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json';
+    const projectLaunchImagePath =
+        'ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png';
+    const templateLaunchImageContentsJsonPath =
+        '/packages/flutter_tools/templates/app/ios.tmpl/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json';
+    const templateLaunchImagePath =
+        '/flutter_template_images/templates/app/ios.tmpl/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png';
+
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(
+        onRun: (_) {
+          fileSystem.file(templateLaunchImageContentsJsonPath)
+            ..createSync(recursive: true)
+            ..writeAsStringSync('''
+{
+  "images": [
+    {
+      "idiom": "iphone",
+      "filename": "LaunchImage@2x.png",
+      "scale": "2x"
+    }
+  ],
+  "info": {
+    "version": 1,
+    "author": "xcode"
+  }
+}
+''');
+          fileSystem.file(templateLaunchImagePath)
+            ..createSync(recursive: true)
+            ..writeAsBytes(<int>[1, 2, 3]);
+
+          fileSystem.file(projectLaunchImageContentsJsonPath)
+            ..createSync(recursive: true)
+            ..writeAsStringSync('''
+{
+  "images": [
+    {
+      "idiom": "iphone",
+      "filename": "LaunchImage@2x.png",
+      "scale": "2x"
+    }
+  ],
+  "info": {
+    "version": 1,
+    "author": "xcode"
+  }
+}
+''');
+          fileSystem.file(projectLaunchImagePath)
+            ..createSync(recursive: true)
+            ..writeAsBytes(<int>[4, 5, 6]);
+        },
+      ),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
+
+    createMinimalMockProjectFiles();
+
+    final BuildCommand command = createBuildCommand();
+    await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
+
+    expect(
+      logger.statusText,
+      isNot(
         contains(
           '    ! Launch image is set to the default placeholder icon. Replace with unique launch image.',
         ),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
-
-  testUsingContext(
-    'Validate template launch images without conflicts',
-    () async {
-      const projectLaunchImageContentsJsonPath =
-          'ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json';
-      const projectLaunchImagePath =
-          'ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png';
-      final templateLaunchImageContentsJsonPath =
-          '${Cache.flutterRoot!}/packages/flutter_tools/templates/app/ios.tmpl/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json';
-      const templateLaunchImagePath =
-          '/flutter_template_images/templates/app/ios.tmpl/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png';
-
-      fakeProcessManager.addCommands(<FakeCommand>[
-        xattrCommand1,
-
-        xattrCommand2,
-        setUpFakeXcodeBuildHandler(
-          onRun: (_) {
-            fileSystem.file(templateLaunchImageContentsJsonPath)
-              ..createSync(recursive: true)
-              ..writeAsStringSync('''
-{
-  "images": [
-    {
-      "idiom": "iphone",
-      "filename": "LaunchImage@2x.png",
-      "scale": "2x"
-    }
-  ],
-  "info": {
-    "version": 1,
-    "author": "xcode"
-  }
-}
-''');
-            fileSystem.file(templateLaunchImagePath)
-              ..createSync(recursive: true)
-              ..writeAsBytes(<int>[1, 2, 3]);
-
-            fileSystem.file(projectLaunchImageContentsJsonPath)
-              ..createSync(recursive: true)
-              ..writeAsStringSync('''
-{
-  "images": [
-    {
-      "idiom": "iphone",
-      "filename": "LaunchImage@2x.png",
-      "scale": "2x"
-    }
-  ],
-  "info": {
-    "version": 1,
-    "author": "xcode"
-  }
-}
-''');
-            fileSystem.file(projectLaunchImagePath)
-              ..createSync(recursive: true)
-              ..writeAsBytes(<int>[4, 5, 6]);
-          },
-        ),
-        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
-      ]);
-
-      createMinimalMockProjectFiles();
-
-      final command = BuildCommand(
-        androidSdk: FakeAndroidSdk(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        logger: logger,
-        fileSystem: fileSystem,
-        osUtils: FakeOperatingSystemUtils(),
-        config: FakeConfig(),
-        platform: FakePlatform(),
-        fileSystemUtils: FakeFileSystemUtils(),
-        terminal: FakeTerminal(),
-        plistParser: FakePlistParser(),
-        processUtils: FakeProcessUtils(),
-        processManager: FakeProcessManager.any(),
-        templateRenderer: FakeTemplateRenderer(),
-        xcode: FakeXcode(),
-        artifacts: FakeArtifacts(),
-        cache: FakeCache(),
-        flutterVersion: FakeFlutterVersion(),
-      );
-      await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
-
-      expect(
-        logger.statusText,
-        isNot(
-          contains(
-            '    ! Launch image is set to the default placeholder icon. Replace with unique launch image.',
-          ),
-        ),
-      );
-    },
-    overrides: <Type, Generator>{
-      FileSystem: () => fileSystem,
-      Logger: () => logger,
-      ProcessManager: () => fakeProcessManager,
-      Pub: ThrowingPub.new,
-      Platform: () => macosPlatform,
-      XcodeProjectInterpreter: () => FakeXcodeProjectInterpreterWithBuildSettings(),
-      Artifacts: () => Artifacts.test(),
-    },
-  );
+      ),
+    );
+  });
 }
 
 const _xcBundleFilePath = '/.tmp_rand0/flutter_ios_build_temp_dirrand0/temporary_xcresult_bundle';

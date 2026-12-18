@@ -30,6 +30,158 @@ More information and tips:
 docs/releases/Hotfix-Documentation-Best-Practices.md
 -->
 
+## Flutter 3.50 Changes
+
+### [3.50.3](https://github.com/flutter/flutter/releases/tag/3.50.3)
+
+- [flutter/197706](https://github.com/flutter/flutter/issues/197706) When an Android build fails and the Gradle `distributionUrl` has a hyphen in its host or path, Flutter reports a false Java/Gradle incompatibility instead of the real error.
+- [flutter/190357](https://github.com/flutter/flutter/issues/190357) When a Material `Slider` or other `OverlayPortal`-backed widget is used inside a pushed route or dialog on Windows, macOS, or iOS, orphan semantics updates can freeze or empty the accessibility tree until restart.
+- [flutter/197137](https://github.com/flutter/flutter/issues/197137) When using `toImageSync()` on Impeller OpenGLES (Android), app lifecycle changes may cause an intermittent crash.
+- [flutter/196980](https://github.com/flutter/flutter/issues/196980) On Android with Impeller/Vulkan, `Picture.toImage` + `Image.toByteData` sometimes returns blank or partly drawn pixels.
+- [flutter/195905](https://github.com/flutter/flutter/issues/195905) When running `flutter test` on Windows, the tool may crash with a `PathExistsException` when copying `NativeAssetsManifest.json`.
+- [flutter/196476](https://github.com/flutter/flutter/issues/196476) When running with display scaling on Linux Wayland, content renders with incorrect scaling and only fills a portion of the window.
+- [flutter/196120](https://github.com/flutter/flutter/issues/196120) When running `flutter test` with macOS AppleDouble (`._*_test.dart`) files or non-UTF-8 test files, the test runner crashes instead of ignoring AppleDouble files or exiting cleanly with a readable error.
+- [flutter/192774](https://github.com/flutter/flutter/issues/192774) When using VoiceOver on iOS 27+, single-finger swipe navigation cannot advance past visible items in scrollable views.
+- [flutter/198267](https://github.com/flutter/flutter/pull/198267) Update Dart to [3.14.3](https://github.com/dart-lang/sdk/blob/3.14.3/CHANGELOG.md#3143).
+
+### [3.50.2](https://github.com/flutter/flutter/releases/tag/3.50.2)
+- [flutter/196618](https://github.com/flutter/flutter/issues/196618) Fix Windows crash when IO and raster threads do concurrent GPU work.
+- [flutter/195700](https://github.com/flutter/flutter/issues/195700) When running `flutter test --platform=chrome`, each test suite re-downloads all test assets, making web tests slow.
+- [flutter/191072](https://github.com/flutter/flutter/issues/191072) When generating localizations with `gen-l10n` in an app using standalone `material_ui` or `cupertino_ui` packages, `app_localizations.dart` imports `flutter_localizations` and `flutter/widgets.dart` instead of the standalone UI package delegates.
+- [flutter/101591](https://github.com/flutter/flutter/issues/101591) [flutter/196529](https://github.com/flutter/flutter/issues/196529) Fix performance and lockup issues with new Linux rendering.
+- [flutter/195495](https://github.com/flutter/flutter/issues/195495) When a plugin sends a platform message or registers a channel after the engine has been shut down on iOS, the app crashes with "Sending a message before the FlutterEngine has been run".
+- [flutter/197400](https://github.com/flutter/flutter/issues/197400) When resolving the Flutter SDK repository URL or reading `FLUTTER_GIT_URL` on any platform, `flutter_tools` retains embedded credentials in `http`, `https`, and `ssh` repository URLs.
+- [flutter/195906](https://github.com/flutter/flutter/issues/195906) When the temporary Xcode build directory is deleted before `buildXcodeProject` finishes during an iOS build on macOS, `flutter_tools` crashes with an unhandled `PathNotFoundException`.
+- [flutter/197799](https://github.com/flutter/flutter/pull/197799) Update Dart to [3.14.2](https://github.com/dart-lang/sdk/blob/3.14.2/CHANGELOG.md#3142).
+
+### [3.50.1](https://github.com/flutter/flutter/releases/tag/3.50.1)
+- [flutter/196412](https://github.com/flutter/flutter/issues/196412) When building an Android app with plugins and custom or app-only `buildType` settings, Gradle configuration fails.
+- [flutter/196444](https://github.com/flutter/flutter/issues/196444) When building for Android with Flutter 3.50.0, assets whose names start with a dot (such as `.env`) or an underscore folder were silently left out of the APK or AAB which caused a runtime failure.
+- [flutter/193695](https://github.com/flutter/flutter/issues/193695) When rendering dynamic text on Web (`--wasm`) with cross-origin isolation enabled, the app may freeze or crash.
+- [dart-lang/webdev/2883](https://github.com/dart-lang/webdev/issues/2883) `flutter run -d chrome` fails to connect to the web debug service with a `TimeoutException` for large web apps.
+- [flutter/195885](https://github.com/flutter/flutter/issues/195885) When running Linux apps on drivers without `glBlitFramebuffer`, app content is shifted.
+- [flutter/196452](https://github.com/flutter/flutter/issues/196452) When running `flutter build web` without `--web-content-hash` after a `--web-content-hash` build on web, `build/web/index.html` was deleted from the build output directory.
+- [flutter/196119](https://github.com/flutter/flutter/issues/196119) When running `flutter screenshot --type=skia` against an application with Impeller enabled on platforms supporting Impeller, `flutter_tools` crashes with an unhandled `RPCError` (`-32000`).
+- [flutter/196118](https://github.com/flutter/flutter/issues/196118) When the target device or host temporary directory is inaccessible or full during debug launch (most commonly on Windows and iOS Simulator), `flutter run` and `flutter attach` crash with an unhandled `RPCError`.
+- [flutter/196121](https://github.com/flutter/flutter/issues/196121) When running `flutter test` with a project or build directory on an external volume on macOS, `flutter_tools` crashes with an unhandled `FileSystemException` (`OS Error: Cross-device link, errno = 18`) while cleaning up `native_assets.json`.
+- [flutter/196559](https://github.com/flutter/flutter/issues/196559) When building Android APKs with `--split-per-abi` and `versionCode` set only in `AndroidManifest.xml`, every split APK gets the same `versionCode`.
+- [flutter/195006](https://github.com/flutter/flutter/pull/195006) When building Android apps with Gradle's configuration cache enabled, Gradle can't store the cache entry, so it never reuses it.
+
+### [3.50.0](https://github.com/flutter/flutter/releases/tag/3.50.0)
+
+Learn about what's new in this release in [the blog post](https://flutter.dev/blog/whats-new-in-flutter-3-50), and check out the [CHANGELOG](https://docs.flutter.dev/release/release-notes/release-notes-3.50.0) for a detailed list of all the new changes.
+
+
+## Flutter 3.47 Changes
+
+### [3.47.7](https://github.com/flutter/flutter/releases/tag/3.47.7)
+- [flutter/182604](https://github.com/flutter/flutter/issues/182604) When an OverlayPortal is displayed on iOS, accessibility frames are shrunk by the device pixel ratio and anchored to the top-left, so VoiceOver focus and XCUITest taps miss the visible controls.
+- [flutter/100946](https://github.com/flutter/flutter/issues/100946) When using VoiceOver on iOS with a ReorderableListView, Semantics focus is incorrectly shifted to the top left of the screen.
+
+### [3.47.6](https://github.com/flutter/flutter/releases/tag/3.47.6)
+- [flutter/192513](https://github.com/flutter/flutter/issues/192513) Fixed an issue that caused Windows production apps to hang.
+
+### [3.47.5](https://github.com/flutter/flutter/releases/tag/3.47.5)
+- [flutter/190307](https://github.com/flutter/flutter/issues/190307) When debugging on physical iOS 27 devices, app occasionally crashes.
+- [flutter/191242](https://github.com/flutter/flutter/issues/191242) When re-expanding a preview group in the Widget Previewer, previews crash due to a type error in scroll restoration.
+- [flutter/189507](https://github.com/flutter/flutter/pull/189507) When Dart Development Service encounters a startup failure, flutter_tools crashes with an unhandled FormatException.
+
+### [3.47.4](https://github.com/flutter/flutter/releases/tag/3.47.4)
+- [flutter/191899](https://github.com/flutter/flutter/issues/191899) When Windows Smart App Control or security policies block binary execution on Windows, gracefully handle the error with an actionable message instead of crashing.
+- [flutter/192120](https://github.com/flutter/flutter/pull/192120) Fixes missing preview reload timing analytics in LspPreviewDetector across all platforms.
+- [flutter/181560](https://github.com/flutter/flutter/issues/181560) When building iOS and macOS app, SwiftPM migration warnings and errors are not tracked in analytics.
+- [flutter/191964](https://github.com/flutter/flutter/pull/191964) On iOS, apps bundling native assets fail App Store submission when native libraries are compiled with deployment targets above iOS 13.
+- [flutter/189284](https://github.com/flutter/flutter/issues/189284) When debugging with Xcode 27, the app may launch to a white screen and hang for multiple minutes.
+- [flutter/190465](https://github.com/flutter/flutter/issues/190465) When running WebAssembly dry-run builds on Web, remove redundant experiment flag warning that dropped telemetry error findings.
+- [flutter/191898](https://github.com/flutter/flutter/issues/191898) When remote test processes emit plain-text error output on all platforms, prevent flutter_tools from crashing with an unhandled FormatException.
+
+### [3.47.3](https://github.com/flutter/flutter/releases/tag/3.47.3)
+- [flutter/191045](https://github.com/flutter/flutter/issues/191045) When calling Actions.handler on all platforms, null was always returned.
+- [flutter/181315](https://github.com/flutter/flutter/issues/181315) When using Impeller on Android devices with B-Series PowerVR GPUs, visual oddities and performance drops can be experienced.
+- [flutter/191176](https://github.com/flutter/flutter/issues/191176) When building for macOS or iOS on machines with missing or incomplete Xcode installations, flutter_tools displays an actionable error message instead of crashing with an unhandled ProcessException.
+- [flutter/191487](https://github.com/flutter/flutter/issues/191487) When using Android SDK Command-line Tools 23.0+ for Android, flutter doctor incorrectly reports "Android license status unknown".
+
+### [3.47.2](https://github.com/flutter/flutter/releases/tag/3.47.2)
+- [flutter/191179](https://github.com/flutter/flutter/issues/191179) When WebSocket upgrade fails during DDS startup on web, handle the `DartDevelopmentServiceException` gracefully instead of crashing.
+- [flutter/190518](https://github.com/flutter/flutter/pull/190518) Fix memory leak caused by processing touch events on Linux.
+- [flutter/188265](https://github.com/flutter/flutter/issues/188265) iOS or macOS builds may fail when Swift Package Manager is enabled.
+- [flutter/190846](https://github.com/flutter/flutter/issues/190846) When building an existing native iOS app that's integrated with Flutter using SwiftPM on Xcode 27, it may fail to build Flutter's Swift packages.
+- [flutter/187925](https://github.com/flutter/flutter/issues/187925) On Linux, fix header elements not being announced by screen reader.
+- [flutter/190774](https://github.com/flutter/flutter/issues/190774) When using external textures on Windows, a crash could occur when the engine paints them.
+- [flutter/191177](https://github.com/flutter/flutter/issues/191177) The Flutter tool crashes if a configured custom device ping times out.
+- [flutter/190987](https://github.com/flutter/flutter/issues/190987) Updates `libpng` to fix security vulnerability.
+- [flutter/191060](https://github.com/flutter/flutter/issues/191060) When `analysis_options.yaml` contains flow-style `exclude:` sequences, `AnalysisOptionsMigration` converts the node to block style before appending to avoid `YamlEditor` assertion crashes.
+- [flutter/191131](https://github.com/flutter/flutter/issues/191131) Only exclude platform directories that actually exist from analysis, so web/** sources in Dart web packages are no longer silently dropped.
+- [flutter/191198](https://github.com/flutter/flutter/issues/191198) On Windows, truncate `lastCompiled` timestamp to whole seconds in `ProjectFileInvalidator` so rapid consecutive file modifications within the same second are not silently ignored by hot reload.
+- [flutter/152236](https://github.com/flutter/flutter/issues/152236) On desktop platforms, forward `--build-name` and `--build-number` flags to the desktop build pipeline so generated `version.json` reflects command-line build version parameters.
+- [flutter/191205](https://github.com/flutter/flutter/issues/191205) Prevent `StateError: Bad state: Future already completed in Symbolizer` during stack symbolization.
+- [flutter/191178](https://github.com/flutter/flutter/issues/191178) Handle `HttpException` during VM service connection retries and ensure typed exceptions are passed to error completers.
+
+### [3.47.1](https://github.com/flutter/flutter/releases/tag/3.47.1)
+- [flutter/190871](https://github.com/flutter/flutter/issues/190871) Flutter GPU could not be enabled in release builds on Linux and Windows, since those embedders had no project-level opt-in and release builds ignore engine switches from the environment.
+- [flutter/188446](https://github.com/flutter/flutter/issues/188446) When building multi-target applications in parallel on iOS and macOS, a race condition in SwiftPM integration causes `FileSystemException`.
+- [flutter/189550](https://github.com/flutter/flutter/issues/189550) When running `flutter pub get` in a Dart workspace, platform tooling regeneration and analysis options migration are skipped for packages that do not depend on Flutter.
+- [flutter/190234](https://github.com/flutter/flutter/issues/190234) Avoid crashing with `PathNotFoundException` when cleaning up native assets if files are removed concurrently.
+- [flutter/189128](https://github.com/flutter/flutter/issues/189128) Invalidate `WebEntrypointTarget` and regenerate `web_plugin_registrant.dart` when web plugins are added or removed.
+- [flutter/186445](https://github.com/flutter/flutter/issues/186445) Fix hot restart for WASM web builds.
+- [flutter/190284](https://github.com/flutter/flutter/issues/190284) Fix hot reload failing to reload edits in nested Pub workspace member packages located under root `lib/`.
+- [flutter/191056](https://github.com/flutter/flutter/issues/191056) Recursively resolve includes in `AnalysisOptionsMigration` to prevent redundant rewrites of `analysis_options.yaml`.
+- [flutter/189156](https://github.com/flutter/flutter/issues/189156) Validate plugin class and package identifiers to prevent arbitrary code injection into `GeneratedPluginRegistrant`.
+- [flutter/190721](https://github.com/flutter/flutter/issues/190721) Fix deadlock in debug adapters when the target process exits early during startup before VM service connection.
+- [flutter/189972](https://github.com/flutter/flutter/issues/189972) Fix ADB device list parsing for long wireless mDNS serials separated from state by a single space.
+- [flutter/190233](https://github.com/flutter/flutter/issues/190233) Fix `impellerc` crash on Windows when paths contain Unicode characters, and improve shader compiler error diagnostics.
+
+### [3.47.0](https://github.com/flutter/flutter/releases/tag/3.47.0)
+
+Learn about what's new in this release in [the blog post](https://flutter.dev/blog/whats-new-in-flutter-3-47), and check out the [CHANGELOG](https://docs.flutter.dev/release/release-notes/release-notes-3.47.0) for a detailed list of all the new changes.
+
+
+## Flutter 3.44 Changes
+
+### [3.44.9](https://github.com/flutter/flutter/releases/tag/3.44.9)
+- [flutter/186366](https://github.com/flutter/flutter/issues/186366) When debugging an iOS app, if the app crashes, the Flutter CLI and tests that crash will hang.
+
+### [3.44.8](https://github.com/flutter/flutter/releases/tag/3.44.8)
+- [flutter/188346](https://github.com/flutter/flutter/issues/188346) When building on macOS or iOS using the Xcode 27 toolchain, the build will fail due to a lipo verification error.
+- [flutter/184286](https://github.com/flutter/flutter/issues/184286) On some devices with vendor-modified Android 11 ROMs, `AccessibilityBridge.java` field fails to resolve.
+
+### [3.44.7](https://github.com/flutter/flutter/releases/tag/3.44.7)
+- [flutter/188161](https://github.com/flutter/flutter/issues/188161) Fixes a resource leak that sometimes caused crashes when using external textures on some GPUs (such as Arm Mali).
+
+### [3.44.6](https://github.com/flutter/flutter/releases/tag/3.44.6)
+- [flutter/187980](https://github.com/flutter/flutter/issues/187980) On Linux, building asset bundles with native assets enabled without a native app build directory crashes due to missing `CMakeCache.txt`.
+- [flutter/188805](https://github.com/flutter/flutter/issues/188805) Fixes a crash when running Android instrumented tests.
+
+### [3.44.5](https://github.com/flutter/flutter/releases/tag/3.44.5)
+- [flutter/188718](https://github.com/flutter/flutter/issues/188718) When building Flutter Android apps and add-to-app modules using AGP < 9 with KGP, the tool incorrectly logs Built-in Kotlin migration warnings.
+- [flutter/186810](https://github.com/flutter/flutter/issues/186810) [flutter/187388](https://github.com/flutter/flutter/issues/187388) [flutter/187553](https://github.com/flutter/flutter/issues/187553) When building Android app bundles using flavors, or with an old app template combined with a plugin coming alphabetically before app, fixes problems with failing to include libapp.so in the produced app bundle.
+- [flutter/188035](https://github.com/flutter/flutter/issues/188035) When rendering text with shadows, the shadows would appear elsewhere on the screen, separate from the text.
+- [flutter/187237](https://github.com/flutter/flutter/issues/187237) Fixes a crash that can happen during app shutdown or rotation on some Android devices using Impeller/Vulkan with HCPP.
+
+### [3.44.4](https://github.com/flutter/flutter/releases/tag/3.44.4)
+- [flutter/188192](https://github.com/flutter/flutter/issues/188192) Fix bounds checking in Flutter Linux's FlAccessibleTextField.
+
+### [3.44.3](https://github.com/flutter/flutter/releases/tag/3.44.3)
+- [flutter/186738](https://github.com/flutter/flutter/issues/186738) Demote flavor/platform asset skipping messages from warning to trace level to reduce build log noise.
+- [flutter/186899](https://github.com/flutter/flutter/issues/186899) On Android, destroying a texture before the GLES fence that it holds was used may cause a crash.
+- [flutter/186953](https://github.com/flutter/flutter/issues/186953) When building concurrently with SwiftPM on macOS/iOS, concurrent directory/file/symlink creation may cause a crash.
+- [flutter/183179](https://github.com/flutter/flutter/issues/183179) Fixes an issue that can cause crashes when rendering animated PNG images.
+
+### [3.44.2](https://github.com/flutter/flutter/releases/tag/3.44.2)
+- [flutter/187322](https://github.com/flutter/flutter/issues/187322) When DTD connection is lost or fails at startup during widget-preview on all platforms, the tool crashes with unhandled exceptions instead of exiting gracefully.
+- [flutter/186723](https://github.com/flutter/flutter/issues/186723) When Android apps switch from any `SystemUiMode` to edge-to-edge, the system bars unexpectedly remain invisible.
+- [flutter/186054](https://github.com/flutter/flutter/issues/186054) When building an iOS or macOS app with Swift Package Manager enabled, remote package dependencies may fail to download.
+- [flutter/185775](https://github.com/flutter/flutter/issues/185775) When building for non-iOS or macOS apps, Swift Package Manager warnings may appear.
+
+### [3.44.1](https://github.com/flutter/flutter/releases/tag/3.44.1)
+- [flutter/186962](https://github.com/flutter/flutter/issues/186962) When the analysis server exits unexpectedly, the `flutter` tool can crash instead of outputting a descriptive error message.
+- [flutter/186963](https://github.com/flutter/flutter/issues/186963) When failing to connect to a Chrome instance on Windows, the `flutter` tool can crash instead of outputting a descriptive error message.
+
+### [3.44.0](https://github.com/flutter/flutter/releases/tag/3.44.0)
+
+Learn about what's new in this release in [the blog post](https://blog.flutter.dev/whats-new-in-flutter-3-44-b0cc1ad3c527), and check out the [CHANGELOG](https://docs.flutter.dev/release/release-notes/release-notes-3.44.0) for a detailed list of all the new changes.
+
+
 ## Flutter 3.41 Changes
 
 ### [3.41.9](https://github.com/flutter/flutter/releases/tag/3.41.9)

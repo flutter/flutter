@@ -6,6 +6,7 @@
 #import <Foundation/Foundation.h>
 #import <OCMock/OCMock.h>
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterEngine_Internal.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterKeyPrimaryResponder.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterKeyboardLayout.h"
@@ -13,6 +14,8 @@
 #include "flutter/shell/platform/embedder/test_utils/key_codes.g.h"
 #import "flutter/testing/testing.h"
 #include "third_party/googletest/googletest/include/gtest/gtest.h"
+
+FLUTTER_ASSERT_ARC
 
 namespace {
 
@@ -629,7 +632,7 @@ TEST(FlutterKeyboardManagerUnittests, ShouldNotHoldStrongReferenceToDelegate) {
 
   NSDictionary* pressingRecords = [tester.manager getPressedState];
   EXPECT_EQ([pressingRecords count], 1u);
-  EXPECT_EQ(pressingRecords[@(kPhysicalKeyA)], @(kLogicalKeyA));
+  EXPECT_EQ([pressingRecords[@(kPhysicalKeyA)] unsignedLongLongValue], kLogicalKeyA);
 
   return true;
 }
@@ -652,7 +655,7 @@ TEST(FlutterKeyboardManagerUnittests, ShouldNotHoldStrongReferenceToDelegate) {
   id decoded = [[FlutterStandardMethodCodec sharedInstance] decodeEnvelope:encodedResult];
 
   EXPECT_EQ([decoded count], 1u);
-  EXPECT_EQ(decoded[@(kPhysicalKeyA)], @(kLogicalKeyA));
+  EXPECT_EQ([decoded[@(kPhysicalKeyA)] unsignedLongLongValue], kLogicalKeyA);
 
   return true;
 }

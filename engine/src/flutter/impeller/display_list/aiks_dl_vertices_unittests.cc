@@ -5,6 +5,8 @@
 #include "display_list/dl_sampling_options.h"
 #include "display_list/dl_tile_mode.h"
 #include "display_list/dl_vertices.h"
+#include "display_list/effects/dl_color_filter.h"
+#include "display_list/effects/dl_color_source.h"
 #include "display_list/effects/dl_mask_filter.h"
 #include "flutter/impeller/display_list/aiks_unittests.h"
 
@@ -16,6 +18,7 @@
 #include "impeller/display_list/dl_dispatcher.h"
 #include "impeller/display_list/dl_image_impeller.h"
 #include "impeller/display_list/dl_runtime_effect_impeller.h"
+#include "impeller/entity/contents/content_context.h"
 #include "third_party/abseil-cpp/absl/status/status_matchers.h"
 
 namespace impeller {
@@ -53,7 +56,8 @@ TEST_P(AiksTest, VerticesGeometryUVPositionData) {
   DlPaint paint;
   auto image =
       DlImageImpeller::Make(CreateTextureForFixture("table_mountain_nx.png"));
-  auto size = image->GetImpellerTexture(GetContext())->GetSize();
+  ContentContext content_context(GetContext(), nullptr);
+  auto size = image->GetImpellerTexture(content_context)->GetSize();
 
   paint.setColorSource(
       DlColorSource::MakeImage(image, DlTileMode::kClamp, DlTileMode::kClamp));
@@ -76,7 +80,8 @@ TEST_P(AiksTest, VerticesGeometryUVPositionDataWithTranslate) {
   DlPaint paint;
   auto image =
       DlImageImpeller::Make(CreateTextureForFixture("table_mountain_nx.png"));
-  auto size = image->GetImpellerTexture(GetContext())->GetSize();
+  ContentContext content_context(GetContext(), nullptr);
+  auto size = image->GetImpellerTexture(content_context)->GetSize();
 
   DlMatrix matrix = DlMatrix::MakeTranslation({100, 100});
   paint.setColorSource(
@@ -101,7 +106,8 @@ TEST_P(AiksTest, VerticesGeometryColorUVPositionData) {
   DlPaint paint;
   auto image =
       DlImageImpeller::Make(CreateTextureForFixture("table_mountain_nx.png"));
-  auto size = image->GetImpellerTexture(GetContext())->GetSize();
+  ContentContext content_context(GetContext(), nullptr);
+  auto size = image->GetImpellerTexture(content_context)->GetSize();
 
   paint.setColorSource(
       DlColorSource::MakeImage(image, DlTileMode::kClamp, DlTileMode::kClamp));
@@ -129,7 +135,8 @@ TEST_P(AiksTest, VerticesGeometryColorUVPositionDataAdvancedBlend) {
   DlPaint paint;
   auto image =
       DlImageImpeller::Make(CreateTextureForFixture("table_mountain_nx.png"));
-  auto size = image->GetImpellerTexture(GetContext())->GetSize();
+  ContentContext content_context(GetContext(), nullptr);
+  auto size = image->GetImpellerTexture(content_context)->GetSize();
 
   paint.setColorSource(
       DlColorSource::MakeImage(image, DlTileMode::kClamp, DlTileMode::kClamp));
@@ -154,6 +161,59 @@ TEST_P(AiksTest, VerticesGeometryColorUVPositionDataAdvancedBlend) {
   builder.DrawVertices(vertices, DlBlendMode::kColorBurn, paint);
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
 }
+
+// drawVertices with vertex colors, an image color source, and a blend mode
+// above kHardLight is drawn with the second "uber" vertices shader (see
+// ContentContext::GetDrawVerticesUberPipeline).
+static void DrawVerticesImageSourceWithAdvancedBlend(AiksTest* test,
+                                                     DlBlendMode mode) {
+  auto image = DlImageImpeller::Make(
+      test->CreateTextureForFixture("table_mountain_nx.png"));
+  ASSERT_TRUE(image);
+  DlISize size = image->GetSize();
+
+  // A triangle strip over the four corners covers the whole image exactly once.
+  std::vector<DlPoint> positions = {
+      DlPoint(0, 0),
+      DlPoint(size.width, 0),
+      DlPoint(0, size.height),
+      DlPoint(size.width, size.height),
+  };
+  std::vector<DlColor> colors = {
+      DlColor::kRed().modulateOpacity(0.5f),
+      DlColor::kBlue().modulateOpacity(0.5f),
+      DlColor::kGreen().modulateOpacity(0.5f),
+      DlColor::kRed().modulateOpacity(0.5f),
+  };
+  auto vertices =
+      MakeVertices(DlVertexMode::kTriangleStrip, positions, {}, {}, colors);
+
+  DlPaint paint;
+  paint.setColorSource(
+      DlColorSource::MakeImage(image, DlTileMode::kClamp, DlTileMode::kClamp));
+
+  DisplayListBuilder builder;
+  builder.DrawColor(DlColor::kWhite(), DlBlendMode::kSrc);
+  builder.DrawVertices(vertices, mode, paint);
+  ASSERT_TRUE(test->OpenPlaygroundHere(builder.Build()));
+}
+
+// One test per blend mode above kHardLight.
+#define VERTICES_ADVANCED_BLEND_TEST(mode)                                \
+  TEST_P(AiksTest, DrawVerticesImageSourceWithAdvancedBlend##mode) {      \
+    DrawVerticesImageSourceWithAdvancedBlend(this, DlBlendMode::k##mode); \
+  }
+
+VERTICES_ADVANCED_BLEND_TEST(SoftLight)
+VERTICES_ADVANCED_BLEND_TEST(Difference)
+VERTICES_ADVANCED_BLEND_TEST(Exclusion)
+VERTICES_ADVANCED_BLEND_TEST(Multiply)
+VERTICES_ADVANCED_BLEND_TEST(Hue)
+VERTICES_ADVANCED_BLEND_TEST(Saturation)
+VERTICES_ADVANCED_BLEND_TEST(Color)
+VERTICES_ADVANCED_BLEND_TEST(Luminosity)
+
+#undef VERTICES_ADVANCED_BLEND_TEST
 
 // Draw a hexagon using triangle fan
 TEST_P(AiksTest, CanConvertTriangleFanToTriangles) {
@@ -295,6 +355,54 @@ TEST_P(AiksTest, DrawVerticesImageSourceWithTextureCoordinates) {
       dl_image, flutter::DlTileMode::kRepeat, flutter::DlTileMode::kRepeat);
 
   paint.setColorSource(image_source);
+  builder.DrawVertices(vertices, flutter::DlBlendMode::kSrcOver, paint);
+
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
+// Regression test for https://github.com/flutter/flutter/issues/193893.
+//
+// drawVertices with an image shader used to ignore the paint's color filter.
+//
+// Expected result: a triangle textured with part of kalimba.jpg, with its red
+// and blue channels swapped, so the orange wood looks blue. Orange wood means
+// the color filter was dropped. (This uses kalimba.jpg rather than
+// embarcadero.jpg because embarcadero.jpg is grayscale, which a red/blue swap
+// doesn't change.)
+TEST_P(AiksTest, DrawVerticesImageSourceWithColorFilter) {
+  auto texture = CreateTextureForFixture("kalimba.jpg");
+  auto dl_image = DlImageImpeller::Make(texture);
+  std::vector<DlPoint> positions = {
+      DlPoint(100, 300),
+      DlPoint(200, 100),
+      DlPoint(300, 300),
+  };
+  std::vector<DlPoint> texture_coordinates = {
+      DlPoint(0, 0),
+      DlPoint(100, 200),
+      DlPoint(200, 100),
+  };
+
+  auto vertices = flutter::DlVertices::Make(
+      flutter::DlVertexMode::kTriangles, 3, positions.data(),
+      texture_coordinates.data(), /*colors=*/nullptr);
+
+  flutter::DisplayListBuilder builder;
+  flutter::DlPaint paint;
+
+  auto image_source = flutter::DlColorSource::MakeImage(
+      dl_image, flutter::DlTileMode::kRepeat, flutter::DlTileMode::kRepeat);
+  const float swap_red_and_blue[20] = {
+      0, 0, 1, 0, 0,  //
+      0, 1, 0, 0, 0,  //
+      1, 0, 0, 0, 0,  //
+      0, 0, 0, 1, 0,  //
+  };
+
+  // A triangle with texture coordinates and no vertex colors, filled from the
+  // image shader, with the red/blue swap filter applied.
+  paint.setColorSource(image_source);
+  paint.setColorFilter(flutter::DlColorFilter::MakeMatrix(swap_red_and_blue));
   builder.DrawVertices(vertices, flutter::DlBlendMode::kSrcOver, paint);
 
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));

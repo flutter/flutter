@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:flutter_tools_core/flutter_tools_core.dart';
+
 import '../base/user_messages.dart';
 import '../doctor_validator.dart';
 import 'cocoapods.dart';
@@ -77,4 +79,9 @@ class CocoaPodsValidator extends DoctorValidator {
     }
     return ValidationResult(status, messages);
   }
+}
+
+/// Provides access to [CocoaPodsValidator].
+abstract interface class CocoaPodsValidatorProvider {
+  CocoaPodsValidator get cocoapodsValidator;
 }

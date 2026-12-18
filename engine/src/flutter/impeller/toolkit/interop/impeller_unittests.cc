@@ -47,7 +47,8 @@ TEST_P(InteropPlaygroundTest, CanCreateDisplayListBuilder) {
 }
 
 TEST_P(InteropPlaygroundTest, CanCreateSurface) {
-  if (GetBackend() != PlaygroundBackend::kOpenGLES) {
+  if (GetBackend() != PlaygroundBackend::kOpenGLES &&
+      GetBackend() != PlaygroundBackend::kOpenGLESSDF) {
     GTEST_SKIP()
         << "This test checks wrapping FBOs which is an OpenGL ES only call.";
     return;
@@ -586,8 +587,24 @@ TEST_P(InteropPlaygroundTest, CanMeasureText) {
 
     ImpellerRect bounds2 = {};
     ImpellerGlyphInfoGetGraphemeClusterBounds(glyph.Get(), &bounds2);
-    ASSERT_EQ(bounds.width, bounds2.width);
-    ASSERT_EQ(bounds.height, bounds2.height);
+    EXPECT_EQ(bounds.x, bounds2.x);
+    EXPECT_EQ(bounds.y, bounds2.y);
+    EXPECT_EQ(bounds.width, bounds2.width);
+    EXPECT_EQ(bounds.height, bounds2.height);
+
+    // The next glyph on the same line is to the right.
+    auto next_glyph = paragraph.GlyphInfoAtCodeUnitIndex(
+        glyph.GetGraphemeClusterCodeUnitRangeEnd());
+    ASSERT_TRUE(next_glyph);
+    EXPECT_GE(next_glyph.GetGraphemeClusterBounds().x, bounds.x + bounds.width);
+
+    // The first glyph on the next line is below the first line's baseline.
+    auto line_metrics = paragraph.GetLineMetrics();
+    auto next_line_glyph = paragraph.GlyphInfoAtCodeUnitIndex(
+        line_metrics.GetCodeUnitStartIndex(1));
+    ASSERT_TRUE(next_line_glyph);
+    EXPECT_GT(next_line_glyph.GetGraphemeClusterBounds().y,
+              line_metrics.GetBaseline(0));
   }
 
   // Glyph info by coordinates.
@@ -658,6 +675,11 @@ TEST_P(InteropPlaygroundTest, CanControlEllipses) {
 }
 
 TEST_P(InteropPlaygroundTest, CanCreateFragmentProgramColorFilters) {
+  if (GetBackend() == PlaygroundBackend::kOpenGLES ||
+      GetBackend() == PlaygroundBackend::kOpenGLESSDF) {
+    GTEST_SKIP() << "See: https://github.com/flutter/flutter/issues/188882";
+  }
+
   auto iplr = OpenAssetAsHPPMapping("interop_runtime_stage_cs.frag.iplr");
   ASSERT_TRUE(!!iplr);
   auto program = hpp::FragmentProgram::WithData(std::move(iplr));

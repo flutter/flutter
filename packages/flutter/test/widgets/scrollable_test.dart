@@ -14,7 +14,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'button_tester.dart';
 import 'editable_text_tester.dart';
 import 'semantics_tester.dart';
-import 'widgets_app_tester.dart';
 
 Future<void> pumpTest(
   WidgetTester tester,
@@ -497,33 +496,31 @@ void main() {
     expect(getScrollOffset(tester), 0.0);
   });
 
-  testWidgets(
-    'Engine is notified of ignored pointer signals (no scroll physics)',
-    (WidgetTester tester) async {
-      await pumpTest(tester, debugDefaultTargetPlatformOverride, scrollable: false);
-      final Offset scrollEventLocation = tester.getCenter(find.byType(Viewport));
-      final testPointer = TestPointer(1, ui.PointerDeviceKind.mouse);
-      // Create a hover event so that |testPointer| has a location when generating the scroll.
-      testPointer.hover(scrollEventLocation);
+  testWidgets('Engine is notified of ignored pointer signals (no scroll physics)', (
+    WidgetTester tester,
+  ) async {
+    await pumpTest(tester, debugDefaultTargetPlatformOverride, scrollable: false);
+    final Offset scrollEventLocation = tester.getCenter(find.byType(Viewport));
+    final testPointer = TestPointer(1, ui.PointerDeviceKind.mouse);
+    // Create a hover event so that |testPointer| has a location when generating the scroll.
+    testPointer.hover(scrollEventLocation);
 
-      var allowedPlatformDefault = false;
-      await tester.sendEventToBinding(
-        testPointer.scroll(
-          const Offset(0.0, 20.0),
-          onRespond: ({required bool allowPlatformDefault}) {
-            allowedPlatformDefault = allowPlatformDefault;
-          },
-        ),
-      );
+    var allowedPlatformDefault = false;
+    await tester.sendEventToBinding(
+      testPointer.scroll(
+        const Offset(0.0, 20.0),
+        onRespond: ({required bool allowPlatformDefault}) {
+          allowedPlatformDefault = allowPlatformDefault;
+        },
+      ),
+    );
 
-      expect(
-        allowedPlatformDefault,
-        isTrue,
-        reason: 'Engine should be notified of ignored scroll pointer signals.',
-      );
-    },
-    variant: TargetPlatformVariant.all(),
-  );
+    expect(
+      allowedPlatformDefault,
+      isTrue,
+      reason: 'Engine should be notified of ignored scroll pointer signals.',
+    );
+  }, variant: TargetPlatformVariant.all());
 
   testWidgets('Engine is notified of accepted and rejected scroll events', (
     WidgetTester tester,
@@ -703,39 +700,37 @@ void main() {
     expect(getScrollOffset(tester), 20.0);
   }, variant: TargetPlatformVariant.all());
 
-  testWidgets(
-    'Still scrolls horizontally when other keys are pressed at the same time',
-    (WidgetTester tester) async {
-      await pumpTest(
-        tester,
-        debugDefaultTargetPlatformOverride,
-        scrollDirection: Axis.horizontal,
-        axisModifier: <LogicalKeyboardKey>{LogicalKeyboardKey.altLeft},
-      );
+  testWidgets('Still scrolls horizontally when other keys are pressed at the same time', (
+    WidgetTester tester,
+  ) async {
+    await pumpTest(
+      tester,
+      debugDefaultTargetPlatformOverride,
+      scrollDirection: Axis.horizontal,
+      axisModifier: <LogicalKeyboardKey>{LogicalKeyboardKey.altLeft},
+    );
 
-      final Offset scrollEventLocation = tester.getCenter(find.byType(Viewport));
-      final testPointer = TestPointer(1, ui.PointerDeviceKind.mouse);
-      // Create a hover event so that |testPointer| has a location when generating the scroll.
-      testPointer.hover(scrollEventLocation);
-      await tester.sendEventToBinding(testPointer.scroll(const Offset(0.0, 20.0)));
-      // Vertical input not accepted
-      expect(getScrollOffset(tester), 0.0);
+    final Offset scrollEventLocation = tester.getCenter(find.byType(Viewport));
+    final testPointer = TestPointer(1, ui.PointerDeviceKind.mouse);
+    // Create a hover event so that |testPointer| has a location when generating the scroll.
+    testPointer.hover(scrollEventLocation);
+    await tester.sendEventToBinding(testPointer.scroll(const Offset(0.0, 20.0)));
+    // Vertical input not accepted
+    expect(getScrollOffset(tester), 0.0);
 
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
-      await tester.sendEventToBinding(testPointer.scroll(const Offset(0.0, 20.0)));
-      // Vertical flipped & accepted.
-      expect(getScrollOffset(tester), 20.0);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
-      await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+    await tester.sendEventToBinding(testPointer.scroll(const Offset(0.0, 20.0)));
+    // Vertical flipped & accepted.
+    expect(getScrollOffset(tester), 20.0);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+    await tester.pump();
 
-      await tester.sendEventToBinding(testPointer.scroll(const Offset(0.0, 20.0)));
-      // Vertical input not accepted
-      expect(getScrollOffset(tester), 20.0);
-    },
-    variant: TargetPlatformVariant.all(),
-  );
+    await tester.sendEventToBinding(testPointer.scroll(const Offset(0.0, 20.0)));
+    // Vertical input not accepted
+    expect(getScrollOffset(tester), 20.0);
+  }, variant: TargetPlatformVariant.all());
 
   group('setCanDrag to false with active drag gesture: ', () {
     Future<void> pumpTestWidget(WidgetTester tester, {required bool canDrag}) {
@@ -847,7 +842,7 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    expect(expensiveWidgets, 17);
+    expect(expensiveWidgets, 22);
     expect(cheapWidgets, 0);
 
     // The position value here is different from the maximum velocity we will
@@ -858,21 +853,21 @@ void main() {
     // to reset here.
     controller.animateTo(5000, duration: const Duration(seconds: 2), curve: Curves.linear);
 
-    expect(expensiveWidgets, 17);
+    expect(expensiveWidgets, 22);
     expect(widgetTracker.every((String type) => type == 'expensive'), true);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(expensiveWidgets, 17);
+    expect(expensiveWidgets, 22);
     expect(cheapWidgets, 25);
-    expect(widgetTracker.skip(17).every((String type) => type == 'cheap'), true);
+    expect(widgetTracker.skip(22).every((String type) => type == 'cheap'), true);
 
     await tester.pumpAndSettle();
 
-    expect(expensiveWidgets, 22);
+    expect(expensiveWidgets, 27);
     expect(cheapWidgets, 95);
-    expect(widgetTracker.skip(17).skip(25).take(70).every((String type) => type == 'cheap'), true);
+    expect(widgetTracker.skip(22).skip(25).take(70).every((String type) => type == 'cheap'), true);
     expect(
-      widgetTracker.skip(17).skip(25).skip(70).every((String type) => type == 'expensive'),
+      widgetTracker.skip(22).skip(25).skip(70).every((String type) => type == 'expensive'),
       true,
     );
   });
@@ -900,22 +895,21 @@ void main() {
     expect(find.byKey(const ValueKey<String>('Box 0')), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('Box 52')), findsNothing);
 
-    expect(expensiveWidgets, 17);
+    expect(expensiveWidgets, 22);
     expect(cheapWidgets, 0);
 
     // Getting the tester to simulate a life-like fling is difficult.
     // Instead, just manually drive the activity with a ballistic simulation as
     // if the user has flung the list.
-    Scrollable.of(
-      find.byType(SizedBox).evaluate().first,
-    ).position.activity!.delegate.goBallistic(4000);
+    Scrollable.of(find.byType(SizedBox).evaluate().first).position.activity!.delegate
+        .goBallistic(4000);
 
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey<String>('Box 0')), findsNothing);
     expect(find.byKey(const ValueKey<String>('Box 52')), findsOneWidget);
 
-    expect(expensiveWidgets, 40);
-    expect(cheapWidgets, 21);
+    expect(expensiveWidgets, 45);
+    expect(cheapWidgets, 20);
   });
 
   testWidgets('Can recommendDeferredLoadingForContext - override heuristic', (
@@ -947,8 +941,8 @@ void main() {
     expect(find.byKey(const ValueKey<String>('Box 0')), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('Cheap box 52')), findsNothing);
 
-    expect(physics.count, 17);
-    expect(expensiveWidgets, 17);
+    expect(physics.count, 22);
+    expect(expensiveWidgets, 22);
     expect(cheapWidgets, 0);
 
     // Getting the tester to simulate a life-like fling is difficult.
@@ -961,9 +955,9 @@ void main() {
     expect(find.byKey(const ValueKey<String>('Box 0')), findsNothing);
     expect(find.byKey(const ValueKey<String>('Cheap box 52')), findsOneWidget);
 
-    expect(expensiveWidgets, 17);
-    expect(cheapWidgets, 44);
-    expect(physics.count, 44 + 17);
+    expect(expensiveWidgets, 22);
+    expect(cheapWidgets, 43);
+    expect(physics.count, 43 + 22);
   });
 
   testWidgets(
@@ -989,15 +983,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final ScrollPosition position = Scrollable.of(
-        find.byType(SizedBox).evaluate().first,
-      ).position;
+      final ScrollPosition position = Scrollable.of(find.byType(SizedBox).evaluate().first)
+          .position;
 
       expect(find.byKey(const ValueKey<String>('Cheap box 0')), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('Cheap box 52')), findsNothing);
 
       expect(expensiveWidgets, 0);
-      expect(cheapWidgets, 17);
+      expect(cheapWidgets, 22);
 
       // Getting the tester to simulate a life-like fling is difficult.
       // Instead, just manually drive the activity with a ballistic simulation as
@@ -1010,7 +1003,7 @@ void main() {
       expect(find.byKey(const ValueKey<String>('Cheap box 52')), findsOneWidget);
 
       expect(expensiveWidgets, 0);
-      expect(cheapWidgets, 61);
+      expect(cheapWidgets, 65);
     },
   );
 
@@ -1786,11 +1779,58 @@ void main() {
       expect(
         onRespondCalls,
         equals([false]),
-        reason:
-            'ONLY the horizontal child should have handled the event and called respond(false). Vertical parent should NOT have called respond(true) because the event was handled by the child',
+        reason: 'ONLY the horizontal child should have handled the event and called respond(false). Vertical parent should NOT have called respond(true) because the event was handled by the child',
       );
     },
   );
+
+  testWidgets('Scrollable does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: Center(
+          child: SizedBox.shrink(child: Scrollable(viewportBuilder: (_, _) => const Placeholder())),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(Scrollable)), Size.zero);
+  });
+
+  testWidgets('Scrollable short-circuits shouldUpdate when physics reference is identical', (
+    WidgetTester tester,
+  ) async {
+    const ScrollPhysics sharedPhysics = BouncingScrollPhysics();
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Scrollable(
+          physics: sharedPhysics,
+          viewportBuilder: (BuildContext context, ViewportOffset offset) {
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+
+    final ScrollableState scrollable = tester.state(find.byType(Scrollable));
+    final ScrollPhysics initialPhysics = scrollable.position.physics;
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Scrollable(
+          physics: sharedPhysics,
+          viewportBuilder: (BuildContext context, ViewportOffset offset) {
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+
+    final ScrollPhysics currentPhysics = scrollable.position.physics;
+
+    expect(identical(initialPhysics, currentPhysics), isTrue);
+  });
 }
 
 // ignore: must_be_immutable

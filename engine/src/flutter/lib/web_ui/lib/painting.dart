@@ -294,7 +294,7 @@ enum BlendMode {
 enum Clip { none, hardEdge, antiAlias, antiAliasWithSaveLayer }
 
 abstract class Paint {
-  factory Paint() => engine.renderer.createPaint();
+  factory Paint() => engine.EnginePaint();
 
   factory Paint.from(Paint other) {
     final paint = Paint();
@@ -367,8 +367,15 @@ abstract class Gradient implements Shader {
     TileMode tileMode = TileMode.clamp,
     Float64List? matrix4,
   ]) {
-    final Float32List? matrix = matrix4 == null ? null : engine.toMatrix32(matrix4);
-    return engine.renderer.createLinearGradient(from, to, colors, colorStops, tileMode, matrix);
+    _validateColorStops(colors, colorStops);
+    return engine.EngineGradient.linear(
+      from,
+      to,
+      colors,
+      colorStops,
+      tileMode,
+      matrix4 != null ? engine.toMatrix32(matrix4) : null,
+    );
   }
 
   factory Gradient.radial(
@@ -382,34 +389,18 @@ abstract class Gradient implements Shader {
     double focalRadius = 0.0,
   ]) {
     _validateColorStops(colors, colorStops);
-    // If focal is null or focal radius is null, this should be treated as a regular radial gradient
-    // If focal == center and the focal radius is 0.0, it's still a regular radial gradient
-    final Float32List? matrix32 = matrix4 != null ? engine.toMatrix32(matrix4) : null;
-    if (focal == null || (focal == center && focalRadius == 0.0)) {
-      return engine.renderer.createRadialGradient(
-        center,
-        radius,
-        colors,
-        colorStops,
-        tileMode,
-        matrix32,
-      );
-    } else {
-      assert(
-        center != Offset.zero || focal != Offset.zero,
-      ); // will result in exception(s) in Skia side
-      return engine.renderer.createConicalGradient(
-        focal,
-        focalRadius,
-        center,
-        radius,
-        colors,
-        colorStops,
-        tileMode,
-        matrix32,
-      );
-    }
+    return engine.EngineGradient.radial(
+      center,
+      radius,
+      colors,
+      colorStops,
+      tileMode,
+      matrix4 != null ? engine.toMatrix32(matrix4) : null,
+      focal,
+      focalRadius,
+    );
   }
+
   factory Gradient.sweep(
     Offset center,
     List<Color> colors, [
@@ -418,15 +409,18 @@ abstract class Gradient implements Shader {
     double startAngle = 0.0,
     double endAngle = math.pi * 2,
     Float64List? matrix4,
-  ]) => engine.renderer.createSweepGradient(
-    center,
-    colors,
-    colorStops,
-    tileMode,
-    startAngle,
-    endAngle,
-    matrix4 != null ? engine.toMatrix32(matrix4) : null,
-  );
+  ]) {
+    _validateColorStops(colors, colorStops);
+    return engine.EngineGradient.sweep(
+      center,
+      colors,
+      colorStops,
+      tileMode,
+      startAngle,
+      endAngle,
+      matrix4 != null ? engine.toMatrix32(matrix4) : null,
+    );
+  }
 }
 
 typedef ImageEventCallback = void Function(Image image);
@@ -473,24 +467,12 @@ enum BlurStyle {
   inner,
 }
 
-class MaskFilter {
-  const MaskFilter.blur(this._style, this._sigma);
+abstract class MaskFilter {
+  // ignore: no_leading_underscores_for_local_identifiers
+  const factory MaskFilter.blur(BlurStyle _style, double _sigma) = engine.EngineMaskFilter.blur;
 
-  final BlurStyle _style;
-  final double _sigma;
-  double get webOnlySigma => _sigma;
-  BlurStyle get webOnlyBlurStyle => _style;
-
-  @override
-  bool operator ==(Object other) {
-    return other is MaskFilter && other._style == _style && other._sigma == _sigma;
-  }
-
-  @override
-  int get hashCode => Object.hash(_style, _sigma);
-
-  @override
-  String toString() => 'MaskFilter.blur($_style, ${_sigma.toStringAsFixed(1)})';
+  double get webOnlySigma;
+  BlurStyle get webOnlyBlurStyle;
 }
 
 abstract class _ColorTransform {
@@ -664,7 +646,7 @@ class ImageFilter {
     double sigmaY = 0.0,
     TileMode? tileMode,
     Rect? bounds,
-  }) => engine.renderer.createBlurImageFilter(
+  }) => engine.EngineImageFilter.blur(
     sigmaX: sigmaX,
     sigmaY: sigmaY,
     tileMode: tileMode,
@@ -672,10 +654,10 @@ class ImageFilter {
   );
 
   factory ImageFilter.dilate({double radiusX = 0.0, double radiusY = 0.0}) =>
-      engine.renderer.createDilateImageFilter(radiusX: radiusX, radiusY: radiusY);
+      engine.EngineImageFilter.dilate(radiusX: radiusX, radiusY: radiusY);
 
   factory ImageFilter.erode({double radiusX = 0.0, double radiusY = 0.0}) =>
-      engine.renderer.createErodeImageFilter(radiusX: radiusX, radiusY: radiusY);
+      engine.EngineImageFilter.erode(radiusX: radiusX, radiusY: radiusY);
 
   factory ImageFilter.matrix(
     Float64List matrix4, {
@@ -684,14 +666,26 @@ class ImageFilter {
     if (matrix4.length != 16) {
       throw ArgumentError('"matrix4" must have 16 entries.');
     }
-    return engine.renderer.createMatrixImageFilter(matrix4, filterQuality: filterQuality);
+    return engine.EngineImageFilter.matrix(matrix: matrix4, filterQuality: filterQuality);
   }
 
-  factory ImageFilter.compose({required ImageFilter outer, required ImageFilter inner}) =>
-      engine.renderer.composeImageFilters(outer: outer, inner: inner);
+  factory ImageFilter.compose({required ImageFilter outer, required ImageFilter inner}) {
+    engine.EngineImageFilter convert(ImageFilter filter) {
+      if (filter is engine.EngineColorFilter) {
+        return engine.EngineColorFilterImageFilter(colorFilter: filter);
+      }
+      return filter as engine.EngineImageFilter;
+    }
 
-  // ignore: avoid_unused_constructor_parameters
-  factory ImageFilter.shader(FragmentShader shader) {
+    return engine.EngineImageFilter.compose(outer: convert(outer), inner: convert(inner));
+  }
+
+  factory ImageFilter.shader(
+    // ignore: avoid_unused_constructor_parameters
+    FragmentShader shader, {
+    // ignore: avoid_unused_constructor_parameters
+    FilterQuality filterQuality = FilterQuality.none,
+  }) {
     throw UnsupportedError('ImageFilter.shader only supported with Impeller rendering engine.');
   }
 
@@ -729,7 +723,7 @@ Future<Codec> instantiateImageCodec(
   int? targetWidth,
   int? targetHeight,
   bool allowUpscaling = true,
-}) => engine.renderer.instantiateImageCodec(
+}) => engine.engineInstantiateImageCodec(
   list,
   targetWidth: targetWidth,
   targetHeight: targetHeight,
@@ -741,9 +735,9 @@ Future<Codec> instantiateImageCodecFromBuffer(
   int? targetWidth,
   int? targetHeight,
   bool allowUpscaling = true,
-}) {
+}) async {
   try {
-    return engine.renderer.instantiateImageCodec(
+    return await engine.engineInstantiateImageCodec(
       buffer._list!,
       targetWidth: targetWidth,
       targetHeight: targetHeight,
@@ -758,27 +752,15 @@ Future<Codec> instantiateImageCodecWithSize(
   ImmutableBuffer buffer, {
   TargetImageSizeCallback? getTargetSize,
 }) async {
-  Codec? codec;
-  FrameInfo? info;
   try {
     if (getTargetSize == null) {
-      return await engine.renderer.instantiateImageCodec(buffer._list!);
-    } else {
-      codec = await engine.renderer.instantiateImageCodec(buffer._list!);
-      info = await codec.getNextFrame();
-      final int width = info.image.width;
-      final int height = info.image.height;
-      final TargetImageSize targetSize = getTargetSize(width, height);
-      return await engine.renderer.instantiateImageCodec(
-        buffer._list!,
-        targetWidth: targetSize.width,
-        targetHeight: targetSize.height,
-        allowUpscaling: false,
-      );
+      return await engine.engineInstantiateImageCodec(buffer._list!);
     }
+    return await engine.engineInstantiateImageCodecWithSize(
+      buffer._list!,
+      getTargetSize: getTargetSize,
+    );
   } finally {
-    info?.image.dispose();
-    codec?.dispose();
     buffer.dispose();
   }
 }
@@ -812,8 +794,8 @@ Future<void> _decodeImageFromListAsync(Uint8List list, ImageDecoderCallback call
 // Encodes the input pixels into a BMP file that supports transparency.
 //
 // The `pixels` should be the scanlined raw pixels, 4 bytes per pixel, from left
-// to right, then from top to down. The order of the 4 bytes of pixels is
-// decided by `format`.
+// to right, then from top to down. Each row starts `rowBytes` bytes after the
+// previous one. The order of the 4 bytes of pixels is decided by `format`.
 Future<Codec> createBmp(Uint8List pixels, int width, int height, int rowBytes, PixelFormat format) {
   final bool swapRedBlue = switch (format) {
     PixelFormat.bgra8888 => true,
@@ -822,6 +804,10 @@ Future<Codec> createBmp(Uint8List pixels, int width, int height, int rowBytes, P
       'RGB conversion from rgbaFloat32 data is not implemented',
     ),
   };
+  final int rowLength = width * 4;
+  if (rowBytes < rowLength) {
+    throw RangeError.range(rowBytes, rowLength, null, 'rowBytes');
+  }
 
   // See https://en.wikipedia.org/wiki/BMP_file_format for format examples.
   // The header is in the 108-byte BITMAPV4HEADER format, or as called by
@@ -869,18 +855,15 @@ Future<Codec> createBmp(Uint8List pixels, int width, int height, int rowBytes, P
   bmpData.setUint32(0x42, 0xFF000000, Endian.little);
 
   var destinationByte = headerSize;
-  final combinedPixels = Uint32List.sublistView(pixels);
+  final Uint8List bmpBytes = bmpData.buffer.asUint8List();
   // BMP is scanlined from bottom to top. Rearrange here.
   for (int rowCount = height - 1; rowCount >= 0; rowCount -= 1) {
-    int sourcePixel = rowCount * rowBytes;
-    for (var colCount = 0; colCount < width; colCount += 1) {
-      bmpData.setUint32(destinationByte, combinedPixels[sourcePixel], Endian.little);
-      destinationByte += 4;
-      sourcePixel += 1;
-    }
+    final int sourceByte = rowCount * rowBytes;
+    bmpBytes.setRange(destinationByte, destinationByte + rowLength, pixels, sourceByte);
+    destinationByte += rowLength;
   }
 
-  return instantiateImageCodec(bmpData.buffer.asUint8List());
+  return instantiateImageCodec(bmpBytes);
 }
 
 void decodeImageFromPixels(
@@ -1002,7 +985,7 @@ abstract class ImageShader implements Shader {
     TileMode tmy,
     Float64List matrix4, {
     FilterQuality? filterQuality,
-  }) => engine.renderer.createImageShader(image, tmx, tmy, matrix4, filterQuality);
+  }) => engine.EngineImageShader(image, tmx, tmy, matrix4, filterQuality: filterQuality);
 
   @override
   void dispose();
@@ -1091,15 +1074,10 @@ class ImageDescriptor {
       throw StateError('Object is disposed');
     }
     if (_width == null) {
-      return instantiateImageCodec(
-        _data!,
-        targetWidth: targetWidth,
-        targetHeight: targetHeight,
-        allowUpscaling: false,
-      );
+      return instantiateImageCodec(_data!, targetWidth: targetWidth, targetHeight: targetHeight);
     }
 
-    return createBmp(_data!, width, height, _rowBytes ?? width, _format!);
+    return createBmp(_data!, width, height, _rowBytes ?? width * 4, _format!);
   }
 }
 
@@ -1193,6 +1171,11 @@ abstract class ImageSamplerSlot {
 }
 
 abstract class FragmentShader implements Shader {
+  @Deprecated(
+    'Use getUniformFloat, getUniformVec2, getUniformVec3, getUniformVec4, or a related method '
+    'to set uniforms by name instead. '
+    'This feature was deprecated after v3.51.0-0.1.pre.',
+  )
   void setFloat(int index, double value);
 
   void setImageSampler(int index, Image image, {FilterQuality filterQuality = FilterQuality.none});

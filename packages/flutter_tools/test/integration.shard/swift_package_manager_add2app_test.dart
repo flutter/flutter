@@ -200,9 +200,10 @@ void main() {
             ],
             codesign: codesign,
             expectedOutput: [
-              "Build of product 'flutter-prebuild-tool' complete!",
+              RegExp(r'Gatekeeper check failed.*\.build\/prebuild\/release\/flutter-prebuild-tool'),
+              RegExp(r'Gatekeeper check failed.*\.build\/assemble\/release\/flutter-assemble-tool'),
+              RegExp(r'Build(?: of product .*)? complete!'),
               'FlutterPluginRegistrant symlink updated to ./Release',
-              "Build of product 'flutter-assemble-tool' complete!",
               'flutter --verbose assemble',
               'release_unpack_${targetPlatform.name.toLowerCase()}: Starting',
             ],
@@ -225,8 +226,9 @@ void main() {
               'Verification complete.',
             ],
             unexpectedOutput: [
-              "Build of product 'flutter-prebuild-tool' complete!",
-              "Build of product 'flutter-assemble-tool' complete!",
+              RegExp(r'Gatekeeper check failed.*\.build\/prebuild\/release\/flutter-prebuild-tool'),
+              RegExp(r'Gatekeeper check failed.*\.build\/assemble\/release\/flutter-assemble-tool'),
+              RegExp(r'Build(?: of product .*)? complete!'),
               'flutter --verbose assemble',
               'note: Transfer starting',
             ],
@@ -255,8 +257,9 @@ void main() {
               'warning: Alternatively, you can remove FLUTTER_APPLICATION_PATH from your build settings to dismiss this warning.',
             ],
             unexpectedOutput: [
-              "Build of product 'flutter-prebuild-tool' complete!",
-              "Build of product 'flutter-assemble-tool' complete!",
+              RegExp(r'Gatekeeper check failed.*\.build\/prebuild\/release\/flutter-prebuild-tool'),
+              RegExp(r'Gatekeeper check failed.*\.build\/assemble\/release\/flutter-assemble-tool'),
+              RegExp(r'Build(?: of product .*)? complete!'),
               'flutter --verbose assemble',
               'note: Transfer starting',
             ],
@@ -276,8 +279,9 @@ void main() {
             expectedOutput: ['Verification complete.'],
             unexpectedOutput: [
               'FlutterPluginRegistrant symlink updated to ./Release',
-              "Build of product 'flutter-prebuild-tool' complete!",
-              "Build of product 'flutter-assemble-tool' complete!",
+              RegExp(r'Gatekeeper check failed.*\.build\/prebuild\/release\/flutter-prebuild-tool'),
+              RegExp(r'Gatekeeper check failed.*\.build\/assemble\/release\/flutter-assemble-tool'),
+              RegExp(r'Build(?: of product .*)? complete!'),
               'flutter --verbose assemble',
               'note: Transfer starting',
             ],
@@ -303,7 +307,7 @@ void main() {
   }
 
   test(
-    'Generate and embed Flutter module in native iOS app using SwiftPM',
+    'Generate and embed ephemeral Flutter module in native iOS app using SwiftPM',
     () async {
       const FlutterDarwinPlatform targetPlatform = .ios;
       final Directory workingDirectory = fileSystem.systemTempDirectory.createTempSync(
@@ -311,7 +315,7 @@ void main() {
       )..createSync(recursive: true);
       final String workingDirectoryPath = workingDirectory.path;
       try {
-        // Create an app
+        // Create an ephemeral module
         final String appDirectoryPath = await SwiftPackageManagerUtils.createApp(
           flutterBin,
           workingDirectoryPath,
@@ -319,6 +323,9 @@ void main() {
           options: <String>['--template=module'],
           name: appName,
         );
+        final Directory appDir = fileSystem.directory(appDirectoryPath);
+        SwiftPackageManagerUtils.convertToLegacyEphemeralModule(appDirectoryPath: appDirectoryPath);
+
         await _addPlugins(
           platform: targetPlatform.name,
           workingDirectoryPath: workingDirectoryPath,
@@ -351,7 +358,8 @@ void main() {
         }
 
         // Verify file structure
-        final Directory appDir = fileSystem.directory(appDirectoryPath);
+        expect(appDir.childDirectory('.ios'), exists);
+        expect(appDir.childDirectory('ios'), isNot(exists));
         final Directory buildDir = appDir
             .childDirectory('build')
             .childDirectory(targetPlatform.name)
@@ -401,7 +409,8 @@ void main() {
             'FLUTTER_APPLICATION_PATH=\$SRCROOT/../$appName',
           ],
           expectedOutput: [
-            "Build of product 'flutter-assemble-tool' complete!",
+            RegExp(r'Gatekeeper check failed.*\.build\/assemble\/release\/flutter-assemble-tool'),
+            RegExp(r'Build(?: of product .*)? complete!'),
             'FlutterPluginRegistrant symlink updated to ./Release',
             'flutter --verbose assemble',
             'release_unpack_${targetPlatform.name.toLowerCase()}: Starting',
@@ -452,8 +461,8 @@ Future<String> _buildNativeProject({
   required FlutterDarwinPlatform platform,
   required List<String> buildSettings,
   bool expectFailure = false,
-  List<String> expectedOutput = const [],
-  List<String> unexpectedOutput = const [],
+  List<Pattern> expectedOutput = const [],
+  List<Pattern> unexpectedOutput = const [],
   required bool codesign,
 }) async {
   final Map<String, String> environment = Platform.environment;

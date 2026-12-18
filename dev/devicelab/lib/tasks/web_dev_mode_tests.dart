@@ -70,7 +70,8 @@ Future<List<int>> launch({required bool isFirstRun}) async {
                 onError: (String e) {},
               );
             }
-            if (line.contains('DevHandler: Debug service listening on')) {
+            if (!waitForService.isCompleted &&
+                line.contains('A Dart VM Service on Web Server is available at:')) {
               waitForService.complete();
             }
             // non-dwds builds do not know when the browser is loaded so keep trying
@@ -156,14 +157,12 @@ TaskFunction createWebDevModeTest() {
       mkdirs(_editedFlutterGalleryDir);
       recursiveCopy(flutterGalleryDir, _editedFlutterGalleryDir);
 
-      final String rootPubspec = File(
-        path.join(flutterDirectory.path, 'pubspec.yaml'),
-      ).readAsStringSync();
+      final String rootPubspec = File(path.join(flutterDirectory.path, 'pubspec.yaml'))
+          .readAsStringSync();
       final yamlEditor = YamlEditor(rootPubspec);
       yamlEditor.update(<String>['workspace'], <String>['edited_flutter_gallery']);
-      File(
-        path.join(_editedFlutterGalleryDir.parent.path, 'pubspec.yaml'),
-      ).writeAsStringSync(yamlEditor.toString());
+      File(path.join(_editedFlutterGalleryDir.parent.path, 'pubspec.yaml'))
+          .writeAsStringSync(yamlEditor.toString());
 
       await inDirectory<void>(_editedFlutterGalleryDir, () async {
         await flutter('packages', options: <String>['get']);

@@ -11,8 +11,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'widgets_app_tester.dart';
-
 void main() {
   testWidgets('DecoratedSliver creates, paints, and disposes BoxPainter', (
     WidgetTester tester,
@@ -462,6 +460,7 @@ void main() {
               width: 300,
               child: CustomScrollView(
                 controller: controller,
+                scrollCacheExtent: const ScrollCacheExtent.pixels(250),
                 slivers: <Widget>[
                   DecoratedSliver(
                     key: key,

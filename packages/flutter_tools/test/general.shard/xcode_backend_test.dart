@@ -30,6 +30,9 @@ void main() {
         'BUILT_PRODUCTS_DIR': buildDir.path,
         'CONFIGURATION': buildMode,
         'FLUTTER_ROOT': flutterRoot.path,
+        'FLUTTER_BUILD_DIR': 'build',
+        'FLUTTER_BUILD_NAME': '1.0.0',
+        'FLUTTER_BUILD_NUMBER': '1',
         'INFOPLIST_PATH': 'Info.plist',
       },
       commands: <FakeCommand>[
@@ -81,6 +84,9 @@ void main() {
             'ACTION': 'build',
             'BUILT_PRODUCTS_DIR': buildDir.path,
             'FLUTTER_ROOT': flutterRoot.path,
+            'FLUTTER_BUILD_DIR': 'build',
+            'FLUTTER_BUILD_NAME': '1.0.0',
+            'FLUTTER_BUILD_NUMBER': '1',
             'INFOPLIST_PATH': 'Info.plist',
           },
           commands: <FakeCommand>[],
@@ -105,6 +111,9 @@ void main() {
             'BUILT_PRODUCTS_DIR': buildDir.path,
             'CONFIGURATION': buildMode,
             'FLUTTER_ROOT': flutterRoot.path,
+            'FLUTTER_BUILD_DIR': 'build',
+            'FLUTTER_BUILD_NAME': '1.0.0',
+            'FLUTTER_BUILD_NUMBER': '1',
             'INFOPLIST_PATH': 'Info.plist',
           },
           commands: <FakeCommand>[
@@ -171,6 +180,8 @@ void main() {
         const treeShake = 'true';
         const srcRoot = '/path/to/project';
         const iOSVersion = '18.3.1';
+        const iosDeploymentTarget = '16.4.1';
+        const macOSDeploymentTarget = '13.3.2';
         final context = TestContext(
           <String>['build', platformName],
           <String, String>{
@@ -185,6 +196,9 @@ void main() {
             'EXTRA_FRONT_END_OPTIONS': extraFrontEndOptions,
             'EXTRA_GEN_SNAPSHOT_OPTIONS': extraGenSnapshotOptions,
             'FLUTTER_ROOT': flutterRoot.path,
+            'FLUTTER_BUILD_DIR': 'build',
+            'FLUTTER_BUILD_NAME': '1.0.0',
+            'FLUTTER_BUILD_NUMBER': '1',
             'FRONTEND_SERVER_STARTER_PATH': frontendServerStarterPath,
             'INFOPLIST_PATH': 'Info.plist',
             'SDKROOT': sdkRoot,
@@ -194,6 +208,8 @@ void main() {
             'TREE_SHAKE_ICONS': treeShake,
             'SRCROOT': srcRoot,
             'TARGET_DEVICE_OS_VERSION': iOSVersion,
+            'IPHONEOS_DEPLOYMENT_TARGET': iosDeploymentTarget,
+            'MACOSX_DEPLOYMENT_TARGET': macOSDeploymentTarget,
           },
           commands: <FakeCommand>[
             FakeCommand(
@@ -222,9 +238,11 @@ void main() {
                 '-dXcodeBuildScript=build',
                 if (platform == TargetPlatform.ios) ...<String>[
                   '-dTargetDeviceOSVersion=$iOSVersion',
+                  '-dIosDeploymentTarget=$iosDeploymentTarget',
                   '-dCodesignIdentity=$expandedCodeSignIdentity',
                 ],
                 if (platform == TargetPlatform.macos) ...<String>[
+                  '-dMacOSDeploymentTarget=$macOSDeploymentTarget',
                   '--build-inputs=/Flutter/ephemeral/FlutterInputs.xcfilelist',
                   '--build-outputs=/Flutter/ephemeral/FlutterOutputs.xcfilelist',
                 ],
@@ -674,6 +692,9 @@ void main() {
             'ACTION': 'build',
             'BUILT_PRODUCTS_DIR': buildDir.path,
             'FLUTTER_ROOT': flutterRoot.path,
+            'FLUTTER_BUILD_DIR': 'build',
+            'FLUTTER_BUILD_NAME': '1.0.0',
+            'FLUTTER_BUILD_NUMBER': '1',
             'INFOPLIST_PATH': 'Info.plist',
           },
           commands: <FakeCommand>[
@@ -725,6 +746,9 @@ void main() {
             'BUILT_PRODUCTS_DIR': buildDir.path,
             'CONFIGURATION': buildMode,
             'FLUTTER_ROOT': flutterRoot.path,
+            'FLUTTER_BUILD_DIR': 'build',
+            'FLUTTER_BUILD_NAME': '1.0.0',
+            'FLUTTER_BUILD_NUMBER': '1',
             'INFOPLIST_PATH': 'Info.plist',
           },
           commands: <FakeCommand>[
@@ -782,6 +806,8 @@ void main() {
         const treeShake = 'true';
         const srcRoot = '/path/to/project';
         const iOSVersion = '18.3.1';
+        const iosDeploymentTarget = '16.4.1';
+        const macOSDeploymentTarget = '13.3.2';
         final context = TestContext(
           <String>['prepare', platformName],
           <String, String>{
@@ -795,6 +821,9 @@ void main() {
             'EXTRA_FRONT_END_OPTIONS': extraFrontEndOptions,
             'EXTRA_GEN_SNAPSHOT_OPTIONS': extraGenSnapshotOptions,
             'FLUTTER_ROOT': flutterRoot.path,
+            'FLUTTER_BUILD_DIR': 'build',
+            'FLUTTER_BUILD_NAME': '1.0.0',
+            'FLUTTER_BUILD_NUMBER': '1',
             'FRONTEND_SERVER_STARTER_PATH': frontendServerStarterPath,
             'INFOPLIST_PATH': 'Info.plist',
             'SDKROOT': sdkRoot,
@@ -805,6 +834,9 @@ void main() {
             'TREE_SHAKE_ICONS': treeShake,
             'SRCROOT': srcRoot,
             'TARGET_DEVICE_OS_VERSION': iOSVersion,
+            'IPHONEOS_DEPLOYMENT_TARGET': iosDeploymentTarget,
+            'MACOSX_DEPLOYMENT_TARGET': '12.0',
+            'FLUTTER_MACOS_DEPLOYMENT_TARGET': macOSDeploymentTarget,
           },
           commands: <FakeCommand>[
             FakeCommand(
@@ -833,8 +865,11 @@ void main() {
                 '-dXcodeBuildScript=prepare',
                 if (platform == TargetPlatform.ios) ...<String>[
                   '-dTargetDeviceOSVersion=$iOSVersion',
+                  '-dIosDeploymentTarget=$iosDeploymentTarget',
                   '-dCodesignIdentity=$expandedCodeSignIdentity',
                 ],
+                if (platform == TargetPlatform.macos)
+                  '-dMacOSDeploymentTarget=$macOSDeploymentTarget',
                 'release_unpack_$platformName',
               ],
             ),
@@ -858,6 +893,9 @@ void main() {
             'BUILT_PRODUCTS_DIR': buildDir.path,
             'CONFIGURATION': buildMode,
             'FLUTTER_ROOT': flutterRoot.path,
+            'FLUTTER_BUILD_DIR': 'build',
+            'FLUTTER_BUILD_NAME': '1.0.0',
+            'FLUTTER_BUILD_NUMBER': '1',
             'INFOPLIST_PATH': 'Info.plist',
             'ARCHS': 'arm64 x86_64',
             'ONLY_ACTIVE_ARCH': 'YES',
@@ -912,6 +950,9 @@ void main() {
             'BUILT_PRODUCTS_DIR': buildDir.path,
             'CONFIGURATION': buildMode,
             'FLUTTER_ROOT': flutterRoot.path,
+            'FLUTTER_BUILD_DIR': 'build',
+            'FLUTTER_BUILD_NAME': '1.0.0',
+            'FLUTTER_BUILD_NUMBER': '1',
             'INFOPLIST_PATH': 'Info.plist',
             'ARCHS': 'arm64',
             'ONLY_ACTIVE_ARCH': 'YES',
@@ -966,6 +1007,9 @@ void main() {
             'BUILT_PRODUCTS_DIR': buildDir.path,
             'CONFIGURATION': buildMode,
             'FLUTTER_ROOT': flutterRoot.path,
+            'FLUTTER_BUILD_DIR': 'build',
+            'FLUTTER_BUILD_NAME': '1.0.0',
+            'FLUTTER_BUILD_NUMBER': '1',
             'INFOPLIST_PATH': 'Info.plist',
             'ARCHS': 'arm64 x86_64',
             'NATIVE_ARCH': 'arm64e',
@@ -1055,6 +1099,9 @@ void main() {
           'SOURCE_ROOT': platformDirPath,
           'FLUTTER_APPLICATION_PATH': appPath,
           'FLUTTER_BUILD_DIR': 'build',
+          'FLUTTER_ROOT': '/path/to/flutter',
+          'FLUTTER_BUILD_NAME': '1.0.0',
+          'FLUTTER_BUILD_NUMBER': '1',
           'TARGET_BUILD_DIR': targetBuildDir.path,
           'FRAMEWORKS_FOLDER_PATH': frameworksFolderPath,
           'EXPANDED_CODE_SIGN_IDENTITY': '12312313',
@@ -1202,6 +1249,9 @@ void main() {
           'SOURCE_ROOT': platformDirPath,
           'FLUTTER_APPLICATION_PATH': appPath,
           'FLUTTER_BUILD_DIR': 'build',
+          'FLUTTER_ROOT': '/path/to/flutter',
+          'FLUTTER_BUILD_NAME': '1.0.0',
+          'FLUTTER_BUILD_NUMBER': '1',
           'TARGET_BUILD_DIR': targetBuildDir.path,
           'FRAMEWORKS_FOLDER_PATH': frameworksFolderPath,
           'EXPANDED_CODE_SIGN_IDENTITY': codesignIdentity,
@@ -1316,6 +1366,461 @@ void main() {
 
       expect(testContext.processManager.hasRemainingExpectations, isFalse);
     });
+
+    test('embed_and_thin for macos embeds and codesigns VMService.framework when present in BUILT_PRODUCTS_DIR', () {
+      final Directory buildDir = fileSystem.directory('/path/to/builds')
+        ..createSync(recursive: true);
+      final Directory flutterMacOSFramework = buildDir.childDirectory('FlutterMacOS.framework')
+        ..createSync();
+      final Directory vmServiceFramework = buildDir.childDirectory('VMService.framework')
+        ..createSync(recursive: true);
+
+      final Directory targetBuildDir = fileSystem.directory('/path/to/target')
+        ..createSync(recursive: true);
+      const frameworksFolderPath = 'Contents/Frameworks';
+      const infoPlistPath = 'Runner.app/Info.plist';
+      fileSystem.file('${buildDir.path}/$infoPlistPath').createSync(recursive: true);
+      const appPath = '/path/to/my_flutter_app';
+      const platformDirPath = '$appPath/macos';
+      const buildMode = 'Profile';
+      const codesignIdentity = '12312313';
+      final testContext = TestContext(
+        <String>['embed_and_thin', 'macos'],
+        <String, String>{
+          'BUILT_PRODUCTS_DIR': buildDir.path,
+          'CONFIGURATION': buildMode,
+          'INFOPLIST_PATH': infoPlistPath,
+          'SOURCE_ROOT': platformDirPath,
+          'FLUTTER_APPLICATION_PATH': appPath,
+          'FLUTTER_BUILD_DIR': 'build',
+          'FLUTTER_ROOT': '/path/to/flutter',
+          'FLUTTER_BUILD_NAME': '1.0.0',
+          'FLUTTER_BUILD_NUMBER': '1',
+          'TARGET_BUILD_DIR': targetBuildDir.path,
+          'FRAMEWORKS_FOLDER_PATH': frameworksFolderPath,
+          'EXPANDED_CODE_SIGN_IDENTITY': codesignIdentity,
+        },
+        commands: <FakeCommand>[
+          FakeCommand(
+            command: <String>[
+              'mkdir',
+              '-p',
+              '--',
+              targetBuildDir.childDirectory(frameworksFolderPath).path,
+            ],
+          ),
+          FakeCommand(
+            command: <String>[
+              'rsync',
+              '-8',
+              '-av',
+              '--delete',
+              '--filter',
+              '- .DS_Store',
+              buildDir.childDirectory('App.framework').path,
+              targetBuildDir.childDirectory(frameworksFolderPath).path,
+            ],
+          ),
+          FakeCommand(
+            command: <String>[
+              'codesign',
+              '--force',
+              '--verbose',
+              '--sign',
+              codesignIdentity,
+              '--',
+              targetBuildDir
+                  .childDirectory(frameworksFolderPath)
+                  .childFile('App.framework/App')
+                  .path,
+            ],
+          ),
+          FakeCommand(
+            command: <String>[
+              'rsync',
+              '-8',
+              '-av',
+              '--delete',
+              '--filter',
+              '- .DS_Store',
+              vmServiceFramework.path,
+              targetBuildDir.childDirectory(frameworksFolderPath).path,
+            ],
+          ),
+          FakeCommand(
+            command: <String>[
+              'codesign',
+              '--force',
+              '--verbose',
+              '--sign',
+              codesignIdentity,
+              '--',
+              targetBuildDir
+                  .childDirectory(frameworksFolderPath)
+                  .childFile('VMService.framework/VMService')
+                  .path,
+            ],
+          ),
+          FakeCommand(
+            command: <String>[
+              'rsync',
+              '-8',
+              '-av',
+              '--delete',
+              '--filter',
+              '- .DS_Store',
+              '--filter',
+              '- Headers',
+              '--filter',
+              '- Modules',
+              flutterMacOSFramework.path,
+              '${targetBuildDir.childDirectory(frameworksFolderPath).path}/',
+            ],
+          ),
+          FakeCommand(
+            command: <String>[
+              'codesign',
+              '--force',
+              '--verbose',
+              '--sign',
+              codesignIdentity,
+              '--',
+              targetBuildDir
+                  .childDirectory(frameworksFolderPath)
+                  .childFile('FlutterMacOS.framework/FlutterMacOS')
+                  .path,
+            ],
+          ),
+        ],
+        fileSystem: fileSystem,
+      )..run();
+
+      expect(testContext.processManager.hasRemainingExpectations, isFalse);
+    });
+
+    test('embed_and_thin does not embed VMService.framework in Release mode even when present in BUILT_PRODUCTS_DIR', () {
+      final Directory buildDir = fileSystem.directory('/path/to/builds')
+        ..createSync(recursive: true);
+      final Directory flutterFramework = buildDir.childDirectory('Flutter.framework')..createSync();
+      buildDir.childDirectory('VMService.framework').createSync(recursive: true);
+
+      final Directory targetBuildDir = fileSystem.directory('/path/to/target')
+        ..createSync(recursive: true);
+      const frameworksFolderPath = 'Runner.app/Frameworks';
+      final Directory staleEmbeddedVmService = targetBuildDir
+          .childDirectory(frameworksFolderPath)
+          .childDirectory('VMService.framework');
+      staleEmbeddedVmService.childFile('VMService').createSync(recursive: true);
+
+      const infoPlistPath = 'Runner.app/Info.plist';
+      fileSystem.file('${buildDir.path}/$infoPlistPath').createSync(recursive: true);
+      const appPath = '/path/to/my_flutter_app';
+      const platformDirPath = '$appPath/ios';
+      const buildMode = 'Release';
+      final testContext = TestContext(
+        <String>['embed_and_thin', 'ios'],
+        <String, String>{
+          'BUILT_PRODUCTS_DIR': buildDir.path,
+          'CONFIGURATION': buildMode,
+          'INFOPLIST_PATH': infoPlistPath,
+          'SOURCE_ROOT': platformDirPath,
+          'FLUTTER_APPLICATION_PATH': appPath,
+          'FLUTTER_BUILD_DIR': 'build',
+          'FLUTTER_ROOT': '/path/to/flutter',
+          'FLUTTER_BUILD_NAME': '1.0.0',
+          'FLUTTER_BUILD_NUMBER': '1',
+          'TARGET_BUILD_DIR': targetBuildDir.path,
+          'FRAMEWORKS_FOLDER_PATH': frameworksFolderPath,
+          'DISABLE_PORT_PUBLICATION': 'YES',
+        },
+        commands: <FakeCommand>[
+          FakeCommand(
+            command: <String>[
+              'mkdir',
+              '-p',
+              '--',
+              targetBuildDir.childDirectory(frameworksFolderPath).path,
+            ],
+          ),
+          FakeCommand(
+            command: <String>[
+              'rsync',
+              '-8',
+              '-av',
+              '--delete',
+              '--filter',
+              '- .DS_Store',
+              buildDir.childDirectory('App.framework').path,
+              targetBuildDir.childDirectory(frameworksFolderPath).path,
+            ],
+          ),
+          FakeCommand(
+            command: <String>[
+              'rsync',
+              '-8',
+              '-av',
+              '--delete',
+              '--filter',
+              '- .DS_Store',
+              flutterFramework.path,
+              '${targetBuildDir.childDirectory(frameworksFolderPath).path}/',
+            ],
+          ),
+        ],
+        fileSystem: fileSystem,
+      )..run();
+
+      expect(staleEmbeddedVmService.existsSync(), isFalse);
+      expect(testContext.processManager.hasRemainingExpectations, isFalse);
+    });
+
+    for (final buildMode in <String>['Debug', 'Release']) {
+      test('embed for macos deletes stale embedded VMService.framework in $buildMode mode', () {
+        final Directory buildDir = fileSystem.directory('/path/to/builds')
+          ..createSync(recursive: true);
+        final Directory flutterMacOSFramework = buildDir.childDirectory('FlutterMacOS.framework')
+          ..createSync();
+        buildDir.childDirectory('VMService.framework').createSync(recursive: true);
+
+        final Directory targetBuildDir = fileSystem.directory('/path/to/target')
+          ..createSync(recursive: true);
+        const frameworksFolderPath = 'Contents/Frameworks';
+        final Directory staleEmbeddedVmService = targetBuildDir
+            .childDirectory(frameworksFolderPath)
+            .childDirectory('VMService.framework');
+        staleEmbeddedVmService.childFile('Versions/A/VMService').createSync(recursive: true);
+
+        const appPath = '/path/to/my_flutter_app';
+        const platformDirPath = '$appPath/macos';
+        final testContext = TestContext(
+          <String>['embed', 'macos'],
+          <String, String>{
+            'BUILT_PRODUCTS_DIR': buildDir.path,
+            'CONFIGURATION': buildMode,
+            'SOURCE_ROOT': platformDirPath,
+            'FLUTTER_APPLICATION_PATH': appPath,
+            'FLUTTER_BUILD_DIR': 'build',
+            'FLUTTER_ROOT': '/path/to/flutter',
+            'FLUTTER_BUILD_NAME': '1.0.0',
+            'FLUTTER_BUILD_NUMBER': '1',
+            'TARGET_BUILD_DIR': targetBuildDir.path,
+            'FRAMEWORKS_FOLDER_PATH': frameworksFolderPath,
+          },
+          commands: <FakeCommand>[
+            FakeCommand(
+              command: <String>[
+                'mkdir',
+                '-p',
+                '--',
+                targetBuildDir.childDirectory(frameworksFolderPath).path,
+              ],
+            ),
+            FakeCommand(
+              command: <String>[
+                'rsync',
+                '-8',
+                '-av',
+                '--delete',
+                '--filter',
+                '- .DS_Store',
+                buildDir.childDirectory('App.framework').path,
+                targetBuildDir.childDirectory(frameworksFolderPath).path,
+              ],
+            ),
+            FakeCommand(
+              command: <String>[
+                'rsync',
+                '-8',
+                '-av',
+                '--delete',
+                '--filter',
+                '- .DS_Store',
+                '--filter',
+                '- Headers',
+                '--filter',
+                '- Modules',
+                flutterMacOSFramework.path,
+                '${targetBuildDir.childDirectory(frameworksFolderPath).path}/',
+              ],
+            ),
+          ],
+          fileSystem: fileSystem,
+        )..run();
+
+        expect(staleEmbeddedVmService.existsSync(), isFalse);
+        expect(testContext.processManager.hasRemainingExpectations, isFalse);
+      });
+    }
+
+    test('embed_and_thin for ios embeds VMService.framework in Profile mode and deletes stale copy in Debug mode', () {
+      final Directory buildDir = fileSystem.directory('/path/to/builds')
+        ..createSync(recursive: true);
+      final Directory flutterFramework = buildDir.childDirectory('Flutter.framework')..createSync();
+      final Directory vmServiceFramework = buildDir.childDirectory('VMService.framework')
+        ..createSync(recursive: true);
+
+      final Directory targetBuildDir = fileSystem.directory('/path/to/target')
+        ..createSync(recursive: true);
+      const frameworksFolderPath = 'Runner.app/Frameworks';
+      final Directory embeddedFrameworksDir = targetBuildDir.childDirectory(frameworksFolderPath);
+      const infoPlistPath = 'Runner.app/Info.plist';
+      fileSystem.file('${buildDir.path}/$infoPlistPath').createSync(recursive: true);
+      const appPath = '/path/to/my_flutter_app';
+      const platformDirPath = '$appPath/ios';
+
+      final profileContext = TestContext(
+        <String>['embed_and_thin', 'ios'],
+        <String, String>{
+          'BUILT_PRODUCTS_DIR': buildDir.path,
+          'CONFIGURATION': 'Profile',
+          'INFOPLIST_PATH': infoPlistPath,
+          'SOURCE_ROOT': platformDirPath,
+          'FLUTTER_APPLICATION_PATH': appPath,
+          'FLUTTER_BUILD_DIR': 'build',
+          'FLUTTER_ROOT': '/path/to/flutter',
+          'FLUTTER_BUILD_NAME': '1.0.0',
+          'FLUTTER_BUILD_NUMBER': '1',
+          'TARGET_BUILD_DIR': targetBuildDir.path,
+          'FRAMEWORKS_FOLDER_PATH': frameworksFolderPath,
+          'DISABLE_PORT_PUBLICATION': 'YES',
+        },
+        commands: <FakeCommand>[
+          FakeCommand(command: <String>['mkdir', '-p', '--', embeddedFrameworksDir.path]),
+          FakeCommand(
+            command: <String>[
+              'rsync',
+              '-8',
+              '-av',
+              '--delete',
+              '--filter',
+              '- .DS_Store',
+              buildDir.childDirectory('App.framework').path,
+              embeddedFrameworksDir.path,
+            ],
+          ),
+          FakeCommand(
+            command: <String>[
+              'rsync',
+              '-8',
+              '-av',
+              '--delete',
+              '--filter',
+              '- .DS_Store',
+              vmServiceFramework.path,
+              embeddedFrameworksDir.path,
+            ],
+            onRun: (_) {
+              embeddedFrameworksDir
+                  .childDirectory('VMService.framework')
+                  .childFile('VMService')
+                  .createSync(recursive: true);
+            },
+          ),
+          FakeCommand(
+            command: <String>[
+              'rsync',
+              '-8',
+              '-av',
+              '--delete',
+              '--filter',
+              '- .DS_Store',
+              flutterFramework.path,
+              '${embeddedFrameworksDir.path}/',
+            ],
+          ),
+        ],
+        fileSystem: fileSystem,
+      )..run();
+
+      expect(profileContext.processManager.hasRemainingExpectations, isFalse);
+      expect(embeddedFrameworksDir.childDirectory('VMService.framework').existsSync(), isTrue);
+
+      final debugContext = TestContext(
+        <String>['embed_and_thin', 'ios'],
+        <String, String>{
+          'BUILT_PRODUCTS_DIR': buildDir.path,
+          'CONFIGURATION': 'Debug',
+          'INFOPLIST_PATH': infoPlistPath,
+          'SOURCE_ROOT': platformDirPath,
+          'FLUTTER_APPLICATION_PATH': appPath,
+          'FLUTTER_BUILD_DIR': 'build',
+          'FLUTTER_ROOT': '/path/to/flutter',
+          'FLUTTER_BUILD_NAME': '1.0.0',
+          'FLUTTER_BUILD_NUMBER': '1',
+          'TARGET_BUILD_DIR': targetBuildDir.path,
+          'FRAMEWORKS_FOLDER_PATH': frameworksFolderPath,
+          'DISABLE_PORT_PUBLICATION': 'YES',
+        },
+        commands: <FakeCommand>[
+          FakeCommand(command: <String>['mkdir', '-p', '--', embeddedFrameworksDir.path]),
+          FakeCommand(
+            command: <String>[
+              'rsync',
+              '-8',
+              '-av',
+              '--delete',
+              '--filter',
+              '- .DS_Store',
+              buildDir.childDirectory('App.framework').path,
+              embeddedFrameworksDir.path,
+            ],
+          ),
+          FakeCommand(
+            command: <String>[
+              'rsync',
+              '-8',
+              '-av',
+              '--delete',
+              '--filter',
+              '- .DS_Store',
+              flutterFramework.path,
+              '${embeddedFrameworksDir.path}/',
+            ],
+          ),
+        ],
+        fileSystem: fileSystem,
+      )..run();
+
+      expect(debugContext.processManager.hasRemainingExpectations, isFalse);
+      expect(embeddedFrameworksDir.childDirectory('VMService.framework').existsSync(), isFalse);
+    });
+  });
+
+  group('validates generated build settings', () {
+    for (final platform in platforms) {
+      final String platformName = platform.name;
+      test('build for $platformName exits with actionable error when settings are missing', () {
+        final context = TestContext(
+          <String>['build', platformName],
+          <String, String>{'ACTION': 'build'},
+          commands: <FakeCommand>[],
+          fileSystem: fileSystem,
+        );
+        expect(() => context.run(), throwsException);
+        // The actionable fix leads the message, since Xcode only shows the
+        // first line of an error by default.
+        expect(
+          context.stderr,
+          contains(
+            'error: Missing Flutter build settings. Run "flutter build $platformName '
+            '--config-only" to regenerate the Flutter xcconfig files, and verify the '
+            'build configuration for the current scheme includes '
+            '${platform == TargetPlatform.macos ? '#include "ephemeral/Flutter-Generated.xcconfig"' : '#include "Generated.xcconfig"'}.',
+          ),
+        );
+      });
+    }
+
+    test('build exits with error when only some settings are missing', () {
+      final context = TestContext(
+        <String>['build', 'ios'],
+        <String, String>{'FLUTTER_ROOT': '/path/to/flutter', 'FLUTTER_BUILD_DIR': 'build'},
+        commands: <FakeCommand>[],
+        fileSystem: fileSystem,
+      );
+      expect(() => context.run(), throwsException);
+      expect(context.stderr, contains('error: Missing Flutter build settings.'));
+    });
   });
 }
 
@@ -1325,14 +1830,10 @@ class TestContext extends Context {
     Map<String, String> environment, {
     required this.fileSystem,
     required List<FakeCommand> commands,
-    File? scriptOutputStreamFile,
+    File? super.scriptOutputStreamFile,
     FakeProcessManager? fakeProcessManager,
   }) : processManager = fakeProcessManager ?? FakeProcessManager.list(commands),
-       super(
-         arguments: arguments,
-         environment: environment,
-         scriptOutputStreamFile: scriptOutputStreamFile,
-       );
+       super(arguments: arguments, environment: environment);
 
   final FileSystem fileSystem;
   final FakeProcessManager processManager;

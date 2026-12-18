@@ -6,42 +6,60 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
+import 'package:process/process.dart';
 
+import 'android/android_sdk.dart';
+import 'android/gradle_utils.dart';
 import 'android/java.dart';
 import 'base/common.dart';
 import 'base/error_handling_io.dart';
 import 'base/file_system.dart';
+import 'base/io.dart' show ProcessResult;
 import 'base/logger.dart';
 import 'base/os.dart' show OperatingSystemUtils;
 import 'base/platform.dart';
 import 'base/process.dart';
 import 'cache.dart';
+import 'convert.dart';
 import 'dart/package_map.dart';
 import 'dart/pub.dart';
-import 'globals.dart' as globals;
+import 'darwin/darwin.dart';
 import 'project.dart';
 
 /// An implementation of the [Cache] which provides all of Flutter's default artifacts.
 class FlutterCache extends Cache {
   FlutterCache({
-    required Logger logger,
     required super.fileSystem,
-    required Platform platform,
+    required super.isLocalEngineBuilder,
+    required Logger logger,
     required super.osUtils,
+    required Platform platform,
+    required ProcessManager processManager,
     required FlutterProjectFactory projectFactory,
+    required Pub Function() pub,
+    super.flutterRoot,
     super.stdio,
   }) : super(logger: logger, platform: platform, artifacts: <ArtifactSet>[]) {
     registerArtifact(MaterialFonts(this));
     registerArtifact(GradleWrapper(this));
     registerArtifact(AndroidGenSnapshotArtifacts(this, platform: platform));
     registerArtifact(AndroidInternalBuildArtifacts(this));
-    registerArtifact(IOSEngineArtifacts(this, platform: platform));
+    registerArtifact(
+      IOSEngineArtifacts(this, platform: platform, processManager: processManager, logger: logger),
+    );
     registerArtifact(FlutterWebSdk(this));
     registerArtifact(FlutterEngineStamp(this, logger));
     registerArtifact(LegacyCanvasKitRemover(this));
     registerArtifact(FlutterSdk(this, platform: platform));
     registerArtifact(WindowsEngineArtifacts(this, platform: platform));
-    registerArtifact(MacOSEngineArtifacts(this, platform: platform));
+    registerArtifact(
+      MacOSEngineArtifacts(
+        this,
+        platform: platform,
+        processManager: processManager,
+        logger: logger,
+      ),
+    );
     registerArtifact(LinuxEngineArtifacts(this, platform: platform));
     registerArtifact(LinuxFuchsiaSDKArtifacts(this, platform: platform));
     registerArtifact(MacOSFuchsiaSDKArtifacts(this, platform: platform));
@@ -56,8 +74,8 @@ class FlutterCache extends Cache {
         logger: logger,
         // flutter root and pub must be lazily initialized to avoid accessing
         // before the version is determined.
-        flutterRoot: () => Cache.flutterRoot!,
-        pub: () => pub,
+        flutterRoot: () => flutterRoot,
+        pub: pub,
         projectFactory: projectFactory,
       ),
     );
@@ -72,15 +90,11 @@ class FlutterCache extends Cache {
 class PubDependencies extends ArtifactSet {
   PubDependencies({
     // Needs to be lazy to avoid reading from the cache before the root is initialized.
-    required String Function() flutterRoot,
-    required Logger logger,
-    required Pub Function() pub,
-    required FlutterProjectFactory projectFactory,
-  }) : _logger = logger,
-       _flutterRoot = flutterRoot,
-       _pub = pub,
-       _projectFactory = projectFactory,
-       super(DevelopmentArtifact.universal);
+    required this._flutterRoot,
+    required this._logger,
+    required this._pub,
+    required this._projectFactory,
+  }) : super(DevelopmentArtifact.universal);
 
   final String Function() _flutterRoot;
   final Logger _logger;
@@ -251,9 +265,8 @@ class LegacyCanvasKitRemover extends ArtifactSet {
 
 /// A cached artifact containing the dart:ui source code.
 class FlutterSdk extends EngineCachedArtifact {
-  FlutterSdk(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super('flutter_sdk', cache, DevelopmentArtifact.universal);
+  FlutterSdk(Cache cache, {required this._platform})
+    : super('flutter_sdk', cache, DevelopmentArtifact.universal);
 
   final Platform _platform;
 
@@ -287,12 +300,27 @@ class FlutterSdk extends EngineCachedArtifact {
   List<String> getLicenseDirs() => const <String>[];
 }
 
-class MacOSEngineArtifacts extends EngineCachedArtifact {
-  MacOSEngineArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super('macos-sdk', cache, DevelopmentArtifact.macOS);
+class MacOSEngineArtifacts extends EngineCachedArtifact with SwiftPackageChecksumArtifact {
+  MacOSEngineArtifacts(
+    Cache cache, {
+    required this._platform,
+    required this.processManager,
+    required this.logger,
+  }) : super('macos-sdk', cache, DevelopmentArtifact.macOS);
 
   final Platform _platform;
+
+  @override
+  Platform get hostPlatform => _platform;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  final Logger logger;
+
+  @override
+  FlutterDarwinPlatform get darwinPlatform => FlutterDarwinPlatform.macos;
 
   @override
   String get displayName => 'MacOS SDK';
@@ -314,9 +342,8 @@ class MacOSEngineArtifacts extends EngineCachedArtifact {
 
 /// Artifacts required for desktop Windows builds.
 class WindowsEngineArtifacts extends EngineCachedArtifact {
-  WindowsEngineArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super('windows-sdk', cache, DevelopmentArtifact.windows);
+  WindowsEngineArtifacts(Cache cache, {required this._platform})
+    : super('windows-sdk', cache, DevelopmentArtifact.windows);
 
   final Platform _platform;
 
@@ -341,9 +368,8 @@ class WindowsEngineArtifacts extends EngineCachedArtifact {
 
 /// Artifacts required for desktop Linux builds.
 class LinuxEngineArtifacts extends EngineCachedArtifact {
-  LinuxEngineArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super('linux-sdk', cache, DevelopmentArtifact.linux);
+  LinuxEngineArtifacts(Cache cache, {required this._platform})
+    : super('linux-sdk', cache, DevelopmentArtifact.linux);
 
   final Platform _platform;
 
@@ -372,9 +398,8 @@ class LinuxEngineArtifacts extends EngineCachedArtifact {
 
 /// The artifact used to generate snapshots for Android builds.
 class AndroidGenSnapshotArtifacts extends EngineCachedArtifact {
-  AndroidGenSnapshotArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super('android-sdk', cache, DevelopmentArtifact.androidGenSnapshot);
+  AndroidGenSnapshotArtifacts(Cache cache, {required this._platform})
+    : super('android-sdk', cache, DevelopmentArtifact.androidGenSnapshot);
 
   final Platform _platform;
 
@@ -386,11 +411,10 @@ class AndroidGenSnapshotArtifacts extends EngineCachedArtifact {
 
   @override
   List<List<String>> getBinaryDirs() {
-    final String linuxArch = cache.getHostPlatformArchName();
     return <List<String>>[
       if (cache.includeAllPlatforms) ...<List<String>>[
         ..._osxBinaryDirs,
-        ..._linuxBinaryDirs(linuxArch),
+        ..._linuxBinaryDirs,
         ..._windowsBinaryDirs,
         ..._dartSdks,
       ] else if (_platform.isWindows)
@@ -398,7 +422,7 @@ class AndroidGenSnapshotArtifacts extends EngineCachedArtifact {
       else if (_platform.isMacOS)
         ..._osxBinaryDirs
       else if (_platform.isLinux)
-        ..._linuxBinaryDirs(linuxArch),
+        ..._linuxBinaryDirs,
     ];
   }
 
@@ -414,14 +438,21 @@ class AndroidGenSnapshotArtifacts extends EngineCachedArtifact {
 ///
 /// Set [Java] to `null` to indicate that no Java/JDK installation could be found.
 class AndroidMavenArtifacts extends ArtifactSet {
-  AndroidMavenArtifacts(this.cache, {required Java? java, required Platform platform})
-    : _java = java,
-      _platform = platform,
-      super(DevelopmentArtifact.androidMaven);
+  AndroidMavenArtifacts(
+    this.cache, {
+    required this._java,
+    required this._platform,
+    required this._processUtils,
+    this._androidSdk,
+    this._gradleUtils,
+  }) : super(DevelopmentArtifact.androidMaven);
 
   final Java? _java;
   final Platform _platform;
+  final ProcessUtils _processUtils;
   final Cache cache;
+  final AndroidSdk? _androidSdk;
+  final GradleUtils? _gradleUtils;
 
   @override
   Future<void> update(
@@ -433,21 +464,25 @@ class AndroidMavenArtifacts extends ArtifactSet {
   }) async {
     // TODO(andrewkolos): Should this really be no-op if the Android SDK
     // is unavailable? https://github.com/flutter/flutter/issues/127848
-    if (globals.androidSdk == null) {
+    final AndroidSdk? androidSdk = _androidSdk;
+    if (androidSdk == null) {
       return;
     }
     final Directory tempDir = cache.getRoot().createTempSync('flutter_gradle_wrapper.');
-    globals.gradleUtils?.injectGradleWrapperIfNeeded(tempDir);
+    _gradleUtils?.injectGradleWrapperIfNeeded(tempDir);
 
     final Status status = logger.startProgress('Downloading Android Maven dependencies...');
     final File gradle = tempDir.childFile(_platform.isWindows ? 'gradlew.bat' : 'gradlew');
     try {
       final String gradleExecutable = gradle.absolute.path;
-      final String flutterSdk = globals.fsUtils.escapePath(Cache.flutterRoot!);
-      final RunResult processResult = await globals.processUtils.run(<String>[
+      final String flutterSdk = FileSystemUtils(
+        fileSystem: fileSystem,
+        platform: _platform,
+      ).escapePath(cache.flutterRoot);
+      final RunResult processResult = await _processUtils.run(<String>[
         gradleExecutable,
         '-b',
-        globals.fs.path.join(
+        fileSystem.path.join(
           flutterSdk,
           'packages',
           'flutter_tools',
@@ -464,7 +499,7 @@ class AndroidMavenArtifacts extends ArtifactSet {
     } finally {
       status.stop();
       tempDir.deleteSync(recursive: true);
-      globals.androidSdk?.reinitialize();
+      androidSdk.reinitialize();
     }
   }
 
@@ -503,12 +538,27 @@ class AndroidInternalBuildArtifacts extends EngineCachedArtifact {
   }
 }
 
-class IOSEngineArtifacts extends EngineCachedArtifact {
-  IOSEngineArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super('ios-sdk', cache, DevelopmentArtifact.iOS);
+class IOSEngineArtifacts extends EngineCachedArtifact with SwiftPackageChecksumArtifact {
+  IOSEngineArtifacts(
+    Cache cache, {
+    required this._platform,
+    required this.processManager,
+    required this.logger,
+  }) : super('ios-sdk', cache, DevelopmentArtifact.iOS);
 
   final Platform _platform;
+
+  @override
+  Platform get hostPlatform => _platform;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  final Logger logger;
+
+  @override
+  FlutterDarwinPlatform get darwinPlatform => FlutterDarwinPlatform.ios;
 
   @override
   String get displayName => 'iOS SDK';
@@ -529,6 +579,66 @@ class IOSEngineArtifacts extends EngineCachedArtifact {
   @override
   List<String> getPackageDirs() {
     return <String>[];
+  }
+}
+
+/// Records the Swift package checksum of downloaded Flutter framework zip archives so that they can
+/// be referenced as remote binary targets (see `flutter build swift-package --remote`) without
+/// downloading them again.
+///
+/// The checksum is computed with `swift package compute-checksum` and is only recorded on macOS
+/// hosts, where the Swift toolchain is available through Xcode.
+mixin SwiftPackageChecksumArtifact on EngineCachedArtifact {
+  @protected
+  Platform get hostPlatform;
+
+  @protected
+  ProcessManager get processManager;
+
+  @protected
+  Logger get logger;
+
+  /// The platform whose [FlutterDarwinPlatform.artifactZip] archives contain the Flutter framework
+  /// and should have their Swift package checksum recorded.
+  @protected
+  FlutterDarwinPlatform get darwinPlatform;
+
+  @override
+  Future<void> onBinaryArchiveExtracted({
+    required Uri url,
+    required File archive,
+    required Directory location,
+  }) async {
+    if (!hostPlatform.isMacOS ||
+        url.pathSegments.isEmpty ||
+        url.pathSegments.last != darwinPlatform.artifactZip) {
+      return;
+    }
+    final File checksumFile = location.childFile(
+      darwinPlatform.archiveZipChecksumArtifact.getFileName(hostPlatform),
+    );
+    // Remove any stale checksum in case it cannot be computed for the new archive.
+    ErrorHandlingFileSystem.deleteIfExists(checksumFile);
+    try {
+      final ProcessResult result = await processManager.run(<String>[
+        'xcrun',
+        'swift',
+        'package',
+        'compute-checksum',
+        archive.path,
+      ]);
+      final String checksum = result.stdout.toString().trim();
+      if (result.exitCode != 0 || checksum.isEmpty) {
+        logger.printTrace('Failed to compute Swift package checksum for $url: ${result.stderr}');
+        return;
+      }
+      checksumFile.writeAsStringSync(
+        json.encode(<String, String>{'url': url.toString(), 'checksum': checksum}),
+      );
+    } on Exception catch (error) {
+      // Not fatal, since the checksum is not required to use the downloaded artifact.
+      logger.printTrace('Failed to compute Swift package checksum for $url: $error');
+    }
   }
 }
 
@@ -569,6 +679,7 @@ class GradleWrapper extends CachedArtifact {
     final String gradleWrapper = fileSystem.path.join('gradle', 'wrapper', 'gradle-wrapper.jar');
     final Directory wrapperDir = cache.getCacheDir(
       fileSystem.path.join('artifacts', 'gradle_wrapper'),
+      shouldCreate: false,
     );
     if (!fileSystem.directory(wrapperDir).existsSync()) {
       return false;
@@ -611,9 +722,8 @@ abstract class _FuchsiaSDKArtifacts extends CachedArtifact {
 
 /// The pre-built flutter runner for Fuchsia development.
 class FlutterRunnerSDKArtifacts extends CachedArtifact {
-  FlutterRunnerSDKArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super('flutter_runner', cache, DevelopmentArtifact.flutterRunner);
+  FlutterRunnerSDKArtifacts(Cache cache, {required this._platform})
+    : super('flutter_runner', cache, DevelopmentArtifact.flutterRunner);
 
   final Platform _platform;
 
@@ -672,10 +782,9 @@ class CipdArchiveResolver extends VersionedPackageResolver {
 class FlutterRunnerDebugSymbols extends CachedArtifact {
   FlutterRunnerDebugSymbols(
     Cache cache, {
-    required Platform platform,
+    required this._platform,
     VersionedPackageResolver? packageResolver,
-  }) : _platform = platform,
-       packageResolver = packageResolver ?? CipdArchiveResolver(cache),
+  }) : packageResolver = packageResolver ?? CipdArchiveResolver(cache),
        super('flutter_runner_debug_symbols', cache, DevelopmentArtifact.flutterRunner);
 
   final VersionedPackageResolver packageResolver;
@@ -719,9 +828,7 @@ class FlutterRunnerDebugSymbols extends CachedArtifact {
 
 /// The Fuchsia core SDK for Linux.
 class LinuxFuchsiaSDKArtifacts extends _FuchsiaSDKArtifacts {
-  LinuxFuchsiaSDKArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super(cache, 'linux');
+  LinuxFuchsiaSDKArtifacts(Cache cache, {required this._platform}) : super(cache, 'linux');
 
   final Platform _platform;
 
@@ -740,9 +847,7 @@ class LinuxFuchsiaSDKArtifacts extends _FuchsiaSDKArtifacts {
 
 /// The Fuchsia core SDK for MacOS.
 class MacOSFuchsiaSDKArtifacts extends _FuchsiaSDKArtifacts {
-  MacOSFuchsiaSDKArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super(cache, 'mac');
+  MacOSFuchsiaSDKArtifacts(Cache cache, {required this._platform}) : super(cache, 'mac');
 
   final Platform _platform;
 
@@ -761,9 +866,8 @@ class MacOSFuchsiaSDKArtifacts extends _FuchsiaSDKArtifacts {
 
 /// Cached artifacts for font subsetting.
 class FontSubsetArtifacts extends EngineCachedArtifact {
-  FontSubsetArtifacts(Cache cache, {required Platform platform})
-    : _platform = platform,
-      super(artifactName, cache, DevelopmentArtifact.universal);
+  FontSubsetArtifacts(Cache cache, {required this._platform})
+    : super(artifactName, cache, DevelopmentArtifact.universal);
 
   final Platform _platform;
 
@@ -801,9 +905,8 @@ class FontSubsetArtifacts extends EngineCachedArtifact {
 
 /// Cached iOS/USB binary artifacts.
 class IosUsbArtifacts extends CachedArtifact {
-  IosUsbArtifacts(String name, Cache cache, {required Platform platform})
-    : _platform = platform,
-      super(name, cache, DevelopmentArtifact.universal);
+  IosUsbArtifacts(String name, Cache cache, {required this._platform})
+    : super(name, cache, DevelopmentArtifact.universal);
 
   final Platform _platform;
 
@@ -824,7 +927,7 @@ class IosUsbArtifacts extends CachedArtifact {
   // used for additional download checks below, so we can re-download if they are
   // missing.
   static const _kExecutables = <String, List<String>>{
-    'libimobiledevice': <String>['idevicescreenshot', 'idevicesyslog'],
+    'libimobiledevice': <String>['idevicesyslog'],
     'libusbmuxd': <String>['iproxy'],
   };
 
@@ -903,13 +1006,13 @@ const _osxBinaryDirs = <List<String>>[
   <String>['android-x64-release/darwin-x64', 'android-x64-release/darwin-x64.zip'],
 ];
 
-List<List<String>> _linuxBinaryDirs(String arch) => <List<String>>[
-  <String>['android-arm-profile/linux-$arch', 'android-arm-profile/linux-$arch.zip'],
-  <String>['android-arm-release/linux-$arch', 'android-arm-release/linux-$arch.zip'],
-  <String>['android-arm64-profile/linux-$arch', 'android-arm64-profile/linux-$arch.zip'],
-  <String>['android-arm64-release/linux-$arch', 'android-arm64-release/linux-$arch.zip'],
-  <String>['android-x64-profile/linux-$arch', 'android-x64-profile/linux-$arch.zip'],
-  <String>['android-x64-release/linux-$arch', 'android-x64-release/linux-$arch.zip'],
+const _linuxBinaryDirs = <List<String>>[
+  <String>['android-arm-profile/linux-x64', 'android-arm-profile/linux-x64.zip'],
+  <String>['android-arm-release/linux-x64', 'android-arm-release/linux-x64.zip'],
+  <String>['android-arm64-profile/linux-x64', 'android-arm64-profile/linux-x64.zip'],
+  <String>['android-arm64-release/linux-x64', 'android-arm64-release/linux-x64.zip'],
+  <String>['android-x64-profile/linux-x64', 'android-x64-profile/linux-x64.zip'],
+  <String>['android-x64-release/linux-x64', 'android-x64-release/linux-x64.zip'],
 ];
 
 const _windowsBinaryDirs = <List<String>>[
@@ -928,7 +1031,6 @@ const _iosBinaryDirs = <List<String>>[
 ];
 
 const _androidBinaryDirs = <List<String>>[
-  <String>['android-x86', 'android-x86/artifacts.zip'],
   <String>['android-x64', 'android-x64/artifacts.zip'],
   <String>['android-arm', 'android-arm/artifacts.zip'],
   <String>['android-arm-profile', 'android-arm-profile/artifacts.zip'],

@@ -8,8 +8,11 @@
 
 #include "flutter/fml/logging.h"
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterDisplayLink.h"
+
+FLUTTER_ASSERT_ARC
 
 #if (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_PROFILE)
 #define VSYNC_TRACING_ENABLED 1
@@ -20,10 +23,12 @@
 
 // Trace vsync events using os_signpost so that they can be seen in Instruments "Points of
 // Interest".
-#define TRACE_VSYNC(event_type, baton)                                                     \
-  do {                                                                                     \
-    os_log_t log = os_log_create("FlutterVSync", "PointsOfInterest");                      \
-    os_signpost_event_emit(log, OS_SIGNPOST_ID_EXCLUSIVE, event_type, "baton %lx", baton); \
+#define TRACE_VSYNC(event_type, baton)                                                         \
+  do {                                                                                         \
+    static os_log_t log = os_log_create("FlutterVSync", "PointsOfInterest");                   \
+    _Pragma("GCC diagnostic push") _Pragma("GCC diagnostic ignored \"-Wignored-attributes\"")  \
+        os_signpost_event_emit(log, OS_SIGNPOST_ID_EXCLUSIVE, event_type, "baton %lx", baton); \
+    _Pragma("GCC diagnostic pop")                                                              \
   } while (0)
 #else
 #define TRACE_VSYNC(event_type, baton) \

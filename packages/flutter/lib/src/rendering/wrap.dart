@@ -17,6 +17,7 @@ import 'object.dart';
 typedef _NextChild = RenderBox? Function(RenderBox child);
 typedef _PositionChild = void Function(Offset offset, RenderBox child);
 typedef _GetChildSize = Size Function(RenderBox child);
+
 // A 2D vector that uses a [RenderWrap]'s main axis and cross axis as its first and second coordinate axes.
 // It represents the same vector as (double mainAxisExtent, double crossAxisExtent).
 extension type const _AxisSize._(Size _size) {
@@ -100,28 +101,20 @@ enum WrapAlignment {
   ) {
     assert(itemCount > 0);
     return switch (this) {
-      WrapAlignment.start => (flipped ? freeSpace : 0.0, itemSpacing),
+      start => (flipped ? freeSpace : 0.0, itemSpacing),
 
-      WrapAlignment.end => WrapAlignment.start._distributeSpace(
-        freeSpace,
-        itemSpacing,
-        itemCount,
-        !flipped,
-      ),
-      WrapAlignment.spaceBetween when itemCount < 2 => WrapAlignment.start._distributeSpace(
+      end => start._distributeSpace(freeSpace, itemSpacing, itemCount, !flipped),
+      spaceBetween when itemCount < 2 => start._distributeSpace(
         freeSpace,
         itemSpacing,
         itemCount,
         flipped,
       ),
 
-      WrapAlignment.center => (freeSpace / 2.0, itemSpacing),
-      WrapAlignment.spaceBetween => (0, freeSpace / (itemCount - 1) + itemSpacing),
-      WrapAlignment.spaceAround => (freeSpace / itemCount / 2, freeSpace / itemCount + itemSpacing),
-      WrapAlignment.spaceEvenly => (
-        freeSpace / (itemCount + 1),
-        freeSpace / (itemCount + 1) + itemSpacing,
-      ),
+      center => (freeSpace / 2.0, itemSpacing),
+      spaceBetween => (0, freeSpace / (itemCount - 1) + itemSpacing),
+      spaceAround => (freeSpace / itemCount / 2, freeSpace / itemCount + itemSpacing),
+      spaceEvenly => (freeSpace / (itemCount + 1), freeSpace / (itemCount + 1) + itemSpacing),
     };
   }
 }
@@ -155,15 +148,15 @@ enum WrapCrossAlignment {
   // TODO(ianh): baseline.
 
   WrapCrossAlignment get _flipped => switch (this) {
-    WrapCrossAlignment.start => WrapCrossAlignment.end,
-    WrapCrossAlignment.end => WrapCrossAlignment.start,
-    WrapCrossAlignment.center => WrapCrossAlignment.center,
+    start => end,
+    end => start,
+    center => center,
   };
 
   double get _alignment => switch (this) {
-    WrapCrossAlignment.start => 0,
-    WrapCrossAlignment.end => 1,
-    WrapCrossAlignment.center => 0.5,
+    start => 0,
+    end => 1,
+    center => 0.5,
   };
 }
 
@@ -225,24 +218,16 @@ class RenderWrap extends RenderBox
   /// runs are aligned to the start.
   RenderWrap({
     List<RenderBox>? children,
-    Axis direction = Axis.horizontal,
-    WrapAlignment alignment = WrapAlignment.start,
-    double spacing = 0.0,
-    WrapAlignment runAlignment = WrapAlignment.start,
-    double runSpacing = 0.0,
-    WrapCrossAlignment crossAxisAlignment = WrapCrossAlignment.start,
-    TextDirection? textDirection,
-    VerticalDirection verticalDirection = VerticalDirection.down,
-    Clip clipBehavior = Clip.none,
-  }) : _direction = direction,
-       _alignment = alignment,
-       _spacing = spacing,
-       _runAlignment = runAlignment,
-       _runSpacing = runSpacing,
-       _crossAxisAlignment = crossAxisAlignment,
-       _textDirection = textDirection,
-       _verticalDirection = verticalDirection,
-       _clipBehavior = clipBehavior {
+    this._direction = Axis.horizontal,
+    this._alignment = WrapAlignment.start,
+    this._spacing = 0.0,
+    this._runAlignment = WrapAlignment.start,
+    this._runSpacing = 0.0,
+    this._crossAxisAlignment = WrapCrossAlignment.start,
+    this._textDirection,
+    this._verticalDirection = VerticalDirection.down,
+    this._clipBehavior = Clip.none,
+  }) {
     addAll(children);
   }
 
@@ -868,6 +853,18 @@ class RenderWrap extends RenderBox
   void dispose() {
     _clipRectLayer.layer = null;
     super.dispose();
+  }
+
+  @override
+  Rect? describeApproximatePaintClip(RenderObject child) {
+    switch (clipBehavior) {
+      case Clip.none:
+        return null;
+      case Clip.hardEdge:
+      case Clip.antiAlias:
+      case Clip.antiAliasWithSaveLayer:
+        return _hasVisualOverflow ? Offset.zero & size : null;
+    }
   }
 
   @override

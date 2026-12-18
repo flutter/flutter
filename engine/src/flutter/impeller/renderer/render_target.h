@@ -13,6 +13,7 @@
 #include "impeller/core/allocator.h"
 #include "impeller/core/formats.h"
 #include "impeller/geometry/size.h"
+#include "third_party/abseil-cpp/absl/status/status.h"
 
 namespace impeller {
 
@@ -23,24 +24,27 @@ struct RenderTargetConfig {
   size_t mip_count = 0;
   bool has_msaa = false;
   bool has_depth_stencil = false;
+  /// The pixel format of the color attachment.
+  PixelFormat color_format = PixelFormat::kUnknown;
 
   constexpr bool operator==(const RenderTargetConfig& o) const {
     return size == o.size && mip_count == o.mip_count &&
-           has_msaa == o.has_msaa && has_depth_stencil == o.has_depth_stencil;
+           has_msaa == o.has_msaa && has_depth_stencil == o.has_depth_stencil &&
+           color_format == o.color_format;
   }
 
   constexpr size_t Hash() const {
     return fml::HashCombine(size.width, size.height, mip_count, has_msaa,
-                            has_depth_stencil);
+                            has_depth_stencil, color_format);
   }
 };
 
 class RenderTarget final {
  public:
   struct AttachmentConfig {
-    StorageMode storage_mode;
-    LoadAction load_action;
-    StoreAction store_action;
+    StorageMode storage_mode = StorageMode::kHostVisible;
+    LoadAction load_action = LoadAction::kDontCare;
+    StoreAction store_action = StoreAction::kDontCare;
     Color clear_color;
   };
 
@@ -77,7 +81,7 @@ class RenderTarget final {
 
   bool IsValid() const;
 
-  void SetupDepthStencilAttachments(
+  absl::Status SetupDepthStencilAttachments(
       const Context& context,
       Allocator& allocator,
       ISize size,
@@ -195,6 +199,15 @@ class RenderTargetAllocator {
   ///
   ///        This may be used to deallocate any unused textures.
   virtual void End();
+
+  /// @brief Drop all cached render target textures immediately.
+  virtual void Clear() {}
+
+  /// @brief Stop caching the render target whose color texture is `texture`.
+  ///
+  ///        Use this when `texture` must outlive the current frame. It is never
+  ///        handed out again for a new render target.
+  virtual void RemoveFromCache(const std::shared_ptr<Texture>& texture) {}
 
  private:
   std::shared_ptr<Allocator> allocator_;

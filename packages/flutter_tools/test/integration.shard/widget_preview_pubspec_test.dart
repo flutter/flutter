@@ -7,17 +7,19 @@ import 'dart:async';
 import 'package:file/file.dart';
 
 import '../src/common.dart';
-import '../src/context.dart';
 import 'test_data/basic_project.dart';
 import 'test_utils.dart';
 import 'widget_preview_test_helpers.dart';
 
 void main() {
   late Directory tempDir;
-  final project = BasicProject();
+  late BasicProject project;
+  var projectCounter = 0;
 
   setUp(() async {
     tempDir = createResolvedTempDirectorySync('widget_preview_pubspec_test.');
+    projectCounter++;
+    project = BasicProject(name: 'test_pubspec_$projectCounter');
     await project.setUpIn(tempDir);
   });
 
@@ -25,7 +27,7 @@ void main() {
     tryToDelete(tempDir);
   });
 
-  testUsingContext('Modified pubspec.yaml is detected (LSP)', () async {
+  test('Modified pubspec.yaml is detected (LSP)', () async {
     final Stream<String> stream = await startWidgetPreview(tempDir: tempDir);
 
     final initCompleter = Completer<void>();

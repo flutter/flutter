@@ -5,8 +5,10 @@
 /// @docImport 'dart:developer';
 /// @docImport 'dart:ui';
 ///
+/// @docImport 'package:flutter/widgets.dart';
 /// @docImport 'package:flutter_test/flutter_test.dart';
 ///
+/// @docImport 'border_radius.dart';
 /// @docImport 'borders.dart';
 /// @docImport 'box_decoration.dart';
 /// @docImport 'box_shadow.dart';
@@ -62,11 +64,11 @@ HttpClientProvider? debugNetworkImageHttpClientProvider;
 /// See: [debugOnPaintImage].
 typedef PaintImageCallback = void Function(ImageSizeInfo info);
 
-/// Tracks the bytes used by a [dart:ui.Image] compared to the bytes needed to
+/// Tracks the bytes used by an [Image] compared to the bytes needed to
 /// paint that image without scaling it.
 @immutable
 class ImageSizeInfo {
-  /// Creates an object to track the backing size of a [dart:ui.Image] compared
+  /// Creates an object to track the backing size of an [Image] compared
   /// to its display size on a [Canvas].
   ///
   /// This class is used by the framework when it paints an image to a canvas

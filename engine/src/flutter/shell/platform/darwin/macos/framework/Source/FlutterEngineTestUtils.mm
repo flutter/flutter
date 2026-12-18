@@ -5,10 +5,13 @@
 
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterEngineTestUtils.h"
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterDartProject_Internal.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterEngine_Internal.h"
 
 #include "flutter/testing/testing.h"
+
+FLUTTER_ASSERT_ARC
 
 /**
  * Fake pasteboard implementation to allow tests to work in environments without a real
@@ -71,6 +74,10 @@ void FlutterEngineTest::IsolateCreateCallback(void* user_data) {
 
 void FlutterEngineTest::AddNativeCallback(const char* name, Dart_NativeFunction function) {
   native_resolver_->AddNativeCallback({name}, function);
+}
+
+void FlutterEngineTest::AddFfiNativeCallback(const char* name, void* function) {
+  native_resolver_->AddFfiNativeCallback({name}, function);
 }
 
 id CreateMockFlutterEngine(NSString* pasteboardString) {

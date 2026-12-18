@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_driver/flutter_driver.dart';
 import 'package:test/test.dart' hide TypeMatcher, isInstanceOf;
@@ -36,6 +37,32 @@ Future<String> _requestDataWithRetry(
     }
   }
   throw StateError('Should not reach here');
+}
+
+/// Creates a secondary window of [windowType], asserts its controller reports
+/// `isDestroyed == false`, destroys it, then asserts `isDestroyed == true`.
+///
+/// If the platform reports the window type is unsupported, the test is skipped.
+Future<void> _expectIsDestroyedTransition(FlutterDriver driver, String windowType) async {
+  final String createResponse = await _requestDataWithRetry(
+    driver,
+    jsonEncode({'type': 'create_window', 'window_type': windowType}),
+  );
+  if ((jsonDecode(createResponse) as Map<String, Object?>)['result'] == 'unsupported') {
+    markTestSkipped('$windowType windows are not supported on this platform.');
+    return;
+  }
+
+  String response = await _requestDataWithRetry(
+    driver,
+    jsonEncode({'type': 'is_window_destroyed'}),
+  );
+  expect((jsonDecode(response) as Map<String, Object?>)['isDestroyed'], false);
+
+  await _requestDataWithRetry(driver, jsonEncode({'type': 'destroy_window'}));
+
+  response = await _requestDataWithRetry(driver, jsonEncode({'type': 'is_window_destroyed'}));
+  expect((jsonDecode(response) as Map<String, Object?>)['isDestroyed'], true);
 }
 
 void main() {
@@ -201,6 +228,93 @@ void main() {
       },
       timeout: Timeout.none,
       testOn: 'linux',
+    );
+
+    test('Regular window is not destroyed until closed', () async {
+      await _expectIsDestroyedTransition(driver, 'regular');
+    }, timeout: Timeout.none);
+
+    test('Dialog window is not destroyed until closed', () async {
+      await _expectIsDestroyedTransition(driver, 'dialog');
+    }, timeout: Timeout.none);
+
+    test('Tooltip window is not destroyed until closed', () async {
+      await _expectIsDestroyedTransition(driver, 'tooltip');
+    }, timeout: Timeout.none);
+
+    test('Popup window is not destroyed until closed', () async {
+      await _expectIsDestroyedTransition(driver, 'popup');
+    }, timeout: Timeout.none);
+
+    test(
+      'Popup window is closed when another window is focused',
+      () async {
+        final String response = await _requestDataWithRetry(
+          driver,
+          jsonEncode({'type': 'popup_focus_loss'}),
+          maxRetries: 1,
+        );
+        final data = jsonDecode(response) as Map<String, Object?>;
+        expect(data['popupDestroyed'], true);
+      },
+      timeout: Timeout.none,
+      // [intended] Popups are only closed on focus loss on Linux.
+      skip: Platform.isLinux ? false : 'Popups are only closed on focus loss on Linux.',
+    );
+
+    test(
+      'Popup window is not closed when a dialog opened from it is focused',
+      () async {
+        final String response = await _requestDataWithRetry(
+          driver,
+          jsonEncode({'type': 'popup_focus_loss', 'with_dialog': true}),
+          maxRetries: 1,
+        );
+        final data = jsonDecode(response) as Map<String, Object?>;
+        expect(data['popupDestroyed'], false);
+      },
+      timeout: Timeout.none,
+      // [intended] Popups are only closed on focus loss on Linux.
+      skip: Platform.isLinux ? false : 'Popups are only closed on focus loss on Linux.',
+    );
+
+    test('Satellite window is not destroyed until closed', () async {
+      await _expectIsDestroyedTransition(driver, 'satellite');
+    }, timeout: Timeout.none);
+
+    test(
+      'Activating a nested popup does not close its parent popup',
+      () async {
+        final String createResponse = await _requestDataWithRetry(
+          driver,
+          jsonEncode({'type': 'create_nested_popups'}),
+        );
+        if ((jsonDecode(createResponse) as Map<String, Object?>)['result'] == 'unsupported') {
+          markTestSkipped('Popup windows are not supported on this platform.');
+          return;
+        }
+
+        try {
+          String response = await _requestDataWithRetry(
+            driver,
+            jsonEncode({'type': 'activate_inner_popup'}),
+          );
+          expect((jsonDecode(response) as Map<String, Object?>)['isActivated'], true);
+
+          response = await _requestDataWithRetry(
+            driver,
+            jsonEncode({'type': 'are_nested_popups_destroyed'}),
+          );
+          final data = jsonDecode(response) as Map<String, Object?>;
+          expect(data['outer'], false);
+          expect(data['inner'], false);
+        } finally {
+          await _requestDataWithRetry(driver, jsonEncode({'type': 'destroy_nested_popups'}));
+        }
+      },
+      timeout: Timeout.none,
+      // [intended] Regression test for Win32 popup dismissal: https://github.com/flutter/flutter/issues/193782.
+      skip: Platform.isWindows ? false : 'Nested popup activation is only tested on Windows.',
     );
   });
 }

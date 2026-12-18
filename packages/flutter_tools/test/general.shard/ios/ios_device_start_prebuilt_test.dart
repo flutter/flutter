@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
@@ -21,6 +22,7 @@ import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/core_devices.dart';
+import 'package:flutter_tools/src/ios/device_support.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
 import 'package:flutter_tools/src/ios/ios_deploy.dart';
 import 'package:flutter_tools/src/ios/iproxy.dart';
@@ -34,7 +36,6 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
-import '../../src/context.dart';
 import '../../src/fake_devices.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -113,7 +114,7 @@ FakeCommand attachDebuggerCommand({
 }
 
 void main() {
-  testWithoutContext('disposing device disposes the portForwarder and logReader', () async {
+  test('disposing device disposes the portForwarder and logReader', () async {
     final IOSDevice device = setUpIOSDevice();
     final devicePortForwarder = FakeDevicePortForwarder();
     final deviceLogReader = FakeDeviceLogReader();
@@ -132,307 +133,291 @@ void main() {
     expect(devicePortForwarder.disposed, true);
   });
 
-  testWithoutContext(
-    'IOSDevice.startApp attaches in debug mode via log reading on iOS 13+',
-    () async {
-      final FileSystem fileSystem = MemoryFileSystem.test();
-      final processManager = FakeProcessManager.list(<FakeCommand>[attachDebuggerCommand()]);
-      final fakeAnalytics = FakeAnalytics();
-      final IOSDevice device = setUpIOSDevice(
-        processManager: processManager,
-        fileSystem: fileSystem,
-        analytics: fakeAnalytics,
-      );
-      final IOSApp iosApp = PrebuiltIOSApp(
-        projectBundleId: 'app',
-        bundleName: 'Runner',
-        uncompressedBundle: fileSystem.currentDirectory,
-        applicationPackage: fileSystem.currentDirectory,
-      );
-      final deviceLogReader = FakeDeviceLogReader();
+  test('IOSDevice.startApp attaches in debug mode via log reading on iOS 13+', () async {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final processManager = FakeProcessManager.list(<FakeCommand>[attachDebuggerCommand()]);
+    final fakeAnalytics = FakeAnalytics();
+    final IOSDevice device = setUpIOSDevice(
+      processManager: processManager,
+      fileSystem: fileSystem,
+      analytics: fakeAnalytics,
+    );
+    final IOSApp iosApp = PrebuiltIOSApp(
+      projectBundleId: 'app',
+      bundleName: 'Runner',
+      uncompressedBundle: fileSystem.currentDirectory,
+      applicationPackage: fileSystem.currentDirectory,
+    );
+    final deviceLogReader = FakeDeviceLogReader();
 
-      device.portForwarder = const NoOpDevicePortForwarder();
-      device.setLogReader(iosApp, deviceLogReader);
+    device.portForwarder = const NoOpDevicePortForwarder();
+    device.setLogReader(iosApp, deviceLogReader);
 
-      // Start writing messages to the log reader.
-      Timer.run(() {
-        deviceLogReader.addLine('Foo');
-        deviceLogReader.addLine('The Dart VM service is listening on http://127.0.0.1:456');
-      });
-
-      final LaunchResult launchResult = await device.startApp(
-        iosApp,
-        prebuiltApplication: true,
-        debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-        platformArgs: <String, dynamic>{},
-      );
-
-      expect(launchResult.started, true);
-      expect(launchResult.hasVmService, true);
-      expect(await device.stopApp(iosApp), false);
-      expect(fakeAnalytics.sentEvents, [
-        Event.appleUsageEvent(
-          workflow: 'ios-physical-deployment',
-          parameter: IOSDeploymentMethod.iosDeployLaunchAndAttach.name,
-          result: 'debugging success',
-        ),
-      ]);
-    },
-  );
-
-  testUsingContext(
-    'IOSDevice.startApp twice in a row where ios-deploy fails the first time',
-    () async {
-      final logger = BufferLogger.test();
-      final FileSystem fileSystem = MemoryFileSystem.test();
-      final completer = Completer<void>();
-      final fakeAnalytics = FakeAnalytics();
-      final processManager = FakeProcessManager.list(<FakeCommand>[
-        attachDebuggerCommand(stdout: 'PROCESS_EXITED'),
-        attachDebuggerCommand(
-          stdout:
-              '(lldb)     run\nsuccess\nThe Dart VM service is listening on http://127.0.0.1:456',
-          completer: completer,
-        ),
-      ]);
-      final IOSDevice device = setUpIOSDevice(
-        processManager: processManager,
-        fileSystem: fileSystem,
-        logger: logger,
-        analytics: fakeAnalytics,
-      );
-      final IOSApp iosApp = PrebuiltIOSApp(
-        projectBundleId: 'app',
-        bundleName: 'Runner',
-        uncompressedBundle: fileSystem.currentDirectory,
-        applicationPackage: fileSystem.currentDirectory,
-      );
-
-      device.portForwarder = const NoOpDevicePortForwarder();
-
-      final LaunchResult launchResult = await device.startApp(
-        iosApp,
-        prebuiltApplication: true,
-        debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-        platformArgs: <String, dynamic>{},
-      );
-
-      expect(launchResult.started, false);
-      expect(launchResult.hasVmService, false);
-
-      final LaunchResult secondLaunchResult = await device.startApp(
-        iosApp,
-        prebuiltApplication: true,
-        debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-        platformArgs: <String, dynamic>{},
-        discoveryTimeout: Duration.zero,
-      );
-      completer.complete();
-      expect(secondLaunchResult.started, true);
-      expect(secondLaunchResult.hasVmService, true);
-      expect(await device.stopApp(iosApp), true);
-      expect(fakeAnalytics.sentEvents, [
-        Event.appleUsageEvent(
-          workflow: 'ios-physical-deployment',
-          parameter: IOSDeploymentMethod.iosDeployLaunchAndAttach.name,
-          result: 'launch failed',
-        ),
-        Event.appleUsageEvent(
-          workflow: 'ios-physical-deployment',
-          parameter: IOSDeploymentMethod.iosDeployLaunchAndAttach.name,
-          result: 'debugging success',
-        ),
-      ]);
-    },
-  );
-
-  testWithoutContext(
-    'IOSDevice.startApp launches in debug mode via log reading on <iOS 13',
-    () async {
-      final FileSystem fileSystem = MemoryFileSystem.test();
-      final processManager = FakeProcessManager.list(<FakeCommand>[kLaunchDebugCommand]);
-      final fakeAnalytics = FakeAnalytics();
-      final IOSDevice device = setUpIOSDevice(
-        sdkVersion: '12.4.4',
-        processManager: processManager,
-        fileSystem: fileSystem,
-        analytics: fakeAnalytics,
-      );
-      final IOSApp iosApp = PrebuiltIOSApp(
-        projectBundleId: 'app',
-        bundleName: 'Runner',
-        uncompressedBundle: fileSystem.currentDirectory,
-        applicationPackage: fileSystem.currentDirectory,
-      );
-      final deviceLogReader = FakeDeviceLogReader();
-
-      device.portForwarder = const NoOpDevicePortForwarder();
-      device.setLogReader(iosApp, deviceLogReader);
-
-      // Start writing messages to the log reader.
-      Timer.run(() {
-        deviceLogReader.addLine('Foo');
-        deviceLogReader.addLine('The Dart VM service is listening on http://127.0.0.1:456');
-      });
-
-      final LaunchResult launchResult = await device.startApp(
-        iosApp,
-        prebuiltApplication: true,
-        debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-        platformArgs: <String, dynamic>{},
-      );
-
-      expect(launchResult.started, true);
-      expect(launchResult.hasVmService, true);
-      expect(await device.stopApp(iosApp), false);
-      expect(fakeAnalytics.sentEvents, [
-        Event.appleUsageEvent(
-          workflow: 'ios-physical-deployment',
-          parameter: IOSDeploymentMethod.iosDeployLaunch.name,
-          result: 'debugging success',
-        ),
-      ]);
-    },
-  );
-
-  testWithoutContext(
-    'IOSDevice.startApp prints warning message if discovery takes longer than configured timeout for wired device',
-    () async {
-      final FileSystem fileSystem = MemoryFileSystem.test();
-      final logger = BufferLogger.test();
-      final stdin = CompleterIOSink();
-      final completer = Completer<void>();
-      final fakeAnalytics = FakeAnalytics();
-      final processManager = FakeProcessManager.list(<FakeCommand>[
-        attachDebuggerCommand(stdin: stdin, completer: completer),
-      ]);
-      final IOSDevice device = setUpIOSDevice(
-        processManager: processManager,
-        fileSystem: fileSystem,
-        analytics: fakeAnalytics,
-        logger: logger,
-      );
-      final IOSApp iosApp = PrebuiltIOSApp(
-        projectBundleId: 'app',
-        bundleName: 'Runner',
-        uncompressedBundle: fileSystem.currentDirectory,
-        applicationPackage: fileSystem.currentDirectory,
-      );
-      final deviceLogReader = FakeDeviceLogReader();
-
-      device.portForwarder = const NoOpDevicePortForwarder();
-      device.setLogReader(iosApp, deviceLogReader);
-
-      // Start writing messages to the log reader.
+    // Start writing messages to the log reader.
+    Timer.run(() {
       deviceLogReader.addLine('Foo');
       deviceLogReader.addLine('The Dart VM service is listening on http://127.0.0.1:456');
+    });
 
-      final LaunchResult launchResult = await device.startApp(
-        iosApp,
-        prebuiltApplication: true,
-        debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-        platformArgs: <String, dynamic>{},
-        discoveryTimeout: Duration.zero,
-      );
+    final LaunchResult launchResult = await device.startApp(
+      iosApp,
+      prebuiltApplication: true,
+      debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+      platformArgs: <String, dynamic>{},
+    );
 
-      expect(launchResult.started, true);
-      expect(launchResult.hasVmService, true);
-      expect(await device.stopApp(iosApp), true);
-      expect(
-        logger.errorText,
-        contains(
-          'The Dart VM Service was not discovered after 30 seconds. This is taking much longer than expected...',
-        ),
-      );
-      expect(utf8.decoder.convert(stdin.writes.first), contains('process interrupt'));
-      completer.complete();
-      expect(processManager, hasNoRemainingExpectations);
-      expect(fakeAnalytics.sentEvents, [
-        Event.appleUsageEvent(
-          workflow: 'ios-physical-deployment',
-          parameter: IOSDeploymentMethod.iosDeployLaunchAndAttach.name,
-          result: 'debugging success',
-        ),
-      ]);
-    },
-  );
+    expect(launchResult.started, true);
+    expect(launchResult.hasVmService, true);
+    expect(await device.stopApp(iosApp), false);
+    expect(fakeAnalytics.sentEvents, [
+      Event.appleUsageEvent(
+        workflow: 'ios-physical-deployment',
+        parameter: IOSDeploymentMethod.iosDeployLaunchAndAttach.name,
+        result: 'debugging success',
+      ),
+    ]);
+  });
 
-  testUsingContext(
-    'IOSDevice.startApp prints warning message if discovery takes longer than configured timeout for wireless device',
-    () async {
-      final FileSystem fileSystem = MemoryFileSystem.test();
-      final logger = BufferLogger.test();
-      final stdin = CompleterIOSink();
-      final completer = Completer<void>();
-      final fakeAnalytics = FakeAnalytics();
-      final processManager = FakeProcessManager.list(<FakeCommand>[
-        attachDebuggerCommand(stdin: stdin, completer: completer, isWirelessDevice: true),
-      ]);
-      final IOSDevice device = setUpIOSDevice(
-        processManager: processManager,
-        fileSystem: fileSystem,
-        analytics: fakeAnalytics,
-        logger: logger,
-        interfaceType: DeviceConnectionInterface.wireless,
-      );
-      final IOSApp iosApp = PrebuiltIOSApp(
-        projectBundleId: 'app',
-        bundleName: 'Runner',
-        uncompressedBundle: fileSystem.currentDirectory,
-        applicationPackage: fileSystem.currentDirectory,
-      );
-      final deviceLogReader = FakeDeviceLogReader();
+  test('IOSDevice.startApp twice in a row where ios-deploy fails the first time', () async {
+    final logger = BufferLogger.test();
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final completer = Completer<void>();
+    final fakeAnalytics = FakeAnalytics();
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      attachDebuggerCommand(stdout: 'PROCESS_EXITED'),
+      attachDebuggerCommand(
+        stdout: '(lldb)     run\nsuccess\nThe Dart VM service is listening on http://127.0.0.1:456',
+        completer: completer,
+      ),
+    ]);
+    final IOSDevice device = setUpIOSDevice(
+      processManager: processManager,
+      fileSystem: fileSystem,
+      logger: logger,
+      analytics: fakeAnalytics,
+    );
+    final IOSApp iosApp = PrebuiltIOSApp(
+      projectBundleId: 'app',
+      bundleName: 'Runner',
+      uncompressedBundle: fileSystem.currentDirectory,
+      applicationPackage: fileSystem.currentDirectory,
+    );
 
-      device.portForwarder = const NoOpDevicePortForwarder();
-      device.setLogReader(iosApp, deviceLogReader);
+    device.portForwarder = const NoOpDevicePortForwarder();
 
-      // Start writing messages to the log reader.
+    final LaunchResult launchResult = await device.startApp(
+      iosApp,
+      prebuiltApplication: true,
+      debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+      platformArgs: <String, dynamic>{},
+    );
+
+    expect(launchResult.started, false);
+    expect(launchResult.hasVmService, false);
+
+    final LaunchResult secondLaunchResult = await device.startApp(
+      iosApp,
+      prebuiltApplication: true,
+      debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+      platformArgs: <String, dynamic>{},
+      discoveryTimeout: Duration.zero,
+    );
+    completer.complete();
+    expect(secondLaunchResult.started, true);
+    expect(secondLaunchResult.hasVmService, true);
+    expect(await device.stopApp(iosApp), true);
+    expect(fakeAnalytics.sentEvents, [
+      Event.appleUsageEvent(
+        workflow: 'ios-physical-deployment',
+        parameter: IOSDeploymentMethod.iosDeployLaunchAndAttach.name,
+        result: 'launch failed',
+      ),
+      Event.appleUsageEvent(
+        workflow: 'ios-physical-deployment',
+        parameter: IOSDeploymentMethod.iosDeployLaunchAndAttach.name,
+        result: 'debugging success',
+      ),
+    ]);
+  });
+
+  test('IOSDevice.startApp launches in debug mode via log reading on <iOS 13', () async {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final processManager = FakeProcessManager.list(<FakeCommand>[kLaunchDebugCommand]);
+    final fakeAnalytics = FakeAnalytics();
+    final IOSDevice device = setUpIOSDevice(
+      sdkVersion: '12.4.4',
+      processManager: processManager,
+      fileSystem: fileSystem,
+      analytics: fakeAnalytics,
+    );
+    final IOSApp iosApp = PrebuiltIOSApp(
+      projectBundleId: 'app',
+      bundleName: 'Runner',
+      uncompressedBundle: fileSystem.currentDirectory,
+      applicationPackage: fileSystem.currentDirectory,
+    );
+    final deviceLogReader = FakeDeviceLogReader();
+
+    device.portForwarder = const NoOpDevicePortForwarder();
+    device.setLogReader(iosApp, deviceLogReader);
+
+    // Start writing messages to the log reader.
+    Timer.run(() {
       deviceLogReader.addLine('Foo');
       deviceLogReader.addLine('The Dart VM service is listening on http://127.0.0.1:456');
+    });
 
-      final LaunchResult launchResult = await device.startApp(
-        iosApp,
-        prebuiltApplication: true,
-        debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-        platformArgs: <String, dynamic>{},
-        discoveryTimeout: Duration.zero,
-      );
+    final LaunchResult launchResult = await device.startApp(
+      iosApp,
+      prebuiltApplication: true,
+      debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+      platformArgs: <String, dynamic>{},
+    );
 
-      expect(launchResult.started, true);
-      expect(launchResult.hasVmService, true);
-      expect(await device.stopApp(iosApp), true);
-      expect(
-        logger.errorText,
-        contains(
-          'The Dart VM Service was not discovered after 45 seconds. This is taking much longer than expected...',
-        ),
-      );
-      expect(
-        logger.errorText,
-        contains(
-          'Your debugging device seems wirelessly connected. Consider plugging it in and trying again.',
-        ),
-      );
-      expect(
-        logger.errorText,
-        contains(
-          'Click "Allow" to the prompt asking if you would like to find and connect devices on your local network.',
-        ),
-      );
-      completer.complete();
-      expect(fakeAnalytics.sentEvents, [
-        Event.appleUsageEvent(
-          workflow: 'ios-physical-deployment',
-          parameter: IOSDeploymentMethod.iosDeployLaunchAndAttach.name,
-          result: 'debugging success',
-        ),
-      ]);
-      expect(processManager, hasNoRemainingExpectations);
-    },
-    overrides: <Type, Generator>{MDnsVmServiceDiscovery: () => FakeMDnsVmServiceDiscovery()},
-  );
+    expect(launchResult.started, true);
+    expect(launchResult.hasVmService, true);
+    expect(await device.stopApp(iosApp), false);
+    expect(fakeAnalytics.sentEvents, [
+      Event.appleUsageEvent(
+        workflow: 'ios-physical-deployment',
+        parameter: IOSDeploymentMethod.iosDeployLaunch.name,
+        result: 'debugging success',
+      ),
+    ]);
+  });
 
-  testUsingContext(
+  test('IOSDevice.startApp prints warning message if discovery takes longer than configured timeout for wired device', () async {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final logger = BufferLogger.test();
+    final stdin = CompleterIOSink();
+    final completer = Completer<void>();
+    final fakeAnalytics = FakeAnalytics();
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      attachDebuggerCommand(stdin: stdin, completer: completer),
+    ]);
+    final IOSDevice device = setUpIOSDevice(
+      processManager: processManager,
+      fileSystem: fileSystem,
+      analytics: fakeAnalytics,
+      logger: logger,
+    );
+    final IOSApp iosApp = PrebuiltIOSApp(
+      projectBundleId: 'app',
+      bundleName: 'Runner',
+      uncompressedBundle: fileSystem.currentDirectory,
+      applicationPackage: fileSystem.currentDirectory,
+    );
+    final deviceLogReader = FakeDeviceLogReader();
+
+    device.portForwarder = const NoOpDevicePortForwarder();
+    device.setLogReader(iosApp, deviceLogReader);
+
+    // Start writing messages to the log reader.
+    deviceLogReader.addLine('Foo');
+    deviceLogReader.addLine('The Dart VM service is listening on http://127.0.0.1:456');
+
+    final LaunchResult launchResult = await device.startApp(
+      iosApp,
+      prebuiltApplication: true,
+      debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+      platformArgs: <String, dynamic>{},
+      discoveryTimeout: Duration.zero,
+    );
+
+    expect(launchResult.started, true);
+    expect(launchResult.hasVmService, true);
+    expect(await device.stopApp(iosApp), true);
+    expect(
+      logger.errorText,
+      contains(
+        'The Dart VM Service was not discovered after 30 seconds. This is taking much longer than expected...',
+      ),
+    );
+    expect(utf8.decoder.convert(stdin.writes.first), contains('process interrupt'));
+    completer.complete();
+    expect(processManager, hasNoRemainingExpectations);
+    expect(fakeAnalytics.sentEvents, [
+      Event.appleUsageEvent(
+        workflow: 'ios-physical-deployment',
+        parameter: IOSDeploymentMethod.iosDeployLaunchAndAttach.name,
+        result: 'debugging success',
+      ),
+    ]);
+  });
+
+  test('IOSDevice.startApp prints warning message if discovery takes longer than configured timeout for wireless device', () async {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final logger = BufferLogger.test();
+    final stdin = CompleterIOSink();
+    final completer = Completer<void>();
+    final fakeAnalytics = FakeAnalytics();
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      attachDebuggerCommand(stdin: stdin, completer: completer, isWirelessDevice: true),
+    ]);
+    final IOSDevice device = setUpIOSDevice(
+      processManager: processManager,
+      fileSystem: fileSystem,
+      analytics: fakeAnalytics,
+      logger: logger,
+      interfaceType: DeviceConnectionInterface.wireless,
+      mdnsVmServiceDiscovery: FakeMDnsVmServiceDiscovery(),
+    );
+    final IOSApp iosApp = PrebuiltIOSApp(
+      projectBundleId: 'app',
+      bundleName: 'Runner',
+      uncompressedBundle: fileSystem.currentDirectory,
+      applicationPackage: fileSystem.currentDirectory,
+    );
+    final deviceLogReader = FakeDeviceLogReader();
+
+    device.portForwarder = const NoOpDevicePortForwarder();
+    device.setLogReader(iosApp, deviceLogReader);
+
+    // Start writing messages to the log reader.
+    deviceLogReader.addLine('Foo');
+    deviceLogReader.addLine('The Dart VM service is listening on http://127.0.0.1:456');
+
+    final LaunchResult launchResult = await device.startApp(
+      iosApp,
+      prebuiltApplication: true,
+      debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+      platformArgs: <String, dynamic>{},
+      discoveryTimeout: Duration.zero,
+    );
+
+    expect(launchResult.started, true);
+    expect(launchResult.hasVmService, true);
+    expect(await device.stopApp(iosApp), true);
+    expect(
+      logger.errorText,
+      contains(
+        'The Dart VM Service was not discovered after 45 seconds. This is taking much longer than expected...',
+      ),
+    );
+    expect(
+      logger.errorText,
+      contains(
+        'Your debugging device seems wirelessly connected. Consider plugging it in and trying again.',
+      ),
+    );
+    expect(
+      logger.errorText,
+      contains(
+        'Click "Allow" to the prompt asking if you would like to find and connect devices on your local network.',
+      ),
+    );
+    completer.complete();
+    expect(fakeAnalytics.sentEvents, [
+      Event.appleUsageEvent(
+        workflow: 'ios-physical-deployment',
+        parameter: IOSDeploymentMethod.iosDeployLaunchAndAttach.name,
+        result: 'debugging success',
+      ),
+    ]);
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test(
     'IOSDevice.startApp retries when ios-deploy loses connection the first time in CI',
     () async {
       final logger = BufferLogger.test();
@@ -441,8 +426,7 @@ void main() {
       final fakeAnalytics = FakeAnalytics();
       final processManager = FakeProcessManager.list(<FakeCommand>[
         attachDebuggerCommand(
-          stdout:
-              '(lldb)     run\nsuccess\nProcess 525 exited with status = -1 (0xffffffff) lost connection',
+          stdout: '(lldb)     run\nsuccess\nProcess 525 exited with status = -1 (0xffffffff) lost connection',
           uninstallFirst: true,
         ),
         attachDebuggerCommand(
@@ -493,55 +477,51 @@ void main() {
     },
   );
 
-  testUsingContext(
-    'IOSDevice.startApp does not retry when ios-deploy loses connection if not in CI',
-    () async {
-      final logger = BufferLogger.test();
-      final FileSystem fileSystem = MemoryFileSystem.test();
-      final fakeAnalytics = FakeAnalytics();
-      final processManager = FakeProcessManager.list(<FakeCommand>[
-        attachDebuggerCommand(
-          stdout:
-              '(lldb)     run\nsuccess\nProcess 525 exited with status = -1 (0xffffffff) lost connection',
-        ),
-      ]);
-      final IOSDevice device = setUpIOSDevice(
-        processManager: processManager,
-        fileSystem: fileSystem,
-        analytics: fakeAnalytics,
-        logger: logger,
-      );
-      final IOSApp iosApp = PrebuiltIOSApp(
-        projectBundleId: 'app',
-        bundleName: 'Runner',
-        uncompressedBundle: fileSystem.currentDirectory,
-        applicationPackage: fileSystem.currentDirectory,
-      );
+  test('IOSDevice.startApp does not retry when ios-deploy loses connection if not in CI', () async {
+    final logger = BufferLogger.test();
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final fakeAnalytics = FakeAnalytics();
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      attachDebuggerCommand(
+        stdout: '(lldb)     run\nsuccess\nProcess 525 exited with status = -1 (0xffffffff) lost connection',
+      ),
+    ]);
+    final IOSDevice device = setUpIOSDevice(
+      processManager: processManager,
+      fileSystem: fileSystem,
+      analytics: fakeAnalytics,
+      logger: logger,
+    );
+    final IOSApp iosApp = PrebuiltIOSApp(
+      projectBundleId: 'app',
+      bundleName: 'Runner',
+      uncompressedBundle: fileSystem.currentDirectory,
+      applicationPackage: fileSystem.currentDirectory,
+    );
 
-      device.portForwarder = const NoOpDevicePortForwarder();
+    device.portForwarder = const NoOpDevicePortForwarder();
 
-      final LaunchResult launchResult = await device.startApp(
-        iosApp,
-        prebuiltApplication: true,
-        debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-        platformArgs: <String, dynamic>{},
-      );
+    final LaunchResult launchResult = await device.startApp(
+      iosApp,
+      prebuiltApplication: true,
+      debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+      platformArgs: <String, dynamic>{},
+    );
 
-      expect(processManager, hasNoRemainingExpectations);
-      expect(launchResult.started, false);
-      expect(launchResult.hasVmService, false);
-      expect(await device.stopApp(iosApp), false);
-      expect(fakeAnalytics.sentEvents, [
-        Event.appleUsageEvent(
-          workflow: 'ios-physical-deployment',
-          parameter: IOSDeploymentMethod.iosDeployLaunchAndAttach.name,
-          result: 'debugging failed',
-        ),
-      ]);
-    },
-  );
+    expect(processManager, hasNoRemainingExpectations);
+    expect(launchResult.started, false);
+    expect(launchResult.hasVmService, false);
+    expect(await device.stopApp(iosApp), false);
+    expect(fakeAnalytics.sentEvents, [
+      Event.appleUsageEvent(
+        workflow: 'ios-physical-deployment',
+        parameter: IOSDeploymentMethod.iosDeployLaunchAndAttach.name,
+        result: 'debugging failed',
+      ),
+    ]);
+  });
 
-  testUsingContext('IOSDevice.startApp succeeds in release mode', () async {
+  test('IOSDevice.startApp succeeds in release mode', () async {
     final FileSystem fileSystem = MemoryFileSystem.test();
     final processManager = FakeProcessManager.list(<FakeCommand>[kLaunchReleaseCommand]);
     final fakeAnalytics = FakeAnalytics();
@@ -577,7 +557,7 @@ void main() {
     ]);
   });
 
-  testWithoutContext('IOSDevice.startApp forwards all supported debugging options', () async {
+  test('IOSDevice.startApp forwards all supported debugging options', () async {
     final FileSystem fileSystem = MemoryFileSystem.test();
     final fakeAnalytics = FakeAnalytics();
     final processManager = FakeProcessManager.list(<FakeCommand>[
@@ -691,7 +671,7 @@ void main() {
     ]);
   });
 
-  testWithoutContext('startApp using route', () async {
+  test('startApp using route', () async {
     final FileSystem fileSystem = MemoryFileSystem.test();
     final fakeAnalytics = FakeAnalytics();
     final processManager = FakeProcessManager.list(<FakeCommand>[
@@ -767,7 +747,7 @@ void main() {
     ]);
   });
 
-  testWithoutContext('startApp using trace-startup', () async {
+  test('startApp using trace-startup', () async {
     final FileSystem fileSystem = MemoryFileSystem.test();
     final fakeAnalytics = FakeAnalytics();
     final processManager = FakeProcessManager.list(<FakeCommand>[
@@ -844,72 +824,130 @@ void main() {
 
   group('IOSDevice.startApp for CoreDevice', () {
     group('in debug mode', () {
-      testUsingContext(
-        'uses LLDB with Xcode 26+',
-        () async {
-          final FileSystem fileSystem = MemoryFileSystem.test();
-          final processManager = FakeProcessManager.empty();
-          final Directory bundleLocation = fileSystem.currentDirectory;
-          final fakeAnalytics = FakeAnalytics();
-          final fakeLauncher = FakeIOSCoreDeviceLauncher();
-          final IOSDevice device = setUpIOSDevice(
-            processManager: processManager,
-            fileSystem: fileSystem,
-            isCoreDevice: true,
-            coreDeviceLauncher: fakeLauncher,
-            analytics: fakeAnalytics,
-          );
-          final IOSApp iosApp = PrebuiltIOSApp(
-            projectBundleId: 'app',
-            bundleName: 'Runner',
-            uncompressedBundle: bundleLocation,
-            applicationPackage: bundleLocation,
-          );
-          final DeviceLogReader deviceLogReader = IOSDeviceLogReader.test(
-            iMobileDevice: FakeIMobileDevice(),
-            xcode: FakeXcode(currentVersion: Version(26, 0, 0)),
-            isCoreDevice: true,
-          );
+      test('uses LLDB with Xcode 26+', () async {
+        final FileSystem fileSystem = MemoryFileSystem.test();
+        final processManager = FakeProcessManager.list(<FakeCommand>[
+          const FakeCommand(
+            command: <String>[
+              'xcrun',
+              'xcodebuild',
+              '-prepareDeviceSupport',
+              '-destination',
+              'id=123',
+            ],
+          ),
+        ]);
+        final Directory bundleLocation = fileSystem.currentDirectory;
+        final fakeAnalytics = FakeAnalytics();
+        final fakeLauncher = FakeIOSCoreDeviceLauncher();
+        final IOSDevice device = setUpIOSDevice(
+          processManager: processManager,
+          fileSystem: fileSystem,
+          isCoreDevice: true,
+          coreDeviceLauncher: fakeLauncher,
+          analytics: fakeAnalytics,
+          xcode: FakeXcode(currentVersion: Version(26, 0, 0)),
+        );
+        final IOSApp iosApp = PrebuiltIOSApp(
+          projectBundleId: 'app',
+          bundleName: 'Runner',
+          uncompressedBundle: bundleLocation,
+          applicationPackage: bundleLocation,
+        );
+        final DeviceLogReader deviceLogReader = IOSDeviceLogReader.test(
+          iMobileDevice: FakeIMobileDevice(),
+          xcode: FakeXcode(currentVersion: Version(26, 0, 0)),
+          isCoreDevice: true,
+        );
 
-          device.portForwarder = const NoOpDevicePortForwarder();
-          device.setLogReader(iosApp, deviceLogReader);
+        device.portForwarder = const NoOpDevicePortForwarder();
+        device.setLogReader(iosApp, deviceLogReader);
 
-          // Start writing messages to the log reader.
-          Timer.run(() {
-            fakeLauncher.coreDeviceLogForwarder.addLog('Foo');
-            fakeLauncher.coreDeviceLogForwarder.addLog(
-              'The Dart VM service is listening on http://127.0.0.1:456',
-            );
-          });
+        final LaunchResult launchResult = await device.startApp(
+          iosApp,
+          prebuiltApplication: true,
+          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+          platformArgs: <String, Object?>{},
+        );
 
-          final LaunchResult launchResult = await device.startApp(
-            iosApp,
-            prebuiltApplication: true,
-            debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-            platformArgs: <String, dynamic>{},
-          );
+        expect(launchResult.started, true);
+        expect(launchResult.hasVmService, true);
+        expect(fakeLauncher.launchedWithLLDB, true);
+        expect(fakeLauncher.launchedWithXcode, false);
+        expect(processManager, hasNoRemainingExpectations);
+        expect(fakeAnalytics.sentEvents, [
+          Event.appleUsageEvent(
+            workflow: 'ios-physical-deployment',
+            parameter: IOSDeploymentMethod.coreDeviceWithLLDB.name,
+            result: 'debugging success',
+          ),
+        ]);
+      });
 
-          expect(launchResult.started, true);
-          expect(launchResult.hasVmService, true);
-          expect(fakeLauncher.launchedWithLLDB, true);
-          expect(fakeLauncher.launchedWithXcode, false);
-          expect(fakeAnalytics.sentEvents, [
-            Event.appleUsageEvent(
-              workflow: 'ios-physical-deployment',
-              parameter: IOSDeploymentMethod.coreDeviceWithLLDB.name,
-              result: 'debugging success',
-            ),
-          ]);
-        },
-        overrides: {
-          Xcode: () => FakeXcode(currentVersion: Version(26, 0, 0)),
-          Analytics: () => FakeAnalytics(),
-        },
-      );
-
-      testUsingContext('uses Xcode if LLDB fails', () async {
+      test('calls prepareDeviceSupport when Xcode version is >= 16.3', () async {
         final FileSystem fileSystem = MemoryFileSystem.test();
         final processManager = FakeProcessManager.empty();
+        processManager.addCommand(
+          const FakeCommand(
+            command: <String>[
+              'xcrun',
+              'xcodebuild',
+              '-prepareDeviceSupport',
+              '-destination',
+              'id=123',
+            ],
+          ),
+        );
+        final Directory bundleLocation = fileSystem.currentDirectory;
+        final fakeAnalytics = FakeAnalytics();
+        final fakeLauncher = FakeIOSCoreDeviceLauncher();
+        final IOSDevice device = setUpIOSDevice(
+          processManager: processManager,
+          fileSystem: fileSystem,
+          isCoreDevice: true,
+          coreDeviceLauncher: fakeLauncher,
+          analytics: fakeAnalytics,
+          xcode: FakeXcode(currentVersion: Version(26, 0, 0)),
+        );
+        final IOSApp iosApp = PrebuiltIOSApp(
+          projectBundleId: 'app',
+          bundleName: 'Runner',
+          uncompressedBundle: bundleLocation,
+          applicationPackage: bundleLocation,
+        );
+        final DeviceLogReader deviceLogReader = IOSDeviceLogReader.test(
+          iMobileDevice: FakeIMobileDevice(),
+          xcode: FakeXcode(currentVersion: Version(26, 0, 0)),
+          isCoreDevice: true,
+        );
+
+        device.portForwarder = const NoOpDevicePortForwarder();
+        device.setLogReader(iosApp, deviceLogReader);
+
+        final LaunchResult launchResult = await device.startApp(
+          iosApp,
+          prebuiltApplication: true,
+          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+          platformArgs: <String, Object?>{},
+        );
+
+        expect(launchResult.started, true);
+        expect(processManager, hasNoRemainingExpectations);
+      });
+
+      test('uses Xcode if LLDB fails', () async {
+        final FileSystem fileSystem = MemoryFileSystem.test();
+        final processManager = FakeProcessManager.list(<FakeCommand>[
+          const FakeCommand(
+            command: <String>[
+              'xcrun',
+              'xcodebuild',
+              '-prepareDeviceSupport',
+              '-destination',
+              'id=123',
+            ],
+          ),
+        ]);
         final Directory temporaryXcodeProjectDirectory = fileSystem.systemTempDirectory
             .childDirectory('flutter_empty_xcode.rand0');
         final Directory bundleLocation = fileSystem.currentDirectory;
@@ -933,6 +971,7 @@ void main() {
           ),
           coreDeviceLauncher: fakeLauncher,
           analytics: fakeAnalytics,
+          xcode: FakeXcode(currentVersion: Version(26, 0, 0)),
         );
         final IOSApp iosApp = PrebuiltIOSApp(
           projectBundleId: 'app',
@@ -960,6 +999,7 @@ void main() {
 
         expect(launchResult.started, true);
         expect(fakeLauncher.launchedWithLLDB, true);
+        expect(processManager, hasNoRemainingExpectations);
         expect(fakeAnalytics.sentEvents, [
           Event.appleUsageEvent(
             workflow: 'ios-physical-deployment',
@@ -972,78 +1012,76 @@ void main() {
             result: 'debugging success',
           ),
         ]);
-      }, overrides: {Xcode: () => FakeXcode(currentVersion: Version(26, 0, 0))});
+      });
 
-      testUsingContext(
-        'uses Xcode if less than Xcode 26',
-        () async {
-          final FileSystem fileSystem = MemoryFileSystem.test();
-          final processManager = FakeProcessManager.empty();
-          final Directory temporaryXcodeProjectDirectory = fileSystem.systemTempDirectory
-              .childDirectory('flutter_empty_xcode.rand0');
-          final Directory bundleLocation = fileSystem.currentDirectory;
-          final fakeAnalytics = FakeAnalytics();
-          final fakeLauncher = FakeIOSCoreDeviceLauncher();
-          final IOSDevice device = setUpIOSDevice(
-            processManager: processManager,
-            fileSystem: fileSystem,
-            isCoreDevice: true,
-            coreDeviceControl: FakeIOSCoreDeviceControl(),
-            xcodeDebug: FakeXcodeDebug(
-              expectedProject: XcodeDebugProject(
-                scheme: 'Runner',
-                xcodeWorkspace: temporaryXcodeProjectDirectory.childDirectory('Runner.xcworkspace'),
-                xcodeProject: temporaryXcodeProjectDirectory.childDirectory('Runner.xcodeproj'),
-                hostAppProjectName: 'Runner',
-              ),
-              expectedDeviceId: '123',
-              expectedLaunchArguments: <String>['--enable-dart-profiling'],
-              expectedBundlePath: bundleLocation.path,
+      test('uses Xcode if less than Xcode 26', () async {
+        final FileSystem fileSystem = MemoryFileSystem.test();
+        final processManager = FakeProcessManager.empty();
+        final Directory temporaryXcodeProjectDirectory = fileSystem.systemTempDirectory
+            .childDirectory('flutter_empty_xcode.rand0');
+        final Directory bundleLocation = fileSystem.currentDirectory;
+        final fakeAnalytics = FakeAnalytics();
+        final fakeLauncher = FakeIOSCoreDeviceLauncher();
+        final IOSDevice device = setUpIOSDevice(
+          processManager: processManager,
+          fileSystem: fileSystem,
+          isCoreDevice: true,
+          coreDeviceControl: FakeIOSCoreDeviceControl(),
+          xcodeDebug: FakeXcodeDebug(
+            expectedProject: XcodeDebugProject(
+              scheme: 'Runner',
+              xcodeWorkspace: temporaryXcodeProjectDirectory.childDirectory('Runner.xcworkspace'),
+              xcodeProject: temporaryXcodeProjectDirectory.childDirectory('Runner.xcodeproj'),
+              hostAppProjectName: 'Runner',
             ),
-            coreDeviceLauncher: fakeLauncher,
-            analytics: fakeAnalytics,
-          );
-          final IOSApp iosApp = PrebuiltIOSApp(
-            projectBundleId: 'app',
-            bundleName: 'Runner',
-            uncompressedBundle: bundleLocation,
-            applicationPackage: bundleLocation,
-          );
-          final deviceLogReader = FakeDeviceLogReader();
+            expectedDeviceId: '123',
+            expectedLaunchArguments: <String>['--enable-dart-profiling'],
+            expectedBundlePath: bundleLocation.path,
+          ),
+          coreDeviceLauncher: fakeLauncher,
+          analytics: fakeAnalytics,
+          xcode: FakeXcode(currentVersion: Version(16, 0, 0)),
+        );
+        final IOSApp iosApp = PrebuiltIOSApp(
+          projectBundleId: 'app',
+          bundleName: 'Runner',
+          uncompressedBundle: bundleLocation,
+          applicationPackage: bundleLocation,
+        );
+        final deviceLogReader = FakeDeviceLogReader();
 
-          device.portForwarder = const NoOpDevicePortForwarder();
-          device.setLogReader(iosApp, deviceLogReader);
+        device.portForwarder = const NoOpDevicePortForwarder();
+        device.setLogReader(iosApp, deviceLogReader);
 
-          // Start writing messages to the log reader.
-          Timer.run(() {
-            deviceLogReader.addLine('Foo');
-            deviceLogReader.addLine('The Dart VM service is listening on http://127.0.0.1:456');
-          });
+        // Start writing messages to the log reader.
+        Timer.run(() {
+          deviceLogReader.addLine('Foo');
+          deviceLogReader.addLine('The Dart VM service is listening on http://127.0.0.1:456');
+        });
 
-          final LaunchResult launchResult = await device.startApp(
-            iosApp,
-            prebuiltApplication: true,
-            debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-            platformArgs: <String, dynamic>{},
-          );
+        final LaunchResult launchResult = await device.startApp(
+          iosApp,
+          prebuiltApplication: true,
+          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+          platformArgs: <String, dynamic>{},
+        );
 
-          expect(launchResult.started, true);
-          expect(fakeLauncher.launchedWithLLDB, false);
-          expect(fakeAnalytics.sentEvents, [
-            Event.appleUsageEvent(
-              workflow: 'ios-physical-deployment',
-              parameter: IOSDeploymentMethod.coreDeviceWithXcode.name,
-              result: 'debugging success',
-            ),
-          ]);
-        },
-        overrides: {Xcode: () => FakeXcode(currentVersion: Version(16, 0, 0))},
-      );
+        expect(launchResult.started, true);
+        expect(fakeLauncher.launchedWithLLDB, false);
+        expect(fakeAnalytics.sentEvents, [
+          Event.appleUsageEvent(
+            workflow: 'ios-physical-deployment',
+            parameter: IOSDeploymentMethod.coreDeviceWithXcode.name,
+            result: 'debugging success',
+          ),
+        ]);
+      });
 
-      testUsingContext('succeeds', () async {
+      test('succeeds', () async {
         final FileSystem fileSystem = MemoryFileSystem.test();
         final processManager = FakeProcessManager.empty();
         final fakeAnalytics = FakeAnalytics();
+        final templateRenderer = FakeTemplateRenderer();
         final Directory temporaryXcodeProjectDirectory = fileSystem.systemTempDirectory
             .childDirectory('flutter_empty_xcode.rand0');
         final Directory bundleLocation = fileSystem.currentDirectory;
@@ -1062,8 +1100,10 @@ void main() {
             expectedDeviceId: '123',
             expectedLaunchArguments: <String>['--enable-dart-profiling'],
             expectedBundlePath: bundleLocation.path,
+            expectedTemplateRenderer: templateRenderer,
           ),
           analytics: fakeAnalytics,
+          templateRenderer: templateRenderer,
         );
         final IOSApp iosApp = PrebuiltIOSApp(
           projectBundleId: 'app',
@@ -1099,7 +1139,7 @@ void main() {
         ]);
       });
 
-      testUsingContext('prints warning message if it takes too long to start debugging', () async {
+      test('prints warning message if it takes too long to start debugging', () async {
         final FileSystem fileSystem = MemoryFileSystem.test();
         final processManager = FakeProcessManager.empty();
         final logger = BufferLogger.test();
@@ -1164,7 +1204,7 @@ void main() {
         });
       });
 
-      testUsingContext('succeeds with shutdown hook added when running from CI', () async {
+      test('succeeds with shutdown hook added when running from CI', () async {
         final FileSystem fileSystem = MemoryFileSystem.test();
         final processManager = FakeProcessManager.empty();
 
@@ -1228,7 +1268,7 @@ void main() {
         ]);
       });
 
-      testUsingContext(
+      test(
         'IOSDevice.startApp attaches in debug mode via mDNS when device logging fails',
         () async {
           final FileSystem fileSystem = MemoryFileSystem.test();
@@ -1244,6 +1284,8 @@ void main() {
             isCoreDevice: true,
             analytics: fakeAnalytics,
             coreDeviceControl: FakeIOSCoreDeviceControl(),
+            // If mDNS is not the only method of discovery, it shouldn't throw on error.
+            mdnsVmServiceDiscovery: FakeMDnsVmServiceDiscovery(allowThrowOnError: false),
             xcodeDebug: FakeXcodeDebug(
               expectedProject: XcodeDebugProject(
                 scheme: 'Runner',
@@ -1285,15 +1327,10 @@ void main() {
             ),
           ]);
         },
-        // If mDNS is not the only method of discovery, it shouldn't throw on error.
-        overrides: <Type, Generator>{
-          MDnsVmServiceDiscovery: () =>
-              FakeMDnsVmServiceDiscovery(allowthrowOnMissingLocalNetworkPermissionsError: false),
-        },
       );
 
       group('IOSDevice warnIfSlowWirelessDebugging', () {
-        testWithoutContext('prints warning for slow wireless debugging on iOS 26+', () async {
+        test('prints warning for slow wireless debugging on iOS 26+', () async {
           final logger = BufferLogger.test();
           final IOSDevice device = setUpIOSDevice(
             sdkVersion: '26.0.0',
@@ -1324,52 +1361,43 @@ void main() {
             }),
           );
         });
-        testWithoutContext(
-          'does not print slow wireless debugging warning on iOS less than 26',
-          () async {
-            final logger = BufferLogger.test();
-            final IOSDevice device = setUpIOSDevice(
-              sdkVersion: '25.0',
-              logger: logger,
-              interfaceType: DeviceConnectionInterface.wireless,
-            );
+        test('does not print slow wireless debugging warning on iOS less than 26', () async {
+          final logger = BufferLogger.test();
+          final IOSDevice device = setUpIOSDevice(
+            sdkVersion: '25.0',
+            logger: logger,
+            interfaceType: DeviceConnectionInterface.wireless,
+          );
 
-            device.warnIfSlowWirelessDebugging(DebuggingOptions.enabled(BuildInfo.debug));
+          device.warnIfSlowWirelessDebugging(DebuggingOptions.enabled(BuildInfo.debug));
 
-            expect(logger.warningText, isEmpty);
-            expect(logger.eventText, isEmpty);
-          },
-        );
+          expect(logger.warningText, isEmpty);
+          expect(logger.eventText, isEmpty);
+        });
 
-        testWithoutContext(
-          'does not print slow wireless debugging warning for wired device',
-          () async {
-            final logger = BufferLogger.test();
-            final IOSDevice device = setUpIOSDevice(sdkVersion: '26.0', logger: logger);
+        test('does not print slow wireless debugging warning for wired device', () async {
+          final logger = BufferLogger.test();
+          final IOSDevice device = setUpIOSDevice(sdkVersion: '26.0', logger: logger);
 
-            device.warnIfSlowWirelessDebugging(DebuggingOptions.enabled(BuildInfo.debug));
+          device.warnIfSlowWirelessDebugging(DebuggingOptions.enabled(BuildInfo.debug));
 
-            expect(logger.warningText, isEmpty);
-            expect(logger.eventText, isEmpty);
-          },
-        );
+          expect(logger.warningText, isEmpty);
+          expect(logger.eventText, isEmpty);
+        });
 
-        testWithoutContext(
-          'does not print slow wireless debugging warning for release mode',
-          () async {
-            final logger = BufferLogger.test();
-            final IOSDevice device = setUpIOSDevice(
-              sdkVersion: '26.0',
-              logger: logger,
-              interfaceType: DeviceConnectionInterface.wireless,
-            );
+        test('does not print slow wireless debugging warning for release mode', () async {
+          final logger = BufferLogger.test();
+          final IOSDevice device = setUpIOSDevice(
+            sdkVersion: '26.0',
+            logger: logger,
+            interfaceType: DeviceConnectionInterface.wireless,
+          );
 
-            device.warnIfSlowWirelessDebugging(DebuggingOptions.disabled(BuildInfo.release));
+          device.warnIfSlowWirelessDebugging(DebuggingOptions.disabled(BuildInfo.release));
 
-            expect(logger.warningText, isEmpty);
-            expect(logger.eventText, isEmpty);
-          },
-        );
+          expect(logger.warningText, isEmpty);
+          expect(logger.eventText, isEmpty);
+        });
       });
 
       group('IOSDevice.startApp attaches in debug mode via device logging', () {
@@ -1378,7 +1406,7 @@ void main() {
           mdnsDiscovery = FakeMDnsVmServiceDiscovery(returnsNull: true);
         });
 
-        testUsingContext('when mDNS fails', () async {
+        test('when mDNS fails', () async {
           final FileSystem fileSystem = MemoryFileSystem.test();
           final processManager = FakeProcessManager.empty();
           final fakeAnalytics = FakeAnalytics();
@@ -1390,6 +1418,7 @@ void main() {
             fileSystem: fileSystem,
             isCoreDevice: true,
             coreDeviceControl: FakeIOSCoreDeviceControl(),
+            mdnsVmServiceDiscovery: mdnsDiscovery,
             xcodeDebug: FakeXcodeDebug(
               expectedProject: XcodeDebugProject(
                 scheme: 'Runner',
@@ -1415,7 +1444,7 @@ void main() {
           device.setLogReader(iosApp, deviceLogReader);
 
           unawaited(
-            mdnsDiscovery.completer.future.whenComplete(() {
+            mdnsDiscovery.discoveryStarted.future.whenComplete(() {
               // Start writing messages to the log reader.
               Timer.run(() {
                 deviceLogReader.addLine('Foo');
@@ -1441,16 +1470,21 @@ void main() {
               result: 'debugging success',
             ),
           ]);
-        }, overrides: <Type, Generator>{MDnsVmServiceDiscovery: () => mdnsDiscovery});
+        });
       });
 
-      testUsingContext(
-        'IOSDevice.startApp fails to find Dart VM in CI',
-        () async {
+      group('IOSDevice.startApp fails to find Dart VM', () {
+        late FakeMDnsVmServiceDiscovery mdnsDiscovery;
+        late Completer<void> mdnsDiscoveryWaitToComplete;
+        setUp(() {
+          mdnsDiscoveryWaitToComplete = Completer<void>();
+          mdnsDiscovery = FakeMDnsVmServiceDiscovery(waitToReturn: mdnsDiscoveryWaitToComplete);
+        });
+
+        test('when app terminates', () async {
           final FileSystem fileSystem = MemoryFileSystem.test();
           final processManager = FakeProcessManager.empty();
 
-          const pathToFlutterLogs = '/path/to/flutter/logs';
           const pathToHome = '/path/to/home';
 
           final Directory temporaryXcodeProjectDirectory = fileSystem.systemTempDirectory
@@ -1462,6 +1496,7 @@ void main() {
             fileSystem: fileSystem,
             isCoreDevice: true,
             coreDeviceControl: FakeIOSCoreDeviceControl(),
+            mdnsVmServiceDiscovery: mdnsDiscovery,
             xcodeDebug: FakeXcodeDebug(
               expectedProject: XcodeDebugProject(
                 scheme: 'Runner',
@@ -1486,37 +1521,28 @@ void main() {
             uncompressedBundle: bundleLocation,
             applicationPackage: bundleLocation,
           );
-          final deviceLogReader = FakeDeviceLogReader();
+          final deviceLogReader = FakeSharedIOSDeviceLogReader();
 
           device.portForwarder = const NoOpDevicePortForwarder();
           device.setLogReader(iosApp, deviceLogReader);
 
-          const projectLogsPath = 'Runner-project1/Logs/Launch/Runner.xcresults';
-          fileSystem
-              .directory('$pathToHome/Library/Developer/Xcode/DerivedData/$projectLogsPath')
-              .createSync(recursive: true);
-
           final completer = Completer<void>();
-          await FakeAsync().run((FakeAsync time) {
-            final Future<LaunchResult> futureLaunchResult = device.startApp(
-              iosApp,
-              prebuiltApplication: true,
-              debuggingOptions: DebuggingOptions.enabled(
-                BuildInfo.debug,
-                usingCISystem: true,
-                debugLogsDirectoryPath: pathToFlutterLogs,
-              ),
-              platformArgs: <String, dynamic>{},
-            );
+          final Future<LaunchResult> futureLaunchResult = device.startApp(
+            iosApp,
+            prebuiltApplication: true,
+            debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+            platformArgs: <String, dynamic>{},
+          );
+          unawaited(
+            mdnsDiscovery.discoveryStarted.future.whenComplete(() {
+              deviceLogReader.addLine('App terminated due to signal 5');
+            }),
+          );
+
+          unawaited(
             futureLaunchResult.then((LaunchResult launchResult) {
               expect(launchResult.started, false);
               expect(launchResult.hasVmService, false);
-              expect(
-                fileSystem
-                    .directory('$pathToFlutterLogs/DerivedDataLogs/$projectLogsPath')
-                    .existsSync(),
-                true,
-              );
               expect(fakeAnalytics.sentEvents, [
                 Event.appleUsageEvent(
                   workflow: 'ios-physical-deployment',
@@ -1525,20 +1551,86 @@ void main() {
                 ),
               ]);
               completer.complete();
-            });
-            time.elapse(const Duration(minutes: 15));
-            time.flushMicrotasks();
-            return completer.future;
-          });
-        },
-        overrides: <Type, Generator>{
-          MDnsVmServiceDiscovery: () => FakeMDnsVmServiceDiscovery(returnsNull: true),
-        },
-      );
+              mdnsDiscoveryWaitToComplete.complete();
+            }),
+          );
 
-      testUsingContext(
-        'IOSDevice.startApp prints guided message when iOS 18.4 crashes due to JIT',
-        () async {
+          await completer.future;
+        });
+      });
+
+      test('IOSDevice.startApp prints guided message when iOS 18.4 crashes due to JIT', () async {
+        final FileSystem fileSystem = MemoryFileSystem.test();
+        final processManager = FakeProcessManager.empty();
+
+        final Directory temporaryXcodeProjectDirectory = fileSystem.systemTempDirectory
+            .childDirectory('flutter_empty_xcode.rand0');
+        final Directory bundleLocation = fileSystem.currentDirectory;
+        final IOSDevice device = setUpIOSDevice(
+          sdkVersion: '18.4',
+          processManager: processManager,
+          fileSystem: fileSystem,
+          isCoreDevice: true,
+          coreDeviceControl: FakeIOSCoreDeviceControl(),
+          xcodeDebug: FakeXcodeDebug(
+            expectedProject: XcodeDebugProject(
+              scheme: 'Runner',
+              xcodeWorkspace: temporaryXcodeProjectDirectory.childDirectory('Runner.xcworkspace'),
+              xcodeProject: temporaryXcodeProjectDirectory.childDirectory('Runner.xcodeproj'),
+              hostAppProjectName: 'Runner',
+            ),
+            expectedDeviceId: '123',
+            expectedLaunchArguments: <String>['--enable-dart-profiling'],
+            expectedBundlePath: bundleLocation.path,
+          ),
+        );
+        final IOSApp iosApp = PrebuiltIOSApp(
+          projectBundleId: 'app',
+          bundleName: 'Runner',
+          uncompressedBundle: bundleLocation,
+          applicationPackage: bundleLocation,
+        );
+        final deviceLogReader = FakeSharedIOSDeviceLogReader();
+
+        device.portForwarder = const NoOpDevicePortForwarder();
+        device.setLogReader(iosApp, deviceLogReader);
+
+        final completer = Completer<void>();
+        // device.startApp() asynchronously calls throwToolExit, so we
+        // catch it in a zone.
+        unawaited(
+          runZonedGuarded<Future<void>?>(
+            () {
+              // Start writing messages to the log reader.
+              Timer.run(() {
+                deviceLogReader.addLine(kJITCrashFailureMessage);
+              });
+              unawaited(
+                device.startApp(
+                  iosApp,
+                  prebuiltApplication: true,
+                  debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+                  platformArgs: <String, dynamic>{},
+                ),
+              );
+              return null;
+            },
+            (Object error, StackTrace stack) {
+              expect(error.toString(), contains(jitCrashFailureInstructions('iOS 18.4')));
+              completer.complete();
+            },
+          ),
+        );
+        await completer.future;
+      });
+
+      group('with overridden UserMessage', () {
+        late BufferLogger testLogger;
+        setUp(() {
+          testLogger = BufferLogger.test();
+        });
+
+        test('IOSDevice.startApp prints guided message when UIScene error message', () async {
           final FileSystem fileSystem = MemoryFileSystem.test();
           final processManager = FakeProcessManager.empty();
 
@@ -1546,11 +1638,64 @@ void main() {
               .childDirectory('flutter_empty_xcode.rand0');
           final Directory bundleLocation = fileSystem.currentDirectory;
           final IOSDevice device = setUpIOSDevice(
-            sdkVersion: '18.4',
             processManager: processManager,
             fileSystem: fileSystem,
             isCoreDevice: true,
             coreDeviceControl: FakeIOSCoreDeviceControl(),
+            logger: testLogger,
+            userMessages: OverrideUserMessages(),
+            xcodeDebug: FakeXcodeDebug(
+              expectedProject: XcodeDebugProject(
+                scheme: 'Runner',
+                xcodeWorkspace: temporaryXcodeProjectDirectory.childDirectory('Runner.xcworkspace'),
+                xcodeProject: temporaryXcodeProjectDirectory.childDirectory('Runner.xcodeproj'),
+                hostAppProjectName: 'Runner',
+              ),
+              expectedDeviceId: '123',
+              expectedLaunchArguments: <String>['--enable-dart-profiling'],
+              expectedBundlePath: bundleLocation.path,
+            ),
+          );
+          final IOSApp iosApp = PrebuiltIOSApp(
+            projectBundleId: 'app',
+            bundleName: 'Runner',
+            uncompressedBundle: bundleLocation,
+            applicationPackage: bundleLocation,
+          );
+          final deviceLogReader = FakeSharedIOSDeviceLogReader();
+
+          device.portForwarder = const NoOpDevicePortForwarder();
+          device.setLogReader(iosApp, deviceLogReader);
+
+          Timer.run(() {
+            deviceLogReader.addLine(
+              '`UIScene` lifecycle will soon be required. Failure to adopt will result in an assert in the future.',
+            );
+            deviceLogReader.addLine('The Dart VM service is listening on http://127.0.0.1:456');
+          });
+
+          await device.startApp(
+            iosApp,
+            prebuiltApplication: true,
+            debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+            platformArgs: <String, dynamic>{},
+          );
+          expect(testLogger.warningText, contains('override message'));
+        });
+
+        test('IOSDevice.startApp throws ToolExit when UIScene crash log is received', () async {
+          final FileSystem fileSystem = MemoryFileSystem.test();
+          final processManager = FakeProcessManager.empty();
+
+          final Directory temporaryXcodeProjectDirectory = fileSystem.systemTempDirectory
+              .childDirectory('flutter_empty_xcode.rand0');
+          final Directory bundleLocation = fileSystem.currentDirectory;
+          final IOSDevice device = setUpIOSDevice(
+            processManager: processManager,
+            fileSystem: fileSystem,
+            isCoreDevice: true,
+            coreDeviceControl: FakeIOSCoreDeviceControl(),
+            userMessages: OverrideUserMessages(),
             xcodeDebug: FakeXcodeDebug(
               expectedProject: XcodeDebugProject(
                 scheme: 'Runner',
@@ -1575,14 +1720,13 @@ void main() {
           device.setLogReader(iosApp, deviceLogReader);
 
           final completer = Completer<void>();
-          // device.startApp() asynchronously calls throwToolExit, so we
-          // catch it in a zone.
           unawaited(
             runZonedGuarded<Future<void>?>(
               () {
-                // Start writing messages to the log reader.
                 Timer.run(() {
-                  deviceLogReader.addLine(kJITCrashFailureMessage);
+                  deviceLogReader.addLine(
+                    'Application failed to launch: UIScene life cycle is required for apps built with this SDK.',
+                  );
                 });
                 unawaited(
                   device.startApp(
@@ -1595,80 +1739,252 @@ void main() {
                 return null;
               },
               (Object error, StackTrace stack) {
-                expect(error.toString(), contains(jitCrashFailureInstructions('iOS 18.4')));
+                expect(error, isA<ToolExit>());
+                expect(error.toString(), contains(kUISceneMigrationRequiredError));
                 completer.complete();
               },
             ),
           );
           await completer.future;
+        });
+      });
+    });
+
+    group('in profile mode', () {
+      test('defaults to launching without LLDB debugger on Xcode 26+', () async {
+        final FileSystem fileSystem = MemoryFileSystem.test();
+        final processManager = FakeProcessManager.empty();
+        final Directory bundleLocation = fileSystem.currentDirectory;
+        final fakeAnalytics = FakeAnalytics();
+        final fakeLauncher = FakeIOSCoreDeviceLauncher();
+        final IOSDevice device = setUpIOSDevice(
+          processManager: processManager,
+          fileSystem: fileSystem,
+          isCoreDevice: true,
+          coreDeviceLauncher: fakeLauncher,
+          analytics: fakeAnalytics,
+          xcode: FakeXcode(currentVersion: Version(26, 0, 0)),
+        );
+        final IOSApp iosApp = PrebuiltIOSApp(
+          projectBundleId: 'app',
+          bundleName: 'Runner',
+          uncompressedBundle: bundleLocation,
+          applicationPackage: bundleLocation,
+        );
+        final DeviceLogReader deviceLogReader = IOSDeviceLogReader.test(
+          iMobileDevice: FakeIMobileDevice(),
+          xcode: FakeXcode(currentVersion: Version(26, 0, 0)),
+          isCoreDevice: true,
+        );
+
+        device.portForwarder = const NoOpDevicePortForwarder();
+        device.setLogReader(iosApp, deviceLogReader);
+
+        Timer.run(() {
+          fakeLauncher.coreDeviceLogForwarder.addLog('Foo');
+          fakeLauncher.coreDeviceLogForwarder.addLog(
+            'The Dart VM service is listening on http://127.0.0.1:456',
+          );
+        });
+
+        final LaunchResult launchResult = await device.startApp(
+          iosApp,
+          prebuiltApplication: true,
+          debuggingOptions: DebuggingOptions.enabled(BuildInfo.profile),
+          platformArgs: <String, Object?>{},
+        );
+
+        expect(launchResult.started, true);
+        expect(launchResult.hasVmService, true);
+        expect(fakeLauncher.launchedWithLLDB, false);
+        expect(fakeLauncher.launchedWithoutLLDB, true);
+        expect(fakeAnalytics.sentEvents, [
+          Event.appleUsageEvent(
+            workflow: 'ios-physical-deployment',
+            parameter: IOSDeploymentMethod.coreDeviceWithoutDebugger.name,
+            result: 'debugging success',
+          ),
+        ]);
+      });
+
+      test(
+        'launches with LLDB debugger when user explicitly passes --ios-profile-debugger',
+        () async {
+          final FileSystem fileSystem = MemoryFileSystem.test();
+          final processManager = FakeProcessManager.list(<FakeCommand>[
+            const FakeCommand(
+              command: <String>[
+                'xcrun',
+                'xcodebuild',
+                '-prepareDeviceSupport',
+                '-destination',
+                'id=123',
+              ],
+            ),
+          ]);
+          final Directory bundleLocation = fileSystem.currentDirectory;
+          final fakeAnalytics = FakeAnalytics();
+          final fakeLauncher = FakeIOSCoreDeviceLauncher();
+          final IOSDevice device = setUpIOSDevice(
+            processManager: processManager,
+            fileSystem: fileSystem,
+            isCoreDevice: true,
+            coreDeviceLauncher: fakeLauncher,
+            analytics: fakeAnalytics,
+            xcode: FakeXcode(currentVersion: Version(26, 0, 0)),
+          );
+          final IOSApp iosApp = PrebuiltIOSApp(
+            projectBundleId: 'app',
+            bundleName: 'Runner',
+            uncompressedBundle: bundleLocation,
+            applicationPackage: bundleLocation,
+          );
+          final DeviceLogReader deviceLogReader = IOSDeviceLogReader.test(
+            iMobileDevice: FakeIMobileDevice(),
+            xcode: FakeXcode(currentVersion: Version(26, 0, 0)),
+            isCoreDevice: true,
+          );
+
+          device.portForwarder = const NoOpDevicePortForwarder();
+          device.setLogReader(iosApp, deviceLogReader);
+
+          final LaunchResult launchResult = await device.startApp(
+            iosApp,
+            prebuiltApplication: true,
+            debuggingOptions: DebuggingOptions.enabled(BuildInfo.profile, iosProfileDebugger: true),
+            platformArgs: <String, dynamic>{},
+          );
+
+          expect(launchResult.started, true);
+          expect(fakeLauncher.launchedWithLLDB, true);
+          expect(fakeLauncher.launchedWithoutLLDB, false);
+          expect(processManager, hasNoRemainingExpectations);
+          expect(fakeAnalytics.sentEvents, [
+            Event.appleUsageEvent(
+              workflow: 'ios-physical-deployment',
+              parameter: IOSDeploymentMethod.coreDeviceWithLLDB.name,
+              result: 'debugging success',
+            ),
+          ]);
         },
       );
 
-      group('with overriden UserMessage', () {
-        late BufferLogger testLogger;
-        setUp(() {
-          testLogger = BufferLogger.test();
+      test(
+        'calls prepareDeviceSupport when iosProfileDebugger is true and Xcode version is >= 16.3',
+        () async {
+          final FileSystem fileSystem = MemoryFileSystem.test();
+          final processManager = FakeProcessManager.empty();
+          processManager.addCommand(
+            const FakeCommand(
+              command: <String>[
+                'xcrun',
+                'xcodebuild',
+                '-prepareDeviceSupport',
+                '-destination',
+                'id=123',
+              ],
+            ),
+          );
+          final Directory bundleLocation = fileSystem.currentDirectory;
+          final fakeAnalytics = FakeAnalytics();
+          final fakeLauncher = FakeIOSCoreDeviceLauncher();
+          final IOSDevice device = setUpIOSDevice(
+            processManager: processManager,
+            fileSystem: fileSystem,
+            isCoreDevice: true,
+            coreDeviceLauncher: fakeLauncher,
+            analytics: fakeAnalytics,
+            xcode: FakeXcode(currentVersion: Version(26, 0, 0)),
+          );
+          final IOSApp iosApp = PrebuiltIOSApp(
+            projectBundleId: 'app',
+            bundleName: 'Runner',
+            uncompressedBundle: bundleLocation,
+            applicationPackage: bundleLocation,
+          );
+          final DeviceLogReader deviceLogReader = IOSDeviceLogReader.test(
+            iMobileDevice: FakeIMobileDevice(),
+            xcode: FakeXcode(currentVersion: Version(26, 0, 0)),
+            isCoreDevice: true,
+          );
+
+          device.portForwarder = const NoOpDevicePortForwarder();
+          device.setLogReader(iosApp, deviceLogReader);
+
+          final LaunchResult launchResult = await device.startApp(
+            iosApp,
+            prebuiltApplication: true,
+            debuggingOptions: DebuggingOptions.enabled(BuildInfo.profile, iosProfileDebugger: true),
+            platformArgs: <String, dynamic>{},
+          );
+
+          expect(launchResult.started, true);
+          expect(processManager, hasNoRemainingExpectations);
+        },
+      );
+
+      test('uses Xcode if less than Xcode 26', () async {
+        final FileSystem fileSystem = MemoryFileSystem.test();
+        final processManager = FakeProcessManager.empty();
+        final Directory temporaryXcodeProjectDirectory = fileSystem.systemTempDirectory
+            .childDirectory('flutter_empty_xcode.rand0');
+        final Directory bundleLocation = fileSystem.currentDirectory;
+        final fakeAnalytics = FakeAnalytics();
+        final fakeLauncher = FakeIOSCoreDeviceLauncher();
+        final IOSDevice device = setUpIOSDevice(
+          processManager: processManager,
+          fileSystem: fileSystem,
+          isCoreDevice: true,
+          coreDeviceControl: FakeIOSCoreDeviceControl(),
+          xcodeDebug: FakeXcodeDebug(
+            expectedProject: XcodeDebugProject(
+              scheme: 'Runner',
+              xcodeWorkspace: temporaryXcodeProjectDirectory.childDirectory('Runner.xcworkspace'),
+              xcodeProject: temporaryXcodeProjectDirectory.childDirectory('Runner.xcodeproj'),
+              hostAppProjectName: 'Runner',
+            ),
+            expectedDeviceId: '123',
+            expectedLaunchArguments: <String>['--enable-dart-profiling'],
+            expectedBundlePath: bundleLocation.path,
+          ),
+          coreDeviceLauncher: fakeLauncher,
+          analytics: fakeAnalytics,
+          xcode: FakeXcode(currentVersion: Version(25, 0, 0)),
+        );
+        final IOSApp iosApp = PrebuiltIOSApp(
+          projectBundleId: 'app',
+          bundleName: 'Runner',
+          uncompressedBundle: bundleLocation,
+          applicationPackage: bundleLocation,
+        );
+        final deviceLogReader = FakeDeviceLogReader();
+
+        device.portForwarder = const NoOpDevicePortForwarder();
+        device.setLogReader(iosApp, deviceLogReader);
+
+        // Start writing messages to the log reader.
+        Timer.run(() {
+          deviceLogReader.addLine('Foo');
+          deviceLogReader.addLine('The Dart VM service is listening on http://127.0.0.1:456');
         });
 
-        testUsingContext(
-          'IOSDevice.startApp prints guided message when UIScene error message',
-          () async {
-            final FileSystem fileSystem = MemoryFileSystem.test();
-            final processManager = FakeProcessManager.empty();
-
-            final Directory temporaryXcodeProjectDirectory = fileSystem.systemTempDirectory
-                .childDirectory('flutter_empty_xcode.rand0');
-            final Directory bundleLocation = fileSystem.currentDirectory;
-            final IOSDevice device = setUpIOSDevice(
-              processManager: processManager,
-              fileSystem: fileSystem,
-              isCoreDevice: true,
-              coreDeviceControl: FakeIOSCoreDeviceControl(),
-              xcodeDebug: FakeXcodeDebug(
-                expectedProject: XcodeDebugProject(
-                  scheme: 'Runner',
-                  xcodeWorkspace: temporaryXcodeProjectDirectory.childDirectory(
-                    'Runner.xcworkspace',
-                  ),
-                  xcodeProject: temporaryXcodeProjectDirectory.childDirectory('Runner.xcodeproj'),
-                  hostAppProjectName: 'Runner',
-                ),
-                expectedDeviceId: '123',
-                expectedLaunchArguments: <String>['--enable-dart-profiling'],
-                expectedBundlePath: bundleLocation.path,
-              ),
-            );
-            final IOSApp iosApp = PrebuiltIOSApp(
-              projectBundleId: 'app',
-              bundleName: 'Runner',
-              uncompressedBundle: bundleLocation,
-              applicationPackage: bundleLocation,
-            );
-            final deviceLogReader = FakeSharedIOSDeviceLogReader();
-
-            device.portForwarder = const NoOpDevicePortForwarder();
-            device.setLogReader(iosApp, deviceLogReader);
-
-            Timer.run(() {
-              deviceLogReader.addLine(
-                '`UIScene` lifecycle will soon be required. Failure to adopt will result in an assert in the future.',
-              );
-              deviceLogReader.addLine('The Dart VM service is listening on http://127.0.0.1:456');
-            });
-
-            await device.startApp(
-              iosApp,
-              prebuiltApplication: true,
-              debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-              platformArgs: <String, dynamic>{},
-            );
-            expect(testLogger.warningText, contains('override message'));
-          },
-          overrides: <Type, Generator>{
-            Logger: () => testLogger,
-            UserMessages: () => OverrideUserMessages(),
-          },
+        final LaunchResult launchResult = await device.startApp(
+          iosApp,
+          prebuiltApplication: true,
+          debuggingOptions: DebuggingOptions.enabled(BuildInfo.profile),
+          platformArgs: <String, Object?>{},
         );
+
+        expect(launchResult.started, true);
+        expect(fakeLauncher.launchedWithLLDB, false);
+        expect(fakeLauncher.launchedWithoutLLDB, false);
+        expect(fakeAnalytics.sentEvents, [
+          Event.appleUsageEvent(
+            workflow: 'ios-physical-deployment',
+            parameter: IOSDeploymentMethod.coreDeviceWithXcode.name,
+            result: 'debugging success',
+          ),
+        ]);
       });
     });
   });
@@ -1685,8 +2001,12 @@ IOSDevice setUpIOSDevice({
   IOSCoreDeviceControl? coreDeviceControl,
   IOSCoreDeviceLauncher? coreDeviceLauncher,
   Analytics? analytics,
+  MDnsVmServiceDiscovery? mdnsVmServiceDiscovery,
   FakeXcodeDebug? xcodeDebug,
   FakePlatform? platform,
+  Xcode? xcode,
+  UserMessages? userMessages,
+  TemplateRenderer? templateRenderer,
 }) {
   final artifacts = Artifacts.test();
   final FakePlatform macPlatform =
@@ -1698,24 +2018,27 @@ IOSDevice setUpIOSDevice({
     processManager: FakeProcessManager.any(),
   );
   logger ??= BufferLogger.test();
+  final FileSystem testFileSystem = fileSystem ?? MemoryFileSystem.test();
+  final toolContext = FakeToolContext(
+    artifacts: artifacts,
+    cache: cache,
+    fs: testFileSystem,
+    logger: logger,
+    platform: macPlatform,
+    processManager: processManager,
+    userMessages: userMessages,
+  );
   return IOSDevice(
     '123',
     name: 'iPhone 1',
     sdkVersion: sdkVersion,
-    fileSystem: fileSystem ?? MemoryFileSystem.test(),
-    platform: macPlatform,
+    featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+    toolContext: toolContext,
+    xcode: xcode ?? FakeXcode(),
     iProxy: IProxy.test(logger: logger, processManager: processManager ?? FakeProcessManager.any()),
-    logger: logger,
-    iosDeploy:
-        iosDeploy ??
-        IOSDeploy(
-          logger: logger,
-          platform: macPlatform,
-          processManager: processManager ?? FakeProcessManager.any(),
-          artifacts: artifacts,
-          cache: cache,
-        ),
+    iosDeploy: iosDeploy ?? IOSDeploy(toolContext: toolContext),
     analytics: analytics ?? FakeAnalytics(),
+    cocoaPods: FakeCocoaPods(),
     iMobileDevice: IMobileDevice(
       logger: logger,
       processManager: processManager ?? FakeProcessManager.any(),
@@ -1724,13 +2047,23 @@ IOSDevice setUpIOSDevice({
     ),
     coreDeviceControl: coreDeviceControl ?? FakeIOSCoreDeviceControl(),
     coreDeviceLauncher: coreDeviceLauncher ?? FakeIOSCoreDeviceLauncher(),
+    plistParser: FakePlistParser(),
     xcodeDebug: xcodeDebug ?? FakeXcodeDebug(),
-    cpuArchitecture: DarwinArch.arm64,
+    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+    cpuArch: .arm64,
     connectionInterface: interfaceType,
     isConnected: true,
     isPaired: true,
     devModeEnabled: true,
     isCoreDevice: isCoreDevice,
+    mdnsVmServiceDiscovery:
+        mdnsVmServiceDiscovery ??
+        MDnsVmServiceDiscovery(
+          analytics: analytics ?? FakeAnalytics(),
+          logger: logger,
+          platform: macPlatform,
+        ),
+    templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
   );
 }
 
@@ -1745,32 +2078,33 @@ class FakeDevicePortForwarder extends Fake implements DevicePortForwarder {
 
 class FakeMDnsVmServiceDiscovery extends Fake implements MDnsVmServiceDiscovery {
   FakeMDnsVmServiceDiscovery({
+    this.allowThrowOnError = true,
     this.returnsNull = false,
-    this.allowthrowOnMissingLocalNetworkPermissionsError = true,
+    this.waitToReturn,
   });
   bool returnsNull;
-  bool allowthrowOnMissingLocalNetworkPermissionsError;
+  bool allowThrowOnError;
 
-  Completer<void> completer = Completer<void>();
+  Completer<void> discoveryStarted = Completer<void>();
+
+  Completer<void>? waitToReturn;
   @override
   Future<Uri?> getVMServiceUriForLaunch(
     String applicationId,
     Device device, {
-    bool usesIpv6 = false,
-    int? hostVmservicePort,
     int? deviceVmservicePort,
-    bool useDeviceIPAsHost = false,
+    int? hostVmservicePort,
+    bool throwOnError = true,
     Duration timeout = Duration.zero,
-    bool throwOnMissingLocalNetworkPermissionsError = true,
+    bool useDeviceIPAsHost = false,
+    bool usesIpv6 = false,
   }) async {
-    completer.complete();
+    discoveryStarted.complete();
+    await waitToReturn?.future;
     if (returnsNull) {
       return null;
     }
-    expect(
-      throwOnMissingLocalNetworkPermissionsError,
-      allowthrowOnMissingLocalNetworkPermissionsError,
-    );
+    expect(throwOnError, allowThrowOnError);
 
     return Uri.tryParse('http://0.0.0.0:1234');
   }
@@ -1783,6 +2117,7 @@ class FakeXcodeDebug extends Fake implements XcodeDebug {
     this.expectedDeviceId,
     this.expectedLaunchArguments,
     this.expectedBundlePath,
+    this.expectedTemplateRenderer,
     this.completer,
   });
 
@@ -1791,6 +2126,7 @@ class FakeXcodeDebug extends Fake implements XcodeDebug {
   final String? expectedDeviceId;
   final List<String>? expectedLaunchArguments;
   final String? expectedBundlePath;
+  final TemplateRenderer? expectedTemplateRenderer;
   final Completer<void>? completer;
 
   @override
@@ -1805,6 +2141,9 @@ class FakeXcodeDebug extends Fake implements XcodeDebug {
   }) async {
     if (expectedBundlePath != null) {
       expect(expectedBundlePath, deviceBundlePath);
+    }
+    if (expectedTemplateRenderer != null) {
+      expect(templateRenderer, same(expectedTemplateRenderer));
     }
     return expectedProject!;
   }
@@ -1851,10 +2190,16 @@ class FakeXcode extends Fake implements Xcode {
 }
 
 class FakeIOSCoreDeviceLauncher extends Fake implements IOSCoreDeviceLauncher {
-  FakeIOSCoreDeviceLauncher({this.lldbLaunchResult = true, this.xcodeLaunchResult = true});
+  FakeIOSCoreDeviceLauncher({
+    this.lldbLaunchResult = true,
+    this.xcodeLaunchResult = true,
+    this.launchWithoutLLDBResult = true,
+  });
   bool lldbLaunchResult;
   bool xcodeLaunchResult;
+  bool launchWithoutLLDBResult;
   bool launchedWithLLDB = false;
+  bool launchedWithoutLLDB = false;
   bool launchedWithXcode = false;
 
   Completer<void>? xcodeCompleter;
@@ -1868,6 +2213,7 @@ class FakeIOSCoreDeviceLauncher extends Fake implements IOSCoreDeviceLauncher {
   @override
   Future<bool> launchAppWithLLDBDebugger({
     required String deviceId,
+    required IOSDeviceSupport deviceSupport,
     required String bundlePath,
     required String bundleId,
     required List<String> launchArguments,
@@ -1875,7 +2221,23 @@ class FakeIOSCoreDeviceLauncher extends Fake implements IOSCoreDeviceLauncher {
     required ShutdownHooks shutdownHooks,
   }) async {
     launchedWithLLDB = true;
+    if (lldbLaunchResult) {
+      coreDeviceLogForwarder.addLog('Foo');
+      coreDeviceLogForwarder.addLog('The Dart VM service is listening on http://127.0.0.1:456');
+    }
     return lldbLaunchResult;
+  }
+
+  @override
+  Future<bool> launchAppAndStreamLogsWithoutDebugger({
+    required String deviceId,
+    required String bundlePath,
+    required String bundleId,
+    required List<String> launchArguments,
+    required ShutdownHooks shutdownHooks,
+  }) async {
+    launchedWithoutLLDB = true;
+    return launchWithoutLLDBResult;
   }
 
   @override

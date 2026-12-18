@@ -8,9 +8,14 @@ import '../artifacts.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
+import '../base/process.dart';
 import '../localizations/gen_l10n.dart';
 import '../localizations/localizations_utils.dart';
 import '../runner/flutter_command.dart';
+
+/// Dependencies required by [GenerateLocalizationsCommand].
+abstract interface class GenerateLocalizationsCommandContext
+    implements ArtifactsProvider, FlutterCommandContext, ProcessManagerProvider {}
 
 /// A command to generate localizations source files for a Flutter project.
 ///
@@ -18,16 +23,8 @@ import '../runner/flutter_command.dart';
 ///
 /// For a more comprehensive tutorial on the tool, please see the
 /// [internationalization guide](https://flutter.dev/to/internationalization).
-class GenerateLocalizationsCommand extends FlutterCommand {
-  GenerateLocalizationsCommand({
-    required FileSystem fileSystem,
-    required Logger logger,
-    required Artifacts artifacts,
-    required ProcessManager processManager,
-  }) : _fileSystem = fileSystem,
-       _logger = logger,
-       _artifacts = artifacts,
-       _processManager = processManager {
+class GenerateLocalizationsCommand extends FlutterCommand<GenerateLocalizationsCommandContext> {
+  GenerateLocalizationsCommand({required super.context}) {
     argParser.addOption(
       'arb-dir',
       help: 'The directory where the template and translated arb files are located.',
@@ -183,8 +180,7 @@ class GenerateLocalizationsCommand extends FlutterCommand {
     );
     argParser.addFlag(
       'format',
-      help:
-          'When specified, the "dart format" command is run after generating the localization files.',
+      help: 'When specified, the "dart format" command is run after generating the localization files.',
     );
     argParser.addFlag(
       'use-escaping',
@@ -212,12 +208,15 @@ class GenerateLocalizationsCommand extends FlutterCommand {
       'use-named-parameters',
       help: 'Whether or not to use named parameters for the generated localization methods.',
     );
+    argParser.addFlag(
+      'use-explicit-plural-values',
+      help:
+          'Whether explicit plural cases such as "=1" match only that exact value and take '
+          'precedence over plural categories such as "one", as specified by ICU. '
+          'By default this is false for backwards compatibility, in which case "=0", "=1" '
+          'and "=2" are treated as "zero", "one" and "two".',
+    );
   }
-
-  final FileSystem _fileSystem;
-  final Logger _logger;
-  final Artifacts _artifacts;
-  final ProcessManager _processManager;
 
   @override
   String get description => 'Generate localizations for the current project.';
@@ -234,39 +233,51 @@ class GenerateLocalizationsCommand extends FlutterCommand {
     if (argResults!.rest.isNotEmpty) {
       throwToolExit('Unexpected positional argument "${argResults!.rest.first}".');
     }
+    final GenerateLocalizationsCommandContext(
+      :Artifacts artifacts,
+      :FileSystem fs,
+      :Logger logger,
+      :ProcessManager processManager,
+    ) = context;
+
     // Keep in mind that this is also defined in the following locations:
     // 1. flutter_tools/lib/src/build_system/targets/localizations.dart
     // 2. flutter_tools/test/general.shard/build_system/targets/localizations_test.dart
     // Keep the value consistent in all three locations to ensure behavior is the
     // same across "flutter gen-l10n" and "flutter run".
-    final String defaultArbDir = _fileSystem.path.join('lib', 'l10n');
+    final String defaultArbDir = fs.path.join('lib', 'l10n');
     // Get all options associated with gen-l10n.
     final LocalizationOptions options;
-    if (_fileSystem.file('l10n.yaml').existsSync()) {
+    final File l10nYaml = fs.file('l10n.yaml');
+    if (l10nYaml.existsSync()) {
       options = parseLocalizationsOptionsFromYAML(
-        file: _fileSystem.file('l10n.yaml'),
-        logger: _logger,
-        fileSystem: _fileSystem,
+        file: l10nYaml,
+        logger: logger,
+        fileSystem: fs,
         defaultArbDir: defaultArbDir,
       );
-      _logger.printStatus(
+      logger.printStatus(
         'Because l10n.yaml exists, the options defined there will be used '
         'instead.\n'
         'To use the command line arguments, delete the l10n.yaml file in the '
         'Flutter project.\n\n',
       );
     } else {
-      options = parseLocalizationsOptionsFromCommand(command: this, defaultArbDir: defaultArbDir);
+      options = parseLocalizationsOptionsFromCommand(
+        command: this,
+        defaultArbDir: defaultArbDir,
+        logger: logger,
+      );
     }
 
     // Run the localizations generator.
     await generateLocalizations(
-      logger: _logger,
+      logger: logger,
       options: options,
-      projectDir: _fileSystem.currentDirectory,
-      fileSystem: _fileSystem,
-      artifacts: _artifacts,
-      processManager: _processManager,
+      projectDir: fs.currentDirectory,
+      fileSystem: fs,
+      artifacts: artifacts,
+      processManager: processManager,
     );
 
     return FlutterCommandResult.success();

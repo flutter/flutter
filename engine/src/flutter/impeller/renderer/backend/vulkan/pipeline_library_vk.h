@@ -13,10 +13,10 @@
 #include "impeller/base/thread.h"
 #include "impeller/renderer/backend/vulkan/compute_pipeline_vk.h"
 #include "impeller/renderer/backend/vulkan/pipeline_cache_vk.h"
+#include "impeller/renderer/backend/vulkan/pipeline_compile_queue_vulkan.h"
 #include "impeller/renderer/backend/vulkan/pipeline_vk.h"
 #include "impeller/renderer/backend/vulkan/vk.h"
 #include "impeller/renderer/pipeline.h"
-#include "impeller/renderer/pipeline_compile_queue.h"
 #include "impeller/renderer/pipeline_library.h"
 
 namespace impeller {
@@ -30,7 +30,19 @@ class PipelineLibraryVK final
   // |PipelineLibrary|
   ~PipelineLibraryVK() override;
 
+  /// @brief Called each time a surface frame is acquired, on the thread that
+  ///        acquires it (the raster thread in Flutter). Periodically persists
+  ///        the pipeline cache.
   void DidAcquireSurfaceFrame();
+
+  /// @brief Asynchronously persists the Vulkan pipeline cache to disk if
+  ///        pipelines have been created since the last persist was posted.
+  ///
+  ///        Called from `DidAcquireSurfaceFrame` and
+  ///        `SurfaceContextVK::TeardownSwapchain` (on the raster thread in
+  ///        Flutter). The persist itself is posted to the context's concurrent
+  ///        worker threads (see `PipelineCacheVK::PersistCacheToDisk`).
+  void PersistPipelineCacheToDisk();
 
   const std::shared_ptr<PipelineCacheVK>& GetPSOCache() const;
 
@@ -48,8 +60,11 @@ class PipelineLibraryVK final
   std::atomic_size_t frames_acquired_ = 0u;
   PipelineKey pipeline_key_ IPLR_GUARDED_BY(pipelines_mutex_) = 1;
   bool is_valid_ = false;
-  bool cache_dirty_ = false;
-  std::shared_ptr<PipelineCompileQueue> compile_queue_;
+  /// Whether a pipeline has been created since the last persist was posted.
+  /// Set on the thread that creates the pipeline, and cleared when a persist
+  /// is posted.
+  std::atomic_bool cache_dirty_ = false;
+  std::shared_ptr<PipelineCompileQueueVulkan> compile_queue_;
 
   PipelineLibraryVK(
       const std::shared_ptr<DeviceHolderVK>& device_holder,
@@ -79,13 +94,11 @@ class PipelineLibraryVK final
       std::shared_ptr<const ShaderFunction> function) override;
 
   // |PipelineLibrary|
-  PipelineCompileQueue* GetPipelineCompileQueue() const override;
+  void PerformEagerly(const PipelineDescriptor& descriptor) override;
 
   std::unique_ptr<ComputePipelineVK> CreateComputePipeline(
       const ComputePipelineDescriptor& desc,
       PipelineKey pipeline_key);
-
-  void PersistPipelineCacheToDisk();
 
   PipelineLibraryVK(const PipelineLibraryVK&) = delete;
 

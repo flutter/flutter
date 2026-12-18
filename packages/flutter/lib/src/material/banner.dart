@@ -444,9 +444,8 @@ class _MaterialBannerState extends State<MaterialBanner> {
       container: true,
       liveRegion: true,
       onDismiss: () {
-        ScaffoldMessenger.of(
-          context,
-        ).removeCurrentMaterialBanner(reason: MaterialBannerClosedReason.dismiss);
+        ScaffoldMessenger.of(context)
+            .removeCurrentMaterialBanner(reason: MaterialBannerClosedReason.dismiss);
       },
       child: accessibleNavigation
           ? materialBanner
@@ -496,6 +495,8 @@ class _BannerDefaultsM2 extends MaterialBannerThemeData {
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 class _BannerDefaultsM3 extends MaterialBannerThemeData {

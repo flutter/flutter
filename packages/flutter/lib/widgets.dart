@@ -17,6 +17,7 @@ export 'package:vector_math/vector_math_64.dart' show Matrix4;
 
 export 'foundation.dart' show Brightness, UniqueKey;
 export 'rendering.dart' show TextSelectionHandleType;
+export 'src/widgets/accessibility_evaluations.dart';
 export 'src/widgets/actions.dart';
 export 'src/widgets/adapter.dart';
 export 'src/widgets/animated_cross_fade.dart';
@@ -147,6 +148,7 @@ export 'src/widgets/shortcuts.dart';
 export 'src/widgets/single_child_scroll_view.dart';
 export 'src/widgets/size_changed_layout_notifier.dart';
 export 'src/widgets/sliver.dart';
+export 'src/widgets/sliver_clip.dart';
 export 'src/widgets/sliver_fill.dart';
 export 'src/widgets/sliver_floating_header.dart';
 export 'src/widgets/sliver_layout_builder.dart';

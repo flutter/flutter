@@ -243,13 +243,13 @@ class TextStyleTween extends Tween<TextStyle> {
 /// the animation. While these widgets are simple to use and don't require you
 /// to manually manage the lifecycle of an [AnimationController], they
 /// are also somewhat limited: Besides the target value for the animated
-/// property, developers can only choose a [duration] and [curve] for the
-/// animation. If you require more control over the animation (e.g. you want
-/// to stop it somewhere in the middle), consider using an
-/// [AnimatedWidget] or one of its subclasses. These widgets take an [Animation]
-/// as an argument to power the animation. This gives the developer full control
-/// over the animation at the cost of requiring you to manually manage the
-/// underlying [AnimationController].
+/// property, developers can only choose a [duration], [curve], and
+/// [animationBehavior] for the animation. If you require more control over the
+/// animation (e.g. you want to stop it somewhere in the middle), consider using
+/// an [AnimatedWidget] or one of its subclasses. These widgets take an
+/// [Animation] as an argument to power the animation. This gives the developer
+/// full control over the animation at the cost of requiring you to manually
+/// manage the underlying [AnimationController].
 ///
 /// ## Common implicitly animated widgets
 ///
@@ -288,6 +288,7 @@ abstract class ImplicitlyAnimatedWidget extends StatefulWidget {
     this.curve = Curves.linear,
     required this.duration,
     this.onEnd,
+    this.animationBehavior = AnimationBehavior.normal,
   });
 
   /// The curve to apply when animating the parameters of this container.
@@ -302,6 +303,24 @@ abstract class ImplicitlyAnimatedWidget extends StatefulWidget {
   /// at the end of the current animation.
   final VoidCallback? onEnd;
 
+  /// The [AnimationBehavior] of the underlying [AnimationController].
+  ///
+  /// Defaults to [AnimationBehavior.normal], which lets the platform's
+  /// "disable animations" accessibility setting shorten the animation. Use
+  /// [AnimationBehavior.preserve] for motion that conveys information, such as
+  /// a piece moving across a game board, so that it keeps its full [duration]
+  /// even when that setting is active.
+  ///
+  /// Changing this value on an existing widget affects animations started
+  /// afterwards. An animation that is already running keeps the behavior it
+  /// started with.
+  ///
+  /// See also:
+  ///
+  ///  * [AnimationController.animationBehavior], which describes the behaviors.
+  ///  * [AnimationBehavior], which describes the available behaviors.
+  final AnimationBehavior animationBehavior;
+
   @override
   ImplicitlyAnimatedWidgetState<ImplicitlyAnimatedWidget> createState();
 
@@ -309,6 +328,13 @@ abstract class ImplicitlyAnimatedWidget extends StatefulWidget {
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties.add(IntProperty('duration', duration.inMilliseconds, unit: 'ms'));
+    properties.add(
+      EnumProperty<AnimationBehavior>(
+        'animationBehavior',
+        animationBehavior,
+        defaultValue: AnimationBehavior.normal,
+      ),
+    );
   }
 }
 
@@ -342,8 +368,11 @@ typedef TweenConstructor<T extends Object> = Tween<T> Function(T targetValue);
 /// of this visitor.
 ///
 /// The `<T>` parameter specifies the type of value that's being animated.
-typedef TweenVisitor<T extends Object> =
-    Tween<T>? Function(Tween<T>? tween, T targetValue, TweenConstructor<T> constructor);
+typedef TweenVisitor<T extends Object> = Tween<T>? Function(
+  Tween<T>? tween,
+  T targetValue,
+  TweenConstructor<T> constructor,
+);
 
 /// A base class for the `State` of widgets with implicit animations.
 ///
@@ -363,6 +392,7 @@ abstract class ImplicitlyAnimatedWidgetState<T extends ImplicitlyAnimatedWidget>
     duration: widget.duration,
     debugLabel: kDebugMode ? widget.toStringShort() : null,
     vsync: this,
+    animationBehavior: widget.animationBehavior,
   );
 
   /// The animation driving this widget's implicit animations.
@@ -391,6 +421,7 @@ abstract class ImplicitlyAnimatedWidgetState<T extends ImplicitlyAnimatedWidget>
       _animation = _createCurve();
     }
     controller.duration = widget.duration;
+    controller.animationBehavior = widget.animationBehavior;
     if (_constructTweens()) {
       forEachTween((
         Tween<dynamic>? tween,
@@ -621,6 +652,7 @@ class AnimatedContainer extends ImplicitlyAnimatedWidget {
     super.curve,
     required super.duration,
     super.onEnd,
+    super.animationBehavior,
   }) : assert(margin == null || margin.isNonNegative),
        assert(padding == null || padding.isNonNegative),
        assert(decoration == null || decoration.debugAssertIsValid()),
@@ -762,62 +794,46 @@ class _AnimatedContainerState extends AnimatedWidgetBaseState<AnimatedContainer>
 
   @override
   void forEachTween(TweenVisitor<dynamic> visitor) {
-    _alignment =
-        visitor(
-              _alignment,
-              widget.alignment,
-              (dynamic value) => AlignmentGeometryTween(begin: value as AlignmentGeometry),
-            )
-            as AlignmentGeometryTween?;
-    _padding =
-        visitor(
-              _padding,
-              widget.padding,
-              (dynamic value) => EdgeInsetsGeometryTween(begin: value as EdgeInsetsGeometry),
-            )
-            as EdgeInsetsGeometryTween?;
-    _decoration =
-        visitor(
-              _decoration,
-              widget.decoration,
-              (dynamic value) => DecorationTween(begin: value as Decoration),
-            )
-            as DecorationTween?;
-    _foregroundDecoration =
-        visitor(
-              _foregroundDecoration,
-              widget.foregroundDecoration,
-              (dynamic value) => DecorationTween(begin: value as Decoration),
-            )
-            as DecorationTween?;
-    _constraints =
-        visitor(
-              _constraints,
-              widget.constraints,
-              (dynamic value) => BoxConstraintsTween(begin: value as BoxConstraints),
-            )
-            as BoxConstraintsTween?;
-    _margin =
-        visitor(
-              _margin,
-              widget.margin,
-              (dynamic value) => EdgeInsetsGeometryTween(begin: value as EdgeInsetsGeometry),
-            )
-            as EdgeInsetsGeometryTween?;
-    _transform =
-        visitor(
-              _transform,
-              widget.transform,
-              (dynamic value) => Matrix4Tween(begin: value as Matrix4),
-            )
-            as Matrix4Tween?;
-    _transformAlignment =
-        visitor(
-              _transformAlignment,
-              widget.transformAlignment,
-              (dynamic value) => AlignmentGeometryTween(begin: value as AlignmentGeometry),
-            )
-            as AlignmentGeometryTween?;
+    _alignment = visitor(
+      _alignment,
+      widget.alignment,
+      (dynamic value) => AlignmentGeometryTween(begin: value as AlignmentGeometry),
+    ) as AlignmentGeometryTween?;
+    _padding = visitor(
+      _padding,
+      widget.padding,
+      (dynamic value) => EdgeInsetsGeometryTween(begin: value as EdgeInsetsGeometry),
+    ) as EdgeInsetsGeometryTween?;
+    _decoration = visitor(
+      _decoration,
+      widget.decoration,
+      (dynamic value) => DecorationTween(begin: value as Decoration),
+    ) as DecorationTween?;
+    _foregroundDecoration = visitor(
+      _foregroundDecoration,
+      widget.foregroundDecoration,
+      (dynamic value) => DecorationTween(begin: value as Decoration),
+    ) as DecorationTween?;
+    _constraints = visitor(
+      _constraints,
+      widget.constraints,
+      (dynamic value) => BoxConstraintsTween(begin: value as BoxConstraints),
+    ) as BoxConstraintsTween?;
+    _margin = visitor(
+      _margin,
+      widget.margin,
+      (dynamic value) => EdgeInsetsGeometryTween(begin: value as EdgeInsetsGeometry),
+    ) as EdgeInsetsGeometryTween?;
+    _transform = visitor(
+      _transform,
+      widget.transform,
+      (dynamic value) => Matrix4Tween(begin: value as Matrix4),
+    ) as Matrix4Tween?;
+    _transformAlignment = visitor(
+      _transformAlignment,
+      widget.transformAlignment,
+      (dynamic value) => AlignmentGeometryTween(begin: value as AlignmentGeometry),
+    ) as AlignmentGeometryTween?;
   }
 
   @override
@@ -909,6 +925,7 @@ class AnimatedPadding extends ImplicitlyAnimatedWidget {
     super.curve,
     required super.duration,
     super.onEnd,
+    super.animationBehavior,
   }) : assert(padding.isNonNegative);
 
   /// The amount of space by which to inset the child.
@@ -934,13 +951,11 @@ class _AnimatedPaddingState extends AnimatedWidgetBaseState<AnimatedPadding> {
 
   @override
   void forEachTween(TweenVisitor<dynamic> visitor) {
-    _padding =
-        visitor(
-              _padding,
-              widget.padding,
-              (dynamic value) => EdgeInsetsGeometryTween(begin: value as EdgeInsetsGeometry),
-            )
-            as EdgeInsetsGeometryTween?;
+    _padding = visitor(
+      _padding,
+      widget.padding,
+      (dynamic value) => EdgeInsetsGeometryTween(begin: value as EdgeInsetsGeometry),
+    ) as EdgeInsetsGeometryTween?;
   }
 
   @override
@@ -1003,6 +1018,7 @@ class AnimatedAlign extends ImplicitlyAnimatedWidget {
     super.curve,
     required super.duration,
     super.onEnd,
+    super.animationBehavior,
   }) : assert(widthFactor == null || widthFactor >= 0.0),
        assert(heightFactor == null || heightFactor >= 0.0);
 
@@ -1056,30 +1072,24 @@ class _AnimatedAlignState extends AnimatedWidgetBaseState<AnimatedAlign> {
 
   @override
   void forEachTween(TweenVisitor<dynamic> visitor) {
-    _alignment =
-        visitor(
-              _alignment,
-              widget.alignment,
-              (dynamic value) => AlignmentGeometryTween(begin: value as AlignmentGeometry),
-            )
-            as AlignmentGeometryTween?;
+    _alignment = visitor(
+      _alignment,
+      widget.alignment,
+      (dynamic value) => AlignmentGeometryTween(begin: value as AlignmentGeometry),
+    ) as AlignmentGeometryTween?;
     if (widget.heightFactor != null) {
-      _heightFactorTween =
-          visitor(
-                _heightFactorTween,
-                widget.heightFactor,
-                (dynamic value) => Tween<double>(begin: value as double),
-              )
-              as Tween<double>?;
+      _heightFactorTween = visitor(
+        _heightFactorTween,
+        widget.heightFactor,
+        (dynamic value) => Tween<double>(begin: value as double),
+      ) as Tween<double>?;
     }
     if (widget.widthFactor != null) {
-      _widthFactorTween =
-          visitor(
-                _widthFactorTween,
-                widget.widthFactor,
-                (dynamic value) => Tween<double>(begin: value as double),
-              )
-              as Tween<double>?;
+      _widthFactorTween = visitor(
+        _widthFactorTween,
+        widget.widthFactor,
+        (dynamic value) => Tween<double>(begin: value as double),
+      ) as Tween<double>?;
     }
   }
 
@@ -1113,7 +1123,8 @@ class _AnimatedAlignState extends AnimatedWidgetBaseState<AnimatedAlign> {
 ///
 /// {@youtube 560 315 https://www.youtube.com/watch?v=hC3s2YdtWt8}
 ///
-/// Only works if it's the child of a [Stack].
+/// Only works inside a [Stack] or an [Overlay]; see [Positioned] for the
+/// exact restrictions.
 ///
 /// This widget is a good choice if the _size_ of the child would end up
 /// changing as a result of this animation. If the size is intended to remain
@@ -1166,6 +1177,7 @@ class AnimatedPositioned extends ImplicitlyAnimatedWidget {
     super.curve,
     required super.duration,
     super.onEnd,
+    super.animationBehavior,
   }) : assert(left == null || right == null || width == null),
        assert(top == null || bottom == null || height == null);
 
@@ -1177,6 +1189,7 @@ class AnimatedPositioned extends ImplicitlyAnimatedWidget {
     super.curve,
     required super.duration,
     super.onEnd,
+    super.animationBehavior,
   }) : left = rect.left,
        top = rect.top,
        width = rect.width,
@@ -1238,24 +1251,36 @@ class _AnimatedPositionedState extends AnimatedWidgetBaseState<AnimatedPositione
 
   @override
   void forEachTween(TweenVisitor<dynamic> visitor) {
-    _left =
-        visitor(_left, widget.left, (dynamic value) => Tween<double>(begin: value as double))
-            as Tween<double>?;
-    _top =
-        visitor(_top, widget.top, (dynamic value) => Tween<double>(begin: value as double))
-            as Tween<double>?;
-    _right =
-        visitor(_right, widget.right, (dynamic value) => Tween<double>(begin: value as double))
-            as Tween<double>?;
-    _bottom =
-        visitor(_bottom, widget.bottom, (dynamic value) => Tween<double>(begin: value as double))
-            as Tween<double>?;
-    _width =
-        visitor(_width, widget.width, (dynamic value) => Tween<double>(begin: value as double))
-            as Tween<double>?;
-    _height =
-        visitor(_height, widget.height, (dynamic value) => Tween<double>(begin: value as double))
-            as Tween<double>?;
+    _left = visitor(
+      _left,
+      widget.left,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
+    _top = visitor(
+      _top,
+      widget.top,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
+    _right = visitor(
+      _right,
+      widget.right,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
+    _bottom = visitor(
+      _bottom,
+      widget.bottom,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
+    _width = visitor(
+      _width,
+      widget.width,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
+    _height = visitor(
+      _height,
+      widget.height,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
   }
 
   @override
@@ -1290,7 +1315,8 @@ class _AnimatedPositionedState extends AnimatedWidgetBaseState<AnimatedPositione
 /// The ambient [Directionality] is used to determine whether [start] is to the
 /// left or to the right.
 ///
-/// Only works if it's the child of a [Stack].
+/// Only works inside a [Stack] or an [Overlay]; see [PositionedDirectional]
+/// for the exact restrictions.
 ///
 /// This widget is a good choice if the _size_ of the child would end up
 /// changing as a result of this animation. If the size is intended to remain
@@ -1325,6 +1351,7 @@ class AnimatedPositionedDirectional extends ImplicitlyAnimatedWidget {
     super.curve,
     required super.duration,
     super.onEnd,
+    super.animationBehavior,
   }) : assert(start == null || end == null || width == null),
        assert(top == null || bottom == null || height == null);
 
@@ -1384,24 +1411,36 @@ class _AnimatedPositionedDirectionalState
 
   @override
   void forEachTween(TweenVisitor<dynamic> visitor) {
-    _start =
-        visitor(_start, widget.start, (dynamic value) => Tween<double>(begin: value as double))
-            as Tween<double>?;
-    _top =
-        visitor(_top, widget.top, (dynamic value) => Tween<double>(begin: value as double))
-            as Tween<double>?;
-    _end =
-        visitor(_end, widget.end, (dynamic value) => Tween<double>(begin: value as double))
-            as Tween<double>?;
-    _bottom =
-        visitor(_bottom, widget.bottom, (dynamic value) => Tween<double>(begin: value as double))
-            as Tween<double>?;
-    _width =
-        visitor(_width, widget.width, (dynamic value) => Tween<double>(begin: value as double))
-            as Tween<double>?;
-    _height =
-        visitor(_height, widget.height, (dynamic value) => Tween<double>(begin: value as double))
-            as Tween<double>?;
+    _start = visitor(
+      _start,
+      widget.start,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
+    _top = visitor(
+      _top,
+      widget.top,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
+    _end = visitor(
+      _end,
+      widget.end,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
+    _bottom = visitor(
+      _bottom,
+      widget.bottom,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
+    _width = visitor(
+      _width,
+      widget.width,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
+    _height = visitor(
+      _height,
+      widget.height,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
   }
 
   @override
@@ -1497,6 +1536,7 @@ class AnimatedScale extends ImplicitlyAnimatedWidget {
     super.curve,
     required super.duration,
     super.onEnd,
+    super.animationBehavior,
   });
 
   /// The widget below this widget in the tree.
@@ -1539,9 +1579,11 @@ class _AnimatedScaleState extends ImplicitlyAnimatedWidgetState<AnimatedScale> {
 
   @override
   void forEachTween(TweenVisitor<dynamic> visitor) {
-    _scale =
-        visitor(_scale, widget.scale, (dynamic value) => Tween<double>(begin: value as double))
-            as Tween<double>?;
+    _scale = visitor(
+      _scale,
+      widget.scale,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
   }
 
   @override
@@ -1623,6 +1665,7 @@ class AnimatedRotation extends ImplicitlyAnimatedWidget {
     super.curve,
     required super.duration,
     super.onEnd,
+    super.animationBehavior,
   });
 
   /// The widget below this widget in the tree.
@@ -1668,9 +1711,11 @@ class _AnimatedRotationState extends ImplicitlyAnimatedWidgetState<AnimatedRotat
 
   @override
   void forEachTween(TweenVisitor<dynamic> visitor) {
-    _turns =
-        visitor(_turns, widget.turns, (dynamic value) => Tween<double>(begin: value as double))
-            as Tween<double>?;
+    _turns = visitor(
+      _turns,
+      widget.turns,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
   }
 
   @override
@@ -1719,6 +1764,7 @@ class AnimatedSlide extends ImplicitlyAnimatedWidget {
     super.curve,
     required super.duration,
     super.onEnd,
+    super.animationBehavior,
   });
 
   /// The widget below this widget in the tree.
@@ -1746,9 +1792,11 @@ class _AnimatedSlideState extends ImplicitlyAnimatedWidgetState<AnimatedSlide> {
 
   @override
   void forEachTween(TweenVisitor<dynamic> visitor) {
-    _offset =
-        visitor(_offset, widget.offset, (dynamic value) => Tween<Offset>(begin: value as Offset))
-            as Tween<Offset>?;
+    _offset = visitor(
+      _offset,
+      widget.offset,
+      (dynamic value) => Tween<Offset>(begin: value as Offset),
+    ) as Tween<Offset>?;
   }
 
   @override
@@ -1849,6 +1897,7 @@ class AnimatedOpacity extends ImplicitlyAnimatedWidget {
     super.curve,
     required super.duration,
     super.onEnd,
+    super.animationBehavior,
     this.alwaysIncludeSemantics = false,
   }) : assert(opacity >= 0.0 && opacity <= 1.0);
 
@@ -1889,9 +1938,11 @@ class _AnimatedOpacityState extends ImplicitlyAnimatedWidgetState<AnimatedOpacit
 
   @override
   void forEachTween(TweenVisitor<dynamic> visitor) {
-    _opacity =
-        visitor(_opacity, widget.opacity, (dynamic value) => Tween<double>(begin: value as double))
-            as Tween<double>?;
+    _opacity = visitor(
+      _opacity,
+      widget.opacity,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
   }
 
   @override
@@ -1962,6 +2013,7 @@ class SliverAnimatedOpacity extends ImplicitlyAnimatedWidget {
     super.curve,
     required super.duration,
     super.onEnd,
+    super.animationBehavior,
     this.alwaysIncludeSemantics = false,
   }) : assert(opacity >= 0.0 && opacity <= 1.0);
 
@@ -2001,9 +2053,11 @@ class _SliverAnimatedOpacityState extends ImplicitlyAnimatedWidgetState<SliverAn
 
   @override
   void forEachTween(TweenVisitor<dynamic> visitor) {
-    _opacity =
-        visitor(_opacity, widget.opacity, (dynamic value) => Tween<double>(begin: value as double))
-            as Tween<double>?;
+    _opacity = visitor(
+      _opacity,
+      widget.opacity,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
   }
 
   @override
@@ -2056,6 +2110,7 @@ class AnimatedDefaultTextStyle extends ImplicitlyAnimatedWidget {
     super.curve,
     required super.duration,
     super.onEnd,
+    super.animationBehavior,
   }) : assert(maxLines == null || maxLines > 0);
 
   /// The widget below this widget in the tree.
@@ -2142,9 +2197,11 @@ class _AnimatedDefaultTextStyleState extends AnimatedWidgetBaseState<AnimatedDef
 
   @override
   void forEachTween(TweenVisitor<dynamic> visitor) {
-    _style =
-        visitor(_style, widget.style, (dynamic value) => TextStyleTween(begin: value as TextStyle))
-            as TextStyleTween?;
+    _style = visitor(
+      _style,
+      widget.style,
+      (dynamic value) => TextStyleTween(begin: value as TextStyle),
+    ) as TextStyleTween?;
   }
 
   @override
@@ -2198,6 +2255,7 @@ class AnimatedPhysicalModel extends ImplicitlyAnimatedWidget {
     super.curve,
     required super.duration,
     super.onEnd,
+    super.animationBehavior,
   }) : assert(elevation >= 0.0);
 
   /// The widget below this widget in the tree.
@@ -2262,30 +2320,26 @@ class _AnimatedPhysicalModelState extends AnimatedWidgetBaseState<AnimatedPhysic
 
   @override
   void forEachTween(TweenVisitor<dynamic> visitor) {
-    _borderRadius =
-        visitor(
-              _borderRadius,
-              widget.borderRadius ?? BorderRadius.zero,
-              (dynamic value) => BorderRadiusTween(begin: value as BorderRadius),
-            )
-            as BorderRadiusTween?;
-    _elevation =
-        visitor(
-              _elevation,
-              widget.elevation,
-              (dynamic value) => Tween<double>(begin: value as double),
-            )
-            as Tween<double>?;
-    _color =
-        visitor(_color, widget.color, (dynamic value) => ColorTween(begin: value as Color))
-            as ColorTween?;
-    _shadowColor =
-        visitor(
-              _shadowColor,
-              widget.shadowColor,
-              (dynamic value) => ColorTween(begin: value as Color),
-            )
-            as ColorTween?;
+    _borderRadius = visitor(
+      _borderRadius,
+      widget.borderRadius ?? BorderRadius.zero,
+      (dynamic value) => BorderRadiusTween(begin: value as BorderRadius),
+    ) as BorderRadiusTween?;
+    _elevation = visitor(
+      _elevation,
+      widget.elevation,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
+    _color = visitor(
+      _color,
+      widget.color,
+      (dynamic value) => ColorTween(begin: value as Color),
+    ) as ColorTween?;
+    _shadowColor = visitor(
+      _shadowColor,
+      widget.shadowColor,
+      (dynamic value) => ColorTween(begin: value as Color),
+    ) as ColorTween?;
   }
 
   @override
@@ -2345,6 +2399,7 @@ class AnimatedFractionallySizedBox extends ImplicitlyAnimatedWidget {
     super.curve,
     required super.duration,
     super.onEnd,
+    super.animationBehavior,
   }) : assert(widthFactor == null || widthFactor >= 0.0),
        assert(heightFactor == null || heightFactor >= 0.0);
 
@@ -2383,30 +2438,24 @@ class _AnimatedFractionallySizedBoxState
 
   @override
   void forEachTween(TweenVisitor<dynamic> visitor) {
-    _alignment =
-        visitor(
-              _alignment,
-              widget.alignment,
-              (dynamic value) => AlignmentGeometryTween(begin: value as AlignmentGeometry),
-            )
-            as AlignmentGeometryTween?;
+    _alignment = visitor(
+      _alignment,
+      widget.alignment,
+      (dynamic value) => AlignmentGeometryTween(begin: value as AlignmentGeometry),
+    ) as AlignmentGeometryTween?;
     if (widget.heightFactor != null) {
-      _heightFactorTween =
-          visitor(
-                _heightFactorTween,
-                widget.heightFactor,
-                (dynamic value) => Tween<double>(begin: value as double),
-              )
-              as Tween<double>?;
+      _heightFactorTween = visitor(
+        _heightFactorTween,
+        widget.heightFactor,
+        (dynamic value) => Tween<double>(begin: value as double),
+      ) as Tween<double>?;
     }
     if (widget.widthFactor != null) {
-      _widthFactorTween =
-          visitor(
-                _widthFactorTween,
-                widget.widthFactor,
-                (dynamic value) => Tween<double>(begin: value as double),
-              )
-              as Tween<double>?;
+      _widthFactorTween = visitor(
+        _widthFactorTween,
+        widget.widthFactor,
+        (dynamic value) => Tween<double>(begin: value as double),
+      ) as Tween<double>?;
     }
   }
 

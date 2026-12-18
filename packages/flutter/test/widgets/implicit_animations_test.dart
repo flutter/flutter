@@ -2,7 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class MockOnEndFunction {
@@ -584,31 +586,6 @@ void main() {
     await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
   });
 
-  testWidgets('AnimatedTheme onEnd callback test', (WidgetTester tester) async {
-    await tester.pumpWidget(
-      wrap(
-        child: TestAnimatedWidget(
-          callback: mockOnEndFunction.handler,
-          switchKey: switchKey,
-          state: _TestAnimatedThemeWidgetState(),
-        ),
-      ),
-    );
-
-    final Finder widgetFinder = find.byKey(switchKey);
-
-    await tester.tap(widgetFinder);
-
-    await tester.pump();
-    expect(mockOnEndFunction.called, 0);
-    await tester.pump(animationDuration);
-    expect(mockOnEndFunction.called, 0);
-    await tester.pump(additionalDelay);
-    expect(mockOnEndFunction.called, 1);
-
-    await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
-  });
-
   testWidgets('Ensure CurvedAnimations are disposed on widget change', (WidgetTester tester) async {
     final key = GlobalKey<ImplicitlyAnimatedWidgetState<AnimatedOpacity>>();
     final curve = ValueNotifier<Curve>(const Interval(0.0, 0.5));
@@ -622,7 +599,7 @@ void main() {
             opacity: 1.0,
             duration: const Duration(seconds: 1),
             curve: c,
-            child: Container(color: Colors.green),
+            child: Container(color: const Color(0xFF00FF00)),
           ),
         ),
       ),
@@ -764,14 +741,17 @@ void main() {
   });
 
   testWidgets('AnimatedPhysicalModel does not crash at zero area', (WidgetTester tester) async {
+    const physicalModelColor = Color(0xFF009688);
+    const physicalModelShadowColor = Color(0xFF64FFDA);
+
     await tester.pumpWidget(
       const Directionality(
         textDirection: TextDirection.ltr,
         child: Center(
           child: SizedBox.shrink(
             child: AnimatedPhysicalModel(
-              color: Colors.teal,
-              shadowColor: Colors.tealAccent,
+              color: physicalModelColor,
+              shadowColor: physicalModelShadowColor,
               duration: Duration(milliseconds: 300),
               child: Text('X'),
             ),
@@ -803,6 +783,203 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getSize(find.byType(AnimatedFractionallySizedBox)), Size.zero);
   });
+
+  testWidgets('SlideTransition does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    final controller = AnimationController(
+      vsync: const TestVSync(),
+      value: 1,
+      duration: const Duration(seconds: 2),
+    );
+    final curvedAnimation = CurvedAnimation(parent: controller, curve: Curves.linear);
+    addTearDown(tester.view.reset);
+    addTearDown(controller.dispose);
+    addTearDown(curvedAnimation.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: Offset.zero,
+              end: const Offset(1.5, 0.0),
+            ).animate(curvedAnimation),
+            child: const Placeholder(),
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(SlideTransition)), Size.zero);
+  });
+
+  test('ImplicitlyAnimatedWidget reports animationBehavior in diagnostics', () {
+    final builder = DiagnosticPropertiesBuilder();
+    AnimatedContainer(
+      duration: animationDuration,
+      animationBehavior: AnimationBehavior.preserve,
+    ).debugFillProperties(builder);
+    final List<String> description = builder.properties
+        .where((DiagnosticsNode node) => !node.isFiltered(DiagnosticLevel.info))
+        .map((DiagnosticsNode node) => node.toString())
+        .toList();
+    expect(description, contains('animationBehavior: preserve'));
+
+    final defaultBuilder = DiagnosticPropertiesBuilder();
+    AnimatedContainer(duration: animationDuration).debugFillProperties(defaultBuilder);
+    final List<String> defaultDescription = defaultBuilder.properties
+        .where((DiagnosticsNode node) => !node.isFiltered(DiagnosticLevel.info))
+        .map((DiagnosticsNode node) => node.toString())
+        .toList();
+    expect(defaultDescription, isNot(contains('animationBehavior: normal')));
+  });
+
+  testWidgets('AnimationBehavior.preserve keeps the full duration when animations are disabled', (
+    WidgetTester tester,
+  ) async {
+    debugSemanticsDisableAnimations = true;
+    addTearDown(() => debugSemanticsDisableAnimations = null);
+
+    Widget buildContainer(double width, AnimationBehavior animationBehavior) {
+      return Center(
+        child: AnimatedContainer(
+          key: ValueKey<AnimationBehavior>(animationBehavior),
+          duration: animationDuration,
+          animationBehavior: animationBehavior,
+          width: width,
+          height: 10.0,
+        ),
+      );
+    }
+
+    // The default behavior shortens the animation, so it is over well before
+    // half of its nominal duration has passed.
+    await tester.pumpWidget(buildContainer(100.0, AnimationBehavior.normal));
+    await tester.pumpWidget(buildContainer(200.0, AnimationBehavior.normal));
+    await tester.pump(animationDuration ~/ 2);
+    expect(tester.getSize(find.byType(AnimatedContainer)).width, 200.0);
+
+    // AnimationBehavior.preserve keeps the full duration.
+    await tester.pumpWidget(buildContainer(100.0, AnimationBehavior.preserve));
+    await tester.pumpWidget(buildContainer(200.0, AnimationBehavior.preserve));
+    await tester.pump(animationDuration ~/ 2);
+    expect(tester.getSize(find.byType(AnimatedContainer)).width, 150.0);
+    await tester.pump(animationDuration ~/ 2);
+    expect(tester.getSize(find.byType(AnimatedContainer)).width, 200.0);
+  });
+
+  testWidgets('TweenAnimationBuilder forwards animationBehavior', (WidgetTester tester) async {
+    debugSemanticsDisableAnimations = true;
+    addTearDown(() => debugSemanticsDisableAnimations = null);
+
+    double? value;
+    await tester.pumpWidget(
+      TweenAnimationBuilder<double>(
+        tween: Tween<double>(begin: 0.0, end: 1.0),
+        duration: animationDuration,
+        animationBehavior: AnimationBehavior.preserve,
+        builder: (BuildContext context, double tweenValue, Widget? child) {
+          value = tweenValue;
+          return const Placeholder();
+        },
+      ),
+    );
+    await tester.pump(animationDuration ~/ 2);
+    expect(value, 0.5);
+  });
+
+  test('every ImplicitlyAnimatedWidget forwards animationBehavior', () {
+    const AnimationBehavior preserve = AnimationBehavior.preserve;
+    final widgets = <ImplicitlyAnimatedWidget>[
+      AnimatedContainer(duration: animationDuration, animationBehavior: preserve),
+      AnimatedPadding(
+        padding: EdgeInsets.zero,
+        duration: animationDuration,
+        animationBehavior: preserve,
+      ),
+      const AnimatedAlign(
+        alignment: Alignment.center,
+        duration: animationDuration,
+        animationBehavior: preserve,
+      ),
+      const AnimatedPositioned(
+        duration: animationDuration,
+        animationBehavior: preserve,
+        child: SizedBox(),
+      ),
+      AnimatedPositioned.fromRect(
+        rect: Rect.zero,
+        duration: animationDuration,
+        animationBehavior: preserve,
+        child: const SizedBox(),
+      ),
+      const AnimatedPositionedDirectional(
+        duration: animationDuration,
+        animationBehavior: preserve,
+        child: SizedBox(),
+      ),
+      const AnimatedScale(scale: 1.0, duration: animationDuration, animationBehavior: preserve),
+      const AnimatedRotation(turns: 0.0, duration: animationDuration, animationBehavior: preserve),
+      const AnimatedSlide(
+        offset: Offset.zero,
+        duration: animationDuration,
+        animationBehavior: preserve,
+      ),
+      const AnimatedOpacity(opacity: 1.0, duration: animationDuration, animationBehavior: preserve),
+      const SliverAnimatedOpacity(
+        opacity: 1.0,
+        duration: animationDuration,
+        animationBehavior: preserve,
+      ),
+      const AnimatedDefaultTextStyle(
+        style: TextStyle(),
+        duration: animationDuration,
+        animationBehavior: preserve,
+        child: SizedBox(),
+      ),
+      const AnimatedPhysicalModel(
+        color: Color(0xFF000000),
+        shadowColor: Color(0xFF000000),
+        duration: animationDuration,
+        animationBehavior: preserve,
+        child: SizedBox(),
+      ),
+      const AnimatedFractionallySizedBox(duration: animationDuration, animationBehavior: preserve),
+      TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: 1.0),
+        duration: animationDuration,
+        animationBehavior: preserve,
+        builder: (_, _, _) => const SizedBox(),
+      ),
+    ];
+    for (final widget in widgets) {
+      expect(widget.animationBehavior, preserve, reason: '${widget.runtimeType}');
+    }
+  });
+
+  testWidgets('animationBehavior can be changed on an existing widget', (
+    WidgetTester tester,
+  ) async {
+    debugSemanticsDisableAnimations = true;
+    addTearDown(() => debugSemanticsDisableAnimations = null);
+
+    Widget buildContainer(double width, AnimationBehavior animationBehavior) {
+      return Center(
+        child: AnimatedContainer(
+          duration: animationDuration,
+          animationBehavior: animationBehavior,
+          width: width,
+          height: 10.0,
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildContainer(100.0, AnimationBehavior.normal));
+    // Same widget, new behavior: the state and its controller are kept.
+    await tester.pumpWidget(buildContainer(100.0, AnimationBehavior.preserve));
+    await tester.pumpWidget(buildContainer(200.0, AnimationBehavior.preserve));
+    await tester.pump(animationDuration ~/ 2);
+    expect(tester.getSize(find.byType(AnimatedContainer)).width, 150.0);
+  });
 }
 
 Future<void> tapTest2and3(
@@ -826,7 +1003,7 @@ Future<void> tapTest2and3(
 Widget wrap({required Widget child}) {
   return Directionality(
     textDirection: TextDirection.ltr,
-    child: Material(child: Center(child: child)),
+    child: Center(child: child),
   );
 }
 
@@ -865,6 +1042,17 @@ abstract class _TestAnimatedWidgetState extends RebuildCountingState<TestAnimate
     });
   }
 
+  Widget buildToggle() {
+    return GestureDetector(
+      key: widget.switchKey,
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        onChanged(!toggle);
+      },
+      child: const SizedBox(width: 48.0, height: 48.0),
+    );
+  }
+
   Widget getAnimatedWidget();
 
   @override
@@ -872,12 +1060,7 @@ abstract class _TestAnimatedWidgetState extends RebuildCountingState<TestAnimate
     builds++;
     final Widget animatedWidget = getAnimatedWidget();
 
-    return Stack(
-      children: <Widget>[
-        animatedWidget,
-        Switch(key: widget.switchKey, value: toggle, onChanged: onChanged),
-      ],
-    );
+    return Stack(children: <Widget>[animatedWidget, buildToggle()]);
   }
 }
 
@@ -1019,17 +1202,13 @@ class _TestSliverAnimatedOpacityWidgetState extends _TestAnimatedWidgetState {
     builds++;
     final Widget animatedWidget = getAnimatedWidget();
 
-    return Material(
-      child: Directionality(
-        textDirection: TextDirection.ltr,
-        child: CustomScrollView(
-          slivers: <Widget>[
-            animatedWidget,
-            SliverToBoxAdapter(
-              child: Switch(key: widget.switchKey, value: toggle, onChanged: onChanged),
-            ),
-          ],
-        ),
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: CustomScrollView(
+        slivers: <Widget>[
+          animatedWidget,
+          SliverToBoxAdapter(child: buildToggle()),
+        ],
       ),
     );
   }
@@ -1055,8 +1234,8 @@ class _TestAnimatedPhysicalModelWidgetState extends _TestAnimatedWidgetState {
     return AnimatedPhysicalModel(
       duration: duration,
       onEnd: widget.callback,
-      color: toggle ? Colors.red : Colors.green,
-      shadowColor: Colors.blue,
+      color: toggle ? const Color(0xFFFF0000) : const Color(0xFF00FF00),
+      shadowColor: const Color(0xFF0000FF),
       child: child,
     );
   }
@@ -1073,18 +1252,6 @@ class _TestTweenAnimationBuilderWidgetState extends _TestAnimatedWidgetState {
       builder: (BuildContext context, double? size, Widget? child) {
         return SizedBox(width: size, height: size, child: child);
       },
-    );
-  }
-}
-
-class _TestAnimatedThemeWidgetState extends _TestAnimatedWidgetState {
-  @override
-  Widget getAnimatedWidget() {
-    return AnimatedTheme(
-      data: toggle ? ThemeData.dark() : ThemeData(),
-      duration: duration,
-      onEnd: widget.callback,
-      child: child,
     );
   }
 }

@@ -31,6 +31,8 @@
 // - Instead of array of structures, prefer array of pointers to structures.
 //   This ensures that array indexing does not break if members are added
 //   to the structure.
+// - Structures documented as frozen must not have members added. Introduce a
+//   new versioned structure instead.
 //
 // These changes are allowed:
 // - Adding new struct members at the end of a structure as long as the struct
@@ -392,6 +394,7 @@ typedef struct _FlutterEngine* FLUTTER_API_SYMBOL(FlutterEngine);
 /// opaque to the engine; the engine does not interpret view IDs in any way.
 typedef int64_t FlutterViewId;
 
+// Frozen because adding members would break the ABI of `FlutterSemanticsNode`.
 typedef struct {
   /// horizontal scale factor
   double scaleX;
@@ -645,6 +648,9 @@ typedef struct {
 } FlutterUIntSize;
 
 /// A structure to represent a rectangle.
+///
+// Frozen because adding members would break the ABI of `FlutterSemanticsNode`
+// and `FlutterDamage`.
 typedef struct {
   double left;
   double top;
@@ -653,6 +659,8 @@ typedef struct {
 } FlutterRect;
 
 /// A structure to represent a 2D point.
+///
+// Frozen because adding members would break the ABI of `FlutterLayer`.
 typedef struct {
   double x;
   double y;
@@ -668,6 +676,8 @@ typedef struct {
 } FlutterRoundedRect;
 
 /// A structure to represent a damage region.
+///
+// Frozen because adding members would break the ABI of `FlutterPresentInfo`.
 typedef struct {
   /// The size of this struct. Must be sizeof(FlutterDamage).
   size_t struct_size;
@@ -959,6 +969,38 @@ typedef bool (*FlutterVulkanPresentCallback)(
     const FlutterVulkanImage* /* image */);
 
 typedef struct {
+  /// The size of this struct. Must be sizeof(FlutterVulkanExternalTexture).
+  size_t struct_size;
+  /// Handle to the VkImage that is owned by the embedder. The engine will
+  /// sample from this image during composition. The VkImage must be in the
+  /// VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL layout when provided to the
+  /// engine.
+  FlutterVulkanImageHandle image;
+  /// The VkFormat of the image (for example: VK_FORMAT_R8G8B8A8_UNORM).
+  uint32_t format;
+  /// User data to be returned on the invocation of the destruction callback.
+  void* user_data;
+  /// Callback invoked (on an engine managed thread) that asks the embedder to
+  /// collect the texture. This is optional and can be null.
+  VoidCallback destruction_callback;
+  /// Optional parameters for texture height/width, default is 0, non-zero means
+  /// the texture has the specified width/height.
+  /// Physical width of the texture.
+  size_t width;
+  /// Physical height of the texture.
+  size_t height;
+} FlutterVulkanExternalTexture;
+
+/// Callback to provide an external texture for a given texture_id.
+/// See: external_texture_frame_callback.
+typedef bool (*FlutterVulkanTextureFrameCallback)(
+    void* /* user data */,
+    int64_t /* texture identifier */,
+    size_t /* width */,
+    size_t /* height */,
+    FlutterVulkanExternalTexture* /* texture out */);
+
+typedef struct {
   /// The size of this struct. Must be sizeof(FlutterVulkanRendererConfig).
   size_t struct_size;
 
@@ -1021,7 +1063,13 @@ typedef struct {
   /// without any additional synchronization.
   /// Not used if a FlutterCompositor is supplied in FlutterProjectArgs.
   FlutterVulkanPresentCallback present_image_callback;
-
+  /// When the embedder specifies that a texture has a frame available, the
+  /// engine will call this method (on an internal engine managed thread) so
+  /// that external texture details can be supplied to the engine for subsequent
+  /// composition. Prior to returning from this callback, the embedder must
+  /// perform a host sync, and so the engine can sample the VkImage without any
+  /// additional synchronization.
+  FlutterVulkanTextureFrameCallback external_texture_frame_callback;
 } FlutterVulkanRendererConfig;
 
 typedef struct {
@@ -1311,6 +1359,7 @@ typedef enum {
   kFlutterPointerDeviceKindTouch,
   kFlutterPointerDeviceKindStylus,
   kFlutterPointerDeviceKindTrackpad,
+  kFlutterPointerDeviceKindInvertedStylus,
 } FlutterPointerDeviceKind;
 
 /// Flags for the `buttons` field of `FlutterPointerEvent` when `device_kind`
@@ -1324,6 +1373,21 @@ typedef enum {
   /// If a mouse has more than five buttons, send higher bit shifted values
   /// corresponding to the button number: 1 << 5 for the 6th, etc.
 } FlutterPointerMouseButtons;
+
+/// Flags for the `buttons` field of `FlutterPointerEvent` when `device_kind`
+/// is `kFlutterPointerDeviceKindStylus` or
+/// `kFlutterPointerDeviceKindInvertedStylus`.
+typedef enum {
+  /// Whether the stylus has contact with the screen.
+  /// This matches the framework's `kStylusContact`.
+  kFlutterPointerButtonStylusContact = 1 << 0,
+  /// Whether the stylus's primary button is pressed.
+  /// This matches the framework's `kPrimaryStylusButton`.
+  kFlutterPointerButtonStylusPrimary = 1 << 1,
+  /// Whether the stylus's secondary button is pressed.
+  /// This matches the framework's `kSecondaryStylusButton`.
+  kFlutterPointerButtonStylusSecondary = 1 << 2,
+} FlutterPointerStylusButtons;
 
 /// The type of a pointer signal.
 typedef enum {
@@ -1360,6 +1424,7 @@ typedef struct {
   /// correct buttons.
   FlutterPointerDeviceKind device_kind;
   /// The buttons currently pressed, if any.
+  /// See `FlutterPointerMouseButtons` or `FlutterPointerStylusButtons`.
   int64_t buttons;
   /// The x offset of the pan/zoom in physical pixels.
   double pan_x;
@@ -1530,7 +1595,7 @@ typedef struct {
 typedef struct {
   /// The size of this struct. Must be sizeof(FlutterLocaleStringAttribute).
   size_t struct_size;
-  // The locale of this attribute.
+  /// The locale of this attribute as a BCP 47 language tag.
   const char* locale;
 } FlutterLocaleStringAttribute;
 
@@ -1565,6 +1630,9 @@ typedef struct {
 ///                 ABI compatibility for existing users, no new fields will be
 ///                 added to this struct. New fields will continue to be added
 ///                 to `FlutterSemanticsNode2`.
+///
+// Frozen because adding members would break the ABI of
+// `FlutterSemanticsUpdate`.
 typedef struct {
   /// The size of this struct. Must be sizeof(FlutterSemanticsNode).
   size_t struct_size;
@@ -1645,7 +1713,7 @@ typedef struct {
 ///
 /// @see https://api.flutter.dev/flutter/semantics/SemanticsNode-class.html
 typedef struct {
-  /// The size of this struct. Must be sizeof(FlutterSemanticsNode).
+  /// The size of this struct. Must be sizeof(FlutterSemanticsNode2).
   size_t struct_size;
   /// The unique identifier for this node.
   int32_t id;
@@ -1750,6 +1818,35 @@ typedef struct {
   /// This is usually used for UI testing with tools that work by querying the
   /// native accessibility, like UI Automator, XCUITest, or Appium.
   const char* identifier;
+  /// The locale of the content of this node, such as its label, value, and
+  /// hint, as a BCP 47 language tag.
+  ///
+  /// Always non-null. An empty string indicates that no locale was set on this
+  /// node or any of its ancestors, in which case the embedder should fall back
+  /// to the application's locale (or the platform default if none was set).
+  /// The framework propagates a locale set on a node onto each of its
+  /// descendants, so embedders do not need to walk ancestor nodes.
+  ///
+  /// Substring ranges within `label`, `hint`, or `value` may override this
+  /// locale via `FlutterLocaleStringAttribute` entries in their corresponding
+  /// attribute arrays.
+  const char* locale;
+  /// The minimum value of the node. Used in conjunction with `value` to define
+  /// the current value and range of a node. A typical usage is for progress
+  /// indicators, where `value` represents the current progress and `min_value`
+  /// defines the minimum possible value.
+  ///
+  /// Always non-null. An empty string indicates that no minimum value was set.
+  /// This string might not be numeric.
+  const char* min_value;
+  /// The maximum value of the node. Used in conjunction with `value` to define
+  /// the current value and range of a node. A typical usage is for progress
+  /// indicators, where `value` represents the current progress and `max_value`
+  /// defines the maximum possible value.
+  ///
+  /// Always non-null. An empty string indicates that no maximum value was set.
+  /// This string might not be numeric.
+  const char* max_value;
 } FlutterSemanticsNode2;
 
 /// `FlutterSemanticsCustomAction` ID used as a sentinel to signal the end of a
@@ -1772,6 +1869,9 @@ extern const int32_t kFlutterSemanticsCustomActionIdBatchEnd;
 ///                 preserve ABI compatility for existing users, no new fields
 ///                 will be added to this struct. New fields will continue to
 ///                 be added to `FlutterSemanticsCustomAction2`.
+///
+// Frozen because adding members would break the ABI of
+// `FlutterSemanticsUpdate`.
 typedef struct {
   /// The size of the struct. Must be sizeof(FlutterSemanticsCustomAction).
   size_t struct_size;
@@ -1799,7 +1899,7 @@ typedef struct {
 /// @see
 /// https://api.flutter.dev/flutter/semantics/CustomSemanticsAction-class.html
 typedef struct {
-  /// The size of the struct. Must be sizeof(FlutterSemanticsCustomAction).
+  /// The size of the struct. Must be sizeof(FlutterSemanticsCustomAction2).
   size_t struct_size;
   /// The unique custom action or action override ID.
   int32_t id;
@@ -2018,18 +2118,68 @@ typedef struct {
   size_t struct_size;
   /// The image that the layer will be rendered to. This image must already be
   /// available for the engine to bind for writing when it's given to the engine
-  /// via the backing store creation callback. The engine will perform a host
-  /// sync for all layers prior to calling the compositor present callback, and
-  /// so the written layer images can be freely bound by the embedder without
-  /// any additional synchronization.
+  /// via the backing store creation callback.
+  ///
+  /// When Impeller is disabled (Skia), the engine will perform a host sync for
+  /// all layers prior to calling the compositor present callback, and so the
+  /// written layer images can be freely bound by the embedder without any
+  /// additional synchronization.
+  ///
+  /// When Impeller is enabled, the engine submits GPU commands without a host
+  /// sync before the present callback, so the embedder must synchronize GPU
+  /// access. For example, it can use a `VkSemaphore` or `VkImageMemoryBarrier`
+  /// from `VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT` /
+  /// `VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT`, holding the queue mutex if
+  /// sharing the engine's queue. The incoming layout is ignored
+  /// (`VK_IMAGE_LAYOUT_UNDEFINED`) and prior contents are discarded. The image
+  /// must be single-sample, single-mip, match `FlutterBackingStoreConfig.size`,
+  /// include `VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT`, and use
+  /// `VK_FORMAT_R8G8B8A8_UNORM` or `VK_FORMAT_B8G8R8A8_UNORM`. The engine
+  /// hands the image back in `presentation_layout` (Skia leaves it in
+  /// `VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL`).
   const FlutterVulkanImage* image;
   /// A baton that is not interpreted by the engine in any way. It will be given
   /// back to the embedder in the destruction callback below. Embedder resources
   /// may be associated with this baton.
   void* user_data;
   /// The callback invoked by the engine when it no longer needs this backing
-  /// store.
+  /// store. When Impeller is enabled, this is invoked after GPU work on the
+  /// image completes and may be called on an internal engine thread. GPU
+  /// resources (`VkImage` / memory) must only be freed or reused here rather
+  /// than in `FlutterCompositor.collect_backing_store_callback`, and relative
+  /// callback ordering between the two is unspecified.
   VoidCallback destruction_callback;
+  /// The `VkImageLayout` the image is in once the engine has rendered the
+  /// layer, before the present callback. Only Impeller honors it; when
+  /// Impeller is disabled (Skia), the engine ignores this field without
+  /// validating it and always leaves the image in
+  /// `VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL`.
+  ///
+  /// `FlutterVulkanBackingStore.struct_size` (not just
+  /// `FlutterBackingStore.struct_size`) must be set to
+  /// `sizeof(FlutterVulkanBackingStore)` for this field to take effect.
+  /// `VK_IMAGE_LAYOUT_UNDEFINED` (0), or a `struct_size` that does not cover
+  /// this field, means `VK_IMAGE_LAYOUT_GENERAL`. Otherwise it must be one of
+  /// `VK_IMAGE_LAYOUT_GENERAL`, `VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL`,
+  /// `VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL`,
+  /// `VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL` or
+  /// `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR`; for any other layout, backing store
+  /// creation fails and both `collect_backing_store_callback` and
+  /// `destruction_callback` are invoked.
+  ///
+  /// The image must have been created with the usage the layout needs
+  /// (`VK_IMAGE_USAGE_SAMPLED_BIT` for `SHADER_READ_ONLY_OPTIMAL`,
+  /// `VK_IMAGE_USAGE_TRANSFER_SRC_BIT` for `TRANSFER_SRC_OPTIMAL`), and
+  /// `PRESENT_SRC_KHR` is meant for an image the embedder will present. For
+  /// anything other than `VK_IMAGE_LAYOUT_GENERAL`, the engine submits the
+  /// layout transition after the layer's rendering, and any subsequent
+  /// embedder barrier must use `presentation_layout` as `oldLayout`. For
+  /// `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR`, the embedder must still synchronize
+  /// `vkQueuePresentKHR` with a queue-ordered `VkSemaphore` or host wait, as
+  /// the engine does not expose a completion semaphore. If the layout
+  /// transition submit fails, the engine logs an error and the image may
+  /// remain in `VK_IMAGE_LAYOUT_GENERAL`.
+  uint32_t presentation_layout;
 } FlutterVulkanBackingStore;
 
 typedef enum {
@@ -2251,6 +2401,12 @@ typedef struct {
   FlutterBackingStoreCreateCallback create_backing_store_callback;
   /// A callback invoked by the engine to release the backing store. The
   /// embedder may collect any resources associated with the backing store.
+  ///
+  /// For `kFlutterBackingStoreTypeVulkan` with Impeller enabled, this callback
+  /// only indicates that the engine has finished submitting to the backing
+  /// store wrapper; GPU work may still be in flight, so the underlying
+  /// `VkImage` and memory must only be destroyed or reused in
+  /// `FlutterVulkanBackingStore.destruction_callback`.
   ///
   /// The callback should return true if the operation was successful.
   FlutterBackingStoreCollectCallback collect_backing_store_callback;
@@ -3744,7 +3900,7 @@ typedef FlutterEngineResult (*FlutterEngineSendViewFocusEventFnPtr)(
 
 /// Function-pointer-based versions of the APIs above.
 typedef struct {
-  /// The size of this struct. Must be sizeof(FlutterEngineProcs).
+  /// The size of this struct. Must be sizeof(FlutterEngineProcTable).
   size_t struct_size;
 
   FlutterEngineCreateAOTDataFnPtr CreateAOTData;

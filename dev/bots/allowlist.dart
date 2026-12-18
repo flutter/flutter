@@ -23,6 +23,7 @@ const Set<String> kCorePackageAllowList = <String>{
   'clock',
   'collection',
   'fake_async',
+  'ffi',
   'file',
   'flutter',
   'flutter_driver',
@@ -34,6 +35,7 @@ const Set<String> kCorePackageAllowList = <String>{
   'leak_tracker',
   'leak_tracker_flutter_testing',
   'leak_tracker_testing',
+  'listen',
   'matcher',
   'material_color_utilities',
   'meta',
@@ -50,5 +52,6 @@ const Set<String> kCorePackageAllowList = <String>{
   'test_api',
   'vector_math',
   'vm_service',
+  'web',
   'webdriver',
 };

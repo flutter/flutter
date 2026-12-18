@@ -18,15 +18,28 @@ void main(List<String> args) async {
     return;
   }
 
-  final Engine? engine = Engine.tryFindWithin();
+  // Search from this script's own location rather than the current directory,
+  // so the script can be run from anywhere.
+  final Engine? engine = Engine.tryFindWithin(path.dirname(path.fromUri(io.Platform.script)));
   if (engine == null) {
     io.stderr.writeln('Must be run from within the engine repository.');
     io.exitCode = 1;
     return;
   }
 
-  if (args.length > 1 || args.contains('-h') || args.contains('--help')) {
-    io.stderr.writeln('Usage: run_ios_tests.dart [ios_engine_variant]');
+  // Parse the command-line arguments.
+  final ArgResults results;
+  try {
+    results = _args.parse(args);
+  } on FormatException catch (e) {
+    io.stderr.writeln(e.message);
+    io.stderr.writeln('Usage: run_ios_tests.dart [options] [ios_engine_variant]');
+    io.stderr.writeln(_args.usage);
+    io.exitCode = 1;
+    return;
+  }
+  if (results.rest.length > 1 || results.flag('help')) {
+    io.stderr.writeln('Usage: run_ios_tests.dart [options] [ios_engine_variant]');
     io.stderr.writeln(_args.usage);
     io.exitCode = 1;
     return;
@@ -35,8 +48,6 @@ void main(List<String> args) async {
   // Collect cleanup tasks to run when the script terminates.
   final cleanup = <FutureOr<void> Function()>{};
 
-  // Parse the command-line arguments.
-  final ArgResults results = _args.parse(args);
   final String iosEngineVariant;
   if (results.rest case [final variant]) {
     iosEngineVariant = variant;
@@ -54,30 +65,33 @@ void main(List<String> args) async {
 
   // Run the actual script.
   final completer = Completer<void>();
-  runZonedGuarded(
-    () async {
-      await _run(
-        cleanup,
-        engine,
-        iosEngineVariant: iosEngineVariant,
-        deviceName: results.option('device-name')!,
-        deviceIdentifier: results.option('device-identifier')!,
-        osRuntime: results.option('os-runtime')!,
-        osVersion: results.option('os-version')!,
-        dumpXcresultOnFailure: dumpXcresultOnFailurePath,
-      );
-      completer.complete();
-    },
-    (e, s) {
-      if (e is _ToolFailure) {
-        io.stderr.writeln(e);
-        io.exitCode = 1;
-      } else {
-        io.stderr.writeln('Uncaught exception: $e\n$s');
-        io.exitCode = 255;
-      }
-      completer.complete();
-    },
+  unawaited(
+    runZonedGuarded(
+      () async {
+        await _run(
+          cleanup,
+          engine,
+          iosEngineVariant: iosEngineVariant,
+          deviceName: results.option('device-name')!,
+          deviceIdentifier: results.option('device-identifier')!,
+          osRuntime: results.option('os-runtime')!,
+          osVersion: results.option('os-version')!,
+          dumpXcresultOnFailure: dumpXcresultOnFailurePath,
+          enableEmbedderApi: results.flag('enable-embedder-api'),
+        );
+        completer.complete();
+      },
+      (e, s) {
+        if (e is _ToolFailure) {
+          io.stderr.writeln(e);
+          io.exitCode = 1;
+        } else {
+          io.stderr.writeln('Uncaught exception: $e\n$s');
+          io.exitCode = 255;
+        }
+        completer.complete();
+      },
+    ),
   );
 
   // We can't await the result of runZonedGuarded becauase async errors in futures never cross different errorZone boundaries.
@@ -111,6 +125,7 @@ Future<void> _run(
   required String osRuntime,
   required String osVersion,
   required String? dumpXcresultOnFailure,
+  required bool enableEmbedderApi,
 }) async {
   // Terminate early on SIGINT.
   late final StreamSubscription<void> sigint;
@@ -136,6 +151,8 @@ Future<void> _run(
     osVersion: osVersion,
     deviceName: deviceName,
     iosEngineVariant: iosEngineVariant,
+    // The ScenariosWithEmbedderAPI scheme passes --enable-embedder-api to the test runners.
+    scheme: enableEmbedderApi ? 'ScenariosWithEmbedderAPI' : 'Scenarios',
   );
   cleanup.add(process.kill);
 
@@ -173,6 +190,11 @@ final class _ToolFailure implements Exception {
 
 final _args = ArgParser()
   ..addFlag('help', abbr: 'h', help: 'Prints usage information.', negatable: false)
+  ..addFlag(
+    'enable-embedder-api',
+    help: 'Runs the tests with the iOS embedder API enabled.',
+    negatable: false,
+  )
   ..addOption(
     'device-name',
     help: 'The name of the iOS simulator device to use.',
@@ -186,12 +208,12 @@ final _args = ArgParser()
   ..addOption(
     'os-runtime',
     help: 'The OS runtime of the iOS simulator device to use.',
-    defaultsTo: 'com.apple.CoreSimulator.SimRuntime.iOS-26-2',
+    defaultsTo: 'com.apple.CoreSimulator.SimRuntime.iOS-27-2',
   )
   ..addOption(
     'os-version',
     help: 'The OS version of the iOS simulator device to use.',
-    defaultsTo: '26.2',
+    defaultsTo: '27.2',
   )
   ..addOption(
     'dump-xcresult-on-failure',
@@ -270,6 +292,7 @@ Future<io.Process> _runTests({
   required String osVersion,
   required String deviceName,
   required String iosEngineVariant,
+  required String scheme,
   List<String> xcodeBuildExtraArgs = const [],
 }) async {
   return io.Process.start('xcodebuild', [
@@ -278,7 +301,7 @@ Future<io.Process> _runTests({
     '-sdk',
     'iphonesimulator',
     '-scheme',
-    'Scenarios',
+    scheme,
     '-resultBundlePath',
     path.join(resultBundlePath, 'ios_scenario.xcresult'),
     '-destination',

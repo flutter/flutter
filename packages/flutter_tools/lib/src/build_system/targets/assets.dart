@@ -13,6 +13,7 @@ import '../../dart/package_map.dart';
 import '../../devfs.dart';
 import '../../flutter_manifest.dart';
 import '../../isolated/native_assets/dart_hook_result.dart';
+import '../../project.dart';
 import '../build_system.dart';
 import '../depfile.dart';
 import '../exceptions.dart';
@@ -39,6 +40,7 @@ Future<Depfile> copyAssets(
   required TargetPlatform targetPlatform,
   required BuildMode buildMode,
   List<File> additionalInputs = const <File>[],
+  List<String>? recordedUsesFileNames,
   String? flavor,
 }) async {
   final File pubspecFile = environment.projectDir.childFile('pubspec.yaml');
@@ -46,6 +48,7 @@ Future<Depfile> copyAssets(
   final AssetBundle assetBundle = AssetBundleFactory.defaultInstance(
     logger: environment.logger,
     fileSystem: environment.fileSystem,
+    flutterRoot: environment.flutterRootDir.path,
     platform: environment.platform,
     splitDeferredAssets: buildMode != BuildMode.debug && buildMode != BuildMode.jitRelease,
   ).createBundle();
@@ -69,6 +72,11 @@ Future<Depfile> copyAssets(
     // for this pubspec file.
     pubspecFile,
     ...additionalInputs,
+    // ManifestAssetBundle records pubspec.yaml paths for packages in
+    // package_config.json even when no pubspec.yaml exists on disk, and
+    // missing files in a depfile force CopyAssets to rerun on every build.
+    for (final File file in assetBundle.inputFiles)
+      if (file.existsSync()) file,
   ];
   final outputs = <File>[];
 
@@ -80,12 +88,14 @@ Future<Depfile> copyAssets(
     fileSystem: environment.fileSystem,
     artifacts: environment.artifacts,
     targetPlatform: targetPlatform,
+    recordedUsesFileNames: recordedUsesFileNames,
   );
   final shaderCompiler = ShaderCompiler(
     processManager: environment.processManager,
     logger: environment.logger,
     fileSystem: environment.fileSystem,
     artifacts: environment.artifacts,
+    platform: environment.platform,
   );
   final assetTransformer = AssetTransformer(
     processManager: environment.processManager,
@@ -135,7 +145,7 @@ Future<Depfile> copyAssets(
             case AssetKind.regular:
               if (entry.value.transformers.isNotEmpty) {
                 transformResource = await transformPool.request();
-                final AssetTransformationFailure? failure = await assetTransformer.transformAsset(
+                final AssetTransformationResult result = await assetTransformer.transformAsset(
                   asset: content.file as File,
                   outputPath: file.path,
                   workingDirectory: environment.projectDir.path,
@@ -143,12 +153,13 @@ Future<Depfile> copyAssets(
                   logger: environment.logger,
                 );
                 doCopy = false;
-                if (failure != null) {
+                if (result.failure != null) {
                   throwToolExit(
                     'User-defined transformation of asset "${entry.key}" failed.\n'
-                    '${failure.message}',
+                    '${result.failure!.message}',
                   );
                 }
+                inputs.addAll(result.dependencies);
               }
             case AssetKind.font:
               doCopy = !await iconTreeShaker.subsetFont(
@@ -162,27 +173,36 @@ Future<Depfile> copyAssets(
               if (entry.value.transformers.isNotEmpty) {
                 transformResource = await transformPool.request();
                 final transformedShaderSourcePath = '${file.path}.transformed';
-                final AssetTransformationFailure? failure = await assetTransformer.transformAsset(
+                final AssetTransformationResult result = await assetTransformer.transformAsset(
                   asset: inputToCompiler,
                   outputPath: transformedShaderSourcePath,
                   workingDirectory: environment.projectDir.path,
                   transformerEntries: entry.value.transformers,
                   logger: environment.logger,
                 );
-                if (failure != null) {
+                if (result.failure != null) {
                   throwToolExit(
                     'User-defined transformation of shader "${entry.key}" failed.\n'
-                    '${failure.message}',
+                    '${result.failure!.message}',
                   );
                 }
+                inputs.addAll(result.dependencies);
                 inputToCompiler = environment.fileSystem.file(transformedShaderSourcePath);
               }
 
-              doCopy = !await shaderCompiler.compileShader(
-                input: inputToCompiler,
-                outputPath: file.path,
-                targetPlatform: targetPlatform,
-              );
+              try {
+                doCopy = !await shaderCompiler.compileShader(
+                  input: inputToCompiler,
+                  outputPath: file.path,
+                  targetPlatform: targetPlatform,
+                );
+              } on ShaderCompilerException catch (e) {
+                final String? stderr = e.stderr?.trim();
+                final String message = stderr != null && stderr.isNotEmpty
+                    ? '${e.message}\n$stderr'
+                    : e.message;
+                throwToolExit(message);
+              }
           }
           if (doCopy) {
             await (content.file as File).copy(file.path);
@@ -201,12 +221,15 @@ Future<Depfile> copyAssets(
   // The assets are included in assetBundle.entries as a normal asset when
   // building as debug.
   if (environment.defines[kDeferredComponents] == 'true') {
+    final FlutterProject project = FlutterProject.fromDirectory(
+      environment.projectDir,
+      logger: environment.logger,
+    );
     await Future.wait<void>(
       assetBundle.deferredComponentsEntries.entries.map<Future<void>>((
         MapEntry<String, Map<String, AssetBundleEntry>> componentEntries,
       ) async {
-        final Directory componentOutputDir = environment.projectDir
-            .childDirectory('build')
+        final Directory componentOutputDir = project.buildDirectory
             .childDirectory(componentEntries.key)
             .childDirectory('intermediates')
             .childDirectory('flutter');
@@ -260,8 +283,12 @@ Future<Depfile> copyAssets(
       }),
     );
   }
-  final depfile = Depfile(inputs + assetBundle.additionalDependencies, outputs);
-  return depfile;
+  final seenInputPaths = <String>{};
+  final depfileInputs = <File>[
+    for (final File file in inputs.followedBy(assetBundle.additionalDependencies))
+      if (seenInputPaths.add(environment.fileSystem.path.canonicalize(file.path))) file,
+  ];
+  return Depfile(depfileInputs, outputs);
 }
 
 /// Copy the assets defined in the flutter manifest into a build directory.

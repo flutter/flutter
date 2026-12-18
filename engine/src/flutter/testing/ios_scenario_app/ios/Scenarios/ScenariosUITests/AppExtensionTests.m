@@ -3,7 +3,7 @@
 // found in the LICENSE file.
 
 #import <XCTest/XCTest.h>
-#import "GoldenTestManager.h"
+#import "XCUIApplication+Scenarios.h"
 
 @interface AppExtensionTests : XCTestCase
 @property(nonatomic, strong) XCUIApplication* hostApplication;
@@ -20,7 +20,7 @@
 
 - (void)testAppExtensionLaunching {
   // Launch the Scenarios app first to ensure it's installed then close it.
-  XCUIApplication* app = [[XCUIApplication alloc] init];
+  XCUIApplication* app = [XCUIApplication scenariosApplicationWithLaunchArguments:@[]];
   [app launch];
   [app terminate];
 

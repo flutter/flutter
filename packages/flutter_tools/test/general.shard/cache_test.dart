@@ -2,28 +2,29 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:ffi' show Abi;
+
 import 'package:collection/collection.dart' show IterableExtension;
-import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
-import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/flutter_cache.dart';
-import 'package:flutter_tools/src/globals.dart' as globals;
 import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
 
 import '../src/common.dart';
-import '../src/context.dart';
 import '../src/fake_http_client.dart';
+import '../src/fake_process_manager.dart';
 import '../src/fakes.dart';
 
 const unameCommandForX64 = FakeCommand(command: <String>['uname', '-m'], stdout: 'x86_64');
@@ -31,14 +32,25 @@ const unameCommandForX64 = FakeCommand(command: <String>['uname', '-m'], stdout:
 const unameCommandForArm64 = FakeCommand(command: <String>['uname', '-m'], stdout: 'aarch64');
 
 void main() {
+  const kWhichSysctlCommand = FakeCommand(command: <String>['which', 'sysctl']);
+
+  // x64 host.
+  const kx64CheckCommand = FakeCommand(
+    command: <String>['sysctl', 'hw.optional.arm64'],
+    exitCode: 1,
+  );
   late FakeProcessManager fakeProcessManager;
 
   setUp(() {
     fakeProcessManager = FakeProcessManager.empty();
   });
 
-  Cache createCache(Platform platform) {
-    return Cache.test(platform: platform, processManager: fakeProcessManager);
+  Cache createCache(Platform platform, {Abi? currentAbi}) {
+    return Cache.test(
+      platform: platform,
+      processManager: fakeProcessManager,
+      currentAbi: currentAbi,
+    );
   }
 
   group('Cache.checkLockAcquired', () {
@@ -52,40 +64,35 @@ void main() {
       Cache.enableLocking();
     });
 
-    testWithoutContext('should throw when locking is not acquired', () {
+    test('should throw when locking is not acquired', () {
       final cache = Cache.test(processManager: FakeProcessManager.any());
 
       expect(cache.checkLockAcquired, throwsStateError);
     });
 
-    testWithoutContext('should not throw when locking is disabled', () {
+    test('should not throw when locking is disabled', () {
       final cache = Cache.test(processManager: FakeProcessManager.any());
       Cache.disableLocking();
 
       expect(cache.checkLockAcquired, returnsNormally);
     });
 
-    testWithoutContext('should not throw when lock is acquired', () async {
-      final String? oldRoot = Cache.flutterRoot;
-      Cache.flutterRoot = '';
-      try {
-        final FileSystem fileSystem = MemoryFileSystem.test();
-        final cache = Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.any());
-        fileSystem
-            .file(fileSystem.path.join('bin', 'cache', 'lockfile'))
-            .createSync(recursive: true);
+    test('should not throw when lock is acquired', () async {
+      final FileSystem fileSystem = MemoryFileSystem.test();
+      final cache = Cache.test(
+        fileSystem: fileSystem,
+        flutterRoot: '',
+        processManager: FakeProcessManager.any(),
+      );
+      fileSystem.file(fileSystem.path.join('bin', 'cache', 'lockfile')).createSync(recursive: true);
 
-        await cache.lock();
+      await cache.lock();
 
-        expect(cache.checkLockAcquired, returnsNormally);
-        expect(cache.releaseLock, returnsNormally);
-      } finally {
-        Cache.flutterRoot = oldRoot;
-      }
-      // TODO(zanderso): implement support for lock so this can be tested with the memory file system.
+      expect(cache.checkLockAcquired, returnsNormally);
+      expect(cache.releaseLock, returnsNormally);
     }, skip: true); // https://github.com/flutter/flutter/issues/87923
 
-    testWithoutContext('throws tool exit when lockfile open fails', () async {
+    test('throws tool exit when lockfile open fails', () async {
       final FileSystem fileSystem = MemoryFileSystem.test();
       final cache = Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.any());
       fileSystem.file(fileSystem.path.join('bin', 'cache', 'lockfile')).createSync(recursive: true);
@@ -94,7 +101,7 @@ void main() {
       // TODO(zanderso): implement support for lock so this can be tested with the memory file system.
     }, skip: true); // https://github.com/flutter/flutter/issues/87923
 
-    testWithoutContext('should not throw when FLUTTER_ALREADY_LOCKED is set', () {
+    test('should not throw when FLUTTER_ALREADY_LOCKED is set', () {
       final cache = Cache.test(
         platform: FakePlatform(environment: <String, String>{'FLUTTER_ALREADY_LOCKED': 'true'}),
         processManager: FakeProcessManager.any(),
@@ -105,7 +112,7 @@ void main() {
   });
 
   group('Cache', () {
-    testWithoutContext('Continues on failed stamp file update', () async {
+    test('Continues on failed stamp file update', () async {
       final FileSystem fileSystem = MemoryFileSystem.test();
       final logger = BufferLogger.test();
       final Directory artifactDir = fileSystem.systemTempDirectory.createTempSync(
@@ -128,7 +135,7 @@ void main() {
       expect(logger.warningText, contains('stamp write failed'));
     });
 
-    testWithoutContext('Continues on missing version file', () async {
+    test('Continues on missing version file', () async {
       final FileSystem fileSystem = MemoryFileSystem.test();
       final logger = BufferLogger.test();
       final Directory artifactDir = fileSystem.systemTempDirectory.createTempSync(
@@ -149,24 +156,50 @@ void main() {
       expect(logger.warningText, contains('No known version for the artifact name "fake"'));
     });
 
-    testWithoutContext(
-      'Gradle wrapper should not be up to date, if some cached artifact is not available',
-      () {
-        final FileSystem fileSystem = MemoryFileSystem.test();
-        final cache = Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.any());
-        final gradleWrapper = GradleWrapper(cache);
-        final Directory directory = cache.getCacheDir(
-          fileSystem.path.join('artifacts', 'gradle_wrapper'),
-        );
-        fileSystem
-            .file(fileSystem.path.join(directory.path, 'gradle', 'wrapper', 'gradle-wrapper.jar'))
-            .createSync(recursive: true);
+    test('MaterialFonts continues on missing version file', () async {
+      final FileSystem fileSystem = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
+      final Directory artifactDir = fileSystem.systemTempDirectory.createTempSync(
+        'flutter_cache_test_artifact.',
+      );
+      final Directory downloadDir = fileSystem.systemTempDirectory.createTempSync(
+        'flutter_cache_test_download.',
+      );
+      final Cache cache = FakeSecondaryCache()
+        ..version =
+            null // version is missing.
+        ..artifactDirectory = artifactDir
+        ..downloadDir = downloadDir;
 
-        expect(gradleWrapper.isUpToDateInner(fileSystem), false);
-      },
-    );
+      final materialFonts = MaterialFonts(cache);
+      await materialFonts.update(
+        FakeArtifactUpdater(),
+        logger,
+        fileSystem,
+        FakeOperatingSystemUtils(),
+      );
 
-    testWithoutContext('Gradle wrapper will delete .properties/NOTICES if they exist', () async {
+      expect(
+        logger.warningText,
+        contains('No known version for the artifact name "material_fonts"'),
+      );
+    });
+
+    test('Gradle wrapper should not be up to date, if some cached artifact is not available', () {
+      final FileSystem fileSystem = MemoryFileSystem.test();
+      final cache = Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.any());
+      final gradleWrapper = GradleWrapper(cache);
+      final Directory directory = cache.getCacheDir(
+        fileSystem.path.join('artifacts', 'gradle_wrapper'),
+      );
+      fileSystem
+          .file(fileSystem.path.join(directory.path, 'gradle', 'wrapper', 'gradle-wrapper.jar'))
+          .createSync(recursive: true);
+
+      expect(gradleWrapper.isUpToDateInner(fileSystem), false);
+    });
+
+    test('Gradle wrapper will delete .properties/NOTICES if they exist', () async {
       final FileSystem fileSystem = MemoryFileSystem.test();
       final Directory artifactDir = fileSystem.systemTempDirectory.createTempSync(
         'flutter_cache_test_artifact.',
@@ -194,30 +227,25 @@ void main() {
       expect(noticeFile, isNot(exists));
     });
 
-    testWithoutContext(
-      'Gradle wrapper should be up to date, only if all cached artifact are available',
-      () {
-        final FileSystem fileSystem = MemoryFileSystem.test();
-        final cache = Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.any());
-        final gradleWrapper = GradleWrapper(cache);
-        final Directory directory = cache.getCacheDir(
-          fileSystem.path.join('artifacts', 'gradle_wrapper'),
-        );
-        fileSystem
-            .file(fileSystem.path.join(directory.path, 'gradle', 'wrapper', 'gradle-wrapper.jar'))
-            .createSync(recursive: true);
-        fileSystem
-            .file(fileSystem.path.join(directory.path, 'gradlew'))
-            .createSync(recursive: true);
-        fileSystem
-            .file(fileSystem.path.join(directory.path, 'gradlew.bat'))
-            .createSync(recursive: true);
+    test('Gradle wrapper should be up to date, only if all cached artifact are available', () {
+      final FileSystem fileSystem = MemoryFileSystem.test();
+      final cache = Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.any());
+      final gradleWrapper = GradleWrapper(cache);
+      final Directory directory = cache.getCacheDir(
+        fileSystem.path.join('artifacts', 'gradle_wrapper'),
+      );
+      fileSystem
+          .file(fileSystem.path.join(directory.path, 'gradle', 'wrapper', 'gradle-wrapper.jar'))
+          .createSync(recursive: true);
+      fileSystem.file(fileSystem.path.join(directory.path, 'gradlew')).createSync(recursive: true);
+      fileSystem
+          .file(fileSystem.path.join(directory.path, 'gradlew.bat'))
+          .createSync(recursive: true);
 
-        expect(gradleWrapper.isUpToDateInner(fileSystem), true);
-      },
-    );
+      expect(gradleWrapper.isUpToDateInner(fileSystem), true);
+    });
 
-    testWithoutContext('should not be up to date, if some cached artifact is not', () async {
+    test('should not be up to date, if some cached artifact is not', () async {
       final CachedArtifact artifact1 = FakeSecondaryCachedArtifact()..upToDate = true;
       final CachedArtifact artifact2 = FakeSecondaryCachedArtifact()..upToDate = false;
       final FileSystem fileSystem = MemoryFileSystem.test();
@@ -231,7 +259,7 @@ void main() {
       expect(await cache.isUpToDate(), isFalse);
     });
 
-    testWithoutContext('should be up to date, if all cached artifacts are', () async {
+    test('should be up to date, if all cached artifacts are', () async {
       final artifact1 = FakeSecondaryCachedArtifact()..upToDate = true;
       final artifact2 = FakeSecondaryCachedArtifact()..upToDate = true;
       final FileSystem fileSystem = MemoryFileSystem.test();
@@ -244,7 +272,7 @@ void main() {
       expect(await cache.isUpToDate(), isTrue);
     });
 
-    testUsingContext('should update cached artifacts which are not up to date', () async {
+    test('should update cached artifacts which are not up to date', () async {
       final artifact1 = FakeSecondaryCachedArtifact()..upToDate = true;
       final artifact2 = FakeSecondaryCachedArtifact()..upToDate = false;
       final FileSystem fileSystem = MemoryFileSystem.test();
@@ -260,48 +288,42 @@ void main() {
       expect(artifact2.didUpdate, true);
     });
 
-    testUsingContext(
-      'should skip EngineCachedArtifacts when local engine is provided',
-      () async {
-        final artifact1 = FakeSecondaryCachedArtifact()..upToDate = false;
-        final fileSystem = MemoryFileSystem.test();
-        final cache = Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.any());
-        final artifact2 = FakeEngineCachedArtifact(cache)..upToDate = false;
+    test('should skip EngineCachedArtifacts when local engine is provided', () async {
+      final artifact1 = FakeSecondaryCachedArtifact()..upToDate = false;
+      final fileSystem = MemoryFileSystem.test();
+      final cache = Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.any());
+      final artifact2 = FakeEngineCachedArtifact(cache)..upToDate = false;
 
-        final cacheWithArtifacts = Cache.test(
-          fileSystem: fileSystem,
-          artifacts: <CachedArtifact>[artifact1, artifact2],
-          processManager: FakeProcessManager.any(),
-        );
+      final cacheWithArtifacts = Cache.test(
+        fileSystem: fileSystem,
+        artifacts: <CachedArtifact>[artifact1, artifact2],
+        isLocalEngineBuilder: () => true,
+        processManager: FakeProcessManager.any(),
+      );
 
-        await cacheWithArtifacts.updateAll(<DevelopmentArtifact>{DevelopmentArtifact.universal});
-        expect(artifact1.didUpdate, true);
-        expect(artifact2.didUpdate, false);
-      },
-      overrides: <Type, Generator>{Artifacts: () => FakeLocalEngineArtifacts()},
-    );
+      await cacheWithArtifacts.updateAll(<DevelopmentArtifact>{DevelopmentArtifact.universal});
+      expect(artifact1.didUpdate, true);
+      expect(artifact2.didUpdate, false);
+    });
 
-    testUsingContext(
-      'should skip engine_stamp artifact when local engine is provided',
-      () async {
-        final artifact1 = FakeSecondaryCachedArtifact()..upToDate = false;
-        final fileSystem = MemoryFileSystem.test();
-        final artifact2 = FakeEngineStampArtifact()..upToDate = false;
+    test('should skip engine_stamp artifact when local engine is provided', () async {
+      final artifact1 = FakeSecondaryCachedArtifact()..upToDate = false;
+      final fileSystem = MemoryFileSystem.test();
+      final artifact2 = FakeEngineStampArtifact()..upToDate = false;
 
-        final cacheWithArtifacts = Cache.test(
-          fileSystem: fileSystem,
-          artifacts: <CachedArtifact>[artifact1, artifact2],
-          processManager: FakeProcessManager.any(),
-        );
+      final cacheWithArtifacts = Cache.test(
+        fileSystem: fileSystem,
+        artifacts: <CachedArtifact>[artifact1, artifact2],
+        isLocalEngineBuilder: () => true,
+        processManager: FakeProcessManager.any(),
+      );
 
-        await cacheWithArtifacts.updateAll(<DevelopmentArtifact>{DevelopmentArtifact.universal});
-        expect(artifact1.didUpdate, true);
-        expect(artifact2.didUpdate, false);
-      },
-      overrides: <Type, Generator>{Artifacts: () => FakeLocalEngineArtifacts()},
-    );
+      await cacheWithArtifacts.updateAll(<DevelopmentArtifact>{DevelopmentArtifact.universal});
+      expect(artifact1.didUpdate, true);
+      expect(artifact2.didUpdate, false);
+    });
 
-    testWithoutContext(
+    test(
       "getter dyLdLibEntry concatenates the output of each artifact's dyLdLibEntry getter",
       () async {
         final artifact1 = FakeIosUsbArtifacts();
@@ -327,10 +349,9 @@ void main() {
       },
     );
 
-    testUsingContext('failed storage.googleapis.com download shows China warning', () async {
-      final InternetAddress address = (await InternetAddress.lookup(
-        'storage.googleapis.com',
-      )).first;
+    test('failed storage.googleapis.com download shows China warning', () async {
+      final InternetAddress address = (await InternetAddress.lookup('storage.googleapis.com'))
+          .first;
       final artifact1 = FakeSecondaryCachedArtifact()..upToDate = false;
       final artifact2 = FakeSecondaryCachedArtifact()
         ..upToDate = false
@@ -352,7 +373,7 @@ void main() {
       expect(logger.errorText, contains('https://flutter.dev/to/china-setup'));
     });
 
-    testWithoutContext('Invalid URI for FLUTTER_STORAGE_BASE_URL throws ToolExit', () async {
+    test('Invalid URI for FLUTTER_STORAGE_BASE_URL throws ToolExit', () async {
       final cache = Cache.test(
         platform: FakePlatform(
           environment: <String, String>{'FLUTTER_STORAGE_BASE_URL': ' http://foo'},
@@ -363,7 +384,7 @@ void main() {
       expect(() => cache.storageBaseUrl, throwsToolExit());
     });
 
-    testWithoutContext('overridden storage base url prints warning', () async {
+    test('overridden storage base url prints warning', () async {
       final logger = BufferLogger.test();
       const baseUrl = 'https://storage.com';
       final cache = Cache.test(
@@ -377,7 +398,7 @@ void main() {
       expect(logger.statusText, isEmpty);
     });
 
-    testWithoutContext('a non-empty realm is included in the storage url', () async {
+    test('a non-empty realm is included in the storage url', () async {
       final fileSystem = MemoryFileSystem.test();
       final Directory cacheDir = fileSystem.currentDirectory
           .childDirectory('bin')
@@ -396,7 +417,7 @@ void main() {
     });
   });
 
-  testWithoutContext('flattenNameSubdirs', () {
+  test('flattenNameSubdirs', () {
     expect(
       flattenNameSubdirs(Uri.parse('http://flutter.dev/foo/bar'), MemoryFileSystem.test()),
       'flutter.dev/foo/bar',
@@ -411,7 +432,7 @@ void main() {
     );
   });
 
-  testWithoutContext('ArtifactSet.displayName defaults to name', () {
+  test('ArtifactSet.displayName defaults to name', () {
     final cache = Cache.test(processManager: FakeProcessManager.any());
     final artifact = FakeSimpleArtifact(cache);
 
@@ -419,35 +440,91 @@ void main() {
     expect(artifact.displayName, 'fake');
   });
 
-  testWithoutContext('ArtifactSet.downloadCount defaults to 1', () {
+  test('ArtifactSet.downloadCount defaults to 0', () {
+    final artifact = _FakeArtifactSet();
+
+    expect(artifact.downloadCount, 0);
+  });
+
+  test('CachedArtifact.downloadCount defaults to 1', () {
     final cache = Cache.test(processManager: FakeProcessManager.any());
     final artifact = FakeSimpleArtifact(cache);
 
     expect(artifact.downloadCount, 1);
   });
 
-  testWithoutContext(
-    'EngineCachedArtifact.downloadCount returns sum of package and binary dirs',
-    () {
-      final FileSystem fileSystem = MemoryFileSystem.test();
-      final Directory artifactDir = fileSystem.systemTempDirectory.createTempSync(
-        'flutter_cache_test_artifact.',
-      );
-      final cache = FakeSecondaryCache()..artifactDirectory = artifactDir;
+  test('Cache.updateAll calculates progress only for downloading artifacts', () async {
+    final fileSystem = MemoryFileSystem.test();
+    final logger = BufferLogger.test();
+    final artifactUpdater = _FakeProgressRecordingArtifactUpdater();
+    final artifact1 = FakeSecondaryCachedArtifact()
+      ..upToDate = false
+      ..artifactName = 'downloading_1'
+      ..downloads = 2;
+    final artifact2 = _FakeArtifactSet(name: 'non_downloading')..upToDate = false;
+    final artifact3 = FakeSecondaryCachedArtifact()
+      ..upToDate = false
+      ..artifactName = 'downloading_2';
 
-      final artifact = FakeCachedArtifact(
-        cache: cache,
-        binaryDirs: <List<String>>[
-          <String>['dir1', 'url1'],
-          <String>['dir2', 'url2'],
-        ],
-        packageDirs: <String>['pkg1', 'pkg2', 'pkg3'],
-        requiredArtifacts: DevelopmentArtifact.universal,
-      );
+    final cacheWithArtifacts = Cache.test(
+      fileSystem: fileSystem,
+      logger: logger,
+      artifacts: <ArtifactSet>[artifact1, artifact2, artifact3],
+      artifactUpdater: artifactUpdater,
+      processManager: FakeProcessManager.any(),
+    );
 
-      expect(artifact.downloadCount, 5);
-    },
-  );
+    await cacheWithArtifacts.updateAll(<DevelopmentArtifact>{DevelopmentArtifact.universal});
+
+    expect(artifact1.didUpdate, true);
+    expect(artifact2.didUpdate, true);
+    expect(artifact3.didUpdate, true);
+    expect(logger.statusText, contains('[1/2] downloading_1'));
+    expect(artifactUpdater.progressContexts, <ProgressContext>[
+      (artifactIndex: 1, artifactTotal: 2, downloadTotal: 2, downloadIndex: 0),
+      (artifactIndex: 2, artifactTotal: 2, downloadTotal: 1, downloadIndex: 0),
+    ]);
+  });
+
+  test('Cache.updateAll succeeds when all artifacts are non-downloading', () async {
+    final fileSystem = MemoryFileSystem.test();
+    final artifactUpdater = _FakeProgressRecordingArtifactUpdater();
+    final artifact1 = _FakeArtifactSet(name: 'non_downloading_1')..upToDate = false;
+    final artifact2 = _FakeArtifactSet(name: 'non_downloading_2')..upToDate = false;
+
+    final cacheWithArtifacts = Cache.test(
+      fileSystem: fileSystem,
+      artifacts: <ArtifactSet>[artifact1, artifact2],
+      artifactUpdater: artifactUpdater,
+      processManager: FakeProcessManager.any(),
+    );
+
+    await cacheWithArtifacts.updateAll(<DevelopmentArtifact>{DevelopmentArtifact.universal});
+
+    expect(artifact1.didUpdate, true);
+    expect(artifact2.didUpdate, true);
+    expect(artifactUpdater.progressContexts, isEmpty);
+  });
+
+  test('EngineCachedArtifact.downloadCount returns sum of package and binary dirs', () {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final Directory artifactDir = fileSystem.systemTempDirectory.createTempSync(
+      'flutter_cache_test_artifact.',
+    );
+    final cache = FakeSecondaryCache()..artifactDirectory = artifactDir;
+
+    final artifact = FakeCachedArtifact(
+      cache: cache,
+      binaryDirs: <List<String>>[
+        <String>['dir1', 'url1'],
+        <String>['dir2', 'url2'],
+      ],
+      packageDirs: <String>['pkg1', 'pkg2', 'pkg3'],
+      requiredArtifacts: DevelopmentArtifact.universal,
+    );
+
+    expect(artifact.downloadCount, 5);
+  });
 
   group('ArtifactUpdater progress formatting', () {
     late FileSystem fileSystem;
@@ -468,13 +545,13 @@ void main() {
       );
     });
 
-    testWithoutContext('formats single download with artifact index', () {
+    test('formats single download with artifact index', () {
       artifactUpdater.setProgressContext(artifactIndex: 2, artifactTotal: 5, downloadTotal: 1);
 
       expect(artifactUpdater.formatProgressMessage('Test Artifact'), '[2/5] Test Artifact');
     });
 
-    testWithoutContext('formats multiple downloads with tree prefix', () {
+    test('formats multiple downloads with tree prefix', () {
       // First download gets ├─ prefix
       artifactUpdater.setProgressContext(artifactIndex: 1, artifactTotal: 3, downloadTotal: 4);
       expect(artifactUpdater.formatProgressMessage('first'), '  ├─ [1/4] first');
@@ -506,7 +583,7 @@ void main() {
       expect(artifactUpdater.formatProgressMessage('fourth'), '  └─ [4/4] fourth');
     });
 
-    testWithoutContext('resetProgressContext resets download index', () {
+    test('resetProgressContext resets download index', () {
       artifactUpdater.setProgressContext(artifactIndex: 2, artifactTotal: 5, downloadTotal: 1);
       expect(artifactUpdater.formatProgressMessage('first'), '[2/5] first');
 
@@ -519,7 +596,7 @@ void main() {
   });
 
   group('DownloadProgress', () {
-    testWithoutContext('fraction and percent with known total', () {
+    test('fraction and percent with known total', () {
       final progress = DownloadProgress()..totalBytes = 1000;
       progress.addBytesReceived(250);
 
@@ -527,7 +604,7 @@ void main() {
       expect(progress.percentReceived, 25);
     });
 
-    testWithoutContext('fraction and percent with unknown total', () {
+    test('fraction and percent with unknown total', () {
       final progress = DownloadProgress();
       progress.addBytesReceived(500);
 
@@ -536,7 +613,7 @@ void main() {
       expect(progress.hasKnownSize, false);
     });
 
-    testWithoutContext('fraction clamps to 1.0 when bytesReceived exceeds total', () {
+    test('fraction clamps to 1.0 when bytesReceived exceeds total', () {
       final progress = DownloadProgress()..totalBytes = 100;
       progress.addBytesReceived(150);
 
@@ -544,7 +621,7 @@ void main() {
       expect(progress.percentReceived, 100);
     });
 
-    testWithoutContext('speed calculation', () {
+    test('speed calculation', () {
       final progress = DownloadProgress();
       progress.addBytesReceived(5000000);
       const elapsed = Duration(seconds: 2);
@@ -552,14 +629,14 @@ void main() {
       expect(progress.speedBytesPerSecond(elapsed), 2500000.0);
     });
 
-    testWithoutContext('speed is zero when elapsed is zero', () {
+    test('speed is zero when elapsed is zero', () {
       final progress = DownloadProgress();
       progress.addBytesReceived(5000000);
 
       expect(progress.speedBytesPerSecond(Duration.zero), 0.0);
     });
 
-    testWithoutContext('timeRemaining with known total', () {
+    test('timeRemaining with known total', () {
       final progress = DownloadProgress()..totalBytes = 10000000;
       progress.addBytesReceived(5000000);
       const elapsed = Duration(seconds: 2);
@@ -570,21 +647,21 @@ void main() {
       expect(rem!.inSeconds, 2);
     });
 
-    testWithoutContext('timeRemaining is null with unknown total', () {
+    test('timeRemaining is null with unknown total', () {
       final progress = DownloadProgress();
       progress.addBytesReceived(5000000);
 
       expect(progress.timeRemaining(const Duration(seconds: 2)), isNull);
     });
 
-    testWithoutContext('timeRemaining is null when speed is zero', () {
+    test('timeRemaining is null when speed is zero', () {
       final progress = DownloadProgress()..totalBytes = 10000000;
       progress.addBytesReceived(5000000);
 
       expect(progress.timeRemaining(Duration.zero), isNull);
     });
 
-    testWithoutContext('renderProgressBar at 50%', () {
+    test('renderProgressBar at 50%', () {
       final progress = DownloadProgress()..totalBytes = 100;
       progress.addBytesReceived(50);
 
@@ -593,7 +670,7 @@ void main() {
       expect(bar, '${'█' * 10}${' ' * 10}');
     });
 
-    testWithoutContext('renderProgressBar uses sub-character partial block', () {
+    test('renderProgressBar uses sub-character partial block', () {
       // 46% of 20 cells: totalEighths = round(0.46 * 20 * 8) = 74
       // fullBlocks=9, remainder=2 → partial='▎', emptyBlocks=10
       final progress = DownloadProgress()..totalBytes = 100;
@@ -604,42 +681,42 @@ void main() {
       expect(bar, '${'█' * 9}▎${' ' * 10}');
     });
 
-    testWithoutContext('renderProgressBar returns empty with unknown total', () {
+    test('renderProgressBar returns empty with unknown total', () {
       final progress = DownloadProgress();
       progress.addBytesReceived(50);
 
       expect(progress.renderProgressBar(20), '');
     });
 
-    testWithoutContext('renderProgressBar returns empty with zero width', () {
+    test('renderProgressBar returns empty with zero width', () {
       final progress = DownloadProgress()..totalBytes = 100;
       progress.addBytesReceived(50);
 
       expect(progress.renderProgressBar(0), '');
     });
 
-    testWithoutContext('formatBytes with known total', () {
+    test('formatBytes with known total', () {
       final progress = DownloadProgress()..totalBytes = 10000000;
       progress.addBytesReceived(5000000);
 
       expect(progress.formatBytes(), matches(r'^\d+\.\d+MB/\d+\.\d+MB$'));
     });
 
-    testWithoutContext('formatBytes with unknown total', () {
+    test('formatBytes with unknown total', () {
       final progress = DownloadProgress();
       progress.addBytesReceived(5000000);
 
       expect(progress.formatBytes(), matches(r'^\d+\.\d+MB$'));
     });
 
-    testWithoutContext('formatSpeed', () {
+    test('formatSpeed', () {
       final progress = DownloadProgress();
       progress.addBytesReceived(2000000);
 
       expect(progress.formatSpeed(const Duration(seconds: 1)), matches(r'^\d+\.\d+MB/s$'));
     });
 
-    testWithoutContext('formatRemaining with known total and speed', () {
+    test('formatRemaining with known total and speed', () {
       final progress = DownloadProgress()..totalBytes = 10000000;
       progress.addBytesReceived(5000000);
 
@@ -648,14 +725,14 @@ void main() {
       expect(eta, contains('s'));
     });
 
-    testWithoutContext('formatRemaining is empty with unknown total', () {
+    test('formatRemaining is empty with unknown total', () {
       final progress = DownloadProgress();
       progress.addBytesReceived(5000000);
 
       expect(progress.formatRemaining(const Duration(seconds: 2)), '');
     });
 
-    testWithoutContext('formatProgressLine includes progress bar with known total', () {
+    test('formatProgressLine includes progress bar with known total', () {
       final progress = DownloadProgress()..totalBytes = 10000000;
       progress.addBytesReceived(5000000);
 
@@ -672,7 +749,7 @@ void main() {
       expect(line, contains('▕'));
     });
 
-    testWithoutContext('formatProgressLine has fixed bar width and right-aligns info', () {
+    test('formatProgressLine has fixed bar width and right-aligns info', () {
       final progress = DownloadProgress()..totalBytes = 10000000;
       progress.addBytesReceived(5000000);
 
@@ -688,7 +765,7 @@ void main() {
       expect(line, endsWith('ETA 2.0s'));
     });
 
-    testWithoutContext('formatProgressLine omits bar with unknown total', () {
+    test('formatProgressLine omits bar with unknown total', () {
       final progress = DownloadProgress();
       progress.addBytesReceived(5000000);
 
@@ -702,7 +779,7 @@ void main() {
       expect(line, contains('/s'));
     });
 
-    testWithoutContext('formatProgressLine omits bar when terminal too narrow', () {
+    test('formatProgressLine omits bar when terminal too narrow', () {
       final progress = DownloadProgress()..totalBytes = 10000000;
       progress.addBytesReceived(5000000);
 
@@ -715,7 +792,7 @@ void main() {
       expect(line, contains('50%'));
     });
 
-    testWithoutContext('formatProgressLine never exceeds terminalWidth', () {
+    test('formatProgressLine never exceeds terminalWidth', () {
       final progress = DownloadProgress()..totalBytes = 10000000;
       progress.addBytesReceived(5000000);
 
@@ -727,22 +804,19 @@ void main() {
       expect(line.length, lessThanOrEqualTo(30));
     });
 
-    testWithoutContext(
-      'formatProgressLine does not have trailing whitespace with unknown total',
-      () {
-        final progress = DownloadProgress();
-        progress.addBytesReceived(5000000);
+    test('formatProgressLine does not have trailing whitespace with unknown total', () {
+      final progress = DownloadProgress();
+      progress.addBytesReceived(5000000);
 
-        final String line = progress.formatProgressLine(
-          elapsed: const Duration(seconds: 2),
-          terminalWidth: 80,
-        );
+      final String line = progress.formatProgressLine(
+        elapsed: const Duration(seconds: 2),
+        terminalWidth: 80,
+      );
 
-        expect(line, isNot(endsWith(' ')));
-      },
-    );
+      expect(line, isNot(endsWith(' ')));
+    });
 
-    testWithoutContext('formatCompletionSummary', () {
+    test('formatCompletionSummary', () {
       final progress = DownloadProgress();
       progress.addBytesReceived(21100000);
 
@@ -766,54 +840,51 @@ void main() {
       logger = BufferLogger.test(terminal: Terminal.test(supportsColor: true));
     });
 
-    testWithoutContext(
-      'shows ANSI progress when stdio is provided and color is supported',
-      () async {
-        final body = List<int>.filled(1000, 0);
-        final updater = ArtifactUpdater(
-          operatingSystemUtils: FakeOperatingSystemUtils(),
-          logger: logger,
-          fileSystem: fileSystem,
-          tempStorage: tempStorage,
-          httpClient: FakeHttpClient.list(<FakeRequest>[
-            FakeRequest(
-              Uri.parse('https://storage.googleapis.com/test-artifact.zip'),
-              response: FakeResponse(body: body),
-            ),
-          ]),
-          platform: FakePlatform(),
-          allowedBaseUrls: <String>['https://storage.googleapis.com'],
-          stdio: stdio,
-        );
+    test('shows ANSI progress when stdio is provided and color is supported', () async {
+      final body = List<int>.filled(1000, 0);
+      final updater = ArtifactUpdater(
+        operatingSystemUtils: FakeOperatingSystemUtils(),
+        logger: logger,
+        fileSystem: fileSystem,
+        tempStorage: tempStorage,
+        httpClient: FakeHttpClient.list(<FakeRequest>[
+          FakeRequest(
+            Uri.parse('https://storage.googleapis.com/test-artifact.zip'),
+            response: FakeResponse(body: body),
+          ),
+        ]),
+        platform: FakePlatform(),
+        allowedBaseUrls: <String>['https://storage.googleapis.com'],
+        stdio: stdio,
+      );
 
-        updater.setProgressContext(artifactIndex: 1, artifactTotal: 1, downloadTotal: 1);
+      updater.setProgressContext(artifactIndex: 1, artifactTotal: 1, downloadTotal: 1);
 
-        await updater.downloadZipArchive(
-          'Test Artifact',
-          Uri.parse('https://storage.googleapis.com/test-artifact.zip'),
-          fileSystem.directory('output')..createSync(),
-        );
+      await updater.downloadZipArchive(
+        'Test Artifact',
+        Uri.parse('https://storage.googleapis.com/test-artifact.zip'),
+        fileSystem.directory('output')..createSync(),
+      );
 
-        final String allOutput = stdio.writtenToStdout.join();
+      final String allOutput = stdio.writtenToStdout.join();
 
-        // Should have written the status message followed by newline
-        expect(allOutput, contains('[1/1] Test Artifact'));
+      // Should have written the status message followed by newline
+      expect(allOutput, contains('[1/1] Test Artifact'));
 
-        // Should contain completion summary with size and time
-        expect(allOutput, contains('MB in'));
-        expect(allOutput, contains('s)'));
+      // Should contain completion summary with size and time
+      expect(allOutput, contains('MB in'));
+      expect(allOutput, contains('s)'));
 
-        // Should contain ANSI clear codes for cleanup
-        expect(allOutput, contains('\x1B[K')); // clear to end of line
-        expect(allOutput, contains('\x1B[1A')); // cursor up
+      // Should contain ANSI clear codes for cleanup
+      expect(allOutput, contains('\x1B[K')); // clear to end of line
+      expect(allOutput, contains('\x1B[1A')); // cursor up
 
-        // Completion line should be right-aligned to terminal width (80).
-        final String completionLine = stdio.writtenToStdout.last.replaceAll('\n', '');
-        expect(completionLine.length, 80);
-      },
-    );
+      // Completion line should be right-aligned to terminal width (80).
+      final String completionLine = stdio.writtenToStdout.last.replaceAll('\n', '');
+      expect(completionLine.length, 80);
+    });
 
-    testWithoutContext('falls back to logger progress when stdio is not provided', () async {
+    test('falls back to logger progress when stdio is not provided', () async {
       final updater = ArtifactUpdater(
         operatingSystemUtils: FakeOperatingSystemUtils(),
         logger: logger,
@@ -841,7 +912,7 @@ void main() {
       expect(stdio.writtenToStdout, isEmpty);
     });
 
-    testWithoutContext('falls back to logger progress when color is not supported', () async {
+    test('falls back to logger progress when color is not supported', () async {
       final noColorLogger = BufferLogger.test();
 
       final updater = ArtifactUpdater(
@@ -873,45 +944,42 @@ void main() {
     });
   });
 
-  testWithoutContext(
-    'EngineCachedArtifact makes binary dirs readable and executable by all',
-    () async {
-      final operatingSystemUtils = FakeOperatingSystemUtils();
-      final FileSystem fileSystem = MemoryFileSystem.test();
-      final Directory artifactDir = fileSystem.systemTempDirectory.createTempSync(
-        'flutter_cache_test_artifact.',
-      );
-      final Directory downloadDir = fileSystem.systemTempDirectory.createTempSync(
-        'flutter_cache_test_download.',
-      );
-      final cache = FakeSecondaryCache()
-        ..artifactDirectory = artifactDir
-        ..downloadDir = downloadDir;
-      artifactDir.childDirectory('bin_dir').createSync();
-      artifactDir.childFile('unused_url_path').createSync();
+  test('EngineCachedArtifact makes binary dirs readable and executable by all', () async {
+    final operatingSystemUtils = FakeOperatingSystemUtils();
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final Directory artifactDir = fileSystem.systemTempDirectory.createTempSync(
+      'flutter_cache_test_artifact.',
+    );
+    final Directory downloadDir = fileSystem.systemTempDirectory.createTempSync(
+      'flutter_cache_test_download.',
+    );
+    final cache = FakeSecondaryCache()
+      ..artifactDirectory = artifactDir
+      ..downloadDir = downloadDir;
+    artifactDir.childDirectory('bin_dir').createSync();
+    artifactDir.childFile('unused_url_path').createSync();
 
-      final artifact = FakeCachedArtifact(
-        cache: cache,
-        binaryDirs: <List<String>>[
-          <String>['bin_dir', 'unused_url_path'],
-        ],
-        requiredArtifacts: DevelopmentArtifact.universal,
-      );
-      await artifact.updateInner(FakeArtifactUpdater(), fileSystem, operatingSystemUtils);
-      final Directory dir = fileSystem.systemTempDirectory
-          .listSync(recursive: true)
-          .whereType<Directory>()
-          .singleWhereOrNull((Directory directory) => directory.basename == 'bin_dir')!;
+    final artifact = FakeCachedArtifact(
+      cache: cache,
+      binaryDirs: <List<String>>[
+        <String>['bin_dir', 'unused_url_path'],
+      ],
+      requiredArtifacts: DevelopmentArtifact.universal,
+    );
+    await artifact.updateInner(FakeArtifactUpdater(), fileSystem, operatingSystemUtils);
+    final Directory dir = fileSystem.systemTempDirectory
+        .listSync(recursive: true)
+        .whereType<Directory>()
+        .singleWhereOrNull((Directory directory) => directory.basename == 'bin_dir')!;
 
-      expect(dir, isNotNull);
-      expect(dir.path, artifactDir.childDirectory('bin_dir').path);
-      expect(operatingSystemUtils.chmods, <List<String>>[
-        <String>['/.tmp_rand0/flutter_cache_test_artifact.rand0/bin_dir', 'a+r,a+x'],
-      ]);
-    },
-  );
+    expect(dir, isNotNull);
+    expect(dir.path, artifactDir.childDirectory('bin_dir').path);
+    expect(operatingSystemUtils.chmods, <List<String>>[
+      <String>['/.tmp_rand0/flutter_cache_test_artifact.rand0/bin_dir', 'a+r,a+x'],
+    ]);
+  });
 
-  testWithoutContext('EngineCachedArtifact downloads package zip from expected URL', () async {
+  test('EngineCachedArtifact downloads package zip from expected URL', () async {
     final operatingSystemUtils = FakeOperatingSystemUtils();
     final FileSystem fileSystem = MemoryFileSystem.test();
     final Directory artifactDir = fileSystem.systemTempDirectory.createTempSync(
@@ -954,7 +1022,7 @@ void main() {
     expect(dir.childDirectory('package_dir').existsSync(), isTrue);
   });
 
-  testWithoutContext('Try to remove without a parent', () async {
+  test('Try to remove without a parent', () async {
     final FileSystem fileSystem = MemoryFileSystem.test();
     final Directory parent = fileSystem.directory('dir');
     parent.createSync();
@@ -978,30 +1046,26 @@ void main() {
     fakeArtifact.removeDownloadedFiles();
   });
 
-  testWithoutContext(
-    'IosUsbArtifacts verifies executables for libimobiledevice in isUpToDateInner',
-    () async {
-      final FileSystem fileSystem = MemoryFileSystem.test();
-      final cache = Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.any());
-      final iosUsbArtifacts = IosUsbArtifacts(
-        'libimobiledevice',
-        cache,
-        platform: FakePlatform(operatingSystem: 'macos'),
-      );
-      iosUsbArtifacts.location.createSync();
-      final File ideviceScreenshotFile = iosUsbArtifacts.location.childFile('idevicescreenshot')
-        ..createSync();
-      iosUsbArtifacts.location.childFile('idevicesyslog').createSync();
+  test('IosUsbArtifacts verifies executables for libimobiledevice in isUpToDateInner', () async {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final cache = Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.any());
+    final iosUsbArtifacts = IosUsbArtifacts(
+      'libimobiledevice',
+      cache,
+      platform: FakePlatform(operatingSystem: 'macos'),
+    );
+    iosUsbArtifacts.location.createSync(recursive: true);
+    final File ideviceSyslogFile = iosUsbArtifacts.location.childFile('idevicesyslog')
+      ..createSync();
 
-      expect(iosUsbArtifacts.isUpToDateInner(fileSystem), true);
+    expect(iosUsbArtifacts.isUpToDateInner(fileSystem), true);
 
-      ideviceScreenshotFile.deleteSync();
+    ideviceSyslogFile.deleteSync();
 
-      expect(iosUsbArtifacts.isUpToDateInner(fileSystem), false);
-    },
-  );
+    expect(iosUsbArtifacts.isUpToDateInner(fileSystem), false);
+  });
 
-  testWithoutContext('IosUsbArtifacts verifies iproxy for libusbmuxd in isUpToDateInner', () async {
+  test('IosUsbArtifacts verifies iproxy for libusbmuxd in isUpToDateInner', () async {
     final FileSystem fileSystem = MemoryFileSystem.test();
     final cache = Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.any());
     final iosUsbArtifacts = IosUsbArtifacts(
@@ -1009,7 +1073,7 @@ void main() {
       cache,
       platform: FakePlatform(operatingSystem: 'macos'),
     );
-    iosUsbArtifacts.location.createSync();
+    iosUsbArtifacts.location.createSync(recursive: true);
     final File iproxy = iosUsbArtifacts.location.childFile('iproxy')..createSync();
 
     expect(iosUsbArtifacts.isUpToDateInner(fileSystem), true);
@@ -1019,23 +1083,20 @@ void main() {
     expect(iosUsbArtifacts.isUpToDateInner(fileSystem), false);
   });
 
-  testWithoutContext(
-    'IosUsbArtifacts does not verify executables for openssl in isUpToDateInner',
-    () async {
-      final FileSystem fileSystem = MemoryFileSystem.test();
-      final cache = Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.any());
-      final iosUsbArtifacts = IosUsbArtifacts(
-        'openssl',
-        cache,
-        platform: FakePlatform(operatingSystem: 'macos'),
-      );
-      iosUsbArtifacts.location.createSync();
+  test('IosUsbArtifacts does not verify executables for openssl in isUpToDateInner', () async {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final cache = Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.any());
+    final iosUsbArtifacts = IosUsbArtifacts(
+      'openssl',
+      cache,
+      platform: FakePlatform(operatingSystem: 'macos'),
+    );
+    iosUsbArtifacts.location.createSync(recursive: true);
 
-      expect(iosUsbArtifacts.isUpToDateInner(fileSystem), true);
-    },
-  );
+    expect(iosUsbArtifacts.isUpToDateInner(fileSystem), true);
+  });
 
-  testWithoutContext('IosUsbArtifacts uses unsigned when specified', () async {
+  test('IosUsbArtifacts uses unsigned when specified', () async {
     final cache = Cache.test(processManager: FakeProcessManager.any());
     cache.useUnsignedMacBinaries = true;
 
@@ -1047,7 +1108,7 @@ void main() {
     expect(iosUsbArtifacts.archiveUri.toString(), contains('/unsigned/'));
   });
 
-  testWithoutContext('IosUsbArtifacts does not use unsigned when not specified', () async {
+  test('IosUsbArtifacts does not use unsigned when not specified', () async {
     final cache = Cache.test(processManager: FakeProcessManager.any());
     final iosUsbArtifacts = IosUsbArtifacts(
       'name',
@@ -1058,7 +1119,7 @@ void main() {
     expect(iosUsbArtifacts.archiveUri.toString(), isNot(contains('/unsigned/')));
   });
 
-  testWithoutContext('FlutterRunnerDebugSymbols downloads Flutter runner debug symbols', () async {
+  test('FlutterRunnerDebugSymbols downloads Flutter runner debug symbols', () async {
     final FileSystem fileSystem = MemoryFileSystem.test();
     final Cache cache = FakeSecondaryCache()
       ..artifactDirectory = fileSystem.currentDirectory
@@ -1083,17 +1144,17 @@ void main() {
     ]);
   });
 
-  testWithoutContext('FontSubset in universal artifacts', () {
+  test('FontSubset in universal artifacts', () {
     final cache = Cache.test(processManager: FakeProcessManager.any());
     final artifacts = FontSubsetArtifacts(cache, platform: FakePlatform());
 
     expect(artifacts.developmentArtifact, DevelopmentArtifact.universal);
   });
 
-  testWithoutContext('FontSubset artifacts on x64 linux', () {
+  test('FontSubset artifacts on x64 linux', () {
     fakeProcessManager.addCommand(unameCommandForX64);
 
-    final Cache cache = createCache(FakePlatform());
+    final Cache cache = createCache(FakePlatform(), currentAbi: Abi.linuxX64);
     final artifacts = FontSubsetArtifacts(cache, platform: FakePlatform());
     cache.includeAllPlatforms = false;
 
@@ -1102,10 +1163,10 @@ void main() {
     ]);
   });
 
-  testWithoutContext('FontSubset artifacts on arm64 linux', () {
+  test('FontSubset artifacts on arm64 linux', () {
     fakeProcessManager.addCommand(unameCommandForArm64);
 
-    final Cache cache = createCache(FakePlatform());
+    final Cache cache = createCache(FakePlatform(), currentAbi: Abi.linuxArm64);
     final artifacts = FontSubsetArtifacts(cache, platform: FakePlatform());
     cache.includeAllPlatforms = false;
 
@@ -1114,8 +1175,11 @@ void main() {
     ]);
   });
 
-  testWithoutContext('FontSubset artifacts on windows', () {
-    final Cache cache = createCache(FakePlatform(operatingSystem: 'windows'));
+  test('FontSubset artifacts on windows', () {
+    final Cache cache = createCache(
+      FakePlatform(operatingSystem: 'windows'),
+      currentAbi: Abi.windowsX64,
+    );
     final artifacts = FontSubsetArtifacts(
       cache,
       platform: FakePlatform(operatingSystem: 'windows'),
@@ -1127,16 +1191,13 @@ void main() {
     ]);
   });
 
-  testWithoutContext('FontSubset artifacts on macos', () {
-    fakeProcessManager.addCommands(<FakeCommand>[
-      const FakeCommand(command: <String>['which', 'sysctl'], stdout: '/sbin/sysctl'),
-      const FakeCommand(
-        command: <String>['sysctl', 'hw.optional.arm64'],
-        stdout: 'hw.optional.arm64: 0',
-      ),
-    ]);
+  test('FontSubset artifacts on macos', () {
+    fakeProcessManager.addCommands(<FakeCommand>[kWhichSysctlCommand, kx64CheckCommand]);
 
-    final Cache cache = createCache(FakePlatform(operatingSystem: 'macos'));
+    final Cache cache = createCache(
+      FakePlatform(operatingSystem: 'macos'),
+      currentAbi: Abi.macosX64,
+    );
     final artifacts = FontSubsetArtifacts(cache, platform: FakePlatform(operatingSystem: 'macos'));
     cache.includeAllPlatforms = false;
 
@@ -1145,7 +1206,7 @@ void main() {
     ]);
   });
 
-  testWithoutContext('FontSubset artifacts on fuchsia', () {
+  test('FontSubset artifacts on fuchsia', () {
     fakeProcessManager.addCommand(unameCommandForX64);
 
     final Cache cache = createCache(FakePlatform(operatingSystem: 'fuchsia'));
@@ -1161,10 +1222,13 @@ void main() {
     );
   });
 
-  testWithoutContext('FontSubset artifacts for all platforms on x64 hosts', () {
+  test('FontSubset artifacts for all platforms on x64 hosts', () {
     fakeProcessManager.addCommand(unameCommandForX64);
 
-    final Cache cache = createCache(FakePlatform(operatingSystem: 'fuchsia'));
+    final Cache cache = createCache(
+      FakePlatform(operatingSystem: 'fuchsia'),
+      currentAbi: Abi.linuxX64,
+    );
     final artifacts = FontSubsetArtifacts(
       cache,
       platform: FakePlatform(operatingSystem: 'fuchsia'),
@@ -1178,10 +1242,13 @@ void main() {
     ]);
   });
 
-  testWithoutContext('FontSubset artifacts for all platforms on arm64 hosts', () {
+  test('FontSubset artifacts for all platforms on arm64 hosts', () {
     fakeProcessManager.addCommand(unameCommandForArm64);
 
-    final Cache cache = createCache(FakePlatform(operatingSystem: 'fuchsia'));
+    final Cache cache = createCache(
+      FakePlatform(operatingSystem: 'fuchsia'),
+      currentAbi: Abi.linuxArm64,
+    );
     final artifacts = FontSubsetArtifacts(
       cache,
       platform: FakePlatform(operatingSystem: 'fuchsia'),
@@ -1195,9 +1262,193 @@ void main() {
     ]);
   });
 
-  testWithoutContext('macOS desktop artifacts include all gen_snapshot binaries', () {
+  test('iOS engine artifacts record the checksum of artifacts.zip', () async {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final Directory artifactDir = fileSystem.systemTempDirectory.createTempSync(
+      'flutter_cache_test_artifact.',
+    );
+    final cache = FakeSecondaryCache()..artifactDirectory = artifactDir;
+    artifactDir.childFile('LICENSE').createSync();
+    final File archive = fileSystem.file('downloaded.zip')..createSync();
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      for (final String mode in <String>['debug', 'profile', 'release'])
+        FakeCommand(
+          command: <String>['xcrun', 'swift', 'package', 'compute-checksum', archive.path],
+          stdout: '${mode}_checksum\n',
+        ),
+    ]);
+    final artifacts = IOSEngineArtifacts(
+      cache,
+      platform: FakePlatform(operatingSystem: 'macos'),
+      processManager: processManager,
+      logger: BufferLogger.test(),
+    );
+    final artifactUpdater = FakeArtifactUpdater(downloadedArchive: archive)
+      ..onDownloadZipArchive = (String message, Uri url, Directory location) {
+        location.createSync(recursive: true);
+      };
+
+    await artifacts.updateInner(artifactUpdater, fileSystem, FakeOperatingSystemUtils());
+
+    expect(processManager, hasNoRemainingExpectations);
+    expect(
+      artifactDir.childFile('ios/artifacts.zip.checksum.json').readAsStringSync(),
+      json.encode(<String, String>{
+        'url':
+            'https://storage.googleapis.com/flutter_infra_release/flutter/abc123/ios/artifacts.zip',
+        'checksum': 'debug_checksum',
+      }),
+    );
+    expect(
+      artifactDir.childFile('ios-profile/artifacts.zip.checksum.json').readAsStringSync(),
+      json.encode(<String, String>{
+        'url': 'https://storage.googleapis.com/flutter_infra_release/flutter/abc123/ios-profile/artifacts.zip',
+        'checksum': 'profile_checksum',
+      }),
+    );
+    expect(
+      artifactDir.childFile('ios-release/artifacts.zip.checksum.json').readAsStringSync(),
+      json.encode(<String, String>{
+        'url': 'https://storage.googleapis.com/flutter_infra_release/flutter/abc123/ios-release/artifacts.zip',
+        'checksum': 'release_checksum',
+      }),
+    );
+  });
+
+  test('iOS engine artifacts do not record checksums on non-macOS hosts', () async {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final Directory artifactDir = fileSystem.systemTempDirectory.createTempSync(
+      'flutter_cache_test_artifact.',
+    );
+    final cache = FakeSecondaryCache()
+      ..artifactDirectory = artifactDir
+      ..includeAllPlatforms = true;
+    artifactDir.childFile('LICENSE').createSync();
+    final processManager = FakeProcessManager.empty();
+    final artifacts = IOSEngineArtifacts(
+      cache,
+      platform: FakePlatform(),
+      processManager: processManager,
+      logger: BufferLogger.test(),
+    );
+    final artifactUpdater =
+        FakeArtifactUpdater(downloadedArchive: fileSystem.file('downloaded.zip'))
+          ..onDownloadZipArchive = (String message, Uri url, Directory location) {
+            location.createSync(recursive: true);
+          };
+
+    await artifacts.updateInner(artifactUpdater, fileSystem, FakeOperatingSystemUtils());
+    expect(artifactUpdater.extractedUrls, hasLength(3));
+
+    expect(processManager, hasNoRemainingExpectations);
+    expect(artifactDir.childFile('ios/artifacts.zip.checksum.json'), isNot(exists));
+  });
+
+  test('iOS engine artifacts remove a stale checksum if it cannot be computed', () async {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final Directory artifactDir = fileSystem.systemTempDirectory.createTempSync(
+      'flutter_cache_test_artifact.',
+    );
+    final cache = FakeSecondaryCache()..artifactDirectory = artifactDir;
+    artifactDir.childFile('LICENSE').createSync();
+    const artifactDirs = <String>['ios', 'ios-profile', 'ios-release'];
+    final staleChecksums = <File>[
+      for (final String dir in artifactDirs)
+        artifactDir.childFile('$dir/artifacts.zip.checksum.json')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('stale_checksum'),
+    ];
+    final File archive = fileSystem.file('downloaded.zip')..createSync();
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      for (final String _ in artifactDirs)
+        FakeCommand(
+          command: <String>['xcrun', 'swift', 'package', 'compute-checksum', archive.path],
+          exitCode: 1,
+          stderr: 'xcrun: error',
+        ),
+    ]);
+    final logger = BufferLogger.test();
+    final artifacts = IOSEngineArtifacts(
+      cache,
+      platform: FakePlatform(operatingSystem: 'macos'),
+      processManager: processManager,
+      logger: logger,
+    );
+    final artifactUpdater = FakeArtifactUpdater(downloadedArchive: archive)
+      ..onDownloadZipArchive = (String message, Uri url, Directory location) {
+        location.createSync(recursive: true);
+      };
+
+    await artifacts.updateInner(artifactUpdater, fileSystem, FakeOperatingSystemUtils());
+
+    expect(processManager, hasNoRemainingExpectations);
+    for (final staleChecksum in staleChecksums) {
+      expect(staleChecksum, isNot(exists));
+    }
+    expect(logger.traceText, contains('xcrun: error'));
+  });
+
+  test('macOS engine artifacts only record the checksum of framework.zip', () async {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final Directory artifactDir = fileSystem.systemTempDirectory.createTempSync(
+      'flutter_cache_test_artifact.',
+    );
+    final cache = FakeSecondaryCache()..artifactDirectory = artifactDir;
+    final File archive = fileSystem.file('downloaded.zip')..createSync();
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      for (final String mode in <String>['debug', 'profile', 'release'])
+        FakeCommand(
+          command: <String>['xcrun', 'swift', 'package', 'compute-checksum', archive.path],
+          stdout: '${mode}_checksum\n',
+        ),
+    ]);
+    final artifacts = MacOSEngineArtifacts(
+      cache,
+      platform: FakePlatform(operatingSystem: 'macos'),
+      processManager: processManager,
+      logger: BufferLogger.test(),
+    );
+    final artifactUpdater = FakeArtifactUpdater(downloadedArchive: archive)
+      ..onDownloadZipArchive = (String message, Uri url, Directory location) {
+        location.createSync(recursive: true);
+      };
+
+    await artifacts.updateInner(artifactUpdater, fileSystem, FakeOperatingSystemUtils());
+
+    expect(processManager, hasNoRemainingExpectations);
+    expect(
+      artifactDir.childFile('darwin-x64/framework.zip.checksum.json').readAsStringSync(),
+      json.encode(<String, String>{
+        'url': 'https://storage.googleapis.com/flutter_infra_release/flutter/abc123/darwin-x64/framework.zip',
+        'checksum': 'debug_checksum',
+      }),
+    );
+    expect(
+      artifactDir.childFile('darwin-x64-profile/framework.zip.checksum.json').readAsStringSync(),
+      json.encode(<String, String>{
+        'url': 'https://storage.googleapis.com/flutter_infra_release/flutter/abc123/darwin-x64-profile/framework.zip',
+        'checksum': 'profile_checksum',
+      }),
+    );
+    expect(
+      artifactDir.childFile('darwin-x64-release/framework.zip.checksum.json').readAsStringSync(),
+      json.encode(<String, String>{
+        'url': 'https://storage.googleapis.com/flutter_infra_release/flutter/abc123/darwin-x64-release/framework.zip',
+        'checksum': 'release_checksum',
+      }),
+    );
+    expect(artifactDir.childFile('darwin-x64/gen_snapshot.zip.checksum.json'), isNot(exists));
+    expect(artifactDir.childFile('darwin-x64-release/artifacts.zip.checksum.json'), isNot(exists));
+  });
+
+  test('macOS desktop artifacts include all gen_snapshot binaries', () {
     final cache = Cache.test(processManager: FakeProcessManager.any());
-    final artifacts = MacOSEngineArtifacts(cache, platform: FakePlatform());
+    final artifacts = MacOSEngineArtifacts(
+      cache,
+      platform: FakePlatform(),
+      processManager: FakeProcessManager.empty(),
+      logger: BufferLogger.test(),
+    );
     cache.includeAllPlatforms = false;
     cache.platformOverrideArtifacts = <String>{'macos'};
 
@@ -1211,16 +1462,21 @@ void main() {
     );
   });
 
-  testWithoutContext('macOS desktop artifacts ignore filtering when requested', () {
+  test('macOS desktop artifacts ignore filtering when requested', () {
     final cache = Cache.test(processManager: FakeProcessManager.any());
-    final artifacts = MacOSEngineArtifacts(cache, platform: FakePlatform());
+    final artifacts = MacOSEngineArtifacts(
+      cache,
+      platform: FakePlatform(),
+      processManager: FakeProcessManager.empty(),
+      logger: BufferLogger.test(),
+    );
     cache.includeAllPlatforms = false;
     cache.platformOverrideArtifacts = <String>{'macos'};
 
     expect(artifacts.getBinaryDirs(), isNotEmpty);
   });
 
-  testWithoutContext('Windows desktop artifacts ignore filtering when requested', () {
+  test('Windows desktop artifacts ignore filtering when requested', () {
     final cache = Cache.test(processManager: FakeProcessManager.any());
     final artifacts = WindowsEngineArtifacts(cache, platform: FakePlatform());
     cache.includeAllPlatforms = false;
@@ -1229,7 +1485,7 @@ void main() {
     expect(artifacts.getBinaryDirs(), isNotEmpty);
   });
 
-  testWithoutContext('Windows desktop artifacts include profile and release artifacts', () {
+  test('Windows desktop artifacts include profile and release artifacts', () {
     final cache = Cache.test(processManager: FakeProcessManager.any());
     final artifacts = WindowsEngineArtifacts(
       cache,
@@ -1242,7 +1498,7 @@ void main() {
     );
   });
 
-  testWithoutContext('Linux desktop artifacts ignore filtering when requested', () {
+  test('Linux desktop artifacts ignore filtering when requested', () {
     fakeProcessManager.addCommand(unameCommandForX64);
 
     final Cache cache = createCache(FakePlatform());
@@ -1253,10 +1509,10 @@ void main() {
     expect(artifacts.getBinaryDirs(), isNotEmpty);
   });
 
-  testWithoutContext('Linux desktop artifacts for x64 include profile and release artifacts', () {
+  test('Linux desktop artifacts for x64 include profile and release artifacts', () {
     fakeProcessManager.addCommand(unameCommandForX64);
 
-    final Cache cache = createCache(FakePlatform());
+    final Cache cache = createCache(FakePlatform(), currentAbi: Abi.linuxX64);
     final artifacts = LinuxEngineArtifacts(cache, platform: FakePlatform());
 
     expect(artifacts.getBinaryDirs(), <List<String>>[
@@ -1266,10 +1522,10 @@ void main() {
     ]);
   });
 
-  testWithoutContext('Linux desktop artifacts for arm64 include profile and release artifacts', () {
+  test('Linux desktop artifacts for arm64 include profile and release artifacts', () {
     fakeProcessManager.addCommand(unameCommandForArm64);
 
-    final Cache cache = createCache(FakePlatform());
+    final Cache cache = createCache(FakePlatform(), currentAbi: Abi.linuxArm64);
     final artifacts = LinuxEngineArtifacts(cache, platform: FakePlatform());
 
     expect(artifacts.getBinaryDirs(), <List<String>>[
@@ -1279,45 +1535,7 @@ void main() {
     ]);
   });
 
-  testWithoutContext(
-    'Android gen_snapshot artifacts on x64 linux host include linux-x64 archives',
-    () {
-      fakeProcessManager.addCommand(unameCommandForX64);
-
-      final Cache cache = createCache(FakePlatform());
-      final artifacts = AndroidGenSnapshotArtifacts(cache, platform: FakePlatform());
-
-      expect(artifacts.getBinaryDirs(), <List<String>>[
-        <String>['android-arm-profile/linux-x64', 'android-arm-profile/linux-x64.zip'],
-        <String>['android-arm-release/linux-x64', 'android-arm-release/linux-x64.zip'],
-        <String>['android-arm64-profile/linux-x64', 'android-arm64-profile/linux-x64.zip'],
-        <String>['android-arm64-release/linux-x64', 'android-arm64-release/linux-x64.zip'],
-        <String>['android-x64-profile/linux-x64', 'android-x64-profile/linux-x64.zip'],
-        <String>['android-x64-release/linux-x64', 'android-x64-release/linux-x64.zip'],
-      ]);
-    },
-  );
-
-  testWithoutContext(
-    'Android gen_snapshot artifacts on arm64 linux host include linux-arm64 archives',
-    () {
-      fakeProcessManager.addCommand(unameCommandForArm64);
-
-      final Cache cache = createCache(FakePlatform());
-      final artifacts = AndroidGenSnapshotArtifacts(cache, platform: FakePlatform());
-
-      expect(artifacts.getBinaryDirs(), <List<String>>[
-        <String>['android-arm-profile/linux-arm64', 'android-arm-profile/linux-arm64.zip'],
-        <String>['android-arm-release/linux-arm64', 'android-arm-release/linux-arm64.zip'],
-        <String>['android-arm64-profile/linux-arm64', 'android-arm64-profile/linux-arm64.zip'],
-        <String>['android-arm64-release/linux-arm64', 'android-arm64-release/linux-arm64.zip'],
-        <String>['android-x64-profile/linux-arm64', 'android-x64-profile/linux-arm64.zip'],
-        <String>['android-x64-release/linux-arm64', 'android-x64-release/linux-arm64.zip'],
-      ]);
-    },
-  );
-
-  testWithoutContext('Cache can delete stampfiles of artifacts', () {
+  test('Cache can delete stampfiles of artifacts', () {
     final FileSystem fileSystem = MemoryFileSystem.test();
     final artifactSet = FakeIosUsbArtifacts();
     final logger = BufferLogger.test();
@@ -1325,6 +1543,7 @@ void main() {
     artifactSet.stampName = 'STAMP';
     final cache = Cache(
       artifacts: <ArtifactSet>[artifactSet],
+      isLocalEngineBuilder: () => false,
       logger: logger,
       fileSystem: fileSystem,
       platform: FakePlatform(),
@@ -1343,7 +1562,7 @@ void main() {
     expect(toolStampFile, isNot(exists));
   });
 
-  testWithoutContext('Cache does not attempt to delete already missing stamp files', () {
+  test('Cache does not attempt to delete already missing stamp files', () {
     final FileSystem fileSystem = MemoryFileSystem.test();
     final artifactSet = FakeIosUsbArtifacts();
     final logger = BufferLogger.test();
@@ -1351,6 +1570,7 @@ void main() {
     artifactSet.stampName = 'STAMP';
     final cache = Cache(
       artifacts: <ArtifactSet>[artifactSet],
+      isLocalEngineBuilder: () => false,
       logger: logger,
       fileSystem: fileSystem,
       platform: FakePlatform(),
@@ -1368,7 +1588,7 @@ void main() {
     expect(toolStampFile, isNot(exists));
   });
 
-  testWithoutContext('Cache catches file system exception from missing tool stamp file', () {
+  test('Cache catches file system exception from missing tool stamp file', () {
     final FileSystem fileSystem = MemoryFileSystem.test();
     final artifactSet = FakeIosUsbArtifacts();
     final logger = BufferLogger.test();
@@ -1376,6 +1596,7 @@ void main() {
     artifactSet.stampName = 'STAMP';
     final cache = Cache(
       artifacts: <ArtifactSet>[artifactSet],
+      isLocalEngineBuilder: () => false,
       logger: logger,
       fileSystem: fileSystem,
       platform: FakePlatform(),
@@ -1388,106 +1609,100 @@ void main() {
     expect(logger.warningText, contains('Failed to delete some stamp files'));
   });
 
-  testWithoutContext(
-    'FlutterWebSdk fetches web artifacts and deletes previous directory contents',
-    () async {
-      final fileSystem = MemoryFileSystem.test();
-      final Directory internalDir = fileSystem.currentDirectory
-          .childDirectory('bin')
-          .childDirectory('internal');
-      final File canvasKitVersionFile = internalDir.childFile('canvaskit.version');
-      canvasKitVersionFile.createSync(recursive: true);
-      canvasKitVersionFile.writeAsStringSync('abcdefg');
+  test('FlutterWebSdk fetches web artifacts and deletes previous directory contents', () async {
+    final fileSystem = MemoryFileSystem.test();
+    final Directory internalDir = fileSystem.currentDirectory
+        .childDirectory('bin')
+        .childDirectory('internal');
+    final File canvasKitVersionFile = internalDir.childFile('canvaskit.version');
+    canvasKitVersionFile.createSync(recursive: true);
+    canvasKitVersionFile.writeAsStringSync('abcdefg');
 
-      final Directory cacheDir = fileSystem.currentDirectory
-          .childDirectory('bin')
-          .childDirectory('cache');
-      final File engineVersionFile = cacheDir.childFile('engine.stamp');
-      engineVersionFile.createSync(recursive: true);
-      engineVersionFile.writeAsStringSync('hijklmnop');
+    final Directory cacheDir = fileSystem.currentDirectory
+        .childDirectory('bin')
+        .childDirectory('cache');
+    final File engineVersionFile = cacheDir.childFile('engine.stamp');
+    engineVersionFile.createSync(recursive: true);
+    engineVersionFile.writeAsStringSync('hijklmnop');
 
-      final cache = Cache.test(processManager: FakeProcessManager.any(), fileSystem: fileSystem);
-      final Directory webCacheDirectory = cache.getWebSdkDirectory();
-      final artifactUpdater = FakeArtifactUpdater();
-      final webSdk = FlutterWebSdk(cache);
+    final cache = Cache.test(processManager: FakeProcessManager.any(), fileSystem: fileSystem);
+    final Directory webCacheDirectory = cache.getWebSdkDirectory();
+    final artifactUpdater = FakeArtifactUpdater();
+    final webSdk = FlutterWebSdk(cache);
 
-      final messages = <String>[];
-      final downloads = <String>[];
-      final locations = <String>[];
-      artifactUpdater.onDownloadZipArchive = (String message, Uri uri, Directory location) {
-        messages.add(message);
-        downloads.add(uri.toString());
-        locations.add(location.path);
-        location.createSync(recursive: true);
-        location.childFile('foo').createSync();
-      };
-      webCacheDirectory.childFile('bar').createSync(recursive: true);
+    final messages = <String>[];
+    final downloads = <String>[];
+    final locations = <String>[];
+    artifactUpdater.onDownloadZipArchive = (String message, Uri uri, Directory location) {
+      messages.add(message);
+      downloads.add(uri.toString());
+      locations.add(location.path);
+      location.createSync(recursive: true);
+      location.childFile('foo').createSync();
+    };
+    webCacheDirectory.childFile('bar').createSync(recursive: true);
 
-      await webSdk.updateInner(artifactUpdater, fileSystem, FakeOperatingSystemUtils());
+    await webSdk.updateInner(artifactUpdater, fileSystem, FakeOperatingSystemUtils());
 
-      expect(messages, <String>['Web SDK']);
+    expect(messages, <String>['Web SDK']);
 
-      expect(downloads, <String>[
-        'https://storage.googleapis.com/flutter_infra_release/flutter/hijklmnop/flutter-web-sdk.zip',
-      ]);
+    expect(downloads, <String>[
+      'https://storage.googleapis.com/flutter_infra_release/flutter/hijklmnop/flutter-web-sdk.zip',
+    ]);
 
-      expect(locations, <String>['/bin/cache/flutter_web_sdk']);
+    expect(locations, <String>['/bin/cache/flutter_web_sdk']);
 
-      expect(webCacheDirectory.childFile('foo'), exists);
-      expect(webCacheDirectory.childFile('bar'), isNot(exists));
-    },
-  );
+    expect(webCacheDirectory.childFile('foo'), exists);
+    expect(webCacheDirectory.childFile('bar'), isNot(exists));
+  });
 
-  testWithoutContext(
-    'FlutterWebSdk CanvasKit URL can be overridden via FLUTTER_STORAGE_BASE_URL',
-    () async {
-      final fileSystem = MemoryFileSystem.test();
-      final Directory internalDir = fileSystem.currentDirectory
-          .childDirectory('bin')
-          .childDirectory('internal');
-      final File canvasKitVersionFile = internalDir.childFile('canvaskit.version');
-      canvasKitVersionFile.createSync(recursive: true);
-      canvasKitVersionFile.writeAsStringSync('abcdefg');
+  test('FlutterWebSdk CanvasKit URL can be overridden via FLUTTER_STORAGE_BASE_URL', () async {
+    final fileSystem = MemoryFileSystem.test();
+    final Directory internalDir = fileSystem.currentDirectory
+        .childDirectory('bin')
+        .childDirectory('internal');
+    final File canvasKitVersionFile = internalDir.childFile('canvaskit.version');
+    canvasKitVersionFile.createSync(recursive: true);
+    canvasKitVersionFile.writeAsStringSync('abcdefg');
 
-      final Directory cacheDir = fileSystem.currentDirectory
-          .childDirectory('bin')
-          .childDirectory('cache');
-      final File engineVersionFile = cacheDir.childFile('engine.stamp');
-      engineVersionFile.createSync(recursive: true);
-      engineVersionFile.writeAsStringSync('hijklmnop');
+    final Directory cacheDir = fileSystem.currentDirectory
+        .childDirectory('bin')
+        .childDirectory('cache');
+    final File engineVersionFile = cacheDir.childFile('engine.stamp');
+    engineVersionFile.createSync(recursive: true);
+    engineVersionFile.writeAsStringSync('hijklmnop');
 
-      final cache = Cache.test(
-        processManager: FakeProcessManager.any(),
-        fileSystem: fileSystem,
-        platform: FakePlatform(
-          environment: <String, String>{
-            'FLUTTER_STORAGE_BASE_URL': 'https://flutter.storage.com/override',
-          },
-        ),
-      );
-      final Directory webCacheDirectory = cache.getWebSdkDirectory();
-      final artifactUpdater = FakeArtifactUpdater();
-      final webSdk = FlutterWebSdk(cache);
+    final cache = Cache.test(
+      processManager: FakeProcessManager.any(),
+      fileSystem: fileSystem,
+      platform: FakePlatform(
+        environment: <String, String>{
+          'FLUTTER_STORAGE_BASE_URL': 'https://flutter.storage.com/override',
+        },
+      ),
+    );
+    final Directory webCacheDirectory = cache.getWebSdkDirectory();
+    final artifactUpdater = FakeArtifactUpdater();
+    final webSdk = FlutterWebSdk(cache);
 
-      final downloads = <String>[];
-      final locations = <String>[];
-      artifactUpdater.onDownloadZipArchive = (String message, Uri uri, Directory location) {
-        downloads.add(uri.toString());
-        locations.add(location.path);
-        location.createSync(recursive: true);
-        location.childFile('foo').createSync();
-      };
-      webCacheDirectory.childFile('bar').createSync(recursive: true);
+    final downloads = <String>[];
+    final locations = <String>[];
+    artifactUpdater.onDownloadZipArchive = (String message, Uri uri, Directory location) {
+      downloads.add(uri.toString());
+      locations.add(location.path);
+      location.createSync(recursive: true);
+      location.childFile('foo').createSync();
+    };
+    webCacheDirectory.childFile('bar').createSync(recursive: true);
 
-      await webSdk.updateInner(artifactUpdater, fileSystem, FakeOperatingSystemUtils());
+    await webSdk.updateInner(artifactUpdater, fileSystem, FakeOperatingSystemUtils());
 
-      expect(downloads, <String>[
-        'https://flutter.storage.com/override/flutter_infra_release/flutter/hijklmnop/flutter-web-sdk.zip',
-      ]);
-    },
-  );
+    expect(downloads, <String>[
+      'https://flutter.storage.com/override/flutter_infra_release/flutter/hijklmnop/flutter-web-sdk.zip',
+    ]);
+  });
 
-  testWithoutContext('FlutterWebSdk uses tryToDelete to handle directory edge cases', () async {
+  test('FlutterWebSdk uses tryToDelete to handle directory edge cases', () async {
     final handler = FileExceptionHandler();
     final fileSystem = MemoryFileSystem.test(opHandle: handler.opHandle);
     final cache = Cache.test(processManager: FakeProcessManager.any(), fileSystem: fileSystem);
@@ -1521,7 +1736,7 @@ void main() {
     );
   });
 
-  testWithoutContext('FlutterEngineStamp fetches engine_stamp.json', () async {
+  test('FlutterEngineStamp fetches engine_stamp.json', () async {
     final fileSystem = MemoryFileSystem.test();
     final Directory cacheDir = fileSystem.currentDirectory
         .childDirectory('bin')
@@ -1555,33 +1770,30 @@ void main() {
     // file copy is done by the real uploader; not the fake.
   });
 
-  testWithoutContext(
-    'LegacyCanvasKitRemover removes old canvaskit artifacts if they exist',
-    () async {
-      final handler = FileExceptionHandler();
-      final fileSystem = MemoryFileSystem.test(opHandle: handler.opHandle);
-      final cache = Cache.test(processManager: FakeProcessManager.any(), fileSystem: fileSystem);
-      final File canvasKitWasm = fileSystem.file(
-        fileSystem.path.join(cache.getRoot().path, 'canvaskit', 'canvaskit.wasm'),
-      );
-      canvasKitWasm.createSync(recursive: true);
-      canvasKitWasm.writeAsStringSync('hello world');
+  test('LegacyCanvasKitRemover removes old canvaskit artifacts if they exist', () async {
+    final handler = FileExceptionHandler();
+    final fileSystem = MemoryFileSystem.test(opHandle: handler.opHandle);
+    final cache = Cache.test(processManager: FakeProcessManager.any(), fileSystem: fileSystem);
+    final File canvasKitWasm = fileSystem.file(
+      fileSystem.path.join(cache.getRoot().path, 'canvaskit', 'canvaskit.wasm'),
+    );
+    canvasKitWasm.createSync(recursive: true);
+    canvasKitWasm.writeAsStringSync('hello world');
 
-      final remover = LegacyCanvasKitRemover(cache);
-      expect(await remover.isUpToDate(fileSystem), false);
-      await remover.update(
-        FakeArtifactUpdater(),
-        BufferLogger.test(),
-        fileSystem,
-        FakeOperatingSystemUtils(),
-      );
-      expect(await remover.isUpToDate(fileSystem), true);
+    final remover = LegacyCanvasKitRemover(cache);
+    expect(await remover.isUpToDate(fileSystem), false);
+    await remover.update(
+      FakeArtifactUpdater(),
+      BufferLogger.test(),
+      fileSystem,
+      FakeOperatingSystemUtils(),
+    );
+    expect(await remover.isUpToDate(fileSystem), true);
 
-      expect(canvasKitWasm.existsSync(), isFalse);
-    },
-  );
+    expect(canvasKitWasm.existsSync(), isFalse);
+  });
 
-  testWithoutContext('Cache handles exception thrown if stamp file cannot be parsed', () {
+  test('Cache handles exception thrown if stamp file cannot be parsed', () {
     final exceptionHandler = FileExceptionHandler();
     final FileSystem fileSystem = MemoryFileSystem.test(opHandle: exceptionHandler.opHandle);
     final Logger logger = BufferLogger.test();
@@ -1602,7 +1814,7 @@ void main() {
     expect(cache.getStampFor('foo'), null);
   });
 
-  testWithoutContext('Cache parses stamp file', () {
+  test('Cache parses stamp file', () {
     final FileSystem fileSystem = MemoryFileSystem.test();
     final Logger logger = BufferLogger.test();
     final cache = FakeCache(
@@ -1618,7 +1830,7 @@ void main() {
     expect(cache.getStampFor('foo'), 'ABC');
   });
 
-  testWithoutContext('PubDependencies needs to be updated if the package config'
+  test('PubDependencies needs to be updated if the package config'
       ' file or the source directories are missing', () async {
     final logger = BufferLogger.test();
     final fileSystem = MemoryFileSystem.test();
@@ -1659,7 +1871,7 @@ void main() {
     expect(await pubDependencies.isUpToDate(fileSystem), true);
   });
 
-  testWithoutContext('PubDependencies updates via pub get', () async {
+  test('PubDependencies updates via pub get', () async {
     final logger = BufferLogger.test();
     final fileSystem = MemoryFileSystem.test();
     final pub = FakePub();
@@ -1687,19 +1899,85 @@ void main() {
     );
   });
 
-  testUsingContext('Check current DevTools version', () async {
-    final String currentDevToolsVersion = globals.cache.devToolsVersion;
+  test('Check current DevTools version', () {
+    final fileSystem = LocalFileSystem.test(signals: FakeSignals());
+    addTearDown(fileSystem.dispose);
+    final cache = Cache.test(
+      rootOverride: fileSystem.directory(getFlutterRoot()),
+      processManager: FakeProcessManager.any(),
+    );
+    final String currentDevToolsVersion = cache.devToolsVersion;
     final devToolsVersionFormat = RegExp(r'\d+\.\d+\.\d+(?:-\S+)?');
     expect(devToolsVersionFormat.allMatches(currentDevToolsVersion).length, 1);
   });
 
   // Check that the build number matches the format documented here:
   // https://dart.dev/get-dart#release-channels
-  testUsingContext('Check current Dart SDK build number', () async {
-    final String currentDartSdkVersion = globals.cache.dartSdkBuild;
+  test('Check current Dart SDK build number', () {
+    final cache = Cache.test(
+      platform: const LocalPlatform(),
+      processManager: FakeProcessManager.any(),
+    );
+    final String currentDartSdkVersion = cache.dartSdkBuild;
     final dartSdkVersionFormat = RegExp(r'\d+\.\d+\.\d+(?:-\S+)?');
 
     expect(dartSdkVersionFormat.allMatches(currentDartSdkVersion).length, 1);
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/188450.
+  group('Dart SDK cache integrity', () {
+    late FileSystem fileSystem;
+    late Cache cache;
+    late File versionFile;
+
+    setUp(() {
+      fileSystem = MemoryFileSystem.test();
+      cache = Cache.test(
+        fileSystem: fileSystem,
+        logger: BufferLogger.test(),
+        processManager: FakeProcessManager.empty(),
+      );
+      versionFile = (cache.getCacheDir(
+        'dart-sdk/bin/resources/devtools',
+        shouldCreate: false,
+      )..createSync(recursive: true)).childFile('version.json');
+    });
+
+    test('returns devToolsVersion when version.json is valid', () {
+      versionFile.writeAsStringSync('{"version": "2.3.4"}');
+
+      expect(cache.devToolsVersion, '2.3.4');
+    });
+
+    test('throws ToolExit when version.json is missing', () {
+      expect(
+        () => cache.devToolsVersion,
+        throwsToolExit(
+          message:
+              'Could not read the DevTools version from ${versionFile.path}.\n'
+              'The Dart SDK cache appears to be incomplete or corrupted (often caused '
+              'by antivirus software quarantining files).\n'
+              'Please delete ${cache.getRoot().path} and re-run your command to re-download the Dart SDK. '
+              'If this issue persists, add your Flutter SDK directory to your antivirus exclusions.',
+        ),
+      );
+    });
+
+    for (final content in const <String>[
+      '{invalid json}',
+      '[]',
+      '{"not-version": "1.0.0"}',
+      '{"version": 123}',
+    ]) {
+      test('throws ToolExit when version.json contains $content', () {
+        versionFile.writeAsStringSync(content);
+
+        expect(
+          () => cache.devToolsVersion,
+          throwsToolExit(message: 'Could not read the DevTools version from ${versionFile.path}.'),
+        );
+      });
+    }
   });
 
   group('AndroidMavenArtifacts', () {
@@ -1709,55 +1987,31 @@ void main() {
 
     setUp(() {
       memoryFileSystem = MemoryFileSystem.test();
-      cache = Cache.test(fileSystem: memoryFileSystem, processManager: FakeProcessManager.any());
+      cache = Cache.test(
+        fileSystem: memoryFileSystem,
+        flutterRoot: '',
+        processManager: FakeProcessManager.any(),
+      );
       fakeAndroidSdk = FakeAndroidSdk();
     });
 
-    testWithoutContext('AndroidMavenArtifacts has a specified development artifact', () async {
+    test('AndroidMavenArtifacts has a specified development artifact', () async {
       final mavenArtifacts = AndroidMavenArtifacts(
         cache!,
         java: FakeJava(),
         platform: FakePlatform(),
+        processUtils: ProcessUtils(
+          logger: BufferLogger.test(),
+          processManager: FakeProcessManager.empty(),
+        ),
       );
       expect(mavenArtifacts.developmentArtifact, DevelopmentArtifact.androidMaven);
     });
 
-    testUsingContext(
+    test(
       'AndroidMavenArtifacts can invoke Gradle resolve dependencies if Android SDK is present',
       () async {
-        final String? oldRoot = Cache.flutterRoot;
-        Cache.flutterRoot = '';
-        try {
-          final mavenArtifacts = AndroidMavenArtifacts(
-            cache!,
-            java: FakeJava(),
-            platform: FakePlatform(),
-          );
-          expect(await mavenArtifacts.isUpToDate(memoryFileSystem!), isFalse);
-
-          final Directory gradleWrapperDir = cache!.getArtifactDirectory('gradle_wrapper')
-            ..createSync(recursive: true);
-          gradleWrapperDir.childFile('gradlew').writeAsStringSync('irrelevant');
-          gradleWrapperDir.childFile('gradlew.bat').writeAsStringSync('irrelevant');
-
-          await mavenArtifacts.update(
-            FakeArtifactUpdater(),
-            BufferLogger.test(),
-            memoryFileSystem!,
-            FakeOperatingSystemUtils(),
-          );
-
-          expect(await mavenArtifacts.isUpToDate(memoryFileSystem!), isFalse);
-          expect(fakeAndroidSdk!.reinitialized, true);
-        } finally {
-          Cache.flutterRoot = oldRoot;
-        }
-      },
-      overrides: <Type, Generator>{
-        Cache: () => cache,
-        FileSystem: () => memoryFileSystem,
-        Platform: () => FakePlatform(),
-        ProcessManager: () => FakeProcessManager.list(<FakeCommand>[
+        final processManager = FakeProcessManager.list(<FakeCommand>[
           const FakeCommand(
             command: <String>[
               '/bin/cache/flutter_gradle_wrapper.rand0/gradlew',
@@ -1768,20 +2022,24 @@ void main() {
               'resolveDependencies',
             ],
           ),
-        ]),
-        AndroidSdk: () => fakeAndroidSdk,
-      },
-    );
-
-    testUsingContext(
-      'AndroidMavenArtifacts is a no-op if the Android SDK is absent',
-      () async {
+        ]);
+        final processUtils = ProcessUtils(
+          logger: BufferLogger.test(),
+          processManager: processManager,
+        );
         final mavenArtifacts = AndroidMavenArtifacts(
           cache!,
           java: FakeJava(),
           platform: FakePlatform(),
+          androidSdk: fakeAndroidSdk,
+          processUtils: processUtils,
         );
         expect(await mavenArtifacts.isUpToDate(memoryFileSystem!), isFalse);
+
+        final Directory gradleWrapperDir = cache!.getArtifactDirectory('gradle_wrapper')
+          ..createSync(recursive: true);
+        gradleWrapperDir.childFile('gradlew').writeAsStringSync('irrelevant');
+        gradleWrapperDir.childFile('gradlew.bat').writeAsStringSync('irrelevant');
 
         await mavenArtifacts.update(
           FakeArtifactUpdater(),
@@ -1791,14 +2049,114 @@ void main() {
         );
 
         expect(await mavenArtifacts.isUpToDate(memoryFileSystem!), isFalse);
-      },
-      overrides: <Type, Generator>{
-        Cache: () => cache,
-        FileSystem: () => memoryFileSystem,
-        ProcessManager: () => FakeProcessManager.empty(),
-        AndroidSdk: () => null, // Android SDK was not located.
+        expect(fakeAndroidSdk!.reinitialized, true);
       },
     );
+
+    test('AndroidMavenArtifacts is a no-op if the Android SDK is absent', () async {
+      final mavenArtifacts = AndroidMavenArtifacts(
+        cache!,
+        java: FakeJava(),
+        platform: FakePlatform(),
+        processUtils: ProcessUtils(
+          logger: BufferLogger.test(),
+          processManager: FakeProcessManager.empty(),
+        ),
+      );
+      expect(await mavenArtifacts.isUpToDate(memoryFileSystem!), isFalse);
+
+      await mavenArtifacts.update(
+        FakeArtifactUpdater(),
+        BufferLogger.test(),
+        memoryFileSystem!,
+        FakeOperatingSystemUtils(),
+      );
+
+      expect(await mavenArtifacts.isUpToDate(memoryFileSystem!), isFalse);
+    });
+  });
+
+  test('read-only cache lookups and isUpToDateInner do not create cache directories', () {
+    final fs = MemoryFileSystem.test();
+    final platform = FakePlatform();
+    final testCache = Cache.test(
+      fileSystem: fs,
+      platform: platform,
+      processManager: FakeProcessManager.empty(),
+    );
+
+    testCache.getCacheArtifacts();
+    testCache.getArtifactDirectory('engine');
+    expect(FlutterSdk(testCache, platform: platform).isUpToDateInner(fs), isFalse);
+    expect(GradleWrapper(testCache).isUpToDateInner(fs), isFalse);
+    expect(fs.directory('/bin/cache/artifacts').existsSync(), isFalse);
+    expect(fs.directory('/bin/cache/pkg').existsSync(), isFalse);
+  });
+
+  test('CachedArtifact.update creates bin/cache/artifacts with 755 permissions only for artifacts under it', () async {
+    final fs = MemoryFileSystem.test();
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      const FakeCommand(command: <String>['chmod', '755', '/bin/cache/artifacts']),
+    ]);
+    final testCache = Cache.test(fileSystem: fs, processManager: processManager);
+    await FakeSimpleArtifact(testCache)
+        .update(FakeArtifactUpdater(), BufferLogger.test(), fs, FakeOperatingSystemUtils());
+    expect(processManager.hasRemainingExpectations, isFalse);
+
+    final webFs = MemoryFileSystem.test();
+    webFs.file('/bin/cache/engine.stamp')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('1234');
+    final webProcessManager = FakeProcessManager.empty();
+    final webCache = Cache.test(fileSystem: webFs, processManager: webProcessManager);
+    await FlutterWebSdk(webCache)
+        .update(FakeArtifactUpdater(), BufferLogger.test(), webFs, FakeOperatingSystemUtils());
+    expect(webFs.directory('/bin/cache/artifacts').existsSync(), isFalse);
+    expect(webProcessManager.hasRemainingExpectations, isFalse);
+  });
+
+  test('Cache.flutterRoot precedence prefers explicit flutterRoot, then rootOverride, then defaultFlutterRoot', () {
+    final FileSystem fileSystem = MemoryFileSystem.test();
+    final logger = BufferLogger.test();
+    final osUtils = FakeOperatingSystemUtils();
+    final platform = FakePlatform(
+      environment: const <String, String>{'FLUTTER_ROOT': '/env/flutter'},
+    );
+    final Directory rootOverride = fileSystem.directory('/override/flutter');
+
+    final explicitCache = Cache(
+      fileSystem: fileSystem,
+      flutterRoot: '/explicit/flutter',
+      isLocalEngineBuilder: () => false,
+      logger: logger,
+      osUtils: osUtils,
+      platform: platform,
+      rootOverride: rootOverride,
+    );
+    expect(explicitCache.flutterRoot, '/explicit/flutter');
+
+    final overrideCache = Cache(
+      fileSystem: fileSystem,
+      isLocalEngineBuilder: () => false,
+      logger: logger,
+      osUtils: osUtils,
+      platform: platform,
+      rootOverride: rootOverride,
+    );
+    expect(overrideCache.flutterRoot, '/override/flutter');
+
+    final mutableEnv = <String, String>{'FLUTTER_ROOT': '/env/flutter'};
+    final defaultCache = Cache(
+      fileSystem: fileSystem,
+      isLocalEngineBuilder: () => false,
+      logger: logger,
+      osUtils: osUtils,
+      platform: FakePlatform(environment: mutableEnv),
+    );
+    expect(defaultCache.flutterRoot, '/env/flutter');
+    // Subsequent accesses should return the memoized value.
+    mutableEnv['FLUTTER_ROOT'] = '/mutated/flutter';
+    expect(defaultCache.flutterRoot, '/env/flutter');
   });
 }
 
@@ -1841,9 +2199,11 @@ class FakeSecondaryCachedArtifact extends Fake implements CachedArtifact {
   bool upToDate = false;
   bool didUpdate = false;
   Exception? updateException;
+  String artifactName = 'fake';
+  int downloads = 1;
 
   @override
-  String get name => 'fake';
+  String get name => artifactName;
 
   @override
   Future<bool> isUpToDate(FileSystem fileSystem) async => upToDate;
@@ -1866,10 +2226,10 @@ class FakeSecondaryCachedArtifact extends Fake implements CachedArtifact {
   DevelopmentArtifact get developmentArtifact => DevelopmentArtifact.universal;
 
   @override
-  String get displayName => 'fake';
+  String get displayName => artifactName;
 
   @override
-  int get downloadCount => 1;
+  int get downloadCount => downloads;
 }
 
 class FakeIosUsbArtifacts extends Fake implements IosUsbArtifacts {
@@ -1878,17 +2238,6 @@ class FakeIosUsbArtifacts extends Fake implements IosUsbArtifacts {
 
   @override
   String stampName = 'ios-usb';
-}
-
-class FakeLocalEngineArtifacts extends Fake implements Artifacts {
-  @override
-  LocalEngineInfo get localEngineInfo => const LocalEngineInfo(
-    targetOutPath: 'out/android_debug_unopt',
-    hostOutPath: 'out/host_debug_unopt',
-  );
-
-  @override
-  bool get usesLocalArtifacts => true;
 }
 
 class FakeEngineCachedArtifact extends EngineCachedArtifact {
@@ -1952,6 +2301,12 @@ class FakeSecondaryCache extends Fake implements Cache {
   late Directory artifactDirectory;
   String? version;
   late void Function(String artifactName, String version) onSetStamp;
+
+  @override
+  bool includeAllPlatforms = false;
+
+  @override
+  Set<String>? platformOverrideArtifacts;
 
   @override
   String get storageBaseUrl => 'https://storage.googleapis.com';
@@ -2027,7 +2382,7 @@ class FakeCache extends Cache {
     required super.fileSystem,
     required super.platform,
     required super.osUtils,
-  }) : super(artifacts: <ArtifactSet>[]);
+  }) : super(artifacts: <ArtifactSet>[], isLocalEngineBuilder: () => false);
 
   late File stampFile;
 
@@ -2041,15 +2396,23 @@ class FakeAndroidSdk extends Fake implements AndroidSdk {
   bool reinitialized = false;
 
   @override
-  void reinitialize({FileSystem? fileSystem}) {
+  void reinitialize() {
     reinitialized = true;
   }
 }
 
 class FakeArtifactUpdater extends Fake implements ArtifactUpdater {
+  FakeArtifactUpdater({this.downloadedArchive});
+
+  /// When non-null, passed to the `onExtracted` callback in [downloadZipArchive].
+  final File? downloadedArchive;
+
   void Function(String, Uri, Directory)? onDownloadZipArchive;
   void Function(String, Uri, Directory)? onDownloadZipTarball;
   void Function(String, Uri, Directory)? onDownloadFile;
+
+  /// The download URLs for which `onExtracted` was invoked in [downloadZipArchive].
+  final extractedUrls = <Uri>[];
 
   @override
   Future<void> downloadZippedTarball(String artifactName, Uri url, Directory location) async {
@@ -2057,8 +2420,17 @@ class FakeArtifactUpdater extends Fake implements ArtifactUpdater {
   }
 
   @override
-  Future<void> downloadZipArchive(String artifactName, Uri url, Directory location) async {
+  Future<void> downloadZipArchive(
+    String artifactName,
+    Uri url,
+    Directory location, {
+    ArchiveExtractedCallback? onExtracted,
+  }) async {
     onDownloadZipArchive?.call(artifactName, url, location);
+    if (onExtracted != null && downloadedArchive != null) {
+      extractedUrls.add(url);
+      await onExtracted(url: url, archive: downloadedArchive!, location: location);
+    }
   }
 
   @override
@@ -2095,4 +2467,57 @@ class FakeArtifactUpdaterDownload extends ArtifactUpdater {
   void addFiles(List<File> files) {
     downloadedFiles.addAll(files);
   }
+}
+
+class _FakeArtifactSet extends ArtifactSet {
+  _FakeArtifactSet({this.name = 'fake_set'}) : super(DevelopmentArtifact.universal);
+
+  @override
+  final String name;
+
+  bool didUpdate = false;
+  bool upToDate = false;
+
+  @override
+  Future<bool> isUpToDate(FileSystem fileSystem) async => upToDate;
+
+  @override
+  Future<void> update(
+    ArtifactUpdater artifactUpdater,
+    Logger logger,
+    FileSystem fileSystem,
+    OperatingSystemUtils operatingSystemUtils, {
+    bool offline = false,
+  }) async {
+    didUpdate = true;
+  }
+}
+
+typedef ProgressContext = ({
+  int artifactIndex,
+  int artifactTotal,
+  int downloadTotal,
+  int downloadIndex,
+});
+
+class _FakeProgressRecordingArtifactUpdater extends Fake implements ArtifactUpdater {
+  final progressContexts = <ProgressContext>[];
+
+  @override
+  void setProgressContext({
+    required int artifactIndex,
+    required int artifactTotal,
+    required int downloadTotal,
+    int downloadIndex = 0,
+  }) {
+    progressContexts.add((
+      artifactIndex: artifactIndex,
+      artifactTotal: artifactTotal,
+      downloadTotal: downloadTotal,
+      downloadIndex: downloadIndex,
+    ));
+  }
+
+  @override
+  void resetProgressContext() {}
 }

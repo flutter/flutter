@@ -19,7 +19,7 @@ void main() {
 
   group('dart data assets', () {
     for (final target in <String>[hostOs, 'web']) {
-      testWithoutContext('flutter build $target with conflicting assets', () async {
+      test('flutter build $target with conflicting assets', () async {
         final assets = <String, String>{'id1.txt': 'content1', 'id2.txt': 'content2'};
         final available = <String>['id1.txt'];
         writeAssets(assets, appRoot, subdir: '');
@@ -46,7 +46,7 @@ void main() {
             ..update(<String>['flutter', 'assets'], <String>[assets.keys.first])
             ..update(
               <String>['dependencies'],
-              <String, String>{'hooks': '^1.0.2', 'data_assets': '^0.19.6'},
+              <String, String>{'hooks': '^2.0.0', 'data_assets': '^0.20.0'},
             );
         });
 

@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:js_interop';
+import 'dart:typed_data';
 
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
@@ -40,7 +41,7 @@ void setUpCanvasKitTest({
 /// layers.
 Future<void> matchPictureGolden(
   String goldenFile,
-  CkPicture picture, {
+  ui.Picture picture, {
   required ui.Rect region,
 }) async {
   final sb = LayerSceneBuilder();
@@ -48,4 +49,13 @@ Future<void> matchPictureGolden(
   sb.addPicture(ui.Offset.zero, picture);
   await renderScene(sb.build());
   await matchGoldenFile(goldenFile, region: region);
+}
+
+/// Creates a [EngineImage] from the given bytes.
+///
+/// This method works even if the CanvasKit build doesn't contain image codecs.
+Future<EngineImage> createImageFromBytes(Uint8List bytes) async {
+  final ui.Codec codec = await renderer.instantiateImageCodec(bytes);
+  final ui.FrameInfo frame = await codec.getNextFrame();
+  return frame.image as EngineImage;
 }

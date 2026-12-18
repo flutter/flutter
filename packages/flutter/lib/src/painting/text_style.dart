@@ -28,6 +28,8 @@ const String _kColorBackgroundWarning =
     'Cannot provide both a backgroundColor and a background\n'
     'The backgroundColor argument is just a shorthand for "background: Paint()..color = color".';
 
+const _kTextStyleHeightNaNWarning = 'TextStyle.height must not be NaN.';
+
 // Examples can assume:
 // late BuildContext context;
 
@@ -71,7 +73,7 @@ const String _kColorBackgroundWarning =
 /// ### Opacity and Color
 ///
 /// Each line here is progressively more opaque. The base color is
-/// [Colors.black], and [Color.withOpacity] is used to create a
+/// [Colors.black], and [Color.withValues] is used to create a
 /// derivative color with the desired opacity. The root [TextSpan] for this
 /// [RichText] widget is explicitly given the ambient [DefaultTextStyle], since
 /// [RichText] does not do that automatically. The inner [TextStyle] objects are
@@ -459,7 +461,7 @@ const String _kColorBackgroundWarning =
 ///  * [RichText], the widget for showing a paragraph of mix-style text.
 ///  * [TextSpan], the class that wraps a [TextStyle] for the purposes of
 ///    passing it to a [RichText].
-///  * [TextStyle](https://api.flutter.dev/flutter/dart-ui/TextStyle-class.html), the class in the [dart:ui] library.
+///  * [ui.TextStyle], the class in the dart:[ui] library.
 ///  * Cookbook: [Use a custom font](https://docs.flutter.dev/cookbook/design/fonts)
 ///  * Cookbook: [Use themes to share colors and font styles](https://docs.flutter.dev/cookbook/design/themes)
 @immutable
@@ -501,14 +503,15 @@ class TextStyle with Diagnosticable {
     this.decorationThickness,
     this.debugLabel,
     String? fontFamily,
-    List<String>? fontFamilyFallback,
+    this._fontFamilyFallback,
     String? package,
     this.overflow,
   }) : fontFamily = package == null ? fontFamily : 'packages/$package/$fontFamily',
-       _fontFamilyFallback = fontFamilyFallback,
        _package = package,
        assert(color == null || foreground == null, _kColorForegroundWarning),
-       assert(backgroundColor == null || background == null, _kColorBackgroundWarning);
+       assert(backgroundColor == null || background == null, _kColorBackgroundWarning),
+       // The equality check rejects NaN while remaining valid in const constructor assertions.
+       assert(height == null || height == height, _kTextStyleHeightNaNWarning);
 
   /// Whether null values in this [TextStyle] can be replaced with their value
   /// in another [TextStyle] using [merge].
@@ -1187,7 +1190,7 @@ class TextStyle with Diagnosticable {
       return TextStyle(
         inherit: a.inherit,
         color: Color.lerp(a.color, null, t),
-        backgroundColor: Color.lerp(null, a.backgroundColor, t),
+        backgroundColor: Color.lerp(a.backgroundColor, null, t),
         fontSize: t < 0.5 ? a.fontSize : null,
         fontWeight: FontWeight.lerp(a.fontWeight, null, t),
         fontStyle: t < 0.5 ? a.fontStyle : null,
@@ -1392,6 +1395,7 @@ class TextStyle with Diagnosticable {
     String? ellipsis,
     int? maxLines,
     TextHeightBehavior? textHeightBehavior,
+    Hyphens? hyphens,
     Locale? locale,
     String? fontFamily,
     double? fontSize,
@@ -1401,6 +1405,7 @@ class TextStyle with Diagnosticable {
     StrutStyle? strutStyle,
   }) {
     assert(maxLines == null || maxLines > 0);
+    assert(height == null || !height.isNaN, _kTextStyleHeightNaNWarning);
     final TextLeadingDistribution? leadingDistribution = this.leadingDistribution;
     final TextHeightBehavior? effectiveTextHeightBehavior =
         textHeightBehavior ??
@@ -1419,6 +1424,7 @@ class TextStyle with Diagnosticable {
       fontSize: textScaler.scale(fontSize ?? this.fontSize ?? kDefaultFontSize),
       height: height ?? this.height,
       textHeightBehavior: effectiveTextHeightBehavior,
+      hyphens: hyphens,
       strutStyle: strutStyle == null
           ? null
           : ui.StrutStyle(

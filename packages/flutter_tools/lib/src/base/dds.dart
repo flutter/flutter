@@ -10,9 +10,7 @@ import 'package:dds/dds_launcher.dart';
 import 'package:meta/meta.dart';
 
 import '../artifacts.dart';
-import '../build_info.dart';
 import '../device.dart';
-import '../globals.dart' as globals;
 import '../resident_runner.dart';
 import '../vmservice.dart';
 import 'io.dart' as io;
@@ -22,19 +20,20 @@ import 'utils.dart';
 export 'package:dds/dds.dart'
     show DartDevelopmentServiceException, ExistingDartDevelopmentServiceException;
 
-typedef DDSLauncherCallback =
-    Future<DartDevelopmentServiceLauncher> Function({
-      required Uri remoteVmServiceUri,
-      String? appName,
-      Uri? serviceUri,
-      bool enableAuthCodes,
-      bool serveDevTools,
-      Uri? devToolsServerAddress,
-      bool enableServicePortFallback,
-      List<String> cachedUserTags,
-      String? dartExecutable,
-      String? google3WorkspaceRoot,
-    });
+typedef DDSLauncherCallback = Future<DartDevelopmentServiceLauncher> Function({
+  required Uri remoteVmServiceUri,
+  String? appName,
+  Uri? serviceUri,
+  bool enableAuthCodes,
+  bool serveDevTools,
+  Uri? devToolsServerAddress,
+  bool enableServicePortFallback,
+  List<String> cachedUserTags,
+  String? dartExecutable,
+  String? google3WorkspaceRoot,
+});
+
+typedef StartChromeCallback = Future<io.Process> Function(List<String> urls, {List<String> args});
 
 // TODO(fujino): This should be direct injected, rather than mutable global state.
 /// Used by tests to override the DDS spawn behavior for mocking purposes.
@@ -44,7 +43,7 @@ DDSLauncherCallback ddsLauncherCallback = DartDevelopmentServiceLauncher.start;
 /// Helper class to launch a [DartDevelopmentServiceLauncher]. Allows for us to
 /// mock out this functionality for testing purposes.
 class DartDevelopmentService with DartDevelopmentServiceLocalOperationsMixin {
-  DartDevelopmentService({required Logger logger}) : _logger = logger;
+  DartDevelopmentService({required this.logger});
 
   DartDevelopmentServiceLauncher? _ddsInstance;
 
@@ -61,11 +60,12 @@ class DartDevelopmentService with DartDevelopmentServiceLocalOperationsMixin {
   final _completer = Completer<void>();
 
   @override
-  final Logger _logger;
+  final Logger logger;
 
   @override
   Future<void> startDartDevelopmentService(
     Uri vmServiceUri, {
+    required Artifacts artifacts,
     String? appName,
     int? ddsPort,
     bool? disableServiceAuthCodes,
@@ -82,7 +82,7 @@ class DartDevelopmentService with DartDevelopmentServiceLocalOperationsMixin {
           .host,
       port: ddsPort ?? 0,
     );
-    _logger.printTrace(
+    logger.printTrace(
       'Launching a Dart Developer Service (DDS) instance at $ddsUri, '
       'connecting to VM service at $vmServiceUri.',
     );
@@ -103,11 +103,11 @@ class DartDevelopmentService with DartDevelopmentServiceLocalOperationsMixin {
         serveDevTools: enableDevTools,
         devToolsServerAddress: devToolsServerAddress,
         google3WorkspaceRoot: google3WorkspaceRoot,
-        dartExecutable: globals.artifacts!.getArtifactPath(Artifact.engineDartBinary),
+        dartExecutable: artifacts.getArtifactPath(Artifact.engineDartBinary),
       );
       unawaited(_ddsInstance!.done.whenComplete(completeFuture));
     } on DartDevelopmentServiceException catch (e) {
-      _logger.printTrace('Warning: Failed to start DDS: ${e.message}');
+      logger.printTrace('Warning: Failed to start DDS: ${e.message}');
       if (e is ExistingDartDevelopmentServiceException) {
         _existingDdsUri = e.ddsUri;
       }
@@ -116,7 +116,9 @@ class DartDevelopmentService with DartDevelopmentServiceLocalOperationsMixin {
     }
   }
 
-  void shutdown() => _ddsInstance?.shutdown();
+  Future<void> shutdown() async {
+    await _ddsInstance?.shutdown();
+  }
 }
 
 /// Contains common functionality that can be used with any implementation of
@@ -124,7 +126,7 @@ class DartDevelopmentService with DartDevelopmentServiceLocalOperationsMixin {
 mixin DartDevelopmentServiceLocalOperationsMixin {
   Uri? get uri;
   Uri? get devToolsUri;
-  Logger get _logger;
+  Logger get logger;
 
   /// Used to confirm `launchDevToolsInBrowser` is called in tests.
   @visibleForTesting
@@ -133,6 +135,7 @@ mixin DartDevelopmentServiceLocalOperationsMixin {
 
   Future<void> startDartDevelopmentService(
     Uri vmServiceUri, {
+    required Artifacts artifacts,
     String? appName,
     int? ddsPort,
     bool? disableServiceAuthCodes,
@@ -147,10 +150,12 @@ mixin DartDevelopmentServiceLocalOperationsMixin {
   /// from a [DebuggingOptions] instance.
   Future<void> startDartDevelopmentServiceFromDebuggingOptions(
     Uri vmServiceUri, {
-    String? appName,
+    required Artifacts artifacts,
     required DebuggingOptions debuggingOptions,
+    String? appName,
   }) => startDartDevelopmentService(
     vmServiceUri,
+    artifacts: artifacts,
     appName: appName,
     ddsPort: debuggingOptions.ddsPort,
     disableServiceAuthCodes: debuggingOptions.disableServiceAuthCodes,
@@ -163,14 +168,25 @@ mixin DartDevelopmentServiceLocalOperationsMixin {
 
   /// Launches a DevTools instance connected to the DDS instance connected to
   /// [device] in Chrome.
-  bool launchDevToolsInBrowser(FlutterDevice device) {
+  bool launchDevToolsInBrowser(
+    FlutterDevice device, {
+    @visibleForTesting StartChromeCallback startChrome = Chrome.start,
+  }) {
     _calledLaunchDevToolsInBrowser = true;
     if (devToolsUri == null) {
       return false;
     }
     assert(devToolsUri != null);
-    _logger.printStatus('Launching Flutter DevTools for ${device.device!.name} at $devToolsUri');
-    unawaited(Chrome.start(<String>[devToolsUri!.toString()]));
+    logger.printStatus('Launching Flutter DevTools for ${device.device!.name} at $devToolsUri');
+    Future<void> launchChrome() async {
+      try {
+        await startChrome(<String>[devToolsUri!.toString()]);
+      } on Exception catch (error) {
+        logger.printError('Failed to launch DevTools in browser: $error');
+      }
+    }
+
+    unawaited(launchChrome());
     return true;
   }
 
@@ -193,7 +209,7 @@ mixin DartDevelopmentServiceLocalOperationsMixin {
       await flutterDevice.vmService?.findExtensionIsolate(extension);
       return true;
     } on VmServiceDisappearedException {
-      _logger.printTrace(
+      logger.printTrace(
         'The VM Service for ${flutterDevice.device} disappeared while trying to'
         ' find the $extension service extension. Skipping subsequent DevTools '
         'setup for this device.',
@@ -223,10 +239,10 @@ mixin DartDevelopmentServiceLocalOperationsMixin {
       await _invokeRpcOnFirstView(
         'ext.flutter.activeDevToolsServerAddress',
         device: device,
-        params: <String, dynamic>{'value': uri.toString()},
+        params: <String, Object?>{'value': uri.toString()},
       );
     } on Exception catch (e) {
-      _logger.printError(
+      logger.printError(
         'Failed to set DevTools server address: $e. Deep links to'
         ' DevTools will not show in Flutter errors.',
       );
@@ -241,11 +257,11 @@ mixin DartDevelopmentServiceLocalOperationsMixin {
       await _invokeRpcOnFirstView(
         'ext.flutter.connectedVmServiceUri',
         device: device,
-        params: <String, dynamic>{'value': uri.toString()},
+        params: <String, Object?>{'value': uri.toString()},
       );
     } on Exception catch (e) {
-      _logger.printError(e.toString());
-      _logger.printError(
+      logger.printError(e.toString());
+      logger.printError(
         'Failed to set vm service URI: $e. Deep links to DevTools'
         ' will not show in Flutter errors.',
       );
@@ -255,23 +271,11 @@ mixin DartDevelopmentServiceLocalOperationsMixin {
   Future<void> _invokeRpcOnFirstView(
     String method, {
     required FlutterDevice device,
-    required Map<String, dynamic> params,
+    required Map<String, Object?> params,
   }) async {
     if (!(await _waitForExtensionsForDevice(device, method))) {
       return;
     }
-    if (device.targetPlatform == TargetPlatform.web_javascript) {
-      await device.vmService!.callMethodWrapper(method, args: params);
-      return;
-    }
-    final List<FlutterView> views = await device.vmService!.getFlutterViews();
-    if (views.isEmpty) {
-      return;
-    }
-    await device.vmService!.invokeFlutterExtensionRpcRaw(
-      method,
-      args: params,
-      isolateId: views.first.uiIsolate!.id,
-    );
+    await device.invokeExtensionRpcOnFirstView(method, params: params);
   }
 }

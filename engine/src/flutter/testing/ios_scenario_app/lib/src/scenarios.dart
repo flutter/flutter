@@ -61,6 +61,10 @@ Map<String, _ScenarioFactory> _scenarios = <String, _ScenarioFactory>{
       PlatformViewClipRRectScenario(view, id: _viewId++),
   'platform_view_cliprrect_multiple_clips': (FlutterView view) =>
       PlatformViewClipRRectMultipleClipsScenario(view, id: _viewId++),
+  'platform_view_clip_rsuperellipse': (FlutterView view) =>
+      PlatformViewClipRSuperellipseScenario(view, id: _viewId++),
+  'platform_view_clip_rsuperellipse_multiple_clips': (FlutterView view) =>
+      PlatformViewClipRSuperellipseMultipleClipsScenario(view, id: _viewId++),
   'platform_view_large_cliprrect': (FlutterView view) =>
       PlatformViewLargeClipRRectScenario(view, id: _viewId++),
   'platform_view_large_cliprrect_multiple_clips': (FlutterView view) =>
@@ -114,6 +118,12 @@ Map<String, _ScenarioFactory> _scenarios = <String, _ScenarioFactory>{
         foregroundId: _viewId++,
         backgroundId: _viewId++,
       ),
+  'platform_view_under_flutter_ui': (FlutterView view) =>
+      PlatformViewUnderFlutterUIScenario(view, id: _viewId++),
+  'platform_view_under_flutter_ui_reject_after_touches_ended': (FlutterView view) =>
+      PlatformViewUnderFlutterUIScenario(view, id: _viewId++, rejectUntilTouchesEnded: true),
+  'platform_view_under_flutter_ui_share_sheet': (FlutterView view) =>
+      PlatformViewUnderFlutterUIScenario(view, id: _viewId++, presentShareSheet: true),
   'platform_view_scrolling_under_widget': (FlutterView view) => PlatformViewScrollingUnderWidget(
     view,
     firstPlatformViewId: _viewId++,

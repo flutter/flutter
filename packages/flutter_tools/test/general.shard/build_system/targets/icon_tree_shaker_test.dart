@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:convert';
+
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
@@ -10,6 +12,7 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/targets/icon_tree_shaker.dart';
 import 'package:flutter_tools/src/devfs.dart';
+import 'package:record_use/record_use.dart';
 
 import '../../../src/common.dart';
 import '../../../src/fake_process_manager.dart';
@@ -30,40 +33,19 @@ void main() {
   late Artifacts artifacts;
   late DevFSStringContent fontManifestContent;
 
-  late String dartPath;
-  late String constFinderPath;
   late String fontSubsetPath;
   late List<String> fontSubsetArgs;
 
-  List<String> getConstFinderArgs(String appDillPath) => <String>[
-    dartPath,
-    constFinderPath,
-    '--kernel-file',
-    appDillPath,
-    '--class-library-uri',
-    'package:flutter/src/widgets/icon_data.dart',
-    '--class-name',
-    'IconData',
-    '--annotation-class-name',
-    '_StaticIconProvider',
-    '--annotation-class-library-uri',
-    'package:flutter/src/widgets/icon_data.dart',
-  ];
-
-  void addConstFinderInvocation(
+  void writeRecordedUsesFile(
     String appDillPath, {
-    int exitCode = 0,
-    String stdout = '',
-    String stderr = '',
+    required String content,
+    String fileName = 'recorded_uses.json',
   }) {
-    processManager.addCommand(
-      FakeCommand(
-        command: getConstFinderArgs(appDillPath),
-        exitCode: exitCode,
-        stdout: stdout,
-        stderr: stderr,
-      ),
-    );
+    final File appDillFile = fileSystem.file(appDillPath);
+    final Directory buildDir = appDillFile.parent;
+    buildDir.childFile(fileName)
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
   }
 
   void resetFontSubsetInvocation({
@@ -90,14 +72,10 @@ void main() {
     artifacts = Artifacts.test();
     fileSystem = MemoryFileSystem.test();
     logger = BufferLogger.test();
-    dartPath = artifacts.getArtifactPath(Artifact.engineDartBinary);
-    constFinderPath = artifacts.getArtifactPath(Artifact.constFinder);
     fontSubsetPath = artifacts.getArtifactPath(Artifact.fontSubset);
 
     fontSubsetArgs = <String>[fontSubsetPath, outputPath, inputPath];
 
-    fileSystem.file(constFinderPath).createSync(recursive: true);
-    fileSystem.file(dartPath).createSync(recursive: true);
     fileSystem.file(fontSubsetPath).createSync(recursive: true);
     fileSystem.file(inputPath)
       ..createSync(recursive: true)
@@ -109,13 +87,14 @@ void main() {
       fileSystem.directory('/icon_test')..createSync(recursive: true),
       defines: defines,
       artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
       processManager: FakeProcessManager.any(),
       fileSystem: fileSystem,
       logger: BufferLogger.test(),
     );
   }
 
-  testWithoutContext('Prints error in debug mode environment', () async {
+  test('Prints error in debug mode environment', () async {
     final Environment environment = createEnvironment(<String, String>{
       kIconTreeShakerFlag: 'true',
       kBuildMode: 'debug',
@@ -131,23 +110,17 @@ void main() {
       targetPlatform: TargetPlatform.android,
     );
 
+    expect(iconTreeShaker.enabled, false);
     expect(
       logger.errorText,
-      'Font subsetting is not supported in debug mode. The --tree-shake-icons'
-      ' flag will be ignored.\n',
+      contains(
+        'Font subsetting is not supported in debug mode. The --tree-shake-icons flag will be ignored.',
+      ),
     );
-    expect(iconTreeShaker.enabled, false);
-
-    final bool subsets = await iconTreeShaker.subsetFont(
-      input: fileSystem.file(inputPath),
-      outputPath: outputPath,
-      relativePath: relativePath,
-    );
-    expect(subsets, false);
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('Does not get enabled without font manifest', () {
+  test('Does not get enabled without font manifest', () async {
     final Environment environment = createEnvironment(<String, String>{
       kIconTreeShakerFlag: 'true',
       kBuildMode: 'release',
@@ -163,12 +136,11 @@ void main() {
       targetPlatform: TargetPlatform.android,
     );
 
-    expect(logger.errorText, isEmpty);
     expect(iconTreeShaker.enabled, false);
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('Gets enabled', () {
+  test('Gets enabled', () async {
     final Environment environment = createEnvironment(<String, String>{
       kIconTreeShakerFlag: 'true',
       kBuildMode: 'release',
@@ -184,12 +156,11 @@ void main() {
       targetPlatform: TargetPlatform.android,
     );
 
-    expect(logger.errorText, isEmpty);
     expect(iconTreeShaker.enabled, true);
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  test('No app.dill throws exception', () async {
+  test('No recorded uses file throws exception', () async {
     final Environment environment = createEnvironment(<String, String>{
       kIconTreeShakerFlag: 'true',
       kBuildMode: 'release',
@@ -205,18 +176,17 @@ void main() {
       targetPlatform: TargetPlatform.android,
     );
 
+    final File input = fileSystem.file(inputPath)..createSync(recursive: true);
+    input.writeAsBytesSync(_kTtfHeaderBytes);
+
     expect(
-      () async => iconTreeShaker.subsetFont(
-        input: fileSystem.file(inputPath),
-        outputPath: outputPath,
-        relativePath: relativePath,
-      ),
+      iconTreeShaker.subsetFont(input: input, outputPath: outputPath, relativePath: relativePath),
       throwsA(isA<IconTreeShakerException>()),
     );
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('Can subset a font', () async {
+  test('Can subset a font', () async {
     final Environment environment = createEnvironment(<String, String>{
       kIconTreeShakerFlag: 'true',
       kBuildMode: 'release',
@@ -233,7 +203,7 @@ void main() {
       targetPlatform: TargetPlatform.android,
     );
     final stdinSink = CompleterIOSink();
-    addConstFinderInvocation(appDill.path, stdout: validConstFinderResult);
+    writeRecordedUsesFile(appDill.path, content: validRecordedUsesResult);
     resetFontSubsetInvocation(stdinSink: stdinSink);
     // Font starts out 2500 bytes long
     final File inputFont = fileSystem.file(inputPath)..writeAsBytesSync(List<int>.filled(2500, 0));
@@ -266,7 +236,7 @@ void main() {
     );
   });
 
-  testWithoutContext('Does not subset a non-supported font', () async {
+  test('Does not subset a non-supported font', () async {
     final Environment environment = createEnvironment(<String, String>{
       kIconTreeShakerFlag: 'true',
       kBuildMode: 'release',
@@ -284,7 +254,7 @@ void main() {
     );
 
     final stdinSink = CompleterIOSink();
-    addConstFinderInvocation(appDill.path, stdout: validConstFinderResult);
+    writeRecordedUsesFile(appDill.path, content: validRecordedUsesResult);
     resetFontSubsetInvocation(stdinSink: stdinSink);
 
     final File notAFont = fileSystem.file('input/foo/bar.txt')
@@ -298,7 +268,7 @@ void main() {
     expect(subsetted, false);
   });
 
-  testWithoutContext('Does not subset an invalid ttf font', () async {
+  test('Does not subset an invalid ttf font', () async {
     final Environment environment = createEnvironment(<String, String>{
       kIconTreeShakerFlag: 'true',
       kBuildMode: 'release',
@@ -316,7 +286,7 @@ void main() {
     );
 
     final stdinSink = CompleterIOSink();
-    addConstFinderInvocation(appDill.path, stdout: validConstFinderResult);
+    writeRecordedUsesFile(appDill.path, content: validRecordedUsesResult);
     resetFontSubsetInvocation(stdinSink: stdinSink);
 
     final File notAFont = fileSystem.file(inputPath)..writeAsBytesSync(<int>[0, 1, 2]);
@@ -333,7 +303,7 @@ void main() {
     TargetPlatform.android_arm,
     TargetPlatform.web_javascript,
   ]) {
-    testWithoutContext('Non-constant instances $platform', () async {
+    test('Non-constant instances $platform', () async {
       final Environment environment = createEnvironment(<String, String>{
         kIconTreeShakerFlag: 'true',
         kBuildMode: 'release',
@@ -350,7 +320,7 @@ void main() {
         targetPlatform: platform,
       );
 
-      addConstFinderInvocation(appDill.path, stdout: constFinderResultWithInvalid);
+      writeRecordedUsesFile(appDill.path, content: recordedUsesWithInvalidResult);
 
       await expectLater(
         () => iconTreeShaker.subsetFont(
@@ -368,7 +338,7 @@ void main() {
     });
   }
 
-  testWithoutContext('Does not add 0x32 for non-web builds', () async {
+  test('Does not add 0x32 for non-web builds', () async {
     final Environment environment = createEnvironment(<String, String>{
       kIconTreeShakerFlag: 'true',
       kBuildMode: 'release',
@@ -385,11 +355,7 @@ void main() {
       targetPlatform: TargetPlatform.android_arm64,
     );
 
-    addConstFinderInvocation(
-      appDill.path,
-      // Does not contain space char
-      stdout: validConstFinderResult,
-    );
+    writeRecordedUsesFile(appDill.path, content: validRecordedUsesResult);
     final stdinSink = CompleterIOSink();
     resetFontSubsetInvocation(stdinSink: stdinSink);
     expect(processManager.hasRemainingExpectations, isTrue);
@@ -411,7 +377,7 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('Ensures 0x32 is included for web builds', () async {
+  test('Ensures 0x32 is included for web builds', () async {
     final Environment environment = createEnvironment(<String, String>{
       kIconTreeShakerFlag: 'true',
       kBuildMode: 'release',
@@ -428,11 +394,7 @@ void main() {
       targetPlatform: TargetPlatform.web_javascript,
     );
 
-    addConstFinderInvocation(
-      appDill.path,
-      // Does not contain space char
-      stdout: validConstFinderResult,
-    );
+    writeRecordedUsesFile(appDill.path, content: validRecordedUsesResult);
     final stdinSink = CompleterIOSink();
     resetFontSubsetInvocation(stdinSink: stdinSink);
     expect(processManager.hasRemainingExpectations, isTrue);
@@ -454,7 +416,7 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('Non-zero font-subset exit code', () async {
+  test('Non-zero font-subset exit code', () async {
     final Environment environment = createEnvironment(<String, String>{
       kIconTreeShakerFlag: 'true',
       kBuildMode: 'release',
@@ -473,7 +435,7 @@ void main() {
     );
 
     final stdinSink = CompleterIOSink();
-    addConstFinderInvocation(appDill.path, stdout: validConstFinderResult);
+    writeRecordedUsesFile(appDill.path, content: validRecordedUsesResult);
     resetFontSubsetInvocation(exitCode: -1, stdinSink: stdinSink);
 
     await expectLater(
@@ -487,7 +449,7 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('font-subset throws on write to sdtin', () async {
+  test('font-subset throws on write to sdtin', () async {
     final Environment environment = createEnvironment(<String, String>{
       kIconTreeShakerFlag: 'true',
       kBuildMode: 'release',
@@ -505,7 +467,7 @@ void main() {
     );
 
     final stdinSink = CompleterIOSink(throwOnAdd: true);
-    addConstFinderInvocation(appDill.path, stdout: validConstFinderResult);
+    writeRecordedUsesFile(appDill.path, content: validRecordedUsesResult);
     resetFontSubsetInvocation(exitCode: -1, stdinSink: stdinSink);
 
     await expectLater(
@@ -519,7 +481,7 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('Invalid font manifest', () async {
+  test('Invalid font manifest', () async {
     final Environment environment = createEnvironment(<String, String>{
       kIconTreeShakerFlag: 'true',
       kBuildMode: 'release',
@@ -538,7 +500,7 @@ void main() {
       targetPlatform: TargetPlatform.android,
     );
 
-    addConstFinderInvocation(appDill.path, stdout: validConstFinderResult);
+    writeRecordedUsesFile(appDill.path, content: validRecordedUsesResult);
 
     await expectLater(
       () => iconTreeShaker.subsetFont(
@@ -551,7 +513,7 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('Allow system font fallback when fontFamily is null', () async {
+  test('Allow system font fallback when fontFamily is null', () async {
     final Environment environment = createEnvironment(<String, String>{
       kIconTreeShakerFlag: 'true',
       kBuildMode: 'release',
@@ -571,7 +533,54 @@ void main() {
       targetPlatform: TargetPlatform.android,
     );
 
-    addConstFinderInvocation(appDill.path, stdout: emptyConstFinderResult);
+    final stdinSink = CompleterIOSink();
+    writeRecordedUsesFile(appDill.path, content: emptyRecordedUsesResult);
+    resetFontSubsetInvocation(stdinSink: stdinSink);
+    fileSystem.file(outputPath)
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(List<int>.filled(1200, 0));
+    // Does not throw
+    await iconTreeShaker.subsetFont(
+      input: fileSystem.file(inputPath),
+      outputPath: outputPath,
+      relativePath: relativePath,
+    );
+
+    expect(stdinSink.getAndClear(), '57415\n');
+    expect(
+      logger.traceText,
+      contains(
+        'Expected to find fontFamily for constant IconData with codepoint: '
+        '59470, but found fontFamily: null. This usually means '
+        'you are relying on the system font. Alternatively, font families in '
+        'an IconData class can be provided in the assets section of your '
+        'pubspec.yaml, or you are missing "uses-material-design: true".\n',
+      ),
+    );
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('Allow system font fallback when fontFamily is null and manifest is empty', () async {
+    final Environment environment = createEnvironment(<String, String>{
+      kIconTreeShakerFlag: 'true',
+      kBuildMode: 'release',
+    });
+    final File appDill = environment.buildDir.childFile('app.dill')..createSync(recursive: true);
+
+    // Nothing in font manifest
+    fontManifestContent = DevFSStringContent(emptyFontManifestJson);
+
+    final iconTreeShaker = IconTreeShaker(
+      environment,
+      fontManifestContent,
+      logger: logger,
+      processManager: processManager,
+      fileSystem: fileSystem,
+      artifacts: artifacts,
+      targetPlatform: TargetPlatform.android,
+    );
+
+    writeRecordedUsesFile(appDill.path, content: emptyRecordedUsesResult);
     // Does not throw
     await iconTreeShaker.subsetFont(
       input: fileSystem.file(inputPath),
@@ -592,58 +601,14 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext(
-    'Allow system font fallback when fontFamily is null and manifest is empty',
-    () async {
-      final Environment environment = createEnvironment(<String, String>{
-        kIconTreeShakerFlag: 'true',
-        kBuildMode: 'release',
-      });
-      final File appDill = environment.buildDir.childFile('app.dill')..createSync(recursive: true);
-
-      // Nothing in font manifest
-      fontManifestContent = DevFSStringContent(emptyFontManifestJson);
-
-      final iconTreeShaker = IconTreeShaker(
-        environment,
-        fontManifestContent,
-        logger: logger,
-        processManager: processManager,
-        fileSystem: fileSystem,
-        artifacts: artifacts,
-        targetPlatform: TargetPlatform.android,
-      );
-
-      addConstFinderInvocation(appDill.path, stdout: emptyConstFinderResult);
-      // Does not throw
-      await iconTreeShaker.subsetFont(
-        input: fileSystem.file(inputPath),
-        outputPath: outputPath,
-        relativePath: relativePath,
-      );
-
-      expect(
-        logger.traceText,
-        contains(
-          'Expected to find fontFamily for constant IconData with codepoint: '
-          '59470, but found fontFamily: null. This usually means '
-          'you are relying on the system font. Alternatively, font families in '
-          'an IconData class can be provided in the assets section of your '
-          'pubspec.yaml, or you are missing "uses-material-design: true".\n',
-        ),
-      );
-      expect(processManager, hasNoRemainingExpectations);
-    },
-  );
-
-  testWithoutContext('ConstFinder non-zero exit', () async {
+  test('Invalid recorded uses JSON', () async {
     final Environment environment = createEnvironment(<String, String>{
       kIconTreeShakerFlag: 'true',
       kBuildMode: 'release',
     });
     final File appDill = environment.buildDir.childFile('app.dill')..createSync(recursive: true);
 
-    fontManifestContent = DevFSStringContent(invalidFontManifestJson);
+    fontManifestContent = DevFSStringContent(validFontManifestJson);
 
     final iconTreeShaker = IconTreeShaker(
       environment,
@@ -655,7 +620,7 @@ void main() {
       targetPlatform: TargetPlatform.android,
     );
 
-    addConstFinderInvocation(appDill.path, exitCode: -1);
+    writeRecordedUsesFile(appDill.path, content: 'invalid json content');
 
     await expectLater(
       () async => iconTreeShaker.subsetFont(
@@ -667,55 +632,576 @@ void main() {
     );
     expect(processManager, hasNoRemainingExpectations);
   });
+
+  test('Can subset a font using InstanceCreationReference with constant arguments', () async {
+    final Environment environment = createEnvironment(<String, String>{
+      kIconTreeShakerFlag: 'true',
+      kBuildMode: 'release',
+    });
+    final File appDill = environment.buildDir.childFile('app.dill')..createSync(recursive: true);
+
+    final iconTreeShaker = IconTreeShaker(
+      environment,
+      fontManifestContent,
+      logger: logger,
+      processManager: processManager,
+      fileSystem: fileSystem,
+      artifacts: artifacts,
+      targetPlatform: TargetPlatform.android,
+    );
+
+    writeRecordedUsesFile(appDill.path, content: validRecordedUsesCreationResult);
+
+    final stdinSink = CompleterIOSink();
+    resetFontSubsetInvocation(stdinSink: stdinSink);
+
+    final File inputFont = fileSystem.file(inputPath)..writeAsBytesSync(List<int>.filled(2500, 0));
+    fileSystem.file(outputPath)
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(List<int>.filled(1200, 0));
+
+    final bool subsetted = await iconTreeShaker.subsetFont(
+      input: inputFont,
+      outputPath: outputPath,
+      relativePath: relativePath,
+    );
+
+    expect(subsetted, true);
+    expect(stdinSink.getAndClear(), '59470\n');
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('InstanceCreationReference with non-constant arguments fails icon tree shaking', () async {
+    final Environment environment = createEnvironment(<String, String>{
+      kIconTreeShakerFlag: 'true',
+      kBuildMode: 'release',
+    });
+    final File appDill = environment.buildDir.childFile('app.dill')..createSync(recursive: true);
+
+    final iconTreeShaker = IconTreeShaker(
+      environment,
+      fontManifestContent,
+      logger: logger,
+      processManager: processManager,
+      fileSystem: fileSystem,
+      artifacts: artifacts,
+      targetPlatform: TargetPlatform.android,
+    );
+
+    writeRecordedUsesFile(appDill.path, content: recordedUsesNonConstantCreationResult);
+
+    await expectLater(
+      () async => iconTreeShaker.subsetFont(
+        input: fileSystem.file(inputPath),
+        outputPath: outputPath,
+        relativePath: relativePath,
+      ),
+      throwsToolExit(),
+    );
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('ConstructorTearoffReference fails icon tree shaking', () async {
+    final Environment environment = createEnvironment(<String, String>{
+      kIconTreeShakerFlag: 'true',
+      kBuildMode: 'release',
+    });
+    final File appDill = environment.buildDir.childFile('app.dill')..createSync(recursive: true);
+
+    final iconTreeShaker = IconTreeShaker(
+      environment,
+      fontManifestContent,
+      logger: logger,
+      processManager: processManager,
+      fileSystem: fileSystem,
+      artifacts: artifacts,
+      targetPlatform: TargetPlatform.android,
+    );
+
+    writeRecordedUsesFile(appDill.path, content: recordedUsesTearoffResult);
+
+    await expectLater(
+      () async => iconTreeShaker.subsetFont(
+        input: fileSystem.file(inputPath),
+        outputPath: outputPath,
+        relativePath: relativePath,
+      ),
+      throwsToolExit(),
+    );
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('Combines recorded uses from both js and wasm files', () async {
+    final Environment environment = createEnvironment(<String, String>{
+      kIconTreeShakerFlag: 'true',
+      kBuildMode: 'release',
+    });
+    final File appDill = environment.buildDir.childFile('app.dill')..createSync(recursive: true);
+
+    final iconTreeShaker = IconTreeShaker(
+      environment,
+      fontManifestContent,
+      logger: logger,
+      processManager: processManager,
+      fileSystem: fileSystem,
+      artifacts: artifacts,
+      targetPlatform: TargetPlatform.web_javascript,
+    );
+
+    writeRecordedUsesFile(
+      appDill.path,
+      content: validRecordedUsesResult,
+      fileName: 'recorded_uses_js.json',
+    );
+    writeRecordedUsesFile(
+      appDill.path,
+      content: validRecordedUsesSecondResult,
+      fileName: 'recorded_uses_wasm.json',
+    );
+
+    final stdinSink = CompleterIOSink();
+    resetFontSubsetInvocation(stdinSink: stdinSink);
+
+    final File inputFont = fileSystem.file(inputPath)..writeAsBytesSync(List<int>.filled(2500, 0));
+    fileSystem.file(outputPath)
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(List<int>.filled(1200, 0));
+
+    expect(
+      await iconTreeShaker.subsetFont(
+        input: inputFont,
+        outputPath: outputPath,
+        relativePath: relativePath,
+      ),
+      true,
+    );
+
+    final String stdin = stdinSink.getAndClear();
+    expect(stdin, contains('59470'));
+    expect(stdin, contains('59471'));
+    expect(stdin, contains('optional:32'));
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test(
+    'recordedUsesFileNames restricts candidate files and ignores stale recorded_uses_wasm.json',
+    () async {
+      final Environment environment = createEnvironment(<String, String>{
+        kIconTreeShakerFlag: 'true',
+        kBuildMode: 'release',
+      });
+      final File appDill = environment.buildDir.childFile('app.dill')..createSync(recursive: true);
+
+      final iconTreeShaker = IconTreeShaker(
+        environment,
+        fontManifestContent,
+        logger: logger,
+        processManager: processManager,
+        fileSystem: fileSystem,
+        artifacts: artifacts,
+        targetPlatform: TargetPlatform.web_javascript,
+        recordedUsesFileNames: const <String>['recorded_uses_js.json'],
+      );
+
+      writeRecordedUsesFile(
+        appDill.path,
+        content: validRecordedUsesResult,
+        fileName: 'recorded_uses_js.json',
+      );
+      writeRecordedUsesFile(
+        appDill.path,
+        content: validRecordedUsesSecondResult,
+        fileName: 'recorded_uses_wasm.json',
+      );
+
+      final stdinSink = CompleterIOSink();
+      resetFontSubsetInvocation(stdinSink: stdinSink);
+
+      final File inputFont = fileSystem.file(inputPath)
+        ..writeAsBytesSync(List<int>.filled(2500, 0));
+      fileSystem.file(outputPath)
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(List<int>.filled(1200, 0));
+
+      expect(
+        await iconTreeShaker.subsetFont(
+          input: inputFont,
+          outputPath: outputPath,
+          relativePath: relativePath,
+        ),
+        true,
+      );
+
+      final String stdin = stdinSink.getAndClear();
+      expect(stdin, contains('59470'));
+      expect(stdin, isNot(contains('59471')));
+      expect(stdin, contains('optional:32'));
+      expect(processManager, hasNoRemainingExpectations);
+    },
+  );
+
+  test('Non-constant instance of non-Flutter IconData does not fail icon tree shaking', () async {
+    final Environment environment = createEnvironment(<String, String>{
+      kIconTreeShakerFlag: 'true',
+      kBuildMode: 'release',
+    });
+    final File appDill = environment.buildDir.childFile('app.dill')..createSync(recursive: true);
+
+    final iconTreeShaker = IconTreeShaker(
+      environment,
+      fontManifestContent,
+      logger: logger,
+      processManager: processManager,
+      fileSystem: fileSystem,
+      artifacts: artifacts,
+      targetPlatform: TargetPlatform.android,
+    );
+
+    const customLibrary = Library('package:my_package/custom_icon_data.dart');
+    const customIconDataClass = Class('IconData', customLibrary);
+    const customOtherClass = Class('MyIconData', customLibrary);
+
+    final String mixedRecordings = json.encode(
+      Recordings(
+        calls: <DefinitionWithStaticCalls, List<CallReference>>{},
+        instances: <DefinitionWithInstances, List<InstanceReference>>{
+          iconDataClass: <InstanceReference>[
+            const InstanceConstantReference(
+              instanceConstant: InstanceConstant(
+                definition: iconDataClass,
+                fields: <String, Constant>{
+                  'codePoint': IntConstant(59470),
+                  'fontFamily': StringConstant('MaterialIcons'),
+                },
+              ),
+              loadingUnit: rootLoadingUnit,
+            ),
+          ],
+          customIconDataClass: <InstanceReference>[
+            const InstanceCreationReference(
+              definition: customIconDataClass,
+              loadingUnit: rootLoadingUnit,
+              positionalArguments: <MaybeConstant>[NonConstant()],
+              namedArguments: <String, MaybeConstant>{},
+            ),
+          ],
+          customOtherClass: <InstanceReference>[
+            const InstanceCreationReference(
+              definition: customOtherClass,
+              loadingUnit: rootLoadingUnit,
+              positionalArguments: <MaybeConstant>[NonConstant()],
+              namedArguments: <String, MaybeConstant>{},
+            ),
+          ],
+        },
+      ).toJson(),
+    );
+
+    writeRecordedUsesFile(appDill.path, content: mixedRecordings);
+
+    final stdinSink = CompleterIOSink();
+    resetFontSubsetInvocation(stdinSink: stdinSink);
+
+    final File inputFont = fileSystem.file(inputPath)..writeAsBytesSync(List<int>.filled(2500, 0));
+    fileSystem.file(outputPath)
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(List<int>.filled(1200, 0));
+
+    final bool subsetted = await iconTreeShaker.subsetFont(
+      input: inputFont,
+      outputPath: outputPath,
+      relativePath: relativePath,
+    );
+
+    expect(subsetted, true);
+    expect(stdinSink.getAndClear(), '59470\n');
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('Skips empty recorded uses files', () async {
+    final Environment environment = createEnvironment(<String, String>{
+      kIconTreeShakerFlag: 'true',
+      kBuildMode: 'release',
+    });
+    final File appDill = environment.buildDir.childFile('app.dill')..createSync(recursive: true);
+
+    final iconTreeShaker = IconTreeShaker(
+      environment,
+      fontManifestContent,
+      logger: logger,
+      processManager: processManager,
+      fileSystem: fileSystem,
+      artifacts: artifacts,
+      targetPlatform: TargetPlatform.web_javascript,
+    );
+
+    writeRecordedUsesFile(appDill.path, content: '', fileName: 'recorded_uses_js.json');
+    writeRecordedUsesFile(
+      appDill.path,
+      content: validRecordedUsesResult,
+      fileName: 'recorded_uses_wasm.json',
+    );
+
+    final stdinSink = CompleterIOSink();
+    resetFontSubsetInvocation(stdinSink: stdinSink);
+
+    final File inputFont = fileSystem.file(inputPath)..writeAsBytesSync(List<int>.filled(2500, 0));
+    fileSystem.file(outputPath)
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(List<int>.filled(1200, 0));
+
+    expect(
+      await iconTreeShaker.subsetFont(
+        input: inputFont,
+        outputPath: outputPath,
+        relativePath: relativePath,
+      ),
+      true,
+    );
+
+    final String stdin = stdinSink.getAndClear();
+    expect(stdin, contains('59470'));
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('Subsets unused CupertinoIcons font to fallback code point', () async {
+    final Environment environment = createEnvironment(<String, String>{
+      kIconTreeShakerFlag: 'true',
+      kBuildMode: 'release',
+    });
+    final File appDill = environment.buildDir.childFile('app.dill')..createSync(recursive: true);
+
+    const cupertinoFontPath = 'packages/cupertino_icons/assets/CupertinoIcons.ttf';
+    const cupertinoManifestJson =
+        '''
+[
+  {
+    "family": "packages/cupertino_icons/CupertinoIcons",
+    "fonts": [
+      {
+        "asset": "$cupertinoFontPath"
+      }
+    ]
+  }
+]
+''';
+    fontManifestContent = DevFSStringContent(cupertinoManifestJson);
+
+    final iconTreeShaker = IconTreeShaker(
+      environment,
+      fontManifestContent,
+      logger: logger,
+      processManager: processManager,
+      fileSystem: fileSystem,
+      artifacts: artifacts,
+      targetPlatform: TargetPlatform.android,
+    );
+
+    // Empty recordings (0 icons used)
+    writeRecordedUsesFile(appDill.path, content: emptyRecordedUsesResult);
+
+    final stdinSink = CompleterIOSink();
+    fontSubsetArgs = <String>[fontSubsetPath, outputPath, inputPath];
+    resetFontSubsetInvocation(stdinSink: stdinSink);
+
+    final File inputFont = fileSystem.file(inputPath)..writeAsBytesSync(List<int>.filled(2500, 0));
+    fileSystem.file(outputPath)
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(List<int>.filled(1200, 0));
+
+    expect(
+      await iconTreeShaker.subsetFont(
+        input: inputFont,
+        outputPath: outputPath,
+        relativePath: cupertinoFontPath,
+      ),
+      true,
+    );
+
+    expect(stdinSink.getAndClear(), '62418\n');
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('Does not subset unused non-icon font', () async {
+    final Environment environment = createEnvironment(<String, String>{
+      kIconTreeShakerFlag: 'true',
+      kBuildMode: 'release',
+    });
+    final File appDill = environment.buildDir.childFile('app.dill')..createSync(recursive: true);
+
+    const customFontPath = 'fonts/Roboto-Regular.ttf';
+    const customManifestJson =
+        '''
+[
+  {
+    "family": "Roboto",
+    "fonts": [
+      {
+        "asset": "$customFontPath"
+      }
+    ]
+  }
+]
+''';
+    fontManifestContent = DevFSStringContent(customManifestJson);
+
+    final iconTreeShaker = IconTreeShaker(
+      environment,
+      fontManifestContent,
+      logger: logger,
+      processManager: processManager,
+      fileSystem: fileSystem,
+      artifacts: artifacts,
+      targetPlatform: TargetPlatform.android,
+    );
+
+    // Empty recordings (0 icons used)
+    writeRecordedUsesFile(appDill.path, content: emptyRecordedUsesResult);
+
+    final File inputFont = fileSystem.file(inputPath)..writeAsBytesSync(List<int>.filled(2500, 0));
+
+    expect(
+      await iconTreeShaker.subsetFont(
+        input: inputFont,
+        outputPath: outputPath,
+        relativePath: customFontPath,
+      ),
+      false,
+    );
+
+    expect(processManager, hasNoRemainingExpectations);
+  });
 }
 
-const validConstFinderResult = '''
-{
-  "constantInstances": [
-    {
-      "codePoint": 59470,
-      "fontFamily": "MaterialIcons",
-      "fontPackage": null,
-      "matchTextDirection": false
-    }
-  ],
-  "nonConstantLocations": []
-}
-''';
+const Library iconDataLibrary = Library('package:flutter/src/widgets/icon_data.dart');
+const Class iconDataClass = Class('IconData', iconDataLibrary);
+const LoadingUnit rootLoadingUnit = LoadingUnit('root');
 
-const emptyConstFinderResult = '''
-{
-  "constantInstances": [
-    {
-      "codePoint": 59470,
-      "fontFamily": null,
-      "fontPackage": null,
-      "matchTextDirection": false
-    }
-  ],
-  "nonConstantLocations": []
-}
-''';
+// Generated from: const IconData(0xe84e, fontFamily: 'MaterialIcons')
+final String validRecordedUsesResult = json.encode(
+  Recordings(
+    calls: <DefinitionWithStaticCalls, List<CallReference>>{},
+    instances: <DefinitionWithInstances, List<InstanceReference>>{
+      iconDataClass: <InstanceReference>[
+        const InstanceConstantReference(
+          instanceConstant: InstanceConstant(
+            definition: iconDataClass,
+            fields: <String, Constant>{
+              'codePoint': IntConstant(59470),
+              'fontFamily': StringConstant('MaterialIcons'),
+            },
+          ),
+          loadingUnit: rootLoadingUnit,
+        ),
+      ],
+    },
+  ).toJson(),
+);
 
-const constFinderResultWithInvalid = '''
-{
-  "constantInstances": [
-    {
-      "codePoint": 59470,
-      "fontFamily": "MaterialIcons",
-      "fontPackage": null,
-      "matchTextDirection": false
-    }
-  ],
-  "nonConstantLocations": [
-    {
-      "file": "file:///Path/to/hello_world/lib/file.dart",
-      "line": 19,
-      "column": 11
-    }
-  ]
-}
-''';
+// Generated from: const IconData(0xe84f, fontFamily: 'MaterialIcons')
+final String validRecordedUsesSecondResult = json.encode(
+  Recordings(
+    calls: <DefinitionWithStaticCalls, List<CallReference>>{},
+    instances: <DefinitionWithInstances, List<InstanceReference>>{
+      iconDataClass: <InstanceReference>[
+        const InstanceConstantReference(
+          instanceConstant: InstanceConstant(
+            definition: iconDataClass,
+            fields: <String, Constant>{
+              'codePoint': IntConstant(59471),
+              'fontFamily': StringConstant('MaterialIcons'),
+            },
+          ),
+          loadingUnit: rootLoadingUnit,
+        ),
+      ],
+    },
+  ).toJson(),
+);
+
+// Generated from: IconData(0xe84e, fontFamily: 'MaterialIcons')
+final String validRecordedUsesCreationResult = json.encode(
+  Recordings(
+    calls: <DefinitionWithStaticCalls, List<CallReference>>{},
+    instances: <DefinitionWithInstances, List<InstanceReference>>{
+      iconDataClass: <InstanceReference>[
+        const InstanceCreationReference(
+          definition: iconDataClass,
+          loadingUnit: rootLoadingUnit,
+          positionalArguments: <MaybeConstant>[IntConstant(59470)],
+          namedArguments: <String, MaybeConstant>{'fontFamily': StringConstant('MaterialIcons')},
+        ),
+      ],
+    },
+  ).toJson(),
+);
+
+// Generated from: const IconData(0xe84e)
+final String emptyRecordedUsesResult = json.encode(
+  Recordings(
+    calls: <DefinitionWithStaticCalls, List<CallReference>>{},
+    instances: <DefinitionWithInstances, List<InstanceReference>>{
+      iconDataClass: <InstanceReference>[
+        const InstanceConstantReference(
+          instanceConstant: InstanceConstant(
+            definition: iconDataClass,
+            fields: <String, Constant>{
+              'codePoint': IntConstant(59470),
+              'fontFamily': NullConstant(),
+            },
+          ),
+          loadingUnit: rootLoadingUnit,
+        ),
+      ],
+    },
+  ).toJson(),
+);
+
+// Generated from: IconData(codePoint) (where codePoint is a non-const variable)
+final String recordedUsesWithInvalidResult = json.encode(
+  Recordings(
+    calls: <DefinitionWithStaticCalls, List<CallReference>>{},
+    instances: <DefinitionWithInstances, List<InstanceReference>>{
+      iconDataClass: <InstanceReference>[
+        const InstanceCreationReference(
+          definition: iconDataClass,
+          loadingUnit: rootLoadingUnit,
+          positionalArguments: <MaybeConstant>[NonConstant()],
+          namedArguments: <String, MaybeConstant>{},
+        ),
+      ],
+    },
+  ).toJson(),
+);
+
+// Generated from: IconData(codePoint, fontFamily: 'MaterialIcons') (where codePoint is a non-const variable)
+final String recordedUsesNonConstantCreationResult = json.encode(
+  Recordings(
+    calls: <DefinitionWithStaticCalls, List<CallReference>>{},
+    instances: <DefinitionWithInstances, List<InstanceReference>>{
+      iconDataClass: <InstanceReference>[
+        const InstanceCreationReference(
+          definition: iconDataClass,
+          loadingUnit: rootLoadingUnit,
+          positionalArguments: <MaybeConstant>[NonConstant()],
+          namedArguments: <String, MaybeConstant>{'fontFamily': StringConstant('MaterialIcons')},
+        ),
+      ],
+    },
+  ).toJson(),
+);
+
+// Generated from: const fn = IconData.new;
+final String recordedUsesTearoffResult = json.encode(
+  Recordings(
+    calls: <DefinitionWithStaticCalls, List<CallReference>>{},
+    instances: <DefinitionWithInstances, List<InstanceReference>>{
+      iconDataClass: <InstanceReference>[
+        const ConstructorTearoffReference(definition: iconDataClass, loadingUnit: rootLoadingUnit),
+      ],
+    },
+  ).toJson(),
+);
 
 const validFontManifestJson = '''
 [

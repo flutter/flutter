@@ -12,6 +12,7 @@ import 'package:meta/meta.dart';
 import 'package:ui/ui.dart' as ui;
 import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
+import '../browser_detection.dart' show isIosSafari;
 import '../configuration.dart';
 import '../dom.dart';
 import '../mouse/prevent_default.dart';
@@ -50,7 +51,54 @@ bool browserHasAutofillOverlay() =>
 /// transparent.
 const String transparentTextEditingClass = 'transparentTextEditing';
 
+/// How long to wait before treating a blur that named no incoming element as a
+/// real focus loss.
+///
+/// Several browser behaviors blur transiently and restore focus a moment later:
+/// backgrounding a tab fires blur before `visibilitychange`, and on iOS a
+/// native caret or selection drag blurs the input mid-gesture before WebKit
+/// refocuses it. Waiting this long lets those settle before the engine acts.
+///
+/// Shared by [DefaultTextEditingStrategy.handleBlur] and [ViewFocusBinding],
+/// which defer the same gesture and must not disagree about the window.
+const Duration kTransientBlurSettleDelay = Duration(milliseconds: 100);
+
 void _emptyCallback(dynamic _) {}
+
+/// The smallest font size that does not make iOS zoom the page.
+///
+/// iOS zooms when it focuses an editable element whose font size is below this,
+/// and leaves the page zoomed afterwards.
+///
+/// See:
+/// * https://github.com/flutter/flutter/issues/192327
+/// * https://github.com/flutter/flutter/issues/196959
+const double iosMinimumEditableFontSize = 16.0;
+
+/// Raises [element]'s font size to [iosMinimumEditableFontSize] on iOS when
+/// [frameworkFontSize] is smaller than that, or absent.
+///
+/// iOS zooms the whole page when it focuses an editable element below the
+/// threshold, and leaves it zoomed. The element is invisible, so enlarging a
+/// small size changes nothing the user sees, and a larger framework size is kept
+/// as it is.
+///
+/// Called both at element creation (when no framework style has arrived yet and
+/// the element would fall back to the browser default, 11px on iOS) and from
+/// [EditableTextStyle.applyToDomElement] after the inline `font` shorthand is
+/// written, because the framework font size may be below the threshold.
+///
+/// Assigning `font-size` as a longhand after that inline `font` shorthand
+/// overrides only the size and leaves the rest of the shorthand alone. It also
+/// has to be set on the element rather than in the global stylesheet, because an
+/// inline declaration outranks any stylesheet rule.
+void applyIosMinimumFontSize(DomHTMLElement element, double? frameworkFontSize) {
+  if (!isIosSafari) {
+    return;
+  }
+  final double effectiveFontSize = math.max(iosMinimumEditableFontSize, frameworkFontSize ?? 0.0);
+  element.style.fontSize = '${effectiveFontSize}px';
+}
 
 /// These style attributes are constant throughout the life time of an input
 /// element.
@@ -82,6 +130,11 @@ void _setStaticStyleAttributes(DomHTMLElement domElement) {
     ..textShadow = 'none'
     ..overflow = 'hidden'
     ..transformOrigin = '0 0 0';
+
+  // Seed the iOS font-size floor so focusing the element before the first
+  // [EditableTextStyle] arrives cannot fall back to WebKit's 11px default and
+  // zoom the page.
+  applyIosMinimumFontSize(domElement, null);
 
   if (browserHasAutofillOverlay()) {
     domElement.classList.add(transparentTextEditingClass);
@@ -192,11 +245,16 @@ class EngineAutofillForm {
     required this.items,
     required this.formIdentifier,
     required this.focusedElementId,
+    this.associateFocusedElementByAttribute = false,
   });
 
   DomHTMLFormElement? formElement;
 
   final elements = <String, DomHTMLElement>{};
+
+  final Map<String, String> _lastSentAutofillText = <String, String>{};
+
+  final Map<String, String> _lastFrameworkText = <String, String>{};
 
   final Map<String, FieldItem> items;
 
@@ -214,9 +272,39 @@ class EngineAutofillForm {
 
   final String focusedElementId;
 
+  /// Whether the real focused text field lives outside [formElement] and is
+  /// associated with it via the HTML `form` attribute.
+  ///
+  /// This is used by semantics mode, where moving the real text field into the
+  /// form would break accessibility traversal.
+  final bool associateFocusedElementByAttribute;
+
   bool get _isSafariStrategy =>
       textEditing.strategy is SafariDesktopTextEditingStrategy ||
       textEditing.strategy is IOSTextEditingStrategy;
+
+  /// Whether the current browser engine is WebKit (Safari and all iOS
+  /// browsers).
+  ///
+  /// WebKit refuses to autofill an input that is zero-sized, so synthetic
+  /// autofill fields must keep a real size on WebKit, while other engines
+  /// tolerate zero-sized fields. An engine check is used rather than the active
+  /// text editing strategy because in semantics mode the active strategy is
+  /// [SemanticsTextEditingStrategy], not the Safari/iOS strategy, so the
+  /// strategy type alone would miss WebKit there.
+  bool get _isWebKit => ui_web.browser.browserEngine == ui_web.BrowserEngine.webkit;
+
+  /// Stable DOM id for the form, used so a focused element that lives outside
+  /// the form, in semantics mode, can be associated with it via the HTML `form`
+  /// attribute.
+  ///
+  /// Derived from [formIdentifier] so it stays the same when the form goes
+  /// dormant and is woken again by a new instance, and so that distinct
+  /// identifiers map to distinct ids. The latter matters when multiple autofill
+  /// forms coexist in one document, for example multi-view, multiple autofill
+  /// groups, or a dormant form left in the DOM, where a focused element must
+  /// never be associated with the wrong form.
+  String get formDomId => 'flt-af-$formIdentifier';
 
   /// Creates an [EngineAutofillForm] from the JSON representation of a Flutter
   /// framework `TextInputConfiguration` object.
@@ -285,6 +373,17 @@ class EngineAutofillForm {
     );
   }
 
+  EngineAutofillForm copyWith({bool? associateFocusedElementByAttribute}) {
+    return EngineAutofillForm(
+      viewId: viewId,
+      items: items,
+      formIdentifier: formIdentifier,
+      focusedElementId: focusedElementId,
+      associateFocusedElementByAttribute:
+          associateFocusedElementByAttribute ?? this.associateFocusedElementByAttribute,
+    );
+  }
+
   static String _getFormIdentifier(Map<String, FieldItem> items) {
     final ids = <String>[];
     for (final FieldItem item in items.values) {
@@ -297,7 +396,16 @@ class EngineAutofillForm {
 
   /// Wakes up the form with the given focused element.
   ///
-  /// The [focusedElement] is inserted into the form, replacing the old focused element.
+  /// The [focusedElement] is inserted into the form, replacing the old focused
+  /// element.
+  ///
+  /// When [associateFocusedElementByAttribute] is true (semantics mode), the focused
+  /// element is a real `<input>` owned by the semantics tree and must stay in
+  /// its `<flt-semantics>` node. Moving it into the form regressed a11y tab
+  /// traversal (see flutter/flutter#180652).
+  /// Instead it is linked to the form via the HTML `form` attribute, and any
+  /// synthetic placeholder previously created for that field is removed so the
+  /// field is represented in the form exactly once.
   void wakeUp(DomHTMLElement focusedElement, AutofillInfo focusedAutofill) {
     // Since we're disabling pointer events on the form to fix Safari autofill,
     // we need to explicitly set pointer events on the active input element in
@@ -307,7 +415,13 @@ class EngineAutofillForm {
       focusedElement.style.pointerEvents = 'all';
     }
 
-    final EngineAutofillForm? existingForm = dormantForms[formIdentifier];
+    EngineAutofillForm? existingForm = dormantForms[formIdentifier];
+    if (existingForm != null &&
+        existingForm.associateFocusedElementByAttribute != associateFocusedElementByAttribute) {
+      existingForm.formElement?.remove();
+      dormantForms.remove(formIdentifier);
+      existingForm = null;
+    }
 
     final firstWakeUp = formElement == null;
 
@@ -318,17 +432,38 @@ class EngineAutofillForm {
         // If the form already has a dormant DOM element, let's use it instead of creating a new one.
         formElement = existingForm.formElement;
         elements.addAll(existingForm.elements);
+        // Carry over the per-field tracking so the reused form remembers the
+        // last framework value and the last value forwarded for each field.
+        // Each text input connection builds a new form instance, so without
+        // this the tracking would reset on every focus change and the form
+        // could not tell a programmatic framework update apart from a browser
+        // autofill.
+        _lastFrameworkText.addAll(existingForm._lastFrameworkText);
+        _lastSentAutofillText.addAll(existingForm._lastSentAutofillText);
       } else {
         formElement = _createFormElementAndFields(focusedElement, focusedAutofill);
         _insertEditingElementInView(formElement!, viewId);
       }
     }
 
-    // There's potentially a new focused element that needs to be inserted into the existing form.
-    //
-    // Do not cause DOM disturbance unless necessary. Doing superfluous DOM operations may seem
-    // harmless, but it actually causes focus changes that could break things.
-    if (!formElement!.contains(focusedElement)) {
+    if (associateFocusedElementByAttribute) {
+      // Promote the focused field to its real (semantics-owned) element: drop
+      // any synthetic placeholder so the field is not submitted twice, then
+      // link the real element to the form by attribute.
+      final DomElement? synthetic = elements[focusedAutofill.uniqueIdentifier];
+      if (synthetic != null && synthetic != focusedElement) {
+        synthetic.remove();
+      }
+      elements.remove(focusedAutofill.uniqueIdentifier);
+      focusedElement.setAttribute('form', formDomId);
+    } else if (!formElement!.contains(focusedElement)) {
+      // There's potentially a new focused element that needs to be inserted
+      // into the existing form.
+      //
+      // Do not cause DOM disturbance unless necessary. Doing superfluous DOM
+      // operations may seem harmless, but it actually causes focus changes that
+      // could break things.
+      //
       // Find the matching element and replace it with the new focused element.
       final DomElement oldFocusedElement = elements[focusedAutofill.uniqueIdentifier]!;
       elements[focusedAutofill.uniqueIdentifier] = focusedElement;
@@ -336,6 +471,66 @@ class EngineAutofillForm {
     }
 
     _updateFieldValues();
+  }
+
+  /// Demotes a field that is losing focus in semantics mode back to a synthetic
+  /// in-form placeholder.
+  ///
+  /// In semantics mode the focused field is represented by its real element via
+  /// the `form` attribute (see [wakeUp]). When it blurs, the real element must
+  /// be detached from the form and replaced by a synthetic element carrying its
+  /// last value, so the field still participates in form submission (credential
+  /// save via `TextInput.finishAutofillContext`) and stays grouped when another
+  /// field in the group is focused.
+  void demoteFocusedToSynthetic(DomHTMLElement realElement, AutofillInfo autofill) {
+    realElement.removeAttribute('form');
+    final String id = autofill.uniqueIdentifier;
+    final FieldItem? field = items[id];
+    if (field == null || formElement == null) {
+      return;
+    }
+    if (elements[id] != null && elements[id] != realElement) {
+      // A synthetic placeholder already represents this field.
+      return;
+    }
+    // The -1 tab index value makes this element not reachable by keyboard.
+    final DomHTMLElement synthetic = field.inputType.createDomElement()..tabIndex = -1;
+    field.autofillInfo.applyToDomElement(synthetic);
+    // Preserve the value the user (or autofill) just put in the real element so
+    // the field still submits correctly for credential save.
+    EditingState.fromDomElement(realElement).applyTextToDomElement(synthetic);
+    _styleAutofillElements(
+      synthetic,
+      shouldHideElement: !_isWebKit,
+      shouldDisablePointerEvents: _isWebKit,
+    );
+    _hideSyntheticElementFromAssistiveTechnology(synthetic);
+    elements[id] = synthetic;
+    formElement!.append(synthetic);
+  }
+
+  /// Hides a synthetic autofill element from screen readers in semantics mode.
+  ///
+  /// Synthetic elements exist for the browser's autofill and form submission.
+  /// They always use `tabIndex = -1` so keyboard and IME focus traversal cannot
+  /// land on them (see https://github.com/flutter/flutter/issues/195741).
+  ///
+  /// The semantics tree already exposes each field through its own element, so
+  /// a synthetic copy would show up as an extra, unlabeled control, and the
+  /// dormant form keeps it in the page for the rest of the session. Browser
+  /// autofill does not read ARIA, so credential save and autofill keep working
+  /// through these elements.
+  ///
+  /// Without semantics, password manager extensions fill these elements, and
+  /// some of them skip elements hidden with `aria-hidden="true"`, so ARIA
+  /// hiding is skipped in that mode.
+  ///
+  /// See: https://github.com/flutter/flutter/issues/195174
+  void _hideSyntheticElementFromAssistiveTechnology(DomHTMLElement element) {
+    if (!associateFocusedElementByAttribute) {
+      return;
+    }
+    element.setAttribute('aria-hidden', 'true');
   }
 
   /// Makes the form dormant.
@@ -364,20 +559,30 @@ class EngineAutofillForm {
     formElement.noValidate = true;
     formElement.method = 'post';
     formElement.action = '#';
+    formElement.id = formDomId;
     formElement.addEventListener('submit', preventDefaultListener);
 
     // We need to explicitly disable pointer events on the form in Safari Desktop and iOS,
     // so that we don't have pointer event collisions if users hover over or click
     // into the invisible autofill elements within the form.
-    _styleAutofillElements(formElement, shouldDisablePointerEvents: _isSafariStrategy);
+    _styleAutofillElements(formElement, shouldDisablePointerEvents: _isWebKit);
 
     for (final FieldItem field in items.values) {
       final DomHTMLElement htmlElement;
       if (field.autofillInfo.uniqueIdentifier == focusedAutofill.uniqueIdentifier) {
+        if (associateFocusedElementByAttribute) {
+          // The focused element is a real semantics-owned element that stays
+          // in its `<flt-semantics>` node and is linked via the `form`
+          // attribute by [wakeUp]. Do not create or append a synthetic
+          // placeholder for it here, otherwise the field would be submitted
+          // twice.
+          continue;
+        }
         // Do not create the focused element here since it is created already. Use the provided one.
         htmlElement = focusedElement;
       } else {
-        htmlElement = field.inputType.createDomElement();
+        // The -1 tab index value makes this element not reachable by keyboard.
+        htmlElement = field.inputType.createDomElement()..tabIndex = -1;
         field.autofillInfo.applyToDomElement(htmlElement);
 
         // Safari does not respect elements that are invisible (or
@@ -388,9 +593,10 @@ class EngineAutofillForm {
         // sized and placed on the DOM, we also have to disable pointer events.
         _styleAutofillElements(
           htmlElement,
-          shouldHideElement: !_isSafariStrategy,
-          shouldDisablePointerEvents: _isSafariStrategy,
+          shouldHideElement: !_isWebKit,
+          shouldDisablePointerEvents: _isWebKit,
         );
+        _hideSyntheticElementFromAssistiveTechnology(htmlElement);
       }
 
       elements[field.autofillInfo.uniqueIdentifier] = htmlElement;
@@ -416,8 +622,33 @@ class EngineAutofillForm {
       final AutofillInfo autofill = items[key]!.autofillInfo;
       // Focused elements are updated directly through `setEditingState`.
       if (key != focusedElementId) {
-        // Non-focused elements do not have selection, and applying selection on them may cause them
-        // to gain focus unexpectedly.
+        // A non-focused field's DOM value and the framework's stored value can
+        // diverge in two ways. When the browser autofills the field while the
+        // form is dormant, the DOM holds a value the framework has not seen yet,
+        // so it must be forwarded and kept. Otherwise the framework is the source
+        // of truth, either it just changed (a programmatic update) or it is
+        // already in sync. The last framework value per field tells them apart:
+        // an autofill is an unchanged framework value next to a changed DOM value.
+        final domEditingState = EditingState.fromDomElement(element);
+        final String frameworkText = autofill.editingState.text;
+        final String lastFrameworkText =
+            _lastFrameworkText[autofill.uniqueIdentifier] ?? frameworkText;
+        _lastFrameworkText[autofill.uniqueIdentifier] = frameworkText;
+
+        final frameworkUnchanged = frameworkText == lastFrameworkText;
+        if (frameworkUnchanged &&
+            domEditingState.text.isNotEmpty &&
+            domEditingState.text != frameworkText) {
+          // The browser autofilled this field. Forward the new value and keep it
+          // instead of clearing it.
+          if (domEditingState.text != _lastSentAutofillText[autofill.uniqueIdentifier]) {
+            _sendAutofillEditingState(autofill.uniqueIdentifier, domEditingState);
+          }
+          continue;
+        }
+        // The framework wins: it changed (a programmatic update) or is in sync.
+        // Non-focused elements do not have selection, and applying selection on
+        // them may cause them to gain focus unexpectedly.
         autofill.editingState.applyTextToDomElement(element);
       }
     }
@@ -429,7 +660,7 @@ class EngineAutofillForm {
   /// On the other hand, overall for text editing there is already a lifecycle
   /// for subscriptions: All the subscriptions of the DOM elements are to the
   /// `subscriptions` property of [DefaultTextEditingStrategy].
-  /// [TextEditingStrategy] manages all subscription lifecyle. All
+  /// [TextEditingStrategy] manages all subscription lifecycle. All
   /// listeners with no exceptions are added during
   /// [TextEditingStrategy.addEventHandlers] method call and all
   /// listeners are removed during [TextEditingStrategy.disable] method call.
@@ -467,6 +698,7 @@ class EngineAutofillForm {
 
   /// Sends the 'TextInputClient.updateEditingStateWithTag' message to the framework.
   void _sendAutofillEditingState(String tag, EditingState editingState) {
+    _lastSentAutofillText[tag] = editingState.text;
     EnginePlatformDispatcher.instance.invokeOnPlatformMessage(
       'flutter/textinput',
       const JSONMethodCodec().encodeMethodCall(
@@ -634,7 +866,7 @@ class TextEditingDeltaState {
   ///
   /// For a deletion, the length and the direction of the deletion (backward or forward)
   /// are calculated by comparing the new and last editing states.
-  /// If the deletion is backward, the length is susbtracted from the [deltaEnd]
+  /// If the deletion is backward, the length is subtracted from the [deltaEnd]
   /// that we set when beforeinput was fired to determine the [deltaStart].
   /// If the deletion is forward, [deltaStart] is set to the new editing state baseOffset
   /// and [deltaEnd] is set to [deltaStart] incremented by the length of the deletion.
@@ -1108,6 +1340,22 @@ class InputConfiguration {
       enableInteractiveSelection =
           flutterInputConfiguration.tryBool('enableInteractiveSelection') ?? true;
 
+  InputConfiguration copyWith({EngineAutofillForm? autofillGroup}) {
+    return InputConfiguration(
+      viewId: viewId,
+      inputType: inputType,
+      inputAction: inputAction,
+      obscureText: obscureText,
+      readOnly: readOnly,
+      autocorrect: autocorrect,
+      textCapitalization: textCapitalization,
+      autofill: autofill,
+      autofillGroup: autofillGroup ?? this.autofillGroup,
+      enableDeltaModel: enableDeltaModel,
+      enableInteractiveSelection: enableInteractiveSelection,
+    );
+  }
+
   /// The ID of the view that contains the text field.
   final int viewId;
 
@@ -1151,8 +1399,10 @@ class InputConfiguration {
   final bool enableInteractiveSelection;
 }
 
-typedef OnChangeCallback =
-    void Function(EditingState? editingState, TextEditingDeltaState? editingDeltaState);
+typedef OnChangeCallback = void Function(
+  EditingState? editingState,
+  TextEditingDeltaState? editingDeltaState,
+);
 typedef OnActionCallback = void Function(String? inputAction);
 
 /// Provides HTML DOM functionality for editable text.
@@ -1182,14 +1432,14 @@ abstract class TextEditingStrategy {
 
   /// Update the element's position.
   ///
-  /// The position will be updated everytime Flutter Framework sends
+  /// The position will be updated every time Flutter Framework sends
   /// 'TextInput.setEditableSizeAndTransform' message.
   void updateElementPlacement(EditableTextGeometry geometry);
 
   /// Set editing state of the element.
   ///
   /// This includes text and selection relelated states. The editing state will
-  /// be updated everytime Flutter Framework sends 'TextInput.setEditingState'
+  /// be updated every time Flutter Framework sends 'TextInput.setEditingState'
   /// message.
   void setEditingState(EditingState editingState);
 
@@ -1234,6 +1484,9 @@ class GloballyPositionedTextEditingStrategy extends DefaultTextEditingStrategy {
       // events (like blur). These events might invalidate the current
       // inputConfiguration or disable the strategy before placeForm() returns.
       // Therefore, we must defensively check if the element is still valid/present.
+      if (domElement == null) {
+        return;
+      }
       focusedFormElement?.focusWithoutScroll();
       moveFocusToActiveDomElement();
     }
@@ -1269,6 +1522,13 @@ class SafariDesktopTextEditingStrategy extends DefaultTextEditingStrategy {
     geometry?.applyToDomElement(activeDomElement);
     if (hasAutofillGroup) {
       placeForm();
+      // placeForm() involves DOM manipulation which can trigger synchronous
+      // events (like blur), and those can disable the strategy before it
+      // returns. Everything below dereferences activeDomElement, so bail out
+      // rather than throwing on a strategy that is no longer active.
+      if (domElement == null) {
+        return;
+      }
       // If domElement is not focused cursor location will not be correct.
       moveFocusToActiveDomElement();
     }
@@ -1360,6 +1620,20 @@ abstract class DefaultTextEditingStrategy
   OnActionCallback? onAction;
 
   final List<DomSubscription> subscriptions = <DomSubscription>[];
+  Timer? _pendingBlurConnectionCloseTimer;
+
+  /// Overrides the result of [domDocument.hasFocus] for testing.
+  @visibleForTesting
+  bool? debugDocumentHasFocusOverride;
+
+  /// Overrides the result of [domDocument.visibilityState] for testing.
+  @visibleForTesting
+  String? debugDocumentVisibilityStateOverride;
+
+  bool get _documentHasFocus => debugDocumentHasFocusOverride ?? domDocument.hasFocus();
+
+  String get _documentVisibilityState =>
+      debugDocumentVisibilityStateOverride ?? domDocument.visibilityState;
 
   bool get hasAutofillGroup => inputConfiguration.autofillGroup != null;
 
@@ -1391,6 +1665,8 @@ abstract class DefaultTextEditingStrategy
     required OnActionCallback onAction,
   }) {
     assert(!isEnabled);
+    _pendingBlurConnectionCloseTimer?.cancel();
+    _pendingBlurConnectionCloseTimer = null;
 
     // The -1 tab index value makes this element not reachable by keyboard.
     domElement = inputConfig.inputType.createDomElement()..tabIndex = -1;
@@ -1416,6 +1692,18 @@ abstract class DefaultTextEditingStrategy
   }
 
   void applyConfiguration(InputConfiguration config) {
+    // A `TextInput.updateConfig` message only describes the focused field, so
+    // the [EngineAutofillForm] decoded from it has no DOM form. While the
+    // editing element is part of a live form, keep that form. Otherwise
+    // [disable] would remove the element from the form instead of letting the
+    // form go dormant, and the next connection could not reuse it.
+    if (isEnabled && config.autofillGroup != null) {
+      final EngineAutofillForm? activeGroup = inputConfiguration.autofillGroup;
+      if (activeGroup?.formElement != null) {
+        config = config.copyWith(autofillGroup: activeGroup);
+      }
+    }
+
     inputConfiguration = config;
 
     if (config.readOnly) {
@@ -1428,9 +1716,7 @@ abstract class DefaultTextEditingStrategy
       activeDomElement.setAttribute('type', 'password');
     }
 
-    if (config.inputType.inputmodeAttribute == 'none') {
-      activeDomElement.setAttribute('inputmode', 'none');
-    }
+    config.inputType.configureInputMode(activeDomElement);
 
     final EngineInputAction action = EngineInputAction.fromName(config.inputAction);
     action.configureInputAction(activeDomElement);
@@ -1447,6 +1733,7 @@ abstract class DefaultTextEditingStrategy
 
     final autocorrectValue = config.autocorrect ? 'on' : 'off';
     activeDomElement.setAttribute('autocorrect', autocorrectValue);
+    config.textCapitalization.setAutocapitalizeAttribute(activeDomElement);
   }
 
   @override
@@ -1526,6 +1813,9 @@ abstract class DefaultTextEditingStrategy
   @override
   void disable() {
     assert(isEnabled);
+    _pendingBlurConnectionCloseTimer?.cancel();
+    _pendingBlurConnectionCloseTimer = null;
+
     // Preserve the internal scroll position.
     if (geometry != null && lastEditingState != null) {
       final key = '${geometry!.hashCode}_${lastEditingState!.text.hashCode}';
@@ -1559,9 +1849,17 @@ abstract class DefaultTextEditingStrategy
 
   @override
   void setEditingState(EditingState? editingState) {
+    final String? previousText = lastEditingState?.text;
     lastEditingState = editingState;
     if (!isEnabled || !editingState!.isValid) {
       return;
+    }
+    // Writing different text into the element ends any composition in
+    // progress, and Chrome does so without a `compositionend` event. This
+    // happens when an input formatter rejects a dead key character. Forget the
+    // composition so its stale range is not reported back to the framework.
+    if (editingState.text != previousText) {
+      resetComposition();
     }
     lastEditingState!.applyToDomElement(domElement);
   }
@@ -1670,6 +1968,46 @@ abstract class DefaultTextEditingStrategy
       // allowing the focus to move elsewhere.
       //
       // This is fixing https://github.com/flutter/flutter/issues/155265.
+      if (!_documentHasFocus) {
+        _pendingBlurConnectionCloseTimer?.cancel();
+        // When a browser tab is backgrounded, the input blur arrives before
+        // visibilitychange. Wait briefly so tab switches can keep the text
+        // connection alive, while ordinary window/iframe blurs still close it.
+        _pendingBlurConnectionCloseTimer = Timer(kTransientBlurSettleDelay, () {
+          _pendingBlurConnectionCloseTimer = null;
+          if (_documentVisibilityState == 'hidden' || _documentHasFocus) {
+            return;
+          }
+          textEditing.sendTextConnectionClosedToFrameworkIfAny();
+        });
+        return;
+      }
+      // On iOS WebKit, a native caret or selection drag transiently blurs the
+      // hidden input mid-gesture with `relatedTarget == null` while the document
+      // still has focus, and WebKit refocuses the input a frame later. Closing
+      // the connection on that blink drops the keyboard; a plain <input> keeps
+      // it. Defer the close and skip it if the input has regained focus by the
+      // time the timer fires. A genuine blur, the Done button or tapping away,
+      // does not refocus, so it still closes. [ViewFocusBinding] defers the
+      // matching `focusout` the same way.
+      // https://github.com/flutter/flutter/issues/189744
+      if (isIosSafari) {
+        _pendingBlurConnectionCloseTimer?.cancel();
+        _pendingBlurConnectionCloseTimer = Timer(kTransientBlurSettleDelay, () {
+          _pendingBlurConnectionCloseTimer = null;
+          if (domDocument.activeElement == activeDomElement) {
+            // The input refocused: this was the transient mid-gesture blur.
+            return;
+          }
+          if (_documentVisibilityState == 'hidden') {
+            // The page was backgrounded (e.g. a tab switch) after the blur was
+            // scheduled; keep the connection alive, matching the branch above.
+            return;
+          }
+          textEditing.sendTextConnectionClosedToFrameworkIfAny();
+        });
+        return;
+      }
       textEditing.sendTextConnectionClosedToFrameworkIfAny();
     } else if (_viewForElement(willGainFocusElement) == activeDomElementView) {
       // If the focus stays within the same FlutterView, ensure the focus stays
@@ -1798,9 +2136,6 @@ abstract class DefaultTextEditingStrategy
 ///
 /// [disable] is also different since the [_positionInputElementTimer]
 /// also needs to be cleaned.
-///
-/// inputmodeAttribute needs to be set for mobile devices. Due to this
-/// [initializeTextEditing] is different.
 class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   IOSTextEditingStrategy(super.owner);
 
@@ -1839,11 +2174,9 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     required OnActionCallback onAction,
   }) {
     super.initializeTextEditing(inputConfig, onChange: onChange, onAction: onAction);
-    inputConfig.inputType.configureInputMode(activeDomElement);
     if (hasAutofillGroup) {
       placeForm();
     }
-    inputConfig.textCapitalization.setAutocapitalizeAttribute(activeDomElement);
   }
 
   @override
@@ -1979,9 +2312,6 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
 
 /// Android behaviour for text editing.
 ///
-/// inputmodeAttribute needs to be set for mobile devices. Due to this
-/// [initializeTextEditing] is different.
-///
 /// Keyboard acts differently than other devices. [addEventHandlers] handles
 /// this case as an extra.
 class AndroidTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
@@ -1994,13 +2324,11 @@ class AndroidTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     required OnActionCallback onAction,
   }) {
     super.initializeTextEditing(inputConfig, onChange: onChange, onAction: onAction);
-    inputConfig.inputType.configureInputMode(activeDomElement);
     if (hasAutofillGroup) {
       placeForm();
     } else {
       _insertEditingElementInView(activeDomElement, inputConfig.viewId);
     }
-    inputConfig.textCapitalization.setAutocapitalizeAttribute(activeDomElement);
   }
 
   @override
@@ -2053,7 +2381,7 @@ class AndroidTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
 /// Firefox behaviour for text editing.
 ///
 /// Selections are different in Firefox. [addEventHandlers] strategy is
-/// impelemented diefferently in Firefox.
+/// implemented differently in Firefox.
 class FirefoxTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   FirefoxTextEditingStrategy(super.owner);
 
@@ -2555,6 +2883,16 @@ class HybridTextEditing {
   /// Also used to define if a keyboard is needed.
   bool isEditing = false;
 
+  /// Whether [element] is the DOM element currently receiving text input.
+  ///
+  /// [ViewFocusBinding] uses this to recognize a `focusout` that originated
+  /// from the active text-editing element.
+  ///
+  /// Prefer this over matching on [textEditingClass]. That class is
+  /// not guaranteed to be applied by all strategies.
+  bool isActiveTextEditingElement(DomElement? element) =>
+      isEditing && element != null && element == strategy.domElement;
+
   InputConfiguration? configuration;
 
   DefaultTextEditingStrategy? debugTextEditingStrategyOverride;
@@ -2694,6 +3032,7 @@ class EditableTextStyle {
       ..letterSpacing = letterSpacing != null ? '${letterSpacing}px' : ''
       ..wordSpacing = wordSpacing != null ? '${wordSpacing}px' : ''
       ..lineHeight = lineHeight != null ? '${lineHeight}px' : 'normal';
+    applyIosMinimumFontSize(domElement, fontSize);
   }
 }
 
