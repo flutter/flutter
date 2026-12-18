@@ -3236,7 +3236,7 @@ void main() {
                   ),
                 ];
               }
-              return header != null ? <Widget>[header] : <Widget>[];
+              return <Widget>[?header];
             },
             body: Builder(
               builder: (BuildContext context) {

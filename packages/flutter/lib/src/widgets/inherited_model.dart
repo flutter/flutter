@@ -230,7 +230,7 @@ class InheritedModelElement<T> extends InheritedElement {
     // An empty set (stored as `const <Never>{}` when `aspect == null`) marks an
     // unconditional dependency on all aspects, so subsequent aspect additions
     // return early here and never mutate `const <Never>{}`.
-    if (dependencies != null && dependencies.isEmpty) {
+    if (dependencies?.isEmpty ?? false) {
       return;
     }
 

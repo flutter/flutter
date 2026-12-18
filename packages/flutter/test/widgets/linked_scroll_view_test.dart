@@ -77,9 +77,9 @@ class LinkedScrollController extends ScrollController {
     );
   }
 
-  bool get canLinkWithBefore => before != null && before!.hasClients;
+  bool get canLinkWithBefore => before?.hasClients ?? false;
 
-  bool get canLinkWithAfter => after != null && after!.hasClients;
+  bool get canLinkWithAfter => after?.hasClients ?? false;
 
   Iterable<LinkedScrollActivity> linkWithBefore(LinkedScrollPosition driver) {
     assert(canLinkWithBefore);
