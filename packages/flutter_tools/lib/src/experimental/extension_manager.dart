@@ -30,6 +30,10 @@ typedef ExtensionUriSpawner = Future<ExtensionConnection> Function(
 });
 
 typedef _DiscoveryCacheKey = ({bool includeWorkspaceMembers, String searchPath});
+typedef _DiscoveryCacheEntry = ({
+  List<DiscoveredProjectExtension> extensions,
+  PackageConfigStamp? stamp,
+});
 
 /// Manages active tool extension isolate connections and exposes capability proxies.
 class ExtensionManager {
@@ -67,6 +71,9 @@ class ExtensionManager {
 
   bool get isInitialized => !_isDisposed && _isInitialized;
   bool _isInitialized = false;
+  bool _diagnosticsLoaded = false;
+  bool _configurationLoaded = false;
+  bool _devicesLoaded = false;
   bool _isDisabled = false;
   bool get _isDisposed => _disposeFuture != null;
   bool _entryPointsSpawned = false;
@@ -87,7 +94,8 @@ class ExtensionManager {
   }
 
   final _discoveredByPackageName = <String, DiscoveredProjectExtension>{};
-  final _discoveredCache = <_DiscoveryCacheKey, List<DiscoveredProjectExtension>>{};
+  final _discoveredCache = <_DiscoveryCacheKey, _DiscoveryCacheEntry>{};
+  final _cachedCapabilitiesByName = <String, ToolExtensionCapabilities>{};
   final _failedExtensionNames = <String>{};
 
   final _diagnosticsExtensions = <DiagnosticsExtensionClient>[];
@@ -118,13 +126,16 @@ class ExtensionManager {
       return const <DiscoveredProjectExtension>[];
     }
     // Key the cache by canonicalized searchPath (so explicit and implicit
-    // current directories share an entry) and includeWorkspaceMembers.
+    // current directories share an entry) and includeWorkspaceMembers, and
+    // validate hits against the resolved package_config.json stat stamp.
     final _DiscoveryCacheKey cacheKey = (
       includeWorkspaceMembers: includeWorkspaceMembers,
       searchPath: finder.resolveSearchPath(startDir),
     );
-    if (_discoveredCache[cacheKey] case final List<DiscoveredProjectExtension> cached) {
-      return cached;
+    final PackageConfigStamp? stamp = finder.packageConfigStamp(startDir);
+    if (_discoveredCache[cacheKey] case final _DiscoveryCacheEntry cached
+        when cached.stamp == stamp) {
+      return cached.extensions;
     }
     // Cache miss: scan the project and index results by package name for
     // discoveredExtension() (used when resolving package: template URIs).
@@ -133,20 +144,27 @@ class ExtensionManager {
       startDirectory: startDir,
     );
     for (final ext in found) {
+      if (_discoveredByPackageName[ext.name] != ext) {
+        _cachedCapabilitiesByName.remove(ext.name);
+        _failedExtensionNames.remove(ext.name);
+      }
       _discoveredByPackageName[ext.name] = ext;
     }
     final unmodifiableFound = List<DiscoveredProjectExtension>.unmodifiable(found);
-    // Cache only non-empty results so discovery re-scans if pub.get() runs
-    // later in-process (for example, in verifyThenRunCommand, flutter create,
-    // or a long-lived flutter daemon session).
-    if (found.isNotEmpty) {
-      _discoveredCache[cacheKey] = unmodifiableFound;
-    }
+    // Cache both empty and non-empty results with the pre-scan stamp so
+    // unchanged projects are not rescanned, while creating, removing, or
+    // rewriting package_config.json (for example, via pub.get()) invalidates
+    // the entry.
+    _discoveredCache[cacheKey] = (extensions: unmodifiableFound, stamp: stamp);
     return unmodifiableFound;
   }
 
   /// Ensures entrypoints and discovered project extensions matching
   /// [requiredServices] are compiled and initialized.
+  ///
+  /// Passing `null` for [requiredServices] initializes all services. When
+  /// [startDir] is `null`, discovery defaults to the current working directory.
+  /// [includeWorkspaceMembers] only takes effect at a Pub workspace root.
   ///
   /// Extensions with up-to-date cached [ToolExtensionCapabilities] are skipped
   /// without spawning an isolate when their `supportedPlatforms` excludes
@@ -200,7 +218,10 @@ class ExtensionManager {
     Directory? startDir,
   }) async {
     if (_isDisabled || !_featureFlags.isToolExtensionsEnabled) {
-      _isInitialized = true;
+      if (!_isDisposed) {
+        _isInitialized = true;
+        _markServicesLoaded(requiredServices);
+      }
       return;
     }
 
@@ -224,6 +245,21 @@ class ExtensionManager {
     await _ensureServiceClients(requiredServices);
     if (!_isDisposed) {
       _isInitialized = true;
+      _markServicesLoaded(requiredServices);
+    }
+  }
+
+  void _markServicesLoaded(Set<String>? requiredServices) {
+    if (requiredServices == null ||
+        requiredServices.contains(DiagnosticsExtension.serviceNamespace)) {
+      _diagnosticsLoaded = true;
+    }
+    if (requiredServices == null ||
+        requiredServices.contains(ConfigurationExtension.serviceNamespace)) {
+      _configurationLoaded = true;
+    }
+    if (requiredServices == null || requiredServices.contains(DeviceService.serviceNamespace)) {
+      _devicesLoaded = true;
     }
   }
 
@@ -234,6 +270,10 @@ class ExtensionManager {
     // Skip already-connected or previously failed extensions.
     if (_discovery.connections.any((ExtensionConnection c) => c.extensionName == ext.name) ||
         _failedExtensionNames.contains(ext.name)) {
+      return;
+    }
+    final ToolExtensionCapabilities? remembered = _cachedCapabilitiesByName[ext.name];
+    if (remembered != null && !_isCompatible(ext, remembered, requiredServices)) {
       return;
     }
 
@@ -247,8 +287,11 @@ class ExtensionManager {
         return;
       }
       final ToolExtensionCapabilities? cachedCapabilities = compiled?.cachedCapabilities;
-      if (cachedCapabilities != null && !_isCompatible(ext, cachedCapabilities, requiredServices)) {
-        return;
+      if (cachedCapabilities != null) {
+        _cachedCapabilitiesByName[ext.name] = cachedCapabilities;
+        if (!_isCompatible(ext, cachedCapabilities, requiredServices)) {
+          return;
+        }
       }
       // Spawn from the compiled .dill or raw entrypoint.
       final ExtensionConnection connection = await _uriSpawner(
@@ -257,6 +300,7 @@ class ExtensionManager {
         logger: _logger,
         packageConfigUri: ext.packageConfigUri,
       );
+      _cachedCapabilitiesByName[ext.name] = connection.capabilities;
       // Persist capabilities after a cold or invalidated compile.
       if (!_isDisposed &&
           compiler != null &&
@@ -332,6 +376,7 @@ class ExtensionManager {
       await _ensureServiceClients(null);
       if (!_isDisposed) {
         _isInitialized = true;
+        _markServicesLoaded(null);
       }
     });
   }
@@ -459,8 +504,9 @@ class ExtensionManager {
   /// Active [DiagnosticsExtension] proxies for extensions supporting `'diagnostics'`.
   List<DiagnosticsExtension> get diagnosticsExtensions {
     assert(
-      _isInitialized || _isDisposed,
-      'ExtensionManager.ensureInitialized() must be called before accessing diagnosticsExtensions.',
+      _diagnosticsLoaded || _isDisposed,
+      'ExtensionManager.ensureInitialized() must be called with '
+      '"${DiagnosticsExtension.serviceNamespace}" (or null) before accessing diagnosticsExtensions.',
     );
     return _isDisposed
         ? const <DiagnosticsExtension>[]
@@ -470,8 +516,10 @@ class ExtensionManager {
   /// Active [ConfigurationExtension] proxies for extensions supporting `'config'`.
   List<ConfigurationExtension> get configurationExtensions {
     assert(
-      _isInitialized || _isDisposed,
-      'ExtensionManager.ensureInitialized() must be called before accessing configurationExtensions.',
+      _configurationLoaded || _isDisposed,
+      'ExtensionManager.ensureInitialized() must be called with '
+      '"${ConfigurationExtension.serviceNamespace}" (or null) before accessing '
+      'configurationExtensions.',
     );
     return _isDisposed
         ? const <ConfigurationExtension>[]
@@ -481,8 +529,9 @@ class ExtensionManager {
   /// Active [DeviceService] proxies for extensions supporting `'device'`.
   List<DeviceService> get deviceExtensions {
     assert(
-      _isInitialized || _isDisposed,
-      'ExtensionManager.ensureInitialized() must be called before accessing deviceExtensions.',
+      _devicesLoaded || _isDisposed,
+      'ExtensionManager.ensureInitialized() must be called with '
+      '"${DeviceService.serviceNamespace}" (or null) before accessing deviceExtensions.',
     );
     return _isDisposed
         ? const <DeviceService>[]

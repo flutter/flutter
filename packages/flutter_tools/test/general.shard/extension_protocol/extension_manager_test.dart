@@ -91,7 +91,26 @@ void _linuxOnlyExtensionEntryPoint(SendPort sendPort) {
   );
 }
 
+final class _CountingProjectExtensionFinder extends ProjectExtensionFinder {
+  _CountingProjectExtensionFinder({required super.fileSystem, required super.logger});
+
+  int findCount = 0;
+
+  @override
+  Future<List<DiscoveredProjectExtension>> findProjectExtensions({
+    bool includeWorkspaceMembers = false,
+    Directory? startDirectory,
+  }) {
+    findCount++;
+    return super.findProjectExtensions(
+      includeWorkspaceMembers: includeWorkspaceMembers,
+      startDirectory: startDirectory,
+    );
+  }
+}
+
 class _FakeExtensionKernelCompiler extends Fake implements ExtensionKernelCompiler {
+  final compileAttempts = <String>[];
   final compiledExtensions = <String>[];
   final capabilityWrites = <String>[];
   final cachedKernels = <String, CompiledExtensionKernel>{};
@@ -113,6 +132,7 @@ class _FakeExtensionKernelCompiler extends Fake implements ExtensionKernelCompil
 
   @override
   Future<CompiledExtensionKernel> compile(DiscoveredProjectExtension extension) async {
+    compileAttempts.add(extension.name);
     if (onCompile case final handler?) {
       return handler(extension);
     }
@@ -304,12 +324,13 @@ void main() {
       required BufferLogger logger,
       required _FakeExtensionKernelCompiler compiler,
       required Map<String, ToolExtensionCapabilities> capabilitiesByName,
+      ProjectExtensionFinder? extensionFinder,
       List<String>? spawnedExtensions,
       Map<String, _FakeExtensionConnection>? spawnedConnections,
       Set<String> failingExtensions = const <String>{},
     }) {
       final manager = ExtensionManager(
-        extensionFinder: ProjectExtensionFinder(fileSystem: fs, logger: logger),
+        extensionFinder: extensionFinder ?? ProjectExtensionFinder(fileSystem: fs, logger: logger),
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
         kernelCompiler: compiler,
         toolContext: FakeToolContext(logger: logger),
@@ -366,6 +387,59 @@ void main() {
       final List<DiscoveredProjectExtension> second = await manager.discoverExtensions();
       expect(second.map((DiscoveredProjectExtension e) => e.name), const <String>['win_ext']);
     });
+
+    test(
+      'discoverExtensions caches empty results and invalidates when package_config.json changes',
+      () async {
+        final fs = MemoryFileSystem.test();
+        final logger = BufferLogger.test();
+        final Directory projectDir = fs.directory('/workspace/app')..createSync(recursive: true);
+        projectDir.childFile('pubspec.yaml').writeAsStringSync('name: app\n');
+        fs.currentDirectory = projectDir;
+
+        final finder = _CountingProjectExtensionFinder(fileSystem: fs, logger: logger);
+        final ExtensionManager manager = createDiscoveredManager(
+          fs: fs,
+          logger: logger,
+          compiler: _FakeExtensionKernelCompiler(),
+          capabilitiesByName: sampleCapabilities,
+          extensionFinder: finder,
+        );
+
+        // Missing package_config.json is cached as an empty result without rescanning.
+        final List<DiscoveredProjectExtension> missingFirst = await manager.discoverExtensions();
+        expect(missingFirst, isEmpty);
+        expect(finder.findCount, 1);
+        expect(await manager.discoverExtensions(), same(missingFirst));
+        expect(finder.findCount, 1);
+
+        // Creating an empty package_config.json invalidates the missing-config entry,
+        // and the resulting empty list is cached while the file stays unchanged.
+        writePackageConfigFiles(directory: projectDir, mainLibName: 'app');
+        final List<DiscoveredProjectExtension> emptyFirst = await manager.discoverExtensions();
+        expect(emptyFirst, isEmpty);
+        expect(finder.findCount, 2);
+        expect(await manager.discoverExtensions(), same(emptyFirst));
+        expect(finder.findCount, 2);
+
+        // Adding extensions rewrites package_config.json and invalidates the cached list.
+        _seedProjectExtensions(fs, const <String>['diag_ext']);
+        expect(
+          (await manager.discoverExtensions()).map((DiscoveredProjectExtension e) => e.name),
+          const <String>['diag_ext'],
+        );
+        expect(finder.findCount, 3);
+        await manager.discoverExtensions();
+        expect(finder.findCount, 3);
+
+        _seedProjectExtensions(fs, const <String>['diag_ext', 'build_ext']);
+        expect(
+          (await manager.discoverExtensions()).map((DiscoveredProjectExtension e) => e.name),
+          const <String>['build_ext', 'diag_ext'],
+        );
+        expect(finder.findCount, 4);
+      },
+    );
 
     test(
       'ensureInitialized caches cold .dill capabilities and disposes unsupported hosts',
@@ -467,6 +541,63 @@ void main() {
       expect(compiler.capabilityWrites, isEmpty);
     });
 
+    test(
+      'ensureInitialized caches capabilities in memory to skip repeated compile calls',
+      () async {
+        final fs = MemoryFileSystem.test();
+        final logger = BufferLogger.test();
+        fs.currentDirectory = _seedProjectExtensions(fs, const <String>[
+          'diag_ext',
+          'build_ext',
+          'win_ext',
+          'cold_win_ext',
+        ]);
+
+        const capabilities = <String, ToolExtensionCapabilities>{
+          ...sampleCapabilities,
+          'cold_win_ext': ToolExtensionCapabilities(
+            services: <String>['diagnostics'],
+            supportedPlatforms: <String>{'windows'},
+          ),
+        };
+        final compiler = _FakeExtensionKernelCompiler();
+        for (final MapEntry(:key, :value) in sampleCapabilities.entries) {
+          compiler.cachedKernels[key] = (
+            buildToken: 'warm-$key',
+            cachedCapabilities: value,
+            dillUri: Uri.file('/cache/$key.dill'),
+          );
+        }
+        final spawnedExtensions = <String>[];
+        final ExtensionManager manager = createDiscoveredManager(
+          fs: fs,
+          logger: logger,
+          compiler: compiler,
+          capabilitiesByName: capabilities,
+          spawnedExtensions: spawnedExtensions,
+        );
+
+        await manager.ensureInitialized(requiredServices: const <String>{'diagnostics'});
+        expect(compiler.compileAttempts, const <String>[
+          'build_ext',
+          'cold_win_ext',
+          'diag_ext',
+          'win_ext',
+        ]);
+        expect(spawnedExtensions, const <String>['cold_win_ext', 'diag_ext']);
+
+        // Repeated call with the same requiredServices does not invoke compile() again.
+        compiler.compileAttempts.clear();
+        await manager.ensureInitialized(requiredServices: const <String>{'diagnostics'});
+        expect(compiler.compileAttempts, isEmpty);
+
+        // Requesting a newly matched service only invokes compile() for that extension.
+        await manager.ensureInitialized(requiredServices: const <String>{'build'});
+        expect(compiler.compileAttempts, const <String>['build_ext']);
+        expect(spawnedExtensions, const <String>['cold_win_ext', 'diag_ext', 'build_ext']);
+      },
+    );
+
     test('ensureInitialized recompiles and refreshes invalidated cache entries', () async {
       final fs = MemoryFileSystem.test();
       final logger = BufferLogger.test();
@@ -530,19 +661,22 @@ void main() {
         ),
         isTrue,
       );
-      expect(manager.diagnosticsExtensions, isEmpty);
-      expect(manager.configurationExtensions, isEmpty);
+      expect(() => manager.diagnosticsExtensions, throwsAssertionError);
+      expect(() => manager.configurationExtensions, throwsAssertionError);
+      expect(() => manager.deviceExtensions, throwsAssertionError);
 
       await manager.ensureInitialized(requiredServices: const <String>{'diagnostics'});
       expect(conn.requestedMethods, const <String>['diagnostics.getTitle']);
       expect(manager.diagnosticsExtensions, hasLength(1));
-      expect(manager.configurationExtensions, isEmpty);
+      expect(() => manager.configurationExtensions, throwsAssertionError);
+      expect(() => manager.deviceExtensions, throwsAssertionError);
 
       // Second diagnostics request does not re-fetch title; requesting config fetches config.getTitle once.
       await manager.ensureInitialized(requiredServices: const <String>{'diagnostics'});
       await manager.ensureInitialized(requiredServices: const <String>{'config'});
       expect(conn.requestedMethods, const <String>['diagnostics.getTitle', 'config.getTitle']);
       expect(manager.configurationExtensions, hasLength(1));
+      expect(() => manager.deviceExtensions, throwsAssertionError);
     });
 
     test('ensureInitialized suppresses retries after compile and spawn failures while initializing siblings', () async {
@@ -578,11 +712,17 @@ void main() {
       expect(logger.warningText, contains('Failed to initialize tool extension "compile_fail"'));
       expect(logger.warningText, contains('Failed to initialize tool extension "spawn_fail"'));
 
+      final int priorCompileAttempts = compiler.compileAttempts.length;
       final int priorCompileCount = compiler.compiledExtensions.length;
       final int priorSpawnCount = spawnedExtensions.length;
       await manager.ensureInitialized(requiredServices: const <String>{'build'});
+      expect(compiler.compileAttempts, hasLength(priorCompileAttempts));
       expect(compiler.compiledExtensions, hasLength(priorCompileCount));
       expect(spawnedExtensions, hasLength(priorSpawnCount));
+      expect(
+        'Failed to initialize tool extension "compile_fail"'.allMatches(logger.warningText),
+        hasLength(1),
+      );
     });
 
     test(

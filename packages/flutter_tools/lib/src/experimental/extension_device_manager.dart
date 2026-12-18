@@ -1271,7 +1271,9 @@ class ExtensionEmulators extends EmulatorDiscovery {
 
   final ExtensionManager _extensionManager;
   final Logger _logger;
-  Future<Map<String, DeviceService>>? _createProvidersFuture;
+  Map<String, DeviceService>? _cachedCreateProviders;
+  int _cachedCreateProvidersGeneration = -1;
+  Future<void>? _createProvidersLoadFuture;
 
   static String? _extensionNameOf(DeviceService service) => switch (service) {
     ExtensionDeviceClient(connection: ExtensionConnection(:final String extensionName)) =>
@@ -1404,17 +1406,27 @@ class ExtensionEmulators extends EmulatorDiscovery {
     }
   }
 
-  Future<Map<String, DeviceService>> _getCreateProviders() =>
-      _createProvidersFuture ??= _loadCreateProviders();
-
-  Future<Map<String, DeviceService>> _loadCreateProviders() async {
+  Future<Map<String, DeviceService>> _getCreateProviders() async {
     await _extensionManager.ensureInitialized(
       includeWorkspaceMembers: true,
       requiredServices: const <String>{DeviceService.serviceNamespace},
     );
+    while (_cachedCreateProviders == null ||
+        _extensionManager.connectionGeneration != _cachedCreateProvidersGeneration) {
+      await (_createProvidersLoadFuture ??= _loadCreateProviders().whenComplete(() {
+        _createProvidersLoadFuture = null;
+      }));
+    }
+    return _cachedCreateProviders!;
+  }
+
+  Future<void> _loadCreateProviders() async {
+    final int generation = _extensionManager.connectionGeneration;
     final List<DeviceService> deviceServices = _sortedDeviceServices();
     if (deviceServices.isEmpty) {
-      return const <String, DeviceService>{};
+      _cachedCreateProviders = const <String, DeviceService>{};
+      _cachedCreateProvidersGeneration = generation;
+      return;
     }
 
     final List<(DeviceService, String?)> results = await Future.wait(
@@ -1458,7 +1470,8 @@ class ExtensionEmulators extends EmulatorDiscovery {
       }
       providers[platform] = service;
     }
-    return providers;
+    _cachedCreateProviders = providers;
+    _cachedCreateProvidersGeneration = generation;
   }
 }
 

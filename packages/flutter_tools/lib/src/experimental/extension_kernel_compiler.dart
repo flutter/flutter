@@ -26,6 +26,10 @@ import 'project_extension_finder.dart';
 /// Pass `buildToken` to [ExtensionKernelCompiler.writeCachedCapabilities] so
 /// capabilities are persisted only when the on-disk `.dill` still matches the
 /// snapshot spawned by the caller.
+///
+/// `cachedCapabilities` holds the capabilities recorded in the reused cache
+/// stamp, or `null` after a fresh compile or when a reused stamp has no
+/// capabilities recorded yet.
 typedef CompiledExtensionKernel = ({
   String buildToken,
   ToolExtensionCapabilities? cachedCapabilities,
@@ -95,7 +99,7 @@ class ExtensionKernelCompiler {
   final Random _random = Random.secure();
 
   /// Compiles [extension] to a workspace-local `.dill` file (or returns the
-  /// cached `.dill` URI and `buildToken` if up to date).
+  /// cached `.dill` URI, `buildToken`, and `cachedCapabilities` if up to date).
   ///
   /// Throws an [ExtensionCompileException] if compilation fails.
   Future<CompiledExtensionKernel> compile(DiscoveredProjectExtension extension) async {
