@@ -128,10 +128,8 @@ PipelineFuture<PipelineDescriptor> PipelineLibraryMTL::GetPipeline(
         RealizedFuture<std::shared_ptr<Pipeline<PipelineDescriptor>>>(nullptr)};
   }
 
-  auto promise = std::make_shared<
-      std::promise<std::shared_ptr<Pipeline<PipelineDescriptor>>>>();
-  auto pipeline_future = PipelineFuture<PipelineDescriptor>{
-      descriptor, promise->get_future(), weak_from_this()};
+  auto promise = std::make_shared<PipelinePromise<PipelineDescriptor>>();
+  auto pipeline_future = promise->GetFuture(descriptor, weak_from_this());
   {
     Lock lock(pipelines_mutex_);
     auto [found, inserted] =
@@ -164,7 +162,6 @@ PipelineFuture<PipelineDescriptor> PipelineLibraryMTL::GetPipeline(
   auto completion_handler = ^(
       id<MTLRenderPipelineState> _Nullable render_pipeline_state,
       NSError* _Nullable error) {
-    auto strong_this = weak_this.lock();
     if (error != nil) {
       VALIDATION_LOG << "Could not create render pipeline for "
                      << descriptor.GetLabel() << " :"
@@ -172,12 +169,10 @@ PipelineFuture<PipelineDescriptor> PipelineLibraryMTL::GetPipeline(
                      << (thread_name.has_value() ? *thread_name : "unknown")
                      << ")";
       promise->set_value(nullptr);
-      if (strong_this) {
-        strong_this->DidCompletePipeline(descriptor);
-      }
       return;
     }
 
+    auto strong_this = weak_this.lock();
     if (!strong_this) {
       promise->set_value(nullptr);
       return;
@@ -190,7 +185,6 @@ PipelineFuture<PipelineDescriptor> PipelineLibraryMTL::GetPipeline(
         CreateDepthStencilDescriptor(descriptor, device_)  //
         ));
     promise->set_value(new_pipeline);
-    strong_this->DidCompletePipeline(descriptor);
   };
   auto retry_handler =
       ^(id<MTLRenderPipelineState> _Nullable render_pipeline_state,
@@ -234,10 +228,8 @@ PipelineFuture<ComputePipelineDescriptor> PipelineLibraryMTL::GetPipeline(
             nullptr)};
   }
 
-  auto promise = std::make_shared<
-      std::promise<std::shared_ptr<Pipeline<ComputePipelineDescriptor>>>>();
-  auto pipeline_future = PipelineFuture<ComputePipelineDescriptor>{
-      descriptor, promise->get_future()};
+  auto promise = std::make_shared<PipelinePromise<ComputePipelineDescriptor>>();
+  auto pipeline_future = promise->GetFuture(descriptor);
   {
     Lock lock(pipelines_mutex_);
     auto [found, inserted] =

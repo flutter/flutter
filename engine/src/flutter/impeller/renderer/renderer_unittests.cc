@@ -1938,9 +1938,9 @@ TEST_P(RendererTest, PipelineCompletionRunsWithoutWaitingOnTheFuture) {
   auto completed = std::make_shared<
       std::promise<std::shared_ptr<Pipeline<PipelineDescriptor>>>>();
   auto completions = std::make_shared<std::atomic<int>>(0);
-  library->AddPipelineCompletion(
-      future, [completed, completions](
-                  std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline) {
+  future.AddCompletion(
+      [completed,
+       completions](std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline) {
         if (completions->fetch_add(1) == 0) {
           completed->set_value(std::move(pipeline));
         }
@@ -1958,12 +1958,12 @@ TEST_P(RendererTest, PipelineCompletionRunsWithoutWaitingOnTheFuture) {
 
   // The pipeline is built now, so a second completion runs at once.
   bool completed_again = false;
-  library->AddPipelineCompletion(
-      library->GetPipeline(*desc, /*async=*/true),
-      [&](const std::shared_ptr<Pipeline<PipelineDescriptor>>& again) {
-        completed_again = true;
-        EXPECT_EQ(again, pipeline);
-      });
+  library->GetPipeline(*desc, /*async=*/true)
+      .AddCompletion(
+          [&](const std::shared_ptr<Pipeline<PipelineDescriptor>>& again) {
+            completed_again = true;
+            EXPECT_EQ(again, pipeline);
+          });
   EXPECT_TRUE(completed_again);
 }
 

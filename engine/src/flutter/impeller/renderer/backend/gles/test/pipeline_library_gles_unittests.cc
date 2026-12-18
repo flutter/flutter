@@ -160,7 +160,7 @@ struct MockAsyncContext {
   std::shared_ptr<int> link_status_queries;
 };
 
-MockAsyncContext CreateMockAsyncContext() {
+MockAsyncContext CreateMockAsyncContext(GLint link_status = GL_TRUE) {
   MockAsyncContext result;
   result.link_status_queries = std::make_shared<int>(0);
   auto impl = std::make_unique<::testing::NiceMock<MockGLESImpl>>();
@@ -173,7 +173,7 @@ MockAsyncContext CreateMockAsyncContext() {
       .WillByDefault(::testing::SetArgPointee<2>(GL_TRUE));
   ON_CALL(*impl, GetProgramiv(::testing::_, GL_LINK_STATUS, ::testing::_))
       .WillByDefault(::testing::DoAll(
-          ::testing::SetArgPointee<2>(GL_TRUE),
+          ::testing::SetArgPointee<2>(link_status),
           ::testing::InvokeWithoutArgs(
               [queries = result.link_status_queries] { (*queries)++; })));
   result.mock_gles = MockGLES::Init(std::move(impl));
@@ -269,8 +269,8 @@ TEST(PipelineLibraryGLESAsyncTest, RunsPipelineCompletionFromTheCompileQueue) {
       library->GetPipeline(desc.value(), /*async=*/true, /*threadsafe=*/true);
   int completions = 0;
   std::shared_ptr<Pipeline<PipelineDescriptor>> completed;
-  library->AddPipelineCompletion(
-      future, [&](std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline) {
+  future.AddCompletion(
+      [&](std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline) {
         completions++;
         completed = std::move(pipeline);
       });
@@ -286,6 +286,52 @@ TEST(PipelineLibraryGLESAsyncTest, RunsPipelineCompletionFromTheCompileQueue) {
   ASSERT_TRUE(IsReady(future));
   EXPECT_TRUE(completed && completed->IsValid());
   EXPECT_EQ(completed, future.Get());
+
+  // A pipeline for another descriptor with the same program is fulfilled by
+  // the start step, from the program cache, and completes only once.
+  PipelineDescriptor cached_desc = desc.value();
+  cached_desc.SetSampleCount(SampleCount::kCount4);
+  ASSERT_FALSE(desc->IsEqual(cached_desc));
+  PipelineFuture<PipelineDescriptor> cached_future =
+      library->GetPipeline(cached_desc, /*async=*/true, /*threadsafe=*/true);
+  int cached_completions = 0;
+  std::shared_ptr<Pipeline<PipelineDescriptor>> cached;
+  cached_future.AddCompletion(
+      [&](std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline) {
+        cached_completions++;
+        cached = std::move(pipeline);
+      });
+  mock.io_task_runner->RunOne();
+  EXPECT_EQ(cached_completions, 1);
+  ASSERT_TRUE(IsReady(cached_future));
+  EXPECT_TRUE(cached && cached->IsValid());
+  mock.io_task_runner->RunAll();
+  EXPECT_EQ(cached_completions, 1);
+}
+
+// A program that fails to link completes with null from the compile queue.
+TEST(PipelineLibraryGLESAsyncTest, RunsPipelineCompletionForAFailedLink) {
+  using VS = SpecConstantVertexShader;
+  using FS = SpecConstantFragmentShader;
+  MockAsyncContext mock = CreateMockAsyncContext(/*link_status=*/GL_FALSE);
+  std::shared_ptr<Context> context = mock.context;
+  ASSERT_TRUE(context && context->IsValid());
+  std::optional<PipelineDescriptor> desc =
+      PipelineBuilder<VS, FS>::MakeDefaultPipelineDescriptor(*context);
+  ASSERT_TRUE(desc.has_value());
+
+  PipelineFuture<PipelineDescriptor> future =
+      context->GetPipelineLibrary()->GetPipeline(desc.value(), /*async=*/true,
+                                                 /*threadsafe=*/true);
+  int completions = 0;
+  future.AddCompletion(
+      [&](const std::shared_ptr<Pipeline<PipelineDescriptor>>& pipeline) {
+        completions++;
+        EXPECT_EQ(pipeline, nullptr);
+      });
+  mock.io_task_runner->RunAll();
+  EXPECT_EQ(completions, 1);
+  EXPECT_EQ(future.Get(), nullptr);
 }
 
 // Regression test for a crash when the reactor operations of a pipeline
@@ -305,6 +351,12 @@ TEST(PipelineLibraryGLESAsyncTest, FulfillsPromiseWhenReactorOpsAreDropped) {
   PipelineFuture<PipelineDescriptor> future =
       context->GetPipelineLibrary()->GetPipeline(desc, /*async=*/true);
   ASSERT_EQ(mock.io_task_runner->PendingTaskCount(), 1u);
+  int completions = 0;
+  future.AddCompletion(
+      [&](const std::shared_ptr<Pipeline<PipelineDescriptor>>& pipeline) {
+        completions++;
+        EXPECT_EQ(pipeline, nullptr);
+      });
 
   // The IO thread can no longer react, so the job's reactor operations are
   // queued but never run.
@@ -323,6 +375,7 @@ TEST(PipelineLibraryGLESAsyncTest, FulfillsPromiseWhenReactorOpsAreDropped) {
 
   ASSERT_TRUE(IsReady(future));
   EXPECT_EQ(future.Get(), nullptr);
+  EXPECT_EQ(completions, 1);
 }
 // NOLINTEND(bugprone-unchecked-optional-access)
 

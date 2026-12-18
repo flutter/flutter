@@ -3,12 +3,8 @@
 // found in the LICENSE file.
 
 #include "impeller/renderer/pipeline_library.h"
-
-#include <chrono>
 #include <unordered_map>
-#include <utility>
 
-#include "flutter/fml/logging.h"
 #include "impeller/base/thread.h"
 #include "impeller/renderer/pipeline_descriptor.h"
 
@@ -70,74 +66,5 @@ PipelineUsageMap PipelineLibrary::GetPipelineUsage() const {
 }
 
 void PipelineLibrary::PerformEagerly(const PipelineDescriptor& descriptor) {}
-
-namespace {
-
-bool IsReady(
-    const std::shared_future<std::shared_ptr<Pipeline<PipelineDescriptor>>>&
-        future) {
-  return future.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
-}
-
-}  // namespace
-
-void PipelineLibrary::AddPipelineCompletion(
-    const PipelineFuture<PipelineDescriptor>& future,
-    PipelineCompletion completion) {
-  if (!completion) {
-    return;
-  }
-  if (!future.IsValid()) {
-    completion(nullptr);
-    return;
-  }
-  if (!future.descriptor.has_value()) {
-    // Only finished futures lack a descriptor, and nothing would complete an
-    // unfinished one, so never wait on it.
-    FML_DCHECK(IsReady(future.future));
-    completion(IsReady(future.future) ? future.future.get() : nullptr);
-    return;
-  }
-  {
-    Lock lock(completions_mutex_);
-    // Checked under the lock, so that a pipeline finishing on another thread
-    // either is seen here or sees the completion in `DidCompletePipeline`.
-    if (!IsReady(future.future)) {
-      pending_completions_[future.descriptor.value()].push_back(
-          {future.future, std::move(completion)});
-      return;
-    }
-  }
-  completion(future.future.get());
-}
-
-void PipelineLibrary::DidCompletePipeline(
-    const PipelineDescriptor& descriptor) {
-  std::vector<PendingCompletion> ready;
-  {
-    Lock lock(completions_mutex_);
-    auto found = pending_completions_.find(descriptor);
-    if (found == pending_completions_.end()) {
-      return;
-    }
-    // A descriptor has more than one future if its pipeline was removed and
-    // requested again while the first one was still building.
-    std::vector<PendingCompletion>& pending = found->second;
-    for (auto it = pending.begin(); it != pending.end();) {
-      if (IsReady(it->future)) {
-        ready.push_back(std::move(*it));
-        it = pending.erase(it);
-      } else {
-        ++it;
-      }
-    }
-    if (pending.empty()) {
-      pending_completions_.erase(found);
-    }
-  }
-  for (PendingCompletion& pending : ready) {
-    pending.completion(pending.future.get());
-  }
-}
 
 }  // namespace impeller
