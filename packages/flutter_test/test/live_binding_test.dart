@@ -283,6 +283,254 @@ void main() {
     },
   );
 
+  group('cancelPointer', () {
+    late int tapCount;
+    late int tapCancelCount;
+
+    Widget buildTarget() {
+      return TestWidgetsApp(
+        home: GestureDetector(
+          onTap: () => tapCount++,
+          onTapCancel: () => tapCancelCount++,
+          child: const Text('Target'),
+        ),
+      );
+    }
+
+    void pushRoute(WidgetTester tester) {
+      tester
+          .state<NavigatorState>(find.byType(Navigator))
+          .push(
+            PageRouteBuilder<void>(
+              pageBuilder: (_, _, _) => const Text('Next'),
+              transitionDuration: Duration.zero,
+              reverseTransitionDuration: Duration.zero,
+            ),
+          );
+    }
+
+    setUp(() {
+      tapCount = 0;
+      tapCancelCount = 0;
+    });
+
+    testWidgets('resets recognizers when a route is pushed while a test pointer is down', (
+      WidgetTester tester,
+    ) async {
+      // Regression test for https://github.com/flutter/flutter/issues/191757
+      await tester.pumpWidget(buildTarget());
+
+      final TestGesture gesture = await tester.startGesture(tester.getCenter(find.text('Target')));
+      // Navigator cancels the active pointers when a route is pushed.
+      pushRoute(tester);
+      await tester.pump();
+
+      expect(find.text('Next'), findsOneWidget);
+      expect(tapCancelCount, 1);
+      expect(tapCount, 0);
+
+      await gesture.up();
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pump();
+
+      await tester.tap(find.text('Target'));
+      expect(tapCount, 1);
+      expect(tapCancelCount, 1);
+    });
+
+    testWidgets('long press keeps working after it pushed a route mid-gesture', (
+      WidgetTester tester,
+    ) async {
+      // Regression test for https://github.com/flutter/flutter/issues/191757
+      var longPressCount = 0;
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: Builder(
+            builder: (BuildContext context) {
+              return GestureDetector(
+                onLongPress: () {
+                  longPressCount++;
+                  Navigator.of(context).push(
+                    PageRouteBuilder<void>(
+                      pageBuilder: (_, _, _) => const Text('Next'),
+                      transitionDuration: Duration.zero,
+                      reverseTransitionDuration: Duration.zero,
+                    ),
+                  );
+                },
+                child: const Text('Target'),
+              );
+            },
+          ),
+        ),
+      );
+
+      for (var i = 1; i <= 2; i++) {
+        final TestGesture gesture = await tester.startGesture(
+          tester.getCenter(find.text('Target')),
+        );
+        // The long press deadline is a real timer under the live binding.
+        await Future<void>.delayed(kLongPressTimeout + const Duration(milliseconds: 100));
+        await tester.pump();
+
+        expect(longPressCount, i);
+        expect(find.text('Next'), findsOneWidget);
+
+        await gesture.up();
+        tester.state<NavigatorState>(find.byType(Navigator)).pop();
+        await tester.pump();
+      }
+    });
+
+    testWidgets('routes the cancel of a test pointer to the framework', (
+      WidgetTester tester,
+    ) async {
+      final dispatcher = _RecordingDispatcher();
+      final HitTestDispatcher? previousDispatcher = binding.deviceEventDispatcher;
+      addTearDown(() => binding.deviceEventDispatcher = previousDispatcher);
+      binding.deviceEventDispatcher = dispatcher;
+      await tester.pumpWidget(buildTarget());
+
+      const pointer = 23;
+      final Offset position = tester.getCenter(find.text('Target'));
+      final TestGesture gesture = await tester.startGesture(position, pointer: pointer);
+
+      // A device event for the ID of a test pointer reaches neither the
+      // framework nor the device event dispatcher, since the device did not
+      // put that pointer down.
+      binding.handlePointerEvent(const PointerMoveEvent(pointer: pointer));
+      expect(dispatcher.events, isEmpty);
+      expect(tapCancelCount, 0);
+
+      binding.cancelPointer(pointer);
+      await tester.pump();
+
+      expect(tapCancelCount, 1);
+      expect(dispatcher.events, isEmpty);
+
+      await gesture.up();
+      await tester.tap(find.text('Target'));
+      expect(tapCount, 1);
+      expect(dispatcher.events, isEmpty);
+    });
+
+    testWidgets('keeps routing the cancel of a device pointer to the device', (
+      WidgetTester tester,
+    ) async {
+      final dispatcher = _RecordingDispatcher();
+      final HitTestDispatcher? previousDispatcher = binding.deviceEventDispatcher;
+      addTearDown(() => binding.deviceEventDispatcher = previousDispatcher);
+      binding.deviceEventDispatcher = dispatcher;
+      await tester.pumpWidget(buildTarget());
+
+      const pointer = 24;
+      final Offset position = tester.getCenter(find.text('Target'));
+      binding.handlePointerEventForSource(PointerDownEvent(pointer: pointer, position: position));
+      expect(dispatcher.events.single, isA<PointerDownEvent>());
+
+      binding.cancelPointer(pointer);
+      await tester.pump();
+
+      expect(dispatcher.events, hasLength(2));
+      expect(dispatcher.events.last, isA<PointerCancelEvent>());
+      expect(tapCancelCount, 0);
+
+      // A test pointer that reuses the ID is not affected by the device pointer.
+      final TestGesture gesture = await tester.startGesture(position, pointer: pointer);
+      await gesture.up();
+      expect(tapCount, 1);
+      expect(dispatcher.events, hasLength(2));
+    });
+
+    testWidgets('keeps device pointers apart from test pointers with the same ID', (
+      WidgetTester tester,
+    ) async {
+      // Regression test for https://github.com/flutter/flutter/issues/121269
+      final dispatcher = _RecordingDispatcher();
+      final HitTestDispatcher? previousDispatcher = binding.deviceEventDispatcher;
+      addTearDown(() => binding.deviceEventDispatcher = previousDispatcher);
+      binding.deviceEventDispatcher = dispatcher;
+      await tester.pumpWidget(buildTarget());
+
+      const pointer = 27;
+      final Offset position = tester.getCenter(find.text('Target'));
+      final TestGesture gesture = await tester.startGesture(position, pointer: pointer);
+
+      // A device pointer that goes down and up with the same ID as the test
+      // pointer is only dispatched to the device event dispatcher.
+      binding.handlePointerEvent(PointerDownEvent(pointer: pointer, position: position));
+      binding.handlePointerEvent(PointerUpEvent(pointer: pointer, position: position));
+      expect(dispatcher.events, hasLength(2));
+      expect(dispatcher.events.first, isA<PointerDownEvent>());
+      expect(dispatcher.events.last, isA<PointerUpEvent>());
+      expect(tapCount, 0);
+
+      // The test pointer is not affected by the device pointer.
+      await gesture.up();
+      expect(tapCount, 1);
+      expect(tapCancelCount, 0);
+    });
+
+    testWidgets('routes the cancel of a test pan/zoom pointer to the framework', (
+      WidgetTester tester,
+    ) async {
+      final dispatcher = _RecordingDispatcher();
+      final HitTestDispatcher? previousDispatcher = binding.deviceEventDispatcher;
+      addTearDown(() => binding.deviceEventDispatcher = previousDispatcher);
+      binding.deviceEventDispatcher = dispatcher;
+      var cancelCount = 0;
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: Listener(
+            onPointerCancel: (PointerCancelEvent event) => cancelCount++,
+            child: const Text('Target'),
+          ),
+        ),
+      );
+
+      const pointer = 25;
+      final TestGesture gesture = await tester.createGesture(
+        pointer: pointer,
+        kind: PointerDeviceKind.trackpad,
+      );
+      await gesture.panZoomStart(tester.getCenter(find.text('Target')));
+
+      binding.cancelPointer(pointer);
+      await tester.pump();
+
+      // The synthetic cancel reaches the widget instead of the device dispatcher.
+      expect(cancelCount, 1);
+      expect(dispatcher.events, isEmpty);
+    });
+
+    testWidgets('dropped device events do not stop tracking a test pointer', (
+      WidgetTester tester,
+    ) async {
+      final HitTestDispatcher? previousDispatcher = binding.deviceEventDispatcher;
+      addTearDown(() => binding.deviceEventDispatcher = previousDispatcher);
+      binding.deviceEventDispatcher = null;
+      await tester.pumpWidget(buildTarget());
+
+      const pointer = 26;
+      final Offset position = tester.getCenter(find.text('Target'));
+      final TestGesture gesture = await tester.startGesture(position, pointer: pointer);
+
+      // Without a device event dispatcher, this device event is dropped before
+      // it reaches the framework.
+      binding.handlePointerEvent(PointerUpEvent(pointer: pointer, position: position));
+
+      binding.cancelPointer(pointer);
+      await tester.pump();
+
+      expect(tapCancelCount, 1);
+      expect(tapCount, 0);
+
+      await gesture.up();
+      await tester.tap(find.text('Target'));
+      expect(tapCount, 1);
+    });
+  });
+
   testWidgets('resetLayers resets configuration and replaces root layer', (
     WidgetTester tester,
   ) async {
@@ -312,6 +560,16 @@ void main() {
     // Verify that root layer has been replaced
     expect(binding.renderView.debugLayer, isNot(same(currentRootLayer)));
   });
+}
+
+/// A [HitTestDispatcher] that records the events it receives.
+class _RecordingDispatcher implements HitTestDispatcher {
+  final List<PointerEvent> events = <PointerEvent>[];
+
+  @override
+  void dispatchEvent(PointerEvent event, HitTestResult result) {
+    events.add(event);
+  }
 }
 
 /// A widget that shows the number of times it has been tapped.
