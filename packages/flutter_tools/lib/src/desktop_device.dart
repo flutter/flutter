@@ -9,11 +9,13 @@ import 'package:process/process.dart';
 
 import 'application_package.dart';
 import 'base/bot_detector.dart';
+import 'base/file_system.dart';
 import 'base/io.dart';
 import 'base/logger.dart';
+import 'base/os.dart';
+import 'base/process.dart';
 import 'base/utils.dart';
 import 'build_info.dart';
-import 'context/tool_context.dart';
 import 'devfs.dart';
 import 'device.dart';
 import 'device_port_forwarder.dart';
@@ -21,15 +23,27 @@ import 'macos/macos_device.dart';
 import 'protocol_discovery.dart';
 import 'vmservice.dart';
 
+/// Dependencies required by [DesktopDevice].
+abstract interface class DesktopDeviceContext
+    implements
+        BotDetectorProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        ProcessManagerProvider {}
+
 /// A partial implementation of Device for desktop-class devices to inherit
 /// from, containing implementations that are common to all desktop devices.
-abstract class DesktopDevice extends Device {
+abstract class DesktopDevice<C extends DesktopDeviceContext> extends Device {
   DesktopDevice(
     super.id, {
     required PlatformType super.platformType,
     required super.ephemeral,
-    required ToolContext super.toolContext,
-  }) : super(category: Category.desktop, logger: toolContext.logger);
+    required this.context,
+  }) : super(category: Category.desktop, logger: context.logger);
+
+  @protected
+  final C context;
 
   /// How long [dispose] waits for tracked processes to report their exit, since a
   /// crashed app's exit can arrive after the VM service disconnect that
@@ -42,8 +56,8 @@ abstract class DesktopDevice extends Device {
   final _deviceLogReader = DesktopLogReader();
 
   @override
-  DevFSWriter createDevFSWriter(ApplicationPackage? app, String? userIdentifier) {
-    return LocalDevFSWriter(fileSystem: toolContext.fs);
+  DevFSWriter? createDevFSWriter(ApplicationPackage? app, String? userIdentifier) {
+    return LocalDevFSWriter(fileSystem: context.fs);
   }
 
   // Since the host and target devices are the same, no work needs to be done
@@ -76,7 +90,7 @@ abstract class DesktopDevice extends Device {
   DevicePortForwarder get portForwarder => const NoOpDevicePortForwarder();
 
   @override
-  Future<String> get sdkNameAndVersion async => toolContext.os.name;
+  Future<String> get sdkNameAndVersion async => context.os.name;
 
   @override
   bool supportsRuntimeMode(BuildMode buildMode) => buildMode != BuildMode.jitRelease;
@@ -100,8 +114,11 @@ abstract class DesktopDevice extends Device {
     bool prebuiltApplication = false,
     String? userIdentifier,
   }) async {
-    final ToolContext(:BotDetector botDetector, :Logger logger, :ProcessManager processManager) =
-        toolContext;
+    final DesktopDeviceContext(
+      :BotDetector botDetector,
+      :Logger logger,
+      :ProcessManager processManager,
+    ) = context;
     if (!prebuiltApplication) {
       await buildForDevice(
         buildInfo: debuggingOptions.buildInfo,
@@ -207,7 +224,7 @@ abstract class DesktopDevice extends Device {
 
   @override
   Future<bool> stopApp(ApplicationPackage? app, {String? userIdentifier}) async {
-    final ProcessManager processManager = toolContext.processManager;
+    final ProcessManager processManager = context.processManager;
     var succeeded = true;
     // Walk a copy of _runningProcesses, since the exit handler removes from the
     // set.
@@ -266,102 +283,14 @@ abstract class DesktopDevice extends Device {
     bool traceStartup,
     String? route,
   ) {
-    var flags = 0;
-    final environment = <String, String>{};
-
-    void addFlag(String value) {
-      flags += 1;
-      environment['FLUTTER_ENGINE_SWITCH_$flags'] = value;
-    }
-
-    void finish() {
-      environment['FLUTTER_ENGINE_SWITCHES'] = flags.toString();
-    }
-
-    addFlag('enable-dart-profiling=true');
-
-    if (debuggingOptions.profileStartup) {
-      addFlag('profile-startup=true');
-    }
-    if (traceStartup) {
-      addFlag('trace-startup=true');
-    }
-    if (route != null) {
-      addFlag('route=$route');
-    }
-    if (debuggingOptions.enableSoftwareRendering) {
-      addFlag('enable-software-rendering=true');
-    }
-    if (debuggingOptions.skiaDeterministicRendering) {
-      addFlag('skia-deterministic-rendering=true');
-    }
-    if (debuggingOptions.traceSkia) {
-      addFlag('trace-skia=true');
-    }
-    if (debuggingOptions.traceAllowlist != null) {
-      addFlag('trace-allowlist=${debuggingOptions.traceAllowlist}');
-    }
-    if (debuggingOptions.traceSkiaAllowlist != null) {
-      addFlag('trace-skia-allowlist=${debuggingOptions.traceSkiaAllowlist}');
-    }
-    if (debuggingOptions.traceSystrace) {
-      addFlag('trace-systrace=true');
-    }
-    if (debuggingOptions.traceToFile != null) {
-      addFlag('trace-to-file=${debuggingOptions.traceToFile}');
-    }
-    if (debuggingOptions.endlessTraceBuffer) {
-      addFlag('endless-trace-buffer=true');
-    }
-    if (debuggingOptions.profileMicrotasks) {
-      addFlag('profile-microtasks=true');
-    }
-    if (debuggingOptions.purgePersistentCache) {
-      addFlag('purge-persistent-cache=true');
-    }
-    switch (debuggingOptions.enableImpeller) {
-      case ImpellerStatus.enabled:
-        addFlag('enable-impeller=true');
-      case ImpellerStatus.disabled:
-        addFlag('enable-impeller=false');
-      case ImpellerStatus.platformDefault:
-        break;
-    }
-    if (debuggingOptions.enableFlutterGpu) {
-      addFlag('enable-flutter-gpu=true');
-    }
-    // Options only supported when there is a VM Service connection between the
-    // tool and the device, usually in debug or profile mode.
-    if (debuggingOptions.debuggingEnabled) {
-      if (debuggingOptions.deviceVmServicePort != null) {
-        addFlag('vm-service-port=${debuggingOptions.deviceVmServicePort}');
-      }
-      if (debuggingOptions.buildInfo.isDebug) {
-        addFlag('enable-checked-mode=true');
-        addFlag('verify-entry-points=true');
-      }
-      if (debuggingOptions.startPaused) {
-        addFlag('start-paused=true');
-      }
-      if (debuggingOptions.disableServiceAuthCodes) {
-        addFlag('disable-service-auth-codes=true');
-      }
-      if (debuggingOptions.disableServiceOriginCheck) {
-        addFlag('disable-service-origin-check=true');
-      }
-      final String dartVmFlags = debuggingOptions.dartFlags;
-      if (dartVmFlags.isNotEmpty) {
-        addFlag('dart-flags=$dartVmFlags');
-      }
-      if (debuggingOptions.useTestFonts) {
-        addFlag('use-test-fonts=true');
-      }
-      if (debuggingOptions.verboseSystemLogs) {
-        addFlag('verbose-logging=true');
-      }
-    }
-    finish();
-    return environment;
+    final List<String> switches = debuggingOptions.computeFlutterEngineSwitches(
+      route: route,
+      traceStartup: traceStartup,
+    );
+    return <String, String>{
+      for (var i = 0; i < switches.length; i++) 'FLUTTER_ENGINE_SWITCH_${i + 1}': switches[i],
+      'FLUTTER_ENGINE_SWITCHES': switches.length.toString(),
+    };
   }
 }
 

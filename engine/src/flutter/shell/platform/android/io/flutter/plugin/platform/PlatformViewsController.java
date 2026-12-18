@@ -1261,7 +1261,8 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
     }
 
     final FlutterMutatorView parentView = platformViewParent.get(viewId);
-    parentView.readyToDisplay(mutatorsStack, x, y, width, height);
+    // Opacity is not supported on Hybrid Composition.
+    parentView.readyToDisplay(mutatorsStack, x, y, width, height, /*applyOpacity=*/ false);
     parentView.setVisibility(View.VISIBLE);
     parentView.bringToFront();
 

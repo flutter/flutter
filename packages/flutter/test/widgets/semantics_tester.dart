@@ -130,7 +130,7 @@ class TestSemantics {
   /// set to the appropriate values for direct children of the root node.
   ///
   /// The [transform] is set to a 3.0 scale (to account for the
-  /// [dart:ui.FlutterView.devicePixelRatio] being 3.0 on the test
+  /// [FlutterView.devicePixelRatio] being 3.0 on the test
   /// pseudo-device).
   ///
   /// The [rect] field is required and has no default. The

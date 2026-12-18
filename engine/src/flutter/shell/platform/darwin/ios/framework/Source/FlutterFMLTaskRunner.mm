@@ -7,6 +7,9 @@
 #include <utility>
 
 #include "flutter/fml/logging.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+
+FLUTTER_ASSERT_ARC
 
 @implementation FlutterFMLTaskRunner {
   fml::RefPtr<fml::TaskRunner> _taskRunner;

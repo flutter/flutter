@@ -678,3 +678,8 @@ class CocoaPods {
     }
   }
 }
+
+/// Provides access to [CocoaPods].
+abstract interface class CocoaPodsProvider {
+  CocoaPods get cocoaPods;
+}

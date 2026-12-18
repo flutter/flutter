@@ -30,10 +30,10 @@ void main() {
     platform = FakePlatform();
   });
 
-  testWithoutContext('No checks passes', () async {
+  test('No checks passes', () async {
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
+      templateLocator: const TemplateLocator(flutterRoot: '/flutter_root'),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
       exitOnFail: false,
@@ -44,10 +44,10 @@ void main() {
     expect(logger.statusText, 'test check passed.\n');
   });
 
-  testWithoutContext('clearTempDir passes', () async {
+  test('clearTempDir passes', () async {
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
+      templateLocator: const TemplateLocator(flutterRoot: '/flutter_root'),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
       exitOnFail: false,
@@ -59,7 +59,7 @@ void main() {
     expect(logger.statusText, 'test check passed.\n');
   });
 
-  testWithoutContext('androidComponentSetup build.gradle does not exist', () async {
+  test('androidComponentSetup build.gradle does not exist', () async {
     final Directory templatesDir = fileSystem.directory('/templates');
     final Directory deferredComponentDir = templatesDir
         .childDirectory('module')
@@ -87,7 +87,7 @@ void main() {
 
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
+      templateLocator: const TemplateLocator(flutterRoot: '/flutter_root'),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
       exitOnFail: false,
@@ -132,7 +132,7 @@ void main() {
     );
   });
 
-  testWithoutContext('androidComponentSetup AndroidManifest.xml does not exist', () async {
+  test('androidComponentSetup AndroidManifest.xml does not exist', () async {
     final Directory templatesDir = flutterRootDir.childDirectory('templates');
     final Directory deferredComponentDir = templatesDir
         .childDirectory('module')
@@ -160,7 +160,7 @@ void main() {
 
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
+      templateLocator: const TemplateLocator(flutterRoot: '/flutter_root'),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
       exitOnFail: false,
@@ -191,7 +191,7 @@ void main() {
     );
   });
 
-  testWithoutContext('androidComponentSetup all files exist passes', () async {
+  test('androidComponentSetup all files exist passes', () async {
     final Directory templatesDir = flutterRootDir
         .childDirectory('templates')
         .childDirectory('deferred_component');
@@ -218,7 +218,7 @@ void main() {
 
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
+      templateLocator: const TemplateLocator(flutterRoot: '/flutter_root'),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
       exitOnFail: false,
@@ -252,10 +252,10 @@ void main() {
     expect(logger.statusText, 'test check passed.\n');
   });
 
-  testWithoutContext('androidStringMapping creates new file', () async {
+  test('androidStringMapping creates new file', () async {
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
+      templateLocator: const TemplateLocator(flutterRoot: '/flutter_root'),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
       exitOnFail: false,
@@ -346,10 +346,10 @@ void main() {
     );
   });
 
-  testWithoutContext('androidStringMapping modifies strings file', () async {
+  test('androidStringMapping modifies strings file', () async {
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
+      templateLocator: const TemplateLocator(flutterRoot: '/flutter_root'),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
       exitOnFail: false,
