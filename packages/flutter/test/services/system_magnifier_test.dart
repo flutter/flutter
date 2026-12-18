@@ -63,13 +63,21 @@ void main() {
     expect(calls, isEmpty);
   });
 
+  test('instance is null and asks nothing on the web', () async {
+    final List<MethodCall> calls = recordPlatformCalls();
+    setTargetPlatform(TargetPlatform.iOS);
+
+    expect(await SystemMagnifier.instance, isNull);
+    expect(calls, isEmpty);
+  }, skip: !kIsWeb); // [intended] This tests the web, where there is no system magnifier.
+
   test('instance is null on iOS when the platform has no system magnifier', () async {
     final List<MethodCall> calls = recordPlatformCalls(supported: false);
     setTargetPlatform(TargetPlatform.iOS);
 
     expect(await SystemMagnifier.instance, isNull);
     expect(calls, <Matcher>[isMethodCall('Magnifier.isSystemMagnifierSupported', arguments: null)]);
-  });
+  }, skip: kIsWeb); // [intended] The web has no system magnifier.
 
   test('instance is the same system magnifier on iOS when the platform has one', () async {
     recordPlatformCalls();
@@ -80,7 +88,7 @@ void main() {
 
     expect(first, isNotNull);
     expect(second, same(first));
-  });
+  }, skip: kIsWeb); // [intended] The web has no system magnifier.
 
   test('show sends the gesture position and caret rect', () async {
     final SystemMagnifier magnifier = await getMagnifier();
@@ -100,7 +108,7 @@ void main() {
         },
       ),
     ]);
-  });
+  }, skip: kIsWeb); // [intended] The web has no system magnifier.
 
   test('show maps the platform result', () async {
     final SystemMagnifier magnifier = await getMagnifier();
@@ -119,7 +127,7 @@ void main() {
 
     recordPlatformCalls();
     expect(await show(), isFalse);
-  });
+  }, skip: kIsWeb); // [intended] The web has no system magnifier.
 
   test('hide sends the hide call', () async {
     final SystemMagnifier magnifier = await getMagnifier();
@@ -128,5 +136,5 @@ void main() {
     await magnifier.hide();
 
     expect(calls, <Matcher>[isMethodCall('Magnifier.hideSystemMagnifier', arguments: null)]);
-  });
+  }, skip: kIsWeb); // [intended] The web has no system magnifier.
 }
