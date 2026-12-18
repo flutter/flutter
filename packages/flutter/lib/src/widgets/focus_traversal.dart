@@ -10,6 +10,8 @@
 library;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 
 import 'actions.dart';
 import 'basic.dart';
@@ -199,6 +201,9 @@ abstract class FocusTraversalPolicy with Diagnosticable {
   /// node and ensures the node is visible if it's in a scrollable.
   final TraversalRequestFocusCallback requestFocusCallback;
 
+  static final Expando<_TraversalScan> _traversalScans = Expando<_TraversalScan>();
+  static _TraversalScan? _replayingScan;
+
   /// The default value for [requestFocusCallback].
   /// Requests focus from `node` and ensures the node is visible
   /// by calling [Scrollable.ensureVisible].
@@ -263,6 +268,9 @@ abstract class FocusTraversalPolicy with Diagnosticable {
       }
     }
     final bool nodeHadPrimaryFocus = node.hasPrimaryFocus;
+    if (_replayingScan?._dispatching == true) {
+      _replayingScan!._expected = node;
+    }
     requestFocusCallback(
       node,
       alignmentPolicy: alignmentPolicy,
@@ -452,8 +460,9 @@ abstract class FocusTraversalPolicy with Diagnosticable {
   static Map<FocusNode?, _FocusTraversalGroupInfo> _findGroups(
     FocusScopeNode scope,
     _FocusTraversalGroupNode? scopeGroupNode,
-    FocusNode currentNode,
-  ) {
+    FocusNode currentNode, {
+    Set<FocusNode>? candidates,
+  }) {
     final FocusTraversalPolicy defaultPolicy =
         scopeGroupNode?.policy ?? ReadingOrderTraversalPolicy();
     final groups = <FocusNode?, _FocusTraversalGroupInfo>{};
@@ -485,7 +494,9 @@ abstract class FocusTraversalPolicy with Diagnosticable {
       //
       // Current focused node needs to be in the group so that the caller can
       // find the next traversable node from the current focused node.
-      if (node == currentNode || (node.canRequestFocus && !node.skipTraversal)) {
+      if (node == currentNode ||
+          (candidates?.contains(node) ?? false) ||
+          (node.canRequestFocus && !node.skipTraversal)) {
         groups[groupNode] ??= _FocusTraversalGroupInfo(
           groupNode,
           members: <FocusNode>[],
@@ -500,17 +511,39 @@ abstract class FocusTraversalPolicy with Diagnosticable {
 
   // Sort all descendants, taking into account the FocusTraversalGroup
   // that they are each in, and filtering out non-traversable/focusable nodes.
-  static List<FocusNode> _sortAllDescendants(FocusScopeNode scope, FocusNode currentNode) {
+  static List<FocusNode> _sortAllDescendants(
+    FocusScopeNode scope,
+    FocusNode currentNode, {
+    Set<FocusNode>? candidates,
+  }) {
     final _FocusTraversalGroupNode? scopeGroupNode = FocusTraversalGroup._getGroupNode(scope);
     // Build the sorting data structure, separating descendants into groups.
     final Map<FocusNode?, _FocusTraversalGroupInfo> groups = _findGroups(
       scope,
       scopeGroupNode,
       currentNode,
+      candidates: candidates,
     );
+
+    if (candidates != null) {
+      bool prune(_FocusTraversalGroupInfo group) {
+        group.members.removeWhere((FocusNode node) {
+          final _FocusTraversalGroupInfo? nested = groups[node];
+          return nested == null ? !candidates.contains(node) : !prune(nested);
+        });
+        return group.members.isNotEmpty;
+      }
+
+      if (groups.containsKey(scopeGroupNode)) {
+        prune(groups[scopeGroupNode]!);
+      }
+    }
 
     // Sort the member lists using the individual policy sorts.
     for (final FocusNode? key in groups.keys) {
+      if (groups[key]!.members.isEmpty) {
+        continue;
+      }
       final List<FocusNode> sortedMembers = groups[key]!.policy
           .sortDescendants(groups[key]!.members, currentNode)
           .toList();
@@ -542,7 +575,9 @@ abstract class FocusTraversalPolicy with Diagnosticable {
     // They were left in above because they were needed to find their members
     // during sorting.
     sortedDescendants.removeWhere((FocusNode node) {
-      return node != currentNode && !_canRequestTraversalFocus(node);
+      return node != currentNode &&
+          !(candidates?.contains(node) ?? false) &&
+          !_canRequestTraversalFocus(node);
     });
 
     // Sanity check to make sure that the algorithm above doesn't diverge from
@@ -552,6 +587,9 @@ abstract class FocusTraversalPolicy with Diagnosticable {
       final Set<FocusNode> difference = sortedDescendants.toSet().difference(
         scope.traversalDescendants.toSet(),
       );
+      if (candidates != null) {
+        difference.removeAll(candidates);
+      }
       if (!_canRequestTraversalFocus(currentNode)) {
         // The scope.traversalDescendants will not contain currentNode if it
         // skips traversal or not focusable.
@@ -585,10 +623,35 @@ abstract class FocusTraversalPolicy with Diagnosticable {
   /// and then finds the node after the current first focus of the scope if
   /// forward is true, and the node before it if forward is false.
   ///
-  /// Returns true if a node requested focus.
+  /// Returns true if a node requested focus or traversal was deferred to reveal
+  /// more descendants.
   @protected
-  bool _moveFocus(FocusNode currentNode, {required bool forward}) {
+  bool _moveFocus(FocusNode currentNode, {required bool forward, bool allowScroll = true}) {
     final FocusScopeNode nearestScope = currentNode.nearestScope!;
+    final _TraversalScan? scan = _traversalScans[nearestScope];
+    if (scan != null && !scan._dispatching) {
+      if (nearestScope.traversalEdgeBehavior == TraversalEdgeBehavior.stop ||
+          nearestScope.traversalEdgeBehavior == TraversalEdgeBehavior.leaveFlutterView) {
+        scan.cancel();
+        if (!scan._finishing) {
+          if (nearestScope.traversalEdgeBehavior == TraversalEdgeBehavior.leaveFlutterView) {
+            currentNode.unfocus();
+          }
+          return false;
+        }
+      }
+      if (scan.isPending(currentNode) || scan.isValid) {
+        if (!scan._awaitingFrame && !scan._finishing) {
+          if (scan.forward == forward) {
+            scan.advance();
+            return true;
+          }
+        } else {
+          return scan.enqueue(forward);
+        }
+      }
+      scan.cancel();
+    }
     invalidateScopeData(nearestScope);
     FocusNode? focusedChild = nearestScope.focusedChild;
     if (focusedChild == null) {
@@ -608,6 +671,20 @@ abstract class FocusTraversalPolicy with Diagnosticable {
     focusedChild ??= nearestScope;
     final List<FocusNode> sortedNodes = _sortAllDescendants(nearestScope, focusedChild);
     assert(sortedNodes.contains(focusedChild));
+
+    // A lazily built scrollable such as ListView.builder only builds the
+    // children that are inside of its viewport (plus its cache extent), so the
+    // focus tree may not contain a node for the item that comes after the last
+    // built one yet. Scroll the viewport to build it, and retry the traversal
+    // once the new frame has been laid out, rather than immediately applying
+    // the edge behavior of the scope. Do not defer leaveFlutterView or stop:
+    // their original key events must remain unhandled synchronously.
+    if (allowScroll &&
+        nearestScope.traversalEdgeBehavior != TraversalEdgeBehavior.leaveFlutterView &&
+        nearestScope.traversalEdgeBehavior != TraversalEdgeBehavior.stop &&
+        _scrollToRevealMoreDescendants(sortedNodes, focusedChild, forward: forward)) {
+      return true;
+    }
 
     if (forward && focusedChild == sortedNodes.last) {
       switch (nearestScope.traversalEdgeBehavior) {
@@ -683,6 +760,560 @@ abstract class FocusTraversalPolicy with Diagnosticable {
       previousNode = node;
     }
     return false;
+  }
+
+  // Scrolls the scrollable that contains `focusedChild` so that the widgets
+  // that come after (or before, when `forward` is false) `focusedChild` in the
+  // traversal order are built, and retries the traversal on the next frame.
+  //
+  // Lazily built scrollables such as ListView.builder only build the children
+  // that are inside of the viewport plus its cache extent, so when the cache
+  // extent is small the focus tree does not contain a node for the next item,
+  // and the traversal would wrongly apply the edge behavior of the scope
+  // instead of moving to that item.
+  //
+  // Returns true if the viewport was scrolled and the traversal was scheduled
+  // to be retried, in which case the caller must not move the focus itself.
+  bool _scrollToRevealMoreDescendants(
+    List<FocusNode> sortedNodes,
+    FocusNode focusedChild, {
+    required bool forward,
+  }) {
+    final BuildContext? context = focusedChild.context;
+    if (context == null) {
+      return false;
+    }
+    final ScrollableState? scrollable = Scrollable.maybeOf(context);
+    final ScrollPosition? position = scrollable?.position;
+    if (position == null ||
+        !position.hasPixels ||
+        !position.hasContentDimensions ||
+        position.hasActiveUserScroll) {
+      return false;
+    }
+    final RenderObject? renderObject = context.findRenderObject();
+    if (renderObject == null || !renderObject.attached) {
+      return false;
+    }
+    final RenderAbstractViewport? viewport = RenderAbstractViewport.maybeOf(renderObject);
+    if (viewport == null) {
+      return false;
+    }
+
+    // The scroll offset that puts `renderObject` at the leading edge of the
+    // viewport is the largest offset at which it is still visible, and the
+    // offset for the trailing edge is the smallest one. Whether the traversal
+    // moves towards larger or smaller scroll offsets depends on the axis
+    // direction and on the reading direction, so it is derived from the node
+    // that was traversed just before `focusedChild` instead.
+    final int index = sortedNodes.indexOf(focusedChild);
+    final int nextIndex = index + (forward ? 1 : -1);
+    for (var i = nextIndex; i >= 0 && i < sortedNodes.length; i += forward ? 1 : -1) {
+      final BuildContext? nodeContext = sortedNodes[i].context;
+      if (nodeContext != null && Scrollable.maybeOf(nodeContext) == scrollable) {
+        return false;
+      }
+    }
+    final FocusNode? fallback = nextIndex >= 0 && nextIndex < sortedNodes.length
+        ? sortedNodes[nextIndex]
+        : null;
+    final FocusNode? previous = forward
+        ? (index > 0 ? sortedNodes[index - 1] : null)
+        : (index < sortedNodes.length - 1 ? sortedNodes[index + 1] : null);
+    final RenderObject? previousRenderObject = previous?.context?.findRenderObject();
+    var towardsLargerOffsets = forward;
+    if (this is ReadingOrderTraversalPolicy) {
+      final bool reversedReadingOrder = switch (scrollable!.axisDirection) {
+        AxisDirection.up => true,
+        AxisDirection.down => false,
+        AxisDirection.left => Directionality.maybeOf(context) != TextDirection.rtl,
+        AxisDirection.right => Directionality.maybeOf(context) == TextDirection.rtl,
+      };
+      if (reversedReadingOrder) {
+        towardsLargerOffsets = !forward;
+      }
+    }
+    if (previousRenderObject != null &&
+        previousRenderObject.attached &&
+        RenderAbstractViewport.maybeOf(previousRenderObject) == viewport) {
+      final double previousOffset = viewport.getOffsetToReveal(previousRenderObject, 0.0).offset;
+      final double currentOffset = viewport.getOffsetToReveal(renderObject, 0.0).offset;
+      if ((currentOffset - previousOffset).abs() > precisionErrorTolerance) {
+        towardsLargerOffsets = currentOffset > previousOffset;
+      }
+    }
+
+    // Only scroll when `focusedChild` reaches the edge of the viewport that the
+    // traversal is moving towards. Otherwise the scrollable does show what
+    // comes next in the traversal order, and the missing nodes are not simply
+    // waiting to be built.
+    final double edgeOffset = viewport
+        .getOffsetToReveal(renderObject, towardsLargerOffsets ? 1.0 : 0.0)
+        .offset;
+    if (towardsLargerOffsets
+        ? position.pixels > edgeOffset + precisionErrorTolerance
+        : position.pixels < edgeOffset - precisionErrorTolerance) {
+      return false;
+    }
+
+    final double target = clampDouble(
+      viewport.getOffsetToReveal(renderObject, towardsLargerOffsets ? 0.0 : 1.0).offset,
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if (towardsLargerOffsets
+        ? target <= position.pixels + precisionErrorTolerance
+        : target >= position.pixels - precisionErrorTolerance) {
+      // The viewport is already scrolled as far as it can go in the direction
+      // the traversal is moving towards, so there is nothing left to build.
+      return false;
+    }
+    final FocusScopeNode scope = focusedChild.nearestScope!;
+    final scan = _TraversalScan(
+      policy: this,
+      scope: scope,
+      group: FocusTraversalGroup._getGroupNode(focusedChild),
+      scopePolicy: FocusTraversalGroup.maybeOfNode(scope),
+      origin: focusedChild,
+      originOrder: this is OrderedTraversalPolicy ? FocusTraversalOrder.maybeOf(context) : null,
+      fallback: fallback,
+      externalOrder: <WeakReference<FocusNode>>[
+        for (final FocusNode node in sortedNodes)
+          if (node != focusedChild &&
+              node.context != null &&
+              Scrollable.maybeOf(node.context!) != scrollable)
+            WeakReference<FocusNode>(node),
+      ],
+      scrollable: scrollable!,
+      position: position,
+      viewport: viewport,
+      forward: forward,
+      towardsLargerOffsets: towardsLargerOffsets,
+      anchorOffset: viewport.getOffsetToReveal(renderObject, 0.0).offset,
+    );
+    _traversalScans[scope] = scan;
+    scan.start(target);
+    return true;
+  }
+}
+
+class _TraversalScan {
+  _TraversalScan({
+    required this.policy,
+    required this.scope,
+    required this.group,
+    required this.scopePolicy,
+    required FocusNode origin,
+    required this.originOrder,
+    required FocusNode? fallback,
+    required this.externalOrder,
+    required ScrollableState scrollable,
+    required ScrollPosition position,
+    required RenderAbstractViewport viewport,
+    required this.forward,
+    required this.towardsLargerOffsets,
+    required this.anchorOffset,
+  }) : scrollable = WeakReference<ScrollableState>(scrollable),
+       position = WeakReference<ScrollPosition>(position),
+       viewport = WeakReference<RenderAbstractViewport>(viewport),
+       origin = WeakReference<FocusNode>(origin),
+       fallback = fallback == null ? null : WeakReference<FocusNode>(fallback),
+       scrollableScope = Focus.maybeOf(
+         scrollable.context,
+         scopeOk: true,
+         createDependency: false,
+       )?.nearestScope,
+       initialOffset = position.pixels;
+
+  final FocusTraversalPolicy policy;
+  final _FocusTraversalGroupNode? group;
+  final FocusTraversalPolicy? scopePolicy;
+  final FocusScopeNode scope;
+  final WeakReference<ScrollableState> scrollable;
+  final WeakReference<ScrollPosition> position;
+  final WeakReference<RenderAbstractViewport> viewport;
+  final WeakReference<FocusNode> origin;
+  final FocusOrder? originOrder;
+  final WeakReference<FocusNode>? fallback;
+  final List<WeakReference<FocusNode>> externalOrder;
+  final bool forward;
+  final bool towardsLargerOffsets;
+  final double anchorOffset;
+  final FocusScopeNode? scrollableScope;
+  final double initialOffset;
+  static const int _scanLimit = 3;
+  var _active = true;
+  var _jumping = false;
+  var _awaitingFrame = false;
+  var _remaining = 0;
+  var _jumpNotifications = 0;
+  static const int _queueLimit = 32;
+  final List<bool> _queued = <bool>[];
+  bool _finishing = false;
+  bool _dispatching = false;
+  FocusNode? _expected;
+
+  bool isPending(FocusNode node) =>
+      _active && identical(origin.target, node) && node.hasPrimaryFocus;
+
+  bool get isValid {
+    final ScrollableState? state = scrollable.target;
+    final ScrollPosition? currentPosition = position.target;
+    return _active &&
+        scope.context?.mounted == true &&
+        (scope.hasPrimaryFocus || (_finishing && (_expected?.hasFocus ?? false))) &&
+        state != null &&
+        state.mounted &&
+        currentPosition != null &&
+        scope.traversalEdgeBehavior != TraversalEdgeBehavior.stop &&
+        scope.traversalEdgeBehavior != TraversalEdgeBehavior.leaveFlutterView &&
+        !currentPosition.hasActiveUserScroll &&
+        viewport.target != null &&
+        identical(state.position, currentPosition) &&
+        identical(FocusTraversalGroup.maybeOfNode(scope), scopePolicy) &&
+        group?.context?.mounted == true &&
+        identical(group!.policy, policy) &&
+        identical(
+          Focus.maybeOf(state.context, scopeOk: true, createDependency: false)?.nearestScope,
+          scrollableScope,
+        );
+  }
+
+  void start(double target) {
+    scope.addListener(_focusChanged);
+    position.target!.addListener(_positionChanged);
+    scope.requestScopeFocus();
+    _remaining = _scanLimit;
+    _jump(target);
+  }
+
+  void _focusChanged() {
+    if (!scope.hasPrimaryFocus && !(_finishing && (_expected?.hasFocus ?? false))) {
+      cancel();
+    }
+  }
+
+  bool enqueue(bool direction) {
+    if (_queued.length >= _queueLimit) {
+      return false;
+    }
+    _queued.add(direction);
+    return true;
+  }
+
+  void _finish(FocusNode target) {
+    _finishing = true;
+    _expected = target;
+    _jumping = true;
+    _jumpNotifications = 0;
+    policy._requestTabTraversalFocus(
+      target,
+      alignmentPolicy: forward
+          ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+          : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      forward: forward,
+    );
+    _jumping = false;
+    _scheduleReplay();
+  }
+
+  void _scheduleReplay() {
+    SchedulerBinding.instance.addPostFrameCallback((Duration timeStamp) {
+      if (!isValid || !(_expected?.hasFocus ?? false)) {
+        cancel();
+        return;
+      }
+      if (_queued.isEmpty) {
+        cancel();
+        return;
+      }
+      final bool direction = _queued.removeAt(0);
+      final FocusNode current = FocusManager.instance.primaryFocus!;
+      _expected = null;
+      _dispatching = true;
+      _jumping = true;
+      _jumpNotifications = 0;
+      final _TraversalScan? previousReplay = FocusTraversalPolicy._replayingScan;
+      FocusTraversalPolicy._replayingScan = this;
+      late final bool moved;
+      try {
+        moved = direction ? current.nextFocus() : current.previousFocus();
+      } finally {
+        FocusTraversalPolicy._replayingScan = previousReplay;
+        _jumping = false;
+        _dispatching = false;
+      }
+      final FocusScopeNode? currentScope = current.nearestScope;
+      final _TraversalScan? next =
+          (currentScope == null ? null : FocusTraversalPolicy._traversalScans[currentScope]) ??
+          FocusTraversalPolicy._traversalScans[scope];
+      if (!identical(next, this)) {
+        if (_active && next != null) {
+          next._queued.addAll(_queued);
+        }
+        cancel();
+        return;
+      }
+      if (!moved || !_active || _expected == null) {
+        cancel();
+        return;
+      }
+      _scheduleReplay();
+    }, debugLabel: 'FocusTraversalPolicy.replayScan');
+    SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
+  void _positionChanged() {
+    if (!_jumping || ++_jumpNotifications > 1) {
+      cancel();
+    }
+  }
+
+  void cancel() {
+    if (!_active) {
+      return;
+    }
+    _active = false;
+    scope.removeListener(_focusChanged);
+    position.target?.removeListener(_positionChanged);
+    if (identical(FocusTraversalPolicy._traversalScans[scope], this)) {
+      FocusTraversalPolicy._traversalScans[scope] = null;
+    }
+  }
+
+  void _jump(double target) {
+    _awaitingFrame = true;
+    _jumpNotifications = 0;
+    _jumping = true;
+    position.target!.jumpTo(target);
+    _jumping = false;
+    if (!_active || (position.target!.pixels - target).abs() > precisionErrorTolerance) {
+      cancel();
+      return;
+    }
+    SchedulerBinding.instance.addPostFrameCallback((Duration timeStamp) {
+      _awaitingFrame = false;
+      _inspect();
+    }, debugLabel: 'FocusTraversalPolicy.scanDescendants');
+  }
+
+  void advance() {
+    if (!isValid) {
+      cancel();
+      return;
+    }
+    _remaining = _scanLimit;
+    if (!_awaitingFrame) {
+      _inspect();
+    }
+  }
+
+  void _inspect() {
+    if (!isValid) {
+      cancel();
+      return;
+    }
+    final ScrollPosition currentPosition = position.target!;
+    final ScrollableState state = scrollable.target!;
+    final RenderAbstractViewport currentViewport = viewport.target!;
+    final candidates = <FocusNode>[];
+    for (final FocusNode node in scope.traversalDescendants) {
+      final BuildContext? context = node.context;
+      if (context == null || !context.mounted || Scrollable.maybeOf(context) != state) {
+        continue;
+      }
+      final RenderObject? object = context.findRenderObject();
+      if (object == null ||
+          !object.attached ||
+          RenderAbstractViewport.maybeOf(object) != currentViewport) {
+        continue;
+      }
+      final double leading = currentViewport.getOffsetToReveal(object, 0.0).offset;
+      final double trailing = currentViewport.getOffsetToReveal(object, 1.0).offset;
+      if (!leading.isFinite || !trailing.isFinite) {
+        continue;
+      }
+      if ((towardsLargerOffsets
+              ? leading <= anchorOffset + precisionErrorTolerance
+              : leading >= anchorOffset - precisionErrorTolerance) ||
+          currentPosition.pixels + currentPosition.viewportDimension <=
+              leading + precisionErrorTolerance ||
+          currentPosition.pixels >=
+              trailing + currentPosition.viewportDimension - precisionErrorTolerance) {
+        continue;
+      }
+      var representative = node;
+      FocusScopeNode? parent = node.enclosingScope;
+      while (parent != null && parent != scope) {
+        representative = parent;
+        parent = parent.enclosingScope;
+      }
+      candidates.add(representative);
+    }
+    if (candidates.isNotEmpty) {
+      if (!_externalOrderUnchanged(state)) {
+        cancel();
+        return;
+      }
+      final FocusNode? original = origin.target;
+      final FocusNode? outside = fallback?.target;
+      final Set<FocusNode> candidateSet = candidates.toSet();
+      if (original?.context?.mounted == true && original!.enclosingScope == scope) {
+        candidateSet.add(original);
+      }
+      if (outside?.context?.mounted == true &&
+          outside!.canRequestFocus &&
+          !outside.skipTraversal &&
+          outside.enclosingScope == scope) {
+        candidateSet.add(outside);
+      }
+      final List<FocusNode> sorted = FocusTraversalPolicy._sortAllDescendants(
+        scope,
+        scope,
+        candidates: candidateSet,
+      );
+      final int originIndex = original == null ? -1 : sorted.indexOf(original);
+      final Iterable<FocusNode> ordered = forward ? sorted : sorted.reversed;
+      final Iterable<FocusNode> eligible = ordered.where((FocusNode node) {
+        if (identical(node, original)) {
+          return false;
+        }
+        if (originIndex >= 0) {
+          final int index = sorted.indexOf(node);
+          return forward ? index > originIndex : index < originIndex;
+        }
+        if (policy is OrderedTraversalPolicy &&
+            identical(FocusTraversalGroup._getGroupNode(node), group)) {
+          final FocusOrder? order = FocusTraversalOrder.maybeOf(node.context!);
+          if (originOrder != null &&
+              order != null &&
+              originOrder.runtimeType == order.runtimeType) {
+            final int comparison = order.compareTo(originOrder!);
+            return forward ? comparison >= 0 : comparison <= 0;
+          }
+          if (originOrder == null && order != null) {
+            return !forward;
+          }
+          if (originOrder != null && order == null) {
+            return forward;
+          }
+        }
+        return true;
+      });
+      if (eligible.isNotEmpty) {
+        _finish(eligible.first);
+        return;
+      }
+    }
+    final double target = clampDouble(
+      currentPosition.pixels + (towardsLargerOffsets ? 1 : -1) * currentPosition.viewportDimension,
+      currentPosition.minScrollExtent,
+      currentPosition.maxScrollExtent,
+    );
+    if ((target - currentPosition.pixels).abs() <= precisionErrorTolerance) {
+      if (!_externalOrderUnchanged(state)) {
+        cancel();
+        return;
+      }
+      final FocusNode? next = fallback?.target;
+      if (next?.context?.mounted == true &&
+          next!.canRequestFocus &&
+          !next.skipTraversal &&
+          identical(next.enclosingScope, scope)) {
+        _finish(next);
+        return;
+      }
+      if (scope.traversalEdgeBehavior == TraversalEdgeBehavior.parentScope) {
+        final FocusScopeNode? parent = scope.enclosingScope;
+        if (parent != null && parent != FocusManager.instance.rootScope) {
+          _finishing = true;
+          _dispatching = true;
+          final _TraversalScan? previousReplay = FocusTraversalPolicy._replayingScan;
+          FocusTraversalPolicy._replayingScan = this;
+          late final bool moved;
+          try {
+            moved = forward ? parent.nextFocus() : parent.previousFocus();
+          } finally {
+            FocusTraversalPolicy._replayingScan = previousReplay;
+            _dispatching = false;
+          }
+          if (_active && moved && _expected != null) {
+            _scheduleReplay();
+          } else {
+            cancel();
+          }
+          return;
+        }
+      }
+      _awaitingFrame = true;
+      _jumpNotifications = 0;
+      _jumping = true;
+      currentPosition.jumpTo(initialOffset);
+      _jumping = false;
+      if (!_active || (currentPosition.pixels - initialOffset).abs() > precisionErrorTolerance) {
+        cancel();
+        return;
+      }
+      SchedulerBinding.instance.addPostFrameCallback((Duration timeStamp) {
+        _awaitingFrame = false;
+        if (isValid &&
+            identical(state.position, currentPosition) &&
+            (currentPosition.pixels - initialOffset).abs() <= precisionErrorTolerance) {
+          _finishing = true;
+          _dispatching = true;
+          _jumping = true;
+          _jumpNotifications = 0;
+          final _TraversalScan? previousReplay = FocusTraversalPolicy._replayingScan;
+          FocusTraversalPolicy._replayingScan = this;
+          late final bool moved;
+          try {
+            moved = policy._moveFocus(scope, forward: forward, allowScroll: false);
+          } finally {
+            FocusTraversalPolicy._replayingScan = previousReplay;
+            _jumping = false;
+            _dispatching = false;
+          }
+          if (_active && moved && _expected != null) {
+            _scheduleReplay();
+          } else {
+            cancel();
+          }
+        } else {
+          cancel();
+        }
+      }, debugLabel: 'FocusTraversalPolicy.finishScan');
+      return;
+    }
+    if (_remaining-- <= 0) {
+      return;
+    }
+    _jump(target);
+  }
+
+  bool _externalOrderUnchanged(ScrollableState state) {
+    final candidates = <FocusNode>{};
+    for (final FocusNode node in FocusTraversalPolicy._getDescendantsWithoutExpandingScope(scope)) {
+      final BuildContext? context = node.context;
+      if (context != null &&
+          FocusTraversalPolicy._canRequestTraversalFocus(node) &&
+          Scrollable.maybeOf(context) != state) {
+        candidates.add(node);
+      }
+    }
+    final List<FocusNode> sorted = FocusTraversalPolicy._sortAllDescendants(
+      scope,
+      scope,
+      candidates: candidates,
+    );
+    if (sorted.length != externalOrder.length) {
+      return false;
+    }
+    for (var i = 0; i < sorted.length; i += 1) {
+      if (!identical(sorted[i], externalOrder[i].target)) {
+        return false;
+      }
+    }
+    return true;
   }
 }
 
