@@ -176,7 +176,7 @@ function upgrade_flutter () (
     fi
 
     # Compile...
-    "$DART" --verbosity=error $FLUTTER_TOOL_ARGS --snapshot="$SNAPSHOT_PATH" --snapshot-kind="app-jit" --packages="$FLUTTER_TOOLS_DIR/.dart_tool/package_config.json" --no-enable-mirrors "$SCRIPT_PATH" > /dev/null
+    "$DART" --verbosity=error --packages="$FLUTTER_TOOLS_DIR/.dart_tool/package_config.json" "$FLUTTER_TOOLS_DIR/tool/build_snapshot.dart" --snapshot="$SNAPSHOT_PATH" --script="$SCRIPT_PATH" --packages="$FLUTTER_TOOLS_DIR/.dart_tool/package_config.json" --dart="$DART" --no-enable-mirrors -- $FLUTTER_TOOL_ARGS
     echo "$compilekey" > "$STAMP_PATH"
 
     # Delete any temporary snapshot path.
