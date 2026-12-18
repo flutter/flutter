@@ -288,6 +288,24 @@ class CompositorOpenGLTest : public WindowsTest {
 
 }  // namespace
 
+TEST_F(CompositorOpenGLTest, DirectMSAA4RequiresFramebufferMetadata) {
+  UseHeadlessEngine();
+  CompositorOpenGL compositor{engine(), kMockResolver,
+                              /*enable_impeller=*/true};
+  FlutterBackingStore store = {};
+  store.type = kFlutterBackingStoreTypeSoftware;
+  EXPECT_FALSE(compositor.SupportsDirectMSAA4Rendering(store));
+
+  store.type = kFlutterBackingStoreTypeOpenGL;
+  store.open_gl.type = kFlutterOpenGLTargetTypeTexture;
+  EXPECT_FALSE(compositor.SupportsDirectMSAA4Rendering(store));
+
+  store.open_gl.type = kFlutterOpenGLTargetTypeFramebuffer;
+  store.open_gl.framebuffer = {};
+  store.open_gl.framebuffer.name = 1;
+  EXPECT_FALSE(compositor.SupportsDirectMSAA4Rendering(store));
+}
+
 TEST_F(CompositorOpenGLTest, CreateBackingStore) {
   UseHeadlessEngine();
 

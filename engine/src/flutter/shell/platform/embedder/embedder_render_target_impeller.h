@@ -17,7 +17,8 @@ class EmbedderRenderTargetImpeller final : public EmbedderRenderTarget {
       std::unique_ptr<impeller::RenderTarget> impeller_target,
       fml::closure on_release,
       fml::closure framebuffer_destruction_callback,
-      fml::closure did_render = nullptr);
+      fml::closure did_render = nullptr,
+      bool supports_direct_msaa4_rendering = false);
 
   // |EmbedderRenderTarget|
   ~EmbedderRenderTargetImpeller() override;
