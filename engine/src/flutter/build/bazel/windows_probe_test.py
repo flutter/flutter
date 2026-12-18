@@ -29,6 +29,7 @@ import unittest.mock
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bazel_ci  # pylint: disable=wrong-import-position
 import windows_probe  # pylint: disable=wrong-import-position
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'windows_probe.py')
@@ -402,11 +403,13 @@ class WrapRbeTest(ProbeTestCase):
 
   IMAGE = 'docker://registry.example/windows@sha256:' + '0123456789abcdef' * 4
 
-  def checkout(self, said='', workers=True):
+  def checkout(self, said='', workers=True, proxy=None):
     """A checkout for the command; the file in which its stand-in for bazel_ci.py keeps its words.
 
     The stand-in keeps the words it was given and the home it was named, a
-    call a line, and says `said`. With `workers`, the reclient
+    call a line, and says `said`. With `proxy`, files by name, it leaves
+    them where a wrapped build's proxy leaves its own under that home, and
+    the build's directory beside. With `workers`, the reclient
     configuration that names them.
     """
     kept = os.path.join(self.directory, 'words.txt')
@@ -420,7 +423,14 @@ class WrapRbeTest(ProbeTestCase):
           'with open(%r, "a", encoding="utf-8") as stream:\n'
           '  call = {"home": os.environ.get("BAZEL_CI_HOME"), "words": sys.argv[1:]}\n'
           '  stream.write(json.dumps(call) + "\\n")\n'
-          'print(%r)\n' % (kept, said)
+          'home = os.environ.get("BAZEL_CI_HOME", "")\n'
+          'build = os.path.join(home, "output", "h", "gn", "0123abcd")\n'
+          'for name, text in %r.items():\n'
+          '  os.makedirs(os.path.join(build, "reproxy", "tmp"), exist_ok=True)\n'
+          '  os.makedirs(os.path.join(build, "root", "out", "bazel"), exist_ok=True)\n'
+          '  with open(os.path.join(build, "reproxy", name), "w", encoding="utf-8") as stream:\n'
+          '    stream.write(text)\n'
+          'print(%r)\n' % (kept, proxy or {}, said)
       )
     if workers:
       with open(os.path.join(flutter, 'build', 'rbe', 'rewrapper-windows-x64.cfg'), 'w',
@@ -428,15 +438,24 @@ class WrapRbeTest(ProbeTestCase):
         stream.write('platform=container-image=%s,OSFamily=Windows\n' % self.IMAGE)
     return kept
 
-  def tried(self, kept):
-    """Runs the command as on a Windows host; the home, and the stand-in's calls."""
+  def tried(self, kept, probe=None):
+    """Runs the command as on a Windows host; the stage's home, and the stand-in's calls.
+
+    The trial's own home is made in the test's directory.
+    """
     home = os.path.join(self.directory, 'home')
-    windows_probe.wrap_rbe(self.probe(), home, os.path.join(home, 'o'), windows=True)
+    windows_probe.wrap_rbe(
+        probe or self.probe(), os.path.join(home, 'o'), windows=True, parent=self.directory
+    )
     try:
       with open(kept, encoding='utf-8') as stream:
         return home, [json.loads(line) for line in stream]
     except OSError:
       return home, []
+
+  def trial(self, number=0):
+    """The trial's home in the test's directory, by its `number`th name."""
+    return os.path.join(self.directory, windows_probe.WRAP_RBE_HOMES[number])
 
   def kept_files(self):
     """The text of every file in the logs directory, and the report's."""
@@ -448,9 +467,11 @@ class WrapRbeTest(ProbeTestCase):
 
   def test_it_is_not_tried_where_wrapped_builds_have_a_proxy(self):
     kept = self.checkout()
-    windows_probe.wrap_rbe(self.probe(), self.directory, self.directory, windows=False)
+    windows_probe.wrap_rbe(self.probe(), self.directory, windows=False, parent=self.directory)
     self.assertFalse(os.path.exists(kept))
     self.assertIn('wrapped builds have one already', self.report())
+    # And no home is made for it.
+    self.assertFalse(os.path.exists(self.trial()))
 
   def test_it_is_not_tried_in_a_checkout_that_names_no_workers(self):
     kept = self.checkout(workers=False)
@@ -463,7 +484,10 @@ class WrapRbeTest(ProbeTestCase):
     kept = self.checkout(said='INFO: From GN build of //x:\n' + built + '\nplatform ' + self.IMAGE)
     home, calls = self.tried(kept)
     self.assertEqual(len(calls), 1, self.report())
-    self.assertEqual(calls[0]['home'], home)
+    # In a home of its own beside the probe's, named as long as the
+    # builder's; not the stage's.
+    self.assertEqual(calls[0]['home'], self.trial())
+    self.assertTrue(os.path.isdir(self.trial()))
     self.assertEqual(
         calls[0]['words'], [
             'test', '--rbe', '--lockfile_mode=off',
@@ -477,18 +501,157 @@ class WrapRbeTest(ProbeTestCase):
     # What the build said of itself is said once more, by its own lines.
     self.assertIn('what the wrapped build said of itself: 1 line(s)', report)
     self.assertIn('   | ' + built, report)
+    self.assertIn(
+        "the trial's home is %s: %d characters, the length of bazel_ci.py's on a bot (%s)" %
+        (self.trial(), len(self.trial()), os.path.join(self.directory, 'bazel_ci')), report
+    )
     # No proxy ran under the stand-in.
-    self.assertIn('no proxy left a directory under ' + os.path.join(home, 'output'), report)
+    self.assertIn('no proxy left a directory under ' + os.path.join(self.trial(), 'output'), report)
     # The platform's value, which the stand-in printed, is nowhere.
     for text in self.kept_files():
       self.assertNotIn(self.IMAGE, text)
       self.assertNotIn('0123456789abcdef', text)
 
-  def test_what_a_proxy_left_is_said_without_the_platform(self):
+  def test_the_trials_home_is_as_long_as_bazel_cis_on_a_bot(self):
+    # What bazel_ci.py itself makes of a bot's task: the trial's paths are
+    # the builder's step's only while the two homes are in one directory
+    # under names of one length, and the output roots of one name in them.
+    task = {
+        'LUCI_CONTEXT': os.path.join(self.directory, 'luci_context.json'),
+        'TMPDIR': self.directory,
+    }
+    with unittest.mock.patch.dict(os.environ, task):
+      os.environ.pop('BAZEL_CI_HOME', None)
+      real = bazel_ci.bazel_home(self.engine_src)
+      root = bazel_ci.startup_options(self.engine_src)[0]
+    self.assertEqual(real, os.path.join(self.directory, windows_probe.CI_HOME_NAME))
+    self.assertEqual(root, '--output_user_root=' + os.path.join(real, windows_probe.CI_OUTPUT_ROOT))
+    self.assertEqual(len(windows_probe.WRAP_RBE_HOMES), 10)
+    for name in windows_probe.WRAP_RBE_HOMES:
+      self.assertEqual(len(name), len(windows_probe.CI_HOME_NAME))
+      self.assertNotEqual(name, windows_probe.CI_HOME_NAME)
+
+  def test_the_trials_home_is_beside_the_probes_scratch_directory(self):
     kept = self.checkout()
-    home = os.path.join(self.directory, 'home')
-    left = os.path.join(home, windows_probe.CI_OUTPUT_ROOT, 'h', 'gn', '0123abcd', 'reproxy')
-    os.makedirs(os.path.join(left, 'tmp'))
+    with unittest.mock.patch.object(tempfile, 'tempdir', self.directory):
+      probe = self.probe()
+    self.assertEqual(os.path.dirname(probe.scratch), self.directory)
+    windows_probe.wrap_rbe(probe, os.path.join(self.directory, 'o'), windows=True)
+    self.assertEqual(probe.homes, [self.trial()])
+    with open(kept, encoding='utf-8') as stream:
+      self.assertEqual([json.loads(line)['home'] for line in stream], probe.homes)
+
+  def test_the_trials_home_takes_the_first_free_name(self):
+    for number in range(2):
+      os.mkdir(self.trial(number))
+    kept = self.checkout()
+    probe = self.probe()
+    _, calls = self.tried(kept, probe)
+    self.assertEqual([call['home'] for call in calls], [self.trial(2)])
+    self.assertEqual(probe.homes, [self.trial(2)])
+
+  def test_it_is_not_tried_when_no_name_is_free_for_its_home(self):
+    for number in range(len(windows_probe.WRAP_RBE_HOMES)):
+      os.mkdir(self.trial(number))
+    kept = self.checkout()
+    probe = self.probe()
+    _, calls = self.tried(kept, probe)
+    self.assertEqual(calls, [])
+    self.assertEqual(probe.homes, [])
+    self.assertIn('no name is free for its home in ' + self.directory, self.report())
+
+  def test_leaving_removes_the_trials_home_and_the_scratch(self):
+    kept = self.checkout()
+    probe = self.probe()
+    home, _ = self.tried(kept, probe)
+    self.assertEqual(probe.homes, [self.trial()])
+    # What Bazel leaves: a read-only file.
+    left = os.path.join(self.trial(), windows_probe.CI_OUTPUT_ROOT, 'h', 'external')
+    os.makedirs(left)
+    with open(os.path.join(left, 'file'), 'w', encoding='utf-8') as stream:
+      stream.write('x')
+    os.chmod(os.path.join(left, 'file'), 0o400)
+    # Another's directory of such a name is not the probe's to remove.
+    os.mkdir(self.trial(1))
+    windows_probe.leave(probe, home)
+    self.assertFalse(os.path.lexists(self.trial()))
+    self.assertFalse(os.path.lexists(probe.scratch))
+    self.assertTrue(os.path.isdir(self.trial(1)))
+
+  def test_the_kinds_of_a_logs_lines_and_the_headers_not_found(self):
+    sdk = '..\\..\\..\\cache\\vs_files\\fedcba9876\\Windows Kits\\10\\Include\\10.0.1.0\\ucrt\\'
+    missed = (
+        'W20261217 17:44:06.213183 18676 cpp_parser.cc:533] HandleInclude failed #include '
+        '<corecrt_stdio_config.h> from %scorecrt_wstdio.h [dir:%s include_dir_index:5]\n' %
+        (sdk, sdk)
+    )
+    fatal = (
+        'E20261217 17:44:06.216543 18676 cpp_include_processor.cc:689] cpp parser fatal error in '
+        'C:\\b\\root\\flutter\\third_party\\icu\\source\\common\\uvector%d.cpp\n'
+    )
+    started = 'I1217 17:42:49.270675   21980 version.go:53] Version: 0.185.0.db415f21\n'
+    name = 'scandeps_server.HOST.user.log.WARNING.20261217-174249.30772'
+    log = started + missed * 3 + fatal % 32 + fatal % 64 + 'a line of no such form\n'
+    kept = self.checkout(proxy={name: log})
+    self.tried(kept)
+    # The record's own file: the report cuts a long line, and the build
+    # directory's is as long as the temporary directory makes it.
+    record = os.path.join(self.logs, windows_probe.PREFIX + 'wrap_rbe_proxy.txt')
+    with open(record, encoding='utf-8') as stream:
+      report = stream.read()
+    build = os.path.join(
+        self.trial(), windows_probe.CI_OUTPUT_ROOT, 'h', 'gn', '0123abcd', 'root', 'out', 'bazel'
+    )
+    self.assertIn('the build directory: %s (%d characters)' % (build, len(build)), report)
+    self.assertIn('== the kinds of lines in %s: 3' % name, report)
+    self.assertIn(
+        '       3  cpp_parser.cc:533] HandleInclude failed #include <corecrt_stdio_config.h> '
+        'from <path> <path>', report
+    )
+    self.assertIn(
+        '       2  cpp_include_processor.cc:689] cpp parser fatal error in <path>', report
+    )
+    self.assertIn('       1  version.go:53] Version: N.N.N.dbNfN', report)
+    self.assertIn('== headers the scanner did not find in %s: 1' % name, report)
+    # The header beside the file that names it, from the build directory.
+    length = len(build) + 1 + len(sdk) + len('corecrt_stdio_config.h')
+    self.assertIn(
+        '       3  %d characters: corecrt_stdio_config.h from %scorecrt_wstdio.h' % (length, sdk),
+        report
+    )
+    self.assertIn('== the end of ' + name, report)
+    self.assertIn('a line of no such form', report)
+
+  def test_the_record_without_a_build_directory_and_a_long_source(self):
+    left = os.path.join(self.directory, 'gn', 'reproxy')
+    os.makedirs(left)
+    deep = 'src/' + 'directory/' * 12 + 'c.cc'
+    with open(os.path.join(left, 'scandeps_server.log.WARNING.1'), 'w', encoding='utf-8') as stream:
+      for source in ('src/c.cc', deep):
+        stream.write(
+            'W20261217 17:44:06.2 1 cpp_parser.cc:533] HandleInclude failed #include "a/b.h" '
+            'from %s [dir:src include_dir_index:0]\n' % source
+        )
+    result = subprocess.run([sys.executable, '-c', windows_probe.PROXY_RECORD, left],
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT,
+                            stdin=subprocess.DEVNULL,
+                            timeout=120,
+                            check=False)
+    output = result.stdout.decode('utf-8', errors='replace')
+    self.assertEqual(result.returncode, 0, output)
+    self.assertIn("the build directory: not told apart (0 under the root's out)", output)
+    self.assertIn('       1  9 characters after the build directory: a/b.h from src/c.cc', output)
+    # A long source is named by its end.
+    self.assertIn(
+        '       1  %d characters after the build directory: a/b.h from ...%s' %
+        (len(deep) - len('c.cc') + len('a/b.h'), deep[-117:]), output
+    )
+
+  def test_what_a_proxy_left_is_said_without_the_platform(self):
+    left = os.path.join(
+        self.trial(), windows_probe.CI_OUTPUT_ROOT, 'h', 'gn', '0123abcd', 'reproxy'
+    )
     files = {
         'rbe_metrics.txt':
             'stats {\n  name: "CompletionStatus"\n  counts_by_value {\n'
@@ -499,9 +662,7 @@ class WrapRbeTest(ProbeTestCase):
             'status: STATUS_REMOTE_EXECUTION\nstatus: STATUS_REMOTE_EXECUTION\n' % self.IMAGE,
         'reproxy_outerr.log': 'started\nlistening on a pipe\n',
     }
-    for name, text in files.items():
-      with open(os.path.join(left, name), 'w', encoding='utf-8') as stream:
-        stream.write(text)
+    kept = self.checkout(proxy=files)
     self.tried(kept)
     report = self.report()
     self.assertIn('a proxy left ' + left, report)
