@@ -192,4 +192,73 @@ void main() {
       ),
     );
   });
+
+  test('parses a group in the root package', () async {
+    // Mirrors the `default` and `dist` groups in the top-level BUILD.gn, which
+    // previously crashed `et query targets`.
+    final testEnv = TestEnvironment.withTestEngine(
+      cannedProcesses: [
+        CannedProcess(
+          (List<String> command) => command.contains('desc'),
+          stdout: '''
+            {
+              "//:default": {
+                "deps": ["//flutter:flutter"],
+                "testonly": true,
+                "type": "group"
+              }
+            }
+          ''',
+        ),
+      ],
+    );
+    addTearDown(testEnv.cleanup);
+
+    final gn = Gn.fromEnvironment(testEnv.environment);
+    final List<BuildTarget> targets = await gn.desc('out/Release', TargetPattern('//...'));
+
+    expect(targets, [
+      GroupBuildTarget(
+        label: Label('//', 'default'),
+        testOnly: true,
+        deps: [Label('//flutter', 'flutter')],
+      ),
+    ]);
+  });
+
+  test('skips a target with an unparseable label instead of failing', () async {
+    final testEnv = TestEnvironment.withTestEngine(
+      cannedProcesses: [
+        CannedProcess(
+          (List<String> command) => command.contains('desc'),
+          stdout: '''
+            {
+              "//foo/bar:1_invalid": {
+                "deps": [],
+                "testonly": true,
+                "type": "group"
+              },
+              "//foo/bar:baz_group": {
+                "deps": [],
+                "testonly": true,
+                "type": "group"
+              }
+            }
+          ''',
+        ),
+      ],
+    );
+    addTearDown(testEnv.cleanup);
+
+    final gn = Gn.fromEnvironment(testEnv.environment);
+    final List<BuildTarget> targets = await gn.desc('out/Release', TargetPattern('//...'));
+
+    expect(targets, [
+      GroupBuildTarget(label: Label('//foo/bar', 'baz_group'), testOnly: true, deps: const []),
+    ]);
+    expect(
+      testEnv.testLogs.map((r) => r.message),
+      contains(contains('Skipping //foo/bar:1_invalid')),
+    );
+  });
 }
