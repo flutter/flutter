@@ -38,10 +38,13 @@ const String _endGeneratedMark = '// END GENERATED ICONS';
 const String _beginPlatformAdaptiveGeneratedMark = '// BEGIN GENERATED PLATFORM ADAPTIVE ICONS';
 const String _endPlatformAdaptiveGeneratedMark = '// END GENERATED PLATFORM ADAPTIVE ICONS';
 
+/// Maps the Flutter ID of each platform-adaptive icon to the IDs of the icons
+/// it uses: the first on Android, Fuchsia, Linux, and Windows, and the second
+/// on iOS and macOS.
+///
+/// Flutter IDs can be anything, but should be chosen to be platform agnostic.
 @visibleForTesting
 const Map<String, List<String>> platformAdaptiveIdentifiers = <String, List<String>>{
-  // Mapping of Flutter IDs to an Android/agnostic ID and an iOS ID.
-  // Flutter IDs can be anything, but should be chosen to be agnostic.
   // arrow_back_ios is not horizontally centered, so arrow_back_ios_new is used
   // instead. See https://github.com/flutter/flutter/issues/145907.
   'arrow_back': <String>['arrow_back', 'arrow_back_ios_new'],
