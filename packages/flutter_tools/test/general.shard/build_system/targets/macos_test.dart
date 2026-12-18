@@ -36,6 +36,7 @@ void main() {
   late FakeCommand copyFrameworkCommand;
   late FakeCommand releaseCopyFrameworkCommand;
   late FakeCommand copyFrameworkDsymCommand;
+  late FakeCommand chmodFrameworkDsymCommand;
   late FakeCommand chmodDebugFrameworkCommand;
   late FakeCommand chmodReleaseFrameworkCommand;
   late FakeCommand lipoInfoNonFatCommand;
@@ -166,6 +167,17 @@ void main() {
         '--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r',
         'Artifact.flutterMacOSFrameworkDsym.TargetPlatform.darwin.release',
         environment.outputDir.path,
+      ],
+    );
+
+    chmodFrameworkDsymCommand = FakeCommand(
+      command: <String>[
+        'chmod',
+        '-R',
+        'u+w',
+        environment.outputDir
+            .childDirectory('Artifact.flutterMacOSFrameworkDsym.TargetPlatform.darwin.release')
+            .path,
       ],
     );
 
@@ -346,6 +358,7 @@ void main() {
       lipoInfoNonFatCommand,
       lipoVerifyX86_64Command,
       copyFrameworkDsymCommand,
+      chmodFrameworkDsymCommand,
     ]);
 
     await const ReleaseUnpackMacOS().build(environment..defines[kBuildMode] = 'release');
