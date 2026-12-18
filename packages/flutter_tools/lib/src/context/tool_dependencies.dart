@@ -138,6 +138,7 @@ class ToolDependencies
         FeatureFlagsProvider,
         FileSystemProvider,
         FileSystemUtilsProvider,
+        FlutterDeviceManagerContext,
         FlutterHookRunnerProvider,
         FlutterProjectFactoryProvider,
         FlutterVersionProvider,
@@ -1104,28 +1105,7 @@ class ToolDependencies
       cocoapodsValidatorBuilder: () =>
           cocoapodsValidator ?? CocoaPodsValidator(toolDependencies.cocoaPods, finalUserMessages),
       crashReporter: finalCrashReporter,
-      deviceManagerBuilder: () =>
-          deviceManager ??
-          FlutterDeviceManager(
-            analytics: finalAnalytics,
-            androidBuilder: toolDependencies.androidBuilder,
-            androidSdkBuilder: () => toolDependencies.androidSdkLocator.androidSdk,
-            androidWorkflow: finalAndroidWorkflow,
-            appleContext: finalAppleContext,
-            applicationPackageFactory: toolDependencies.applicationPackageFactory,
-            buildSystem: finalBuildSystem,
-            buildTargets: finalBuildTargets,
-            extensionArtifactManager: extensionArtifactManager,
-            extensionBuildManager: extensionBuildManager,
-            extensionManager: extensionManager,
-            featureFlags: finalFeatureFlags,
-            macOSWorkflow: finalMacOSWorkflow,
-            mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
-            templateRenderer: templateRenderer,
-            toolContext: finalToolContext,
-            webContext: finalWebContext,
-            windowsWorkflow: finalWindowsWorkflow,
-          ),
+      deviceManagerBuilder: () => deviceManager ?? FlutterDeviceManager(context: toolDependencies),
       devtoolsLauncher: finalDevtoolsLauncher,
       doctorBuilder: () =>
           doctor ??

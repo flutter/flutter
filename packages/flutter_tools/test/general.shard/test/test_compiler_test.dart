@@ -13,9 +13,9 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/compile.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/test_compiler.dart';
@@ -25,9 +25,9 @@ import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart';
 import '../../src/logging_logger.dart';
 import '../../src/package_config.dart';
+import '../../src/test_runner_contexts.dart';
 
 final debugBuild = BuildInfo(
   BuildMode.debug,
@@ -467,18 +467,25 @@ environment:
             ..writeAsBytesSync(dillBytesByUri[mainUri]!);
           return CompilerOutput(outputPath, 0, const <Uri>[]);
         };
-      final toolContext = FakeToolContext(
-        fs: errorHandlingFs,
-        logger: BufferLogger.test(),
-        platform: platform,
-        processManager: FakeProcessManager.empty(),
-      );
-      final FlutterProject project = toolContext.projectFactory.fromDirectory(
-        errorHandlingFs.currentDirectory,
-      );
+      final logger = BufferLogger.test();
+      final config = Config.test();
+      final FlutterProject project = FlutterProjectFactory(
+        logger: logger,
+        fileSystem: errorHandlingFs,
+        config: config,
+      ).fromDirectory(errorHandlingFs.currentDirectory);
       return (
         fs: errorHandlingFs,
-        testCompiler: FakeTestCompiler(debugBuild, project, compiler, toolContext: toolContext),
+        testCompiler: FakeTestCompiler(
+          debugBuild,
+          project,
+          compiler,
+          config: config,
+          fileSystem: errorHandlingFs,
+          logger: logger,
+          platform: platform,
+          processManager: FakeProcessManager.empty(),
+        ),
         copiedPaths: copiedPaths,
       );
     }
@@ -712,21 +719,19 @@ class FakeTestCompiler extends TestCompiler {
     super.precompiledDillPath,
     ProcessManager? processManager,
     ShutdownHooks? shutdownHooks,
-    super.templateRenderer = const MustacheTemplateRenderer(),
+    TemplateRenderer templateRenderer = const MustacheTemplateRenderer(),
     super.testTimeRecorder,
-    ToolContext? toolContext,
   }) : super(
-         toolContext:
-             toolContext ??
-             FakeToolContext(
-               artifacts: artifacts ?? FakeArtifacts(),
-               config: config ?? Config.test(),
-               fs: fileSystem ?? (flutterProject?.directory.fileSystem ?? MemoryFileSystem.test()),
-               logger: logger ?? BufferLogger.test(),
-               platform: platform ?? FakePlatform(),
-               processManager: processManager ?? FakeProcessManager.any(),
-               shutdownHooks: shutdownHooks ?? FakeShutdownHooks(),
-             ),
+         context: TestCompilerTestContext(
+           artifacts: artifacts,
+           config: config,
+           fs: fileSystem ?? (flutterProject?.directory.fileSystem ?? MemoryFileSystem.test()),
+           logger: logger,
+           platform: platform,
+           processManager: processManager,
+           shutdownHooks: shutdownHooks,
+           templateRenderer: templateRenderer,
+         ),
        );
 
   final FakeResidentCompiler? residentCompiler;

@@ -8,14 +8,21 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
+import 'package:flutter_tools/src/native_assets.dart';
+import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/tester/flutter_tester.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -90,20 +97,11 @@ void main() {
       fakeProcessManager = FakeProcessManager.empty();
       device = FlutterTesterDevice(
         'flutter-tester',
-        featureFlags: TestFeatureFlags(),
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
-          cache: Cache.test(processManager: fakeProcessManager),
-          config: Config.test(),
-          flutterVersion: FakeFlutterVersion(),
+        context: _TestFlutterTesterDeviceContext(
+          buildSystem: buildSystem,
           fs: fileSystem,
-          logger: BufferLogger.test(),
-          platform: FakePlatform(),
           processManager: fakeProcessManager,
         ),
-        analytics: const NoOpAnalytics(),
-        buildSystem: buildSystem,
-        buildTargets: const BuildTargetsImpl(),
       );
       logLines = <String>[];
       device.getLogReader().logLines.listen(logLines.add);
@@ -227,22 +225,72 @@ Hello!
 }
 
 FlutterTesterDevices setUpFlutterTesterDevices() {
-  final processManager = FakeProcessManager.any();
   return FlutterTesterDevices(
-    featureFlags: TestFeatureFlags(),
-    toolContext: FakeToolContext(
-      artifacts: Artifacts.test(),
-      cache: Cache.test(processManager: processManager),
-      config: Config.test(),
-      flutterVersion: FakeFlutterVersion(),
+    context: _TestFlutterTesterDeviceContext(
+      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       fs: MemoryFileSystem.test(),
-      logger: BufferLogger.test(),
-      platform: FakePlatform(),
-      processManager: processManager,
+      processManager: FakeProcessManager.any(),
     ),
-    analytics: const NoOpAnalytics(),
-    buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-    buildTargets: const BuildTargetsImpl(),
+  );
+}
+
+class _TestFlutterTesterDeviceContext implements FlutterTesterDeviceContext {
+  _TestFlutterTesterDeviceContext({
+    required this.buildSystem,
+    required this.fs,
+    required this.processManager,
+  });
+
+  @override
+  Analytics get analytics => const NoOpAnalytics();
+
+  @override
+  final Artifacts artifacts = Artifacts.test();
+
+  @override
+  final BuildSystem buildSystem;
+
+  @override
+  BuildTargets get buildTargets => const BuildTargetsImpl();
+
+  @override
+  final FeatureFlags featureFlags = TestFeatureFlags();
+
+  @override
+  final FlutterVersion flutterVersion = FakeFlutterVersion();
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger = BufferLogger.test();
+
+  @override
+  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => null;
+
+  @override
+  final Platform platform = FakePlatform();
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  late final FlutterProjectFactory projectFactory = FlutterProjectFactory(
+    fileSystem: fs,
+    logger: logger,
+    config: Config.test(),
+  );
+
+  @override
+  late final ToolContext toolContext = FakeToolContext(
+    artifacts: artifacts,
+    cache: Cache.test(processManager: processManager),
+    config: Config.test(),
+    flutterVersion: flutterVersion,
+    fs: fs,
+    logger: logger,
+    platform: platform,
+    processManager: processManager,
   );
 }
 
