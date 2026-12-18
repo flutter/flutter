@@ -323,6 +323,24 @@ void main() {
       );
       await expectLater(
         launchAppHandler(<String, Object?>{
+          DeviceService.appIdParam: 'test_app',
+          DeviceService.debuggingOptionsParam: <String, Object?>{
+            'buildMode': 'debug',
+            'debuggingEnabled': true,
+          },
+          DeviceService.deviceIdParam: 'unknown_device',
+          DeviceService.executableUriParam: 'file:///nonexistent/MyApp.app/',
+        }),
+        throwsA(
+          isA<ToolExtensionException>().having(
+            (ToolExtensionException e) => e.message,
+            'message',
+            contains('Unknown device "unknown_device".'),
+          ),
+        ),
+      );
+      await expectLater(
+        launchAppHandler(<String, Object?>{
           DeviceService.debuggingOptionsParam: <String, Object?>{
             'buildMode': 'debug',
             'debuggingEnabled': true,

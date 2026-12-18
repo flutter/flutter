@@ -83,7 +83,7 @@ final class PlatformViewMutator {
     let frame = CGRect(
       x: -clipView.frame.origin.x, y: -clipView.frame.origin.y,
       width: flutterView.bounds.width, height: flutterView.bounds.height)
-    let maskView = maskViewPool.getMaskView(withFrame: frame, devicePixelRatio: devicePixelRatio)
+    let maskView = maskViewPool.dequeueMaskView(frame: frame, devicePixelRatio: devicePixelRatio)
     clipView.mask = maskView
     return maskView
   }
@@ -122,7 +122,7 @@ final class PlatformViewMutator {
 
     if let mask = clipView.mask {
       if let maskView = mask as? ClippingMaskView {
-        maskViewPool.insertView(toPoolIfNeeded: maskView)
+        maskViewPool.recycle(maskView)
       } else {
         assertionFailure("Platform view masks must be clipping mask views.")
       }

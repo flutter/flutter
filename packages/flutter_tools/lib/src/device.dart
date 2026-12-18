@@ -16,7 +16,6 @@ import 'base/net.dart';
 import 'base/utils.dart';
 import 'build_info.dart';
 import 'compile.dart';
-import 'context/tool_context.dart';
 import 'devfs.dart';
 import 'device_port_forwarder.dart';
 import 'device_vm_service_discovery_for_attach.dart';
@@ -456,16 +455,12 @@ abstract class DeviceDiscovery {
 /// A [DeviceDiscovery] implementation that uses polling to discover device adds
 /// and removals.
 abstract class PollingDeviceDiscovery extends DeviceDiscovery {
-  PollingDeviceDiscovery(this.name, {this._toolContext});
+  PollingDeviceDiscovery(this.name);
 
   static const _pollingInterval = Duration(seconds: 4);
   static const _pollingTimeout = Duration(seconds: 30);
 
   final String name;
-  final ToolContext? _toolContext;
-
-  @protected
-  ToolContext get toolContext => _toolContext!;
 
   @protected
   @visibleForTesting
@@ -603,7 +598,6 @@ abstract class Device {
   Device(
     this.id, {
     required this.logger,
-    this._toolContext,
     required this.category,
     required this.platformType,
     required this.ephemeral,
@@ -614,11 +608,6 @@ abstract class Device {
   /// The [Logger] used by this device.
   @protected
   final Logger logger;
-
-  final ToolContext? _toolContext;
-
-  @protected
-  ToolContext get toolContext => _toolContext!;
 
   /// The [Category] for this device type.
   final Category? category;
@@ -728,8 +717,8 @@ abstract class Device {
   /// and [urlTunneller] to construct platform-specific devices.
   Future<FlutterDevice> createFlutterDevice({
     required BuildInfo buildInfo,
+    required FlutterDeviceFactoryContext context,
     required FlutterProject flutterProject,
-    required ToolContext toolContext,
     DebuggingOptions? debuggingOptions,
     Map<String, Object?> platformArgs = const <String, Object?>{},
     ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
@@ -739,9 +728,9 @@ abstract class Device {
   }) => FlutterDevice.createDefault(
     this,
     buildInfo: buildInfo,
+    context: context,
     residentCompilerFactory: residentCompilerFactory,
     targetModelOverride: targetModelOverride,
-    toolContext: toolContext,
     userIdentifier: userIdentifier,
   );
 

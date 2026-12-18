@@ -676,7 +676,7 @@ class BuildIOSFrameworkCommand extends BuildFrameworkCommand {
 
     logger.printStatus('Frameworks written to ${outputDirectory.path}.');
 
-    if (!project.isModule && hasPlugins(project)) {
+    if (!project.ios.isEphemeralModule && hasPlugins(project)) {
       // Apps do not generate a FlutterPluginRegistrant.framework. Users will need
       // to copy the GeneratedPluginRegistrant class to their project manually.
       final File pluginRegistrantHeader = project.ios.pluginRegistrantHeader;
@@ -711,6 +711,14 @@ class BuildIOSFrameworkCommand extends BuildFrameworkCommand {
       }
       lldbInitSourceFile.copySync(lldbInitTargetFile.path);
       lldbHelperPythonFile.copySync(outputDirectory.childFile(lldbHelperPythonFile.basename).path);
+    }
+
+    if (buildInfos.any((BuildInfo info) => info.isProfile)) {
+      logger.printWarning(
+        'Profile mode is not supported by "flutter build ios-framework". '
+        'Please migrate to "flutter build swift-package --platform ios" to use profile mode.\n'
+        'For more information, see: https://docs.flutter.dev/add-to-app/ios/project-setup',
+      );
     }
 
     return FlutterCommandResult.success();
