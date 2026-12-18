@@ -15,7 +15,6 @@ dependencies:
     sdk: flutter
   animations: any
   collection: any
-  flutter_localized_locales: any
   flutter_staggered_grid_view: any
   google_fonts: any
   intl4x: any

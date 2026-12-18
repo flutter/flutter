@@ -4,7 +4,9 @@
 
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_localized_locales/flutter_localized_locales.dart';
+// ignore: experimental_member_use
+import 'package:intl4x/display_names.dart' hide Locale;
+import 'package:intl4x/locale.dart' as intl_locale;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../constants.dart';
@@ -72,28 +74,33 @@ class _SettingsPageState extends State<SettingsPage> {
   /// native name can't be determined, it is omitted. If the locale can't be
   /// determined, the locale code is used.
   DisplayOption _getLocaleDisplayOption(BuildContext context, Locale? locale) {
-    final localeCode = locale.toString();
-    final String? localeName = LocaleNames.of(context)!.nameOf(localeCode);
-    if (localeName != null) {
-      final String? localeNativeName =
-          LocaleNamesLocalizationsDelegate.nativeLocaleNames[localeCode];
-      return localeNativeName != null
-          ? DisplayOption(localeNativeName, subtitle: localeName)
-          : DisplayOption(localeName);
-    } else {
-      // gsw, fil, and es_419 aren't in flutter_localized_countries' dataset
-      // so we handle them separately
-      switch (localeCode) {
-        case 'gsw':
-          return DisplayOption('Schwiizertüütsch', subtitle: 'Swiss German');
-        case 'fil':
-          return DisplayOption('Filipino', subtitle: 'Filipino');
-        case 'es_419':
-          return DisplayOption('español (Latinoamérica)', subtitle: 'Spanish (Latin America)');
-      }
+    if (locale == null) {
+      return DisplayOption(locale.toString());
     }
-
-    return DisplayOption(localeCode);
+    final intl_locale.Locale targetLocale = intl_locale.Locale.parse(locale.toLanguageTag());
+    final intl_locale.Locale currentLocale = intl_locale.Locale.parse(
+      Localizations.localeOf(context).toLanguageTag(),
+    );
+    String? localeName;
+    try {
+      // ignore: experimental_member_use
+      localeName = DisplayNames(locale: currentLocale).ofLocale(targetLocale);
+    } on Object {
+      localeName = null;
+    }
+    if (localeName == null) {
+      return DisplayOption(locale.toString());
+    }
+    String? localeNativeName;
+    try {
+      // ignore: experimental_member_use
+      localeNativeName = DisplayNames(locale: targetLocale).ofLocale(targetLocale);
+    } on Object {
+      localeNativeName = null;
+    }
+    return localeNativeName != null
+        ? DisplayOption(localeNativeName, subtitle: localeName)
+        : DisplayOption(localeName);
   }
 
   /// Create a sorted — by native name – map of supported locales to their
