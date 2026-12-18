@@ -115,18 +115,7 @@ abstract class Pub {
     required Logger logger,
     required Platform platform,
     required ProcessManager processManager,
-    Stdio? stdio,
   }) {
-    if (stdio != null) {
-      return _DefaultPub.test(
-        fileSystem: fileSystem,
-        logger: logger,
-        processManager: processManager,
-        platform: platform,
-        botDetector: botDetector,
-        stdio: stdio,
-      );
-    }
     return _DefaultPub(
       fileSystem: fileSystem,
       logger: logger,

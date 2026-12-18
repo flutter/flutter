@@ -473,7 +473,6 @@ class UpgradeCommandRunner {
         logger: logger,
         platform: _toolContext.platform,
         processManager: _toolContext.processManager,
-        stdio: _toolContext.stdio,
       ).get(
         context: PubContext.pubUpgrade,
         project: _toolContext.projectFactory.fromDirectory(fs.directory(projectRoot)),

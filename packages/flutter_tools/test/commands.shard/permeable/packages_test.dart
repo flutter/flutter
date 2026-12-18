@@ -79,6 +79,7 @@ void main() {
     }) async {
       final command = PackagesCommand(
         buildSystem: globals.buildSystem,
+        pub: pub,
         toolContext: const DelegatingToolContext(),
       );
       final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -933,6 +934,7 @@ flutter:
               'bar',
             ],
             stdin: stdin,
+            processStartMode: ProcessStartMode.inheritStdio,
           ),
         );
         await createTestCommandRunner(
@@ -976,6 +978,7 @@ flutter:
               'list',
             ],
             stdin: stdin,
+            processStartMode: ProcessStartMode.inheritStdio,
           ),
         );
         await createTestCommandRunner(
@@ -1017,6 +1020,7 @@ flutter:
               '-h',
             ],
             stdin: IOSink(StreamController<List<int>>().sink),
+            processStartMode: ProcessStartMode.inheritStdio,
           ),
         );
         await createTestCommandRunner(
