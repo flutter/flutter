@@ -52,7 +52,6 @@ abstract interface class IOSDeviceContext
     implements
         BuildXcodeProjectContext,
         FlutterProjectFactoryProvider,
-        IOSCoreDeviceLauncherContext,
         MDnsVmServiceDiscoveryProvider,
         ShutdownHooksProvider,
         UserMessagesProvider {}
@@ -321,7 +320,7 @@ class IOSDevice extends Device {
     required this.isPaired,
     required this.devModeEnabled,
     required this.isCoreDevice,
-    required IOSDeviceContext context,
+    required this._context,
     required this._iosDeploy,
     required this._iMobileDevice,
     required this._coreDeviceControl,
@@ -332,13 +331,12 @@ class IOSDevice extends Device {
     this._sdkVersion,
     this._modelCode,
     this._operatingSystemVersion,
-  }) : _context = context,
-       _iproxy = iProxy,
+  }) : _iproxy = iProxy,
        super(
          category: Category.mobile,
          platformType: PlatformType.ios,
          ephemeral: true,
-         logger: context.logger,
+         logger: _context.logger,
        ) {
     if (!_context.platform.isMacOS) {
       assert(false, 'Control of iOS devices or simulators only supported on Mac OS.');

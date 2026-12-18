@@ -48,24 +48,22 @@ class IOSCoreDeviceLauncher {
   IOSCoreDeviceLauncher({
     required this._context,
     required this._coreDeviceControl,
-    required this._deviceVersion,
+    required Version? deviceVersion,
     required this._xcodeDebug,
     @visibleForTesting LLDB? lldb,
-  }) : _explicitLldb = lldb;
+  }) : _lldb =
+           lldb ??
+           LLDB(
+             logger: _context.logger,
+             processUtils: _context.processUtils,
+             xcode: _context.xcode,
+             deviceVersion: deviceVersion,
+           );
 
   final IOSCoreDeviceLauncherContext _context;
   final IOSCoreDeviceControl _coreDeviceControl;
-  final Version? _deviceVersion;
-  final LLDB? _explicitLldb;
   final XcodeDebug _xcodeDebug;
-  late final LLDB _lldb =
-      _explicitLldb ??
-      LLDB(
-        logger: _context.logger,
-        processUtils: _context.processUtils,
-        xcode: _context.xcode,
-        deviceVersion: _deviceVersion,
-      );
+  final LLDB _lldb;
 
   /// Contains a stream that devicectl sends logs to.
   final coreDeviceLogForwarder = IOSCoreDeviceLogForwarder();

@@ -6,31 +6,22 @@ import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
-import 'package:flutter_tools/src/artifacts.dart';
-import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/common.dart';
-import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
-import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
-import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/simulators.dart';
-import 'package:flutter_tools/src/ios/xcodeproj.dart';
-import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/mdns_discovery.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -41,6 +32,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeProcess;
+import '../../src/test_ios_contexts.dart';
 
 final Platform macosPlatform = FakePlatform(
   operatingSystem: 'macos',
@@ -2451,55 +2443,22 @@ class LaunchRequest {
   final List<String>? launchArgs;
 }
 
-class _TestIOSSimulatorUtilsContext implements IOSSimulatorUtilsContext {
+class _TestIOSSimulatorUtilsContext extends TestIOSDeviceContext
+    implements IOSSimulatorUtilsContext {
   _TestIOSSimulatorUtilsContext({
-    required this.analytics,
-    required this.cocoaPods,
-    required this.featureFlags,
-    required this.mdnsVmServiceDiscovery,
-    required this.plistParser,
-    required this.templateRenderer,
-    required this.toolContext,
-    required this.xcode,
-    required this.xcodeProjectInterpreter,
+    required super.analytics,
+    required super.cocoaPods,
+    required super.featureFlags,
+    required super.mdnsVmServiceDiscovery,
+    required super.plistParser,
+    required super.templateRenderer,
+    required super.toolContext,
+    required super.xcode,
+    required super.xcodeProjectInterpreter,
   });
 
   @override
-  final Analytics analytics;
-  @override
-  late final Artifacts artifacts = toolContext.artifacts;
-  @override
-  late final BotDetector botDetector = toolContext.botDetector;
-  @override
-  final CocoaPods cocoaPods;
-  @override
-  late final Config config = toolContext.config;
-  @override
-  final FeatureFlags featureFlags;
-  @override
   late final FileSystemUtils fileSystemUtils = toolContext.fileSystemUtils;
   @override
-  late final FileSystem fs = toolContext.fs;
-  @override
-  late final Logger logger = toolContext.logger;
-  @override
-  final MDnsVmServiceDiscovery mdnsVmServiceDiscovery;
-  @override
-  late final OperatingSystemUtils os = toolContext.os;
-  @override
-  late final Platform platform = toolContext.platform;
-  @override
-  final PlistParser plistParser;
-  @override
   late final ProcessManager processManager = toolContext.processManager;
-  @override
-  late final ProcessUtils processUtils = toolContext.processUtils;
-  @override
-  final TemplateRenderer templateRenderer;
-  @override
-  final ToolContext toolContext;
-  @override
-  final Xcode xcode;
-  @override
-  final XcodeProjectInterpreter xcodeProjectInterpreter;
 }

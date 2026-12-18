@@ -74,14 +74,15 @@ class IOSSimulators extends PollingDeviceDiscovery {
 }
 
 class IOSSimulatorUtils {
-  IOSSimulatorUtils({required this._context});
+  IOSSimulatorUtils({required this._context})
+    : _simControl = SimControl(
+        logger: _context.logger,
+        processManager: _context.processManager,
+        xcode: _context.xcode,
+      );
 
   final IOSSimulatorUtilsContext _context;
-  late final SimControl _simControl = SimControl(
-    logger: _context.logger,
-    processManager: _context.processManager,
-    xcode: _context.xcode,
-  );
+  final SimControl _simControl;
 
   Future<List<IOSSimulator>> getAttachedDevices() async {
     if (!_context.xcode.isInstalledAndMeetsVersionCheck) {
@@ -371,16 +372,15 @@ class BootedSimDevice {
 class IOSSimulator extends Device {
   IOSSimulator(
     super.id, {
-    required IOSSimulatorContext context,
+    required this._context,
     required this._cpuArch,
     required this.name,
     required this._simControl,
     required this.simulatorCategory,
-  }) : _context = context,
-       super(
+  }) : super(
          category: Category.mobile,
          ephemeral: true,
-         logger: context.logger,
+         logger: _context.logger,
          platformType: PlatformType.ios,
        );
 

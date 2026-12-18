@@ -25,7 +25,7 @@ import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeProcess;
 import '../../src/fakes.dart';
-import '../../src/test_xcode.dart';
+import '../../src/test_ios_contexts.dart';
 
 const kDyLdLibEntry = <String, String>{'DYLD_LIBRARY_PATH': '/path/to/libraries'};
 

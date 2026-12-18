@@ -41,7 +41,7 @@ import '../../src/fake_devices.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
-import '../../src/test_xcode.dart';
+import '../../src/test_ios_contexts.dart';
 
 FakeCommand xattrCreatedByBuildSystemCommand(String outputDirPath) {
   return FakeCommand(

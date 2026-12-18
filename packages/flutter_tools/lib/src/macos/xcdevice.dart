@@ -26,7 +26,12 @@ import '../template.dart';
 
 /// Dependencies required by [XCDevice].
 abstract interface class XCDeviceContext
-    implements CacheProvider, IOSDeviceContext, ProcessManagerProvider, TemplateLocatorProvider {}
+    implements
+        CacheProvider,
+        IOSCoreDeviceLauncherContext,
+        IOSDeviceContext,
+        ProcessManagerProvider,
+        TemplateLocatorProvider {}
 
 class XCDeviceEventNotification {
   XCDeviceEventNotification(this.eventType, this.eventInterface, this.deviceIdentifier);

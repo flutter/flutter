@@ -6,33 +6,23 @@ import 'dart:async';
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
-import 'package:flutter_tools/src/base/bot_detector.dart';
-import 'package:flutter_tools/src/base/config.dart';
-import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart' show ProcessException;
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
-import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/core_devices.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
 import 'package:flutter_tools/src/ios/iproxy.dart';
-import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/xcode_debug.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
-import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/xcdevice.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/mdns_discovery.dart';
-import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -40,6 +30,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeProcess;
+import '../../src/test_ios_contexts.dart';
 
 void main() {
   late BufferLogger logger;
@@ -2333,64 +2324,24 @@ class FakeIOSCoreDeviceProperties extends Fake implements IOSCoreDevicePropertie
   final String? developerModeStatus;
 }
 
-class _TestXCDeviceContext implements XCDeviceContext {
+class _TestXCDeviceContext extends TestIOSDeviceContext implements XCDeviceContext {
   _TestXCDeviceContext({
-    required this.analytics,
-    required this.cocoaPods,
-    required this.featureFlags,
-    required this.mdnsVmServiceDiscovery,
-    required this.plistParser,
+    required super.analytics,
+    required super.cocoaPods,
+    required super.featureFlags,
+    required super.mdnsVmServiceDiscovery,
+    required super.plistParser,
     required this.templateLocator,
-    required this.templateRenderer,
-    required this.toolContext,
-    required this.xcode,
-    required this.xcodeProjectInterpreter,
+    required super.templateRenderer,
+    required super.toolContext,
+    required super.xcode,
+    required super.xcodeProjectInterpreter,
   });
 
   @override
-  final Analytics analytics;
-  @override
-  late final Artifacts artifacts = toolContext.artifacts;
-  @override
-  late final BotDetector botDetector = toolContext.botDetector;
-  @override
   late final Cache cache = toolContext.cache;
-  @override
-  final CocoaPods cocoaPods;
-  @override
-  late final Config config = toolContext.config;
-  @override
-  final FeatureFlags featureFlags;
-  @override
-  late final FileSystem fs = toolContext.fs;
-  @override
-  late final Logger logger = toolContext.logger;
-  @override
-  final MDnsVmServiceDiscovery mdnsVmServiceDiscovery;
-  @override
-  late final OperatingSystemUtils os = toolContext.os;
-  @override
-  late final Platform platform = toolContext.platform;
-  @override
-  final PlistParser plistParser;
   @override
   late final ProcessManager processManager = toolContext.processManager;
   @override
-  late final ProcessUtils processUtils = toolContext.processUtils;
-  @override
-  late final FlutterProjectFactory projectFactory = toolContext.projectFactory;
-  @override
-  late final ShutdownHooks shutdownHooks = toolContext.shutdownHooks;
-  @override
   final TemplateLocator templateLocator;
-  @override
-  final TemplateRenderer templateRenderer;
-  @override
-  final ToolContext toolContext;
-  @override
-  late final UserMessages userMessages = toolContext.userMessages;
-  @override
-  final Xcode xcode;
-  @override
-  final XcodeProjectInterpreter xcodeProjectInterpreter;
 }

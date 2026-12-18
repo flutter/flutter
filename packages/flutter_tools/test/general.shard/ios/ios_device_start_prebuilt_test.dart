@@ -39,7 +39,7 @@ import '../../src/common.dart';
 import '../../src/fake_devices.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
-import '../../src/test_xcode.dart';
+import '../../src/test_ios_contexts.dart';
 
 // The command used to actually launch the app with args in release/profile.
 const kLaunchReleaseCommand = FakeCommand(

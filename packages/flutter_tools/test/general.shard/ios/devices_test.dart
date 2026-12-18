@@ -34,7 +34,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
-import '../../src/test_xcode.dart';
+import '../../src/test_ios_contexts.dart';
 
 void main() {
   final macPlatform = FakePlatform(operatingSystem: 'macos');
