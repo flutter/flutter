@@ -5,11 +5,11 @@
 #include "flutter/shell/platform/fuchsia/flutter/vsync_waiter.h"
 
 #include <cstdint>
+#include <utility>
 
 #include <lib/async/default.h>
 
 #include "flutter/fml/logging.h"
-#include "flutter/fml/make_copyable.h"
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/fml/time/time_delta.h"
 #include "flutter/fml/trace_event.h"
@@ -21,45 +21,39 @@ namespace flutter_runner {
 VsyncWaiter::VsyncWaiter(AwaitVsyncCallback await_vsync_callback,
                          flutter::TaskRunners task_runners)
     : flutter::VsyncWaiter(task_runners),
-      await_vsync_callback_(await_vsync_callback),
-      weak_factory_ui_(nullptr),
-      weak_factory_(this) {
-  fire_callback_callback_ = [this](fml::TimePoint frame_start,
-                                   fml::TimePoint frame_end) {
-    task_runners_.GetUITaskRunner()->PostTaskForTime(
-        [frame_start, frame_end, weak_this = weak_ui_]() {
-          if (weak_this) {
-            weak_this->FireCallback(frame_start, frame_end);
-          }
-        },
-        frame_start);
-  };
-
-  // Generate a WeakPtrFactory for use with the UI thread. This does not need
-  // to wait on a latch because we only ever use the WeakPtrFactory on the UI
-  // thread so we have ordering guarantees (see ::AwaitVSync())
-  fml::TaskRunner::RunNowOrPostTask(
-      task_runners_.GetUITaskRunner(), fml::MakeCopyable([this]() mutable {
-        weak_factory_ui_ =
-            std::make_unique<fml::WeakPtrFactory<VsyncWaiter>>(this);
-        weak_ui_ = weak_factory_ui_->GetWeakPtr();
-      }));
-}
+      await_vsync_callback_(std::move(await_vsync_callback)) {}
 
 VsyncWaiter::~VsyncWaiter() {
   fml::AutoResetWaitableEvent ui_latch;
-  fml::TaskRunner::RunNowOrPostTask(
-      task_runners_.GetUITaskRunner(),
-      fml::MakeCopyable(
-          [weak_factory_ui = std::move(weak_factory_ui_), &ui_latch]() mutable {
-            weak_factory_ui.reset();
-            ui_latch.Signal();
-          }));
+  fml::TaskRunner::RunNowOrPostTask(task_runners_.GetUITaskRunner(),
+                                    [this, &ui_latch]() {
+                                      weak_factory_ui_.reset();
+                                      ui_latch.Signal();
+                                    });
   ui_latch.Wait();
 }
 
 void VsyncWaiter::AwaitVSync() {
-  await_vsync_callback_(fire_callback_callback_);
+  FML_DCHECK(task_runners_.GetUITaskRunner()->RunsTasksOnCurrentThread());
+  if (!weak_factory_ui_) {
+    weak_factory_ui_ = std::make_unique<fml::WeakPtrFactory<VsyncWaiter>>(this);
+  }
+
+  // Capture the UI task runner and weak pointer by value so the callback can
+  // safely outlive |VsyncWaiter| (for example when FlatlandConnection queues it
+  // while throttled and invokes it from the raster thread during teardown).
+  await_vsync_callback_(
+      [ui_task_runner = task_runners_.GetUITaskRunner(),
+       weak_ui = weak_factory_ui_->GetWeakPtr()](fml::TimePoint frame_start,
+                                                 fml::TimePoint frame_end) {
+        ui_task_runner->PostTaskForTime(
+            [frame_start, frame_end, weak_this = weak_ui]() {
+              if (weak_this) {
+                weak_this->FireCallback(frame_start, frame_end);
+              }
+            },
+            frame_start);
+      });
 }
 
 }  // namespace flutter_runner
