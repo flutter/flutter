@@ -189,15 +189,15 @@ DisplayCornerRadii? _decodeDisplayCornerRadii({
   );
 }
 
-VerticalBarEdge? _decodeVerticalBarEdge(int verticalBarEdge) {
+ViewVerticalBarEdge? _decodeVerticalBarEdge(int verticalBarEdge) {
   if (verticalBarEdge == _kUnsetVerticalBarEdge) {
     return null;
   }
   assert(
-    verticalBarEdge >= 0 && verticalBarEdge < VerticalBarEdge.values.length,
+    verticalBarEdge >= 0 && verticalBarEdge < ViewVerticalBarEdge.values.length,
     'Unknown vertical bar edge: $verticalBarEdge',
   );
-  return VerticalBarEdge.values[verticalBarEdge];
+  return ViewVerticalBarEdge.values[verticalBarEdge];
 }
 
 _ViewConfiguration _buildViewConfiguration(

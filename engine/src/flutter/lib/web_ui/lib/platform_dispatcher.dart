@@ -413,7 +413,7 @@ enum DisplayFeatureType { unknown, fold, hinge, cutout }
 
 enum DisplayFeatureState { unknown, postureFlat, postureHalfOpened, postureFlipped }
 
-enum VerticalBarEdge { none, left, right }
+enum ViewVerticalBarEdge { none, left, right }
 
 class DisplayCornerRadii {
   const DisplayCornerRadii({

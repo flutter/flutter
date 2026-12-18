@@ -929,9 +929,9 @@ class MediaQueryData {
   /// The value is a physical side and does not change with the ambient
   /// [Directionality].
   ///
-  /// [ui.VerticalBarEdge.none] means that the platform reported that there is no
-  /// preferred edge, while null means that the platform does not report this
-  /// information.
+  /// [ui.ViewVerticalBarEdge.none] means that the platform reported that there
+  /// is no preferred edge, while null means that the platform does not report
+  /// this information.
   ///
   /// This is currently populated only on iOS 27.1 and later. On earlier iOS
   /// versions and other platforms, this value is `null`.
@@ -939,7 +939,7 @@ class MediaQueryData {
   /// See also:
   ///
   ///  * [FlutterView.verticalBarEdge], which reports this value for a view.
-  final ui.VerticalBarEdge? verticalBarEdge;
+  final ui.ViewVerticalBarEdge? verticalBarEdge;
 
   /// The orientation of the media (e.g., whether the device is in landscape or
   /// portrait mode).
@@ -2391,7 +2391,7 @@ class MediaQuery extends InheritedModel<_MediaQueryAspect> {
   /// changes.
   ///
   /// {@macro flutter.widgets.media_query.MediaQuery.dontUseOf}
-  static ui.VerticalBarEdge? verticalBarEdgeOf(BuildContext context) =>
+  static ui.ViewVerticalBarEdge? verticalBarEdgeOf(BuildContext context) =>
       _of(context, _MediaQueryAspect.verticalBarEdge).verticalBarEdge;
 
   /// Returns [MediaQueryData.verticalBarEdge] for the nearest [MediaQuery]
@@ -2402,7 +2402,7 @@ class MediaQuery extends InheritedModel<_MediaQueryAspect> {
   /// changes.
   ///
   /// {@macro flutter.widgets.media_query.MediaQuery.dontUseMaybeOf}
-  static ui.VerticalBarEdge? maybeVerticalBarEdgeOf(BuildContext context) =>
+  static ui.ViewVerticalBarEdge? maybeVerticalBarEdgeOf(BuildContext context) =>
       _maybeOf(context, _MediaQueryAspect.verticalBarEdge)?.verticalBarEdge;
 
   @override

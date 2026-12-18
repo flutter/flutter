@@ -9,7 +9,7 @@ import 'dart:ui'
         DisplayFeatureState,
         DisplayFeatureType,
         GestureSettings,
-        VerticalBarEdge;
+        ViewVerticalBarEdge;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
@@ -178,32 +178,32 @@ void main() {
   ) async {
     addTearDown(tester.view.resetVerticalBarEdge);
 
-    tester.view.verticalBarEdge = VerticalBarEdge.right;
-    expect(MediaQueryData.fromView(tester.view).verticalBarEdge, VerticalBarEdge.right);
+    tester.view.verticalBarEdge = ViewVerticalBarEdge.right;
+    expect(MediaQueryData.fromView(tester.view).verticalBarEdge, ViewVerticalBarEdge.right);
 
-    tester.view.verticalBarEdge = VerticalBarEdge.none;
-    expect(MediaQueryData.fromView(tester.view).verticalBarEdge, VerticalBarEdge.none);
+    tester.view.verticalBarEdge = ViewVerticalBarEdge.none;
+    expect(MediaQueryData.fromView(tester.view).verticalBarEdge, ViewVerticalBarEdge.none);
   });
 
   test('MediaQueryData keeps verticalBarEdge when copied or when padding is removed', () {
     const data = MediaQueryData(
       padding: EdgeInsets.only(left: 84),
-      verticalBarEdge: VerticalBarEdge.left,
+      verticalBarEdge: ViewVerticalBarEdge.left,
     );
 
-    expect(data.copyWith().verticalBarEdge, VerticalBarEdge.left);
-    expect(data.removePadding(removeLeft: true).verticalBarEdge, VerticalBarEdge.left);
-    expect(data.removeViewPadding(removeLeft: true).verticalBarEdge, VerticalBarEdge.left);
+    expect(data.copyWith().verticalBarEdge, ViewVerticalBarEdge.left);
+    expect(data.removePadding(removeLeft: true).verticalBarEdge, ViewVerticalBarEdge.left);
+    expect(data.removeViewPadding(removeLeft: true).verticalBarEdge, ViewVerticalBarEdge.left);
   });
 
   test('MediaQueryData equality, hashCode and toString include verticalBarEdge', () {
-    const left = MediaQueryData(verticalBarEdge: VerticalBarEdge.left);
-    const right = MediaQueryData(verticalBarEdge: VerticalBarEdge.right);
+    const left = MediaQueryData(verticalBarEdge: ViewVerticalBarEdge.left);
+    const right = MediaQueryData(verticalBarEdge: ViewVerticalBarEdge.right);
 
     expect(left, isNot(right));
     expect(left.hashCode, isNot(right.hashCode));
-    expect(left, const MediaQueryData(verticalBarEdge: VerticalBarEdge.left));
-    expect(left.toString(), contains('verticalBarEdge: VerticalBarEdge.left'));
+    expect(left, const MediaQueryData(verticalBarEdge: ViewVerticalBarEdge.left));
+    expect(left.toString(), contains('verticalBarEdge: ViewVerticalBarEdge.left'));
   });
 
   testWidgets('MediaQueryData.fromView uses platformData if provided', (WidgetTester tester) async {
@@ -2068,11 +2068,11 @@ void main() {
         ),
         const _MediaQueryAspectCase(
           MediaQuery.verticalBarEdgeOf,
-          MediaQueryData(verticalBarEdge: VerticalBarEdge.right),
+          MediaQueryData(verticalBarEdge: ViewVerticalBarEdge.right),
         ),
         const _MediaQueryAspectCase(
           MediaQuery.maybeVerticalBarEdgeOf,
-          MediaQueryData(verticalBarEdge: VerticalBarEdge.right),
+          MediaQueryData(verticalBarEdge: ViewVerticalBarEdge.right),
         ),
       ],
     ),

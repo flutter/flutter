@@ -2140,7 +2140,7 @@ class _ViewConfiguration {
 
   /// The physical edge of the view that the system prefers for its vertical
   /// bar, or null if the platform does not report it.
-  final VerticalBarEdge? verticalBarEdge;
+  final ViewVerticalBarEdge? verticalBarEdge;
 
   @override
   String toString() {
@@ -2909,7 +2909,7 @@ class DisplayCornerRadii {
 /// See also:
 ///
 ///  * [FlutterView.verticalBarEdge], which reports this value for a view.
-enum VerticalBarEdge {
+enum ViewVerticalBarEdge {
   /// The platform reports that it has no preferred edge for a vertical bar in
   /// this view.
   ///
