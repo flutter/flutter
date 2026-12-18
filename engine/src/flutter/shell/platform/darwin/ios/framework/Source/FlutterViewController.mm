@@ -415,6 +415,12 @@ typedef struct MouseState {
                  name:UIContentSizeCategoryDidChangeNotification
                object:nil];
 
+  // Observe locale change notifications for 24-hour time format.
+  [center addObserver:self
+             selector:@selector(onUserSettingsChanged:)
+                 name:NSCurrentLocaleDidChangeNotification
+               object:nil];
+
   [center addObserver:self
              selector:@selector(onHideHomeIndicatorNotification:)
                  name:FlutterViewControllerHideHomeIndicator
