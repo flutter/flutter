@@ -467,18 +467,25 @@ environment:
             ..writeAsBytesSync(dillBytesByUri[mainUri]!);
           return CompilerOutput(outputPath, 0, const <Uri>[]);
         };
-      final toolContext = FakeToolContext(
-        fs: errorHandlingFs,
-        logger: BufferLogger.test(),
-        platform: platform,
-        processManager: FakeProcessManager.empty(),
-      );
-      final FlutterProject project = toolContext.projectFactory.fromDirectory(
-        errorHandlingFs.currentDirectory,
-      );
+      final logger = BufferLogger.test();
+      final config = Config.test();
+      final FlutterProject project = FlutterProjectFactory(
+        logger: logger,
+        fileSystem: errorHandlingFs,
+        config: config,
+      ).fromDirectory(errorHandlingFs.currentDirectory);
       return (
         fs: errorHandlingFs,
-        testCompiler: FakeTestCompiler(debugBuild, project, compiler, toolContext: toolContext),
+        testCompiler: FakeTestCompiler(
+          debugBuild,
+          project,
+          compiler,
+          config: config,
+          fileSystem: errorHandlingFs,
+          logger: logger,
+          platform: platform,
+          processManager: FakeProcessManager.empty(),
+        ),
         copiedPaths: copiedPaths,
       );
     }

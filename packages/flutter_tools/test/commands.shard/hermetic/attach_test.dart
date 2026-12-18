@@ -32,7 +32,6 @@ import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
 import 'package:flutter_tools/src/device_vm_service_discovery_for_attach.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
@@ -1501,11 +1500,11 @@ void main() {
             (
               Device device, {
               required BuildInfo buildInfo,
+              required FlutterDeviceFactoryContext context,
               required DevelopmentShaderCompiler developmentShaderCompiler,
               required FlutterProject flutterProject,
               required ResidentCompiler? generator,
               required TargetPlatform targetPlatform,
-              required ToolContext toolContext,
               Map<String, Object?> platformArgs = const <String, Object?>{},
               UrlTunneller? urlTunneller,
               String? userIdentifier,
@@ -1513,10 +1512,10 @@ void main() {
             }) => FlutterDevice(
               device,
               buildInfo: buildInfo,
+              context: context,
               developmentShaderCompiler: developmentShaderCompiler,
               generator: generator,
               targetPlatform: targetPlatform,
-              toolContext: toolContext,
               userIdentifier: userIdentifier,
             ),
       );
@@ -1592,16 +1591,9 @@ class FakeHotRunnerFactory extends Fake implements HotRunnerFactory {
   @override
   HotRunner build(
     List<FlutterDevice> devices, {
-    required Analytics analytics,
-    required ApplicationPackageFactory applicationPackageFactory,
-    required AssetBundleFactory assetBundleFactory,
-    required BuildSystem buildSystem,
-    required BuildTargets buildTargets,
+    required ResidentRunnerContext context,
     required DebuggingOptions debuggingOptions,
-    required FeatureFlags featureFlags,
     required String target,
-    required ToolContext toolContext,
-    required Xcode? xcode,
     File? applicationBinary,
     bool benchmarkMode = false,
     FlutterHookRunner? dartBuilder,
@@ -2278,8 +2270,8 @@ class _RecordingAndroidDevice extends FakeAndroidDevice {
   @override
   Future<FlutterDevice> createFlutterDevice({
     required BuildInfo buildInfo,
+    required FlutterDeviceFactoryContext context,
     required FlutterProject flutterProject,
-    required ToolContext toolContext,
     DebuggingOptions? debuggingOptions,
     Map<String, Object?> platformArgs = const <String, Object?>{},
     ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
@@ -2291,12 +2283,12 @@ class _RecordingAndroidDevice extends FakeAndroidDevice {
     capturedResidentCompilerFactory = residentCompilerFactory;
     return super.createFlutterDevice(
       buildInfo: buildInfo,
+      context: context,
       debuggingOptions: debuggingOptions,
       flutterProject: flutterProject,
       platformArgs: platformArgs,
       residentCompilerFactory: residentCompilerFactory,
       targetModelOverride: targetModelOverride,
-      toolContext: toolContext,
       urlTunneller: urlTunneller,
       userIdentifier: userIdentifier,
     );
