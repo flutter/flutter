@@ -783,6 +783,23 @@ void Shell::FlushMicrotaskQueue() const {
   }
 }
 
+void Shell::RunOnUIThreadAndFlushMicrotasks(const fml::closure& task) const {
+  const fml::RefPtr<fml::TaskRunner> ui_task_runner =
+      task_runners_.GetUITaskRunner();
+  if (ui_task_runner->RunsTasksOnCurrentThread() &&
+      Dart_CurrentIsolate() == nullptr) {
+    task();
+    if (weak_engine_) {
+      weak_engine_->FlushMicrotaskQueue();
+    }
+  } else {
+    // Either the task is posted to the UI thread, where the microtasks are
+    // flushed after the task, or this is called from within Dart code, in which
+    // case the microtasks must not run until that code has returned.
+    fml::TaskRunner::RunNowAndFlushMessages(ui_task_runner, task);
+  }
+}
+
 void Shell::RunEngine(RunConfiguration run_configuration) {
   RunEngine(std::move(run_configuration), nullptr);
 }
@@ -1242,8 +1259,7 @@ void Shell::OnPlatformViewSetViewportMetrics(int64_t view_id,
         }
       });
 
-  fml::TaskRunner::RunNowAndFlushMessages(
-      task_runners_.GetUITaskRunner(),
+  RunOnUIThreadAndFlushMicrotasks(
       [engine = engine_->GetWeakPtr(), view_id, metrics]() {
         if (engine) {
           engine->SetViewportMetrics(view_id, metrics);
@@ -1287,14 +1303,12 @@ void Shell::OnPlatformViewDispatchPlatformMessage(
 
   // The static leak checker gets confused by the use of fml::MakeCopyable.
   // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
-  fml::TaskRunner::RunNowAndFlushMessages(
-      task_runners_.GetUITaskRunner(),
-      fml::MakeCopyable(
-          [engine = weak_engine_, message = std::move(message)]() mutable {
-            if (engine) {
-              engine->DispatchPlatformMessage(std::move(message));
-            }
-          }));
+  RunOnUIThreadAndFlushMicrotasks(fml::MakeCopyable(
+      [engine = weak_engine_, message = std::move(message)]() mutable {
+        if (engine) {
+          engine->DispatchPlatformMessage(std::move(message));
+        }
+      }));
 }
 
 // |PlatformView::Delegate|
@@ -1348,8 +1362,7 @@ void Shell::OnPlatformViewDispatchSemanticsAction(int64_t view_id,
   FML_DCHECK(is_set_up_);
   FML_DCHECK(task_runners_.GetPlatformTaskRunner()->RunsTasksOnCurrentThread());
 
-  fml::TaskRunner::RunNowAndFlushMessages(
-      task_runners_.GetUITaskRunner(),
+  RunOnUIThreadAndFlushMicrotasks(
       fml::MakeCopyable([engine = engine_->GetWeakPtr(), view_id, node_id,
                          action, args = std::move(args)]() mutable {
         if (engine) {
@@ -1364,13 +1377,11 @@ void Shell::OnPlatformViewSetSemanticsEnabled(bool enabled) {
   FML_DCHECK(is_set_up_);
   FML_DCHECK(task_runners_.GetPlatformTaskRunner()->RunsTasksOnCurrentThread());
 
-  fml::TaskRunner::RunNowAndFlushMessages(
-      task_runners_.GetUITaskRunner(),
-      [engine = engine_->GetWeakPtr(), enabled] {
-        if (engine) {
-          engine->SetSemanticsEnabled(enabled);
-        }
-      });
+  RunOnUIThreadAndFlushMicrotasks([engine = engine_->GetWeakPtr(), enabled] {
+    if (engine) {
+      engine->SetSemanticsEnabled(enabled);
+    }
+  });
 }
 
 // |PlatformView::Delegate|
@@ -1378,12 +1389,11 @@ void Shell::OnPlatformViewSetAccessibilityFeatures(int32_t flags) {
   FML_DCHECK(is_set_up_);
   FML_DCHECK(task_runners_.GetPlatformTaskRunner()->RunsTasksOnCurrentThread());
 
-  fml::TaskRunner::RunNowAndFlushMessages(
-      task_runners_.GetUITaskRunner(), [engine = engine_->GetWeakPtr(), flags] {
-        if (engine) {
-          engine->SetAccessibilityFeatures(flags);
-        }
-      });
+  RunOnUIThreadAndFlushMicrotasks([engine = engine_->GetWeakPtr(), flags] {
+    if (engine) {
+      engine->SetAccessibilityFeatures(flags);
+    }
+  });
 }
 
 // |PlatformView::Delegate|
@@ -2478,8 +2488,7 @@ void Shell::OnPlatformViewSendViewFocusEvent(const ViewFocusEvent& event) {
   FML_DCHECK(is_set_up_);
   FML_DCHECK(task_runners_.GetPlatformTaskRunner()->RunsTasksOnCurrentThread());
 
-  task_runners_.GetUITaskRunner()->RunNowOrPostTask(
-      task_runners_.GetUITaskRunner(),
+  RunOnUIThreadAndFlushMicrotasks(
       [engine = engine_->GetWeakPtr(), event = event] {
         if (engine) {
           engine->SendViewFocusEvent(event);
