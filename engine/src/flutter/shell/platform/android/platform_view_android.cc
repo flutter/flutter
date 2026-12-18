@@ -67,6 +67,8 @@ AndroidContext::ContextSettings PlatformViewAndroid::CreateContextSettings(
   settings.enable_surface_control =
       p_settings.enable_surface_control && api_level >= kMinAPILevelHCPP;
   settings.impeller_flags.use_sdfs = p_settings.impeller_use_sdfs;
+  settings.impeller_flags.use_sdf_instancing =
+      p_settings.impeller_use_sdf_instancing;
   return settings;
 }
 

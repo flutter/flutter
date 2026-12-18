@@ -80,6 +80,24 @@ bool RecordingRenderPass::SetVertexBuffer(VertexBuffer buffer) {
 }
 
 // |RenderPass|
+bool RecordingRenderPass::SetVertexBuffer(BufferView vertex_buffers[],
+                                          size_t vertex_buffer_count) {
+  pending_.vertex_buffers.length = vertex_buffer_count;
+  if (delegate_) {
+    return delegate_->SetVertexBuffer(vertex_buffers, vertex_buffer_count);
+  }
+  return true;
+}
+
+// |RenderPass|
+void RecordingRenderPass::SetElementCount(size_t count) {
+  pending_.element_count = count;
+  if (delegate_) {
+    delegate_->SetElementCount(count);
+  }
+}
+
+// |RenderPass|
 absl::Status RecordingRenderPass::Draw() {
   commands_.emplace_back(std::move(pending_));
   pending_ = {};

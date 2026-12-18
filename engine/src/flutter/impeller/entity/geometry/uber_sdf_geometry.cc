@@ -65,25 +65,30 @@ bool UberSDFGeometry::IsAxisAlignedRect() const {
 }
 
 Rect UberSDFGeometry::GetExpandedBounds(const Matrix& transform) const {
+  return ComputeExpandedBounds(params_, transform);
+}
+
+Rect UberSDFGeometry::ComputeExpandedBounds(const UberSDFParameters& params,
+                                            const Matrix& transform) {
   // Get the device pixel size in local space units.
   Vector2 pixel_size = transform.GetTransformedPixelSize();
   Size device_pixel_size(pixel_size.x, pixel_size.y);
 
   // The stroke padding is half the stroke width, if the shape is stroked.
   Size stroke_padding;
-  if (params_.stroke) {
+  if (params.stroke) {
     // For the purposes of stroke padding, clamp stroke width to a minimum of 1
     // device pixel. Note that this means the stroke width padding in the X
     // direction may differ from the stroke width padding in the Y direction.
     Size effective_stroke_width =
-        Size(params_.stroke->width).Max(device_pixel_size);
+        Size(params.stroke->width).Max(device_pixel_size);
     stroke_padding = effective_stroke_width * 0.5f;
   }
 
   // Padding for antialiasing.
   Size aa_padding = UberSDFParameters::kAntialiasPixels * device_pixel_size;
 
-  return Rect::MakeEllipseBounds(params_.center, params_.size)
+  return Rect::MakeEllipseBounds(params.center, params.size)
       .Expand(stroke_padding + aa_padding);
 }
 

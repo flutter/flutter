@@ -1256,6 +1256,7 @@ class PerfTest {
     this.enableVulkanGPUTracing = true,
     this.enableFixedPerformanceMode = true,
     this.createPlatforms = const <String>[],
+    this.runEnvironment,
   });
 
   const PerfTest.e2e(
@@ -1281,6 +1282,7 @@ class PerfTest {
     this.enableVulkanGPUTracing = false,
     this.enableFixedPerformanceMode = true,
     this.createPlatforms = const <String>[],
+    this.runEnvironment,
   }) : saveTraceFile = false,
        timelineFileName = null;
 
@@ -1383,6 +1385,10 @@ class PerfTest {
   /// Additional platforms to create with `flutter create` before running
   /// the test.
   final List<String> createPlatforms;
+
+  /// Additional environment variables for the `flutter drive` process, which
+  /// desktop apps under test inherit.
+  final Map<String, String>? runEnvironment;
 
   Future<TaskResult> run() {
     return internalRun();
@@ -1504,7 +1510,7 @@ class PerfTest {
         if (flutterDriveCallback != null) {
           flutterDriveCallback!(options);
         } else {
-          await flutter('drive', options: options);
+          await flutter('drive', options: options, environment: runEnvironment);
         }
       } finally {
         await resetManifest();

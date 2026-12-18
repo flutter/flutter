@@ -12,6 +12,7 @@
 #include "impeller/entity/contents/gradient_generator.h"
 #include "impeller/entity/contents/pipelines.h"
 #include "impeller/entity/contents/uber_sdf_parameters.h"
+#include "impeller/entity/geometry/uber_sdf_geometry.h"
 #include "impeller/geometry/stroke_parameters.h"
 
 namespace impeller {
@@ -255,6 +256,42 @@ bool UberSDFContents::RenderSSBO(const ContentContext& renderer,
         pass.SetCommandLabel("UberSDFSSBO");
         return true;
       });
+}
+
+bool UberSDFContents::CanRenderInstanced() const {
+  return !params_.gradient.has_value();
+}
+
+const UberSDFContents* UberSDFContents::AsBatchableUberSDF() const {
+  return CanRenderInstanced() ? this : nullptr;
+}
+
+void UberSDFContents::WriteInstance(const Entity& entity,
+                                    const RenderPass& pass,
+                                    UberSDFInstanceData& instance) const {
+  FML_DCHECK(CanRenderInstanced());
+  const Matrix& transform = entity.GetTransform();
+  instance.mvp = entity.GetShaderTransform(pass);
+  instance.bounds = UberSDFGeometry::ComputeExpandedBounds(params_, transform);
+  instance.color =
+      params_.color.WithAlpha(params_.color.alpha * GetOpacityFactor());
+  instance.radii = params_.radii;
+  if (params_.type == UberSDFParameters::Type::kRoundedSuperellipseSymmetric) {
+    // See SetupCommonFragInfo.
+    instance.radii.z = std::cos(params_.angle_span.x);
+    instance.radii.w = std::cos(params_.angle_span.y);
+  }
+  instance.size = params_.size;
+  instance.pixel_size = transform.GetTransformedPixelSize();
+  instance.superellipse_degree = params_.superellipse_degree;
+  instance.circle_center_top = params_.circle_center_top;
+  instance.circle_center_right = params_.circle_center_right;
+  instance.center = params_.center;
+  instance.type = ToShaderType(params_.type);
+  instance.stroked = params_.stroke ? 1.0f : 0.0f;
+  instance.stroke_width = params_.stroke ? params_.stroke->width : 0.0f;
+  instance.stroke_join =
+      params_.stroke ? ToShaderStrokeJoin(params_.stroke->join) : 0.0f;
 }
 
 std::optional<Rect> UberSDFContents::GetCoverage(const Entity& entity) const {
