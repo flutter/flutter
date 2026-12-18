@@ -1922,8 +1922,10 @@ class TestDesktopDevicesContext
     implements LinuxDevicesContext, MacOSDevicesContext, WindowsDevicesContext {
   TestDesktopDevicesContext({
     this.analytics = const NoOpAnalytics(),
+    this._artifacts,
     this.botDetector = const FakeBotDetector(false),
     this._cache,
+    this._config,
     FeatureFlags? featureFlags,
     FileSystem? fs,
     Logger? logger,
@@ -1931,6 +1933,9 @@ class TestDesktopDevicesContext
     OperatingSystemUtils? os,
     Platform? platform,
     ProcessManager? processManager,
+    this._terminal,
+    this._userMessages,
+    this._visualStudio,
     this._windowsWorkflow,
   }) : featureFlags = featureFlags ?? TestFeatureFlags(),
        fs = fs ?? MemoryFileSystem.test(),
@@ -1939,8 +1944,13 @@ class TestDesktopDevicesContext
        platform = platform ?? FakePlatform(),
        processManager = processManager ?? FakeProcessManager.any();
 
+  final Artifacts? _artifacts;
   final Cache? _cache;
+  final Config? _config;
   final MacOSWorkflow? _macOSWorkflow;
+  final AnsiTerminal? _terminal;
+  final UserMessages? _userMessages;
+  final VisualStudio? _visualStudio;
   final WindowsWorkflow? _windowsWorkflow;
 
   @override
@@ -1950,10 +1960,22 @@ class TestDesktopDevicesContext
   late final AppleContext appleContext = FakeAppleContext();
 
   @override
+  late final Artifacts artifacts = _artifacts ?? Artifacts.test(fileSystem: fs);
+
+  @override
   final BotDetector botDetector;
 
   @override
+  late final Cache cache = _cache ?? Cache.test(fileSystem: fs, processManager: processManager);
+
+  @override
+  late final Config config = _config ?? FakeConfig();
+
+  @override
   final FeatureFlags featureFlags;
+
+  @override
+  late final FileSystemUtils fileSystemUtils = FileSystemUtils(fileSystem: fs, platform: platform);
 
   @override
   final FileSystem fs;
@@ -1975,25 +1997,40 @@ class TestDesktopDevicesContext
   final ProcessManager processManager;
 
   @override
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: processManager,
+    logger: logger,
+  );
+
+  @override
   late final FlutterProjectFactory projectFactory = FlutterProjectFactory(
     fileSystem: fs,
     logger: logger,
-    config: FakeConfig(),
+    config: config,
   );
 
   @override
   late final TemplateRenderer templateRenderer = FakeTemplateRenderer();
 
   @override
+  late final AnsiTerminal terminal = _terminal ?? FakeTerminal();
+
+  @override
   late final ToolContext toolContext = FakeToolContext(
     botDetector: botDetector,
-    cache: _cache,
+    cache: cache,
     fs: fs,
     logger: logger,
     os: os,
     platform: platform,
     processManager: processManager,
   );
+
+  @override
+  late final UserMessages userMessages = _userMessages ?? UserMessages();
+
+  @override
+  late final VisualStudio visualStudio = _visualStudio ?? VisualStudio(toolContext: toolContext);
 
   @override
   late final WindowsWorkflow windowsWorkflow =

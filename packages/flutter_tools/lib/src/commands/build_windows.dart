@@ -2,30 +2,22 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import '../artifacts.dart';
 import '../base/analyze_size.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
-import '../base/process.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../features.dart';
 import '../runner/flutter_command.dart';
 import '../windows/build_windows.dart';
-import '../windows/visual_studio.dart';
 import 'build.dart';
 
 /// Dependencies required by [BuildWindowsCommand].
 abstract interface class BuildWindowsCommandContext
-    implements
-        ArtifactsProvider,
-        BuildSystemProvider,
-        ProcessUtilsProvider,
-        PubAndToolingCommandContext,
-        VisualStudioProvider {}
+    implements BuildSystemProvider, BuildWindowsContext, PubAndToolingCommandContext {}
 
 /// A command to build a windows desktop target through a build shell script.
 class BuildWindowsCommand extends BuildSubCommand<BuildWindowsCommandContext> {
@@ -78,11 +70,8 @@ class BuildWindowsCommand extends BuildSubCommand<BuildWindowsCommandContext> {
       project.windows,
       buildInfo,
       targetPlatform,
-      analytics: analytics,
-      featureFlags: featureFlags,
+      context: context,
       target: targetFile,
-      toolContext: context.toolContext,
-      visualStudioOverride: context.visualStudio,
       sizeAnalyzer: SizeAnalyzer(
         fileSystem: fs,
         logger: logger,

@@ -10,13 +10,14 @@ import 'package:process/process.dart';
 import 'package:stream_channel/stream_channel.dart';
 
 import '../artifacts.dart';
+import '../base/config.dart';
 import '../base/dds.dart';
+import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/utils.dart';
-import '../context/tool_context.dart';
 import '../device.dart';
 import '../native_assets.dart';
 import '../project.dart';
@@ -30,12 +31,13 @@ import 'test_device.dart';
 abstract interface class FlutterTesterTestDeviceContext
     implements
         ArtifactsProvider,
+        ConfigProvider,
+        FileSystemProvider,
         FlutterVersionProvider,
         LoggerProvider,
         NativeAssetsBuilderProvider,
         PlatformProvider,
-        ProcessManagerProvider,
-        ToolContextProvider {}
+        ProcessManagerProvider {}
 
 /// Implementation of [TestDevice] with the Flutter Tester over a [Process].
 class FlutterTesterTestDevice extends TestDevice {
@@ -91,6 +93,8 @@ class FlutterTesterTestDevice extends TestDevice {
 
     final FlutterTesterTestDeviceContext(
       :Artifacts artifacts,
+      :Config config,
+      :FileSystem fs,
       :Logger logger,
       :TestCompilerNativeAssetsBuilder? nativeAssetsBuilder,
       :Platform platform,
@@ -155,7 +159,7 @@ class FlutterTesterTestDevice extends TestDevice {
       'UNIT_TEST_ASSETS': ?testAssetDirectory,
       if (platform.isWindows && nativeAssetsBuilder != null && flutterProject != null)
         'PATH':
-            '${nativeAssetsBuilder.windowsBuildDirectory(flutterProject!, toolContext: _context.toolContext)};${platform.environment['PATH']}',
+            '${nativeAssetsBuilder.windowsBuildDirectory(flutterProject!, config: config, fileSystem: fs)};${platform.environment['PATH']}',
     };
 
     logger.printTrace(
