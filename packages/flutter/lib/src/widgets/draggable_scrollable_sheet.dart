@@ -58,6 +58,10 @@ typedef ScrollableWidgetBuilder = Widget Function(
 /// be used to control one sheet at a time. A controller can be reused with a
 /// new sheet if the previous sheet has been disposed.
 ///
+/// A controller cannot be used by two sheets at once. When a sheet is
+/// recreated instead of updated, the new sheet takes the controller over from
+/// the old one, which must be removed from the tree by the end of that frame.
+///
 /// The controller's methods cannot be used until after the controller has been
 /// passed into a [DraggableScrollableSheet] and the sheet has run initState.
 ///
@@ -207,33 +211,75 @@ class DraggableScrollableController extends ChangeNotifier {
   }
 
   void _attach(_DraggableScrollableSheetScrollController scrollController) {
-    assert(
-      _attachedController == null,
-      'Draggable scrollable controller is already attached to a sheet.',
-    );
+    final _DraggableScrollableSheetScrollController? previous = _attachedController;
+    if (previous == scrollController) {
+      return;
+    }
+    if (previous != null) {
+      // A sheet that is recreated can be built before the old sheet is removed
+      // from the tree, so the new sheet takes the controller over. The old sheet
+      // has to be gone by the end of the frame.
+      previous.extent._currentSize.removeListener(notifyListeners);
+      previous.onPositionDetached = null;
+      _disposeAnimationControllers();
+      assert(_debugScheduleCheckPreviousSheetRemoved(previous));
+    }
     _attachedController = scrollController;
     _attachedController!.extent._currentSize.addListener(notifyListeners);
     _attachedController!.onPositionDetached = _disposeAnimationControllers;
   }
 
-  void _onExtentReplaced(_DraggableSheetExtent previousExtent) {
+  bool _debugScheduleCheckPreviousSheetRemoved(_DraggableScrollableSheetScrollController previous) {
+    WidgetsBinding.instance.addPostFrameCallback((Duration timeStamp) {
+      assert(() {
+        // If the previous sheet took the controller back, the check scheduled
+        // for the sheet that replaced it reports the error instead.
+        if (previous._debugSheetIsActive && _attachedController != previous) {
+          throw FlutterError.fromParts(<DiagnosticsNode>[
+            ErrorSummary(
+              'A DraggableScrollableController was used by more than one '
+              'DraggableScrollableSheet at the same time.',
+            ),
+            ErrorDescription(
+              'A DraggableScrollableController can only control one sheet at a time, '
+              'but at the end of the frame two sheets that use it were in the tree.',
+            ),
+            ErrorHint('Use a separate DraggableScrollableController for each sheet.'),
+          ]);
+        }
+        return true;
+      }());
+    }, debugLabel: 'DraggableScrollableController.checkPreviousSheetRemoved');
+    return true;
+  }
+
+  void _onExtentReplaced(
+    _DraggableScrollableSheetScrollController scrollController,
+    _DraggableSheetExtent previousExtent,
+  ) {
+    // Only the sheet that is currently attached is listened to.
+    if (_attachedController != scrollController) {
+      return;
+    }
     // When the extent has been replaced, the old extent is already disposed and
     // the controller will point to a new extent. We have to add our listener to
     // the new extent.
-    _attachedController!.extent._currentSize.addListener(notifyListeners);
-    if (previousExtent.currentSize != _attachedController!.extent.currentSize) {
+    scrollController.extent._currentSize.addListener(notifyListeners);
+    if (previousExtent.currentSize != scrollController.extent.currentSize) {
       // The listener won't fire for a change in size between two extent
       // objects so we have to fire it manually here.
       notifyListeners();
     }
   }
 
-  void _detach({bool disposeExtent = false}) {
-    if (disposeExtent) {
-      _attachedController?.extent.dispose();
-    } else {
-      _attachedController?.extent._currentSize.removeListener(notifyListeners);
+  void _detach(_DraggableScrollableSheetScrollController scrollController) {
+    // Only the sheet that is currently attached can detach, so a sheet that is
+    // not attached can never detach another one.
+    if (_attachedController != scrollController) {
+      return;
     }
+    scrollController.extent._currentSize.removeListener(notifyListeners);
+    scrollController.onPositionDetached = null;
     _disposeAnimationControllers();
     _attachedController = null;
   }
@@ -664,6 +710,10 @@ class _DraggableScrollableSheetState extends State<DraggableScrollableSheet> {
       shouldCloseOnMinExtent: widget.shouldCloseOnMinExtent,
     );
     _scrollController = _DraggableScrollableSheetScrollController(extent: _extent);
+    assert(() {
+      _scrollController._debugSheetIsActive = true;
+      return true;
+    }());
     widget.controller?._attach(_scrollController);
   }
 
@@ -694,7 +744,7 @@ class _DraggableScrollableSheetState extends State<DraggableScrollableSheet> {
   void didUpdateWidget(covariant DraggableScrollableSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.controller != oldWidget.controller) {
-      oldWidget.controller?._detach();
+      oldWidget.controller?._detach(_scrollController);
       widget.controller?._attach(_scrollController);
     }
     _replaceExtent(oldWidget);
@@ -728,12 +778,31 @@ class _DraggableScrollableSheetState extends State<DraggableScrollableSheet> {
   }
 
   @override
+  void activate() {
+    super.activate();
+    assert(() {
+      _scrollController._debugSheetIsActive = true;
+      return true;
+    }());
+    // The sheet was reinserted into the tree, for example with a GlobalKey.
+    widget.controller?._attach(_scrollController);
+  }
+
+  @override
+  void deactivate() {
+    // Detach as soon as the sheet leaves the tree, so that a sheet that replaces
+    // this one can attach to the same controller.
+    assert(() {
+      _scrollController._debugSheetIsActive = false;
+      return true;
+    }());
+    widget.controller?._detach(_scrollController);
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
-    if (widget.controller == null) {
-      _extent.dispose();
-    } else {
-      widget.controller!._detach(disposeExtent: true);
-    }
+    _extent.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -754,7 +823,7 @@ class _DraggableScrollableSheetState extends State<DraggableScrollableSheet> {
     _scrollController.extent = _extent;
     // If an external facing controller was provided, let it know that the
     // extent has been replaced.
-    widget.controller?._onExtentReplaced(previousExtent);
+    widget.controller?._onExtentReplaced(_scrollController, previousExtent);
     previousExtent.dispose();
     if (widget.snap &&
         (widget.snap != oldWidget.snap || widget.snapSizes != oldWidget.snapSizes) &&
@@ -807,6 +876,10 @@ class _DraggableScrollableSheetScrollController extends ScrollController {
 
   _DraggableSheetExtent extent;
   VoidCallback? onPositionDetached;
+
+  // Whether the sheet that owns this controller is in the tree. Only set in
+  // debug mode.
+  bool _debugSheetIsActive = false;
 
   @override
   _DraggableScrollableSheetScrollPosition createScrollPosition(
