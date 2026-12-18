@@ -19,48 +19,125 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/flutter_manifest.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
+import 'package:flutter_tools/src/plugins.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:test/fake.dart';
 
 import '../src/common.dart';
-import '../src/context.dart';
 import '../src/fake_process_manager.dart';
 import '../src/fakes.dart';
 
 void main() {
   group('IosProject', () {
-    testWithoutContext('managedDirectory', () {
+    test('hostAppRoot', () {
+      final fs = MemoryFileSystem.test();
+      expect(
+        IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs)).hostAppRoot.path,
+        'app_name/ios',
+      );
+      expect(
+        IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs, isModule: true)).hostAppRoot.path,
+        'app_name/.ios',
+      );
+      expect(
+        IosProject.fromFlutter(
+          FakeFlutterProject(fileSystem: fs, isModule: true, iosEphemeralModule: false),
+        ).hostAppRoot.path,
+        'app_name/ios',
+      );
+    });
+
+    test('pluginRegistrant paths', () {
+      final fs = MemoryFileSystem.test();
+      final appProject = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
+      expect(appProject.pluginRegistrantHost.path, 'app_name/ios/Runner');
+      expect(
+        appProject.pluginRegistrantHeader.path,
+        'app_name/ios/Runner/GeneratedPluginRegistrant.h',
+      );
+      expect(
+        appProject.pluginRegistrantImplementation.path,
+        'app_name/ios/Runner/GeneratedPluginRegistrant.m',
+      );
+
+      final ephemeralModule = IosProject.fromFlutter(
+        FakeFlutterProject(fileSystem: fs, isModule: true),
+      );
+      expect(
+        ephemeralModule.pluginRegistrantHost.path,
+        'app_name/.ios/Flutter/FlutterPluginRegistrant',
+      );
+      expect(
+        ephemeralModule.pluginRegistrantHeader.path,
+        'app_name/.ios/Flutter/FlutterPluginRegistrant/Classes/GeneratedPluginRegistrant.h',
+      );
+      expect(
+        ephemeralModule.pluginRegistrantImplementation.path,
+        'app_name/.ios/Flutter/FlutterPluginRegistrant/Classes/GeneratedPluginRegistrant.m',
+      );
+
+      final nonEphemeralModule = IosProject.fromFlutter(
+        FakeFlutterProject(fileSystem: fs, isModule: true, iosEphemeralModule: false),
+      );
+      expect(nonEphemeralModule.pluginRegistrantHost.path, 'app_name/ios/Runner');
+      expect(
+        nonEphemeralModule.pluginRegistrantHeader.path,
+        'app_name/ios/Runner/GeneratedPluginRegistrant.h',
+      );
+      expect(
+        nonEphemeralModule.pluginRegistrantImplementation.path,
+        'app_name/ios/Runner/GeneratedPluginRegistrant.m',
+      );
+    });
+
+    test('managedDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
       expect(project.managedDirectory.path, 'app_name/ios/Flutter');
     });
 
-    testWithoutContext('module managedDirectory', () {
+    test('module managedDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs, isModule: true));
       expect(project.managedDirectory.path, 'app_name/.ios/Flutter');
     });
 
-    testWithoutContext('ephemeralDirectory', () {
+    test('non-ephemeral module managedDirectory', () {
+      final fs = MemoryFileSystem.test();
+      final project = IosProject.fromFlutter(
+        FakeFlutterProject(fileSystem: fs, isModule: true, iosEphemeralModule: false),
+      );
+      expect(project.managedDirectory.path, 'app_name/ios/Flutter');
+    });
+
+    test('ephemeralDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
       expect(project.ephemeralDirectory.path, 'app_name/ios/Flutter/ephemeral');
     });
 
-    testWithoutContext('module ephemeralDirectory', () {
+    test('module ephemeralDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs, isModule: true));
       expect(project.ephemeralDirectory.path, 'app_name/.ios/Flutter/ephemeral');
     });
 
-    testWithoutContext('flutterSwiftPackagesDirectory', () {
+    test('non-ephemeral module ephemeralDirectory', () {
+      final fs = MemoryFileSystem.test();
+      final project = IosProject.fromFlutter(
+        FakeFlutterProject(fileSystem: fs, isModule: true, iosEphemeralModule: false),
+      );
+      expect(project.ephemeralDirectory.path, 'app_name/ios/Flutter/ephemeral');
+    });
+
+    test('flutterSwiftPackagesDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
       expect(project.flutterSwiftPackagesDirectory.path, 'app_name/ios/Flutter/ephemeral/Packages');
     });
 
-    testWithoutContext('relativeSwiftPackagesDirectory', () {
+    test('relativeSwiftPackagesDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
       expect(
@@ -69,7 +146,7 @@ void main() {
       );
     });
 
-    testWithoutContext('flutterFrameworkSwiftPackageDirectory', () {
+    test('flutterFrameworkSwiftPackageDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
       expect(
@@ -78,7 +155,7 @@ void main() {
       );
     });
 
-    testWithoutContext('flutterPluginSwiftPackageDirectory', () {
+    test('flutterPluginSwiftPackageDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
       expect(
@@ -87,7 +164,7 @@ void main() {
       );
     });
 
-    testWithoutContext('module flutterPluginSwiftPackageDirectory', () {
+    test('module flutterPluginSwiftPackageDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs, isModule: true));
       expect(
@@ -96,19 +173,30 @@ void main() {
       );
     });
 
-    testWithoutContext('xcodeConfigFor', () {
+    test('non-ephemeral module flutterPluginSwiftPackageDirectory', () {
+      final fs = MemoryFileSystem.test();
+      final project = IosProject.fromFlutter(
+        FakeFlutterProject(fileSystem: fs, isModule: true, iosEphemeralModule: false),
+      );
+      expect(
+        project.flutterPluginSwiftPackageDirectory.path,
+        'app_name/ios/Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage',
+      );
+    });
+
+    test('xcodeConfigFor', () {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
       expect(project.xcodeConfigFor('Debug').path, 'app_name/ios/Flutter/Debug.xcconfig');
     });
 
-    testWithoutContext('lldbInitFile', () {
+    test('lldbInitFile', () {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
       expect(project.lldbInitFile.path, 'app_name/ios/Flutter/ephemeral/flutter_lldbinit');
     });
 
-    testWithoutContext('lldbHelperPythonFile', () {
+    test('lldbHelperPythonFile', () {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
       expect(
@@ -118,14 +206,14 @@ void main() {
     });
 
     group('projectInfo', () {
-      testWithoutContext('is null if XcodeProjectInterpreter is null', () async {
+      test('is null if XcodeProjectInterpreter is null', () async {
         final fs = MemoryFileSystem.test();
         final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
         project.xcodeProject.createSync(recursive: true);
         expect(await project.projectInfo(), isNull);
       });
 
-      testWithoutContext('is null if XcodeProjectInterpreter is not installed', () async {
+      test('is null if XcodeProjectInterpreter is not installed', () async {
         final fs = MemoryFileSystem.test();
         final project = IosProject.fromFlutter(
           FakeFlutterProject(fileSystem: fs),
@@ -135,7 +223,7 @@ void main() {
         expect(await project.projectInfo(), isNull);
       });
 
-      testWithoutContext('is null if xcodeproj does not exist', () async {
+      test('is null if xcodeproj does not exist', () async {
         final fs = MemoryFileSystem.test();
         final project = IosProject.fromFlutter(
           FakeFlutterProject(fileSystem: fs),
@@ -144,7 +232,7 @@ void main() {
         expect(await project.projectInfo(), isNull);
       });
 
-      testUsingContext('returns XcodeProjectInfo', () async {
+      test('returns XcodeProjectInfo', () async {
         final fs = MemoryFileSystem.test();
         final project = IosProject.fromFlutter(
           FakeFlutterProject(fileSystem: fs),
@@ -155,7 +243,7 @@ void main() {
       });
     });
 
-    testUsingContext('schemeForBuildInfo succeeds', () async {
+    test('schemeForBuildInfo succeeds', () async {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(
         FakeFlutterProject(fileSystem: fs),
@@ -166,7 +254,7 @@ void main() {
       expect(await project.schemeForBuildInfo(buildInfo), 'Runner');
     });
 
-    testWithoutContext('schemeForBuildInfo returns null if unable to find project', () async {
+    test('schemeForBuildInfo returns null if unable to find project', () async {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(
         FakeFlutterProject(fileSystem: fs),
@@ -176,7 +264,7 @@ void main() {
       expect(await project.schemeForBuildInfo(buildInfo), isNull);
     });
 
-    testUsingContext('schemeForBuildInfo succeeds with flavor', () async {
+    test('schemeForBuildInfo succeeds with flavor', () async {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(
         FakeFlutterProject(fileSystem: fs),
@@ -192,7 +280,7 @@ void main() {
       expect(await project.schemeForBuildInfo(buildInfo), 'my_flavor');
     });
 
-    testUsingContext('schemeForBuildInfo throws error if flavor is not found', () async {
+    test('schemeForBuildInfo throws error if flavor is not found', () async {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(
         FakeFlutterProject(fileSystem: fs),
@@ -209,7 +297,7 @@ void main() {
     });
 
     group('usesSwiftPackageManager', () {
-      testWithoutContext('is true when iOS project exists', () async {
+      test('is true when iOS project exists', () async {
         final fs = MemoryFileSystem.test();
         final Directory projectDirectory = fs.directory('path');
         projectDirectory.childDirectory('ios').createSync(recursive: true);
@@ -225,7 +313,7 @@ void main() {
         expect(project.ios.usesSwiftPackageManager, isTrue);
       });
 
-      testWithoutContext("is false when iOS project doesn't exist", () async {
+      test("is false when iOS project doesn't exist", () async {
         final fs = MemoryFileSystem.test();
         final Directory projectDirectory = fs.directory('path');
         final FlutterManifest manifest = FakeFlutterManifest();
@@ -240,7 +328,7 @@ void main() {
         expect(project.ios.usesSwiftPackageManager, isFalse);
       });
 
-      testWithoutContext('is false when Swift Package Manager feature is not enabled', () async {
+      test('is false when Swift Package Manager feature is not enabled', () async {
         final fs = MemoryFileSystem.test();
         final Directory projectDirectory = fs.directory('path');
         projectDirectory.childDirectory('ios').createSync(recursive: true);
@@ -256,7 +344,7 @@ void main() {
         expect(project.ios.usesSwiftPackageManager, isFalse);
       });
 
-      testWithoutContext('is false when project is a module', () async {
+      test('is false when project is an ephemeral module', () async {
         final fs = MemoryFileSystem.test();
         final Directory projectDirectory = fs.directory('path');
         projectDirectory.childDirectory('ios').createSync(recursive: true);
@@ -271,10 +359,29 @@ void main() {
         );
         expect(project.ios.usesSwiftPackageManager, isFalse);
       });
+
+      test('is true when project is a non-ephemeral module', () async {
+        final fs = MemoryFileSystem.test();
+        final Directory projectDirectory = fs.directory('path');
+        projectDirectory.childDirectory('ios').createSync(recursive: true);
+        final FlutterManifest manifest = FakeFlutterManifest(
+          isModule: true,
+          iosEphemeralModule: false,
+        );
+        final project = FlutterProject(
+          projectDirectory,
+          manifest,
+          manifest,
+          featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
+          xcode: FakeXcode(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(version: Version(15, 0, 0)),
+        );
+        expect(project.ios.usesSwiftPackageManager, isTrue);
+      });
     });
 
     group('parseFlavorFromConfiguration', () {
-      testWithoutContext('from FLAVOR when CONFIGURATION is null', () async {
+      test('from FLAVOR when CONFIGURATION is null', () async {
         final fs = MemoryFileSystem.test();
         final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
         final env = Environment.test(
@@ -289,7 +396,7 @@ void main() {
         expect(await project.parseFlavorFromConfiguration(env), 'strawberry');
       });
 
-      testWithoutContext('from FLAVOR when CONFIGURATION is does not contain delimiter', () async {
+      test('from FLAVOR when CONFIGURATION is does not contain delimiter', () async {
         final fs = MemoryFileSystem.test();
         final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
         final env = Environment.test(
@@ -304,55 +411,49 @@ void main() {
         expect(await project.parseFlavorFromConfiguration(env), 'strawberry');
       });
 
-      testUsingContext(
-        'from CONFIGURATION when has flavor following a hyphen that matches a scheme',
-        () async {
-          final fs = MemoryFileSystem.test();
-          final project = IosProject.fromFlutter(
-            FakeFlutterProject(fileSystem: fs),
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(
-              schemes: <String>['Runner', 'vanilla'],
-            ),
-          );
-          final env = Environment.test(
-            fs.currentDirectory,
-            fileSystem: fs,
-            logger: BufferLogger.test(),
-            artifacts: Artifacts.test(),
-            featureFlags: TestFeatureFlags(),
-            processManager: FakeProcessManager.any(),
-            defines: <String, String>{kFlavor: 'strawberry', kXcodeConfiguration: 'Debug-vanilla'},
-          );
-          project.xcodeProject.createSync(recursive: true);
-          expect(await project.parseFlavorFromConfiguration(env), 'vanilla');
-        },
-      );
+      test('from CONFIGURATION when has flavor following a hyphen that matches a scheme', () async {
+        final fs = MemoryFileSystem.test();
+        final project = IosProject.fromFlutter(
+          FakeFlutterProject(fileSystem: fs),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(
+            schemes: <String>['Runner', 'vanilla'],
+          ),
+        );
+        final env = Environment.test(
+          fs.currentDirectory,
+          fileSystem: fs,
+          logger: BufferLogger.test(),
+          artifacts: Artifacts.test(),
+          featureFlags: TestFeatureFlags(),
+          processManager: FakeProcessManager.any(),
+          defines: <String, String>{kFlavor: 'strawberry', kXcodeConfiguration: 'Debug-vanilla'},
+        );
+        project.xcodeProject.createSync(recursive: true);
+        expect(await project.parseFlavorFromConfiguration(env), 'vanilla');
+      });
 
-      testUsingContext(
-        'from CONFIGURATION when has flavor following a space that matches a scheme',
-        () async {
-          final fs = MemoryFileSystem.test();
-          final project = IosProject.fromFlutter(
-            FakeFlutterProject(fileSystem: fs),
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(
-              schemes: <String>['Runner', 'vanilla'],
-            ),
-          );
-          final env = Environment.test(
-            fs.currentDirectory,
-            fileSystem: fs,
-            logger: BufferLogger.test(),
-            artifacts: Artifacts.test(),
-            featureFlags: TestFeatureFlags(),
-            processManager: FakeProcessManager.any(),
-            defines: <String, String>{kFlavor: 'strawberry', kXcodeConfiguration: 'Debug vanilla'},
-          );
-          project.xcodeProject.createSync(recursive: true);
-          expect(await project.parseFlavorFromConfiguration(env), 'vanilla');
-        },
-      );
+      test('from CONFIGURATION when has flavor following a space that matches a scheme', () async {
+        final fs = MemoryFileSystem.test();
+        final project = IosProject.fromFlutter(
+          FakeFlutterProject(fileSystem: fs),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(
+            schemes: <String>['Runner', 'vanilla'],
+          ),
+        );
+        final env = Environment.test(
+          fs.currentDirectory,
+          fileSystem: fs,
+          logger: BufferLogger.test(),
+          artifacts: Artifacts.test(),
+          featureFlags: TestFeatureFlags(),
+          processManager: FakeProcessManager.any(),
+          defines: <String, String>{kFlavor: 'strawberry', kXcodeConfiguration: 'Debug vanilla'},
+        );
+        project.xcodeProject.createSync(recursive: true);
+        expect(await project.parseFlavorFromConfiguration(env), 'vanilla');
+      });
 
-      testUsingContext('from FLAVOR when CONFIGURATION does not match a scheme', () async {
+      test('from FLAVOR when CONFIGURATION does not match a scheme', () async {
         final fs = MemoryFileSystem.test();
         final project = IosProject.fromFlutter(
           FakeFlutterProject(fileSystem: fs),
@@ -376,7 +477,7 @@ void main() {
 
     group('ensureReadyForPlatformSpecificTooling', () {
       group('lldb files are generated', () {
-        testWithoutContext('when they are missing', () async {
+        test('when they are missing', () async {
           final fs = MemoryFileSystem.test();
           final Directory projectDirectory = fs.directory('path');
           projectDirectory.childDirectory('ios').createSync(recursive: true);
@@ -388,7 +489,7 @@ void main() {
 
           await project.ensureReadyForPlatformSpecificTooling(
             plistParser: FakePlistParser(),
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+            templateLocator: const TemplateLocator(flutterRoot: ''),
             templateRenderer: const MustacheTemplateRenderer(),
             toolContext: FakeToolContext(
               cache: FakeCache(olderThanToolsStamp: true)
@@ -405,7 +506,7 @@ void main() {
           expect(project.lldbHelperPythonFile, exists);
         });
 
-        testWithoutContext('when they are older than tool', () async {
+        test('when they are older than tool', () async {
           final fs = MemoryFileSystem.test();
           final Directory projectDirectory = fs.directory('path');
           projectDirectory.childDirectory('ios').createSync(recursive: true);
@@ -419,7 +520,7 @@ void main() {
 
           await project.ensureReadyForPlatformSpecificTooling(
             plistParser: FakePlistParser(),
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+            templateLocator: const TemplateLocator(flutterRoot: ''),
             templateRenderer: const MustacheTemplateRenderer(),
             toolContext: FakeToolContext(
               cache: FakeCache(olderThanToolsStamp: true)
@@ -443,25 +544,25 @@ void main() {
   });
 
   group('MacOSProject', () {
-    testWithoutContext('managedDirectory', () {
+    test('managedDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = MacOSProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
       expect(project.managedDirectory.path, 'app_name/macos/Flutter');
     });
 
-    testWithoutContext('module managedDirectory', () {
+    test('module managedDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = MacOSProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
       expect(project.managedDirectory.path, 'app_name/macos/Flutter');
     });
 
-    testWithoutContext('ephemeralDirectory', () {
+    test('ephemeralDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = MacOSProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
       expect(project.ephemeralDirectory.path, 'app_name/macos/Flutter/ephemeral');
     });
 
-    testWithoutContext('flutterSwiftPackagesDirectory', () {
+    test('flutterSwiftPackagesDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = MacOSProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
       expect(
@@ -470,7 +571,7 @@ void main() {
       );
     });
 
-    testWithoutContext('relativeSwiftPackagesDirectory', () {
+    test('relativeSwiftPackagesDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = MacOSProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
       expect(
@@ -479,7 +580,7 @@ void main() {
       );
     });
 
-    testWithoutContext('flutterPluginSwiftPackageDirectory', () {
+    test('flutterPluginSwiftPackageDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = MacOSProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
       expect(
@@ -488,14 +589,14 @@ void main() {
       );
     });
 
-    testWithoutContext('xcodeConfigFor', () {
+    test('xcodeConfigFor', () {
       final fs = MemoryFileSystem.test();
       final project = MacOSProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
       expect(project.xcodeConfigFor('Debug').path, 'app_name/macos/Flutter/Flutter-Debug.xcconfig');
     });
 
     group('usesSwiftPackageManager', () {
-      testWithoutContext('is true when macOS project exists', () async {
+      test('is true when macOS project exists', () async {
         final fs = MemoryFileSystem.test();
         final Directory projectDirectory = fs.directory('path');
         projectDirectory.childDirectory('macos').createSync(recursive: true);
@@ -511,7 +612,7 @@ void main() {
         expect(project.macos.usesSwiftPackageManager, isTrue);
       });
 
-      testWithoutContext("is false when macOS project doesn't exist", () async {
+      test("is false when macOS project doesn't exist", () async {
         final fs = MemoryFileSystem.test();
         final Directory projectDirectory = fs.directory('path');
         final FlutterManifest manifest = FakeFlutterManifest();
@@ -527,7 +628,7 @@ void main() {
         expect(project.macos.usesSwiftPackageManager, isFalse);
       });
 
-      testWithoutContext('is false when Swift Package Manager feature is not enabled', () async {
+      test('is false when Swift Package Manager feature is not enabled', () async {
         final fs = MemoryFileSystem.test();
         final Directory projectDirectory = fs.directory('path');
         projectDirectory.childDirectory('macos').createSync(recursive: true);
@@ -542,26 +643,10 @@ void main() {
         );
         expect(project.macos.usesSwiftPackageManager, isFalse);
       });
-
-      testWithoutContext('is false when project is a module', () async {
-        final fs = MemoryFileSystem.test();
-        final Directory projectDirectory = fs.directory('path');
-        projectDirectory.childDirectory('macos').createSync(recursive: true);
-        final FlutterManifest manifest = FakeFlutterManifest(isModule: true);
-        final project = FlutterProject(
-          projectDirectory,
-          manifest,
-          manifest,
-          featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
-          xcode: FakeXcode(),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(version: Version(15, 0, 0)),
-        );
-        expect(project.macos.usesSwiftPackageManager, isFalse);
-      });
     });
 
     group('prefetchSwiftPackages', () {
-      testWithoutContext('returns early if usesSwiftPackageManager is false', () async {
+      test('returns early if usesSwiftPackageManager is false', () async {
         final fs = MemoryFileSystem.test();
         final testLogger = BufferLogger.test();
         final fakeProcessManager = FakeProcessManager.empty();
@@ -579,28 +664,25 @@ void main() {
         expect(fakeProcessManager, hasNoRemainingExpectations);
       });
 
-      testWithoutContext(
-        'returns early if flutterPluginSwiftPackageInProjectSettings is false',
-        () async {
-          final fs = MemoryFileSystem.test();
-          final testLogger = BufferLogger.test();
-          final fakeProcessManager = FakeProcessManager.empty();
-          final processUtils = ProcessUtils(logger: testLogger, processManager: fakeProcessManager);
+      test('returns early if flutterPluginSwiftPackageInProjectSettings is false', () async {
+        final fs = MemoryFileSystem.test();
+        final testLogger = BufferLogger.test();
+        final fakeProcessManager = FakeProcessManager.empty();
+        final processUtils = ProcessUtils(logger: testLogger, processManager: fakeProcessManager);
 
-          final iosProject = FakeIosProjectWithCustomFlags.fromFlutter(
-            FakeFlutterProject(fileSystem: fs),
-            flutterPluginSwiftPackageInProjectSettings: false,
-          );
-          await iosProject.prefetchSwiftPackages(
-            xcodebuildProjectCommandArguments: <String>[],
-            processUtils: processUtils,
-            logger: testLogger,
-          );
-          expect(fakeProcessManager, hasNoRemainingExpectations);
-        },
-      );
+        final iosProject = FakeIosProjectWithCustomFlags.fromFlutter(
+          FakeFlutterProject(fileSystem: fs),
+          flutterPluginSwiftPackageInProjectSettings: false,
+        );
+        await iosProject.prefetchSwiftPackages(
+          xcodebuildProjectCommandArguments: <String>[],
+          processUtils: processUtils,
+          logger: testLogger,
+        );
+        expect(fakeProcessManager, hasNoRemainingExpectations);
+      });
 
-      testWithoutContext('starts the process and resolves packages successfully', () async {
+      test('starts the process and resolves packages successfully', () async {
         final fs = MemoryFileSystem.test();
         final testLogger = BufferLogger.test();
         const projectPath = 'path/to/project';
@@ -660,7 +742,7 @@ Xcode is fetching Swift Package Manager dependencies. This may take several minu
         );
       });
 
-      testWithoutContext('skips running if already completed or in progress', () async {
+      test('skips running if already completed or in progress', () async {
         final fs = MemoryFileSystem.test();
         final testLogger = BufferLogger.test();
         const projectPath = 'path/to/project';
@@ -706,7 +788,7 @@ Xcode is fetching Swift Package Manager dependencies. This may take several minu
         expect(fakeProcessManager, hasNoRemainingExpectations);
       });
 
-      testWithoutContext('throws exception when resolving fails', () async {
+      test('throws exception when resolving fails', () async {
         final fs = MemoryFileSystem.test();
         final testLogger = BufferLogger.test();
         const projectPath = 'path/to/project';
@@ -739,11 +821,59 @@ Xcode is fetching Swift Package Manager dependencies. This may take several minu
             processUtils: processUtils,
             logger: testLogger,
           ),
-          throwsToolExit(),
+          throwsToolExit(message: 'Xcode failed to resolve Swift Package Manager dependencies'),
         );
       });
 
-      testWithoutContext('prefetchSwiftPackages can run for both platforms', () async {
+      test('throws guided message when a plugin target is outside the package root', () async {
+        final fs = MemoryFileSystem.test();
+        final testLogger = BufferLogger.test();
+        const projectPath = 'path/to/project';
+        final Directory buildDirectory = fs.directory('$projectPath/build/ios');
+        const stderr =
+            'xcodebuild: error: Could not resolve package dependencies:\n'
+            "  target 'plugin_a' in package 'plugin_a' is outside the package root";
+        final fakeProcessManager = FakeProcessManager.empty();
+        fakeProcessManager.addCommands(<FakeCommand>[
+          FakeCommand(
+            command: <String>[
+              'xcrun',
+              'xcodebuild',
+              '-clonedSourcePackagesDirPath',
+              '/${buildDirectory.path}/SourcePackages',
+              '-resolvePackageDependencies',
+            ],
+            exitCode: 1,
+            stderr: stderr,
+          ),
+        ]);
+        final processUtils = ProcessUtils(logger: testLogger, processManager: fakeProcessManager);
+
+        final iosProject = FakeIosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
+        iosProject.plugins.add(FakePlugin('plugin_a'));
+        await expectLater(
+          iosProject.prefetchSwiftPackages(
+            xcodebuildProjectCommandArguments: <String>[
+              'xcrun',
+              'xcodebuild',
+              '-clonedSourcePackagesDirPath',
+              '/${buildDirectory.path}/SourcePackages',
+            ],
+            processUtils: processUtils,
+            logger: testLogger,
+          ),
+          throwsToolExit(
+            message:
+                'Flutter plugin "plugin_a" has an incorrectly configured Package.swift file:\n'
+                '  target "plugin_a" uses a path outside of the package root.\n\n',
+          ),
+        );
+        // The raw Xcode error is still surfaced for context.
+        expect(testLogger.errorText, contains(stderr));
+        expect(fakeProcessManager, hasNoRemainingExpectations);
+      });
+
+      test('prefetchSwiftPackages can run for both platforms', () async {
         final fs = MemoryFileSystem.test();
         final testLogger = BufferLogger.test();
         const projectPath = 'path/to/project';
@@ -803,7 +933,7 @@ Xcode is fetching Swift Package Manager dependencies. This may take several minu
 }
 
 class FakeFlutterProject extends Fake implements FlutterProject {
-  FakeFlutterProject({required this.fileSystem, this.isModule = false});
+  FakeFlutterProject({required this.fileSystem, this.isModule = false, this.iosEphemeralModule});
 
   MemoryFileSystem fileSystem;
 
@@ -816,8 +946,11 @@ class FakeFlutterProject extends Fake implements FlutterProject {
   @override
   bool isModule = false;
 
+  final bool? iosEphemeralModule;
+
   @override
-  FlutterManifest get manifest => FakeFlutterManifest();
+  FlutterManifest get manifest =>
+      FakeFlutterManifest(isModule: isModule, iosEphemeralModule: iosEphemeralModule);
 }
 
 class FakeXcodeProjectInterpreter extends Fake implements XcodeProjectInterpreter {
@@ -846,13 +979,16 @@ class FakeXcodeProjectInterpreter extends Fake implements XcodeProjectInterprete
 }
 
 class FakeFlutterManifest extends Fake implements FlutterManifest {
-  FakeFlutterManifest({this.isModule = false});
+  FakeFlutterManifest({this.isModule = false, this.iosEphemeralModule});
 
   @override
   Logger get logger => BufferLogger.test();
 
   @override
   bool isModule;
+
+  @override
+  bool? iosEphemeralModule;
 
   @override
   String? buildName;
@@ -897,21 +1033,38 @@ class FakeCache extends Fake implements Cache {
 class FakeIosProject extends IosProject {
   FakeIosProject.fromFlutter(super.parent) : super.fromFlutter();
 
+  final plugins = <Plugin>[];
+
   @override
   bool usesSwiftPackageManager = true;
 
   @override
   bool flutterPluginSwiftPackageInProjectSettings = true;
+
+  @override
+  Future<List<Plugin>> getPlugins() async => plugins;
 }
 
 class FakeMacOSProject extends MacOSProject {
   FakeMacOSProject.fromFlutter(super.parent) : super.fromFlutter();
 
+  final plugins = <Plugin>[];
+
   @override
   bool usesSwiftPackageManager = true;
 
   @override
   bool flutterPluginSwiftPackageInProjectSettings = true;
+
+  @override
+  Future<List<Plugin>> getPlugins() async => plugins;
+}
+
+class FakePlugin extends Fake implements Plugin {
+  FakePlugin(this.name);
+
+  @override
+  final String name;
 }
 
 class FakeIosProjectWithCustomFlags extends IosProject {

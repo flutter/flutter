@@ -9,7 +9,9 @@
 
 #include <memory>
 
+#include "flutter/flow/embedded_views.h"
 #include "flutter/flow/surface_frame.h"
+#include "flutter/fml/task_runner.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunners.h"
 #import "flutter/shell/platform/darwin/ios/ios_context.h"
 
@@ -32,6 +34,11 @@ class FakeIOSContext : public IOSContext {
 };
 
 /**
+ * Returns the fml task runner for the current message loop on this thread.
+ */
+fml::RefPtr<fml::TaskRunner> GetCurrentThreadTaskRunner();
+
+/**
  * Returns a task runner mapped to the current message loop on this thread.
  */
 FlutterFMLTaskRunner* GetDefaultTaskRunner();
@@ -47,12 +54,29 @@ FlutterFMLTaskRunners* CreateTestTaskRunners(NSString* label);
 FlutterPlatformViewsController* CreateTestPlatformViewsController(NSString* label);
 
 /**
+ * Returns an IOSExternalViewEmbedder for `controller` using a FakeIOSContext.
+ *
+ * The IOSExternalViewEmbedder holds a weak reference to `controller`, and will abort if called
+ * after `controller` is deallocated. It must be called on the current thread, which it treats as
+ * the raster thread.
+ */
+std::unique_ptr<ExternalViewEmbedder> CreateTestExternalViewEmbedder(
+    FlutterPlatformViewsController* controller);
+
+/**
  * Returns an 800x600 test SurfaceFrame.
  *
  * The SurfaceFrame's encode and submit callbacks succeed and its canvas is a display list builder,
  * so the frame can be sliced for platform views without a GPU surface.
  */
 std::unique_ptr<SurfaceFrame> CreateTestSurfaceFrame();
+
+/**
+ * Returns an 800x600 test SurfaceFrame with the given encode and submit callbacks.
+ */
+std::unique_ptr<SurfaceFrame> CreateTestSurfaceFrame(
+    const SurfaceFrame::EncodeCallback& encode_callback,
+    const SurfaceFrame::SubmitCallback& submit_callback);
 
 }  // namespace testing
 }  // namespace flutter

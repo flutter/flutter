@@ -6,17 +6,28 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
+import 'package:flutter_tools/src/native_assets.dart';
+import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/coverage_collector.dart';
 import 'package:flutter_tools/src/test/flutter_platform.dart';
 import 'package:flutter_tools/src/test/test_device.dart';
 import 'package:flutter_tools/src/test/test_wrapper.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart';
@@ -28,7 +39,7 @@ import '../src/fake_vm_services.dart';
 import '../src/fakes.dart';
 
 void main() {
-  testWithoutContext(
+  test(
     'ToolDependencies.bootstrap routes cache and artifacts under overridden flutterRoot',
     () async {
       const flutterRoot = '/fuchsia_temp_root';
@@ -52,76 +63,72 @@ void main() {
     },
   );
 
-  testWithoutContext(
-    'fuchsia_tester.run executes hermetically without an ambient AppContext zone',
-    () async {
-      final fs = MemoryFileSystem.test();
-      final artifacts = Artifacts.test(fileSystem: fs);
-      final toolContext = FakeToolContext(
-        artifacts: artifacts,
-        fs: fs,
-        platform: FakePlatform(numberOfProcessors: 4),
-      );
-      final testWrapper = _FakeTestWrapper();
+  test('fuchsia_tester.run executes hermetically without an ambient AppContext zone', () async {
+    final fs = MemoryFileSystem.test();
+    final artifacts = Artifacts.test(fileSystem: fs);
+    final toolContext = FakeToolContext(
+      artifacts: artifacts,
+      fs: fs,
+      platform: FakePlatform(numberOfProcessors: 4),
+    );
+    final testWrapper = _FakeTestWrapper();
 
-      final Directory workDir = fs.currentDirectory.childDirectory('fuchsia_test');
-      final File packagesFile =
-          workDir.childDirectory('.dart_tool').childFile('package_config.json')
-            ..createSync(recursive: true);
-      final File shellFile = workDir.childFile('flutter_tester')..createSync(recursive: true);
-      final Directory sdkRootDir = workDir.childDirectory('sdk_root')..createSync(recursive: true);
-      final File strongDillFile = sdkRootDir.childFile('platform_strong.dill')..createSync();
-      final File icudtlFile = workDir.childFile('icudtl.dat')..createSync();
-      final File testSourceFile = workDir.childFile('widget_test.dart')..createSync();
-      final File testDillFile = workDir.childFile('widget_test.dart.dill')..createSync();
-      final File testsManifestFile = workDir.childFile('tests.json')
-        ..writeAsStringSync(
-          jsonEncode(<Map<String, String>>[
-            <String, String>{'source': testSourceFile.path, 'dill': testDillFile.path},
-          ]),
-        );
-
-      await fuchsia_tester.run(
-        _testerArgs(
-          icudtl: icudtlFile.path,
-          packages: packagesFile.path,
-          sdkRoot: sdkRootDir.path,
-          shell: shellFile.path,
-          tests: testsManifestFile.path,
-        ),
-        toolContext: toolContext,
-        testWrapper: testWrapper,
-      );
-
-      final Link testerLink = fs.link(artifacts.getArtifactPath(Artifact.flutterTester));
-      expect(testerLink.existsSync(), isTrue);
-      expect(testerLink.targetSync(), fs.path.absolute(shellFile.path));
-
-      final Directory patchedSdkDir = fs.directory(
-        artifacts.getArtifactPath(Artifact.flutterPatchedSdkPath),
-      );
-      expect(
-        fs.link(patchedSdkDir.childFile('platform_strong.dill').path).targetSync(),
-        strongDillFile.path,
-      );
-      expect(
-        fs.link(patchedSdkDir.childFile('platform.dill').path).targetSync(),
-        'platform_strong.dill',
-      );
-
-      expect(testWrapper.registeredRuntimes, contains(Runtime.vm));
-      expect(
-        testWrapper.lastArgs,
-        containsAll(<String>[
-          '--concurrency=2',
-          '--chain-stack-traces',
-          Uri.file(testSourceFile.resolveSymbolicLinksSync()).toString(),
+    final Directory workDir = fs.currentDirectory.childDirectory('fuchsia_test');
+    final File packagesFile = workDir.childDirectory('.dart_tool').childFile('package_config.json')
+      ..createSync(recursive: true);
+    final File shellFile = workDir.childFile('flutter_tester')..createSync(recursive: true);
+    final Directory sdkRootDir = workDir.childDirectory('sdk_root')..createSync(recursive: true);
+    final File strongDillFile = sdkRootDir.childFile('platform_strong.dill')..createSync();
+    final File icudtlFile = workDir.childFile('icudtl.dat')..createSync();
+    final File testSourceFile = workDir.childFile('widget_test.dart')..createSync();
+    final File testDillFile = workDir.childFile('widget_test.dart.dill')..createSync();
+    final File testsManifestFile = workDir.childFile('tests.json')
+      ..writeAsStringSync(
+        jsonEncode(<Map<String, String>>[
+          <String, String>{'source': testSourceFile.path, 'dill': testDillFile.path},
         ]),
       );
-    },
-  );
 
-  testWithoutContext(
+    await fuchsia_tester.run(
+      _testerArgs(
+        icudtl: icudtlFile.path,
+        packages: packagesFile.path,
+        sdkRoot: sdkRootDir.path,
+        shell: shellFile.path,
+        tests: testsManifestFile.path,
+      ),
+      context: _TestFuchsiaTesterContext(toolContext: toolContext),
+      testWrapper: testWrapper,
+    );
+
+    final Link testerLink = fs.link(artifacts.getArtifactPath(Artifact.flutterTester));
+    expect(testerLink.existsSync(), isTrue);
+    expect(testerLink.targetSync(), fs.path.absolute(shellFile.path));
+
+    final Directory patchedSdkDir = fs.directory(
+      artifacts.getArtifactPath(Artifact.flutterPatchedSdkPath),
+    );
+    expect(
+      fs.link(patchedSdkDir.childFile('platform_strong.dill').path).targetSync(),
+      strongDillFile.path,
+    );
+    expect(
+      fs.link(patchedSdkDir.childFile('platform.dill').path).targetSync(),
+      'platform_strong.dill',
+    );
+
+    expect(testWrapper.registeredRuntimes, contains(Runtime.vm));
+    expect(
+      testWrapper.lastArgs,
+      containsAll(<String>[
+        '--concurrency=2',
+        '--chain-stack-traces',
+        Uri.file(testSourceFile.resolveSymbolicLinksSync()).toString(),
+      ]),
+    );
+  });
+
+  test(
     'fuchsia_tester.run collects coverage hermetically using ToolContext.projectFactory',
     () async {
       const appName = 'fuchsia_coverage_app';
@@ -190,7 +197,7 @@ void main() {
           testDirectory: testDir.path,
           tests: testsManifestFile.path,
         ),
-        toolContext: toolContext,
+        context: _TestFuchsiaTesterContext(toolContext: toolContext),
         testWrapper: testWrapper,
       );
 
@@ -214,71 +221,131 @@ void main() {
     },
   );
 
-  testWithoutContext(
-    'fuchsia_tester.run throws ToolExit when shell binary is not a file',
-    () async {
-      final fs = MemoryFileSystem.test();
-      final toolContext = FakeToolContext(
-        artifacts: Artifacts.test(fileSystem: fs),
-        fs: fs,
-      );
-      final Directory workDir = fs.currentDirectory.childDirectory('invalid_inputs')
-        ..createSync(recursive: true);
-      final File packagesFile = workDir.childFile('package_config.json')..createSync();
-      final Directory shellAsDir = workDir.childDirectory('not_a_file')..createSync();
-      final Directory sdkRootDir = workDir.childDirectory('sdk_root')..createSync();
-      final File icudtlFile = workDir.childFile('icudtl.dat')..createSync();
-      final File testsManifestFile = workDir.childFile('tests.json')..writeAsStringSync('[]');
+  test('fuchsia_tester.run throws ToolExit when shell binary is not a file', () async {
+    final fs = MemoryFileSystem.test();
+    final toolContext = FakeToolContext(
+      artifacts: Artifacts.test(fileSystem: fs),
+      fs: fs,
+    );
+    final Directory workDir = fs.currentDirectory.childDirectory('invalid_inputs')
+      ..createSync(recursive: true);
+    final File packagesFile = workDir.childFile('package_config.json')..createSync();
+    final Directory shellAsDir = workDir.childDirectory('not_a_file')..createSync();
+    final Directory sdkRootDir = workDir.childDirectory('sdk_root')..createSync();
+    final File icudtlFile = workDir.childFile('icudtl.dat')..createSync();
+    final File testsManifestFile = workDir.childFile('tests.json')..writeAsStringSync('[]');
 
-      await expectLater(
-        fuchsia_tester.run(
-          _testerArgs(
-            icudtl: icudtlFile.path,
-            packages: packagesFile.path,
-            sdkRoot: sdkRootDir.path,
-            shell: shellAsDir.path,
-            tests: testsManifestFile.path,
-          ),
-          toolContext: toolContext,
-          testWrapper: _FakeTestWrapper(),
+    await expectLater(
+      fuchsia_tester.run(
+        _testerArgs(
+          icudtl: icudtlFile.path,
+          packages: packagesFile.path,
+          sdkRoot: sdkRootDir.path,
+          shell: shellAsDir.path,
+          tests: testsManifestFile.path,
         ),
-        throwsToolExit(message: 'Cannot find Flutter shell at'),
-      );
-    },
-  );
+        context: _TestFuchsiaTesterContext(toolContext: toolContext),
+        testWrapper: _FakeTestWrapper(),
+      ),
+      throwsToolExit(message: 'Cannot find Flutter shell at'),
+    );
+  });
 
-  testWithoutContext(
-    'fuchsia_tester.run throws ToolExit when sdk-root directory is missing',
-    () async {
-      final fs = MemoryFileSystem.test();
-      final toolContext = FakeToolContext(
-        artifacts: Artifacts.test(fileSystem: fs),
-        fs: fs,
-      );
-      final Directory workDir = fs.currentDirectory.childDirectory('invalid_inputs')
-        ..createSync(recursive: true);
-      final File packagesFile = workDir.childFile('package_config.json')..createSync();
-      final File shellFile = workDir.childFile('flutter_tester')..createSync();
-      final File icudtlFile = workDir.childFile('icudtl.dat')..createSync();
-      final File testsManifestFile = workDir.childFile('tests.json')..writeAsStringSync('[]');
+  test('fuchsia_tester.run throws ToolExit when sdk-root directory is missing', () async {
+    final fs = MemoryFileSystem.test();
+    final toolContext = FakeToolContext(
+      artifacts: Artifacts.test(fileSystem: fs),
+      fs: fs,
+    );
+    final Directory workDir = fs.currentDirectory.childDirectory('invalid_inputs')
+      ..createSync(recursive: true);
+    final File packagesFile = workDir.childFile('package_config.json')..createSync();
+    final File shellFile = workDir.childFile('flutter_tester')..createSync();
+    final File icudtlFile = workDir.childFile('icudtl.dat')..createSync();
+    final File testsManifestFile = workDir.childFile('tests.json')..writeAsStringSync('[]');
 
-      await expectLater(
-        fuchsia_tester.run(
-          _testerArgs(
-            icudtl: icudtlFile.path,
-            packages: packagesFile.path,
-            sdkRoot: workDir.childDirectory('missing_sdk').path,
-            shell: shellFile.path,
-            tests: testsManifestFile.path,
-          ),
-          toolContext: toolContext,
-          testWrapper: _FakeTestWrapper(),
+    await expectLater(
+      fuchsia_tester.run(
+        _testerArgs(
+          icudtl: icudtlFile.path,
+          packages: packagesFile.path,
+          sdkRoot: workDir.childDirectory('missing_sdk').path,
+          shell: shellFile.path,
+          tests: testsManifestFile.path,
         ),
-        throwsToolExit(message: 'Cannot find SDK files at'),
-      );
-    },
-  );
+        context: _TestFuchsiaTesterContext(toolContext: toolContext),
+        testWrapper: _FakeTestWrapper(),
+      ),
+      throwsToolExit(message: 'Cannot find SDK files at'),
+    );
+  });
 }
+
+class _TestFuchsiaTesterContext implements fuchsia_tester.FuchsiaTesterContext {
+  _TestFuchsiaTesterContext({required this.toolContext});
+
+  @override
+  final ToolContext toolContext;
+
+  @override
+  Analytics get analytics => const NoOpAnalytics();
+
+  @override
+  final ApplicationPackageFactory applicationPackageFactory = _FakeApplicationPackageFactory();
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  BotDetector get botDetector => toolContext.botDetector;
+
+  @override
+  Cache get cache => toolContext.cache;
+
+  @override
+  Config get config => toolContext.config;
+
+  @override
+  FileSystem get fs => toolContext.fs;
+
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+
+  @override
+  Logger get logger => toolContext.logger;
+
+  @override
+  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => toolContext.nativeAssetsBuilder;
+
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+
+  @override
+  Platform get platform => toolContext.platform;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+
+  @override
+  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
+
+  @override
+  TemplateRenderer get templateRenderer => FakeTemplateRenderer();
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+}
+
+class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {}
 
 List<String> _testerArgs({
   required String icudtl,
