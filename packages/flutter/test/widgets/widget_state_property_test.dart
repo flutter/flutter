@@ -216,6 +216,66 @@ void main() {
     expect(style1 == style2, isTrue);
     expect(style1 == style3, isFalse);
   });
+
+  test('WidgetStatesConstraint dot shorthands work in .fromMap()', () {
+    // Regression test for https://github.com/flutter/flutter/issues/198986.
+    expect(identical(WidgetStatesConstraint.hovered, WidgetState.hovered), isTrue);
+    expect(identical(WidgetStatesConstraint.focused, WidgetState.focused), isTrue);
+    expect(identical(WidgetStatesConstraint.pressed, WidgetState.pressed), isTrue);
+    expect(identical(WidgetStatesConstraint.dragged, WidgetState.dragged), isTrue);
+    expect(identical(WidgetStatesConstraint.selected, WidgetState.selected), isTrue);
+    expect(identical(WidgetStatesConstraint.scrolledUnder, WidgetState.scrolledUnder), isTrue);
+    expect(identical(WidgetStatesConstraint.disabled, WidgetState.disabled), isTrue);
+    expect(identical(WidgetStatesConstraint.error, WidgetState.error), isTrue);
+    expect(identical(WidgetStatesConstraint.any, WidgetState.any), isTrue);
+
+    const property = WidgetStateProperty<String>.fromMap(<WidgetStatesConstraint, String>{
+      .hovered: 'hovered',
+      .focused: 'focused',
+      .pressed: 'pressed',
+      .dragged: 'dragged',
+      .selected: 'selected',
+      .scrolledUnder: 'scrolledUnder',
+      .disabled: 'disabled',
+      .error: 'error',
+      .any: 'any',
+    });
+
+    expect(property.resolve(<WidgetState>{.hovered}), 'hovered');
+    expect(property.resolve(<WidgetState>{.focused}), 'focused');
+    expect(property.resolve(<WidgetState>{.pressed}), 'pressed');
+    expect(property.resolve(<WidgetState>{.dragged}), 'dragged');
+    expect(property.resolve(<WidgetState>{.selected}), 'selected');
+    expect(property.resolve(<WidgetState>{.scrolledUnder}), 'scrolledUnder');
+    expect(property.resolve(<WidgetState>{.disabled}), 'disabled');
+    expect(property.resolve(<WidgetState>{.error}), 'error');
+    expect(property.resolve(enabled), 'any');
+
+    const blueAccent = Color(0xFF448AFF);
+    const grey = Color(0xFF9E9E9E);
+    const red = Color(0xFFF44336);
+    const blue = Color(0xFF2196F3);
+
+    final color = WidgetStateColor.fromMap(<WidgetStatesConstraint, Color>{
+      WidgetState.pressed | .hovered: blueAccent,
+      WidgetState.selected & .error: red,
+      .disabled: grey,
+      .any: blue,
+    });
+    final explicitColor = WidgetStateColor.fromMap(<WidgetStatesConstraint, Color>{
+      WidgetState.pressed | WidgetState.hovered: blueAccent,
+      WidgetState.selected & WidgetState.error: red,
+      WidgetState.disabled: grey,
+      WidgetState.any: blue,
+    });
+
+    expect(color, equals(explicitColor));
+    expect(color.resolve(<WidgetState>{.pressed}), blueAccent);
+    expect(color.resolve(<WidgetState>{.hovered}), blueAccent);
+    expect(color.resolve(<WidgetState>{.selected, .error}), red);
+    expect(color.resolve(<WidgetState>{.disabled}), grey);
+    expect(color.resolve(enabled), blue);
+  });
 }
 
 const Set<WidgetState> enabled = <WidgetState>{};
