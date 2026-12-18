@@ -34,7 +34,8 @@ final class BuildPlan {
   /// [configureArgParser].
   ///
   /// If `--config` is not provided, [defaultBuild] is used to select a build;
-  /// if [defaultBuild] is omitted, [defaultHostBuild] is used.
+  /// if [defaultBuild] is omitted, the host default is used (`host_debug_unopt_arm64`
+  /// on arm64 macOS, otherwise `host_debug`).
   factory BuildPlan.fromArgResults(
     ArgResults args,
     Environment environment, {
@@ -44,7 +45,7 @@ final class BuildPlan {
     final Build build = () {
       final String? name =
           args.option(_flagConfig) ??
-          (defaultBuild != null ? defaultBuild() : defaultHostBuild(environment));
+          (defaultBuild != null ? defaultBuild() : _defaultHostBuild(environment));
       final Build? config = builds.firstWhereOrNull(
         (b) => mangleConfigName(environment, b.name) == name,
       );
@@ -156,8 +157,7 @@ final class BuildPlan {
   /// On Apple Silicon macOS this is `host_debug_unopt_arm64`, the build most
   /// contributors use day to day (`host_debug` would produce an x64 build);
   /// on other hosts it is `host_debug`.
-  @visibleForTesting
-  static String defaultHostBuild(Environment environment) {
+  static String _defaultHostBuild(Environment environment) {
     if (environment.abi == Abi.macosArm64) {
       return 'host_debug_unopt_arm64';
     }
@@ -190,7 +190,7 @@ final class BuildPlan {
           '\n'
           'If omitted, et attempts '
           'to default to a suitable target platform. This is typically '
-          '"${defaultHostBuild(environment)}" when building on this host, or a '
+          '"${_defaultHostBuild(environment)}" when building on this host, or a '
           'suitable build when targeting (via "et run") a flutter app.\n'
           '\n'
           '${environment.verbose ? ''
