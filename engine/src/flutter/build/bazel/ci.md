@@ -674,8 +674,12 @@ it would be with the option. Each of them has passed there and is the
 builder's own steps' since. The probe has none of them now. What it tries
 instead is a wrapped build's compiles on those workers (below): the Dart
 VM's small test through `bazel_ci.py test --rbe` with the wrap's flag, in
-the probe's own home, and after it what the build said of its proxy and
-what the proxy left. The
+a home of its own beside the builder's and named as long (`bazel_w0`
+beside `bazel_ci`), so that the wrapped build's directory is as long and
+as deep as in the builder's step; and after it what the build said of its
+proxy and what the proxy left: its files, its count of the compiles by how
+they ended, the kinds of lines in each log with their counts, and the
+headers its scanner did not find, each with the length of its path. The
 report is
 the step's output; the files too
 large for it go to `FLUTTER_LOGS_DIR`, which the recipe uploads as public
@@ -806,7 +810,17 @@ execution root: a repository there is a junction, and the proxy, which
 resolves its own place to find the dependency scanner beside itself, does
 not get through one (the probe's first trial: the proxy stopped saying
 that the scanner was not beside it, and the build compiled on the bot).
-What the script does for that host alone is a file of its own,
+The second trial's proxy started, and of 1,814 compiles 53 ran on the
+workers and came back; the others the bot compiled, because reclient's
+scanner did not find headers of the Windows SDK that were there. It opens
+a header by the build directory, GN's relative path to the package (up to
+the task's directory and down the checkout) and the header's own, joined:
+the four lookups its log shows were 260 characters long each, the files
+that named them 245 to 254, and 260 is Windows' limit for a program not
+built for long paths. The trial ran under the probe's own home then, four
+characters longer and a directory deeper than a step's; in a home of a
+step's shape (above) the same headers come to 253.
+What the script does for the proxy on that host is a file of its own,
 `build_defs/gn/gn_build_windows.py`, loaded there and an input of a
 Windows host's wrapped builds only: it is found out a run of a bot at a
 time, and a change of it runs no other host's wrapped build again.

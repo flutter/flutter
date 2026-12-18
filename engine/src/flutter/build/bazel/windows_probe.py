@@ -437,6 +437,9 @@ class Probe:  # pylint: disable=too-many-instance-attributes
     # (environment_entries), once the GN stage has found them.
     self.package = None
     self.environment = {}
+    # The homes a stage made outside the scratch directory (wrap_rbe's), whose
+    # servers leave ends and which it removes.
+    self.homes = []
     self.lock = threading.Lock()
     self.report = open(
         os.path.join(logs_dir, PREFIX + 'report.txt'), 'w', encoding='utf-8', errors='replace'
@@ -1640,14 +1643,33 @@ WRAP_RBE_SECS = 20 * 60
 # The directory under bazel_ci.py's home that is its output root.
 CI_OUTPUT_ROOT = 'output'
 
+# The name of bazel_ci.py's home in a bot's temporary directory (its
+# bazel_home), and the names the trial's home may take beside it: as long,
+# so that a wrapped build's directory is as long and as deep in the trial as
+# in the builder's step. reclient's scanner opens a header of the Windows
+# SDK by the build directory, GN's relative path to the Visual Studio
+# package and the header's own, joined; under the stage's own home, four
+# characters longer and a directory deeper than the builder's, four such
+# paths of four in the scanner's log were 260 characters long and not
+# opened, while the files that named them, at 245 to 254, were (the trial
+# of 17 December: 1,761 of 1,814 compiles fell back to the bot's cores).
+CI_HOME_NAME = 'bazel_ci'
+WRAP_RBE_HOMES = tuple('bazel_w%d' % number for number in range(10))
+
 # What is read of a proxy's directory (proxy_record), as a program of its
 # own so that its output goes the way of every command's: the files, the
-# proxy's count of the compiles by how they ended (rbe_metrics.txt), the
-# end of each log, and of the record of every compile (*.rrpl) the kinds
-# of its lines that name a status, with their counts, and the first
-# messages.
+# proxy's count of the compiles by how they ended (rbe_metrics.txt), of the
+# record of every compile (*.rrpl) the kinds of its lines that name a
+# status, with their counts, and the first messages; and of each log the
+# kinds of its lines with their counts (a kind is the place in the source
+# that wrote the line and its first words, with paths and numbers left
+# out), the headers the dependency scanner did not find, and its end. A
+# header not found is given with the length of the path it would have
+# beside the file that names it, from the wrapped build's directory, which
+# is where the scanner forms its paths: the one directory of the root's
+# `out` beside the proxy's (gn_build.py's layout).
 PROXY_RECORD = r"""
-import collections, os, re, sys
+import collections, glob, os, re, sys
 directory = sys.argv[1]
 names = sorted(os.listdir(directory))
 for name in names:
@@ -1656,6 +1678,30 @@ for name in names:
 def lines_of(name, limit):
     with open(os.path.join(directory, name), encoding='utf-8', errors='replace') as stream:
         return stream.read(limit).splitlines()
+builds = glob.glob(os.path.join(os.path.dirname(directory), 'root', 'out', '*'))
+build = builds[0] if len(builds) == 1 else None
+if build:
+    print('the build directory: %s (%d characters)' % (build, len(build)))
+else:
+    print('the build directory: not told apart (%d under the root\'s out)' % len(builds))
+def kinds_of(lines):
+    kinds = collections.Counter()
+    for line in lines:
+        match = re.match(r'[IWEF]\d+ [\d:.]+\s+\d+ ([\w.]+:\d+)\] (.*)', line)
+        if match:
+            words = re.sub(r'\S*[\\/]\S*', '<path>', match.group(2)[:300])
+            kinds[match.group(1) + '] ' + re.sub(r'\d+', 'N', words)[:100]] += 1
+    return kinds
+def missed_of(lines):
+    missed = collections.Counter()
+    for line in lines:
+        if 'HandleInclude failed' in line:
+            match = re.search(r'#include [<"]([^>"]+)[>"] from (.*?) \[dir:', line)
+            if match:
+                missed[match.groups()] += 1
+    return missed
+def beside(header, source):
+    return source[:max(source.rfind('/'), source.rfind('\\')) + 1] + header
 for name in names:
     if name == 'rbe_metrics.txt':
         print('== ' + name)
@@ -1675,8 +1721,26 @@ for name in names:
         for message in messages:
             print('   msg: ' + message)
     elif '.log' in name or 'outerr' in name:
+        lines = lines_of(name, 1 << 26)
+        kinds = kinds_of(lines)
+        if kinds:
+            print('== the kinds of lines in %s: %d' % (name, len(kinds)))
+            for kind, count in kinds.most_common(15):
+                print('%8d  %s' % (count, kind))
+        missed = missed_of(lines)
+        if missed:
+            print('== headers the scanner did not find in %s: %d' % (name, len(missed)))
+            for (header, source), count in missed.most_common(20):
+                path = beside(header, source)
+                if build:
+                    length = '%d characters' % (len(build) + 1 + len(path))
+                else:
+                    length = '%d characters after the build directory' % len(path)
+                if len(source) > 120:
+                    source = '...' + source[-117:]
+                print('%8d  %s: %s from %s' % (count, length, header, source))
         print('== the end of ' + name)
-        for line in lines_of(name, 1 << 24)[-40:]:
+        for line in lines[-40:]:
             print(line[:400])
 """
 
@@ -1698,7 +1762,19 @@ def proxy_record(probe, directory, hide, index=0):
   )
 
 
-def wrap_rbe(probe, home, output_root, windows=IS_WINDOWS):
+def wrap_rbe_home(parent):
+  """The trial's home, made in `parent` by the first free name of WRAP_RBE_HOMES; None if none."""
+  for name in WRAP_RBE_HOMES:
+    home = os.path.join(parent, name)
+    try:
+      os.mkdir(home)
+    except OSError:
+      continue
+    return home
+  return None
+
+
+def wrap_rbe(probe, output_root, windows=IS_WINDOWS, parent=None):
   """A wrapped GN build with its compiles on the instance's Windows workers: the Dart VM's.
 
   On Linux and on a Mac a wrapped build's compiles go through reclient,
@@ -1706,20 +1782,25 @@ def wrap_rbe(probe, home, output_root, windows=IS_WINDOWS):
   host's wrapped builds compile on the machine, six minutes of its cores
   for the Dart VM in every build, which is all that the builder's step
   still costs there. This is that build with the proxy: `bazel_ci.py test
-  --rbe` and WRAP_RBE_FLAG over WRAP_RBE_TEST, in the stage's own home, so
+  --rbe` and WRAP_RBE_FLAG over WRAP_RBE_TEST, in a home of its own, so
   that nothing of it reaches the builder's steps -- whose `--rbe` has no
-  such flag until this has passed here.
+  such flag until this has passed here. The home is made in `parent` (the
+  directory of the probe's scratch directory, a bot's temporary one, where
+  bazel_ci.py's own home is) under a name as long as that home's
+  (WRAP_RBE_HOMES): the wrapped build's paths are then as long as the
+  builder's step would have them, which decides what reclient's scanner
+  can open. `output_root` is the stage's, for the repositories it fetched.
 
   What cannot be known off such a machine: whether the proxy starts and
   gets its credentials there (the file bazel_ci.py writes at the output
   user root), whether its pipe serves GN's rewrapper, whether reclient
-  takes the inputs through the root's links, and whether the exec root
-  that holds the Visual Studio package too is one it accepts. So after the
-  command the report has what the wrapped build said of itself (its lines
-  begin with `gn_build`), and what the proxy left (proxy_record). A proxy
-  that serves nothing leaves the build to the machine's cores: slow, and
-  passing. `windows` is whether the host is one whose wrapped builds this
-  is new for.
+  takes the inputs through the root's links, whether the exec root that
+  holds the Visual Studio package too is one it accepts, and whether its
+  scanner finds the headers. So after the command the report has what the
+  wrapped build said of itself (its lines begin with `gn_build`), and what
+  the proxy left (proxy_record). A proxy that serves nothing leaves the
+  build to the machine's cores: slow, and passing. `windows` is whether
+  the host is one whose wrapped builds this is new for.
   """
   if not windows:
     probe.say("a wrapped build's proxy is not tried: this host's wrapped builds have one already")
@@ -1731,6 +1812,16 @@ def wrap_rbe(probe, home, output_root, windows=IS_WINDOWS):
         "a wrapped build's proxy is not tried: no bazel_ci.py, or the checkout names no workers"
     )
     return
+  parent = parent or os.path.dirname(probe.scratch)
+  home = wrap_rbe_home(parent)
+  if not home:
+    probe.say("a wrapped build's proxy is not tried: no name is free for its home in %s" % parent)
+    return
+  probe.homes.append(home)
+  probe.say(
+      "the trial's home is %s: %d characters, the length of bazel_ci.py's on a bot (%s)" %
+      (home, len(home), os.path.join(parent, CI_HOME_NAME))
+  )
   hide = hidden(properties)
   command = [
       sys.executable, script, 'test', '--rbe', '--lockfile_mode=off',
@@ -1789,7 +1880,7 @@ def bazel(probe, home):
   # commands shown name their response files only.
   if output_path and os.path.isdir(output_path):
     probe.archive('toolchain_params', response_files(output_path)[:400], root=output_path)
-  wrap_rbe(probe, home, output_root)
+  wrap_rbe(probe, output_root)
 
 
 def is_bazel_server(process_id):
@@ -1874,6 +1965,20 @@ def remove_tree(path):
       shutil.rmtree(path, onerror=writable_then_retry)
 
 
+def leave(probe, home):
+  """Ends the servers the stages left and removes what they wrote.
+
+  The stage's own server, under `home`, and the one bazel_ci.py started in
+  the trial's home (wrap_rbe), which nobody has shut down; then the trial's
+  home, which is not in the scratch directory, and the scratch directory.
+  """
+  end_servers(probe, os.path.join(home, 'o'))
+  for trial in probe.homes:
+    end_servers(probe, os.path.join(trial, CI_OUTPUT_ROOT))
+    remove_tree(trial)
+  remove_tree(probe.scratch)
+
+
 def main(argv):
   """Runs the stages; the exit status is 0 whatever they found."""
   parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -1911,11 +2016,7 @@ def main(argv):
       continue
     probe.stage(name, function, *parameters)
   probe.finish()
-  # The stage's own server, and the one bazel_ci.py started (wrap_rbe), which
-  # nobody has shut down.
-  for output_root in ('o', CI_OUTPUT_ROOT):
-    end_servers(probe, os.path.join(home, output_root))
-  remove_tree(probe.scratch)
+  leave(probe, home)
   return 0
 
 
