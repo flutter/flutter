@@ -8,13 +8,16 @@
 
 #include <pthread.h>
 #include <cstring>
+#include <vector>
 
 #include "flutter/shell/platform/embedder/embedder.h"
 #include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
 #include "flutter/shell/platform/linux/fl_binary_messenger_private.h"
 #include "flutter/shell/platform/linux/fl_engine_private.h"
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_binary_messenger.h"
+#include "flutter/shell/platform/linux/public/flutter_linux/fl_method_response.h"
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_standard_method_codec.h"
+#include "flutter/shell/platform/linux/testing/fl_test_gtk_logs.h"
 
 class FlBinaryMessengerTest : public flutter::testing::LinuxTest {};
 
@@ -485,4 +488,97 @@ TEST_F(FlBinaryMessengerTest, DeletingEngineClearsHandlers) {
   g_clear_object(&engine);
 
   ASSERT_TRUE(destroy_notify_called);
+}
+
+// Counts the method responses that are freed while this is in scope.
+class ScopedResponseCounter {
+ public:
+  ScopedResponseCounter() {
+    const GType types[] = {fl_method_success_response_get_type(),
+                           fl_method_error_response_get_type(),
+                           fl_method_not_implemented_response_get_type()};
+    count_ = 0;
+    for (GType type : types) {
+      GObjectClass* klass = G_OBJECT_CLASS(g_type_class_ref(type));
+      // All of these types inherit the GObject implementation.
+      finalize_ = klass->finalize;
+      klass->finalize = [](GObject* object) {
+        count_++;
+        finalize_(object);
+      };
+      classes_.push_back(klass);
+    }
+  }
+
+  ~ScopedResponseCounter() {
+    for (GObjectClass* klass : classes_) {
+      klass->finalize = finalize_;
+      g_type_class_unref(klass);
+    }
+  }
+
+  static int count() { return count_; }
+
+ private:
+  static inline int count_ = 0;
+  static inline void (*finalize_)(GObject*) = nullptr;
+  std::vector<GObjectClass*> classes_;
+};
+
+// Checks the response to a control channel message is freed.
+TEST_F(FlBinaryMessengerTest, ControlChannelResponseFreed) {
+  struct Case {
+    const char* description;
+    std::vector<uint8_t> response;
+    int expected_freed;
+    bool expected_warning;
+  };
+  const Case cases[] = {
+      {"positive: success", {0x00, 0x00}, 1, false},
+      {"negative: unknown envelope type", {0x02}, 0, true},
+      {"boundary: empty response", {}, 1, false},
+      {"boundary: error with no code", {0x01}, 0, true},
+      {"corner: error", {0x01, 0x07, 0x01, 'e', 0x00, 0x00}, 1, false},
+  };
+
+  StartEngine();
+
+  FlutterDataCallback response_callback = nullptr;
+  void* response_callback_user_data = nullptr;
+  const std::vector<uint8_t>* response = nullptr;
+  fl_engine_get_embedder_api(engine)->PlatformMessageCreateResponseHandle =
+      MOCK_ENGINE_PROC(
+          PlatformMessageCreateResponseHandle,
+          ([&response_callback, &response_callback_user_data](
+               auto engine, FlutterDataCallback data_callback, void* user_data,
+               FlutterPlatformMessageResponseHandle** response_out) {
+            response_callback = data_callback;
+            response_callback_user_data = user_data;
+            return kSuccess;
+          }));
+  fl_engine_get_embedder_api(engine)->SendPlatformMessage = MOCK_ENGINE_PROC(
+      SendPlatformMessage,
+      ([&response_callback, &response_callback_user_data, &response](
+           auto engine, const FlutterPlatformMessage* message) {
+        EXPECT_STREQ(message->channel, "dev.flutter/channel-buffers");
+        response_callback(response->data(), response->size(),
+                          response_callback_user_data);
+        return kSuccess;
+      }));
+
+  g_autoptr(FlBinaryMessenger) messenger = fl_binary_messenger_new(engine);
+  for (const Case& c : cases) {
+    SCOPED_TRACE(c.description);
+    response = &c.response;
+    flutter::testing::fl_reset_received_gtk_log_levels();
+    ScopedResponseCounter counter;
+    fl_binary_messenger_resize_channel(messenger, "test", 3);
+    while (g_main_context_iteration(nullptr, FALSE)) {
+    }
+    EXPECT_EQ(counter.count(), c.expected_freed);
+    EXPECT_EQ(
+        flutter::testing::fl_has_received_gtk_log_level(G_LOG_LEVEL_WARNING),
+        c.expected_warning);
+  }
+  flutter::testing::fl_reset_received_gtk_log_levels();
 }
