@@ -17,6 +17,7 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:package_config/package_config.dart';
+import 'package:test/fake.dart';
 
 import '../src/common.dart';
 import '../src/fake_process_manager.dart';
@@ -497,6 +498,79 @@ void main() {
       expect(fakeProcessManager, hasNoRemainingExpectations);
     });
   }
+
+  // Follow-up to https://github.com/flutter/flutter/pull/197454.
+  test('resident compiler does not crash when stdin breaks after startup', () async {
+    final errors = <Object>[];
+    final exitCompleter = Completer<void>();
+    final writesDone = Completer<void>();
+    final stdinController = _SwitchableStdinController();
+    unawaited(
+      runZonedGuarded(() async {
+        fakeProcessManager.addCommand(
+          FakeCommand(
+            command: const <String>[
+              ...frontendServerCommand,
+              '--initialize-from-dill',
+              expectedCachePath,
+              '--verbosity=error',
+            ],
+            stdout: 'result abc\nline1\nline2\nabc\nabc /path/to/main.dart.dill 0',
+            stdin: IOSink(stdinController),
+            exitCode: 1,
+            completer: exitCompleter,
+          ),
+        );
+        try {
+          await generator.recompile(
+            Uri.parse('/path/to/main.dart'),
+            null,
+            outputPath: '/build/',
+            packageConfig: PackageConfig.empty,
+            fs: MemoryFileSystem.test(),
+            projectRootPath: '',
+          );
+          testLogger.clear();
+          stdinController.fail = true;
+          generator.accept();
+          unawaited(
+            generator.recompile(
+              Uri.parse('/path/to/main.dart'),
+              <Uri>[Uri.parse('/path/to/main.dart')],
+              outputPath: '/build/',
+              packageConfig: PackageConfig.empty,
+              fs: MemoryFileSystem.test(),
+              projectRootPath: '',
+            ),
+          );
+        } finally {
+          writesDone.complete();
+        }
+      }, (Object error, StackTrace stackTrace) => errors.add(error)),
+    );
+    await writesDone.future;
+    await pumpEventQueue();
+
+    expect(errors, isEmpty);
+    expect(
+      'Failed to write to the frontend server: SocketException'.allMatches(testLogger.traceText),
+      hasLength(1),
+    );
+
+    exitCompleter.complete();
+    await pumpEventQueue();
+    expect(
+      errors,
+      contains(
+        isA<ToolExit>().having(
+          (ToolExit e) => e.message,
+          'message',
+          'The Dart compiler exited unexpectedly.',
+        ),
+      ),
+    );
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
 
   test('incremental compile and recompile', () async {
     final completer = Completer<void>();
@@ -983,4 +1057,16 @@ Future<void> _reject(
   final String commands = frontendServerStdIn.getAndClear();
   final re = RegExp(expected);
   expect(commands, matches(re));
+}
+
+class _SwitchableStdinController extends Fake implements StreamSink<List<int>> {
+  final _closed = ClosedStdinController();
+  bool fail = false;
+
+  @override
+  Future<Object?> addStream(Stream<List<int>> stream) =>
+      fail ? _closed.addStream(stream) : stream.drain<void>();
+
+  @override
+  Future<Object?> close() async => null;
 }
