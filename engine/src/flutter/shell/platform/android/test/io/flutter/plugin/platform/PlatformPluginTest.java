@@ -213,6 +213,19 @@ public class PlatformPluginTest {
     assertNull(platformPlugin.mPlatformMessageHandler.getClipboardData(clipboardFormat));
   }
 
+  @Test
+  public void getClipboardPlainText_returnsPlainTextAndRejectsNonContentUri() {
+    ClipboardManager manager = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+    manager.clearPrimaryClip();
+    assertNull(PlatformPlugin.getClipboardPlainText(ctx));
+
+    manager.setPrimaryClip(ClipData.newPlainText("label", "Copied text"));
+    assertEquals("Copied text", PlatformPlugin.getClipboardPlainText(ctx).toString());
+
+    manager.setPrimaryClip(ClipData.newUri(ctx.getContentResolver(), "URI", Uri.parse("file:///")));
+    assertNull(PlatformPlugin.getClipboardPlainText(ctx));
+  }
+
   @SuppressWarnings("deprecation")
   // ClipboardManager.getText
   @Config(sdk = API_LEVELS.API_28)

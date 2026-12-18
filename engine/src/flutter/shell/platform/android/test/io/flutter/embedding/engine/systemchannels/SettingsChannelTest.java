@@ -6,6 +6,8 @@ package io.flutter.embedding.engine.systemchannels;
 
 import static io.flutter.Build.API_LEVELS;
 import static junit.framework.TestCase.assertEquals;
+import static junit.framework.TestCase.assertFalse;
+import static junit.framework.TestCase.assertTrue;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.isNull;
 import static org.mockito.Mockito.mock;
@@ -17,7 +19,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import io.flutter.embedding.engine.dart.DartExecutor;
 import io.flutter.embedding.engine.systemchannels.SettingsChannel.ConfigurationQueue.SentConfiguration;
 import io.flutter.plugin.common.BasicMessageChannel;
+import io.flutter.plugin.common.JSONMessageCodec;
 import java.nio.ByteBuffer;
+import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
@@ -111,6 +115,42 @@ public class SettingsChannelTest {
     assertEquals(
         config6.generationNumber,
         queue.getConfiguration(config6.generationNumber).generationNumber);
+  }
+
+  @Test
+  @TargetApi(API_LEVELS.API_33)
+  @Config(sdk = API_LEVELS.API_33)
+  @SuppressWarnings("deprecation")
+  // DartExecutor.send is deprecated.
+  public void setSupportsShowingSystemContextMenu_encodesFlagInMessage() throws Exception {
+    final DartExecutor executor = mock(DartExecutor.class);
+    executor.onAttachedToJNI();
+    final SettingsChannel settingsChannel = new SettingsChannel(executor);
+
+    final ArgumentCaptor<ByteBuffer> messageCaptor = ArgumentCaptor.forClass(ByteBuffer.class);
+    settingsChannel.startMessage().setSupportsShowingSystemContextMenu(true).send();
+    verify(executor).send(eq("flutter/settings"), messageCaptor.capture(), isNull());
+
+    final ByteBuffer trueBytes = messageCaptor.getValue();
+    if (trueBytes.remaining() == 0) {
+      trueBytes.rewind();
+    }
+    final JSONObject truePayload = (JSONObject) JSONMessageCodec.INSTANCE.decodeMessage(trueBytes);
+    assertTrue(truePayload.getBoolean("supportsShowingSystemContextMenu"));
+
+    final ArgumentCaptor<ByteBuffer> falseCaptor = ArgumentCaptor.forClass(ByteBuffer.class);
+    final SettingsChannel settingsChannel2 = new SettingsChannel(executor);
+    settingsChannel2.startMessage().setSupportsShowingSystemContextMenu(false).send();
+    verify(executor, org.mockito.Mockito.times(2))
+        .send(eq("flutter/settings"), falseCaptor.capture(), isNull());
+
+    final ByteBuffer falseBytes = falseCaptor.getValue();
+    if (falseBytes.remaining() == 0) {
+      falseBytes.rewind();
+    }
+    final JSONObject falsePayload =
+        (JSONObject) JSONMessageCodec.INSTANCE.decodeMessage(falseBytes);
+    assertFalse(falsePayload.getBoolean("supportsShowingSystemContextMenu"));
   }
 
   // TODO(LongCatIsLooong): add tests for API 34 code path.
