@@ -63,6 +63,7 @@ import 'src/isolated/native_assets/test/native_assets.dart';
 import 'src/isolated/web_flutter_device.dart';
 import 'src/project.dart';
 import 'src/project_validator.dart';
+import 'src/resident_runner.dart';
 import 'src/runner/flutter_command.dart';
 import 'src/runner/flutter_command_runner.dart';
 import 'src/web/web_debug_config.dart';
@@ -184,11 +185,11 @@ Future<void> main(List<String> args) async {
           (
             Device device, {
             required BuildInfo buildInfo,
+            required FlutterDeviceFactoryContext context,
             required DevelopmentShaderCompiler developmentShaderCompiler,
             required FlutterProject flutterProject,
             required ResidentCompiler? generator,
             required TargetPlatform targetPlatform,
-            required ToolContext toolContext,
             Map<String, Object?> platformArgs = const <String, Object?>{},
             UrlTunneller? urlTunneller,
             String? userIdentifier,
@@ -196,12 +197,12 @@ Future<void> main(List<String> args) async {
           }) => WebFlutterDevice(
             device,
             buildInfo: buildInfo,
+            context: context,
             developmentShaderCompiler: developmentShaderCompiler,
             flutterProject: flutterProject,
             generator: generator,
             targetPlatform: targetPlatform,
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
             platformArgs: platformArgs,
             urlTunneller: urlTunneller,
             userIdentifier: userIdentifier,

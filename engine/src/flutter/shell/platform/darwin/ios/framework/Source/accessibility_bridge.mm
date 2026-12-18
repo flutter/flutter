@@ -350,8 +350,12 @@ SemanticsObject* AccessibilityBridge::GetOrCreateObject(int32_t uid,
     objects_[@(uid)] = object;
   } else {
     // Existing node case
-    auto nodeEntry = updates.find(object.node.id);
-    if (nodeEntry != updates.end()) {
+    // Skip the type check for an object created or replaced earlier in this update. It was
+    // created from this update, so it already has the right type. Until `UpdateSemantics`
+    // applies the update, it has no node, so its node ID is still the default of 0.
+    bool hasNode = object.node.id == uid;
+    auto nodeEntry = updates.find(uid);
+    if (hasNode && nodeEntry != updates.end()) {
       // There's an update for this node
       flutter::SemanticsNode node = nodeEntry->second;
       if (object.node.flags.isTextField != node.flags.isTextField ||

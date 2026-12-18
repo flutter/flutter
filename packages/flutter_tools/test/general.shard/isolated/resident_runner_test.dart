@@ -12,7 +12,6 @@ import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
-import 'package:flutter_tools/src/run_hot.dart';
 import 'package:flutter_tools/src/template.dart';
 
 import '../../src/common.dart';
@@ -49,7 +48,7 @@ void main() {
 
     fakeVmServiceHost = FakeVmServiceHost(requests: <VmServiceExpectation>[listViews, listViews]);
     fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
-    final residentRunner = HotRunner(
+    final ResidentRunner residentRunner = createHotRunner(
       <FlutterDevice>[flutterDevice],
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
@@ -78,7 +77,6 @@ void main() {
       ),
       target: 'main.dart',
       toolContext: toolContext,
-      xcode: null,
       analytics: getInitializedFakeAnalyticsInstance(
         fs: MemoryFileSystem.test(),
         fakeFlutterVersion: FakeFlutterVersion(),

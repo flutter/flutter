@@ -213,7 +213,11 @@ static absl::StatusOr<std::unique_ptr<EntityPassTarget>> CreateRenderTarget(
             .load_action = LoadAction::kDontCare,
             .store_action = StoreAction::kMultisampleResolve,
             .clear_color = clear_color},
-        /*stencil_attachment_config=*/kDefaultStencilConfig);
+        /*stencil_attachment_config=*/kDefaultStencilConfig,
+        /*existing_color_msaa_texture=*/nullptr,
+        /*existing_color_resolve_texture=*/nullptr,
+        /*existing_depth_stencil_texture=*/nullptr,
+        /*target_pixel_format=*/renderer.GetOffscreenColorFormat());
   } else {
     target = renderer.GetRenderTargetCache()->CreateOffscreen(
         *context,  // context
@@ -225,8 +229,11 @@ static absl::StatusOr<std::unique_ptr<EntityPassTarget>> CreateRenderTarget(
             .load_action = LoadAction::kDontCare,
             .store_action = StoreAction::kDontCare,
             .clear_color = clear_color,
-        },                     // color_attachment_config
-        kDefaultStencilConfig  //
+        },                                  // color_attachment_config
+        kDefaultStencilConfig,              // stencil_attachment_config
+        nullptr,                            // existing_color_texture
+        nullptr,                            // existing_depth_stencil_texture
+        renderer.GetOffscreenColorFormat()  // target_pixel_format
     );
   }
 

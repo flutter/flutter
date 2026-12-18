@@ -200,6 +200,40 @@ std::unique_ptr<flutter::MockIosDelegate> MakeRecordingIosDelegate(
   return ios_delegate;
 }
 
+// Returns updates for `first` and `second` that `AccessibilityBridge::UpdateSemantics` visits in
+// that order, or an empty map if neither insertion order gives that order.
+// The iteration order of `flutter::SemanticsNodeUpdates` is unspecified.
+flutter::SemanticsNodeUpdates MakeUpdatesVisitedInOrder(const flutter::SemanticsNode& first,
+                                                        const flutter::SemanticsNode& second) {
+  for (bool insertFirstNodeFirst : {true, false}) {
+    flutter::SemanticsNodeUpdates updates;
+    if (insertFirstNodeFirst) {
+      updates[first.id] = first;
+      updates[second.id] = second;
+    } else {
+      updates[second.id] = second;
+      updates[first.id] = first;
+    }
+    if (updates.begin()->first == first.id) {
+      return updates;
+    }
+  }
+  return {};
+}
+
+// Returns a scrollable root node labelled "root", with the single child 1.
+flutter::SemanticsNode ScrollableRootNode() {
+  return SemanticsNodeBuilder(kRootNodeId)
+      .Label("root")
+      .Flags({.hasImplicitScrolling = true})
+      .Actions({flutter::SemanticsAction::kScrollUp, flutter::SemanticsAction::kScrollDown})
+      .Rect(0, 0, 100, 200)
+      .ScrollExtentMax(100.0)
+      .ScrollPosition(0.0)
+      .Children({1})
+      .Build();
+}
+
 // Returns the semantics object for the root node of the tree installed on `view`.
 SemanticsObject* RootSemanticsObject(UIView* view) {
   SemanticsObjectContainer* container = view.accessibilityElements[0];
@@ -239,11 +273,20 @@ struct BridgeFixture {
         /*ios_delegate=*/std::move(recording_delegate));
   }
 
+  // Gives the view a frame and adds it to a window.
+  void AddViewToWindow(CGRect frame) {
+    view.frame = frame;
+    window = [[UIWindow alloc] initWithFrame:frame];
+    [window addSubview:view];
+  }
+
   flutter::MockDelegate delegate;
   std::unique_ptr<flutter::PlatformViewIOS> platform_view;
   id engine;
   id view_controller;
   FlutterView* view;
+  // The window that `AddViewToWindow` added the view to.
+  UIWindow* window;
   // The notifications that the bridge has posted, in order.
   NSMutableArray<NSDictionary<NSString*, id>*>* notifications;
   // The delegate that records `notifications`. The bridge owns it.
@@ -1238,6 +1281,229 @@ struct BridgeFixture {
   UpdateSemantics(fixture.bridge.get(), {SemanticsNodeBuilder(kRootNodeId).Label("root").Build()});
 
   XCTAssertEqual(RootSemanticsObject(fixture.view).accessibilityCustomActions.count, 0u);
+}
+
+- (void)testScrollableRootWithChildWhenRootIsVisitedFirst {
+  [self checkScrollableRootWithChildVisitingRootFirst:YES];
+}
+
+- (void)testScrollableRootWithChildWhenChildIsVisitedFirst {
+  [self checkScrollableRootWithChildVisitingRootFirst:NO];
+}
+
+// The bridge replaces the child's object while it sets the root's children in traversal order, and
+// then looks the child up again for the root's children in hit-test order.
+- (void)testChildThatChangesTypeWhenScrollableRootIsVisitedFirst {
+  BridgeFixture fixture(self.name.UTF8String);
+  fixture.AddViewToWindow(CGRectMake(0, 0, 100, 200));
+
+  flutter::SemanticsNode rootNode = ScrollableRootNode();
+  flutter::SemanticsNode childNode =
+      SemanticsNodeBuilder(1).Label("child").Rect(0, 10, 100, 50).Build();
+  flutter::CustomAccessibilityActionUpdates actions;
+  fixture.bridge->UpdateSemantics(/*nodes=*/MakeUpdatesVisitedInOrder(childNode, rootNode),
+                                  /*actions=*/actions);
+
+  // The child becomes a switch.
+  childNode.flags.isToggled = flutter::SemanticsTristate::kFalse;
+  flutter::SemanticsNodeUpdates updates = MakeUpdatesVisitedInOrder(rootNode, childNode);
+  XCTAssertEqual(updates.size(), 2u);
+  fixture.bridge->UpdateSemantics(/*nodes=*/std::move(updates), /*actions=*/actions);
+
+  XCTAssertEqual(fixture.view.accessibilityElements.count, 1u);
+  FlutterSemanticsScrollView* rootScrollView = fixture.view.accessibilityElements.firstObject;
+  XCTAssertTrue([rootScrollView isKindOfClass:[FlutterSemanticsScrollView class]]);
+  SemanticsObject* root = rootScrollView.semanticsObject;
+  XCTAssertEqual(root.uid, kRootNodeId);
+  XCTAssertEqualObjects(@(root.node.label.c_str()), @"root");
+  XCTAssertEqual(root.children.count, 1u);
+  SemanticsObject* child = root.children.firstObject;
+  XCTAssertTrue([child isKindOfClass:[FlutterSwitchSemanticsObject class]]);
+  XCTAssertEqual(child.uid, 1);
+  XCTAssertEqualObjects(@(child.node.label.c_str()), @"child");
+  XCTAssertEqual(child.parent, root);
+  XCTAssertEqual(root.childrenInHitTestOrder.count, 1u);
+  XCTAssertEqual(root.childrenInHitTestOrder.firstObject, child);
+
+  fixture.bridge->SetViewController(nil, fixture.view);
+}
+
+- (void)checkScrollableRootWithChildVisitingRootFirst:(BOOL)rootFirst {
+  BridgeFixture fixture(self.name.UTF8String);
+  fixture.AddViewToWindow(CGRectMake(0, 0, 100, 200));
+
+  flutter::SemanticsNode rootNode = ScrollableRootNode();
+  flutter::SemanticsNode childNode =
+      SemanticsNodeBuilder(1).Label("child").Rect(0, 10, 100, 50).Build();
+
+  // When the root is visited first, the bridge creates the child's object while it sets the root's
+  // children, before it applies the child's node.
+  flutter::SemanticsNodeUpdates updates = rootFirst
+                                              ? MakeUpdatesVisitedInOrder(rootNode, childNode)
+                                              : MakeUpdatesVisitedInOrder(childNode, rootNode);
+  XCTAssertEqual(updates.size(), 2u);
+  flutter::CustomAccessibilityActionUpdates actions;
+  fixture.bridge->UpdateSemantics(/*nodes=*/std::move(updates), /*actions=*/actions);
+
+  XCTAssertEqual(fixture.view.accessibilityElements.count, 1u);
+  FlutterSemanticsScrollView* rootScrollView = fixture.view.accessibilityElements.firstObject;
+  XCTAssertTrue([rootScrollView isKindOfClass:[FlutterSemanticsScrollView class]]);
+  SemanticsObject* root = rootScrollView.semanticsObject;
+  XCTAssertEqual(root.uid, kRootNodeId);
+  XCTAssertEqualObjects(@(root.node.label.c_str()), @"root");
+  XCTAssertEqual(root.children.count, 1u);
+  SemanticsObject* child = root.children.firstObject;
+  XCTAssertNotNil(child);
+  XCTAssertEqual(child.uid, 1);
+  XCTAssertEqualObjects(@(child.node.label.c_str()), @"child");
+  XCTAssertEqual(child.parent, root);
+  XCTAssertEqual(root.childrenInHitTestOrder.count, 1u);
+  XCTAssertEqual(root.childrenInHitTestOrder.firstObject, child);
+
+  fixture.bridge->SetViewController(nil, fixture.view);
+}
+
+- (void)testPlainNodeThatBecomesATextFieldIsReplaced {
+  [self checkUpdateFromFlags:{}
+                     toFlags:{.isTextField = true}
+                    oldClass:[FlutterSemanticsObject class]
+                    newClass:[TextInputSemanticsObject class]
+              replacesObject:YES];
+}
+
+- (void)testTextFieldThatBecomesAPlainNodeIsReplaced {
+  [self checkUpdateFromFlags:{.isTextField = true}
+                     toFlags:{}
+                    oldClass:[TextInputSemanticsObject class]
+                    newClass:[FlutterSemanticsObject class]
+              replacesObject:YES];
+}
+
+- (void)testTextFieldThatBecomesReadOnlyIsReplaced {
+  [self checkUpdateFromFlags:{.isTextField = true}
+                     toFlags:{.isTextField = true, .isReadOnly = true}
+                    oldClass:[TextInputSemanticsObject class]
+                    newClass:[FlutterSemanticsObject class]
+              replacesObject:YES];
+}
+
+- (void)testNodeThatBecomesCheckableIsReplaced {
+  [self checkUpdateFromFlags:{}
+                     toFlags:{.isChecked = flutter::SemanticsCheckState::kFalse}
+                    oldClass:[FlutterSemanticsObject class]
+                    newClass:[FlutterSwitchSemanticsObject class]
+              replacesObject:YES];
+}
+
+- (void)testNodeThatBecomesToggleableIsReplaced {
+  [self checkUpdateFromFlags:{}
+                     toFlags:{.isToggled = flutter::SemanticsTristate::kTrue}
+                    oldClass:[FlutterSemanticsObject class]
+                    newClass:[FlutterSwitchSemanticsObject class]
+              replacesObject:YES];
+}
+
+- (void)testToggleableNodeThatChangesValueIsNotReplaced {
+  [self checkUpdateFromFlags:{.isToggled = flutter::SemanticsTristate::kTrue}
+                     toFlags:{.isToggled = flutter::SemanticsTristate::kFalse}
+                    oldClass:[FlutterSwitchSemanticsObject class]
+                    newClass:[FlutterSwitchSemanticsObject class]
+              replacesObject:NO];
+}
+
+// Sends a tree in which node 2 has `oldFlags`, then an update of node 2 alone with `newFlags`.
+//
+// Verifies the class of the object for node 2 before and after the second update, and whether the
+// bridge replaced the object. Also verifies that node 2 keeps its position among the children of
+// its parent, in both traversal order and hit-test order.
+- (void)checkUpdateFromFlags:(flutter::SemanticsFlags)oldFlags
+                     toFlags:(flutter::SemanticsFlags)newFlags
+                    oldClass:(Class)oldClass
+                    newClass:(Class)newClass
+              replacesObject:(BOOL)replacesObject {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  // Node 2 is second in traversal order and first in hit-test order.
+  UpdateSemantics(fixture.bridge.get(),
+                  {
+                      SemanticsNodeBuilder(kRootNodeId)
+                          .Label("root")
+                          .Children({1, 2, 3})
+                          .HitTestChildren({2, 3, 1})
+                          .Build(),
+                      SemanticsNodeBuilder(1).Label("first").Build(),
+                      SemanticsNodeBuilder(2).Label("before").Flags(oldFlags).Build(),
+                      SemanticsNodeBuilder(3).Label("third").Build(),
+                  });
+  SemanticsObject* root = RootSemanticsObject(fixture.view);
+  XCTAssertEqual(root.children.count, 3u);
+  SemanticsObject* first = root.children[0];
+  SemanticsObject* oldObject = root.children[1];
+  SemanticsObject* third = root.children[2];
+  XCTAssertTrue([oldObject isMemberOfClass:oldClass]);
+
+  // The parent of node 2 is unchanged, so the second update does not include it.
+  UpdateSemantics(fixture.bridge.get(),
+                  {SemanticsNodeBuilder(2).Label("after").Flags(newFlags).Build()});
+
+  XCTAssertEqual(root.children.count, 3u);
+  SemanticsObject* newObject = root.children[1];
+  XCTAssertTrue([newObject isMemberOfClass:newClass]);
+  XCTAssertEqual(newObject != oldObject, replacesObject);
+  XCTAssertEqual(newObject.uid, 2);
+  XCTAssertEqualObjects(@(newObject.node.label.c_str()), @"after");
+  XCTAssertEqual(newObject.parent, root);
+  XCTAssertEqualObjects(root.children, (@[ first, newObject, third ]));
+  XCTAssertEqualObjects(root.childrenInHitTestOrder, (@[ newObject, third, first ]));
+  if (replacesObject) {
+    XCTAssertNil(oldObject.parent);
+  }
+}
+
+- (void)testChildMissingFromUpdateKeepsItsObject {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  UpdateSemantics(fixture.bridge.get(),
+                  {
+                      SemanticsNodeBuilder(kRootNodeId).Label("root").Children({1}).Build(),
+                      SemanticsNodeBuilder(1).Label("child").Build(),
+                  });
+  SemanticsObject* root = RootSemanticsObject(fixture.view);
+  XCTAssertEqual(root.children.count, 1u);
+  SemanticsObject* child = root.children[0];
+
+  // The second update changes the root, and lists node 1 as its child without including it.
+  UpdateSemantics(fixture.bridge.get(),
+                  {SemanticsNodeBuilder(kRootNodeId).Label("new root").Children({1}).Build()});
+
+  XCTAssertEqual(RootSemanticsObject(fixture.view), root);
+  XCTAssertEqualObjects(@(root.node.label.c_str()), @"new root");
+  XCTAssertEqual(root.children.count, 1u);
+  XCTAssertEqual(root.children[0], child);
+  XCTAssertEqual(child.uid, 1);
+  XCTAssertEqualObjects(@(child.node.label.c_str()), @"child");
+  XCTAssertEqual(child.parent, root);
+}
+
+- (void)testRemovingASubtreePostsALayoutChange {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  UpdateSemantics(fixture.bridge.get(),
+                  {
+                      SemanticsNodeBuilder(kRootNodeId).Label("root").Children({1}).Build(),
+                      SemanticsNodeBuilder(1).Label("parent").Children({2}).Build(),
+                      SemanticsNodeBuilder(2).Label("child").Build(),
+                  });
+  XCTAssertEqual(fixture.notifications.count, 0ul);
+
+  // The second update removes nodes 1 and 2. No rect or transform changes.
+  UpdateSemantics(fixture.bridge.get(), {SemanticsNodeBuilder(kRootNodeId).Label("root").Build()});
+
+  XCTAssertEqual(fixture.notifications.count, 1ul);
+  XCTAssertEqual([fixture.notifications.firstObject[@"notification"] unsignedIntValue],
+                 UIAccessibilityLayoutChangedNotification);
+  // Nothing had accessibility focus, so the notification does not move the focus.
+  XCTAssertEqualObjects(fixture.notifications.firstObject[@"argument"], [NSNull null]);
 }
 
 - (void)testAnnouncesRouteChanges {

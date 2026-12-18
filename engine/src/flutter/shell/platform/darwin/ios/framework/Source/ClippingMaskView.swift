@@ -4,16 +4,77 @@
 
 import UIKit
 
+/// The clips of a `ClippingMaskView`, in points, and how to render them.
+struct ClippingMask {
+  /// How to render the clips.
+  enum Rendering: Equatable {
+    /// Set the path as the `CAShapeLayer`'s path, which is rendered in hardware.
+    case shapeLayerPath(CGPath)
+    /// Clip to each of the paths in software.
+    case software([CGPath])
+  }
+
+  /// The clip paths, in the order they were added.
+  private var paths: [CGPath] = []
+
+  /// The intersection of the bounds and all the clips, if they're all axis-aligned rects, or nil if
+  /// any of them isn't.
+  private var rectIntersection: CGRect?
+
+  /// Creates a mask with no clips, which leaves all of `bounds`.
+  init(bounds: CGRect) {
+    rectIntersection = bounds
+  }
+
+  /// How to render the clips.
+  ///
+  /// A single path, or any number of rects, is rendered in hardware by a `CAShapeLayer`. Multiple
+  /// clips that include a non-rect path are rendered in software, since computing the intersection
+  /// of arbitrary paths is tricky.
+  var rendering: Rendering {
+    if paths.count == 1 {
+      return .shapeLayerPath(paths[0])
+    }
+    if let rectIntersection {
+      return .shapeLayerPath(CGPath(rect: rectIntersection, transform: nil))
+    }
+    return .software(paths)
+  }
+
+  /// Adds a clip to `rect`, transformed by `transform`.
+  mutating func addRect(_ rect: CGRect, transform: CGAffineTransform) {
+    paths.append(Self.path(CGPath(rect: rect, transform: nil), transformedBy: transform))
+    // The transformed rect is only a rect if it's not rotated or skewed.
+    if transform.b == 0 && transform.c == 0 {
+      rectIntersection = rectIntersection?.intersection(rect.applying(transform))
+    } else {
+      rectIntersection = nil
+    }
+  }
+
+  /// Adds a clip to `path`, transformed by `transform`, where `path` isn't an axis-aligned rect.
+  mutating func addPath(_ path: CGPath, transform: CGAffineTransform) {
+    paths.append(Self.path(path, transformedBy: transform))
+    rectIntersection = nil
+  }
+
+  /// Returns `path` transformed by `transform`.
+  private static func path(_ path: CGPath, transformedBy transform: CGAffineTransform) -> CGPath {
+    var transform = transform
+    // `copy(using:)` only returns nil for an invalid path. An empty path clips out everything, as a
+    // null path would have.
+    return path.copy(using: &transform) ?? CGMutablePath()
+  }
+}
+
 /// A view that acts as a clipping mask for a `ChildClippingView`.
 ///
 /// When a view sets a `ClippingMaskView` as its `mask`, the view's alpha channel is replaced with the
 /// alpha channel of the mask view. This view sets the alpha of the area left after applying all of
 /// its clips to 1, and of the area that was clipped out to 0.
 ///
-/// A single path, or any number of rects, is drawn by the backing `CAShapeLayer`. Multiple clips that
-/// include a non-rect path are drawn in software, in `draw(_:)`, since computing the intersection of
-/// arbitrary paths is hard.
-@objc(FlutterClippingMaskView)
+/// `ClippingMask` decides whether the clips are rendered by the backing `CAShapeLayer`, or in
+/// software, in `draw(_:)`.
 final class ClippingMaskView: UIView {
 
   /// A scale transform that reverses the device pixel ratio.
@@ -26,16 +87,8 @@ final class ClippingMaskView: UIView {
   /// screen scale, which is the device pixel ratio of a screen.
   fileprivate var reverseDevicePixelRatio: CATransform3D
 
-  /// The clip paths, in points.
-  private var paths: [CGPath] = []
-
-  /// Whether any of `paths` isn't an axis-aligned rect.
-  private var containsNonRectPath = false
-
-  /// The intersection of all the clip rects so far, in points.
-  ///
-  /// This is only used while `containsNonRectPath` is false.
-  private var rectSoFar: CGRect = .zero
+  /// The clips, in points.
+  private var clips: ClippingMask
 
   override class var layerClass: AnyClass {
     CAShapeLayer.self
@@ -48,9 +101,10 @@ final class ClippingMaskView: UIView {
 
   init(frame: CGRect, devicePixelRatio: CGFloat) {
     reverseDevicePixelRatio = Self.reverseTransform(forDevicePixelRatio: devicePixelRatio)
+    clips = ClippingMask(bounds: .zero)
     super.init(frame: frame)
     backgroundColor = .clear
-    rectSoFar = bounds
+    clips = ClippingMask(bounds: bounds)
   }
 
   required init?(coder: NSCoder) {
@@ -59,9 +113,7 @@ final class ClippingMaskView: UIView {
 
   /// Removes all clips.
   func reset() {
-    paths.removeAll()
-    rectSoFar = bounds
-    containsNonRectPath = false
+    clips = ClippingMask(bounds: bounds)
     shapeLayer.path = nil
     setNeedsDisplay()
   }
@@ -75,9 +127,8 @@ final class ClippingMaskView: UIView {
   }
 
   override func draw(_ rect: CGRect) {
-    // It's hard to compute intersection of arbitrary non-rect paths, so fall back to software
-    // rendering.
-    if containsNonRectPath && paths.count > 1 {
+    switch clips.rendering {
+    case .software(let paths):
       guard let context = UIGraphicsGetCurrentContext() else {
         return
       }
@@ -90,29 +141,17 @@ final class ClippingMaskView: UIView {
       }
       context.fill(rect)
       context.restoreGState()
-      return
-    }
-
-    // Either a single path, or multiple rect paths. Use hardware rendering with `CAShapeLayer`.
-    super.draw(rect)
-    if shapeLayer.path == nil {
-      // Multiple paths must all be rects, so their intersection is `rectSoFar`.
-      shapeLayer.path = paths.count == 1 ? paths[0] : CGPath(rect: rectSoFar, transform: nil)
+    case .shapeLayerPath(let path):
+      super.draw(rect)
+      if shapeLayer.path == nil {
+        shapeLayer.path = path
+      }
     }
   }
 
   /// Adds a clip to `clipRect`, transformed by `matrix`.
   func clipRect(_ clipRect: CGRect, matrix: CATransform3D) {
-    // `matrix` is in physical pixels. Convert it to points.
-    let matrixInPoints = CATransform3DConcat(matrix, reverseDevicePixelRatio)
-    paths.append(transformedPath(CGPath(rect: clipRect, transform: nil), matrix: matrixInPoints))
-    let affine = affineTransform(from: matrixInPoints)
-    // Make sure the rect is not rotated (only translated or scaled).
-    if affine.b == 0 && affine.c == 0 {
-      rectSoFar = rectSoFar.intersection(clipRect.applying(affine))
-    } else {
-      containsNonRectPath = true
-    }
+    clips.addRect(clipRect, transform: affineTransformInPoints(from: matrix))
   }
 
   /// Adds a clip to the rounded rect described by `clipRect` and `radii`, transformed by `matrix`.
@@ -125,27 +164,21 @@ final class ClippingMaskView: UIView {
       return
     }
 
-    containsNonRectPath = true
     let path =
       radii.areAllCornersSame
       ? CGPath(
         roundedRect: clipRect, cornerWidth: radii.topLeft.width,
         cornerHeight: radii.topLeft.height, transform: nil)
       : Self.roundedRectPath(clipRect, radii: radii)
-    // `matrix` is in physical pixels. Convert it to points.
-    let matrixInPoints = CATransform3DConcat(matrix, reverseDevicePixelRatio)
     // TODO(cyanglaz): iOS does not seem to support hard edge on CAShapeLayer. It clearly stated
     // that the CAShaperLayer will be drawn antialiased. Need to figure out a way to do the hard
     // edge clipping on iOS.
-    paths.append(transformedPath(path, matrix: matrixInPoints))
+    clips.addPath(path, transform: affineTransformInPoints(from: matrix))
   }
 
   /// Adds a clip to `path`, transformed by `matrix`.
   func clipPath(_ path: CGPath, matrix: CATransform3D) {
-    containsNonRectPath = true
-    // `matrix` is in physical pixels. Convert it to points.
-    let matrixInPoints = CATransform3DConcat(matrix, reverseDevicePixelRatio)
-    paths.append(transformedPath(path, matrix: matrixInPoints))
+    clips.addPath(path, transform: affineTransformInPoints(from: matrix))
   }
 
   /// Returns a path for a rounded rect with different radii for each corner.
@@ -195,18 +228,13 @@ final class ClippingMaskView: UIView {
     return path
   }
 
-  /// Returns the affine part of `matrix`, ignoring its z and perspective components.
-  private func affineTransform(from matrix: CATransform3D) -> CGAffineTransform {
-    CGAffineTransform(
-      a: matrix.m11, b: matrix.m12, c: matrix.m21, d: matrix.m22, tx: matrix.m41, ty: matrix.m42)
-  }
-
-  /// Returns `path` transformed by the affine part of `matrix`.
-  private func transformedPath(_ path: CGPath, matrix: CATransform3D) -> CGPath {
-    var affine = affineTransform(from: matrix)
-    // `copy(using:)` only returns nil for an invalid path. An empty path clips out everything, as a
-    // null path would have.
-    return path.copy(using: &affine) ?? CGMutablePath()
+  /// Returns the affine part of `matrix`, ignoring its z and perspective components, converted from
+  /// physical pixels to points.
+  private func affineTransformInPoints(from matrix: CATransform3D) -> CGAffineTransform {
+    let matrixInPoints = CATransform3DConcat(matrix, reverseDevicePixelRatio)
+    return CGAffineTransform(
+      a: matrixInPoints.m11, b: matrixInPoints.m12, c: matrixInPoints.m21, d: matrixInPoints.m22,
+      tx: matrixInPoints.m41, ty: matrixInPoints.m42)
   }
 
   fileprivate static func reverseTransform(forDevicePixelRatio devicePixelRatio: CGFloat)
@@ -219,11 +247,10 @@ final class ClippingMaskView: UIView {
 /// A pool of `ClippingMaskView`s.
 ///
 /// When asked for a mask view, the pool reuses one of its available mask views, or creates a new
-/// one if there are none. Mask views are returned to the pool with `insertView(toPoolIfNeeded:)`,
-/// which keeps at most `capacity` of them.
+/// one if there are none. Mask views are returned to the pool with `recycle(_:)`, which keeps at
+/// most `capacity` of them.
 @MainActor
-@objc(FlutterClippingMaskViewPool)
-final class ClippingMaskViewPool: NSObject {
+final class ClippingMaskViewPool {
 
   /// The maximum number of mask views the pool keeps, which limits the memory it uses.
   private let capacity: Int
@@ -232,10 +259,8 @@ final class ClippingMaskViewPool: NSObject {
   private var pool: Set<ClippingMaskView> = []
 
   /// Creates a pool that keeps at most `capacity` mask views for reuse.
-  @objc(initWithCapacity:)
   init(capacity: Int) {
     self.capacity = capacity
-    super.init()
   }
 
   /// Returns a mask view from the pool, reset with `frame` and `devicePixelRatio`, or a new mask
@@ -243,8 +268,7 @@ final class ClippingMaskViewPool: NSObject {
   ///
   /// `devicePixelRatio` is the number of physical pixels per point that the mask view converts its
   /// clips with.
-  @objc(getMaskViewWithFrame:devicePixelRatio:)
-  func getMaskView(withFrame frame: CGRect, devicePixelRatio: CGFloat) -> ClippingMaskView {
+  func dequeueMaskView(frame: CGRect, devicePixelRatio: CGFloat) -> ClippingMaskView {
     assert(pool.count <= capacity)
     guard let maskView = pool.popFirst() else {
       return ClippingMaskView(frame: frame, devicePixelRatio: devicePixelRatio)
@@ -257,8 +281,7 @@ final class ClippingMaskViewPool: NSObject {
   }
 
   /// Returns `maskView` to the pool, unless the pool is full.
-  @objc(insertViewToPoolIfNeeded:)
-  func insertView(toPoolIfNeeded maskView: ClippingMaskView) {
+  func recycle(_ maskView: ClippingMaskView) {
     assert(!pool.contains(maskView))
     assert(pool.count <= capacity)
     guard pool.count < capacity else {

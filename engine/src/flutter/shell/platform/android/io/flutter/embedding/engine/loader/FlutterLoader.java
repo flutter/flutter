@@ -17,7 +17,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.Process;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import androidx.annotation.NonNull;
@@ -29,6 +28,7 @@ import io.flutter.Log;
 import io.flutter.embedding.engine.FlutterJNI;
 import io.flutter.embedding.engine.flags.FlutterEngineFlags;
 import io.flutter.util.HandlerCompat;
+import io.flutter.util.NativeLibraryPaths;
 import io.flutter.util.PathUtils;
 import io.flutter.util.TraceSection;
 import io.flutter.view.VsyncWaiter;
@@ -55,16 +55,6 @@ public class FlutterLoader {
   private static final String DEFAULT_KERNEL_BLOB = "kernel_blob.bin";
   private static final String VMSERVICE_SNAPSHOT_LIBRARY = "libvmservice_snapshot.so";
   private static final String VMSERVICE_SNAPSHOT_KERNEL = "vmservice_snapshot.dill";
-
-  // Android has no public constants for this path format. Bionic loads uncompressed, page-aligned
-  // "<apk>!/<entry>" directly from the APK (see kZipFileSeparator in
-  // bionic/linker/linker_utils.cpp), and APKs put native libs under lib/<abi>/.
-  private static final String APK_LIB_DIR_SUFFIX = "!/lib/";
-
-  // PackageInstaller names installed splits "split_<name>.apk", and bundletool/Play names ABI
-  // splits "config.<abi>" with '_' instead of '-'. This is only used to try the ABI split first;
-  // other splits are still added after sourceDir.
-  private static final String ABI_SPLIT_FILE_PREFIX = "split_config.";
 
   // The manifest metadata key for engine flags specified via the command line
   // that are injected into the application merged manifest to be loaded here in the
@@ -740,41 +730,10 @@ public class FlutterLoader {
       shellArgs.add(argPrefix + freshNativeLibDir + File.separator + libraryName);
     }
 
-    List<String> splitPaths = new ArrayList<>();
-    if (applicationInfo.splitSourceDirs != null) {
-      for (String splitSourceDir : applicationInfo.splitSourceDirs) {
-        if (splitSourceDir != null && !splitSourceDir.isEmpty()) {
-          splitPaths.add(splitSourceDir);
-        }
-      }
-    }
-    String sourceDir =
-        applicationInfo.sourceDir != null && !applicationInfo.sourceDir.isEmpty()
-            ? applicationInfo.sourceDir
-            : null;
-    if (splitPaths.isEmpty() && sourceDir == null) {
-      return;
-    }
-    for (String abi : getDeviceAbisForProcessBitness()) {
-      if (abi == null || abi.isEmpty()) {
-        continue;
-      }
-      String suffix = APK_LIB_DIR_SUFFIX + abi + "/" + libraryName;
-      String expectedAbiSplitName = ABI_SPLIT_FILE_PREFIX + abi.replace('-', '_') + ".apk";
-      List<String> otherSplits = new ArrayList<>();
-      for (String splitPath : splitPaths) {
-        if (expectedAbiSplitName.equals(new File(splitPath).getName())) {
-          shellArgs.add(argPrefix + splitPath + suffix);
-        } else {
-          otherSplits.add(splitPath);
-        }
-      }
-      if (sourceDir != null) {
-        shellArgs.add(argPrefix + sourceDir + suffix);
-      }
-      for (String splitPath : otherSplits) {
-        shellArgs.add(argPrefix + splitPath + suffix);
-      }
+    for (String apkLibraryPath :
+        NativeLibraryPaths.getApkLibraryPaths(
+            applicationInfo, libraryName, getDeviceAbisForProcessBitness())) {
+      shellArgs.add(argPrefix + apkLibraryPath);
     }
   }
 
@@ -797,8 +756,7 @@ public class FlutterLoader {
   @NonNull
   @VisibleForTesting
   String[] getDeviceAbisForProcessBitness() {
-    String[] abis = Process.is64Bit() ? Build.SUPPORTED_64_BIT_ABIS : Build.SUPPORTED_32_BIT_ABIS;
-    return abis != null ? abis : new String[0];
+    return NativeLibraryPaths.getDeviceAbisForProcessBitness();
   }
 
   /**
