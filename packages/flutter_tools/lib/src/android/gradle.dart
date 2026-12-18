@@ -15,6 +15,7 @@ import '../artifacts.dart';
 import '../base/analyze_size.dart';
 import '../base/common.dart';
 import '../base/deferred_component.dart';
+import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -33,6 +34,7 @@ import '../convert.dart';
 import '../flutter_manifest.dart';
 import '../project.dart';
 import 'android_builder.dart';
+import 'android_cli.dart';
 import 'android_sdk.dart';
 import 'android_studio.dart';
 import 'gradle_errors.dart';
@@ -59,6 +61,8 @@ import 'migrations/top_level_gradle_build_file_migration.dart';
 final _kBuildVariantRegex = RegExp('^BuildVariant: (?<$_kBuildVariantRegexGroupName>.*)\$');
 const _kBuildVariantRegexGroupName = 'variant';
 const _kBuildVariantTaskName = 'printBuildVariants';
+const _kAndroidCliPathProperty = 'flutter.internal.androidCliPath';
+// Legacy fallback for cmdline-tools < 23.
 const _kSdkManagerPathProperty = 'flutter.sdkManagerPath';
 const _kAndroidSdkRootProperty = 'flutter.androidSdkRoot';
 const _kInstalledNdkVersionsProperty = 'flutter.installedNdkVersions';
@@ -1095,18 +1099,61 @@ To fix this, you can either:
       return const <String>[];
     }
 
-    final properties = <String>[
+    final Logger logger = _toolContext.logger;
+    final String installedNdks = _getInstalledNdkVersionsForGradle(androidSdk).join(',');
+    final defaultProperties = <String>[
       '-P$_kAndroidSdkRootProperty=${androidSdk.directory.path}',
-      '-P$_kInstalledNdkVersionsProperty=${_getInstalledNdkVersionsForGradle(androidSdk).join(',')}',
+      '-P$_kInstalledNdkVersionsProperty=$installedNdks',
     ];
 
-    final String? sdkManagerPath = androidSdk.sdkManagerPath;
-    if (sdkManagerPath != null &&
-        androidSdk.cmdlineToolsAvailable &&
-        androidSdk.licensesAvailable) {
-      properties.add('-P$_kSdkManagerPathProperty=$sdkManagerPath');
+    // Both branches require `licenses/` to exist. Short-circuit before
+    // `resolveSdkTool()` so unlicensed SDK builds do not scan `cmdline-tools/`
+    // or spawn `which`/`where`.
+    final bool hasLicensesDir = ErrorHandlingFileSystem.noExitOnFailure<bool>(() {
+      try {
+        return androidSdk.licensesAvailable;
+      } on FileSystemException catch (error) {
+        logger.printTrace('Unable to check Android SDK licenses directory: $error');
+        return false;
+      }
+    });
+    if (!hasLicensesDir) {
+      return defaultProperties;
     }
-    return properties;
+
+    switch (androidSdk.resolveSdkTool()) {
+      case AndroidCliTool(:final AndroidCli cli):
+        // Do not gate on `cmdlineToolsAvailable` because `cli` may be standalone
+        // on PATH. Require a readable, non-empty base license file.
+        final ({AndroidBaseLicenseStatus status, String? error}) license =
+            AndroidCli.checkBaseLicense(androidSdk.directory, logger: logger);
+        if (license.status != AndroidBaseLicenseStatus.present) {
+          return defaultProperties;
+        }
+        final String? sdkRoot = AndroidCli.tryNormalizeExistingSdkRoot(
+          androidSdk.directory,
+          logger: logger,
+        );
+        if (sdkRoot == null) {
+          return defaultProperties;
+        }
+        return <String>[
+          '-P$_kAndroidSdkRootProperty=$sdkRoot',
+          '-P$_kInstalledNdkVersionsProperty=$installedNdks',
+          '-P$_kAndroidCliPathProperty=${cli.executablePath}',
+        ];
+      // Legacy fallback for cmdline-tools < 23.
+      case LegacySdkManagerTool(:final String path):
+        return <String>[
+          ...defaultProperties,
+          if (androidSdk.cmdlineToolsAvailable) '-P$_kSdkManagerPathProperty=$path',
+        ];
+      case UnusableAndroidCliTool(:final String path, :final AndroidCliUnusableReason reason):
+        logger.printTrace('Skipping Android CLI NDK provisioning ($reason): $path');
+        return defaultProperties;
+      case null:
+        return defaultProperties;
+    }
   }
 }
 

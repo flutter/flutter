@@ -34,7 +34,9 @@ class DoctorCommand extends FlutterCommand<DoctorCommandContext> {
     argParser.addFlag(
       'android-licenses',
       negatable: false,
-      help: "Run the Android SDK manager tool to accept the SDK's licenses.",
+      help:
+          'Check or accept Android SDK licenses (runs sdkmanager on cmdline-tools '
+          '< 23; Android CLI accepts licenses when installing packages).',
     );
     argParser.addOption(
       'check-for-remote-artifacts',

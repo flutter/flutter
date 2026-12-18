@@ -18,6 +18,7 @@ import '../base/version_range.dart';
 import '../build_info.dart';
 import '../cache.dart';
 import '../project.dart';
+import 'android_cli.dart';
 import 'android_sdk.dart';
 
 // These are the versions used in the project templates.
@@ -1224,7 +1225,17 @@ void updateLocalProperties({
       FileSystemUtils(fileSystem: project.directory.fileSystem, platform: const LocalPlatform());
 
   if (androidSdk != null) {
-    changeIfNecessary('sdk.dir', fsUtils.escapePath(androidSdk.directory.path));
+    final Directory sdkDir = androidSdk.directory;
+    final FileSystem sdkFs = sdkDir.fileSystem;
+    final String rawPath = sdkDir.path;
+    final List<String> segments = sdkFs.path.split(rawPath);
+    final bool needsNormalization =
+        !sdkFs.path.isAbsolute(rawPath) || segments.contains('.') || segments.contains('..');
+    final String sdkPath = needsNormalization
+        ? (AndroidCli.tryNormalizeExistingSdkRoot(sdkDir, logger: logger ?? BufferLogger.test()) ??
+              rawPath)
+        : rawPath;
+    changeIfNecessary('sdk.dir', fsUtils.escapePath(sdkPath));
   }
 
   changeIfNecessary('flutter.sdk', fsUtils.escapePath(cache.flutterRoot));
