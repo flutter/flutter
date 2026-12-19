@@ -6,29 +6,69 @@ import 'dart:async';
 import 'dart:io' hide Directory, File;
 
 import 'package:dwds/dwds.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/net.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/isolated/devfs_web.dart';
+import 'package:flutter_tools/src/isolated/web_asset_server.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/web/chrome.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/devfs_config.dart';
+import 'package:flutter_tools/src/web/web_debug_config.dart';
 import 'package:package_config/package_config.dart';
 import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
+import 'fake_process_manager.dart';
 import 'fakes.dart';
-import 'testbed.dart';
 
-/// Helper function to create a [WebDevFS] with sensible testbed defaults.
+class _TestWebDevFSContext implements WebDevFSContext {
+  _TestWebDevFSContext(this._toolContext);
+
+  final ToolContext _toolContext;
+
+  @override
+  Artifacts get artifacts => _toolContext.artifacts;
+
+  @override
+  Cache get cache => _toolContext.cache;
+
+  @override
+  Config get config => _toolContext.config;
+
+  @override
+  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
+
+  @override
+  FileSystem get fs => _toolContext.fs;
+
+  @override
+  Logger get logger => _toolContext.logger;
+
+  @override
+  OperatingSystemUtils get os => _toolContext.os;
+
+  @override
+  Platform get platform => _toolContext.platform;
+
+  @override
+  ProcessManager get processManager => _toolContext.processManager;
+}
+
+/// Helper function to create a [WebDevFS] with sensible defaults.
 WebDevFS createWebDevFS({
   String packagesFilePath = '.dart_tool/package_config.json',
   UrlTunneller? urlTunneller,
@@ -49,46 +89,36 @@ WebDevFS createWebDevFS({
   Directory? rootDirectory,
   bool useDwdsWebSocketConnection = false,
   bool webCrossOriginIsolation = false,
-  Logger? logger,
-  Platform? platform,
   bool testMode = true,
+  required ToolContext toolContext,
   Map<String, String> webDefines = const <String, String>{},
 }) {
-  final ToolContext? testBedContext = TestBed.createToolContext();
-  final ToolContext toolContext = FakeToolContext(
-    artifacts: testBedContext?.artifacts,
-    cache: testBedContext?.cache,
-    config: testBedContext?.config,
-    fs: testBedContext?.fs,
-    flutterVersion: testBedContext?.flutterVersion,
-    logger: logger ?? testBedContext?.logger,
-    platform: platform ?? testBedContext?.platform,
-    processManager: testBedContext?.processManager,
-  );
   final FileSystem fs = toolContext.fs;
   return WebDevFS(
     packagesFilePath: packagesFilePath,
     urlTunneller: urlTunneller,
-    useSseForDebugProxy: useSseForDebugProxy,
-    useSseForDebugBackend: useSseForDebugBackend,
-    useSseForInjectedClient: useSseForInjectedClient,
     buildInfo: buildInfo,
     enableDwds: enableDwds,
     ddsConfig: ddsConfig,
     entrypoint: entrypoint ?? fs.file('lib/main.dart').uri,
     expressionCompiler: expressionCompiler,
     chromiumLauncher: chromiumLauncher,
-    nativeNullAssertions: nativeNullAssertions,
-    webDevServerConfig: webDevServerConfig,
-    webRenderer: webRenderer,
-    isWasm: isWasm,
     useLocalCanvasKit: useLocalCanvasKit,
     rootDirectory: rootDirectory ?? fs.currentDirectory,
     useDwdsWebSocketConnection: useDwdsWebSocketConnection,
-    webCrossOriginIsolation: webCrossOriginIsolation,
-    toolContext: toolContext,
+    context: _TestWebDevFSContext(toolContext),
     testMode: testMode,
-    webDefines: webDefines,
+    webConfig: WebDebugConfig(
+      useSseForDebugProxy: useSseForDebugProxy,
+      useSseForDebugBackend: useSseForDebugBackend,
+      useSseForInjectedClient: useSseForInjectedClient,
+      nativeNullAssertions: nativeNullAssertions,
+      devServerConfig: webDevServerConfig,
+      renderer: webRenderer,
+      useWasm: isWasm,
+      crossOriginIsolation: webCrossOriginIsolation,
+      webDefines: webDefines,
+    ),
   );
 }
 
@@ -184,3 +214,45 @@ class FakeDebugConnection extends Fake implements DebugConnection {
 
 /// A fake [vm_service.VmService] for testing.
 class FakeVmService extends Fake implements vm_service.VmService {}
+
+/// Shared strict test context for [WebAssetServer].
+class TestWebAssetServerContext implements WebAssetServerContext {
+  TestWebAssetServerContext({
+    required this.fs,
+    this._artifacts,
+    this._cache,
+    this._config,
+    this._flutterVersion,
+    this._logger,
+    this._platform,
+  });
+
+  final Artifacts? _artifacts;
+  final Cache? _cache;
+  final Config? _config;
+  final FlutterVersion? _flutterVersion;
+  final Logger? _logger;
+  final Platform? _platform;
+
+  @override
+  late final Artifacts artifacts = _artifacts ?? Artifacts.test();
+
+  @override
+  late final Cache cache =
+      _cache ?? Cache.test(fileSystem: fs, processManager: FakeProcessManager.any());
+
+  @override
+  late final Config config = _config ?? Config.test();
+
+  @override
+  late final FlutterVersion flutterVersion = _flutterVersion ?? FakeFlutterVersion();
+
+  @override
+  final FileSystem fs;
+
+  @override
+  late final Logger logger = _logger ?? BufferLogger.test();
+
+  @override
+  late final Platform platform = _platform ?? FakePlatform();
+}

@@ -13,6 +13,7 @@ import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/convert.dart';
 import 'package:test/fake.dart';
 
 import '../src/common.dart';
@@ -22,7 +23,7 @@ import '../src/fakes.dart';
 final Platform testPlatform = FakePlatform();
 
 void main() {
-  testWithoutContext('ArtifactUpdater can download a zip archive', () async {
+  test('ArtifactUpdater can download a zip archive', () async {
     final operatingSystemUtils = FakeOperatingSystemUtils();
     final fileSystem = MemoryFileSystem.test();
     final logger = BufferLogger.test();
@@ -45,7 +46,53 @@ void main() {
     expect(fileSystem.file('out/test'), exists);
   });
 
-  testWithoutContext('ArtifactUpdater can download a zip archive and delete stale files', () async {
+  test(
+    'ArtifactUpdater calls onExtracted with the downloaded zip archive after extracting it',
+    () async {
+      final operatingSystemUtils = FakeOperatingSystemUtils();
+      final fileSystem = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
+      final artifactUpdater = ArtifactUpdater(
+        fileSystem: fileSystem,
+        logger: logger,
+        operatingSystemUtils: operatingSystemUtils,
+        platform: testPlatform,
+        httpClient: FakeHttpClient.list(<FakeRequest>[
+          FakeRequest(
+            Uri.parse('http://test.zip'),
+            response: FakeResponse(body: utf8.encode('archive contents')),
+          ),
+        ]),
+        tempStorage: fileSystem.currentDirectory.childDirectory('temp')..createSync(),
+        allowedBaseUrls: <String>['http://test.zip'],
+      );
+
+      final Uri archiveUrl = Uri.parse('http://test.zip');
+      final Directory outputDir = fileSystem.currentDirectory.childDirectory('out');
+      Uri? extractedUrl;
+      String? archiveContents;
+      Directory? extractedLocation;
+      var wasExtracted = false;
+      await artifactUpdater.downloadZipArchive(
+        'test message',
+        archiveUrl,
+        outputDir,
+        onExtracted:
+            ({required Uri url, required File archive, required Directory location}) async {
+              extractedUrl = url;
+              archiveContents = archive.readAsStringSync();
+              extractedLocation = location;
+              wasExtracted = fileSystem.file('out/test').existsSync();
+            },
+      );
+      expect(extractedUrl, archiveUrl);
+      expect(archiveContents, 'archive contents');
+      expect(extractedLocation?.path, outputDir.path);
+      expect(wasExtracted, isTrue);
+    },
+  );
+
+  test('ArtifactUpdater can download a zip archive and delete stale files', () async {
     final operatingSystemUtils = FakeOperatingSystemUtils();
     final fileSystem = MemoryFileSystem.test();
     final logger = BufferLogger.test();
@@ -74,56 +121,53 @@ void main() {
     expect(fileSystem.file('out/test/foo.txt'), isNot(exists));
   });
 
-  testWithoutContext(
-    'ArtifactUpdater will delete any denylisted files from the outputDirectory',
-    () async {
-      final operatingSystemUtils = FakeOperatingSystemUtils();
-      final fileSystem = MemoryFileSystem.test();
-      final logger = BufferLogger.test();
-      final Directory tempStorage = fileSystem.currentDirectory.childDirectory('temp');
-      final String localZipPath = tempStorage.childFile('test.zip').path;
-      File? desiredArtifact;
-      File? entitlementsFile;
-      File? nestedWithoutEntitlementsFile;
-      File? unsignedBinariesFile;
-      operatingSystemUtils.unzipCallbacks[localZipPath] = (Directory outputDirectory) {
-        desiredArtifact = outputDirectory.childFile('artifact.bin')..createSync();
-        entitlementsFile = outputDirectory.childFile('entitlements.txt')..createSync();
-        nestedWithoutEntitlementsFile =
-            outputDirectory.childDirectory('dir').childFile('without_entitlements.txt')
-              ..createSync(recursive: true);
-        unsignedBinariesFile = outputDirectory.childFile('unsigned_binaries.txt')..createSync();
-      };
-      final artifactUpdater = ArtifactUpdater(
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: operatingSystemUtils,
-        platform: testPlatform,
-        httpClient: FakeHttpClient.any(),
-        tempStorage: tempStorage..createSync(),
-        allowedBaseUrls: <String>['http://test.zip'],
-      );
+  test('ArtifactUpdater will delete any denylisted files from the outputDirectory', () async {
+    final operatingSystemUtils = FakeOperatingSystemUtils();
+    final fileSystem = MemoryFileSystem.test();
+    final logger = BufferLogger.test();
+    final Directory tempStorage = fileSystem.currentDirectory.childDirectory('temp');
+    final String localZipPath = tempStorage.childFile('test.zip').path;
+    File? desiredArtifact;
+    File? entitlementsFile;
+    File? nestedWithoutEntitlementsFile;
+    File? unsignedBinariesFile;
+    operatingSystemUtils.unzipCallbacks[localZipPath] = (Directory outputDirectory) {
+      desiredArtifact = outputDirectory.childFile('artifact.bin')..createSync();
+      entitlementsFile = outputDirectory.childFile('entitlements.txt')..createSync();
+      nestedWithoutEntitlementsFile =
+          outputDirectory.childDirectory('dir').childFile('without_entitlements.txt')
+            ..createSync(recursive: true);
+      unsignedBinariesFile = outputDirectory.childFile('unsigned_binaries.txt')..createSync();
+    };
+    final artifactUpdater = ArtifactUpdater(
+      fileSystem: fileSystem,
+      logger: logger,
+      operatingSystemUtils: operatingSystemUtils,
+      platform: testPlatform,
+      httpClient: FakeHttpClient.any(),
+      tempStorage: tempStorage..createSync(),
+      allowedBaseUrls: <String>['http://test.zip'],
+    );
 
-      // entitlements file cached from before the tool had a denylist
-      final File staleEntitlementsFile = fileSystem.file('out/path/to/entitlements.txt')
-        ..createSync(recursive: true);
+    // entitlements file cached from before the tool had a denylist
+    final File staleEntitlementsFile = fileSystem.file('out/path/to/entitlements.txt')
+      ..createSync(recursive: true);
 
-      expect(staleEntitlementsFile, exists);
-      await artifactUpdater.downloadZipArchive(
-        'test message',
-        Uri.parse('http://test.zip'),
-        fileSystem.currentDirectory.childDirectory('out'),
-      );
-      expect(logger.statusText, contains('test message'));
-      expect(desiredArtifact, exists);
-      expect(entitlementsFile, isNot(exists));
-      expect(nestedWithoutEntitlementsFile, isNot(exists));
-      expect(unsignedBinariesFile, isNot(exists));
-      expect(staleEntitlementsFile, isNot(exists));
-    },
-  );
+    expect(staleEntitlementsFile, exists);
+    await artifactUpdater.downloadZipArchive(
+      'test message',
+      Uri.parse('http://test.zip'),
+      fileSystem.currentDirectory.childDirectory('out'),
+    );
+    expect(logger.statusText, contains('test message'));
+    expect(desiredArtifact, exists);
+    expect(entitlementsFile, isNot(exists));
+    expect(nestedWithoutEntitlementsFile, isNot(exists));
+    expect(unsignedBinariesFile, isNot(exists));
+    expect(staleEntitlementsFile, isNot(exists));
+  });
 
-  testWithoutContext('ArtifactUpdater will not validate the md5 hash if the '
+  test('ArtifactUpdater will not validate the md5 hash if the '
       'x-goog-hash header is present but missing an md5 entry', () async {
     final operatingSystemUtils = FakeOperatingSystemUtils();
     final fileSystem = MemoryFileSystem.test();
@@ -153,7 +197,7 @@ void main() {
     expect(fileSystem.file('out/test'), exists);
   });
 
-  testWithoutContext('ArtifactUpdater will validate the md5 hash if the '
+  test('ArtifactUpdater will validate the md5 hash if the '
       'x-goog-hash header is present', () async {
     final operatingSystemUtils = FakeOperatingSystemUtils();
     final fileSystem = MemoryFileSystem.test();
@@ -188,7 +232,7 @@ void main() {
     expect(fileSystem.file('out/test'), exists);
   });
 
-  testWithoutContext('ArtifactUpdater will validate the md5 hash if the '
+  test('ArtifactUpdater will validate the md5 hash if the '
       'x-goog-hash header is present and throw if it does not match', () async {
     final operatingSystemUtils = FakeOperatingSystemUtils();
     final fileSystem = MemoryFileSystem.test();
@@ -232,45 +276,42 @@ void main() {
     ); // validate that the hash mismatch message is included.
   });
 
-  testWithoutContext(
-    'ArtifactUpdater closes the downloaded file if the connection drops so it can be '
-    'deleted and the download retried',
-    () async {
-      final operatingSystemUtils = FakeOperatingSystemUtils();
-      final fileSystem = _OpenHandleTrackingFileSystem(MemoryFileSystem.test());
-      final logger = BufferLogger.test();
-      final artifactUpdater = ArtifactUpdater(
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: operatingSystemUtils,
-        platform: testPlatform,
-        httpClient: FakeHttpClient.list(<FakeRequest>[
-          FakeRequest(
-            Uri.parse('http://test.zip'),
-            response: const FakeResponse(
-              body: <int>[0],
-              bodyError: HttpException('Connection closed while receiving data'),
-            ),
+  test('ArtifactUpdater closes the downloaded file if the connection drops so it can be '
+      'deleted and the download retried', () async {
+    final operatingSystemUtils = FakeOperatingSystemUtils();
+    final fileSystem = _OpenHandleTrackingFileSystem(MemoryFileSystem.test());
+    final logger = BufferLogger.test();
+    final artifactUpdater = ArtifactUpdater(
+      fileSystem: fileSystem,
+      logger: logger,
+      operatingSystemUtils: operatingSystemUtils,
+      platform: testPlatform,
+      httpClient: FakeHttpClient.list(<FakeRequest>[
+        FakeRequest(
+          Uri.parse('http://test.zip'),
+          response: const FakeResponse(
+            body: <int>[0],
+            bodyError: HttpException('Connection closed while receiving data'),
           ),
-          FakeRequest(Uri.parse('http://test.zip')),
-        ]),
-        tempStorage: fileSystem.currentDirectory.childDirectory('temp')..createSync(),
-        allowedBaseUrls: <String>['http://test.zip'],
-      );
+        ),
+        FakeRequest(Uri.parse('http://test.zip')),
+      ]),
+      tempStorage: fileSystem.currentDirectory.childDirectory('temp')..createSync(),
+      allowedBaseUrls: <String>['http://test.zip'],
+    );
 
-      await artifactUpdater.downloadZipArchive(
-        'test message',
-        Uri.parse('http://test.zip'),
-        fileSystem.currentDirectory.childDirectory('out'),
-      );
+    await artifactUpdater.downloadZipArchive(
+      'test message',
+      Uri.parse('http://test.zip'),
+      fileSystem.currentDirectory.childDirectory('out'),
+    );
 
-      expect(logger.traceText, contains('Connection closed while receiving data'));
-      expect(fileSystem.file('out/test'), exists);
-      expect(fileSystem.openPaths, isEmpty);
-    },
-  );
+    expect(logger.traceText, contains('Connection closed while receiving data'));
+    expect(fileSystem.file('out/test'), exists);
+    expect(fileSystem.openPaths, isEmpty);
+  });
 
-  testWithoutContext(
+  test(
     'ArtifactUpdater will restart the status ticker if it needs to retry the download',
     () async {
       final operatingSystemUtils = FakeOperatingSystemUtils();
@@ -303,7 +344,7 @@ void main() {
     },
   );
 
-  testWithoutContext('ArtifactUpdater will re-attempt on a non-200 response', () async {
+  test('ArtifactUpdater will re-attempt on a non-200 response', () async {
     final operatingSystemUtils = FakeOperatingSystemUtils();
     final fileSystem = MemoryFileSystem.test();
     final logger = BufferLogger.test();
@@ -340,7 +381,7 @@ void main() {
     expect(fileSystem.file('out/test'), isNot(exists));
   });
 
-  testWithoutContext(
+  test(
     'ArtifactUpdater will tool exit on an ArgumentError from http client with base url override',
     () async {
       final operatingSystemUtils = FakeOperatingSystemUtils();
@@ -374,7 +415,7 @@ void main() {
     },
   );
 
-  testWithoutContext(
+  test(
     'ArtifactUpdater will rethrow on an ArgumentError from http client without base url override',
     () async {
       final operatingSystemUtils = FakeOperatingSystemUtils();
@@ -406,7 +447,7 @@ void main() {
     },
   );
 
-  testWithoutContext('ArtifactUpdater will re-download a file if unzipping fails', () async {
+  test('ArtifactUpdater will re-download a file if unzipping fails', () async {
     final operatingSystemUtils = FakeOperatingSystemUtils();
     final fileSystem = MemoryFileSystem.test();
     final logger = BufferLogger.test();
@@ -430,94 +471,85 @@ void main() {
     expect(fileSystem.file('out/test'), exists);
   });
 
-  testWithoutContext(
-    'ArtifactUpdater will de-download a file if unzipping fails on windows',
-    () async {
-      final operatingSystemUtils = FakeOperatingSystemUtils();
-      final fileSystem = MemoryFileSystem.test();
-      final logger = BufferLogger.test();
-      final artifactUpdater = ArtifactUpdater(
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: operatingSystemUtils,
-        platform: testPlatform,
-        httpClient: FakeHttpClient.any(),
-        tempStorage: fileSystem.currentDirectory.childDirectory('temp')..createSync(),
-        allowedBaseUrls: <String>['http://test.zip'],
-      );
-      operatingSystemUtils.failures = 1;
+  test('ArtifactUpdater will de-download a file if unzipping fails on windows', () async {
+    final operatingSystemUtils = FakeOperatingSystemUtils();
+    final fileSystem = MemoryFileSystem.test();
+    final logger = BufferLogger.test();
+    final artifactUpdater = ArtifactUpdater(
+      fileSystem: fileSystem,
+      logger: logger,
+      operatingSystemUtils: operatingSystemUtils,
+      platform: testPlatform,
+      httpClient: FakeHttpClient.any(),
+      tempStorage: fileSystem.currentDirectory.childDirectory('temp')..createSync(),
+      allowedBaseUrls: <String>['http://test.zip'],
+    );
+    operatingSystemUtils.failures = 1;
 
-      await artifactUpdater.downloadZipArchive(
+    await artifactUpdater.downloadZipArchive(
+      'test message',
+      Uri.parse('http://test.zip'),
+      fileSystem.currentDirectory.childDirectory('out'),
+    );
+    expect(logger.statusText, contains('test message'));
+    expect(fileSystem.file('out/test'), exists);
+  });
+
+  test('ArtifactUpdater will bail with a tool exit if unzipping fails more than twice', () async {
+    final operatingSystemUtils = FakeOperatingSystemUtils();
+    final fileSystem = MemoryFileSystem.test();
+    final logger = BufferLogger.test();
+    final artifactUpdater = ArtifactUpdater(
+      fileSystem: fileSystem,
+      logger: logger,
+      operatingSystemUtils: operatingSystemUtils,
+      platform: testPlatform,
+      httpClient: FakeHttpClient.any(),
+      tempStorage: fileSystem.currentDirectory.childDirectory('temp')..createSync(),
+      allowedBaseUrls: <String>['http://test.zip'],
+    );
+    operatingSystemUtils.failures = 2;
+
+    expect(
+      artifactUpdater.downloadZipArchive(
         'test message',
         Uri.parse('http://test.zip'),
         fileSystem.currentDirectory.childDirectory('out'),
-      );
-      expect(logger.statusText, contains('test message'));
-      expect(fileSystem.file('out/test'), exists);
-    },
-  );
+      ),
+      throwsToolExit(),
+    );
+    expect(fileSystem.file('te,[/test'), isNot(exists));
+    expect(fileSystem.file('out/test'), isNot(exists));
+  });
 
-  testWithoutContext(
-    'ArtifactUpdater will bail with a tool exit if unzipping fails more than twice',
-    () async {
-      final operatingSystemUtils = FakeOperatingSystemUtils();
-      final fileSystem = MemoryFileSystem.test();
-      final logger = BufferLogger.test();
-      final artifactUpdater = ArtifactUpdater(
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: operatingSystemUtils,
-        platform: testPlatform,
-        httpClient: FakeHttpClient.any(),
-        tempStorage: fileSystem.currentDirectory.childDirectory('temp')..createSync(),
-        allowedBaseUrls: <String>['http://test.zip'],
-      );
-      operatingSystemUtils.failures = 2;
+  test('ArtifactUpdater will bail if unzipping fails more than twice on Windows', () async {
+    final operatingSystemUtils = FakeOperatingSystemUtils();
+    final fileSystem = MemoryFileSystem.test();
+    final logger = BufferLogger.test();
+    final artifactUpdater = ArtifactUpdater(
+      fileSystem: fileSystem,
+      logger: logger,
+      operatingSystemUtils: operatingSystemUtils,
+      platform: testPlatform,
+      httpClient: FakeHttpClient.any(),
+      tempStorage: fileSystem.currentDirectory.childDirectory('temp')..createSync(),
+      allowedBaseUrls: <String>['http://test.zip'],
+    );
+    operatingSystemUtils.failures = 2;
 
-      expect(
-        artifactUpdater.downloadZipArchive(
-          'test message',
-          Uri.parse('http://test.zip'),
-          fileSystem.currentDirectory.childDirectory('out'),
-        ),
-        throwsToolExit(),
-      );
-      expect(fileSystem.file('te,[/test'), isNot(exists));
-      expect(fileSystem.file('out/test'), isNot(exists));
-    },
-  );
+    expect(
+      artifactUpdater.downloadZipArchive(
+        'test message',
+        Uri.parse('http://test.zip'),
+        fileSystem.currentDirectory.childDirectory('out'),
+      ),
+      throwsToolExit(),
+    );
+    expect(fileSystem.file('te,[/test'), isNot(exists));
+    expect(fileSystem.file('out/test'), isNot(exists));
+  });
 
-  testWithoutContext(
-    'ArtifactUpdater will bail if unzipping fails more than twice on Windows',
-    () async {
-      final operatingSystemUtils = FakeOperatingSystemUtils();
-      final fileSystem = MemoryFileSystem.test();
-      final logger = BufferLogger.test();
-      final artifactUpdater = ArtifactUpdater(
-        fileSystem: fileSystem,
-        logger: logger,
-        operatingSystemUtils: operatingSystemUtils,
-        platform: testPlatform,
-        httpClient: FakeHttpClient.any(),
-        tempStorage: fileSystem.currentDirectory.childDirectory('temp')..createSync(),
-        allowedBaseUrls: <String>['http://test.zip'],
-      );
-      operatingSystemUtils.failures = 2;
-
-      expect(
-        artifactUpdater.downloadZipArchive(
-          'test message',
-          Uri.parse('http://test.zip'),
-          fileSystem.currentDirectory.childDirectory('out'),
-        ),
-        throwsToolExit(),
-      );
-      expect(fileSystem.file('te,[/test'), isNot(exists));
-      expect(fileSystem.file('out/test'), isNot(exists));
-    },
-  );
-
-  testWithoutContext('ArtifactUpdater can download a tar archive', () async {
+  test('ArtifactUpdater can download a tar archive', () async {
     final operatingSystemUtils = FakeOperatingSystemUtils();
     final fileSystem = MemoryFileSystem.test();
     final logger = BufferLogger.test();
@@ -539,7 +571,7 @@ void main() {
     expect(fileSystem.file('out/test'), exists);
   });
 
-  testWithoutContext('ArtifactUpdater can download a single file', () async {
+  test('ArtifactUpdater can download a single file', () async {
     final operatingSystemUtils = FakeOperatingSystemUtils();
     final fileSystem = MemoryFileSystem.test();
     final logger = BufferLogger.test();
@@ -561,7 +593,7 @@ void main() {
     expect(fileSystem.file('out/test.json'), exists);
   });
 
-  testWithoutContext('ArtifactUpdater will delete downloaded files if they exist.', () async {
+  test('ArtifactUpdater will delete downloaded files if they exist.', () async {
     final operatingSystemUtils = FakeOperatingSystemUtils();
     final fileSystem = MemoryFileSystem.test();
     final logger = BufferLogger.test();
@@ -586,7 +618,7 @@ void main() {
     expect(logger.errorText, isEmpty);
   });
 
-  testWithoutContext(
+  test(
     'ArtifactUpdater will tool exit if deleting the existing artifacts fails with 32 on windows',
     () async {
       const kSharingViolation = 32;

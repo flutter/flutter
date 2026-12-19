@@ -49,11 +49,14 @@ class SurfacePool {
 
   ~SurfacePool();
 
-  // Gets a layer from the pool if available, or allocates a new one. If
-  // |TakeLayers| left stale Java overlay surfaces pending destruction, flushes
-  // them first via `jni_facade` (requiring the platform thread whenever
-  // |HasPendingDestroy| is true or a new/resized HC layer must be created).
-  // Finally, it marks the layer as used. That is, it increments
+  // Gets a layer from the pool if available, or allocates a new one. For legacy
+  // HC (`use_new_surface_methods_ == false`), if |TakeLayers| left stale Java
+  // overlay surfaces pending destruction, flushes them first via `jni_facade`
+  // (requiring the platform thread whenever |HasPendingDestroy| is true or a
+  // new/resized legacy HC layer must be created). For HCPP
+  // (`use_new_surface_methods_ == true`), overlay creation and resizing may run
+  // on the raster thread, and nullptr is returned without caching if overlay
+  // creation fails. Finally, it marks the layer as used by incrementing
   // `available_layer_index_`.
   std::shared_ptr<OverlayLayer> GetLayer(
       GrDirectContext* gr_context,
@@ -68,9 +71,10 @@ class SurfacePool {
   // Marks the layers in the pool as available for reuse.
   void RecycleLayers();
 
-  // Destroys all the layers in the pool and any taken layers still awaiting
-  // destruction on the platform thread. Must be called on the platform thread
-  // when |HasLayers| or |HasPendingDestroy| is true.
+  // Destroys all the layers in the pool and any taken layers or allocated Java
+  // HCPP overlays still awaiting destruction on the platform thread. Must be
+  // called on the platform thread when |HasLayers|, |HasPendingDestroy|, or
+  // |HasJavaOverlay| is true.
   void DestroyLayers(const std::shared_ptr<PlatformViewAndroidJNI>& jni_facade);
 
   // Destroys any Java overlay surfaces whose layers were removed by
@@ -88,6 +92,11 @@ class SurfacePool {
   // Returns true if |TakeLayers| removed layers whose Java overlay surfaces
   // have not yet been destroyed on the platform thread.
   bool HasPendingDestroy();
+
+  // Returns true if |GetLayer| allocated a Java HCPP overlay surface that may
+  // need destruction on the platform thread (including when native setup failed
+  // after |createOverlaySurface2| succeeded).
+  bool HasJavaOverlay();
 
   // Sets the frame size used by the layers in the pool.
   // If the current layers in the pool have a different frame size,
@@ -130,6 +139,7 @@ class SurfacePool {
   std::mutex mutex_;
   bool use_new_surface_methods_ = false;
   bool pending_java_destroy_ = false;
+  bool has_java_overlay_ = false;
 
   void DestroyLayersLocked(
       const std::shared_ptr<PlatformViewAndroidJNI>& jni_facade);

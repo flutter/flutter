@@ -73,7 +73,7 @@ const _kTextStyleHeightNaNWarning = 'TextStyle.height must not be NaN.';
 /// ### Opacity and Color
 ///
 /// Each line here is progressively more opaque. The base color is
-/// [Colors.black], and [Color.withOpacity] is used to create a
+/// [Colors.black], and [Color.withValues] is used to create a
 /// derivative color with the desired opacity. The root [TextSpan] for this
 /// [RichText] widget is explicitly given the ambient [DefaultTextStyle], since
 /// [RichText] does not do that automatically. The inner [TextStyle] objects are
@@ -461,7 +461,7 @@ const _kTextStyleHeightNaNWarning = 'TextStyle.height must not be NaN.';
 ///  * [RichText], the widget for showing a paragraph of mix-style text.
 ///  * [TextSpan], the class that wraps a [TextStyle] for the purposes of
 ///    passing it to a [RichText].
-///  * [TextStyle](https://api.flutter.dev/flutter/dart-ui/TextStyle-class.html), the class in the [dart:ui] library.
+///  * [ui.TextStyle], the class in the dart:[ui] library.
 ///  * Cookbook: [Use a custom font](https://docs.flutter.dev/cookbook/design/fonts)
 ///  * Cookbook: [Use themes to share colors and font styles](https://docs.flutter.dev/cookbook/design/themes)
 @immutable

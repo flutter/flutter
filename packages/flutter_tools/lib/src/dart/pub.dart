@@ -107,11 +107,7 @@ enum PubOutputMode {
 /// A handle for interacting with the pub tool.
 abstract class Pub {
   /// Create a default [Pub] instance.
-  factory Pub({
-    required FeatureFlags featureFlags,
-    required ToolContext toolContext,
-    Stdio? stdio,
-  }) {
+  factory Pub({required FeatureFlags featureFlags, required ToolContext toolContext}) {
     final ToolContext(
       :BotDetector botDetector,
       :Cache cache,
@@ -120,19 +116,6 @@ abstract class Pub {
       :Platform platform,
       :ProcessManager processManager,
     ) = toolContext;
-    if (stdio != null) {
-      return _DefaultPub.test(
-        botDetector: botDetector,
-        cache: cache,
-        fileSystem: fileSystem,
-        flutterRoot: cache.flutterRoot,
-        isOmitLegacyVersionFileEnabled: () => featureFlags.isOmitLegacyVersionFileEnabled,
-        logger: logger,
-        platform: platform,
-        processManager: processManager,
-        stdio: stdio,
-      );
-    }
     return _DefaultPub(
       botDetector: botDetector,
       cache: cache,
@@ -238,12 +221,19 @@ abstract class Pub {
   ///
   /// [touchesPackageConfig] should be true if this is a command expected to
   /// create a new `.dart_tool/package_config.json` file.
+  ///
+  /// When [suppressAnalytics] is true (the default), `--suppress-analytics` is
+  /// passed to `dart pub` so commands already tracked by the Flutter tool are
+  /// not double-counted. Pass `false` for commands where `dart pub` should
+  /// report analytics on its own (subject to `DASH__SUPPRESS_ANALYTICS`
+  /// propagated by `ErrorHandlingProcessManager`).
   Future<void> interactively(
     List<String> arguments, {
     required String command,
     required PubContext context,
     PubOutputMode outputMode = PubOutputMode.all,
     FlutterProject? project,
+    bool suppressAnalytics = true,
     bool touchesPackageConfig = false,
   });
 }
@@ -425,7 +415,7 @@ class _DefaultPub implements Pub {
     String? flutterRootOverride,
   ) async {
     final pubCommand = <String>[
-      ..._pubCommand,
+      ..._pubCommand(),
       '--directory',
       _fileSystem.path.relative(directory),
       'check-resolution-up-to-date',
@@ -463,10 +453,11 @@ class _DefaultPub implements Pub {
     required String directory,
     String failureMessage = 'pub failed',
     String? flutterRootOverride,
+    bool suppressAnalytics = true,
   }) async {
     int exitCode;
 
-    final pubCommand = <String>[..._pubCommand, ...arguments];
+    final pubCommand = <String>[..._pubCommand(suppressAnalytics: suppressAnalytics), ...arguments];
     final Map<String, String> pubEnvironment = _createPubEnvironment(
       context: context,
       flutterRootOverride: flutterRootOverride,
@@ -619,7 +610,7 @@ class _DefaultPub implements Pub {
       context: context,
       flutterRootOverride: flutterRootOverride,
     );
-    final pubCommand = <String>[..._pubCommand, ...arguments];
+    final pubCommand = <String>[..._pubCommand(), ...arguments];
     final int code = await _processUtils.stream(
       pubCommand,
       workingDirectory: directory,
@@ -645,6 +636,7 @@ class _DefaultPub implements Pub {
     bool generateSyntheticPackage = false,
     PubOutputMode outputMode = PubOutputMode.all,
     FlutterProject? project,
+    bool suppressAnalytics = true,
     bool touchesPackageConfig = false,
   }) async {
     await _runWithStdioInherited(
@@ -653,14 +645,22 @@ class _DefaultPub implements Pub {
       directory: _fileSystem.currentDirectory.path,
       context: context,
       outputMode: outputMode,
+      suppressAnalytics: suppressAnalytics,
     );
     if (touchesPackageConfig && project != null) {
       await _updateVersionAndPackageConfig(project);
     }
   }
 
-  /// The command used for running pub.
-  late final List<String> _pubCommand = _computePubCommand();
+  /// The base command used for running pub without analytics flags.
+  late final List<String> _pubCommandBase = _computePubCommand();
+
+  /// Returns the command prefix used for running pub, passing
+  /// `--suppress-analytics` when [suppressAnalytics] is true.
+  List<String> _pubCommand({bool suppressAnalytics = true}) => <String>[
+    ..._pubCommandBase,
+    if (suppressAnalytics) '--suppress-analytics',
+  ];
 
   List<String> _computePubCommand() {
     // TODO(zanderso): refactor to use artifacts.
@@ -679,7 +679,7 @@ class _DefaultPub implements Pub {
         'permissions for the current user.',
       );
     }
-    return <String>[sdkPath, 'pub', '--suppress-analytics'];
+    return <String>[sdkPath, 'pub'];
   }
 
   // Returns the environment value that should be used when running pub.
@@ -738,7 +738,7 @@ class _DefaultPub implements Pub {
           .toList();
       if (cacheFiles.isNotEmpty) {
         _processManager.runSync(<String>[
-          ..._pubCommand,
+          ..._pubCommand(),
           'cache',
           'preload',
           ...cacheFiles,
@@ -804,4 +804,9 @@ class _DefaultPub implements Pub {
       }
     }
   }
+}
+
+/// Provides access to [Pub].
+abstract interface class PubProvider {
+  Pub get pub;
 }
