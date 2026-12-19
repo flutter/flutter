@@ -1024,6 +1024,25 @@ class SliverMultiBoxAdaptorElement extends RenderObjectElement
             childParentData.layoutOffset = null;
           }
 
+          assert(() {
+            if (newChildren[newIndex] != null) {
+              throw FlutterError.fromParts(<DiagnosticsNode>[
+                ErrorSummary(
+                  'Multiple children returned the same index from findChildIndexCallback.',
+                ),
+                ErrorDescription(
+                  'The child with key $key at index $index mapped to index $newIndex, '
+                  'which is already occupied by another child '
+                  '(key: ${newChildren[newIndex]!.widget.key}).',
+                ),
+                ErrorHint(
+                  'Keys must be unique among siblings in a sliver, and '
+                  'findChildIndexCallback must return a unique index for each child.',
+                ),
+              ]);
+            }
+            return true;
+          }());
           newChildren[newIndex] = _childElements[index];
           if (_replaceMovedChildren) {
             // We need to make sure the original index gets processed.
