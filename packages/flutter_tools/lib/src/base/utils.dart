@@ -446,7 +446,8 @@ bool _isWhitespace(_AnsiRun run) {
       rune == 0xFEFF;
 }
 
-final _interpolationRegex = RegExp(r'\$\{([^}]*)\}');
+// Match placeholders such as ${host} unless the dollar sign follows a backslash.
+final _interpolationRegex = RegExp(r'(?<!\\)\$\{([^}]*)\}');
 
 /// Given a string that possibly contains string interpolation sequences
 /// (so for example, something like `ping -n 1 ${host}`), replace all those
@@ -455,8 +456,7 @@ final _interpolationRegex = RegExp(r'\$\{([^}]*)\}');
 /// If the value could not be found inside [replacementValues], an empty
 /// string will be substituted instead.
 ///
-/// However, if the dollar sign inside the string is preceded with a backslash,
-/// the sequences won't be substituted at all.
+/// An escaped placeholder such as `\${host}` is left unchanged, including the backslash.
 ///
 /// Example:
 /// ```dart
@@ -483,8 +483,7 @@ String interpolateString(String toInterpolate, Map<String, String> replacementVa
 /// If the value could not be found inside [replacementValues], an empty
 /// string will be substituted instead.
 ///
-/// However, if the dollar sign inside the string is preceded with a backslash,
-/// the sequences won't be substituted at all.
+/// As in [interpolateString], escaped placeholders are left unchanged, including the backslash.
 ///
 /// Example:
 /// ```dart
