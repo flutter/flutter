@@ -29,6 +29,7 @@ PlaygroundSwitches::PlaygroundSwitches(const fml::CommandLine& args) {
   }
   use_swiftshader = args.HasOption("use_swiftshader");
   use_angle = args.HasOption("use_angle");
+  enable_d3d11_playground = args.HasOption("enable_d3d11_playground");
 #if FML_OS_MACOSX
   // OpenGL on macOS is busted and deprecated. Use Angle there by default.
   use_angle = true;
