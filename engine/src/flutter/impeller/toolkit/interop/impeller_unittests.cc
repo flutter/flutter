@@ -2,10 +2,15 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <atomic>
+#include <cstdint>
+#include <memory>
+
 #include "flutter/fml/native_library.h"
 #include "flutter/fml/string_conversion.h"
 #include "flutter/testing/testing.h"
 #include "impeller/base/allocation.h"
+#include "impeller/base/validation.h"
 #include "impeller/renderer/backend/gles/context_gles.h"
 #include "impeller/toolkit/interop/context.h"
 #include "impeller/toolkit/interop/dl.h"
@@ -712,6 +717,121 @@ TEST_P(InteropPlaygroundTest, CanCreateFragmentProgramColorFilters) {
         window.Draw(dl);
         return true;
       }));
+}
+
+TEST_P(InteropPlaygroundTest, CanRegisterFontWithNullReleaseCallback) {
+  std::unique_ptr<fml::Mapping> font_data =
+      flutter::testing::OpenFixtureAsMapping("wtf.otf");
+  ASSERT_NE(font_data, nullptr);
+  ASSERT_GT(font_data->GetSize(), 0u);
+
+  // Impeller does not copy font mappings, so font_data must outlive
+  // type_context. Leave the font unshaped so Skia does not retain the typeface
+  // in its glyph strike cache; that ensures fml::NonOwnedMapping is destroyed
+  // when type_context exits this scope, exercising the null release path.
+  {
+    auto type_context =
+        Adopt<TypographyContext>(ImpellerTypographyContextNew());
+    ASSERT_TRUE(type_context);
+
+    ImpellerMapping font_data_mapping = {
+        .data = font_data->GetMapping(),
+        .length = font_data->GetSize(),
+        .on_release = nullptr,
+    };
+    ASSERT_TRUE(ImpellerTypographyContextRegisterFont(
+        type_context.GetC(), &font_data_mapping, nullptr, nullptr));
+  }
+}
+
+TEST_P(InteropPlaygroundTest,
+       RegisteringInvalidFontWithNullReleaseCallbackFails) {
+  auto type_context = Adopt<TypographyContext>(ImpellerTypographyContextNew());
+  ASSERT_TRUE(type_context);
+
+  static constexpr uint8_t kInvalidFont[] = {0, 1, 2, 3};
+  ImpellerMapping invalid_mapping = {
+      .data = kInvalidFont,
+      .length = sizeof(kInvalidFont),
+      .on_release = nullptr,
+  };
+
+  // Invalid font bytes fail before a typeface is created, destroying
+  // fml::NonOwnedMapping immediately inside RegisterFont and exercising the
+  // null release path. Disable validation because VALIDATION_LOG on invalid
+  // font data is fatal in tests.
+  ScopedValidationDisable disable_validation;
+  ASSERT_FALSE(ImpellerTypographyContextRegisterFont(
+      type_context.GetC(), &invalid_mapping, nullptr, nullptr));
+}
+
+namespace {
+
+struct FontReleaseState {
+  std::unique_ptr<fml::Mapping> font_data;
+  std::shared_ptr<std::atomic<int>> release_count;
+};
+
+void ReleaseFontAndCount(void* user_data) {
+  std::unique_ptr<FontReleaseState> state(
+      static_cast<FontReleaseState*>(user_data));
+  state->release_count->fetch_add(1);
+}
+
+}  // namespace
+
+TEST_P(InteropPlaygroundTest, CanInvokeFontReleaseCallback) {
+  std::unique_ptr<fml::Mapping> font_data =
+      flutter::testing::OpenFixtureAsMapping("wtf.otf");
+  ASSERT_NE(font_data, nullptr);
+  ASSERT_GT(font_data->GetSize(), 0u);
+
+  // Per impeller.h, on_release may be deferred past context destruction (and
+  // is not guaranteed to run on this thread). Share the atomic counter via
+  // shared_ptr and hand font_data ownership to the callback so neither points
+  // into this stack frame and each TEST_P run stays isolated.
+  auto release_count = std::make_shared<std::atomic<int>>(0);
+  auto state = std::make_unique<FontReleaseState>(
+      FontReleaseState{std::move(font_data), release_count});
+  ImpellerMapping font_data_mapping = {
+      .data = state->font_data->GetMapping(),
+      .length = state->font_data->GetSize(),
+      .on_release = ReleaseFontAndCount,
+  };
+
+  // Leave the font unshaped so it is dropped with type_context rather than
+  // retained in Skia's glyph strike cache (matching the teardown assumption in
+  // CanRegisterFontWithNullReleaseCallback).
+  {
+    auto type_context =
+        Adopt<TypographyContext>(ImpellerTypographyContextNew());
+    ASSERT_TRUE(type_context);
+    ASSERT_TRUE(ImpellerTypographyContextRegisterFont(
+        type_context.GetC(), &font_data_mapping, state.release(), nullptr));
+    ASSERT_EQ(release_count->load(), 0);
+  }
+  ASSERT_EQ(release_count->load(), 1);
+}
+
+TEST_P(InteropPlaygroundTest, RegisteringInvalidFontInvokesReleaseCallback) {
+  auto type_context = Adopt<TypographyContext>(ImpellerTypographyContextNew());
+  ASSERT_TRUE(type_context);
+
+  // Invalid bytes fail before a typeface is created, so RegisterFont destroys
+  // the mapping and runs on_release synchronously before returning false.
+  static constexpr uint8_t kInvalidFont[] = {0, 1, 2, 3};
+  int release_count = 0;
+  ImpellerMapping invalid_mapping = {
+      .data = kInvalidFont,
+      .length = sizeof(kInvalidFont),
+      .on_release = [](void* user_data) { *static_cast<int*>(user_data) += 1; },
+  };
+
+  // VALIDATION_LOG on invalid font data is fatal in tests unless disabled.
+  ScopedValidationDisable disable_validation;
+  ASSERT_FALSE(ImpellerTypographyContextRegisterFont(
+      type_context.GetC(), &invalid_mapping, &release_count, nullptr));
+  ASSERT_EQ(release_count, 1);
 }
 
 TEST_P(InteropPlaygroundTest, MappingsReleaseTheirDataOnDestruction) {
