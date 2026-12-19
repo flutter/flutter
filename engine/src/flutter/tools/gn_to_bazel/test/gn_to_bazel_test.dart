@@ -3332,6 +3332,95 @@ zip_bundle("android_javadoc") {
         expect(output, contains('sources = {"/": "gen/flutter/shell/platform/android/javadocs"}'));
       });
 
+      test("another repository's directory is one by the list, with or without its tree", () {
+        // DEPS fetches the Android trees for a Mac and an x64 Linux host. A
+        // Windows host's checkout has no android_embedding_dependencies,
+        // and its converter, which asked the checkout, took the jars'
+        // directory for a file: `$(execpath ...)` and one more input in the
+        // javadoc action, in a BUILD file that was not the one checked in.
+        String generated(Map<String, String> files, {String directory = 'lib'}) {
+          final GnSourceTree tree = sourceTree(<String, String>{
+            'flutter/shell/platform/android/list_jars.py': '',
+            ...files,
+            'flutter/shell/platform/android/BUILD.gn':
+                '''
+action("jars") {
+  script = "list_jars.py"
+  outputs = [ "\$target_gen_dir/jars.txt" ]
+  args = [
+    "--dependencies",
+    rebase_path("//flutter/third_party/android_embedding_dependencies/$directory", root_build_dir),
+  ]
+}
+''',
+          });
+          return emitBuildFile(
+            evaluateIn(tree, '//flutter/shell/platform/android/BUILD.gn'),
+            gnPackage: '//flutter/shell/platform/android',
+            tree: tree,
+          );
+        }
+
+        expect(repositoryDirectories, contains('@android_embedding_dependencies//:lib'));
+        final String withTree = generated(<String, String>{
+          'flutter/third_party/android_embedding_dependencies/lib/a.jar': '',
+        });
+        expect(withTree, contains(r'"$(src @android_embedding_dependencies//:lib)"'));
+        // A directory is no input: the rule places it.
+        expect(withTree, isNot(contains('"@android_embedding_dependencies//:lib"')));
+        // Without the tree: the same file.
+        expect(generated(const <String, String>{}), withTree);
+
+        // A path the list does not name is a file where the checkout has
+        // nothing (the JDK's programs under a Mac's Contents/Home/, on a
+        // Linux host) -- a token of its own, and an input --,
+        final String absent = generated(const <String, String>{}, directory: 'other');
+        expect(absent, contains(r'"$(execpath @android_embedding_dependencies//:other)"'));
+        expect(absent, contains('"@android_embedding_dependencies//:other"'));
+        // and where it has a file.
+        expect(
+          generated(<String, String>{
+            'flutter/third_party/android_embedding_dependencies/other': '',
+          }, directory: 'other'),
+          absent,
+        );
+        // Where it has a directory the conversion stops: the host without
+        // the tree could not tell.
+        expect(
+          () => generated(<String, String>{
+            'flutter/third_party/android_embedding_dependencies/other/a.jar': '',
+          }, directory: 'other'),
+          throwsA(
+            isA<GnError>().having(
+              (GnError e) => e.message,
+              'message',
+              allOf(
+                startsWith(
+                  '//flutter/third_party/android_embedding_dependencies/other is a directory '
+                  'of another repository',
+                ),
+                contains('name @android_embedding_dependencies//:other in repositoryDirectories'),
+              ),
+            ),
+          ),
+        );
+        // As it does at a file that the list names a directory.
+        expect(
+          () => generated(<String, String>{
+            'flutter/third_party/android_embedding_dependencies/lib': '',
+          }),
+          throwsA(
+            isA<GnError>().having(
+              (GnError e) => e.message,
+              'message',
+              '//flutter/third_party/android_embedding_dependencies/lib is a file, and '
+                  'repositoryDirectories (bazel_mapping.dart) names '
+                  '@android_embedding_dependencies//:lib a directory',
+            ),
+          ),
+        );
+      });
+
       test('rebases paths to absolute ones and to the current directory', () async {
         // sky_engine's way of naming the Dart SDK's sources: a base rebased
         // to an absolute path, a directory under it, a list under that; and

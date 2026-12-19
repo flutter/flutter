@@ -796,6 +796,23 @@ const Map<String, String> fileRepositoryPrefixes = <String, String>{
   '//flutter/third_party/android_embedding_dependencies/': '@android_embedding_dependencies//',
 };
 
+/// The directories of other repositories that an action's arguments name,
+/// by label (the embedding's dependency jars, which the javadoc action is
+/// given as a directory).
+///
+/// GN writes a file and a directory alike, and the generated rule does not:
+/// a directory has another token than a file, which is declared an input as
+/// well. For the repository's own paths the checkout says which it is. A
+/// path of another repository is a directory when it is named here, on
+/// every host: DEPS fetches some trees for some hosts only (the Android
+/// ones for a Mac and an x64 Linux host), a checkout without the tree has
+/// neither a file nor a directory there, and a converter that asked it
+/// would take the directory for a file and generate another BUILD file
+/// than the one checked in -- as a Windows host did. Where the checkout
+/// has the path it has to agree: a directory that is not named here stops
+/// the conversion, and so does a file that is.
+const Set<String> repositoryDirectories = <String>{'@android_embedding_dependencies//:lib'};
+
 /// What an action's script imports beside itself (`from util import
 /// build_utils`, `import jar` in build/android/gyp's scripts), by the
 /// script's GN path: the action's inputs gain these, for the sandbox. A

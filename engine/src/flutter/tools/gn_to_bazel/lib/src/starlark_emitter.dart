@@ -2160,7 +2160,7 @@ final class _Emitter {
         : path;
     final String file = _filePath(bare, location);
     final bool isDirectory = switch (tree) {
-      final GnSourceTree t => FileSystemEntity.isDirectorySync(t.resolve(bare)),
+      final GnSourceTree t => _isDirectory(t, bare, file, location),
       null => !declared.contains(file),
     };
     if (isDirectory) {
@@ -2205,6 +2205,38 @@ final class _Emitter {
     }
     final label = file.startsWith('//') || file.startsWith('@') ? file : ':$file';
     return '\$(execpath $label)';
+  }
+
+  /// Whether [path], which an action's arguments name and [_filePath] has
+  /// as [file], is a directory.
+  ///
+  /// The checkout says so for a path of the repository the file is
+  /// generated into: every checkout that generates it has those. A path
+  /// with another repository's label (`@repo//:path`) is a directory when
+  /// [repositoryDirectories] names it, and only then -- the same on a host
+  /// whose checkout lacks that repository's tree, where there is nothing
+  /// to ask. Where the checkout has the path, the two have to agree.
+  bool _isDirectory(GnSourceTree tree, String path, String file, GnLocation location) {
+    final FileSystemEntityType type = FileSystemEntity.typeSync(tree.resolve(path));
+    if (!file.startsWith('@')) {
+      return type == FileSystemEntityType.directory;
+    }
+    final bool named = repositoryDirectories.contains(file);
+    if (named && type == FileSystemEntityType.file) {
+      throw GnError(
+        location,
+        '$path is a file, and repositoryDirectories (bazel_mapping.dart) names $file a directory',
+      );
+    }
+    if (!named && type == FileSystemEntityType.directory) {
+      throw GnError(
+        location,
+        '$path is a directory of another repository: name $file in repositoryDirectories '
+        '(bazel_mapping.dart), or a host whose checkout lacks the tree takes it for a file '
+        'and generates another BUILD file',
+      );
+    }
+    return named;
   }
 
   /// The engine's test executables are testonly and named `*tests`

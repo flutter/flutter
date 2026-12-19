@@ -257,7 +257,7 @@ the converter again.
 
 The conversion runs on the host that fetches: on a Windows host under that
 host's Dart, over that host's paths and that host's checkout, which a check
-on a Linux host or a Mac does not see. Two rules are there for it, each
+on a Linux host or a Mac does not see. Three rules are there for it, each
 after a fault that a Windows machine was the first to show:
 
 *   A file's path keeps the case it was given (`sourcePath` in
@@ -274,6 +274,15 @@ after a fault that a Windows machine was the first to show:
     converter copies comments, so on a Windows host it generated 36 of the
     checked-in files with a CR in them, none of which was the file checked
     in.
+*   Whether a path of another repository is a directory is the word of a
+    list (`repositoryDirectories` in `bazel_mapping.dart`), not of the
+    checkout. GN writes a file and a directory alike in an action's
+    arguments; the generated rule gives a directory another token than a
+    file, and declares a file an input. DEPS fetches some trees for some
+    hosts only -- the Android ones for a Mac and an x64 Linux host --, and
+    a Windows host, without the embedding's dependency jars, took their
+    directory for a file. Where a checkout has such a path it has to agree
+    with the list, or the conversion stops and says which to change.
 
 The Windows probe step runs `--check` and this package's tests on a CI
 machine for that reason (`build/bazel/ci.md`). A `--check` that fails says,
