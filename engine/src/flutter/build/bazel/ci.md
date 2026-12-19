@@ -677,7 +677,8 @@ named as long (`bazel_w0` beside `bazel_ci`), so that the wrapped build's
 directory was as long and as deep as in the builder's step, and after it
 what the build said of its proxy, what the proxy left, and where the
 compiler said its own headers were. Each of them has passed there and is
-the builder's own steps' since. The probe has none of them now. The
+the builder's own steps' since. Of the trials the probe has none now; the
+steps themselves it runs once more, first (further down). The
 report is
 the step's output; the files too
 large for it go to `FLUTTER_LOGS_DIR`, which the recipe uploads as public
@@ -734,6 +735,23 @@ A second step follows it, a Linux bot's by its name and its command:
 tests of the build's own rules and scripts, which first passed in the probe
 on a bot on 12-16, 16 of them then. In the run before, one of them had
 found a fault in the wrapped builds' script that only a Windows host shows.
+
+Standing after GN's tests has its price: when those fail, the port's steps
+do not run, and the check says nothing of the port. GN's host tests failed
+on all three attempts in 10 of the builder's 57 builds before 19 December,
+whatever the pull request. So the probe's last stage runs the two steps
+first: `bazel_ci.py` with the builder file's own parameters for each --
+read from the file, so that the two cannot come apart -- under the same
+Python, in the probe's own environment and working directory, which are the
+recipe's: `bazel_ci.py` then names the directories it names for the recipe.
+What the steps do is in every run's report, with their times; a step that
+fails there fails nothing and does not stop the next. The recipe's steps
+afterwards find the work done, and it is still they that decide the check.
+(On a Linux host, with the server shut down in between as a Windows bot's
+command leaves it: 50 seconds and 7 for the recipe's two steps where the
+stage had taken 281 and 18, every test of the first from the cache.) A step
+that the stage had to end at its limit could not shut its server down; the
+stage ends the servers under `bazel_ci.py`'s output root for it.
 
 `bazel_ci.py test --rbe` on a Windows host adds the root `.bazelrc`'s
 `--config=rbe_win`: the C++ compiles run on Windows workers of the RBE

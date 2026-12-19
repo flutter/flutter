@@ -453,12 +453,17 @@ checkout_script_test(
 # windows_probe.py's unit tests (ci.md, "Windows: a probe, and a port's
 # first step"): what the probe promises a Windows CI machine -- it ends,
 # with status 0; a command over its limit is ended; of the environment only
-# names and a fixed few values reach the report -- held to on this host.
+# names and a fixed few values reach the report -- held to on this host. The
+# probe's last stage starts the builder file's own Bazel steps: bazel_ci.py
+# is asked where its output root is, and the builder file is read for the
+# order of its steps.
 checkout_script_test(
     name = "windows_probe_test",
     srcs = [
+        "bazel_ci.py",
         "windows_probe.py",
         "windows_probe_test.py",
     ],
+    data = ["//engine/src/flutter/ci/builders:json"],
     script = "windows_probe_test.py",
 )

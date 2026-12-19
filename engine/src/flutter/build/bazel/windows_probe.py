@@ -40,6 +40,17 @@ workers, through reclient's proxy inside its action. What the port's next
 targets need to know of the machine is asked here again before they become
 a step.
 
+Those steps stand after GN's own tests in the builder file, and the recipe
+ends a build at the first test step that fails. GN's tests failed on every
+attempt in 10 of this builder's 57 builds before 19 December 2026,
+whatever the pull request: in such a build the Bazel steps do not run, and
+the check says nothing of the port. So the last stage here runs each of
+them once as the recipe will -- the same script, with the builder file's
+own parameters, in this process's environment and working directory, and
+so into the same directories. This script stands first and cannot fail:
+what the steps do is then in every build's report. The recipe's steps find
+the work done, and it is still they that decide the check.
+
 Every stage and every command has a time limit, a watchdog ends the script
 when the stages have not, and the exit status is always 0: a probe that
 finds something missing has done its work, and must not turn a check red.
@@ -77,10 +88,12 @@ EXE = '.exe' if IS_WINDOWS else ''
 PREFIX = 'windows_probe_'
 
 # Seconds for all the stages together; the watchdog ends the script that much
-# later than this at the latest. The stages take a few minutes as they are;
-# the room is for the commands that try the port's next targets before they
-# become a step of the builder (GN's build of the Dart VM inside a Bazel
-# action took seven minutes of the machine's own cores here).
+# later than this at the latest. The stages before the last take a few
+# minutes as they are; the room is for the builder's own steps (the last
+# stage: ten minutes when none of their compiles is in a cache) and for the
+# commands that try the port's next targets before they become a step of the
+# builder (GN's build of the Dart VM inside a Bazel action took seven
+# minutes of the machine's own cores here).
 BUDGET_SECS = 45 * 60
 WATCHDOG_GRACE_SECS = 3 * 60
 
@@ -1709,6 +1722,98 @@ def end_servers(probe, output_root):
       pass
 
 
+# The builder file this script is a test step of, from engine/src, and the
+# script of that file's Bazel steps as the file names it.
+BUILDER_FILE = 'flutter/ci/builders/standalone/windows_unopt.json'
+STEP_SCRIPT = 'flutter/build/bazel/bazel_ci.py'
+
+# Seconds for one of the builder's Bazel steps here, and the lines shown of
+# what it printed. The first step took ten minutes on a bot with none of the
+# wrapped Dart build's compiles in a cache (every one on a Windows worker,
+# 18 December 2026). A test step's last lines are its tests' verdicts; the
+# wrapped build's own two lines stand some twenty before them.
+STEP_LIMIT_SECS = 30 * 60
+STEP_LINES = 45
+
+
+def builder_steps(engine_src, builder_file=BUILDER_FILE):
+  """The builder file's Bazel steps: the name and the parameters of each, in the file's order.
+
+  They are the tests whose script is bazel_ci.py (STEP_SCRIPT). A standalone
+  builder file is one build; any other has its builds in a list.
+  """
+  with open(os.path.join(engine_src, *builder_file.split('/')), encoding='utf-8') as stream:
+    config = json.load(stream)
+  builds = config.get('builds') if isinstance(config.get('builds'), list) else [config]
+  found = []
+  for build in builds:
+    for test in build.get('tests') or []:
+      if test.get('script') == STEP_SCRIPT:
+        found.append(
+            (str(test.get('name') or ''), [str(word) for word in test.get('parameters') or []])
+        )
+  return found
+
+
+def steps_output_root(engine_src):
+  """The output root of the builder's Bazel steps, as bazel_ci.py names it; None if it cannot.
+
+  bazel_ci.py is the script beside this one. It is asked here and not when
+  this script starts: a probe ends with status 0 whatever becomes of it.
+  """
+  try:
+    import bazel_ci  # pylint: disable=import-outside-toplevel
+    options = bazel_ci.startup_options(engine_src)
+  except Exception:  # pylint: disable=broad-except
+    return None
+  for option in options:
+    if option.startswith('--output_user_root='):
+      return option.partition('=')[2]
+  return None
+
+
+def steps(probe):
+  """The builder's own Bazel steps, each run once as the recipe runs it after GN's tests.
+
+  The script the builder file names, with the file's parameters for the
+  step, under this Python, in this process's environment and working
+  directory: bazel_ci.py then names the directories it names for the
+  recipe, and the recipe's steps find there what these built and tested.
+  The parameters are handed on as they are: these steps have no word of the
+  kind the recipe fills in (${FLUTTER_LOGS_DIR}), and the unit tests hold
+  the builder file to that. A step that fails does not keep the next one
+  from running, as it would in the recipe: here the report is the point.
+  Should a step ever print the workers' platform, it is hidden. bazel_ci.py
+  shuts its server down after a command on a Windows bot; a step that was
+  ended at its limit could not, and the servers under its output root are
+  ended for it.
+  """
+  try:
+    found = builder_steps(probe.engine_src)
+  except (OSError, ValueError, AttributeError, TypeError) as error:
+    probe.say('the builder file is not read: %s' % bounded(str(error)))
+    return
+  if not found:
+    probe.say('%s has no test that runs %s' % (BUILDER_FILE, STEP_SCRIPT))
+    return
+  script = os.path.join(probe.engine_src, *STEP_SCRIPT.split('/'))
+  hide = hidden(workers_platform(probe.engine_src))
+  ended = False
+  for index, (name, parameters) in enumerate(found, 1):
+    probe.say('step %d of %d: %s' % (index, len(found), name))
+    verdict, _ = probe.run(
+        'step_%d' % index, [sys.executable, script] + parameters,
+        STEP_LIMIT_SECS,
+        show=STEP_LINES,
+        hide=hide
+    )
+    ended = ended or not verdict.startswith('exit ')
+  if ended:
+    output_root = steps_output_root(probe.engine_src)
+    if output_root:
+      end_servers(probe, output_root)
+
+
 def writable_then_retry(function, path, _):
   """shutil.rmtree's handler: Bazel's outputs are read-only, which stops a removal on Windows.
 
@@ -1764,6 +1869,7 @@ def main(argv):
       ('tools', tools, (probe,)),
       ('gn', gn_build, (probe, arguments.variant)),
       ('bazel', bazel, (probe, home)),
+      ('steps', steps, (probe,)),
   )
   for name, function, parameters in stages:
     if name in skipped:

@@ -17,6 +17,7 @@ is //engine/src/flutter/build/bazel:windows_probe_test.
 
 import contextlib
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -31,6 +32,69 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import windows_probe  # pylint: disable=wrong-import-position
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'windows_probe.py')
+
+# A stand-in for bazel_ci.py, the script of the builder's Bazel steps: it
+# records how it was started, prints its arguments and a line the test gives
+# it, and ends with the status one of its arguments names.
+STEP_STAND_IN = """import json
+import os
+import sys
+
+with open(os.environ['WINDOWS_PROBE_TEST_RECORD'], 'a', encoding='utf-8') as record:
+  record.write(
+      json.dumps({
+          'arguments': sys.argv[1:],
+          'directory': os.getcwd(),
+          'marker': os.environ.get('WINDOWS_PROBE_TEST_MARKER'),
+      }) + '\\n'
+  )
+print('the step was given: ' + ' '.join(sys.argv[1:]))
+print(os.environ.get('WINDOWS_PROBE_TEST_SAYS', 'and that was all'))
+statuses = [word.split('=')[1] for word in sys.argv[1:] if word.startswith('--exit-with=')]
+sys.exit(int(statuses[0]) if statuses else 0)
+"""
+
+# The tests of a builder file as the stage reads it: this script's own step,
+# GN's tests, then two steps of bazel_ci.py.
+BUILDER_TESTS = [
+    {
+        'name': 'windows_bazel_probe',
+        'language': 'python3',
+        'script': 'flutter/build/bazel/windows_probe.py',
+        'parameters': ['--variant', 'ci/host_debug_unopt'],
+    },
+    {
+        'name': 'test: Host Tests for host_debug_unopt',
+        'language': 'python3',
+        'script': 'flutter/testing/run_tests.py',
+        'parameters': ['--variant', 'ci/host_debug_unopt', '--type', 'engine'],
+    },
+    {
+        'name': 'Bazel: the suites',
+        'language': 'python3',
+        'script': 'flutter/build/bazel/bazel_ci.py',
+        'parameters': ['test', '--rbe', '//a:suite'],
+    },
+    {
+        'name': 'Tests of the rules',
+        'language': 'python3',
+        'script': 'flutter/build/bazel/bazel_ci.py',
+        'parameters': ['test', '//build_defs:tests'],
+    },
+]
+
+
+def lay_builder(engine_src, tests, stand_in=STEP_STAND_IN):
+  """Puts a builder file with `tests` and a stand-in for bazel_ci.py into a checkout; the script."""
+  builder = os.path.join(engine_src, *windows_probe.BUILDER_FILE.split('/'))
+  os.makedirs(os.path.dirname(builder), exist_ok=True)
+  with open(builder, 'w', encoding='utf-8') as stream:
+    json.dump({'name': 'ci\\host_debug_unopt', 'tests': tests}, stream)
+  script = os.path.join(engine_src, *windows_probe.STEP_SCRIPT.split('/'))
+  os.makedirs(os.path.dirname(script), exist_ok=True)
+  with open(script, 'w', encoding='utf-8') as stream:
+    stream.write(stand_in)
+  return script
 
 
 class ProbeTestCase(unittest.TestCase):
@@ -691,6 +755,182 @@ class BazelStageTest(ProbeTestCase):
     self.assertIsNone(windows_probe.last_line(os.path.join(self.directory, 'none.txt')))
 
 
+class StepsStageTest(ProbeTestCase):
+  """The builder's Bazel steps, with a stand-in for bazel_ci.py that records how it was started."""
+
+  def setUp(self):
+    super().setUp()
+    self.record = os.path.join(self.directory, 'steps.txt')
+    variables = {
+        'WINDOWS_PROBE_TEST_RECORD': self.record,
+        'WINDOWS_PROBE_TEST_MARKER': 'from the recipe',
+    }
+    for name, value in variables.items():
+      self.addCleanup(os.environ.pop, name, None)
+      os.environ[name] = value
+
+  def starts(self):
+    """How the stand-in was started, a record a start."""
+    try:
+      with open(self.record, encoding='utf-8') as stream:
+        return [json.loads(line) for line in stream.read().splitlines()]
+    except OSError:
+      return []
+
+  def test_the_steps_are_the_tests_that_run_bazel_ci(self):
+    lay_builder(self.engine_src, BUILDER_TESTS)
+    self.assertEqual(
+        windows_probe.builder_steps(self.engine_src), [
+            ('Bazel: the suites', ['test', '--rbe', '//a:suite']),
+            ('Tests of the rules', ['test', '//build_defs:tests']),
+        ]
+    )
+
+  def test_a_builder_file_of_several_builds(self):
+    with open(os.path.join(self.engine_src, 'several.json'), 'w', encoding='utf-8') as stream:
+      json.dump({
+          'builds': [{'tests': BUILDER_TESTS[:3]}, {'name': 'a build without tests'},
+                     {'tests': BUILDER_TESTS[3:]}]
+      }, stream)
+    self.assertEqual([
+        name for name, _ in windows_probe.builder_steps(self.engine_src, 'several.json')
+    ], ['Bazel: the suites', 'Tests of the rules'])
+
+  @unittest.skipIf(windows_probe.IS_WINDOWS, 'the file is the same on every host')
+  def test_the_builder_s_own_file(self):
+    # The file of the checkout these tests are a part of. This script's step
+    # stands before GN's tests and the Bazel steps stand after them, which is
+    # what the stage is for; and the stage finds those steps. A Windows
+    # host's test has the file among its inputs like any other's, and does
+    # not read it: what it would find, the others find.
+    engine_src = os.path.normpath(os.path.join(os.path.dirname(SCRIPT), '..', '..', '..'))
+    with open(os.path.join(engine_src, *windows_probe.BUILDER_FILE.split('/')),
+              encoding='utf-8') as stream:
+      scripts = [test.get('script') for test in json.load(stream)['tests']]
+    gn_tests = scripts.index('flutter/testing/run_tests.py')
+    self.assertLess(scripts.index('flutter/build/bazel/windows_probe.py'), gn_tests)
+    after = [index for index, script in enumerate(scripts) if script == windows_probe.STEP_SCRIPT]
+    self.assertTrue(after)
+    self.assertGreater(min(after), gn_tests)
+    found = windows_probe.builder_steps(engine_src)
+    self.assertEqual(len(found), len(after))
+    for name, parameters in found:
+      self.assertTrue(name)
+      self.assertEqual(parameters[0], 'test', name)
+      # A word such as ${FLUTTER_LOGS_DIR}, which other builder files' steps
+      # have, is the recipe's to fill in. The stage hands a step's words on
+      # as they are, so these steps must have none.
+      self.assertEqual([word for word in parameters if '${' in word], [], name)
+
+  def test_the_command_of_a_step(self):
+    script = lay_builder(self.engine_src, BUILDER_TESTS)
+    probe = self.probe()
+    with unittest.mock.patch.object(probe, 'run', return_value=('exit 0', '')) as run:
+      windows_probe.steps(probe)
+    # The script the builder file names, under this Python, with the file's
+    # parameters: nothing added, nothing left out.
+    self.assertEqual([call[0][:2] for call in run.call_args_list], [
+        ('step_1', [sys.executable, script, 'test', '--rbe', '//a:suite']),
+        ('step_2', [sys.executable, script, 'test', '//build_defs:tests']),
+    ])
+    for call in run.call_args_list:
+      self.assertEqual(call[0][2], windows_probe.STEP_LIMIT_SECS)
+      # The recipe's working directory and environment are this process's:
+      # the stage names neither.
+      self.assertNotIn('cwd', call[1])
+      self.assertNotIn('env', call[1])
+
+  def test_each_step_is_started_as_the_recipe_starts_it(self):
+    lay_builder(self.engine_src, BUILDER_TESTS)
+    probe = self.probe()
+    with unittest.mock.patch.object(windows_probe, 'end_servers') as end_servers:
+      probe.stage('steps', windows_probe.steps, probe)
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    starts = self.starts()
+    self.assertEqual([start['arguments'] for start in starts],
+                     [['test', '--rbe', '//a:suite'], ['test', '//build_defs:tests']])
+    for start in starts:
+      self.assertEqual(os.path.realpath(start['directory']), os.path.realpath(os.getcwd()))
+      self.assertEqual(start['marker'], 'from the recipe')
+    self.assertIn('step 1 of 2: Bazel: the suites', report)
+    self.assertIn('step 2 of 2: Tests of the rules', report)
+    self.assertIn('-- step_1: exit 0', report)
+    self.assertIn('-- step_2: exit 0', report)
+    self.assertIn('| the step was given: test --rbe //a:suite', report)
+    self.assertEqual([
+        (name, verdict) for name, verdict, _ in probe.results if name.startswith('  step_')
+    ], [('  step_1', 'exit 0'), ('  step_2', 'exit 0')])
+    # Steps that ended by themselves have shut their servers down.
+    end_servers.assert_not_called()
+
+  def test_a_step_that_fails_does_not_stop_the_next(self):
+    failing = dict(BUILDER_TESTS[2], parameters=['test', '--exit-with=3', '//a:suite'])
+    lay_builder(self.engine_src, [failing, BUILDER_TESTS[3]])
+    probe = self.probe()
+    probe.stage('steps', windows_probe.steps, probe)
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn('-- step_1: exit 3', report)
+    self.assertIn('-- step_2: exit 0', report)
+    self.assertEqual(len(self.starts()), 2)
+
+  def test_the_workers_platform_is_hidden_in_what_a_step_prints(self):
+    lay_builder(self.engine_src, BUILDER_TESTS[2:3])
+    directory = os.path.join(self.engine_src, 'flutter', 'build', 'rbe')
+    os.makedirs(directory)
+    image = 'docker://registry.test/an-image@sha256:0123456789abcdef'
+    with open(os.path.join(directory, 'rewrapper-windows-x64.cfg'), 'w', encoding='utf-8') as cfg:
+      cfg.write('platform=container-image=%s,OSFamily=Windows\n' % image)
+    self.addCleanup(os.environ.pop, 'WINDOWS_PROBE_TEST_SAYS', None)
+    os.environ['WINDOWS_PROBE_TEST_SAYS'] = 'no worker for ' + image
+    probe = self.probe()
+    probe.stage('steps', windows_probe.steps, probe)
+    self.assertIn('| no worker for (not printed)', self.report())
+    for name in os.listdir(self.logs):
+      with open(os.path.join(self.logs, name), encoding='utf-8') as stream:
+        text = stream.read()
+      self.assertNotIn('registry.test', text, name)
+      self.assertNotIn('0123456789abcdef', text, name)
+
+  def test_a_step_over_its_limit_and_the_servers_it_left(self):
+    lay_builder(self.engine_src, BUILDER_TESTS[2:3], stand_in='import time\ntime.sleep(300)\n')
+    probe = self.probe()
+    started = time.time()
+    with unittest.mock.patch.object(windows_probe, 'STEP_LIMIT_SECS', 5), \
+         unittest.mock.patch.object(windows_probe, 'steps_output_root', return_value='the root'), \
+         unittest.mock.patch.object(windows_probe, 'end_servers') as end_servers:
+      probe.stage('steps', windows_probe.steps, probe)
+    self.assertLess(time.time() - started, 60)
+    self.assertIn('-- step_1: TIMEOUT after 5 s', self.report())
+    self.assertIsNotNone(probe.children[-1].poll())
+    end_servers.assert_called_once_with(probe, 'the root')
+
+  def test_the_output_root_is_the_one_bazel_ci_names(self):
+    home = os.path.join(self.directory, 'home')
+    with unittest.mock.patch.dict(os.environ, {'BAZEL_CI_HOME': home}):
+      self.assertEqual(
+          windows_probe.steps_output_root(self.engine_src), os.path.join(home, 'output')
+      )
+
+  def test_a_checkout_without_the_builder_file(self):
+    probe = self.probe()
+    probe.stage('steps', windows_probe.steps, probe)
+    report = self.report()
+    self.assertIn('the builder file is not read', report)
+    self.assertNotIn('EXCEPTION', report)
+    self.assertEqual(self.starts(), [])
+
+  def test_a_builder_file_without_a_bazel_step(self):
+    lay_builder(self.engine_src, BUILDER_TESTS[:2])
+    probe = self.probe()
+    probe.stage('steps', windows_probe.steps, probe)
+    report = self.report()
+    self.assertIn('has no test that runs flutter/build/bazel/bazel_ci.py', report)
+    self.assertNotIn('EXCEPTION', report)
+    self.assertEqual(self.starts(), [])
+
+
 class ScriptTest(ProbeTestCase):
   """The script as the recipe runs it: it ends, and with status 0."""
 
@@ -709,11 +949,24 @@ class ScriptTest(ProbeTestCase):
 
   def test_every_stage_left_out(self):
     status, output = self.script([
-        '--engine-src', self.engine_src, '--skip', 'machine,tools,gn,bazel'
+        '--engine-src', self.engine_src, '--skip', 'machine,tools,gn,bazel,steps'
     ])
     self.assertEqual(status, 0, output)
     self.assertIn('#### summary', output)
     self.assertIn('#### summary', self.report())
+
+  def test_a_step_that_fails_leaves_the_status_at_0(self):
+    self.addCleanup(os.environ.pop, 'WINDOWS_PROBE_TEST_RECORD', None)
+    os.environ['WINDOWS_PROBE_TEST_RECORD'] = os.path.join(self.directory, 'steps.txt')
+    failing = dict(BUILDER_TESTS[2], parameters=['test', '--exit-with=1'])
+    lay_builder(self.engine_src, [failing])
+    status, output = self.script([
+        '--engine-src', self.engine_src, '--skip', 'machine,tools,gn,bazel'
+    ])
+    self.assertEqual(status, 0, output)
+    self.assertIn('#### steps', output)
+    self.assertIn('-- step_1: exit 1', output)
+    self.assertIn('#### summary', output)
 
   def test_the_stages_of_a_checkout_that_has_nothing(self):
     status, output = self.script(['--engine-src', self.engine_src, '--skip', 'bazel'])
