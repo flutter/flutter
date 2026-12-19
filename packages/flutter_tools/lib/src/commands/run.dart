@@ -10,7 +10,6 @@ import 'package:vm_service/vm_service.dart';
 
 import '../android/android_device.dart';
 import '../android/android_engine_cli_flags.dart';
-import '../android/android_workflow.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
@@ -19,14 +18,9 @@ import '../base/signals.dart';
 import '../base/terminal.dart';
 import '../base/time.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
-import '../context/android_context.dart';
-import '../context/apple_context.dart';
-import '../context/tool_context.dart';
+import '../compile.dart' show ResidentCompilerFactory;
 import '../device.dart';
 import '../features.dart';
-import '../hook_runner.dart' show hookRunner;
 import '../ios/devices.dart';
 import '../project.dart';
 import '../resident_runner.dart';
@@ -36,19 +30,27 @@ import '../runner/flutter_command.dart';
 import '../tracing.dart';
 import '../web/compile.dart';
 import '../web/devfs_config.dart';
+import '../web/web_debug_config.dart';
 import '../web/web_options.dart';
-import '../web/web_runner.dart';
 import 'daemon.dart';
 
+/// Dependencies required by [RunCommandBase].
+abstract interface class RunCommandBaseContext
+    implements
+        DeviceBasedDevelopmentArtifactsContext,
+        PubAndToolingCommandContext,
+        TargetDevicesCommandContext {}
+
+/// Dependencies required by [RunCommand].
+abstract interface class RunCommandContext implements DaemonCommandContext, RunCommandBaseContext {}
+
 /// Shared logic between `flutter run` and `flutter drive` commands.
-abstract class RunCommandBase extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
-  RunCommandBase({
-    required this.buildSystem,
-    required this.buildTargets,
-    required ToolContext super.toolContext,
-    required super.verboseHelp,
-    super.outputPreferences,
-  }) {
+abstract class RunCommandBase<C extends RunCommandBaseContext> extends FlutterCommand<C>
+    with
+        PubAndToolingCommandMixin<C>,
+        TargetDevicesCommandMixin<C>,
+        DeviceBasedDevelopmentArtifacts<C> {
+  RunCommandBase({required super.context, required super.verboseHelp, super.outputPreferences}) {
     registerOptionBundles(const <OptionBundle>[
       BuildModeOptionsBundle(defaultToRelease: false),
       VmServicePortOptionsBundle(),
@@ -58,7 +60,7 @@ abstract class RunCommandBase extends FlutterCommand with DeviceBasedDevelopment
       EngineRenderingFlagsBundle(includeTestFlag: true),
       WebServerOptionsBundle(),
     ]);
-    CommonOptions.nativeNullAssertions.addTo(argParser, hideOverride: !verboseHelp);
+    CommonOptions.nativeNullAssertions.addTo(argParser, hide: !verboseHelp);
     argParser.addDescriptors(<OptionDescriptor<Object?>>[
       CommonOptions.dartDefines,
       CommonOptions.dartDefineFromFile,
@@ -80,7 +82,7 @@ abstract class RunCommandBase extends FlutterCommand with DeviceBasedDevelopment
       DebuggingOptionDescriptors.vmserviceOutFile,
       DebuggingOptionDescriptors.disableServiceAuthCodes,
       DebuggingOptionDescriptors.disableServiceOriginCheck,
-      DebuggingOptionDescriptors.startPaused(defaultsTo: startPausedDefault),
+      _startPaused,
       DebuggingOptionDescriptors.dartFlags,
       DebuggingOptionDescriptors.endlessTraceBuffer,
       DebuggingOptionDescriptors.traceSystrace,
@@ -100,11 +102,13 @@ abstract class RunCommandBase extends FlutterCommand with DeviceBasedDevelopment
     ], verboseHelp: verboseHelp);
   }
 
-  final BuildSystem buildSystem;
-  final BuildTargets buildTargets;
+  late final _startPaused = FlagOptionDescriptor(
+    name: 'start-paused',
+    defaultsTo: startPausedDefault,
+    help: 'Start in a paused mode and wait for a debugger to connect.',
+  );
 
-  @override
-  ToolContext get toolContext => super.toolContext!;
+  FeatureFlags get _featureFlags => context.featureFlags;
 
   bool get traceStartup => getValue(DebuggingOptionDescriptors.traceStartup);
   bool get traceSystrace => getValue(DebuggingOptionDescriptors.traceSystrace);
@@ -150,10 +154,10 @@ abstract class RunCommandBase extends FlutterCommand with DeviceBasedDevelopment
   @protected
   Future<DebuggingOptions> createDebuggingOptions({WebDevServerConfig? webDevServerConfig}) async {
     final BuildInfo buildInfo = await getBuildInfo();
-    final int? webBrowserDebugPort = featureFlags.isWebEnabled
+    final int? webBrowserDebugPort = _featureFlags.isWebEnabled
         ? getValue(WebOptions.webBrowserDebugPort)
         : null;
-    final List<String> webBrowserFlags = featureFlags.isWebEnabled
+    final List<String> webBrowserFlags = _featureFlags.isWebEnabled
         ? getValue(WebOptions.webBrowserFlags)
         : const <String>[];
 
@@ -165,35 +169,38 @@ abstract class RunCommandBase extends FlutterCommand with DeviceBasedDevelopment
         : null;
 
     final webConfig = WebDebugConfig(
-      enableExposeUrl: featureFlags.isWebEnabled && getValue(WebOptions.webAllowExposeUrl),
+      enableExposeUrl: _featureFlags.isWebEnabled && getValue(WebOptions.webAllowExposeUrl),
       useSseForDebugProxy:
-          featureFlags.isWebEnabled && getValue(WebOptions.webServerDebugProtocol) == 'sse',
+          _featureFlags.isWebEnabled && getValue(WebOptions.webServerDebugProtocol) == 'sse',
       useSseForDebugBackend:
-          featureFlags.isWebEnabled && getValue(WebOptions.webServerDebugBackendProtocol) == 'sse',
+          _featureFlags.isWebEnabled && getValue(WebOptions.webServerDebugBackendProtocol) == 'sse',
       useSseForInjectedClient:
-          featureFlags.isWebEnabled &&
+          _featureFlags.isWebEnabled &&
           getValue(WebOptions.webServerDebugInjectedClientProtocol) == 'sse',
-      runHeadless: featureFlags.isWebEnabled && getValue(WebOptions.webRunHeadless),
+      runHeadless: _featureFlags.isWebEnabled && getValue(WebOptions.webRunHeadless),
       browserDebugPort: webBrowserDebugPort,
       browserFlags: webBrowserFlags,
       enableExpressionEvaluation:
           !buildInfo.mode.isRelease &&
-          featureFlags.isWebEnabled &&
+          _featureFlags.isWebEnabled &&
           getValue(WebOptions.webEnableExpressionEvaluation),
-      launchUrl: !buildInfo.mode.isRelease && featureFlags.isWebEnabled
+      launchUrl: !buildInfo.mode.isRelease && _featureFlags.isWebEnabled
           ? getValue(WebOptions.webLaunchUrl)
           : null,
       crossOriginIsolation: webCrossOriginIsolation,
+      nativeNullAssertions:
+          !buildInfo.mode.isRelease && getValue(CommonOptions.nativeNullAssertions),
       renderer: webRenderer,
       useWasm: useWasm,
       devServerConfig: webDevServerConfig,
+      webDefines: extractWebDefines(),
     );
 
     if (buildInfo.mode.isRelease) {
       return DebuggingOptions.disabled(
         buildInfo,
         dartEntrypointArgs: getValue(DebuggingOptionDescriptors.dartEntrypointArgs),
-        webConfig: webConfig,
+        platformOptions: <PlatformDebuggingOptions>[webConfig],
         enableImpeller: enableImpeller,
         enableFlutterGpu: enableFlutterGpu,
         enableVulkanValidation: enableVulkanValidation,
@@ -210,7 +217,7 @@ abstract class RunCommandBase extends FlutterCommand with DeviceBasedDevelopment
     } else {
       return DebuggingOptions.enabled(
         buildInfo,
-        startPaused: getValue(DebuggingOptionDescriptors.startPausedOption),
+        startPaused: getValue(_startPaused),
         disableServiceAuthCodes: disableServiceAuthCodes,
         disableServiceOriginCheck: disableServiceOriginCheck,
         cacheStartupProfile: cacheStartupProfile,
@@ -243,9 +250,8 @@ abstract class RunCommandBase extends FlutterCommand with DeviceBasedDevelopment
         ddsPort: ddsPort,
         devToolsServerAddress: devToolsServerAddress,
         verboseSystemLogs: getValue(DebuggingOptionDescriptors.verboseSystemLogs),
-        webConfig: webConfig,
+        platformOptions: <PlatformDebuggingOptions>[webConfig],
         vmserviceOutFile: getValue(DebuggingOptionDescriptors.vmserviceOutFile),
-        nativeNullAssertions: getValue(CommonOptions.nativeNullAssertions),
         enableImpeller: enableImpeller,
         enableFlutterGpu: enableFlutterGpu,
         enableVulkanValidation: enableVulkanValidation,
@@ -266,7 +272,7 @@ abstract class RunCommandBase extends FlutterCommand with DeviceBasedDevelopment
   }
 
   Future<WebDevServerConfig> webDevServerConfigCore() async {
-    final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
+    final RunCommandBaseContext(:FileSystem fs, :Logger logger) = context;
     final WebDevServerConfig fileConfig = await WebDevServerConfig.loadFromFile(
       fileSystem: fs,
       logger: logger,
@@ -325,17 +331,8 @@ abstract class RunCommandBase extends FlutterCommand with DeviceBasedDevelopment
   }
 }
 
-class RunCommand extends RunCommandBase {
-  RunCommand({
-    required this.appleContext,
-    required super.buildSystem,
-    required super.buildTargets,
-    required super.toolContext,
-    this._androidContext,
-    this._androidWorkflow,
-    this.deviceManager,
-    super.verboseHelp = false,
-  }) {
+class RunCommand extends RunCommandBase<RunCommandContext> {
+  RunCommand({required super.context, super.verboseHelp = false}) {
     requiresPubspecYaml();
     registerOptionBundles(const <OptionBundle>[
       FilesystemOptionsBundle(),
@@ -396,11 +393,6 @@ class RunCommand extends RunCommandBase {
         'intended for use in generating automated flutter benchmarks.',
   );
 
-  final AndroidContext? _androidContext;
-  final AndroidWorkflow? _androidWorkflow;
-  final AppleContext appleContext;
-  final DeviceManager? deviceManager;
-
   @override
   final name = 'run';
 
@@ -421,7 +413,7 @@ class RunCommand extends RunCommandBase {
     // Only support "web mode" with a single web device due to resident runner
     // refactoring required otherwise.
 
-    if (featureFlags.isWebEnabled &&
+    if (_featureFlags.isWebEnabled &&
         devices != null &&
         devices!.length == 1 &&
         await devices!.single.targetPlatform == TargetPlatform.web_javascript) {
@@ -516,18 +508,16 @@ class RunCommand extends RunCommandBase {
 
     String? androidEmbeddingVersion;
     final hostLanguage = <String>[];
-    final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
+    final FileSystem fs = context.fs;
     if (anyAndroidDevices) {
-      final AndroidProject androidProject = projectFactory
-          .fromDirectory(fs.currentDirectory)
-          .android;
+      final AndroidProject androidProject = project.android;
       if (androidProject.existsSync()) {
         hostLanguage.add(androidProject.isKotlin ? 'kotlin' : 'java');
         androidEmbeddingVersion = androidProject.getEmbeddingVersion().toString().split('.').last;
       }
     }
     if (anyIOSDevices) {
-      final IosProject iosProject = projectFactory.fromDirectory(fs.currentDirectory).ios;
+      final IosProject iosProject = project.ios;
       if (iosProject.exists) {
         final Iterable<File> swiftFiles = iosProject.hostAppRoot
             .listSync(recursive: true, followLinks: false)
@@ -577,6 +567,10 @@ class RunCommand extends RunCommandBase {
   bool get stayResident => getValue(_resident);
   bool get awaitFirstFrameWhenTracing => getValue(_awaitFirstFrameWhenTracing);
 
+  /// Factory used to construct the resident compiler for each target device.
+  @protected
+  ResidentCompilerFactory get residentCompilerFactory => const ResidentCompilerFactory();
+
   @override
   Future<void> validateCommand() async {
     if (runningWithPrebuiltApplication) {
@@ -593,7 +587,7 @@ class RunCommand extends RunCommandBase {
     }
     final WebDevServerConfig? webDevServerConfig = await getWebDevServerConfig();
     final webMode = webDevServerConfig != null;
-    if ((deviceManager?.hasSpecifiedAllDevices ?? false) && runningWithPrebuiltApplication) {
+    if (context.deviceManager.hasSpecifiedAllDevices && runningWithPrebuiltApplication) {
       throwToolExit(
         'Using "-d all" with "--${FlutterOptions.kUseApplicationBinary}" is not supported',
       );
@@ -618,7 +612,7 @@ class RunCommand extends RunCommandBase {
       throwToolExit('Skwasm renderer requires --wasm');
     }
 
-    final Logger logger = toolContext.logger;
+    final Logger logger = context.logger;
     final String? flavor = getValue(BuildInfoOptions.flavor);
     final bool flavorsSupportedOnEveryDevice = devices!.every(
       (Device device) => device.supportsFlavors,
@@ -653,17 +647,20 @@ class RunCommand extends RunCommandBase {
     required String? applicationBinaryPath,
     required FlutterProject flutterProject,
   }) async {
-    final FileSystem fs = toolContext.fs;
+    final FileSystem fs = context.fs;
 
     final WebDevServerConfig? webDevServerConfig = await getWebDevServerConfig();
-    final webMode = webDevServerConfig != null;
     final DebuggingOptions debuggingOptions = await createDebuggingOptions(
       webDevServerConfig: webDevServerConfig,
     );
 
-    if (hotMode && !webMode) {
+    final bool useHotRunner = flutterDevices.any(
+      (FlutterDevice device) => device.usesHotRunner(hotMode: hotMode),
+    );
+    if (useHotRunner) {
       return HotRunner(
         flutterDevices,
+        context: context,
         target: targetFile,
         debuggingOptions: debuggingOptions,
         benchmarkMode: getValue(_benchmark),
@@ -671,71 +668,40 @@ class RunCommand extends RunCommandBase {
         projectRootPath: getValue(DebuggingOptionDescriptors.projectRoot),
         dillOutputPath: getValue(BuildInfoOptions.outputDill),
         stayResident: stayResident,
-        analytics: this.analytics,
+        hotMode: hotMode,
         nativeAssetsYamlFile: getValue(BuildInfoOptions.nativeAssetsYamlFile),
-        dartBuilder: hookRunner,
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        toolContext: toolContext,
-        xcode: appleContext.xcode,
-      );
-    } else if (webMode) {
-      return webRunnerFactory!.createWebRunner(
-        flutterDevices.single,
-        target: targetFile,
-        flutterProject: flutterProject,
-        debuggingOptions: debuggingOptions,
-        stayResident: stayResident,
-        analytics: this.analytics,
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        toolContext: toolContext,
-        webDefines: extractWebDefines(),
+        dartBuilder: context.flutterHookRunner,
       );
     }
     return ColdRunner(
       flutterDevices,
+      context: context,
       target: targetFile,
       debuggingOptions: debuggingOptions,
       traceStartup: traceStartup,
       awaitFirstFrameWhenTracing: awaitFirstFrameWhenTracing,
       applicationBinary: applicationBinaryPath == null ? null : fs.file(applicationBinaryPath),
+      projectRootPath: getValue(DebuggingOptionDescriptors.projectRoot),
       stayResident: stayResident,
-      dartBuilder: hookRunner,
-      analytics: this.analytics,
-      buildSystem: buildSystem,
-      buildTargets: buildTargets,
-      toolContext: toolContext,
-      xcode: appleContext.xcode,
+      dartBuilder: context.flutterHookRunner,
     );
   }
 
   @visibleForTesting
   Daemon createMachineDaemon() {
-    return Daemon.createMachineDaemon(
-      analytics: this.analytics,
-      buildSystem: buildSystem,
-      buildTargets: buildTargets,
-      featureFlags: featureFlags,
-      toolContext: toolContext,
-      xcode: appleContext.xcode,
-      androidSdk: _androidContext?.androidSdk,
-      androidWorkflow: _androidWorkflow,
-      deviceManager: deviceManager,
-      java: _androidContext?.java,
-    );
+    return Daemon.createMachineDaemon(context: context);
   }
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(
+    final RunCommandContext(
       :FileSystem fs,
       :Logger logger,
+      :ProcessInfo processInfo,
       :Signals signals,
       :SystemClock systemClock,
       :Terminal terminal,
-    ) = toolContext;
-    final ProcessInfo processInfo = this.processInfo;
+    ) = context;
 
     final BuildInfo buildInfo = await getBuildInfo();
     // Enable hot mode by default if `--no-hot` was not passed and we are in
@@ -762,7 +728,6 @@ class RunCommand extends RunCommandBase {
           route,
           debuggingOptions,
           hotMode,
-          webDefines: extractWebDefines(),
           applicationBinary: applicationBinaryPath == null ? null : fs.file(applicationBinaryPath),
           trackWidgetCreation: trackWidgetCreation,
           projectRootPath: getValue(DebuggingOptionDescriptors.projectRoot),
@@ -804,13 +769,17 @@ class RunCommand extends RunCommandBase {
       }
     }
 
+    final DebuggingOptions debuggingOptions = await createDebuggingOptions(
+      webDevServerConfig: webDevServerConfig,
+    );
     final flutterDevices = <FlutterDevice>[
       for (final Device device in devices!)
-        await FlutterDevice.create(
-          device,
+        await device.createFlutterDevice(
           buildInfo: buildInfo,
-          target: targetFile,
-          toolContext: toolContext,
+          context: context,
+          debuggingOptions: debuggingOptions,
+          flutterProject: project,
+          residentCompilerFactory: residentCompilerFactory,
           userIdentifier: userIdentifier,
         ),
     ];

@@ -6,6 +6,7 @@
 #define FLUTTER_IMPELLER_CORE_GPU_SUBMISSION_TRACKER_H_
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "impeller/base/thread.h"
@@ -44,6 +45,39 @@ class GpuSubmissionTracker {
   // tracks GPU queue depth and stays small, so erasure is cheap and steady
   // state performs no heap allocation.
   std::vector<uint64_t> pending_ IPLR_GUARDED_BY(mutex_);
+};
+
+/// @brief RAII handle for a queued or in-flight GPU submission recorded in a
+///        [GpuSubmissionTracker].
+///
+/// Calling [Complete] or destroying a live handle calls
+/// [GpuSubmissionTracker::RecordCompletion] for the recorded id if it has not
+/// already been completed.
+class PendingGpuSubmission {
+ public:
+  PendingGpuSubmission() = default;
+
+  explicit PendingGpuSubmission(std::shared_ptr<GpuSubmissionTracker> tracker);
+
+  ~PendingGpuSubmission();
+
+  PendingGpuSubmission(const PendingGpuSubmission&) = delete;
+  PendingGpuSubmission& operator=(const PendingGpuSubmission&) = delete;
+
+  PendingGpuSubmission(PendingGpuSubmission&& other) noexcept;
+
+  PendingGpuSubmission& operator=(PendingGpuSubmission&& other) noexcept;
+
+  bool IsPending() const;
+
+  uint64_t GetId() const;
+
+  /// Marks the recorded submission as completed if it is still pending.
+  void Complete();
+
+ private:
+  std::shared_ptr<GpuSubmissionTracker> tracker_;
+  uint64_t id_ = 0;
 };
 
 }  // namespace impeller

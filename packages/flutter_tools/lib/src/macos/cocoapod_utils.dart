@@ -24,12 +24,13 @@ Future<void> processPodsIfNeeded(
   String buildDirectory,
   BuildMode buildMode, {
   required CocoaPods? cocoaPods,
+  required FeatureFlags featureFlags,
   required TemplateRenderer templateRenderer,
   required ToolContext toolContext,
   bool forceCocoaPodsOnly = false,
   bool forceSwiftPM = false,
 }) async {
-  final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
+  final ToolContext(:Cache cache, :FileSystem fs, :Logger logger) = toolContext;
   final FlutterProject project = xcodeProject.parent;
 
   // When using Swift Package Manager, the Podfile may not exist so if there
@@ -51,18 +52,27 @@ Future<void> processPodsIfNeeded(
     forceSwiftPM: forceSwiftPM,
   );
 
-  // If there are no plugins and if the project is a not module with an existing
-  // podfile, skip processing pods
-  if (!hasPlugins(project) && !(project.isModule && xcodeProject.podfile.existsSync())) {
+  final FlutterDarwinPlatform platform = xcodeProject is IosProject ? .ios : .macos;
+
+  // Pods do not need to be processed if there are no plugins unless the project is an ephemeral
+  // module with an existing Podfile. The ephemeral module handles the Flutter framework dependency
+  // as a pod and therefore must be processed even if there are no plugins.
+  final bool isIosEphemeralModuleWithPodfile =
+      platform == .ios && project.ios.isEphemeralModule && xcodeProject.podfile.existsSync();
+  final bool needsPodsSetup = hasPlugins(project) || isIosEphemeralModuleWithPodfile;
+  if (!needsPodsSetup) {
     return;
   }
 
-  // If forcing the use of only CocoaPods, but the project is using Swift
-  // Package Manager, print a warning that CocoaPods will be used.
+  // If forcing the use of only CocoaPods (this is used for "flutter build ios/macos-framework",
+  // which do not support SwiftPM), but the project is using SwiftPM, print a warning that
+  // CocoaPods will be used.
   if (forceCocoaPodsOnly && xcodeProject.usesSwiftPackageManager) {
     logger.printWarning(
-      'Swift Package Manager does not yet support this command. '
-      'CocoaPods will be used instead.',
+      'Swift Package Manager does not support this command. '
+      'CocoaPods will be used instead.\n'
+      'Please migrate to "flutter build swift-package --platform ${platform.name}" instead.\n'
+      'For more information, see: https://docs.flutter.dev/add-to-app/${platform.name}/project-setup',
     );
 
     // If CocoaPods has been deintegrated, add it back.
@@ -75,9 +85,6 @@ Future<void> processPodsIfNeeded(
       templateRenderer: templateRenderer,
       toolContext: toolContext,
     );
-    final FlutterDarwinPlatform platform = xcodeProject is IosProject
-        ? FlutterDarwinPlatform.ios
-        : FlutterDarwinPlatform.macos;
 
     await swiftPackageManager.generatePluginsSwiftPackage(
       const <Plugin>[],
@@ -96,7 +103,7 @@ Future<void> processPodsIfNeeded(
       xcodeProject.podfile.path,
       if (xcodeProject.flutterPluginSwiftPackageManifest.existsSync())
         xcodeProject.flutterPluginSwiftPackageManifest.path,
-      fs.path.join(Cache.flutterRoot!, 'packages', 'flutter_tools', 'bin', 'podhelper.rb'),
+      fs.path.join(cache.flutterRoot, 'packages', 'flutter_tools', 'bin', 'podhelper.rb'),
     ],
     fileSystem: fs,
     logger: logger,
