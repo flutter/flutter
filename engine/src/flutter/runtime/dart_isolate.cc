@@ -974,6 +974,11 @@ bool DartIsolate::Shutdown() {
 
 static std::unique_ptr<fml::Mapping> ResolveVMServiceKernel(
     const Settings& settings) {
+  if (settings.vmservice_kernel) {
+    if (auto kernel = settings.vmservice_kernel()) {
+      return kernel;
+    }
+  }
   constexpr const char* kKernelFileName = "vmservice_snapshot.dill";
   std::vector<std::string> search_paths;
   if (!settings.assets_path.empty()) {

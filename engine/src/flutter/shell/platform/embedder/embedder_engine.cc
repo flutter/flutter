@@ -4,6 +4,7 @@
 
 #include "flutter/shell/platform/embedder/embedder_engine.h"
 
+#include "flutter/common/graphics/persistent_cache.h"
 #include "flutter/fml/make_copyable.h"
 #include "flutter/shell/platform/embedder/vsync_waiter_embedder.h"
 
@@ -32,12 +33,19 @@ EmbedderEngine::EmbedderEngine(
     : thread_host_(std::move(thread_host)),
       task_runners_(task_runners),
       run_configuration_(std::move(run_configuration)),
+      asset_manager_(run_configuration_.GetAssetManager()),
       shell_args_(std::make_unique<ShellArgs>(settings,
                                               on_create_platform_view,
                                               on_create_rasterizer)),
       external_texture_resolver_(std::move(external_texture_resolver)) {}
 
-EmbedderEngine::~EmbedderEngine() = default;
+EmbedderEngine::~EmbedderEngine() {
+#if !SLIMPELLER
+  if (auto asset_manager = asset_manager_.lock()) {
+    PersistentCache::ClearAssetManager(asset_manager);
+  }
+#endif
+}
 
 bool EmbedderEngine::LaunchShell() {
   if (!shell_args_) {
