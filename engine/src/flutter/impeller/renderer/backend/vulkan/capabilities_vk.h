@@ -290,6 +290,12 @@ class CapabilitiesVK final : public Capabilities,
   bool SupportsFloat16Formats() const override;
 
   // |Capabilities|
+  bool SupportsNorm16Sampling() const override;
+
+  // |Capabilities|
+  bool SupportsNorm16LinearFiltering(PixelFormat format) const override;
+
+  // |Capabilities|
   bool SupportsFramebufferRenderMipmap() const override;
 
   // |Capabilities|
