@@ -994,6 +994,7 @@ void main() {
     late FakeCommand chmodPhysicalFrameworkCommand;
     late FakeCommand chmodSimulatorFrameworkCommand;
     late FakeCommand copyPhysicalFrameworkDsymCommand;
+    late FakeCommand chmodPhysicalFrameworkDsymCommand;
     late FakeCommand copyPhysicalFrameworkDsymCommandFailure;
     late FakeCommand lipoCommandNonFatResult;
     late FakeCommand lipoVerifyArm64Command;
@@ -1041,6 +1042,19 @@ void main() {
           '--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r',
           'Artifact.flutterFrameworkDsym.TargetPlatform.ios.debug.EnvironmentType.physical',
           outputDir.path,
+        ],
+      );
+
+      chmodPhysicalFrameworkDsymCommand = FakeCommand(
+        command: <String>[
+          'chmod',
+          '-R',
+          'u+w',
+          outputDir
+              .childDirectory(
+                'Artifact.flutterFrameworkDsym.TargetPlatform.ios.debug.EnvironmentType.physical',
+              )
+              .path,
         ],
       );
 
@@ -1558,6 +1572,7 @@ void main() {
         copyPhysicalFrameworkCommand,
         chmodPhysicalFrameworkCommand,
         copyPhysicalFrameworkDsymCommand,
+        chmodPhysicalFrameworkDsymCommand,
         lipoCommandNonFatResult,
         lipoVerifyArm64Command,
         xattrCommand,
