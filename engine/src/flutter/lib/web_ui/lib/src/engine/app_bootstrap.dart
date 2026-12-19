@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
+
 import 'configuration.dart';
 import 'js_interop/js_app.dart';
 import 'js_interop/js_loader.dart';
@@ -10,7 +12,7 @@ import 'platform_dispatcher.dart';
 import 'view_embedder/flutter_view_manager.dart';
 
 /// The type of a function that initializes an engine (in Dart).
-typedef InitEngineFn = Future<void> Function([JsFlutterConfiguration? params]);
+typedef InitEngineFn = Future<void> Function([ui_web.WebEngineConfiguration? config]);
 
 /// The signature of the `runApp` function passed to [AppBootstrap].
 typedef AppBootstrapRunAppFn = Future<void> Function();
@@ -50,7 +52,7 @@ class AppBootstrap {
       // Calls [_initEngine], and returns a JS Promise that resolves to an
       // app runner object.
       initializeEngine: ([JsFlutterConfiguration? configuration]) async {
-        await _initializeEngine(configuration);
+        await _initializeEngine(configuration?.toDart());
         return _prepareAppRunner();
       },
     );
@@ -70,15 +72,6 @@ class AppBootstrap {
 
   /// Represents the App that was just started, and its JS API.
   FlutterApp _prepareFlutterApp() {
-    return FlutterApp(
-      addView: (JsFlutterViewOptions options) {
-        assert(configuration.multiViewEnabled, 'Cannot addView when multiView is not enabled');
-        return viewManager.createAndRegisterView(options).viewId;
-      },
-      removeView: (int viewId) {
-        assert(configuration.multiViewEnabled, 'Cannot removeView when multiView is not enabled');
-        return viewManager.disposeAndUnregisterView(viewId);
-      },
-    );
+    return FlutterApp(addView: ui_web.views.addView, removeView: ui_web.views.removeView);
   }
 }

@@ -5,6 +5,10 @@
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
 
+import 'asset_manager.dart';
+import 'configuration.dart';
+import 'flutter_views_proxy.dart';
+
 /// Bootstraps the Flutter Web engine and app.
 ///
 /// If the app uses plugins, then the [registerPlugins] callback can be provided
@@ -28,8 +32,8 @@ import 'package:ui/ui.dart' as ui;
 Future<void> bootstrapEngine({ui.VoidCallback? registerPlugins, ui.VoidCallback? runApp}) async {
   // Create the object that knows how to bootstrap an app from JS and Dart.
   final bootstrap = AppBootstrap(
-    initializeEngine: ([JsFlutterConfiguration? configuration]) async {
-      await initializeEngineServices(jsConfiguration: configuration);
+    initializeEngine: ([WebEngineConfiguration? configuration]) async {
+      await initializeEngineServices(engineConfiguration: configuration);
     },
     runApp: () async {
       if (registerPlugins != null) {
@@ -50,4 +54,69 @@ Future<void> bootstrapEngine({ui.VoidCallback? registerPlugins, ui.VoidCallback?
     // Yield control of the bootstrap procedure to the user.
     loader.didCreateEngineInitializer(bootstrap.prepareEngineInitializer());
   }
+}
+
+/// Initializes the [AssetManager] used by the Flutter Web Engine.
+///
+/// This should be called before [bootstrapEngineServices] (for example, by
+/// external plugins or tools during early plugin registration). Calling this
+/// with a non-null [manager] after [bootstrapEngineServices] replaces the
+/// current [assetManager], but fonts and the asset manifest already loaded from
+/// the previous manager will not be reloaded.
+///
+/// Calling this early causes [WebEngineConfiguration.assetBase] to be ignored
+/// during later engine initialization.
+///
+/// If no [assetManager] is set and [manager] is omitted, a default [AssetManager] is used.
+/// If an [assetManager] is already set, calling this with no argument is a no-op.
+void initializeAssetManager([AssetManager? manager]) {
+  setAssetManager(manager);
+}
+
+/// Bootstraps the non-UI services of the Flutter Web engine.
+///
+/// This applies the [configuration], sets up the [assetManager], initializes the
+/// renderer (CanvasKit or Skwasm), and downloads the fonts from the font manifest.
+/// It doesn't add any Flutter UI to the page.
+///
+/// Use this function along with [bootstrapEngineUi] when taking manual control over
+/// engine initialization from a Dart web application (e.g. when embedding Flutter
+/// inside an existing web page or framework) instead of the default [bootstrapEngine]
+/// and `flutter_bootstrap.js`.
+///
+/// This must be called at most once and cannot be retried on failure (repeated
+/// calls throw a [StateError]). A call to [bootstrapEngineServices] must be
+/// followed by a call to [bootstrapEngineUi] before any Flutter views can be
+/// rendered.
+///
+/// The renderer is chosen from the compile-time `FLUTTER_WEB_USE_SKIA` and
+/// `FLUTTER_WEB_USE_SKWASM` defines (a [StateError] is thrown if neither is set).
+/// Dart hosts not built by the Flutter tool must pass
+/// `--dart-define=FLUTTER_WEB_USE_SKIA=true` for CanvasKit; Skwasm currently
+/// requires `flutter.js` to set up `window._flutter_skwasmInstance`.
+///
+/// The [assetManager] can be explicitly supplied. If omitted, the one set by
+/// [initializeAssetManager] is used, and `assetBase` from [configuration] is
+/// ignored. If none was set, a new [AssetManager] is created with that `assetBase`.
+Future<void> bootstrapEngineServices({
+  AssetManager? assetManager,
+  WebEngineConfiguration? configuration,
+}) async {
+  await initializeEngineServices(assetManager: assetManager, engineConfiguration: configuration);
+}
+
+/// Bootstraps the UI services of the Flutter Web engine.
+///
+/// Initializes the keyboard bindings and, when `multiViewEnabled` is false, creates
+/// the implicit view and attaches it to the page.
+///
+/// Must only be used when manually initializing the engine from Dart. This must
+/// be called once after [bootstrapEngineServices] completes (calling it out of
+/// order or more than once throws a [StateError]), and cannot be retried on
+/// failure.
+///
+/// Once this future completes, the engine is ready to accept views created via
+/// [FlutterViewManagerProxy.addView] and render widget trees.
+Future<void> bootstrapEngineUi() async {
+  await initializeEngineUi();
 }
