@@ -2284,7 +2284,15 @@ FlutterEngineResult FlutterEngineInitialize(size_t version,
   settings.icu_data_path = icu_data_path;
   settings.assets_path = args->assets_path;
   settings.leak_vm = !SAFE_ACCESS(args, shutdown_dart_vm_when_done, false);
-  settings.old_gen_heap_size = SAFE_ACCESS(args, dart_old_gen_heap_size, -1);
+  if (STRUCT_HAS_MEMBER(args, dart_old_gen_heap_size)) {
+    // Preserve a non-negative `--old-gen-heap-size` from `command_line_argv`
+    // unless the embedder explicitly sets a positive `dart_old_gen_heap_size`
+    // in `FlutterProjectArgs` (zero-initialized structs leave the field at 0,
+    // and embedders requesting the Dart VM default set it to -1).
+    if (args->dart_old_gen_heap_size > 0 || settings.old_gen_heap_size < 0) {
+      settings.old_gen_heap_size = args->dart_old_gen_heap_size;
+    }
+  }
   settings.enable_wide_gamut = SAFE_ACCESS(args, enable_wide_gamut, false);
 
   if (!flutter::DartVM::IsRunningPrecompiledCode()) {
