@@ -1071,6 +1071,45 @@ void _pictureTests() {
   test('approximateBytesUsed', () {
     expect(picture.approximateBytesUsed() > 0, isTrue);
   });
+
+  test(
+    'unbounded beginRecording preserves clip precision and finishRecordingAsPictureWithCull',
+    () {
+      const int skILarge = 1 << 29;
+      final recorder = SkPictureRecorder();
+      final paint = SkPaint()..setColorInt(0xffff00ff);
+      SkPicture? finitePicture;
+      SkPicture? infinitePicture;
+      try {
+        final SkCanvas canvas = recorder.beginRecording(null);
+        expect(canvas.getDeviceClipBounds(), <int>[-skILarge, -skILarge, skILarge, skILarge]);
+
+        canvas.save();
+        canvas.clipRect(
+          toSkRect(const ui.Rect.fromLTRB(10.2, 11.3, 20.4, 25.7)),
+          canvasKit.ClipOp.Intersect,
+          true,
+        );
+        expect(canvas.getDeviceClipBounds(), <int>[10, 11, 21, 26]);
+        canvas.restore();
+
+        canvas.drawRect(toSkRect(const ui.Rect.fromLTRB(20, 30, 40, 50)), paint);
+        finitePicture = recorder.finishRecordingAsPictureWithCull(toSkRect(ui.Rect.largest));
+        expect(fromSkRect(finitePicture.cullRect()), const ui.Rect.fromLTRB(20, 30, 40, 50));
+
+        final SkCanvas infiniteCanvas = recorder.beginRecording(null);
+        infiniteCanvas.drawColorInt(0xffff00ff, canvasKit.BlendMode.SrcOver);
+        const explicitCull = ui.Rect.fromLTRB(-100, -200, 300, 400);
+        infinitePicture = recorder.finishRecordingAsPictureWithCull(toSkRect(explicitCull));
+        expect(fromSkRect(infinitePicture.cullRect()), explicitCull);
+      } finally {
+        finitePicture?.delete();
+        infinitePicture?.delete();
+        paint.delete();
+        recorder.delete();
+      }
+    },
+  );
 }
 
 void _canvasTests() {

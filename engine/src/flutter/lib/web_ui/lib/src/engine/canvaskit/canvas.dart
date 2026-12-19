@@ -15,21 +15,36 @@ final SkClipOp _clipOpIntersect = canvasKit.ClipOp.Intersect;
 /// The CanvasKit [BackendCanvas]: translates canvas operations into calls on
 /// an [SkCanvas].
 ///
-/// This class is stateless apart from the [SkCanvas] it wraps. Validation,
-/// image tracking and paint lifetimes are handled by [EngineCanvas].
+/// This class holds only the wrapped [SkCanvas] and whether it records into an
+/// unbounded picture. Validation, image tracking and paint lifetimes are
+/// handled by [EngineCanvas].
 ///
 /// This is intentionally not memory-managing the underlying [SkCanvas]. See
 /// the docs on [SkCanvas], which explain the reason.
 class CkCanvas implements BackendCanvas {
   /// Creates a backend canvas that draws into [skCanvas].
-  CkCanvas(SkCanvas skCanvas) : _skCanvas = skCanvas;
+  ///
+  /// When [isUnbounded] is true, [skCanvas] belongs to an unbounded
+  /// [SkPictureRecorder] whose unclipped device clip bounds report Skia's
+  /// `SkRectPriv::MakeILarge()` sentinel (`±(1 << 29)`).
+  /// [getDestinationClipBounds] maps that sentinel to [ui.Rect.largest] and
+  /// clamps clipped bounds to [ui.Rect.largest] (normalizing empty
+  /// intersections to [ui.Rect.zero]) to match Skwasm.
+  CkCanvas(SkCanvas skCanvas, {bool isUnbounded = false})
+    : _skCanvas = skCanvas,
+      _isUnbounded = isUnbounded;
 
   // Cubic equation coefficients recommended by Mitchell & Netravali
   // in their paper on cubic interpolation.
   static const double _kMitchellNetravali_B = 1.0 / 3.0;
   static const double _kMitchellNetravali_C = 1.0 / 3.0;
 
+  // Skia's `SkRectPriv::MakeILarge()` half-extent returned by
+  // `SkCanvas.getDeviceClipBounds()` on an unclipped unbounded recording canvas.
+  static const int _kSkILarge = 1 << 29;
+
   final SkCanvas _skCanvas;
+  final bool _isUnbounded;
 
   static SkImage _getSkImage(BackendImage image) {
     if (image is CkImageDelegate) {
@@ -143,7 +158,18 @@ class CkCanvas implements BackendCanvas {
 
   @override
   ui.Rect getDestinationClipBounds() {
-    return rectFromSkIRect(_skCanvas.getDeviceClipBounds());
+    final Int32List bounds = _skCanvas.getDeviceClipBounds();
+    if (_isUnbounded) {
+      if (bounds[0] == -_kSkILarge &&
+          bounds[1] == -_kSkILarge &&
+          bounds[2] == _kSkILarge &&
+          bounds[3] == _kSkILarge) {
+        return ui.Rect.largest;
+      }
+      final ui.Rect clamped = rectFromSkIRect(bounds).intersect(ui.Rect.largest);
+      return clamped.isEmpty ? ui.Rect.zero : clamped;
+    }
+    return rectFromSkIRect(bounds);
   }
 
   @override
