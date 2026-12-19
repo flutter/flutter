@@ -2288,7 +2288,14 @@ robolectric_tests(
     '//flutter/shell/platform/android/context',
     implicitDeps: <String>['//engine/src/flutter/shell/platform/android:rendering_selector'],
   ),
-  ConvertedFile('//flutter/shell/platform/android/surface'),
+  ConvertedFile(
+    '//flutter/shell/platform/android/surface',
+    // android_external_view_embedder_unittests' source, which
+    // ../external_view_embedder/BUILD.gn lists across the package boundary.
+    appendix: '''
+exports_files(["deferred_root_surface_unittests.cc"])
+''',
+  ),
   ConvertedFile(
     '//flutter/shell/platform/android/external_view_embedder',
     implicitDeps: <String>['//engine/src/flutter/shell/platform/android:rendering_selector'],

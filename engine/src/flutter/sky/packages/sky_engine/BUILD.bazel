@@ -272,6 +272,7 @@ gn_copy(
         "@dart//:sdk/lib/_internal/vm/bin/common_patch.dart",
         "@dart//:sdk/lib/_internal/vm/bin/directory_patch.dart",
         "@dart//:sdk/lib/_internal/vm/bin/eventhandler_patch.dart",
+        "@dart//:sdk/lib/_internal/vm/bin/ffi_native_bindings.dart",
         "@dart//:sdk/lib/_internal/vm/bin/file_patch.dart",
         "@dart//:sdk/lib/_internal/vm/bin/file_system_entity_patch.dart",
         "@dart//:sdk/lib/_internal/vm/bin/filter_patch.dart",

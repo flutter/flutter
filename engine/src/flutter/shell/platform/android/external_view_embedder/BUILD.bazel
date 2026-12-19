@@ -67,6 +67,7 @@ flutter_cc_test(
     srcs = [
         "external_view_embedder_unittests.cc",
         "surface_pool_unittests.cc",
+        "//engine/src/flutter/shell/platform/android/surface:deferred_root_surface_unittests.cc",
     ],
     copts = FLUTTER_COPTS + select({
         "//engine/src/flutter/shell:enable_vulkan": [
