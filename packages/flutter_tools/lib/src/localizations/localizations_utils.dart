@@ -344,6 +344,7 @@ class LocalizationOptions {
     bool? relaxSyntax,
     bool? useNamedParameters,
     bool? useExplicitPluralValues,
+    bool? useIntl4x,
   }) : templateArbFile = templateArbFile ?? 'app_en.arb',
        outputLocalizationFile = outputLocalizationFile ?? 'app_localizations.dart',
        outputClass = outputClass ?? 'AppLocalizations',
@@ -355,7 +356,8 @@ class LocalizationOptions {
        suppressWarnings = suppressWarnings ?? false,
        relaxSyntax = relaxSyntax ?? false,
        useNamedParameters = useNamedParameters ?? false,
-       useExplicitPluralValues = useExplicitPluralValues ?? false;
+       useExplicitPluralValues = useExplicitPluralValues ?? false,
+       useIntl4x = useIntl4x ?? false;
 
   /// The `--arb-dir` argument.
   ///
@@ -467,6 +469,14 @@ class LocalizationOptions {
   ///
   /// Defaults to `false`.
   final bool useExplicitPluralValues;
+
+  /// The `use-intl4x` argument.
+  ///
+  /// Whether to generate Dart localization files that use `package:intl4x`
+  /// instead of `package:intl`.
+  ///
+  /// Defaults to `false`.
+  final bool useIntl4x;
 }
 
 /// Parse the localizations configuration options from [file].
@@ -539,6 +549,7 @@ LocalizationOptions parseLocalizationsOptionsFromYAML({
     relaxSyntax: _tryReadBool(yamlNode, 'relax-syntax', logger),
     useNamedParameters: _tryReadBool(yamlNode, 'use-named-parameters', logger),
     useExplicitPluralValues: _tryReadBool(yamlNode, 'use-explicit-plural-values', logger),
+    useIntl4x: _tryReadBool(yamlNode, 'use-intl4x', logger),
   );
 }
 
@@ -582,6 +593,7 @@ LocalizationOptions parseLocalizationsOptionsFromCommand({
     suppressWarnings: command.boolArg('suppress-warnings'),
     useNamedParameters: command.boolArg('use-named-parameters'),
     useExplicitPluralValues: command.boolArg('use-explicit-plural-values'),
+    useIntl4x: command.boolArg('use-intl4x'),
   );
 }
 
