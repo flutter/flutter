@@ -235,9 +235,9 @@ const kMinColumnWidth = 10;
 /// unchanged. If [shouldWrap] is specified, then it overrides the
 /// [OutputPreferences.wrapText] setting.
 ///
-/// If the amount of indentation (from the text, [indent], and [hangingIndent])
-/// is such that less than [kMinColumnWidth] characters can fit in the
-/// [columnWidth], then the indent is truncated to allow the text to fit.
+/// When wrapping is enabled, indentation (from the text, [indent], and
+/// [hangingIndent]) is truncated to leave at least [kMinColumnWidth] characters
+/// for the text.
 String wrapText(
   String text, {
   required int columnWidth,
@@ -293,7 +293,7 @@ String wrapText(
           return '';
         }
         var truncatedIndent = '$indentString${hangingIndentString ?? ''}$leadingWhitespace';
-        if (truncatedIndent.length > columnWidth - kMinColumnWidth) {
+        if (shouldWrap && truncatedIndent.length > columnWidth - kMinColumnWidth) {
           truncatedIndent = truncatedIndent.substring(
             0,
             math.max(columnWidth - kMinColumnWidth, 0),

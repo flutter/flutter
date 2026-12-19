@@ -1402,7 +1402,7 @@ The plural cases must be one of "=0", "=1", "=2", "zero", "one", "two", "few", "
                 logger.printWarning('''
 [${_inputFileNames[locale]}:${message.resourceId}] ICU Syntax Warning: The plural part specified below is overridden by a later plural part.
     $translationForMessage
-    ${Parser.indentForError(pluralPart.positionInMessage)}''');
+    ${Parser.indentForError(pluralPart.positionInMessage)}''', wrap: false);
               }
             }
             final String tempVarName = getTempVariableName();
@@ -1502,7 +1502,7 @@ The plural cases must be one of "=0", "=1", "=2", "zero", "one", "two", "few", "
           .replaceAll('@(message)', messageString)
           .replaceAll('@(none)\n', '');
     } on L10nParserException catch (error) {
-      logger.printError(error.toString());
+      logger.printError(error.toString(), wrap: false);
       hadErrors = true;
       return '';
     }
