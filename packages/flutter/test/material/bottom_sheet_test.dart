@@ -732,6 +732,59 @@ void main() {
     expect(find.text('BottomSheet'), findsNothing);
   });
 
+  testWidgets(
+    'Verify that an upwards fling keeps a mostly dragged down persistent BottomSheet open',
+    (WidgetTester tester) async {
+      // This is a regression test for https://github.com/flutter/flutter/issues/138839
+      final scaffoldKey = GlobalKey<ScaffoldState>();
+      var showBottomSheetThenCalled = false;
+      const sheetHeight = 500.0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            key: scaffoldKey,
+            body: const Center(child: Text('body')),
+          ),
+        ),
+      );
+
+      scaffoldKey.currentState!
+          .showBottomSheet((BuildContext context) {
+            return const SizedBox(
+              height: sheetHeight,
+              child: Align(alignment: Alignment.topCenter, child: Text('BottomSheet')),
+            );
+          })
+          .closed
+          .whenComplete(() {
+            showBottomSheetThenCalled = true;
+          });
+
+      await tester.pumpAndSettle();
+      expect(find.text('BottomSheet'), findsOneWidget);
+
+      // Drag the sheet most of the way down, past the close threshold. The first
+      // move only gets past the touch slop and starts the drag.
+      final TestGesture gesture = await tester.startGesture(
+        tester.getCenter(find.text('BottomSheet')),
+      );
+      await gesture.moveBy(const Offset(0.0, kDragSlopDefault));
+      await gesture.moveBy(const Offset(0.0, 400.0));
+
+      // Flick it up 20px every 16ms (1250px/s). The sheet is still below the
+      // close threshold when released.
+      await gesture.moveBy(const Offset(0.0, -20.0), timeStamp: const Duration(milliseconds: 1000));
+      await gesture.moveBy(const Offset(0.0, -20.0), timeStamp: const Duration(milliseconds: 1016));
+      await gesture.moveBy(const Offset(0.0, -20.0), timeStamp: const Duration(milliseconds: 1032));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(showBottomSheetThenCalled, isFalse);
+      expect(find.text('BottomSheet'), findsOneWidget);
+    },
+  );
+
   testWidgets('modal BottomSheet has no top MediaQuery', (WidgetTester tester) async {
     late BuildContext outerContext;
     late BuildContext innerContext;
