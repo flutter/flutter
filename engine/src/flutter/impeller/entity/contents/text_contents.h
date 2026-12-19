@@ -102,6 +102,14 @@ class TextContents final : public Contents {
       GlyphProperties glyph_properties,
       const std::shared_ptr<GlyphAtlas>& atlas);
 
+  /// @brief  Returns the exponent for the coverage power curve applied to
+  ///         dark text on Windows. An exponent of 1.0 means no correction;
+  ///         values below 1.0 deepen the coverage ramp.
+  ///
+  ///         Visible for testing. The ramp is pure arithmetic over the text
+  ///         colour's Rec. 709 luminance, with no renderer state involved.
+  static Scalar ComputeDarkTextCoverageGamma(Scalar luma);
+
  private:
   std::shared_ptr<TextFrame> frame_;
   Scalar inherited_opacity_ = 1.0;
