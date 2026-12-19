@@ -3,7 +3,13 @@
 // found in the LICENSE file.
 
 import 'dart:ui'
-    show Brightness, DisplayFeature, DisplayFeatureState, DisplayFeatureType, GestureSettings;
+    show
+        Brightness,
+        DisplayFeature,
+        DisplayFeatureState,
+        DisplayFeatureType,
+        GestureSettings,
+        ViewVerticalBarEdge;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
@@ -164,6 +170,267 @@ void main() {
     expect(data.gestureSettings.touchSlop, null);
     expect(data.displayFeatures, isEmpty);
     expect(data.displayCornerRadii, isNull);
+  });
+
+  group('MediaQuery.verticalBarEdgeOf', () {
+    VerticalBarEdge? edge;
+    VerticalBarEdge? maybeEdge;
+    final Widget reader = Builder(
+      builder: (BuildContext context) {
+        edge = MediaQuery.verticalBarEdgeOf(context);
+        maybeEdge = MediaQuery.maybeVerticalBarEdgeOf(context);
+        return const SizedBox();
+      },
+    );
+
+    setUp(() {
+      edge = null;
+      maybeEdge = null;
+    });
+
+    const cases = <(ViewVerticalBarEdge?, TextDirection, VerticalBarEdge?)>[
+      (ViewVerticalBarEdge.left, TextDirection.ltr, VerticalBarEdge.leading),
+      (ViewVerticalBarEdge.right, TextDirection.ltr, VerticalBarEdge.trailing),
+      (ViewVerticalBarEdge.left, TextDirection.rtl, VerticalBarEdge.trailing),
+      (ViewVerticalBarEdge.right, TextDirection.rtl, VerticalBarEdge.leading),
+      (ViewVerticalBarEdge.none, TextDirection.ltr, VerticalBarEdge.none),
+      (ViewVerticalBarEdge.none, TextDirection.rtl, VerticalBarEdge.none),
+      (null, TextDirection.ltr, null),
+      (null, TextDirection.rtl, null),
+    ];
+    for (final (
+          ViewVerticalBarEdge? viewEdge,
+          TextDirection textDirection,
+          VerticalBarEdge? expected,
+        )
+        in cases) {
+      testWidgets('is $expected when the view reports $viewEdge in $textDirection', (
+        WidgetTester tester,
+      ) async {
+        addTearDown(tester.view.resetVerticalBarEdge);
+        tester.view.verticalBarEdge = viewEdge;
+
+        await tester.pumpWidget(Directionality(textDirection: textDirection, child: reader));
+
+        expect(edge, expected);
+        expect(maybeEdge, expected);
+      });
+    }
+
+    testWidgets('is null for data that does not come from a view', (WidgetTester tester) async {
+      addTearDown(tester.view.resetVerticalBarEdge);
+      tester.view.verticalBarEdge = ViewVerticalBarEdge.left;
+      edge = VerticalBarEdge.none;
+      maybeEdge = VerticalBarEdge.none;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(data: const MediaQueryData(), child: reader),
+        ),
+      );
+
+      expect(edge, isNull);
+      expect(maybeEdge, isNull);
+    });
+
+    testWidgets('rebuilds when the ambient Directionality changes', (WidgetTester tester) async {
+      addTearDown(tester.view.resetVerticalBarEdge);
+      tester.view.verticalBarEdge = ViewVerticalBarEdge.right;
+      final edges = <VerticalBarEdge?>[];
+      final Widget recorder = Builder(
+        builder: (BuildContext context) {
+          edges.add(MediaQuery.verticalBarEdgeOf(context));
+          return const SizedBox();
+        },
+      );
+      TextDirection textDirection = TextDirection.ltr;
+      late StateSetter setTextDirectionState;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            setTextDirectionState = setState;
+            return Directionality(textDirection: textDirection, child: recorder);
+          },
+        ),
+      );
+      expect(edges, <VerticalBarEdge?>[VerticalBarEdge.trailing]);
+
+      setTextDirectionState(() {
+        textDirection = TextDirection.rtl;
+      });
+      await tester.pump();
+      expect(edges, <VerticalBarEdge?>[VerticalBarEdge.trailing, VerticalBarEdge.leading]);
+    });
+
+    testWidgets('rebuilds when the view edge changes, but not for other metrics', (
+      WidgetTester tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      tester.view.verticalBarEdge = ViewVerticalBarEdge.left;
+      final edges = <VerticalBarEdge?>[];
+      var sizeBuildCount = 0;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: <Widget>[
+              Builder(
+                builder: (BuildContext context) {
+                  edges.add(MediaQuery.verticalBarEdgeOf(context));
+                  return const SizedBox();
+                },
+              ),
+              Builder(
+                builder: (BuildContext context) {
+                  MediaQuery.sizeOf(context);
+                  sizeBuildCount++;
+                  return const SizedBox();
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(edges, <VerticalBarEdge?>[VerticalBarEdge.leading]);
+      expect(sizeBuildCount, 1);
+
+      tester.view.verticalBarEdge = ViewVerticalBarEdge.right;
+      await tester.pump();
+      expect(edges, <VerticalBarEdge?>[VerticalBarEdge.leading, VerticalBarEdge.trailing]);
+      expect(sizeBuildCount, 1);
+
+      tester.view.physicalSize = const Size(1200, 2400);
+      await tester.pump();
+      expect(edges, <VerticalBarEdge?>[VerticalBarEdge.leading, VerticalBarEdge.trailing]);
+      expect(sizeBuildCount, 2);
+    });
+
+    testWidgets('is kept when the data is copied', (WidgetTester tester) async {
+      addTearDown(tester.view.resetVerticalBarEdge);
+      tester.view.verticalBarEdge = ViewVerticalBarEdge.left;
+      final copies = <String, Widget Function(BuildContext context, Widget child)>{
+        'removePadding': (BuildContext context, Widget child) =>
+            MediaQuery.removePadding(context: context, removeLeft: true, child: child),
+        'removeViewPadding': (BuildContext context, Widget child) =>
+            MediaQuery.removeViewPadding(context: context, removeLeft: true, child: child),
+        'removeViewInsets': (BuildContext context, Widget child) =>
+            MediaQuery.removeViewInsets(context: context, removeBottom: true, child: child),
+        'withNoTextScaling': (BuildContext context, Widget child) =>
+            MediaQuery.withNoTextScaling(child: child),
+        'withClampedTextScaling': (BuildContext context, Widget child) =>
+            MediaQuery.withClampedTextScaling(maxScaleFactor: 1, child: child),
+        'applyTextStyleOverrides': (BuildContext context, Widget child) =>
+            MediaQuery.applyTextStyleOverrides(
+              lineHeightScaleFactorOverride: 2,
+              letterSpacingOverride: null,
+              wordSpacingOverride: null,
+              paragraphSpacingOverride: null,
+              child: child,
+            ),
+        'copyWith': (BuildContext context, Widget child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(padding: EdgeInsets.zero),
+          child: child,
+        ),
+        'applyDisplayCornerRadii': (BuildContext context, Widget child) =>
+            MediaQuery(data: MediaQuery.of(context).applyDisplayCornerRadii(null), child: child),
+      };
+
+      for (final MapEntry<String, Widget Function(BuildContext, Widget)> copy in copies.entries) {
+        edge = null;
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Builder(
+              builder: (BuildContext context) => copy.value(
+                context,
+                Builder(
+                  builder: (BuildContext context) {
+                    edge = MediaQuery.verticalBarEdgeOf(context);
+                    return const SizedBox();
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(edge, VerticalBarEdge.leading, reason: copy.key);
+      }
+    });
+
+    testWidgets('maybeVerticalBarEdgeOf is null without a MediaQuery', (WidgetTester tester) async {
+      var tested = false;
+      // Cannot use tester.pumpWidget here because it wraps the widget in a View,
+      // which introduces a MediaQuery ancestor.
+      await tester.pumpWidget(
+        wrapWithView: false,
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Builder(
+            builder: (BuildContext context) {
+              expect(MediaQuery.maybeVerticalBarEdgeOf(context), isNull);
+              tested = true;
+              return View(view: tester.view, child: const SizedBox());
+            },
+          ),
+        ),
+      );
+      expect(tested, isTrue);
+    });
+
+    testWidgets('maybeVerticalBarEdgeOf is null without a Directionality', (
+      WidgetTester tester,
+    ) async {
+      addTearDown(tester.view.resetVerticalBarEdge);
+      tester.view.verticalBarEdge = ViewVerticalBarEdge.left;
+      var tested = false;
+      await tester.pumpWidget(
+        Builder(
+          builder: (BuildContext context) {
+            expect(MediaQuery.maybeVerticalBarEdgeOf(context), isNull);
+            tested = true;
+            return const SizedBox();
+          },
+        ),
+      );
+      expect(tested, isTrue);
+    });
+
+    testWidgets('verticalBarEdgeOf requires a Directionality', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Builder(
+          builder: (BuildContext context) {
+            MediaQuery.verticalBarEdgeOf(context);
+            return const SizedBox();
+          },
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      expect(
+        (exception! as FlutterError).toStringDeep(),
+        contains('No Directionality widget found.'),
+      );
+    });
+  });
+
+  testWidgets('MediaQueryData from views that differ only in the vertical bar edge are not equal', (
+    WidgetTester tester,
+  ) async {
+    addTearDown(tester.view.resetVerticalBarEdge);
+    const platformData = MediaQueryData();
+
+    tester.view.verticalBarEdge = ViewVerticalBarEdge.left;
+    final left = MediaQueryData.fromView(tester.view, platformData: platformData);
+    tester.view.verticalBarEdge = ViewVerticalBarEdge.right;
+    final right = MediaQueryData.fromView(tester.view, platformData: platformData);
+
+    expect(left, isNot(right));
+    expect(left.hashCode, isNot(right.hashCode));
+    expect(right, MediaQueryData.fromView(tester.view, platformData: platformData));
+    expect(left.toString(), contains('verticalBarEdge: ViewVerticalBarEdge.left'));
   });
 
   testWidgets('MediaQueryData.fromView uses platformData if provided', (WidgetTester tester) async {

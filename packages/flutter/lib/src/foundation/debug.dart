@@ -51,6 +51,7 @@ import 'dart:ui'
         ViewFocusDirection,
         ViewFocusState,
         ViewPadding,
+        ViewVerticalBarEdge,
         VoidCallback;
 
 import 'package:meta/meta.dart';
@@ -1836,6 +1837,9 @@ class _DebugViewMetricsFlutterView implements ui.FlutterView {
 
   @override
   ui.DisplayCornerRadii? get displayCornerRadii => _view.displayCornerRadii;
+
+  @override
+  ui.ViewVerticalBarEdge? get verticalBarEdge => _view.verticalBarEdge;
 
   @override
   ui.GestureSettings get gestureSettings => _view.gestureSettings;
