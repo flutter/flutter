@@ -7,8 +7,6 @@ import 'dart:io' as io;
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
-import 'src/post_checkout_command.dart';
-import 'src/post_merge_command.dart';
 import 'src/pre_push_command.dart';
 import 'src/pre_rebase_command.dart';
 
@@ -16,8 +14,6 @@ import 'src/pre_rebase_command.dart';
 Future<int> run(List<String> args) async {
   final runner =
       CommandRunner<bool>('githooks', 'Githooks implementation for the flutter/engine repo.')
-        ..addCommand(PostCheckoutCommand())
-        ..addCommand(PostMergeCommand())
         ..addCommand(PrePushCommand())
         ..addCommand(PreRebaseCommand());
 
