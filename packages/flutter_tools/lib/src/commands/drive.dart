@@ -435,6 +435,7 @@ class DriveCommand extends RunCommandBase<DriveCommandContext> {
 
       if (_keepAppRunningWhenComplete) {
         logger.printStatus('Leaving the application running.');
+        await driverService.detach();
       } else {
         await driverService.stop(userIdentifier: userIdentifier);
       }
