@@ -2082,6 +2082,84 @@ void main() {
     );
   });
 
+  group('getPositionForOffset past the end of the last line', () {
+    const style = TextStyle(fontSize: 10.0);
+
+    TextPainter layoutPainter(String text, TextDirection textDirection, {int? maxLines}) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: textDirection,
+        maxLines: maxLines,
+      )..layout(minWidth: 100.0, maxWidth: 100.0);
+      addTearDown(painter.dispose);
+      return painter;
+    }
+
+    test('LTR text in an RTL paragraph', () {
+      // The text is painted between x = 60 and x = 100.
+      final TextPainter painter = layoutPainter('asdf', TextDirection.rtl);
+
+      expect(painter.getOffsetForCaret(const TextPosition(offset: 4), Rect.zero).dx, 60.0);
+      expect(painter.getPositionForOffset(const Offset(10.0, 5.0)), const TextPosition(offset: 4));
+      expect(painter.getPositionForOffset(const Offset(62.0, 5.0)), const TextPosition(offset: 0));
+      expect(painter.getPositionForOffset(const Offset(72.0, 5.0)), const TextPosition(offset: 1));
+      // The right edge of the text is the trailing edge of the last character.
+      expect(
+        painter.getPositionForOffset(const Offset(110.0, 5.0)),
+        const TextPosition(offset: 4, affinity: TextAffinity.upstream),
+      );
+    });
+
+    test('LTR paragraph ending with an RTL run', () {
+      // The text is painted between x = 0 and x = 70.
+      final TextPainter painter = layoutPainter('asdfאבג', TextDirection.ltr);
+
+      expect(painter.getOffsetForCaret(const TextPosition(offset: 7), Rect.zero).dx, 70.0);
+      expect(painter.getPositionForOffset(const Offset(90.0, 5.0)), const TextPosition(offset: 7));
+      expect(painter.getPositionForOffset(const Offset(-10.0, 5.0)).offset, 0);
+      expect(painter.getPositionForOffset(const Offset(12.0, 5.0)).offset, 1);
+    });
+
+    test('trailing whitespace', () {
+      // The trailing space is painted to the left of the text, between x = 50
+      // and x = 60.
+      final TextPainter painter = layoutPainter('asdf ', TextDirection.rtl);
+
+      expect(painter.getOffsetForCaret(const TextPosition(offset: 5), Rect.zero).dx, 50.0);
+      expect(painter.getPositionForOffset(const Offset(10.0, 5.0)).offset, 5);
+      expect(painter.getPositionForOffset(const Offset(58.0, 5.0)).offset, 4);
+    });
+
+    test('only applies to the last line', () {
+      final TextPainter painter = layoutPainter('asdf\nasdf', TextDirection.rtl);
+
+      expect(painter.getPositionForOffset(const Offset(10.0, 5.0)).offset, 0);
+      expect(painter.getPositionForOffset(const Offset(10.0, 15.0)).offset, 9);
+    });
+
+    test('does not apply when maxLines truncates the text', () {
+      final TextPainter painter = layoutPainter('asdf\nasdf', TextDirection.rtl, maxLines: 1);
+
+      expect(painter.getPositionForOffset(const Offset(10.0, 5.0)).offset, 0);
+    });
+
+    test('text with the same direction as the paragraph is unchanged', () {
+      final TextPainter ltr = layoutPainter('asdf', TextDirection.ltr);
+      expect(ltr.getPositionForOffset(const Offset(-10.0, 5.0)).offset, 0);
+      expect(ltr.getPositionForOffset(const Offset(90.0, 5.0)).offset, 4);
+
+      final TextPainter rtl = layoutPainter('אבג', TextDirection.rtl);
+      expect(rtl.getPositionForOffset(const Offset(110.0, 5.0)).offset, 0);
+      expect(rtl.getPositionForOffset(const Offset(10.0, 5.0)).offset, 3);
+    });
+
+    test('empty text', () {
+      final TextPainter painter = layoutPainter('', TextDirection.rtl);
+
+      expect(painter.getPositionForOffset(const Offset(10.0, 5.0)).offset, 0);
+    });
+  });
+
   test('TextPainter dispatches memory events', () async {
     await expectLater(
       await memoryEvents(() => TextPainter().dispose(), TextPainter),

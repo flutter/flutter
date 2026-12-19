@@ -18318,6 +18318,47 @@ void main() {
     skip: kIsWeb, // [intended]
   );
 
+  testWidgets('Tapping past the end of LTR text in an RTL field moves the caret to the end', (
+    WidgetTester tester,
+  ) async {
+    controller.text = 'asdf';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 300.0,
+            child: EditableText(
+              autofocus: true,
+              textDirection: TextDirection.rtl,
+              cursorColor: cursorColor,
+              backgroundCursorColor: Colors.grey,
+              controller: controller,
+              focusNode: focusNode,
+              style: textStyle,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(focusNode.hasFocus, isTrue);
+
+    // The text is on the right of the field, and the end of the text is on its
+    // left.
+    final EditableTextState state = tester.state<EditableTextState>(find.byType(EditableText));
+    final Rect fieldRect = tester.getRect(find.byType(EditableText));
+    state.renderEditable.selectPositionAt(
+      from: fieldRect.centerLeft + const Offset(10.0, 0.0),
+      cause: SelectionChangedCause.tap,
+    );
+    await tester.pump();
+    expect(controller.selection, const TextSelection.collapsed(offset: 4));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.pump();
+    expect(controller.text, 'asd');
+  });
+
   testWidgets(
     'selectPositionAt is correct when EditableText is scaled',
     (WidgetTester tester) async {
