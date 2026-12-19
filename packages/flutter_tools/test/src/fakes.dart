@@ -51,6 +51,7 @@ import 'package:flutter_tools/src/emulator.dart';
 import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_clean_manager.dart';
+import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/git.dart';
@@ -1328,6 +1329,9 @@ class FakeExtensionManager extends Fake implements ExtensionManager {
 
   @override
   List<ConfigurationExtension> get configurationExtensions => const <ConfigurationExtension>[];
+
+  @override
+  List<ExtensionConnection> get connections => const <ExtensionConnection>[];
 }
 
 class FakeExtensionArtifactManager extends Fake implements ExtensionArtifactManager {

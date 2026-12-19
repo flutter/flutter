@@ -25,6 +25,7 @@ import '../cache.dart';
 import '../convert.dart';
 import '../dart/pub.dart';
 import '../darwin/darwin.dart';
+import '../experimental/extension_build_manager.dart';
 import '../features.dart';
 import '../flutter_manifest.dart';
 import '../flutter_project_metadata.dart';
@@ -48,6 +49,7 @@ const kPlatformHelp =
 abstract interface class CreateCommandContext
     implements
         CocoaPodsProvider,
+        ExtensionBuildManagerProvider,
         FlutterCommandContext,
         JavaLocatorProvider,
         PlistParserProvider,
@@ -652,6 +654,7 @@ class CreateCommand extends FlutterCommand<CreateCommandContext>
         analytics: analytics,
         androidPlatform: includeAndroid,
         cocoaPods: context.cocoaPods,
+        extensionBuildManager: context.extensionBuildManager,
         featureFlags: featureFlags,
         gradleUtils: context.gradleUtils,
         iosPlatform: includeIos || includeDarwin,
