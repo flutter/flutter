@@ -215,7 +215,7 @@ void main() {
     expect(stderr.toString(), contains('❌ All builder files conform to release_build standards'));
   });
 
-  test('fails if archives.include_paths containts duplicates', () {
+  test('fails if archives.include_paths contains duplicates', () {
     addConfig('android_debug', [
       {
         'name': 'ci/android_debug',
