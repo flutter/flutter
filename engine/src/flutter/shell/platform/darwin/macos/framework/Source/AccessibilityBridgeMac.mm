@@ -164,15 +164,16 @@ AccessibilityBridgeMac::MacOSEventsFromAXEvent(ui::AXEventGenerator::Event event
       });
       break;
     case ui::AXEventGenerator::Event::VALUE_CHANGED: {
-      if (ax_node.data().role == ax::mojom::Role::kTextField) {
+      // Read-only and disabled text fields are not backed by a
+      // FlutterTextField, so they get the regular notification below.
+      if (ax_node.data().role == ax::mojom::Role::kTextField &&
+          [native_node isKindOfClass:[FlutterTextField class]]) {
         // If it is a text field, the value change notifications are handled by
         // the FlutterTextField directly. Only need to make sure it is the
         // first responder.
-        id native_text_field = mac_platform_node_delegate->GetNativeViewAccessible();
-        FML_DCHECK([native_text_field isKindOfClass:FlutterTextField.class]);
         id focused = mac_platform_node_delegate->GetFocus();
-        if (!focused || native_text_field == focused) {
-          [(FlutterTextField*)native_text_field startEditing];
+        if (!focused || native_node == focused) {
+          [(FlutterTextField*)native_node startEditing];
         }
         break;
       }

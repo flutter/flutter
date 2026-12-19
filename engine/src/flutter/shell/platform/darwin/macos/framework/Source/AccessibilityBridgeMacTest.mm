@@ -7,6 +7,7 @@
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterDartProject_Internal.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterEngine_Internal.h"
+#import "flutter/shell/platform/darwin/macos/framework/Source/FlutterTextInputSemanticsObject.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterViewController_Internal.h"
 #include "flutter/testing/autoreleasepool_test.h"
 #include "flutter/testing/testing.h"
@@ -219,6 +220,49 @@ TEST_F(AccessibilityBridgeMacWindowTest, NonZeroRootNodeId) {
   auto invalid_delegate = bridge->GetFlutterPlatformNodeDelegateFromID(0).lock();
   ASSERT_FALSE(invalid_delegate);
 
+  [engine shutDownEngine];
+}
+
+// Regression test for https://github.com/flutter/flutter/issues/196761.
+TEST_F(AccessibilityBridgeMacWindowTest,
+       ReadOnlyTextFieldValueChangeSendsValueChangedNotification) {
+  FlutterViewController* viewController = CreateTestViewController();
+  FlutterEngine* engine = viewController.engine;
+  GetWindow().contentView = viewController.view;
+
+  engine.semanticsEnabled = YES;
+  auto bridge = std::static_pointer_cast<AccessibilityBridgeMacSpy>(
+      viewController.accessibilityBridge.lock());
+
+  FlutterSemanticsNode2 root{sizeof(FlutterSemanticsNode2), 0};
+  FlutterSemanticsFlags flags = FlutterSemanticsFlags{.is_text_field = true, .is_read_only = true};
+  root.flags2 = &flags;
+  root.text_selection_base = -1;
+  root.text_selection_extent = -1;
+  root.label = "";
+  root.hint = "";
+  root.value = "a";
+  root.increased_value = "";
+  root.decreased_value = "";
+  root.tooltip = "";
+  root.child_count = 0;
+  root.custom_accessibility_actions_count = 0;
+  root.identifier = "";
+  bridge->AddFlutterSemanticsNodeUpdate(root);
+  bridge->CommitUpdates();
+
+  auto platform_node_delegate = bridge->GetFlutterPlatformNodeDelegateFromID(0).lock();
+  ASSERT_TRUE(platform_node_delegate);
+  id native_node = platform_node_delegate->GetNativeViewAccessible();
+  // A read-only text field is not backed by a FlutterTextField.
+  ASSERT_FALSE([native_node isKindOfClass:[FlutterTextField class]]);
+
+  [bridge->actual_notifications removeAllObjects];
+  root.value = "a word";
+  bridge->AddFlutterSemanticsNodeUpdate(root);
+  bridge->CommitUpdates();
+
+  EXPECT_EQ(bridge->actual_notifications[NSAccessibilityValueChangedNotification], native_node);
   [engine shutDownEngine];
 }
 
