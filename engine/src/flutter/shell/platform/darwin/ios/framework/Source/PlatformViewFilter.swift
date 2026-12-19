@@ -150,10 +150,8 @@ final class PlatformViewFilter {
 @objc
 final class ChildClippingView: UIView {
 
-  /// The filters applied by the last call to `applyBlurBackdropFilters(_:)`.
-  private var filters: [PlatformViewFilter] = []
-
-  /// The views that display `filters`, in the same order.
+  /// The views that display the filters applied by the last call to `applyBlurBackdropFilters(_:)`,
+  /// in the same order.
   @objc private(set) var backdropFilterSubviews: [UIVisualEffectView] = []
 
   // This view's frame is the bounding rect of the platform view. Only hit test and consume touches
@@ -171,11 +169,6 @@ final class ChildClippingView: UIView {
   /// Applies `filters` as blur backdrop filters to this view, reusing the views of the previous
   /// filters where possible.
   func applyBlurBackdropFilters(_ filters: [PlatformViewFilter]) {
-    assert(self.filters.count == backdropFilterSubviews.count)
-    if self.filters.isEmpty && filters.isEmpty {
-      return
-    }
-    self.filters = filters
     for (index, filter) in filters.enumerated() {
       if index < backdropFilterSubviews.count {
         filter.updateVisualEffectView(backdropFilterSubviews[index])

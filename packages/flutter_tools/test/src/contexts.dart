@@ -1947,19 +1947,25 @@ class TestDesktopDevicesContext
   final Analytics analytics;
 
   @override
+  late final Artifacts artifacts = Artifacts.test(fileSystem: fs);
+
+  @override
   final BotDetector botDetector;
+
+  @override
+  late final Cache cache = _cache ?? Cache.test(fileSystem: fs, processManager: processManager);
 
   @override
   late final CocoaPods cocoaPods = FakeCocoaPods();
 
   @override
-  late final Config config = toolContext.config;
+  late final Config config = FakeConfig();
 
   @override
   final FeatureFlags featureFlags;
 
   @override
-  late final FileSystemUtils fileSystemUtils = toolContext.fileSystemUtils;
+  late final FileSystemUtils fileSystemUtils = FileSystemUtils(fileSystem: fs, platform: platform);
 
   @override
   final FileSystem fs;
@@ -1984,7 +1990,10 @@ class TestDesktopDevicesContext
   final ProcessManager processManager;
 
   @override
-  late final ProcessUtils processUtils = toolContext.processUtils;
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: processManager,
+    logger: logger,
+  );
 
   @override
   late final FlutterProjectFactory projectFactory = FlutterProjectFactory(
@@ -1997,12 +2006,14 @@ class TestDesktopDevicesContext
   late final TemplateRenderer templateRenderer = FakeTemplateRenderer();
 
   @override
-  late final AnsiTerminal terminal = toolContext.terminal;
+  late final AnsiTerminal terminal = FakeTerminal();
 
   @override
   late final ToolContext toolContext = FakeToolContext(
+    artifacts: artifacts,
     botDetector: botDetector,
-    cache: _cache,
+    cache: cache,
+    config: config,
     fs: fs,
     logger: logger,
     os: os,
@@ -2011,7 +2022,10 @@ class TestDesktopDevicesContext
   );
 
   @override
-  late final UserMessages userMessages = toolContext.userMessages;
+  late final UserMessages userMessages = UserMessages();
+
+  @override
+  late final VisualStudio visualStudio = VisualStudio(toolContext: toolContext);
 
   @override
   late final WindowsWorkflow windowsWorkflow =

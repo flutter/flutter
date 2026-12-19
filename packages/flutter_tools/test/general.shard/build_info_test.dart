@@ -694,27 +694,31 @@ void main() {
       expect(
         getLinuxBuildDirectory(
           TargetPlatform.linux_arm64,
+          config: config,
+          fileSystem: fileSystem,
+          operatingSystemUtils: FakeOperatingSystemUtils(),
+          platform: FakePlatform(),
           flavor: 'prod',
-          toolContext: FakeToolContext(config: config, fs: fileSystem),
         ),
         fileSystem.path.join('custom_build_out', 'linux', 'arm64', 'prod'),
       );
       expect(
         getLinuxBuildDirectory(
           TargetPlatform.linux_riscv64,
-          toolContext: FakeToolContext(config: config, fs: fileSystem),
+          config: config,
+          fileSystem: fileSystem,
+          operatingSystemUtils: FakeOperatingSystemUtils(),
+          platform: FakePlatform(),
         ),
         fileSystem.path.join('custom_build_out', 'linux', 'riscv64'),
       );
       expect(
         getLinuxBuildDirectory(
           null,
-          toolContext: FakeToolContext(
-            config: config,
-            fs: fileSystem,
-            os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.linux_arm64),
-            platform: FakePlatform(),
-          ),
+          config: config,
+          fileSystem: fileSystem,
+          operatingSystemUtils: FakeOperatingSystemUtils(hostPlatform: HostPlatform.linux_arm64),
+          platform: FakePlatform(),
         ),
         fileSystem.path.join('custom_build_out', 'linux', 'arm64'),
       );
@@ -738,7 +742,10 @@ void main() {
       expect(
         () => getLinuxBuildDirectory(
           TargetPlatform.darwin,
-          toolContext: FakeToolContext(config: config, fs: fileSystem),
+          config: config,
+          fileSystem: fileSystem,
+          operatingSystemUtils: FakeOperatingSystemUtils(),
+          platform: FakePlatform(),
         ),
         throwsUnsupportedError,
       );

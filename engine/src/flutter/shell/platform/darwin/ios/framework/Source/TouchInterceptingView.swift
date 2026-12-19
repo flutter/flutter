@@ -6,6 +6,12 @@ import UIKit
 import UIKit.UIGestureRecognizerSubclass
 import WebKit
 
+/// Returns the responder that platform view touches are forwarded to, if any.
+///
+/// This is normally the `FlutterViewController`. It can change while a platform view is on screen,
+/// and can be nil, for example before the engine has a view controller.
+typealias TouchTargetProvider = @MainActor () -> FlutterViewResponder?
+
 /// The view that wraps an embedded platform view.
 ///
 /// This view has two roles:
@@ -23,9 +29,8 @@ final class TouchInterceptingView: UIView {
   /// The object to return as this view's `accessibilityContainer`.
   @objc var flutterAccessibilityContainer: Any?
 
-  private weak var platformViewsController: PlatformViewsController?
-
-  private weak var flutterViewController: (UIViewController & FlutterViewResponder)?
+  /// Returns the responder to consult in `hitTest(_:with:)`.
+  private let touchTargetProvider: TouchTargetProvider
 
   /// The recognizer that delays touches from reaching the embedded view until the framework
   /// accepts or rejects the gesture.
@@ -33,18 +38,19 @@ final class TouchInterceptingView: UIView {
 
   /// Creates a view that wraps `embeddedView` and handles its gestures according to
   /// `blockingPolicy`.
-  @objc(initWithEmbeddedView:platformViewsController:gestureRecognizersBlockingPolicy:)
+  ///
+  /// Touches are forwarded to the responder that `touchTargetProvider` returns.
   init(
-    embeddedView: UIView, platformViewsController: PlatformViewsController,
+    embeddedView: UIView,
+    touchTargetProvider: @escaping TouchTargetProvider,
     gestureRecognizersBlockingPolicy blockingPolicy:
       FlutterPlatformViewGestureRecognizersBlockingPolicy
   ) {
     self.embeddedView = embeddedView
-    self.platformViewsController = platformViewsController
-    self.flutterViewController = platformViewsController.flutterViewController
+    self.touchTargetProvider = touchTargetProvider
     self.blockingPolicy = blockingPolicy
     let forwardingRecognizer = ForwardingGestureRecognizer(
-      platformViewsController: platformViewsController)
+      touchTargetProvider: touchTargetProvider)
     delayingRecognizer = DelayingGestureRecognizer(forwardingRecognizer: forwardingRecognizer)
     super.init(frame: embeddedView.frame)
 
@@ -61,6 +67,22 @@ final class TouchInterceptingView: UIView {
     addGestureRecognizer(forwardingRecognizer)
   }
 
+  /// Creates a view that wraps `embeddedView`, and forwards touches to `platformViewsController`'s
+  /// view controller.
+  @objc(initWithEmbeddedView:platformViewsController:gestureRecognizersBlockingPolicy:)
+  convenience init(
+    embeddedView: UIView, platformViewsController: PlatformViewsController,
+    gestureRecognizersBlockingPolicy blockingPolicy:
+      FlutterPlatformViewGestureRecognizersBlockingPolicy
+  ) {
+    self.init(
+      embeddedView: embeddedView,
+      touchTargetProvider: { [weak platformViewsController] in
+        platformViewsController?.flutterViewController
+      },
+      gestureRecognizersBlockingPolicy: blockingPolicy)
+  }
+
   required init?(coder: NSCoder) {
     fatalError("init(coder:) is not supported")
   }
@@ -73,9 +95,7 @@ final class TouchInterceptingView: UIView {
   /// See: https://github.com/flutter/flutter/issues/136244
   func forceResetForwardingGestureRecognizerState() {
     let oldForwardingRecognizer = delayingRecognizer.forwardingRecognizer
-    guard let newForwardingRecognizer = oldForwardingRecognizer.recreateRecognizer() else {
-      return
-    }
+    let newForwardingRecognizer = oldForwardingRecognizer.recreateRecognizer()
     delayingRecognizer.forwardingRecognizer = newForwardingRecognizer
     removeGestureRecognizer(oldForwardingRecognizer)
     addGestureRecognizer(newForwardingRecognizer)
@@ -196,18 +216,13 @@ final class TouchInterceptingView: UIView {
   }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    // In release mode, this view's init is called before `flutterViewController` is set on the
-    // platform views controller.
-    if flutterViewController == nil {
-      flutterViewController = platformViewsController?.flutterViewController
-    }
     // Consult the framework on whether the touch should be handled by the platform view.
     // If not, Flutter UI covers the platform view here, so hit-testing continues behind it.
     // If so, the touch should continue to the standard hit-testing (through super), allowing the
     // touch to be delivered to the underlying native platform view or one of its subviews.
-    guard let flutterViewController,
-      flutterViewController.platformViewShouldAcceptTouch(
-        atTouchBeganLocation: convert(point, to: flutterViewController.view))
+    guard let touchTarget = touchTargetProvider(),
+      touchTarget.platformViewShouldAcceptTouch(
+        atTouchBeganLocation: convert(point, to: touchTarget.view))
     else {
       return nil
     }
@@ -307,62 +322,48 @@ final class DelayingGestureRecognizer: UIGestureRecognizer, UIGestureRecognizerD
 @objc(ForwardingGestureRecognizer)
 final class ForwardingGestureRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
 
-  /// The controller that has a reference to the `FlutterViewController` to dispatch touches to.
-  ///
-  /// The platform views controller's lifecycle is bound to the engine, which should always outlive
-  /// the `FlutterViewController`. This recognizer is owned by a subview of the Flutter view, so it
-  /// never outlives the `FlutterViewController`, and this shouldn't be nil in practice.
-  private weak var platformViewsController: PlatformViewsController?
+  /// Returns the responder to dispatch each touch sequence to.
+  private let touchTargetProvider: TouchTargetProvider
 
   /// The number of pointers that have started in the current touch sequence.
   private var currentTouchPointersCount = 0
 
-  /// The `FlutterViewController` to dispatch touches to.
+  /// The responder to dispatch the current touch sequence to.
   ///
   /// This recognizer retains it until the end of a touch sequence, when all the touches in
   /// `touchesBegan` have ended or been cancelled.
-  private var flutterViewController: (UIViewController & FlutterViewResponder)?
+  private var touchTarget: FlutterViewResponder?
 
-  init(platformViewsController: PlatformViewsController) {
-    self.platformViewsController = platformViewsController
+  init(touchTargetProvider: @escaping TouchTargetProvider) {
+    self.touchTargetProvider = touchTargetProvider
     // This recognizer never sends an action, so it needs no target.
     super.init(target: nil, action: nil)
     delegate = self
   }
 
-  /// Returns a new recognizer with the same platform views controller, or nil if the platform
-  /// views controller has been deallocated.
-  func recreateRecognizer() -> ForwardingGestureRecognizer? {
-    guard let platformViewsController else {
-      return nil
-    }
-    return ForwardingGestureRecognizer(platformViewsController: platformViewsController)
+  /// Returns a new recognizer that forwards touches to the same touch target provider.
+  func recreateRecognizer() -> ForwardingGestureRecognizer {
+    ForwardingGestureRecognizer(touchTargetProvider: touchTargetProvider)
   }
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
     assert(currentTouchPointersCount >= 0)
     if currentTouchPointersCount == 0 {
-      // TODO(hellohuanlin): the following comment is likely incorrect and very misleading.
-      // The actual reason is a race condition when platform view is created before
-      // flutterViewController is set in platformViewsController in debug mode. We should clean up
-      // the code, either fix the race condition, or make flutterViewController a computed property
-      // rather than a stored property.
-      // See: https://github.com/flutter/flutter/issues/184354.
-      //
-      // At the start of each gesture sequence, we reset the `flutterViewController`, so that all
-      // the touch events in the same sequence are forwarded to the same `flutterViewController`.
-      flutterViewController = platformViewsController?.flutterViewController
+      // Look up the touch target at the start of each touch sequence, and keep it until the
+      // sequence ends, so that all the touches in a sequence go to the same target even if it
+      // changes partway through.
+      touchTarget = touchTargetProvider()
     }
-    flutterViewController?.touchesBegan(touches, with: event)
+    touchTarget?.touchesBegan(touches, with: event)
     currentTouchPointersCount += touches.count
   }
 
   override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-    flutterViewController?.touchesMoved(touches, with: event)
+    touchTarget?.touchesMoved(touches, with: event)
   }
 
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-    flutterViewController?.touchesEnded(touches, with: event)
+    touchTarget?.touchesEnded(touches, with: event)
     currentTouchPointersCount -= touches.count
     // Touches in one touch sequence are sent to `touchesEnded` separately if different fingers
     // stop touching the screen at different times. Only fail when all the touches in the current
@@ -377,7 +378,7 @@ final class ForwardingGestureRecognizer: UIGestureRecognizer, UIGestureRecognize
     // "cancelled" change type. Flutter needs all the cancelled touches to be "cancelled" change
     // types in order to correctly handle the gesture sequence, so always override the change type
     // to "cancelled".
-    flutterViewController?.forceTouchesCancelled(touches)
+    touchTarget?.forceTouchesCancelled(touches)
     currentTouchPointersCount -= touches.count
     if currentTouchPointersCount == 0 {
       endTouchSequence()
@@ -386,7 +387,7 @@ final class ForwardingGestureRecognizer: UIGestureRecognizer, UIGestureRecognize
 
   private func endTouchSequence() {
     state = .failed
-    flutterViewController = nil
+    touchTarget = nil
     forceResetStateIfNeeded()
   }
 
