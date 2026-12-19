@@ -75,6 +75,10 @@ const Map<String, String> testSizes = <String, String>{
   // 91 s on a Mac (504 tests: the accessibility bridge's there), where
   // small's 60 s stopped it at 364.
   'common_cpp_unittests': 'medium',
+  // A Mac's and Windows' suite. On a Mac 51 s alone in an unoptimized
+  // build and 57 to 67 s inside the host suites, where small's 60 s
+  // stopped it.
+  'accessibility_unittests': 'medium',
   // The macOS shell's suite: 29 files of engine runs over the fixtures,
   // each test twice and shuffled (testRuns), on a Mac.
   'flutter_desktop_darwin_unittests': 'large',
