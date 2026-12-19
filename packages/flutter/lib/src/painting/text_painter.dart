@@ -1844,6 +1844,42 @@ class TextPainter {
     return _layoutCache!.lineMetrics;
   }
 
+  /// Returns the [maxLines] value that truncates the laid out text to the lines
+  /// whose bottom (baseline plus descent) is at or above `maxHeight`, keeping at
+  /// least one line, or null if that would not remove any line.
+  ///
+  /// Unlike [computeLineMetrics], this does not create a [LineMetrics] for every
+  /// line. It binary searches the lines instead, so its cost does not grow with
+  /// the number of lines.
+  ///
+  /// Valid only after [layout] has been called.
+  ///
+  /// Do not use this API. It exists for `RenderParagraph` and may change or be
+  /// removed at any time, even in patch versions.
+  @internal
+  int? computeMaxLinesToFitHeight(double maxHeight) {
+    assert(_debugAssertTextLayoutIsValid);
+    assert(!_debugNeedsRelayout);
+    // The paint offset only ever shifts lines horizontally, so the paragraph's
+    // own vertical line metrics are the same as those of computeLineMetrics.
+    final ui.Paragraph paragraph = _layoutCache!.paragraph;
+    final int lineCount = paragraph.numberOfLines;
+    // Line bottoms increase monotonically, so find the first line that does not fit.
+    var low = 0;
+    var high = lineCount;
+    while (low < high) {
+      final int mid = (low + high) >> 1;
+      final ui.LineMetrics line = paragraph.getLineMetricsAt(mid)!;
+      if (line.baseline + line.descent <= maxHeight) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    final int maxLines = max(1, low);
+    return maxLines < lineCount ? maxLines : null;
+  }
+
   bool _disposed = false;
 
   /// Whether this object has been disposed or not.
