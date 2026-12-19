@@ -25,6 +25,59 @@ import 'package:flutter/services.dart';
 ///
 /// {@macro flutter.widgets.WidgetStateMap}
 mixin WidgetStatesConstraint {
+  /// Shorthand for [WidgetState.hovered].
+  ///
+  /// Allows writing `.hovered` wherever a [WidgetStatesConstraint] is expected,
+  /// such as in a [WidgetStateMap].
+  static const WidgetState hovered = WidgetState.hovered;
+
+  /// Shorthand for [WidgetState.focused].
+  ///
+  /// Allows writing `.focused` wherever a [WidgetStatesConstraint] is expected,
+  /// such as in a [WidgetStateMap].
+  static const WidgetState focused = WidgetState.focused;
+
+  /// Shorthand for [WidgetState.pressed].
+  ///
+  /// Allows writing `.pressed` wherever a [WidgetStatesConstraint] is expected,
+  /// such as in a [WidgetStateMap].
+  static const WidgetState pressed = WidgetState.pressed;
+
+  /// Shorthand for [WidgetState.dragged].
+  ///
+  /// Allows writing `.dragged` wherever a [WidgetStatesConstraint] is expected,
+  /// such as in a [WidgetStateMap].
+  static const WidgetState dragged = WidgetState.dragged;
+
+  /// Shorthand for [WidgetState.selected].
+  ///
+  /// Allows writing `.selected` wherever a [WidgetStatesConstraint] is expected,
+  /// such as in a [WidgetStateMap].
+  static const WidgetState selected = WidgetState.selected;
+
+  /// Shorthand for [WidgetState.scrolledUnder].
+  ///
+  /// Allows writing `.scrolledUnder` wherever a [WidgetStatesConstraint] is
+  /// expected, such as in a [WidgetStateMap].
+  static const WidgetState scrolledUnder = WidgetState.scrolledUnder;
+
+  /// Shorthand for [WidgetState.disabled].
+  ///
+  /// Allows writing `.disabled` wherever a [WidgetStatesConstraint] is
+  /// expected, such as in a [WidgetStateMap].
+  static const WidgetState disabled = WidgetState.disabled;
+
+  /// Shorthand for [WidgetState.error].
+  ///
+  /// Allows writing `.error` wherever a [WidgetStatesConstraint] is expected,
+  /// such as in a [WidgetStateMap].
+  static const WidgetState error = WidgetState.error;
+
+  /// Shorthand for [WidgetState.any].
+  ///
+  /// {@macro flutter.widgets.WidgetState.any}
+  static const WidgetStatesConstraint any = _AnyWidgetStates();
+
   /// Whether the provided [states] satisfy this object's criteria.
   ///
   /// If the constraint is a single [WidgetState] object,
@@ -222,7 +275,7 @@ enum WidgetState with WidgetStatesConstraint {
   /// isn't satisfied by the given set of states, consider adding
   /// [WidgetState.any] as the final [WidgetStateMap] key.
   /// {@endtemplate}
-  static const WidgetStatesConstraint any = _AnyWidgetStates();
+  static const WidgetStatesConstraint any = WidgetStatesConstraint.any;
 
   @override
   bool isSatisfiedBy(Set<WidgetState> states) => states.contains(this);
