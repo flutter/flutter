@@ -25,6 +25,7 @@ import '../cache.dart';
 import '../device.dart';
 import '../device_port_forwarder.dart';
 import '../emulator.dart';
+import '../flutter_plugins.dart';
 import '../project.dart';
 import '../vmservice.dart';
 import 'extension_artifact_manager.dart';
@@ -1087,19 +1088,21 @@ class ExtensionBackedDevice extends Device {
     final Directory buildOutputDir = projectDir.childDirectory(
       _config != null ? getBuildDirectory(_config, _fileSystem) : 'build',
     );
+    final String? selectedTargetPlatform =
+        _targetDevice.targetPlatform ?? target.targetPlatforms.firstOrNull;
     final Directory outputDir = resolveExtensionOutputDir(
       buildMode: buildMode,
       buildOutputDir: buildOutputDir,
       fileSystem: _fileSystem,
       projectDir: projectDir,
       target: target,
+      targetPlatform: selectedTargetPlatform,
     );
-    final String? targetPlatform = target.targetPlatform;
     final Map<String, ResolvedExtensionArtifact> extensionArtifacts = await _artifactManager
         .ensureArtifactsDownloaded(
           artifactNames: customArtifactNamesForBuildTarget(target),
           extensionName: _buildManager.extensionNameForBuildTarget(buildTargetName),
-          targetPlatforms: targetPlatform != null ? <String>{targetPlatform} : null,
+          targetPlatforms: selectedTargetPlatform != null ? <String>{selectedTargetPlatform} : null,
         );
     final Map<String, String> resolvedArtifacts = _artifacts != null
         ? resolveExtensionBuildTargetArtifacts(
@@ -1107,6 +1110,7 @@ class ExtensionBackedDevice extends Device {
             buildMode: buildMode,
             extensionArtifacts: extensionArtifacts,
             target: target,
+            targetPlatform: selectedTargetPlatform,
           )
         : <String, String>{
             for (final MapEntry(:String key, :ResolvedExtensionArtifact value)
@@ -1120,6 +1124,12 @@ class ExtensionBackedDevice extends Device {
       config: _config,
       logger: logger,
     );
+    final List<ExtensionPlugin> plugins = await resolveExtensionBuildTargetPlugins(
+      logger: logger,
+      project: project,
+      releaseMode: buildMode.isRelease,
+      target: target,
+    );
 
     final ExtensionBuildResult result;
     try {
@@ -1130,12 +1140,14 @@ class ExtensionBackedDevice extends Device {
           defaultBuildNumber: project.manifest.buildNumber,
           fileSystem: _fileSystem,
           flutterRoot: _fileSystem.directory(flutterRootPath).uri,
+          includeFlavor: target.supportsFlavors,
           mainPath: targetMainPath,
           outputDir: outputDir,
+          plugins: plugins,
           projectDir: projectDir,
           resolvedArtifacts: resolvedArtifacts,
           targetDeviceId: id,
-          targetPlatform: _targetDevice.targetPlatform ?? target.targetPlatform,
+          targetPlatform: selectedTargetPlatform,
         ),
         targetName: buildTargetName,
       );
