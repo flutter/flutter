@@ -1065,6 +1065,17 @@ class DefaultResidentCompiler implements ResidentCompiler {
       }),
     );
 
+    // Handle asynchronous write errors (such as broken pipe) from unguarded
+    // stdin writes if the frontend server exits after starting.
+    unawaited(
+      server.stdin.done.then<void>(
+        (_) {},
+        onError: (Object error) {
+          _logger.printTrace('Failed to write to the frontend server: $error');
+        },
+      ),
+    );
+
     if (nativeAssetsUri != null && nativeAssetsUri.isNotEmpty) {
       if (!await _writelnToServerStdin(server.stdin, 'native-assets $nativeAssetsUri')) {
         return _stdoutHandler.compilerOutput?.future;
