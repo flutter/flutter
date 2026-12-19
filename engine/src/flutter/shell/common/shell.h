@@ -613,6 +613,14 @@ class Shell final : public PlatformView::Delegate,
              std::unique_ptr<Rasterizer> rasterizer,
              const std::shared_ptr<ShellIOManager>& io_manager);
 
+  // Runs a task that calls into Dart on the UI thread.
+  //
+  // If the UI thread is the current thread, the task runs synchronously and the
+  // microtasks it scheduled are flushed before this method returns. This way
+  // they run before the next event from the platform is dispatched, like they
+  // do when the platform and UI threads are separate.
+  void RunOnUIThreadAndFlushMicrotasks(const fml::closure& task) const;
+
   void ReportTimings();
 
   // |PlatformView::Delegate|

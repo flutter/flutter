@@ -626,6 +626,32 @@ void testDispatchEventsMicrotask() {
 }
 
 @pragma('vm:entry-point')
+void testPlatformMessagesMicrotask() {
+  PlatformDispatcher.instance.onPlatformMessage =
+      (String name, ByteData? data, PlatformMessageResponseCallback? callback) {
+        notifyMessage('$name received');
+        Future.microtask(() {
+          notifyMessage('$name microtask');
+        });
+        if (name == 'reentrant') {
+          // Dispatches another platform message before returning.
+          notifyNative();
+          notifyMessage('$name returned');
+        }
+      };
+}
+
+@pragma('vm:entry-point')
+void testViewFocusEventMicrotask() {
+  PlatformDispatcher.instance.onViewFocusChange = (ViewFocusEvent event) {
+    notifyMessage('${event.viewId} received');
+    Future.microtask(() {
+      notifyMessage('${event.viewId} microtask');
+    });
+  };
+}
+
+@pragma('vm:entry-point')
 void testSendViewFocusEvent() {
   PlatformDispatcher.instance.onViewFocusChange = (ViewFocusEvent event) {
     notifyMessage('${event.viewId} ${event.state} ${event.direction}');
