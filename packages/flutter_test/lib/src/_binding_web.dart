@@ -2,6 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+import 'dart:ui_web' as ui_web;
+
 import 'package:flutter/widgets.dart';
 
 import 'binding.dart';
@@ -16,3 +19,6 @@ void setupHttpOverrides() {}
 
 /// This method is a noop on the web.
 void mockFlutterAssets() {}
+
+/// Completes once all in-flight web scene renders have settled.
+FutureOr<void> waitForPendingRenders() => ui_web.debugWaitForPendingRenders();

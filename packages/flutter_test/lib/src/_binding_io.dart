@@ -27,6 +27,9 @@ void setupHttpOverrides() {
   HttpOverrides.global = _MockHttpOverrides();
 }
 
+/// This method is a noop on non-web platforms.
+FutureOr<void> waitForPendingRenders() {}
+
 /// Setup mocking of platform assets if `UNIT_TEST_ASSETS` is defined.
 void mockFlutterAssets() {
   if (!Platform.environment.containsKey('UNIT_TEST_ASSETS')) {
