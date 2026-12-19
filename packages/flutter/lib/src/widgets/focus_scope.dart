@@ -307,8 +307,8 @@ class Focus extends StatefulWidget {
   /// unfocused. When [descendantsAreFocusable] is set to true again, they will
   /// not be refocused, although they will be able to accept focus again.
   ///
-  /// Does not affect the value of [FocusNode.canRequestFocus] on the
-  /// descendants.
+  /// While descendants are excluded, their [FocusNode.canRequestFocus] getters
+  /// return false. Their individual focus settings are preserved.
   ///
   /// If a descendant node loses focus when this value is changed, the focus
   /// will move to the scope enclosing this node.
@@ -552,6 +552,8 @@ class _FocusState extends State<Focus> {
   FocusNode get focusNode => widget.focusNode ?? (_internalNode ??= _createNode());
   late bool _hadPrimaryFocus;
   late bool _couldRequestFocus;
+  bool? _ancestorsAllowFocus;
+  Iterable<FocusNode> _observedAncestors = const <FocusNode>[];
   late bool _descendantsWereFocusable;
   late bool _descendantsWereTraversable;
   bool _didAutofocus = false;
@@ -564,6 +566,7 @@ class _FocusState extends State<Focus> {
   }
 
   void _initNode() {
+    _ancestorsAllowFocus = null;
     if (!widget._usingExternalFocus) {
       focusNode.descendantsAreFocusable = widget.descendantsAreFocusable;
       focusNode.descendantsAreTraversable = widget.descendantsAreTraversable;
@@ -602,6 +605,7 @@ class _FocusState extends State<Focus> {
   void dispose() {
     // Regardless of the node owner, we need to remove it from the tree and stop
     // listening to it.
+    _updateAncestorListeners(const <FocusNode>[]);
     focusNode.removeListener(_handleFocusChanged);
     _focusAttachment!.detach();
 
@@ -707,9 +711,60 @@ class _FocusState extends State<Focus> {
     }
   }
 
+  // FocusNode caches the ancestor list until the node is reparented.
+  void _updateAncestorListeners(Iterable<FocusNode> ancestors) {
+    if (identical(_observedAncestors, ancestors)) {
+      return;
+    }
+    for (final FocusNode ancestor in _observedAncestors) {
+      ancestor.removeListener(_handleAncestorChanged);
+    }
+    _observedAncestors = ancestors;
+    for (final ancestor in ancestors) {
+      ancestor.addListener(_handleAncestorChanged);
+    }
+  }
+
+  bool get _focusTreeAllowsFocus =>
+      focusNode.ancestors.every((FocusNode ancestor) => ancestor.descendantsAreFocusable);
+
+  void _handleAncestorChanged() {
+    if (_ancestorsAllowFocus != _focusTreeAllowsFocus) {
+      setState(() {
+        // Recompute focusability in _reparent with the current focus ancestors.
+      });
+    }
+  }
+
+  void _reparent() {
+    _focusAttachment!.reparent(parent: widget.parentNode);
+    // Reparenting depends on the inherited scope for an implicit parent. The
+    // root scope and explicit parents can be outside the widget ancestry.
+    final _FocusInheritedScope? parentScope = widget.parentNode == null
+        ? context.getInheritedWidgetOfExactType<_FocusInheritedScope>()
+        : null;
+    _updateAncestorListeners(parentScope == null ? focusNode.ancestors : const <FocusNode>[]);
+    final bool ancestorsAllowFocus = parentScope?.descendantsAreFocusable ?? _focusTreeAllowsFocus;
+
+    // Ancestor changes can affect focusability without notifying this node.
+    // Keep changes to the node itself on the usual focus notification path.
+    if (_ancestorsAllowFocus != ancestorsAllowFocus) {
+      _ancestorsAllowFocus = ancestorsAllowFocus;
+      _couldRequestFocus = focusNode.canRequestFocus;
+    }
+  }
+
+  _FocusInheritedScope _inheritedScope(Widget child) {
+    return _FocusInheritedScope(
+      node: focusNode,
+      descendantsAreFocusable: _ancestorsAllowFocus! && focusNode.descendantsAreFocusable,
+      child: child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    _focusAttachment!.reparent(parent: widget.parentNode);
+    _reparent();
     Widget child = widget.child;
     if (widget.includeSemantics) {
       child = Semantics(
@@ -733,7 +788,7 @@ class _FocusState extends State<Focus> {
       }
       return true;
     }());
-    return _FocusInheritedScope(node: focusNode, child: child);
+    return _inheritedScope(child);
   }
 }
 
@@ -892,8 +947,8 @@ class _FocusScopeState extends _FocusState {
 
   @override
   Widget build(BuildContext context) {
-    _focusAttachment!.reparent(parent: widget.parentNode);
-    Widget result = _FocusInheritedScope(node: focusNode, child: widget.child);
+    _reparent();
+    Widget result = _inheritedScope(widget.child);
     if (widget.includeSemantics) {
       result = Semantics(explicitChildNodes: true, child: result);
     }
@@ -940,14 +995,27 @@ class _DebugFocusBorder extends StatelessWidget {
 
 // The InheritedWidget for Focus and FocusScope.
 class _FocusInheritedScope extends InheritedNotifier<FocusNode> {
-  const _FocusInheritedScope({required FocusNode node, required super.child})
-    : super(notifier: node);
+  const _FocusInheritedScope({
+    required FocusNode node,
+    required this.descendantsAreFocusable,
+    required super.child,
+  }) : super(notifier: node);
+
+  // Propagate changes through intermediate nodes that cannot themselves request
+  // focus, such as the node of a FocusTraversalGroup.
+  final bool descendantsAreFocusable;
+
+  @override
+  bool updateShouldNotify(_FocusInheritedScope oldWidget) {
+    return descendantsAreFocusable != oldWidget.descendantsAreFocusable ||
+        super.updateShouldNotify(oldWidget);
+  }
 }
 
 /// A widget that controls whether or not the descendants of this widget are
 /// focusable.
 ///
-/// Does not affect the value of [Focus.canRequestFocus] on the descendants.
+/// Excluded descendants are also marked as unfocusable in the semantics tree.
 ///
 /// See also:
 ///
@@ -967,8 +1035,8 @@ class ExcludeFocus extends StatelessWidget {
   /// unfocused. When [excluding] is set to false again, they will not be
   /// refocused, although they will be able to accept focus again.
   ///
-  /// Does not affect the value of [FocusNode.canRequestFocus] on the
-  /// descendants.
+  /// While descendants are excluded, their [FocusNode.canRequestFocus] getters
+  /// return false. Their individual focus settings are preserved.
   ///
   /// See also:
   ///

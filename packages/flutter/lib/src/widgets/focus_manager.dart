@@ -564,7 +564,8 @@ class FocusNode with DiagnosticableTreeMixin, ChangeNotifier {
   /// unfocused. When [descendantsAreFocusable] is set to true again, they will
   /// not be refocused, although they will be able to accept focus again.
   ///
-  /// Does not affect the value of [canRequestFocus] on the descendants.
+  /// While descendants are excluded, their [canRequestFocus] getters return
+  /// false. Their individual focus settings are preserved.
   ///
   /// If a descendant node loses focus when this value is changed, the focus
   /// will move to the scope enclosing this node.
@@ -1126,8 +1127,8 @@ class FocusNode with DiagnosticableTreeMixin, ChangeNotifier {
 
   @mustCallSuper
   void _notify() {
-    if (_parent == null) {
-      // no longer part of the tree, so don't notify.
+    if (_parent == null && !identical(this, _manager?.rootScope)) {
+      // Detached nodes have no parent, but the root scope is still in the tree.
       return;
     }
     if (hasPrimaryFocus) {

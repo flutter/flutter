@@ -895,15 +895,10 @@ void main() {
     await tester.pump();
     await tester.enterText(find.byType(TextField), 'aa');
     await tester.pump();
+    // The options are tappable but excluded from focus by RawAutocomplete.
     expect(
       tester.getSemantics(find.text('aardvark')),
-      matchesSemantics(
-        isButton: true,
-        isFocusable: true,
-        hasTapAction: true,
-        hasFocusAction: true,
-        label: 'aardvark',
-      ),
+      matchesSemantics(isButton: true, hasTapAction: true, label: 'aardvark'),
     );
   });
 
