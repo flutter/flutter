@@ -6977,6 +6977,127 @@ void main() {
     expect(outerParagraph1.selections[0], const TextSelection(baseOffset: 4, extentOffset: 3));
     expect(outerParagraph2.selections[0], const TextSelection(baseOffset: 2, extentOffset: 1));
   });
+
+  testWidgets('context menu Copy button works when semantics focus moves to toolbar button', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    final focusNode = FocusNode();
+    addTearDown(focusNode.dispose);
+    final copyButtonFocusNode = FocusNode();
+    addTearDown(copyButtonFocusNode.dispose);
+    var copyPressed = false;
+
+    try {
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: SelectableRegion(
+            focusNode: focusNode,
+            selectionControls: _TestDraggableSelectionHandleControls(),
+            contextMenuBuilder: (BuildContext context, SelectableRegionState state) {
+              return MergeSemantics(
+                child: Focus(
+                  focusNode: copyButtonFocusNode,
+                  child: Semantics(
+                    button: true,
+                    child: GestureDetector(
+                      onTap: () {
+                        copyPressed = true;
+                        state.hideToolbar();
+                      },
+                      child: const Text('Copy'),
+                    ),
+                  ),
+                ),
+              );
+            },
+            child: const Text('Hello world'),
+          ),
+        ),
+      );
+      await setAppLifecycleState(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('Hello world'), matching: find.byType(RichText)),
+      );
+      final TestGesture gesture = await tester.startGesture(textOffsetToPosition(paragraph, 2));
+      addTearDown(gesture.removePointer);
+      await tester.pump(const Duration(milliseconds: 500));
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(paragraph.selections, isNotEmpty);
+      expect(focusNode.hasFocus, isTrue);
+      expect(find.text('Copy'), findsOneWidget);
+
+      // Simulate Web accessibility/semantics focusing the toolbar button on click
+      // before the tap gesture completes (Focus's onFocus calls requestFocus).
+      copyButtonFocusNode.requestFocus();
+      await tester.pump();
+
+      expect(copyButtonFocusNode.hasFocus, isTrue);
+      expect(find.text('Copy'), findsOneWidget);
+      await tester.tap(find.text('Copy'));
+      await tester.pump();
+
+      expect(copyPressed, isTrue);
+      expect(find.text('Copy'), findsNothing);
+      expect(paragraph.selections, isNotEmpty);
+      expect(focusNode.hasFocus, isTrue);
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testWidgets('moving focus outside SelectableRegion and its toolbar still clears selection', (
+    WidgetTester tester,
+  ) async {
+    final focusNode = FocusNode();
+    addTearDown(focusNode.dispose);
+    final outsideFocusNode = FocusNode();
+    addTearDown(outsideFocusNode.dispose);
+
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: Column(
+          children: <Widget>[
+            SelectableRegion(
+              focusNode: focusNode,
+              selectionControls: _TestDraggableSelectionHandleControls(),
+              contextMenuBuilder: (BuildContext context, SelectableRegionState state) {
+                return Focus(
+                  child: GestureDetector(onTap: state.hideToolbar, child: const Text('Copy')),
+                );
+              },
+              child: const Text('Hello world'),
+            ),
+            Focus(focusNode: outsideFocusNode, child: const SizedBox(width: 20, height: 20)),
+          ],
+        ),
+      ),
+    );
+    await setAppLifecycleState(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.text('Hello world'), matching: find.byType(RichText)),
+    );
+    final TestGesture gesture = await tester.startGesture(textOffsetToPosition(paragraph, 2));
+    addTearDown(gesture.removePointer);
+    await tester.pump(const Duration(milliseconds: 500));
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(paragraph.selections, isNotEmpty);
+    expect(find.text('Copy'), findsOneWidget);
+
+    outsideFocusNode.requestFocus();
+    await tester.pump();
+
+    expect(paragraph.selections, isEmpty);
+    expect(find.text('Copy'), findsNothing);
+  });
 }
 
 class ColumnSelectionContainerDelegate extends StaticSelectionContainerDelegate {
