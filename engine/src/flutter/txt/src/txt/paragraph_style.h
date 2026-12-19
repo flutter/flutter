@@ -101,6 +101,8 @@ class ParagraphStyle {
   // true. Unset keeps Skia's default, "-"; the empty string draws nothing.
   std::optional<std::u16string> soft_hyphen_string;
 
+  bool fake_missing_font_styles = true;
+
   TextStyle GetTextStyle() const;
 
   bool unlimited_lines() const;

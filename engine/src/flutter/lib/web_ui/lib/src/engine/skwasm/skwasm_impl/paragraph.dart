@@ -458,6 +458,9 @@ ParagraphStyleHandle _createNativeParagraphStyle(
       skStringFree(hyphenCharacterHandle);
     }
     return handle;
+    if (style.fakeMissingFontStyles != null) {
+      paragraphStyleSetFakeMissingFontStyles(handle, style.fakeMissingFontStyles!);
+    }
   } catch (_) {
     paragraphStyleDispose(handle);
     rethrow;
