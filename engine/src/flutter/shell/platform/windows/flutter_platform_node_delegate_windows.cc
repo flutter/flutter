@@ -53,6 +53,12 @@ FlutterPlatformNodeDelegateWindows::GetNativeViewAccessible() {
 gfx::NativeViewAccessible FlutterPlatformNodeDelegateWindows::HitTestSync(
     int screen_physical_pixel_x,
     int screen_physical_pixel_y) const {
+  // The bridge owns the tree. Once it is gone there is nothing to hit test.
+  auto bridge = bridge_.lock();
+  if (!bridge) {
+    return nullptr;
+  }
+
   // If this node doesn't contain the point, return.
   ui::AXOffscreenResult result;
   gfx::Rect rect = GetBoundsRect(ui::AXCoordinateSystem::kScreenPhysicalPixels,
@@ -63,14 +69,15 @@ gfx::NativeViewAccessible FlutterPlatformNodeDelegateWindows::HitTestSync(
   }
 
   // If any child in this node's subtree contains the point, return that child.
-  auto bridge = bridge_.lock();
-  FML_DCHECK(bridge);
   for (const ui::AXNode* child : GetAXNode()->children()) {
     std::shared_ptr<FlutterPlatformNodeDelegateWindows> win_delegate =
         std::static_pointer_cast<FlutterPlatformNodeDelegateWindows>(
             bridge->GetFlutterPlatformNodeDelegateFromID(child->id()).lock());
-    FML_DCHECK(win_delegate)
-        << "No FlutterPlatformNodeDelegate found for node " << child->id();
+    // A rejected semantics update can leave a node in the tree without a
+    // delegate. Skip it rather than crash the hit test.
+    if (!win_delegate) {
+      continue;
+    }
     auto hit_view = win_delegate->HitTestSync(screen_physical_pixel_x,
                                               screen_physical_pixel_y);
     if (hit_view) {
