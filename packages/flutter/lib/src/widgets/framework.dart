@@ -4706,7 +4706,7 @@ abstract class Element extends DiagnosticableTree implements BuildContext {
   }
 
   // This method calls _ensureDeactivated for the subtree rooted at `element`,
-  // supressing all exceptions thrown.
+  // suppressing all exceptions thrown.
   //
   // This method will attempt to keep doing treewalk even one of the nodes
   // failed to deactivate.
