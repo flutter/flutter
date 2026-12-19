@@ -24,6 +24,7 @@ import 'compile.dart';
 import 'convert.dart';
 import 'devfs.dart';
 import 'device.dart';
+import 'experimental/extension_device_manager.dart';
 import 'resident_runner.dart';
 import 'vmservice.dart';
 
@@ -160,10 +161,9 @@ class HotRunner extends ResidentRunner {
     switch (flutterDevices.length) {
       case 1:
         final Device device = flutterDevices.first.device!;
-        final TargetPlatform targetPlatform = await device.targetPlatform;
-        _targetPlatformName = targetPlatform.getName();
-        _targetPlatforms.add(targetPlatform);
-        _sdkName = await device.sdkNameAndVersion;
+        _targetPlatforms.add(await device.targetPlatform);
+        _targetPlatformName = await device.analyticsTargetPlatformName;
+        _sdkName = await device.analyticsSdkNameAndVersion;
         _emulator = await device.isLocalEmulator;
       case > 1:
         _targetPlatformName = 'multiple';

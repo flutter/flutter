@@ -20,6 +20,7 @@ import '../base/time.dart';
 import '../build_info.dart';
 import '../compile.dart' show ResidentCompilerFactory;
 import '../device.dart';
+import '../experimental/extension_device_manager.dart';
 import '../features.dart';
 import '../ios/devices.dart';
 import '../project.dart';
@@ -438,7 +439,7 @@ class RunCommand extends RunCommandBase<RunCommandContext> {
     if (devices!.length > 1) {
       return '$command/all';
     }
-    return '$command/${(await devices![0].targetPlatform).getName()}';
+    return '$command/${await devices![0].analyticsTargetPlatformName}';
   }
 
   @override
@@ -469,29 +470,31 @@ class RunCommand extends RunCommandBase<RunCommandContext> {
     var anyIOSDevices = false;
     var anyWirelessIOSDevices = false;
 
+    final String androidPlatformName = TargetPlatform.android.getName();
+    final String iosPlatformName = TargetPlatform.ios.getName();
     if (devices == null || devices!.isEmpty) {
       deviceType = 'none';
       deviceOsVersion = 'none';
       isEmulator = false;
     } else if (devices!.length == 1) {
       final Device device = devices![0];
-      final TargetPlatform platform = await device.targetPlatform;
-      anyAndroidDevices = platform == TargetPlatform.android;
-      anyIOSDevices = platform == TargetPlatform.ios;
+      final String platformName = await device.analyticsTargetPlatformName;
+      anyAndroidDevices = platformName == androidPlatformName;
+      anyIOSDevices = platformName == iosPlatformName;
       if (device is IOSDevice && device.isWirelesslyConnected) {
         anyWirelessIOSDevices = true;
       }
-      deviceType = platform.getName();
-      deviceOsVersion = await device.sdkNameAndVersion;
+      deviceType = platformName;
+      deviceOsVersion = await device.analyticsSdkNameAndVersion;
       isEmulator = await device.isLocalEmulator;
     } else {
       deviceType = 'multiple';
       deviceOsVersion = 'multiple';
       isEmulator = false;
       for (final Device device in devices!) {
-        final TargetPlatform platform = await device.targetPlatform;
-        anyAndroidDevices = anyAndroidDevices || (platform == TargetPlatform.android);
-        anyIOSDevices = anyIOSDevices || (platform == TargetPlatform.ios);
+        final String platformName = await device.analyticsTargetPlatformName;
+        anyAndroidDevices = anyAndroidDevices || (platformName == androidPlatformName);
+        anyIOSDevices = anyIOSDevices || (platformName == iosPlatformName);
         if (device is IOSDevice && device.isWirelesslyConnected) {
           anyWirelessIOSDevices = true;
         }
@@ -849,7 +852,7 @@ class RunCommand extends RunCommandBase<RunCommandContext> {
       timingLabelParts: <String?>[
         if (hotMode) 'hot' else 'cold',
         getBuildMode().cliName,
-        if (devices!.length == 1) (await devices![0].targetPlatform).getName() else 'multiple',
+        if (devices!.length == 1) await devices![0].analyticsTargetPlatformName else 'multiple',
         if (devices!.length == 1 && await devices![0].isLocalEmulator) 'emulator' else null,
       ],
       endTimeOverride: appStartedTime,

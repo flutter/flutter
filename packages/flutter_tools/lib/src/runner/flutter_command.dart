@@ -873,6 +873,13 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
     }
   }
 
+  /// The command name reported to analytics and pub verification telemetry.
+  ///
+  /// Defaults to [name]. Subclasses with dynamic or extension-defined names
+  /// can override this to report a generic, anonymized label.
+  @visibleForOverriding
+  String get analyticsName => name;
+
   /// The path to send to Google Analytics. Return null here to disable
   /// tracking of the command.
   Future<String?> get usagePath async {
@@ -880,9 +887,9 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
       final commandParent = parent as FlutterCommand?;
       final String? path = await commandParent?.usagePath;
       // Don't report for parents that return null for usagePath.
-      return path == null ? null : '$path/$name';
+      return path == null ? null : '$path/$analyticsName';
     } else {
-      return name;
+      return analyticsName;
     }
   }
 
@@ -1185,7 +1192,7 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
     _analytics.send(
       Event.timing(
         workflow: 'flutter',
-        variableName: name,
+        variableName: analyticsName,
         elapsedMilliseconds: elapsedDuration.inMilliseconds,
         // Report in the form of `success-[parameter1-parameter2]`, all of which
         // can be null if the command doesn't provide a FlutterCommandResult.
@@ -1389,7 +1396,7 @@ mixin PubAndToolingCommandMixin<C extends PubAndToolingCommandContext> on Flutte
     await super.afterCacheUpdateInsideLock(project);
     if (shouldRunPub) {
       await context.pub.get(
-        context: PubContext.getVerifyContext(name),
+        context: PubContext.getVerifyContext(analyticsName),
         project: project,
         checkUpToDate: cachePubGet,
       );

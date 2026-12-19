@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'package:fake_async/fake_async.dart';
+import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/cache.dart';
@@ -104,17 +105,49 @@ class _EmptyValidatorsProvider implements DoctorValidatorsProvider {
 }
 
 class _TestExtensionDoctor extends Doctor {
-  _TestExtensionDoctor({required super.logger, required this.validators})
-    : super(
-        analytics: const NoOpAnalytics(),
-        cache: _FakeCache(),
-        clock: const SystemClock(),
-        validatorsProviderBuilder: ({ExtensionManager? extensionManager}) =>
-            _EmptyValidatorsProvider(),
-      );
+  _TestExtensionDoctor({
+    required super.logger,
+    required this.validators,
+    super.analytics = const NoOpAnalytics(),
+    super.clock = const SystemClock(),
+  }) : super(
+         cache: _FakeCache(),
+         validatorsProviderBuilder: ({ExtensionManager? extensionManager}) =>
+             _EmptyValidatorsProvider(),
+       );
 
   @override
   final List<DoctorValidator> validators;
+}
+
+class _StaticDiagnosticsConnection extends Fake implements ExtensionConnection {
+  _StaticDiagnosticsConnection({required this.extensionName, required this.title});
+
+  @override
+  final String extensionName;
+  final String title;
+
+  @override
+  Future<Object?> sendRequest(String method, {Object? params, Duration? timeout}) async {
+    if (method == DiagnosticsExtension.getTitleMethod) {
+      return title;
+    }
+    return <Object?>[
+      <String, Object?>{
+        'type': 'success',
+        'statusInfo': 'Custom OS SDK 9.9.9 (internal)',
+        'messages': const <Object?>[],
+      },
+    ];
+  }
+}
+
+class _BuiltInValidator extends DoctorValidator {
+  _BuiltInValidator(super.title);
+
+  @override
+  Future<ValidationResult> validateImpl() async =>
+      ValidationResult(ValidationType.success, const <ValidationMessage>[], statusInfo: 'v1.0.0');
 }
 
 final class _DomainErrorDiagnosticsService extends DiagnosticsExtension {
@@ -543,6 +576,54 @@ void main() {
         expect(result.type, ValidationType.missing);
         expect(result.messages, hasLength(1));
         expect(result.messages.single.message, 'Diagnostics failed with actionable user error.');
+      },
+    );
+
+    test(
+      'Doctor.diagnose omits ExtensionDoctorValidator analytics while preserving logger output',
+      () async {
+        const extensionName = 'private_custom_os_ext';
+        const extensionTitle = 'Private Custom OS Toolchain';
+        const statusInfo = 'Custom OS SDK 9.9.9 (internal)';
+        final logger = BufferLogger.test();
+        final fixedTime = DateTime.utc(2026);
+        final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+          fakeFlutterVersion: FakeFlutterVersion(),
+          fs: MemoryFileSystem.test(),
+        );
+        final client = DiagnosticsExtensionClient(
+          _StaticDiagnosticsConnection(extensionName: extensionName, title: extensionTitle),
+          logger: logger,
+        );
+        await client.fetchTitle();
+        final standaloneValidator = ExtensionDoctorValidator(extension: client, logger: logger);
+        final groupedValidator = GroupedValidator(<DoctorValidator>[
+          ExtensionDoctorValidator(extension: client, logger: logger),
+          _BuiltInValidator('Built-in Validator'),
+        ]);
+        final doctor = _TestExtensionDoctor(
+          analytics: fakeAnalytics,
+          clock: SystemClock.fixed(fixedTime),
+          logger: logger,
+          validators: <DoctorValidator>[standaloneValidator, groupedValidator],
+        );
+
+        expect(await doctor.diagnose(verbose: false), isTrue);
+
+        expect(
+          fakeAnalytics.sentEvents,
+          equals(<Event>[
+            Event.doctorValidatorResult(
+              validatorName: 'Built-in Validator',
+              result: 'installed',
+              statusInfo: 'v1.0.0',
+              partOfGroupedValidator: true,
+              doctorInvocationId: fixedTime.millisecondsSinceEpoch,
+            ),
+          ]),
+        );
+        expect(logger.statusText, contains('$extensionTitle (package:$extensionName)'));
+        expect(logger.statusText, contains(statusInfo));
       },
     );
   });

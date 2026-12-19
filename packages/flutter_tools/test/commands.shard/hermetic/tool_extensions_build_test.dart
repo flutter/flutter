@@ -17,15 +17,20 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/assemble.dart';
 import 'package:flutter_tools/src/commands/build.dart';
 import 'package:flutter_tools/src/commands/build_bundle.dart';
+import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/experimental/config.dart';
 import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
+import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
+import 'package:test/fake.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
 import '../../src/contexts.dart';
@@ -35,7 +40,7 @@ import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 final class _RecordingExtensionBuildManager extends ExtensionBuildManager {
-  _RecordingExtensionBuildManager()
+  _RecordingExtensionBuildManager({this.targets = const <ExtensionBuildTarget>[]})
     : super(
         extensionManager: ExtensionManager(
           featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
@@ -45,8 +50,12 @@ final class _RecordingExtensionBuildManager extends ExtensionBuildManager {
         logger: BufferLogger.test(),
       );
 
+  final List<ExtensionBuildTarget> targets;
   ExtensionBuildContext? lastBuildContext;
   String? lastTargetName;
+
+  @override
+  Future<List<ExtensionBuildTarget>> getBuildTargets() async => targets;
 
   @override
   Future<ExtensionBuildResult> build({
@@ -56,6 +65,25 @@ final class _RecordingExtensionBuildManager extends ExtensionBuildManager {
     lastBuildContext = context;
     lastTargetName = targetName;
     return const ExtensionBuildResult();
+  }
+}
+
+final class _RecordingPub extends Fake implements Pub {
+  final recordedContexts = <PubContext?>[];
+
+  @override
+  Future<void> get({
+    PubContext? context,
+    required FlutterProject project,
+    bool upgrade = false,
+    bool offline = false,
+    String? flutterRootOverride,
+    bool checkUpToDate = false,
+    bool shouldSkipThirdPartyGenerator = true,
+    bool enforceLockfile = false,
+    PubOutputMode outputMode = PubOutputMode.all,
+  }) async {
+    recordedContexts.add(context);
   }
 }
 
@@ -1904,6 +1932,106 @@ void main() {
       expect(recordedInputs, contains(localSdkStamp.path));
       expect(recordedInputs, isNot(contains('/local/custom_sdk/libcustom.so')));
     });
+
+    test(
+      'BuildCommand anonymizes analytics and pub verify context for extension build targets',
+      () async {
+        const customTargetName = 'custom-target-1';
+        const shortTargetName = 'x-1';
+        final logger = BufferLogger.test();
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+          fakeFlutterVersion: FakeFlutterVersion(),
+          fs: fs,
+        );
+        final recordingPub = _RecordingPub();
+        final buildManager = _RecordingExtensionBuildManager(
+          targets: <ExtensionBuildTarget>[
+            ExtensionBuildTarget(
+              description: 'Custom target with digits and hyphens.',
+              name: customTargetName,
+              outputDir: '${BuiltInPlaceholders.outputDir}/custom_embedder',
+              targetPlatform: 'custom_embedder',
+            ),
+            ExtensionBuildTarget(
+              description: 'Single-letter prefix target rejected by PubContext if un-anonymized.',
+              name: shortTargetName,
+              outputDir: '${BuiltInPlaceholders.outputDir}/short',
+              targetPlatform: 'custom_embedder',
+            ),
+          ],
+        );
+        fs.file('/pubspec.yaml').writeAsStringSync('name: test_app\n');
+
+        final command = BuildCommand(
+          context: TestBuildCommandContext(
+            analytics: fakeAnalytics,
+            artifacts: Artifacts.test(fileSystem: fs),
+            buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+            cache: cache,
+            extensionBuildManager: buildManager,
+            featureFlags: featureFlags,
+            fs: fs,
+            logger: logger,
+            processManager: FakeProcessManager.any(),
+            pub: recordingPub,
+            templateLocator: const TemplateLocator(flutterRoot: ''),
+            templateRenderer: FakeTemplateRenderer(),
+          ),
+        );
+        final CommandRunner<void> commandRunner = createTestCommandRunner(command);
+
+        await commandRunner.run(<String>['build', customTargetName]);
+        expect(command.subcommands[customTargetName]?.name, customTargetName);
+        expect(buildManager.lastTargetName, customTargetName);
+        expect(
+          await (command.subcommands[customTargetName]! as FlutterCommand).usagePath,
+          'build/$kExtensionAnalyticsName',
+        );
+
+        await commandRunner.run(<String>['build', shortTargetName]);
+
+        expect(
+          recordingPub.recordedContexts.map((PubContext? c) => c?.toAnalyticsString()).toList(),
+          equals(<String>['verify-$kExtensionAnalyticsName', 'verify-$kExtensionAnalyticsName']),
+        );
+        expect(
+          fakeAnalytics.sentEvents,
+          contains(
+            Event.commandUsageValues(
+              workflow: 'build/$kExtensionAnalyticsName',
+              commandHasTerminal: false,
+            ),
+          ),
+        );
+        expect(
+          fakeAnalytics.sentEvents.any(
+            (Event e) =>
+                e.eventName == .flutterCommandResult &&
+                e.eventData['commandPath'] == 'build/$kExtensionAnalyticsName' &&
+                e.eventData['result'] == 'success',
+          ),
+          isTrue,
+        );
+        expect(
+          fakeAnalytics.sentEvents.any(
+            (Event e) =>
+                e.eventName == .timing &&
+                e.eventData['workflow'] == 'flutter' &&
+                e.eventData['variableName'] == kExtensionAnalyticsName,
+          ),
+          isTrue,
+        );
+        final String serializedEvents = fakeAnalytics.sentEvents
+            .map((Event e) => e.eventData.toString())
+            .join('\n');
+        expect(serializedEvents, isNot(contains(customTargetName)));
+        expect(serializedEvents, isNot(contains('custom_target_1')));
+        expect(serializedEvents, isNot(contains(shortTargetName)));
+        expect(serializedEvents, isNot(contains('x_1')));
+        expect(serializedEvents, isNot(contains('custom_embedder')));
+      },
+    );
   });
 }
 

@@ -27,6 +27,10 @@ import 'package:flutter_tools/src/commands/run.dart';
 import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
+import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
+import 'package:flutter_tools/src/experimental/extension_discovery.dart';
+import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -37,6 +41,7 @@ import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
 import 'package:flutter_tools/src/web/web_device.dart';
+import 'package:flutter_tools_core/flutter_tools_core.dart' show TargetDevice;
 import 'package:package_config/package_config.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart' as analytics;
@@ -1021,6 +1026,128 @@ void main() {
               runAndroidEmbeddingVersion: 'v2',
               runIsTest: false,
               runEnableHcpp: false,
+            ),
+          ),
+        );
+      });
+
+      test(
+        'with single ExtensionBackedDevice anonymizes usagePath, usageValues, and timing label',
+        () async {
+          const sdkVersion = 'Custom OS 2.1 (internal)';
+          const extensionName = 'private_custom_os_ext';
+          fileSystem.file('pubspec.yaml').writeAsStringSync('name: test_app\n');
+          fileSystem.file('android/build.gradle').createSync(recursive: true);
+          fileSystem.file('android/app/src/main/AndroidManifest.xml')
+            ..createSync(recursive: true)
+            ..writeAsStringSync(
+              '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application><meta-data android:name="flutterEmbedding" android:value="2"/></application></manifest>',
+            );
+          final analytics.FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+            fakeFlutterVersion: FakeFlutterVersion(),
+            fs: fileSystem as MemoryFileSystem,
+          );
+          final ExtensionBackedDevice device = _createExtensionBackedDevice(
+            extensionName: extensionName,
+            fileSystem: fileSystem,
+            logger: logger,
+            sdkNameAndVersion: sdkVersion,
+            targetPlatform: 'android',
+          );
+          final command =
+              TestRunCommandWithFakeResidentRunner(
+                  context: TestRunCommandContext(
+                    analytics: fakeAnalytics,
+                    deviceManager: testDeviceManager,
+                    featureFlags: FakeFeatureFlags(),
+                    toolContext: toolContext,
+                  ),
+                )
+                ..fakeResidentRunner = FakeResidentRunner()
+                ..devices = <Device>[device];
+          final CommandRunner<void> runner = createTestCommandRunner(command);
+
+          expect(await command.usagePath, 'run/$kExtensionAnalyticsName');
+          await runner.run(<String>['run', '--no-pub', '--no-hot']);
+
+          expect(
+            fakeAnalytics.sentEvents,
+            contains(
+              analytics.Event.commandUsageValues(
+                workflow: 'run/$kExtensionAnalyticsName',
+                commandHasTerminal: false,
+                runIsEmulator: false,
+                runTargetName: kExtensionAnalyticsName,
+                runTargetOsVersion: kExtensionAnalyticsName,
+                runModeName: 'debug',
+                runProjectModule: false,
+                runProjectHostLanguage: '',
+                runIsTest: false,
+              ),
+            ),
+          );
+          expect(
+            fakeAnalytics.sentEvents.any(
+              (analytics.Event e) =>
+                  e.eventName == .timing &&
+                  e.eventData['workflow'] == 'flutter' &&
+                  e.eventData['variableName'] == 'run' &&
+                  e.eventData['label'] == 'success-cold-debug-$kExtensionAnalyticsName',
+            ),
+            isTrue,
+          );
+          final String serializedEvents = fakeAnalytics.sentEvents
+              .map((analytics.Event e) => e.eventData.toString())
+              .join('\n');
+          expect(serializedEvents, isNot(contains(sdkVersion)));
+          expect(serializedEvents, isNot(contains(extensionName)));
+          expect(serializedEvents, isNot(contains('android')));
+        },
+      );
+
+      test('with multiple ExtensionBackedDevices skips Android and iOS device checks', () async {
+        fileSystem.file('pubspec.yaml').createSync();
+        fileSystem.file('android/build.gradle').createSync(recursive: true);
+        fileSystem.file('ios/AppDelegate.swift').createSync(recursive: true);
+        final devices = <Device>[
+          _createExtensionBackedDevice(
+            fileSystem: fileSystem,
+            id: 'custom_android_like',
+            logger: logger,
+            targetPlatform: 'android',
+          ),
+          _createExtensionBackedDevice(
+            fileSystem: fileSystem,
+            id: 'custom_ios_like',
+            logger: logger,
+            targetPlatform: 'ios',
+          ),
+        ];
+        final command = TestRunCommandForUsageValues(
+          devices: devices,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
+        );
+        final CommandRunner<void> runner = createTestCommandRunner(command);
+        await expectLater(() => runner.run(<String>['run', '--no-pub']), throwsToolExit());
+
+        expect(await command.usagePath, 'run/all');
+        expect(
+          await command.unifiedAnalyticsUsageValues('run/all'),
+          equals(
+            analytics.Event.commandUsageValues(
+              workflow: 'run/all',
+              commandHasTerminal: false,
+              runIsEmulator: false,
+              runTargetName: 'multiple',
+              runTargetOsVersion: 'multiple',
+              runModeName: 'debug',
+              runProjectModule: false,
+              runProjectHostLanguage: '',
+              runIsTest: false,
             ),
           ),
         );
@@ -2121,7 +2248,7 @@ class TestRunCommandWithFakeResidentRunner extends RunCommand {
   @override
   // ignore: must_call_super
   Future<void> validateCommand() async {
-    devices = <Device>[FakeDevice()..supportsHotReload = true];
+    devices ??= <Device>[FakeDevice()..supportsHotReload = true];
   }
 }
 
@@ -2364,4 +2491,42 @@ class _FakeRunWebFlutterDevice extends FlutterDevice {
     await coldRunner.exitApp();
     return 0;
   }
+}
+
+final class _FakeExtensionConnection extends Fake implements ExtensionConnection {
+  _FakeExtensionConnection({required this.extensionName});
+
+  @override
+  final String extensionName;
+}
+
+ExtensionBackedDevice _createExtensionBackedDevice({
+  required FileSystem fileSystem,
+  required Logger logger,
+  required String targetPlatform,
+  String extensionName = 'custom_os_ext',
+  String id = 'custom_os_device',
+  String sdkNameAndVersion = 'Custom OS 1.0',
+}) {
+  final connection = _FakeExtensionConnection(extensionName: extensionName);
+  return ExtensionBackedDevice(
+    artifactManager: FakeExtensionArtifactManager(),
+    buildManager: ExtensionBuildManager(
+      extensionManager: FakeExtensionManager(),
+      featureFlags: TestFeatureFlags(),
+      logger: logger,
+    ),
+    connection: connection,
+    deviceService: ExtensionDeviceClient(connection, logger: logger),
+    fileSystem: fileSystem,
+    logger: logger,
+    targetDevice: TargetDevice(
+      category: Category.desktop,
+      ephemeral: false,
+      id: id,
+      name: 'Custom OS Device',
+      sdkNameAndVersion: sdkNameAndVersion,
+      targetPlatform: targetPlatform,
+    ),
+  );
 }

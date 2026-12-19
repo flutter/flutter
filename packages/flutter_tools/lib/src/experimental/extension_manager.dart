@@ -18,6 +18,9 @@ import 'diagnostics.dart';
 import 'extension_device_manager.dart';
 import 'extension_discovery.dart';
 
+/// The anonymized label reported in non-crash analytics for tool extensions.
+const kExtensionAnalyticsName = 'extension';
+
 /// Manages active tool extension isolate connections and exposes capability proxies.
 class ExtensionManager {
   /// Creates an [ExtensionManager] backed by [_toolContext].
