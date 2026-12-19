@@ -19,7 +19,6 @@ import 'native_assets.dart';
 /// The only files/subdirectories we care about.
 const _kWindowsArtifacts = <String>[
   'flutter_windows.dll',
-  'flutter_windows.dll.exp',
   'flutter_windows.dll.lib',
   'flutter_windows.dll.pdb',
   'flutter_export.h',
@@ -181,8 +180,8 @@ class WindowsAotBundle extends Target {
   /// Create a [WindowsAotBundle] wrapper for [aotTarget].
   const WindowsAotBundle(this.aotTarget);
 
-  /// The [AotSnapshotBase] subclass that produces the Windows AOT library.
-  final AotSnapshotBase aotTarget;
+  /// The [AotElfBase] subclass that produces the app.so.
+  final AotElfBase aotTarget;
 
   @override
   String get name => 'windows_aot_bundle';
@@ -219,7 +218,7 @@ class ReleaseBundleWindowsAssets extends BundleWindowsAssets {
   @override
   List<Target> get dependencies => <Target>[
     ...super.dependencies,
-    WindowsAotBundle(AotSnapshotRelease(targetPlatform)),
+    WindowsAotBundle(AotElfRelease(targetPlatform)),
   ];
 }
 
@@ -235,7 +234,7 @@ class ProfileBundleWindowsAssets extends BundleWindowsAssets {
   @override
   List<Target> get dependencies => <Target>[
     ...super.dependencies,
-    WindowsAotBundle(AotSnapshotProfile(targetPlatform)),
+    WindowsAotBundle(AotElfProfile(targetPlatform)),
   ];
 }
 

@@ -32,6 +32,12 @@ final class Label {
       throw packageError;
     }
 
+    if (target == null && package == _rootPackage) {
+      throw FormatException(
+        'A label in the root package must specify a target name (e.g. "//:default").',
+        package,
+      );
+    }
     target ??= package.substring(package.lastIndexOf('/') + 1);
     final FormatException? targetError = _checkTarget(target);
     if (targetError != null) {
@@ -75,6 +81,8 @@ final class Label {
   ///
   /// The package name must be a valid identifier, i.e. it must be a sequence of
   /// identifier components separated by slashes and cannot end with a slash.
+  /// The exception is the root package, `//`, which holds targets defined in
+  /// the top-level `BUILD.gn` (e.g. `//:default`).
   final String package;
 
   /// A target name within the package.
@@ -98,13 +106,23 @@ final class Label {
 
   /// Returns a Ninja-compatible string representation of the label.
   ///
-  /// `//package-name:target-name` becomes `package-name:target-name`.
-  String toNinjaLabel() => '${package.substring(2)}:$target';
+  /// `//package-name:target-name` becomes `package-name:target-name`, and a
+  /// root package label such as `//:default` becomes `default` (the name GN
+  /// gives the target in `build.ninja`).
+  String toNinjaLabel() => package == _rootPackage ? target : '${package.substring(2)}:$target';
+
+  /// The package of targets defined in the top-level `BUILD.gn`.
+  static const String _rootPackage = '//';
 
   static FormatException? _checkPackage(String package) {
     // Must start with a double slash.
     if (!package.startsWith('//')) {
       return FormatException('Package name must start with "//".', package);
+    }
+
+    // The root package (i.e. the `//` in `//:default`) has no components.
+    if (package == _rootPackage) {
+      return null;
     }
 
     // Cannot end with a slash.

@@ -245,6 +245,13 @@ CapabilitiesGLES::CapabilitiesGLES(const ProcTableGLES& gl) {
   // uniform data being used.
   // https://github.com/flutter/flutter/issues/192915
   needs_separate_uniform_buffers_ = HasPrefix(desc->GetRenderer(), "SVGA3D");
+  // SwiftShader's OpenGL ES reads far outside the color stop arrays of the
+  // uniform gradient shaders and crashes. ANGLE on SwiftShader's Vulkan is
+  // not affected.
+  // https://github.com/flutter/flutter/issues/197912
+  needs_texture_gradients_ =
+      !is_angle_ &&
+      desc->GetRenderer().find("SwiftShader") != std::string::npos;
 
   // ETC2 and EAC are mandatory in OpenGL ES 3.0. BC and ASTC are gated behind
   // extensions and are not present on most mobile or desktop GLES. The whole BC
@@ -266,6 +273,10 @@ CapabilitiesGLES::CapabilitiesGLES(const ProcTableGLES& gl) {
       desc->HasExtension(kTextureCompressionAstcOesExt);
   supports_texture_compression_etc2_ =
       desc->IsES() && desc->GetGlVersion().major_version >= 3;
+
+  // GL_R16F and GL_RG16F (with GL_RED, GL_RG and GL_HALF_FLOAT) are core and
+  // texture-filterable on desktop GL 3.0 and OpenGL ES 3.0.
+  supports_float16_formats_ = desc->GetGlVersion().major_version >= 3;
 
   // GL_TEXTURE_MAX_LEVEL is core on desktop GL and ES 3.0+, and available on
   // ES 2.0 through GL_APPLE_texture_max_level.
@@ -495,6 +506,10 @@ bool CapabilitiesGLES::SupportsTextureCompression(
   return false;
 }
 
+bool CapabilitiesGLES::SupportsFloat16Formats() const {
+  return supports_float16_formats_;
+}
+
 PixelFormat CapabilitiesGLES::GetDefaultGlyphAtlasFormat() const {
   return default_glyph_atlas_format_;
 }
@@ -520,6 +535,10 @@ bool CapabilitiesGLES::NeedsPartitionedHostBuffer() const {
 #else
   return false;
 #endif
+}
+
+bool CapabilitiesGLES::NeedsTextureGradients() const {
+  return needs_texture_gradients_;
 }
 
 // The OpenGL ES backend does not support compute, so it reports no compute

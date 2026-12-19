@@ -8,6 +8,7 @@
 
 #import <os/log.h>
 #include <memory>
+#include <vector>
 
 #include "flutter/common/constants.h"
 #include "flutter/fml/memory/weak_ptr.h"
@@ -17,11 +18,13 @@
 #include "flutter/shell/common/thread_host.h"
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
 #import "flutter/shell/platform/darwin/common/framework/Source/FlutterBinaryMessengerRelay.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterAppDelegate_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterChannelKeyResponder.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEmbedderKeyResponder.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine+TaskRunners.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine_Internal.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterIOSPointerEvent.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterKeyPrimaryResponder.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterKeyboardManager.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformPlugin.h"
@@ -552,15 +555,16 @@ static UIView* GetViewOrPlaceholder(UIView* existing_view) {
   self.scrollView = scrollView;
 }
 
-- (flutter::PointerData)generatePointerDataForFake {
-  flutter::PointerData pointer_data{};
-  pointer_data.Clear();
-  pointer_data.kind = flutter::PointerData::DeviceKind::kTouch;
+- (FlutterIOSPointerEvent)generatePointerEventForFake {
+  FlutterIOSPointerEvent pointer_event{};
+  pointer_event.base.struct_size = sizeof(FlutterPointerEvent);
+  pointer_event.base.device_kind = kFlutterPointerDeviceKindTouch;
   // `UITouch.timestamp` is defined as seconds since system startup. Synthesized events can get this
   // time with `NSProcessInfo.systemUptime`. See
   // https://developer.apple.com/documentation/uikit/uitouch/1618144-timestamp?language=objc
-  pointer_data.time_stamp = [[NSProcessInfo processInfo] systemUptime] * kMicrosecondsPerSecond;
-  return pointer_data;
+  pointer_event.base.timestamp =
+      [[NSProcessInfo processInfo] systemUptime] * kMicrosecondsPerSecond;
+  return pointer_event;
 }
 
 - (BOOL)scrollViewShouldScrollToTop:(UIScrollView*)scrollView {
@@ -933,32 +937,29 @@ static UIView* GetViewOrPlaceholder(UIView* existing_view) {
 
 - (void)flushOngoingTouches {
   if (self.engine && self.ongoingTouches.count > 0) {
-    auto packet = std::make_unique<flutter::PointerDataPacket>(self.ongoingTouches.count);
-    size_t pointer_index = 0;
+    std::vector<FlutterIOSPointerEvent> events;
+    events.reserve(self.ongoingTouches.count);
     // If the view controller is going away, we want to flush cancel all the ongoing
     // touches to the framework so nothing gets orphaned.
     for (NSNumber* device in self.ongoingTouches) {
-      // Create fake PointerData to balance out each previously started one for the framework.
-      flutter::PointerData pointer_data = [self generatePointerDataForFake];
+      // Create fake pointer event to balance out each previously started one for the framework.
+      FlutterIOSPointerEvent pointer_event = [self generatePointerEventForFake];
 
-      pointer_data.change = flutter::PointerData::Change::kCancel;
-      pointer_data.device = device.longLongValue;
-      pointer_data.pointer_identifier = 0;
-      pointer_data.view_id = self.viewIdentifier;
+      pointer_event.base.phase = kCancel;
+      pointer_event.device_id = device.longLongValue;
+      pointer_event.base.view_id = self.viewIdentifier;
 
       // Anything we put here will be arbitrary since there are no touches.
-      pointer_data.physical_x = 0;
-      pointer_data.physical_y = 0;
-      pointer_data.physical_delta_x = 0.0;
-      pointer_data.physical_delta_y = 0.0;
-      pointer_data.pressure = 1.0;
-      pointer_data.pressure_max = 1.0;
+      pointer_event.base.x = 0;
+      pointer_event.base.y = 0;
+      pointer_event.base.pressure = 1.0;
+      pointer_event.base.pressure_max = 1.0;
 
-      packet->SetPointerData(pointer_index++, pointer_data);
+      events.push_back(pointer_event);
     }
 
     [self.ongoingTouches removeAllObjects];
-    [self.engine dispatchPointerDataPacket:std::move(packet)];
+    [self.engine dispatchPointerEvents:events.data() count:events.size()];
   }
 }
 
@@ -1097,43 +1098,43 @@ static UIView* GetViewOrPlaceholder(UIView* existing_view) {
 
 #pragma mark - Touch event handling
 
-static flutter::PointerData::Change PointerDataChangeFromUITouchPhase(UITouchPhase phase) {
+static FlutterPointerPhase PointerPhaseFromUITouchPhase(UITouchPhase phase) {
   switch (phase) {
     case UITouchPhaseBegan:
-      return flutter::PointerData::Change::kDown;
+      return kDown;
     case UITouchPhaseMoved:
     case UITouchPhaseStationary:
       // There is no EVENT_TYPE_POINTER_STATIONARY. So we just pass a move type
       // with the same coordinates
-      return flutter::PointerData::Change::kMove;
+      return kMove;
     case UITouchPhaseEnded:
-      return flutter::PointerData::Change::kUp;
+      return kUp;
     case UITouchPhaseCancelled:
-      return flutter::PointerData::Change::kCancel;
+      return kCancel;
     default:
       // TODO(53695): Handle the `UITouchPhaseRegion`... enum values.
       FML_DLOG(INFO) << "Unhandled touch phase: " << phase;
       break;
   }
 
-  return flutter::PointerData::Change::kCancel;
+  return kCancel;
 }
 
-static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) {
+static FlutterPointerDeviceKind DeviceKindFromTouchType(UITouch* touch) {
   switch (touch.type) {
     case UITouchTypeDirect:
     case UITouchTypeIndirect:
-      return flutter::PointerData::DeviceKind::kTouch;
+      return kFlutterPointerDeviceKindTouch;
     case UITouchTypeStylus:
-      return flutter::PointerData::DeviceKind::kStylus;
+      return kFlutterPointerDeviceKindStylus;
     case UITouchTypeIndirectPointer:
-      return flutter::PointerData::DeviceKind::kMouse;
+      return kFlutterPointerDeviceKindMouse;
     default:
       FML_DLOG(INFO) << "Unhandled touch type: " << touch.type;
       break;
   }
 
-  return flutter::PointerData::DeviceKind::kTouch;
+  return kFlutterPointerDeviceKindTouch;
 }
 
 // Dispatches the UITouches to the engine. Usually, the type of change of the touch is determined
@@ -1141,8 +1142,8 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
 // in the status bar area are available to framework code. The change type (optional) of the faked
 // touch is specified in the second argument.
 - (void)dispatchTouches:(NSSet*)touches
-    pointerDataChangeOverride:(flutter::PointerData::Change*)overridden_change
-                        event:(UIEvent*)event {
+    pointerPhaseOverride:(FlutterPointerPhase*)overridden_phase
+                   event:(UIEvent*)event {
   if (!self.engine) {
     return;
   }
@@ -1175,72 +1176,61 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   }
 
   const CGFloat scale = self.flutterScreenIfViewLoaded.scale;
-  auto packet =
-      std::make_unique<flutter::PointerDataPacket>(touches.count + touches_to_remove_count);
-
-  size_t pointer_index = 0;
+  std::vector<FlutterIOSPointerEvent> events;
+  events.reserve(touches.count + touches_to_remove_count);
 
   for (UITouch* touch in touches) {
     CGPoint windowCoordinates = [touch locationInView:self.view];
 
-    flutter::PointerData pointer_data{};
-    pointer_data.Clear();
+    FlutterIOSPointerEvent pointer_event{};
+    pointer_event.base.struct_size = sizeof(FlutterPointerEvent);
 
-    constexpr int kMicrosecondsPerSecond = 1000 * 1000;
-    pointer_data.time_stamp = touch.timestamp * kMicrosecondsPerSecond;
+    pointer_event.base.timestamp = touch.timestamp * kMicrosecondsPerSecond;
 
-    pointer_data.change = overridden_change != nullptr
-                              ? *overridden_change
-                              : PointerDataChangeFromUITouchPhase(touch.phase);
+    pointer_event.base.phase =
+        overridden_phase != nullptr ? *overridden_phase : PointerPhaseFromUITouchPhase(touch.phase);
 
-    pointer_data.kind = DeviceKindFromTouchType(touch);
+    pointer_event.base.device_kind = DeviceKindFromTouchType(touch);
 
-    pointer_data.device = reinterpret_cast<int64_t>(touch);
+    pointer_event.device_id = reinterpret_cast<int64_t>(touch);
 
-    pointer_data.view_id = self.viewIdentifier;
+    pointer_event.base.view_id = self.viewIdentifier;
 
-    // Pointer will be generated in pointer_data_packet_converter.cc.
-    pointer_data.pointer_identifier = 0;
+    pointer_event.base.x = windowCoordinates.x * scale;
+    pointer_event.base.y = windowCoordinates.y * scale;
 
-    pointer_data.physical_x = windowCoordinates.x * scale;
-    pointer_data.physical_y = windowCoordinates.y * scale;
-
-    // Delta will be generated in pointer_data_packet_converter.cc.
-    pointer_data.physical_delta_x = 0.0;
-    pointer_data.physical_delta_y = 0.0;
-
-    NSNumber* deviceKey = [NSNumber numberWithLongLong:pointer_data.device];
+    NSNumber* deviceKey = [NSNumber numberWithLongLong:pointer_event.device_id];
     // Track touches that began and not yet stopped so we can flush them
     // if the view controller goes away.
-    switch (pointer_data.change) {
-      case flutter::PointerData::Change::kDown:
+    switch (pointer_event.base.phase) {
+      case kDown:
         [self.ongoingTouches addObject:deviceKey];
         break;
-      case flutter::PointerData::Change::kCancel:
-      case flutter::PointerData::Change::kUp:
+      case kCancel:
+      case kUp:
         [self.ongoingTouches removeObject:deviceKey];
         break;
-      case flutter::PointerData::Change::kHover:
-      case flutter::PointerData::Change::kMove:
+      case kHover:
+      case kMove:
         // We're only tracking starts and stops.
         break;
-      case flutter::PointerData::Change::kAdd:
-      case flutter::PointerData::Change::kRemove:
+      case kAdd:
+      case kRemove:
         // We don't use kAdd/kRemove.
         break;
-      case flutter::PointerData::Change::kPanZoomStart:
-      case flutter::PointerData::Change::kPanZoomUpdate:
-      case flutter::PointerData::Change::kPanZoomEnd:
+      case kPanZoomStart:
+      case kPanZoomUpdate:
+      case kPanZoomEnd:
         // We don't send pan/zoom events here
         break;
     }
 
     // pressure_min is always 0.0
-    pointer_data.pressure = touch.force;
-    pointer_data.pressure_max = touch.maximumPossibleForce;
-    pointer_data.radius_major = touch.majorRadius;
-    pointer_data.radius_min = touch.majorRadius - touch.majorRadiusTolerance;
-    pointer_data.radius_max = touch.majorRadius + touch.majorRadiusTolerance;
+    pointer_event.base.pressure = touch.force;
+    pointer_event.base.pressure_max = touch.maximumPossibleForce;
+    pointer_event.radius_major = touch.majorRadius;
+    pointer_event.radius_min = touch.majorRadius - touch.majorRadiusTolerance;
+    pointer_event.radius_max = touch.majorRadius + touch.majorRadiusTolerance;
 
     // iOS Documentation: altitudeAngle
     // A value of 0 radians indicates that the stylus is parallel to the surface. The value of
@@ -1255,7 +1245,7 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
     //
     // Discussion:
     // The ranges are the same. Origins are swapped.
-    pointer_data.tilt = M_PI_2 - touch.altitudeAngle;
+    pointer_event.tilt = M_PI_2 - touch.altitudeAngle;
 
     // iOS Documentation: azimuthAngleInView:
     // With the tip of the stylus touching the screen, the value of this property is 0 radians
@@ -1275,50 +1265,50 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
     //
     // Discussion:
     // Sweep direction is the same. Phase of M_PI_2.
-    pointer_data.orientation = [touch azimuthAngleInView:nil] - M_PI_2;
+    pointer_event.orientation = [touch azimuthAngleInView:nil] - M_PI_2;
 
     if (@available(iOS 13.4, *)) {
       if (event != nullptr) {
-        pointer_data.buttons = (((event.buttonMask & UIEventButtonMaskPrimary) > 0)
-                                    ? flutter::PointerButtonMouse::kPointerButtonMousePrimary
-                                    : 0) |
-                               (((event.buttonMask & UIEventButtonMaskSecondary) > 0)
-                                    ? flutter::PointerButtonMouse::kPointerButtonMouseSecondary
-                                    : 0);
+        pointer_event.base.buttons =
+            (((event.buttonMask & UIEventButtonMaskPrimary) > 0) ? kFlutterPointerButtonMousePrimary
+                                                                 : 0) |
+            (((event.buttonMask & UIEventButtonMaskSecondary) > 0)
+                 ? kFlutterPointerButtonMouseSecondary
+                 : 0);
       }
     }
 
-    packet->SetPointerData(pointer_index++, pointer_data);
+    events.push_back(pointer_event);
 
     if (touch.phase == UITouchPhaseEnded || touch.phase == UITouchPhaseCancelled) {
-      flutter::PointerData remove_pointer_data = pointer_data;
-      remove_pointer_data.change = flutter::PointerData::Change::kRemove;
-      packet->SetPointerData(pointer_index++, remove_pointer_data);
+      FlutterIOSPointerEvent remove_event = pointer_event;
+      remove_event.base.phase = kRemove;
+      events.push_back(remove_event);
     }
   }
 
-  [self.engine dispatchPointerDataPacket:std::move(packet)];
+  [self.engine dispatchPointerEvents:events.data() count:events.size()];
 }
 
 - (void)touchesBegan:(NSSet*)touches withEvent:(UIEvent*)event {
-  [self dispatchTouches:touches pointerDataChangeOverride:nullptr event:event];
+  [self dispatchTouches:touches pointerPhaseOverride:nullptr event:event];
 }
 
 - (void)touchesMoved:(NSSet*)touches withEvent:(UIEvent*)event {
-  [self dispatchTouches:touches pointerDataChangeOverride:nullptr event:event];
+  [self dispatchTouches:touches pointerPhaseOverride:nullptr event:event];
 }
 
 - (void)touchesEnded:(NSSet*)touches withEvent:(UIEvent*)event {
-  [self dispatchTouches:touches pointerDataChangeOverride:nullptr event:event];
+  [self dispatchTouches:touches pointerPhaseOverride:nullptr event:event];
 }
 
 - (void)touchesCancelled:(NSSet*)touches withEvent:(UIEvent*)event {
-  [self dispatchTouches:touches pointerDataChangeOverride:nullptr event:event];
+  [self dispatchTouches:touches pointerPhaseOverride:nullptr event:event];
 }
 
 - (void)forceTouchesCancelled:(NSSet*)touches {
-  flutter::PointerData::Change cancel = flutter::PointerData::Change::kCancel;
-  [self dispatchTouches:touches pointerDataChangeOverride:&cancel event:nullptr];
+  FlutterPointerPhase cancel = kCancel;
+  [self dispatchTouches:touches pointerPhaseOverride:&cancel event:nullptr];
 }
 
 - (BOOL)platformViewShouldAcceptTouchAtTouchBeganLocation:(CGPoint)location {
@@ -2087,17 +2077,18 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   return self.presentedViewController != nil || self.isPresentingViewControllerAnimating;
 }
 
-- (flutter::PointerData)updateMousePointerDataFrom:(UIGestureRecognizer*)gestureRecognizer
+- (FlutterIOSPointerEvent)updateMousePointerEventFrom:(UIGestureRecognizer*)gestureRecognizer
     API_AVAILABLE(ios(13.4)) {
   CGPoint location = [gestureRecognizer locationInView:self.view];
   CGFloat scale = self.flutterScreenIfViewLoaded.scale;
   _mouseState.location = {location.x * scale, location.y * scale};
-  flutter::PointerData pointer_data{};
-  pointer_data.Clear();
-  pointer_data.time_stamp = [[NSProcessInfo processInfo] systemUptime] * kMicrosecondsPerSecond;
-  pointer_data.physical_x = _mouseState.location.x;
-  pointer_data.physical_y = _mouseState.location.y;
-  return pointer_data;
+  FlutterIOSPointerEvent pointer_event{};
+  pointer_event.base.struct_size = sizeof(FlutterPointerEvent);
+  pointer_event.base.timestamp =
+      [[NSProcessInfo processInfo] systemUptime] * kMicrosecondsPerSecond;
+  pointer_event.base.x = _mouseState.location.x;
+  pointer_event.base.y = _mouseState.location.y;
+  return pointer_event;
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer*)gestureRecognizer
@@ -2111,18 +2102,16 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   if (gestureRecognizer == _continuousScrollingPanGestureRecognizer &&
       event.type == UIEventTypeScroll) {
     // Events with type UIEventTypeScroll are only received when running on macOS under emulation.
-    flutter::PointerData pointer_data = [self updateMousePointerDataFrom:gestureRecognizer];
-    pointer_data.device = reinterpret_cast<int64_t>(_continuousScrollingPanGestureRecognizer);
-    pointer_data.kind = flutter::PointerData::DeviceKind::kTrackpad;
-    pointer_data.signal_kind = flutter::PointerData::SignalKind::kScrollInertiaCancel;
-    pointer_data.view_id = self.viewIdentifier;
+    FlutterIOSPointerEvent pointer_event = [self updateMousePointerEventFrom:gestureRecognizer];
+    pointer_event.device_id = reinterpret_cast<int64_t>(_continuousScrollingPanGestureRecognizer);
+    pointer_event.base.device_kind = kFlutterPointerDeviceKindTrackpad;
+    pointer_event.base.signal_kind = kFlutterPointerSignalKindScrollInertiaCancel;
+    pointer_event.base.view_id = self.viewIdentifier;
 
     if (event.timestamp < self.scrollInertiaEventAppKitDeadline) {
       // Only send the event if it occured before the expected natural end of gesture momentum.
       // If received after the deadline, it's not likely the event is from a user-initiated cancel.
-      auto packet = std::make_unique<flutter::PointerDataPacket>(1);
-      packet->SetPointerData(/*i=*/0, pointer_data);
-      [self.engine dispatchPointerDataPacket:std::move(packet)];
+      [self.engine dispatchPointerEvents:&pointer_event count:1];
       self.scrollInertiaEventAppKitDeadline = 0;
     }
   }
@@ -2133,26 +2122,26 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
 - (void)hoverEvent:(UIHoverGestureRecognizer*)recognizer API_AVAILABLE(ios(13.4)) {
   CGPoint oldLocation = _mouseState.location;
 
-  flutter::PointerData pointer_data = [self updateMousePointerDataFrom:recognizer];
-  pointer_data.device = reinterpret_cast<int64_t>(recognizer);
-  pointer_data.kind = flutter::PointerData::DeviceKind::kMouse;
-  pointer_data.view_id = self.viewIdentifier;
+  FlutterIOSPointerEvent pointer_event = [self updateMousePointerEventFrom:recognizer];
+  pointer_event.device_id = reinterpret_cast<int64_t>(recognizer);
+  pointer_event.base.device_kind = kFlutterPointerDeviceKindMouse;
+  pointer_event.base.view_id = self.viewIdentifier;
 
   switch (_hoverGestureRecognizer.state) {
     case UIGestureRecognizerStateBegan:
-      pointer_data.change = flutter::PointerData::Change::kAdd;
+      pointer_event.base.phase = kAdd;
       break;
     case UIGestureRecognizerStateChanged:
-      pointer_data.change = flutter::PointerData::Change::kHover;
+      pointer_event.base.phase = kHover;
       break;
     case UIGestureRecognizerStateEnded:
     case UIGestureRecognizerStateCancelled:
-      pointer_data.change = flutter::PointerData::Change::kRemove;
+      pointer_event.base.phase = kRemove;
       break;
     default:
       // Sending kHover is the least harmful thing to do here
       // But this state is not expected to ever be reached.
-      pointer_data.change = flutter::PointerData::Change::kHover;
+      pointer_event.base.phase = kHover;
       break;
   }
 
@@ -2167,20 +2156,16 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
     // iPadOS reports trackpad movements events with high (sub-pixel) precision. When an event
     // is received with the same position as the previous one, it can only be from a finger
     // making or breaking contact with the trackpad surface.
-    auto packet = std::make_unique<flutter::PointerDataPacket>(2);
-    packet->SetPointerData(/*i=*/0, pointer_data);
-    flutter::PointerData inertia_cancel = pointer_data;
-    inertia_cancel.device = reinterpret_cast<int64_t>(_continuousScrollingPanGestureRecognizer);
-    inertia_cancel.kind = flutter::PointerData::DeviceKind::kTrackpad;
-    inertia_cancel.signal_kind = flutter::PointerData::SignalKind::kScrollInertiaCancel;
-    inertia_cancel.view_id = self.viewIdentifier;
-    packet->SetPointerData(/*i=*/1, inertia_cancel);
-    [self.engine dispatchPointerDataPacket:std::move(packet)];
+    FlutterIOSPointerEvent inertia_cancel = pointer_event;
+    inertia_cancel.device_id = reinterpret_cast<int64_t>(_continuousScrollingPanGestureRecognizer);
+    inertia_cancel.base.device_kind = kFlutterPointerDeviceKindTrackpad;
+    inertia_cancel.base.signal_kind = kFlutterPointerSignalKindScrollInertiaCancel;
+    inertia_cancel.base.view_id = self.viewIdentifier;
+    FlutterIOSPointerEvent events[2] = {pointer_event, inertia_cancel};
+    [self.engine dispatchPointerEvents:events count:2];
     self.scrollInertiaEventStartline = DBL_MAX;
   } else {
-    auto packet = std::make_unique<flutter::PointerDataPacket>(1);
-    packet->SetPointerData(/*i=*/0, pointer_data);
-    [self.engine dispatchPointerDataPacket:std::move(packet)];
+    [self.engine dispatchPointerEvents:&pointer_event count:1];
   }
 }
 
@@ -2191,13 +2176,13 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   translation.x *= scale;
   translation.y *= scale;
 
-  flutter::PointerData pointer_data = [self updateMousePointerDataFrom:recognizer];
-  pointer_data.device = reinterpret_cast<int64_t>(recognizer);
-  pointer_data.kind = flutter::PointerData::DeviceKind::kMouse;
-  pointer_data.signal_kind = flutter::PointerData::SignalKind::kScroll;
-  pointer_data.scroll_delta_x = (translation.x - _mouseState.last_translation.x);
-  pointer_data.scroll_delta_y = -(translation.y - _mouseState.last_translation.y);
-  pointer_data.view_id = self.viewIdentifier;
+  FlutterIOSPointerEvent pointer_event = [self updateMousePointerEventFrom:recognizer];
+  pointer_event.device_id = reinterpret_cast<int64_t>(recognizer);
+  pointer_event.base.device_kind = kFlutterPointerDeviceKindMouse;
+  pointer_event.base.signal_kind = kFlutterPointerSignalKindScroll;
+  pointer_event.base.scroll_delta_x = (translation.x - _mouseState.last_translation.x);
+  pointer_event.base.scroll_delta_y = -(translation.y - _mouseState.last_translation.y);
+  pointer_event.base.view_id = self.viewIdentifier;
 
   // The translation reported by UIPanGestureRecognizer is the total translation
   // generated by the pan gesture since the gesture began. We need to be able
@@ -2209,30 +2194,26 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
     _mouseState.last_translation = CGPointZero;
   }
 
-  auto packet = std::make_unique<flutter::PointerDataPacket>(1);
-  packet->SetPointerData(/*i=*/0, pointer_data);
-  [self.engine dispatchPointerDataPacket:std::move(packet)];
+  [self.engine dispatchPointerEvents:&pointer_event count:1];
 }
 
 - (void)continuousScrollEvent:(UIPanGestureRecognizer*)recognizer API_AVAILABLE(ios(13.4)) {
   CGPoint translation = [recognizer translationInView:self.view];
   const CGFloat scale = self.flutterScreenIfViewLoaded.scale;
 
-  flutter::PointerData pointer_data = [self updateMousePointerDataFrom:recognizer];
-  pointer_data.device = reinterpret_cast<int64_t>(recognizer);
-  pointer_data.kind = flutter::PointerData::DeviceKind::kTrackpad;
-  pointer_data.view_id = self.viewIdentifier;
+  FlutterIOSPointerEvent pointer_event = [self updateMousePointerEventFrom:recognizer];
+  pointer_event.device_id = reinterpret_cast<int64_t>(recognizer);
+  pointer_event.base.device_kind = kFlutterPointerDeviceKindTrackpad;
+  pointer_event.base.view_id = self.viewIdentifier;
   switch (recognizer.state) {
     case UIGestureRecognizerStateBegan:
-      pointer_data.change = flutter::PointerData::Change::kPanZoomStart;
+      pointer_event.base.phase = kPanZoomStart;
       break;
     case UIGestureRecognizerStateChanged:
-      pointer_data.change = flutter::PointerData::Change::kPanZoomUpdate;
-      pointer_data.pan_x = translation.x * scale;
-      pointer_data.pan_y = translation.y * scale;
-      pointer_data.pan_delta_x = 0;  // Delta will be generated in pointer_data_packet_converter.cc.
-      pointer_data.pan_delta_y = 0;  // Delta will be generated in pointer_data_packet_converter.cc.
-      pointer_data.scale = 1;
+      pointer_event.base.phase = kPanZoomUpdate;
+      pointer_event.base.pan_x = translation.x * scale;
+      pointer_event.base.pan_y = translation.y * scale;
+      pointer_event.base.scale = 1;
       break;
     case UIGestureRecognizerStateEnded:
     case UIGestureRecognizerStateCancelled:
@@ -2252,7 +2233,7 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
           (0.1821 * log(fmax([recognizer velocityInView:self.view].x,
                              [recognizer velocityInView:self.view].y))) -
           0.4825;
-      pointer_data.change = flutter::PointerData::Change::kPanZoomEnd;
+      pointer_event.base.phase = kPanZoomEnd;
       break;
     default:
       // continuousScrollEvent: should only ever be triggered with the above phases
@@ -2261,28 +2242,26 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
       break;
   }
 
-  auto packet = std::make_unique<flutter::PointerDataPacket>(1);
-  packet->SetPointerData(/*i=*/0, pointer_data);
-  [self.engine dispatchPointerDataPacket:std::move(packet)];
+  [self.engine dispatchPointerEvents:&pointer_event count:1];
 }
 
 - (void)pinchEvent:(UIPinchGestureRecognizer*)recognizer API_AVAILABLE(ios(13.4)) {
-  flutter::PointerData pointer_data = [self updateMousePointerDataFrom:recognizer];
-  pointer_data.device = reinterpret_cast<int64_t>(recognizer);
-  pointer_data.kind = flutter::PointerData::DeviceKind::kTrackpad;
-  pointer_data.view_id = self.viewIdentifier;
+  FlutterIOSPointerEvent pointer_event = [self updateMousePointerEventFrom:recognizer];
+  pointer_event.device_id = reinterpret_cast<int64_t>(recognizer);
+  pointer_event.base.device_kind = kFlutterPointerDeviceKindTrackpad;
+  pointer_event.base.view_id = self.viewIdentifier;
   switch (recognizer.state) {
     case UIGestureRecognizerStateBegan:
-      pointer_data.change = flutter::PointerData::Change::kPanZoomStart;
+      pointer_event.base.phase = kPanZoomStart;
       break;
     case UIGestureRecognizerStateChanged:
-      pointer_data.change = flutter::PointerData::Change::kPanZoomUpdate;
-      pointer_data.scale = recognizer.scale;
-      pointer_data.rotation = _rotationGestureRecognizer.rotation;
+      pointer_event.base.phase = kPanZoomUpdate;
+      pointer_event.base.scale = recognizer.scale;
+      pointer_event.base.rotation = _rotationGestureRecognizer.rotation;
       break;
     case UIGestureRecognizerStateEnded:
     case UIGestureRecognizerStateCancelled:
-      pointer_data.change = flutter::PointerData::Change::kPanZoomEnd;
+      pointer_event.base.phase = kPanZoomEnd;
       break;
     default:
       // pinchEvent: should only ever be triggered with the above phases
@@ -2291,9 +2270,7 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
       break;
   }
 
-  auto packet = std::make_unique<flutter::PointerDataPacket>(1);
-  packet->SetPointerData(/*i=*/0, pointer_data);
-  [self.engine dispatchPointerDataPacket:std::move(packet)];
+  [self.engine dispatchPointerEvents:&pointer_event count:1];
 }
 
 #pragma mark - State Restoration

@@ -16,6 +16,7 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/drive/drive_service.dart';
+import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/version.dart';
@@ -25,6 +26,7 @@ import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fake_vm_services.dart';
 import '../../src/fakes.dart';
@@ -125,6 +127,31 @@ void main() {
       ),
     );
   });
+
+  test(
+    'Exits with targetPlatformDisplayName if application package is null for ExtensionBackedDevice',
+    () async {
+      final DriverService driverService = setUpDriverService(
+        applicationPackageFactory: FakeApplicationPackageFactory(),
+      );
+      final Device device = _FakeExtensionBackedDevice();
+
+      await expectLater(
+        () => driverService.start(
+          BuildInfo.profile,
+          device,
+          DebuggingOptions.enabled(BuildInfo.profile, ipv6: true),
+        ),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit error) => error.message,
+            'message',
+            'No application found for custom-embedder-arm64.',
+          ),
+        ),
+      );
+    },
+  );
 
   test('Retries application launch if it fails the first time', () async {
     final fakeVmServiceHost = FakeVmServiceHost(requests: <FakeVmServiceRequest>[getVM]);
@@ -456,10 +483,12 @@ void main() {
     final processManager = FakeProcessManager.empty();
     final logReader = FakeDeviceLogReader();
     final DriverService driverService = FlutterDriverService(
-      applicationPackageFactory: FakeApplicationPackageFactory(FakeApplicationPackage()),
+      context: TestFlutterDriverServiceContext(
+        applicationPackageFactory: FakeApplicationPackageFactory(FakeApplicationPackage()),
+        devtoolsLauncher: FakeDevtoolsLauncher(),
+        toolContext: FakeToolContext(artifacts: Artifacts.test(), processManager: processManager),
+      ),
       dartSdkPath: 'dart',
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: FakeToolContext(artifacts: Artifacts.test(), processManager: processManager),
       logFlushDelay: Duration.zero,
       vmServiceConnector:
           (
@@ -533,16 +562,18 @@ FlutterDriverService setUpDriverService({
   FlutterVmService? vmService,
 }) {
   return FlutterDriverService(
-    applicationPackageFactory:
-        applicationPackageFactory ?? FakeApplicationPackageFactory(FakeApplicationPackage()),
-    dartSdkPath: 'dart',
-    devtoolsLauncher: devtoolsLauncher ?? FakeDevtoolsLauncher(),
-    toolContext: FakeToolContext(
-      artifacts: Artifacts.test(),
-      logger: logger,
-      platform: platform,
-      processManager: processManager,
+    context: TestFlutterDriverServiceContext(
+      applicationPackageFactory:
+          applicationPackageFactory ?? FakeApplicationPackageFactory(FakeApplicationPackage()),
+      devtoolsLauncher: devtoolsLauncher ?? FakeDevtoolsLauncher(),
+      toolContext: FakeToolContext(
+        artifacts: Artifacts.test(),
+        logger: logger,
+        platform: platform,
+        processManager: processManager,
+      ),
     ),
+    dartSdkPath: 'dart',
     vmServiceConnector:
         (
           Uri httpUri, {
@@ -707,4 +738,18 @@ class FakeDeviceLogReader implements DeviceLogReader {
 
   @override
   Future<void> provideVmService(FlutterVmService connectedVmService) async {}
+}
+
+class _FakeExtensionBackedDevice extends Fake implements ExtensionBackedDevice {
+  @override
+  Future<TargetPlatform> get targetPlatform async => TargetPlatform.unsupported;
+
+  @override
+  Future<String> get targetPlatformDisplayName async => 'custom-embedder-arm64';
+
+  @override
+  Future<ApplicationPackage?> resolveApplicationPackage({
+    File? applicationBinary,
+    BuildInfo? buildInfo,
+  }) async => null;
 }
