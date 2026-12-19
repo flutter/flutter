@@ -45,6 +45,7 @@ const std::unordered_map<std::string_view, AdrenoGPU> kAdrenoVersions = {
     {"660", AdrenoGPU::kAdreno660},
     {"650", AdrenoGPU::kAdreno650},
     {"644", AdrenoGPU::kAdreno644},
+    {"643", AdrenoGPU::kAdreno643},
     {"643L", AdrenoGPU::kAdreno643L},
     {"642", AdrenoGPU::kAdreno642},
     {"642L", AdrenoGPU::kAdreno642L},
