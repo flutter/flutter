@@ -491,15 +491,36 @@ class BuildModeOptionsBundle extends OptionBundle {
     this.defaultToRelease = true,
     this.excludeDebug = false,
     this.excludeRelease = false,
-  }) : assert(defaultToRelease || !excludeDebug),
+  }) : supportedModes = null,
+       assert(defaultToRelease || !excludeDebug),
        assert(!defaultToRelease || !excludeRelease);
+
+  /// Creates a bundle registering only the flags for [supportedModes].
+  ///
+  /// Sets [FlutterCommand.defaultBuildMode] to the first mode present from
+  /// [BuildMode.release], [BuildMode.debug], [BuildMode.profile], or
+  /// `supportedModes.first`.
+  BuildModeOptionsBundle.forModes(Set<BuildMode> this.supportedModes)
+    : defaultToRelease = false,
+      excludeDebug = false,
+      excludeRelease = false,
+      assert(supportedModes.isNotEmpty);
 
   final bool defaultToRelease;
   final bool excludeDebug;
   final bool excludeRelease;
+  final Set<BuildMode>? supportedModes;
 
   @override
   void onRegister(FlutterCommand command) {
+    if (supportedModes case final Set<BuildMode> modes) {
+      command.defaultBuildMode = const <BuildMode>[
+        .release,
+        .debug,
+        .profile,
+      ].firstWhere(modes.contains, orElse: () => modes.first);
+      return;
+    }
     command.configureBuildModes(
       defaultToRelease: defaultToRelease,
       excludeDebug: excludeDebug,
@@ -508,14 +529,24 @@ class BuildModeOptionsBundle extends OptionBundle {
   }
 
   @override
-  List<OptionDescriptor<Object?>> get descriptors => <OptionDescriptor<Object?>>[
-    if (!excludeDebug) CommonOptions.debugMode,
-    CommonOptions.profileMode,
-    if (!excludeRelease) ...const <OptionDescriptor<Object?>>[
-      CommonOptions.releaseMode,
-      CommonOptions.jitReleaseMode,
-    ],
-  ];
+  List<OptionDescriptor<Object?>> get descriptors {
+    if (supportedModes case final Set<BuildMode> modes) {
+      return <OptionDescriptor<Object?>>[
+        if (modes.contains(BuildMode.debug)) CommonOptions.debugMode,
+        if (modes.contains(BuildMode.profile)) CommonOptions.profileMode,
+        if (modes.contains(BuildMode.release)) CommonOptions.releaseMode,
+        if (modes.contains(BuildMode.jitRelease)) CommonOptions.jitReleaseMode,
+      ];
+    }
+    return <OptionDescriptor<Object?>>[
+      if (!excludeDebug) CommonOptions.debugMode,
+      CommonOptions.profileMode,
+      if (!excludeRelease) ...const <OptionDescriptor<Object?>>[
+        CommonOptions.releaseMode,
+        CommonOptions.jitReleaseMode,
+      ],
+    ];
+  }
 }
 
 /// A bundle encapsulating device discovery options (`--device-timeout`, `--device-connection`, and optionally `--device-user`).

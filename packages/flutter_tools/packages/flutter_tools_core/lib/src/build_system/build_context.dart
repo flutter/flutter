@@ -32,6 +32,7 @@ class ExtensionBuildContext {
     this.extraFrontEndOptions = const <String>[],
     this.extraGenSnapshotOptions = const <String>[],
     this.flavor,
+    this.plugins = const <ExtensionPlugin>[],
     this.splitDebugInfo,
     this.targetDeviceId,
     this.targetPlatform,
@@ -56,6 +57,7 @@ class ExtensionBuildContext {
     extraFrontEndOptions: json.stringIterable(extraFrontEndOptionsKey).toList(),
     extraGenSnapshotOptions: json.stringIterable(extraGenSnapshotOptionsKey).toList(),
     flavor: json.nullableField<String>(flavorKey),
+    plugins: ExtensionPlugin.listFromJson(json[pluginsKey] ?? const <Object?>[]),
     splitDebugInfo: json.nullableDirectoryUri(splitDebugInfoKey),
     targetDeviceId: json.nullableField<String>(targetDeviceIdKey),
     targetPlatform: json.nullableField<String>(targetPlatformKey),
@@ -100,6 +102,9 @@ class ExtensionBuildContext {
   /// Map key for [outputDir].
   static const String outputDirKey = 'outputDir';
 
+  /// Map key for [plugins].
+  static const String pluginsKey = 'plugins';
+
   /// Map key for [projectRoot].
   static const String projectRootKey = 'projectRoot';
 
@@ -131,6 +136,10 @@ class ExtensionBuildContext {
   final String? buildNumber;
 
   /// Directory `file:` URI where code size analysis files should be written, if requested.
+  ///
+  /// When non-null, the extension should instruct `gen_snapshot` to write
+  /// `snapshot.<targetPlatform>.json` and `trace.<targetPlatform>.json` into
+  /// this directory so the host can run code size analysis on the built bundle.
   final Uri? codeSizeDirectory;
 
   /// Snapshot of the extension's owned `flutter config` settings (`bool` for
@@ -160,6 +169,9 @@ class ExtensionBuildContext {
 
   /// The absolute directory URI (ending with `/`) where final build outputs should be placed.
   final Uri outputDir;
+
+  /// Resolved platform plugins for this target when [ExtensionBuildTarget.pluginPlatformKey] is set.
+  final List<ExtensionPlugin> plugins;
 
   /// The absolute directory URI (ending with `/`) to the root directory of the Flutter project being built.
   final Uri projectRoot;
@@ -199,6 +211,8 @@ class ExtensionBuildContext {
     flutterRootKey: flutterRoot.toString(),
     mainPathKey: mainPath,
     outputDirKey: outputDir.toString(),
+    if (plugins.isNotEmpty)
+      pluginsKey: <Map<String, Object?>>[for (final ExtensionPlugin p in plugins) p.toMap()],
     projectRootKey: projectRoot.toString(),
     resolvedArtifactsKey: resolvedArtifacts,
     splitDebugInfoKey: ?splitDebugInfo?.toString(),
@@ -219,7 +233,7 @@ class ExtensionBuildContext {
       'splitDebugInfo: $splitDebugInfo, codeSizeDirectory: $codeSizeDirectory, '
       'extraFrontEndOptions: $extraFrontEndOptions, '
       'extraGenSnapshotOptions: $extraGenSnapshotOptions, '
-      'targetDeviceId: $targetDeviceId, configuration: $configuration)';
+      'targetDeviceId: $targetDeviceId, configuration: $configuration, plugins: $plugins)';
 
   @override
   bool operator ==(Object other) {
@@ -242,6 +256,7 @@ class ExtensionBuildContext {
             _listEquality.equals(other.extraFrontEndOptions, extraFrontEndOptions) &&
             _listEquality.equals(other.extraGenSnapshotOptions, extraGenSnapshotOptions) &&
             other.flavor == flavor &&
+            _listEquality.equals(other.plugins, plugins) &&
             other.splitDebugInfo == splitDebugInfo &&
             other.targetDeviceId == targetDeviceId &&
             other.targetPlatform == targetPlatform);
@@ -266,6 +281,7 @@ class ExtensionBuildContext {
     Object.hashAll(extraFrontEndOptions),
     Object.hashAll(extraGenSnapshotOptions),
     flavor,
+    Object.hashAll(plugins),
     splitDebugInfo,
     targetDeviceId,
     targetPlatform,
@@ -351,6 +367,10 @@ class ExtensionAssembleContext {
   final String? buildNumber;
 
   /// Directory `file:` URI where code size analysis files should be written, if requested.
+  ///
+  /// When non-null, the extension should instruct `gen_snapshot` to write
+  /// `snapshot.<targetPlatform>.json` and `trace.<targetPlatform>.json` into
+  /// this directory so the host can run code size analysis on the built bundle.
   final Uri? codeSizeDirectory;
 
   /// Snapshot of the extension's owned `flutter config` settings hashed into assemble inputs.
