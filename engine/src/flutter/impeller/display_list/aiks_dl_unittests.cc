@@ -9,6 +9,7 @@
 #include "display_list/effects/dl_color_filter.h"
 #include "display_list/effects/dl_color_source.h"
 #include "display_list/effects/dl_image_filter.h"
+#include "display_list/effects/dl_mask_filter.h"
 #include "display_list/geometry/dl_geometry_types.h"
 #include "display_list/geometry/dl_path_builder.h"
 #include "display_list/image/dl_image.h"
@@ -1241,6 +1242,121 @@ TEST_P(AiksTest, DisplayListToTextureResetsHostBufferOnce) {
                            /*reset_host_buffer=*/true);
   ASSERT_NE(texture, nullptr);
   EXPECT_EQ(data_host_buffer.GetStateForTest().current_frame, 1u);
+}
+
+// A color matrix that swaps the red and blue channels. Applying it twice
+// gives back the original colors, so a filter applied twice shows up as no
+// filter at all.
+static constexpr float kSwapRedAndBlue[20] = {
+    0, 0, 1, 0, 0,  //
+    0, 1, 0, 0, 0,  //
+    1, 0, 0, 0, 0,  //
+    0, 0, 0, 1, 0,  //
+};
+
+// Checks that a paint's color filter is applied exactly once to shapes filled
+// with an image shader.
+//
+// With SDF rendering, shapes with an image shader are drawn as a shape mask
+// blended with the image, and the color filter used to be applied both to the
+// image and to the result. Swapping red and blue twice cancels out, so those
+// shapes came out unfiltered.
+//
+// Expected result: two rows of shapes, all filled with kalimba.jpg with its
+// red and blue channels swapped, so its orange wood looks blue. Top row:
+// a filled rect, an oval, a rounded rect, a circle and a stroked rect. Bottom
+// row: a rounded superellipse. Any shape with orange wood had its color filter
+// applied twice (or not at all).
+TEST_P(AiksTest, ImageShaderColorFilterAppliesOnceToShapes) {
+  auto image = DlImageImpeller::Make(CreateTextureForFixture("kalimba.jpg"));
+
+  DlPaint paint;
+  paint.setColorSource(
+      DlColorSource::MakeImage(image, DlTileMode::kClamp, DlTileMode::kClamp));
+  paint.setColorFilter(DlColorFilter::MakeMatrix(kSwapRedAndBlue));
+
+  DisplayListBuilder builder;
+  builder.Scale(GetContentScale().x, GetContentScale().y);
+
+  // Top row, left to right. All of them lie inside the 664x418 image.
+  builder.DrawRect(DlRect::MakeXYWH(20, 20, 100, 100), paint);
+  builder.DrawOval(DlRect::MakeXYWH(140, 20, 100, 100), paint);
+  builder.DrawRoundRect(
+      DlRoundRect::MakeRectXY(DlRect::MakeXYWH(260, 20, 100, 100), 20, 20),
+      paint);
+  builder.DrawCircle(DlPoint(430, 70), 50, paint);
+
+  DlPaint stroke_paint = paint;
+  stroke_paint.setDrawStyle(DlDrawStyle::kStroke);
+  stroke_paint.setStrokeWidth(20);
+  builder.DrawRect(DlRect::MakeXYWH(510, 20, 100, 100), stroke_paint);
+
+  // Bottom row.
+  builder.DrawRoundSuperellipse(DlRoundSuperellipse::MakeRectRadius(
+                                    DlRect::MakeXYWH(20, 160, 100, 100), 30),
+                                paint);
+
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
+// Checks that a paint's color filter is still applied to a rect filled with
+// an image shader when the paint also has an image filter.
+//
+// The image filter reads the image shader contents as a snapshot, and for an
+// axis-aligned rect inside the image the snapshot used to be the image itself,
+// without the color filter.
+//
+// Expected result: a 200x200 crop of kalimba.jpg, slightly blurred, with its
+// red and blue channels swapped, so its orange wood looks blue. Orange wood
+// means the color filter was dropped.
+TEST_P(AiksTest, ImageShaderColorFilterAppliesWithImageFilter) {
+  auto image = DlImageImpeller::Make(CreateTextureForFixture("kalimba.jpg"));
+
+  DlPaint paint;
+  paint.setColorSource(
+      DlColorSource::MakeImage(image, DlTileMode::kClamp, DlTileMode::kClamp));
+  paint.setColorFilter(DlColorFilter::MakeMatrix(kSwapRedAndBlue));
+  paint.setImageFilter(DlImageFilter::MakeBlur(4, 4, DlTileMode::kDecal));
+
+  DisplayListBuilder builder;
+  builder.Scale(GetContentScale().x, GetContentScale().y);
+  // Lies inside the 664x418 image.
+  builder.DrawRect(DlRect::MakeXYWH(50, 50, 200, 200), paint);
+
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
+// Checks that a paint's color filter is applied exactly once to a mask blurred
+// rect filled with an image shader.
+//
+// The mask blur rebuilds the image shader contents to cover the blurred
+// bounds, and the color filter used to be applied both by those contents and
+// on top of them. It only came out right when the blurred bounds fit inside
+// the image, because then the contents were snapshotted without the color
+// filter.
+//
+// Expected result: two blurred squares of kalimba.jpg, both with red and blue
+// swapped, so the orange wood looks blue. Left: at the image's top-left
+// corner, so the blur reaches outside the image. Right: well inside the image.
+// A square with orange wood had its color filter applied twice (or not at
+// all).
+TEST_P(AiksTest, ImageShaderColorFilterAppliesOnceWithMaskBlur) {
+  auto image = DlImageImpeller::Make(CreateTextureForFixture("kalimba.jpg"));
+
+  DlPaint paint;
+  paint.setColorSource(
+      DlColorSource::MakeImage(image, DlTileMode::kClamp, DlTileMode::kClamp));
+  paint.setColorFilter(DlColorFilter::MakeMatrix(kSwapRedAndBlue));
+  paint.setMaskFilter(DlBlurMaskFilter::Make(DlBlurStyle::kNormal, 8));
+
+  DisplayListBuilder builder;
+  builder.Scale(GetContentScale().x, GetContentScale().y);
+  // The blur extends past the image's top and left edges.
+  builder.DrawRect(DlRect::MakeXYWH(0, 0, 150, 150), paint);
+  // The blur stays inside the 664x418 image.
+  builder.DrawRect(DlRect::MakeXYWH(250, 100, 150, 150), paint);
+
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
 }
 
 namespace {

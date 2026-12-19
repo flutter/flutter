@@ -6,6 +6,8 @@
 
 #include "impeller/core/formats.h"
 #include "impeller/core/texture_descriptor.h"
+#include "impeller/entity/contents/filters/color_filter_contents.h"
+#include "impeller/entity/contents/filters/inputs/filter_input.h"
 #include "impeller/entity/contents/test/recording_render_pass.h"
 #include "impeller/entity/contents/texture_contents.h"
 #include "impeller/entity/contents/tiled_texture_contents.h"
@@ -57,6 +59,38 @@ TEST_P(EntityTest, TiledTextureContentsRendersWithCorrectPipeline) {
   if (GetParam() == PlaygroundBackend::kMetal) {
     recording_pass->EncodeCommands();
   }
+}
+
+// An axis-aligned rect that fits in the texture can be snapshotted as the
+// texture itself, but not when there is a color filter, which is only applied
+// when rendering.
+TEST_P(EntityTest, TiledTextureContentsSnapshotAppliesColorFilter) {
+  TextureDescriptor texture_desc;
+  texture_desc.size = {100, 100};
+  texture_desc.type = TextureType::kTexture2D;
+  texture_desc.format = PixelFormat::kR8G8B8A8UNormInt;
+  texture_desc.storage_mode = StorageMode::kDevicePrivate;
+  auto texture =
+      GetContext()->GetResourceAllocator()->CreateTexture(texture_desc);
+
+  auto geom = Geometry::MakeRect(Rect::MakeXYWH(0, 0, 100, 100));
+  TiledTextureContents contents(geom.get());
+  contents.SetTexture(texture);
+
+  // Without a color filter, the texture itself is the snapshot.
+  std::optional<Snapshot> snapshot =
+      contents.RenderToSnapshot(GetContentContext(), {}, {});
+  ASSERT_TRUE(snapshot.has_value());
+  EXPECT_EQ(snapshot->texture, texture);
+
+  // With a color filter, the snapshot must be rendered.
+  contents.SetColorFilter([](const FilterInput::Ref& input) {
+    return ColorFilterContents::MakeBlend(BlendMode::kModulate, {input},
+                                          Color::Green());
+  });
+  snapshot = contents.RenderToSnapshot(GetContentContext(), {}, {});
+  ASSERT_TRUE(snapshot.has_value());
+  EXPECT_NE(snapshot->texture, texture);
 }
 
 // GL_OES_EGL_image_external isn't supported on MacOS hosts.

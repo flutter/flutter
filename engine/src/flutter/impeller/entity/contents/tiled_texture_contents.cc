@@ -230,7 +230,9 @@ std::optional<Snapshot> TiledTextureContents::RenderToSnapshot(
     return std::nullopt;
   }
   std::optional<Rect> geometry_coverage = GetGeometry()->GetCoverage({});
-  if (GetInverseEffectTransform().IsIdentity() &&
+  // Returning the texture directly would skip the color filter, which is only
+  // applied when rendering.
+  if (!color_filter_ && GetInverseEffectTransform().IsIdentity() &&
       GetGeometry()->IsAxisAlignedRect() &&
       (!geometry_coverage.has_value() ||
        Rect::MakeSize(texture_->GetSize())

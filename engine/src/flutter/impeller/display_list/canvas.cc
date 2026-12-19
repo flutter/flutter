@@ -362,6 +362,24 @@ CreateUberSDFGradientParameters(const ContentContext& renderer,
   return gradient;
 }
 
+/// @brief  Returns the paint for filtering a shape mask that was blended with
+///         the contents `paint.CreateContents` built for its color source.
+///
+///         The color source is already in those contents, so it is cleared.
+///         For an image color source, so are the color filter and invert
+///         colors: the TiledTextureContents that CreateContents builds already
+///         applies them, and applying them again here would apply them twice.
+static Paint PaintForMaskedColorSource(const Paint& paint) {
+  Paint result = paint;
+  if (paint.color_source &&
+      paint.color_source->type() == flutter::DlColorSourceType::kImage) {
+    result.color_filter = nullptr;
+    result.invert_colors = false;
+  }
+  result.color_source = nullptr;
+  return result;
+}
+
 }  // namespace
 
 class Canvas::RRectBlurShape : public BlurShape {
@@ -1349,12 +1367,11 @@ void Canvas::DrawRoundSuperellipse(const RoundSuperellipse& round_superellipse,
                 BlendMode::kSrcIn, {FilterInput::Make(std::move(contents)),
                                     FilterInput::Make(color_source_contents)});
 
-        Paint new_paint = paint;
-        new_paint.color_source = nullptr;
-        AddRenderEntityWithFiltersToCurrentPass(entity, geom, new_paint,
-                                                /*reuse_depth=*/false,
-                                                /*override_contents=*/
-                                                std::move(final_contents));
+        AddRenderEntityWithFiltersToCurrentPass(
+            entity, geom, PaintForMaskedColorSource(paint),
+            /*reuse_depth=*/false,
+            /*override_contents=*/
+            std::move(final_contents));
       } else {
         AddRenderEntityWithFiltersToCurrentPass(entity, geom, paint,
                                                 /*reuse_depth=*/false,
@@ -2379,12 +2396,10 @@ void Canvas::AddRenderSDFEntityToCurrentPass(
         BlendMode::kSrcIn, {FilterInput::Make(std::move(uber_sdf_contents)),
                             FilterInput::Make(color_source_contents)});
 
-    Paint new_paint = paint;
-    new_paint.color_source = nullptr;
-    AddRenderEntityWithFiltersToCurrentPass(entity, geom, new_paint,
-                                            reuse_depth,
-                                            /*override_contents=*/
-                                            std::move(final_contents));
+    AddRenderEntityWithFiltersToCurrentPass(
+        entity, geom, PaintForMaskedColorSource(paint), reuse_depth,
+        /*override_contents=*/
+        std::move(final_contents));
   }
 }
 
