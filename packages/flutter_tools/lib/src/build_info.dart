@@ -1124,6 +1124,25 @@ const kXcodeBuildScriptValuePrepare = 'prepare';
 /// Expects value of "true".
 const kBuildSwiftPackage = 'BuildSwiftPackage';
 
+// TODO(bkonyi): Inject kExtensionTargetOs and kExtensionShaderTargets automatically from the active BuildTarget once build.runAssemble lands, https://github.com/flutter/flutter/issues/197914.
+
+/// Build environment define key for the target operating system name provided
+/// by a tool extension's `BuildTarget.targetOs`.
+const kExtensionTargetOs = 'ExtensionTargetOs';
+
+/// Build environment define key for the comma-separated list of
+/// `ExtensionShaderTarget` names provided by a tool extension's
+/// `BuildTarget.shaderTargets`.
+const kExtensionShaderTargets = 'ExtensionShaderTargets';
+
+/// Returns the built-in [TargetPlatform] whose [TargetPlatform.osName] matches
+/// [targetOs], or [TargetPlatform.unsupported] for unrecognized OS names.
+TargetPlatform targetPlatformForExtensionOs(String targetOs) => TargetPlatform.values.firstWhere(
+  (TargetPlatform platform) =>
+      platform != TargetPlatform.unsupported && platform.osName == targetOs,
+  orElse: () => TargetPlatform.unsupported,
+);
+
 final Converter<String, String> _defineEncoder = utf8.encoder.fuse(base64.encoder);
 final Converter<String, String> _defineDecoder = base64.decoder.fuse(utf8.decoder);
 

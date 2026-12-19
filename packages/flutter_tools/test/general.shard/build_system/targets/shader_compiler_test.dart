@@ -14,6 +14,7 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/devfs.dart';
+import 'package:flutter_tools_core/flutter_tools_core.dart' show ExtensionShaderTarget;
 
 import '../../../src/common.dart';
 import '../../../src/fake_process_manager.dart';
@@ -427,6 +428,159 @@ void main() {
 
       expect(await content!.contentsAsBytes(), <int>[1, 2, 3, 4]);
       expect(processManager.hasRemainingExpectations, false);
+    },
+  );
+
+  test(
+    'DevelopmentShaderCompiler passes explicit ExtensionShaderTarget flags on custom platforms',
+    () async {
+      final processManager = FakeProcessManager.list(<FakeCommand>[
+        FakeCommand(
+          command: <String>[
+            impellerc,
+            '--sksl',
+            '--runtime-stage-gles',
+            '--runtime-stage-vulkan',
+            '--iplr',
+            '--sl=/.tmp_rand0/0.8255140718871702.temp',
+            '--spirv=/.tmp_rand0/0.8255140718871702.temp.spirv',
+            '--input=$fragPath',
+            '--input-type=frag',
+            '--include=$fragDir',
+            '--include=$shaderLibDir',
+            '--depfile=/.tmp_rand0/0.8863148172405516.d',
+          ],
+          onRun: (_) {
+            fileSystem.file('/.tmp_rand0/0.8255140718871702.temp.spirv').createSync();
+            fileSystem.file('/.tmp_rand0/0.8255140718871702.temp')
+              ..createSync()
+              ..writeAsBytesSync(<int>[5, 6, 7, 8]);
+          },
+        ),
+      ]);
+      fileSystem.file(fragPath).writeAsBytesSync(<int>[1, 2, 3, 4]);
+      final shaderCompiler = ShaderCompiler(
+        processManager: processManager,
+        logger: logger,
+        fileSystem: fileSystem,
+        artifacts: artifacts,
+        platform: FakePlatform(),
+      );
+      final developmentShaderCompiler = DevelopmentShaderCompiler(
+        shaderCompiler: shaderCompiler,
+        shaderTargets: const <ExtensionShaderTarget>{.sksl, .gles, .vulkan},
+        fileSystem: fileSystem,
+        logger: logger,
+        random: math.Random(0),
+      )..configureCompiler(TargetPlatform.unsupported);
+
+      final DevFSContent? content = await developmentShaderCompiler.recompileShader(
+        DevFSFileContent(fileSystem.file(fragPath)),
+      );
+
+      expect(await content!.contentsAsBytes(), <int>[5, 6, 7, 8]);
+      expect(processManager.hasRemainingExpectations, false);
+    },
+  );
+
+  test('parseExtensionShaderTargets and targetPlatformForExtensionOs', () {
+    expect(
+      parseExtensionShaderTargets('sksl,gles,gles3,vulkan,metal'),
+      equals(const <ExtensionShaderTarget>{.sksl, .gles, .gles3, .vulkan, .metal}),
+    );
+    expect(parseExtensionShaderTargets(null), isNull);
+    expect(parseExtensionShaderTargets(''), isNull);
+    expect(
+      () => parseExtensionShaderTargets('invalidTarget'),
+      throwsToolExit(message: 'Invalid $kExtensionShaderTargets value'),
+    );
+    expect(
+      () => parseExtensionShaderTargets(' , '),
+      throwsToolExit(message: 'Invalid $kExtensionShaderTargets value'),
+    );
+    expect(targetPlatformForExtensionOs('linux'), TargetPlatform.linux_x64);
+    expect(targetPlatformForExtensionOs('android'), TargetPlatform.android);
+    expect(targetPlatformForExtensionOs('windows'), TargetPlatform.windows_x64);
+    expect(targetPlatformForExtensionOs('macos'), TargetPlatform.darwin);
+    expect(targetPlatformForExtensionOs('ios'), TargetPlatform.ios);
+    expect(targetPlatformForExtensionOs('fuchsia'), TargetPlatform.fuchsia_arm64);
+    expect(targetPlatformForExtensionOs('custom_os'), TargetPlatform.unsupported);
+  });
+
+  test(
+    'ShaderCompiler maps explicit ExtensionShaderTarget and defaults unsupported to sksl',
+    () async {
+      FakeCommand impellercCommand(List<String> flags) => FakeCommand(
+        command: <String>[
+          impellerc,
+          ...flags,
+          '--iplr',
+          '--sl=$outputPath',
+          '--spirv=$outputSpirvPath',
+          '--input=$fragPath',
+          '--input-type=frag',
+          '--include=$fragDir',
+          '--include=$shaderLibDir',
+        ],
+        onRun: (_) {
+          fileSystem.file(outputPath).createSync(recursive: true);
+        },
+      );
+
+      final processManager = FakeProcessManager.list(<FakeCommand>[
+        impellercCommand(const <String>[
+          '--sksl',
+          '--runtime-stage-gles',
+          '--runtime-stage-gles3',
+          '--runtime-stage-vulkan',
+        ]),
+        impellercCommand(const <String>['--runtime-stage-metal']),
+        impellercCommand(const <String>['--sksl']),
+      ]);
+      final shaderCompiler = ShaderCompiler(
+        artifacts: artifacts,
+        fileSystem: fileSystem,
+        logger: logger,
+        platform: FakePlatform(),
+        processManager: processManager,
+      );
+
+      expect(
+        await shaderCompiler.compileShader(
+          input: fileSystem.file(fragPath),
+          outputPath: outputPath,
+          targetPlatform: TargetPlatform.unsupported,
+          shaderTargets: const <ExtensionShaderTarget>{.sksl, .gles, .gles3, .vulkan},
+        ),
+        isTrue,
+      );
+      expect(
+        await shaderCompiler.compileShader(
+          input: fileSystem.file(fragPath),
+          outputPath: outputPath,
+          targetPlatform: TargetPlatform.unsupported,
+          shaderTargets: const <ExtensionShaderTarget>{.metal},
+        ),
+        isTrue,
+      );
+      expect(
+        await shaderCompiler.compileShader(
+          input: fileSystem.file(fragPath),
+          outputPath: outputPath,
+          targetPlatform: TargetPlatform.unsupported,
+        ),
+        isTrue,
+      );
+      await expectLater(
+        () => shaderCompiler.compileShader(
+          input: fileSystem.file(fragPath),
+          outputPath: outputPath,
+          targetPlatform: TargetPlatform.unsupported,
+          shaderTargets: const <ExtensionShaderTarget>{},
+        ),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(processManager, hasNoRemainingExpectations);
     },
   );
 

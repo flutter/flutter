@@ -211,7 +211,20 @@ class KernelSnapshot extends Target {
     final String targetFileAbsolute = environment.fileSystem.file(targetFile).absolute.path;
     // everything besides 'false' is considered to be enabled.
     final trackWidgetCreation = environment.defines[kTrackWidgetCreation] != 'false';
-    final targetPlatform = TargetPlatform.fromName(targetPlatformEnvironment);
+    final TargetPlatform? extensionOsPlatform = switch (environment.defines[kExtensionTargetOs]) {
+      final String value when value.isNotEmpty => targetPlatformForExtensionOs(value),
+      _ => null,
+    };
+    TargetPlatform targetPlatform;
+    try {
+      targetPlatform = TargetPlatform.fromName(targetPlatformEnvironment);
+    } on Exception {
+      if (extensionOsPlatform == null) {
+        // TODO(bkonyi): Allow custom targetPlatform values when targetOs is omitted once ExtensionBuildTarget is injected via build.runAssemble, https://github.com/flutter/flutter/issues/197914.
+        rethrow;
+      }
+      targetPlatform = TargetPlatform.unsupported;
+    }
 
     // This configuration is all optional.
     final String? frontendServerStarterPath = environment.defines[kFrontendServerStarterPath];
@@ -261,10 +274,16 @@ class KernelSnapshot extends Target {
       case TargetPlatform.web_javascript:
         forceLinkPlatform = false;
       case TargetPlatform.unsupported:
-        TargetPlatform.throwUnsupportedTarget();
+        if (extensionOsPlatform == null) {
+          TargetPlatform.throwUnsupportedTarget();
+        }
+        forceLinkPlatform = switch (extensionOsPlatform.os) {
+          .android || .fuchsia || .ios || .tester || .web => false,
+          .linux || .macos || .windows || .unsupported => true,
+        };
     }
 
-    final String? targetOS = switch (targetPlatform.os) {
+    final String? targetOS = switch ((extensionOsPlatform ?? targetPlatform).os) {
       .fuchsia => 'fuchsia',
       .android => 'android',
       .macos => 'macos',
@@ -272,7 +291,7 @@ class KernelSnapshot extends Target {
       .linux => 'linux',
       .windows => 'windows',
       .tester || .web => null,
-      .unsupported => TargetPlatform.throwUnsupportedTarget(),
+      .unsupported => extensionOsPlatform == null ? TargetPlatform.throwUnsupportedTarget() : null,
     };
 
     final PackageConfig packageConfig = await loadPackageConfigWithLogging(
@@ -288,7 +307,7 @@ class KernelSnapshot extends Target {
     final CompilerOutput? output = await compiler.compile(
       sdkRoot: environment.artifacts.getArtifactPath(
         Artifact.flutterPatchedSdkPath,
-        platform: targetPlatform,
+        platform: targetPlatform == TargetPlatform.unsupported ? null : targetPlatform,
         mode: buildMode,
       ),
       aot: buildMode.isPrecompiled,

@@ -747,6 +747,18 @@ class ExtensionBackedDevice extends Device {
   @override
   String get name => _targetDevice.name;
 
+  /// Resolves the [ExtensionBuildTarget] referenced by [TargetDevice.buildTarget],
+  /// or returns `null` if this device does not specify a build target or no
+  /// active extension provides it.
+  Future<ExtensionBuildTarget?> resolveBuildTarget() async {
+    final String? buildTargetName = _targetDevice.buildTarget;
+    if (buildTargetName == null || buildTargetName.isEmpty) {
+      return null;
+    }
+    final List<ExtensionBuildTarget> targets = await _buildManager.getBuildTargets();
+    return targets.where((ExtensionBuildTarget t) => t.name == buildTargetName).firstOrNull;
+  }
+
   /// Whether the target device supports standalone application installation
   /// management.
   bool get supportsInstall => _targetDevice.supportsInstall;
@@ -1075,10 +1087,7 @@ class ExtensionBackedDevice extends Device {
         .path;
     logger.printTrace('Building application using extension target "$buildTargetName"...');
 
-    final List<ExtensionBuildTarget> targets = await _buildManager.getBuildTargets();
-    final ExtensionBuildTarget? target = targets
-        .where((ExtensionBuildTarget t) => t.name == buildTargetName)
-        .firstOrNull;
+    final ExtensionBuildTarget? target = await resolveBuildTarget();
     if (target == null) {
       logger.printError('No tool extension provides build target "$buildTargetName" for $name.');
       return null;

@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:flutter_tools_core/flutter_tools_core.dart' show ExtensionShaderTarget;
 import 'package:pool/pool.dart';
 
 import '../../artifacts.dart';
@@ -43,6 +44,9 @@ Future<Depfile> copyAssets(
   List<String>? recordedUsesFileNames,
   String? flavor,
 }) async {
+  final Set<ExtensionShaderTarget>? resolvedShaderTargets = parseExtensionShaderTargets(
+    environment.defines[kExtensionShaderTargets],
+  );
   final File pubspecFile = environment.projectDir.childFile('pubspec.yaml');
   // Only the default asset bundle style is supported in assemble.
   final AssetBundle assetBundle = AssetBundleFactory.defaultInstance(
@@ -195,6 +199,7 @@ Future<Depfile> copyAssets(
                   input: inputToCompiler,
                   outputPath: file.path,
                   targetPlatform: targetPlatform,
+                  shaderTargets: resolvedShaderTargets,
                 );
               } on ShaderCompilerException catch (e) {
                 final String? stderr = e.stderr?.trim();
@@ -318,10 +323,7 @@ class CopyAssets extends Target {
   List<String> get depfiles => const <String>['flutter_assets.d'];
 
   @override
-  Future<void> build(
-    Environment environment, {
-    TargetPlatform targetPlatform = TargetPlatform.android,
-  }) async {
+  Future<void> build(Environment environment, {TargetPlatform? targetPlatform}) async {
     final String? buildModeEnvironment = environment.defines[kBuildMode];
     if (buildModeEnvironment == null) {
       throw MissingDefineException(kBuildMode, name);
@@ -330,11 +332,17 @@ class CopyAssets extends Target {
     final Directory output = environment.buildDir.childDirectory('flutter_assets');
     output.createSync(recursive: true);
     final DartHooksResult dartHookResult = await LinkHooks.loadHookResult(environment);
+    final TargetPlatform resolvedTargetPlatform =
+        targetPlatform ??
+        switch (environment.defines[kExtensionTargetOs]) {
+          final String value when value.isNotEmpty => targetPlatformForExtensionOs(value),
+          _ => TargetPlatform.android,
+        };
     final Depfile depfile = await copyAssets(
       environment,
       output,
       dartHookResult: dartHookResult,
-      targetPlatform: targetPlatform,
+      targetPlatform: resolvedTargetPlatform,
       buildMode: buildMode,
       flavor: environment.defines[kFlavor],
     );

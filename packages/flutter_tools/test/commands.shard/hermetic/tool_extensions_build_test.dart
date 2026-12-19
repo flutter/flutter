@@ -132,6 +132,7 @@ final class _TestBuildTarget extends BuildTarget {
     this.errorMessage,
     super.outputDir = '${BuiltInPlaceholders.outputDir}/custom',
     this.shouldSucceed = true,
+    super.targetOs,
     super.targetPlatform = 'linux-x64',
   });
 
@@ -416,6 +417,8 @@ final class _CapturingBuildTarget extends BuildTarget {
         description: 'Capturing build target.',
         outputDir:
             '${BuiltInPlaceholders.outputDir}/captured/${BuiltInPlaceholders.targetPlatform}/${BuiltInPlaceholders.buildMode}',
+        shaderTargets: const <ExtensionShaderTarget>{.vulkan, .sksl},
+        targetOs: 'linux',
         targetPlatform: 'linux-x64',
       );
 
@@ -1903,6 +1906,67 @@ void main() {
           .split('\n');
       expect(recordedInputs, contains(localSdkStamp.path));
       expect(recordedInputs, isNot(contains('/local/custom_sdk/libcustom.so')));
+    });
+
+    test('getBuildTargets round-trips targetOs and shaderTargets', () async {
+      final captureReceivePort = ReceivePort();
+      addTearDown(captureReceivePort.close);
+      final (
+        ExtensionManager manager,
+        ExtensionBuildManager buildManager,
+      ) = _createTestBuildManager(
+        entryPoints: <ExtensionEntryPoint>[
+          _createCapturingExtensionEntryPoint(captureReceivePort.sendPort),
+        ],
+      );
+      addTearDown(manager.dispose);
+
+      final ExtensionBuildTarget target = (await buildManager.getBuildTargets()).single;
+      expect(target.targetOs, 'linux');
+      expect(target.shaderTargets, equals(const <ExtensionShaderTarget>{.vulkan, .sksl}));
+      expect(
+        () => _TestBuildTarget(description: 'Empty targetOs', name: 'empty-os', targetOs: ''),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+
+    test('AssembleCommand allows custom TargetPlatform only when extensions are enabled', () async {
+      AssembleCommand createCommand({required bool enabled}) => AssembleCommand(
+        context: TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          featureFlags: TestFeatureFlags(isToolExtensionsEnabled: enabled),
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            cache: cache,
+            fs: fs,
+            processManager: FakeProcessManager.any(),
+          ),
+        ),
+      );
+
+      final AssembleCommand enabledCommand = createCommand(enabled: true);
+      await createTestCommandRunner(enabledCommand).run(<String>[
+        'assemble',
+        '-o',
+        '/out',
+        '-dBuildMode=debug',
+        '-dTargetPlatform=custom-embedder-arm64',
+        'copy_assets',
+      ]);
+      expect(await enabledCommand.requiredArtifacts, isEmpty);
+
+      final AssembleCommand disabledCommand = createCommand(enabled: false);
+      await expectLater(
+        () => createTestCommandRunner(disabledCommand).run(<String>[
+          'assemble',
+          '-o',
+          '/out',
+          '-dBuildMode=debug',
+          '-dTargetPlatform=custom-embedder-arm64',
+          'copy_assets',
+        ]),
+        throwsException,
+      );
     });
   });
 }

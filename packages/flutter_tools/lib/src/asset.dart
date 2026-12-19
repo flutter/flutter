@@ -1147,11 +1147,14 @@ class ManifestAssetBundle implements AssetBundle {
         return true;
       }
       if (!asset.matchesPlatform(targetPlatform)) {
+        final String platformName = targetPlatform == TargetPlatform.unsupported
+            ? targetPlatform.getName()
+            : targetPlatform.osName;
         _logger.printTrace(
           'Skipping assets entry "${asset.entryUri.path}" since '
           'its configured platform(s) did not match the target platform.\n'
           'Configured platforms: ${asset.platforms.join(', ')}\n'
-          'Target platform: ${targetPlatform.osName}\n',
+          'Target platform: $platformName\n',
         );
         return true;
       }
@@ -1608,6 +1611,10 @@ class _Asset {
   bool matchesPlatform(TargetPlatform targetPlatform) {
     if (platforms.isEmpty || targetPlatform == TargetPlatform.tester) {
       return true;
+    }
+    if (targetPlatform == TargetPlatform.unsupported) {
+      // TODO(bkonyi): Match custom extension platform names in asset platform filters, https://github.com/flutter/flutter/issues/190752.
+      return false;
     }
 
     return platforms.contains(targetPlatform.osName);
