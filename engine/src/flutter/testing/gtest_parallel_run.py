@@ -29,11 +29,19 @@ language the runner is written in:
   with every relative entry made absolute: a test's environment names a
   file from the runfiles tree, run_tests.py names the Vulkan driver's
   manifest by its absolute path, and ANGLE opens the loader from another
-  working directory (the script says more).
+  working directory (the script says more);
+- a suite with a path in its runfiles tree that Windows cannot use -- it
+  starts no program from a path of 260 characters or more, a test's binary
+  opens no file from one, and a path there holds the package's and the
+  suite's names twice -- is run from a junction to that tree in the test's
+  temporary directory, a much shorter path to the same files (LONGEST_PATH,
+  below).
 
 Usage: gtest_parallel_run.py <python3> <gtest-parallel> [options...] <binary> -- [arguments...]
 """
 
+import contextlib
+import ntpath
 import os
 import subprocess
 import sys
@@ -54,6 +62,28 @@ ALLOWED_FAILURE_OUTPUT = 'FLUTTER_GTEST_ALLOWED_FAILURE_OUTPUT'
 # The Vulkan loader's list of driver manifests (run_tests.py's extra_env for
 # ui_unittests), which a test's environment names from the runfiles tree.
 VULKAN_DRIVER_FILES = 'VK_DRIVER_FILES'
+
+# The longest path Windows starts a program from, and the longest a program
+# opens a file from unless its manifest says it knows long paths (the
+# interpreter's does, a test binary has none): MAX_PATH, 260, counts the
+# character that ends the string. CreateProcess fails on a longer one (error
+# 206, "The filename or extension is too long") -- also on a machine with
+# long paths enabled, as CI's builders are --, and a relative name counts
+# with the working directory it is resolved against. Under `bazel test` that
+# directory is the suite's runfiles tree, <output base>/execroot/_main/
+# bazel-out/<configuration>/bin/<package>/<suite>.bat.runfiles/_main, and
+# the binary in it is at <package>/<suite>_binary.exe again: on a builder of
+# CI, 277 characters for
+# shell/platform/common/client_wrapper:client_wrapper_unittests. A suite's
+# data lies deeper than its binary: the embedder's fixtures would be at up
+# to 273 there, beside a binary at 259. No other host has such a limit, so
+# no other host is given a short path.
+LONGEST_PATH = 259 if os.name == 'nt' else None
+
+# The directories looked into for a suite's longest path, at most. The
+# workspace's part of a suite's runfiles is a few dozen files; the bound is
+# for a link in it that leads back up, which a walk would follow for ever.
+MOST_DIRECTORIES = 2000
 
 
 def runner_options(environment):
@@ -120,6 +150,122 @@ def run_logged(command, environment):
     return process.wait(), b''.join(chunks).decode('utf-8', errors='replace')
 
 
+def binary_of(arguments):
+  """The suite's binary among the runner's arguments: the word before `--`, or the last."""
+  end = arguments.index('--') if '--' in arguments else len(arguments)
+  return arguments[end - 1] if end > 0 else None
+
+
+def place_in(tree, directory):
+  """`directory` as a path relative to `tree`, or None when it is not `tree` or inside it."""
+  try:
+    relative = os.path.relpath(directory, tree)
+  except ValueError:  # Windows: another drive.
+    return None
+  if relative == os.pardir or relative.startswith(os.pardir + os.sep) or os.path.isabs(relative):
+    return None
+  return relative
+
+
+@contextlib.contextmanager
+def junction(target, link):
+  """For its block, `link` is a junction to the directory `target`.
+
+  Windows' link to a directory that any user may make (a symbolic link needs
+  a privilege or the developer mode), made by cmd.exe's mklink, whose words
+  are paths with backslashes: a slash starts an option there. Removing the
+  junction removes the link alone; one that cannot be removed is said, and
+  stays in the test's temporary directory for Bazel to remove with it.
+  """
+  subprocess.check_call([
+      os.environ.get('COMSPEC', 'cmd.exe'), '/c', 'mklink', '/J',
+      ntpath.normpath(link),
+      ntpath.normpath(target)
+  ],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL)
+  try:
+    yield
+  finally:
+    try:
+      os.rmdir(link)
+    except OSError as error:
+      print('gtest_parallel_run.py: the junction %s is still there: %s' % (link, error))
+      sys.stdout.flush()
+
+
+def longest_path(directory, most=MOST_DIRECTORIES):
+  """The longest path of a file in or below a directory, links followed; '' where there is none.
+
+  As a program started in the directory has it in full: the directory's
+  path and the file's from there. No more than `most` directories are
+  looked into.
+  """
+  longest = ''
+  for visited, (parent, _, names) in enumerate(os.walk(directory, followlinks=True)):
+    if visited >= most:
+      break
+    for name in names:
+      path = os.path.join(parent, name)
+      if len(path) > len(longest):
+        longest = path
+  return longest
+
+
+@contextlib.contextmanager
+def short_path_to(binary, environment, limit, linked):
+  """For its block, the working directory is one the suite's paths are short enough from.
+
+  Nothing changes where the host has no limit (`limit` is None), or where
+  the binary's path and the path of every file below the working directory
+  -- the workspace's part of the suite's runfiles: its binary and its data
+  -- are within it. Otherwise the working directory becomes the same place
+  under a link to the runfiles tree (TEST_SRCDIR) in the test's temporary
+  directory -- to the whole tree, as the launcher's words reach out of the
+  workspace's directory for the interpreter and the runner
+  (`../<repository>/...`), and Windows takes `..` off a path before it
+  follows a link. `linked` makes the link for a block (junction). The block
+  is given the link, or None; where none is made -- this is no test's
+  runfiles tree, or the host makes none -- that is said, and the block runs
+  from here.
+  """
+  if limit is None:
+    yield None
+    return
+  here = os.getcwd()
+  longest = max(longest_path(here), os.path.abspath(binary) if binary else '', key=len)
+  if len(longest) <= limit:
+    yield None
+    return
+  found = 'gtest_parallel_run.py: %s is %d characters long, more than the %d Windows opens a ' \
+      'file or starts a program from' % (longest, len(longest), limit)
+  tree = environment.get('TEST_SRCDIR')
+  place = place_in(tree, here) if tree else None
+  if place is None:
+    print(
+        '%s; no link is made: this is not the runfiles tree of a test (TEST_SRCDIR: %s).' %
+        (found, tree or 'not set')
+    )
+    sys.stdout.flush()
+    yield None
+    return
+  link = os.path.normpath(os.path.join(temporary_directory(environment), 'r%d' % os.getpid()))
+  with contextlib.ExitStack() as stack:
+    try:
+      stack.enter_context(linked(tree, link))
+    except (OSError, subprocess.SubprocessError) as error:
+      print('%s, and no link to the runfiles tree could be made at %s: %s' % (found, link, error))
+      sys.stdout.flush()
+      yield None
+      return
+    os.chdir(os.path.join(link, place))
+    # Unwound last in, first out: back to the tree, then the link goes.
+    stack.callback(os.chdir, here)
+    print('%s; run from %s, a link to the runfiles tree.' % (found, link))
+    sys.stdout.flush()
+    yield link
+
+
 def main(argv, environment=None):
   environment = dict(os.environ if environment is None else environment)
   if len(argv) < 4:
@@ -131,10 +277,13 @@ def main(argv, environment=None):
       pass
   command = [python, '-B', runner] + runner_options(environment) + argv[3:]
   allowed = environment.get(ALLOWED_FAILURE_OUTPUT, '')
-  runner_env = runner_environment(environment)
-  if not allowed:
-    return subprocess.call(command, env=runner_env)
-  status, output = run_logged(command, runner_env)
+  with short_path_to(binary_of(argv[3:]), environment, LONGEST_PATH, junction):
+    # Read inside: what is made absolute here is made so from where the
+    # tests run.
+    runner_env = runner_environment(environment)
+    if not allowed:
+      return subprocess.call(command, env=runner_env)
+    status, output = run_logged(command, runner_env)
   if status != 0:
     found = allowed_failure(output, allowed)
     if found is not None:

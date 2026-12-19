@@ -315,6 +315,27 @@ runfiles trees (`build:windows --enable_runfiles` in the root `.bazelrc`),
 as copies where the account may not make symbolic links. The other hosts'
 suites still go through the shell wrapper.
 
+Windows starts no program from a path of 260 characters or more -- also on a
+machine with long paths enabled, as CI's builders are --, and a program
+whose manifest does not say it knows long paths, as a test binary's does
+not, opens no file from one. A suite's files are deep in its runfiles tree:
+`<output base>/execroot/_main/bazel-out/<configuration>/bin/<package>/<suite>.bat.runfiles/_main/<package>/<suite>_binary.exe`,
+the package's and the suite's names twice. On a builder of CI that is 249
+characters for `shell/platform/common:common_cpp_core_unittests`, which
+starts, and 277 for
+`shell/platform/common/client_wrapper:client_wrapper_unittests`, which
+gtest-parallel could not start (error 206, "The filename or extension is
+too long"); the embedder's fixtures would be at up to 273 there, beside a
+binary at 259. So the wrapper measures the suite's own part of the tree --
+its binary, and every file below the working directory -- and runs a suite
+with a path over the limit from a junction to its runfiles tree in the
+test's temporary directory
+(`<output base>/execroot/_main/_tmp/<hash>/r<process>`): the same files by
+names some eighty characters shorter for that suite, the junction removed
+when the run ends. A suite within the limit runs where it always did. (The
+two failures are from a builder's log; the lengths are computed from the
+directory names in it and a Linux build's lists of runfiles.)
+
 A script's test (`checkout_script_test`, below) is started the same way
 there: its batch file (`build_defs/testing/batch_launcher.bzl` writes both)
 runs `build_defs/testing/checkout_script_run.py` under the same Python, and
