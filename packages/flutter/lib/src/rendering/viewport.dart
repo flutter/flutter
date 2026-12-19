@@ -1119,7 +1119,14 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
         pivot = child;
       }
       if (parent is RenderSliver) {
-        leadingScrollOffset += parent.childScrollOffset(child)!;
+        final double? childScrollOffset = parent.childScrollOffset(child);
+        if (childScrollOffset == null) {
+          // The child's position in its sliver is unknown, for example a
+          // kept-alive child that moved to a new index while off screen and
+          // has not been laid out since. It can't be revealed, so stay put.
+          return RevealedOffset(offset: offset.pixels, rect: rect ?? target.paintBounds);
+        }
+        leadingScrollOffset += childScrollOffset;
       } else {
         onlySlivers = false;
         leadingScrollOffset = 0.0;
