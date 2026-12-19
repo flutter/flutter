@@ -192,8 +192,11 @@ abstract class FlutterBaseDebugAdapter
         }(executable, processArgs, env: env);
     this.process = process;
 
-    process.stdout.transformWithCallSite(ByteToLineTransformer()).listen(handleStdout);
-    // Use permissive decoder for debugger stderr which may contain invalid UTF-8
+    // Use permissive decoders for stdout and stderr, which may contain invalid
+    // UTF-8 (for example, output in a Windows console code page).
+    process.stdout
+        .transformWithCallSite(const Utf8AllowMalformedByteToLineTransformer())
+        .listen(handleStdout);
     process.stderr.transformWithCallSite(utf8AllowMalformed.decoder).listen(handleStderr);
     unawaited(process.exitCode.then(handleExitCode));
   }
