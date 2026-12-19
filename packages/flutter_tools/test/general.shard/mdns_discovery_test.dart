@@ -1003,6 +1003,62 @@ You can check which processes are using port 5353 by running:
         );
         expect(portDiscovery.deviceNameMatchesTargetName('My phone', 'My-Phone-2.local'), isFalse);
       });
+
+      test('matches a host name the device transliterated from non-ASCII letters', () {
+        final portDiscovery = MDnsVmServiceDiscovery(
+          mdnsClient: FakeMDnsClient(<PtrResourceRecord>[], <String, List<SrvResourceRecord>>{}),
+          logger: BufferLogger.test(),
+          analytics: const NoOpAnalytics(),
+          platform: FakePlatform(),
+        );
+        expect(
+          portDiscovery.deviceNameMatchesTargetName('iPhone (Василий)', 'iPhone-vasilij.local'),
+          isTrue,
+        );
+        expect(
+          portDiscovery.deviceNameMatchesTargetName('iPhone de Inês', 'iPhone-de-Ines.local'),
+          isTrue,
+        );
+        expect(
+          portDiscovery.deviceNameMatchesTargetName('José’s iPhone', 'Joses-iPhone.local'),
+          isTrue,
+        );
+        expect(
+          portDiscovery.deviceNameMatchesTargetName('Çağrı’nın iPhone’u', 'Cagrinin-iPhoneu.local'),
+          isTrue,
+        );
+        // The accent as a combining character after the letter.
+        expect(
+          portDiscovery.deviceNameMatchesTargetName('iPhone de Ine\u0302s', 'iPhone-de-Ines.local'),
+          isTrue,
+        );
+        expect(portDiscovery.deviceNameMatchesTargetName('📱 iPhone', 'iPhone.local'), isTrue);
+      });
+
+      test('does not match another device for a name with non-ASCII letters', () {
+        final portDiscovery = MDnsVmServiceDiscovery(
+          mdnsClient: FakeMDnsClient(<PtrResourceRecord>[], <String, List<SrvResourceRecord>>{}),
+          logger: BufferLogger.test(),
+          analytics: const NoOpAnalytics(),
+          platform: FakePlatform(),
+        );
+        expect(
+          portDiscovery.deviceNameMatchesTargetName('iPhone (Василий)', 'iPhone.local'),
+          isFalse,
+        );
+        expect(
+          portDiscovery.deviceNameMatchesTargetName('iPhone (Василий)', 'iPhone-2.local'),
+          isFalse,
+        );
+        expect(
+          portDiscovery.deviceNameMatchesTargetName('iPhone (Василий)', 'iPhone-vasilij-2.local'),
+          isFalse,
+        );
+        expect(
+          portDiscovery.deviceNameMatchesTargetName('iPhone de Inês', 'iPhone-de-Ana.local'),
+          isFalse,
+        );
+      });
     });
 
     test('Find firstMatchingVmService with many available and no application id', () async {
