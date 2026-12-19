@@ -56,6 +56,8 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
   /// to its library, and [SemanticsTextEditingStrategy] fully overrides
   /// [disable] (it never calls `super.disable()`).
   bool _formIsActive = false;
+  bool _pendingTapFocus = false;
+  bool _isRefocusing = false;
 
   /// The semantics implementation does not operate on DOM nodes, but only
   /// remembers the config and callbacks. This is because the DOM nodes are
@@ -69,6 +71,34 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
     this.inputConfig = inputConfig;
     this.onChange = onChange;
     this.onAction = onAction;
+    _pendingTapFocus = owner.isPendingTouchTapForView(inputConfig.viewId);
+  }
+
+  @override
+  void handleShowWhileEditing() {
+    if (inputConfig != null) {
+      _pendingTapFocus = owner.isPendingTouchTapForView(inputConfig!.viewId);
+    }
+  }
+
+  @override
+  void handleViewClick(int viewId, DomEvent event) {
+    if (!_pendingTapFocus || !isEnabled || domElement == null) {
+      return;
+    }
+    if (inputConfiguration.viewId != viewId || event.target == domElement) {
+      return;
+    }
+    _pendingTapFocus = false;
+    if (domDocument.activeElement == activeDomElement) {
+      _isRefocusing = true;
+      try {
+        activeDomElementView?.dom.rootElement.focusWithoutScroll();
+      } finally {
+        _isRefocusing = false;
+      }
+    }
+    activeDomElement.focusWithoutScroll();
   }
 
   /// Attaches the DOM element owned by [textField] to the text editing
@@ -116,7 +146,7 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
   /// node leaves the tree for one update and comes back with a new element.
   /// See https://github.com/flutter/flutter/issues/194636.
   void deactivate(SemanticTextField textField) {
-    if (activeTextField == textField) {
+    if (!_isRefocusing && activeTextField == textField) {
       _detachElement();
     }
   }
@@ -125,6 +155,7 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
   /// dropping the state the connection owns.
   @override
   void disable() {
+    _pendingTapFocus = false;
     _detachElement();
     lastEditingState = null;
     _queuedStyle = null;
