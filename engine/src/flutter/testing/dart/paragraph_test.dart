@@ -2,13 +2,70 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:test/test.dart';
 
+import 'impeller_enabled.dart';
+
 void main() {
   // Ahem font uses a constant ideographic/alphabetic baseline ratio.
   const kAhemBaselineRatio = 1.25;
+
+  test('Impeller can paint glyphs between physical pixels', () async {
+    final style = ParagraphStyle(fontFamily: 'Ahem', fontSize: 16.0);
+    Paragraph build(ParagraphBuilder builder) {
+      builder.pushStyle(TextStyle(color: const Color(0xFF000000)));
+      builder.addText('M');
+      final Paragraph paragraph = builder.build()..layout(const ParagraphConstraints(width: 32.0));
+      addTearDown(paragraph.dispose);
+      return paragraph;
+    }
+
+    Future<Offset> inkCenter(Paragraph paragraph, Offset offset) async {
+      const size = 32;
+      final recorder = PictureRecorder();
+      Canvas(recorder)
+        ..translate(offset.dx, offset.dy)
+        ..scale(1.125)
+        ..drawParagraph(paragraph, Offset.zero);
+      final Picture picture = recorder.endRecording();
+      final Image image = await picture.toImage(size, size);
+      final ByteData data = (await image.toByteData())!;
+      image.dispose();
+      picture.dispose();
+
+      var coverage = 0;
+      var weightedX = 0;
+      var weightedY = 0;
+      for (var y = 0; y < size; y += 1) {
+        for (var x = 0; x < size; x += 1) {
+          final int alpha = data.getUint8((y * size + x) * 4 + 3);
+          coverage += alpha;
+          weightedX += x * alpha;
+          weightedY += y * alpha;
+        }
+      }
+      expect(coverage, greaterThan(0));
+      return Offset(weightedX / coverage, weightedY / coverage);
+    }
+
+    final Paragraph snapped = build(ParagraphBuilder(style));
+    const origin = Offset(4.0, 4.0);
+    const step = Offset(0.5, 0.25);
+    final Offset snappedStart = await inkCenter(snapped, origin);
+    final Offset snappedEnd = await inkCenter(snapped, origin + step);
+    // The baseline advances in whole physical pixels by default.
+    final double baselineShift = snappedEnd.dy - snappedStart.dy;
+    expect(baselineShift, closeTo(baselineShift.roundToDouble(), 0.05));
+
+    final Paragraph unsnapped = build(ParagraphBuilder(style, snapGlyphsToPixels: false));
+    final Offset start = await inkCenter(unsnapped, origin);
+    final Offset end = await inkCenter(unsnapped, origin + step);
+    expect(end.dx - start.dx, closeTo(step.dx, 0.05));
+    expect(end.dy - start.dy, closeTo(step.dy, 0.05));
+  }, skip: !impellerEnabled); // Pixel snapping is an Impeller rendering option.
 
   test('predictably lays out a single-line paragraph - Ahem', () {
     for (final fontSize in <double>[10.0, 20.0, 30.0, 40.0]) {

@@ -546,8 +546,10 @@ void ParagraphBuilder::addPlaceholder(double width,
   m_paragraph_builder_->AddPlaceholder(placeholder_run);
 }
 
-void ParagraphBuilder::build(Dart_Handle paragraph_handle) {
-  Paragraph::Create(paragraph_handle, m_paragraph_builder_->Build());
+void ParagraphBuilder::build(Dart_Handle paragraph_handle,
+                             bool snap_glyphs_to_pixels) {
+  Paragraph::Create(paragraph_handle,
+                    m_paragraph_builder_->Build(snap_glyphs_to_pixels));
   m_paragraph_builder_.reset();
   ClearDartWrapper();
 }

@@ -715,7 +715,8 @@ abstract class Paragraph {
 }
 
 abstract class ParagraphBuilder {
-  factory ParagraphBuilder(ParagraphStyle style) => engine.isWebParagraphEnabled
+  factory ParagraphBuilder(ParagraphStyle style, {bool snapGlyphsToPixels = true}) =>
+      engine.isWebParagraphEnabled
       ? engine.WebParagraphBuilder(style)
       : engine.EngineParagraphBuilder(style as engine.EngineParagraphStyle);
 
