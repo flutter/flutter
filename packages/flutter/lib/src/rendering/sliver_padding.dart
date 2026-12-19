@@ -130,10 +130,11 @@ abstract class RenderSliverEdgeInsetsPadding extends RenderSliver
     if (overlap > 0) {
       overlap = math.max(0.0, constraints.overlap - beforePaddingPaintExtent);
     }
+    final double childScrollOffset = math.max(0.0, constraints.scrollOffset - beforePadding);
     child!.layout(
       constraints.copyWith(
-        scrollOffset: math.max(0.0, constraints.scrollOffset - beforePadding),
-        cacheOrigin: math.min(0.0, constraints.cacheOrigin + beforePadding),
+        scrollOffset: childScrollOffset,
+        cacheOrigin: math.max(constraints.cacheOrigin, -childScrollOffset),
         overlap: overlap,
         remainingPaintExtent:
             constraints.remainingPaintExtent - paintOffset(from: 0.0, to: beforePadding),
