@@ -346,7 +346,7 @@ final class _FakeExtensionBuildManager extends ExtensionBuildManager {
                description: 'Custom Linux Build',
                name: 'custom-linux-build',
                outputDir: '{OUTPUT_DIR}/linux',
-               targetPlatform: 'linux-x64',
+               targetPlatforms: const <String>{'linux-x64'},
              ),
            ];
 
@@ -354,12 +354,16 @@ final class _FakeExtensionBuildManager extends ExtensionBuildManager {
   ExtensionBuildResult buildResult;
   final List<ExtensionBuildTarget> _targets;
   final buildCalls = <({ExtensionBuildContext context, String targetName})>[];
+  int getBuildTargetsCalls = 0;
 
   ExtensionBuildContext? get lastBuildContext => buildCalls.lastOrNull?.context;
   String? get lastTargetName => buildCalls.lastOrNull?.targetName;
 
   @override
-  Future<List<ExtensionBuildTarget>> getBuildTargets() async => _targets;
+  Future<List<ExtensionBuildTarget>> getBuildTargets() async {
+    getBuildTargetsCalls += 1;
+    return _targets;
+  }
 
   @override
   Future<ExtensionBuildResult> build({
@@ -1007,7 +1011,24 @@ void main() {
 name: test_app
 version: 1.2.3+7
 ''');
-      final _FakeExtensionBuildManager buildManager = _createBuildManager(logger: logger);
+      final _FakeExtensionBuildManager buildManager = _createBuildManager(
+        logger: logger,
+        targets: <ExtensionBuildTarget>[
+          ExtensionBuildTarget(
+            description: 'Custom Linux Build',
+            name: 'custom-linux-build',
+            outputDir: '{OUTPUT_DIR}/linux',
+            supportsFlavors: true,
+            targetPlatforms: const <String>{'linux-x64'},
+          ),
+          ExtensionBuildTarget(
+            description: 'No Flavor Build',
+            name: 'no-flavor-build',
+            outputDir: '{OUTPUT_DIR}/no_flavor',
+            targetPlatforms: const <String>{'linux-x64'},
+          ),
+        ],
+      );
       final device = ExtensionBackedDevice(
         artifactManager: FakeExtensionArtifactManager(),
         buildManager: buildManager,
@@ -1061,7 +1082,7 @@ version: 1.2.3+7
             'staging',
             buildName: '2.0.0',
             buildNumber: '42',
-            dartDefines: <String>['API=https://example.com'],
+            dartDefines: <String>['API=https://example.com', 'FLUTTER_APP_FLAVOR=staging'],
             dartObfuscation: true,
             extraFrontEndOptions: <String>['--fe-flag'],
             extraGenSnapshotOptions: <String>['--gs-flag'],
@@ -1077,7 +1098,10 @@ version: 1.2.3+7
       expect(buildManager.lastBuildContext?.buildNumber, '42');
       expect(
         buildManager.lastBuildContext?.dartDefines,
-        equals(const <String, String>{'API': 'https://example.com'}),
+        equals(const <String, String>{
+          'API': 'https://example.com',
+          'FLUTTER_APP_FLAVOR': 'staging',
+        }),
       );
       expect(buildManager.lastBuildContext?.dartObfuscation, isTrue);
       expect(
@@ -1110,6 +1134,180 @@ version: 1.2.3+7
       );
       expect(buildManager.lastBuildContext?.trackWidgetCreation, isFalse);
       expect(buildManager.lastBuildContext?.treeShakeIcons, isFalse);
+
+      // Strips flavor and FLUTTER_APP_FLAVOR when target.supportsFlavors is false.
+      final noFlavorDevice = ExtensionBackedDevice(
+        artifactManager: FakeExtensionArtifactManager(),
+        buildManager: buildManager,
+        connection: conn,
+        deviceService: ExtensionDeviceClient(conn, logger: logger),
+        fileSystem: fs,
+        logger: logger,
+        targetDevice: const TargetDevice(
+          buildTarget: 'no-flavor-build',
+          category: Category.desktop,
+          id: 'no_flavor_device_id',
+          name: 'No Flavor Device',
+        ),
+      );
+      addTearDown(noFlavorDevice.dispose);
+      logger.clear();
+      await noFlavorDevice.startApp(
+        appPackage,
+        debuggingOptions: DebuggingOptions.disabled(
+          const BuildInfo(
+            BuildMode.profile,
+            'staging',
+            dartDefines: <String>['API=https://example.com', 'FLUTTER_APP_FLAVOR=staging'],
+            packageConfigPath: '.dart_tool/package_config.json',
+            treeShakeIcons: false,
+          ),
+        ),
+      );
+      expect(buildManager.lastBuildContext?.flavor, isNull);
+      expect(
+        buildManager.lastBuildContext?.dartDefines,
+        equals(const <String, String>{'API': 'https://example.com'}),
+      );
+      expect(
+        logger.warningText,
+        contains(
+          'Build target "no-flavor-build" does not support flavors; ignoring flavor "staging".',
+        ),
+      );
+    });
+
+    test('ExtensionBackedDevice.startApp selects device targetPlatform and validates platform and build mode', () async {
+      final fs = MemoryFileSystem.test();
+      fs.currentDirectory = fs.directory('/workspace/app')..createSync(recursive: true);
+      fs.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: test_app\n');
+      final _FakeExtensionBuildManager buildManager = _createBuildManager(
+        buildResult: ExtensionBuildResult(
+          executableUri: fs.file('/workspace/app/build/app.bin').uri,
+        ),
+        logger: logger,
+        targets: <ExtensionBuildTarget>[
+          ExtensionBuildTarget(
+            description: 'Multi-platform build',
+            name: 'multi-platform',
+            outputDir: '{OUTPUT_DIR}/{TARGET_PLATFORM}/{BUILD_MODE}',
+            supportedBuildModes: const <BuildMode>{.debug, .profile},
+            targetPlatforms: const <String>{'linux-x64', 'linux-arm64'},
+          ),
+          ExtensionBuildTarget(
+            description: 'Platform-agnostic build',
+            name: 'agnostic',
+            outputDir: '{OUTPUT_DIR}/agnostic',
+          ),
+        ],
+      );
+      ExtensionBackedDevice createDevice({
+        required String buildTarget,
+        required String? targetPlatform,
+      }) {
+        final device = ExtensionBackedDevice(
+          artifactManager: FakeExtensionArtifactManager(),
+          buildManager: buildManager,
+          connection: _FakeExtensionConnection(),
+          deviceService: _TestDeviceService(),
+          fileSystem: fs,
+          logger: logger,
+          targetDevice: TargetDevice(
+            buildTarget: buildTarget,
+            category: Category.desktop,
+            id: 'device-$buildTarget-${targetPlatform ?? 'none'}',
+            name: 'Test Device',
+            targetPlatform: targetPlatform,
+          ),
+        );
+        addTearDown(device.dispose);
+        return device;
+      }
+
+      final appPackage = ExtensionBackedApplicationPackage(id: 'test_app');
+      final LaunchResult okResult = await createDevice(
+        buildTarget: 'multi-platform',
+        targetPlatform: 'linux-arm64',
+      ).startApp(appPackage, debuggingOptions: DebuggingOptions.disabled(BuildInfo.profile));
+      expect(okResult.started, isTrue);
+      expect(buildManager.lastBuildContext!.targetPlatform, 'linux-arm64');
+      expect(
+        buildManager.lastBuildContext!.outputDir,
+        Uri.parse('file:///workspace/app/build/linux-arm64/profile/'),
+      );
+
+      buildManager.buildCalls.clear();
+      logger.clear();
+      final LaunchResult unsupportedPlatform = await createDevice(
+        buildTarget: 'multi-platform',
+        targetPlatform: 'linux-riscv64',
+      ).startApp(appPackage, debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug));
+      expect(unsupportedPlatform.started, isFalse);
+      expect(buildManager.buildCalls, isEmpty);
+      expect(
+        logger.errorText,
+        allOf(contains('linux-riscv64'), contains('linux-x64, linux-arm64')),
+      );
+
+      logger.clear();
+      final LaunchResult invalidPlatform = await createDevice(
+        buildTarget: 'agnostic',
+        targetPlatform: '../escape',
+      ).startApp(appPackage, debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug));
+      expect(invalidPlatform.started, isFalse);
+      expect(buildManager.buildCalls, isEmpty);
+      expect(logger.errorText, allOf(contains('../escape'), contains('valid single path segment')));
+
+      logger.clear();
+      final LaunchResult unsupportedMode = await createDevice(
+        buildTarget: 'multi-platform',
+        targetPlatform: 'linux-arm64',
+      ).startApp(appPackage, debuggingOptions: DebuggingOptions.disabled(BuildInfo.release));
+      expect(unsupportedMode.started, isFalse);
+      expect(buildManager.buildCalls, isEmpty);
+      expect(logger.errorText, allOf(contains('release'), contains('debug, profile')));
+    });
+
+    test('ExtensionBackedDevice.supportsRuntimeMode checks target supportedBuildModes', () async {
+      final fs = MemoryFileSystem.test();
+      final _FakeExtensionBuildManager buildManager = _createBuildManager(
+        logger: logger,
+        targets: <ExtensionBuildTarget>[
+          ExtensionBuildTarget(
+            description: 'Restricted modes build',
+            name: 'restricted-modes',
+            outputDir: '{OUTPUT_DIR}/restricted',
+            supportedBuildModes: const <BuildMode>{.debug, .release},
+          ),
+        ],
+      );
+      ExtensionBackedDevice createDevice(String? buildTarget) {
+        final device = ExtensionBackedDevice(
+          artifactManager: FakeExtensionArtifactManager(),
+          buildManager: buildManager,
+          connection: _FakeExtensionConnection(),
+          deviceService: _TestDeviceService(),
+          fileSystem: fs,
+          logger: logger,
+          targetDevice: TargetDevice(
+            buildTarget: buildTarget,
+            category: Category.desktop,
+            id: 'device-${buildTarget ?? 'none'}',
+            name: 'Test Device',
+          ),
+        );
+        addTearDown(device.dispose);
+        return device;
+      }
+
+      final ExtensionBackedDevice restrictedDevice = createDevice('restricted-modes');
+      expect(await restrictedDevice.supportsRuntimeMode(BuildMode.debug), isTrue);
+      expect(await restrictedDevice.supportsRuntimeMode(BuildMode.profile), isFalse);
+      expect(await restrictedDevice.supportsRuntimeMode(BuildMode.release), isTrue);
+
+      final int callsBeforeNullTarget = buildManager.getBuildTargetsCalls;
+      expect(await createDevice(null).supportsRuntimeMode(BuildMode.profile), isTrue);
+      expect(buildManager.getBuildTargetsCalls, callsBeforeNullTarget);
     });
 
     group('ExtensionBackedDevice startApp and stopApp', () {
@@ -2542,6 +2740,67 @@ version: 1.2.3+7
         expect(logger.errorText, isEmpty);
       },
     );
+
+    test('resolveApplicationPackage strips flavor only for non-prebuilt targets without flavor support', () async {
+      final recordedFlavors = <String?>[];
+      final _FakeExtensionBuildManager buildManager = _createBuildManager(
+        logger: logger,
+        targets: <ExtensionBuildTarget>[
+          ExtensionBuildTarget(
+            description: 'No flavor build',
+            name: 'no-flavor',
+            outputDir: '{OUTPUT_DIR}/no_flavor',
+          ),
+          ExtensionBuildTarget(
+            description: 'Flavor build',
+            name: 'with-flavor',
+            outputDir: '{OUTPUT_DIR}/with_flavor',
+            supportsFlavors: true,
+          ),
+        ],
+      );
+      ExtensionBackedDevice createDevice(String buildTarget) {
+        final device = ExtensionBackedDevice(
+          artifactManager: FakeExtensionArtifactManager(),
+          buildManager: buildManager,
+          connection: _FakeExtensionConnection(),
+          deviceService: _TestDeviceService(
+            onResolveApplication: (ExtensionApplicationResolutionContext context) {
+              recordedFlavors.add(context.flavor);
+              return null;
+            },
+          ),
+          fileSystem: fs,
+          logger: logger,
+          targetDevice: TargetDevice(
+            buildTarget: buildTarget,
+            category: Category.desktop,
+            id: 'device-$buildTarget',
+            name: 'Test Device',
+          ),
+        );
+        addTearDown(device.dispose);
+        return device;
+      }
+
+      const flavoredBuildInfo = BuildInfo(
+        BuildMode.debug,
+        'staging',
+        packageConfigPath: '.dart_tool/package_config.json',
+        treeShakeIcons: false,
+      );
+      final File prebuiltFile = fs.file('/prebuilt/app.pkg')..createSync(recursive: true);
+
+      await createDevice('no-flavor').resolveApplicationPackage(buildInfo: flavoredBuildInfo);
+      await createDevice('with-flavor').resolveApplicationPackage(buildInfo: flavoredBuildInfo);
+      await createDevice('no-flavor')
+          .resolveApplicationPackage(applicationBinary: prebuiltFile, buildInfo: flavoredBuildInfo);
+      final int callsBeforeUnflavored = buildManager.getBuildTargetsCalls;
+      await createDevice('no-flavor').resolveApplicationPackage(buildInfo: BuildInfo.debug);
+
+      expect(recordedFlavors, equals(<String?>[null, 'staging', 'staging', null]));
+      expect(buildManager.getBuildTargetsCalls, callsBeforeUnflavored);
+    });
 
     test('treats !supportsInstall as no-op', () async {
       final noInstallDevice = ExtensionBackedDevice(
