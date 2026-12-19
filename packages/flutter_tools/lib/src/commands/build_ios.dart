@@ -204,9 +204,12 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     return super.validateCommand();
   }
 
-  // A helper function to parse Contents.json of an image asset into a map,
-  // with the key to be _ImageAssetFileKey, and value to be the image file name.
-  // Some assets have size (e.g. app icon) and others do not (e.g. launch image).
+  /// Maps image asset keys to file names from `Contents.json` in [contentsJsonDirName].
+  ///
+  /// Set [requiresSize] to true for app icons and false for launch images.
+  ///
+  /// If the JSON is malformed or its root is not an object, this method
+  /// warns and returns an empty map so IPA export can continue.
   Map<_ImageAssetFileKey, String> _parseImageAssetContentsJson(
     String contentsJsonDirName, {
     required bool requiresSize,
@@ -216,9 +219,23 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
       return <_ImageAssetFileKey, String>{};
     }
     final File contentsJsonFile = contentsJsonDirectory.childFile('Contents.json');
-    final Map<String, dynamic> contents =
-        json.decode(contentsJsonFile.readAsStringSync()) as Map<String, dynamic>? ??
-        <String, dynamic>{};
+    final Object? contents;
+    try {
+      contents = json.decode(contentsJsonFile.readAsStringSync());
+    } on FormatException {
+      logger.printWarning(
+        'Invalid JSON in "${contentsJsonFile.path}". '
+        'Fix the JSON syntax to validate this asset.',
+      );
+      return <_ImageAssetFileKey, String>{};
+    }
+    if (contents is! Map<String, dynamic>) {
+      logger.printWarning(
+        'Invalid JSON structure in "${contentsJsonFile.path}". '
+        'Expected a JSON object.',
+      );
+      return <_ImageAssetFileKey, String>{};
+    }
     final List<dynamic> images = contents['images'] as List<dynamic>? ?? <dynamic>[];
     final Map<String, dynamic> info =
         contents['info'] as Map<String, dynamic>? ?? <String, dynamic>{};
