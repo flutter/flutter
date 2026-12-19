@@ -26,7 +26,15 @@ import 'project_extension_finder.dart';
 /// Pass `buildToken` to [ExtensionKernelCompiler.writeCachedCapabilities] so
 /// capabilities are persisted only when the on-disk `.dill` still matches the
 /// snapshot spawned by the caller.
-typedef CompiledExtensionKernel = ({String buildToken, Uri dillUri});
+///
+/// `cachedCapabilities` holds the capabilities recorded in the reused cache
+/// stamp, or `null` after a fresh compile or when a reused stamp has no
+/// capabilities recorded yet.
+typedef CompiledExtensionKernel = ({
+  String buildToken,
+  ToolExtensionCapabilities? cachedCapabilities,
+  Uri dillUri,
+});
 
 typedef _StampData = ({
   String buildToken,
@@ -91,7 +99,7 @@ class ExtensionKernelCompiler {
   final Random _random = Random.secure();
 
   /// Compiles [extension] to a workspace-local `.dill` file (or returns the
-  /// cached `.dill` URI and `buildToken` if up to date).
+  /// cached `.dill` URI, `buildToken`, and `cachedCapabilities` if up to date).
   ///
   /// Throws an [ExtensionCompileException] if compilation fails.
   Future<CompiledExtensionKernel> compile(DiscoveredProjectExtension extension) async {
@@ -227,7 +235,11 @@ class ExtensionKernelCompiler {
                 )
                 ..renameSync(stampFile.path);
 
-              return (buildToken: buildToken, dillUri: dillFile.absolute.uri);
+              return (
+                buildToken: buildToken,
+                cachedCapabilities: null,
+                dillUri: dillFile.absolute.uri,
+              );
             });
             return compiled;
           } finally {
@@ -243,41 +255,6 @@ class ExtensionKernelCompiler {
       throw ExtensionCompileException(
         'Failed to compile extension "${extension.name}" to kernel: $error',
       );
-    }
-  }
-
-  /// Reads the cached [ToolExtensionCapabilities] for [extension] if its
-  /// compiled `.dill` Kernel and all dependency inputs are still up to date.
-  ///
-  /// Returns `null` if the `.dill` or cached capabilities do not exist, are
-  /// malformed, or have been invalidated by a source, dependency, or SDK
-  /// change.
-  ToolExtensionCapabilities? readCachedCapabilities(DiscoveredProjectExtension extension) {
-    final File entrypointFile = _fileSystem.file(extension.entrypointUri);
-    final File packageConfigFile = _fileSystem.file(extension.packageConfigUri);
-    try {
-      final bool inputsExist = ErrorHandlingFileSystem.noExitOnFailure(
-        () => entrypointFile.existsSync() && packageConfigFile.existsSync(),
-      );
-      if (!inputsExist) {
-        return null;
-      }
-      final File dillFile = resolveDillFile(extension);
-      final _CachedDillValidation validation = _validateCachedDill(
-        extension,
-        depFile: _fileSystem.file('${dillFile.path}$_kDepfileSuffix'),
-        dillFile: dillFile,
-        entrypointFile: entrypointFile,
-        packageConfigFile: packageConfigFile,
-        stampFile: _fileSystem.file('${dillFile.path}$_kStampFileSuffix'),
-      );
-      return validation.isValid ? validation.stamp?.capabilities : null;
-    } on ExtensionCompileException {
-      return null;
-    } on FileSystemException {
-      return null;
-    } on FormatException {
-      return null;
     }
   }
 
@@ -435,7 +412,11 @@ class ExtensionKernelCompiler {
       _logger.printTrace(
         'ExtensionKernelCompiler: reusing up-to-date local kernel "${dillFile.path}".',
       );
-      return (buildToken: stamp.buildToken, dillUri: dillFile.absolute.uri);
+      return (
+        buildToken: stamp.buildToken,
+        cachedCapabilities: stamp.capabilities,
+        dillUri: dillFile.absolute.uri,
+      );
     }
     return null;
   }
