@@ -230,20 +230,12 @@ Hello!
       );
       device = FlutterTesterDevice(
         'flutter-tester',
-        featureFlags: TestFeatureFlags(),
-        toolContext: FakeToolContext(
+        context: _TestFlutterTesterDeviceContext(
           artifacts: artifacts,
-          cache: Cache.test(processManager: fakeProcessManager),
-          config: Config.test(),
-          flutterVersion: FakeFlutterVersion(),
+          buildSystem: buildSystem,
           fs: fileSystem,
-          logger: BufferLogger.test(),
-          platform: FakePlatform(),
           processManager: fakeProcessManager,
         ),
-        analytics: const NoOpAnalytics(),
-        buildSystem: buildSystem,
-        buildTargets: const BuildTargetsImpl(),
       );
       final app = FlutterTesterApp.fromCurrentDirectory(fileSystem);
       final completer = Completer<void>();
@@ -298,13 +290,14 @@ class _TestFlutterTesterDeviceContext implements FlutterTesterDeviceContext {
     required this.buildSystem,
     required this.fs,
     required this.processManager,
-  });
+    Artifacts? artifacts,
+  }) : artifacts = artifacts ?? Artifacts.test();
 
   @override
   Analytics get analytics => const NoOpAnalytics();
 
   @override
-  final Artifacts artifacts = Artifacts.test();
+  final Artifacts artifacts;
 
   @override
   final BuildSystem buildSystem;
