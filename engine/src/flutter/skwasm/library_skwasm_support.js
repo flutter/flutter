@@ -149,6 +149,15 @@ mergeInto(LibraryManager.library, {
 #endif
           case 'disposeSurface':
             _surface_dispose(data.surface);
+            // Use the same queue as reportContextLost and the other replies.
+            // They must reach the main thread before it deletes the surface.
+            skwasm_postMessage({
+              skwasmMessage: 'onDisposed',
+              surface: data.surface,
+            }, []);
+            return;
+          case 'onDisposed':
+            _surface_onDisposed(data.surface);
             return;
           case 'rasterizeImage':
             _surface_rasterizeImageOnWorker(
