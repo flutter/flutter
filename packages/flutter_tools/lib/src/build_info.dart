@@ -446,6 +446,7 @@ class AndroidBuildInfo {
     final AndroidGradleConfig gradleConfig = buildInfo.androidGradleConfig;
     // PACKAGE_CONFIG not currently supported.
     return <String>[
+      // LINT.IfChange(gradleCompileOptions)
       if (buildInfo.dartDefines.isNotEmpty)
         '-Pdart-defines=${encodeDartDefines(buildInfo.dartDefines)}',
       '-Pdart-obfuscation=${buildInfo.dartObfuscation}',
@@ -463,6 +464,9 @@ class AndroidBuildInfo {
         '-Pperformance-measurement-file=${buildInfo.performanceMeasurementFile}',
       if (buildInfo.codeSizeDirectory != null)
         '-Pcode-size-directory=${buildInfo.codeSizeDirectory}',
+      // LINT.ThenChange([
+      //   packages/flutter_tools/gradle/src/main/kotlin/FlutterCompileOptions.kt:gradleCompileOptions,
+      // ])
       if (gradleConfig.enableHcpp != null) '-Penable-hcpp=${gradleConfig.enableHcpp}',
       if (gradleConfig.explicitEnableHcpp != null)
         '-Pexplicit-enable-hcpp=${gradleConfig.explicitEnableHcpp}',
