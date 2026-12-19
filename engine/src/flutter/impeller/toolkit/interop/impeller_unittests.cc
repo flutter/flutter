@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 
 #include "flutter/fml/native_library.h"
 #include "flutter/fml/string_conversion.h"
@@ -768,7 +769,7 @@ namespace {
 
 struct FontReleaseState {
   std::unique_ptr<fml::Mapping> font_data;
-  std::atomic<int>* release_count;
+  std::shared_ptr<std::atomic<int>> release_count;
 };
 
 void ReleaseFontAndCount(void* user_data) {
@@ -786,14 +787,12 @@ TEST_P(InteropPlaygroundTest, CanInvokeFontReleaseCallback) {
   ASSERT_GT(font_data->GetSize(), 0u);
 
   // Per impeller.h, on_release may be deferred past context destruction (and
-  // is not guaranteed to run on this thread), so keep the counter in a static
-  // atomic and hand font_data ownership to the callback instead of referencing
-  // this stack frame. Compare against a baseline because TEST_P runs once per
-  // backend in the same process.
-  static std::atomic<int> release_count{0};
-  const int initial_count = release_count.load();
+  // is not guaranteed to run on this thread). Share the atomic counter via
+  // shared_ptr and hand font_data ownership to the callback so neither points
+  // into this stack frame and each TEST_P run stays isolated.
+  auto release_count = std::make_shared<std::atomic<int>>(0);
   auto state = std::make_unique<FontReleaseState>(
-      FontReleaseState{std::move(font_data), &release_count});
+      FontReleaseState{std::move(font_data), release_count});
   ImpellerMapping font_data_mapping = {
       .data = state->font_data->GetMapping(),
       .length = state->font_data->GetSize(),
@@ -809,9 +808,9 @@ TEST_P(InteropPlaygroundTest, CanInvokeFontReleaseCallback) {
     ASSERT_TRUE(type_context);
     ASSERT_TRUE(ImpellerTypographyContextRegisterFont(
         type_context.GetC(), &font_data_mapping, state.release(), nullptr));
-    ASSERT_EQ(release_count.load() - initial_count, 0);
+    ASSERT_EQ(release_count->load(), 0);
   }
-  ASSERT_EQ(release_count.load() - initial_count, 1);
+  ASSERT_EQ(release_count->load(), 1);
 }
 
 TEST_P(InteropPlaygroundTest, RegisteringInvalidFontInvokesReleaseCallback) {
