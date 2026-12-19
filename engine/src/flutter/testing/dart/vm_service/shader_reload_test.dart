@@ -157,9 +157,20 @@ void main() {
       await _deleteAndWrite(fileC, sourceB);
       await _performReload(testAssetName);
 
+      // iFloatUniform is gone, so its slot must not write into whichever
+      // uniform is at its old index now. Writing to it does nothing.
+      expect(slotA.shaderIndex, -1);
+      slotA.set(1.0);
+
       final UniformFloatSlot slotB = shader.getUniformFloat('iFloatUniformRenamed');
       // Make sure this doesn't break.
       slotB.set(0.0);
+
+      // Renaming the uniform back points the old slot at it again.
+      await _deleteAndWrite(fileC, sourceA);
+      await _performReload(testAssetName);
+      expect(slotA.shaderIndex, 0);
+      expect(slotB.shaderIndex, -1);
     } finally {
       if (fileC.existsSync()) {
         fileC.deleteSync();
@@ -201,9 +212,118 @@ void main() {
       }
     }
   });
+
+  test('remove samplers', () async {
+    if (impellerEnabled) {
+      // Needs https://github.com/flutter/flutter/issues/129659
+      return;
+    }
+    final testAssetName = 'test_remove_samplers_${DateTime.now().millisecondsSinceEpoch}.frag.iplr';
+    final String buildDir = Platform.environment['FLUTTER_BUILD_DIRECTORY']!;
+    final String assetsDir = path.join(buildDir, 'gen/flutter/lib/ui/assets');
+    final String shaderSrcA = path.join(assetsDir, 'double_sampler.frag.iplr');
+    final String shaderSrcB = path.join(assetsDir, 'blue_green_sampler.frag.iplr');
+    final String shaderSrcC = path.join(assetsDir, testAssetName);
+
+    final fileC = File(shaderSrcC);
+    final Uint8List sourceA = File(shaderSrcA).readAsBytesSync();
+    final Uint8List sourceB = File(shaderSrcB).readAsBytesSync();
+
+    await _deleteAndWrite(fileC, sourceA);
+
+    try {
+      final FragmentProgram program = await FragmentProgram.fromAsset(testAssetName);
+      final FragmentShader shaderA = program.fragmentShader();
+      final FragmentShader shaderB = program.fragmentShader();
+      final ImageSamplerSlot slotA = shaderA.getImageSampler('tex_a');
+      final ImageSamplerSlot slotB = shaderB.getImageSampler('tex_b');
+      expect(slotA.shaderIndex, 0);
+      expect(slotB.shaderIndex, 1);
+
+      // The new shader has neither sampler. The reload must not fail, and it
+      // must still update the shaders after the first one.
+      await _deleteAndWrite(fileC, sourceB);
+      await _performReload(testAssetName);
+      expect(slotA.shaderIndex, -1);
+      expect(slotB.shaderIndex, -1);
+
+      // Setting a removed sampler does nothing.
+      final Image image = await _createImage();
+      slotA.set(image);
+      image.dispose();
+
+      // Bringing the samplers back points the slots at them again.
+      await _deleteAndWrite(fileC, sourceA);
+      await _performReload(testAssetName);
+      expect(slotA.shaderIndex, 0);
+      expect(slotB.shaderIndex, 1);
+    } finally {
+      if (fileC.existsSync()) {
+        fileC.deleteSync();
+      }
+    }
+  });
+
+  test('shrink a uniform array', () async {
+    if (impellerEnabled) {
+      // Needs https://github.com/flutter/flutter/issues/129659
+      return;
+    }
+    final testAssetName =
+        'test_shrink_uniform_array_${DateTime.now().millisecondsSinceEpoch}.frag.iplr';
+    final String buildDir = Platform.environment['FLUTTER_BUILD_DIRECTORY']!;
+    final String assetsDir = path.join(buildDir, 'gen/flutter/lib/ui/assets');
+    final String shaderSrcA = path.join(assetsDir, 'hot_reload_uniform_array.frag.iplr');
+    final String shaderSrcB = path.join(assetsDir, 'hot_reload_uniform_array_shrunk.frag.iplr');
+    final String shaderSrcC = path.join(assetsDir, testAssetName);
+
+    final fileC = File(shaderSrcC);
+    final Uint8List sourceA = File(shaderSrcA).readAsBytesSync();
+    final Uint8List sourceB = File(shaderSrcB).readAsBytesSync();
+
+    await _deleteAndWrite(fileC, sourceA);
+
+    try {
+      final FragmentProgram program = await FragmentProgram.fromAsset(testAssetName);
+      final FragmentShader shader = program.fragmentShader();
+      final UniformArray<UniformFloatSlot> values = shader.getUniformFloatArray('uValues');
+      final UniformFloatSlot after = shader.getUniformFloat('uAfter');
+      expect(values[1].shaderIndex, 1);
+      expect(values[3].shaderIndex, 3);
+      expect(after.shaderIndex, 4);
+
+      await _deleteAndWrite(fileC, sourceB);
+      await _performReload(testAssetName);
+      expect(values[1].shaderIndex, 1);
+      // uValues has no fourth element anymore, and uAfter now starts at 2.
+      // The slot must not point into uAfter, and writing to it does nothing.
+      expect(values[3].shaderIndex, -1);
+      values[3].set(1.0);
+      expect(after.shaderIndex, 2);
+
+      // Growing the array back points the slot at its element again.
+      await _deleteAndWrite(fileC, sourceA);
+      await _performReload(testAssetName);
+      expect(values[3].shaderIndex, 3);
+      expect(after.shaderIndex, 4);
+    } finally {
+      if (fileC.existsSync()) {
+        fileC.deleteSync();
+      }
+    }
+  });
 }
 
 void _use(Shader shader) {}
+
+Future<Image> _createImage() async {
+  final recorder = PictureRecorder();
+  Canvas(recorder).drawPaint(Paint());
+  final Picture picture = recorder.endRecording();
+  final Image image = await picture.toImage(1, 1);
+  picture.dispose();
+  return image;
+}
 
 /// Delete the file first, if it exists, to ensure the engine doesn't attempt
 /// to read a memory-mapped file that is actively being truncated and written to.

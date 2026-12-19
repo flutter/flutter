@@ -5477,7 +5477,11 @@ base class FragmentProgram extends NativeFieldWrapperClass1 {
       throw result; // ignore: only_throw_errors
     }
 
-    // Update all the named bindings.
+    // Update all the named bindings. A slot whose uniform was removed, or no
+    // longer has a value at the slot's offset, gets an index of -1 so that it
+    // can't write into whichever uniform is at its old position now. Writes to
+    // such a slot do nothing. The slot stays registered, so a later reload
+    // that brings the uniform back points the slot at it again.
     program._shaders.removeWhere((WeakReference<FragmentShader> shaderReference) {
       final FragmentShader? shader = shaderReference.target;
       if (shader == null) {
@@ -5492,11 +5496,12 @@ base class FragmentProgram extends NativeFieldWrapperClass1 {
         }
 
         if (!program._hasUniform(slot.name)) {
-          return true;
+          slot._shaderIndex = -1;
+          return false;
         }
 
         final _UniformFloatInfo info = program._getUniformFloatInfo(slot.name);
-        slot._shaderIndex = info.index + slot.index;
+        slot._shaderIndex = slot.index < info.size ? info.index + slot.index : -1;
 
         return false;
       });
@@ -5507,7 +5512,7 @@ base class FragmentProgram extends NativeFieldWrapperClass1 {
           return true;
         }
 
-        slot._shaderIndex = program._getImageSamplerIndex(slot.name);
+        slot._shaderIndex = program._findImageSamplerIndex(slot.name) ?? -1;
         return false;
       });
 
@@ -5525,29 +5530,31 @@ base class FragmentProgram extends NativeFieldWrapperClass1 {
   }
 
   int _getImageSamplerIndex(String name) {
+    final int? index = _findImageSamplerIndex(name);
+    if (index != null) {
+      return index;
+    }
+    if (_hasUniform(name)) {
+      throw ArgumentError('Uniform "$name" is not an image sampler.');
+    }
+    throw ArgumentError('No uniform named "$name".');
+  }
+
+  /// Returns the index of the sampler named [name], or null if the program has
+  /// no sampler with that name.
+  int? _findImageSamplerIndex(String name) {
     var index = 0;
-    var found = false;
     for (final Object? entryDynamic in _uniformInfo) {
       final entry = entryDynamic! as Map<String, Object>;
+      if (entry['type'] != 'SampledImage') {
+        continue;
+      }
       if (entry['name'] == name) {
-        if (entry['type'] != 'SampledImage') {
-          throw ArgumentError('Uniform "$name" is not an image sampler.');
-        }
-        found = true;
-        break;
-      } else if (entry['type'] == 'SampledImage') {
-        index += 1;
+        return index;
       }
+      index += 1;
     }
-
-    if (!found) {
-      if (_hasUniform(name)) {
-        throw ArgumentError('Uniform "$name" is not an image sampler.');
-      } else {
-        throw ArgumentError('No uniform named "$name".');
-      }
-    }
-    return index;
+    return null;
   }
 
   _UniformFloatInfo _getUniformFloatInfo(String name) {
@@ -5640,12 +5647,19 @@ base class UniformFloatSlot extends UniformType {
   UniformFloatSlot._(this._shader, this.name, this.index, this._shaderIndex);
 
   /// Set the float value of the bound uniform.
+  ///
+  /// Does nothing if a shader hot reload removed the uniform, or resized it so
+  /// that it no longer has a value at [index].
   void set(double val) {
+    if (_shaderIndex < 0) {
+      return;
+    }
     _shader._setFloat(_shaderIndex, val);
   }
 
   /// VisibleForTesting: This is the index of this uniform in the shader's
-  /// float uniform buffer.
+  /// float uniform buffer, or -1 if a shader hot reload removed the uniform or
+  /// resized it so that it no longer has a value at [index].
   int get shaderIndex {
     return _shaderIndex;
   }
@@ -5961,12 +5975,18 @@ base class ImageSamplerSlot {
   int _shaderIndex;
 
   /// Set the [Image] value for the bound sampler associated with this slot.
+  ///
+  /// Does nothing if a shader hot reload removed the sampler.
   void set(Image val) {
+    if (_shaderIndex < 0) {
+      return;
+    }
     _shader.setImageSampler(_shaderIndex, val);
   }
 
   /// VisibleForTesting: This is the index one would use with
-  /// [FragmentShader.setImageSampler] for this sampler.
+  /// [FragmentShader.setImageSampler] for this sampler, or -1 if a shader hot
+  /// reload removed the sampler.
   int get shaderIndex => _shaderIndex;
 
   /// The name of the bound uniform.

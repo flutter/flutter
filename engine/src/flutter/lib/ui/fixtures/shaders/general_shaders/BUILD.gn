@@ -16,6 +16,8 @@ if (enable_unittests) {
     "filter_shader_fractional_texel.frag",
     "filter_shader.frag",
     "functions.frag",
+    "hot_reload_uniform_array_shrunk.frag",
+    "hot_reload_uniform_array.frag",
     "missing_size.frag",
     "missing_texture.frag",
     "no_builtin_redefinition.frag",
