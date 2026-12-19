@@ -25,6 +25,8 @@ import '../cache.dart';
 import '../convert.dart';
 import '../dart/pub.dart';
 import '../darwin/darwin.dart';
+import '../experimental/extension_build_manager.dart';
+import '../experimental/extension_plugin_injector.dart';
 import '../features.dart';
 import '../flutter_manifest.dart';
 import '../flutter_project_metadata.dart';
@@ -48,6 +50,7 @@ const kPlatformHelp =
 abstract interface class CreateCommandContext
     implements
         CocoaPodsProvider,
+        ExtensionBuildManagerProvider,
         FlutterCommandContext,
         JavaLocatorProvider,
         PlistParserProvider,
@@ -628,6 +631,13 @@ class CreateCommand extends FlutterCommand<CreateCommandContext>
     }
 
     _generatePubspecLock(relativeDir, flutterRoot: flutterRoot);
+    if (overwrite) {
+      ExtensionPluginInjector.deletePluginsStamp(relativeDir, logger: logger);
+      ExtensionPluginInjector.deletePluginsStamp(
+        relativeDir.childDirectory('example'),
+        logger: logger,
+      );
+    }
 
     if (shouldCallPubGet) {
       projectFactory.invalidate(relativeDir);
@@ -652,6 +662,7 @@ class CreateCommand extends FlutterCommand<CreateCommandContext>
         analytics: analytics,
         androidPlatform: includeAndroid,
         cocoaPods: context.cocoaPods,
+        extensionBuildManager: context.extensionBuildManager,
         featureFlags: featureFlags,
         gradleUtils: context.gradleUtils,
         iosPlatform: includeIos || includeDarwin,

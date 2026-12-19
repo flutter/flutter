@@ -8,11 +8,19 @@ import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_core/json.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:meta/meta.dart';
+import 'package:package_config/package_config.dart';
 
+import '../base/common.dart';
 import '../base/logger.dart';
+import '../build_info.dart'
+    show kExtensionBuildTarget, kExtensionPluginPlatformKey, kTargetPlatform;
 import '../features.dart';
+import '../flutter_plugins.dart';
+import '../package_graph.dart';
+import '../project.dart';
 import 'extension_discovery.dart';
 import 'extension_manager.dart';
+import 'extension_plugin_injector.dart';
 
 /// Parses a list of `KEY=VALUE` [dartDefines] strings into a map, splitting
 /// on the first `=` character and ignoring empty entries or empty keys.
@@ -43,11 +51,31 @@ base class ExtensionBuildManager {
   final ExtensionManager _extensionManager;
   final FeatureFlags _featureFlags;
   final Logger _logger;
+  late final _pluginInjector = ExtensionPluginInjector(
+    extensionManager: _extensionManager,
+    featureFlags: _featureFlags,
+    logger: _logger,
+  );
 
   List<ExtensionBuildTarget>? _cachedBuildTargets;
   List<ExtensionAssembleTarget>? _cachedAssembleTargets;
   final _buildTargetToConnection = <String, ExtensionConnection>{};
   final _assembleTargetToConnection = <String, ExtensionConnection>{};
+
+  /// See [ExtensionPluginInjector.injectPlugins].
+  Future<void> injectPlugins(
+    FlutterProject project, {
+    PackageConfig? packageConfig,
+    PackageGraph? packageGraph,
+    PubspecCache? pubspecCache,
+    bool releaseMode = false,
+  }) => _pluginInjector.injectPlugins(
+    project,
+    packageConfig: packageConfig,
+    packageGraph: packageGraph,
+    pubspecCache: pubspecCache,
+    releaseMode: releaseMode,
+  );
 
   /// Retrieve the cached `flutter build` targets synchronously.
   List<ExtensionBuildTarget> get cachedTargets =>
@@ -71,6 +99,36 @@ base class ExtensionBuildManager {
   String extensionNameForAssembleTarget(String targetName) =>
       _assembleTargetToConnection[targetName]?.extensionName ??
       ExtensionConnection.defaultExtensionName;
+
+  /// Resolves extension `flutter assemble` environment defines for an explicit
+  /// [buildTargetName] without overwriting explicit CLI [defines].
+  Future<Map<String, String>> resolveAssembleEnvironmentDefines(
+    String buildTargetName,
+    Map<String, String> defines,
+  ) async {
+    final List<ExtensionBuildTarget> buildTargets = await getBuildTargets();
+    final ExtensionBuildTarget? matchedTarget = buildTargets
+        .where((ExtensionBuildTarget target) => target.name == buildTargetName)
+        .firstOrNull;
+    if (matchedTarget == null) {
+      throwToolExit(
+        'Unknown extension build target "$buildTargetName" specified in "$kExtensionBuildTarget".',
+      );
+    }
+
+    final ExtensionBuildTarget(:String? pluginPlatformKey, :Set<String> targetPlatforms) =
+        matchedTarget;
+    // ExtensionBuildTarget.targetPlatforms defines .first as the default target
+    // platform (matching ExtensionBuildSubCommand).
+    final String? targetPlatform = targetPlatforms.firstOrNull;
+    return <String, String>{
+      if (targetPlatform != null && (defines[kTargetPlatform]?.trim().isEmpty ?? true))
+        kTargetPlatform: targetPlatform,
+      if (pluginPlatformKey != null &&
+          (defines[kExtensionPluginPlatformKey]?.trim().isEmpty ?? true))
+        kExtensionPluginPlatformKey: pluginPlatformKey,
+    };
+  }
 
   /// Retrieve `flutter build` targets by routing `build.getBuildTargets` to active tool extensions.
   Future<List<ExtensionBuildTarget>> getBuildTargets() async {
