@@ -294,6 +294,9 @@ abstract class DesktopDevice<C extends DesktopDeviceContext> extends Device {
   }
 }
 
+/// A desktop process log line tagged with its source stream.
+typedef DesktopLogEntry = ({String line, bool isStderr});
+
 /// A log reader for desktop applications that delegates to a [Process] stdout
 /// and stderr streams.
 ///
@@ -313,18 +316,31 @@ abstract class DesktopDevice<C extends DesktopDeviceContext> extends Device {
 /// This reader is intentionally *not* used for a single launch's VM Service
 /// discovery — see [SingleLaunchLogReader] for that.
 class DesktopLogReader extends DeviceLogReader {
-  final _inputController = StreamController<List<int>>.broadcast();
+  final _logController = StreamController<DesktopLogEntry>.broadcast();
 
-  /// Adds the stdout and stderr streams of the provided [process] to [logLines].
+  /// The decoded stdout and stderr lines, tagged with their source.
+  Stream<DesktopLogEntry> get logEntries => _logController.stream;
+
+  /// Adds the stdout and stderr streams of the provided [process] to [logEntries].
   void listenToProcessOutput(Process process) {
-    process.stdout.listen(_inputController.add, onError: _inputController.addError);
-    process.stderr.listen(_inputController.add, onError: _inputController.addError);
+    // Decode each pipe separately so partial lines and UTF-8 sequences cannot
+    // be mixed with bytes from another pipe or carried into another launch.
+    process.stdout
+        .transform(utf8LineDecoder)
+        .listen(
+          (String line) => _logController.add((line: line, isStderr: false)),
+          onError: _logController.addError,
+        );
+    process.stderr
+        .transform(utf8LineDecoder)
+        .listen(
+          (String line) => _logController.add((line: line, isStderr: true)),
+          onError: _logController.addError,
+        );
   }
 
   @override
-  Stream<String> get logLines {
-    return _inputController.stream.transform(utf8LineDecoder);
-  }
+  late final Stream<String> logLines = logEntries.map((entry) => entry.line);
 
   @override
   String get name => 'desktop';
