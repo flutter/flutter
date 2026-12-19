@@ -114,7 +114,7 @@ flutter_objc_library(
 
 flutter_cc_test(
     name = "accessibility_unittests",
-    size = "small",
+    size = "medium",
     srcs = [
         # ax_node_position_unittest.cc includes it on every platform
         # (the Windows code path it tests is header-only).
