@@ -1784,12 +1784,12 @@ In the specific case of exposing a value from `dart:ui` via a callback, we expec
 
 ### Structure
 
-As per normal Dart conventions, a package should have a single import
-that reexports all of its API.
+As per normal Dart conventions, a package should have a single barrel import
+that reexports all of its public API.
 
 > For example,
 > [rendering.dart](https://github.com/flutter/flutter/blob/main/packages/flutter/lib/rendering.dart)
-> exports all of lib/src/rendering/*.dart
+> exports the public API from `lib/src/rendering/*.dart`.
 
 If a package uses, as part of its exposed API, types that it imports
 from a lower layer, it should reexport those types.
@@ -1806,26 +1806,210 @@ from a lower layer, it should reexport those types.
 > hand, it does not reexport, say, `RenderProxyBox`, since that is not
 > part of the widgets API.
 
-Flutter packages should not have "private" APIs other than those that are
-prefixed with underscores. Every file in a Flutter package should be exported.
-("Private" files can still be imported so they are still actually public APIs;
-by not exporting them explicitly we are tricking ourselves into thinking of
-them as private APIs which may lead to poor design.)
-
-When developing new features in Flutter packages, one should follow the philosophy:
+When developing new features in Flutter packages, follow the philosophy:
 
 > Only expose the APIs that are necessities to the features.
 
-Since the private classes in dart language are file-bound, this may often result in
-large file sizes. In Flutter, this is considered to be more preferable than creating
-multiple smaller files but exposing intermediate classes that are not needed to use
-the features.
+Package-private APIs are discouraged in general rather than banned. Prefer
+library-private (`_`) declarations first; when package-private APIs are needed,
+annotate them with `@internal` according to the rules below.
+
+### Package-private APIs (`@internal`)
+
+Unexported files and package-private declarations in `lib/src/` are permitted only in
+the following cases:
+
+* Web and I/O conditional imports (see [Cross-platform APIs](#cross-platform-apis)).
+* Internal-facing APIs shared across files within the same layer (`lib/src/<layer>/`).
+  Use library-private (`_`) declarations first, and only use `@internal` package-private
+  APIs when keeping the code in one file would put too many distinct concepts in a single
+  file.
+
+Declarations in `lib/src/` annotated with `@internal` fall outside the public API contract;
+modifying, renaming, or removing them is not a breaking change (see
+[Tree Hygiene](Tree-hygiene.md#handling-breaking-changes)).
+
+#### Rules
+
+* `@internal` APIs must be used internally. An `@internal` API that is referenced
+  nowhere in the package's non-test code (outside `test/`, `integration_test/`, and other
+  test directories) should be removed. References from tests do not count as uses;
+  test-only access is what `@visibleForTesting` is for (though `@visibleForTesting` is
+  also discouraged; see
+  [Avoid using `@visibleForTesting`](#avoid-using-visiblefortesting)).
+* `@internal` must not be used on APIs meant to be removed; use `@Deprecated` instead.
+  Converting an existing public API to `@internal` must follow the standard deprecation
+  policy first (see [Tree Hygiene](Tree-hygiene.md#handling-breaking-changes)).
+* `@internal` may only be applied to top-level declarations (classes, mixins, enums,
+  extension types, typedefs, functions, and variables) inside `lib/src/`.
+* Every `@internal` declaration must include a comment (or `// TODO`) explaining why it
+  must be package-private rather than library-private or public.
+* In any file in `lib/src/` not exported by a barrel file, all public top-level
+  declarations must be annotated with `@internal`.
+* When an `@internal` top-level declaration shares a file with public declarations,
+  the public barrel file (such as `lib/<layer>.dart`) must exclude it with `hide` (for
+  example, `export 'src/widgets/foo.dart' hide InternalBar;`).
+* Do not apply `@internal` to instance members, constructors, or `static` members of a
+  publicly exported class or mixin. Instead, replace `static` members with `@internal`
+  top-level functions or variables in the same file, and keep instance members or
+  constructors library-private (`_`) and expose them via `@internal` top-level functions or
+  variables in the same file, excluded from the public barrel file with `hide`:
+
+```dart
+// lib/src/widgets/foo.dart
+import 'package:meta/meta.dart';
+
+class Foo {
+  void _bar() {
+    // Implementation.
+  }
+}
+
+// Package-private top-level function to expose _bar within widgets.
+@internal
+void bar(Foo foo) => foo._bar();
+```
+
+Exclude the internal declaration from the public barrel:
+
+```dart
+// lib/widgets.dart
+export 'src/widgets/foo.dart' hide bar;
+```
+
+Another file in the same layer imports the source file and calls the function:
+
+```dart
+// lib/src/widgets/baz.dart
+import 'foo.dart';
+
+void baz(Foo foo) {
+  bar(foo);
+}
+```
+
+* Publicly exported declarations must not use `@internal` types in their public API
+  (as return types, parameter types, field types, type bounds, or `extends`, `implements`,
+  `with`, and `on` clauses).
+
+For example, neither of the following is allowed:
+
+```dart
+// lib/src/widgets/internal_route.dart (not exported by lib/widgets.dart)
+import 'package:meta/meta.dart';
+
+// Internal cache shared across route files in widgets.
+@internal
+class InternalCache {
+  void clear() {}
+}
+
+// Internal mixin shared across route files in widgets.
+@internal
+mixin InternalRouteMixin {
+  void didFlush() {}
+}
+```
+
+```dart
+// lib/src/widgets/routes.dart (exported by lib/widgets.dart)
+import 'internal_route.dart';
+
+// BAD: Mixes in an @internal type, exposing `didFlush()` on ModalRoute's public API.
+class ModalRoute with InternalRouteMixin {
+  // BAD: Returns an @internal type from a public getter, allowing external callers
+  // to write `var cache = route.cache; cache.clear();`.
+  InternalCache get cache => _cache;
+  final InternalCache _cache = InternalCache();
+}
+```
+
+#### Cross-platform APIs
+
+Conditional-import implementation files (such as `_*_io.dart` and `_*_web.dart`) must
+annotate their public top-level declarations with `@internal` and expose the supported API
+through a public facade that delegates to the selected implementation. The public barrel
+exports the facade, not the conditional implementations.
+
+```dart
+// lib/src/widgets/device.dart
+import '_device_stub.dart'
+    if (dart.library.io) '_device_io.dart'
+    if (dart.library.js_interop) '_device_web.dart' as platform;
+
+class Device {
+  Device() : _implementation = platform.DeviceImplementation();
+
+  final platform.DeviceImplementation _implementation;
+
+  String get name => _implementation.name;
+
+  bool get isAvailable => _implementation.isAvailable;
+
+  Future<void> refresh() => _implementation.refresh();
+}
+```
+
+```dart
+// lib/src/widgets/_device_stub.dart
+import 'package:meta/meta.dart';
+
+// Conditional-import fallback implementation for Device.
+@internal
+class DeviceImplementation {
+  String get name => 'Unknown device';
+
+  bool get isAvailable => false;
+
+  Future<void> refresh() async {}
+}
+```
+
+```dart
+// lib/src/widgets/_device_io.dart
+import 'package:meta/meta.dart';
+
+// Native dart:io implementation for Device.
+@internal
+class DeviceImplementation {
+  String get name => 'Native device';
+
+  bool get isAvailable => true;
+
+  Future<void> refresh() async {
+    // Refresh native device state.
+  }
+}
+```
+
+```dart
+// lib/src/widgets/_device_web.dart
+import 'package:meta/meta.dart';
+
+// Web implementation for Device.
+@internal
+class DeviceImplementation {
+  String get name => 'Web device';
+
+  bool get isAvailable => true;
+
+  Future<void> refresh() async {
+    // Refresh web device state.
+  }
+}
+```
+
+```dart
+// lib/widgets.dart
+export 'src/widgets/device.dart';
+```
 
 
 ### Import conventions
 
-Under `lib/src`, for in-folder import, use relative import. For cross-folder import,
-import the entire package with absolute import.
+Under `lib/src`, for in-folder (same-layer) imports, use relative imports. For
+cross-folder (cross-layer) imports, import the target layer's top-level barrel file
+(`package:flutter/<layer>.dart`) rather than another layer's `lib/src/` files directly.
 
 When importing the `rendering.dart` library into higher level libraries,
 if you are creating new
