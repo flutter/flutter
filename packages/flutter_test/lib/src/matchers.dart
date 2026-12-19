@@ -638,8 +638,8 @@ AsyncMatcher matchesReferenceImage(ui.Image image) {
 
 /// Asserts that a [SemanticsNode] contains the specified information.
 ///
-/// If either the label, hint, value, textDirection, or rect fields are not
-/// provided, then they are not part of the comparison. All of the boolean
+/// If either the label, hint, value, textDirection, rect, or transform fields
+/// are not provided, then they are not part of the comparison. All of the boolean
 /// flag and action fields must match, and default to false.
 ///
 /// To find a [SemanticsNode] directly, use [CommonFinders.semantics].
@@ -681,6 +681,7 @@ Matcher matchesSemantics({
   TextDirection? textDirection,
   Rect? rect,
   Size? size,
+  Matrix4? transform,
   double? elevation,
   double? thickness,
   int? platformViewId,
@@ -770,6 +771,7 @@ Matcher matchesSemantics({
     textDirection: textDirection,
     rect: rect,
     size: size,
+    transform: transform,
     platformViewId: platformViewId,
     customActions: customActions,
     maxValueLength: maxValueLength,
@@ -880,6 +882,7 @@ Matcher containsSemantics({
   TextDirection? textDirection,
   Rect? rect,
   Size? size,
+  Matrix4? transform,
   double? elevation,
   double? thickness,
   int? platformViewId,
@@ -967,6 +970,7 @@ Matcher containsSemantics({
   textDirection: textDirection,
   rect: rect,
   size: size,
+  transform: transform,
   elevation: elevation,
   thickness: thickness,
   platformViewId: platformViewId,
@@ -1082,6 +1086,7 @@ Matcher isSemantics({
   TextDirection? textDirection,
   Rect? rect,
   Size? size,
+  Matrix4? transform,
   double? elevation,
   double? thickness,
   int? platformViewId,
@@ -1171,6 +1176,7 @@ Matcher isSemantics({
     textDirection: textDirection,
     rect: rect,
     size: size,
+    transform: transform,
     platformViewId: platformViewId,
     customActions: customActions,
     maxValueLength: maxValueLength,
@@ -2634,6 +2640,7 @@ class _MatchesSemanticsData extends Matcher {
     required this.textDirection,
     required this.rect,
     required this.size,
+    required this.transform,
     required this.platformViewId,
     required this.maxValueLength,
     required this.currentValueLength,
@@ -2783,6 +2790,7 @@ class _MatchesSemanticsData extends Matcher {
   final TextDirection? textDirection;
   final Rect? rect;
   final Size? size;
+  final Matrix4? transform;
   final int? platformViewId;
   final int? maxValueLength;
   final int? currentValueLength;
@@ -2886,6 +2894,9 @@ class _MatchesSemanticsData extends Matcher {
     }
     if (size != null) {
       description.add(' with size: $size');
+    }
+    if (transform != null) {
+      description.add(' with transform: $transform');
     }
     if (platformViewId != null) {
       description.add(' with platformViewId: $platformViewId');
@@ -3057,6 +3068,9 @@ class _MatchesSemanticsData extends Matcher {
     }
     if (size != null && size != data.rect.size) {
       return failWithDescription(matchState, 'size was: ${data.rect.size}');
+    }
+    if (transform != null && transform != data.transform) {
+      return failWithDescription(matchState, 'transform was: ${data.transform}');
     }
     if (platformViewId != null && platformViewId != data.platformViewId) {
       return failWithDescription(matchState, 'platformViewId was: ${data.platformViewId}');
