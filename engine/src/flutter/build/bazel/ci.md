@@ -677,8 +677,9 @@ named as long (`bazel_w0` beside `bazel_ci`), so that the wrapped build's
 directory was as long and as deep as in the builder's step, and after it
 what the build said of its proxy, what the proxy left, and where the
 compiler said its own headers were. Each of them has passed there and is
-the builder's own steps' since. Of the trials the probe has none now; the
-steps themselves it runs once more, first (further down). The
+the builder's own steps' since. The probe's trials now are of the port's
+next targets, after the steps themselves, which it runs once more, first
+(both further down). The
 report is
 the step's output; the files too
 large for it go to `FLUTTER_LOGS_DIR`, which the recipe uploads as public
@@ -752,6 +753,31 @@ command leaves it: 50 seconds and 7 for the recipe's two steps where the
 stage had taken 281 and 18, every test of the first from the cache.) A step
 that the stage had to end at its limit could not shut its server down; the
 stage ends the servers under `bazel_ci.py`'s output root for it.
+
+After the two steps the stage holds the port's next targets on trial
+(`TRIAL_LABELS` in the probe): the first step's own command -- its words
+but for its labels, read from the builder file -- with `--keep_going`, with
+`--show_result` for as many targets as there are labels (so that Bazel says
+of a label that is no test whether it was built), and with the labels on
+trial; Bazel's verdict of each label is a line of the report. Every suite
+GN's builder there still has ahead of the port links the Dart VM, whose
+archives only a Windows host's wrapped build makes: a Linux host compiles
+such a suite for Windows and cannot link it, so the trial is its first link
+and its first run. The first four are the suites that need the VM and not
+the engine around it: `flow_unittests`, `common_cpp_core_unittests`,
+`client_wrapper_unittests` and `client_wrapper_glfw_unittests`. The next
+five are over the Dart runtime and the shell, and need neither ANGLE nor
+SwiftShader nor the accessibility tree, which the port has not reached:
+`tonic_unittests`, the plugin registrant's two suites, `gpu_unittests` and
+`embedder_proctable_unittests`. On trial by itself too, built only, is the
+engine's snapshot library (`//engine/src/flutter/lib/snapshot:snapshot`),
+which those five need first: the platform's kernel, the core snapshot
+`gen_snapshot` writes of it, and the object files GN's Windows build makes
+of them with the Dart tree's `bin_to_coff.py`, where the other hosts
+assemble them -- three steps a Windows host runs for the first time there;
+its verdict says how far the five could come. A label that was built and
+passed on a bot moves into the first step and off the list (the probe's
+test keeps the two apart); one that did not stays, and turns no check red.
 
 `bazel_ci.py test --rbe` on a Windows host adds the root `.bazelrc`'s
 `--config=rbe_win`: the C++ compiles run on Windows workers of the RBE

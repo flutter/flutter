@@ -755,8 +755,8 @@ class BazelStageTest(ProbeTestCase):
     self.assertIsNone(windows_probe.last_line(os.path.join(self.directory, 'none.txt')))
 
 
-class StepsStageTest(ProbeTestCase):
-  """The builder's Bazel steps, with a stand-in for bazel_ci.py that records how it was started."""
+class StepsTestCase(ProbeTestCase):
+  """A probe's checkout whose stand-in for bazel_ci.py records how it was started."""
 
   def setUp(self):
     super().setUp()
@@ -776,6 +776,10 @@ class StepsStageTest(ProbeTestCase):
         return [json.loads(line) for line in stream.read().splitlines()]
     except OSError:
       return []
+
+
+class StepsStageTest(StepsTestCase):
+  """The builder's Bazel steps, as the last stage finds and starts them."""
 
   def test_the_steps_are_the_tests_that_run_bazel_ci(self):
     lay_builder(self.engine_src, BUILDER_TESTS)
@@ -821,6 +825,18 @@ class StepsStageTest(ProbeTestCase):
       # have, is the recipe's to fill in. The stage hands a step's words on
       # as they are, so these steps must have none.
       self.assertEqual([word for word in parameters if '${' in word], [], name)
+    # The labels on trial are the ones no step names yet, and there is a
+    # step to take their command from.
+    named = {word for _, parameters in found for word in parameters if word.startswith('//')}
+    self.assertEqual(sorted(named.intersection(windows_probe.TRIAL_LABELS)), [])
+    self.assertEqual(len(set(windows_probe.TRIAL_LABELS)), len(windows_probe.TRIAL_LABELS))
+    if windows_probe.TRIAL_LABELS:
+      trial = windows_probe.trial_parameters(found, windows_probe.TRIAL_LABELS)
+      self.assertIsNotNone(trial)
+      self.assertEqual(trial[0], 'test')
+      self.assertEqual([word for word in trial if word.startswith('//')],
+                       list(windows_probe.TRIAL_LABELS))
+      self.assertEqual([word for word in trial if '${' in word], [])
 
   def test_the_command_of_a_step(self):
     script = lay_builder(self.engine_src, BUILDER_TESTS)
@@ -929,6 +945,169 @@ class StepsStageTest(ProbeTestCase):
     self.assertIn('has no test that runs flutter/build/bazel/bazel_ci.py', report)
     self.assertNotIn('EXCEPTION', report)
     self.assertEqual(self.starts(), [])
+
+
+class TrialTest(StepsTestCase):
+  """The labels on trial: their command, after the builder's steps, and their verdicts."""
+
+  def test_the_trial_s_command_is_the_engine_step_s(self):
+    engine_step = ['test', '--rbe', '-c', 'dbg', '//engine/a:suite', '//engine/b:tool']
+    found = [
+        ('Tests of the rules', ['test', '//build_defs:tests']),
+        ('Bazel: the suites', engine_step),
+        ('Bazel: more suites', ['test', '//engine/z:suite']),
+    ]
+    self.assertEqual(
+        windows_probe.trial_parameters(found, ('//engine/c:new', '//engine/d:newer')), [
+            'test', '--rbe', '-c', 'dbg', '--keep_going', '--show_result=2', '//engine/c:new',
+            '//engine/d:newer'
+        ]
+    )
+
+  def test_no_trial_without_labels_or_without_a_step_of_the_engine(self):
+    found = [('Tests of the rules', ['test', '//build_defs:tests']),
+             ('Bazel: the suites', ['test', '//engine/a:suite'])]
+    self.assertIsNone(windows_probe.trial_parameters(found, ()))
+    self.assertIsNone(windows_probe.trial_parameters(found[:1], ('//engine/c:new',)))
+    self.assertIsNone(windows_probe.trial_parameters([], ('//engine/c:new',)))
+
+  def test_a_label_s_verdict_is_its_last_line_of_the_summary(self):
+    output = os.path.join(self.directory, 'trial.txt')
+    with open(output, 'w', encoding='utf-8') as stream:
+      stream.write(
+          'bazel_ci.py: bazelisk test --keep_going //engine/a:new //engine/b:new //engine/c:new\n'
+          'ERROR: C:/b/BUILD.bazel:3:1: Linking engine/b/new.exe failed: //engine/b:new\n'
+          'Target //engine/a:new up-to-date:\n'
+          '  C:/b/out/engine/a/new.exe\n'
+          'Target //engine/b:new failed to build\n'
+          'Target //engine/e:library up-to-date (nothing to build)\n'
+          'Target //engine/f:library up-to-date:\n'
+          'Target //engine/g:library failed to build\n'
+          '//engine/a:new                 FAILED in 3.0s\n'
+          '//engine/a:new        (cached) PASSED in 1.4s\n'
+          '  //engine/c:new               PASSED in 9.9s\n'
+          '//engine/b:new                 FAILED TO BUILD\n'
+          '//engine/a:newer               PASSED in 0.1s\n'
+          '//engine/d:new\n'
+          'Executed 1 out of 3 tests: 1 test passes, 1 fails to build.\n'
+      )
+    labels = (
+        '//engine/a:new', '//engine/b:new', '//engine/c:new', '//engine/d:new',
+        '//engine/e:library', '//engine/f:library', '//engine/g:library'
+    )
+    self.assertEqual(
+        windows_probe.trial_verdicts(output, labels), [
+            ('//engine/a:new', '(cached) PASSED in 1.4s'),
+            ('//engine/b:new', 'FAILED TO BUILD'),
+            ('//engine/c:new', 'PASSED in 9.9s'),
+            ('//engine/d:new', 'no line of the output names it'),
+            ('//engine/e:library', 'up-to-date (nothing to build)'),
+            ('//engine/f:library', 'up-to-date'),
+            ('//engine/g:library', 'failed to build'),
+        ]
+    )
+
+  def test_the_verdicts_of_an_output_that_is_not_there(self):
+    self.assertEqual(
+        windows_probe.trial_verdicts(os.path.join(self.directory, 'none.txt'), ('//engine/a:new',)),
+        [('//engine/a:new', 'no line of the output names it')]
+    )
+
+  def test_the_trial_follows_the_builder_s_steps(self):
+    engine = dict(BUILDER_TESTS[2], parameters=['test', '--rbe', '//engine/a:suite'])
+    lay_builder(self.engine_src, [engine, BUILDER_TESTS[3]])
+    self.addCleanup(os.environ.pop, 'WINDOWS_PROBE_TEST_SAYS', None)
+    os.environ['WINDOWS_PROBE_TEST_SAYS'] = '//engine/c:new        PASSED in 0.2s'
+    probe = self.probe()
+    labels = ('//engine/c:new', '//engine/d:newer')
+    with unittest.mock.patch.object(windows_probe, 'TRIAL_LABELS', labels), \
+         unittest.mock.patch.object(windows_probe, 'end_servers') as end_servers:
+      probe.stage('steps', windows_probe.steps, probe)
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    # The builder's two steps as they are, then the trial: the first step's
+    # words with the labels on trial for its own.
+    self.assertEqual([start['arguments'] for start in self.starts()], [
+        ['test', '--rbe', '//engine/a:suite'],
+        ['test', '//build_defs:tests'],
+        ['test', '--rbe', '--keep_going', '--show_result=2', '//engine/c:new', '//engine/d:newer'],
+    ])
+    for start in self.starts():
+      self.assertEqual(os.path.realpath(start['directory']), os.path.realpath(os.getcwd()))
+      self.assertEqual(start['marker'], 'from the recipe')
+    self.assertIn('trial of 2 label(s) no step of the builder names', report)
+    self.assertIn('-- trial: exit 0', report)
+    self.assertIn('trial: //engine/c:new: PASSED in 0.2s', report)
+    self.assertIn('trial: //engine/d:newer: no line of the output names it', report)
+    ran = [(name.strip(), verdict) for name, verdict, _ in probe.results]
+    self.assertEqual(ran[:3], [('step_1', 'exit 0'), ('step_2', 'exit 0'), ('trial', 'exit 0')])
+    end_servers.assert_not_called()
+
+  def test_the_workers_platform_is_hidden_in_what_the_trial_prints(self):
+    image = 'docker://registry.test/an-image@sha256:0123456789abcdef'
+    # A stand-in that says the image as the trial and nothing as a step.
+    says_it_as_the_trial = (
+        "import sys\nif '--keep_going' in sys.argv:\n  print('no worker for %s')\n" % image
+    )
+    engine = dict(BUILDER_TESTS[2], parameters=['test', '//engine/a:suite'])
+    lay_builder(self.engine_src, [engine], stand_in=says_it_as_the_trial)
+    directory = os.path.join(self.engine_src, 'flutter', 'build', 'rbe')
+    os.makedirs(directory)
+    with open(os.path.join(directory, 'rewrapper-windows-x64.cfg'), 'w', encoding='utf-8') as cfg:
+      cfg.write('platform=container-image=%s,OSFamily=Windows\n' % image)
+    probe = self.probe()
+    with unittest.mock.patch.object(windows_probe, 'TRIAL_LABELS', ('//engine/c:new',)):
+      probe.stage('steps', windows_probe.steps, probe)
+    self.assertIn('| no worker for (not printed)', self.report())
+    for name in os.listdir(self.logs):
+      with open(os.path.join(self.logs, name), encoding='utf-8') as stream:
+        text = stream.read()
+      self.assertNotIn('registry.test', text, name)
+      self.assertNotIn('0123456789abcdef', text, name)
+
+  def test_a_trial_that_fails_is_lines_of_the_report(self):
+    engine = dict(BUILDER_TESTS[2], parameters=['test', '--exit-with=3', '//engine/a:suite'])
+    lay_builder(self.engine_src, [engine])
+    probe = self.probe()
+    with unittest.mock.patch.object(windows_probe, 'TRIAL_LABELS', ('//engine/c:new',)):
+      probe.stage('steps', windows_probe.steps, probe)
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn('-- trial: exit 3', report)
+    self.assertIn('trial: //engine/c:new: no line of the output names it', report)
+    self.assertEqual(probe.results[-1][:2], ('steps', 'done'))
+
+  def test_no_trial_where_no_step_names_the_engine(self):
+    lay_builder(self.engine_src, BUILDER_TESTS)
+    probe = self.probe()
+    with unittest.mock.patch.object(windows_probe, 'TRIAL_LABELS', ('//engine/c:new',)):
+      probe.stage('steps', windows_probe.steps, probe)
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertNotIn('trial', report)
+    self.assertEqual(len(self.starts()), 2)
+
+  def test_a_trial_over_its_limit_and_the_servers_it_left(self):
+    # A stand-in that ends at once as a step of the builder and never as the
+    # trial.
+    hangs_as_the_trial = (
+        "import sys\nimport time\nif '--keep_going' in sys.argv:\n  time.sleep(300)\n"
+    )
+    engine = dict(BUILDER_TESTS[2], parameters=['test', '//engine/a:suite'])
+    lay_builder(self.engine_src, [engine], stand_in=hangs_as_the_trial)
+    probe = self.probe()
+    started = time.time()
+    with unittest.mock.patch.object(windows_probe, 'TRIAL_LABELS', ('//engine/c:new',)), \
+         unittest.mock.patch.object(windows_probe, 'STEP_LIMIT_SECS', 5), \
+         unittest.mock.patch.object(windows_probe, 'steps_output_root', return_value='the root'), \
+         unittest.mock.patch.object(windows_probe, 'end_servers') as end_servers:
+      probe.stage('steps', windows_probe.steps, probe)
+    self.assertLess(time.time() - started, 60)
+    report = self.report()
+    self.assertIn('-- step_1: exit 0', report)
+    self.assertIn('-- trial: TIMEOUT after 5 s', report)
+    self.assertIsNotNone(probe.children[-1].poll())
+    end_servers.assert_called_once_with(probe, 'the root')
 
 
 class ScriptTest(ProbeTestCase):

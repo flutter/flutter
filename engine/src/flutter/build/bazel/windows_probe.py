@@ -51,6 +51,13 @@ so into the same directories. This script stands first and cannot fail:
 what the steps do is then in every build's report. The recipe's steps find
 the work done, and it is still they that decide the check.
 
+After them the stage tries the port's next targets (TRIAL_LABELS): the
+command of the builder's step for the engine's targets, with those labels
+for the step's own and --keep_going, and what Bazel says of each label in
+the report. A label that was built and passed here on a CI machine moves
+into the builder's step and off the list; one that did not stays here,
+where it turns no check red.
+
 Every stage and every command has a time limit, a watchdog ends the script
 when the stages have not, and the exit status is always 0: a probe that
 finds something missing has done its work, and must not turn a check red.
@@ -1735,6 +1742,35 @@ STEP_SCRIPT = 'flutter/build/bazel/bazel_ci.py'
 STEP_LIMIT_SECS = 30 * 60
 STEP_LINES = 45
 
+# The labels on trial: targets of GN's Windows builder that the port has
+# reached and no step of the builder file names yet. The suites link the
+# Dart VM, whose archives only a Windows host's wrapped build makes: the
+# hosts the port is written on compile them and cannot link them, so a CI
+# machine is the first to build and run them. The first four need the VM
+# and not the engine around it; the next five are over the Dart runtime and
+# the shell, without ANGLE, SwiftShader or the accessibility tree, which the
+# port has not reached. The snapshot library is what those five need first
+# -- the platform's kernel, the core snapshot gen_snapshot writes of it, and
+# the object files a Windows build makes of them (bin_to_coff.py), each of
+# which runs on a Windows host for the first time here -- and is on trial
+# by itself too: its own verdict says how far the five could come. The unit
+# tests keep the builder file's labels off this list.
+TRIAL_LABELS = (
+    '//engine/src/flutter/flow:flow_unittests',
+    '//engine/src/flutter/shell/platform/common:common_cpp_core_unittests',
+    '//engine/src/flutter/shell/platform/common/client_wrapper:client_wrapper_unittests',
+    '//engine/src/flutter/shell/platform/glfw/client_wrapper:client_wrapper_glfw_unittests',
+    '//engine/src/flutter/third_party/tonic/tests:tonic_unittests',
+    '//engine/src/flutter/runtime:no_dart_plugin_registrant_unittests',
+    '//engine/src/flutter/runtime:dart_plugin_registrant_unittests',
+    '//engine/src/flutter/lib/gpu:gpu_unittests',
+    '//engine/src/flutter/shell/platform/embedder:embedder_proctable_unittests',
+    '//engine/src/flutter/lib/snapshot:snapshot',
+)
+
+# Where the engine's packages are, as the first words of a label.
+ENGINE_LABELS = '//engine/'
+
 
 def builder_steps(engine_src, builder_file=BUILDER_FILE):
   """The builder file's Bazel steps: the name and the parameters of each, in the file's order.
@@ -1772,6 +1808,51 @@ def steps_output_root(engine_src):
   return None
 
 
+def trial_parameters(found, labels):
+  """The trial's parameters, from the builder's steps (builder_steps); None when there is no trial.
+
+  They are those of the first step that names a target of the engine, with
+  `labels` for the step's own and two options before them: --keep_going,
+  as each label's verdict is wanted whatever becomes of the others, and
+  --show_result for as many targets as there are labels, so that Bazel says
+  of a label that is no test whether it was built. There is no trial
+  without labels, or without such a step to take the command from.
+  """
+  if not labels:
+    return None
+  for _, parameters in found:
+    if any(word.startswith(ENGINE_LABELS) for word in parameters):
+      options = [word for word in parameters if not word.startswith('//')]
+      return options + ['--keep_going', '--show_result=%d' % len(labels)] + list(labels)
+  return None
+
+
+def trial_verdicts(path, labels):
+  """What Bazel's output at `path` says of each label: (label, words) pairs.
+
+  A test's line of the summary is its label and its verdict (`PASSED in
+  1.4s`, `FAILED TO BUILD`, `NO STATUS`); the last such line of a label
+  counts. A label that is no test has none: of it Bazel says whether it was
+  built (`Target <label> up-to-date`, `Target <label> failed to build`). A
+  label that neither kind of line names was not reached, or the command
+  ended before its results.
+  """
+  tests = {}
+  builds = {}
+  try:
+    with open(path, encoding='utf-8', errors='replace') as stream:
+      for line in stream.read().splitlines():
+        words = line.split(None, 2)
+        if len(words) >= 2 and words[0] in labels:
+          tests[words[0]] = line.split(None, 1)[1].strip()
+        elif len(words) == 3 and words[0] == 'Target' and words[1] in labels:
+          builds[words[1]] = words[2].strip().rstrip(':')
+  except OSError:
+    pass
+  none = 'no line of the output names it'
+  return [(label, tests.get(label) or builds.get(label) or none) for label in labels]
+
+
 def steps(probe):
   """The builder's own Bazel steps, each run once as the recipe runs it after GN's tests.
 
@@ -1787,6 +1868,10 @@ def steps(probe):
   shuts its server down after a command on a Windows bot; a step that was
   ended at its limit could not, and the servers under its output root are
   ended for it.
+
+  Then the trial, when there are labels on trial (TRIAL_LABELS,
+  trial_parameters): one more command of the same script, and Bazel's
+  verdict of each label as a line of the report.
   """
   try:
     found = builder_steps(probe.engine_src)
@@ -1808,6 +1893,15 @@ def steps(probe):
         hide=hide
     )
     ended = ended or not verdict.startswith('exit ')
+  trial = trial_parameters(found, TRIAL_LABELS)
+  if trial:
+    probe.say('trial of %d label(s) no step of the builder names' % len(TRIAL_LABELS))
+    verdict, output = probe.run(
+        'trial', [sys.executable, script] + trial, STEP_LIMIT_SECS, show=STEP_LINES, hide=hide
+    )
+    ended = ended or not verdict.startswith('exit ')
+    for label, words in trial_verdicts(output, TRIAL_LABELS):
+      probe.say('trial: %s: %s' % (label, bounded(words)))
   if ended:
     output_root = steps_output_root(probe.engine_src)
     if output_root:
