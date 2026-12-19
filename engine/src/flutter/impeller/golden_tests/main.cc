@@ -2,10 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include "flutter/fml/build_config.h"
+
+#if !FML_OS_WIN
 #include <wordexp.h>
+#endif  // !FML_OS_WIN
 
 #include "flutter/fml/backtrace.h"
-#include "flutter/fml/build_config.h"
 #include "flutter/fml/command_line.h"
 #include "flutter/fml/logging.h"
 #include "flutter/impeller/base/validation.h"
@@ -40,6 +43,21 @@ void print_usage() {
                "with on any backend. Debug builds only."
             << std::endl;
 }
+
+/// Expands shell constructs such as `~` in the working directory argument.
+std::string ExpandPath(const std::string& path) {
+#if FML_OS_WIN
+  return path;
+#else   // FML_OS_WIN
+  wordexp_t wordexp_result;
+  int code = wordexp(path.c_str(), &wordexp_result, 0);
+  FML_CHECK(code == 0);
+  FML_CHECK(wordexp_result.we_wordc != 0);
+  std::string result = wordexp_result.we_wordv[0];
+  wordfree(&wordexp_result);
+  return result;
+#endif  // FML_OS_WIN
+}
 }  // namespace
 
 namespace impeller {
@@ -57,12 +75,7 @@ int main(int argc, char** argv) {
   std::optional<std::string> working_dir;
   for (const auto& option : cmd.options()) {
     if (option.name == "working_dir") {
-      wordexp_t wordexp_result;
-      int code = wordexp(option.value.c_str(), &wordexp_result, 0);
-      FML_CHECK(code == 0);
-      FML_CHECK(wordexp_result.we_wordc != 0);
-      working_dir = wordexp_result.we_wordv[0];
-      wordfree(&wordexp_result);
+      working_dir = ExpandPath(option.value);
     }
   }
   if (!working_dir) {

@@ -5,6 +5,10 @@
 import("//flutter/common/config.gni")
 import("//flutter/impeller/tools/impeller.gni")
 
+# Golden tests are supported on macOS (Metal, OpenGL ES, and Vulkan) and on
+# Windows (Direct3D 11).
+_golden_tests_supported_on_win = is_win && impeller_enable_d3d11
+
 impeller_component("golden_playground_test") {
   testonly = true
 
@@ -27,6 +31,12 @@ impeller_component("golden_playground_test") {
       ":metal_golden_screenshot",
       "//third_party/abseil-cpp/absl/base:no_destructor",
     ]
+  } else if (_golden_tests_supported_on_win) {
+    sources += [ "golden_playground_test_win.cc" ]
+    deps += [
+      ":readback_golden_screenshot",
+      "//third_party/abseil-cpp/absl/base:no_destructor",
+    ]
   } else {
     sources += [ "golden_playground_test_stub.cc" ]
   }
@@ -43,6 +53,23 @@ impeller_component("digest") {
   ]
 
   deps = [ "//flutter/fml" ]
+}
+
+impeller_component("readback_golden_screenshot") {
+  testonly = true
+
+  sources = [
+    "golden_screenshotter.h",
+    "readback_golden_screenshotter.cc",
+    "readback_golden_screenshotter.h",
+  ]
+
+  deps = [
+    "//flutter/fml",
+    "//flutter/impeller/display_list",
+    "//flutter/impeller/playground",
+    "//flutter/impeller/testing:screenshot",
+  ]
 }
 
 if (is_mac) {
@@ -68,20 +95,18 @@ if (is_mac) {
       "//flutter/impeller/testing:screenshot",
     ]
   }
+}
 
+if (is_mac || _golden_tests_supported_on_win) {
   impeller_component("impeller_golden_tests") {
     target_type = "executable"
 
     testonly = true
 
-    sources = [
-      "golden_tests.cc",
-      "main.cc",
-    ]
+    sources = [ "main.cc" ]
 
     deps = [
       ":digest",
-      ":metal_golden_screenshot",
       "//flutter/display_list",
       "//flutter/impeller/display_list",
       "//flutter/impeller/display_list:aiks_unittests_golden",
@@ -89,10 +114,19 @@ if (is_mac) {
       "//flutter/impeller/fixtures",
       "//flutter/impeller/playground:pipeline_variant_recorder",
       "//flutter/impeller/renderer:renderer_unittests_golden",
-      "//flutter/third_party/angle:libEGL",
-      "//flutter/third_party/angle:libGLESv2",
       "//flutter/third_party/googletest:gtest",
-      "//flutter/third_party/swiftshader",
     ]
+
+    if (is_mac) {
+      # These tests use the Metal backend directly.
+      sources += [ "golden_tests.cc" ]
+
+      deps += [
+        ":metal_golden_screenshot",
+        "//flutter/third_party/angle:libEGL",
+        "//flutter/third_party/angle:libGLESv2",
+        "//flutter/third_party/swiftshader",
+      ]
+    }
   }
 }

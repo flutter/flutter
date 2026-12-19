@@ -101,6 +101,8 @@ std::vector<std::string_view> GetShaderBundleTargetPlatformDefines(
       return {"IMPELLER_TARGET_OPENGL"};
     case TargetPlatform::kVulkan:
       return {"IMPELLER_TARGET_VULKAN"};
+    case TargetPlatform::kD3D11:
+      return {"IMPELLER_TARGET_D3D11"};
     case TargetPlatform::kSkSL:
     case TargetPlatform::kRuntimeStageMetal:
     case TargetPlatform::kRuntimeStageGLES:

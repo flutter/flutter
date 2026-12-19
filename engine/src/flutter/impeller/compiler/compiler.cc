@@ -25,6 +25,7 @@
 #include "impeller/compiler/types.h"
 #include "impeller/compiler/uniform_sorter.h"
 #include "impeller/compiler/utilities.h"
+#include "spirv_hlsl.hpp"
 #include "third_party/skia/include/core/SkString.h"
 #include "third_party/skia/include/effects/SkRuntimeEffect.h"
 
@@ -287,6 +288,50 @@ static CompilerBackend CreateSkSLCompiler(const spirv_cross::ParsedIR& ir,
   return CompilerBackend(sksl_compiler);
 }
 
+// Creates a SPIRV-Cross HLSL (Shader Model 5.0) compiler for the Direct3D 11
+// backend.
+//
+// Naming conventions relied upon by the D3D11 backend (which maps resources by
+// name using D3DReflect):
+//   * Uniform blocks are emitted as `cbuffer <BlockTypeName>` with explicit
+//     `packoffset`s that match the std140 offsets of the reflected structs.
+//     Matrices are emitted as `row_major` so that the column-major data
+//     uploaded by the C++ side is interpreted correctly.
+//   * Combined image samplers `sampler2D foo` are emitted as
+//     `Texture2D<float4> foo` and `SamplerState _foo_sampler`.
+//   * Vertex inputs use the semantic `TEXCOORD<location>`.
+//   * Register assignment is left to the D3D compiler.
+//   * The entry point is always named `main`.
+static CompilerBackend CreateHLSLCompiler(const spirv_cross::ParsedIR& ir,
+                                          const SourceOptions& source_options) {
+  auto hlsl_compiler = std::make_shared<spirv_cross::CompilerHLSL>(ir);
+
+  spirv_cross::CompilerGLSL::Options sl_options;
+  sl_options.force_zero_initialized_variables = true;
+  // Impeller's clip space conventions (y-up NDC, depth in [0, 1]) already
+  // match Direct3D. No fixups necessary.
+  sl_options.vertex.fixup_clipspace = false;
+  sl_options.vertex.flip_vert_y = false;
+  hlsl_compiler->set_common_options(sl_options);
+
+  spirv_cross::CompilerHLSL::Options hlsl_options;
+  hlsl_options.shader_model = 50;
+  // Writes to gl_PointSize are ignored instead of being a hard error.
+  hlsl_options.point_size_compat = true;
+  hlsl_options.point_coord_compat = true;
+  hlsl_compiler->set_hlsl_options(hlsl_options);
+
+  // Don't emit explicit `register(...)` bindings. The bindings assigned by
+  // shaderc can exceed the per-stage register limits of Direct3D 11. Instead,
+  // let the D3D compiler assign registers and have the runtime look them up by
+  // name via shader reflection.
+  hlsl_compiler->set_resource_binding_flags(spirv_cross::HLSL_BINDING_AUTO_ALL);
+
+  return CompilerBackend(
+      CompilerBackend::Type::kHLSL,
+      std::static_pointer_cast<spirv_cross::CompilerGLSL>(hlsl_compiler));
+}
+
 static bool EntryPointMustBeNamedMain(TargetPlatform platform) {
   switch (platform) {
     case TargetPlatform::kUnknown:
@@ -302,6 +347,7 @@ static bool EntryPointMustBeNamedMain(TargetPlatform platform) {
     case TargetPlatform::kOpenGLDesktop:
     case TargetPlatform::kRuntimeStageGLES:
     case TargetPlatform::kRuntimeStageGLES3:
+    case TargetPlatform::kD3D11:
       return true;
   }
   FML_UNREACHABLE();
@@ -328,6 +374,9 @@ static CompilerBackend CreateCompiler(const spirv_cross::ParsedIR& ir,
       break;
     case TargetPlatform::kSkSL:
       compiler = CreateSkSLCompiler(ir, source_options);
+      break;
+    case TargetPlatform::kD3D11:
+      compiler = CreateHLSLCompiler(ir, source_options);
       break;
     case TargetPlatform::kUnknown:
       FML_UNREACHABLE();
@@ -398,6 +447,22 @@ void CanonicalizeUniformBlockInstanceNamesForGL(
       continue;
     }
     compiler->set_name(ubo.id, "_" + block_name);
+  }
+}
+
+// SPIRV-Cross emits storage buffers for HLSL as `[RW]ByteAddressBuffer
+// <instance_name>`, whereas uniform blocks are emitted as `cbuffer
+// <BlockName>`. The D3D11 backend looks up all buffer resources by the
+// reflected (block) name, so rename storage buffer instances to their block
+// names to make this consistent.
+void CanonicalizeStorageBufferNamesForD3D11(TargetPlatform target_platform,
+                                            spirv_cross::Compiler* compiler) {
+  if (target_platform != TargetPlatform::kD3D11) {
+    return;
+  }
+  for (const spirv_cross::Resource& ssbo :
+       compiler->get_shader_resources().storage_buffers) {
+    compiler->set_name(ssbo.id, compiler->get_name(ssbo.base_type_id));
   }
 }
 
@@ -514,6 +579,7 @@ Compiler::Compiler(const std::shared_ptr<const fml::Mapping>& source_mapping,
     case TargetPlatform::kOpenGLES:
     case TargetPlatform::kOpenGLDesktop:
     case TargetPlatform::kVulkan:
+    case TargetPlatform::kD3D11:
     case TargetPlatform::kRuntimeStageVulkan: {
       SPIRVCompilerTargetEnv target;
 
@@ -617,6 +683,8 @@ Compiler::Compiler(const std::shared_ptr<const fml::Mapping>& source_mapping,
 
   CanonicalizeUniformBlockInstanceNamesForGL(source_options.target_platform,
                                              sl_compiler.GetCompiler());
+  CanonicalizeStorageBufferNamesForD3D11(source_options.target_platform,
+                                         sl_compiler.GetCompiler());
 
   uint32_t ubo_size = CalculateUBOSize(sl_compiler.GetCompiler());
   if (ubo_size > kMaxUniformBufferSize) {

@@ -21,6 +21,9 @@ declare_args() {
   impeller_enable_vulkan =
       (is_linux || is_win || is_android || is_mac || is_qnx ||
        enable_unittests) && target_os != "fuchsia"
+
+  # Whether the Direct3D 11 backend is enabled.
+  impeller_enable_d3d11 = is_win
 }
 
 # Arguments that are combinations of other arguments by default but which can

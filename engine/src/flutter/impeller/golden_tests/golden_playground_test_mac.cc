@@ -237,6 +237,8 @@ void GoldenPlaygroundTest::SetUp() {
           std::make_unique<testing::VulkanGoldenScreenshotter>(playground);
       break;
     }
+    case PlaygroundBackend::kD3D11:
+      GTEST_SKIP() << "D3D11 golden tests are only supported on Windows.";
   }
 
   if (std::find(kSkipTests.begin(), kSkipTests.end(), test_name) !=

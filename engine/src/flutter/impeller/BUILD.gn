@@ -29,6 +29,10 @@ config("impeller_public_config") {
   if (impeller_enable_vulkan) {
     defines += [ "IMPELLER_ENABLE_VULKAN=1" ]
   }
+
+  if (impeller_enable_d3d11) {
+    defines += [ "IMPELLER_ENABLE_D3D11=1" ]
+  }
 }
 
 group("impeller") {

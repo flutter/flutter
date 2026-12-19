@@ -34,6 +34,7 @@ enum class TargetPlatform {
   kOpenGLES,
   kOpenGLDesktop,
   kVulkan,
+  kD3D11,
   kRuntimeStageMetal,
   kRuntimeStageGLES,
   kRuntimeStageGLES3,
@@ -101,6 +102,8 @@ bool TargetPlatformIsMetal(TargetPlatform platform);
 bool TargetPlatformIsOpenGL(TargetPlatform platform);
 
 bool TargetPlatformIsVulkan(TargetPlatform platform);
+
+bool TargetPlatformIsD3D11(TargetPlatform platform);
 
 SourceType SourceTypeFromFileName(const std::filesystem::path& file_name);
 
