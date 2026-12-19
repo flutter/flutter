@@ -59,6 +59,7 @@ class HotRunnerConfig {
 }
 
 const kHotReloadDefault = true;
+const _kDevFSUnavailableMessage = 'DevFS is no longer available.';
 
 class DeviceReloadReport {
   DeviceReloadReport(this.device, this.reports);
@@ -603,7 +604,10 @@ class HotRunner extends ResidentRunner {
 
     final Stopwatch findInvalidationTimer = _stopwatchFactory.createStopwatch('updateDevFS')
       ..start();
-    final DevFS devFS = flutterDevices[0].devFS!;
+    final DevFS? devFS = flutterDevices[0].devFS;
+    if (devFS == null) {
+      return UpdateFSReport();
+    }
     final InvalidationResult invalidationResult = await projectFileInvalidator.findInvalidated(
       lastCompiled: devFS.lastCompiled,
       urisToMonitor: devFS.sources,
@@ -627,8 +631,11 @@ class HotRunner extends ResidentRunner {
       findInvalidatedDuration: findInvalidationTimer.elapsed,
     );
     for (final FlutterDevice? device in flutterDevices) {
+      if (device!.devFS == null) {
+        return UpdateFSReport();
+      }
       results.incorporateResults(
-        await device!.updateDevFS(
+        await device.updateDevFS(
           mainUri: entrypointFile.absolute.uri,
           target: target,
           bundle: assetBundle,
@@ -641,6 +648,9 @@ class HotRunner extends ResidentRunner {
           dillOutputPath: dillOutputPath,
         ),
       );
+    }
+    if (flutterDevices.any((FlutterDevice device) => device.devFS == null)) {
+      return UpdateFSReport();
     }
     return results;
   }
@@ -812,6 +822,9 @@ class HotRunner extends ResidentRunner {
     if (nativeDevices.isNotEmpty) {
       await Future.wait(operations);
       logger.printTrace('Finished waiting on operations.');
+      if (nativeDevices.any((FlutterDevice device) => device.devFS == null)) {
+        return OperationResult(1, _kDevFSUnavailableMessage);
+      }
       await _launchFromDevFS(nativeDevices);
       // Toggle the main dill name after successfully uploading.
       _swap = !_swap;
@@ -1313,7 +1326,13 @@ Future<OperationResult> defaultReloadSourcesHelper(
 
   var connectedDeviceCount = 0;
   for (final device in flutterDevices) {
-    final List<Future<vm_service.ReloadReport>>? reportFutures = await device!.reloadDeviceSources(
+    if (device!.devFS == null) {
+      for (final reportFuture in allReportsFutures) {
+        reportFuture.ignore();
+      }
+      return OperationResult(1, _kDevFSUnavailableMessage);
+    }
+    final List<Future<vm_service.ReloadReport>>? reportFutures = await device.reloadDeviceSources(
       entryPath,
       pause: pause,
     );
@@ -1392,7 +1411,7 @@ Future<OperationResult> defaultReloadSourcesHelper(
 
 void _resetDevFSCompileTime(List<FlutterDevice?> flutterDevices) {
   for (final device in flutterDevices) {
-    device!.devFS!.resetLastCompiled();
+    device!.devFS?.resetLastCompiled();
   }
 }
 

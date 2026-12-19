@@ -5,15 +5,20 @@
 import 'dart:async';
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
+import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_hot.dart';
+import 'package:flutter_tools/src/vmservice.dart';
+import 'package:package_config/package_config.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
@@ -262,6 +267,229 @@ void main() {
       }
     });
   });
+
+  group('concurrent DevFS teardown', () {
+    late FakeToolContext toolContext;
+
+    setUp(() {
+      final fileSystem = MemoryFileSystem.test();
+      fileSystem.currentDirectory = fileSystem.directory('/app')..createSync();
+      fileSystem.file('main.dart').createSync();
+      toolContext = FakeToolContext(fs: fileSystem, platform: FakePlatform());
+    });
+
+    _RealLifecycleFlutterDevice createDevice({
+      required List<VmServiceExpectation> requests,
+      Future<void> Function()? onUpdate,
+      Future<bool?> Function()? onPerformRestart,
+      Future<List<Future<vm_service.ReloadReport>>?> Function()? onReloadDeviceSources,
+    }) {
+      final vmServiceHost = FakeVmServiceHost(requests: requests);
+      addTearDown(vmServiceHost.vmService.dispose);
+      return _RealLifecycleFlutterDevice(
+        vmServiceHost: vmServiceHost,
+        context: runner_helpers.TestFlutterDeviceContext(toolContext: toolContext),
+        initialDevFS: _CallbackDevFS(onUpdate: onUpdate)..baseUri = Uri.parse('file:///devfs/'),
+        onPerformRestart: onPerformRestart,
+        onReloadDeviceSources: onReloadDeviceSources,
+      );
+    }
+
+    Future<({HotRunner runner, Future<int> attachResult})> attachRunner(
+      List<FlutterDevice> devices, {
+      HotRunnerConfig? hotRunnerConfig,
+      ProjectFileInvalidator? projectFileInvalidator,
+    }) async {
+      final HotRunner runner = runner_helpers.createHotRunner(
+        devices,
+        debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+        target: 'main.dart',
+        toolContext: toolContext,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        hotRunnerConfig: hotRunnerConfig,
+        projectFileInvalidator:
+            projectFileInvalidator ?? runner_helpers.FakeProjectFileInvalidator(),
+      );
+      final started = Completer<void>();
+      final Future<int> attachResult = runner.attach(appStartedCompleter: started);
+      await started.future;
+      return (runner: runner, attachResult: attachResult);
+    }
+
+    test('restart fails cleanly when disconnect clears devFS before _updateDevFS', () async {
+      late Future<int> attachResult;
+      final _RealLifecycleFlutterDevice device = createDevice(
+        requests: <VmServiceExpectation>[
+          runner_helpers.listViews,
+          runner_helpers.listViews,
+          runner_helpers.listViews,
+        ],
+      );
+      final ({HotRunner runner, Future<int> attachResult}) session = await attachRunner(
+        <FlutterDevice>[device],
+        hotRunnerConfig: _CallbackHotRunnerConfig(
+          onSetupHotReload: () async {
+            await device.vmService!.dispose();
+            await attachResult;
+            return true;
+          },
+        ),
+      );
+      attachResult = session.attachResult;
+
+      final OperationResult result = await session.runner.restart();
+      expect(result.code, 1);
+      expect(result.fatal, false);
+      expect(result.message, 'DevFS synchronization failed');
+      expect(device.devFS, isNull);
+    });
+
+    test('restart fails cleanly when detach clears devFS during findInvalidated', () async {
+      late HotRunner runner;
+      final _RealLifecycleFlutterDevice device = createDevice(
+        requests: <VmServiceExpectation>[
+          runner_helpers.listViews,
+          runner_helpers.listViews,
+          runner_helpers.listViews,
+        ],
+      );
+      var invalidationCalls = 0;
+      final ({HotRunner runner, Future<int> attachResult}) session = await attachRunner(
+        <FlutterDevice>[device],
+        projectFileInvalidator: _CallbackProjectFileInvalidator(
+          onFindInvalidated: () async {
+            invalidationCalls += 1;
+            if (invalidationCalls == 2) {
+              await runner.detach();
+            }
+          },
+        ),
+      );
+      runner = session.runner;
+
+      final OperationResult result = await runner.restart();
+      expect(await session.attachResult, 0);
+      expect(result.code, 1);
+      expect(result.fatal, false);
+      expect(result.message, 'DevFS synchronization failed');
+    });
+
+    test('full restart fails cleanly when detach clears devFS before _launchFromDevFS', () async {
+      late HotRunner runner;
+      final listViewsWithoutIsolate = FakeVmServiceRequest(
+        method: kListViewsMethod,
+        jsonResponse: <String, Object>{
+          'views': <Object>[FlutterView(id: 'a', uiIsolate: null).toJson()],
+        },
+      );
+      final _RealLifecycleFlutterDevice device = createDevice(
+        requests: <VmServiceExpectation>[
+          runner_helpers.listViews,
+          runner_helpers.listViews,
+          listViewsWithoutIsolate,
+          runner_helpers.getVm(),
+        ],
+        onPerformRestart: () async {
+          await runner.detach();
+          return null;
+        },
+      );
+      final ({HotRunner runner, Future<int> attachResult}) session = await attachRunner(
+        <FlutterDevice>[device],
+      );
+      runner = session.runner;
+
+      final OperationResult result = await runner.restart(fullRestart: true);
+      expect(await session.attachResult, 0);
+      expect(result.code, 1);
+      expect(result.fatal, false);
+      expect(result.message, 'DevFS is no longer available.');
+    });
+
+    test('restart fails cleanly when detach clears devFS during updateDevFS', () async {
+      late HotRunner runner;
+      var updateCalls = 0;
+      final _RealLifecycleFlutterDevice device = createDevice(
+        requests: <VmServiceExpectation>[
+          runner_helpers.listViews,
+          runner_helpers.listViews,
+          runner_helpers.listViews,
+        ],
+        onUpdate: () async {
+          updateCalls += 1;
+          if (updateCalls == 2) {
+            await runner.detach();
+          }
+        },
+      );
+      final ({HotRunner runner, Future<int> attachResult}) session = await attachRunner(
+        <FlutterDevice>[device],
+      );
+      runner = session.runner;
+
+      final OperationResult result = await runner.restart();
+      expect(await session.attachResult, 0);
+      expect(result.code, 1);
+      expect(result.fatal, false);
+      expect(result.message, 'DevFS synchronization failed');
+    });
+
+    test('defaultReloadSourcesHelper fails cleanly when devFS clears between devices', () async {
+      late _RealLifecycleFlutterDevice secondDevice;
+      final _RealLifecycleFlutterDevice firstDevice = createDevice(
+        requests: const <VmServiceExpectation>[],
+        onReloadDeviceSources: () async {
+          await secondDevice.destroyDevFS();
+          return <Future<vm_service.ReloadReport>>[
+            Future<vm_service.ReloadReport>.error(
+              vm_service.RPCError('reloadSources', 100, 'disconnected'),
+            ),
+          ];
+        },
+      )..devFS = runner_helpers.FakeDevFS();
+      secondDevice = createDevice(requests: const <VmServiceExpectation>[])
+        ..devFS = runner_helpers.FakeDevFS();
+
+      final OperationResult result = await defaultReloadSourcesHelper(
+        _FakeHotRunner(),
+        <FlutterDevice>[firstDevice, secondDevice],
+        false,
+        <String, Object?>{},
+        'android',
+        'flutter-sdk',
+        false,
+        'test-reason',
+        const NoOpAnalytics(),
+      );
+      expect(result.code, 1);
+      expect(result.message, 'DevFS is no longer available.');
+    });
+
+    test('defaultReloadSourcesHelper ignores null devFS when resetting compile time', () async {
+      late _RealLifecycleFlutterDevice device;
+      device = createDevice(
+        requests: const <VmServiceExpectation>[],
+        onReloadDeviceSources: () async {
+          await device.destroyDevFS();
+          return <Future<vm_service.ReloadReport>>[];
+        },
+      )..devFS = runner_helpers.FakeDevFS();
+
+      final OperationResult result = await defaultReloadSourcesHelper(
+        _FakeHotRunner(),
+        <FlutterDevice>[device],
+        false,
+        <String, Object?>{},
+        'android',
+        'flutter-sdk',
+        false,
+        'test-reason',
+        const NoOpAnalytics(),
+      );
+      expect(result.code, 1);
+      expect(result.message, 'No Dart isolates found');
+    });
+  });
 }
 
 class _FakeAnalytics extends Fake implements Analytics {
@@ -269,7 +497,10 @@ class _FakeAnalytics extends Fake implements Analytics {
   void send(Event event) {}
 }
 
-class _FakeHotRunner extends Fake implements HotRunner {}
+class _FakeHotRunner extends Fake implements HotRunner {
+  @override
+  final Logger logger = BufferLogger.test();
+}
 
 class _FakeDevFS extends Fake implements DevFS {
   @override
@@ -373,4 +604,129 @@ class _FakeHotCompatibleFlutterDevice extends Fake implements FlutterDevice {
   }
 
   bool wasExited = false;
+}
+
+class _CallbackHotRunnerConfig extends HotRunnerConfig {
+  _CallbackHotRunnerConfig({required this._onSetupHotReload});
+
+  final Future<bool> Function() _onSetupHotReload;
+
+  @override
+  Future<bool?> setupHotReload() => _onSetupHotReload();
+}
+
+class _CallbackProjectFileInvalidator extends runner_helpers.FakeProjectFileInvalidator {
+  _CallbackProjectFileInvalidator({required this._onFindInvalidated});
+
+  final Future<void> Function() _onFindInvalidated;
+
+  @override
+  Future<InvalidationResult> findInvalidated({
+    required DateTime? lastCompiled,
+    required List<Uri> urisToMonitor,
+    required String packagesPath,
+    required PackageConfig packageConfig,
+    bool asyncScanning = false,
+  }) async {
+    await _onFindInvalidated();
+    return super.findInvalidated(
+      lastCompiled: lastCompiled,
+      urisToMonitor: urisToMonitor,
+      packagesPath: packagesPath,
+      packageConfig: packageConfig,
+      asyncScanning: asyncScanning,
+    );
+  }
+}
+
+class _CallbackDevFS extends runner_helpers.FakeDevFS {
+  _CallbackDevFS({this.onUpdate});
+
+  final Future<void> Function()? onUpdate;
+
+  @override
+  Future<UpdateFSReport> update({
+    required Uri mainUri,
+    required ResidentCompiler generator,
+    required bool trackWidgetCreation,
+    required String pathToReload,
+    required List<Uri> invalidatedFiles,
+    required PackageConfig packageConfig,
+    required String dillOutputPath,
+    required DevelopmentShaderCompiler shaderCompiler,
+    DevFSWriter? devFSWriter,
+    String? target,
+    AssetBundle? bundle,
+    bool bundleFirstUpload = false,
+    bool fullRestart = false,
+    bool resetCompiler = false,
+    String? projectRootPath,
+    File? dartPluginRegistrant,
+  }) async {
+    await onUpdate?.call();
+    return UpdateFSReport(success: true, invalidatedSourcesCount: 1);
+  }
+}
+
+class _RejectingResidentCompiler extends runner_helpers.FakeResidentCompiler {
+  @override
+  Future<CompilerOutput?> reject() async => null;
+}
+
+class _RealLifecycleFlutterDevice extends FlutterDevice {
+  _RealLifecycleFlutterDevice({
+    required FakeVmServiceHost vmServiceHost,
+    required super.context,
+    required this._initialDevFS,
+    this.onPerformRestart,
+    this.onReloadDeviceSources,
+  }) : super(
+         runner_helpers.FakeDevice(),
+         buildInfo: BuildInfo.debug,
+         developmentShaderCompiler: const runner_helpers.FakeShaderCompiler(),
+         generator: _RejectingResidentCompiler(),
+         targetPlatform: .tester,
+       ) {
+    vmService = vmServiceHost.vmService;
+    vmServiceUri = Future<Uri>.value(runner_helpers.testUri);
+  }
+
+  final DevFS _initialDevFS;
+  final Future<bool?> Function()? onPerformRestart;
+  final Future<List<Future<vm_service.ReloadReport>>?> Function()? onReloadDeviceSources;
+
+  @override
+  Future<void> connect({
+    required Uri vmServiceUri,
+    ReloadSources? reloadSources,
+    Restart? restart,
+    CompileExpression? compileExpression,
+    PrintStructuredErrorLogMethod? printStructuredErrorLogMethod,
+    required DebuggingOptions debuggingOptions,
+  }) async {}
+
+  @override
+  Future<Uri?> setupDevFS(String fsName, Directory rootDirectory) async {
+    devFS = _initialDevFS;
+    return _initialDevFS.baseUri;
+  }
+
+  @override
+  Future<bool?> performRestart({required ResidentRunner runner}) {
+    if (onPerformRestart case final callback?) {
+      return callback();
+    }
+    return super.performRestart(runner: runner);
+  }
+
+  @override
+  Future<List<Future<vm_service.ReloadReport>>?> reloadDeviceSources(
+    String entryPath, {
+    bool? pause = false,
+  }) {
+    if (onReloadDeviceSources case final callback?) {
+      return callback();
+    }
+    return super.reloadDeviceSources(entryPath, pause: pause);
+  }
 }
