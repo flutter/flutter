@@ -597,6 +597,7 @@ _INTEGRATION_ANDROID = [
     "test/integration.shard/android_gradle_outputs_app_link_settings_test.dart",
     "test/integration.shard/android_gradle_print_build_variants_test.dart",
     "test/integration.shard/android_gradle_print_ndk_version_test.dart",
+    "test/integration.shard/android_gradle_settings_template_test.dart",
     "test/integration.shard/android_obfuscate_test.dart",
     "test/integration.shard/android_plugin_compilesdkversion_mismatch_test.dart",
     "test/integration.shard/android_plugin_example_app_build_test.dart",
