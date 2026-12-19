@@ -70,6 +70,7 @@ void main() {
             'See https://github.com/flutter/flutter/issues/6207 for more information.\n'
             'On Debian/Ubuntu/Mint: sudo apt-get install lib32stdc++6\n'
             'On Fedora: dnf install libstdc++.i686\n'
+            'On openSUSE/SUSE: sudo zypper install libstdc++6-32bit\n'
             'On Arch: pacman -S lib32-gcc-libs\n',
           ),
         ]),
