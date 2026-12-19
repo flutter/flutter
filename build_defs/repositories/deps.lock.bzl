@@ -25,21 +25,21 @@ VARS = {
     "clang_version": "git_revision:07d67299a15ce03b053736e2d31a668ee0576987",
     "dart_ai_rev": "9c96bfe5f091c9451eff5b59c9bffeb2e806b875",
     "dart_binaryen_rev": "091310d182547a355cd9d1fc47eeede9e83f12ea",
-    "dart_boringssl_rev": "df4897da95e3951167c49fc6969b263fe42baad0",
-    "dart_core_rev": "08dce7e24f24854cbc95dac946454f51f3675fb1",
+    "dart_boringssl_rev": "baf9b7195fd3dd7550003659fb036d5d56a16af7",
+    "dart_core_rev": "617e2a565635dcaab756d570ea475526b2ecfbbd",
     "dart_devtools_rev": "061ff49dba3ca6365ea24f3f2cbf7944771d5750",
     "dart_ecosystem_rev": "aee1240714c2b46f7de66338b6b9ede6cb9d4540",
     "dart_git": "https://dart.googlesource.com",
-    "dart_http_rev": "d6a8564cb28d48444d9f5f6cddb684add9431805",
-    "dart_i18n_rev": "bde721fe67be7cab4054227db858aac220bec305",
+    "dart_http_rev": "3f0e57bcf4eb4936aa9434b180dc479cfbb6d7ba",
+    "dart_i18n_rev": "3ebd66b290e24397aa6632bd504540c26a3e189a",
     "dart_perfetto_rev": "13ce0c9e13b0940d2476cd0cff2301708a9a2e2b",
     "dart_protobuf_rev": "19191c8c5881d4a63db804bbed26fa1dcdd17ed0",
     "dart_pub_rev": "7dff14c0f24fda26dd9cc68eb7a9e4e6565a9b60",
-    "dart_revision": "fcae6e8c5ad34d811e9c07024aabd6667c3fd6c7",
-    "dart_sync_http_rev": "6d0b77ff981ae4a570fe70d26afb866f29181471",
-    "dart_tools_rev": "af1461b6e21297958d6ce9eaa630b65950e21427",
+    "dart_revision": "24ff557daf8a6966365f33b9052b35559bb2887e",
+    "dart_sync_http_rev": "71522a0cecc090f85a696ce75584c230fa3f33e9",
+    "dart_tools_rev": "7ff27ff3381ed8d2e2ed88b017ece1bc47f3c3e7",
     "dart_vector_math_rev": "cf3b5db7340d317dd3489e5a35434b408020a852",
-    "dart_web_rev": "c68b6276c05e77af3e5598b4aaac89c864e75c9d",
+    "dart_web_rev": "c22a9cd68b2cf0d4f279c5b117ce1494f84da6db",
     "dart_webdriver_rev": "8e5c611ea242efdc9f597a8a37c38a9c586120ee",
     "dart_webkit_inspection_protocol_rev": "2c255f2a153239d009385774f12eb57e1c3056eb",
     "download_android_deps": "host_os == \"mac\" or (host_os == \"linux\" and host_cpu == \"x64\")",
@@ -55,7 +55,7 @@ VARS = {
     "flutter_git": "https://flutter.googlesource.com",
     "fuchsia_gn_sdk_version": "GcUNx47ME_hDGYMcKBwUwoj4OMon0nhdNpx8JBNHsrkC",
     "fuchsia_sdk_path": "",
-    "fuchsia_test_scripts_version": "gUXPClcE2WdKVwqETi8P-VWSBFFEpX1vBTe6xRbohJMC",
+    "fuchsia_test_scripts_version": "VSdB2lKVQDZs8J83hu5O-yclLPNyegf_0XRqGughft0C",
     "gcloud_version": "version:3@591.0.0.chromium.4",
     "llvm_git": "https://llvm.googlesource.com",
     "ocmock_rev": "c4ec0e3a7a9f56cfdbd0aa01f4f97bb4b75c5ef8",
@@ -64,7 +64,7 @@ VARS = {
     "run_fuchsia_emu": False,
     "setup_githooks": True,
     "skia_git": "https://skia.googlesource.com",
-    "skia_revision": "3b895e63cd371109d325645b717caa7070f247c1",
+    "skia_revision": "8b3528812cca44f39c504b14b1d842aa3386311b",
     "upstream_VulkanMemoryAllocator": "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git",
     "upstream_abseil-cpp": "https://github.com/abseil/abseil-cpp.git",
     "upstream_angle": "https://github.com/google/angle.git",
@@ -146,7 +146,7 @@ GIT_DEPS = {
     },
     "engine/src/flutter/third_party/boringssl/src": {
         "url": "https://boringssl.googlesource.com/boringssl.git",
-        "revision": "df4897da95e3951167c49fc6969b263fe42baad0",
+        "revision": "baf9b7195fd3dd7550003659fb036d5d56a16af7",
     },
     "engine/src/flutter/third_party/brotli": {
         "url": "https://skia.googlesource.com/external/github.com/google/brotli.git",
@@ -158,7 +158,7 @@ GIT_DEPS = {
     },
     "engine/src/flutter/third_party/dart": {
         "url": "https://dart.googlesource.com/sdk.git",
-        "revision": "fcae6e8c5ad34d811e9c07024aabd6667c3fd6c7",
+        "revision": "24ff557daf8a6966365f33b9052b35559bb2887e",
     },
     "engine/src/flutter/third_party/dart/third_party/binaryen/src": {
         "url": "https://chromium.googlesource.com/external/github.com/WebAssembly/binaryen.git",
@@ -170,7 +170,7 @@ GIT_DEPS = {
     },
     "engine/src/flutter/third_party/dart/third_party/pkg/core": {
         "url": "https://dart.googlesource.com/core.git",
-        "revision": "08dce7e24f24854cbc95dac946454f51f3675fb1",
+        "revision": "617e2a565635dcaab756d570ea475526b2ecfbbd",
     },
     "engine/src/flutter/third_party/dart/third_party/pkg/dart_style": {
         "url": "https://dart.googlesource.com/dart_style.git",
@@ -178,7 +178,7 @@ GIT_DEPS = {
     },
     "engine/src/flutter/third_party/dart/third_party/pkg/dartdoc": {
         "url": "https://dart.googlesource.com/dartdoc.git",
-        "revision": "9711249d2a1e2044a4ef06bca830e6c141fd4541",
+        "revision": "0843fa5ada7dedb91355c26628c330174221b032",
     },
     "engine/src/flutter/third_party/dart/third_party/pkg/ecosystem": {
         "url": "https://dart.googlesource.com/ecosystem.git",
@@ -186,11 +186,11 @@ GIT_DEPS = {
     },
     "engine/src/flutter/third_party/dart/third_party/pkg/http": {
         "url": "https://dart.googlesource.com/http.git",
-        "revision": "d6a8564cb28d48444d9f5f6cddb684add9431805",
+        "revision": "3f0e57bcf4eb4936aa9434b180dc479cfbb6d7ba",
     },
     "engine/src/flutter/third_party/dart/third_party/pkg/i18n": {
         "url": "https://dart.googlesource.com/i18n.git",
-        "revision": "bde721fe67be7cab4054227db858aac220bec305",
+        "revision": "3ebd66b290e24397aa6632bd504540c26a3e189a",
     },
     "engine/src/flutter/third_party/dart/third_party/pkg/leak_tracker": {
         "url": "https://dart.googlesource.com/leak_tracker.git",
@@ -198,7 +198,7 @@ GIT_DEPS = {
     },
     "engine/src/flutter/third_party/dart/third_party/pkg/native": {
         "url": "https://dart.googlesource.com/native.git",
-        "revision": "afa6ff33d0be62e2a5ec2413c779f6922e50255f",
+        "revision": "28c6735d05831b35db8bbab59cf30fb4872bd687",
     },
     "engine/src/flutter/third_party/dart/third_party/pkg/protobuf": {
         "url": "https://dart.googlesource.com/protobuf.git",
@@ -214,7 +214,7 @@ GIT_DEPS = {
     },
     "engine/src/flutter/third_party/dart/third_party/pkg/sync_http": {
         "url": "https://dart.googlesource.com/sync_http.git",
-        "revision": "6d0b77ff981ae4a570fe70d26afb866f29181471",
+        "revision": "71522a0cecc090f85a696ce75584c230fa3f33e9",
     },
     "engine/src/flutter/third_party/dart/third_party/pkg/tar": {
         "url": "https://dart.googlesource.com/external/github.com/simolus3/tar.git",
@@ -222,11 +222,11 @@ GIT_DEPS = {
     },
     "engine/src/flutter/third_party/dart/third_party/pkg/test": {
         "url": "https://dart.googlesource.com/test.git",
-        "revision": "0172f76e89a9c465088d7f22f61fad7eecda19af",
+        "revision": "913b89cd1e60b6967d4a8795726cf29249caf966",
     },
     "engine/src/flutter/third_party/dart/third_party/pkg/tools": {
         "url": "https://dart.googlesource.com/tools.git",
-        "revision": "af1461b6e21297958d6ce9eaa630b65950e21427",
+        "revision": "7ff27ff3381ed8d2e2ed88b017ece1bc47f3c3e7",
     },
     "engine/src/flutter/third_party/dart/third_party/pkg/vector_math": {
         "url": "https://dart.googlesource.com/external/github.com/google/vector_math.dart.git",
@@ -234,7 +234,7 @@ GIT_DEPS = {
     },
     "engine/src/flutter/third_party/dart/third_party/pkg/web": {
         "url": "https://dart.googlesource.com/web.git",
-        "revision": "c68b6276c05e77af3e5598b4aaac89c864e75c9d",
+        "revision": "c22a9cd68b2cf0d4f279c5b117ce1494f84da6db",
     },
     "engine/src/flutter/third_party/dart/third_party/pkg/webdriver": {
         "url": "https://dart.googlesource.com/external/github.com/google/webdriver.dart.git",
@@ -382,7 +382,7 @@ GIT_DEPS = {
     },
     "engine/src/flutter/third_party/skia": {
         "url": "https://skia.googlesource.com/skia.git",
-        "revision": "3b895e63cd371109d325645b717caa7070f247c1",
+        "revision": "8b3528812cca44f39c504b14b1d842aa3386311b",
     },
     "engine/src/flutter/third_party/sqlite": {
         "url": "https://flutter.googlesource.com/third_party/sqlite",
@@ -572,7 +572,7 @@ CIPD_DEPS = {
         "packages": [
             {
                 "package": "flutter/dart-sdk/linux-arm64",
-                "version": "git_revision:fcae6e8c5ad34d811e9c07024aabd6667c3fd6c7",
+                "version": "git_revision:24ff557daf8a6966365f33b9052b35559bb2887e",
             },
         ],
         "condition": "host_os == \"linux\" and download_dart_sdk",
@@ -581,7 +581,7 @@ CIPD_DEPS = {
         "packages": [
             {
                 "package": "flutter/dart-sdk/linux-amd64",
-                "version": "git_revision:fcae6e8c5ad34d811e9c07024aabd6667c3fd6c7",
+                "version": "git_revision:24ff557daf8a6966365f33b9052b35559bb2887e",
             },
         ],
         "condition": "host_os == \"linux\" and download_dart_sdk",
@@ -599,7 +599,7 @@ CIPD_DEPS = {
         "packages": [
             {
                 "package": "flutter/dart-sdk/mac-arm64",
-                "version": "git_revision:fcae6e8c5ad34d811e9c07024aabd6667c3fd6c7",
+                "version": "git_revision:24ff557daf8a6966365f33b9052b35559bb2887e",
             },
         ],
         "condition": "host_os == \"mac\" and download_dart_sdk",
@@ -617,7 +617,7 @@ CIPD_DEPS = {
         "packages": [
             {
                 "package": "flutter/dart-sdk/mac-amd64",
-                "version": "git_revision:fcae6e8c5ad34d811e9c07024aabd6667c3fd6c7",
+                "version": "git_revision:24ff557daf8a6966365f33b9052b35559bb2887e",
             },
         ],
         "condition": "host_os == \"mac\" and download_dart_sdk",
@@ -635,7 +635,7 @@ CIPD_DEPS = {
         "packages": [
             {
                 "package": "flutter/dart-sdk/windows-arm64",
-                "version": "git_revision:fcae6e8c5ad34d811e9c07024aabd6667c3fd6c7",
+                "version": "git_revision:24ff557daf8a6966365f33b9052b35559bb2887e",
             },
         ],
         "condition": "host_os == \"win\" and download_dart_sdk",
@@ -644,7 +644,7 @@ CIPD_DEPS = {
         "packages": [
             {
                 "package": "flutter/dart-sdk/windows-amd64",
-                "version": "git_revision:fcae6e8c5ad34d811e9c07024aabd6667c3fd6c7",
+                "version": "git_revision:24ff557daf8a6966365f33b9052b35559bb2887e",
             },
         ],
         "condition": "host_os == \"win\" and download_dart_sdk",
@@ -722,7 +722,7 @@ CIPD_DEPS = {
         "packages": [
             {
                 "package": "dart/dart-sdk/${platform}",
-                "version": "git_revision:5521341774cb336e5b4c39c9c970dab2cd666854",
+                "version": "git_revision:4d34453639d9ea3cd049abcfd320555579727a14",
             },
         ],
     },
@@ -773,7 +773,7 @@ CIPD_DEPS = {
         "packages": [
             {
                 "package": "chromium/fuchsia/test-scripts",
-                "version": "gUXPClcE2WdKVwqETi8P-VWSBFFEpX1vBTe6xRbohJMC",
+                "version": "VSdB2lKVQDZs8J83hu5O-yclLPNyegf_0XRqGughft0C",
             },
         ],
         "condition": "download_fuchsia_deps",
@@ -782,7 +782,7 @@ CIPD_DEPS = {
         "packages": [
             {
                 "package": "fuchsia/sdk/core/linux-amd64",
-                "version": "CWz4fFpFst9g19d8t3HkSerm-yGr5YuKB8o5uVHUHD4C",
+                "version": "N8iudmG4L7O-C5RrDBW5rvFYeRXfB27L5ZvIw3v3niUC",
             },
         ],
         "condition": "download_fuchsia_deps and not download_fuchsia_sdk",
@@ -806,12 +806,12 @@ CIPD_DEPS = {
 # an anonymous caller; a download of it goes unverified.
 CIPD_SHA256 = {
     "chromium/fuchsia/gn-sdk@GcUNx47ME_hDGYMcKBwUwoj4OMon0nhdNpx8JBNHsrkC": "19c50dc78ecc13f84319831c281c14c288f838ca27d2785d369c7c241347b2b9",
-    "chromium/fuchsia/test-scripts@gUXPClcE2WdKVwqETi8P-VWSBFFEpX1vBTe6xRbohJMC": "8145cf0a5704d9674a570a844e2f0ff95592045144a57d6f0537bac516e88493",
-    "dart/dart-sdk/linux-amd64@git_revision:5521341774cb336e5b4c39c9c970dab2cd666854": "0f744b949e560497663cad683fd54d86da4ab04ba6778b9502d3363ff83e38d8",
-    "dart/dart-sdk/linux-arm64@git_revision:5521341774cb336e5b4c39c9c970dab2cd666854": "adda0fca9506e5bdcbd29f5540196229e554dec8f82f8bd2bd03b83f4d47c71e",
-    "dart/dart-sdk/mac-amd64@git_revision:5521341774cb336e5b4c39c9c970dab2cd666854": "b8480a5bd2ce6f76bd4075701febb9769d8519be8d91a3726c34ff125e903dd9",
-    "dart/dart-sdk/mac-arm64@git_revision:5521341774cb336e5b4c39c9c970dab2cd666854": "eb53cd44c81d7dab673e191f40c0df31d91e8541af231de4c382a441b8af1986",
-    "dart/dart-sdk/windows-amd64@git_revision:5521341774cb336e5b4c39c9c970dab2cd666854": "653b303cb45638ace4376520d02cb0991294e0b5541b58a9e2680ad5cba387be",
+    "chromium/fuchsia/test-scripts@VSdB2lKVQDZs8J83hu5O-yclLPNyegf_0XRqGughft0C": "552741da529540366cf09f3786ee4efb27252cf3727a07ffd1746a1ae8217edd",
+    "dart/dart-sdk/linux-amd64@git_revision:4d34453639d9ea3cd049abcfd320555579727a14": "99835489b1f421922cbf4c7eadb31dc8b186735486190f87b639ac83deea45c0",
+    "dart/dart-sdk/linux-arm64@git_revision:4d34453639d9ea3cd049abcfd320555579727a14": "4076a30049ea74f134a6224b97de3072810c7fdc2ab9b2c63446c845694e6dd8",
+    "dart/dart-sdk/mac-amd64@git_revision:4d34453639d9ea3cd049abcfd320555579727a14": "2219e643b7fdb3ded5da2a8e2ad4cbce79c6f42f48519a8447bb743383283f2d",
+    "dart/dart-sdk/mac-arm64@git_revision:4d34453639d9ea3cd049abcfd320555579727a14": "d984c32f316d1cb94dfc603a8dac72daa261ae44120604d9af6d4d2bac4ab0e2",
+    "dart/dart-sdk/windows-amd64@git_revision:4d34453639d9ea3cd049abcfd320555579727a14": "9c2effcfbd68f5edf5dba9bd448ca695ce40b8bb4b744228b1c07bf6acee4d9c",
     "dart/third_party/flutter/devtools@git_revision:061ff49dba3ca6365ea24f3f2cbf7944771d5750": "6e4e49f9ef1e3283198c022b130862407df69e9cf10b0f0a8311019d6ffec32d",
     "flutter/android/embedding_bundle@last_updated:2026-11-16T15:24:16-0800": "6ed321eef4273d62cb55ce6cb8f3843cec6120e39cfdb16b6eca67e79718a635",
     "flutter/android/google-java-format@version:1.7-1": "89b945bef6511a6cf1dc5f1dbcbe989425cde4121945b1d41dbee811e2496464",
@@ -820,12 +820,12 @@ CIPD_SHA256 = {
     "flutter/android/sdk/all/mac-amd64@version:37v2": "20b410b045015e8e1f58c2f5437f3df25bed61f2675816771623c5378dbf1a8d",
     "flutter/android/sdk/all/mac-arm64@version:37v2": "9efe002af38e8e8e2615eb838fd63022d72d25c4893a32f25d73eb823123b752",
     "flutter/android/sdk/all/windows-amd64@version:37v2": "93e9937e8165e5fc5d66240fd54be752ff785d10f08cc009638a16c44b07d06c",
-    "flutter/dart-sdk/linux-amd64@git_revision:fcae6e8c5ad34d811e9c07024aabd6667c3fd6c7": "79d302b8b464d7b241d0285c12d3669ca2232d451fba9a0d6a44ce1a302fe888",
-    "flutter/dart-sdk/linux-arm64@git_revision:fcae6e8c5ad34d811e9c07024aabd6667c3fd6c7": "455cdd53703a3b3f5bfc8afa9e14515104031ebb437bb321b095d215925c14bc",
-    "flutter/dart-sdk/mac-amd64@git_revision:fcae6e8c5ad34d811e9c07024aabd6667c3fd6c7": "d92ceddfdb3f394b600f194dd669d6ae8f08b48f2f35c75a9aceb4487e8ed141",
-    "flutter/dart-sdk/mac-arm64@git_revision:fcae6e8c5ad34d811e9c07024aabd6667c3fd6c7": "0c83f5a886923eda37394bd54857d609dc364ac27457f98234a06867393e0b76",
-    "flutter/dart-sdk/windows-amd64@git_revision:fcae6e8c5ad34d811e9c07024aabd6667c3fd6c7": "c3b4838f69ea4bfb31f50dd3363b8c8866e398572a08897a6e9ffd0829d153f1",
-    "flutter/dart-sdk/windows-arm64@git_revision:fcae6e8c5ad34d811e9c07024aabd6667c3fd6c7": "072117caa71a9b1f8df33162e24c56171b6ac17a1fd937f065f7a591bff07847",
+    "flutter/dart-sdk/linux-amd64@git_revision:24ff557daf8a6966365f33b9052b35559bb2887e": "45983cc53fabfc6f0aaa79032b3e7ab926b438c0b57a3f685055e90e546c93e9",
+    "flutter/dart-sdk/linux-arm64@git_revision:24ff557daf8a6966365f33b9052b35559bb2887e": "2626663e85928efc504d175ded2fb5c256432be50cbb95f28bbc37a4b387545f",
+    "flutter/dart-sdk/mac-amd64@git_revision:24ff557daf8a6966365f33b9052b35559bb2887e": "718de617dc0dbf4fffda57be9fdfe8d9876007ac6133e29bdc09404222d9f940",
+    "flutter/dart-sdk/mac-arm64@git_revision:24ff557daf8a6966365f33b9052b35559bb2887e": "48d5df4f13c7ef6fc0e5e8f7687498cf9cff11a053f00fa1db05c33bb098db34",
+    "flutter/dart-sdk/windows-amd64@git_revision:24ff557daf8a6966365f33b9052b35559bb2887e": "28bdaf38365a309a6668f0b55f31a8747523588f79432b1d1796927b77427f36",
+    "flutter/dart-sdk/windows-arm64@git_revision:24ff557daf8a6966365f33b9052b35559bb2887e": "53ede2fc80ccd1bd485716152b1dc50ea0f02d7f6e9f0ac16d4319e662f77629",
     "flutter/flutter_font_fallbacks@eafae0f49fbf9af7858049ad666b7223bdd7588162d8a687ec7870eb5952055d": "0c9032d50844b3778f11ab6bf48000f2d64ff48604143136a381582579a6c1c6",
     "flutter/gradle@version:9.5.0": "09a46c01393cb8296e359d8df8ec711fee014f6b00495bef6d61d7ed0809bcf7",
     "flutter/java/openjdk/linux-amd64@version:25.0.2": "289ac0ed752de3e1b8163e7924083cc059d6be62c1b1a036123bd1d189320496",
@@ -838,7 +838,7 @@ CIPD_SHA256 = {
     "flutter/tools/esbuild/mac-arm64@0.19.5": "38097ca7917d2283472c196b5990a49efbbeb2a27edc93060f69a4bf25a58b26",
     "flutter/tools/esbuild/windows-amd64@0.19.5": "302f87a5cde99ae40a9f68d8fff69028af34071142401ff7c74bc59c6bddf067",
     "flutter_internal/rbe/reclient_cfgs@Vk7WiSKwQdBHbCrZ9PtRl3po2WpRFQZSag9M6-sxF_0C": "564ed68922b041d0476c2ad9f4fb51977a68d96a511506526a0f4cebeb3117fd",
-    "fuchsia/sdk/core/linux-amd64@CWz4fFpFst9g19d8t3HkSerm-yGr5YuKB8o5uVHUHD4C": "096cf87c5a45b2df60d7d77cb771e449eae6fb21abe58b8a07ca39b951d41c3e",
+    "fuchsia/sdk/core/linux-amd64@N8iudmG4L7O-C5RrDBW5rvFYeRXfB27L5ZvIw3v3niUC": "37c8ae7661b82fb3be0b946b0c15b9aef1587915df076ecbe59bc8c37bf79e25",
     "fuchsia/third_party/clang/linux-amd64@git_revision:07d67299a15ce03b053736e2d31a668ee0576987": "6b657ccd9ca05c6b9e4458181ec71f1dbaf7122a5e6df7aaaec381a31ab34bd3",
     "fuchsia/third_party/clang/linux-arm64@git_revision:07d67299a15ce03b053736e2d31a668ee0576987": "d9184447ddffff3697036c312e6faf884f27ccb6889475737ee3e6d1e7603861",
     "fuchsia/third_party/clang/mac-amd64@git_revision:07d67299a15ce03b053736e2d31a668ee0576987": "b59fccc120d7f6c7306085fec4868044f5a3551105775f215e8875597d9f82f8",

@@ -958,9 +958,9 @@ PUB_HOSTED = {
         ],
     ),
     "native_toolchain_c": struct(
-        version = "0.19.6",
-        sha256 = "120b6fc66acd8a5ddeaeb1e59b78836bb3ec9919bd9d9dfb1e2401985710c2c0",
-        url = "https://pub.dev/api/archives/native_toolchain_c-0.19.6.tar.gz",
+        version = "0.19.7",
+        sha256 = "6c049c1ca4854a8dc0f118042eefef3e3eac572ad9e5f4047e44cf3dcb9191f0",
+        url = "https://pub.dev/api/archives/native_toolchain_c-0.19.7.tar.gz",
         deps = [
             "code_assets",
             "file",
@@ -1015,9 +1015,9 @@ PUB_HOSTED = {
         deps = [],
     ),
     "path_provider": struct(
-        version = "2.1.6",
-        sha256 = "a7f4874f987173da295a61c181b8ee71dab59b332a486b391babf26a1b884825",
-        url = "https://pub.dev/api/archives/path_provider-2.1.6.tar.gz",
+        version = "2.1.7",
+        sha256 = "0c96a414722bb63f2aa059adef62ff675bb019630b02d45813aedd09669fd413",
+        url = "https://pub.dev/api/archives/path_provider-2.1.7.tar.gz",
         deps = [
             "flutter",
             "path_provider_android",
@@ -1028,9 +1028,9 @@ PUB_HOSTED = {
         ],
     ),
     "path_provider_android": struct(
-        version = "2.3.1",
-        sha256 = "69cbd515a62b94d32a7944f086b2f82b4ac40a1d45bebfc00813a430ab2dabcd",
-        url = "https://pub.dev/api/archives/path_provider_android-2.3.1.tar.gz",
+        version = "2.3.2",
+        sha256 = "693fca03a13351f1c019085a36e29f5d94d443c175fd0d09b4ff09549842c4e1",
+        url = "https://pub.dev/api/archives/path_provider_android-2.3.2.tar.gz",
         deps = [
             "flutter",
             "jni",
@@ -1039,9 +1039,9 @@ PUB_HOSTED = {
         ],
     ),
     "path_provider_foundation": struct(
-        version = "2.6.0",
-        sha256 = "2a376b7d6392d80cd3705782d2caa734ca4727776db0b6ec36ef3f1855197699",
-        url = "https://pub.dev/api/archives/path_provider_foundation-2.6.0.tar.gz",
+        version = "2.6.1",
+        sha256 = "1e1fa79fd9210a9ebda0aa028d002bc12e26aeddedb8df7cc4a0df2f12210359",
+        url = "https://pub.dev/api/archives/path_provider_foundation-2.6.1.tar.gz",
         deps = [
             "ffi",
             "flutter",
@@ -1050,9 +1050,9 @@ PUB_HOSTED = {
         ],
     ),
     "path_provider_linux": struct(
-        version = "2.2.2",
-        sha256 = "58c2005f147315b11e9b4a7bc889cd5203e250cba8e3f012dae259b4972b5c16",
-        url = "https://pub.dev/api/archives/path_provider_linux-2.2.2.tar.gz",
+        version = "2.2.3",
+        sha256 = "ecd7eae0db36b742336cf775faffc863214082b931525500eb28eb7e9fd4f498",
+        url = "https://pub.dev/api/archives/path_provider_linux-2.2.3.tar.gz",
         deps = [
             "ffi",
             "flutter",
@@ -1072,9 +1072,9 @@ PUB_HOSTED = {
         ],
     ),
     "path_provider_windows": struct(
-        version = "2.3.0",
-        sha256 = "bd6f00dbd873bfb70d0761682da2b3a2c2fccc2b9e84c495821639601d81afe7",
-        url = "https://pub.dev/api/archives/path_provider_windows-2.3.0.tar.gz",
+        version = "2.3.1",
+        sha256 = "55c8a9db8b7ff3c0daac6f1072388de2a5b340a7e3b3ce144bb3948f8a371cf3",
+        url = "https://pub.dev/api/archives/path_provider_windows-2.3.1.tar.gz",
         deps = [
             "ffi",
             "flutter",
@@ -2236,6 +2236,7 @@ PUB_WORKSPACE = {
         deps = [
             "characters",
             "collection",
+            "ffi",
             "listen",
             "material_color_utilities",
             "meta",
