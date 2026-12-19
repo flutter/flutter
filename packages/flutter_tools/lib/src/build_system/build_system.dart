@@ -745,7 +745,8 @@ class FlutterBuildSystem extends BuildSystem {
 
     // Load file store from previous builds.
     final File cacheFile = environment.buildDir.childFile(FileStore.kFileCache);
-    final fileCache = FileStore(cacheFile: cacheFile, logger: _logger)..initialize();
+    final fileCache = FileStore(cacheFile: cacheFile, logger: _logger, platform: _platform)
+      ..initialize();
 
     // Perform sanity checks on build.
     checkCycles(target, environment);
@@ -834,6 +835,7 @@ class FlutterBuildSystem extends BuildSystem {
       fileCache = FileStore(
         cacheFile: cacheFile,
         logger: _logger,
+        platform: _platform,
         strategy: FileStoreStrategy.timestamp,
       )..initialize();
     } else {
@@ -1071,8 +1073,9 @@ class _BuildInstance {
         fileCache.diffFileList(node.inputs);
       }
 
-      // Always update hashes for output files.
-      fileCache.diffFileList(node.outputs);
+      // Re-hash outputs after running a target, even if their filesystem
+      // metadata still matches a previously cached entry.
+      fileCache.diffFileList(node.outputs, useCachedHashes: false);
       node.target._writeStamp(node.inputs, node.outputs, environment);
       updateGraph();
 
