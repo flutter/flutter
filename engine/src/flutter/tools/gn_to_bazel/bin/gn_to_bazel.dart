@@ -113,7 +113,7 @@ Future<int> run(List<String> arguments) async {
     return 0;
   }
 
-  final String root = p.canonicalize(options.option('root')!);
+  final String root = sourcePath(options.option('root')!);
   final String gn = options.wasParsed('gn')
       ? options.option('gn')!
       : p.join(root, 'flutter/third_party/gn/gn');
@@ -165,7 +165,7 @@ Future<int> run(List<String> arguments) async {
         : conditions.cast<String>().join(' || ');
   }
   for (final input in inputs) {
-    final String file = p.canonicalize(input);
+    final String file = sourcePath(input);
     if (!p.isWithin(root, file)) {
       stderr.writeln('$input is not under the GN root $root');
       failures++;

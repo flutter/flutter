@@ -224,6 +224,20 @@ Future<GnBlock> loadGnFile(String path, {required String gnBinary}) async {
   return parseGnTree(jsonDecode(result.stdout as String), file: path);
 }
 
+/// A file's path as the converter holds it: absolute and normalized, in the
+/// case it was given.
+///
+/// Not `canonicalize`, which on a Windows host lowercases as well: a GN
+/// path is read off this one ([GnSourceTree.gnPath]), and GN's paths keep
+/// their case -- the manifest, the mapping and every dependency name
+/// `//flutter/third_party/angle/src/libANGLE/renderer/vulkan`, and a file
+/// read as `.../libangle/...` is one the manifest does not know. [context]
+/// is the host's, unless a test reads another host's paths.
+String sourcePath(String path, {p.Context? context}) {
+  final p.Context paths = context ?? p.context;
+  return paths.normalize(paths.absolute(path));
+}
+
 /// A GN source tree: resolves `//` paths against the root and loads files
 /// (synchronously, as the evaluator needs them for imports), remembering
 /// every file read so that a depfile can name them.
@@ -238,13 +252,21 @@ final class GnSourceTree {
     String root, {
     required this.gnBinary,
     Iterable<String> absentTrees = const <String>[],
-  }) : root = p.canonicalize(root),
-       secondarySource = _secondarySource(p.canonicalize(root)),
+    p.Context? pathContext,
+  }) : _paths = pathContext ?? p.context,
+       root = sourcePath(root, context: pathContext),
+       secondarySource = _secondarySource(
+         sourcePath(root, context: pathContext),
+         pathContext ?? p.context,
+       ),
        absentTrees = List<String>.unmodifiable(absentTrees);
 
-  /// The directory holding `.gn`.
+  /// The directory holding `.gn`, as [sourcePath] spells it.
   final String root;
   final String gnBinary;
+
+  /// How the host writes a file's path (a test may read another host's).
+  final p.Context _paths;
 
   /// The GN directories of the trees this checkout is known not to have
   /// (the dependencies of DEPS, in a checkout without `gclient sync`): a
@@ -262,8 +284,8 @@ final class GnSourceTree {
   /// Every file loaded so far, in load order.
   List<String> get loadedFiles => List<String>.unmodifiable(_loaded);
 
-  static String? _secondarySource(String root) {
-    final dotGn = File(p.join(root, '.gn'));
+  static String? _secondarySource(String root, p.Context paths) {
+    final dotGn = File(paths.join(root, '.gn'));
     if (!dotGn.existsSync()) {
       return null;
     }
@@ -280,13 +302,13 @@ final class GnSourceTree {
     if (!gnPath.startsWith('//')) {
       throw ArgumentError.value(gnPath, 'gnPath', 'not a GN path');
     }
-    final String primary = p.join(root, gnPath.substring(2));
+    final String primary = _paths.join(root, gnPath.substring(2));
     if (File(primary).existsSync()) {
       return primary;
     }
     final String? secondary = secondarySource;
     if (secondary != null) {
-      final String fallback = p.join(root, secondary.substring(2), gnPath.substring(2));
+      final String fallback = _paths.join(root, secondary.substring(2), gnPath.substring(2));
       if (File(fallback).existsSync()) {
         return fallback;
       }
@@ -305,14 +327,15 @@ final class GnSourceTree {
     return primary;
   }
 
-  /// The GN path of a file under the root; a file under the secondary
-  /// source root is at the path it stands in for.
+  /// The GN path of a file under the root, in the file's own case (GN's
+  /// paths are told apart by it; see [sourcePath]); a file under the
+  /// secondary source root is at the path it stands in for.
   String gnPath(String file) {
-    final String absolute = p.canonicalize(file);
-    if (!p.isWithin(root, absolute)) {
+    final String absolute = sourcePath(file, context: _paths);
+    if (!_paths.isWithin(root, absolute)) {
       throw GnError(GnLocation(file, 0, 0), 'not under the GN root $root');
     }
-    String relative = p.posix.joinAll(p.split(p.relative(absolute, from: root)));
+    String relative = p.posix.joinAll(_paths.split(_paths.relative(absolute, from: root)));
     final String? secondary = secondarySource;
     if (secondary != null && relative.startsWith('${secondary.substring(2)}/')) {
       relative = relative.substring(secondary.length - 2 + 1);
@@ -325,7 +348,7 @@ final class GnSourceTree {
 
   /// Loads and parses [file].
   GnBlock load(String file) {
-    final String absolute = p.canonicalize(file);
+    final String absolute = sourcePath(file, context: _paths);
     return _cache.putIfAbsent(absolute, () {
       _loaded.add(absolute);
       final ProcessResult result = Process.runSync(gnBinary, <String>[

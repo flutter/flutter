@@ -9114,6 +9114,48 @@ group("flutter_engine") {
       expect(resolver.targetOf('//flutter/none:none'), isNull);
     });
 
+    test('a GN path keeps the case of the file it is read off, on a Windows host too', () {
+      // On a Windows host one directory can be spelled in any case, and
+      // `path.canonicalize` answers that by lowercasing all of it. GN's
+      // paths are told apart by their case, and so is everything keyed by
+      // them: a fetch of @angle on such a host read
+      // src/libANGLE/renderer/vulkan as `.../libangle/...`, found no entry
+      // of the manifest for it and converted the file without what the
+      // entry says. The tree reads a path in the case it is given.
+      final tree = GnSourceTree('C:/b/Engine/src', gnBinary: 'gn', pathContext: p.windows);
+      expect(tree.root, r'C:\b\Engine\src');
+      expect(
+        tree.gnPath(
+          'C:/b/Engine/src/flutter/third_party/angle/src/libANGLE/renderer/vulkan/BUILD.gn',
+        ),
+        '//flutter/third_party/angle/src/libANGLE/renderer/vulkan/BUILD.gn',
+      );
+      // The root spelled in another case is the same directory there; what
+      // lies under it keeps its own spelling.
+      final String gl = tree.gnDirectory(
+        r'c:\b\engine\SRC\flutter\third_party\angle\src\libANGLE\renderer\gl\BUILD.gn',
+      );
+      expect(gl, '//flutter/third_party/angle/src/libANGLE/renderer/gl');
+      // Which is the name the manifest knows the file by, and the
+      // lowercased one is not.
+      expect(manifestEntry(gl), isNotNull);
+      expect(manifestEntry(gl.toLowerCase()), isNull);
+      // A file outside the root is still outside it.
+      expect(() => tree.gnPath(r'C:\b\Other\src\BUILD.gn'), throwsA(isA<GnError>()));
+
+      // The spelling itself: absolute, without `.` and `..`, the host's
+      // separators, no letter changed -- where canonicalize changes them.
+      expect(
+        sourcePath('C:/b/Engine/src/../Out/./x.gn', context: p.windows),
+        r'C:\b\Engine\Out\x.gn',
+      );
+      expect(p.windows.canonicalize('C:/b/Engine/Out/x.gn'), r'c:\b\engine\out\x.gn');
+      expect(sourcePath('/b/Engine/src/../Out/./x.gn', context: p.posix), '/b/Engine/Out/x.gn');
+      // Without a context, the host's: a relative path is under the
+      // working directory.
+      expect(sourcePath('x.gn'), p.join(p.current, 'x.gn'));
+    });
+
     test('secondary source root: a BUILD.gn stands in for another directory', () {
       // wuffs: its BUILD.gn lives in //flutter/build/secondary.
       final GnSourceTree tree = sourceTree(<String, String>{

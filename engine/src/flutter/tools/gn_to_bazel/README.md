@@ -255,6 +255,15 @@ dependency that hands its dependents nothing, so the output would differ
 from a synced checkout's without a word. The rule fetches the tree and runs
 the converter again.
 
+The conversion runs on the host that fetches: on a Windows host under that
+host's Dart, over that host's paths, which a check on a Linux host or a Mac
+does not see. One rule is there for it: a file's path keeps the case it was
+given (`sourcePath` in `gn_ast.dart`; not `path.canonicalize`, which also
+lowercases on Windows). GN's paths are told apart by their case, and so is
+everything keyed by them -- ANGLE's `src/libANGLE/renderer/vulkan`,
+lowercased, has no entry in the manifest, and its first fetch on a Windows
+machine read the file without one.
+
 ### The oracle
 
 ```sh

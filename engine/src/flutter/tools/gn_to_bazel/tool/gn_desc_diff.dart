@@ -80,7 +80,7 @@ Future<int> run(List<String> arguments) async {
     stdout.writeln(parser.usage);
     return options.rest.isEmpty ? 64 : 0;
   }
-  final String root = p.canonicalize(options.option('root')!);
+  final String root = sourcePath(options.option('root')!);
   final String gn = p.join(root, 'flutter/third_party/gn/gn');
   final String outDir = p.join(root, options.option('out'));
   // GN spells the build directory's paths by its real location (an out
@@ -123,7 +123,7 @@ Future<int> run(List<String> arguments) async {
   var compared = 0;
   var configsNotCompared = 0;
   for (final String input in options.rest) {
-    final String file = p.canonicalize(input);
+    final String file = sourcePath(input);
     final String gnPackage = tree.gnDirectory(file);
     final Set<String> skip = manifestEntry(gnPackage)?.skip.keys.toSet() ?? const <String>{};
     final GnFileEvaluation evaluation;
