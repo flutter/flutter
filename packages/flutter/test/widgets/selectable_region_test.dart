@@ -229,6 +229,126 @@ void main() {
     );
   }
 
+  group('Selection in retained overlay entries', () {
+    Overlay buildOverlay(OverlayEntry lower, OverlayEntry upper) {
+      addTearDown(() {
+        for (final entry in <OverlayEntry>[upper, lower]) {
+          entry.remove();
+          entry.dispose();
+        }
+      });
+      return Overlay(initialEntries: <OverlayEntry>[lower, upper]);
+    }
+
+    Future<String?> copyAll(WidgetTester tester, String visibleText) async {
+      final BuildContext context = tester.element(find.text(visibleText));
+      Actions.invoke(context, const SelectAllTextIntent(SelectionChangedCause.keyboard));
+      Actions.invoke(context, CopySelectionTextIntent.copy);
+      await tester.pump();
+      return (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    }
+
+    testWidgets('a covered region waits for its first layout before sorting text', (
+      WidgetTester tester,
+    ) async {
+      final lower = OverlayEntry(
+        maintainState: true,
+        builder: (BuildContext context) => _selectableRegion(
+          child: const Column(children: <Widget>[Text('First'), Text('Second')]),
+        ),
+      );
+      final cover = OverlayEntry(
+        opaque: true,
+        builder: (BuildContext context) => const SizedBox.expand(),
+      );
+      await tester.pumpWidget(TestWidgetsApp(home: buildOverlay(lower, cover)));
+      expect(find.text('First', skipOffstage: false), findsOneWidget);
+      expect(find.text('First'), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      cover.opaque = false;
+      await tester.pump();
+      expect(await copyAll(tester, 'First'), 'FirstSecond');
+    });
+
+    testWidgets('a region around an overlay copies only visible entries', (
+      WidgetTester tester,
+    ) async {
+      final lower = OverlayEntry(
+        maintainState: true,
+        builder: (BuildContext context) =>
+            const Align(alignment: Alignment.topLeft, child: Text('Lower')),
+      );
+      final upper = OverlayEntry(
+        builder: (BuildContext context) =>
+            const Align(alignment: Alignment.bottomLeft, child: Text('Upper')),
+      );
+      await tester.pumpWidget(
+        TestWidgetsApp(home: _selectableRegion(child: buildOverlay(lower, upper))),
+      );
+      expect(await copyAll(tester, 'Upper'), 'LowerUpper');
+
+      // The lower entry still has a size from its previous layout.
+      upper.opaque = true;
+      await tester.pump();
+      expect(await copyAll(tester, 'Upper'), 'Upper');
+
+      upper.opaque = false;
+      await tester.pump();
+      expect(await copyAll(tester, 'Upper'), 'LowerUpper');
+    });
+
+    testWidgets('a nested overlay waits for the enclosing entry to return', (
+      WidgetTester tester,
+    ) async {
+      final Overlay inner = buildOverlay(
+        OverlayEntry(
+          builder: (BuildContext context) => _selectableRegion(
+            child: const Column(children: <Widget>[Text('First'), Text('Second')]),
+          ),
+        ),
+        OverlayEntry(builder: (BuildContext context) => const SizedBox.shrink()),
+      );
+      final lower = OverlayEntry(maintainState: true, builder: (BuildContext context) => inner);
+      final cover = OverlayEntry(
+        opaque: true,
+        builder: (BuildContext context) => const SizedBox.expand(),
+      );
+      await tester.pumpWidget(TestWidgetsApp(home: buildOverlay(lower, cover)));
+      expect(tester.takeException(), isNull);
+
+      cover.opaque = false;
+      await tester.pump();
+      expect(await copyAll(tester, 'First'), 'FirstSecond');
+    });
+
+    testWidgets('a pending region can move out of an entry that stays covered', (
+      WidgetTester tester,
+    ) async {
+      final SelectableRegion region = _selectableRegion(
+        key: GlobalKey(),
+        child: const Column(children: <Widget>[Text('First'), Text('Second')]),
+      );
+      var moved = false;
+      final lower = OverlayEntry(
+        maintainState: true,
+        builder: (BuildContext context) => moved ? const SizedBox.shrink() : region,
+      );
+      final upper = OverlayEntry(
+        opaque: true,
+        builder: (BuildContext context) => moved ? region : const SizedBox.shrink(),
+      );
+      await tester.pumpWidget(TestWidgetsApp(home: buildOverlay(lower, upper)));
+      expect(tester.takeException(), isNull);
+
+      moved = true;
+      lower.markNeedsBuild();
+      upper.markNeedsBuild();
+      await tester.pump();
+      expect(await copyAll(tester, 'First'), 'FirstSecond');
+    });
+  });
+
   group('SelectableRegion', () {
     testWidgets('mouse selection single click sends correct events', (WidgetTester tester) async {
       final spy = UniqueKey();

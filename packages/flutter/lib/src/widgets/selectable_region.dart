@@ -2458,7 +2458,9 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
           return;
         }
         _scheduledSelectableUpdate = false;
-        _updateSelectables();
+        if (!SelectionOverlayEntry.defer(this, _scheduleSelectableUpdate)) {
+          _updateSelectables();
+        }
       }
 
       if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.postFrameCallbacks) {
@@ -3231,6 +3233,7 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
       selectable.removeListener(_handleSelectableGeometryChange);
     }
     selectables = const <Selectable>[];
+    SelectionOverlayEntry.cancel(this);
     _scheduledSelectableUpdate = false;
     super.dispose();
   }
