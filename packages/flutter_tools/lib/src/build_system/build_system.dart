@@ -1093,7 +1093,7 @@ class _BuildInstance {
         node.target.name,
         exception,
         stackTrace,
-        fatal: true,
+        fatal: exception is! DartCompilationException,
       );
     } finally {
       resource.release();

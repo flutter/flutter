@@ -22,6 +22,7 @@ import 'package:test/fake.dart';
 import '../../../src/common.dart';
 import '../../../src/fake_process_manager.dart';
 import '../../../src/fakes.dart';
+import '../../../src/package_config.dart';
 
 const kBoundaryKey = '4d2d9609-c662-4571-afde-31410f96caa6';
 const kElfAot = '--snapshot_kind=app-aot-elf';
@@ -133,7 +134,65 @@ void main() {
       ),
     ]);
 
-    await expectLater(() => const KernelSnapshot().build(androidEnvironment), throwsException);
+    await expectLater(
+      () => const KernelSnapshot().build(androidEnvironment),
+      throwsA(
+        isA<Exception>().having(
+          (Exception e) => e.toString(),
+          'message',
+          contains('Kernel compilation failed.'),
+        ),
+      ),
+    );
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('KernelSnapshot throws DartCompilationException when compilation reports errors', () async {
+    writePackageConfigFiles(directory: fileSystem.currentDirectory, mainLibName: 'app');
+    final String build = androidEnvironment.buildDir.path;
+    final String flutterPatchedSdkPath = artifacts.getArtifactPath(
+      Artifact.flutterPatchedSdkPath,
+      platform: TargetPlatform.android_arm,
+      mode: BuildMode.profile,
+    );
+    processManager.addCommands(<FakeCommand>[
+      FakeCommand(
+        command: <String>[
+          artifacts.getArtifactPath(Artifact.engineDartAotRuntime),
+          artifacts.getArtifactPath(Artifact.frontendServerSnapshotForEngineDartSdk),
+          '--sdk-root',
+          '$flutterPatchedSdkPath/',
+          '--target=flutter',
+          '--no-print-incremental-dependencies',
+          ...buildModeOptions(BuildMode.profile, <String>[]),
+          '--track-creation-locations',
+          '--aot',
+          '--tfa',
+          '--target-os',
+          'android',
+          '--packages',
+          '/.dart_tool/package_config.json',
+          '--output-dill',
+          '$build/app.dill',
+          '--depfile',
+          '$build/kernel_snapshot_program.d',
+          '--verbosity=error',
+          '--recorded-uses=$build/recorded_uses.json',
+          'package:app/main.dart',
+        ],
+        stdout:
+            'result $kBoundaryKey\n'
+            'lib/main.dart:1:1: Error: Compilation failed.\n'
+            '$kBoundaryKey\n'
+            '$kBoundaryKey $build/app.dill 1\n',
+        exitCode: 254,
+      ),
+    ]);
+
+    await expectLater(
+      () => const KernelSnapshot().build(androidEnvironment),
+      throwsA(isA<DartCompilationException>()),
+    );
     expect(processManager, hasNoRemainingExpectations);
   });
 

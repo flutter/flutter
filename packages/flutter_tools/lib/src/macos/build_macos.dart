@@ -68,12 +68,14 @@ import 'xcode.dart';
 ///     NSURL = "file:///path/to/app/build/macos/Logs/Build/LogStoreManifest.plist";
 ///     NSUnderlyingError = "Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory"";
 /// }.
-
+///
+/// Command PhaseScriptExecution failed with a nonzero exit code
 /// ```
 final _filteredOutput = RegExp(
   r'^((?!'
   r'Requested but did not find extension point with identifier|'
   r'note\:|'
+  r'Command PhaseScriptExecution failed with a nonzero exit code|'
   r'\[MT\] DVTAssertions: Warning in /System/Volumes/Data/SWE/|'
   r'.*\[MT\] IDELogStore: Failed to open|'
   r'.*LogStoreManifest\.plist|'
