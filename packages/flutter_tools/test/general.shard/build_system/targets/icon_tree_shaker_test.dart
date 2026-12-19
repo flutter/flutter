@@ -234,6 +234,7 @@ void main() {
         'Font asset "MaterialIcons-Regular.otf" was tree-shaken, reducing it from 2500 to 1200 bytes (52.0% reduction). Tree-shaking can be disabled by providing the --no-tree-shake-icons flag when building your app.',
       ),
     );
+    expect(logger.traceText, isNot(contains('Skipping tree-shaking')));
   });
 
   test('Does not subset a non-supported font', () async {
@@ -266,6 +267,7 @@ void main() {
       relativePath: relativePath,
     );
     expect(subsetted, false);
+    expect(logger.traceText, isNot(contains('Skipping tree-shaking')));
   });
 
   test('Does not subset an invalid ttf font', () async {
@@ -1029,7 +1031,8 @@ void main() {
     });
     final File appDill = environment.buildDir.childFile('app.dill')..createSync(recursive: true);
 
-    const customFontPath = 'fonts/Roboto-Regular.ttf';
+    const regularFontPath = 'fonts/Roboto-Regular.ttf';
+    const boldFontPath = 'fonts/Roboto-Bold.ttf';
     const customManifestJson =
         '''
 [
@@ -1037,7 +1040,11 @@ void main() {
     "family": "Roboto",
     "fonts": [
       {
-        "asset": "$customFontPath"
+        "asset": "$regularFontPath"
+      },
+      {
+        "asset": "$boldFontPath",
+        "weight": 700
       }
     ]
   }
@@ -1058,18 +1065,68 @@ void main() {
     // Empty recordings (0 icons used)
     writeRecordedUsesFile(appDill.path, content: emptyRecordedUsesResult);
 
-    final File inputFont = fileSystem.file(inputPath)..writeAsBytesSync(List<int>.filled(2500, 0));
+    for (final fontPath in <String>[regularFontPath, boldFontPath]) {
+      final File inputFont = fileSystem.file('/input/$fontPath')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(List<int>.filled(2500, 0));
+
+      expect(
+        await iconTreeShaker.subsetFont(
+          input: inputFont,
+          outputPath: '/output/$fontPath',
+          relativePath: fontPath,
+        ),
+        false,
+      );
+      expect(
+        logger.traceText,
+        contains(
+          'Skipping tree-shaking for font asset "$fontPath": no IconData in the '
+          'compiled app uses its font family.',
+        ),
+      );
+    }
+
+    expect(processManager, hasNoRemainingExpectations);
+    expect(logger.statusText, isNot(contains('Skipping tree-shaking')));
+  });
+
+  test('Does not report a font file that is not in the font manifest as not tree-shaken', () async {
+    final Environment environment = createEnvironment(<String, String>{
+      kIconTreeShakerFlag: 'true',
+      kBuildMode: 'release',
+    });
+    final File appDill = environment.buildDir.childFile('app.dill')..createSync(recursive: true);
+
+    final iconTreeShaker = IconTreeShaker(
+      environment,
+      fontManifestContent,
+      logger: logger,
+      processManager: processManager,
+      fileSystem: fileSystem,
+      artifacts: artifacts,
+      targetPlatform: TargetPlatform.android,
+    );
+
+    writeRecordedUsesFile(appDill.path, content: emptyRecordedUsesResult);
+
+    // Deferred components pass every asset to subsetFont, including plain
+    // assets that happen to be TTF files but are not fonts in the manifest.
+    final File plainAsset = fileSystem.file('/input/assets/deferred_font.ttf')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(<int>[..._kTtfHeaderBytes, ...List<int>.filled(2500, 0)]);
 
     expect(
       await iconTreeShaker.subsetFont(
-        input: inputFont,
-        outputPath: outputPath,
-        relativePath: customFontPath,
+        input: plainAsset,
+        outputPath: '/output/assets/deferred_font.ttf',
+        relativePath: 'assets/deferred_font.ttf',
       ),
       false,
     );
-
     expect(processManager, hasNoRemainingExpectations);
+    expect(logger.statusText, isNot(contains('Skipping tree-shaking')));
+    expect(logger.traceText, isNot(contains('Skipping tree-shaking')));
   });
 }
 
