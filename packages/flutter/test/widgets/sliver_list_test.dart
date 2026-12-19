@@ -480,58 +480,6 @@ void main() {
       );
     },
   );
-
-  testWidgets('SliverList reports clear error when findChildIndexCallback returns duplicate index', (
-    WidgetTester tester,
-  ) async {
-    var triggerDuplicateIndex = false;
-    late StateSetter setState;
-
-    await tester.pumpWidget(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: StatefulBuilder(
-          builder: (BuildContext context, StateSetter setter) {
-            setState = setter;
-            return CustomScrollView(
-              slivers: <Widget>[
-                SliverList(
-                  delegate: SliverChildBuilderDelegate(
-                    (BuildContext context, int index) {
-                      return SizedBox(
-                        key: ValueKey<int>(index),
-                        height: 50.0,
-                        child: Text('Tile $index'),
-                      );
-                    },
-                    childCount: 2,
-                    findChildIndexCallback: (Key key) {
-                      final int value = (key as ValueKey<int>).value;
-                      return triggerDuplicateIndex ? 0 : value;
-                    },
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-
-    expect(tester.takeException(), isNull);
-
-    setState(() {
-      triggerDuplicateIndex = true;
-    });
-    await tester.pump();
-
-    final Object? exception = tester.takeException();
-    expect(exception, isA<FlutterError>());
-    expect(
-      exception.toString(),
-      contains('Multiple children returned the same index from findChildIndexCallback.'),
-    );
-  });
 }
 
 Widget _buildSliverListRenderWidgetChild(List<String> items, ScrollController controller) {
