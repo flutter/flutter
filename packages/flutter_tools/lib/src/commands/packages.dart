@@ -121,7 +121,16 @@ class PackagesCommand extends FlutterCommand<PackagesCommandContext> {
     addSubcommand(PackagesForwardCommand('login', 'Log into pub.dev.', context: context));
     addSubcommand(PackagesForwardCommand('logout', 'Log out of pub.dev.', context: context));
     addSubcommand(
-      PackagesForwardCommand('global', 'Work with Pub global packages.', context: context),
+      PackagesForwardCommand(
+        'global',
+        'Work with Pub global packages.',
+        context: context,
+        // Let `dart pub global` report subcommand and package analytics while
+        // still honoring opt-out, first-run consent, bots, and
+        // `--suppress-analytics` via `DASH__SUPPRESS_ANALYTICS` propagated by
+        // `ErrorHandlingProcessManager`.
+        suppressAnalytics: false,
+      ),
     );
     addSubcommand(
       PackagesForwardCommand(
@@ -197,6 +206,7 @@ class PackagesForwardCommand extends FlutterCommand<PackagesCommandContext> {
     this._description, {
     required super.context,
     bool requiresPubspec = false,
+    this._suppressAnalytics = true,
   }) {
     if (requiresPubspec) {
       requiresPubspecYaml();
@@ -210,6 +220,7 @@ class PackagesForwardCommand extends FlutterCommand<PackagesCommandContext> {
 
   final String _commandName;
   final String _description;
+  final bool _suppressAnalytics;
 
   @override
   String get name => _commandName;
@@ -233,6 +244,7 @@ class PackagesForwardCommand extends FlutterCommand<PackagesCommandContext> {
       <String>[_commandName, ...subArgs],
       command: _commandName,
       context: pubContext,
+      suppressAnalytics: _suppressAnalytics,
     );
     return FlutterCommandResult.success();
   }

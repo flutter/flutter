@@ -52,7 +52,9 @@ abstract interface class AppDaemonContext
         FlutterDeviceFactoryContext,
         FlutterHookRunnerProvider,
         ResidentRunnerContext,
-        StdioProvider {}
+        StdioProvider,
+        // TODO(chingjun): Remove once Daemon domains no longer access toolContext directly.
+        ToolContextProvider {}
 
 /// Dependencies required by [DaemonCommand].
 abstract interface class DaemonCommandContext
