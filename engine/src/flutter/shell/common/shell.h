@@ -193,7 +193,10 @@ class Shell final : public PlatformView::Delegate,
   ///             shouldn't be called again on the Shell. Once running, the
   ///             second Shell is mostly independent from the original Shell
   ///             and the original Shell doesn't need to keep running for the
-  ///             spawned Shell to keep functioning.
+  ///             spawned Shell to keep functioning. Image decoders registered
+  ///             via `RegisterImageDecoder` before `Spawn` are copied into the
+  ///             spawned Shell's engine; post-spawn registrations are not
+  ///             shared in either direction.
   /// @param[in]  run_configuration  A RunConfiguration used to run the Isolate
   ///             associated with this new Shell. It doesn't have to be the same
   ///             configuration as the current Shell but it needs to be in the
@@ -431,6 +434,14 @@ class Shell final : public PlatformView::Delegate,
   //----------------------------------------------------------------------------
   /// @brief      Install a new factory that can match against and decode image
   ///             data.
+  ///
+  ///             Factories registered before `Spawn()` are copied into the
+  ///             spawned shell's engine (and transitively to any shells
+  ///             spawned from it). Registrations made after `Spawn()` are not
+  ///             shared in either direction. Because copied factories may be
+  ///             invoked after this shell is destroyed, `factory` and its
+  ///             captures must not reference state tied to this shell's
+  ///             lifetime.
   /// @param[in]  factory   Callback that produces `ImageGenerator`s for
   ///                       compatible input data.
   /// @param[in]  priority  The priority used to determine the order in which

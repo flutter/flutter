@@ -150,5 +150,185 @@ TEST_F(ShellTest, ImageGeneratorsWithSamePriorityCascadeChronologically) {
   ASSERT_EQ(result->GetInfo().width(), 1337);
 }
 
+TEST_F(
+    ShellTest,
+    ImageGeneratorRegistryCloneCopiesRegisteredFactoriesAndPreservesOrdering) {
+  ImageGeneratorRegistry registry;
+
+  // Negative priority fallback (similar to Android's platform decoder).
+  registry.AddFactory(
+      [](const sk_sp<SkData>& buffer) {
+        return std::make_unique<FakeImageGenerator>(100);
+      },
+      -1);
+
+  // Two factories at the same positive priority matching 2-byte payloads.
+  registry.AddFactory(
+      [](const sk_sp<SkData>& buffer) -> std::shared_ptr<ImageGenerator> {
+        if (buffer && buffer->size() == 2) {
+          return std::make_unique<FakeImageGenerator>(200);
+        }
+        return nullptr;
+      },
+      5);
+  registry.AddFactory(
+      [](const sk_sp<SkData>& buffer) -> std::shared_ptr<ImageGenerator> {
+        if (buffer && buffer->size() == 2) {
+          return std::make_unique<FakeImageGenerator>(300);
+        }
+        return nullptr;
+      },
+      5);
+
+  auto cloned = registry.Clone();
+  ASSERT_NE(cloned, nullptr);
+
+  // Built-in codecs still take precedence over the negative-priority fallback.
+  auto valid_result =
+      cloned->CreateCompatibleGenerator(LoadValidImageFixture());
+  ASSERT_NE(valid_result, nullptr);
+  ASSERT_EQ(valid_result->GetInfo().width(), 3024);
+
+  // Inherited negative-priority fallback handles payloads built-ins reject.
+  auto fallback_result = cloned->CreateCompatibleGenerator(SkData::MakeEmpty());
+  ASSERT_NE(fallback_result, nullptr);
+  ASSERT_EQ(fallback_result->GetInfo().width(), 100);
+
+  // Inherited positive-priority factories preserve chronological tie-breaking.
+  sk_sp<SkData> two_bytes = SkData::MakeWithCopy("ab", 2);
+  auto positive_result = cloned->CreateCompatibleGenerator(two_bytes);
+  ASSERT_NE(positive_result, nullptr);
+  ASSERT_EQ(positive_result->GetInfo().width(), 200);
+
+  // Factories added to the clone at existing priorities must sort after the
+  // inherited factories (verifying the registration nonce was preserved).
+  cloned->AddFactory(
+      [](const sk_sp<SkData>& buffer) {
+        return std::make_unique<FakeImageGenerator>(400);
+      },
+      -1);
+  cloned->AddFactory(
+      [](const sk_sp<SkData>& buffer) -> std::shared_ptr<ImageGenerator> {
+        if (buffer && buffer->size() == 2) {
+          return std::make_unique<FakeImageGenerator>(600);
+        }
+        return nullptr;
+      },
+      5);
+
+  auto fallback_after_add =
+      cloned->CreateCompatibleGenerator(SkData::MakeEmpty());
+  ASSERT_NE(fallback_after_add, nullptr);
+  ASSERT_EQ(fallback_after_add->GetInfo().width(), 100);
+
+  auto positive_after_add = cloned->CreateCompatibleGenerator(two_bytes);
+  ASSERT_NE(positive_after_add, nullptr);
+  ASSERT_EQ(positive_after_add->GetInfo().width(), 200);
+
+  // Adding a priority-0 factory to the clone must insert cleanly (not collide
+  // with built-ins' nonces), outrank the -1 fallbacks, and still rank after
+  // the built-in codecs.
+  cloned->AddFactory(
+      [](const sk_sp<SkData>& buffer) {
+        return std::make_unique<FakeImageGenerator>(500);
+      },
+      0);
+  sk_sp<SkData> three_bytes = SkData::MakeWithCopy("abc", 3);
+  auto priority_zero_result = cloned->CreateCompatibleGenerator(three_bytes);
+  ASSERT_NE(priority_zero_result, nullptr);
+  ASSERT_EQ(priority_zero_result->GetInfo().width(), 500);
+
+  auto builtin_after_priority_zero =
+      cloned->CreateCompatibleGenerator(LoadValidImageFixture());
+  ASSERT_NE(builtin_after_priority_zero, nullptr);
+  ASSERT_EQ(builtin_after_priority_zero->GetInfo().width(), 3024);
+}
+
+TEST_F(ShellTest, ImageGeneratorRegistryCloneIsIndependentFromOriginal) {
+  auto registry = std::make_unique<ImageGeneratorRegistry>();
+  registry->AddFactory(
+      [](const sk_sp<SkData>& buffer) {
+        return std::make_unique<FakeImageGenerator>(100);
+      },
+      -1);
+
+  auto cloned = registry->Clone();
+  ASSERT_NE(cloned, nullptr);
+
+  auto original_weak = registry->GetWeakPtr();
+  auto cloned_weak = cloned->GetWeakPtr();
+  ASSERT_TRUE(original_weak);
+  ASSERT_TRUE(cloned_weak);
+  ASSERT_NE(original_weak.get(), cloned_weak.get());
+
+  // Registering on the clone does not affect the original.
+  cloned->AddFactory(
+      [](const sk_sp<SkData>& buffer) {
+        return std::make_unique<FakeImageGenerator>(999);
+      },
+      10);
+  auto original_result =
+      registry->CreateCompatibleGenerator(SkData::MakeEmpty());
+  ASSERT_NE(original_result, nullptr);
+  ASSERT_EQ(original_result->GetInfo().width(), 100);
+
+  auto cloned_result = cloned->CreateCompatibleGenerator(SkData::MakeEmpty());
+  ASSERT_NE(cloned_result, nullptr);
+  ASSERT_EQ(cloned_result->GetInfo().width(), 999);
+
+  // Registering on the original does not affect the clone.
+  registry->AddFactory(
+      [](const sk_sp<SkData>& buffer) {
+        return std::make_unique<FakeImageGenerator>(888);
+      },
+      20);
+  auto original_after_add =
+      registry->CreateCompatibleGenerator(SkData::MakeEmpty());
+  ASSERT_NE(original_after_add, nullptr);
+  ASSERT_EQ(original_after_add->GetInfo().width(), 888);
+
+  auto cloned_after_parent_add =
+      cloned->CreateCompatibleGenerator(SkData::MakeEmpty());
+  ASSERT_NE(cloned_after_parent_add, nullptr);
+  ASSERT_EQ(cloned_after_parent_add->GetInfo().width(), 999);
+
+  // Destroying the original invalidates only its weak pointer; the clone
+  // continues to work.
+  registry.reset();
+  ASSERT_FALSE(original_weak);
+  ASSERT_TRUE(cloned_weak);
+  auto cloned_after_destroy =
+      cloned_weak->CreateCompatibleGenerator(SkData::MakeEmpty());
+  ASSERT_NE(cloned_after_destroy, nullptr);
+  ASSERT_EQ(cloned_after_destroy->GetInfo().width(), 999);
+}
+
+TEST_F(ShellTest, ImageGeneratorRegistryCloneInvokesInheritedFactoryOnce) {
+  int probe_calls = 0;
+  ImageGeneratorRegistry registry;
+  registry.AddFactory(
+      [&probe_calls](
+          const sk_sp<SkData>& buffer) -> std::shared_ptr<ImageGenerator> {
+        probe_calls++;
+        return nullptr;
+      },
+      0);
+
+  auto cloned = registry.Clone();
+  ASSERT_NE(cloned, nullptr);
+
+  // Built-in Skia codecs (registered before the probe at priority 0) handle
+  // valid JPEG data before the probe is reached.
+  auto valid_result =
+      cloned->CreateCompatibleGenerator(LoadValidImageFixture());
+  ASSERT_NE(valid_result, nullptr);
+  ASSERT_EQ(valid_result->GetInfo().width(), 3024);
+  ASSERT_EQ(probe_calls, 0);
+
+  // On unrecognized data, the inherited probe is invoked exactly once.
+  ASSERT_EQ(cloned->CreateCompatibleGenerator(SkData::MakeEmpty()), nullptr);
+  ASSERT_EQ(probe_calls, 1);
+}
+
 }  // namespace testing
 }  // namespace flutter

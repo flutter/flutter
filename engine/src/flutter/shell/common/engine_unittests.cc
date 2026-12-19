@@ -5,7 +5,9 @@
 #include "flutter/shell/common/engine.h"
 
 #include <cstring>
+#include <optional>
 
+#include "flutter/lib/ui/painting/image_generator.h"
 #include "flutter/runtime/dart_vm_lifecycle.h"
 #include "flutter/shell/common/thread_host.h"
 #include "flutter/testing/fixture_test.h"
@@ -18,6 +20,7 @@
 #include "rapidjson/writer.h"
 #include "runtime/isolate_configuration.h"
 #include "shell/common/run_configuration.h"
+#include "third_party/skia/include/codec/SkCodecAnimation.h"
 
 namespace flutter {
 
@@ -199,6 +202,37 @@ class MockFontCollection : public FontCollection {
               RegisterFonts,
               (const std::shared_ptr<AssetManager>& asset_manager),
               (override));
+};
+
+class FakeImageGenerator : public ImageGenerator {
+ public:
+  explicit FakeImageGenerator(int width)
+      : info_(SkImageInfo::Make(width,
+                                width,
+                                SkColorType::kRGBA_8888_SkColorType,
+                                SkAlphaType::kOpaque_SkAlphaType)) {}
+  ~FakeImageGenerator() override = default;
+
+  const SkImageInfo& GetInfo() override { return info_; }
+  unsigned int GetFrameCount() const override { return 1; }
+  unsigned int GetPlayCount() const override { return 1; }
+  const ImageGenerator::FrameInfo GetFrameInfo(
+      unsigned int frame_index) override {
+    return {std::nullopt, 0, SkCodecAnimation::DisposalMethod::kKeep};
+  }
+  SkISize GetScaledDimensions(float scale) override {
+    return SkISize::Make(info_.width(), info_.height());
+  }
+  bool GetPixels(const SkImageInfo& info,
+                 void* pixels,
+                 size_t row_bytes,
+                 unsigned int frame_index,
+                 std::optional<unsigned int> prior_frame) override {
+    return false;
+  }
+
+ private:
+  SkImageInfo info_;
 };
 
 std::unique_ptr<PlatformMessage> MakePlatformMessage(
@@ -520,6 +554,89 @@ TEST_F(EngineTest, SpawnedEngineInheritsAssetManager) {
                                io_manager_, snapshot_delegate_, nullptr);
     EXPECT_TRUE(spawn != nullptr);
     EXPECT_EQ(engine->GetAssetManager(), spawn->GetAssetManager());
+  });
+}
+
+TEST_F(EngineTest, SpawnedEngineInheritsImageGeneratorRegistry) {
+  PostUITaskSync([this] {
+    MockRuntimeDelegate client;
+    auto mock_runtime_controller =
+        std::make_unique<MockRuntimeController>(client, task_runners_);
+    auto vm_ref = DartVMRef::Create(settings_);
+    EXPECT_CALL(*mock_runtime_controller, GetDartVM())
+        .WillRepeatedly(::testing::Return(vm_ref.get()));
+
+    auto engine = std::make_unique<Engine>(
+        /*delegate=*/delegate_,
+        /*image_decoder_task_runner=*/image_decoder_task_runner_,
+        /*task_runners=*/task_runners_,
+        /*settings=*/settings_,
+        /*animator=*/std::move(animator_),
+        /*io_manager=*/io_manager_,
+        /*font_collection=*/std::make_shared<FontCollection>(),
+        /*runtime_controller=*/std::move(mock_runtime_controller),
+        /*gpu_disabled_switch=*/std::make_shared<fml::SyncSwitch>());
+
+    engine->GetImageGeneratorRegistry()->AddFactory(
+        [](const sk_sp<SkData>& buffer) {
+          return std::make_unique<FakeImageGenerator>(42);
+        },
+        -1);
+
+    auto spawn = engine->Spawn(delegate_, settings_, nullptr, std::string(),
+                               io_manager_, snapshot_delegate_, nullptr);
+    ASSERT_NE(spawn, nullptr);
+
+    auto parent_registry = engine->GetImageGeneratorRegistry();
+    auto child_registry = spawn->GetImageGeneratorRegistry();
+    ASSERT_TRUE(parent_registry);
+    ASSERT_TRUE(child_registry);
+    EXPECT_NE(parent_registry.get(), child_registry.get());
+
+    auto child_generator =
+        child_registry->CreateCompatibleGenerator(SkData::MakeEmpty());
+    ASSERT_NE(child_generator, nullptr);
+    EXPECT_EQ(child_generator->GetInfo().width(), 42);
+
+    // Post-spawn registrations remain isolated in both directions.
+    child_registry->AddFactory(
+        [](const sk_sp<SkData>& buffer) {
+          return std::make_unique<FakeImageGenerator>(99);
+        },
+        1);
+    auto parent_generator =
+        parent_registry->CreateCompatibleGenerator(SkData::MakeEmpty());
+    ASSERT_NE(parent_generator, nullptr);
+    EXPECT_EQ(parent_generator->GetInfo().width(), 42);
+
+    auto child_after_child_add =
+        child_registry->CreateCompatibleGenerator(SkData::MakeEmpty());
+    ASSERT_NE(child_after_child_add, nullptr);
+    EXPECT_EQ(child_after_child_add->GetInfo().width(), 99);
+
+    parent_registry->AddFactory(
+        [](const sk_sp<SkData>& buffer) {
+          return std::make_unique<FakeImageGenerator>(77);
+        },
+        2);
+    auto parent_after_parent_add =
+        parent_registry->CreateCompatibleGenerator(SkData::MakeEmpty());
+    ASSERT_NE(parent_after_parent_add, nullptr);
+    EXPECT_EQ(parent_after_parent_add->GetInfo().width(), 77);
+
+    auto child_after_parent_add =
+        child_registry->CreateCompatibleGenerator(SkData::MakeEmpty());
+    ASSERT_NE(child_after_parent_add, nullptr);
+    EXPECT_EQ(child_after_parent_add->GetInfo().width(), 99);
+
+    // Destroying the parent engine does not invalidate the child's registry.
+    engine.reset();
+    EXPECT_FALSE(parent_registry);
+    ASSERT_TRUE(child_registry);
+    auto child_after_parent_destroy =
+        child_registry->CreateCompatibleGenerator(SkData::MakeEmpty());
+    ASSERT_NE(child_after_parent_destroy, nullptr);
+    EXPECT_EQ(child_after_parent_destroy->GetInfo().width(), 99);
   });
 }
 

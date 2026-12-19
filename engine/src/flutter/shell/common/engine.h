@@ -361,8 +361,13 @@ class Engine final : public RuntimeDelegate {
 
   //----------------------------------------------------------------------------
   /// @brief      Creates an instance of the engine with a supplied
-  ///             `RuntimeController`.  Use the other constructor except for
-  ///             tests.
+  ///             `RuntimeController`. Used by `Engine::Spawn` and tests; other
+  ///             callers should use the `DartVM`-taking constructor.
+  ///
+  /// @param[in]  image_generator_registry  Optional pre-populated registry
+  ///                                       created on the UI task runner. If
+  ///                                       null, a new registry containing only
+  ///                                       the built-in decoders is created.
   ///
   Engine(Delegate& delegate,
          const std::shared_ptr<fml::ConcurrentTaskRunner>&
@@ -373,7 +378,9 @@ class Engine final : public RuntimeDelegate {
          const fml::WeakPtr<IOManager>& io_manager,
          const std::shared_ptr<FontCollection>& font_collection,
          std::unique_ptr<RuntimeController> runtime_controller,
-         const std::shared_ptr<fml::SyncSwitch>& gpu_disabled_switch);
+         const std::shared_ptr<fml::SyncSwitch>& gpu_disabled_switch,
+         std::unique_ptr<ImageGeneratorRegistry> image_generator_registry =
+             nullptr);
 
   //----------------------------------------------------------------------------
   /// @brief      Creates an instance of the engine. This is done by the Shell
@@ -429,7 +436,10 @@ class Engine final : public RuntimeDelegate {
   /// @brief      Create a Engine that shares as many resources as
   ///             possible with the calling Engine such that together
   ///             they occupy less memory and be created faster.
-  /// @details    This should only be called on running Engines.
+  /// @details    This should only be called on running Engines. Registered
+  ///             image decoders are copied from the calling Engine into the
+  ///             spawned Engine's registry at spawn time; subsequent
+  ///             registrations on either Engine are not shared.
   /// @return     A new Engine with a running isolate.
   /// @see        Engine::Engine
   /// @see        DartIsolate::SpawnIsolate
@@ -1120,7 +1130,7 @@ class Engine final : public RuntimeDelegate {
   std::shared_ptr<FontCollection> font_collection_;
   std::shared_ptr<NativeAssetsManager> native_assets_manager_;
   const std::unique_ptr<ImageDecoder> image_decoder_;
-  ImageGeneratorRegistry image_generator_registry_;
+  const std::unique_ptr<ImageGeneratorRegistry> image_generator_registry_;
   TaskRunners task_runners_;
   fml::TaskRunnerAffineWeakPtrFactory<Engine>
       weak_factory_;  // Must be the last member.
