@@ -756,7 +756,12 @@ class BazelStageTest(ProbeTestCase):
 
 
 class StepsTestCase(ProbeTestCase):
-  """A probe's checkout whose stand-in for bazel_ci.py records how it was started."""
+  """A probe's checkout whose stand-in for bazel_ci.py records how it was started.
+
+  The stage asks bazel_ci.py for its output root -- the real script, beside
+  the probe, whose answer is this machine's. Here the stage is told there is
+  none, unless a test gives it one.
+  """
 
   def setUp(self):
     super().setUp()
@@ -768,6 +773,10 @@ class StepsTestCase(ProbeTestCase):
     for name, value in variables.items():
       self.addCleanup(os.environ.pop, name, None)
       os.environ[name] = value
+    self.output_root_of = windows_probe.steps_output_root
+    no_root = unittest.mock.patch.object(windows_probe, 'steps_output_root', return_value=None)
+    no_root.start()
+    self.addCleanup(no_root.stop)
 
   def starts(self):
     """How the stand-in was started, a record a start."""
@@ -925,9 +934,7 @@ class StepsStageTest(StepsTestCase):
   def test_the_output_root_is_the_one_bazel_ci_names(self):
     home = os.path.join(self.directory, 'home')
     with unittest.mock.patch.dict(os.environ, {'BAZEL_CI_HOME': home}):
-      self.assertEqual(
-          windows_probe.steps_output_root(self.engine_src), os.path.join(home, 'output')
-      )
+      self.assertEqual(self.output_root_of(self.engine_src), os.path.join(home, 'output'))
 
   def test_a_checkout_without_the_builder_file(self):
     probe = self.probe()
@@ -1011,6 +1018,34 @@ class TrialTest(StepsTestCase):
     self.assertEqual(
         windows_probe.trial_verdicts(os.path.join(self.directory, 'none.txt'), ('//engine/a:new',)),
         [('//engine/a:new', 'no line of the output names it')]
+    )
+
+  def test_a_label_that_was_not_analysed_is_said_so(self):
+    # Bazel's words under --keep_going for a target whose analysis failed --
+    # here a repository it depends on that was not fetched; no line of the
+    # summary and no `Target` line names such a label.
+    warning = (
+        "(08:05:28) WARNING: errors encountered while analyzing target '%s', "
+        'it will not be built.\n'
+    )
+    output = os.path.join(self.directory, 'trial.txt')
+    with open(output, 'w', encoding='utf-8') as stream:
+      stream.write(
+          "(08:04:40) ERROR: no such package '@@angle//': gn_to_bazel failed:\n" +
+          warning % '//engine/a:new' + 'Analysis failed\n' + warning % '//engine/b:new' +
+          warning % '//engine/x:other' + 'Target //engine/c:library up-to-date:\n'
+          '//engine/b:new                 PASSED in 0.7s\n'
+      )
+    labels = ('//engine/d:new', '//engine/a:new', '//engine/b:new', '//engine/c:library')
+    self.assertEqual(
+        windows_probe.trial_verdicts(output, labels),
+        [
+            ('//engine/d:new', 'no line of the output names it'),
+            ('//engine/a:new', 'not analysed: errors in its analysis'),
+            # A verdict of the summary counts before a warning.
+            ('//engine/b:new', 'PASSED in 0.7s'),
+            ('//engine/c:library', 'up-to-date'),
+        ]
     )
 
   def test_the_trial_follows_the_builder_s_steps(self):
@@ -1110,6 +1145,163 @@ class TrialTest(StepsTestCase):
     end_servers.assert_called_once_with(probe, 'the root')
 
 
+class LauncherNotesTest(StepsTestCase):
+  """What the suites' launcher said, read from the logs of the tests under an output root."""
+
+  SAID = 'gtest_parallel_run.py: C:\\a\\long\\path is 277 characters long; run from a link.'
+
+  def setUp(self):
+    super().setUp()
+    self.root = os.path.join(self.directory, 'output')
+
+  def lay_log(self, configuration, label, text):
+    """The log of a label's test under the output root, as Bazel keeps it."""
+    package, _, name = label.lstrip('/').partition(':')
+    directory = os.path.join(
+        self.root, 'base', 'execroot', '_main', 'bazel-out', configuration, 'testlogs',
+        *package.split('/'), name
+    )
+    os.makedirs(directory)
+    with open(os.path.join(directory, 'test.log'), 'w', encoding='utf-8') as stream:
+      stream.write(text)
+
+  def test_the_launcher_s_lines_of_the_tests_logs(self):
+    other = self.SAID.replace('277', '283')
+    self.lay_log('x64_windows-dbg', '//engine/a:linked', 'a line\n%s\n[1/2] A.B\n' % self.SAID)
+    self.lay_log('x64_windows-fastbuild', '//engine/a:linked', other + '\n')
+    # A suite that ran where it was, whose own output has the words.
+    self.lay_log('x64_windows-dbg', '//engine/b/c:stayed', '[1/2] A.B\n  ' + self.SAID + '\n')
+    # A test nobody asks about.
+    self.lay_log('x64_windows-dbg', '//engine/a:linked_too', self.SAID + '\n')
+    labels = ('//engine/b/c:stayed', '//engine/a:linked', '//engine/d:not_run', '//build:tests')
+    self.assertEqual(
+        windows_probe.launcher_notes(self.root, labels), [
+            ('//engine/a:linked', 'x64_windows-dbg', self.SAID),
+            ('//engine/a:linked', 'x64_windows-fastbuild', other),
+        ]
+    )
+
+  def test_only_the_beginning_of_a_log_is_read(self):
+    self.lay_log('x64_windows-dbg', '//engine/a:late', 'a line of the suite\n' * 2000 + self.SAID)
+    self.assertEqual(windows_probe.launcher_notes(self.root, ('//engine/a:late',)), [])
+
+  def test_no_notes_where_there_is_no_log(self):
+    self.assertEqual(windows_probe.launcher_notes(self.root, ('//engine/a:linked',)), [])
+
+  def test_the_stage_reports_them_after_the_trial(self):
+    engine = dict(BUILDER_TESTS[2], parameters=['test', '--rbe', '//engine/a:suite'])
+    lay_builder(self.engine_src, [engine, BUILDER_TESTS[3]])
+    self.lay_log('x64_windows-dbg', '//engine/a:suite', self.SAID + '\n')
+    self.lay_log('x64_windows-dbg', '//engine/c:new', self.SAID.replace('277', '283') + '\n')
+    self.lay_log('x64_windows-dbg', '//engine/e:other', self.SAID + '\n')
+    probe = self.probe()
+    with unittest.mock.patch.object(windows_probe, 'TRIAL_LABELS', ('//engine/c:new',)), \
+         unittest.mock.patch.object(windows_probe, 'steps_output_root', return_value=self.root), \
+         unittest.mock.patch.object(windows_probe, 'end_servers') as end_servers:
+      probe.stage('steps', windows_probe.steps, probe)
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    # Of the steps' labels and of the trial's, and of no other test.
+    of_step = 'launcher: //engine/a:suite (x64_windows-dbg): ' + self.SAID
+    of_trial = 'launcher: //engine/c:new (x64_windows-dbg): ' + self.SAID.replace('277', '283')
+    self.assertIn(of_step, report)
+    self.assertIn(of_trial, report)
+    self.assertEqual(report.count('\nlauncher: '), 2)
+    self.assertLess(report.index('trial: //engine/c:new: '), report.index(of_step))
+    # No step was ended at its limit: no server is looked for.
+    end_servers.assert_not_called()
+
+  def test_the_stage_reports_none_without_an_output_root(self):
+    lay_builder(self.engine_src, BUILDER_TESTS)
+    probe = self.probe()
+    with unittest.mock.patch.object(windows_probe, 'launcher_notes') as notes:
+      probe.stage('steps', windows_probe.steps, probe)
+    self.assertNotIn('EXCEPTION', self.report())
+    notes.assert_not_called()
+
+
+class ConverterStageTest(ProbeTestCase):
+  """The converter's checks of itself, as the last stage starts them."""
+
+  def setUp(self):
+    super().setUp()
+    self.flutter = os.path.join(self.engine_src, 'flutter')
+    self.converter = os.path.join(self.flutter, 'tools', 'gn_to_bazel')
+    self.gn_path = os.path.join(self.flutter, 'third_party', 'gn', 'gn' + windows_probe.EXE)
+
+  def lay_tests(self, *names):
+    """Files in the directory of the converter's tests; the directory."""
+    directory = os.path.join(self.converter, 'test')
+    os.makedirs(directory)
+    for name in names:
+      with open(os.path.join(directory, name), 'w', encoding='utf-8'):
+        pass
+    return directory
+
+  def test_the_converter_s_commands(self):
+    tests = self.lay_tests('b_test.dart', 'a_test.dart', 'a_helper.dart', 'c_test.dart.orig')
+    commands = windows_probe.converter_commands(self.engine_src)
+    # The check, then each file of tests, in the order of their names.
+    self.assertEqual([name for name, _, _, _ in commands], ['check', 'a_test', 'b_test'])
+    dart = os.path.join(
+        self.flutter, 'prebuilts', windows_probe.PREBUILT_HOST, 'dart-sdk', 'bin',
+        'dart' + windows_probe.EXE
+    )
+    packages = '--packages=' + os.path.join(self.flutter, '.dart_tool', 'package_config.json')
+    # The check: the converter's program, told to compare and not to write,
+    # without a buildifier, over this checkout, with this checkout's GN.
+    self.assertEqual(
+        commands[0][1], [
+            dart, packages,
+            os.path.join(self.converter, 'bin', 'gn_to_bazel.dart'), '--check', '--buildifier=none',
+            '--root=' + self.engine_src, '--gn=' + self.gn_path
+        ]
+    )
+    # A file of tests is a program.
+    self.assertEqual(commands[1][1], [dart, packages, os.path.join(tests, 'a_test.dart')])
+    self.assertEqual(commands[2][1], [dart, packages, os.path.join(tests, 'b_test.dart')])
+    for _, _, limit, show in commands:
+      self.assertGreater(limit, 0)
+      self.assertGreater(show, 0)
+
+  def test_a_checkout_without_the_converter_s_tests_has_the_check(self):
+    commands = windows_probe.converter_commands(self.engine_src)
+    self.assertEqual([name for name, _, _, _ in commands], ['check'])
+
+  def test_the_host_s_name_among_the_prebuilt_tools(self):
+    self.assertIn(windows_probe.PREBUILT_HOST, ('windows-x64', 'mac-arm64', 'linux-x64'))
+    self.assertEqual(windows_probe.PREBUILT_HOST == 'windows-x64', windows_probe.IS_WINDOWS)
+
+  def test_each_starts_in_the_converter_s_directory_with_gn_named(self):
+    self.lay_tests('a_test.dart')
+    probe = self.probe()
+    with unittest.mock.patch.object(probe, 'run', return_value=('exit 0', '')) as run:
+      windows_probe.converter(probe)
+    commands = windows_probe.converter_commands(self.engine_src)
+    started = [('converter_' + name, command, limit) for name, command, limit, _ in commands]
+    self.assertEqual([call[0] for call in run.call_args_list], started)
+    self.assertEqual([name for name, _, _ in started], ['converter_check', 'converter_a_test'])
+    for call, (_, _, _, show) in zip(run.call_args_list, commands):
+      self.assertEqual(sorted(call[1]), ['cwd', 'env', 'show'])
+      self.assertEqual(call[1]['cwd'], self.converter)
+      self.assertEqual(call[1]['show'], show)
+      # The recipe's environment, and where the tests find GN. (Compared
+      # here and not by the assertion: it would print the values.)
+      environment = dict(call[1]['env'])
+      self.assertEqual(environment.pop('GN', None), self.gn_path)
+      recipe_s = {name: value for name, value in os.environ.items() if name != 'GN'}
+      self.assertTrue(environment == recipe_s, 'not the environment of this process besides')
+
+  def test_a_checkout_without_dart_is_lines_of_the_report(self):
+    self.lay_tests('a_test.dart')
+    probe = self.probe()
+    probe.stage('converter', windows_probe.converter, probe)
+    report = self.report()
+    self.assertIn('-- converter_check: not started', report)
+    self.assertIn('-- converter_a_test: not started', report)
+    self.assertNotIn('EXCEPTION', report)
+
+
 class ScriptTest(ProbeTestCase):
   """The script as the recipe runs it: it ends, and with status 0."""
 
@@ -1117,6 +1309,9 @@ class ScriptTest(ProbeTestCase):
     """Runs the script; its exit status and its output."""
     environment = dict(os.environ)
     environment['FLUTTER_LOGS_DIR'] = self.logs
+    # The steps' output root, which the last stages look into: not this
+    # machine's.
+    environment['BAZEL_CI_HOME'] = os.path.join(self.directory, 'bazel_ci_home')
     result = subprocess.run([sys.executable, SCRIPT] + arguments,
                             stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT,
@@ -1128,11 +1323,13 @@ class ScriptTest(ProbeTestCase):
 
   def test_every_stage_left_out(self):
     status, output = self.script([
-        '--engine-src', self.engine_src, '--skip', 'machine,tools,gn,bazel,steps'
+        '--engine-src', self.engine_src, '--skip', 'machine,tools,gn,bazel,steps,converter'
     ])
     self.assertEqual(status, 0, output)
     self.assertIn('#### summary', output)
     self.assertIn('#### summary', self.report())
+    self.assertEqual(output.count(': left out (--skip)'), 6)
+    self.assertNotIn('\n-- ', output)
 
   def test_a_step_that_fails_leaves_the_status_at_0(self):
     self.addCleanup(os.environ.pop, 'WINDOWS_PROBE_TEST_RECORD', None)
@@ -1140,7 +1337,7 @@ class ScriptTest(ProbeTestCase):
     failing = dict(BUILDER_TESTS[2], parameters=['test', '--exit-with=1'])
     lay_builder(self.engine_src, [failing])
     status, output = self.script([
-        '--engine-src', self.engine_src, '--skip', 'machine,tools,gn,bazel'
+        '--engine-src', self.engine_src, '--skip', 'machine,tools,gn,bazel,converter'
     ])
     self.assertEqual(status, 0, output)
     self.assertIn('#### steps', output)
@@ -1152,6 +1349,9 @@ class ScriptTest(ProbeTestCase):
     self.assertEqual(status, 0, output)
     self.assertIn('is not there: nothing to read', output)
     self.assertNotIn('EXCEPTION', output)
+    # The stages after the builder's steps are reached all the same.
+    self.assertIn('#### converter', output)
+    self.assertIn('-- converter_check: not started', output)
 
   def test_an_argument_it_does_not_know(self):
     status, _ = self.script(['--no-such-argument'])

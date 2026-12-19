@@ -762,7 +762,9 @@ After the two steps the stage holds the port's next targets on trial
 but for its labels, read from the builder file -- with `--keep_going`, with
 `--show_result` for as many targets as there are labels (so that Bazel says
 of a label that is no test whether it was built), and with the labels on
-trial; Bazel's verdict of each label is a line of the report. Every suite
+trial; Bazel's verdict of each label is a line of the report (its line of
+the test summary, whether a label that is no test was built, or that its
+analysis failed). Every suite
 GN's builder there still has ahead of the port links the Dart VM, whose
 archives only a Windows host's wrapped build makes: a Linux host compiles
 such a suite for Windows and cannot link it, so the trial is its first link
@@ -793,6 +795,17 @@ well, so ANGLE's GN files under `src/libANGLE/` were looked up as
 `src/libangle/`, found no entry of the converter's manifest, and were read
 without what the entries say. A Linux host that analyses for Windows
 fetches and converts as a Linux host, and showed none of it.
+
+So the probe's last stage is the converter on the machine: the comparison
+of every checked-in generated file with what this host generates
+(`gn_to_bazel --check`, the words of the Linux step "Check generated Bazel
+files") and the converter's unit tests, both under the Dart a fetch
+converts with. Like every command of the probe they fail nothing; what
+they find on a Windows host is in the report. And after the trial the
+report has what the suites' launcher said in the logs of the steps' and
+the trial's tests: which suites it ran from a short link, and the path
+that was too long -- as the machine has it, where the lengths above are
+computed.
 
 `bazel_ci.py test --rbe` on a Windows host adds the root `.bazelrc`'s
 `--config=rbe_win`: the C++ compiles run on Windows workers of the RBE

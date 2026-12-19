@@ -262,7 +262,9 @@ given (`sourcePath` in `gn_ast.dart`; not `path.canonicalize`, which also
 lowercases on Windows). GN's paths are told apart by their case, and so is
 everything keyed by them -- ANGLE's `src/libANGLE/renderer/vulkan`,
 lowercased, has no entry in the manifest, and its first fetch on a Windows
-machine read the file without one.
+machine read the file without one. The Windows probe step runs `--check`
+and this package's tests on a CI machine for that reason
+(`build/bazel/ci.md`).
 
 ### The oracle
 

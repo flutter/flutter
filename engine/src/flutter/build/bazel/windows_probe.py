@@ -58,6 +58,12 @@ the report. A label that was built and passed here on a CI machine moves
 into the builder's step and off the list; one that did not stays here,
 where it turns no check red.
 
+Last, the converter of the GN files (tools/gn_to_bazel) checks itself on
+the machine: its unit tests, and its comparison of every checked-in
+generated file with what this host generates. A repository made of GN
+files is converted where it is fetched, by the host's Dart over the host's
+paths, and the hosts the converter is written on are not this one.
+
 Every stage and every command has a time limit, a watchdog ends the script
 when the stages have not, and the exit status is always 0: a probe that
 finds something missing has done its work, and must not turn a check red.
@@ -73,6 +79,7 @@ printed.
 """
 
 import argparse
+import glob
 import json
 import os
 import platform
@@ -89,6 +96,11 @@ import zipfile
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 IS_WINDOWS = sys.platform.startswith('win')
 EXE = '.exe' if IS_WINDOWS else ''
+
+# The host's name in the checkout's directories of prebuilt tools.
+PREBUILT_HOST = 'windows-x64' if IS_WINDOWS else (
+    'mac-arm64' if sys.platform == 'darwin' else 'linux-x64'
+)
 
 # The names of the files the probe leaves in the logs directory begin with
 # this.
@@ -864,7 +876,7 @@ def listing(probe, path, depth, limit=120):
 def tools(probe):
   """The checkout's tools, and where depot_tools keeps the Visual Studio package."""
   flutter = os.path.join(probe.engine_src, 'flutter')
-  host = 'windows-x64' if IS_WINDOWS else ('mac-arm64' if sys.platform == 'darwin' else 'linux-x64')
+  host = PREBUILT_HOST
   clang = os.path.join(flutter, 'buildtools', host, 'clang', 'bin')
   versions = (
       ('git', ['git', '--version']),
@@ -1837,11 +1849,14 @@ def trial_verdicts(path, labels):
   1.4s`, `FAILED TO BUILD`, `NO STATUS`); the last such line of a label
   counts. A label that is no test has none: of it Bazel says whether it was
   built (`Target <label> up-to-date`, `Target <label> failed to build`). A
-  label that neither kind of line names was not reached, or the command
-  ended before its results.
+  label whose analysis failed has neither: Bazel warns that it will not be
+  built (--keep_going), and that is its verdict. A label that no such line
+  names was not reached, or the command ended before its results.
   """
   tests = {}
   builds = {}
+  unread = {}
+  warning = "errors encountered while analyzing target '"
   try:
     with open(path, encoding='utf-8', errors='replace') as stream:
       for line in stream.read().splitlines():
@@ -1850,10 +1865,45 @@ def trial_verdicts(path, labels):
           tests[words[0]] = line.split(None, 1)[1].strip()
         elif len(words) == 3 and words[0] == 'Target' and words[1] in labels:
           builds[words[1]] = words[2].strip().rstrip(':')
+        elif warning in line:
+          label = line.partition(warning)[2].partition("'")[0]
+          if label in labels:
+            unread[label] = 'not analysed: errors in its analysis'
   except OSError:
     pass
   none = 'no line of the output names it'
-  return [(label, tests.get(label) or builds.get(label) or none) for label in labels]
+  return [(label, tests.get(label) or builds.get(label) or unread.get(label) or none)
+          for label in labels]
+
+
+# What the launcher of a suite on Windows says of itself begins with this
+# (testing/gtest_parallel_run.py): that it ran the suite from a short link
+# to its runfiles, and the path that was too long where they are.
+LAUNCHER_SAYS = 'gtest_parallel_run.py: '
+
+
+def launcher_notes(output_root, labels):
+  """What the suites' launcher said in the logs of `labels`' tests: (label, configuration, line).
+
+  A test's log is <output root>/<output base>/execroot/_main/bazel-out/
+  <configuration>/testlogs/<package>/<name>/test.log, whether the test
+  passed -- then Bazel shows none of it -- or failed. The launcher speaks
+  before the suite does: the log's first lines are looked through.
+  """
+  found = []
+  for label in labels:
+    package, _, name = label.lstrip('/').partition(':')
+    below = package.split('/') + [name, 'test.log']
+    logs = os.path.join(output_root, '*', 'execroot', '_main', 'bazel-out', '*', 'testlogs', *below)
+    for path in sorted(glob.glob(logs)):
+      configuration = path.split(os.sep)[-len(below) - 2]
+      try:
+        with open(path, encoding='utf-8', errors='replace') as stream:
+          lines = stream.read(20000).splitlines()
+      except OSError:
+        continue
+      found += [(label, configuration, line) for line in lines if line.startswith(LAUNCHER_SAYS)]
+  return found
 
 
 def steps(probe):
@@ -1874,7 +1924,9 @@ def steps(probe):
 
   Then the trial, when there are labels on trial (TRIAL_LABELS,
   trial_parameters): one more command of the same script, and Bazel's
-  verdict of each label as a line of the report.
+  verdict of each label as a line of the report. Last, what the suites'
+  launcher said in the logs of the steps' and the trial's tests
+  (launcher_notes): which suites it ran from a short link, and why.
   """
   try:
     found = builder_steps(probe.engine_src)
@@ -1905,10 +1957,75 @@ def steps(probe):
     ended = ended or not verdict.startswith('exit ')
     for label, words in trial_verdicts(output, TRIAL_LABELS):
       probe.say('trial: %s: %s' % (label, bounded(words)))
-  if ended:
-    output_root = steps_output_root(probe.engine_src)
-    if output_root:
+  output_root = steps_output_root(probe.engine_src)
+  if output_root:
+    named = [word for _, parameters in found for word in parameters if word.startswith('//')]
+    for label, configuration, line in launcher_notes(output_root, named + list(TRIAL_LABELS)):
+      probe.say('launcher: %s (%s): %s' % (label, configuration, bounded(line, 700)))
+    if ended:
       end_servers(probe, output_root)
+
+
+# The converter of the GN files, and the package configuration gclient's
+# hook writes for the engine's Dart tools (the converter's dependencies are
+# packages of the checkout).
+CONVERTER = 'flutter/tools/gn_to_bazel'
+PACKAGE_CONFIG = 'flutter/.dart_tool/package_config.json'
+
+
+def converter_gn(engine_src):
+  """The checkout's GN, with which the converter parses every GN file."""
+  return os.path.join(engine_src, 'flutter', 'third_party', 'gn', 'gn' + EXE)
+
+
+def converter_commands(engine_src):
+  """The converter's checks of itself on this host: name, command, seconds, lines shown.
+
+  Under the Dart a fetch converts with (the checkout's prebuilt SDK for the
+  host), with the checkout's packages. `check` compares every checked-in
+  generated file with what this host generates of the GN file beside it:
+  the words of the step that does so on a Linux bot
+  (ci/check_generated_bazel_files.sh), which write nothing, and the
+  checkout's GN by its name on this host. Then every file of the
+  converter's unit tests, each of which is a program, under its own name.
+  """
+  flutter = os.path.join(engine_src, 'flutter')
+  dart = os.path.join(flutter, 'prebuilts', PREBUILT_HOST, 'dart-sdk', 'bin', 'dart' + EXE)
+  packages = '--packages=' + os.path.join(engine_src, *PACKAGE_CONFIG.split('/'))
+  directory = os.path.join(engine_src, *CONVERTER.split('/'))
+  check = [
+      dart, packages,
+      os.path.join(directory, 'bin', 'gn_to_bazel.dart'), '--check', '--buildifier=none',
+      '--root=' + engine_src, '--gn=' + converter_gn(engine_src)
+  ]
+  commands = [('check', check, 600, 40)]
+  tests = os.path.join(directory, 'test')
+  try:
+    names = sorted(name for name in os.listdir(tests) if name.endswith('_test.dart'))
+  except OSError:
+    names = []
+  for name in names:
+    commands.append((name[:-len('.dart')], [dart, packages, os.path.join(tests, name)], 900, 60))
+  return commands
+
+
+def converter(probe):
+  """The converter of the GN files on this host: its check of the generated files, its tests.
+
+  A repository made of GN files (ANGLE, SwiftShader, ...) is converted
+  where it is fetched: by the host's Dart, over the host's paths. On
+  19 December 2026 the first fetch of ANGLE on a Windows machine failed --
+  the converter lowercased the host's paths, and with them the names GN
+  files are known by -- where every check on the hosts the converter is
+  written on had passed. No command builds anything, and none writes into
+  the checkout. Each is started in the converter's directory; the tests
+  are told where GN is (they would look for it from that directory, by a
+  name without the host's ending).
+  """
+  directory = os.path.join(probe.engine_src, *CONVERTER.split('/'))
+  environment = dict(os.environ, GN=converter_gn(probe.engine_src))
+  for name, command, limit, show in converter_commands(probe.engine_src):
+    probe.run('converter_' + name, command, limit, cwd=directory, env=environment, show=show)
 
 
 def writable_then_retry(function, path, _):
@@ -1967,6 +2084,7 @@ def main(argv):
       ('gn', gn_build, (probe, arguments.variant)),
       ('bazel', bazel, (probe, home)),
       ('steps', steps, (probe,)),
+      ('converter', converter, (probe,)),
   )
   for name, function, parameters in stages:
     if name in skipped:
