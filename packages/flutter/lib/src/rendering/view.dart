@@ -13,6 +13,7 @@ import 'dart:ui' as ui show FlutterView, Scene, SceneBuilder, SemanticsUpdate;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '_hit_test_regions.dart';
 import 'binding.dart';
 import 'box.dart';
 import 'debug.dart';
@@ -359,12 +360,20 @@ class RenderView extends RenderObject with RenderObjectWithChildMixin<RenderBox>
       assert(layer != null, 'call prepareInitialFrame before calling compositeFrame');
       final ui.SceneBuilder builder = RendererBinding.instance.createSceneBuilder();
       final ui.Scene scene = layer!.buildScene(builder);
-      if (automaticSystemUiAdjustment) {
-        _updateSystemChrome();
+      try {
+        // Flush hit-test regions after buildScene (so follower layers have
+        // resolved their current-frame transforms) and before _view.render.
+        if (hitTestRegionsSupportedOnPlatform) {
+          flushViewHitTestRegions(owner, this, scene);
+        }
+        if (automaticSystemUiAdjustment) {
+          _updateSystemChrome();
+        }
+        assert(configuration.logicalConstraints.isSatisfiedBy(size));
+        _view.render(scene, size: configuration.toPhysicalSize(size));
+      } finally {
+        scene.dispose();
       }
-      assert(configuration.logicalConstraints.isSatisfiedBy(size));
-      _view.render(scene, size: configuration.toPhysicalSize(size));
-      scene.dispose();
       assert(() {
         if (debugRepaintRainbowEnabled || debugRepaintTextRainbowEnabled) {
           debugCurrentRepaintColor = debugCurrentRepaintColor.withHue(
@@ -378,6 +387,18 @@ class RenderView extends RenderObject with RenderObjectWithChildMixin<RenderBox>
         FlutterTimeline.finishSync();
       }
     }
+  }
+
+  @override
+  void detach() {
+    // Gate on (kIsWeb || kDebugMode) rather than hitTestRegionsSupportedOnPlatform
+    // so debug/test teardowns that reset debugEnableHitTestRegionsOnAllPlatforms
+    // before detaching still clear cached regions, while non-web release/profile
+    // builds tree-shake this call completely.
+    if (kIsWeb || kDebugMode) {
+      clearHitTestRegionsForRoot(this);
+    }
+    super.detach();
   }
 
   /// Sends the provided [ui.SemanticsUpdate] to the [ui.FlutterView] associated with

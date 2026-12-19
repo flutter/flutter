@@ -14,6 +14,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
+import '_hit_test_regions.dart';
 import 'box.dart';
 import 'layer.dart';
 import 'object.dart';
@@ -787,6 +788,52 @@ class PlatformViewRenderBox extends RenderBox with _PlatformViewGestureMixin {
   @override
   void paint(PaintingContext context, Offset offset) {
     context.addLayer(PlatformViewLayer(rect: offset & size, viewId: _controller.viewId));
+  }
+
+  // Gate on (kIsWeb || kDebugMode) rather than hitTestRegionsSupportedOnPlatform
+  // so enabling debugEnableHitTestRegionsOnAllPlatforms after attach still sees
+  // already-attached views in debug builds, while non-web release/profile builds
+  // tree-shake tracking completely.
+  static bool _shouldTrackHitTestRegions(PlatformViewHitTestBehavior? behavior) =>
+      (kIsWeb || kDebugMode) && behavior != PlatformViewHitTestBehavior.transparent;
+
+  bool get _tracksHitTestRegions => _shouldTrackHitTestRegions(_hitTestBehavior);
+
+  @override
+  set hitTestBehavior(PlatformViewHitTestBehavior value) {
+    // Constructors and detached callers may assign hitTestBehavior before
+    // attach(), when owner is null and _hitTestBehavior may still be null.
+    // Update owner registration before super.hitTestBehavior triggers
+    // markNeedsPaint() / requestVisualUpdate().
+    if (attached) {
+      final bool wasTracked = _tracksHitTestRegions;
+      final bool shouldTrack = _shouldTrackHitTestRegions(value);
+      if (wasTracked != shouldTrack) {
+        if (shouldTrack) {
+          registerAttachedPlatformView(owner!, this);
+        } else {
+          unregisterAttachedPlatformView(owner!, this);
+        }
+      }
+    }
+    super.hitTestBehavior = value;
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    if (_tracksHitTestRegions) {
+      registerAttachedPlatformView(owner, this);
+    }
+  }
+
+  @override
+  void detach() {
+    // Unregister before super.detach() clears owner.
+    if (_tracksHitTestRegions) {
+      unregisterAttachedPlatformView(owner!, this);
+    }
+    super.detach();
   }
 
   @override
