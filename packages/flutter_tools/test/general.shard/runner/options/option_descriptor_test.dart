@@ -788,6 +788,49 @@ void main() {
       );
     });
 
+    test(
+      'BuildModeOptionsBundle.forModes filters flags and chooses defaultBuildMode by precedence',
+      () {
+        _FakeCommand createForModes(Set<BuildMode> modes) {
+          final command = _FakeCommand(
+            name: 'custom',
+            description: 'Custom build',
+            bundles: <OptionBundle>[BuildModeOptionsBundle.forModes(modes)],
+          );
+          createTestCommandRunner(command);
+          return command;
+        }
+
+        final _FakeCommand releaseDefault = createForModes(const <BuildMode>{.debug, .release});
+        expect(releaseDefault.getBuildMode(), BuildMode.release);
+        expect(releaseDefault.argParser.options.keys, containsAll(<String>['debug', 'release']));
+        expect(releaseDefault.argParser.options, isNot(contains('profile')));
+        expect(releaseDefault.argParser.options, isNot(contains('jit-release')));
+
+        final _FakeCommand debugDefault = createForModes(const <BuildMode>{.profile, .debug});
+        expect(debugDefault.getBuildMode(), BuildMode.debug);
+        expect(debugDefault.argParser.options.keys, containsAll(<String>['debug', 'profile']));
+        expect(debugDefault.argParser.options, isNot(contains('release')));
+
+        final _FakeCommand profileDefault = createForModes(const <BuildMode>{
+          .jitRelease,
+          .profile,
+        });
+        expect(profileDefault.getBuildMode(), BuildMode.profile);
+        expect(
+          profileDefault.argParser.options.keys,
+          containsAll(<String>['profile', 'jit-release']),
+        );
+
+        final _FakeCommand jitReleaseOnly = createForModes(const <BuildMode>{.jitRelease});
+        expect(jitReleaseOnly.getBuildMode(), BuildMode.jitRelease);
+        expect(jitReleaseOnly.argParser.options.keys, contains('jit-release'));
+        expect(jitReleaseOnly.argParser.options, isNot(contains('profile')));
+
+        expect(() => BuildModeOptionsBundle.forModes(const <BuildMode>{}), throwsAssertionError);
+      },
+    );
+
     test('DeviceDiscoveryOptionsBundle, FilesystemOptionsBundle, VmServicePortOptionsBundle, '
         'DdsAndDevToolsOptionsBundle, ResidentCompilerOptionsBundle, and EngineRenderingFlagsBundle register expected options', () async {
       final command = _FakeCommand(

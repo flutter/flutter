@@ -114,7 +114,9 @@ final class DartHooksResult {
   /// The files that eventually should be bundled with the app.
   List<Uri> get filesToBeBundled => <Uri>[
     for (final FlutterCodeAsset code in codeAssets)
-      if (code.codeAsset.linkMode is DynamicLoadingBundled) code.codeAsset.file!,
+      if (code.codeAsset.linkMode is DynamicLoadingBundled ||
+          code.codeAsset.linkMode is StaticLinking)
+        code.codeAsset.file!,
     for (final DataAsset asset in dataAssets) asset.file,
   ];
 

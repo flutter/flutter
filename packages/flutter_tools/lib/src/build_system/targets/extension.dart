@@ -3,6 +3,9 @@
 // found in the LICENSE file.
 
 import 'dart:collection';
+// Convert invalid UTF-8 in CLI defines to FormatException rather than
+// convert.dart's bug-report ToolExit.
+import 'dart:convert' as cnv show Utf8Decoder; // flutter_ignore: dart_convert_import
 
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide BuildMode, Depfile;
 
@@ -15,6 +18,7 @@ import '../../build_info.dart';
 import '../../convert.dart';
 import '../../experimental/extension_artifact_manager.dart';
 import '../../experimental/extension_build_manager.dart';
+import '../../plugins.dart';
 import '../build_system.dart';
 import '../depfile.dart';
 import '../exceptions.dart';
@@ -41,7 +45,10 @@ const _standardAssembleDefineKeys = <String>{
   kDartDefines,
   kDartObfuscation,
   kDeferredComponents,
+  kExtensionBuildTarget,
   kExtensionConfigDefines,
+  kExtensionNativeAssetsConfigs,
+  kExtensionPluginPlatformKey,
   kExtraFrontEndOptions,
   kExtraGenSnapshotOptions,
   kFileSystemRoots,
@@ -75,47 +82,59 @@ Uri? resolveOptionalDirectoryUri(
 
 /// Builds an [ExtensionBuildContext] from [buildInfo] for `flutter build` and
 /// `flutter run` (`ExtensionBackedDevice.startApp`).
+///
+/// When [includeFlavor] is `false`, [BuildInfo.flavor] and any [kAppFlavor]
+/// entry in [BuildInfo.dartDefines] are omitted.
 ExtensionBuildContext createExtensionBuildContext({
   required BuildInfo buildInfo,
   required FileSystem fileSystem,
   required Uri flutterRoot,
+  required bool includeFlavor,
   required String mainPath,
   required Directory outputDir,
   required Directory projectDir,
   required Map<String, String> resolvedArtifacts,
   String? defaultBuildName,
   String? defaultBuildNumber,
+  List<ExtensionPlugin> plugins = const <ExtensionPlugin>[],
   String? targetDeviceId,
   String? targetPlatform,
-}) => ExtensionBuildContext(
-  buildMode: buildInfo.mode,
-  buildName: buildInfo.buildName ?? defaultBuildName,
-  buildNumber: buildInfo.buildNumber ?? defaultBuildNumber,
-  codeSizeDirectory: resolveOptionalDirectoryUri(
-    buildInfo.codeSizeDirectory,
-    baseDir: projectDir,
-    fileSystem: fileSystem,
-  ),
-  dartDefines: parseExtensionDartDefines(buildInfo.dartDefines),
-  dartObfuscation: buildInfo.dartObfuscation,
-  extraFrontEndOptions: buildInfo.extraFrontEndOptions,
-  extraGenSnapshotOptions: buildInfo.extraGenSnapshotOptions,
-  flavor: buildInfo.flavor,
-  flutterRoot: flutterRoot,
-  mainPath: mainPath,
-  outputDir: outputDir.uri,
-  projectRoot: projectDir.uri,
-  resolvedArtifacts: resolvedArtifacts,
-  splitDebugInfo: resolveOptionalDirectoryUri(
-    buildInfo.splitDebugInfoPath,
-    baseDir: projectDir,
-    fileSystem: fileSystem,
-  ),
-  targetDeviceId: targetDeviceId,
-  targetPlatform: targetPlatform,
-  trackWidgetCreation: buildInfo.mode != BuildMode.release && buildInfo.trackWidgetCreation,
-  treeShakeIcons: buildInfo.treeShakeIcons,
-);
+}) {
+  final Map<String, String> dartDefines = parseExtensionDartDefines(buildInfo.dartDefines);
+  if (!includeFlavor) {
+    dartDefines.remove(kAppFlavor);
+  }
+  return ExtensionBuildContext(
+    buildMode: buildInfo.mode,
+    buildName: buildInfo.buildName ?? defaultBuildName,
+    buildNumber: buildInfo.buildNumber ?? defaultBuildNumber,
+    codeSizeDirectory: resolveOptionalDirectoryUri(
+      buildInfo.codeSizeDirectory,
+      baseDir: projectDir,
+      fileSystem: fileSystem,
+    ),
+    dartDefines: dartDefines,
+    dartObfuscation: buildInfo.dartObfuscation,
+    extraFrontEndOptions: buildInfo.extraFrontEndOptions,
+    extraGenSnapshotOptions: buildInfo.extraGenSnapshotOptions,
+    flavor: includeFlavor ? buildInfo.flavor : null,
+    flutterRoot: flutterRoot,
+    mainPath: mainPath,
+    outputDir: outputDir.uri,
+    plugins: plugins,
+    projectRoot: projectDir.uri,
+    resolvedArtifacts: resolvedArtifacts,
+    splitDebugInfo: resolveOptionalDirectoryUri(
+      buildInfo.splitDebugInfoPath,
+      baseDir: projectDir,
+      fileSystem: fileSystem,
+    ),
+    targetDeviceId: targetDeviceId,
+    targetPlatform: targetPlatform,
+    trackWidgetCreation: buildInfo.mode != BuildMode.release && buildInfo.trackWidgetCreation,
+    treeShakeIcons: buildInfo.treeShakeIcons,
+  );
+}
 
 /// Encodes per-extension configurations deterministically (sorted by extension
 /// name and configuration key) into a JSON string suitable for
@@ -150,6 +169,162 @@ Map<String, Object?> decodeExtensionConfigDefines(
 /// Resolves a build target dependency by its [dependency] name.
 typedef DependencyResolverCallback = Target Function(String dependency);
 
+/// Encodes [configs] as a base64-encoded UTF-8 JSON string suitable for
+/// [kExtensionNativeAssetsConfigs].
+String encodeExtensionNativeAssetsConfigs(List<ExtensionNativeAssetsConfig> configs) =>
+    base64.encode(
+      utf8.encode(
+        json.encode(<Map<String, Object?>>[
+          for (final ExtensionNativeAssetsConfig config in configs) config.toMap(),
+        ]),
+      ),
+    );
+
+/// Parses [kExtensionNativeAssetsConfigs] from [defines], returning an empty
+/// list when the define is absent or blank.
+///
+/// Throws a [ToolExit] if the define value is not valid base64, UTF-8, or JSON,
+/// or does not match the [ExtensionNativeAssetsConfig] schema.
+List<ExtensionNativeAssetsConfig> parseExtensionNativeAssetsConfigs(Map<String, String> defines) {
+  final String? raw = defines[kExtensionNativeAssetsConfigs]?.trim();
+  if (raw == null || raw.isEmpty) {
+    return const <ExtensionNativeAssetsConfig>[];
+  }
+  try {
+    final Object? decoded = json.decode(const cnv.Utf8Decoder().convert(base64.decode(raw)));
+    return ExtensionNativeAssetsConfig.listFromJson(decoded);
+  } on FormatException catch (e) {
+    throwToolExit('Invalid "$kExtensionNativeAssetsConfigs" define: ${e.message}');
+  }
+}
+
+/// Common extension build context fields parsed from `flutter assemble` defines.
+typedef ParsedAssembleContextDefines = ({
+  BuildMode buildMode,
+  String? buildName,
+  String? buildNumber,
+  Uri? codeSizeDirectory,
+  Map<String, String> dartDefines,
+  bool dartObfuscation,
+  List<String> extraFrontEndOptions,
+  List<String> extraGenSnapshotOptions,
+  String? flavor,
+  String mainPath,
+  Uri? splitDebugInfo,
+  bool trackWidgetCreation,
+  bool treeShakeIcons,
+});
+
+/// Parses the common extension build context fields from `flutter assemble`
+/// [defines], resolving `mainPath` and optional directory paths against
+/// [projectDir].
+///
+/// Throws [MissingDefineException] naming [targetName] when [kBuildMode] is
+/// missing or empty, or a [ToolExit] if [kBuildMode] is invalid.
+ParsedAssembleContextDefines parseAssembleContextDefines(
+  Map<String, String> defines, {
+  required FileSystem fileSystem,
+  required Directory projectDir,
+  String targetName = 'assemble',
+}) {
+  final String? rawBuildMode = defines[kBuildMode];
+  if (rawBuildMode == null || rawBuildMode.isEmpty) {
+    throw MissingDefineException(kBuildMode, targetName);
+  }
+  final BuildMode buildMode;
+  try {
+    buildMode = BuildMode.fromCliName(rawBuildMode);
+  } on ArgumentError {
+    throwToolExit('Invalid "$kBuildMode" define: "$rawBuildMode".');
+  }
+  final String rawMainPath = defines[kTargetFile] ?? fileSystem.path.join('lib', 'main.dart');
+  final String mainPath = fileSystem.path.normalize(
+    (fileSystem.path.isRelative(rawMainPath)
+            ? projectDir.childFile(rawMainPath)
+            : fileSystem.file(rawMainPath))
+        .absolute
+        .path,
+  );
+  return (
+    buildMode: buildMode,
+    buildName: defines[kBuildName],
+    buildNumber: defines[kBuildNumber],
+    codeSizeDirectory: resolveOptionalDirectoryUri(
+      defines[kCodeSizeDirectory],
+      baseDir: projectDir,
+      fileSystem: fileSystem,
+    ),
+    dartDefines: parseExtensionDartDefines(decodeDartDefines(defines, kDartDefines)),
+    dartObfuscation: defines[kDartObfuscation] == 'true',
+    extraFrontEndOptions: decodeCommaSeparated(defines, kExtraFrontEndOptions),
+    extraGenSnapshotOptions: decodeCommaSeparated(defines, kExtraGenSnapshotOptions),
+    flavor: defines[kFlavor],
+    mainPath: mainPath,
+    splitDebugInfo: resolveOptionalDirectoryUri(
+      defines[kSplitDebugInfo],
+      baseDir: projectDir,
+      fileSystem: fileSystem,
+    ),
+    trackWidgetCreation: buildMode != BuildMode.release && defines[kTrackWidgetCreation] != 'false',
+    treeShakeIcons: buildMode != BuildMode.debug && defines[kIconTreeShakerFlag] == 'true',
+  );
+}
+
+/// Whether [defines] contains custom platform configuration from a tool
+/// extension ([kExtensionBuildTarget], [kExtensionNativeAssetsConfigs], or
+/// [kExtensionPluginPlatformKey]).
+bool hasExtensionPlatformDefines(Map<String, String> defines) => const <String>[
+  kExtensionBuildTarget,
+  kExtensionNativeAssetsConfigs,
+  kExtensionPluginPlatformKey,
+].any((String key) => defines[key]?.trim().isNotEmpty ?? false);
+
+/// Resolves the custom extension plugin platform key from [defines], or returns
+/// `null` if [kExtensionPluginPlatformKey] is unset or matches a built-in
+/// Flutter platform.
+///
+/// Throws a [ToolExit] if [kExtensionPluginPlatformKey] is non-empty and does
+/// not match [ExtensionBuildTarget.isValidPluginPlatformKey].
+String? resolveCustomPluginPlatformKey(Map<String, String> defines) {
+  final String? customPlatformKey = defines[kExtensionPluginPlatformKey]?.trim();
+  if (customPlatformKey == null ||
+      customPlatformKey.isEmpty ||
+      Plugin.builtInPlatformKeys.contains(customPlatformKey)) {
+    return null;
+  }
+  if (!ExtensionBuildTarget.isValidPluginPlatformKey(customPlatformKey)) {
+    throwToolExit(
+      'Invalid "$kExtensionPluginPlatformKey" define "$customPlatformKey": '
+      '${ExtensionBuildTarget.invalidPluginPlatformKeyMessage}',
+    );
+  }
+  return customPlatformKey;
+}
+
+/// Resolves [kTargetPlatform] from [defines] into either a built-in
+/// [TargetPlatform] or a non-empty custom platform identifier.
+///
+/// Returns `(builtIn: null, custom: null)` when [kTargetPlatform] is absent
+/// or blank. When [kTargetPlatform] is not a built-in [TargetPlatform],
+/// returns `(builtIn: null, custom: raw)` only when
+/// [hasExtensionPlatformDefines] is `true`; otherwise throws via
+/// [TargetPlatform.fromName].
+({TargetPlatform? builtIn, String? custom}) resolveTargetPlatform(Map<String, String> defines) {
+  final String? raw = defines[kTargetPlatform]?.trim();
+  if (raw == null || raw.isEmpty) {
+    return (builtIn: null, custom: null);
+  }
+  final TargetPlatform? builtIn = tryResolveTargetPlatform(raw);
+  if (builtIn != null) {
+    return (builtIn: builtIn, custom: null);
+  }
+  if (!hasExtensionPlatformDefines(defines)) {
+    // Throws on unrecognized built-in TargetPlatform names.
+    TargetPlatform.fromName(raw);
+  }
+  return (builtIn: null, custom: raw);
+}
+
 /// A `flutter assemble` target that delegates to a tool extension.
 class ExtensionTarget extends Target {
   ExtensionTarget({
@@ -174,15 +349,15 @@ class ExtensionTarget extends Target {
       .map(_dependencyResolver)
       .toList();
 
-  late final TargetPlatform? _defaultTargetPlatform = _tryResolveTargetPlatform(
+  late final TargetPlatform? _defaultTargetPlatform = tryResolveTargetPlatform(
     assembleTarget.targetPlatform,
   );
 
   /// Static input sources for this target.
   ///
   /// [resolveInputs] resolves the concrete input files at build time by
-  /// supplying [BuildMode] from the build [Environment] to mode-dependent
-  /// artifacts.
+  /// supplying [BuildMode] and any `defines[kTargetPlatform]` override from the
+  /// build [Environment] to mode- and platform-dependent artifacts.
   @override
   late final List<Source> inputs = assembleTarget.inputs
       .map(
@@ -198,8 +373,8 @@ class ExtensionTarget extends Target {
   /// Static output sources for this target.
   ///
   /// [resolveOutputs] resolves the concrete output files at build time by
-  /// supplying [BuildMode] from the build [Environment] to mode-dependent
-  /// artifacts.
+  /// supplying [BuildMode] and any `defines[kTargetPlatform]` override from the
+  /// build [Environment] to mode- and platform-dependent artifacts.
   @override
   late final List<Source> outputs = assembleTarget.outputs
       .map(
@@ -231,14 +406,17 @@ class ExtensionTarget extends Target {
     required bool inputs,
   }) {
     final BuildMode? mode = _resolveEnvironmentBuildMode(environment);
+    final String targetPlatformName =
+        environment.defines[kTargetPlatform] ?? assembleTarget.targetPlatform;
+    final TargetPlatform? defaultTargetPlatform = tryResolveTargetPlatform(targetPlatformName);
     final List<Source> resolvedSources = sources
         .map(
           (ExtensionSource s) => _toHostSource(
             s,
             defaultBuildMode: mode,
-            defaultTargetPlatform: _defaultTargetPlatform,
+            defaultTargetPlatform: defaultTargetPlatform,
             extensionArtifacts: _extensionArtifacts,
-            targetPlatformName: assembleTarget.targetPlatform,
+            targetPlatformName: targetPlatformName,
           ),
         )
         .toList();
@@ -266,24 +444,19 @@ class ExtensionTarget extends Target {
       :Directory outputDir,
       :Directory projectDir,
     ) = environment;
-    final String rawMainPath = defines[kTargetFile] ?? fileSystem.path.join('lib', 'main.dart');
-    final String mainPath =
-        (fileSystem.path.isRelative(rawMainPath)
-                ? projectDir.childFile(rawMainPath)
-                : fileSystem.file(rawMainPath))
-            .absolute
-            .path;
-    final String? buildMode = defines[kBuildMode];
-    if (buildMode == null) {
-      throw MissingDefineException(kBuildMode, name);
-    }
-    final mode = BuildMode.fromCliName(buildMode);
-
+    final ParsedAssembleContextDefines parsed = parseAssembleContextDefines(
+      defines,
+      fileSystem: fileSystem,
+      projectDir: projectDir,
+      targetName: name,
+    );
+    final String targetPlatform = defines[kTargetPlatform] ?? assembleTarget.targetPlatform;
     final Map<String, String> resolvedArtifacts = resolveExtensionAssembleTargetArtifacts(
       artifacts: artifacts,
-      buildMode: mode,
+      buildMode: parsed.buildMode,
       extensionArtifacts: _extensionArtifacts,
       target: assembleTarget,
+      targetPlatform: targetPlatform,
     );
 
     // Unlike built-in targets, extensions may not rewrite every declared
@@ -298,41 +471,32 @@ class ExtensionTarget extends Target {
       await _buildManager.assemble(
         context: ExtensionAssembleContext(
           buildDir: buildDir.uri,
-          buildMode: mode,
-          buildName: defines[kBuildName],
-          buildNumber: defines[kBuildNumber],
-          codeSizeDirectory: resolveOptionalDirectoryUri(
-            defines[kCodeSizeDirectory],
-            baseDir: projectDir,
-            fileSystem: fileSystem,
-          ),
+          buildMode: parsed.buildMode,
+          buildName: parsed.buildName,
+          buildNumber: parsed.buildNumber,
+          codeSizeDirectory: parsed.codeSizeDirectory,
           configuration: decodeExtensionConfigDefines(
             defines[kExtensionConfigDefines],
             extensionName: _buildManager.extensionNameForAssembleTarget(assembleTarget.name),
           ),
-          dartDefines: parseExtensionDartDefines(decodeDartDefines(defines, kDartDefines)),
-          dartObfuscation: defines[kDartObfuscation] == 'true',
+          dartDefines: parsed.dartDefines,
+          dartObfuscation: parsed.dartObfuscation,
           extraDefines: <String, String>{
             for (final MapEntry(:String key, :String value) in defines.entries)
               if (!_standardAssembleDefineKeys.contains(key)) key: value,
           },
-          extraFrontEndOptions: decodeCommaSeparated(defines, kExtraFrontEndOptions),
-          extraGenSnapshotOptions: decodeCommaSeparated(defines, kExtraGenSnapshotOptions),
-          flavor: defines[kFlavor],
+          extraFrontEndOptions: parsed.extraFrontEndOptions,
+          extraGenSnapshotOptions: parsed.extraGenSnapshotOptions,
+          flavor: parsed.flavor,
           flutterRoot: flutterRootDir.uri,
-          mainPath: mainPath,
+          mainPath: parsed.mainPath,
           outputDir: outputDir.uri,
           projectRoot: projectDir.uri,
           resolvedArtifacts: resolvedArtifacts,
-          splitDebugInfo: resolveOptionalDirectoryUri(
-            defines[kSplitDebugInfo],
-            baseDir: projectDir,
-            fileSystem: fileSystem,
-          ),
-          targetPlatform: assembleTarget.targetPlatform,
-          trackWidgetCreation:
-              mode != BuildMode.release && defines[kTrackWidgetCreation] != 'false',
-          treeShakeIcons: mode != BuildMode.debug && defines[kIconTreeShakerFlag] == 'true',
+          splitDebugInfo: parsed.splitDebugInfo,
+          targetPlatform: targetPlatform,
+          trackWidgetCreation: parsed.trackWidgetCreation,
+          treeShakeIcons: parsed.treeShakeIcons,
         ),
         targetName: assembleTarget.name,
       );
@@ -388,13 +552,14 @@ const _supportedOutputDirPlaceholders = <String>{
 /// Relative paths are resolved relative to [projectDir].
 /// Throws a [ToolExit] if [ExtensionBuildTarget.outputDir] contains an
 /// unsupported `{...}` placeholder or uses `{TARGET_PLATFORM}` when
-/// [ExtensionBuildTarget.targetPlatform] is `null`.
+/// [targetPlatform] is `null`.
 Directory resolveExtensionOutputDir({
   required BuildMode buildMode,
   required Directory buildOutputDir,
   required FileSystem fileSystem,
   required Directory projectDir,
   required ExtensionBuildTarget target,
+  required String? targetPlatform,
 }) {
   for (final RegExpMatch match in _placeholderRegex.allMatches(target.outputDir)) {
     final String? placeholder = match[0];
@@ -403,10 +568,10 @@ Directory resolveExtensionOutputDir({
         'Unsupported placeholder "$placeholder" in outputDir "${target.outputDir}" for build target "${target.name}".',
       );
     }
-    if (placeholder == BuiltInPlaceholders.targetPlatform && target.targetPlatform == null) {
+    if (placeholder == BuiltInPlaceholders.targetPlatform && targetPlatform == null) {
       throwToolExit(
         'Placeholder "${BuiltInPlaceholders.targetPlatform}" in outputDir "${target.outputDir}" '
-        'requires targetPlatform to be set on build target "${target.name}".',
+        'requires targetPlatforms to be set on build target "${target.name}".',
       );
     }
   }
@@ -414,7 +579,7 @@ Directory resolveExtensionOutputDir({
       .replaceAll(BuiltInPlaceholders.outputDir, buildOutputDir.path)
       .replaceAll(BuiltInPlaceholders.projectDir, projectDir.path)
       .replaceAll(BuiltInPlaceholders.buildMode, buildMode.cliName);
-  if (target.targetPlatform case final String targetPlatform) {
+  if (targetPlatform != null) {
     outputPath = outputPath.replaceAll(BuiltInPlaceholders.targetPlatform, targetPlatform);
   }
   if (fileSystem.path.isRelative(outputPath)) {
@@ -440,14 +605,14 @@ Set<String> customArtifactNamesForBuildTarget(ExtensionBuildTarget target) => <S
 };
 
 /// Returns the non-built-in artifact names and optional target platform
-/// requested by [target]'s inputs (`null` when [ExtensionAssembleTarget.targetPlatform]
-/// is empty).
+/// requested by [target]'s inputs (`null` when [targetPlatform] is empty).
 ///
 /// Throws a [ToolExit] if a custom [ExtensionArtifactSource] specifies a
 /// `platform` override.
 ({Set<String> artifactNames, Set<String>? targetPlatforms}) customArtifactRequestsForAssembleTarget(
-  ExtensionAssembleTarget target,
-) {
+  ExtensionAssembleTarget target, {
+  required String targetPlatform,
+}) {
   final artifactNames = <String>{};
   for (final ExtensionSource source in target.inputs) {
     if (source
@@ -462,7 +627,7 @@ Set<String> customArtifactNamesForBuildTarget(ExtensionBuildTarget target) => <S
   }
   return (
     artifactNames: artifactNames,
-    targetPlatforms: target.targetPlatform.isEmpty ? null : <String>{target.targetPlatform},
+    targetPlatforms: targetPlatform.isEmpty ? null : <String>{targetPlatform},
   );
 }
 
@@ -504,16 +669,17 @@ Map<String, String> resolveExtensionBuildTargetArtifacts({
   required Artifacts artifacts,
   required BuildMode buildMode,
   required ExtensionBuildTarget target,
+  required String? targetPlatform,
   Map<String, ResolvedExtensionArtifact> extensionArtifacts =
       const <String, ResolvedExtensionArtifact>{},
 }) {
-  final TargetPlatform? targetPlatform = _tryResolveTargetPlatform(target.targetPlatform);
+  final TargetPlatform? resolvedPlatform = tryResolveTargetPlatform(targetPlatform);
   final resolvedArtifacts = <String, String>{};
   for (final ExtensionArtifact artifact in target.artifacts) {
     if (_builtInArtifacts[artifact.name] case final Artifact builtIn) {
-      if (targetPlatform == null && !_targetPlatformIndependentArtifacts.contains(artifact)) {
-        final reason = target.targetPlatform != null
-            ? 'targets out-of-tree platform "${target.targetPlatform}"'
+      if (resolvedPlatform == null && !_targetPlatformIndependentArtifacts.contains(artifact)) {
+        final reason = targetPlatform != null
+            ? 'targets out-of-tree platform "$targetPlatform"'
             : 'does not specify a targetPlatform';
         throwToolExit(
           'Artifact "${artifact.name}" requires a built-in target platform, '
@@ -522,7 +688,7 @@ Map<String, String> resolveExtensionBuildTargetArtifacts({
       }
       resolvedArtifacts[artifact.name] = artifacts.getArtifactPath(
         builtIn,
-        platform: targetPlatform,
+        platform: resolvedPlatform,
         mode: buildMode,
       );
     } else {
@@ -559,10 +725,11 @@ Map<String, String> resolveExtensionAssembleTargetArtifacts({
   required Artifacts artifacts,
   required BuildMode buildMode,
   required ExtensionAssembleTarget target,
+  required String targetPlatform,
   Map<String, ResolvedExtensionArtifact> extensionArtifacts =
       const <String, ResolvedExtensionArtifact>{},
 }) {
-  final TargetPlatform? defaultTargetPlatform = _tryResolveTargetPlatform(target.targetPlatform);
+  final TargetPlatform? defaultTargetPlatform = tryResolveTargetPlatform(targetPlatform);
   final resolvedArtifacts = <String, String>{};
   for (final ExtensionSource input in target.inputs) {
     switch (input) {
@@ -579,7 +746,7 @@ Map<String, String> resolveExtensionAssembleTargetArtifacts({
             artifact: artifact,
             defaultTargetPlatform: defaultTargetPlatform,
             sourcePlatform: platform,
-            targetPlatformName: target.targetPlatform,
+            targetPlatformName: targetPlatform,
           );
           path = artifacts.getArtifactPath(
             builtIn,
@@ -620,7 +787,7 @@ TargetPlatform? _resolveArtifactTargetPlatform({
 }) {
   final TargetPlatform? resolvedPlatform;
   if (sourcePlatform != null) {
-    resolvedPlatform = _tryResolveTargetPlatform(sourcePlatform);
+    resolvedPlatform = tryResolveTargetPlatform(sourcePlatform);
     if (resolvedPlatform == null) {
       throwToolExit(
         'Unsupported target platform "$sourcePlatform" for artifact "${artifact.name}".',
@@ -639,7 +806,9 @@ TargetPlatform? _resolveArtifactTargetPlatform({
   return resolvedPlatform;
 }
 
-TargetPlatform? _tryResolveTargetPlatform(String? platformName) {
+/// Resolves [platformName] to a built-in [TargetPlatform], or returns `null`
+/// if it is `null`, empty, or does not match a built-in platform.
+TargetPlatform? tryResolveTargetPlatform(String? platformName) {
   if (platformName == null || platformName.isEmpty) {
     return null;
   }

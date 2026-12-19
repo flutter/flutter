@@ -9,7 +9,10 @@ import 'package:flutter_tools_core/json.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:meta/meta.dart';
 
+import '../base/common.dart';
 import '../base/logger.dart';
+import '../build_info.dart'
+    show kExtensionBuildTarget, kExtensionPluginPlatformKey, kTargetPlatform;
 import '../features.dart';
 import 'extension_discovery.dart';
 import 'extension_manager.dart';
@@ -71,6 +74,97 @@ base class ExtensionBuildManager {
   String extensionNameForAssembleTarget(String targetName) =>
       _assembleTargetToConnection[targetName]?.extensionName ??
       ExtensionConnection.defaultExtensionName;
+
+  /// Resolves extension `flutter assemble` environment defines for an explicit
+  /// [buildTargetName] without overwriting explicit CLI [defines].
+  Future<Map<String, String>> resolveAssembleEnvironmentDefines(
+    String buildTargetName,
+    Map<String, String> defines,
+  ) async {
+    final List<ExtensionBuildTarget> buildTargets = await getBuildTargets();
+    final ExtensionBuildTarget? matchedTarget = buildTargets
+        .where((ExtensionBuildTarget target) => target.name == buildTargetName)
+        .firstOrNull;
+    if (matchedTarget == null) {
+      throwToolExit(
+        'Unknown extension build target "$buildTargetName" specified in "$kExtensionBuildTarget".',
+      );
+    }
+
+    final ExtensionBuildTarget(:String? pluginPlatformKey, :Set<String> targetPlatforms) =
+        matchedTarget;
+    // ExtensionBuildTarget.targetPlatforms defines .first as the default target
+    // platform (matching ExtensionBuildSubCommand).
+    final String? targetPlatform = targetPlatforms.firstOrNull;
+    return <String, String>{
+      if (targetPlatform != null && (defines[kTargetPlatform]?.trim().isEmpty ?? true))
+        kTargetPlatform: targetPlatform,
+      if (pluginPlatformKey != null &&
+          (defines[kExtensionPluginPlatformKey]?.trim().isEmpty ?? true))
+        kExtensionPluginPlatformKey: pluginPlatformKey,
+    };
+  }
+
+  /// Queries the active extension for Dart build and link hook configurations
+  /// for [targetName] given the current build [context].
+  ///
+  /// Throws a [ToolExit] if tool extensions are disabled, no extension handles
+  /// [targetName], the extension fails to resolve the configuration, or the
+  /// response is malformed.
+  Future<List<ExtensionNativeAssetsConfig>> resolveNativeAssetsConfig({
+    required ExtensionBuildContext context,
+    required String targetName,
+  }) async {
+    final ExtensionConnection connection;
+    try {
+      connection = await _resolveTargetConnection(
+        codeSizeDirectory: context.codeSizeDirectory,
+        connectionMap: _buildTargetToConnection,
+        ensureTargetsLoaded: getBuildTargets,
+        flutterRoot: context.flutterRoot,
+        outputDir: context.outputDir,
+        projectRoot: context.projectRoot,
+        splitDebugInfo: context.splitDebugInfo,
+        targetKind: 'build',
+        targetName: targetName,
+      );
+    } on ToolExtensionException catch (e) {
+      throwToolExit(
+        'Failed to resolve native assets config for target "$targetName": ${e.message}',
+      );
+    }
+
+    final Object? result;
+    try {
+      final Map<String, Object?> resolvedConfiguration = await _extensionManager
+          .resolveConfigurationValues(connection);
+      final Map<String, Object?> contextParams = context.toMap();
+      if (resolvedConfiguration.isNotEmpty) {
+        contextParams[ExtensionBuildContext.configurationKey] = resolvedConfiguration;
+      }
+      result = await _sendTargetRpc(
+        connection: connection,
+        contextParams: contextParams,
+        rpcMethod: BuildService.resolveNativeAssetsConfigMethod,
+        targetKind: 'build',
+        targetName: targetName,
+      );
+    } on ToolExtensionException catch (e) {
+      throwToolExit(
+        'Failed to resolve native assets config from extension "${connection.extensionName}" '
+        'for target "$targetName": ${e.message}',
+      );
+    }
+
+    try {
+      return ExtensionNativeAssetsConfig.listFromJson(result);
+    } on FormatException catch (e) {
+      throwToolExit(
+        'Invalid native assets config response from extension "${connection.extensionName}" '
+        'for target "$targetName": ${e.message}',
+      );
+    }
+  }
 
   /// Retrieve `flutter build` targets by routing `build.getBuildTargets` to active tool extensions.
   Future<List<ExtensionBuildTarget>> getBuildTargets() async {
