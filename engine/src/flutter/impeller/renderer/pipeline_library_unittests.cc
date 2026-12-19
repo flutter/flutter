@@ -2,8 +2,11 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <future>
 #include <memory>
+#include <thread>
 
+#include "impeller/base/promise.h"
 #include "impeller/renderer/pipeline_use_counter.h"
 #include "impeller/renderer/testing/mocks.h"
 
@@ -127,6 +130,148 @@ TEST(MockPipelineLibrary, PipelineUseCounterReportsTotalsOnFlush) {
   EXPECT_EQ(usage[desc_a].count, 0);
   EXPECT_EQ(usage[desc_b].count, 0);
 #endif
+}
+
+using TestPipelinePromise = PipelinePromise<PipelineDescriptor>;
+
+// A pipeline that is already built completes before the call returns.
+TEST(PipelinePromiseTest, CompletionRunsAtOnceForABuiltPipeline) {
+  PipelineDescriptor desc;
+  desc.SetLabel("pipeline");
+  std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline =
+      std::make_shared<TestPipeline>(desc);
+  TestPipelinePromise promise;
+  PipelineFuture<PipelineDescriptor> future = promise.GetFuture(desc);
+  promise.set_value(pipeline);
+
+  std::shared_ptr<Pipeline<PipelineDescriptor>> completed;
+  int completions = 0;
+  future.AddCompletion(
+      [&](std::shared_ptr<Pipeline<PipelineDescriptor>> result) {
+        completed = std::move(result);
+        completions++;
+      });
+  EXPECT_EQ(completions, 1);
+  EXPECT_EQ(completed, pipeline);
+}
+
+// A future created fulfilled has no promise, and completes at once.
+TEST(PipelinePromiseTest, CompletionRunsAtOnceForAFutureCreatedFulfilled) {
+  PipelineDescriptor desc;
+  desc.SetLabel("pipeline");
+  std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline =
+      std::make_shared<TestPipeline>(desc);
+  PipelineFuture<PipelineDescriptor> future{
+      std::nullopt,
+      RealizedFuture<std::shared_ptr<Pipeline<PipelineDescriptor>>>(pipeline)};
+
+  std::shared_ptr<Pipeline<PipelineDescriptor>> completed;
+  int completions = 0;
+  future.AddCompletion(
+      [&](std::shared_ptr<Pipeline<PipelineDescriptor>> result) {
+        completed = std::move(result);
+        completions++;
+      });
+  EXPECT_EQ(completions, 1);
+  EXPECT_EQ(completed, pipeline);
+}
+
+// A pipeline that is still building completes once, on the thread that
+// fulfills its promise.
+TEST(PipelinePromiseTest, CompletionRunsWhenThePipelineIsBuilt) {
+  PipelineDescriptor desc;
+  desc.SetLabel("pipeline");
+  TestPipelinePromise promise;
+  PipelineFuture<PipelineDescriptor> future = promise.GetFuture(desc);
+
+  std::shared_ptr<Pipeline<PipelineDescriptor>> completed;
+  std::thread::id completion_thread;
+  int completions = 0;
+  future.AddCompletion(
+      [&](std::shared_ptr<Pipeline<PipelineDescriptor>> result) {
+        completed = std::move(result);
+        completion_thread = std::this_thread::get_id();
+        completions++;
+      });
+  EXPECT_EQ(completions, 0);
+
+  std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline =
+      std::make_shared<TestPipeline>(desc);
+  std::thread builder([&]() { promise.set_value(pipeline); });
+  const std::thread::id builder_thread = builder.get_id();
+  builder.join();
+  EXPECT_EQ(completions, 1);
+  EXPECT_EQ(completed, pipeline);
+  EXPECT_EQ(completion_thread, builder_thread);
+  EXPECT_EQ(future.Get(), pipeline);
+}
+
+TEST(PipelinePromiseTest, CompletionReportsAFailedBuildAsNull) {
+  PipelineDescriptor desc;
+  desc.SetLabel("pipeline");
+  TestPipelinePromise promise;
+  PipelineFuture<PipelineDescriptor> future = promise.GetFuture(desc);
+
+  bool completed = false;
+  std::shared_ptr<Pipeline<PipelineDescriptor>> result =
+      std::make_shared<TestPipeline>(desc);
+  future.AddCompletion(
+      [&](std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline) {
+        completed = true;
+        result = std::move(pipeline);
+      });
+  promise.set_value(nullptr);
+  EXPECT_TRUE(completed);
+  EXPECT_EQ(result, nullptr);
+
+  // A future that was never valid has nothing to wait for.
+  completed = false;
+  PipelineFuture<PipelineDescriptor>{}.AddCompletion(
+      [&](const std::shared_ptr<Pipeline<PipelineDescriptor>>& pipeline) {
+        completed = true;
+        EXPECT_EQ(pipeline, nullptr);
+      });
+  EXPECT_TRUE(completed);
+}
+
+// Dropping the job that would fulfill a promise still completes its future.
+TEST(PipelinePromiseTest, DestroyingAnUnfulfilledPromiseCompletesWithNull) {
+  PipelineDescriptor desc;
+  desc.SetLabel("pipeline");
+  auto promise = std::make_unique<TestPipelinePromise>();
+  PipelineFuture<PipelineDescriptor> future = promise->GetFuture(desc);
+
+  int completions = 0;
+  std::shared_ptr<Pipeline<PipelineDescriptor>> result =
+      std::make_shared<TestPipeline>(desc);
+  future.AddCompletion(
+      [&](std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline) {
+        completions++;
+        result = std::move(pipeline);
+      });
+  promise.reset();
+  EXPECT_EQ(completions, 1);
+  EXPECT_EQ(result, nullptr);
+  EXPECT_EQ(future.Get(), nullptr);
+}
+
+// Completions run outside the lock, so one can add another.
+TEST(PipelinePromiseTest, CompletionCanAddAnotherCompletion) {
+  PipelineDescriptor desc;
+  desc.SetLabel("pipeline");
+  TestPipelinePromise promise;
+  PipelineFuture<PipelineDescriptor> future = promise.GetFuture(desc);
+
+  int inner = 0;
+  future.AddCompletion(
+      [&](const std::shared_ptr<Pipeline<PipelineDescriptor>>&) {
+        future.AddCompletion(
+            [&](const std::shared_ptr<Pipeline<PipelineDescriptor>>&) {
+              inner++;
+            });
+      });
+  promise.set_value(std::make_shared<TestPipeline>(desc));
+  EXPECT_EQ(inner, 1);
 }
 
 }  // namespace  testing

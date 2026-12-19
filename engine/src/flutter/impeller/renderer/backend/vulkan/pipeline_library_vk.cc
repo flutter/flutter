@@ -162,10 +162,8 @@ PipelineFuture<PipelineDescriptor> PipelineLibraryVK::GetPipeline(
         RealizedFuture<std::shared_ptr<Pipeline<PipelineDescriptor>>>(nullptr)};
   }
 
-  auto promise = std::make_shared<
-      NoExceptionPromise<std::shared_ptr<Pipeline<PipelineDescriptor>>>>();
-  auto pipeline_future = PipelineFuture<PipelineDescriptor>{
-      descriptor, promise->get_future(), weak_from_this()};
+  auto promise = std::make_shared<PipelinePromise<PipelineDescriptor>>();
+  auto pipeline_future = promise->GetFuture(descriptor, weak_from_this());
   pipelines_[descriptor] = pipeline_future;
 
   auto weak_this = weak_from_this();
@@ -219,10 +217,8 @@ PipelineFuture<ComputePipelineDescriptor> PipelineLibraryVK::GetPipeline(
             nullptr)};
   }
 
-  auto promise = std::make_shared<
-      std::promise<std::shared_ptr<Pipeline<ComputePipelineDescriptor>>>>();
-  auto pipeline_future = PipelineFuture<ComputePipelineDescriptor>{
-      descriptor, promise->get_future()};
+  auto promise = std::make_shared<PipelinePromise<ComputePipelineDescriptor>>();
+  auto pipeline_future = promise->GetFuture(descriptor);
   compute_pipelines_[descriptor] = pipeline_future;
 
   auto weak_this = weak_from_this();

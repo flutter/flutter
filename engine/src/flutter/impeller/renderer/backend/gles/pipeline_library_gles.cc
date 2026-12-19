@@ -411,9 +411,8 @@ PipelineFuture<PipelineDescriptor> PipelineLibraryGLES::GetPipeline(
         RealizedFuture<std::shared_ptr<Pipeline<PipelineDescriptor>>>(nullptr)};
   }
 
-  auto promise = std::make_shared<PipelinePromise>();
-  auto pipeline_future = PipelineFuture<PipelineDescriptor>{
-      descriptor, promise->get_future(), weak_from_this()};
+  auto promise = std::make_shared<PipelinePromise<PipelineDescriptor>>();
+  auto pipeline_future = promise->GetFuture(descriptor, weak_from_this());
   pipelines_[descriptor] = pipeline_future;
 
   std::shared_ptr<PipelineCreation> creation =
