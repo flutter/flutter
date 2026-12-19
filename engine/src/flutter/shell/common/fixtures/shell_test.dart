@@ -634,7 +634,7 @@ void testPlatformMessagesMicrotask() {
           notifyMessage('$name microtask');
         });
         if (name == 'reentrant') {
-          // Dispatches another platform message before returning.
+          // Dispatches more platform messages before returning.
           notifyNative();
           notifyMessage('$name returned');
         }
@@ -649,6 +649,26 @@ void testViewFocusEventMicrotask() {
       notifyMessage('${event.viewId} microtask');
     });
   };
+}
+
+@pragma('vm:entry-point')
+void testMetricsChangedMicrotask() {
+  PlatformDispatcher.instance.onMetricsChanged = () {
+    final String views = PlatformDispatcher.instance.views
+        .map((FlutterView view) => '${view.viewId}:${view.physicalSize.width.toInt()}')
+        .join(' ');
+    final int displays = PlatformDispatcher.instance.displays.length;
+    notifyMessage('views $views, displays $displays');
+    Future.microtask(() {
+      notifyMessage('microtask');
+    });
+  };
+  PlatformDispatcher.instance.onPlatformMessage =
+      (String name, ByteData? data, PlatformMessageResponseCallback? callback) {
+        // Updates the views before returning.
+        notifyNative();
+        notifyMessage('$name returned');
+      };
 }
 
 @pragma('vm:entry-point')
