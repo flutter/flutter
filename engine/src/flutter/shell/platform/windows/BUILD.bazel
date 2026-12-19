@@ -1,0 +1,64 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Generated from //flutter/shell/platform/windows/BUILD.gn by gn_to_bazel; do not edit.
+# Not converted: flutter_windows_source, flutter_windows, flutter_windows_fixtures, flutter_windows_unittests, flutter_windows_glfw, windows_glfw, windows.
+
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//build_defs/gn:gn_action.bzl", "gn_copy")
+
+package(default_visibility = ["//visibility:public"])
+
+cc_library(
+    name = "relative_angle_headers",
+    target_compatible_with = select({
+        "@platforms//os:windows": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = ["@angle//:headers"],
+)
+
+# Any files that are built by clients (client_wrapper code, library headers for
+# implementations using this shared code, etc.) include the public headers
+# assuming they are in the include path. This configuration should be added to
+# any such code that is also built by GN to make the includes work.
+cc_library(
+    name = "relative_flutter_windows_headers",
+    includes = ["public"],
+    target_compatible_with = select({
+        "@platforms//os:windows": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# The headers are a separate source set since the client wrapper is allowed
+# to depend on the public headers, but none of the rest of the code.
+cc_library(
+    name = "flutter_windows_headers",
+    hdrs = [
+        "flutter_windows_internal.h",
+        "public/flutter_windows.h",
+    ],
+    implementation_deps = ["//engine/src/flutter/shell/platform/common:desktop_library_implementation"],
+    target_compatible_with = select({
+        "@platforms//os:windows": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "//engine/src/flutter/shell/platform/common:common_cpp_library_headers",
+        "//engine/src/flutter/shell/platform/common:relative_flutter_library_headers",
+    ],
+)
+
+gn_copy(
+    name = "publish_headers_windows",
+    srcs = ["public/flutter_windows.h"],
+    outputs = ["$root_out_dir/{{source_file_part}}"],
+    target_compatible_with = select({
+        "@platforms//os:windows": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    # The Windows header assumes the presence of the common headers.
+    deps = ["//engine/src/flutter/shell/platform/common:publish_headers"],
+)

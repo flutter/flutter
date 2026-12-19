@@ -116,7 +116,9 @@ tests and of the display list's rendering tests, and those of the first
 suites that link the Dart VM -- `//flutter/flow` with Impeller's root
 package, its two backends, `//flutter/flutter_vma` and
 `//flutter/vulkan/procs`; the platforms' common directory with
-the core and the GLFW client wrappers; and, for the suites over the Dart
+the core and the GLFW client wrappers; the Windows client wrapper with the
+shell's public headers (of `//flutter/shell/platform/windows`, whose other
+targets are on its skip list); and, for the suites over the Dart
 runtime, `//flutter/lib/ui`, `//flutter/lib/gpu`, `//flutter/lib/io`,
 `//flutter/third_party/tonic` with its tests, `//flutter/vulkan`,
 `//flutter/shell/gpu`, `//flutter/shell/profiling`,

@@ -236,6 +236,8 @@ const Set<String> windowsPort = <String>{
   '//flutter/shell/platform/embedder',
   '//flutter/shell/platform/glfw',
   '//flutter/shell/platform/glfw/client_wrapper',
+  '//flutter/shell/platform/windows',
+  '//flutter/shell/platform/windows/client_wrapper',
   '//flutter/shell/profiling',
   '//flutter/shell/version',
   '//flutter/testing',
@@ -2151,6 +2153,15 @@ cc_library(
     includes = ["include/flutter"],
 )
 
+# This directory as an include path, for the Windows wrapper's config
+# (//flutter/shell/platform/windows/client_wrapper:
+# relative_core_wrapper_headers), whose sources include the internal headers
+# by their bare names.
+cc_library(
+    name = "core_wrapper_directory",
+    includes = ["."],
+)
+
 # What publish_client_wrapper_core (publish.gni) copies from here into the
 # platform wrappers' cpp_client_wrapper_<platform>: core_wrapper_files.gni's
 # lists -- the public headers, the internal headers, the sources and the
@@ -2184,6 +2195,42 @@ exports_files(["README"] + glob(
     },
   ),
   ConvertedFile('//flutter/shell/platform/glfw/client_wrapper'),
+  // The Windows shell's public headers (flutter_windows.h and the internal
+  // header beside it) with the config that puts them on the include path:
+  // what the client wrapper builds against, and all of the shell that the
+  // port has reached. The file asserts is_win.
+  ConvertedFile(
+    '//flutter/shell/platform/windows',
+    condition: 'is_win',
+    skip: <String, String>{
+      'flutter_windows_source':
+          "the shell's sources: they read ANGLE's headers and link it statically, and "
+          'depend on the accessibility bridge (//flutter/third_party/accessibility), '
+          'neither of which the Windows port has reached',
+      'flutter_windows': "the shell's DLL, of flutter_windows_source",
+      'flutter_windows_fixtures': "the fixtures of the shell's suite",
+      'flutter_windows_unittests': "the shell's suite, over flutter_windows_source",
+      'flutter_windows_glfw':
+          'the GLFW shell as a DLL; GN reaches it under build_glfw_shell, which is false '
+          'for a Windows build (config.gni)',
+      'windows_glfw': 'the group of flutter_windows_glfw',
+      'windows': "the shell's group: flutter_windows is not converted",
+    },
+  ),
+  // The Windows client wrapper (the C++ classes an application builds
+  // against flutter_windows.h) with its suite, which links the wrapper
+  // over stubs of the shell's API. GN reaches the file in a Windows build
+  // alone: from the Windows shell, and from the root file's tests under
+  // is_win.
+  ConvertedFile(
+    '//flutter/shell/platform/windows/client_wrapper',
+    condition: 'is_win',
+    skip: <String, String>{
+      'client_wrapper_archive':
+          "flutter-cpp-client-wrapper.zip, one of the Windows builders' archives: its "
+          "entries are computed in loops over the core wrapper's lists",
+    },
+  ),
   // The GTK shell (the Linux embedding) with its suite, which runs under a
   // display with GLib's criticals fatal as run_tests.py runs it; its
   // system libraries are //flutter/shell/platform/linux/config's.

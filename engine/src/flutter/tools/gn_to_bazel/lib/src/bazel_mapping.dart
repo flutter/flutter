@@ -238,6 +238,9 @@ const Set<String> gtestParallelSuites = <String>{
   '//flutter/shell/platform/darwin/common:availability_version_check_unittests',
   '//flutter/shell/platform/darwin/common:framework_common_unittests',
   '//flutter/third_party/spring_animation:spring_animation_unittests',
+  // Windows: the suites of the script's Windows branch that the port has
+  // reached.
+  '//flutter/shell/platform/windows/client_wrapper:client_wrapper_windows_unittests',
 };
 
 /// Suites run with arguments, by GN label (`//dir:name`).
@@ -1039,6 +1042,11 @@ const Map<String, String> includeDirLibraries = <String, String>{
   // package-relative.
   '//flutter/shell/platform/common/client_wrapper/include/flutter':
       '//engine/src/flutter/shell/platform/common/client_wrapper:relative_core_wrapper_headers',
+  // The Windows client wrapper's config names the core wrapper's directory
+  // as well: its sources include the internal headers there by their bare
+  // names (binary_messenger_impl.h).
+  '//flutter/shell/platform/common/client_wrapper':
+      '//engine/src/flutter/shell/platform/common/client_wrapper:core_wrapper_directory',
   // The darwin frameworks' shared headers as siblings of the platform's
   // own (the layout a client sees): darwin/common's config
   // framework_relative_headers carries the directory; the macOS shell's

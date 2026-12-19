@@ -119,6 +119,15 @@ cc_library(
     includes = ["include/flutter"],
 )
 
+# This directory as an include path, for the Windows wrapper's config
+# (//flutter/shell/platform/windows/client_wrapper:
+# relative_core_wrapper_headers), whose sources include the internal headers
+# by their bare names.
+cc_library(
+    name = "core_wrapper_directory",
+    includes = ["."],
+)
+
 # What publish_client_wrapper_core (publish.gni) copies from here into the
 # platform wrappers' cpp_client_wrapper_<platform>: core_wrapper_files.gni's
 # lists -- the public headers, the internal headers, the sources and the

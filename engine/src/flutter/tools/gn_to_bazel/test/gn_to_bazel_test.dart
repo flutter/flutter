@@ -12417,11 +12417,16 @@ test_suite(
             .map((RegExpMatch m) => m.group(1)!)
             .toSet();
         expect(made, hasLength(greaterThan(30)));
-        // Suites of the script's Windows branch alone, which has no Bazel build.
+        // Suites of the script's Windows branch alone: in neither table,
+        // which are the Linux and the Mac builders' (the Windows builder's
+        // file names its labels itself). The shell's has no Bazel build;
+        // the client wrapper's has, and goes through the runner like the
+        // rest.
         const windowsOnly = <String>{
           'client_wrapper_windows_unittests',
           'flutter_windows_unittests',
         };
+        const notConverted = <String>{'flutter_windows_unittests'};
         expect(made, containsAll(windowsOnly));
         expect(
           made.difference(<String>{
@@ -12439,7 +12444,7 @@ test_suite(
         final Set<String> throughTheRunner = gtestParallelSuites
             .map((String label) => label.split(':').last)
             .toSet();
-        expect(made.difference(windowsOnly).difference(throughTheRunner), <String>{
+        expect(made.difference(notConverted).difference(throughTheRunner), <String>{
           'framework_common_swift_unittests',
         });
       },
