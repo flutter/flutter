@@ -6884,7 +6884,7 @@ final class _Emitter {
             }
           case ConfigDependency(
             :final String label,
-            :final List<String> copts,
+            :final List<(Condition, List<String>)> coptsByCondition,
             :final bool linkFlags,
           ):
             if (assignment.op == '-=') {
@@ -6906,20 +6906,26 @@ final class _Emitter {
             }
             // The config's compiler flags, which the dependency cannot
             // carry: on this target's compiles, after its own flags and
-            // the constants, where a config's flags sit in GN.
-            for (final flag in copts) {
-              rule
-                  .list('copts')
-                  .addUnique(assignment.condition, _Item(flag, comment: 'from $config'));
-            }
-            if (!private) {
-              // Listed publicly, the config's flags reach dependents too.
-              for (final flag in copts) {
-                propagatedFlags.add((
-                  condition: assignment.condition,
-                  flag: GnStringValue(flag),
-                  variable: 'cflags',
-                ));
+            // the constants, where a config's flags sit in GN -- each
+            // group under the table's condition for it, as GN would have
+            // evaluated it here.
+            for (final (Condition condition, List<String> flags) in coptsByCondition) {
+              final Condition under = assignment.condition.and(assumptions.apply(condition));
+              if (under == Condition.never) {
+                continue;
+              }
+              for (final flag in flags) {
+                rule.list('copts').addUnique(under, _Item(flag, comment: 'from $config'));
+              }
+              if (!private) {
+                // Listed publicly, the config's flags reach dependents too.
+                for (final flag in flags) {
+                  propagatedFlags.add((
+                    condition: under,
+                    flag: GnStringValue(flag),
+                    variable: 'cflags',
+                  ));
+                }
               }
             }
           case ConfigImplied():

@@ -344,8 +344,14 @@ List<ForwardedFlag> publicFlagsOf(
         continue;
       }
       if (effect is ConfigDependency) {
-        for (final String flag in effect.copts) {
-          flags.add((condition: item.condition, flag: GnStringValue(flag), variable: 'cflags'));
+        for (final (Condition condition, List<String> group) in effect.coptsByCondition) {
+          for (final flag in group) {
+            flags.add((
+              condition: item.condition.and(condition),
+              flag: GnStringValue(flag),
+              variable: 'cflags',
+            ));
+          }
         }
       }
     }

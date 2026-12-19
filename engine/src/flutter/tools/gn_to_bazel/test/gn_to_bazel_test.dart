@@ -10562,6 +10562,56 @@ shared_library("so") {
       );
     });
 
+    test("the Dart runtime's config has clang-cl's flags for a Windows target", () async {
+      // runtime/BUILD.gn's dart_config, which //flutter/lib/io lists
+      // privately: GNU-style flags off Windows, the optimization flags in
+      // clang-cl's spelling on it. The tables have both
+      // (ConfigDependency.windowsCopts), each for its side of is_win.
+      const gn = '''
+source_set("io") {
+  sources = [ "dart_io.cc" ]
+  configs += [ "//flutter/third_party/dart/runtime:dart_config" ]
+}
+''';
+      const from = '# from //flutter/third_party/dart/runtime:dart_config';
+      final String reached = await convert(
+        gn,
+        assumptions: generationAssumptions().without(const <String>{'is_win'}),
+      );
+      expect(
+        reached,
+        contains(
+          '    }) + select({\n'
+          '        "@platforms//os:windows": [\n'
+          '            "/O2",  $from\n'
+          '            "/Ob2",  $from\n'
+          '            "/Oy-",  $from\n'
+          '            "/Oi",  $from\n'
+          '            "/Gw",  $from\n'
+          '        ],\n'
+          '        "//conditions:default": [],\n'
+          '    }),\n',
+        ),
+      );
+      expect(
+        reached,
+        contains(
+          ' + select({\n'
+          '        "@platforms//os:windows": [],\n'
+          '        "//conditions:default": [\n'
+          '            "-Wno-unused-parameter",  $from\n',
+        ),
+      );
+      expect('"-fno-rtti",  $from'.allMatches(reached), hasLength(1));
+      // A file the Windows port has not reached is read with is_win false:
+      // the flags off Windows as they are, and none of the others.
+      final String before = await convert(gn, assumptions: generationAssumptions());
+      expect(before, contains('"-fno-rtti",  $from\n'));
+      expect(before, contains('"-O2",  $from\n'));
+      expect(before, isNot(contains('"/O2"')));
+      expect(before, isNot(contains('@platforms//os:windows')));
+    });
+
     test('a config of a sibling directory, named relative to this one', () {
       // SwiftShader's WSI: `configs = [ "../Vulkan:swiftshader_libvulkan_private_config" ]`,
       // a config of another file, which is read like one named absolutely.

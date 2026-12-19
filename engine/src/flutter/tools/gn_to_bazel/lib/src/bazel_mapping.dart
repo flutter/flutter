@@ -1306,7 +1306,10 @@ sealed class ConfigEffect {
 
 /// The config is a dependency on a Bazel target carrying its defines and
 /// include directories, plus the compiler flags it applies ([copts]), which
-/// no dependency can carry and the listing target gets inlined. With
+/// no dependency can carry and the listing target gets inlined. A config
+/// with other flags for a Windows target -- clang-cl's there, of its own
+/// spelling -- has those in [windowsCopts], and [copts] are then its flags
+/// off Windows ([coptsByCondition]). With
 /// [linkFlags], the target carries the config's `ldflags` and nothing a
 /// compile reads. GN gives ldflags to the link of the target the config
 /// applies to and to no other, where Bazel hands a library's linkopts to
@@ -1315,11 +1318,30 @@ sealed class ConfigEffect {
 /// public configs -- as on a converted config's `<name>_ldflags` library
 /// (starlark_emitter.dart's _convertConfig).
 final class ConfigDependency extends ConfigEffect {
-  const ConfigDependency(this.label, {this.copts = const <String>[], this.linkFlags = false});
+  const ConfigDependency(
+    this.label, {
+    this.copts = const <String>[],
+    this.windowsCopts,
+    this.linkFlags = false,
+  });
 
   final String label;
   final List<String> copts;
+  final List<String>? windowsCopts;
   final bool linkFlags;
+
+  /// The config's compiler flags, each group with the GN condition the
+  /// config sets it under: [copts] always, or off Windows where
+  /// [windowsCopts] are the ones `is_win` brings.
+  List<(Condition, List<String>)> get coptsByCondition {
+    final List<String>? windows = windowsCopts;
+    return windows == null
+        ? <(Condition, List<String>)>[(Condition.always, copts)]
+        : <(Condition, List<String>)>[
+            (const ConditionNot(ConditionVariable('is_win')), copts),
+            (const ConditionVariable('is_win'), windows),
+          ];
+  }
 }
 
 /// Whether the tables map the config of GN label [label] (`//dir:name`) to
@@ -1574,11 +1596,13 @@ const Map<String, ConfigEffect> configEffects = <String, ConfigEffect>{
   // the ones below under every host configuration (dart_debug is false
   // unless tools/gn is given --dart-debug, so the runtime, and this one
   // file of the engine, compile with -O2 even in an unoptimized build).
-  // A copy of the cflags of runtime/BUILD.gn's config for clang off
-  // Windows, which the converter does not read; it follows Dart's file by
-  // hand. The flag comparison with GN (tool/compile_command_diff.py over
-  // lib/io) is what shows when it has not: the config once had -g3 and
-  // -ggdb3, and this list kept them after a roll had dropped them.
+  // A copy of the cflags of runtime/BUILD.gn's config for clang, off
+  // Windows and on it (there the optimization flags alone, in clang-cl's
+  // spelling; dart_default_optimization_level is "2"), which the converter
+  // does not read; it follows Dart's file by hand. The flag comparison
+  // with GN (tool/compile_command_diff.py over lib/io) is what shows when
+  // it has not: the config once had -g3 and -ggdb3, and this list kept
+  // them after a roll had dropped them.
   '//flutter/third_party/dart/runtime:dart_config': ConfigDependency(
     '@dart//:dart_config',
     copts: <String>[
@@ -1595,6 +1619,7 @@ const Map<String, ConfigEffect> configEffects = <String, ConfigEffect>{
       '-fno-strict-vtable-pointers',
       '-O2',
     ],
+    windowsCopts: <String>['/O2', '/Ob2', '/Oy-', '/Oi', '/Gw'],
   ),
 };
 
