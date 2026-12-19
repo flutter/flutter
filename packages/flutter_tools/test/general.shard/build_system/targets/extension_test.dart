@@ -736,12 +736,13 @@ void main() {
         description: 'Out-of-tree build target with target-independent artifacts',
         name: 'custom-target',
         outputDir: '{OUTPUT_DIR}/custom',
-        targetPlatform: 'custom-embedder-arm64',
+        targetPlatforms: const <String>{'custom-embedder-arm64'},
         artifacts: const <ExtensionArtifact>{
           BuiltInArtifacts.flutterPatchedSdkPath,
           BuiltInArtifacts.icuData,
         },
       ),
+      targetPlatform: 'custom-embedder-arm64',
     );
     expect(
       resolvedIndependent,
@@ -759,9 +760,10 @@ void main() {
           description: 'Out-of-tree build target with genSnapshot',
           name: 'custom-target',
           outputDir: '{OUTPUT_DIR}/custom',
-          targetPlatform: 'custom-embedder-arm64',
+          targetPlatforms: const <String>{'custom-embedder-arm64'},
           artifacts: const <ExtensionArtifact>{BuiltInArtifacts.genSnapshot},
         ),
+        targetPlatform: 'custom-embedder-arm64',
       ),
       throwsToolExit(
         message:
@@ -780,6 +782,7 @@ void main() {
           outputDir: '{OUTPUT_DIR}/agnostic',
           artifacts: const <ExtensionArtifact>{BuiltInArtifacts.genSnapshot},
         ),
+        targetPlatform: null,
       ),
       throwsToolExit(
         message:
@@ -800,12 +803,13 @@ void main() {
         description: 'Out-of-tree build target with custom and built-in artifacts',
         name: 'custom-target',
         outputDir: '{OUTPUT_DIR}/custom',
-        targetPlatform: 'custom-embedder-arm64',
+        targetPlatforms: const <String>{'custom-embedder-arm64'},
         artifacts: const <ExtensionArtifact>{
           BuiltInArtifacts.icuData,
           ExtensionArtifact('declared_sdk'),
         },
       ),
+      targetPlatform: 'custom-embedder-arm64',
     );
     expect(
       resolvedCustomOnly,
@@ -937,8 +941,9 @@ void main() {
             description: 'description',
             name: 'custom-target',
             outputDir: pattern,
-            targetPlatform: 'linux-x64',
+            targetPlatforms: const <String>{'linux-x64'},
           ),
+          targetPlatform: 'linux-x64',
         );
         expect(resolved.path, equals(expectedPath));
       });
@@ -956,8 +961,9 @@ void main() {
           description: 'description',
           name: 'custom-target',
           outputDir: '{OUTPUT_DIR}/custom/{BUILD_MODE}',
-          targetPlatform: 'linux-x64',
+          targetPlatforms: const <String>{'linux-x64'},
         ),
+        targetPlatform: 'linux-x64',
       );
       expect(resolved.path, equals('/home/user/{client}/project/build/custom/profile'));
     });
@@ -975,8 +981,9 @@ void main() {
             description: 'description',
             name: 'custom-target',
             outputDir: '{BUILD_DIR}/custom-out',
-            targetPlatform: 'linux-x64',
+            targetPlatforms: const <String>{'linux-x64'},
           ),
+          targetPlatform: 'linux-x64',
         ),
         throwsToolExit(
           message: 'Unsupported placeholder "{BUILD_DIR}" in outputDir "{BUILD_DIR}/custom-out" for build target "custom-target".',
@@ -984,7 +991,7 @@ void main() {
       );
     });
 
-    test('resolves outputDir without {TARGET_PLATFORM} when targetPlatform is null and throws ToolExit if {TARGET_PLATFORM} is used', () {
+    test('resolves outputDir without {TARGET_PLATFORM} when targetPlatforms is empty and throws ToolExit if {TARGET_PLATFORM} is used', () {
       final Directory projectDir = fileSystem.directory('/project');
       final Directory buildOutputDir = projectDir.childDirectory('build');
       final Directory resolved = resolveExtensionOutputDir(
@@ -997,6 +1004,7 @@ void main() {
           name: 'agnostic-target',
           outputDir: '{OUTPUT_DIR}/agnostic/{BUILD_MODE}',
         ),
+        targetPlatform: null,
       );
       expect(resolved.path, equals('/project/build/agnostic/release'));
 
@@ -1011,11 +1019,12 @@ void main() {
             name: 'agnostic-target',
             outputDir: '{OUTPUT_DIR}/{TARGET_PLATFORM}/{BUILD_MODE}',
           ),
+          targetPlatform: null,
         ),
         throwsToolExit(
           message:
               'Placeholder "{TARGET_PLATFORM}" in outputDir "{OUTPUT_DIR}/{TARGET_PLATFORM}/{BUILD_MODE}" '
-              'requires targetPlatform to be set on build target "agnostic-target".',
+              'requires targetPlatforms to be set on build target "agnostic-target".',
         ),
       );
     });
@@ -1026,7 +1035,7 @@ void main() {
       description: 'Contract check build target',
       name: 'contract-build-target',
       outputDir: '{OUTPUT_DIR}/contract-build',
-      targetPlatform: 'linux-x64',
+      targetPlatforms: const <String>{'linux-x64'},
       artifacts: const <ExtensionArtifact>{
         BuiltInArtifacts.flutterPatchedSdkPath,
         BuiltInArtifacts.genSnapshot,
@@ -1044,6 +1053,7 @@ void main() {
       artifacts: artifacts,
       buildMode: .debug,
       target: buildTarget,
+      targetPlatform: 'linux-x64',
     );
     expect(
       resolvedBuild.keys,
@@ -1077,11 +1087,75 @@ void main() {
       artifacts: artifacts,
       buildMode: .debug,
       target: assembleTarget,
+      targetPlatform: 'linux-x64',
     );
     expect(resolvedAssemble, equals(resolvedBuild));
 
     expect(BuiltInTargets.copyAssets, equals(const CopyAssets().name));
     expect(BuiltInTargets.kernelSnapshot, equals(const KernelSnapshot().name));
+  });
+
+  group('resolveTargetPlatform and hasExtensionPlatformDefines', () {
+    test('resolveTargetPlatform distinguishes built-in, custom, absent, and blank values', () {
+      expect(
+        resolveTargetPlatform(const <String, String>{kTargetPlatform: 'linux-x64'}),
+        equals((builtIn: TargetPlatform.linux_x64, custom: null)),
+      );
+      expect(
+        resolveTargetPlatform(const <String, String>{
+          kTargetPlatform: 'custom-arm64',
+          kExtensionPluginPlatformKey: 'custom_os',
+        }),
+        equals((builtIn: null, custom: 'custom-arm64')),
+      );
+      expect(
+        resolveTargetPlatform(const <String, String>{
+          kTargetPlatform: 'custom-arm64',
+          kExtensionBuildTarget: 'custom-build',
+        }),
+        equals((builtIn: null, custom: 'custom-arm64')),
+      );
+      expect(
+        () => resolveTargetPlatform(const <String, String>{kTargetPlatform: 'custom-arm64'}),
+        throwsA(
+          isA<Exception>().having(
+            (Exception e) => e.toString(),
+            'toString',
+            contains('Unsupported platform name "custom-arm64"'),
+          ),
+        ),
+      );
+      expect(
+        resolveTargetPlatform(const <String, String>{}),
+        equals((builtIn: null, custom: null)),
+      );
+      expect(
+        resolveTargetPlatform(const <String, String>{kTargetPlatform: '  '}),
+        equals((builtIn: null, custom: null)),
+      );
+    });
+
+    test('hasExtensionPlatformDefines checks extension target and plugin platform key', () {
+      expect(hasExtensionPlatformDefines(const <String, String>{}), isFalse);
+      expect(
+        hasExtensionPlatformDefines(const <String, String>{kExtensionBuildTarget: '   '}),
+        isFalse,
+      );
+      expect(
+        hasExtensionPlatformDefines(const <String, String>{kExtensionBuildTarget: 'custom-build'}),
+        isTrue,
+      );
+      expect(
+        hasExtensionPlatformDefines(const <String, String>{
+          kExtensionPluginPlatformKey: 'custom_os',
+        }),
+        isTrue,
+      );
+      expect(
+        hasExtensionPlatformDefines(const <String, String>{kExtensionPluginPlatformKey: '   '}),
+        isFalse,
+      );
+    });
   });
 
   test('ExtensionTarget extracts and forwards build context defines and filters built-in keys from extraDefines', () async {
@@ -1104,9 +1178,12 @@ void main() {
         kExtraGenSnapshotOptions: '--gs-opt1',
         kTrackWidgetCreation: 'false',
         kIconTreeShakerFlag: 'true',
+        kExtensionBuildTarget: 'custom-pkg',
         kExtensionConfigDefines: encodeExtensionConfigDefines(const <String, Map<String, Object?>>{
           'custom_extension': <String, Object?>{'sdk-dir': '/opt/custom', 'enable-feature': true},
         }),
+        kExtensionNativeAssetsConfigs: 'W10=',
+        kExtensionPluginPlatformKey: 'custom_os',
         'CustomUserDefine': 'user-val',
       },
       inputs: <String, String>{},
@@ -1122,7 +1199,7 @@ void main() {
     final ExtensionAssembleContext context = buildManager.invokedContext!;
     expect(context.buildMode, BuildMode.release);
     expect(context.mainPath, '/lib/custom_main.dart');
-    expect(context.targetPlatform, 'linux-x64');
+    expect(context.targetPlatform, 'linux-arm64');
     expect(context.flavor, 'staging');
     expect(context.buildName, '2.0.0');
     expect(context.buildNumber, '99');
@@ -1215,6 +1292,73 @@ void main() {
     expect(debugContext.treeShakeIcons, isFalse);
   });
 
+  test('resolveExtensionOutputDir and resolveExtensionBuildTargetArtifacts honor targetPlatform override', () {
+    final Directory projectDir = fileSystem.directory('/project');
+    final Directory buildOutputDir = projectDir.childDirectory('build');
+    final target = ExtensionBuildTarget(
+      description: 'Multi-arch target',
+      name: 'multi-arch',
+      outputDir: '{OUTPUT_DIR}/{TARGET_PLATFORM}/{BUILD_MODE}',
+      targetPlatforms: const <String>{'linux-x64', 'linux-arm64'},
+      artifacts: const <ExtensionArtifact>{BuiltInArtifacts.genSnapshot},
+    );
+
+    final Directory resolvedDir = resolveExtensionOutputDir(
+      buildMode: .release,
+      buildOutputDir: buildOutputDir,
+      fileSystem: fileSystem,
+      projectDir: projectDir,
+      target: target,
+      targetPlatform: 'linux-arm64',
+    );
+    expect(resolvedDir.path, equals('/project/build/linux-arm64/release'));
+
+    final Map<String, String> resolvedArtifacts = resolveExtensionBuildTargetArtifacts(
+      artifacts: artifacts,
+      buildMode: .release,
+      target: target,
+      targetPlatform: 'linux-arm64',
+    );
+    expect(
+      resolvedArtifacts[BuiltInArtifacts.genSnapshot.name],
+      equals('Artifact.genSnapshot.TargetPlatform.linux_arm64.release'),
+    );
+  });
+
+  test('ExtensionTarget resolveInputs and build honor defines[kTargetPlatform] override', () async {
+    final buildManager = FakeExtensionBuildManager();
+    final ExtensionTarget target = _createTarget(
+      buildManager: buildManager,
+      inputs: const <ExtensionSource>[ExtensionSource.artifact(BuiltInArtifacts.genSnapshot)],
+    );
+    final overrideEnvironment = Environment.test(
+      fileSystem.currentDirectory,
+      defines: <String, String>{
+        kBuildMode: BuildMode.release.cliName,
+        kTargetPlatform: 'linux-arm64',
+      },
+      inputs: <String, String>{},
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+      artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
+      processManager: FakeProcessManager.any(),
+    );
+
+    final ResolvedFiles resolvedInputs = target.resolveInputs(overrideEnvironment);
+    expect(
+      resolvedInputs.sources.map((File f) => f.path),
+      contains('Artifact.genSnapshot.TargetPlatform.linux_arm64.release'),
+    );
+
+    await target.build(overrideEnvironment);
+    expect(buildManager.invokedContext!.targetPlatform, 'linux-arm64');
+    expect(
+      buildManager.invokedContext!.resolvedArtifacts[BuiltInArtifacts.genSnapshot.name],
+      equals('Artifact.genSnapshot.TargetPlatform.linux_arm64.release'),
+    );
+  });
+
   test('resolveOptionalDirectoryUri normalizes dot-dot segments and relative baseDir', () {
     fileSystem.currentDirectory = fileSystem.directory('/workspace')..createSync(recursive: true);
     final Directory relativeBase = fileSystem.directory('app/sub');
@@ -1250,9 +1394,16 @@ void main() {
       ],
     );
     final (:Set<String> artifactNames, :Set<String>? targetPlatforms) =
-        customArtifactRequestsForAssembleTarget(emptyPlatformTarget);
+        customArtifactRequestsForAssembleTarget(emptyPlatformTarget, targetPlatform: '');
     expect(artifactNames, equals(const <String>{'custom_sdk', 'custom_host_tool'}));
     expect(targetPlatforms, isNull);
+    expect(
+      customArtifactRequestsForAssembleTarget(
+        emptyPlatformTarget,
+        targetPlatform: 'linux-arm64',
+      ).targetPlatforms,
+      equals(const <String>{'linux-arm64'}),
+    );
 
     final buildTarget = ExtensionBuildTarget(
       description: 'Build target with misplaced built-in names',
@@ -1287,7 +1438,10 @@ void main() {
         'use distinct artifact names per target platform.';
 
     expect(
-      () => customArtifactRequestsForAssembleTarget(targetWithCustomPlatform),
+      () => customArtifactRequestsForAssembleTarget(
+        targetWithCustomPlatform,
+        targetPlatform: targetWithCustomPlatform.targetPlatform,
+      ),
       throwsToolExit(message: expectedMessage),
     );
     expect(
@@ -1298,6 +1452,7 @@ void main() {
           'custom_sdk': ResolvedExtensionArtifact(path: '/cache/custom_sdk'),
         },
         target: targetWithCustomPlatform,
+        targetPlatform: targetWithCustomPlatform.targetPlatform,
       ),
       throwsToolExit(message: expectedMessage),
     );

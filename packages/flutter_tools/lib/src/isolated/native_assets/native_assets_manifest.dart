@@ -39,12 +39,12 @@ sealed class NativeAssetPath {
 final class NativeAssetAbsolutePath extends NativeAssetPath {
   const NativeAssetAbsolutePath(this.path);
 
-  /// The path on the target device, as a host [Uri].
+  /// The path on the target device, as a file [Uri].
   ///
-  /// Only use this for assets that are loaded from the host file system, such
-  /// as assets for the Flutter tester, or when the host and target file system
-  /// layout match.
-  NativeAssetAbsolutePath.fromFileUri(Uri uri) : path = uri.toFilePath();
+  /// When [windows] is provided, formats [uri] using Windows (`\`) or POSIX (`/`)
+  /// path semantics rather than the host platform's semantics.
+  NativeAssetAbsolutePath.fromFileUri(Uri uri, {bool? windows})
+    : path = uri.toFilePath(windows: windows);
 
   final String path;
 
@@ -72,7 +72,8 @@ final class NativeAssetSystemPath extends NativeAssetPath {
   const NativeAssetSystemPath(this.path);
 
   /// See [NativeAssetAbsolutePath.fromFileUri].
-  NativeAssetSystemPath.fromFileUri(Uri uri) : path = uri.toFilePath();
+  NativeAssetSystemPath.fromFileUri(Uri uri, {bool? windows})
+    : path = uri.toFilePath(windows: windows);
 
   final String path;
 
@@ -135,7 +136,7 @@ FlutterCodeAssetTargetLocation targetLocationForCodeAsset(
   final LinkMode linkMode = asset.codeAsset.linkMode;
   return switch (linkMode) {
     DynamicLoadingSystem(:final Uri uri) => FlutterCodeAssetTargetLocation(
-      runtimePath: NativeAssetSystemPath.fromFileUri(uri),
+      runtimePath: NativeAssetSystemPath.fromFileUri(uri, windows: asset.os == OS.windows),
     ),
     LookupInExecutable() => const FlutterCodeAssetTargetLocation(
       runtimePath: NativeAssetInExecutable(),

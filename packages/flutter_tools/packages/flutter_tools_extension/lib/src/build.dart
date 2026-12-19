@@ -17,8 +17,11 @@ import 'protocol_base/service.dart';
 /// subcommands via [BuildService.buildTargets].
 @immutable
 abstract base class BuildTarget {
-  const BuildTarget({required this.description, required this.outputDir, this.targetPlatform})
-    : assert(targetPlatform == null || targetPlatform != '');
+  const BuildTarget({
+    required this.description,
+    required this.outputDir,
+    this.targetPlatforms = const <String>{},
+  });
 
   /// The user-readable name of the target (exposed as `flutter build <name>`).
   ///
@@ -28,21 +31,6 @@ abstract base class BuildTarget {
   /// Description of what this target builds.
   final String description;
 
-  /// The target platform identifier (e.g. `'linux-x64'`, `'custom-embedder-arm64'`),
-  /// or `null` if this target is platform-agnostic.
-  ///
-  /// This is an open [String] rather than an enum so that extensions for custom
-  /// embedders can declare platform identifiers that are not built into Flutter.
-  /// Used to substitute [BuiltInPlaceholders.targetPlatform] in [outputDir], and as the
-  /// default artifact platform when it matches a built-in Flutter target platform.
-  ///
-  /// When `null`, [outputDir] must not reference
-  /// [BuiltInPlaceholders.targetPlatform], and only target-platform-independent
-  /// engine artifacts ([BuiltInArtifacts.flutterPatchedSdkPath] and
-  /// [BuiltInArtifacts.icuData]) can be resolved in [artifacts].
-  // TODO(bkonyi): Replace with declared supported target platforms on BuildTarget and a selected target platform on ExtensionBuildContext, https://github.com/flutter/flutter/issues/194810.
-  final String? targetPlatform;
-
   /// The directory pattern used by `flutter build` to determine this target's
   /// output directory, for example
   /// `'${BuiltInPlaceholders.outputDir}/custom/${BuiltInPlaceholders.targetPlatform}/${BuiltInPlaceholders.buildMode}'`.
@@ -51,15 +39,61 @@ abstract base class BuildTarget {
   /// output root from `flutter config --build-dir`, defaulting to
   /// `<project>/build`), [BuiltInPlaceholders.projectDir],
   /// [BuiltInPlaceholders.buildMode], and [BuiltInPlaceholders.targetPlatform]
-  /// (when [targetPlatform] is non-null).
+  /// (when [targetPlatforms] is non-empty).
   final String outputDir;
 
-  /// Engine artifacts required by this build target, resolved for [targetPlatform]
-  /// and the active [BuildMode].
+  /// Supported target platform identifiers for this build target, preserving
+  /// insertion order because `targetPlatforms.first` is the default
+  /// `--target-platform` when multiple platforms are declared and the fallback
+  /// when a `TargetDevice` omits `targetPlatform`.
+  ///
+  /// * When empty (`const <String>{}`), no `--target-platform` CLI option is
+  ///   registered and [ExtensionBuildContext.targetPlatform] is `null`.
+  /// * When containing a single platform, `targetPlatforms.single` is passed
+  ///   automatically as [ExtensionBuildContext.targetPlatform] without adding a
+  ///   redundant `--target-platform` CLI option.
+  /// * When containing multiple platforms, `flutter build <name>` registers a
+  ///   `--target-platform` CLI option defaulting to `targetPlatforms.first`.
+  final Set<String> targetPlatforms;
+
+  /// Compilation modes supported by this target on `flutter build <name>`
+  /// (registering `--debug`, `--profile`, `--release`, and `--jit-release`
+  /// flags accordingly).
+  Set<BuildMode> get supportedBuildModes => const <BuildMode>{.debug, .profile, .release};
+
+  /// Whether this target supports `--flavor` on `flutter build <name>`
+  /// (passing the parsed value via [ExtensionBuildContext.flavor]).
+  bool get supportsFlavors => false;
+
+  /// Whether this target supports `--analyze-size` and
+  /// `--code-size-directory` on `flutter build <name>`.
+  ///
+  /// Setting this to `true` requires at least one entry in [targetPlatforms].
+  bool get supportsSizeAnalysis => false;
+
+  /// Engine artifacts required by this build target, resolved for the active
+  /// target platform and [BuildMode].
   Set<ExtensionArtifact> get artifacts => const <ExtensionArtifact>{};
 
   /// Host-side build tool or library artifacts required by this build target.
   Set<ExtensionHostArtifact> get hostArtifacts => const <ExtensionHostArtifact>{};
+
+  /// Optional platform key under `flutter.plugin.platforms.<key>` in `pubspec.yaml`
+  /// used to resolve plugins for this target (e.g. `'linux'`, `'custom_platform'`).
+  ///
+  /// Must match [ExtensionBuildTarget.isValidPluginPlatformKey] when non-null.
+  String? get pluginPlatformKey => null;
+
+  /// Resolves the cross-compilation configurations passed to Dart build and
+  /// link hooks (`package:code_assets`) for the current build [context].
+  ///
+  /// [ExtensionBuildContext.plugins] is always empty for this call.
+  ///
+  /// Return an empty list when this target does not configure native code
+  /// assets.
+  Future<List<ExtensionNativeAssetsConfig>> resolveNativeAssetsConfig(
+    ExtensionBuildContext context,
+  ) async => const <ExtensionNativeAssetsConfig>[];
 
   /// Executes the build target, returning an [ExtensionBuildResult] on success
   /// or throwing a [ToolExtensionException] on failure.
@@ -141,6 +175,10 @@ abstract base class BuildService extends ToolExtensionService {
   /// RPC method identifier to query contributed `flutter assemble` targets.
   static const String getAssembleTargetsMethod = 'build.getAssembleTargets';
 
+  /// RPC method identifier to dynamically resolve native assets hook
+  /// configurations for a contributed `flutter build` target.
+  static const String resolveNativeAssetsConfigMethod = 'build.resolveNativeAssetsConfig';
+
   /// RPC method identifier to trigger a custom `flutter build` target.
   static const String buildMethod = 'build.build';
 
@@ -152,6 +190,7 @@ abstract base class BuildService extends ToolExtensionService {
 
   static const String _getBuildTargetsRpcMethod = 'getBuildTargets';
   static const String _getAssembleTargetsRpcMethod = 'getAssembleTargets';
+  static const String _resolveNativeAssetsConfigRpcMethod = 'resolveNativeAssetsConfig';
   static const String _buildRpcMethod = 'build';
   static const String _assembleRpcMethod = 'assemble';
 
@@ -169,6 +208,7 @@ abstract base class BuildService extends ToolExtensionService {
     return <String, ExtensionRpcHandler>{
       _getBuildTargetsRpcMethod: _getBuildTargetsRpc,
       _getAssembleTargetsRpcMethod: _getAssembleTargetsRpc,
+      _resolveNativeAssetsConfigRpcMethod: _resolveNativeAssetsConfigRpc,
       _buildRpcMethod: _buildRpc,
       _assembleRpcMethod: _assembleRpc,
     };
@@ -186,7 +226,11 @@ abstract base class BuildService extends ToolExtensionService {
             hostArtifacts: target.hostArtifacts,
             name: target.name,
             outputDir: target.outputDir,
-            targetPlatform: target.targetPlatform,
+            pluginPlatformKey: target.pluginPlatformKey,
+            supportedBuildModes: target.supportedBuildModes,
+            supportsFlavors: target.supportsFlavors,
+            supportsSizeAnalysis: target.supportsSizeAnalysis,
+            targetPlatforms: target.targetPlatforms,
           ).toMap(),
         )
         .toList();
@@ -219,18 +263,34 @@ abstract base class BuildService extends ToolExtensionService {
     }
   }
 
-  Future<Map<String, Object?>> _buildRpc(Map<String, Object?> params) async {
-    final (String targetName, ExtensionBuildContext context) = _parseTargetRequest(
-      params,
-      ExtensionBuildContext.fromJson,
-    );
+  BuildTarget _findBuildTarget(String targetName) {
     final BuildTarget? target = buildTargets
         .where((BuildTarget t) => t.name == targetName)
         .firstOrNull;
     if (target == null) {
       throw ToolExtensionException('Unknown build target: $targetName');
     }
-    final ExtensionBuildResult result = await target.build(context);
+    return target;
+  }
+
+  Future<List<Map<String, Object?>>> _resolveNativeAssetsConfigRpc(
+    Map<String, Object?> params,
+  ) async {
+    final (String targetName, ExtensionBuildContext context) = _parseTargetRequest(
+      params,
+      ExtensionBuildContext.fromJson,
+    );
+    final List<ExtensionNativeAssetsConfig> configs = await _findBuildTarget(targetName)
+        .resolveNativeAssetsConfig(context);
+    return configs.map((ExtensionNativeAssetsConfig config) => config.toMap()).toList();
+  }
+
+  Future<Map<String, Object?>> _buildRpc(Map<String, Object?> params) async {
+    final (String targetName, ExtensionBuildContext context) = _parseTargetRequest(
+      params,
+      ExtensionBuildContext.fromJson,
+    );
+    final ExtensionBuildResult result = await _findBuildTarget(targetName).build(context);
     return result.toMap();
   }
 
