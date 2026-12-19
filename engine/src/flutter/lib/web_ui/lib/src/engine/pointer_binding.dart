@@ -1010,9 +1010,6 @@ class _SanitizedDetails {
 class _ButtonSanitizer {
   int _pressedButtons = 0;
 
-  /// Whether any button of the pointer is currently pressed.
-  bool get isPressed => _pressedButtons != 0;
-
   /// Transform [DomPointerEvent.buttons] to Flutter's PointerEvent buttons.
   int _htmlButtonsToFlutterButtons(int buttons) {
     // Flutter's button definition conveniently matches that of JavaScript
@@ -1061,10 +1058,12 @@ class _ButtonSanitizer {
     );
   }
 
-  _SanitizedDetails? sanitizeMissingRightClickUp({required int buttons}) {
+  _SanitizedDetails? sanitizeMissingUp({required int buttons}) {
     final int newPressedButtons = _htmlButtonsToFlutterButtons(buttons);
     // This could happen when RMB is clicked and released but no pointerup
-    // event was received because context menu was shown.
+    // event was received because a context menu was shown, or when pointer
+    // capture is lost early and a later event with `buttons: 0` arrives before
+    // (or instead of) `pointerup` (for example on Chrome on macOS).
     if (_pressedButtons != 0 && newPressedButtons == 0) {
       _pressedButtons = 0;
       return _SanitizedDetails(change: ui.PointerChange.up, buttons: _pressedButtons);
@@ -1072,23 +1071,29 @@ class _ButtonSanitizer {
     return null;
   }
 
-  _SanitizedDetails? sanitizeLeaveEvent({required int buttons}) {
+  List<_SanitizedDetails> sanitizeLeaveEvent({required int buttons}) {
     final int newPressedButtons = _htmlButtonsToFlutterButtons(buttons);
 
-    // The move event already handles the case where the pointer is currently
-    // down, in which case handling the leave event as well is superfluous.
-    if (newPressedButtons == 0) {
-      _pressedButtons = 0;
-
-      return _SanitizedDetails(change: ui.PointerChange.hover, buttons: _pressedButtons);
+    // When buttons are still held, `_globalTarget`'s `pointermove` listener
+    // already tracks the pointer outside the view, so emitting a leave event
+    // here is superfluous.
+    if (newPressedButtons != 0) {
+      return const <_SanitizedDetails>[];
     }
 
-    return null;
+    final _SanitizedDetails? up = sanitizeMissingUp(buttons: buttons);
+    const hover = _SanitizedDetails(change: ui.PointerChange.hover, buttons: 0);
+    if (up != null) {
+      return <_SanitizedDetails>[up, hover];
+    }
+    return const <_SanitizedDetails>[hover];
   }
 
   _SanitizedDetails? sanitizeUpEvent({required int? buttons}) {
-    // The pointer could have been released by a `pointerout` event, in which
-    // case `pointerup` should have no effect.
+    // The pointer could already have been released via `sanitizeMissingUp`
+    // (for example on `pointermove`, `pointerleave`, or `pointerdown` with
+    // `buttons: 0`) or cancelled via `pointercancel`, in which case `pointerup`
+    // should have no effect.
     if (_pressedButtons == 0) {
       return null;
     }
@@ -1191,6 +1196,9 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
   /// Presses on platform view content, the text editing host and the semantics
   /// host are not captured, so those elements keep receiving their own pointer
   /// events.
+  ///
+  /// Capture loss (`lostpointercapture`) is intentionally not handled as a
+  /// cancellation; see [setup].
   void _capturePointerIfFlutterContent(DomPointerEvent event) {
     // Only capture when `event.target` is the view root (`<flutter-view>`) or
     // the glass pane (`_view.dom.platformViewsHost`, i.e. `<flt-glass-pane>`).
@@ -1232,9 +1240,7 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
       final int device = _getPointerId(event);
       final pointerData = <ui.PointerData>[];
       final _ButtonSanitizer sanitizer = _ensureSanitizer(device);
-      final _SanitizedDetails? up = sanitizer.sanitizeMissingRightClickUp(
-        buttons: event.buttons!.toInt(),
-      );
+      final _SanitizedDetails? up = sanitizer.sanitizeMissingUp(buttons: event.buttons!.toInt());
       if (up != null) {
         _convertEventsToPointerData(data: pointerData, event: event, details: up);
       }
@@ -1281,9 +1287,7 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
       final pointerData = <ui.PointerData>[];
       final List<DomPointerEvent> expandedEvents = _expandEvents(moveEvent);
       for (final event in expandedEvents) {
-        final _SanitizedDetails? up = sanitizer.sanitizeMissingRightClickUp(
-          buttons: event.buttons!.toInt(),
-        );
+        final _SanitizedDetails? up = sanitizer.sanitizeMissingUp(buttons: event.buttons!.toInt());
         if (up != null) {
           _convertEventsToPointerData(
             data: pointerData,
@@ -1309,11 +1313,13 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
       final int device = _getPointerId(event);
       final _ButtonSanitizer sanitizer = _ensureSanitizer(device);
       final pointerData = <ui.PointerData>[];
-      final _SanitizedDetails? details = sanitizer.sanitizeLeaveEvent(
+      final List<_SanitizedDetails> sanitizedEvents = sanitizer.sanitizeLeaveEvent(
         buttons: event.buttons!.toInt(),
       );
-      if (details != null) {
+      for (final details in sanitizedEvents) {
         _convertEventsToPointerData(data: pointerData, event: event, details: details);
+      }
+      if (pointerData.isNotEmpty) {
         _callback(event, pointerData);
       }
     }, checkModifiers: false);
@@ -1348,34 +1354,16 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
       }
     }, checkModifiers: false);
 
-    // The browser automatically releases pointer capture on `pointerup` and
-    // `pointercancel`, so `releasePointerCapture` never needs to be called
-    // explicitly. See
-    // https://w3c.github.io/pointerevents/#implicit-release-of-pointer-capture
-    //
-    // However, capture can also be taken away without a `pointerup` or a
-    // `pointercancel`, for example when the page calls `releasePointerCapture`
-    // or captures the pointer to another element, or, in some browsers, when
-    // the window loses focus. If buttons are still pressed, the press will
-    // never be released, so cancel it. The event bubbles, so ignore captures
-    // lost by descendants (such as platform view content); only the capture
-    // this adapter set on the view root matters.
-    _addPointerEventListener(_viewTarget, 'lostpointercapture', (DomPointerEvent event) {
-      if (event.target != _viewTarget) {
-        return;
-      }
-      final int device = _getPointerId(event);
-      if (_hasSanitizer(device)) {
-        final _ButtonSanitizer sanitizer = _getSanitizer(device);
-        if (sanitizer.isPressed) {
-          final pointerData = <ui.PointerData>[];
-          final _SanitizedDetails details = sanitizer.sanitizeCancelEvent();
-          _removePointerIfUnhoverable(event);
-          _convertEventsToPointerData(data: pointerData, event: event, details: details);
-          _callback(event, pointerData);
-        }
-      }
-    }, checkModifiers: false);
+    // Do not register a `lostpointercapture` listener to cancel active
+    // pointers: losing capture only returns the pointer to normal uncaptured
+    // routing, and Chrome on macOS can dispatch `lostpointercapture` (and
+    // `pointermove` with `buttons: 0`) before `pointerup` on normal mouse
+    // clicks. As a trade-off, if capture is lost without a later `pointerup` or
+    // `pointercancel` (for example after `releasePointerCapture`, capture
+    // moving to another element, or window blur), a held mouse press is only
+    // ended as an `up` on the next `pointermove` or `pointerleave` with
+    // `buttons: 0` instead of a `cancel`, and an abandoned touch outside iOS is
+    // not recovered. See https://github.com/flutter/flutter/issues/198698
 
     // Safety net for touches the browser abandons without a `pointerup` or a
     // `pointercancel`. See [_cancelAbandonedTouches].
