@@ -1746,18 +1746,22 @@ STEP_LINES = 45
 # reached and no step of the builder file names yet. The suites link the
 # Dart VM, whose archives only a Windows host's wrapped build makes: the
 # hosts the port is written on compile them and cannot link them, so a CI
-# machine is the first to build and run them. The first four need the VM
+# machine is the first to build and run them. The first three need the VM
 # and not the engine around it; the next five are over the Dart runtime and
 # the shell, without ANGLE, SwiftShader or the accessibility tree, which the
-# port has not reached. The snapshot library is what those five need first
-# -- the platform's kernel, the core snapshot gen_snapshot writes of it, and
-# the object files a Windows build makes of them (bin_to_coff.py), each of
-# which runs on a Windows host for the first time here -- and is on trial
-# by itself too: its own verdict says how far the five could come. The unit
-# tests keep the builder file's labels off this list.
+# port has not reached.
+#
+# Their first trial (19 December 2026) was of ten labels. Two are the
+# builder's step's since: common_cpp_core_unittests passed, and the engine's
+# snapshot library was built. Two suites were built and not started -- the
+# paths of their binaries in their runfiles trees are longer than Windows
+# starts a program from, and the launcher has taken such a suite to a
+# shorter one since. Six were not analysed: they read ANGLE's headers, and
+# on a Windows host the converter lowercased the paths that ANGLE's GN
+# files are known by. Those eight are on trial again. The unit tests keep
+# the builder file's labels off this list.
 TRIAL_LABELS = (
     '//engine/src/flutter/flow:flow_unittests',
-    '//engine/src/flutter/shell/platform/common:common_cpp_core_unittests',
     '//engine/src/flutter/shell/platform/common/client_wrapper:client_wrapper_unittests',
     '//engine/src/flutter/shell/platform/glfw/client_wrapper:client_wrapper_glfw_unittests',
     '//engine/src/flutter/third_party/tonic/tests:tonic_unittests',
@@ -1765,7 +1769,6 @@ TRIAL_LABELS = (
     '//engine/src/flutter/runtime:dart_plugin_registrant_unittests',
     '//engine/src/flutter/lib/gpu:gpu_unittests',
     '//engine/src/flutter/shell/platform/embedder:embedder_proctable_unittests',
-    '//engine/src/flutter/lib/snapshot:snapshot',
 )
 
 # Where the engine's packages are, as the first words of a label.

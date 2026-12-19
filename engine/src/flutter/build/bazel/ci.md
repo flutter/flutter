@@ -709,7 +709,10 @@ library's, the geometry's, the assets' and the display list's unit tests,
 and the display list's rendering tests), the font subsetter's test with
 its archive, and, built, the shader compiler with Skia, the tessellator's
 DLL and the text library's suite, which GN's builder builds there and does
-not run; and the small test of the Dart VM over its wrapped GN build.
+not run; the small test of the Dart VM over its wrapped GN build; and,
+since their trial of 19 December (below), the first of GN's suites there
+that links the VM, `common_cpp_core_unittests`, and, built, the engine's
+snapshot library.
 (12-15, as the step began with the first suite and the compiler:
 2,311 actions in seven minutes, all on the bot's own cores. 12-16, with
 nine labels, after the probe had
@@ -763,21 +766,33 @@ trial; Bazel's verdict of each label is a line of the report. Every suite
 GN's builder there still has ahead of the port links the Dart VM, whose
 archives only a Windows host's wrapped build makes: a Linux host compiles
 such a suite for Windows and cannot link it, so the trial is its first link
-and its first run. The first four are the suites that need the VM and not
-the engine around it: `flow_unittests`, `common_cpp_core_unittests`,
-`client_wrapper_unittests` and `client_wrapper_glfw_unittests`. The next
+and its first run. The first three are suites that need the VM and not
+the engine around it: `flow_unittests`, `client_wrapper_unittests` and
+`client_wrapper_glfw_unittests`. The next
 five are over the Dart runtime and the shell, and need neither ANGLE nor
 SwiftShader nor the accessibility tree, which the port has not reached:
 `tonic_unittests`, the plugin registrant's two suites, `gpu_unittests` and
-`embedder_proctable_unittests`. On trial by itself too, built only, is the
-engine's snapshot library (`//engine/src/flutter/lib/snapshot:snapshot`),
-which those five need first: the platform's kernel, the core snapshot
-`gen_snapshot` writes of it, and the object files GN's Windows build makes
-of them with the Dart tree's `bin_to_coff.py`, where the other hosts
-assemble them -- three steps a Windows host runs for the first time there;
-its verdict says how far the five could come. A label that was built and
+`embedder_proctable_unittests`. A label that was built and
 passed on a bot moves into the first step and off the list (the probe's
 test keeps the two apart); one that did not stays, and turns no check red.
+
+The first trial of these (19 December) took ten labels and a minute. Two
+moved into the step: `common_cpp_core_unittests` passed, and the engine's
+snapshot library (`//engine/src/flutter/lib/snapshot:snapshot`) was built
+-- the platform's kernel, the core snapshot `gen_snapshot` writes of it,
+and the object files GN's Windows build makes of them with the Dart tree's
+`bin_to_coff.py`, where the other hosts assemble them: three steps a
+Windows host ran for the first time there. The two client wrapper suites
+were built and not started: their binaries' paths in their runfiles trees
+are 277 and 283 characters, and Windows starts no program from 260 or more
+(docs/engine_tests.md has what the launcher does about it since). The
+other six were not analysed. They read ANGLE's headers, and the fetch of
+`@angle` failed in the converter, which had only ever run on other hosts:
+it made a path canonical with a function that, on Windows, lowercases it as
+well, so ANGLE's GN files under `src/libANGLE/` were looked up as
+`src/libangle/`, found no entry of the converter's manifest, and were read
+without what the entries say. A Linux host that analyses for Windows
+fetches and converts as a Linux host, and showed none of it.
 
 `bazel_ci.py test --rbe` on a Windows host adds the root `.bazelrc`'s
 `--config=rbe_win`: the C++ compiles run on Windows workers of the RBE
