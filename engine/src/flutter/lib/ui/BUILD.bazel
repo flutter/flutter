@@ -201,6 +201,12 @@ cc_library(
         # via SafeNarrow.
         "-Wimplicit-float-conversion",
     ] + FLUTTER_COPTS + select({
+        "@platforms//os:windows": [
+            # This causes build failures in third_party dependencies on Windows.
+            "-Wno-implicit-int-float-conversion",  # is_win
+        ],
+        "//conditions:default": [],
+    }) + select({
         "//engine/src/flutter/shell:enable_vulkan": [
             "-Wno-redundant-parens",  # from //flutter/flow
         ],
@@ -224,7 +230,13 @@ cc_library(
         ],
         "//conditions:default": [],
     }),
-    local_defines = FLUTTER_LOCAL_DEFINES,
+    local_defines = FLUTTER_LOCAL_DEFINES + select({
+        "@platforms//os:windows": [
+            # Required for M_PI and others.
+            "_USE_MATH_DEFINES",  # is_win
+        ],
+        "//conditions:default": [],
+    }),
     deps = [
         "//engine/src:include_root",
         "//engine/src/flutter:config",

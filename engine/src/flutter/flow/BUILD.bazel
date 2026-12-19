@@ -260,7 +260,13 @@ flutter_cc_test(
         "//engine/src/flutter/testing:resources",
         "//engine/src/flutter/txt:third_party/fonts/Roboto-Regular.ttf",
     ],
-    local_defines = FLUTTER_LOCAL_DEFINES,
+    local_defines = FLUTTER_LOCAL_DEFINES + select({
+        "@platforms//os:windows": [
+            # Required for M_PI and others.
+            "_USE_MATH_DEFINES",  # is_win
+        ],
+        "//conditions:default": [],
+    }),
     target_compatible_with = select({
         "//engine/src/flutter/testing:unittests_enabled": [],
         "//conditions:default": ["@platforms//:incompatible"],

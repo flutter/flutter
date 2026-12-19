@@ -2521,6 +2521,12 @@ flutter_cc_test(
     }) + [
         "-Wno-inconsistent-missing-override",  # from //flutter/testing
     ],
+    linkopts = select({
+        "@platforms//os:windows": [
+            "psapi.lib",  # is_win
+        ],
+        "//conditions:default": [],
+    }),
     local_defines = FLUTTER_LOCAL_DEFINES + ["FLUTTER_ENGINE_NO_PROTOTYPES"] + select({
         "//engine/src/flutter/shell:enable_software": [
             "SHELL_ENABLE_SOFTWARE",  # invoker.enable_software
@@ -2851,6 +2857,8 @@ zip_bundle(
         "//engine/src/flutter/common:platform_linux_arm64": "linux-arm64/linux-arm64-embedder.zip",
         "//engine/src/flutter/common:platform_linux_x64": "linux-x64/linux-x64-embedder.zip",
         "//engine/src/flutter/common:platform_wasm_wasm": "wasm-wasm/wasm-wasm-embedder.zip",
+        "//engine/src/flutter/common:platform_windows_arm64": "windows-arm64/windows-arm64-embedder.zip",
+        "//engine/src/flutter/common:platform_windows_x64": "windows-x64/windows-x64-embedder.zip",
         "//conditions:default": None,
     }),
     sources = {

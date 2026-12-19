@@ -110,12 +110,25 @@ needs a `config_setting` for each variable involved (see `conditionSettings`).
 `is_win` is on its way from the first kind to the second, a file at a
 time: in the files the Windows port has reached (`windowsPort` in
 manifest.dart: `//flutter/fml`, `//flutter/testing`,
-`//flutter/tools/font_subset`, the Impeller packages of `impellerc` and
+`//flutter/tools/font_subset`, the Impeller packages of `impellerc`,
 the packages of the `geometry`, `assets`, `display_list` and `txt` unit
-tests and of the display list's rendering tests so far; and the synced
+tests and of the display list's rendering tests, and those of the first
+suites that link the Dart VM -- `//flutter/flow` with Impeller's root
+package, its two backends, `//flutter/flutter_vma` and
+`//flutter/vulkan/procs`; the platforms' common directory with
+the core and the GLFW client wrappers; and, for the suites over the Dart
+runtime, `//flutter/lib/ui`, `//flutter/lib/gpu`, `//flutter/lib/io`,
+`//flutter/third_party/tonic` with its tests, `//flutter/vulkan`,
+`//flutter/shell/gpu`, `//flutter/shell/profiling`,
+`//flutter/shell/platform/embedder` and
+`//flutter/impeller/renderer/testing` -- so far (of `//flutter/lib/ui` the
+oracle still reports one thing for a Windows build: the run-time files of
+`ui_unittests`, SwiftShader and the Vulkan loader, GN's `data_deps`, which
+the port has not reached); and the synced
 trees of `windowsPortTrees`, each whole: freetype2, harfbuzz and libpng
-for font-subset, the fourteen `impellerc` adds, Skia among them, and the
-Vulkan headers, whose Windows define the rendering tests' closure takes)
+for font-subset, the fourteen `impellerc` adds, Skia among them, the
+Vulkan headers, whose Windows define the rendering tests' closure takes,
+and the Vulkan memory allocator of Impeller's Vulkan backend)
 it is a
 condition, and the generated file selects on `@platforms//os:windows`; every
 other file is still generated with it false, its Windows branches naming
