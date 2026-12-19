@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "flutter/common/graphics/texture.h"
+#include "flutter/shell/platform/embedder/embedder_external_texture_frames.h"
 
 #ifdef SHELL_ENABLE_GL
 #include "flutter/shell/platform/embedder/embedder_external_texture_gl.h"
@@ -47,7 +48,15 @@ class EmbedderExternalTextureResolver {
 
   bool SupportsExternalTextures();
 
+  // The frames marked available on the textures this resolver creates.
+  const std::shared_ptr<EmbedderExternalTextureFrames>& frames() const {
+    return frames_;
+  }
+
  private:
+  std::shared_ptr<EmbedderExternalTextureFrames> frames_ =
+      std::make_shared<EmbedderExternalTextureFrames>();
+
 #ifdef SHELL_ENABLE_GL
   EmbedderExternalTextureGL::ExternalTextureCallback gl_callback_;
 #endif

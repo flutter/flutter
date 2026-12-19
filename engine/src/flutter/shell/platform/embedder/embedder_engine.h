@@ -6,6 +6,7 @@
 #define FLUTTER_SHELL_PLATFORM_EMBEDDER_EMBEDDER_ENGINE_H_
 
 #include <memory>
+#include <optional>
 #include <unordered_map>
 
 #include "flutter/fml/macros.h"
@@ -62,7 +63,10 @@ class EmbedderEngine {
 
   bool UnregisterTexture(int64_t texture);
 
-  bool MarkTextureFrameAvailable(int64_t texture);
+  // |damage| is the part of the new frame that changed since the previous
+  // one, or std::nullopt when it is not known.
+  bool MarkTextureFrameAvailable(int64_t texture,
+                                 std::optional<Texture::Damage> damage);
 
   bool SetSemanticsEnabled(bool enabled);
 
