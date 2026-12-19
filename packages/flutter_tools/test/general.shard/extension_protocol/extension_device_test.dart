@@ -346,7 +346,7 @@ final class _FakeExtensionBuildManager extends ExtensionBuildManager {
                description: 'Custom Linux Build',
                name: 'custom-linux-build',
                outputDir: '{OUTPUT_DIR}/linux',
-               targetPlatform: 'linux-x64',
+               targetPlatforms: const <String>{'linux-x64'},
              ),
            ];
 
@@ -1007,7 +1007,24 @@ void main() {
 name: test_app
 version: 1.2.3+7
 ''');
-      final _FakeExtensionBuildManager buildManager = _createBuildManager(logger: logger);
+      final _FakeExtensionBuildManager buildManager = _createBuildManager(
+        logger: logger,
+        targets: <ExtensionBuildTarget>[
+          ExtensionBuildTarget(
+            description: 'Custom Linux Build',
+            name: 'custom-linux-build',
+            outputDir: '{OUTPUT_DIR}/linux',
+            supportsFlavors: true,
+            targetPlatforms: const <String>{'linux-x64'},
+          ),
+          ExtensionBuildTarget(
+            description: 'No Flavor Build',
+            name: 'no-flavor-build',
+            outputDir: '{OUTPUT_DIR}/no_flavor',
+            targetPlatforms: const <String>{'linux-x64'},
+          ),
+        ],
+      );
       final device = ExtensionBackedDevice(
         artifactManager: FakeExtensionArtifactManager(),
         buildManager: buildManager,
@@ -1061,7 +1078,7 @@ version: 1.2.3+7
             'staging',
             buildName: '2.0.0',
             buildNumber: '42',
-            dartDefines: <String>['API=https://example.com'],
+            dartDefines: <String>['API=https://example.com', 'FLUTTER_APP_FLAVOR=staging'],
             dartObfuscation: true,
             extraFrontEndOptions: <String>['--fe-flag'],
             extraGenSnapshotOptions: <String>['--gs-flag'],
@@ -1077,7 +1094,10 @@ version: 1.2.3+7
       expect(buildManager.lastBuildContext?.buildNumber, '42');
       expect(
         buildManager.lastBuildContext?.dartDefines,
-        equals(const <String, String>{'API': 'https://example.com'}),
+        equals(const <String, String>{
+          'API': 'https://example.com',
+          'FLUTTER_APP_FLAVOR': 'staging',
+        }),
       );
       expect(buildManager.lastBuildContext?.dartObfuscation, isTrue);
       expect(
@@ -1110,6 +1130,40 @@ version: 1.2.3+7
       );
       expect(buildManager.lastBuildContext?.trackWidgetCreation, isFalse);
       expect(buildManager.lastBuildContext?.treeShakeIcons, isFalse);
+
+      // Strips flavor and FLUTTER_APP_FLAVOR when target.supportsFlavors is false.
+      final noFlavorDevice = ExtensionBackedDevice(
+        artifactManager: FakeExtensionArtifactManager(),
+        buildManager: buildManager,
+        connection: conn,
+        deviceService: ExtensionDeviceClient(conn, logger: logger),
+        fileSystem: fs,
+        logger: logger,
+        targetDevice: const TargetDevice(
+          buildTarget: 'no-flavor-build',
+          category: Category.desktop,
+          id: 'no_flavor_device_id',
+          name: 'No Flavor Device',
+        ),
+      );
+      addTearDown(noFlavorDevice.dispose);
+      await noFlavorDevice.startApp(
+        appPackage,
+        debuggingOptions: DebuggingOptions.disabled(
+          const BuildInfo(
+            BuildMode.profile,
+            'staging',
+            dartDefines: <String>['API=https://example.com', 'FLUTTER_APP_FLAVOR=staging'],
+            packageConfigPath: '.dart_tool/package_config.json',
+            treeShakeIcons: false,
+          ),
+        ),
+      );
+      expect(buildManager.lastBuildContext?.flavor, isNull);
+      expect(
+        buildManager.lastBuildContext?.dartDefines,
+        equals(const <String, String>{'API': 'https://example.com'}),
+      );
     });
 
     group('ExtensionBackedDevice startApp and stopApp', () {
