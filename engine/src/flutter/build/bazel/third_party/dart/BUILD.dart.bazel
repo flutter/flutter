@@ -131,8 +131,12 @@ filegroup(
     ]),
 )
 
-# The script GN's bin_to_assembly template runs (//flutter/build/bin_to_obj.gni).
-exports_files(["runtime/tools/bin_to_assembly.py"])
+# The scripts GN's bin_to_assembly and bin_to_coff templates run
+# (//flutter/build/bin_to_obj.gni).
+exports_files([
+    "runtime/tools/bin_to_assembly.py",
+    "runtime/tools/bin_to_coff.py",
+])
 
 # The SDK's version numbers, which the wrapped build stamps into the VM
 # (tools/make_version.py); the Dart wrap's smoke test reads them back.

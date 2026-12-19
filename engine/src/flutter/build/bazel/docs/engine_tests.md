@@ -14,9 +14,12 @@ rules in `dart/`:
    root of symlinks (each input at its GN path; `tree` places `@dart` at
    `flutter/third_party/dart`) and compiles from it, as `gn_build` does.
 2. `core_snapshot` runs the wrapped build's `gen_snapshot --snapshot_kind=core`
-   over the platform; `bin_to_assembly` wraps each blob in an assembly file
-   with the Dart tree's script (`--incbin`, the blob an
-   `additional_compiler_inputs` of the library); `//engine/src/flutter/lib/snapshot:snapshot`
+   over the platform; `bin_to_linkable` makes of each blob something a library
+   links, as GN's template of that name does: an assembly file with the Dart
+   tree's script (`bin_to_assembly`: `--incbin`, the blob an
+   `additional_compiler_inputs` of the library) or, for a Windows target, an
+   object file with the tree's other script (`bin_to_coff`);
+   `//engine/src/flutter/lib/snapshot:snapshot`
    is the `cc_library` the VM links. The two blobs are byte-identical to the
    GN build's.
 3. `flutter_test_fixtures(dart_main = ...)` (testing/testing.bzl) compiles a

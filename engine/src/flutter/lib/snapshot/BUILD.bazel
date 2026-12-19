@@ -14,7 +14,7 @@
 load("@bazel_skylib//lib:selects.bzl", "selects")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//build_defs/cc:copts.bzl", "FLUTTER_COPTS", "FLUTTER_LOCAL_DEFINES")
-load("//build_defs/dart:snapshot.bzl", "bin_to_assembly", "compile_platform", "core_snapshot", "macos_gen_snapshots")
+load("//build_defs/dart:snapshot.bzl", "bin_to_linkable", "compile_platform", "core_snapshot", "macos_gen_snapshots")
 load("//build_defs/gn:gn_action.bzl", "gn_generated_file")
 
 package(default_visibility = ["//visibility:public"])
@@ -88,21 +88,22 @@ core_snapshot(
     ],
 )
 
-# bin_to_linkable(...): the blobs as symbols.
-bin_to_assembly(
+# bin_to_linkable(...): the blobs as symbols -- objects for a Windows
+# target, assembly for any other.
+bin_to_linkable(
     name = "isolate_snapshot_data_linkable",
     src = ":isolate_snapshot.bin",
     symbol = "kDartSnapshotData",
 )
 
-bin_to_assembly(
+bin_to_linkable(
     name = "isolate_snapshot_instructions_linkable",
     src = ":isolate_snapshot_instructions.bin",
     executable = True,
     symbol = "kDartSnapshotText",
 )
 
-bin_to_assembly(
+bin_to_linkable(
     name = "platform_strong_dill_linkable",
     src = ":flutter_patched_sdk/platform_strong.dill",
     size_symbol = "kPlatformStrongDillSize",
@@ -116,7 +117,8 @@ cc_library(
     deps = ["//engine/src:include_root"],
 )
 
-# source_set("snapshot"): the assembly, which `.incbin`s the blobs.
+# source_set("snapshot"): the linkables -- the assembly, which `.incbin`s
+# the blobs, or a Windows target's objects, which have them.
 cc_library(
     name = "snapshot",
     srcs = [

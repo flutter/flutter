@@ -13,8 +13,10 @@ with templates from the Dart tree's utils/compile_platform.gni,
      `flutter_patched_sdk/platform_strong.dill`;
   2. gen_snapshot --snapshot_kind=core: that kernel to the VM's isolate
      snapshot (data and instructions);
-  3. bin_to_assembly: each blob to an assembly file that defines a symbol
-     over its bytes (`.incbin`), which source_set("snapshot") compiles.
+  3. bin_to_linkable: each blob to something a library links with a symbol
+     over its bytes -- for a Windows target an object file
+     (bin_to_coff), for any other an assembly file (bin_to_assembly,
+     `.incbin`) -- which source_set("snapshot") lists as its sources.
 
 The tools come from the wrapped Dart SDK build (../dart_wrap), in the
 target configuration: GN builds gen_snapshot in the host toolchain, which
@@ -369,6 +371,104 @@ def bin_to_assembly(name, target_os = None, target_cpu = None, **kwargs):
             "//conditions:default": "x64",
         }),
         **kwargs
+    )
+
+def _bin_to_coff_impl(ctx):
+    # GN: bin_to_coff.py --input <bin> --output <bin>.o --symbol_name <sym>
+    # [--size_symbol_name <sym>] [--executable] --arch=<cpu>. The object
+    # has one section, the bytes, and the symbols over it; the library that
+    # lists it links it as it is.
+    output = ctx.actions.declare_file(ctx.file.src.basename + ".o")
+    arguments = [
+        "--input",
+        ctx.file.src.path,
+        "--output",
+        output.path,
+        "--symbol_name",
+        ctx.attr.symbol,
+    ]
+    if ctx.attr.size_symbol:
+        arguments += ["--size_symbol_name", ctx.attr.size_symbol]
+    if ctx.attr.executable:
+        arguments.append("--executable")
+    arguments.append("--arch=" + ctx.attr.target_cpu)
+    run_python(
+        ctx,
+        script = ctx.file._script,
+        arguments = arguments,
+        inputs = [ctx.file.src],
+        outputs = [output],
+        mnemonic = "BinToCoff",
+        progress_message = "Wrapping %s as %s" % (ctx.file.src.basename, ctx.attr.symbol),
+    )
+    return [DefaultInfo(files = depset([output]))]
+
+_bin_to_coff = rule(
+    implementation = _bin_to_coff_impl,
+    doc = "GN's bin_to_coff(): a symbol over the bytes of a file, as a COFF object (`<file>.o`).",
+    attrs = {
+        "src": attr.label(
+            allow_single_file = True,
+            mandatory = True,
+            doc = "The binary file.",
+        ),
+        "symbol": attr.string(
+            mandatory = True,
+            doc = "The symbol to define over the bytes.",
+        ),
+        "size_symbol": attr.string(
+            doc = "A symbol to define as the size of the bytes, if any.",
+        ),
+        "executable": attr.bool(
+            doc = "Make the section of the bytes one of code rather than of read-only data.",
+        ),
+        "target_cpu": attr.string(
+            default = "x64",
+            doc = "GN's current_cpu (the object's machine).",
+        ),
+        "_script": attr.label(
+            default = "@dart//:runtime/tools/bin_to_coff.py",
+            allow_single_file = True,
+        ),
+    } | PYTHON_ATTRS,
+)
+
+def bin_to_linkable(name, visibility = None, **kwargs):
+    """GN's bin_to_linkable(): bin_to_coff() for a Windows target, bin_to_assembly() for any other.
+
+    `name` is the one's output or the other's, by the target platform: a
+    file for a cc_library's `srcs` -- the object, which the library links,
+    or the assembly, which it compiles with the binary file among its
+    `additional_compiler_inputs` (bin_to_assembly).
+
+    Args:
+      name: the target's name.
+      visibility: the target's visibility.
+      **kwargs: the two rules' attributes (`src`, `symbol`, `size_symbol`, `executable`).
+    """
+    bin_to_assembly(
+        name = name + "_assembly",
+        visibility = ["//visibility:private"],
+        **kwargs
+    )
+    _bin_to_coff(
+        name = name + "_coff",
+        target_compatible_with = ["@platforms//os:windows"],
+        target_cpu = select({
+            "@platforms//cpu:aarch64": "arm64",
+            "@platforms//cpu:x86_32": "x86",
+            "//conditions:default": "x64",
+        }),
+        visibility = ["//visibility:private"],
+        **kwargs
+    )
+    native.alias(
+        name = name,
+        actual = select({
+            "@platforms//os:windows": name + "_coff",
+            "//conditions:default": name + "_assembly",
+        }),
+        visibility = visibility,
     )
 
 # ---------------------------------------------------------------------------
