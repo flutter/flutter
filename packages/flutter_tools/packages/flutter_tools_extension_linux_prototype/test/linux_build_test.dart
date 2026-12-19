@@ -88,7 +88,7 @@ void main() {
             BuiltInArtifacts.icuData,
           }),
         );
-        expect(buildTargets.single.targetPlatform, 'linux-x64');
+        expect(buildTargets.single.targetPlatforms, equals(const <String>{'linux-x64'}));
 
         final Object? assembleTargetsResult = await handlers['getAssembleTargets']!(
           const <String, Object?>{},
