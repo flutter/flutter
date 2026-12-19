@@ -190,6 +190,25 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
     );
     addCompositionEventHandlers(activeDomElement);
     preventDefaultForMouseEvents();
+
+    // A mouse down on static text can move browser focus to the Flutter view
+    // even when the framework keeps the field focused (e.g. TextFieldTapRegion).
+    // Leave focus changes to the framework, but allow native focus transfers.
+    subscriptions.add(
+      DomSubscription(
+        activeTextField!.semanticsObject.owner.semanticsHost,
+        'mousedown',
+        createDomEventListener((DomEvent event) {
+          final target = event.target! as DomElement;
+          if ((event as DomMouseEvent).button == 0 &&
+              domDocument.activeElement == activeDomElement &&
+              target.tagName == 'FLT-SEMANTICS' &&
+              target.closest('flt-semantics[tabindex], a[href]') == null) {
+            event.preventDefault();
+          }
+        }),
+      ),
+    );
   }
 
   @override

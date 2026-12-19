@@ -412,6 +412,33 @@ void testMain() {
       strategy.disable();
     });
 
+    test('Mouse down on static semantics does not move focus away from the editor', () {
+      strategy.enable(singlelineConfig, onChange: (_, _) {}, onAction: (_) {});
+      createTextFieldSemantics(value: 'hello', isFocused: true);
+      final DomElement label = domDocument.createElement('flt-semantics');
+      owner().semanticsHost.append(label);
+      addTearDown(() => label.remove());
+
+      bool mouseDownPrevented({int button = 0}) {
+        final DomMouseEvent event = createDomMouseEvent('mousedown', <Object?, Object?>{
+          'button': button,
+          'bubbles': true,
+          'cancelable': true,
+        });
+        label.dispatchEvent(event);
+        return event.defaultPrevented;
+      }
+
+      // Synthetic events do not run the browser's default focus action.
+      expect(mouseDownPrevented(), isTrue);
+      expect(mouseDownPrevented(button: 2), isFalse);
+      label.tabIndex = 0;
+      expect(mouseDownPrevented(), isFalse);
+      label.removeAttribute('tabindex');
+      strategy.disable();
+      expect(mouseDownPrevented(), isFalse);
+    });
+
     test('Gives up focus after DOM blur', () {
       expect(owner().semanticsHost.ownerDocument?.activeElement, domDocument.body);
 
