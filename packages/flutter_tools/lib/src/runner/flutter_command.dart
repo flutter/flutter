@@ -32,6 +32,7 @@ import '../dart/package_map.dart';
 import '../dart/pub.dart';
 import '../device.dart';
 import '../doctor.dart';
+import '../experimental/extension_build_manager.dart';
 import '../features.dart';
 import '../flutter_plugins.dart';
 import '../ios/plist_parser.dart';
@@ -211,6 +212,7 @@ abstract interface class FlutterCommandContext
 abstract interface class PubAndToolingCommandContext
     implements
         CocoaPodsProvider,
+        ExtensionBuildManagerProvider,
         FlutterCommandContext,
         GradleUtilsProvider,
         PlistParserProvider,
@@ -763,6 +765,7 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
     final String? flavor = cliFlavor ?? defaultFlavor;
 
     _ensureReservedDartDefineIsUnset(kAppFlavor, dartDefines);
+    _ensureReservedDartDefineIsUnset(kFlutterCustomPlatformDartDefine, dartDefines);
     if (flavor != null) {
       dartDefines.add('$kAppFlavor=$flavor');
     }
@@ -1447,6 +1450,7 @@ mixin PubAndToolingCommandMixin<C extends PubAndToolingCommandContext> on Flutte
       analytics: context.analytics,
       cocoaPods: context.cocoaPods,
       deprecationBehavior: deprecationBehavior,
+      extensionBuildManager: context.extensionBuildManager,
       featureFlags: context.featureFlags,
       gradleUtils: context.gradleUtils,
       plistParser: context.plistParser,

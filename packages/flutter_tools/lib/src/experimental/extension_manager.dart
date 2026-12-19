@@ -38,10 +38,20 @@ class ExtensionManager {
   /// The active [HostPlatform].
   HostPlatform get hostPlatform => _toolContext.os.hostPlatform;
 
+  /// The active Flutter framework revision.
+  String get frameworkRevision => _toolContext.flutterVersion.frameworkRevision;
+
   Logger get _logger => _toolContext.logger;
   bool get isInitialized => _isInitialized;
   bool _isInitialized = false;
+
+  /// Whether tool extensions have been explicitly disabled for this invocation
+  /// (for example, when `--no-extensions` is passed).
+  bool get isDisabled => _isDisabled;
   bool _isDisabled = false;
+
+  /// Whether [dispose] has been called on this manager.
+  bool get isDisposed => _isDisposed;
   bool get _isDisposed => _disposeFuture != null;
   Future<void>? _initFuture;
   Future<void>? _disposeFuture;
