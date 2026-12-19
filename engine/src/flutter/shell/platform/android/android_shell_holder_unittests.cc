@@ -2,14 +2,27 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#include <atomic>
+#include <cstdint>
+#include <limits>
 #include <memory>
+#include <mutex>
 #include <utility>
 #include <vector>
 
+#include "flutter/flow/frame_timings.h"
+#include "flutter/fml/logging.h"
 #include "flutter/fml/message_loop_task_queues.h"
 #include "flutter/fml/synchronization/waitable_event.h"
+#include "flutter/fml/time/time_delta.h"
+#include "flutter/fml/time/time_point.h"
 #include "flutter/shell/common/rasterizer.h"
+#include "flutter/shell/platform/android/android_performance_hint_manager.h"
 #include "flutter/shell/platform/android/android_shell_holder.h"
+#include "flutter/shell/platform/android/vsync_waiter_android.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "shell/platform/android/jni/platform_view_android_jni.h"
@@ -165,6 +178,7 @@ class MockPlatformMessageResponse : public PlatformMessageResponse {
 TEST(AndroidShellHolder, Create) {
   Settings settings;
   settings.enable_software_rendering = false;
+  settings.enable_android_performance_hints = false;
   auto jni = std::make_shared<MockPlatformViewAndroidJNI>();
   auto holder = std::make_unique<AndroidShellHolder>(
       settings, jni, AndroidRenderingAPI::kImpellerOpenGLES);
@@ -179,6 +193,7 @@ TEST(AndroidShellHolder, Create) {
 TEST(AndroidShellHolder, HandlePlatformMessage) {
   Settings settings;
   settings.enable_software_rendering = false;
+  settings.enable_android_performance_hints = false;
   auto jni = std::make_shared<MockPlatformViewAndroidJNI>();
   auto holder = std::make_unique<AndroidShellHolder>(
       settings, jni, AndroidRenderingAPI::kImpellerOpenGLES);
@@ -208,6 +223,7 @@ TEST(AndroidShellHolder, HandlePlatformMessage) {
 
 TEST(AndroidShellHolder, CreateWithMergedPlatformAndUIThread) {
   Settings settings;
+  settings.enable_android_performance_hints = false;
   auto jni = std::make_shared<MockPlatformViewAndroidJNI>();
   auto holder = std::make_unique<AndroidShellHolder>(
       settings, jni, AndroidRenderingAPI::kImpellerOpenGLES);
@@ -224,6 +240,7 @@ TEST(AndroidShellHolder, CreateWithUnMergedPlatformAndUIThread) {
   Settings settings;
   settings.merged_platform_ui_thread =
       Settings::MergedPlatformUIThread::kDisabled;
+  settings.enable_android_performance_hints = false;
   auto jni = std::make_shared<MockPlatformViewAndroidJNI>();
   auto holder = std::make_unique<AndroidShellHolder>(
       settings, jni, AndroidRenderingAPI::kImpellerOpenGLES);
@@ -267,6 +284,7 @@ DrawStatus ProbeRasterizerSetupStatus(Rasterizer& rasterizer) {
 TEST(AndroidShellHolder, NotifyCreatedAndChangedDoNotBlockPlatformThread) {
   Settings settings;
   settings.enable_software_rendering = false;
+  settings.enable_android_performance_hints = false;
 #if defined(NDEBUG) || SLIMPELLER
   constexpr AndroidRenderingAPI kRenderingApi =
       AndroidRenderingAPI::kImpellerOpenGLES;
@@ -320,6 +338,7 @@ TEST(AndroidShellHolder, SupersededNotifyCreatedAndNotifyChangedAreSkipped) {
   Settings settings;
   settings.enable_software_rendering = false;
   settings.enable_impeller = false;
+  settings.enable_android_performance_hints = false;
   auto jni = std::make_shared<MockPlatformViewAndroidJNI>();
   auto holder = std::make_unique<AndroidShellHolder>(
       settings, jni, AndroidRenderingAPI::kSkiaOpenGLES);
@@ -384,6 +403,7 @@ TEST(AndroidShellHolder, NotifyChangedStaysBehindQueuedSetupWhenThreadsMerge) {
   Settings settings;
   settings.enable_software_rendering = false;
   settings.enable_impeller = false;
+  settings.enable_android_performance_hints = false;
   auto jni = std::make_shared<MockPlatformViewAndroidJNI>();
   auto holder = std::make_unique<AndroidShellHolder>(
       settings, jni, AndroidRenderingAPI::kSkiaOpenGLES);
@@ -442,6 +462,7 @@ TEST(AndroidShellHolder,
   Settings settings;
   settings.enable_software_rendering = true;
   settings.enable_impeller = false;
+  settings.enable_android_performance_hints = false;
   auto jni = std::make_shared<MockPlatformViewAndroidJNI>();
   auto holder = std::make_unique<AndroidShellHolder>(
       settings, jni, AndroidRenderingAPI::kSoftware);
@@ -485,6 +506,443 @@ TEST(AndroidShellHolder,
   EXPECT_EQ(status_after_create, DrawStatus::kDone);
 }
 #endif  // !SLIMPELLER
+
+namespace {
+
+struct FakeAdpfWorkReport {
+  int64_t start_ns = 0;
+  int64_t total_ns = 0;
+  int64_t cpu_ns = 0;
+  int64_t gpu_ns = 0;
+};
+
+struct FakeAdpfSession {
+  std::vector<int32_t> tids;
+  int64_t initial_target_ns = 0;
+  std::vector<int64_t> updated_targets;
+  std::vector<FakeAdpfWorkReport> reports;
+  bool closed = false;
+  bool all_tids_alive_at_close = false;
+};
+
+struct FakeAdpfRegistry {
+  FakeAdpfRegistry() {
+    FML_CHECK(active == nullptr);
+    active = this;
+  }
+  ~FakeAdpfRegistry() { active = nullptr; }
+
+  AndroidShellHolder::PerformanceHintManagerFactory MakeFactory() const {
+    const AndroidPerformanceHintManager::Api api{
+        .get_manager = &GetManager,
+        .create_session = &CreateSession,
+        .report_actual_work_duration2 = &ReportActualWorkDuration2,
+        .update_target_work_duration = &UpdateTargetWorkDuration,
+        .close_session = &CloseSession,
+        .create_work_duration = &CreateWorkDuration,
+        .release_work_duration = &ReleaseWorkDuration,
+        .set_work_period_start = &SetField<&FakeAdpfWorkReport::start_ns>,
+        .set_actual_total_duration = &SetField<&FakeAdpfWorkReport::total_ns>,
+        .set_actual_cpu_duration = &SetField<&FakeAdpfWorkReport::cpu_ns>,
+        .set_actual_gpu_duration = &SetField<&FakeAdpfWorkReport::gpu_ns>,
+    };
+    return [api](const std::vector<int32_t>& tids, int64_t target_ns) {
+      return AndroidPerformanceHintManager::CreateForTesting(tids, target_ns,
+                                                             api);
+    };
+  }
+
+  std::mutex mutex;
+  int manager_token = 0;
+  std::vector<std::unique_ptr<FakeAdpfSession>> sessions;
+  static FakeAdpfRegistry* active;
+
+  static APerformanceHintManager* GetManager() {
+    return reinterpret_cast<APerformanceHintManager*>(&active->manager_token);
+  }
+  static APerformanceHintSession* CreateSession(APerformanceHintManager*,
+                                                const int32_t* tids,
+                                                size_t size,
+                                                int64_t target_ns) {
+    std::lock_guard<std::mutex> lock(active->mutex);
+    auto session = std::make_unique<FakeAdpfSession>();
+    session->tids.assign(tids, tids + size);
+    session->initial_target_ns = target_ns;
+    auto* raw = reinterpret_cast<APerformanceHintSession*>(session.get());
+    active->sessions.push_back(std::move(session));
+    return raw;
+  }
+  static int ReportActualWorkDuration2(APerformanceHintSession* s,
+                                       AWorkDuration* wd) {
+    std::lock_guard<std::mutex> lock(active->mutex);
+    reinterpret_cast<FakeAdpfSession*>(s)->reports.push_back(
+        *reinterpret_cast<FakeAdpfWorkReport*>(wd));
+    return 0;
+  }
+  static int UpdateTargetWorkDuration(APerformanceHintSession* s,
+                                      int64_t target_ns) {
+    std::lock_guard<std::mutex> lock(active->mutex);
+    reinterpret_cast<FakeAdpfSession*>(s)->updated_targets.push_back(target_ns);
+    return 0;
+  }
+  static void CloseSession(APerformanceHintSession* s) {
+    std::lock_guard<std::mutex> lock(active->mutex);
+    auto* session = reinterpret_cast<FakeAdpfSession*>(s);
+    session->closed = true;
+    bool all_alive = !session->tids.empty();
+    const pid_t pid = getpid();
+    for (int32_t tid : session->tids) {
+      all_alive = all_alive && (syscall(SYS_tgkill, pid, tid, 0) == 0);
+    }
+    session->all_tids_alive_at_close = all_alive;
+  }
+  static AWorkDuration* CreateWorkDuration() {
+    return reinterpret_cast<AWorkDuration*>(new FakeAdpfWorkReport());
+  }
+  static void ReleaseWorkDuration(AWorkDuration* wd) {
+    delete reinterpret_cast<FakeAdpfWorkReport*>(wd);
+  }
+  template <int64_t FakeAdpfWorkReport::* Field>
+  static void SetField(AWorkDuration* wd, int64_t value) {
+    reinterpret_cast<FakeAdpfWorkReport*>(wd)->*Field = value;
+  }
+};
+
+FakeAdpfRegistry* FakeAdpfRegistry::active = nullptr;
+
+fml::TimePoint Ms(int64_t ms) {
+  return fml::TimePoint::FromEpochDelta(fml::TimeDelta::FromMilliseconds(ms));
+}
+
+std::unique_ptr<AndroidShellHolder> MakePerformanceHintHolder(
+    const Settings& settings,
+    AndroidShellHolder::PerformanceHintManagerFactory factory,
+    double refresh_rate_hz = 120.0) {
+  auto jni =
+      std::make_shared<::testing::NiceMock<MockPlatformViewAndroidJNI>>();
+  ON_CALL(*jni, GetDisplayRefreshRate())
+      .WillByDefault(::testing::Return(refresh_rate_hz));
+  return std::make_unique<AndroidShellHolder>(
+      settings, jni, AndroidRenderingAPI::kImpellerOpenGLES,
+      std::move(factory));
+}
+
+int32_t GetTaskRunnerTid(const fml::RefPtr<fml::TaskRunner>& runner) {
+  std::atomic<int32_t> tid{0};
+  fml::AutoResetWaitableEvent done;
+  runner->PostTask([&tid, &done]() {
+    tid.store(gettid(), std::memory_order_relaxed);
+    done.Signal();
+  });
+  EXPECT_FALSE(done.WaitWithTimeout(fml::TimeDelta::FromSeconds(10)));
+  return tid.load(std::memory_order_relaxed);
+}
+
+}  // namespace
+
+TEST(AndroidShellHolder, PerformanceHintsDisabledAndUnavailable) {
+  auto check = [](bool enabled, int expected_factory_calls) {
+    int factory_calls = 0;
+    int built_calls = 0;
+    int rasterized_calls = 0;
+    Settings settings;
+    settings.enable_android_performance_hints = enabled;
+    settings.frame_built_callback =
+        [&built_calls](fml::TimePoint, fml::TimePoint) { ++built_calls; };
+    settings.frame_rasterized_callback =
+        [&rasterized_calls](const FrameTiming&) { ++rasterized_calls; };
+    auto factory = [&factory_calls](const std::vector<int32_t>&, int64_t) {
+      ++factory_calls;
+      return std::unique_ptr<AndroidPerformanceHintManager>(nullptr);
+    };
+    auto holder = MakePerformanceHintHolder(settings, std::move(factory));
+    ASSERT_TRUE(holder->IsValid());
+    EXPECT_EQ(factory_calls, expected_factory_calls);
+    PlatformView* platform_view = holder->GetPlatformView().get();
+    ASSERT_NE(platform_view, nullptr);
+    auto waiter = platform_view->CreateVSyncWaiter();
+    ASSERT_NE(waiter, nullptr);
+    static_cast<VsyncWaiterAndroid*>(waiter.get())
+        ->NotifyPerformanceHintManagersForTesting();
+
+    const Settings& shell_settings =
+        holder->GetShellForTesting()->GetSettings();
+    shell_settings.frame_built_callback(Ms(100), Ms(104));
+    shell_settings.frame_rasterized_callback(FrameTiming{});
+    EXPECT_EQ(built_calls, 1);
+    EXPECT_EQ(rasterized_calls, 1);
+  };
+  check(/*enabled=*/false, /*expected_factory_calls=*/0);
+  check(/*enabled=*/true, /*expected_factory_calls=*/2);
+}
+
+TEST(AndroidShellHolder, PerformanceHintsDualSessionsAcrossMergeModes) {
+  using Mode = Settings::MergedPlatformUIThread;
+  struct Case {
+    Mode mode;
+    double refresh_rate;
+    int64_t expected_target_ns;
+    bool include_ui_tid;
+    bool include_platform_tid;
+  };
+  for (const Case& c : {
+           Case{Mode::kEnabled, 120.0, 8'333'333, false, true},
+           Case{Mode::kDisabled, 0.0, 16'666'666, true, false},
+           Case{Mode::kMergeAfterLaunch, 120.0, 8'333'333, true, true},
+       }) {
+    SCOPED_TRACE(static_cast<int>(c.mode));
+    FakeAdpfRegistry registry;
+    Settings settings;
+    settings.merged_platform_ui_thread = c.mode;
+    auto holder = MakePerformanceHintHolder(settings, registry.MakeFactory(),
+                                            c.refresh_rate);
+    ASSERT_TRUE(holder->IsValid());
+    ASSERT_EQ(registry.sessions.size(), 2u);
+
+    const TaskRunners& runners = holder->GetShellForTesting()->GetTaskRunners();
+    const int32_t raster_tid = GetTaskRunnerTid(runners.GetRasterTaskRunner());
+    std::vector<int32_t> expected_ui_tids;
+    if (c.include_ui_tid) {
+      expected_ui_tids.push_back(GetTaskRunnerTid(runners.GetUITaskRunner()));
+    }
+    if (c.include_platform_tid) {
+      expected_ui_tids.push_back(gettid());
+    }
+    EXPECT_EQ(registry.sessions[0]->tids, expected_ui_tids);
+    EXPECT_EQ(registry.sessions[1]->tids, std::vector<int32_t>{raster_tid});
+    EXPECT_EQ(registry.sessions[0]->initial_target_ns, c.expected_target_ns);
+    EXPECT_EQ(registry.sessions[1]->initial_target_ns, c.expected_target_ns);
+  }
+}
+
+TEST(AndroidShellHolder,
+     PerformanceHintsReportFrameDurationsAndSkipWhenMerged) {
+  FrameTiming timing;
+  FrameTiming reversed_timing;
+  fml::AutoResetWaitableEvent raster_done;
+  std::atomic<int> prev_rasterized_calls{0};
+  int prev_built_calls = 0;
+  FakeAdpfRegistry registry;
+  Settings settings;
+  settings.frame_built_callback = [&prev_built_calls](fml::TimePoint,
+                                                      fml::TimePoint) {
+    ++prev_built_calls;
+  };
+  settings.frame_rasterized_callback =
+      [&prev_rasterized_calls](const FrameTiming&) {
+        prev_rasterized_calls.fetch_add(1, std::memory_order_relaxed);
+      };
+
+  auto holder = MakePerformanceHintHolder(settings, registry.MakeFactory());
+  ASSERT_TRUE(holder->IsValid());
+  ASSERT_EQ(registry.sessions.size(), 2u);
+
+  const Settings& shell_settings = holder->GetShellForTesting()->GetSettings();
+  const TaskRunners& runners = holder->GetShellForTesting()->GetTaskRunners();
+  const auto platform_q = runners.GetPlatformTaskRunner()->GetTaskQueueId();
+  const auto raster_q = runners.GetRasterTaskRunner()->GetTaskQueueId();
+
+  // Valid UI build reports and chains; zero/reversed timestamps only chain.
+  shell_settings.frame_built_callback(Ms(200), Ms(203));
+  shell_settings.frame_built_callback(fml::TimePoint(), Ms(203));
+  shell_settings.frame_built_callback(Ms(203), Ms(200));
+  EXPECT_EQ(prev_built_calls, 3);
+  ASSERT_EQ(registry.sessions[0]->reports.size(), 1u);
+  EXPECT_EQ(registry.sessions[0]->reports[0].start_ns, 200'000'000);
+  EXPECT_EQ(registry.sessions[0]->reports[0].total_ns, 3'000'000);
+  EXPECT_EQ(registry.sessions[0]->reports[0].cpu_ns, 3'000'000);
+  EXPECT_EQ(registry.sessions[0]->reports[0].gpu_ns, 0);
+
+  // Merged raster onto platform/UI (legacy HC) skips UI reporting.
+  auto* task_queues = fml::MessageLoopTaskQueues::GetInstance();
+  ASSERT_TRUE(task_queues->Merge(platform_q, raster_q));
+  shell_settings.frame_built_callback(Ms(200), Ms(203));
+  ASSERT_TRUE(task_queues->Unmerge(platform_q, raster_q));
+  EXPECT_EQ(prev_built_calls, 4);
+  EXPECT_EQ(registry.sessions[0]->reports.size(), 1u);
+
+  // Valid raster callback on raster thread reports; invalid/reversed skipped.
+  timing.Set(FrameTiming::kRasterStart, Ms(300));
+  timing.Set(FrameTiming::kRasterFinish, Ms(305));
+  reversed_timing.Set(FrameTiming::kRasterStart, Ms(305));
+  reversed_timing.Set(FrameTiming::kRasterFinish, Ms(300));
+  runners.GetRasterTaskRunner()->PostTask(
+      [cb = shell_settings.frame_rasterized_callback, &timing, &reversed_timing,
+       &raster_done]() {
+        cb(timing);
+        cb(FrameTiming{});
+        cb(reversed_timing);
+        raster_done.Signal();
+      });
+  ASSERT_FALSE(raster_done.WaitWithTimeout(fml::TimeDelta::FromSeconds(10)));
+  EXPECT_EQ(prev_rasterized_calls.load(std::memory_order_relaxed), 3);
+  ASSERT_EQ(registry.sessions[1]->reports.size(), 1u);
+  EXPECT_EQ(registry.sessions[1]->reports[0].start_ns, 300'000'000);
+  EXPECT_EQ(registry.sessions[1]->reports[0].total_ns, 5'000'000);
+  EXPECT_EQ(registry.sessions[1]->reports[0].cpu_ns, 5'000'000);
+  EXPECT_EQ(registry.sessions[1]->reports[0].gpu_ns, 0);
+
+  // Raster callback on platform thread (legacy HC merged) skips reporting.
+  shell_settings.frame_rasterized_callback(timing);
+  EXPECT_EQ(prev_rasterized_calls.load(std::memory_order_relaxed), 4);
+  EXPECT_EQ(registry.sessions[1]->reports.size(), 1u);
+}
+
+TEST(AndroidShellHolder,
+     PerformanceHintsMergeModesSkipOnlyWhenMergedWithRaster) {
+  auto* task_queues = fml::MessageLoopTaskQueues::GetInstance();
+  {
+    // Dedicated UI thread keeps reporting when raster merges onto platform.
+    fml::AutoResetWaitableEvent ui_done;
+    FakeAdpfRegistry registry;
+    Settings settings;
+    settings.merged_platform_ui_thread =
+        Settings::MergedPlatformUIThread::kDisabled;
+    auto holder = MakePerformanceHintHolder(settings, registry.MakeFactory());
+    ASSERT_TRUE(holder->IsValid());
+    ASSERT_EQ(registry.sessions.size(), 2u);
+    const TaskRunners& runners = holder->GetShellForTesting()->GetTaskRunners();
+    const auto platform_q = runners.GetPlatformTaskRunner()->GetTaskQueueId();
+    const auto raster_q = runners.GetRasterTaskRunner()->GetTaskQueueId();
+    ASSERT_TRUE(task_queues->Merge(platform_q, raster_q));
+    runners.GetUITaskRunner()->PostTask(
+        [cb = holder->GetShellForTesting()->GetSettings().frame_built_callback,
+         &ui_done]() {
+          cb(Ms(200), Ms(204));
+          ui_done.Signal();
+        });
+    const bool timed_out =
+        ui_done.WaitWithTimeout(fml::TimeDelta::FromSeconds(10));
+    ASSERT_TRUE(task_queues->Unmerge(platform_q, raster_q));
+    ASSERT_FALSE(timed_out);
+    EXPECT_EQ(registry.sessions[0]->reports.size(), 1u);
+  }
+  {
+    // kMergeAfterLaunch reports when UI merges onto platform, then skips once
+    // raster also merges onto platform.
+    FakeAdpfRegistry registry;
+    Settings settings;
+    settings.merged_platform_ui_thread =
+        Settings::MergedPlatformUIThread::kMergeAfterLaunch;
+    auto holder = MakePerformanceHintHolder(settings, registry.MakeFactory());
+    ASSERT_TRUE(holder->IsValid());
+    ASSERT_EQ(registry.sessions.size(), 2u);
+    const TaskRunners& runners = holder->GetShellForTesting()->GetTaskRunners();
+    const auto platform_q = runners.GetPlatformTaskRunner()->GetTaskQueueId();
+    const auto ui_q = runners.GetUITaskRunner()->GetTaskQueueId();
+    const auto raster_q = runners.GetRasterTaskRunner()->GetTaskQueueId();
+    const auto& cb =
+        holder->GetShellForTesting()->GetSettings().frame_built_callback;
+    ASSERT_TRUE(task_queues->Merge(platform_q, ui_q));
+    cb(Ms(200), Ms(203));
+    EXPECT_EQ(registry.sessions[0]->reports.size(), 1u);
+    ASSERT_TRUE(task_queues->Merge(platform_q, raster_q));
+    cb(Ms(200), Ms(203));
+    ASSERT_TRUE(task_queues->Unmerge(platform_q, raster_q));
+    ASSERT_TRUE(task_queues->Unmerge(platform_q, ui_q));
+    EXPECT_EQ(registry.sessions[0]->reports.size(), 1u);
+  }
+}
+
+TEST(AndroidShellHolder, PerformanceHintsTeardownAndPostDestructionCallbacks) {
+  FakeAdpfRegistry registry;
+  int prev_built = 0;
+  int prev_rasterized = 0;
+  Settings settings;
+  // Use a dedicated UI thread so both sessions own ThreadHost threads.
+  settings.merged_platform_ui_thread =
+      Settings::MergedPlatformUIThread::kDisabled;
+  settings.frame_built_callback =
+      [&prev_built](fml::TimePoint, fml::TimePoint) { ++prev_built; };
+  settings.frame_rasterized_callback = [&prev_rasterized](const FrameTiming&) {
+    ++prev_rasterized;
+  };
+  auto holder = MakePerformanceHintHolder(settings, registry.MakeFactory());
+  ASSERT_TRUE(holder->IsValid());
+  ASSERT_EQ(registry.sessions.size(), 2u);
+
+  const Settings saved_settings = holder->GetShellForTesting()->GetSettings();
+  holder.reset();
+  for (const auto& session : registry.sessions) {
+    EXPECT_TRUE(session->closed);
+    EXPECT_TRUE(session->all_tids_alive_at_close);
+  }
+
+  saved_settings.frame_built_callback(Ms(200), Ms(203));
+  FrameTiming timing;
+  timing.Set(FrameTiming::kRasterStart, Ms(300));
+  timing.Set(FrameTiming::kRasterFinish, Ms(305));
+  saved_settings.frame_rasterized_callback(timing);
+  EXPECT_EQ(prev_built, 1);
+  EXPECT_EQ(prev_rasterized, 1);
+  EXPECT_TRUE(registry.sessions[0]->reports.empty());
+  EXPECT_TRUE(registry.sessions[1]->reports.empty());
+}
+
+TEST(VsyncWaiterAndroid, NotifiesPerformanceHintManagers) {
+  struct ScopedRefreshRateReset {
+    ScopedRefreshRateReset() {
+      VsyncWaiterAndroid::ResetRefreshRateForTesting();
+    }
+    ~ScopedRefreshRateReset() {
+      VsyncWaiterAndroid::ResetRefreshRateForTesting();
+    }
+  } refresh_rate_guard;
+
+  FakeAdpfRegistry registry;
+  auto holder =
+      MakePerformanceHintHolder(Settings{}, registry.MakeFactory(), 120.0);
+  ASSERT_TRUE(holder->IsValid());
+  ASSERT_EQ(registry.sessions.size(), 2u);
+  PlatformView* platform_view = holder->GetPlatformView().get();
+  ASSERT_NE(platform_view, nullptr);
+  auto waiter = platform_view->CreateVSyncWaiter();
+  ASSERT_NE(waiter, nullptr);
+  auto* android_waiter = static_cast<VsyncWaiterAndroid*>(waiter.get());
+
+  // Pre-init and invalid refresh rates do not overwrite the 120 Hz target.
+  android_waiter->NotifyPerformanceHintManagersForTesting();
+  for (float bad :
+       {0.0f, -60.0f, 0.5f, 1e10f, std::numeric_limits<float>::quiet_NaN(),
+        std::numeric_limits<float>::infinity()}) {
+    VsyncWaiterAndroid::UpdateRefreshRateForTesting(bad);
+  }
+  android_waiter->NotifyPerformanceHintManagersForTesting();
+  EXPECT_TRUE(registry.sessions[0]->updated_targets.empty());
+  EXPECT_TRUE(registry.sessions[1]->updated_targets.empty());
+
+  // Valid update notifies once; repeating the same rate is cached.
+  VsyncWaiterAndroid::UpdateRefreshRateForTesting(60.0f);
+  android_waiter->NotifyPerformanceHintManagersForTesting();
+  android_waiter->NotifyPerformanceHintManagersForTesting();
+  EXPECT_EQ(registry.sessions[0]->updated_targets,
+            std::vector<int64_t>{16'666'666});
+  EXPECT_EQ(registry.sessions[1]->updated_targets,
+            std::vector<int64_t>{16'666'666});
+
+  // Changing to 90 Hz via a second waiter sharing the same sessions (as in
+  // Spawn) and returning to 60 Hz on the first waiter must not miss the ABA
+  // transition due to per-waiter caching.
+  auto second_waiter = platform_view->CreateVSyncWaiter();
+  ASSERT_NE(second_waiter, nullptr);
+  VsyncWaiterAndroid::UpdateRefreshRateForTesting(90.0f);
+  static_cast<VsyncWaiterAndroid*>(second_waiter.get())
+      ->NotifyPerformanceHintManagersForTesting();
+  VsyncWaiterAndroid::UpdateRefreshRateForTesting(60.0f);
+  android_waiter->NotifyPerformanceHintManagersForTesting();
+  const std::vector<int64_t> expected = {16'666'666, 11'111'111, 16'666'666};
+  EXPECT_EQ(registry.sessions[0]->updated_targets, expected);
+  EXPECT_EQ(registry.sessions[1]->updated_targets, expected);
+
+  // Outliving AndroidShellHolder does not keep sessions alive.
+  holder.reset();
+  EXPECT_TRUE(registry.sessions[0]->closed);
+  EXPECT_TRUE(registry.sessions[1]->closed);
+  VsyncWaiterAndroid::UpdateRefreshRateForTesting(90.0f);
+  android_waiter->NotifyPerformanceHintManagersForTesting();
+  EXPECT_EQ(registry.sessions[0]->updated_targets, expected);
+  EXPECT_EQ(registry.sessions[1]->updated_targets, expected);
+}
 
 }  // namespace testing
 }  // namespace flutter
