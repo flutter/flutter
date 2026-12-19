@@ -5,6 +5,7 @@
     ],
     "gclient_variables": {
         "download_android_deps": false,
+        "download_bazelisk": true,
         "use_rbe": true
     },
     "dependencies": [
@@ -29,6 +30,17 @@
     },
     "tests": [
         {
+            "name": "windows_bazel_probe",
+            "language": "python3",
+            "script": "flutter/build/bazel/windows_probe.py",
+            "parameters": [
+                "--variant",
+                "ci/host_debug_unopt"
+            ],
+            "max_attempts": 1,
+            "test_timeout_secs": 3300
+        },
+        {
             "language": "python3",
             "name": "test: Host Tests for host_debug_unopt",
             "script": "flutter/testing/run_tests.py",
@@ -44,6 +56,40 @@
             "name": "Tests of tools/gn",
             "language": "python3",
             "script": "flutter/tools/gn_test.py"
+        },
+        {
+            "name": "Bazel: the Windows port's tests and builds",
+            "language": "python3",
+            "script": "flutter/build/bazel/bazel_ci.py",
+            "parameters": [
+                "test",
+                "--rbe",
+                "--experimental_convenience_symlinks=ignore",
+                "-c",
+                "dbg",
+                "//engine/src/flutter/fml:fml_unittests",
+                "//engine/src/flutter/testing:testing_unittests",
+                "//engine/src/flutter/shell/geometry:geometry_unittests",
+                "//engine/src/flutter/assets:assets_unittests",
+                "//engine/src/flutter/display_list:display_list_unittests",
+                "//engine/src/flutter/display_list:display_list_rendertests",
+                "//engine/src/flutter/tools/font_subset:font_subset_test",
+                "//engine/src/flutter/tools/font_subset:font_subset",
+                "//engine/src/flutter/impeller/compiler:impellerc",
+                "//engine/src/flutter/impeller/tessellator:tessellator_shared",
+                "//engine/src/flutter/txt:txt_unittests_binary",
+                "//engine/src/flutter/build/bazel/dart_wrap/tests:dart_vm_smoke_test"
+            ]
+        },
+        {
+            "name": "Tests of the Bazel rules and scripts",
+            "language": "python3",
+            "script": "flutter/build/bazel/bazel_ci.py",
+            "parameters": [
+                "test",
+                "--experimental_convenience_symlinks=ignore",
+                "//build_defs:tests"
+            ]
         }
     ]
 }

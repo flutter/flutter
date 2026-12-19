@@ -402,15 +402,24 @@ def invoke_swift_compiler(args, extras_args, build_cache_dir, output_file_map):
       '-emit-objc-header',
       '-emit-objc-header-path',
       header_path,
-      '-working-directory',
-      os.getcwd(),
+  ]
+
+  # With -working-directory the compiler makes every path it records
+  # absolute, the ones `#file` expands to among them. A build whose working
+  # directory is another one each time it runs passes --relative-paths: the
+  # option is then left out, so that the paths are recorded as they are
+  # given, relative to that directory (and see -file-prefix-map below).
+  if not args.relative_paths:
+    swiftc_args.extend(['-working-directory', os.getcwd()])
+
+  swiftc_args.extend([
       '-index-store-path',
       ensure_directory(os.path.join(build_cache_dir, 'Index.noindex')),
       '-module-cache-path',
       ensure_directory(os.path.join(build_cache_dir, 'ModuleCache.noindex')),
       '-pch-output-dir',
       ensure_directory(os.path.join(build_cache_dir, 'PrecompiledHeaders')),
-  ]
+  ])
 
   # Handle optional -import-objc-header flag.
   if args.import_objc_header:
@@ -452,6 +461,18 @@ def invoke_swift_compiler(args, extras_args, build_cache_dir, output_file_map):
     swiftc_args.extend([
         '-file-prefix-map',
         args.file_prefix_map,
+    ])
+
+  # With --relative-paths the working directory itself, which the debug
+  # information still names (as its compilation directory, and in the paths
+  # of headers read from a precompiled bridging header), is recorded as `.`.
+  # The map is added here and not by the caller, which cannot know the
+  # directory and whose arguments (the build signature) stay the same
+  # wherever the compile runs.
+  if args.relative_paths:
+    swiftc_args.extend([
+        '-file-prefix-map',
+        f'{os.path.realpath(os.getcwd())}=.',
     ])
 
   # Since iOS/macOS 26, building host engine requires setting -plugin-path for the `testing` plugin under XcodeDefault.xctoolchain.
@@ -675,6 +696,13 @@ def main(args):
   parser.add_argument(
       '-file-prefix-map',
       help='remap source paths in debug, coverage, and index info')
+
+  parser.add_argument('--relative-paths',
+                      default=False,
+                      action='store_true',
+                      help='record paths relative to the working directory: '
+                      'do not pass -working-directory to the compiler, and '
+                      'map the working directory to "." in debug info')
 
   # Positional arguments.
   parser.add_argument('sources',

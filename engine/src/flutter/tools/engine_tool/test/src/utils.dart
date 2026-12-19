@@ -61,10 +61,11 @@ class TestEnvironment {
     DateTime Function() now = DateTime.now,
     this.cannedProcesses = const <CannedProcess>[],
     log.Level logLevel = Logger.statusLevel,
+    Map<String, String> environment = const <String, String>{},
   }) {
     testLogs = <LogRecord>[];
     logger ??= Logger.test(testLogs.add, level: logLevel);
-    environment = Environment(
+    this.environment = Environment(
       abi: abi,
       engine: engine,
       platform: FakePlatform(
@@ -72,6 +73,7 @@ class TestEnvironment {
         resolvedExecutable: io.Platform.resolvedExecutable,
         pathSeparator: _pathSeparatorForAbi(abi),
         numberOfProcessors: 32,
+        environment: environment,
       ),
       processRunner: ProcessRunner(
         processManager: FakeProcessManager(
@@ -112,6 +114,7 @@ class TestEnvironment {
     bool verbose = false,
     DateTime Function() now = DateTime.now,
     log.Level logLevel = Logger.statusLevel,
+    Map<String, String> environment = const <String, String>{},
   }) {
     final io.Directory rootDir = io.Directory.systemTemp.createTempSync('et');
     final engine = TestEngine.createTemp(rootDir: rootDir);
@@ -134,6 +137,7 @@ class TestEnvironment {
       verbose: verbose,
       now: now,
       logLevel: logLevel,
+      environment: environment,
     );
     return testEnvironment;
   }

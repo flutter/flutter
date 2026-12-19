@@ -34,10 +34,19 @@ echo "$(date +%T) Running pylint"
 
 cd "$FLUTTER_DIR"
 pylint-2.7 --rcfile=.pylintrc \
+  "build/bazel/bazel_ci.py" \
+  "build/bazel/bazel_ci_test.py" \
+  "build/bazel/windows_probe.py" \
+  "build/bazel/windows_probe_test.py" \
   "ci/" \
   "impeller/" \
   "sky/" \
   "tools/gn" \
+  "tools/gn_to_bazel/tool/artifact_diff.py" \
+  "tools/gn_to_bazel/tool/clang_warning_groups.py" \
+  "tools/gn_to_bazel/tool/compile_command_diff.py" \
+  "tools/gn_to_bazel/tool/compile_commands.py" \
+  "tools/gn_to_bazel/tool/install_diff.py" \
   "tools/pub_get_offline.py" \
   "testing/"
 

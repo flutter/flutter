@@ -1,0 +1,791 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+"""The Windows C/C++ toolchains: GN's //build/toolchain/win:clang_x64.
+
+A Windows host's clang (@clang_windows_x64, buildtools/windows-x64/clang:
+clang-cl, lld-link, llvm-lib) over the Visual Studio package depot_tools
+keeps in the checkout (@win_toolchain: Microsoft's compiler headers and
+libraries and the Windows SDK), named by `/winsysroot` as GN's compiles
+name it. Microsoft's C runtime and C++ standard library, linked
+statically (/MT, /MTd), as in GN's build; the engine's libc++ is not used
+on Windows (BUILDCONFIG.gn's use_flutter_cxx).
+
+The command lines are MSVC's, so nothing of Bazel's legacy features, which
+spell GCC's, applies: this configuration states every flag itself
+(`no_legacy_features`), the mechanical ones (/c, /Fo, /OUT:, response
+files, /showIncludes) as well as GN's. The flags reproduce what GN passes
+to every target of its Windows build (//build/config/win,
+//build/config/compiler under is_win, //build/config:debug and :release,
+//build/config/clang:extra_warnings, BUILDCONFIG.gn's Windows linker
+configs); what GN attaches per target is copts.bzl's and the BUILD files'.
+
+Compilation modes, as for the other toolchains (cc_toolchain_config.bzl):
+
+  -c dbg        --unoptimized builds (`is_debug = true`): /Od /Ob0 /RTC1
+                /Z7, /MTd, -D_DEBUG; links /INCREMENTAL /DYNAMICBASE:NO
+  -c opt        optimized builds: /O1 /Ob2 /Oy- /Gw /Oi /Z7, /MT, -DNDEBUG;
+                links /OPT:REF /INCREMENTAL:NO /DYNAMICBASE
+  -c fastbuild  like dbg without the compiles' debug information (no GN
+                equivalent)
+
+Every target of a Windows toolchain is incompatible off Windows
+(target_compatible_with), as the macOS toolchains' are off macOS.
+
+The same configuration serves a cross toolchain: another host's clang
+package has the same clang-cl, lld-link and llvm-lib, built for that host
+(`exec_os`), and compiles and links Windows targets there over a directory
+laid out as /winsysroot wants it (@win_toolchain's FLUTTER_BAZEL_WINSYSROOT).
+A change to the Windows build is checked that way without a Windows
+machine; what it builds runs on Windows alone.
+"""
+
+load("@rules_cc//cc:action_names.bzl", "ACTION_NAMES")
+load(
+    "@rules_cc//cc:cc_toolchain_config_lib.bzl",
+    "action_config",
+    "artifact_name_pattern",
+    "env_entry",
+    "env_set",
+    "feature",
+    "flag_group",
+    "flag_set",
+    "tool",
+    "variable_with_value",
+    "with_feature_set",
+)
+load("@rules_cc//cc:defs.bzl", "cc_toolchain")
+load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
+load("//build_defs/cc:copts.bzl", "WINDOWS_TOOLCHAIN_WARNING_FLAGS")
+
+# The actions clang-cl runs: C and C++ compiles (and what Bazel derives from
+# a C++ compile). No assembly: GN assembles with the package's ml64.exe,
+# which no converted target needs yet.
+_C_COMPILE_ACTIONS = [ACTION_NAMES.c_compile]
+
+_CXX_COMPILE_ACTIONS = [
+    ACTION_NAMES.cpp_compile,
+    ACTION_NAMES.cpp_header_parsing,
+    ACTION_NAMES.cpp_module_compile,
+    ACTION_NAMES.cpp_module_codegen,
+    ACTION_NAMES.linkstamp_compile,
+]
+
+_COMPILE_ACTIONS = _C_COMPILE_ACTIONS + _CXX_COMPILE_ACTIONS
+
+_DYNAMIC_LIBRARY_LINK_ACTIONS = [
+    ACTION_NAMES.cpp_link_dynamic_library,
+    ACTION_NAMES.cpp_link_nodeps_dynamic_library,
+]
+
+_LINK_ACTIONS = [ACTION_NAMES.cpp_link_executable] + _DYNAMIC_LIBRARY_LINK_ACTIONS
+
+_ARCHIVE_ACTIONS = [ACTION_NAMES.cpp_link_static_library]
+
+# Defines GN passes to every compile on Windows, in its order:
+# //build/config:feature_flags; //build/config/compiler:compiler (the two
+# _CRT_NONSTDC ones, clang on Windows) and :runtime_library;
+# //build/config/win:lean_and_mean, :nominmax, :sdk, :unicode and :winver
+# (Windows 10: _WIN32_WINNT and WINVER 0x0A00, NTDDI_WIN10_RS5);
+# //build/config/clang:extra_warnings.
+_DEFINES = [
+    "USE_OPENSSL=1",
+    "_CRT_NONSTDC_NO_WARNINGS",
+    "_CRT_NONSTDC_NO_DEPRECATE",
+    "__STD_C",
+    "_CRT_RAND_S",
+    "_CRT_SECURE_NO_DEPRECATE",
+    "_HAS_EXCEPTIONS=0",
+    "_SCL_SECURE_NO_DEPRECATE",
+    "WIN32_LEAN_AND_MEAN",
+    "NOMINMAX",
+    "_ATL_NO_OPENGL",
+    "_WINDOWS",
+    "CERT_CHAIN_PARA_HAS_EXTRA_FIELDS",
+    "NTDDI_VERSION=0x0A000006",
+    "PSAPI_VERSION=1",
+    "WIN32",
+    "_SECURE_ATL",
+    "_USING_V110_SDK71_",
+    "_UNICODE",
+    "UNICODE",
+    "_WIN32_WINNT=0x0A00",
+    "WINVER=0x0A00",
+    "_LIBCPP_ENABLE_THREAD_SAFETY_ANNOTATIONS",
+]
+
+# Flags GN passes to every C and C++ compile on Windows
+# (//build/config/compiler:compiler: buffer security checks, a PDB several
+# compiles may write, control flow guard; the CPU; colored diagnostics),
+# then `default_warning_flags` (part of both the chromium_code and the
+# no_chromium_code config, so every target has them; copts.bzl), then
+# //build/config/clang:extra_warnings. The C runtime's flag (/MT, /MTd)
+# sits between the last two in GN's command lines and is the mode's here.
+_COMPILE_FLAGS = [
+    "/GS",
+    "/FS",
+    "/guard:cf",
+    "-m64",
+    "-fcolor-diagnostics",
+] + WINDOWS_TOOLCHAIN_WARNING_FLAGS
+
+_EXTRA_WARNING_FLAGS = [
+    "-Wstring-conversion",
+    "-Wnewline-eof",
+]
+
+# //build/config/compiler:cxx_disable_modules, for C and C++ alike. GN names
+# no C standard on Windows (-std=c11 is the other platforms'). GN's
+# `-Xclang -fno-cxx-modules` is one word here, `-Xclang=`: a compile's
+# arguments are in a response file, one a line, and clang-cl ends an
+# option's arguments with the line (it then misses -Xclang's).
+_C_FLAGS = [
+    "-fno-modules",
+    "-Xclang=-fno-cxx-modules",
+]
+
+# C++-only flags (//build/config/compiler:cxx_version_default with
+# :cxx_disable_modules, the default warning flags' one for C++, :no_rtti).
+# A target GN builds with RTTI names /GR after it.
+_CXX_FLAGS = [
+    "/std:c++20",
+    "-Wno-deprecated-this-capture",
+    "-fno-modules",
+    "-Xclang=-fno-cxx-modules",
+    "/GR-",
+]
+
+# The modes (//build/config:debug and :release, //build/config/compiler:
+# runtime_library, :no_optimize and :optimize, :symbols). Windows keeps its
+# symbols apart from the binaries, so symbol_level is 2 in every mode
+# (BUILDCONFIG.gn): /Z7, debug information in the objects and no PDB of the
+# compile's own, which is GN's choice under use_rbe and the one that leaves
+# a compile with one output; the link writes the PDB (/DEBUG).
+_DBG_COMPILE_FLAGS = ["/MTd"] + _EXTRA_WARNING_FLAGS + ["/Od", "/Ob0", "/RTC1", "/Z7"]
+_FASTBUILD_COMPILE_FLAGS = ["/MTd"] + _EXTRA_WARNING_FLAGS + ["/Od", "/Ob0", "/RTC1"]
+_OPT_COMPILE_FLAGS = ["/MT"] + _EXTRA_WARNING_FLAGS + ["/O1", "/Ob2", "/Oy-", "/Gw", "/Oi", "/Z7"]
+_DBG_DEFINES = ["_DEBUG"]
+_OPT_DEFINES = ["NDEBUG", "NVALGRIND", "DYNAMIC_ANNOTATIONS_ENABLED=0"]
+
+# Flags GN passes to every link of an executable or a DLL, in its order:
+# //build/config/compiler:optimize (an optimized build drops unreferenced
+# code) and :symbols; then BUILDCONFIG.gn's _windows_linker_configs,
+# //build/config/win:default_incremental_linking, :sdk_link,
+# :common_linker_setup, :delay_loads and :console. The mode decides three
+# of them: an unoptimized build links incrementally and without address
+# space layout randomization, an optimized one does neither. Each entry is
+# the flags and the mode they belong to (None: every mode).
+_OPT = "opt"
+_NOT_OPT = "not opt"
+_LINK_FLAGS = [
+    (["/OPT:REF"], _OPT),
+    (["/DEBUG"], None),
+    (["/INCREMENTAL"], _NOT_OPT),
+    (["/INCREMENTAL:NO"], _OPT),
+    ([
+        "/MACHINE:X64",
+        "/FIXED:NO",
+        "/ignore:4199",
+        "/ignore:4221",
+        "/NXCOMPAT",
+        "/maxilksize:2147483647",
+    ], None),
+    (["/DYNAMICBASE:NO"], _NOT_OPT),
+    (["/DYNAMICBASE"], _OPT),
+    ([
+        "/DELAYLOAD:dbghelp.dll",
+        "/DELAYLOAD:dwmapi.dll",
+        "/DELAYLOAD:shell32.dll",
+        "/DELAYLOAD:uxtheme.dll",
+        "/SUBSYSTEM:CONSOLE,10.0",
+    ], None),
+]
+
+# //build/config:default_libs, the system libraries of every executable and
+# DLL.
+_LINK_LIBS = [
+    "advapi32.lib",
+    "comdlg32.lib",
+    "delayimp.lib",
+    "dnsapi.lib",
+    "iphlpapi.lib",
+    "msimg32.lib",
+    "odbc32.lib",
+    "odbccp32.lib",
+    "ole32.lib",
+    "oleaut32.lib",
+    "psapi.lib",
+    "shell32.lib",
+    "shlwapi.lib",
+    "Rpcrt4.lib",
+    "uuid.lib",
+    "version.lib",
+    "wininet.lib",
+    "winmm.lib",
+    "winspool.lib",
+    "ws2_32.lib",
+]
+
+# GN's `alink` tool: `/ignore:4221`, an object that defines no symbol.
+_ARCHIVE_FLAGS = ["/ignore:4221"]
+
+def _defines(names):
+    return ["-D" + name for name in names]
+
+def _flags(actions, flags):
+    return flag_set(actions = actions, flag_groups = [flag_group(flags = flags)])
+
+def _flag_feature(name, actions, flags, enabled = True):
+    return feature(name = name, enabled = enabled, flag_sets = [_flags(actions, flags)])
+
+def _link_flag_sets():
+    # _LINK_FLAGS as flag sets, each under its mode.
+    modes = {
+        None: [],
+        _OPT: [with_feature_set(features = ["opt"])],
+        _NOT_OPT: [with_feature_set(not_features = ["opt"])],
+    }
+    return [
+        flag_set(
+            actions = _LINK_ACTIONS,
+            flag_groups = [flag_group(flags = flags)],
+            with_features = modes[mode],
+        )
+        for flags, mode in _LINK_FLAGS
+    ]
+
+def _named(kind):
+    # An entry of `libraries_to_link` of one kind, by its name.
+    return flag_group(
+        flags = ["%{libraries_to_link.name}"],
+        expand_if_equal = variable_with_value(name = "libraries_to_link.type", value = kind),
+    )
+
+def _libraries_to_link():
+    # What Bazel links, one entry after another: object files, the import
+    # libraries of DLLs, static libraries -- an alwayslink one whole, which
+    # is a GN source_set's objects on the link line.
+    return flag_group(
+        iterate_over = "libraries_to_link",
+        expand_if_available = "libraries_to_link",
+        flag_groups = [
+            flag_group(
+                iterate_over = "libraries_to_link.object_files",
+                flag_groups = [flag_group(flags = ["%{libraries_to_link.object_files}"])],
+                expand_if_equal = variable_with_value(name = "libraries_to_link.type", value = "object_file_group"),
+            ),
+            _named("object_file"),
+            _named("interface_library"),
+            flag_group(
+                flag_groups = [
+                    flag_group(
+                        flags = ["%{libraries_to_link.name}"],
+                        expand_if_false = "libraries_to_link.is_whole_archive",
+                    ),
+                    flag_group(
+                        flags = ["/WHOLEARCHIVE:%{libraries_to_link.name}"],
+                        expand_if_true = "libraries_to_link.is_whole_archive",
+                    ),
+                ],
+                expand_if_equal = variable_with_value(name = "libraries_to_link.type", value = "static_library"),
+            ),
+        ],
+    )
+
+def _impl(ctx):
+    # The package's directory, which clang-cl and lld-link take as
+    # /winsysroot: the directory of a file at its root. Bazel passes it to
+    # the `sysroot` feature below as %{sysroot}.
+    sysroot = ctx.file.sysroot_marker.dirname
+
+    features = [
+        # No GCC command lines: every feature a compile, a link or an
+        # archive needs is in this list, in the order of its flags.
+        feature(name = "no_legacy_features"),
+        _flag_feature("nologo", _COMPILE_ACTIONS + _LINK_ACTIONS + _ARCHIVE_ACTIONS, ["/nologo"]),
+
+        # Compile, in the order of GN's `cc` and `cxx` tools: the defines,
+        # the include directories, the flags of every target, the mode's,
+        # the language's, then a target's own.
+        _flag_feature("flutter_defines", _COMPILE_ACTIONS, _defines(_DEFINES)),
+        feature(
+            name = "preprocessor_defines",
+            enabled = True,
+            flag_sets = [
+                flag_set(
+                    actions = _COMPILE_ACTIONS,
+                    flag_groups = [
+                        flag_group(
+                            flags = ["-D%{preprocessor_defines}"],
+                            iterate_over = "preprocessor_defines",
+                        ),
+                    ],
+                ),
+            ],
+        ),
+        # Every include directory with -I, as GN passes them and as the
+        # other toolchains do (cc_toolchain_config.bzl).
+        feature(
+            name = "include_paths",
+            enabled = True,
+            flag_sets = [
+                flag_set(
+                    actions = _COMPILE_ACTIONS,
+                    flag_groups = [
+                        flag_group(
+                            flags = ["-I%{quote_include_paths}"],
+                            iterate_over = "quote_include_paths",
+                        ),
+                        flag_group(
+                            flags = ["-I%{include_paths}"],
+                            iterate_over = "include_paths",
+                        ),
+                        flag_group(
+                            flags = ["-I%{system_include_paths}"],
+                            iterate_over = "system_include_paths",
+                        ),
+                    ],
+                ),
+            ],
+        ),
+        _flag_feature("flutter_compile_flags", _COMPILE_ACTIONS, _COMPILE_FLAGS),
+        # Compilation modes; Bazel enables exactly one of dbg/opt/fastbuild.
+        _flag_feature("dbg", _COMPILE_ACTIONS, _DBG_COMPILE_FLAGS + _defines(_DBG_DEFINES), enabled = False),
+        _flag_feature("fastbuild", _COMPILE_ACTIONS, _FASTBUILD_COMPILE_FLAGS + _defines(_DBG_DEFINES), enabled = False),
+        _flag_feature("opt", _COMPILE_ACTIONS, _OPT_COMPILE_FLAGS + _defines(_OPT_DEFINES), enabled = False),
+        _flag_feature("flutter_c_flags", _C_COMPILE_ACTIONS, _C_FLAGS),
+        _flag_feature("flutter_cxx_flags", _CXX_COMPILE_ACTIONS, _CXX_FLAGS),
+        feature(
+            name = "user_compile_flags",
+            enabled = True,
+            flag_sets = [
+                flag_set(
+                    actions = _COMPILE_ACTIONS,
+                    flag_groups = [
+                        flag_group(
+                            flags = ["%{user_compile_flags}"],
+                            iterate_over = "user_compile_flags",
+                            expand_if_available = "user_compile_flags",
+                        ),
+                    ],
+                ),
+            ],
+        ),
+        # GN's `/showIncludes:user`: the headers a compile read, the
+        # package's and the compiler's own aside, on its output, where
+        # Bazel reads them (MSVC writes no dependency file). VSLANG keeps
+        # the note's wording English.
+        feature(
+            name = "parse_showincludes",
+            enabled = True,
+            flag_sets = [_flags(_COMPILE_ACTIONS, ["/showIncludes:user"])],
+            env_sets = [
+                env_set(
+                    actions = _COMPILE_ACTIONS,
+                    env_entries = [env_entry(key = "VSLANG", value = "1033")],
+                ),
+            ],
+        ),
+        feature(name = "no_dotd_file", enabled = True),
+        # The Visual Studio package: /winsysroot, as GN's compiles name it;
+        # a link's is spelled with a colon, and stands where GN's links
+        # have LIB in their environment.
+        feature(
+            name = "sysroot",
+            enabled = True,
+            flag_sets = [
+                flag_set(
+                    actions = _COMPILE_ACTIONS,
+                    flag_groups = [
+                        flag_group(
+                            flags = ["/winsysroot%{sysroot}"],
+                            expand_if_available = "sysroot",
+                        ),
+                    ],
+                ),
+                flag_set(
+                    actions = _LINK_ACTIONS,
+                    flag_groups = [
+                        flag_group(
+                            flags = ["/winsysroot:%{sysroot}"],
+                            expand_if_available = "sysroot",
+                        ),
+                    ],
+                ),
+            ],
+        ),
+        feature(
+            name = "compiler_output_flags",
+            enabled = True,
+            flag_sets = [
+                flag_set(
+                    actions = _COMPILE_ACTIONS,
+                    flag_groups = [
+                        flag_group(
+                            flags = ["/Fo%{output_file}"],
+                            expand_if_available = "output_file",
+                            expand_if_not_available = "output_assembly_file",
+                        ),
+                        flag_group(
+                            flags = ["/Fa%{output_file}"],
+                            expand_if_available = "output_assembly_file",
+                        ),
+                        flag_group(
+                            flags = ["/P", "/Fi%{output_file}"],
+                            expand_if_available = "output_preprocess_file",
+                        ),
+                    ],
+                ),
+            ],
+        ),
+        feature(
+            name = "compiler_input_flags",
+            enabled = True,
+            flag_sets = [
+                flag_set(
+                    actions = _COMPILE_ACTIONS,
+                    flag_groups = [
+                        flag_group(
+                            flags = ["/c", "%{source_file}"],
+                            expand_if_available = "source_file",
+                        ),
+                    ],
+                ),
+            ],
+        ),
+        # A compile's arguments in a response file: a command line on
+        # Windows holds 32,767 characters.
+        feature(name = "compiler_param_file", enabled = True),
+
+        # Link, in the order of GN's `link` and `solink` tools: the output,
+        # the inputs, a target's own flags and libraries, the system
+        # libraries, the flags of every link.
+        feature(
+            name = "output_execpath_flags",
+            enabled = True,
+            flag_sets = [
+                flag_set(
+                    actions = _LINK_ACTIONS + _ARCHIVE_ACTIONS,
+                    flag_groups = [
+                        flag_group(
+                            flags = ["/OUT:%{output_execpath}"],
+                            expand_if_available = "output_execpath",
+                        ),
+                    ],
+                ),
+            ],
+        ),
+        feature(
+            name = "shared_flag",
+            enabled = True,
+            flag_sets = [
+                flag_set(
+                    actions = _DYNAMIC_LIBRARY_LINK_ACTIONS,
+                    flag_groups = [
+                        flag_group(flags = ["/DLL"]),
+                        flag_group(
+                            flags = ["/IMPLIB:%{interface_library_output_path}"],
+                            expand_if_available = "interface_library_output_path",
+                        ),
+                    ],
+                ),
+            ],
+        ),
+        _flag_feature("flutter_archive_flags", _ARCHIVE_ACTIONS, _ARCHIVE_FLAGS),
+        feature(
+            name = "linkstamps",
+            enabled = True,
+            flag_sets = [
+                flag_set(
+                    actions = _LINK_ACTIONS,
+                    flag_groups = [
+                        flag_group(
+                            flags = ["%{linkstamp_paths}"],
+                            iterate_over = "linkstamp_paths",
+                            expand_if_available = "linkstamp_paths",
+                        ),
+                    ],
+                ),
+            ],
+        ),
+        feature(
+            name = "libraries_to_link",
+            enabled = True,
+            flag_sets = [
+                flag_set(
+                    actions = _LINK_ACTIONS,
+                    flag_groups = [
+                        flag_group(
+                            flags = ["%{libopts}"],
+                            iterate_over = "libopts",
+                            expand_if_available = "libopts",
+                        ),
+                    ],
+                ),
+                flag_set(
+                    actions = _LINK_ACTIONS + _ARCHIVE_ACTIONS,
+                    flag_groups = [_libraries_to_link()],
+                ),
+            ],
+        ),
+        feature(
+            name = "def_file",
+            enabled = True,
+            flag_sets = [
+                flag_set(
+                    actions = _LINK_ACTIONS,
+                    flag_groups = [
+                        flag_group(
+                            flags = ["/DEF:%{def_file_path}", "/ignore:4070"],
+                            expand_if_available = "def_file_path",
+                        ),
+                    ],
+                ),
+            ],
+        ),
+        feature(
+            name = "user_link_flags",
+            enabled = True,
+            flag_sets = [
+                flag_set(
+                    actions = _LINK_ACTIONS,
+                    flag_groups = [
+                        flag_group(
+                            flags = ["%{user_link_flags}"],
+                            iterate_over = "user_link_flags",
+                            expand_if_available = "user_link_flags",
+                        ),
+                    ],
+                ),
+            ],
+        ),
+        _flag_feature("flutter_link_libs", _LINK_ACTIONS, _LINK_LIBS),
+        feature(name = "flutter_link_flags", enabled = True, flag_sets = _link_flag_sets()),
+        # A link's and an archive's arguments in a response file, as GN's
+        # tools have them.
+        feature(
+            name = "linker_param_file",
+            enabled = True,
+            flag_sets = [
+                flag_set(
+                    actions = _LINK_ACTIONS + _ARCHIVE_ACTIONS,
+                    flag_groups = [
+                        flag_group(
+                            flags = ["@%{linker_param_file}"],
+                            expand_if_available = "linker_param_file",
+                        ),
+                    ],
+                ),
+            ],
+        ),
+        feature(name = "archive_param_file", enabled = True),
+
+        # What Bazel asks about a Windows toolchain. Its outputs have
+        # Windows' names (the artifact name patterns below); a DLL a binary
+        # depends on is copied beside it, since Windows has no rpath; a DLL
+        # is linked against through its import library; nothing strips a
+        # binary (the PDB holds the symbols), and every link that writes
+        # one says so, for Bazel to declare the file: /DEBUG is on every
+        # link.
+        feature(
+            name = "targets_windows",
+            enabled = True,
+            implies = ["copy_dynamic_libraries_to_binary"],
+        ),
+        feature(name = "copy_dynamic_libraries_to_binary"),
+        feature(name = "supports_dynamic_linker", enabled = True),
+        feature(name = "supports_interface_shared_libraries", enabled = True),
+        feature(name = "has_configured_linker_path"),
+        feature(name = "no_stripping", enabled = True),
+        feature(name = "generate_pdb_file", enabled = True),
+    ]
+
+    compiler = tool(tool = ctx.file.clang_cl)
+    linker = tool(tool = ctx.file.lld_link)
+    action_configs = [
+        action_config(action_name = name, enabled = True, tools = [compiler])
+        for name in _COMPILE_ACTIONS
+    ] + [
+        action_config(action_name = name, enabled = True, tools = [linker], implies = ["has_configured_linker_path"])
+        for name in _LINK_ACTIONS
+    ] + [
+        action_config(
+            action_name = ACTION_NAMES.cpp_link_static_library,
+            enabled = True,
+            tools = [tool(tool = ctx.file.llvm_lib)],
+        ),
+    ]
+
+    return cc_common.create_cc_toolchain_config_info(
+        ctx = ctx,
+        toolchain_identifier = ctx.attr.toolchain_identifier,
+        host_system_name = "local",
+        target_system_name = ctx.attr.target_system_name,
+        target_cpu = ctx.attr.target_cpu,
+        target_libc = "msvcrt",
+        compiler = "clang-cl",
+        abi_version = "local",
+        abi_libc_version = "local",
+        features = features,
+        action_configs = action_configs,
+        artifact_name_patterns = [
+            artifact_name_pattern(category_name = "object_file", prefix = "", extension = ".obj"),
+            artifact_name_pattern(category_name = "static_library", prefix = "", extension = ".lib"),
+            artifact_name_pattern(category_name = "alwayslink_static_library", prefix = "", extension = ".lo.lib"),
+            artifact_name_pattern(category_name = "executable", prefix = "", extension = ".exe"),
+            artifact_name_pattern(category_name = "dynamic_library", prefix = "", extension = ".dll"),
+            artifact_name_pattern(category_name = "interface_library", prefix = "", extension = ".if.lib"),
+        ],
+        builtin_sysroot = sysroot,
+        # The package's headers (the compiler's, under VC; the SDK's, under
+        # Windows Kits) and clang's own are inputs as directories, through
+        # the toolchain's files; a header from one of them need not be
+        # declared file by file. (/showIncludes:user names none of them.)
+        cxx_builtin_include_directories = [
+            "%sysroot%/VC",
+            "%sysroot%/Windows Kits",
+            "%workspace%/" + ctx.file.resource_include_marker.dirname,
+        ],
+    )
+
+flutter_windows_cc_toolchain_config = rule(
+    implementation = _impl,
+    doc = "C/C++ toolchain configuration reproducing the GN build's flags for its Windows clang-cl toolchain.",
+    attrs = {
+        "toolchain_identifier": attr.string(mandatory = True),
+        "target_system_name": attr.string(mandatory = True, doc = "Target triple: x86_64-pc-windows-msvc."),
+        "target_cpu": attr.string(mandatory = True, doc = "Bazel's legacy CPU name: x64_windows."),
+        "clang_cl": attr.label(mandatory = True, allow_single_file = True, doc = "The compiler driver, for C and C++."),
+        "lld_link": attr.label(mandatory = True, allow_single_file = True, doc = "The linker."),
+        "llvm_lib": attr.label(mandatory = True, allow_single_file = True, doc = "The librarian (GN's `lld-link /lib`)."),
+        "sysroot_marker": attr.label(
+            mandatory = True,
+            allow_single_file = True,
+            doc = "A file at the root of the Visual Studio package (@win_toolchain's BUILD file): its directory is /winsysroot.",
+        ),
+        "resource_include_marker": attr.label(
+            mandatory = True,
+            allow_single_file = True,
+            doc = "A file in clang's builtin include directory (lib/clang/<version>/include); the directory is a builtin include directory.",
+        ),
+    },
+    provides = [CcToolchainConfigInfo],
+)
+
+_CPUS = {
+    "x64": struct(
+        constraint = "@platforms//cpu:x86_64",
+        triple = "x86_64-pc-windows-msvc",
+        legacy_cpu = "x64_windows",
+    ),
+}
+
+_WINDOWS = ["@platforms//os:windows"]
+
+# The machines that run a Windows toolchain: a Windows host, whose clang
+# package names its programs with `.exe`, or another host, for the cross
+# toolchain.
+_EXEC_OSES = {
+    "linux": struct(
+        constraint = "@platforms//os:linux",
+        suffix = "",
+    ),
+    "windows": struct(
+        constraint = "@platforms//os:windows",
+        suffix = ".exe",
+    ),
+}
+
+def windows_clang_toolchain(name, exec_cpu, target_cpu, clang, package = "@win_toolchain", exec_os = "windows"):
+    """Declares a Windows cc_toolchain, `name`, its `<name>_toolchain` and the files and configuration behind it.
+
+    Args:
+      name: the cc_toolchain's name (windows_x64_clang).
+      exec_cpu: the CPU of the machine that runs the toolchain, "x64".
+      target_cpu: the CPU built for, "x64".
+      clang: the clang repository of the machine that runs it (@clang_windows_x64).
+      package: the repository of the Visual Studio package (headers and
+        libraries as directory inputs; its BUILD file marks its root).
+      exec_os: the OS of the machine that runs the toolchain: "windows", or
+        "linux" for the cross toolchain.
+    """
+    exec = _CPUS[exec_cpu]
+    exec_machine = _EXEC_OSES[exec_os]
+    target = _CPUS[target_cpu]
+    clang_cl = clang + "//:bin/clang-cl" + exec_machine.suffix
+    lld_link = clang + "//:bin/lld-link" + exec_machine.suffix
+    llvm_lib = clang + "//:bin/llvm-lib" + exec_machine.suffix
+
+    # Each group names its program too: an action's inputs are its group's
+    # files, and the Linux package's groups are those of its GCC-style
+    # toolchains, which hold clang and ld.lld but not clang-cl or lld-link.
+    native.filegroup(
+        name = name + "_compiler_files",
+        srcs = [
+            clang_cl,
+            clang + "//:compiler_files",
+            package + "//:compile_files",
+        ],
+        target_compatible_with = _WINDOWS,
+    )
+    native.filegroup(
+        name = name + "_linker_files",
+        srcs = [
+            lld_link,
+            clang + "//:linker_files",
+            package + "//:link_files",
+        ],
+        target_compatible_with = _WINDOWS,
+    )
+    native.filegroup(
+        name = name + "_ar_files",
+        srcs = [
+            llvm_lib,
+            clang + "//:ar_files",
+        ],
+        target_compatible_with = _WINDOWS,
+    )
+    native.filegroup(
+        name = name + "_all_files",
+        srcs = [
+            ":" + name + "_ar_files",
+            ":" + name + "_compiler_files",
+            ":" + name + "_linker_files",
+            clang + "//:all_files",
+        ],
+        target_compatible_with = _WINDOWS,
+    )
+    flutter_windows_cc_toolchain_config(
+        name = name + "_config",
+        clang_cl = clang_cl,
+        lld_link = lld_link,
+        llvm_lib = llvm_lib,
+        resource_include_marker = clang + "//:resource_include_marker",
+        sysroot_marker = package + "//:BUILD.bazel",
+        target_compatible_with = _WINDOWS,
+        target_cpu = target.legacy_cpu,
+        target_system_name = target.triple,
+        toolchain_identifier = name,
+    )
+    cc_toolchain(
+        name = name,
+        all_files = ":" + name + "_all_files",
+        ar_files = ":" + name + "_ar_files",
+        compiler_files = ":" + name + "_compiler_files",
+        dwp_files = ":empty",
+        linker_files = ":" + name + "_linker_files",
+        objcopy_files = ":empty",
+        strip_files = ":empty",
+        supports_param_files = True,
+        target_compatible_with = _WINDOWS,
+        toolchain_config = ":" + name + "_config",
+        toolchain_identifier = name,
+    )
+    native.toolchain(
+        name = name + "_toolchain",
+        exec_compatible_with = [exec_machine.constraint, exec.constraint],
+        target_compatible_with = _WINDOWS + [target.constraint],
+        toolchain = ":" + name,
+        toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
+    )

@@ -221,6 +221,57 @@ Hello!
       expect(logLines.last, 'Hello!');
       expect(fakeProcessManager, hasNoRemainingExpectations);
     });
+
+    test("names a local engine's icudtl.dat to flutter_tester", () async {
+      final artifacts = Artifacts.testLocalEngine(
+        localEngine: 'out/android_debug_unopt',
+        localEngineHost: 'out/host_debug_unopt',
+        fileSystem: fileSystem,
+      );
+      device = FlutterTesterDevice(
+        'flutter-tester',
+        context: _TestFlutterTesterDeviceContext(
+          artifacts: artifacts,
+          buildSystem: buildSystem,
+          fs: fileSystem,
+          processManager: fakeProcessManager,
+        ),
+      );
+      final app = FlutterTesterApp.fromCurrentDirectory(fileSystem);
+      final completer = Completer<void>();
+      fakeProcessManager.addCommand(
+        FakeCommand(
+          command: <String>[
+            artifacts.getArtifactPath(Artifact.flutterTester),
+            '--run-forever',
+            '--non-interactive',
+            // A Bazel build directory keeps the file away from flutter_tester.
+            '--icu-data-file-path=${artifacts.getArtifactPath(Artifact.icuData)}',
+            '--enable-dart-profiling',
+            '--packages=.dart_tool/package_config.json',
+            '--flutter-assets-dir=/.tmp_rand0/flutter_tester.rand0',
+            '/.tmp_rand0/flutter_tester.rand0/flutter-tester-app.dill',
+          ],
+          completer: completer,
+          stdout: 'The Dart VM service is listening on http://127.0.0.1:6666/\n',
+        ),
+      );
+
+      final LaunchResult result = await device.startApp(
+        app,
+        mainPath: mainPath,
+        debuggingOptions: DebuggingOptions.enabled(
+          const BuildInfo(
+            BuildMode.debug,
+            null,
+            treeShakeIcons: false,
+            packageConfigPath: '.dart_tool/package_config.json',
+          ),
+        ),
+      );
+      expect(result.started, isTrue);
+      expect(fakeProcessManager, hasNoRemainingExpectations);
+    });
   });
 }
 
@@ -239,13 +290,14 @@ class _TestFlutterTesterDeviceContext implements FlutterTesterDeviceContext {
     required this.buildSystem,
     required this.fs,
     required this.processManager,
-  });
+    Artifacts? artifacts,
+  }) : artifacts = artifacts ?? Artifacts.test();
 
   @override
   Analytics get analytics => const NoOpAnalytics();
 
   @override
-  final Artifacts artifacts = Artifacts.test();
+  final Artifacts artifacts;
 
   @override
   final BuildSystem buildSystem;
