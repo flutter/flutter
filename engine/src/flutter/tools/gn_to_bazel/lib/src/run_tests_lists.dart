@@ -14,8 +14,6 @@
 /// place, and `gn_to_bazel --check` reports a BUILD file behind it.
 library;
 
-import 'dart:io';
-
 import 'package:path/path.dart' as p;
 
 import 'gn_ast.dart';
@@ -73,7 +71,7 @@ List<String> vulkanSyncValidationTests(String source) =>
 /// argument nobody reads -- the tests would run, and pass, without the
 /// validation the run is for.
 String impellerAppendix(GnSourceTree tree) {
-  final String source = File(p.join(tree.root, runTestsScript)).readAsStringSync();
+  final String source = readText(p.join(tree.root, runTestsScript));
   final List<String> tests = vulkanSyncValidationTests(source);
   final buffer = StringBuffer()
     ..writeln('load("//build_defs/testing:testing.bzl", "flutter_display_test_variant")')

@@ -171,6 +171,14 @@ Map<String, Set<String>> makeTestExtraEnv(String script) {
   return result;
 }
 
+/// Matches a file's path that ends with [parts], a path written with
+/// slashes, however the host and the code that made it separate the parts:
+/// on a Windows host a path joined of a root and a GN path has both kinds.
+Matcher endsWithPath(String parts) => predicate<String>(
+  (String path) => p.split(p.normalize(path)).join('/').endsWith(parts),
+  'a path ending with $parts',
+);
+
 void main() {
   group('gn_ast', () {
     test('keeps node types, locations and comments', () async {
@@ -216,6 +224,116 @@ source_set("x") {
       final elseIf = condition.orElse! as GnCondition;
       expect(elseIf.orElse, isA<GnBlock>());
       expect((elseIf.thenBlock.statements.single as GnBinary).op, '-=');
+    });
+
+    test('a file with CR LF line ends reads as the same file with LF', () async {
+      // A Windows checkout has the repository's GN files with CR LF (git's
+      // text=auto; the build's own files have a rule and are LF), and GN
+      // leaves the CR at the end of every comment: its tree of such a file
+      // is the LF file's but for that. The converter copies comments into
+      // what it generates, so with the CR a Windows host generated another
+      // file than the one checked in -- for every GN file with a comment
+      // that is kept.
+      const gn = '''
+# A comment at the top of the file.
+
+# A comment by itself.
+
+# A comment of two lines
+# before a target.
+source_set("a") {
+  # Before the sources.
+  sources = [
+    "a.cc",  # after a source
+    "b.cc",
+  ]
+  if (is_win) {
+    defines = [ "X" ]  # after an assignment
+  }
+}
+''';
+      final String crlf = gn.replaceAll('\n', '\r\n');
+      expect(crlf.split('\r\n'), hasLength(gn.split('\n').length));
+
+      // The tree: every comment as in the LF file's.
+      List<String> comments(GnNode node) => <String>[
+        ...node.beforeComments,
+        if (node is GnComment) node.text,
+        ...node.suffixComments,
+        ...switch (node) {
+          GnBlock(:final List<GnNode> statements) => statements.expand(comments),
+          GnList(:final List<GnNode> items) => items.expand(comments),
+          GnBinary(:final GnNode left, :final GnNode right) => <String>[
+            ...comments(left),
+            ...comments(right),
+          ],
+          GnFunctionCall(:final List<GnNode> args, :final GnBlock? block) => <String>[
+            ...args.expand(comments),
+            if (block != null) ...comments(block),
+          ],
+          GnCondition(:final GnBlock thenBlock) => comments(thenBlock),
+          _ => const <String>[],
+        },
+      ];
+      final List<String> ofLf = comments(await parse(gn));
+      expect(ofLf, <String>[
+        '# A comment at the top of the file.',
+        '# A comment by itself.',
+        '# A comment of two lines',
+        '# before a target.',
+        '# Before the sources.',
+        '# after a source',
+        '# after an assignment',
+      ]);
+      expect(comments(await parse(crlf)), ofLf);
+
+      // And what is generated: the same text, with no CR in it.
+      final String generated = await convert(gn);
+      expect(generated, contains('# before a target.\ncc_library(\n'));
+      expect(generated, contains('    # Before the sources.\n'));
+      expect(generated, contains('# after a source\n'));
+      expect(await convert(crlf), generated);
+    });
+
+    test('text is read with LF line ends', () {
+      expect(lfLineEnds('a\r\nb\r\n'), 'a\nb\n');
+      // A comment of GN's tree: the CR, and no LF after it.
+      expect(lfLineEnds('# a comment\r'), '# a comment');
+      // Text with LF is the text itself; a CR inside a line is the line's.
+      expect(lfLineEnds('a\nb\n'), 'a\nb\n');
+      expect(lfLineEnds('a\rb\n'), 'a\rb\n');
+      expect(lfLineEnds(''), '');
+
+      final Directory temp = Directory.systemTemp.createTempSync('gn_to_bazel_text');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      final file = File(p.join(temp.path, 'run_tests.py'))
+        ..writeAsBytesSync(utf8.encode("flags = [\r\n  'a',\r\n]\r\n"));
+      expect(readText(file.path), "flags = [\n  'a',\n]\n");
+    });
+
+    test('a check that fails says where the two texts first differ', () {
+      expect(firstDifference('a\nb\nc\n', 'a\nB\nd\n'), 'line 2: checked in "b", generated "B"');
+      // What does not print is spelled out: this is where a host's fault
+      // of that kind was a guess before.
+      expect(
+        firstDifference('# a comment\nx\n', '# a comment\r\nx\n'),
+        r'line 1: checked in "# a comment", generated "# a comment\r"',
+      );
+      expect(
+        firstDifference('srcs = ["a/b.cc"]\n', 'srcs = ["a\\b.cc"]\n'),
+        r'line 1: checked in "srcs = [\"a/b.cc\"]", generated "srcs = [\"a\\b.cc\"]"',
+      );
+      // One text longer than the other.
+      expect(firstDifference('a\n', 'a\nb\n'), 'line 2: checked in "", generated "b"');
+      expect(firstDifference('a', 'a\nb'), 'line 2: checked in no such line, generated "b"');
+      expect(firstDifference('a\nb', 'a'), 'line 2: checked in "b", generated no such line');
+      // A long line is cut.
+      final String long = 'x' * 300;
+      expect(
+        firstDifference(long, '${long}y'),
+        'line 1: checked in "${'x' * 200}...", generated "${'x' * 200}..."',
+      );
+      expect(firstDifference('a\n', 'a\n'), 'no line differs');
     });
 
     test('resolves string escapes', () async {
@@ -6635,9 +6753,9 @@ executable("framework_common_swift_unittests") {
       // gives the runner for a Mac's impeller_unittests, or the strings of
       // its allowed_failure_output, or allows a second suite's failures,
       // testRuns has to follow: this fails until it does.
-      final String script = File(
+      final String script = readText(
         p.join(Directory.current.path, '..', '..', 'testing', 'run_tests.py'),
-      ).readAsStringSync();
+      );
       List<String> strings(String list) => RegExp(
         r"^\s*'([^']*)',?\s*$",
         multiLine: true,
@@ -7288,7 +7406,7 @@ executable("flutter_tester") {
           } else if (entity is File &&
               (name.endsWith('.cc') || name.endsWith('.mm')) &&
               entity.readAsStringSync(encoding: latin1).contains(turnsOn)) {
-            found.add(p.relative(entity.path, from: engine));
+            found.add(p.posix.joinAll(p.split(p.relative(entity.path, from: engine))));
           }
         }
       }
@@ -7322,7 +7440,7 @@ executable("flutter_tester") {
         final int end = gn.indexOf('\n}', start);
         expect(
           gn.substring(start, end),
-          contains('"${p.relative(starter.key, from: package)}"'),
+          contains('"${p.posix.relative(starter.key, from: package)}"'),
           reason: '${starter.key} in $label',
         );
       }
@@ -7390,7 +7508,7 @@ executable("flutter_tester") {
           } else if (entity is File &&
               (name.endsWith('.cc') || name.endsWith('.mm')) &&
               entity.readAsStringSync(encoding: latin1).contains(launches)) {
-            found.add(p.relative(entity.path, from: engine));
+            found.add(p.posix.joinAll(p.split(p.relative(entity.path, from: engine))));
           }
         }
       }
@@ -7419,7 +7537,7 @@ executable("flutter_tester") {
         expect(gn, contains('("${label.substring(label.indexOf(':') + 1)}") {'), reason: label);
         expect(
           gn,
-          contains('"${p.relative(launcher.key, from: package)}"'),
+          contains('"${p.posix.relative(launcher.key, from: package)}"'),
           reason: '${launcher.key} in //flutter/$package',
         );
       }
@@ -9084,10 +9202,10 @@ group("flutter_engine") {
       // A tree nested in an absent one, itself present: its files are found,
       expect(
         tree.resolve('//third_party/deps/present/src/BUILD.gn'),
-        endsWith('present/src/BUILD.gn'),
+        endsWithPath('present/src/BUILD.gn'),
       );
       // a directory of it is there (no file, and not missing),
-      expect(tree.resolve('//third_party/deps/present/src'), endsWith('present/src'));
+      expect(tree.resolve('//third_party/deps/present/src'), endsWithPath('present/src'));
       // and a file missing beside it is the absent tree's.
       expect(
         () => tree.resolve('//third_party/deps/other/BUILD.gn'),
@@ -9096,14 +9214,14 @@ group("flutter_engine") {
       // The secondary source root stands in before a tree is missed.
       expect(
         tree.resolve('//third_party/standin/BUILD.gn'),
-        endsWith('secondary/third_party/standin/BUILD.gn'),
+        endsWithPath('secondary/third_party/standin/BUILD.gn'),
       );
       // A file missing anywhere else is just missing,
-      expect(tree.resolve('//flutter/none/BUILD.gn'), endsWith('flutter/none/BUILD.gn'));
+      expect(tree.resolve('//flutter/none/BUILD.gn'), endsWithPath('flutter/none/BUILD.gn'));
       // as every missing file is where no tree is named absent.
       expect(
         GnSourceTree(root.path, gnBinary: gnBinary).resolve('//third_party/zlib/BUILD.gn'),
-        endsWith('third_party/zlib/BUILD.gn'),
+        endsWithPath('third_party/zlib/BUILD.gn'),
       );
 
       // The dependency resolver, which reads a dependency's file to learn
@@ -9186,7 +9304,7 @@ source_set("wuffs") {
       });
       expect(tree.secondarySource, '//flutter/build/secondary');
       final String file = tree.resolve('//flutter/third_party/wuffs/BUILD.gn');
-      expect(file, endsWith('flutter/build/secondary/flutter/third_party/wuffs/BUILD.gn'));
+      expect(file, endsWithPath('flutter/build/secondary/flutter/third_party/wuffs/BUILD.gn'));
       expect(tree.gnDirectory(file), '//flutter/third_party/wuffs');
       final GnFileEvaluation evaluation = evaluateIn(
         tree,
@@ -12129,7 +12247,7 @@ test_suite(
       expect(withBuilds['mac_host_engine'], same(loaded['mac_host_engine']));
       expect(withBuilds['linux_notes'], same(loaded['linux_notes']));
       final BuilderConfig standalone = withBuilds['mac_host_debug_unopt_arm64']!;
-      expect(standalone.path, endsWith('standalone/mac_host_debug_unopt_arm64.json'));
+      expect(standalone.path, endsWithPath('standalone/mac_host_debug_unopt_arm64.json'));
       expect(standalone.builds.map((Build b) => b.name), <String>['ci/host_debug_unopt_arm64']);
       final List<BuilderBuild> builds = builderBuilds(withBuilds);
       final BuilderBuild unopt = builds.singleWhere(
@@ -12178,9 +12296,9 @@ test_suite(
     test('the engine type names executables run_tests.py runs', () {
       // One direction: every name of the tables is one the script runs.
       // The next test has the other.
-      final String script = File(
+      final String script = readText(
         p.join(Directory.current.path, '..', '..', 'testing', 'run_tests.py'),
-      ).readAsStringSync();
+      );
       // A call may break after its parenthesis (ui_unittests', which has
       // an extra_env).
       for (final String name in runTestsEngineSuites) {

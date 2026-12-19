@@ -256,15 +256,31 @@ from a synced checkout's without a word. The rule fetches the tree and runs
 the converter again.
 
 The conversion runs on the host that fetches: on a Windows host under that
-host's Dart, over that host's paths, which a check on a Linux host or a Mac
-does not see. One rule is there for it: a file's path keeps the case it was
-given (`sourcePath` in `gn_ast.dart`; not `path.canonicalize`, which also
-lowercases on Windows). GN's paths are told apart by their case, and so is
-everything keyed by them -- ANGLE's `src/libANGLE/renderer/vulkan`,
-lowercased, has no entry in the manifest, and its first fetch on a Windows
-machine read the file without one. The Windows probe step runs `--check`
-and this package's tests on a CI machine for that reason
-(`build/bazel/ci.md`).
+host's Dart, over that host's paths and that host's checkout, which a check
+on a Linux host or a Mac does not see. Two rules are there for it, each
+after a fault that a Windows machine was the first to show:
+
+*   A file's path keeps the case it was given (`sourcePath` in
+    `gn_ast.dart`; not `path.canonicalize`, which also lowercases on
+    Windows). GN's paths are told apart by their case, and so is everything
+    keyed by them -- ANGLE's `src/libANGLE/renderer/vulkan`, lowercased, has
+    no entry in the manifest, and its first fetch on a Windows machine read
+    the file without one.
+*   Text is read with LF line ends (`readText` and `lfLineEnds` in
+    `gn_ast.dart`). A Windows checkout has CR LF in every text file that
+    the repository's `.gitattributes` gives no `eol` -- the GN files,
+    `testing/run_tests.py`, the builders' JSON files, `builds.json` --, and
+    GN keeps the CR at the end of every comment of such a file. The
+    converter copies comments, so on a Windows host it generated 36 of the
+    checked-in files with a CR in them, none of which was the file checked
+    in.
+
+The Windows probe step runs `--check` and this package's tests on a CI
+machine for that reason (`build/bazel/ci.md`). A `--check` that fails says,
+under each file it names, the line at which what it would generate first
+differs from the file, with both lines written as JSON strings: a CR, a tab
+or a backslash for a slash shows there, where the two lines printed plainly
+would look the same.
 
 ### The oracle
 

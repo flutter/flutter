@@ -60,7 +60,7 @@ List<String> mirroredListMismatches(GnSourceTree tree, Map<String, MirroredList>
       );
       continue;
     }
-    final List<String>? bazelList = bazelListAttribute(bazel.readAsStringSync(), name);
+    final List<String>? bazelList = bazelListAttribute(readText(bazel.path), name);
     if (bazelList == null) {
       messages.add(
         '${p.relative(bazelFile, from: tree.root)}: expected exactly one `$name = [...]` of '

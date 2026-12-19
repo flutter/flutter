@@ -251,11 +251,12 @@ Future<int> run(List<String> arguments) async {
       }
       if (check) {
         final existing = File(outputPath);
-        if (!existing.existsSync() || existing.readAsStringSync() != output) {
+        if (!existing.existsSync() || readText(existing.path) != output) {
           stderr.writeln(
             '$outputPath is out of date with respect to ${p.relative(file, from: root)}; '
             'rerun tools/gn_to_bazel',
           );
+          stderr.writeln(_difference(existing, output));
           failures++;
         }
       } else {
@@ -329,7 +330,7 @@ Future<int> _builderOutputs(
   // with no builds.
   final Map<String, BuilderConfig> configs = withStandaloneBuilds(
     loader.configs,
-    (String path) => jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>,
+    (String path) => jsonDecode(readText(path)) as Map<String, Object?>,
   );
   if (loader.errors.isNotEmpty) {
     for (final String error in loader.errors) {
@@ -384,11 +385,12 @@ Future<int> _builderOutputs(
   for (final MapEntry<String, String> output in outputs.entries) {
     final file = File(output.key);
     if (check) {
-      if (!file.existsSync() || file.readAsStringSync() != output.value) {
+      if (!file.existsSync() || readText(file.path) != output.value) {
         stderr.writeln(
           '${output.key} is out of date with respect to flutter/ci/builders/{,standalone/}{linux,mac}_*.json; '
           'rerun tools/gn_to_bazel',
         );
+        stderr.writeln(_difference(file, output.value));
         failures++;
       }
     } else {
@@ -418,7 +420,7 @@ Future<int> _feltOutputs(String root, {required String? buildifier, required boo
   final String relative = p.relative(bzl.path, from: root);
   final List<FeltTestFont> testFonts;
   try {
-    testFonts = FeltTestFont.parseCopyStep(copyStep.readAsStringSync());
+    testFonts = FeltTestFont.parseCopyStep(readText(copyStep.path));
   } on FormatException catch (e) {
     stderr.writeln(
       'error: ${p.relative(copyStep.path, from: root)}: ${e.message} '
@@ -429,7 +431,7 @@ Future<int> _feltOutputs(String root, {required String? buildifier, required boo
   }
   final runStep = File(p.join(webUiDir, 'dev/steps/run_suite_step.dart'));
   try {
-    FeltConfig.checkGoldKeys(runStep.readAsStringSync());
+    FeltConfig.checkGoldKeys(readText(runStep.path));
   } on FormatException catch (e) {
     stderr.writeln(
       'error: ${p.relative(runStep.path, from: root)}: ${e.message} '
@@ -442,10 +444,10 @@ Future<int> _feltOutputs(String root, {required String? buildifier, required boo
   final browserBase = File(p.join(webUiDir, 'dev/browser.dart'));
   try {
     FeltConfig.checkScreenshots(
-      base: browserBase.readAsStringSync(),
+      base: readText(browserBase.path),
       drivers: <String, String>{
         for (final String browser in FeltConfig.noScreenshotBrowsers)
-          browser: File(p.join(webUiDir, 'dev/$browser.dart')).readAsStringSync(),
+          browser: readText(p.join(webUiDir, 'dev/$browser.dart')),
       },
     );
   } on FormatException catch (e) {
@@ -459,7 +461,7 @@ Future<int> _feltOutputs(String root, {required String? buildifier, required boo
   }
   String content;
   try {
-    content = FeltConfig.parse(yaml.readAsStringSync(), testFonts: testFonts).toStarlark();
+    content = FeltConfig.parse(readText(yaml.path), testFonts: testFonts).toStarlark();
   } on FormatException catch (e) {
     stderr.writeln('error: ${p.relative(yaml.path, from: root)}: ${e.message}');
     return 1;
@@ -468,13 +470,14 @@ Future<int> _feltOutputs(String root, {required String? buildifier, required boo
     content = await _format(buildifier, content, type: 'bzl');
   }
   if (check) {
-    if (!bzl.existsSync() || bzl.readAsStringSync() != content) {
+    if (!bzl.existsSync() || readText(bzl.path) != content) {
       stderr.writeln(
         '$relative is out of date with respect to flutter/lib/web_ui/test/felt_config.yaml, '
         'flutter/lib/web_ui/dev/steps/copy_artifacts_step.dart, '
         "flutter/lib/web_ui/dev/steps/run_suite_step.dart or the browsers' drivers; "
         'rerun tools/gn_to_bazel',
       );
+      stderr.writeln(_difference(bzl, content));
       return 1;
     }
     return 0;
@@ -581,6 +584,15 @@ Map<String, GnValue> _hostAssumptions(String host) {
     'target_prebuilt_dart_sdk': GnStringValue(sdk),
   };
 }
+
+/// What a failing `--check` says of a file besides that it is out of date:
+/// that there is none, or where what would be generated first differs from
+/// it. The file is read with LF line ends, as it is compared: a Windows
+/// checkout has CR LF in those of the generated files that git has no rule
+/// for (builds.json), and git writes them back as they were.
+String _difference(File checkedIn, String generated) => checkedIn.existsSync()
+    ? '  the first difference: ${firstDifference(readText(checkedIn.path), generated)}'
+    : '  there is no such file';
 
 Future<String> _format(String buildifier, String content, {String type = 'build'}) async {
   final Process process = await Process.start(buildifier, <String>['-type=$type']);

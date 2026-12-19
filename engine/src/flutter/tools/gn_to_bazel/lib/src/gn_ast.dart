@@ -202,6 +202,50 @@ final class GnComment extends GnNode {
   final String text;
 }
 
+/// [text] with LF line ends: CR LF as LF, and a CR at the very end gone.
+///
+/// A Windows checkout has CR LF in every file that git treats as text and
+/// that has no rule of its own in the repository's .gitattributes -- the GN
+/// files, testing/run_tests.py, the builders' JSON files --, where the
+/// build's own files are LF on every host. GN keeps the CR at the end of a
+/// comment (its tree has `# a comment\r`, and nothing else of the line
+/// ends); what the converter reads there and writes into a generated file
+/// must not carry it along, or a Windows host generates another file than
+/// the one checked in.
+String lfLineEnds(String text) {
+  if (!text.contains('\r')) {
+    return text;
+  }
+  final String lf = text.replaceAll('\r\n', '\n');
+  return lf.endsWith('\r') ? lf.substring(0, lf.length - 1) : lf;
+}
+
+/// The content of the text file at [path] with LF line ends ([lfLineEnds]).
+String readText(String path) => lfLineEnds(File(path).readAsStringSync());
+
+/// Where [generated] first differs from [checkedIn], for a `--check` that
+/// fails: the line's number and the two lines, each as a JSON string. What
+/// differs when two lines look alike is what does not print: a CR, a tab, a
+/// backslash where a slash should be.
+String firstDifference(String checkedIn, String generated) {
+  final List<String> before = checkedIn.split('\n');
+  final List<String> after = generated.split('\n');
+  String shown(List<String> lines, int index) {
+    if (index >= lines.length) {
+      return 'no such line';
+    }
+    final String line = lines[index];
+    return jsonEncode(line.length > 200 ? '${line.substring(0, 200)}...' : line);
+  }
+
+  for (var i = 0; i < before.length || i < after.length; i++) {
+    if (i >= before.length || i >= after.length || before[i] != after[i]) {
+      return 'line ${i + 1}: checked in ${shown(before, i)}, generated ${shown(after, i)}';
+    }
+  }
+  return 'no line differs';
+}
+
 /// Reads the JSON that `gn format --dump-tree=json` wrote for [file].
 GnBlock parseGnTree(Object? json, {required String file}) {
   final GnNode node = _GnTreeReader(file).read(json);
@@ -292,7 +336,7 @@ final class GnSourceTree {
     final Match? match = RegExp(
       r'^\s*secondary_source\s*=\s*"(//[^"]*?)/?"',
       multiLine: true,
-    ).firstMatch(dotGn.readAsStringSync());
+    ).firstMatch(readText(dotGn.path));
     return match?.group(1);
   }
 
@@ -382,7 +426,7 @@ final class _GnTreeReader {
 
     final GnNode node = switch (type) {
       'BLOCK' => GnBlock(location, children),
-      'BLOCK_COMMENT' => GnComment(location, value),
+      'BLOCK_COMMENT' => GnComment(location, lfLineEnds(value)),
       'LIST' => GnList(location, children),
       'LITERAL' => GnLiteral(location, value),
       'IDENTIFIER' => GnIdentifier(location, value),
@@ -414,7 +458,7 @@ final class _GnTreeReader {
     if (json is! List<Object?>) {
       return const <String>[];
     }
-    return List<String>.unmodifiable(json.cast<String>());
+    return List<String>.unmodifiable(json.cast<String>().map(lfLineEnds));
   }
 
   static GnNode _single(List<GnNode> children, GnLocation location, String type) {
