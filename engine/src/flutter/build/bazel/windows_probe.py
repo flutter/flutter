@@ -97,10 +97,21 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 IS_WINDOWS = sys.platform.startswith('win')
 EXE = '.exe' if IS_WINDOWS else ''
 
-# The host's name in the checkout's directories of prebuilt tools.
-PREBUILT_HOST = 'windows-x64' if IS_WINDOWS else (
-    'mac-arm64' if sys.platform == 'darwin' else 'linux-x64'
-)
+
+def prebuilt_hosts(system):
+  """A host's names in the checkout's directories of prebuilt tools.
+
+  The compiler's (buildtools/) and the Dart SDK's (prebuilts/): one name on
+  a Windows and on a Linux host, two on a Mac.
+  """
+  if system.startswith('win'):
+    return 'windows-x64', 'windows-x64'
+  if system == 'darwin':
+    return 'mac-arm64', 'macos-arm64'
+  return 'linux-x64', 'linux-x64'
+
+
+PREBUILT_HOST, DART_HOST = prebuilt_hosts(sys.platform)
 
 # The names of the files the probe leaves in the logs directory begin with
 # this.
@@ -886,8 +897,10 @@ def tools(probe):
       ('gn', [os.path.join(flutter, 'third_party', 'gn', 'gn' + EXE), '--version']),
       ('clang_cl', [os.path.join(clang, 'clang-cl' + EXE if IS_WINDOWS else 'clang'), '--version']),
       (
-          'dart',
-          [os.path.join(flutter, 'prebuilts', host, 'dart-sdk', 'bin', 'dart' + EXE), '--version']
+          'dart', [
+              os.path.join(flutter, 'prebuilts', DART_HOST, 'dart-sdk', 'bin', 'dart' + EXE),
+              '--version'
+          ]
       ),
   )
   for name, command in versions:
@@ -1988,7 +2001,7 @@ def converter_commands(engine_src):
   converter's unit tests, each of which is a program, under its own name.
   """
   flutter = os.path.join(engine_src, 'flutter')
-  dart = os.path.join(flutter, 'prebuilts', PREBUILT_HOST, 'dart-sdk', 'bin', 'dart' + EXE)
+  dart = os.path.join(flutter, 'prebuilts', DART_HOST, 'dart-sdk', 'bin', 'dart' + EXE)
   packages = '--packages=' + os.path.join(engine_src, *PACKAGE_CONFIG.split('/'))
   directory = os.path.join(engine_src, *CONVERTER.split('/'))
   check = [

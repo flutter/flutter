@@ -1240,12 +1240,15 @@ class ConverterStageTest(ProbeTestCase):
 
   def test_the_converter_s_commands(self):
     tests = self.lay_tests('b_test.dart', 'a_test.dart', 'a_helper.dart', 'c_test.dart.orig')
-    commands = windows_probe.converter_commands(self.engine_src)
+    with unittest.mock.patch.object(windows_probe, 'PREBUILT_HOST', 'compiler-host'), \
+         unittest.mock.patch.object(windows_probe, 'DART_HOST', 'dart-host'):
+      commands = windows_probe.converter_commands(self.engine_src)
     # The check, then each file of tests, in the order of their names.
     self.assertEqual([name for name, _, _, _ in commands], ['check', 'a_test', 'b_test'])
+    # Under the Dart SDK of the host's directory, which is not the
+    # compiler's on every host.
     dart = os.path.join(
-        self.flutter, 'prebuilts', windows_probe.PREBUILT_HOST, 'dart-sdk', 'bin',
-        'dart' + windows_probe.EXE
+        self.flutter, 'prebuilts', 'dart-host', 'dart-sdk', 'bin', 'dart' + windows_probe.EXE
     )
     packages = '--packages=' + os.path.join(self.flutter, '.dart_tool', 'package_config.json')
     # The check: the converter's program, told to compare and not to write,
@@ -1268,8 +1271,13 @@ class ConverterStageTest(ProbeTestCase):
     commands = windows_probe.converter_commands(self.engine_src)
     self.assertEqual([name for name, _, _, _ in commands], ['check'])
 
-  def test_the_host_s_name_among_the_prebuilt_tools(self):
-    self.assertIn(windows_probe.PREBUILT_HOST, ('windows-x64', 'mac-arm64', 'linux-x64'))
+  def test_the_host_s_names_among_the_prebuilt_tools(self):
+    self.assertEqual(windows_probe.prebuilt_hosts('win32'), ('windows-x64', 'windows-x64'))
+    self.assertEqual(windows_probe.prebuilt_hosts('linux'), ('linux-x64', 'linux-x64'))
+    # A Mac's Dart SDK is in a directory of another name than its compiler.
+    self.assertEqual(windows_probe.prebuilt_hosts('darwin'), ('mac-arm64', 'macos-arm64'))
+    self.assertEqual((windows_probe.PREBUILT_HOST, windows_probe.DART_HOST),
+                     windows_probe.prebuilt_hosts(sys.platform))
     self.assertEqual(windows_probe.PREBUILT_HOST == 'windows-x64', windows_probe.IS_WINDOWS)
 
   def test_each_starts_in_the_converter_s_directory_with_gn_named(self):
