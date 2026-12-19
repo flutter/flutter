@@ -10,6 +10,8 @@ if (target_cpu == "arm" || target_cpu == "arm64") {
   import("//build/config/arm.gni")
 }
 
+import("//flutter/third_party/skia/gn/skia.gni")
+
 declare_args() {
   # The runtime mode ("debug", "profile", "release", or "jit_release")
   flutter_runtime_mode = "debug"
@@ -65,6 +67,13 @@ if (flutter_runtime_mode == "debug") {
 
 if (slimpeller) {
   feature_defines_list += [ "SLIMPELLER=1" ]
+}
+
+# Only the ICU BiDi subset is linked and no icudtl.dat ships
+if (skia_use_apple_unicode) {
+  assert(is_mac || is_ios,
+         "skia_use_apple_unicode needs an iOS or macOS target")
+  feature_defines_list += [ "FLUTTER_NO_ICU=1" ]
 }
 
 if (is_ios || is_mac) {

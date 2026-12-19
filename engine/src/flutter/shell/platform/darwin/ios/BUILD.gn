@@ -248,9 +248,11 @@ source_set("flutter_framework_source") {
     "//flutter/shell/platform/darwin/graphics",
     "//flutter/shell/platform/embedder:embedder_as_internal_library",
     "//flutter/shell/profiling",
-    "//flutter/third_party/icu",
     "//flutter/third_party/spring_animation",
   ]
+  if (!skia_use_apple_unicode) {
+    deps += [ "//flutter/third_party/icu" ]
+  }
   public_deps = [
     ":InternalFlutterSwift",
     ":flutter_engine_bindings",
@@ -537,10 +539,12 @@ action("copy_framework_headers") {
          ] + rebase_path(sources, "", "//")
 }
 
-copy("copy_framework_icu") {
-  visibility = [ ":*" ]
-  sources = [ "//flutter/third_party/icu/flutter/icudtl.dat" ]
-  outputs = [ "$_flutter_framework_dir/{{source_file_part}}" ]
+if (!skia_use_apple_unicode) {
+  copy("copy_framework_icu") {
+    visibility = [ ":*" ]
+    sources = [ "//flutter/third_party/icu/flutter/icudtl.dat" ]
+    outputs = [ "$_flutter_framework_dir/{{source_file_part}}" ]
+  }
 }
 
 copy("copy_license") {
@@ -612,12 +616,14 @@ group("universal_flutter_framework") {
     ":check_native_symbols",
     ":copy_and_verify_framework_module",
     ":copy_dylib",
-    ":copy_framework_icu",
     ":copy_framework_info_plist",
     ":copy_framework_module_map",
     ":copy_framework_privacy_manifest",
     ":copy_license",
   ]
+  if (!skia_use_apple_unicode) {
+    deps += [ ":copy_framework_icu" ]
+  }
 
   if (is_asan) {
     deps += [ ":copy_asan_runtime_dylib" ]

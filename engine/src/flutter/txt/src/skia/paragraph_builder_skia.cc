@@ -7,7 +7,11 @@
 
 #include "third_party/skia/modules/skparagraph/include/ParagraphStyle.h"
 #include "third_party/skia/modules/skparagraph/include/TextStyle.h"
+#if defined(SK_UNICODE_APPLE_IMPLEMENTATION)
+#include "third_party/skia/modules/skunicode/include/SkUnicode_apple.h"
+#else
 #include "third_party/skia/modules/skunicode/include/SkUnicode_icu.h"
+#endif
 #include "txt/paragraph_style.h"
 
 namespace skt = skia::textlayout;
@@ -37,9 +41,14 @@ ParagraphBuilderSkia::ParagraphBuilderSkia(
     const std::shared_ptr<FontCollection>& font_collection,
     const bool impeller_enabled)
     : base_style_(style.GetTextStyle()), impeller_enabled_(impeller_enabled) {
+#if defined(SK_UNICODE_APPLE_IMPLEMENTATION)
+  sk_sp<SkUnicode> unicode = SkUnicodes::Apple::Make();
+#else
+  sk_sp<SkUnicode> unicode = SkUnicodes::ICU::Make();
+#endif
   builder_ = skt::ParagraphBuilder::make(
       TxtToSkia(style), font_collection->CreateSktFontCollection(),
-      SkUnicodes::ICU::Make());
+      std::move(unicode));
 }
 
 ParagraphBuilderSkia::~ParagraphBuilderSkia() = default;
