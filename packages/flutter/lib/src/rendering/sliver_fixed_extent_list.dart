@@ -168,6 +168,10 @@ abstract class RenderSliverFixedExtentBoxAdaptor extends RenderSliverMultiBoxAda
   ///
   /// By default, defers to [RenderSliverBoxChildManager.estimateMaxScrollOffset].
   ///
+  /// If [itemExtentBuilder] is null and [itemExtent] is greater than zero,
+  /// [performLayout] rounds a finite estimate to the nearest multiple of
+  /// [itemExtent].
+  ///
   /// See also:
   ///
   ///  * [computeMaxScrollOffset], which is similar but must provide a precise
@@ -313,9 +317,12 @@ abstract class RenderSliverFixedExtentBoxAdaptor extends RenderSliverMultiBoxAda
       if (itemExtentBuilder == null && geometry!.scrollExtent.isFinite) {
         final double itemExtent = this.itemExtent!;
         final double scrollExtent = geometry!.scrollExtent;
-        final double count = scrollExtent / itemExtent;
-        final double diff = (count.roundToDouble() - count).abs();
-        if (diff * itemExtent > precisionErrorTolerance && diff > precisionErrorTolerance) {
+        // Compare in pixels against the nearest whole number of items: far into
+        // a long list, scrollExtent / itemExtent is itself off by more than
+        // precisionErrorTolerance even when scrollExtent is an exact multiple.
+        final double count = (scrollExtent / itemExtent).roundToDouble();
+        final double diff = (scrollExtent - itemExtent * count).abs();
+        if (diff > precisionErrorTolerance && diff > precisionErrorTolerance * itemExtent) {
           throw FlutterError.fromParts(<DiagnosticsNode>[
             ErrorSummary(
               'RenderSliverFixedExtentBoxAdaptor.computeMaxScrollOffset() returned a value that is not an even multiple of its itemExtent.',
@@ -490,6 +497,16 @@ abstract class RenderSliverFixedExtentBoxAdaptor extends RenderSliverMultiBoxAda
         trailingScrollOffset: trailingScrollOffset,
       ),
     );
+    if (itemExtentBuilder == null && estimatedMaxScrollOffset.isFinite) {
+      // Every child has the same extent, so the scroll extent is a whole number
+      // of items. The estimate is extrapolated from large offsets far into a
+      // long list and can drift off that by more than precisionErrorTolerance.
+      final double itemExtent = this.itemExtent!;
+      if (itemExtent > 0.0) {
+        estimatedMaxScrollOffset =
+            itemExtent * (estimatedMaxScrollOffset / itemExtent).roundToDouble();
+      }
+    }
 
     final double paintExtent = calculatePaintOffset(
       constraints,
