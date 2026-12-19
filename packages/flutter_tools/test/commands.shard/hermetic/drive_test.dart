@@ -11,6 +11,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_engine_cli_flags.dart';
 import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/async_guard.dart';
 import 'package:flutter_tools/src/base/common.dart';
@@ -23,21 +24,30 @@ import 'package:flutter_tools/src/base/signals.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/drive.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/drive/drive_service.dart';
+import 'package:flutter_tools/src/flutter_application_package.dart';
+import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
 import 'package:flutter_tools/src/web/web_device.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
+import '../../src/fake_devices.dart' as fake_devices;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -61,12 +71,28 @@ void main() {
         signals: signalsOverride ?? signals,
       );
 
-  TestFlutterCommandRunner createCommandRunner(DriveCommand command, {Pub? pub}) =>
-      TestFlutterCommandRunner(
-        deviceManager: fakeDeviceManager,
-        pub: pub,
-        toolContext: command.toolContext,
-      )..addCommand(command);
+  _TestDriveCommandContext createDriveContext({
+    ApplicationPackageFactory? applicationPackageFactory,
+    DeviceManager? deviceManager,
+    ProcessManager? processManager,
+    Pub? pub,
+    Signals? signalsOverride,
+  }) => _TestDriveCommandContext(
+    applicationPackageFactory: applicationPackageFactory,
+    assetBundleFactory: _FakeAssetBundleFactory(),
+    buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+    buildTargets: const BuildTargetsImpl(),
+    deviceManager: deviceManager ?? fakeDeviceManager,
+    devtoolsLauncher: FakeDevtoolsLauncher(),
+    pub: pub,
+    toolContext: createToolContext(
+      processManager: processManager,
+      signalsOverride: signalsOverride,
+    ),
+  );
+
+  TestFlutterCommandRunner createCommandRunner(DriveCommand command) =>
+      createTestCommandRunner(command) as TestFlutterCommandRunner;
 
   setUp(() {
     fileSystem = MemoryFileSystem.test();
@@ -88,11 +114,7 @@ void main() {
   test('web drive runs without launching Chrome directly', () async {
     final capturingDriverService = CapturingDriverService();
     final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: createDriveContext(),
       flutterDriverFactory: CapturingFlutterDriverFactory(capturingDriverService),
     );
 
@@ -124,11 +146,7 @@ void main() {
 
   test('fails if the specified --target is not found', () async {
     final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(processManager: FakeProcessManager.empty()),
+      context: createDriveContext(processManager: FakeProcessManager.empty()),
     );
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
@@ -147,11 +165,7 @@ void main() {
 
   test('fails if the default --target is not found', () async {
     final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(processManager: FakeProcessManager.empty()),
+      context: createDriveContext(processManager: FakeProcessManager.empty()),
     );
     fileSystem.file('lib/app.dart').createSync(recursive: true);
     fileSystem.file('test_driver/app_test.dart').createSync(recursive: true);
@@ -168,11 +182,7 @@ void main() {
 
   test('fails with an informative error message if --target looks like --driver', () async {
     final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(processManager: FakeProcessManager.empty()),
+      context: createDriveContext(processManager: FakeProcessManager.empty()),
     );
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
@@ -194,11 +204,7 @@ void main() {
 
   test('warns if screenshot is not supported but continues test', () async {
     final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: createDriveContext(applicationPackageFactory: _FakeApplicationPackageFactory()),
     );
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
@@ -226,11 +232,7 @@ void main() {
 
   test('does not register screenshot signal handler if --screenshot not provided', () async {
     final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: createDriveContext(),
       flutterDriverFactory: FailingFakeFlutterDriverFactory(),
       signalsToHandle: const <ProcessSignal>{ProcessSignal.sigusr1},
     );
@@ -260,11 +262,7 @@ void main() {
 
   test('takes screenshot and rethrows on drive exception', () async {
     final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: createDriveContext(applicationPackageFactory: _FakeApplicationPackageFactory()),
     );
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
@@ -292,11 +290,7 @@ void main() {
 
   test('takes screenshot on drive test failure', () async {
     final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: createDriveContext(),
       flutterDriverFactory: FailingFakeFlutterDriverFactory(),
     );
 
@@ -336,11 +330,7 @@ void main() {
 
   test('drive --screenshot errors but does not fail if screenshot fails', () async {
     final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: createDriveContext(applicationPackageFactory: _FakeApplicationPackageFactory()),
     );
 
     fileSystem.file('lib/main.dart').createSync(recursive: true);
@@ -372,11 +362,7 @@ void main() {
 
   test('drive --timeout takes screenshot and tool exits after timeout', () async {
     final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(signalsOverride: Signals.test()),
+      context: createDriveContext(signalsOverride: Signals.test()),
       flutterDriverFactory: FakeFlutterDriverFactory(),
     );
 
@@ -429,11 +415,7 @@ void main() {
     final signal = FakeProcessSignal();
     final signalUnderTest = ProcessSignal(signal);
     final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(signalsOverride: Signals.test()),
+      context: createDriveContext(signalsOverride: Signals.test()),
       flutterDriverFactory: FakeFlutterDriverFactory(
         onStartTest: () {
           signal.controller.add(signal);
@@ -478,13 +460,7 @@ void main() {
   });
 
   test('shouldRunPub is true unless user specifies --no-pub', () async {
-    final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
-    );
+    final command = DriveCommand(context: createDriveContext(pub: FakePub()));
 
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
@@ -499,7 +475,7 @@ void main() {
     expect(command.shouldRunPub, false);
 
     try {
-      await createCommandRunner(command, pub: FakePub()).run(const <String>['drive']);
+      await createCommandRunner(command).run(const <String>['drive']);
     } on Exception {
       // Expected to throw
     }
@@ -508,20 +484,14 @@ void main() {
   });
 
   test('flags propagate to debugging options', () async {
-    final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
-    );
+    final command = DriveCommand(context: createDriveContext(pub: FakePub()));
 
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
     fileSystem.file('pubspec.yaml').createSync();
 
     await expectLater(
-      () => createCommandRunner(command, pub: FakePub()).run(<String>[
+      () => createCommandRunner(command).run(<String>[
         'drive',
         '--start-paused',
         '--disable-service-auth-codes',
@@ -565,13 +535,7 @@ void main() {
   });
 
   test('Port publication not disabled for wireless device', () async {
-    final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
-    );
+    final command = DriveCommand(context: createDriveContext(pub: FakePub()));
 
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
@@ -581,32 +545,20 @@ void main() {
       ..connectionInterface = DeviceConnectionInterface.wireless;
     fakeDeviceManager.wirelessDevices = <Device>[wirelessDevice];
 
-    await expectLater(
-      () => createCommandRunner(command, pub: FakePub()).run(<String>['drive']),
-      throwsToolExit(),
-    );
+    await expectLater(() => createCommandRunner(command).run(<String>['drive']), throwsToolExit());
 
     final DebuggingOptions options = await command.createDebuggingOptions();
     expect(options.disablePortPublication, false);
   });
 
   test('Port publication is disabled for wired device', () async {
-    final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
-    );
+    final command = DriveCommand(context: createDriveContext(pub: FakePub()));
 
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
     fileSystem.file('pubspec.yaml').createSync();
 
-    await expectLater(
-      () => createCommandRunner(command, pub: FakePub()).run(<String>['drive']),
-      throwsToolExit(),
-    );
+    await expectLater(() => createCommandRunner(command).run(<String>['drive']), throwsToolExit());
 
     final Device usbDevice = FakeIosDevice()
       ..connectionInterface = DeviceConnectionInterface.attached;
@@ -619,13 +571,7 @@ void main() {
   test(
     'Port publication does not default to enabled for wireless device if flag manually added',
     () async {
-      final command = DriveCommand(
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: createToolContext(),
-      );
+      final command = DriveCommand(context: createDriveContext(pub: FakePub()));
 
       fileSystem.file('lib/main.dart').createSync(recursive: true);
       fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
@@ -636,10 +582,7 @@ void main() {
       fakeDeviceManager.wirelessDevices = <Device>[wirelessDevice];
 
       await expectLater(
-        () => createCommandRunner(
-          command,
-          pub: FakePub(),
-        ).run(<String>['drive', '--no-publish-port']),
+        () => createCommandRunner(command).run(<String>['drive', '--no-publish-port']),
         throwsToolExit(),
       );
 
@@ -654,11 +597,7 @@ void main() {
     final signal = FakeProcessSignal();
     final signalUnderTest = ProcessSignal(signal);
     final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: createDriveContext(),
       flutterDriverFactory: FakeFlutterDriverFactory(
         onStartTest: () async {
           signal.controller.add(signal);
@@ -702,11 +641,7 @@ void main() {
     final signal = FakeProcessSignal();
     final signalUnderTest = ProcessSignal(signal);
     final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: createDriveContext(),
       flutterDriverFactory: FakeFlutterDriverFactory(
         onStartTest: () async {
           signal.controller.add(signal);
@@ -746,13 +681,7 @@ void main() {
   });
 
   test('flutter drive --help explains how to use the command', () async {
-    final command = DriveCommand(
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
-    );
+    final command = DriveCommand(context: createDriveContext());
 
     await createCommandRunner(command).run(<String>['drive', '--help']);
 
@@ -763,13 +692,7 @@ void main() {
   });
 
   test('flutter drive fails if driver test imports package:flutter_test', () async {
-    final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
-    );
+    final command = DriveCommand(context: createDriveContext());
 
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     final File driverTest = fileSystem.file('test_driver/main_test.dart')
@@ -806,12 +729,66 @@ void main() {}
     );
   });
 
+  group('device filtering for project support', () {
+    late CapturingDriverService capturingDriverService;
+    late fake_devices.FakeDevice unsupportedDevice;
+    late TestFlutterCommandRunner runner;
+
+    setUp(() {
+      capturingDriverService = CapturingDriverService();
+      unsupportedDevice = fake_devices.FakeDevice(
+        'Unsupported Device',
+        'unsupported_device',
+        isSupportedForProject: false,
+      );
+      final deviceManager = _TestDeviceManager(logger: logger, fileSystem: fileSystem)
+        ..addDevice(unsupportedDevice);
+      final command = DriveCommand(
+        context: createDriveContext(deviceManager: deviceManager),
+        flutterDriverFactory: CapturingFlutterDriverFactory(capturingDriverService),
+      );
+      fileSystem.file('lib/main.dart').createSync(recursive: true);
+      fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
+      fileSystem.file('pubspec.yaml').createSync();
+      runner = createCommandRunner(command);
+    });
+
+    test('ignores devices unsupported by the project when building from source', () async {
+      await expectLater(() => runner.run(<String>['drive', '--no-pub']), throwsToolExit());
+      expect(logger.statusText, contains('No supported devices connected.'));
+      expect(capturingDriverService.device, isNull);
+    });
+
+    test(
+      'includes devices unsupported by the project when using prebuilt application binary',
+      () async {
+        final File appBinary = fileSystem.file('app.apk')..createSync();
+
+        await runner.run(<String>['drive', '--no-pub', '--use-application-binary', appBinary.path]);
+
+        expect(capturingDriverService.device, unsupportedDevice);
+        expect(capturingDriverService.applicationBinary?.path, appBinary.path);
+      },
+    );
+
+    test('includes devices unsupported by the project when using --use-existing-app', () async {
+      await runner.run(<String>[
+        'drive',
+        '--no-pub',
+        '--use-existing-app',
+        'http://localhost:8181',
+      ]);
+
+      expect(capturingDriverService.device, unsupportedDevice);
+    });
+  });
+
   test('succeeds when --use-application-binary is provided with --release and engine config flags for iOS', () async {
     fileSystem.file('pubspec.yaml').createSync();
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
     fakeDeviceManager.attachedDevices = <Device>[FakeIosDevice()];
-    final command = TestDriveCommandThatOnlyValidates(toolContext: createToolContext());
+    final command = TestDriveCommandThatOnlyValidates(context: createDriveContext());
     final CommandRunner<void> runner = createCommandRunner(command);
 
     await runner.run(<String>[
@@ -829,7 +806,7 @@ void main() {}
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
     fakeDeviceManager.attachedDevices = <Device>[FakeWindowsDevice()];
-    final command = TestDriveCommandThatOnlyValidates(toolContext: createToolContext());
+    final command = TestDriveCommandThatOnlyValidates(context: createDriveContext());
     final CommandRunner<void> runner = createCommandRunner(command);
 
     await runner.run(<String>[
@@ -847,7 +824,7 @@ void main() {}
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
     fakeDeviceManager.attachedDevices = <Device>[FakeMacosDevice()];
-    final command = TestDriveCommandThatOnlyValidates(toolContext: createToolContext());
+    final command = TestDriveCommandThatOnlyValidates(context: createDriveContext());
     final CommandRunner<void> runner = createCommandRunner(command);
 
     await runner.run(<String>[
@@ -861,28 +838,14 @@ void main() {}
   });
 
   test('accepts --[no-]deprecated-js-interop', () {
-    expectAcceptsDeprecatedJsInteropFlag(
-      DriveCommand(
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: createToolContext(),
-      ),
-    );
+    expectAcceptsDeprecatedJsInteropFlag(DriveCommand(context: createDriveContext()));
   });
 
   test('disablePortPublication defaults to true when argResults is null', () async {
     final Device wirelessDevice = FakeIosDevice()
       ..connectionInterface = DeviceConnectionInterface.wireless;
     fakeDeviceManager.wirelessDevices = <Device>[wirelessDevice];
-    final command = DriveCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
-    );
+    final command = DriveCommand(context: createDriveContext());
     createCommandRunner(command);
 
     expect(await command.disablePortPublication, isTrue);
@@ -896,13 +859,7 @@ void main() {}
         fileSystem.file('lib/main.dart').createSync(recursive: true);
         fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
         fakeDeviceManager.attachedDevices = <Device>[ScreenshotDevice()];
-        final command = DriveCommand(
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: createToolContext(),
-        );
+        final command = DriveCommand(context: createDriveContext());
         final CommandRunner<void> runner = createCommandRunner(command);
         final String flagArg = switch (flag) {
           AndroidEngineCliFlags.route => '--route=/',
@@ -1077,6 +1034,8 @@ class FakeDriverService extends Fake implements DriverService {
 }
 
 class CapturingDriverService extends Fake implements DriverService {
+  Device? device;
+  File? applicationBinary;
   Map<String, Object>? platformArgs;
   Map<String, String>? webDefines;
   DriveTestSpecification? lastSpec;
@@ -1092,6 +1051,8 @@ class CapturingDriverService extends Fake implements DriverService {
     String? mainPath,
     Map<String, Object> platformArgs = const <String, Object>{},
   }) async {
+    this.device = device;
+    this.applicationBinary = applicationBinary;
     this.platformArgs = platformArgs;
     webDefines = debuggingOptions.webConfig.webDefines;
   }
@@ -1101,7 +1062,9 @@ class CapturingDriverService extends Fake implements DriverService {
     Uri vmServiceUri,
     Device device,
     DebuggingOptions debuggingOptions,
-  ) async {}
+  ) async {
+    this.device = device;
+  }
 
   @override
   Future<int> startTest(String testFile, DriveTestSpecification spec) async {
@@ -1216,6 +1179,28 @@ class FakeSignals extends Fake implements Signals {
   Future<bool> removeHandler(ProcessSignal signal, Object token) async => true;
 }
 
+class _TestDeviceManager extends DeviceManager {
+  _TestDeviceManager({required super.logger, required super.fileSystem});
+
+  final _discoverer = fake_devices.FakePollingDeviceDiscovery();
+
+  @override
+  late final deviceDiscoverers = <DeviceDiscovery>[_discoverer];
+
+  void addDevice(Device device) => _discoverer.addDevice(device);
+}
+
+class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {
+  @override
+  Future<ApplicationPackage?> getPackageForPlatform(
+    TargetPlatform platform, {
+    BuildInfo? buildInfo,
+    File? applicationBinary,
+  }) async => _FakeApplicationPackage();
+}
+
+class _FakeApplicationPackage extends Fake implements ApplicationPackage {}
+
 class FakeWindowsDevice extends Fake implements Device {
   @override
   Future<TargetPlatform> get targetPlatform async => TargetPlatform.windows_x64;
@@ -1230,14 +1215,70 @@ class FakeMacosDevice extends Fake implements Device {
   String get name => 'MacosDevice';
 }
 
-class TestDriveCommandThatOnlyValidates extends DriveCommand {
-  TestDriveCommandThatOnlyValidates({required super.toolContext})
-    : super(
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
+class _TestDriveCommandContext extends TestPubAndTargetDevicesCommandContext
+    implements DriveCommandContext {
+  _TestDriveCommandContext({
+    this._applicationPackageFactory,
+    required this.assetBundleFactory,
+    required this.buildSystem,
+    required this.buildTargets,
+    required super.deviceManager,
+    required this.devtoolsLauncher,
+    super.pub,
+    required ToolContext super.toolContext,
+  });
+
+  final ApplicationPackageFactory? _applicationPackageFactory;
+
+  @override
+  late final ApplicationPackageFactory applicationPackageFactory =
+      _applicationPackageFactory ??
+      FlutterApplicationPackageFactory(
+        androidSdkBuilder: () => androidContext.androidSdk,
+        plistParserBuilder: () => plistParser,
+        templateLocator: templateLocator,
+        toolContext: toolContext,
       );
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  final AssetBundleFactory assetBundleFactory;
+
+  @override
+  final BuildSystem buildSystem;
+
+  @override
+  final BuildTargets buildTargets;
+
+  @override
+  final DevtoolsLauncher devtoolsLauncher;
+
+  @override
+  FlutterHookRunner? get flutterHookRunner => null;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+
+  @override
+  late final Xcode xcode = FakeXcode();
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  late final VisualStudio visualStudio = VisualStudio(toolContext: toolContext);
+}
+
+class TestDriveCommandThatOnlyValidates extends DriveCommand {
+  TestDriveCommandThatOnlyValidates({required super.context});
 
   @override
   Future<FlutterCommandResult> runCommand() async {

@@ -21,6 +21,7 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/packages.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
+import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -28,6 +29,7 @@ import 'package:yaml/yaml.dart';
 
 import '../../integration.shard/test_utils.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -120,15 +122,26 @@ void main() {
       );
     }
 
-    Future<String> createProjectWithPlugin(String plugin, {List<String>? arguments}) async {
+    Future<String> createProjectWithPlugin({
+      String pluginName = 'plugin',
+      List<String>? arguments,
+    }) async {
+      await createLocalProject(
+        name: pluginName,
+        arguments: <String>['--template=plugin', '--no-pub', '--platforms=ios,android'],
+      );
       final String projectPath = await createLocalProject(arguments: arguments);
       final File pubspec = localFs.file(localFs.path.join(projectPath, 'pubspec.yaml'));
       String content = await pubspec.readAsString();
       final List<String> contentLines = LineSplitter.split(content).toList();
       final int depsIndex = contentLines.indexOf('dependencies:');
       expect(depsIndex, isNot(-1));
-      contentLines.replaceRange(depsIndex, depsIndex + 1, <String>['dependencies:', '  $plugin:']);
-      content = contentLines.join('\n');
+      contentLines.replaceRange(depsIndex, depsIndex + 1, <String>[
+        'dependencies:',
+        '  $pluginName:',
+        '    path: ../$pluginName',
+      ]);
+      content = '${contentLines.join('\n')}\n';
       await pubspec.writeAsString(content, flush: true);
       return projectPath;
     }
@@ -140,22 +153,41 @@ void main() {
       List<String>? globalArgs,
     }) async {
       final ToolContext toolContext = createLocalToolContext();
+      final gradleUtils = GradleUtils(
+        cache: localCache,
+        logger: logger,
+        operatingSystemUtils: toolContext.os,
+        platform: localPlatform,
+      );
+      final pub = Pub.test(
+        botDetector: fakeBotDetector,
+        cache: localCache,
+        fileSystem: localFs,
+        flutterRoot: localCache.flutterRoot,
+        logger: logger,
+        platform: localPlatform,
+        processManager: localProcessManager,
+        stdio: mockStdio,
+      );
       final command = PackagesCommand(
-        buildSystem: FlutterBuildSystem(
-          fileSystem: localFs,
-          logger: logger,
-          platform: localPlatform,
+        context: TestPackagesCommandContext(
+          analytics: fakeAnalytics,
+          artifacts: localArtifacts,
+          botDetector: fakeBotDetector,
+          buildSystem: FlutterBuildSystem(
+            fileSystem: localFs,
+            logger: logger,
+            platform: localPlatform,
+          ),
+          gradleUtils: gradleUtils,
+          processManager: localProcessManager,
+          pub: pub,
+          terminal: toolContext.terminal,
+          toolContext: toolContext,
         ),
-        toolContext: toolContext,
       );
       final CommandRunner<void> runner = TestFlutterCommandRunner(
         analytics: fakeAnalytics,
-        gradleUtils: GradleUtils(
-          cache: localCache,
-          logger: logger,
-          operatingSystemUtils: toolContext.os,
-          platform: localPlatform,
-        ),
         toolContext: toolContext,
       )..addCommand(command);
       await runner.run(<String>[
@@ -208,6 +240,17 @@ void main() {
       'pubspec.lock',
     ];
 
+    void convertToLegacyEphemeralModule(String projectPath) {
+      final Directory projectDir = localFs.directory(projectPath);
+      final File pubspec = projectDir.childFile('pubspec.yaml');
+      final String pubspecContent = pubspec.readAsStringSync();
+      expect(pubspecContent, contains('    iosEphemeral: false'));
+      final List<String> lines = LineSplitter.split(pubspecContent).toList()
+        ..remove('    iosEphemeral: false');
+      pubspec.writeAsStringSync('${lines.join('\n')}\n', flush: true);
+      projectDir.childDirectory('ios').deleteSync(recursive: true);
+    }
+
     const pluginRegistrants = <String>[
       'ios/Runner/GeneratedPluginRegistrant.h',
       'ios/Runner/GeneratedPluginRegistrant.m',
@@ -215,6 +258,12 @@ void main() {
     ];
 
     const modulePluginRegistrants = <String>[
+      'ios/Runner/GeneratedPluginRegistrant.h',
+      'ios/Runner/GeneratedPluginRegistrant.m',
+      '.android/Flutter/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java',
+    ];
+
+    const ephemeralModulePluginRegistrants = <String>[
       '.ios/Flutter/FlutterPluginRegistrant/Classes/GeneratedPluginRegistrant.h',
       '.ios/Flutter/FlutterPluginRegistrant/Classes/GeneratedPluginRegistrant.m',
       '.android/Flutter/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java',
@@ -228,7 +277,7 @@ void main() {
       ];
     }
 
-    List<String> modulePluginWitnesses({required bool includeLegacyPluginsList}) {
+    List<String> ephemeralModulePluginWitnesses({required bool includeLegacyPluginsList}) {
       return <String>[
         if (includeLegacyPluginsList) '.flutter-plugins',
         '.flutter-plugins-dependencies',
@@ -241,7 +290,14 @@ void main() {
           '.package(name: "FlutterFramework", path: "../.packages/FlutterFramework")',
     };
 
-    const modulePluginContentWitnesses = <String, String>{
+    const iosPodContentWitnesses = <String, String>{
+      'ios/Flutter/Debug.xcconfig':
+          '#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"',
+      'ios/Flutter/Release.xcconfig':
+          '#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"',
+    };
+
+    const ephemeralModulePluginContentWitnesses = <String, String>{
       '.ios/Config/Debug.xcconfig':
           '#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"',
       '.ios/Config/Release.xcconfig':
@@ -254,19 +310,31 @@ void main() {
       }
     }
 
-    void expectZeroPluginsInjected(String projectPath) {
-      for (final registrant in modulePluginRegistrants) {
+    void expectZeroPluginsInjected(String projectPath, {bool isEphemeralModule = false}) {
+      final registrants = isEphemeralModule
+          ? ephemeralModulePluginRegistrants
+          : modulePluginRegistrants;
+      for (final registrant in registrants) {
         expectExists(projectPath, registrant);
       }
       for (final String witness in pluginWitnesses(includeLegacyPluginsList: true)) {
         expectNotExists(projectPath, witness);
       }
-      for (final String witness in modulePluginWitnesses(includeLegacyPluginsList: true)) {
+      for (final String witness in ephemeralModulePluginWitnesses(includeLegacyPluginsList: true)) {
         expectNotExists(projectPath, witness);
       }
-      modulePluginContentWitnesses.forEach((String witness, String content) {
-        expectNotContains(projectPath, witness, content);
-      });
+      if (isEphemeralModule) {
+        expect(localFs.isDirectorySync(localFs.path.join(projectPath, 'ios')), false);
+        ephemeralModulePluginContentWitnesses.forEach((String witness, String content) {
+          expectNotContains(projectPath, witness, content);
+        });
+      } else {
+        expect(localFs.isDirectorySync(localFs.path.join(projectPath, '.ios')), false);
+        expectNotExists(projectPath, 'ios/Podfile');
+        iosPodContentWitnesses.forEach((String witness, String content) {
+          expectNotContains(projectPath, witness, content);
+        });
+      }
     }
 
     void expectPluginInjected(String projectPath, {required bool includeLegacyPluginsList}) {
@@ -286,25 +354,59 @@ void main() {
       });
     }
 
-    void expectModulePluginInjected(String projectPath, {required bool includeLegacyPluginsList}) {
-      for (final registrant in modulePluginRegistrants) {
-        expectExists(projectPath, registrant);
+    void expectModulePluginInjected(
+      String projectPath, {
+      required bool includeLegacyPluginsList,
+      bool isEphemeralModule = false,
+    }) {
+      if (isEphemeralModule) {
+        expect(localFs.isDirectorySync(localFs.path.join(projectPath, 'ios')), false);
+        for (final registrant in ephemeralModulePluginRegistrants) {
+          expectExists(projectPath, registrant);
+        }
+        for (final String witness in ephemeralModulePluginWitnesses(
+          includeLegacyPluginsList: includeLegacyPluginsList,
+        )) {
+          expectExists(projectPath, witness);
+        }
+        if (!includeLegacyPluginsList) {
+          expectNotExists(projectPath, '.flutter-plugins');
+        }
+        ephemeralModulePluginContentWitnesses.forEach((String witness, String content) {
+          expectContains(projectPath, witness, content);
+        });
+        expectNotExists(
+          projectPath,
+          'ios/Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage/Package.swift',
+        );
+      } else {
+        expect(localFs.isDirectorySync(localFs.path.join(projectPath, '.ios')), false);
+        for (final registrant in modulePluginRegistrants) {
+          expectExists(projectPath, registrant);
+        }
+        for (final String witness in pluginWitnesses(
+          includeLegacyPluginsList: includeLegacyPluginsList,
+        )) {
+          expectExists(projectPath, witness);
+        }
+        if (!includeLegacyPluginsList) {
+          expectNotExists(projectPath, '.flutter-plugins');
+        }
+        pluginContentWitnesses.forEach((String witness, String content) {
+          expectContains(projectPath, witness, content);
+        });
+        expectNotExists(projectPath, '.ios/Podfile');
+        expectNotExists(projectPath, 'ios/Podfile');
       }
-      for (final String witness in modulePluginWitnesses(
-        includeLegacyPluginsList: includeLegacyPluginsList,
-      )) {
-        expectExists(projectPath, witness);
-      }
-      modulePluginContentWitnesses.forEach((String witness, String content) {
-        expectContains(projectPath, witness, content);
-      });
     }
 
     void removeGeneratedFiles(String projectPath) {
       final Iterable<String> allFiles = <List<String>>[
         pubOutput,
         modulePluginRegistrants,
+        ephemeralModulePluginRegistrants,
         pluginWitnesses(includeLegacyPluginsList: true),
+        ephemeralModulePluginWitnesses(includeLegacyPluginsList: true),
       ].expand<String>((List<String> list) => list);
       for (final path in allFiles) {
         final File file = localFs.file(localFs.path.join(projectPath, path));
@@ -627,7 +729,6 @@ flutter:
 
     test('get fetches packages and injects plugin', () async {
       final String projectPath = await createProjectWithPlugin(
-        'path_provider',
         arguments: <String>['--no-pub', '--template=module'],
       );
       removeGeneratedFiles(projectPath);
@@ -636,6 +737,36 @@ flutter:
 
       expectDependenciesResolved(projectPath);
       expectModulePluginInjected(projectPath, includeLegacyPluginsList: false);
+    });
+
+    test('get fetches packages in ephemeral module', () async {
+      final String projectPath = await createLocalProject(
+        arguments: <String>['--no-pub', '--template=module'],
+      );
+      convertToLegacyEphemeralModule(projectPath);
+      removeGeneratedFiles(projectPath);
+
+      await runCommandIn(projectPath, 'get');
+
+      expectDependenciesResolved(projectPath);
+      expectZeroPluginsInjected(projectPath, isEphemeralModule: true);
+    });
+
+    test('get fetches packages and injects plugin in ephemeral module', () async {
+      final String projectPath = await createProjectWithPlugin(
+        arguments: <String>['--no-pub', '--template=module'],
+      );
+      convertToLegacyEphemeralModule(projectPath);
+      removeGeneratedFiles(projectPath);
+
+      await runCommandIn(projectPath, 'get');
+
+      expectDependenciesResolved(projectPath);
+      expectModulePluginInjected(
+        projectPath,
+        includeLegacyPluginsList: false,
+        isEphemeralModule: true,
+      );
     });
 
     test('get fetches packages and injects plugin in plugin project', () async {
@@ -674,7 +805,7 @@ flutter:
   });
 
   group('packages test/pub', () {
-    PackagesCommand createCommand({
+    CommandRunner<void> createRunner({
       required FileSystem fs,
       required bool isBot,
       required ProcessManager processManager,
@@ -683,22 +814,24 @@ flutter:
       final platform = FakePlatform(environment: <String, String>{});
       final stdio = FakeStdio()..stdout.terminalColumns = 80;
       final cache = Cache.test(
-        flutterRoot: '',
+        flutterRoot: '/',
         fileSystem: fs,
         logger: logger,
         platform: platform,
         processManager: processManager,
       );
-      return PackagesCommand(
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: FakeToolContext(
-          botDetector: FakeBotDetector(isBot),
-          cache: cache,
-          fs: fs,
-          logger: logger,
-          platform: platform,
-          processManager: processManager,
-          stdio: stdio,
+      return createTestCommandRunner(
+        PackagesCommand(
+          context: TestPackagesCommandContext(
+            botDetector: FakeBotDetector(isBot),
+            buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+            cache: cache,
+            fs: fs,
+            logger: logger,
+            platform: platform,
+            processManager: processManager,
+            stdio: stdio,
+          ),
         ),
       );
     }
@@ -719,8 +852,10 @@ flutter:
           ],
         ),
       );
-      await createTestCommandRunner(
-        createCommand(fs: fs, isBot: false, processManager: processManager),
+      await createRunner(
+        fs: fs,
+        isBot: false,
+        processManager: processManager,
       ).run(<String>['packages', 'test']);
 
       expect(processManager, hasNoRemainingExpectations);
@@ -742,8 +877,10 @@ flutter:
           ],
         ),
       );
-      await createTestCommandRunner(
-        createCommand(fs: fs, isBot: true, processManager: processManager),
+      await createRunner(
+        fs: fs,
+        isBot: true,
+        processManager: processManager,
       ).run(<String>['packages', 'test']);
 
       expect(processManager, hasNoRemainingExpectations);
@@ -765,10 +902,13 @@ flutter:
             'bar',
           ],
           stdin: stdin,
+          processStartMode: ProcessStartMode.inheritStdio,
         ),
       );
-      await createTestCommandRunner(
-        createCommand(fs: fs, isBot: true, processManager: processManager),
+      await createRunner(
+        fs: fs,
+        isBot: true,
+        processManager: processManager,
       ).run(<String>['packages', '--verbose', 'pub', 'run', '--foo', 'bar']);
 
       expect(processManager, hasNoRemainingExpectations);
@@ -789,10 +929,13 @@ flutter:
             'list',
           ],
           stdin: stdin,
+          processStartMode: ProcessStartMode.inheritStdio,
         ),
       );
-      await createTestCommandRunner(
-        createCommand(fs: fs, isBot: true, processManager: processManager),
+      await createRunner(
+        fs: fs,
+        isBot: true,
+        processManager: processManager,
       ).run(<String>['packages', '--verbose', 'pub', 'token', 'list']);
 
       expect(processManager, hasNoRemainingExpectations);
@@ -810,10 +953,13 @@ flutter:
             '-h',
           ],
           stdin: IOSink(StreamController<List<int>>().sink),
+          processStartMode: ProcessStartMode.inheritStdio,
         ),
       );
-      await createTestCommandRunner(
-        createCommand(fs: MemoryFileSystem.test(), isBot: true, processManager: processManager),
+      await createRunner(
+        fs: MemoryFileSystem.test(),
+        isBot: true,
+        processManager: processManager,
       ).run(<String>['pub', 'upgrade', '-h']);
 
       expect(processManager, hasNoRemainingExpectations);

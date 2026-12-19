@@ -5,8 +5,10 @@
 import 'dart:async';
 
 import 'package:file/file.dart';
+import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/io.dart' as io;
 import 'package:flutter_tools/src/base/logger.dart';
@@ -14,6 +16,7 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/drive/drive_service.dart';
+import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/version.dart';
@@ -23,6 +26,7 @@ import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fake_vm_services.dart';
 import '../../src/fakes.dart';
@@ -79,6 +83,75 @@ void main() {
       throwsToolExit(message: 'Application failed to start. Will not run test. Quitting.'),
     );
   });
+
+  test('Exits if application package is null for target platform', () async {
+    final DriverService driverService = setUpDriverService(
+      applicationPackageFactory: FakeApplicationPackageFactory(),
+    );
+    final Device device = FakeDevice(LaunchResult.succeeded());
+
+    await expectLater(
+      () => driverService.start(
+        BuildInfo.profile,
+        device,
+        DebuggingOptions.enabled(BuildInfo.profile, ipv6: true),
+      ),
+      throwsToolExit(
+        message:
+            'No application found for TargetPlatform.android_arm.\n'
+            'Is your project missing an android/AndroidManifest.xml?\n'
+            'Consider running "flutter create ." to create one.',
+      ),
+    );
+  });
+
+  test('Exits without missing project hint if prebuilt application package is null', () async {
+    final DriverService driverService = setUpDriverService(
+      applicationPackageFactory: FakeApplicationPackageFactory(),
+    );
+    final Device device = FakeDevice(LaunchResult.succeeded());
+
+    await expectLater(
+      () => driverService.start(
+        BuildInfo.profile,
+        device,
+        DebuggingOptions.enabled(BuildInfo.profile, ipv6: true),
+        applicationBinary: MemoryFileSystem.test().file('app.apk'),
+      ),
+      throwsA(
+        isA<ToolExit>().having(
+          (ToolExit error) => error.message,
+          'message',
+          'No application found for TargetPlatform.android_arm.',
+        ),
+      ),
+    );
+  });
+
+  test(
+    'Exits with targetPlatformDisplayName if application package is null for ExtensionBackedDevice',
+    () async {
+      final DriverService driverService = setUpDriverService(
+        applicationPackageFactory: FakeApplicationPackageFactory(),
+      );
+      final Device device = _FakeExtensionBackedDevice();
+
+      await expectLater(
+        () => driverService.start(
+          BuildInfo.profile,
+          device,
+          DebuggingOptions.enabled(BuildInfo.profile, ipv6: true),
+        ),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit error) => error.message,
+            'message',
+            'No application found for custom-embedder-arm64.',
+          ),
+        ),
+      );
+    },
+  );
 
   test('Retries application launch if it fails the first time', () async {
     final fakeVmServiceHost = FakeVmServiceHost(requests: <FakeVmServiceRequest>[getVM]);
@@ -410,10 +483,12 @@ void main() {
     final processManager = FakeProcessManager.empty();
     final logReader = FakeDeviceLogReader();
     final DriverService driverService = FlutterDriverService(
-      applicationPackageFactory: FakeApplicationPackageFactory(FakeApplicationPackage()),
+      context: TestFlutterDriverServiceContext(
+        applicationPackageFactory: FakeApplicationPackageFactory(FakeApplicationPackage()),
+        devtoolsLauncher: FakeDevtoolsLauncher(),
+        toolContext: FakeToolContext(artifacts: Artifacts.test(), processManager: processManager),
+      ),
       dartSdkPath: 'dart',
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: FakeToolContext(artifacts: Artifacts.test(), processManager: processManager),
       logFlushDelay: Duration.zero,
       vmServiceConnector:
           (
@@ -479,22 +554,26 @@ void main() {
 }
 
 FlutterDriverService setUpDriverService({
+  ApplicationPackageFactory? applicationPackageFactory,
+  DevtoolsLauncher? devtoolsLauncher,
   Logger? logger,
   Platform? platform,
   ProcessManager? processManager,
   FlutterVmService? vmService,
-  DevtoolsLauncher? devtoolsLauncher,
 }) {
   return FlutterDriverService(
-    applicationPackageFactory: FakeApplicationPackageFactory(FakeApplicationPackage()),
-    dartSdkPath: 'dart',
-    devtoolsLauncher: devtoolsLauncher ?? FakeDevtoolsLauncher(),
-    toolContext: FakeToolContext(
-      artifacts: Artifacts.test(),
-      logger: logger,
-      platform: platform,
-      processManager: processManager,
+    context: TestFlutterDriverServiceContext(
+      applicationPackageFactory:
+          applicationPackageFactory ?? FakeApplicationPackageFactory(FakeApplicationPackage()),
+      devtoolsLauncher: devtoolsLauncher ?? FakeDevtoolsLauncher(),
+      toolContext: FakeToolContext(
+        artifacts: Artifacts.test(),
+        logger: logger,
+        platform: platform,
+        processManager: processManager,
+      ),
     ),
+    dartSdkPath: 'dart',
     vmServiceConnector:
         (
           Uri httpUri, {
@@ -520,12 +599,12 @@ FlutterDriverService setUpDriverService({
 }
 
 class FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {
-  FakeApplicationPackageFactory(this.applicationPackage);
+  FakeApplicationPackageFactory([this.applicationPackage]);
 
-  ApplicationPackage applicationPackage;
+  ApplicationPackage? applicationPackage;
 
   @override
-  Future<ApplicationPackage> getPackageForPlatform(
+  Future<ApplicationPackage?> getPackageForPlatform(
     TargetPlatform platform, {
     BuildInfo? buildInfo,
     File? applicationBinary,
@@ -659,4 +738,18 @@ class FakeDeviceLogReader implements DeviceLogReader {
 
   @override
   Future<void> provideVmService(FlutterVmService connectedVmService) async {}
+}
+
+class _FakeExtensionBackedDevice extends Fake implements ExtensionBackedDevice {
+  @override
+  Future<TargetPlatform> get targetPlatform async => TargetPlatform.unsupported;
+
+  @override
+  Future<String> get targetPlatformDisplayName async => 'custom-embedder-arm64';
+
+  @override
+  Future<ApplicationPackage?> resolveApplicationPackage({
+    File? applicationBinary,
+    BuildInfo? buildInfo,
+  }) async => null;
 }

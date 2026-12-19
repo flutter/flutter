@@ -3,22 +3,28 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:io' show PathExistsException;
 
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/common.dart';
+import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/test.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
-import 'package:flutter_tools/src/features.dart';
-import 'package:flutter_tools/src/isolated/mustache_template.dart';
+import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/native_assets.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/test/coverage_collector.dart';
@@ -29,11 +35,13 @@ import 'package:flutter_tools/src/test/test_wrapper.dart';
 import 'package:flutter_tools/src/test/watcher.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fake_vm_services.dart';
@@ -55,6 +63,16 @@ void main() {
   late MemoryFileSystem fs;
   late LoggingLogger logger;
   late FakeToolContext toolContext;
+
+  _TestTestCommandContext createTestContext({
+    DeviceManager? deviceManager,
+    TestCompilerNativeAssetsBuilder? nativeAssetsBuilder,
+    ToolContext? toolContextOverride,
+  }) => _TestTestCommandContext(
+    deviceManager: deviceManager,
+    nativeAssetsBuilder: nativeAssetsBuilder,
+    toolContext: toolContextOverride ?? toolContext,
+  );
 
   setUp(() {
     const hostPlatform = LocalPlatform();
@@ -96,17 +114,7 @@ void main() {
 
   test('accepts --[no-]deprecated-js-interop', () {
     expectAcceptsDeprecatedJsInteropFlag(
-      TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testWrapper: FakePackageTest(),
-      ),
+      TestCommand(context: createTestContext(), testWrapper: FakePackageTest()),
     );
   });
 
@@ -116,17 +124,7 @@ void main() {
     fs.directory('.dart_tool').childFile('package_config.json').writeAsStringSync('');
 
     final fakePackageTest = FakePackageTest();
-    final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
-      testWrapper: fakePackageTest,
-    );
+    final testCommand = TestCommand(context: createTestContext(), testWrapper: fakePackageTest);
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     expect(() => commandRunner.run(const <String>['test', '--no-pub']), throwsToolExit());
@@ -149,17 +147,7 @@ dev_dependencies:
     );
 
     final fakePackageTest = FakePackageTest();
-    final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
-      testWrapper: fakePackageTest,
-    );
+    final testCommand = TestCommand(context: createTestContext(), testWrapper: fakePackageTest);
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     expect(
@@ -173,17 +161,7 @@ dev_dependencies:
     () async {
       final fakePackageTest = FakePackageTest();
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testWrapper: fakePackageTest,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testWrapper: fakePackageTest);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub']);
@@ -201,17 +179,7 @@ dev_dependencies:
     test('with the params they are Piped to package:test', () async {
       final fakePackageTest = FakePackageTest();
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testWrapper: fakePackageTest,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testWrapper: fakePackageTest);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>[
@@ -228,17 +196,7 @@ dev_dependencies:
     test('without the params they not Piped to package:test', () async {
       final fakePackageTest = FakePackageTest();
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testWrapper: fakePackageTest,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testWrapper: fakePackageTest);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub']);
@@ -251,17 +209,7 @@ dev_dependencies:
       'passes boolean selectors and multiple tags/exclude-tags through to package:test',
       () async {
         final fakePackageTest = FakePackageTest();
-        final testCommand = TestCommand(
-          assetBundleFactory: AssetBundleFactory.defaultInstance(
-            fileSystem: fs,
-            flutterRoot: '',
-            logger: logger,
-            platform: toolContext.platform,
-          ),
-          templateRenderer: const MustacheTemplateRenderer(),
-          toolContext: toolContext,
-          testWrapper: fakePackageTest,
-        );
+        final testCommand = TestCommand(context: createTestContext(), testWrapper: fakePackageTest);
         final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
         await commandRunner.run(<String>[
@@ -289,6 +237,36 @@ dev_dependencies:
     );
   });
 
+  test('passes -n and -N through to package:test as --name and --plain-name', () async {
+    final fakePackageTest = FakePackageTest();
+    final testCommand = TestCommand(context: createTestContext(), testWrapper: fakePackageTest);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
+
+    await commandRunner.run(const <String>[
+      'test',
+      '--no-pub',
+      '-n',
+      'foo.*',
+      '-nbar',
+      '-N',
+      'baz',
+      '-Nqux',
+    ]);
+    expect(
+      fakePackageTest.lastArgs,
+      containsAllInOrder(<String>[
+        '--name',
+        'foo.*',
+        '--name',
+        'bar',
+        '--plain-name',
+        'baz',
+        '--plain-name',
+        'qux',
+      ]),
+    );
+  });
+
   group('--reporter/-r', () {
     String? passedReporter(List<String> args) {
       final int i = args.indexOf('-r');
@@ -303,17 +281,7 @@ dev_dependencies:
 
     Future<void> expectPassesReporter(String value) async {
       final fakePackageTest = FakePackageTest();
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testWrapper: fakePackageTest,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testWrapper: fakePackageTest);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(<String>['test', '--no-pub', '-r', value]);
@@ -340,17 +308,7 @@ dev_dependencies:
 
     test('by default, passes no reporter', () async {
       final fakePackageTest = FakePackageTest();
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testWrapper: fakePackageTest,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testWrapper: fakePackageTest);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(<String>['test', '--no-pub']);
@@ -361,17 +319,7 @@ dev_dependencies:
   test('Supports coverage and machine', () async {
     final fakePackageTest = FakePackageTest();
 
-    final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
-      testWrapper: fakePackageTest,
-    );
+    final testCommand = TestCommand(context: createTestContext(), testWrapper: fakePackageTest);
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     expect(
@@ -416,17 +364,7 @@ dev_dependencies:
     );
     final testRunner = FakeFlutterTestRunner(0, null, fakeVmServiceHost);
 
-    final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
-      testRunner: testRunner,
-    );
+    final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
     await commandRunner.run(const <String>[
       'test',
@@ -509,17 +447,7 @@ resolution: workspace
       );
       final testRunner = FakeFlutterTestRunner(0, null, fakeVmServiceHost);
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testRunner: testRunner,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
       await commandRunner.run(const <String>[
         'test',
@@ -566,17 +494,7 @@ resolution: workspace
     );
     final testRunner = FakeFlutterTestRunner(0, null, fakeVmServiceHost);
 
-    final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
-      testRunner: testRunner,
-    );
+    final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
     await commandRunner.run(const <String>[
       'test',
@@ -593,17 +511,7 @@ resolution: workspace
   test('Coverage provides error message if regular expression syntax is invalid', () async {
     final testRunner = FakeFlutterTestRunner(0);
 
-    final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
-      testRunner: testRunner,
-    );
+    final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     expect(
@@ -626,17 +534,7 @@ resolution: workspace
   group('Pipes to package:test', () {
     Future<void> expectPassesArgument(String value, [String? passValue]) async {
       final fakePackageTest = FakePackageTest();
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testWrapper: fakePackageTest,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testWrapper: fakePackageTest);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(<String>['test', '--no-pub', value]);
@@ -652,17 +550,7 @@ resolution: workspace
 
     test('passes --preset through to package:test', () async {
       final fakePackageTest = FakePackageTest();
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testWrapper: fakePackageTest,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testWrapper: fakePackageTest);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(<String>['test', '--no-pub', '--preset=foo', '--preset=bar']);
@@ -674,17 +562,7 @@ resolution: workspace
 
     test('passes -P through to package:test', () async {
       final fakePackageTest = FakePackageTest();
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testWrapper: fakePackageTest,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testWrapper: fakePackageTest);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(<String>['test', '--no-pub', '-Pfoo', '-Pbar']);
@@ -698,17 +576,7 @@ resolution: workspace
   test('Pipes enable-vmService', () async {
     final testRunner = FakeFlutterTestRunner(0);
 
-    final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
-      testRunner: testRunner,
-    );
+    final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     await commandRunner.run(const <String>[
@@ -736,17 +604,7 @@ resolution: workspace
 
   test('--experimental-faster-testing logs deprecation warning and runs tests', () async {
     final testRunner = FakeFlutterTestRunner(0);
-    final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
-      testRunner: testRunner,
-    );
+    final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     await commandRunner.run(const <String>[
@@ -768,17 +626,7 @@ resolution: workspace
 
   test('omitting --experimental-faster-testing does not log deprecation warning', () async {
     final testRunner = FakeFlutterTestRunner(0);
-    final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
-      testRunner: testRunner,
-    );
+    final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     await commandRunner.run(const <String>['test', '--no-pub', '--no-test-assets']);
@@ -791,14 +639,7 @@ resolution: workspace
     final testRunner = FakeFlutterTestRunner(0, const Duration(milliseconds: 1));
 
     final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: createTestContext(),
       testRunner: testRunner,
       verbose: true,
     );
@@ -823,17 +664,7 @@ resolution: workspace
   test('Non-verbose does not prints phase timings', () async {
     final testRunner = FakeFlutterTestRunner(0, const Duration(milliseconds: 1));
 
-    final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
-      testRunner: testRunner,
-    );
+    final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     await commandRunner.run(const <String>['test', '--no-pub', '--', 'test/fake_test.dart']);
@@ -848,22 +679,14 @@ resolution: workspace
     final fakePackageTest = FakePackageTest();
 
     final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
+      context: createTestContext(
+        deviceManager: _FakeDeviceManager(<Device>[
+          FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
+        ]),
       ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
       testWrapper: fakePackageTest,
     );
-    final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
-      deviceManager: _FakeDeviceManager(<Device>[
-        FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
-      ]),
-      toolContext: toolContext,
-    )..addCommand(testCommand);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     await commandRunner.run(const <String>['test', '--no-pub', 'integration_test']);
 
@@ -874,22 +697,14 @@ resolution: workspace
     final fakePackageTest = FakePackageTest();
 
     final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
+      context: createTestContext(
+        deviceManager: _FakeDeviceManager(<Device>[
+          FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
+        ]),
       ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
       testWrapper: fakePackageTest,
     );
-    final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
-      deviceManager: _FakeDeviceManager(<Device>[
-        FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
-      ]),
-      toolContext: toolContext,
-    )..addCommand(testCommand);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     await commandRunner.run(const <String>[
       'test',
@@ -906,22 +721,14 @@ resolution: workspace
       final fakePackageTest = FakePackageTest();
 
       final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
+        context: createTestContext(
+          deviceManager: _FakeDeviceManager(<Device>[
+            FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
+          ]),
         ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
         testWrapper: fakePackageTest,
       );
-      final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
-        deviceManager: _FakeDeviceManager(<Device>[
-          FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
-        ]),
-        toolContext: toolContext,
-      )..addCommand(testCommand);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub']);
 
@@ -932,22 +739,14 @@ resolution: workspace
       final fakePackageTest = FakePackageTest();
 
       final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
+        context: createTestContext(
+          deviceManager: _FakeDeviceManager(<Device>[
+            FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
+          ]),
         ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
         testWrapper: fakePackageTest,
       );
-      final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
-        deviceManager: _FakeDeviceManager(<Device>[
-          FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
-        ]),
-        toolContext: toolContext,
-      )..addCommand(testCommand);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub', 'integration_test']);
 
@@ -958,22 +757,14 @@ resolution: workspace
       final fakePackageTest = FakePackageTest();
 
       final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
+        context: createTestContext(
+          deviceManager: _FakeDeviceManager(<Device>[
+            FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
+          ]),
         ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
         testWrapper: fakePackageTest,
       );
-      final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
-        deviceManager: _FakeDeviceManager(<Device>[
-          FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
-        ]),
-        toolContext: toolContext,
-      )..addCommand(testCommand);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>[
         'test',
@@ -988,22 +779,14 @@ resolution: workspace
       final fakePackageTest = FakePackageTest();
 
       final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
+        context: createTestContext(
+          deviceManager: _FakeDeviceManager(<Device>[
+            FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
+          ]),
         ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
         testWrapper: fakePackageTest,
       );
-      final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
-        deviceManager: _FakeDeviceManager(<Device>[
-          FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
-        ]),
-        toolContext: toolContext,
-      )..addCommand(testCommand);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>[
         'test',
@@ -1018,22 +801,14 @@ resolution: workspace
       final fakePackageTest = FakePackageTest();
 
       final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
+        context: createTestContext(
+          deviceManager: _FakeDeviceManager(<Device>[
+            FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
+          ]),
         ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
         testWrapper: fakePackageTest,
       );
-      final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
-        deviceManager: _FakeDeviceManager(<Device>[
-          FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
-        ]),
-        toolContext: toolContext,
-      )..addCommand(testCommand);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>[
         'test',
@@ -1047,17 +822,7 @@ resolution: workspace
     test('when both test and integration test are passed', () async {
       final testRunner = FakeFlutterTestRunner(0);
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testRunner: testRunner,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       expect(
@@ -1076,17 +841,7 @@ resolution: workspace
     test('for default invocation', () async {
       final testRunner = FakeFlutterTestRunner(0);
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testRunner: testRunner,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub']);
@@ -1097,17 +852,7 @@ resolution: workspace
     test('when platform is chrome', () async {
       final testRunner = FakeFlutterTestRunner(0);
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testRunner: testRunner,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub', '--platform=chrome']);
@@ -1118,17 +863,7 @@ resolution: workspace
     test('Overrides concurrency when running web tests', () async {
       final testRunner = FakeFlutterTestRunner(0);
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testRunner: testRunner,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>[
@@ -1145,22 +880,14 @@ resolution: workspace
       final testRunner = FakeFlutterTestRunner(0);
 
       final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
+        context: createTestContext(
+          deviceManager: _FakeDeviceManager(<Device>[
+            FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
+          ]),
         ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
         testRunner: testRunner,
       );
-      final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
-        deviceManager: _FakeDeviceManager(<Device>[
-          FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
-        ]),
-        toolContext: toolContext,
-      )..addCommand(testCommand);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub', 'integration_test']);
 
@@ -1175,20 +902,10 @@ resolution: workspace
     final testRunner = FakeFlutterTestRunner(0);
 
     final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: createTestContext(deviceManager: _FakeDeviceManager(<Device>[])),
       testRunner: testRunner,
     );
-    final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
-      deviceManager: _FakeDeviceManager(<Device>[]),
-      toolContext: toolContext,
-    )..addCommand(testCommand);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     expect(
       () => commandRunner.run(const <String>['test', '--no-pub', 'integration_test']),
@@ -1201,20 +918,12 @@ resolution: workspace
     final testRunner = FakeFlutterTestRunner(0);
 
     final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
+      context: createTestContext(
+        deviceManager: _FakeDeviceManager(<Device>[FakeDevice('ephemeral', 'ephemeral')]),
       ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
       testRunner: testRunner,
     );
-    final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
-      deviceManager: _FakeDeviceManager(<Device>[FakeDevice('ephemeral', 'ephemeral')]),
-      toolContext: toolContext,
-    )..addCommand(testCommand);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     expect(
       () => commandRunner.run(const <String>['test', '--no-pub', 'integration_test']),
@@ -1226,22 +935,14 @@ resolution: workspace
     final testRunner = FakeFlutterTestRunner(0);
 
     final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
+      context: createTestContext(
+        deviceManager: _FakeDeviceManager(<Device>[
+          FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
+        ]),
       ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
       testRunner: testRunner,
     );
-    final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
-      deviceManager: _FakeDeviceManager(<Device>[
-        FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
-      ]),
-      toolContext: toolContext,
-    )..addCommand(testCommand);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     await commandRunner.run(const <String>['test', '--no-pub', 'integration_test']);
 
@@ -1255,22 +956,14 @@ resolution: workspace
     final testRunner = FakeFlutterTestRunner(0);
 
     final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
+      context: createTestContext(
+        deviceManager: _FakeDeviceManager(<Device>[
+          FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android, supportsFlavors: true),
+        ]),
       ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
       testRunner: testRunner,
     );
-    final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
-      deviceManager: _FakeDeviceManager(<Device>[
-        FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android, supportsFlavors: true),
-      ]),
-      toolContext: toolContext,
-    )..addCommand(testCommand);
+    final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     await commandRunner.run(const <String>[
       'test',
@@ -1286,17 +979,7 @@ resolution: workspace
   test('Builds the asset manifest by default', () async {
     final testRunner = FakeFlutterTestRunner(0);
 
-    final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
-      testRunner: testRunner,
-    );
+    final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     await commandRunner.run(const <String>['test', '--no-pub']);
@@ -1326,17 +1009,7 @@ dev_dependencies:
     sdk: flutter
   integration_test:
     sdk: flutter''');
-    final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
-      testRunner: testRunner,
-    );
+    final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     await commandRunner.run(const <String>['test', '--no-pub', '--flavor', 'vanilla']);
@@ -1376,14 +1049,7 @@ dev_dependencies:
   integration_test:
     sdk: flutter''');
     final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: testToolContext,
+      context: createTestContext(toolContextOverride: testToolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1413,17 +1079,7 @@ dev_dependencies:
   test("Don't build the asset manifest if --no-test-assets if informed", () async {
     final testRunner = FakeFlutterTestRunner(0);
 
-    final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
-      testRunner: testRunner,
-    );
+    final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     await commandRunner.run(const <String>['test', '--no-pub', '--no-test-assets']);
@@ -1455,14 +1111,7 @@ dev_dependencies:
   integration_test:
     sdk: flutter''');
     final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: testToolContext,
+      context: createTestContext(toolContextOverride: testToolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1503,16 +1152,11 @@ dev_dependencies:
       ),
     );
     final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: platform,
+      context: createTestContext(
+        nativeAssetsBuilder: nativeAssetsBuilder,
+        toolContextOverride: testToolContext,
       ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: testToolContext,
       testRunner: testRunner,
-      nativeAssetsBuilder: nativeAssetsBuilder,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
@@ -1563,14 +1207,7 @@ dev_dependencies:
   integration_test:
     sdk: flutter''');
     final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: testToolContext,
+      context: createTestContext(toolContextOverride: testToolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1591,21 +1228,97 @@ dev_dependencies:
     expect(manifestBytes, isNot(<int>[0, 1, 2, 3]));
   });
 
+  test(
+    'copies NativeAssetsManifest.json when File.copy throws PathExistsException on Windows',
+    () async {
+      final exceptionHandler = FileExceptionHandler();
+      final windowsMemoryFs = MemoryFileSystem.test(
+        style: FileSystemStyle.windows,
+        opHandle: exceptionHandler.opHandle,
+      );
+      final Platform windowsPlatform = FakePlatform(operatingSystem: 'windows');
+      final errorHandlingFs = ErrorHandlingFileSystem(
+        delegate: windowsMemoryFs,
+        platform: windowsPlatform,
+      );
+
+      final Directory package = windowsMemoryFs.directory('package');
+      package.childFile('pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(_pubspecContents);
+      writePackageConfigFiles(
+        directory: package,
+        packages: <String, String>{
+          'test_api':
+              'file:///C:/path/to/pubcache/.pub-cache/hosted/pub.dartlang.org/test_api-0.2.19',
+          'integration_test': 'file:///C:/path/to/flutter/packages/integration_test',
+        },
+        mainLibName: 'my_app',
+        devDependencies: <String>['test_api', 'integration_test'],
+      );
+      package.childDirectory('test').childFile('some_test.dart').createSync(recursive: true);
+      windowsMemoryFs.currentDirectory = package.path;
+
+      const manifestContents = '{"format-version":[1,0,0],"native-assets":{}}';
+      final File nativeAssetsManifestFile =
+          windowsMemoryFs.file(
+              windowsMemoryFs.path.join('build', 'native_assets', 'windows', 'native_assets.json'),
+            )
+            ..createSync(recursive: true)
+            ..writeAsStringSync(manifestContents);
+      final File copiedNativeAssetsManifest =
+          windowsMemoryFs.file(
+              windowsMemoryFs.path.join('build', 'unit_test_assets', 'NativeAssetsManifest.json'),
+            )
+            ..createSync(recursive: true)
+            ..writeAsStringSync('{"stale":true}');
+
+      const errorAlreadyExists = 183;
+      exceptionHandler.addError(
+        nativeAssetsManifestFile,
+        FileSystemOp.copy,
+        PathExistsException(
+          nativeAssetsManifestFile.path,
+          const OSError('Cannot create a file when that file already exists.', errorAlreadyExists),
+          "Cannot copy file to '${copiedNativeAssetsManifest.path}'",
+        ),
+      );
+
+      final nativeAssetsBuilder = _FakeNativeAssetsBuilderWithDataAssets(
+        FlutterHookResult(
+          buildStart: DateTime.now(),
+          buildEnd: DateTime.now(),
+          dataAssets: const <HookAsset>[],
+          dependencies: const <Uri>[],
+        ),
+        nativeAssetsManifest: nativeAssetsManifestFile.uri,
+      );
+      final testCommand = TestCommand(
+        context: createTestContext(
+          nativeAssetsBuilder: nativeAssetsBuilder,
+          toolContextOverride: FakeToolContext(
+            fs: errorHandlingFs,
+            logger: logger,
+            platform: windowsPlatform,
+            processManager: FakeProcessManager.empty(),
+          ),
+        ),
+        testRunner: FakeFlutterTestRunner(0),
+      );
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
+
+      await commandRunner.run(const <String>['test', '--no-pub', '--no-test-assets']);
+
+      expect(copiedNativeAssetsManifest, exists);
+      expect(copiedNativeAssetsManifest.readAsStringSync(), manifestContents);
+    },
+  );
+
   group('Fatal Logs', () {
     test("doesn't fail when --fatal-warnings is set and no warning output", () async {
       final testRunner = FakeFlutterTestRunner(0);
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testRunner: testRunner,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       try {
@@ -1621,17 +1334,7 @@ dev_dependencies:
     test('fails if --fatal-warnings specified and warnings emitted', () async {
       final testRunner = FakeFlutterTestRunner(0);
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testRunner: testRunner,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       toolContext.logger.printWarning('Warning: Mild annoyance, Will Robinson!');
@@ -1654,14 +1357,7 @@ dev_dependencies:
       );
 
       final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: testToolContext,
+        context: createTestContext(toolContextOverride: testToolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1681,17 +1377,7 @@ dev_dependencies:
     test('defaults to unset null value', () async {
       final testRunner = FakeFlutterTestRunner(0);
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testRunner: testRunner,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub']);
@@ -1701,17 +1387,7 @@ dev_dependencies:
     test('when set --file-reporter value is passed on', () async {
       final testRunner = FakeFlutterTestRunner(0);
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testRunner: testRunner,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub', '--file-reporter=json:out.jsonl']);
@@ -1721,17 +1397,7 @@ dev_dependencies:
     test('Enables Impeller', () async {
       final testRunner = FakeFlutterTestRunner(0);
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testRunner: testRunner,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub', '--enable-impeller']);
@@ -1741,17 +1407,7 @@ dev_dependencies:
     test('Enables Flutter GPU', () async {
       final testRunner = FakeFlutterTestRunner(0);
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testRunner: testRunner,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>[
@@ -1763,20 +1419,30 @@ dev_dependencies:
       expect(testRunner.lastDebuggingOptionsValue.enableFlutterGpu, true);
     });
 
+    test('Enables the iOS embedder API', () async {
+      final testRunner = FakeFlutterTestRunner(0);
+
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
+
+      await commandRunner.run(const <String>['test', '--no-pub', '--enable-embedder-api']);
+      expect(testRunner.lastDebuggingOptionsValue.enableEmbedderApi, isTrue);
+    });
+
+    test('Leaves the iOS embedder API disabled by default', () async {
+      final testRunner = FakeFlutterTestRunner(0);
+
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
+
+      await commandRunner.run(const <String>['test', '--no-pub']);
+      expect(testRunner.lastDebuggingOptionsValue.enableEmbedderApi, isFalse);
+    });
+
     test('forwards an explicit --[no-]enable-hcpp as a launch override', () async {
       final testRunner = FakeFlutterTestRunner(0);
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testRunner: testRunner,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub', '--no-enable-hcpp']);
@@ -1786,17 +1452,7 @@ dev_dependencies:
     test('sends no hcpp launch override when --enable-hcpp was not passed', () async {
       final testRunner = FakeFlutterTestRunner(0);
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testRunner: testRunner,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub']);
@@ -1806,17 +1462,7 @@ dev_dependencies:
     test('uninstallApp defaults to true', () async {
       final testRunner = FakeFlutterTestRunner(0);
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testRunner: testRunner,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub']);
@@ -1826,17 +1472,7 @@ dev_dependencies:
     test('--no-uninstall sets uninstallApp to false', () async {
       final testRunner = FakeFlutterTestRunner(0);
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testRunner: testRunner,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub', '--no-uninstall']);
@@ -1846,17 +1482,7 @@ dev_dependencies:
     test('Passes web renderer into debugging options', () async {
       final testRunner = FakeFlutterTestRunner(0);
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testRunner: testRunner,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(<String>[
@@ -1871,17 +1497,7 @@ dev_dependencies:
     test('Web renderer defaults to Skwasm when using wasm', () async {
       final testRunner = FakeFlutterTestRunner(0);
 
-      final testCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        testRunner: testRunner,
-      );
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
       await commandRunner.run(const <String>['test', '--no-pub', '--platform=chrome', '--wasm']);
@@ -1928,14 +1544,7 @@ resolution: workspace
     final testRunner = FakeFlutterTestRunner(0);
     final fakePackageTest = FakePackageTest();
     final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: createTestContext(),
       testWrapper: fakePackageTest,
       testRunner: testRunner,
     );
@@ -1951,17 +1560,7 @@ resolution: workspace
   test('The dart test exit code should be forwarded', () async {
     final testRunner = FakeFlutterTestRunner(79);
 
-    final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
-      testRunner: testRunner,
-    );
+    final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     expect(
@@ -1973,17 +1572,7 @@ resolution: workspace
   test('passes regular expression lookahead in --name argument to test runner', () async {
     final testRunner = FakeFlutterTestRunner(0);
 
-    final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: '',
-        logger: logger,
-        platform: toolContext.platform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
-      testRunner: testRunner,
-    );
+    final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
 
     await commandRunner.run(const <String>['test', '--name', r'^(?!Golden).+', '--no-pub']);
@@ -2012,18 +1601,13 @@ resolution: workspace
 
     final fakePackageTest = FakePackageTest();
     final testCommand = TestCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: windowsFs,
-        flutterRoot: '',
-        logger: BufferLogger.test(),
-        platform: windowsPlatform,
-      ),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: FakeToolContext(
-        fs: windowsFs,
-        logger: BufferLogger.test(),
-        platform: windowsPlatform,
-        processManager: windowsProcessManager,
+      context: createTestContext(
+        toolContextOverride: FakeToolContext(
+          fs: windowsFs,
+          logger: BufferLogger.test(),
+          platform: windowsPlatform,
+          processManager: windowsProcessManager,
+        ),
       ),
       testWrapper: fakePackageTest,
     );
@@ -2137,16 +1721,7 @@ resolution: workspace
     );
 
     test('preserves expected hidden options and test-specific --wasm help text', () {
-      final defaultCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-      );
+      final defaultCommand = TestCommand(context: createTestContext());
 
       expect(defaultCommand.argParser.options['track-widget-creation']!.hide, isFalse);
       expect(
@@ -2167,6 +1742,7 @@ resolution: workspace
           'machine',
           'enable-flutter-gpu',
           'enable-hcpp',
+          'enable-embedder-api',
           'deprecated-js-interop',
           'fatal-warnings',
           'experimental-faster-testing',
@@ -2180,17 +1756,7 @@ resolution: workspace
         ]),
       );
 
-      final verboseCommand = TestCommand(
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: fs,
-          flutterRoot: '',
-          logger: logger,
-          platform: toolContext.platform,
-        ),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
-        verboseHelp: true,
-      );
+      final verboseCommand = TestCommand(context: createTestContext(), verboseHelp: true);
       final hiddenInVerboseMode = <String>{
         for (final entry in verboseCommand.argParser.options.entries)
           if (entry.value.hide) entry.key,
@@ -2198,6 +1764,277 @@ resolution: workspace
       expect(hiddenInVerboseMode, isEmpty);
     });
   });
+
+  group('AppleDouble and non-UTF-8 test file handling', () {
+    // AppleDouble v2 header: magic number (0x00051607), version 2 (0x00020000),
+    // followed by invalid UTF-8 bytes (0xFF, 0xFE, 0x80, 0xC0).
+    const appleDoubleBytes = <int>[
+      0x00,
+      0x05,
+      0x16,
+      0x07,
+      0x00,
+      0x02,
+      0x00,
+      0x00,
+      0xFF,
+      0xFE,
+      0x80,
+      0xC0,
+    ];
+    // UTF-16 LE byte order mark (0xFF, 0xFE) followed by UTF-16 LE encoded "vo".
+    const invalidUtf8Bytes = <int>[0xFF, 0xFE, 0x76, 0x00, 0x6F, 0x00];
+
+    TestCommand createTestCommand(
+      MemoryFileSystem fileSystem,
+      FakeFlutterTestRunner testRunner, {
+      Platform? platform,
+    }) {
+      final Platform resolvedPlatform = platform ?? FakePlatform();
+      final testLogger = BufferLogger.test();
+      return TestCommand(
+        context: _TestTestCommandContext(
+          toolContext: FakeToolContext(
+            fs: fileSystem,
+            logger: testLogger,
+            platform: resolvedPlatform,
+            processManager: FakeProcessManager.empty(),
+          ),
+        ),
+        testRunner: testRunner,
+      );
+    }
+
+    Directory setUpPackage(MemoryFileSystem fileSystem) {
+      final Directory package = fileSystem.currentDirectory.childDirectory('package')
+        ..createSync(recursive: true);
+      package.childFile('pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(_pubspecContents);
+      writePackageConfigFiles(
+        directory: package,
+        packages: <String, String>{
+          'test_api': 'file:///path/to/pubcache/.pub-cache/hosted/pub.dartlang.org/test_api-0.2.19',
+          'integration_test': 'file:///path/to/flutter/packages/integration_test',
+        },
+        mainLibName: 'my_app',
+        devDependencies: <String>['test_api', 'integration_test'],
+      );
+      fileSystem.currentDirectory = package.path;
+      return package;
+    }
+
+    test('ignores AppleDouble sidecar files during default test directory discovery', () async {
+      final fileSystem = MemoryFileSystem.test();
+      final Directory testDir = setUpPackage(fileSystem).childDirectory('test');
+      final File validTest = testDir.childFile('some_test.dart')..createSync(recursive: true);
+      final File leadingUnderscoreTest = testDir.childFile('_helper_test.dart')
+        ..createSync(recursive: true);
+      testDir.childFile('._some_test.dart')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(appleDoubleBytes);
+      testDir.childDirectory('nested').childFile('._nested_test.dart')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(appleDoubleBytes);
+
+      final testRunner = FakeFlutterTestRunner(0);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(
+        createTestCommand(fileSystem, testRunner),
+      );
+
+      await commandRunner.run(const <String>['test', '--no-pub', '--no-test-assets']);
+
+      expect(
+        testRunner.lastTestFiles,
+        unorderedEquals(<Uri>[Uri.file(validTest.path), Uri.file(leadingUnderscoreTest.path)]),
+      );
+    });
+
+    test('throws ToolExit when test directory contains only AppleDouble sidecar files', () async {
+      final fileSystem = MemoryFileSystem.test();
+      final Directory testDir = setUpPackage(fileSystem).childDirectory('test');
+      testDir.childFile('._some_test.dart')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(appleDoubleBytes);
+
+      final testRunner = FakeFlutterTestRunner(0);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(
+        createTestCommand(fileSystem, testRunner),
+      );
+
+      await expectLater(
+        () => commandRunner.run(const <String>['test', '--no-pub', '--no-test-assets']),
+        throwsToolExit(message: 'Test directory "test" does not appear to contain any test files.'),
+      );
+      expect(testRunner.lastTestFiles, isNull);
+    });
+
+    test(
+      'throws ToolExit when an explicit directory argument contains only AppleDouble files',
+      () async {
+        final fileSystem = MemoryFileSystem.test();
+        final Directory package = setUpPackage(fileSystem);
+        final Directory subDir = package.childDirectory('test').childDirectory('empty_or_sidecars');
+        subDir.childFile('._some_test.dart')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(appleDoubleBytes);
+
+        final testRunner = FakeFlutterTestRunner(0);
+        final CommandRunner<void> commandRunner = createTestCommandRunner(
+          createTestCommand(fileSystem, testRunner),
+        );
+
+        await expectLater(
+          () => commandRunner.run(<String>['test', '--no-pub', '--no-test-assets', subDir.path]),
+          throwsToolExit(
+            message: 'Specified test directories do not appear to contain any test files.',
+          ),
+        );
+        expect(testRunner.lastTestFiles, isNull);
+      },
+    );
+
+    test('throws ToolExit when a discovered test file is not valid UTF-8', () async {
+      final fileSystem = MemoryFileSystem.test();
+      final Directory testDir = setUpPackage(fileSystem).childDirectory('test');
+      final File invalidFile = testDir.childFile('utf16_test.dart')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(invalidUtf8Bytes);
+
+      final testRunner = FakeFlutterTestRunner(0);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(
+        createTestCommand(fileSystem, testRunner),
+      );
+
+      await expectLater(
+        () => commandRunner.run(const <String>['test', '--no-pub', '--no-test-assets']),
+        throwsToolExit(message: 'Failed to read test file "${invalidFile.path}"'),
+      );
+      expect(testRunner.lastTestFiles, isNull);
+    });
+
+    test('throws ToolExit when an explicit test file with query parameters is not valid UTF-8 on Windows', () async {
+      final fileSystem = MemoryFileSystem.test(style: FileSystemStyle.windows);
+      final Directory testDir = setUpPackage(fileSystem).childDirectory('test');
+      final File invalidFile = testDir.childFile('binary_test.dart')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(invalidUtf8Bytes);
+
+      final testRunner = FakeFlutterTestRunner(0);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(
+        createTestCommand(
+          fileSystem,
+          testRunner,
+          platform: FakePlatform(operatingSystem: 'windows'),
+        ),
+      );
+
+      await expectLater(
+        () => commandRunner.run(const <String>[
+          'test',
+          '--no-pub',
+          '--no-test-assets',
+          r'test\binary_test.dart?line=1',
+        ]),
+        throwsToolExit(message: 'Failed to read test file "${invalidFile.path}"'),
+      );
+      expect(testRunner.lastTestFiles, isNull);
+    });
+
+    test(
+      'throws ToolExit without UTF-8 hint when reading a test file fails with an OS error',
+      () async {
+        late String unreadableTestPath;
+        var failReads = false;
+        final fileSystem = MemoryFileSystem.test(
+          opHandle: (String context, FileSystemOp operation) {
+            if (failReads && operation == FileSystemOp.read && context == unreadableTestPath) {
+              throw FileSystemException(
+                'Cannot read file',
+                context,
+                const OSError('Input/output error', 5),
+              );
+            }
+          },
+        );
+        final Directory testDir = setUpPackage(fileSystem).childDirectory('test');
+        final File unreadableFile = testDir.childFile('io_error_test.dart')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('void main() {}');
+        unreadableTestPath = unreadableFile.path;
+        failReads = true;
+
+        final testRunner = FakeFlutterTestRunner(0);
+        final CommandRunner<void> commandRunner = createTestCommandRunner(
+          createTestCommand(fileSystem, testRunner),
+        );
+
+        await expectLater(
+          () => commandRunner.run(const <String>['test', '--no-pub', '--no-test-assets']),
+          throwsA(
+            isA<ToolExit>().having(
+              (ToolExit error) => error.message,
+              'message',
+              allOf(
+                contains('Failed to read test file "${unreadableFile.path}": Input/output error.'),
+                isNot(contains('UTF-8')),
+              ),
+            ),
+          ),
+        );
+        expect(testRunner.lastTestFiles, isNull);
+      },
+    );
+  });
+}
+
+class _TestTestCommandContext extends TestPubAndTargetDevicesCommandContext
+    implements TestCommandContext {
+  _TestTestCommandContext({
+    super.deviceManager,
+    this.nativeAssetsBuilder,
+    required ToolContext super.toolContext,
+  });
+
+  @override
+  late final ApplicationPackageFactory applicationPackageFactory = FlutterApplicationPackageFactory(
+    androidSdkBuilder: () => androidContext.androidSdk,
+    plistParserBuilder: () => plistParser,
+    templateLocator: templateLocator,
+    toolContext: toolContext,
+  );
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  late final AssetBundleFactory assetBundleFactory = AssetBundleFactory.defaultInstance(
+    fileSystem: fs,
+    flutterRoot: '',
+    logger: logger,
+    platform: platform,
+  );
+
+  @override
+  BotDetector get botDetector => toolContext.botDetector;
+
+  @override
+  final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  late final VisualStudio visualStudio = VisualStudio(toolContext: toolContext);
 }
 
 class FakeFlutterTestRunner extends Fake implements FlutterTestRunner {
@@ -2205,6 +2042,7 @@ class FakeFlutterTestRunner extends Fake implements FlutterTestRunner {
 
   int exitCode;
   Duration? leastRunTime;
+  List<Uri>? lastTestFiles;
   TestExecutionSpecification? lastExecutionSpec;
   bool? get lastEnableVmServiceValue => lastExecutionSpec?.enableVmService;
   DebuggingOptions get lastDebuggingOptionsValue => lastExecutionSpec!.debuggingOptions;
@@ -2220,6 +2058,7 @@ class FakeFlutterTestRunner extends Fake implements FlutterTestRunner {
     List<Uri> testFiles,
     TestExecutionSpecification spec,
   ) async {
+    lastTestFiles = testFiles;
     lastExecutionSpec = spec;
 
     if (leastRunTime != null) {
@@ -2292,21 +2131,20 @@ class _FakeDeviceManager extends DeviceManager {
 
 class _FakeNativeAssetsBuilderWithDataAssets extends Fake
     implements TestCompilerNativeAssetsBuilder {
-  _FakeNativeAssetsBuilderWithDataAssets(this.hookResult);
+  _FakeNativeAssetsBuilderWithDataAssets(this.hookResult, {this.nativeAssetsManifest});
 
   FlutterHookResult hookResult;
+  final Uri? nativeAssetsManifest;
 
   @override
   Future<Uri?> build(
     BuildInfo buildInfo, {
-    required FeatureFlags featureFlags,
-    required ToolContext toolContext,
-  }) async => null;
+    required TestCompilerNativeAssetsContext context,
+  }) async => nativeAssetsManifest;
 
   @override
   Future<TestCompilerNativeAssetsBuildResult> buildWithHookResult(
     BuildInfo buildInfo, {
-    required FeatureFlags featureFlags,
-    required ToolContext toolContext,
-  }) async => (nativeAssetsManifest: null, flutterHookResult: hookResult);
+    required TestCompilerNativeAssetsContext context,
+  }) async => (nativeAssetsManifest: nativeAssetsManifest, flutterHookResult: hookResult);
 }
