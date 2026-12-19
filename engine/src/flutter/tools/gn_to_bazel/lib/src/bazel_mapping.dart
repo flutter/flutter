@@ -330,10 +330,27 @@ const Map<String, TestRun> testRuns = <String, TestRun>{
     env: <String, String>{'G_DEBUG': 'fatal-criticals'},
   ),
   // run_tests.py: "the image release unit test can take a while on slow
-  // machines" -- gtest-parallel's timeout for the suite's processes.
+  // machines" -- gtest-parallel's timeout for the suite's processes. And
+  // its extra_env for the suite: the regression test for
+  // flutter/flutter#198669 (impeller_vulkan_without_surface_unittests.cc)
+  // opens the Vulkan loader built beside it and leaves the choice of the
+  // driver to the loader, which the script points "at the locally built
+  // SwiftShader ICD" -- VK_DRIVER_FILES, the manifest in the build
+  // directory. Under Bazel the manifest sits beside the binary, in the
+  // suite's package (its gpu_test_backends), and is named from the
+  // runfiles tree's main repository, where a test starts; the runner's
+  // wrapper makes the name absolute, as the script's is, which the
+  // suite's OpenGL ES tests need (testing/gtest_parallel_run.sh says
+  // why: ANGLE and the working directory). The test opens
+  // the loader by its bare name, and the binary's run path finds it
+  // beside the binary, on Linux and on a Mac: the build directory that
+  // the script has on a Mac's DYLD_LIBRARY_PATH for every executable it
+  // runs (run_engine_executable) is not needed for it -- dyld loads the
+  // package's copy with no library path in the environment.
   '//flutter/lib/ui:ui_unittests': TestRun(
     args: <String>[],
     data: <String>[],
+    env: <String, String>{'VK_DRIVER_FILES': 'engine/src/flutter/lib/ui/vk_swiftshader_icd.json'},
     runnerArgs: <String>['--timeout=90'],
   ),
   // run_tests.py (macOS) runs the macOS shell's suite whole, every test

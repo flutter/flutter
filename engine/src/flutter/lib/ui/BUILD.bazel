@@ -374,6 +374,11 @@ flutter_cc_test(
             "impeller_gles_without_surface_unittests.cc",  # impeller_enable_opengles
         ],
         "//conditions:default": [],
+    }) + select({
+        "//engine/src/flutter/impeller/tools:vulkan": [
+            "impeller_vulkan_without_surface_unittests.cc",  # impeller_enable_vulkan && !is_fuchsia
+        ],
+        "//conditions:default": [],
     }),
     copts = FLUTTER_COPTS + select({
         "//engine/src/flutter/shell:enable_vulkan": [
@@ -440,7 +445,17 @@ flutter_cc_test(
         ],
         "//conditions:default": [],
     }),
-    data = [":gpu_test_backends"],
+    # The test loads the Vulkan loader at runtime, which `run_tests.py`
+    # points at the SwiftShader ICD with `VK_DRIVER_FILES`. Statically
+    # linking SwiftShader crashes on Linux and Windows.
+    data = [":gpu_test_backends"] + select({
+        "//engine/src/flutter/impeller/tools:vulkan": [
+            "//engine/src/flutter/build/bazel/gl_wrap:swiftshader",  # impeller_enable_vulkan && !is_fuchsia
+            "@vulkan-loader//:libvulkan",  # impeller_enable_vulkan && !is_fuchsia
+        ],
+        "//conditions:default": [],
+    }),
+    env = {"VK_DRIVER_FILES": "engine/src/flutter/lib/ui/vk_swiftshader_icd.json"},
     local_defines = FLUTTER_LOCAL_DEFINES,
     runner_args = ["--timeout=90"],
     target_compatible_with = select({
@@ -473,11 +488,25 @@ flutter_cc_test(
         "//conditions:default": [],
     }) + select({
         "//engine/src/flutter/impeller/tools:opengles": [
-            "//engine/src/flutter/impeller/entity:entity_shaders",  # impeller_enable_opengles
-            "//engine/src/flutter/impeller/entity:framebuffer_blend_entity_shaders",  # impeller_enable_opengles
-            "//engine/src/flutter/impeller/entity:modern_entity_shaders",  # impeller_enable_opengles
             "//engine/src/flutter/impeller/renderer/backend/gles:mock_gles",  # impeller_enable_opengles
             "//engine/src/flutter/shell/gpu:gpu_surface_gl",  # impeller_enable_opengles
+        ],
+        "//conditions:default": [],
+    }) + select({
+        "//engine/src/flutter/impeller/tools:vulkan": [
+            "//engine/src/flutter/impeller/entity:entity_shaders",  # impeller_enable_vulkan && !is_fuchsia
+            "//engine/src/flutter/impeller/entity:framebuffer_blend_entity_shaders",  # impeller_enable_vulkan && !is_fuchsia
+            "//engine/src/flutter/impeller/entity:modern_entity_shaders",  # impeller_enable_vulkan && !is_fuchsia
+        ],
+        "//engine/src/flutter/impeller/tools:opengles": [
+            "//engine/src/flutter/impeller/entity:entity_shaders",  # impeller_enable_vulkan && !is_fuchsia
+            "//engine/src/flutter/impeller/entity:framebuffer_blend_entity_shaders",  # impeller_enable_vulkan && !is_fuchsia
+            "//engine/src/flutter/impeller/entity:modern_entity_shaders",  # impeller_enable_vulkan && !is_fuchsia
+        ],
+        "//conditions:default": [],
+    }) + select({
+        "//engine/src/flutter/impeller/tools:vulkan": [
+            "//engine/src/flutter/impeller/renderer:compute_shaders",  # impeller_enable_vulkan && !is_fuchsia
         ],
         "//conditions:default": [],
     }),

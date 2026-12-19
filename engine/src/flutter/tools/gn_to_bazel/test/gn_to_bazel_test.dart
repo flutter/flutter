@@ -142,6 +142,35 @@ Matcher throwsGnError({required int line, required String message}) {
   );
 }
 
+/// The variables testing/run_tests.py's `make_test` calls name in a
+/// literal `extra_env`, by suite ([script] is the script's text).
+Map<String, Set<String>> makeTestExtraEnv(String script) {
+  final result = <String, Set<String>>{};
+  for (final RegExpMatch call in RegExp(r"make_test\(\s*'(\w+)'").allMatches(script)) {
+    // The call's text, to the parenthesis that closes it.
+    var depth = 1;
+    int end = call.end;
+    while (end < script.length && depth > 0) {
+      final String character = script[end];
+      if (character == '(') {
+        depth++;
+      } else if (character == ')') {
+        depth--;
+      }
+      end++;
+    }
+    final RegExpMatch? env = RegExp(r'extra_env=\{([^}]*)\}')
+        .firstMatch(script.substring(call.start, end));
+    if (env != null) {
+      result[call.group(1)!] = RegExp(r"'(\w+)'\s*:")
+          .allMatches(env.group(1)!)
+          .map((RegExpMatch m) => m.group(1)!)
+          .toSet();
+    }
+  }
+  return result;
+}
+
 void main() {
   group('gn_ast', () {
     test('keeps node types, locations and comments', () async {
@@ -7412,9 +7441,11 @@ executable("flutter_tester") {
     });
 
     test('a suite run_tests.py puts through gtest-parallel becomes a flutter_cc_test', () async {
-      // ui_unittests (gtestParallelSuites, with testRuns' runnerArgs): the
-      // macro that runs the binary through the runner, with run_tests.py's
-      // --timeout=90 for the runner and the GPU backends beside the binary.
+      // ui_unittests (gtestParallelSuites, with testRuns' runnerArgs and
+      // env): the macro that runs the binary through the runner, with
+      // run_tests.py's --timeout=90 for the runner, its extra_env (the
+      // Vulkan loader's driver: SwiftShader's manifest) and the GPU
+      // backends beside the binary.
       final GnFileEvaluation evaluation = await evaluate('''
 executable("ui_unittests") {
   testonly = true
@@ -7438,6 +7469,7 @@ flutter_cc_test(
     srcs = ["ui_unittests.cc"],
     copts = CHROMIUM_CODE_COPTS,
     data = [":gpu_test_backends"],
+    env = {"VK_DRIVER_FILES": "engine/src/flutter/lib/ui/vk_swiftshader_icd.json"},
     local_defines = FLUTTER_LOCAL_DEFINES,
     runner_args = ["--timeout=90"],
     deps = [
@@ -12057,8 +12089,10 @@ test_suite(
       final String script = File(
         p.join(Directory.current.path, '..', '..', 'testing', 'run_tests.py'),
       ).readAsStringSync();
+      // A call may break after its parenthesis (ui_unittests', which has
+      // an extra_env).
       for (final String name in runTestsEngineSuites) {
-        expect(script, contains("make_test('$name'"), reason: name);
+        expect(script, contains(RegExp("make_test\\(\\s*'${RegExp.escape(name)}'")), reason: name);
       }
       for (final String name in runTestsEngineSuitesMac) {
         expect(script, contains("'$name'"), reason: name);
@@ -12111,6 +12145,48 @@ test_suite(
         });
       },
     );
+
+    test("the environment run_tests.py's run_cc_tests gives a suite is the test's env", () {
+      // make_test's extra_env: the GTK shell's G_DEBUG and, since the
+      // regression test for flutter/flutter#198669, ui_unittests'
+      // VK_DRIVER_FILES. A suite the script gives a variable fails here
+      // until testRuns names it, where before nothing said so until the
+      // suite ran without it. (What the script sets for every executable
+      // -- the build directory on the library path -- is the rules' and the
+      // wrappers' to mirror, not this table's alone.)
+      const script = '''
+  unittests = [
+      make_test('tonic_unittests'),
+      make_test(
+          'ui_unittests',
+          flags=repeat_flags + ['--timeout=90'],
+          # Points the Vulkan loader at the locally built SwiftShader ICD.
+          extra_env={'VK_DRIVER_FILES': os.path.join(build_dir, 'vk_swiftshader_icd.json')},
+      ),
+      make_test('two_unittests', extra_env={'A': '1', 'B': os.path.join(a, 'b')}),
+      make_test('impeller_unittests', flags=flags, extra_env=extra_env),
+  ]
+''';
+      expect(makeTestExtraEnv(script), <String, Set<String>>{
+        'ui_unittests': <String>{'VK_DRIVER_FILES'},
+        'two_unittests': <String>{'A', 'B'},
+      });
+      final Map<String, Set<String>> given = makeTestExtraEnv(
+        File(p.join(Directory.current.path, '..', '..', 'testing', 'run_tests.py'))
+            .readAsStringSync(),
+      );
+      expect(given.keys, containsAll(<String>['flutter_linux_unittests', 'ui_unittests']));
+      for (final MapEntry<String, Set<String>> suite in given.entries) {
+        final runs = <TestRun>[
+          for (final MapEntry<String, TestRun> run in testRuns.entries)
+            if (run.key.endsWith(':${suite.key}')) run.value,
+        ];
+        expect(runs, hasLength(1), reason: suite.key);
+        // At least the script's: the table may give a suite more than the
+        // script's extra_env does.
+        expect(runs.single.env.keys, containsAll(suite.value), reason: suite.key);
+      }
+    });
 
     test(
       "run_tests.py's Vulkan synchronization validation list is read into impeller's appendix",

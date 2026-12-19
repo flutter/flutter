@@ -848,6 +848,11 @@ flutter_cc_test(
         ],
         "//conditions:default": [],
     }) + select({
+        "//engine/src/flutter/impeller/tools:vulkan": [
+            "-Wno-redundant-parens",  # from //flutter/impeller/renderer/backend/vulkan
+        ],
+        "//conditions:default": [],
+    }) + select({
         ":when_shell_enable_gl_and_is_mac": [
             "-fno-sanitize=function",  # from //flutter/third_party/angle:libGLESv2_static
             "-Wno-redundant-parens",  # from //flutter/third_party/angle:libGLESv2_static
@@ -871,6 +876,18 @@ flutter_cc_test(
             "-Wno-suggest-override",  # from :shell_test_fixture_sources
             "-Wno-unused-private-field",  # from :shell_test_fixture_sources
             "-Wno-unused-variable",  # from :shell_test_fixture_sources
+        ],
+        "//conditions:default": [],
+    }) + select({
+        "//engine/src/flutter/impeller/tools:vulkan": [
+            "-Wno-c++98-compat-extra-semi",  # from //flutter/impeller/renderer/backend/vulkan
+            "-Wno-deprecated-copy",  # from //flutter/impeller/renderer/backend/vulkan
+            "-Wno-implicit-fallthrough",  # from //flutter/impeller/renderer/backend/vulkan
+            "-Wno-nullability-completeness",  # from //flutter/impeller/renderer/backend/vulkan
+            "-Wno-suggest-destructor-override",  # from //flutter/impeller/renderer/backend/vulkan
+            "-Wno-suggest-override",  # from //flutter/impeller/renderer/backend/vulkan
+            "-Wno-unused-private-field",  # from //flutter/impeller/renderer/backend/vulkan
+            "-Wno-unused-variable",  # from //flutter/impeller/renderer/backend/vulkan
         ],
         "//conditions:default": [],
     }),
@@ -906,6 +923,13 @@ flutter_cc_test(
         "@googletest_tree//:root_includes",
         "@googletest_tree//:third_party_dir_includes",
     ] + select({
+        "//engine/src/flutter/impeller/tools:vulkan": [
+            "//engine/src/flutter/impeller/display_list",  # impeller_supports_rendering && impeller_enable_vulkan
+            "//engine/src/flutter/impeller/renderer/backend/vulkan",  # impeller_supports_rendering && impeller_enable_vulkan
+            "//engine/src/flutter/impeller/renderer/backend/vulkan:mock_vulkan",  # impeller_supports_rendering && impeller_enable_vulkan
+        ],
+        "//conditions:default": [],
+    }) + select({
         "//engine/src/flutter/shell:enable_gl": [
             "//engine/src/flutter/build/bazel/gl_wrap:angle",  # shell_enable_gl
             "@angle//:angle_backend_config_ldflags",  # from //flutter/third_party/angle:libGLESv2_static
