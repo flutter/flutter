@@ -1813,6 +1813,140 @@ public class PlatformViewsControllerTest {
   }
 
   @Test
+  @Config(
+      shadows = {
+        ShadowFlutterSurfaceView.class,
+        ShadowFlutterJNI.class,
+        ShadowPlatformTaskQueue.class
+      })
+  public void onDisplayPlatformView_doesNotThrowWhenDetachedFromFlutterView() {
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final int platformViewId = 0;
+
+    final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    final PlatformView platformView = mock(PlatformView.class);
+    when(platformView.getView()).thenReturn(mock(View.class));
+    when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
+    platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
+
+    final FlutterJNI jni = new FlutterJNI();
+    jni.attachToNative();
+    platformViewsController.setFlutterJNI(jni);
+    attach(jni, platformViewsController);
+
+    createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
+    platformViewsController.detachFromView();
+
+    platformViewsController.onBeginFrame();
+    platformViewsController.onDisplayPlatformView(
+        platformViewId, 0, 0, 10, 10, 10, 10, new FlutterMutatorsStack());
+    platformViewsController.onEndFrame();
+
+    assertNull(platformViewsController.getPlatformViewParent(platformViewId));
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterSurfaceView.class, ShadowFlutterJNI.class})
+  public void onDisplayOverlaySurface_doesNotThrowWhenDetachedFromFlutterView() {
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final FlutterJNI jni = new FlutterJNI();
+    jni.attachToNative();
+    platformViewsController.setFlutterJNI(jni);
+    attach(jni, platformViewsController);
+    platformViewsController.detachFromView();
+
+    final PlatformOverlayView overlayImageView = mock(PlatformOverlayView.class);
+    final FlutterOverlaySurface overlaySurface =
+        platformViewsController.createOverlaySurface(overlayImageView);
+
+    platformViewsController.onBeginFrame();
+    platformViewsController.onDisplayOverlaySurface(
+        overlaySurface.getId(), /* x=*/ 0, /* y=*/ 0, /* width=*/ 10, /* height=*/ 10);
+    platformViewsController.onEndFrame();
+  }
+
+  @Test
+  @Config(
+      shadows = {
+        ShadowFlutterSurfaceView.class,
+        ShadowFlutterJNI.class,
+        ShadowPlatformTaskQueue.class
+      })
+  public void createHybridPlatformView_doesNotThrowWhenFlutterJNIIsNull() {
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final int platformViewId = 0;
+
+    final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    final PlatformView platformView = mock(PlatformView.class);
+    when(platformView.getView()).thenReturn(mock(View.class));
+    when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
+    platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
+
+    final FlutterJNI jni = new FlutterJNI();
+    jni.attachToNative();
+    // Intentionally omit platformViewsController.setFlutterJNI(jni).
+    attach(jni, platformViewsController);
+
+    createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
+
+    assertEquals(1, ShadowFlutterJNI.getResponses().size());
+    final ByteBuffer response = ShadowFlutterJNI.getResponses().get(0);
+    response.position(0);
+    // decodeEnvelope() throws FlutterException if the handler failed with an NPE.
+    assertNull(StandardMethodCodec.INSTANCE.decodeEnvelope(response));
+    assertNotNull(platformViewsController.getPlatformViewById(platformViewId));
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterSurfaceView.class, ShadowFlutterJNI.class})
+  public void destroyOverlaySurfaces_clearsRegistryAndRemovesViewsOnceOnNextFrame() {
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final FlutterJNI jni = new FlutterJNI();
+    jni.attachToNative();
+    platformViewsController.setFlutterJNI(jni);
+    attach(jni, platformViewsController);
+
+    final FlutterView flutterView = mock(FlutterView.class);
+    doAnswer(
+            invocation -> {
+              ((Runnable) invocation.getArgument(0)).run();
+              return null;
+            })
+        .when(flutterView)
+        .revertImageView(any(Runnable.class));
+    platformViewsController.attachToView(flutterView);
+
+    final PlatformOverlayView overlayImageView = mock(PlatformOverlayView.class);
+    when(overlayImageView.acquireLatestImage()).thenReturn(true);
+
+    final FlutterOverlaySurface overlaySurface =
+        platformViewsController.createOverlaySurface(overlayImageView);
+    platformViewsController.onDisplayOverlaySurface(
+        overlaySurface.getId(), /* x=*/ 0, /* y=*/ 0, /* width=*/ 10, /* height=*/ 10);
+
+    // First resize destroys overlay resources without synchronously mutating FlutterView children
+    // (safe during dispatchDetachedFromWindow, flutter/flutter#97679) and clears the active map.
+    platformViewsController.destroyOverlaySurfaces();
+    verify(overlayImageView, times(1)).detachFromRenderer();
+    verify(overlayImageView, times(1)).closeImageReader();
+    verify(flutterView, never()).removeView(overlayImageView);
+    assertEquals(0, platformViewsController.getOverlayLayerViews().size());
+
+    // A second destroyOverlaySurfaces() call must not re-close already destroyed overlays.
+    platformViewsController.destroyOverlaySurfaces();
+    verify(overlayImageView, times(1)).closeImageReader();
+
+    // The next frame drains pending removals once without repeating on subsequent frames.
+    platformViewsController.onBeginFrame();
+    platformViewsController.onEndFrame();
+    verify(flutterView, times(1)).removeView(overlayImageView);
+
+    platformViewsController.onBeginFrame();
+    platformViewsController.onEndFrame();
+    verify(flutterView, times(1)).removeView(overlayImageView);
+  }
+
+  @Test
   public void checkInputConnectionProxy_falseIfViewIsNull() {
     final PlatformViewsController platformViewsController = new PlatformViewsController();
     boolean shouldProxying = platformViewsController.checkInputConnectionProxy(null);
