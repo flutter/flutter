@@ -7,24 +7,16 @@ import 'dart:async';
 import '../base/file_system.dart';
 import '../base/os.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
 import '../desktop_device.dart';
 import '../device.dart';
-import '../features.dart';
 import '../project.dart';
-import '../reporting/analytics_provider.dart';
 import 'application_package.dart';
 import 'build_windows.dart';
 import 'windows_workflow.dart';
 
 /// Dependencies required by [WindowsDevice].
 abstract interface class WindowsDeviceContext
-    implements
-        AnalyticsProvider,
-        DesktopDeviceContext,
-        FeatureFlagsProvider,
-        FlutterProjectFactoryProvider,
-        ToolContextProvider {}
+    implements BuildWindowsContext, DesktopDeviceContext, FlutterProjectFactoryProvider {}
 
 /// Dependencies required by [WindowsDevices].
 abstract interface class WindowsDevicesContext
@@ -71,10 +63,8 @@ class WindowsDevice extends DesktopDevice<WindowsDeviceContext> {
       projectFactory.fromDirectory(fs.currentDirectory).windows,
       buildInfo,
       _targetPlatform,
-      analytics: context.analytics,
-      featureFlags: context.featureFlags,
+      context: context,
       target: mainPath,
-      toolContext: context.toolContext,
     );
   }
 
