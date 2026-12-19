@@ -335,6 +335,25 @@ suite of `gpuBackendTests` (bazel_mapping.dart) -- the suites whose GN
 `runtime_deps` name `libvk_swiftshader.so`, kept as a list because the
 converter sees one file at a time.
 
+One suite takes its driver from the environment instead. `lib/ui`'s
+`ui_unittests` has a test that opens the Vulkan loader by its bare name and
+leaves the choice of the driver to the loader (the regression test for
+flutter/flutter#198669: `Scene.toImage` on Impeller's Vulkan backend while
+the view has no window surface). `run_tests.py` names SwiftShader's manifest
+for the suite in `VK_DRIVER_FILES`, and the suite's `env` does the same here
+(`testRuns` in bazel_mapping.dart), by the manifest's path in the runfiles
+tree, where the test starts. The script's name is absolute, and that
+matters: the same suite renders OpenGL ES through ANGLE, which moves the
+working directory to its module's while it opens the loader, and the loader
+prefers this variable to the one ANGLE sets for itself -- with the relative
+name those tests found no driver. So the runner's wrapper
+(`testing/gtest_parallel_run.sh`, and its Python form) makes each relative
+entry of the variable absolute. The loader is found beside the binary by the
+binary's run path, on Linux and on a Mac: the build directory that
+`run_tests.py` has on a Mac's `DYLD_LIBRARY_PATH` for every executable it
+runs is not needed for it. A test of the converter holds the `extra_env`
+that the script gives a suite against `testRuns`.
+
 ```
 bazelisk build //engine/src/flutter/build/bazel/gl_wrap:angle \
     //engine/src/flutter/build/bazel/gl_wrap:runtime_files

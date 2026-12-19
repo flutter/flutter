@@ -285,7 +285,10 @@ runner's timing cache under `TEST_TMPDIR`. It takes two of Bazel's variables
 out of the processes' environment, `XML_OUTPUT_FILE` and
 `TEST_PREMATURE_EXIT_FILE`: each names one file, which every test's process
 would write in turn (a googletest binary whose `fopen()` of the second
-fails crashes). The runner's own options come from
+fails crashes). And it makes the entries of `VK_DRIVER_FILES` absolute where
+a suite's `env` names the Vulkan driver's manifest (`ui_unittests`'), as
+`run_tests.py` names it; wrapped_gn_builds.md says what needs that. The
+runner's own options come from
 `testRuns` (`runnerArgs`: `ui_unittests`' `--timeout=90`, `run_tests.py`'s
 "the image release unit test can take a while"); a suite's arguments
 (`flow_unittests`' golden directory and font, after `run_tests.py`'s `--`)
