@@ -765,19 +765,12 @@ class AppResourceBundleCollection {
   factory AppResourceBundleCollection(Directory directory) {
     // Assuming that the caller has verified that the directory is readable.
 
-    final filenameRE = RegExp(r'(\w+)\.arb$');
     final localeToBundle = <LocaleInfo, AppResourceBundle>{};
     final languageToLocales = <String, List<LocaleInfo>>{};
     // We require the list of files to be sorted so that
     // "languageToLocales[bundle.locale.languageCode]" is not null
     // by the time we handle locales with country codes.
-    final List<File> files =
-        directory
-            .listSync()
-            .whereType<File>()
-            .where((File e) => filenameRE.hasMatch(e.path))
-            .toList()
-          ..sort(sortFilesByPath);
+    final List<File> files = arbFilesIn(directory).toList()..sort(sortFilesByPath);
     for (final file in files) {
       final bundle = AppResourceBundle(file);
       if (localeToBundle[bundle.locale] != null) {
@@ -819,6 +812,15 @@ class AppResourceBundleCollection {
   final Directory _directory;
   final Map<LocaleInfo, AppResourceBundle> _localeToBundle;
   final Map<String, List<LocaleInfo>> _languageToLocales;
+
+  // Matches paths that end in a word followed by '.arb', e.g. app_en.arb.
+  static final _arbFilePattern = RegExp(r'(\w+)\.arb$');
+
+  /// Lists the direct children of [directory] that the generator reads as ARBs.
+  static Iterable<File> arbFilesIn(Directory directory) => directory
+      .listSync()
+      .whereType<File>()
+      .where((File file) => _arbFilePattern.hasMatch(file.path));
 
   Iterable<LocaleInfo> get locales => _localeToBundle.keys;
   Iterable<AppResourceBundle> get bundles => _localeToBundle.values;
