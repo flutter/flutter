@@ -727,7 +727,7 @@ TEST_P(InteropPlaygroundTest, CanRegisterFontWithNullReleaseCallback) {
   // Impeller does not copy font mappings, so font_data must outlive
   // type_context. Leave the font unshaped so Skia does not retain the typeface
   // in its glyph strike cache; that ensures fml::NonOwnedMapping is destroyed
-  // when type_context exits this scope (which previously called nullptr).
+  // when type_context exits this scope, exercising the null release path.
   {
     auto type_context =
         Adopt<TypographyContext>(ImpellerTypographyContextNew());
@@ -756,9 +756,9 @@ TEST_P(InteropPlaygroundTest,
   };
 
   // Invalid font bytes fail before a typeface is created, destroying
-  // fml::NonOwnedMapping immediately inside RegisterFont (which previously
-  // called nullptr instead of returning false). Disable validation because
-  // VALIDATION_LOG on invalid font data is fatal in tests.
+  // fml::NonOwnedMapping immediately inside RegisterFont and exercising the
+  // null release path. Disable validation because VALIDATION_LOG on invalid
+  // font data is fatal in tests.
   ScopedValidationDisable disable_validation;
   ASSERT_FALSE(ImpellerTypographyContextRegisterFont(
       type_context.GetC(), &invalid_mapping, nullptr, nullptr));
