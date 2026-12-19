@@ -710,9 +710,11 @@ and the display list's rendering tests), the font subsetter's test with
 its archive, and, built, the shader compiler with Skia, the tessellator's
 DLL and the text library's suite, which GN's builder builds there and does
 not run; the small test of the Dart VM over its wrapped GN build; and,
-since their trial of 19 December (below), the first of GN's suites there
-that links the VM, `common_cpp_core_unittests`, and, built, the engine's
-snapshot library.
+since their trials of 19 December (below): the first of GN's suites there
+that links the VM, `common_cpp_core_unittests`; built, the engine's
+snapshot library; and eight more of GN's suites -- `flow_unittests`, the
+two client wrapper suites, `tonic_unittests`, the plugin registrant's two,
+`gpu_unittests` and `embedder_proctable_unittests`.
 (12-15, as the step began with the first suite and the compiler:
 2,311 actions in seven minutes, all on the bot's own cores. 12-16, with
 nine labels, after the probe had
@@ -768,13 +770,12 @@ analysis failed). Every suite
 GN's builder there still has ahead of the port links the Dart VM, whose
 archives only a Windows host's wrapped build makes: a Linux host compiles
 such a suite for Windows and cannot link it, so the trial is its first link
-and its first run. The first three are suites that need the VM and not
-the engine around it: `flow_unittests`, `client_wrapper_unittests` and
-`client_wrapper_glfw_unittests`. The next
-five are over the Dart runtime and the shell, and need neither ANGLE nor
-SwiftShader nor the accessibility tree, which the port has not reached:
-`tonic_unittests`, the plugin registrant's two suites, `gpu_unittests` and
-`embedder_proctable_unittests`. A label that was built and
+and its first run. On trial now is `client_wrapper_windows_unittests`, the
+first of the suites GN's test script runs on a Windows host alone: the
+Windows client wrapper over stubs of the shell's API, built against the
+shell's public headers -- as much of `shell/platform/windows` as the port
+has reached (its sources read ANGLE and the accessibility tree, which it
+has not). A label that was built and
 passed on a bot moves into the first step and off the list (the probe's
 test keeps the two apart); one that did not stays, and turns no check red.
 
@@ -796,12 +797,29 @@ well, so ANGLE's GN files under `src/libANGLE/` were looked up as
 without what the entries say. A Linux host that analyses for Windows
 fetches and converts as a Linux host, and showed none of it.
 
+The second trial, the same day, took those eight, with the converter
+keeping a path's case and the launcher's short link: all eight passed, in
+two minutes -- `flow_unittests` in 18 s, each of the others in under four
+-- and moved into the step. Three ran from the short link; the lengths the
+machine reported for them were the computed ones (277 and 283 characters
+for the two client wrapper binaries, 273 for a fixture of the embedder's
+suite).
+
 So the probe's last stage is the converter on the machine: the comparison
 of every checked-in generated file with what this host generates
 (`gn_to_bazel --check`, the words of the Linux step "Check generated Bazel
 files") and the converter's unit tests, both under the Dart a fetch
 converts with. Like every command of the probe they fail nothing; what
-they find on a Windows host is in the report. And after the trial the
+they find on a Windows host is in the report. Their first run there found
+three things. Of the checked-in generated files, 36 came out with a CR in
+them: the checkout has the GN files with CR LF, and GN keeps the CR at the
+end of a comment. One of the 36 had another token for a directory of the
+Android embedding's dependencies, a tree DEPS does not fetch for a Windows
+host: the converter had asked the checkout whether the path was a
+directory. And six of the converter's own tests expected a path or a file
+as the other hosts write it. Each is answered in the converter since
+(`tools/gn_to_bazel/README.md`, "Fetch-time conversion"), and a check that
+fails now says at which line the two texts first differ. And after the trial the
 report has what the suites' launcher said in the logs of the steps' and
 the trial's tests: which suites it ran from a short link, and the path
 that was too long -- as the machine has it, where the lengths above are

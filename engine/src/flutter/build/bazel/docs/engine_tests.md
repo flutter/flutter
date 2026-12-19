@@ -305,8 +305,9 @@ timeout) -- so each suite reserves eight CPUs from Bazel (`tags = ["cpu:8"]`)
 and gives the runner the same eight workers: the same processes and
 repeats, three suites at a time on a 24-core host.
 
-A Windows suite (`fml_unittests` is the first: the converter generates
-Windows branches for fml's and testing's files so far) is started by a batch
+A Windows suite (`fml_unittests` was the first; the converter generates
+Windows branches for the GN files of `windowsPort` in its manifest) is
+started by a batch
 file rather than a shell script: the same runner under the same Python,
 through the same wrapper written in Python (`testing/gtest_parallel_run.py`,
 whose unit tests, `testing:gtest_parallel_run_test`, run on every host). The
@@ -333,8 +334,12 @@ test's temporary directory
 (`<output base>/execroot/_main/_tmp/<hash>/r<process>`): the same files by
 names some eighty characters shorter for that suite, the junction removed
 when the run ends. A suite within the limit runs where it always did. (The
-two failures are from a builder's log; the lengths are computed from the
-directory names in it and a Linux build's lists of runfiles.)
+two failures are from a builder's log; the lengths were computed from the
+directory names in it and a Linux build's lists of runfiles. A builder's
+launcher has reported the same lengths since -- 277 and 283 for the two
+client wrapper suites, 273 for a fixture of
+`embedder_proctable_unittests` -- and ran those three suites from the
+junction, where they passed.)
 
 A script's test (`checkout_script_test`, below) is started the same way
 there: its batch file (`build_defs/testing/batch_launcher.bzl` writes both)

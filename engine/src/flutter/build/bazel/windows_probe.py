@@ -1755,32 +1755,30 @@ STEP_LIMIT_SECS = 30 * 60
 STEP_LINES = 45
 
 # The labels on trial: targets of GN's Windows builder that the port has
-# reached and no step of the builder file names yet. The suites link the
+# reached and no step of the builder file names yet. A suite there links the
 # Dart VM, whose archives only a Windows host's wrapped build makes: the
-# hosts the port is written on compile them and cannot link them, so a CI
-# machine is the first to build and run them. The first three need the VM
-# and not the engine around it; the next five are over the Dart runtime and
-# the shell, without ANGLE, SwiftShader or the accessibility tree, which the
-# port has not reached.
+# hosts the port is written on compile it and cannot link it, so a CI
+# machine is the first to build and run it.
 #
-# Their first trial (19 December 2026) was of ten labels. Two are the
-# builder's step's since: common_cpp_core_unittests passed, and the engine's
+# On trial now: the Windows client wrapper's suite, the first of the suites
+# that GN's test script runs on a Windows host alone -- the wrapper over
+# stubs of the shell's API, built against the shell's public headers, which
+# is as much of the Windows shell as the port has reached.
+#
+# The first trial (19 December 2026) was of ten labels. Two became the
+# builder's step's: common_cpp_core_unittests passed, and the engine's
 # snapshot library was built. Two suites were built and not started -- the
 # paths of their binaries in their runfiles trees are longer than Windows
 # starts a program from, and the launcher has taken such a suite to a
 # shorter one since. Six were not analysed: they read ANGLE's headers, and
 # on a Windows host the converter lowercased the paths that ANGLE's GN
-# files are known by. Those eight are on trial again. The unit tests keep
-# the builder file's labels off this list.
+# files are known by. Those eight passed their second trial the same day --
+# flow_unittests, the two client wrapper suites, tonic_unittests, the plugin
+# registrant's two, gpu_unittests and embedder_proctable_unittests -- and
+# are the step's as well. The unit tests keep the builder file's labels off
+# this list.
 TRIAL_LABELS = (
-    '//engine/src/flutter/flow:flow_unittests',
-    '//engine/src/flutter/shell/platform/common/client_wrapper:client_wrapper_unittests',
-    '//engine/src/flutter/shell/platform/glfw/client_wrapper:client_wrapper_glfw_unittests',
-    '//engine/src/flutter/third_party/tonic/tests:tonic_unittests',
-    '//engine/src/flutter/runtime:no_dart_plugin_registrant_unittests',
-    '//engine/src/flutter/runtime:dart_plugin_registrant_unittests',
-    '//engine/src/flutter/lib/gpu:gpu_unittests',
-    '//engine/src/flutter/shell/platform/embedder:embedder_proctable_unittests',
+    '//engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_windows_unittests',
 )
 
 # Where the engine's packages are, as the first words of a label.
