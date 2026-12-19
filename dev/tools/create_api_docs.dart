@@ -833,18 +833,6 @@ class DartdocGenerator {
     }
   }
 
-  /// Matches an entire `<link rel="canonical" ...>` line so utility pages that
-  /// should not self-canonicalize (`search.html` and `__404error.html`) can
-  /// strip the tag emitted by `dartdoc --rel-canonical-prefix`.
-  static final RegExp _canonicalTagPattern = RegExp(r'[ \t]*<link rel="canonical"[^>]*>\r?\n?');
-
-  /// Matches the relative canonical tag that `dartdoc` emits on legacy
-  /// `dart-*-library.html` meta-refresh redirect stubs (which use either `/` or
-  /// HTML-escaped `&#47;`).
-  static final RegExp _dartLibraryRedirectCanonicalPattern = RegExp(
-    r'<link rel="canonical" href="\.\./(dart-[^"&/]+)(?:&#47;|/)"\s*/?>',
-  );
-
   /// `dart:*` libraries whose canonical reference documentation lives on
   /// `api.flutter.dev` rather than `api.dart.dev`.
   static const Set<String> _flutterOwnedDartLibraries = <String>{'dart-ui', 'dart-ui_web'};
@@ -913,10 +901,9 @@ class DartdocGenerator {
     publishRoot.childDirectory('flutter').childFile('index.html').writeAsStringSync(metaTag);
   }
 
-  /// Strips canonical tags from non-content utility pages (`search.html` and
-  /// `__404error.html`) and rewrites canonical tags on mirrored core Dart SDK
-  /// library pages (`flutter/dart-*/**`, excluding `dart:ui` and `dart:ui_web`)
-  /// to point directly to `https://api.dart.dev/`.
+  /// Rewrites canonical tags on mirrored core Dart SDK library pages
+  /// (`flutter/dart-*/**`, excluding `dart:ui` and `dart:ui_web`) to point
+  /// directly to `https://api.dart.dev/`.
   ///
   /// `create_api_docs.dart` invokes `dartdoc` with
   /// `--rel-canonical-prefix=https://api.flutter.dev/flutter` so Flutter
@@ -927,20 +914,10 @@ class DartdocGenerator {
   /// Dart SDK docs on `api.dart.dev`. Unversioned `https://api.dart.dev/...`
   /// URLs (without `/stable/`, which `301`-redirects back to root) serve `200`
   /// directly and match `api.dart.dev`'s own self-referencing canonical tags.
+  // TODO(kevmoo): Remove once dartdoc supports per-package/library canonical
+  // overrides, https://github.com/dart-lang/dartdoc/issues/4346.
   void _rewriteDartSdkCanonicals() {
     final Directory flutterDir = publishRoot.childDirectory('flutter');
-    for (final fileName in const <String>['search.html', '__404error.html']) {
-      final File utilityFile = flutterDir.childFile(fileName);
-      if (!utilityFile.existsSync()) {
-        continue;
-      }
-      final String contents = utilityFile.readAsStringSync();
-      final String stripped = contents.replaceAll(_canonicalTagPattern, '');
-      if (stripped != contents) {
-        utilityFile.writeAsStringSync(stripped);
-      }
-    }
-
     final Iterable<File> dartSdkHtmlFiles = flutterDir
         .listSync()
         .whereType<Directory>()
@@ -958,15 +935,10 @@ class DartdocGenerator {
       // Match `<link rel="canonical"` specifically so prose `<a href="...">`
       // links (such as `dart:math` references to `dart-ui/Offset-class.html`)
       // continue pointing to `api.flutter.dev`.
-      final String updated = original
-          .replaceAll(
-            '<link rel="canonical" href="https://api.flutter.dev/flutter/',
-            '<link rel="canonical" href="https://api.dart.dev/',
-          )
-          .replaceAllMapped(
-            _dartLibraryRedirectCanonicalPattern,
-            (Match m) => '<link rel="canonical" href="https://api.dart.dev/${m[1]}/">',
-          );
+      final String updated = original.replaceAll(
+        '<link rel="canonical" href="https://api.flutter.dev/flutter/',
+        '<link rel="canonical" href="https://api.dart.dev/',
+      );
       if (updated != original) {
         htmlFile.writeAsStringSync(updated);
       }

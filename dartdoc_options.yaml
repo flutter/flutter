@@ -26,6 +26,7 @@ dartdoc:
     - category-order-gives-missing-package-name
     - deprecated
     - ignored-canonical-for
+    - invalid-url
     - missing-example-file
     - missing-from-search-index
     - no-canonical-found
@@ -38,5 +39,4 @@ dartdoc:
     - unknown-macro
     - unresolved-doc-reference
     ## Ignores that are elevated to errors:
-    # - type-as-html # broken, https://github.com/dart-lang/dartdoc/issues/3545
     - missing-constant-constructor
