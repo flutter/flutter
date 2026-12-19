@@ -1048,6 +1048,10 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
   bool _frameCallbackScheduled = false;
 
   void _handleCodecReady(ui.Codec codec) {
+    if (_disposed) {
+      codec.dispose();
+      return;
+    }
     _codec = codec;
     assert(_codec != null);
 
