@@ -536,7 +536,7 @@ void main() {
         });
         expect(await updateFileMessage.binary?.first, <int>[11, 12, 13]);
 
-        serverDaemonConnection.sendResponse(updateFileMessage.data['id']!);
+        serverDaemonConnection.sendResponse(updateFileMessage.data['id']!, true);
 
         // Send device.uploadApplicationPackage.
         final DaemonMessage uploadApplicationPackageMessage = await broadcastOutput.first;
@@ -550,6 +550,75 @@ void main() {
         serverDaemonConnection.sendResponse(uploadApplicationPackageMessage.data['id']!, 'test_id');
         expect(await resultFuture, 'test_id');
       });
+
+      test(
+        'transfers the whole file when the remote end cannot update it from the delta',
+        () async {
+          bufferLogger = BufferLogger.test();
+          final fileTransfer = FakeFileTransfer();
+          const blockHashes = BlockHashes(
+            blockSize: 10,
+            totalSize: 30,
+            adler32: <int>[1, 2, 3],
+            md5: <String>['a', 'b', 'c'],
+            fileMd5: 'abc',
+          );
+          const deltaBlocks = <FileDeltaBlock>[
+            FileDeltaBlock.fromSource(start: 10, size: 10),
+            FileDeltaBlock.fromDestination(start: 30, size: 40),
+          ];
+          fileTransfer.binary = Uint8List.fromList(<int>[11, 12, 13]);
+          fileTransfer.delta = deltaBlocks;
+
+          final proxiedDevices = ProxiedDevices(
+            clientDaemonConnection,
+            logger: bufferLogger,
+            fileTransfer: fileTransfer,
+          );
+          final ProxiedDevice device = proxiedDevices.deviceFromDaemonResult(fakeDevice);
+
+          final Stream<DaemonMessage> broadcastOutput = serverDaemonConnection.incomingCommands
+              .asBroadcastStream();
+
+          final Future<String> resultFuture = device.applicationPackageId(applicationPackage);
+
+          // Send proxy.calculateFileHashes.
+          final DaemonMessage calculateFileHashesMessage = await broadcastOutput.first;
+          expect(calculateFileHashesMessage.data['method'], 'proxy.calculateFileHashes');
+          serverDaemonConnection.sendResponse(
+            calculateFileHashesMessage.data['id']!,
+            blockHashes.toJson(),
+          );
+
+          // Send proxy.updateFile, and have the remote end report that it could
+          // not rebuild the file from the delta.
+          final DaemonMessage updateFileMessage = await broadcastOutput.first;
+          expect(updateFileMessage.data['method'], 'proxy.updateFile');
+          serverDaemonConnection.sendResponse(updateFileMessage.data['id']!, false);
+
+          // Send proxy.writeTempFile with the whole file instead.
+          final DaemonMessage writeTempFileMessage = await broadcastOutput.first;
+          expect(writeTempFileMessage.data['id'], isNotNull);
+          expect(writeTempFileMessage.data['method'], 'proxy.writeTempFile');
+          expect(writeTempFileMessage.data['params'], <String, Object?>{'path': 'foo'});
+          expect(await writeTempFileMessage.binary?.first, fileContent);
+          serverDaemonConnection.sendResponse(writeTempFileMessage.data['id']!);
+
+          // Send device.uploadApplicationPackage.
+          final DaemonMessage uploadApplicationPackageMessage = await broadcastOutput.first;
+          expect(uploadApplicationPackageMessage.data['method'], 'device.uploadApplicationPackage');
+          expect(uploadApplicationPackageMessage.data['params'], <String, Object?>{
+            'targetPlatform': 'android-arm',
+            'applicationBinary': 'foo',
+          });
+
+          serverDaemonConnection.sendResponse(
+            uploadApplicationPackageMessage.data['id']!,
+            'test_id',
+          );
+          expect(await resultFuture, 'test_id');
+        },
+      );
     });
   });
 

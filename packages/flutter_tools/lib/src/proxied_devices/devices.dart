@@ -460,10 +460,21 @@ class ProxiedDevice extends Device {
             .toList();
         final Uint8List buffer = await _fileTransfer.binaryForRebuilding(binary, delta);
 
-        await connection.sendRequest('proxy.updateFile', <String, Object>{
-          'path': fileName,
-          'delta': deltaJson,
-        }, buffer);
+        final bool? updated = _cast<bool?>(
+          await connection.sendRequest('proxy.updateFile', <String, Object>{
+            'path': fileName,
+            'delta': deltaJson,
+          }, buffer),
+        );
+        if (updated != true) {
+          // The remote end could not rebuild the file from the delta, either
+          // because the file is gone or because the binary blob was shorter
+          // than the delta expected. Transfer the whole file instead.
+          _logger.printTrace(
+            'The remote end could not update the file from the delta, do a full transfer.',
+          );
+          await connection.sendRequest('proxy.writeTempFile', args, await binary.readAsBytes());
+        }
       }
     }
 

@@ -141,8 +141,14 @@ class DaemonInputStreamConverter {
         if (value[_binaryLengthKey] != null) {
           remainingBinaryLength = value[_binaryLengthKey]! as int;
           currentBinaryStream = StreamController<List<int>>();
-          state = _InputStreamParseState.binary;
           _controller.add(DaemonMessage(value, currentBinaryStream.stream));
+          if (remainingBinaryLength == 0) {
+            // The binary blob is empty, so the message is complete as soon as
+            // its JSON part has been parsed.
+            unawaited(currentBinaryStream.close());
+          } else {
+            state = _InputStreamParseState.binary;
+          }
         } else {
           _controller.add(DaemonMessage(value));
         }
