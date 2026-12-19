@@ -16,6 +16,7 @@ import '../web/compile.dart';
 import '../web/content_hash.dart';
 import '../web/web_constants.dart';
 import '../web/web_options.dart';
+import '../web/web_resources.dart';
 import '../web_template.dart';
 import 'build.dart';
 
@@ -185,20 +186,33 @@ class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
         'To configure this project for the web, run flutter create . --platforms web',
       );
     }
-    final File indexHtmlFile = context.fs.file(project.web.indexFile.path);
-    if (indexHtmlFile.existsSync()) {
+    final File? indexHtmlFile = resolveWebResourceFile(
+      webDirectory: project.web.directory,
+      relativePath: 'index.html',
+      flavor: buildInfo.flavor,
+    );
+    if (indexHtmlFile != null) {
+      final String indexHtmlPath = context.fs.path.relative(
+        indexHtmlFile.path,
+        from: project.directory.path,
+      );
       final String indexHtmlContent = indexHtmlFile.readAsStringSync();
       if (!indexHtmlContent.contains(kBaseHrefPlaceholder) && baseHref != null) {
         throwToolExit(
           "Couldn't find the placeholder for base href. "
-          'Please add `<base href="$kBaseHrefPlaceholder">` to web/index.html',
+          'Please add `<base href="$kBaseHrefPlaceholder">` to $indexHtmlPath',
         );
       }
       if (webContentHash) {
-        final File bootstrapJsFile = project.web.directory.childFile('flutter_bootstrap.js');
+        final File? bootstrapJsFile = resolveWebResourceFile(
+          webDirectory: project.web.directory,
+          relativePath: 'flutter_bootstrap.js',
+          flavor: buildInfo.flavor,
+        );
         _validateIndexHtmlForContentHash(
-          indexHtmlFile,
-          bootstrapJsFile: bootstrapJsFile.existsSync() ? bootstrapJsFile : null,
+          indexHtmlPath,
+          indexHtmlContent,
+          bootstrapJsFile: bootstrapJsFile,
         );
       }
     }
@@ -231,41 +245,39 @@ class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
         'Other files, including everything under "canvaskit/", are not content-hashed and should not be served with "immutable" caching.\n'
         'See https://docs.flutter.dev/deployment/web#web-content-hashing for caching guidance.',
       );
-      _warnOnUnhashedWebAssets(project.web.directory.childDirectory('assets'));
+      _warnOnUnhashedWebAssets(buildInfo.flavor);
     }
     return FlutterCommandResult.success();
   }
 
-  /// Warns when `web/assets/` contains files.
-  ///
-  /// Files under `web/` are copied verbatim into the output directory after
-  /// `build/web/assets/` is content-hashed, so files in `web/assets/` keep
-  /// their original names next to hashed files that are safe to serve with
-  /// `immutable` caching.
-  void _warnOnUnhashedWebAssets(Directory webAssetsDir) {
-    if (!webAssetsDir.existsSync()) {
-      return;
+  /// Warns about web resources copied into assets/ after content hashing.
+  void _warnOnUnhashedWebAssets(String? flavor) {
+    final List<WebResource> resources = resolveWebResources(
+      webDirectory: project.web.directory,
+      flavor: flavor,
+    );
+    final sourcePaths = <String>[];
+    for (final resource in resources) {
+      if (!resource.relativePath.startsWith('assets/')) {
+        continue;
+      }
+      final String sourcePath = context.fs.path.relative(
+        resource.file.path,
+        from: project.directory.path,
+      );
+      sourcePaths.add(sourcePath);
     }
-    final List<String> relativePaths =
-        webAssetsDir
-            .listSync(recursive: true)
-            .whereType<File>()
-            .map(
-              (File file) =>
-                  webAssetsDir.fileSystem.path.relative(file.path, from: webAssetsDir.path),
-            )
-            .toList()
-          ..sort();
-    if (relativePaths.isEmpty) {
+
+    if (sourcePaths.isEmpty) {
       return;
     }
     const maxListed = 5;
-    final String listed = relativePaths.take(maxListed).map((String p) => '  $p').join('\n');
-    final more = relativePaths.length > maxListed
-        ? '\n  ...and ${relativePaths.length - maxListed} more'
+    final String listed = sourcePaths.take(maxListed).map((String path) => '  $path').join('\n');
+    final more = sourcePaths.length > maxListed
+        ? '\n  ...and ${sourcePaths.length - maxListed} more'
         : '';
     logger.printWarning(
-      '\nFound ${relativePaths.length} file(s) in "web/assets/":\n'
+      '\nFound ${sourcePaths.length} file(s) copied to "build/web/assets/":\n'
       '$listed$more\n'
       'With "--web-content-hash", these are copied into "build/web/assets/" without a content hash, '
       'next to hashed files that are safe to serve with "immutable" caching. '
@@ -275,45 +287,56 @@ class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
     );
   }
 
-  void _validateIndexHtmlForContentHash(File indexHtmlFile, {File? bootstrapJsFile}) {
-    final String indexHtmlContent = indexHtmlFile.readAsStringSync();
+  bool _usesLegacyEntrypoint(String content) {
+    return content.contains('main.dart.js') || content.contains('loadEntrypoint');
+  }
+
+  void _validateIndexHtmlForContentHash(
+    String indexHtmlPath,
+    String indexHtmlContent, {
+    File? bootstrapJsFile,
+  }) {
     final String uncommentedContent = stripHtmlAndJsComments(indexHtmlContent);
-    if (uncommentedContent.contains('main.dart.js') ||
-        uncommentedContent.contains('loadEntrypoint')) {
+    if (_usesLegacyEntrypoint(uncommentedContent)) {
       throwToolExit(
-        'Cannot build with "--web-content-hash" because web/index.html contains '
+        'Cannot build with "--web-content-hash" because $indexHtmlPath contains '
         'direct references to "main.dart.js" or the deprecated "FlutterLoader.loadEntrypoint" API.\n'
         'Modern Flutter Web applications use the templated "flutter_bootstrap.js" loader script '
         'which automatically resolves content-hashed entrypoints. '
-        'Please update web/index.html or run "flutter create . --platforms web" to migrate.',
+        'Please update $indexHtmlPath or run "flutter create . --platforms web" to migrate.',
       );
     }
-    if (!uncommentedContent.contains('flutter_bootstrap.js') &&
-        !uncommentedContent.contains('{{flutter_bootstrap_js}}') &&
-        !uncommentedContent.contains('{{flutter_build_config}}')) {
+    final bool hasBootstrap =
+        uncommentedContent.contains('flutter_bootstrap.js') ||
+        uncommentedContent.contains('{{flutter_bootstrap_js}}') ||
+        uncommentedContent.contains('{{flutter_build_config}}');
+    if (!hasBootstrap) {
       throwToolExit(
-        'Cannot build with "--web-content-hash" because web/index.html does not '
+        'Cannot build with "--web-content-hash" because $indexHtmlPath does not '
         'reference "flutter_bootstrap.js", "{{flutter_bootstrap_js}}", or "{{flutter_build_config}}".\n'
         'Modern Flutter Web applications use the templated "flutter_bootstrap.js" loader script '
         'which automatically resolves content-hashed entrypoints. '
-        'Please update web/index.html or run "flutter create . --platforms web" to migrate.',
+        'Please update $indexHtmlPath or run "flutter create . --platforms web" to migrate.',
       );
     }
     if (bootstrapJsFile != null) {
+      final String bootstrapJsPath = context.fs.path.relative(
+        bootstrapJsFile.path,
+        from: project.directory.path,
+      );
       final String bootstrapContent = bootstrapJsFile.readAsStringSync();
       final String uncommentedBootstrap = stripHtmlAndJsComments(bootstrapContent);
-      if (uncommentedBootstrap.contains('main.dart.js') ||
-          uncommentedBootstrap.contains('loadEntrypoint')) {
+      if (_usesLegacyEntrypoint(uncommentedBootstrap)) {
         throwToolExit(
-          'Cannot build with "--web-content-hash" because web/flutter_bootstrap.js contains '
+          'Cannot build with "--web-content-hash" because $bootstrapJsPath contains '
           'direct references to "main.dart.js" or the deprecated "FlutterLoader.loadEntrypoint" API.\n'
-          'Please update web/flutter_bootstrap.js to use "{{flutter_build_config}}" and '
+          'Please update $bootstrapJsPath to use "{{flutter_build_config}}" and '
           '"_flutter.loader.load()".',
         );
       }
       if (!uncommentedBootstrap.contains('{{flutter_build_config}}')) {
         throwToolExit(
-          'Cannot build with "--web-content-hash" because web/flutter_bootstrap.js does not '
+          'Cannot build with "--web-content-hash" because $bootstrapJsPath does not '
           'contain the "{{flutter_build_config}}" placeholder required to inject content-hashed '
           'entrypoint and manifest filenames.',
         );

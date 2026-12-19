@@ -943,6 +943,19 @@ void _deleteStaleOutputs({
   required Set<String> preservedOutputFilePaths,
   required Iterable<String> previousOutputs,
 }) {
+  // A file from the previous build may now be a directory holding new outputs.
+  bool containsCurrentOutput(String path) {
+    if (!fileSystem.isDirectorySync(path)) {
+      return false;
+    }
+    for (final String outputPath in currentOutputs.keys) {
+      if (fileSystem.path.isWithin(path, outputPath)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   final String sharedHooksPath = fileSystem.path.canonicalize(
     fileSystem.path.join(
       environment.resolvedProjectDir.path,
@@ -953,6 +966,9 @@ void _deleteStaleOutputs({
   );
   for (final previousOutput in previousOutputs) {
     if (currentOutputs.containsKey(previousOutput)) {
+      continue;
+    }
+    if (containsCurrentOutput(previousOutput)) {
       continue;
     }
     final File previousFile = fileSystem.file(previousOutput);
