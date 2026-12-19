@@ -124,6 +124,113 @@ void main() {
         },
       );
     });
+
+    test('path containing parentheses', () {
+      expect(
+        parseOtoolArchitectureSections('''
+/Users/me/Projects (Local)/my_app/build/native_assets/ios/buz.framework/buz:
+@rpath/libfoo.dylib
+'''),
+        <Architecture?, List<String>>{
+          null: <String>['@rpath/libfoo.dylib'],
+        },
+      );
+      expect(
+        parseOtoolArchitectureSections('''
+/Users/me/Projects (Local)/my_app/build/native_assets/ios/buz.framework/buz (architecture x86_64):
+@rpath/libfoo.dylib
+/Users/me/Projects (Local)/my_app/build/native_assets/ios/buz.framework/buz (architecture arm64):
+@rpath/libbar.dylib
+'''),
+        <Architecture, List<String>>{
+          Architecture.x64: <String>['@rpath/libfoo.dylib'],
+          Architecture.arm64: <String>['@rpath/libbar.dylib'],
+        },
+      );
+    });
+
+    test('path containing mid-path architecture marker', () {
+      expect(
+        parseOtoolArchitectureSections('''
+/Users/me/Projects (architecture arm64)/buz.framework/buz:
+@rpath/libfoo.dylib
+'''),
+        <Architecture?, List<String>>{
+          null: <String>['@rpath/libfoo.dylib'],
+        },
+      );
+      expect(
+        parseOtoolArchitectureSections('''
+/Users/me/Projects (architecture arm64)/buz.framework/buz (architecture x86_64):
+@rpath/libfoo.dylib
+'''),
+        <Architecture, List<String>>{
+          Architecture.x64: <String>['@rpath/libfoo.dylib'],
+        },
+      );
+      expect(
+        parseOtoolArchitectureSections('''
+/Users/me/Projects (architecture arm64)/buz(Local):
+@rpath/libfoo.dylib
+'''),
+        <Architecture?, List<String>>{
+          null: <String>['@rpath/libfoo.dylib'],
+        },
+      );
+    });
+
+    test('indented line ending with colon is not treated as header', () {
+      expect(
+        parseOtoolArchitectureSections('''
+/build/native_assets/ios/buz.framework/buz:
+  @rpath/libfoo.dylib:
+'''),
+        <Architecture?, List<String>>{
+          null: <String>['@rpath/libfoo.dylib:'],
+        },
+      );
+    });
+
+    test('throws ToolExit on unknown terminal architecture', () {
+      expect(
+        () => parseOtoolArchitectureSections('''
+/Users/me/Projects (Local)/buz.framework/buz (architecture arm64e):
+@rpath/libfoo.dylib
+'''),
+        throwsToolExit(message: 'Unknown architecture in otool output: arm64e'),
+      );
+    });
+
+    test('throws ToolExit on empty output or non-header line before header', () {
+      expect(
+        () => parseOtoolArchitectureSections(''),
+        throwsToolExit(message: 'Expected a section header in otool output'),
+      );
+      expect(
+        () => parseOtoolArchitectureSections('@rpath/libfoo.dylib\n'),
+        throwsToolExit(message: 'Expected a section header in otool output'),
+      );
+      expect(
+        () => parseOtoolArchitectureSections('''
+warning: unexpected line
+/build/native_assets/ios/buz.framework/buz:
+@rpath/libfoo.dylib
+'''),
+        throwsToolExit(message: 'Expected a section header in otool output'),
+      );
+    });
+
+    test('throws ToolExit when untagged header follows tagged header', () {
+      expect(
+        () => parseOtoolArchitectureSections('''
+/build/native_assets/ios/buz.framework/buz (architecture arm64):
+@rpath/libfoo.dylib
+/build/native_assets/ios/buz.framework/buz:
+@rpath/libbar.dylib
+'''),
+        throwsToolExit(message: 'Expected a single architecture section in otool output'),
+      );
+    });
   });
 
   test('fatAssetTargetLocations ignores cross-architecture conflicts', () {
