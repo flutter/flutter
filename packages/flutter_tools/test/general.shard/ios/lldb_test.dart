@@ -746,6 +746,102 @@ void main() {
     });
   });
 
+  test('delayed exit of previous lldb process does not clear a subsequent launch', () async {
+    FakeLLDBCommand createAttachCommand(Completer<void> exitCompleter) {
+      final processAttachCompleter = Completer<List<int>>();
+      final setupStopHooksCompleter = Completer<List<int>>();
+      final platformStatusCompleter = Completer<List<int>>();
+      final processResumedCompleter = Completer<List<int>>();
+      final stdinController = StreamController<List<int>>();
+      addTearDown(stdinController.close);
+      final Map<String, ({Completer<List<int>> completer, String out})?> inputsAndOutputs =
+          buildAttachInputsAndOutputs(
+            breakPointMatcher: '',
+            processResumingOutput: 'Process 568 resuming\n',
+            breakPointCompleter: null,
+            processAttachCompleter: processAttachCompleter,
+            setupStopHooksCompleter: setupStopHooksCompleter,
+            platformStatusCompleter: platformStatusCompleter,
+            processResumedCompleter: processResumedCompleter,
+          );
+      stdinController.stream.transform<String>(utf8.decoder).transform(const LineSplitter()).listen(
+        (String line) {
+          final ({Completer<List<int>> completer, String out})? entry = inputsAndOutputs.remove(
+            line,
+          );
+          if (entry != null) {
+            entry.completer.complete(utf8.encode(entry.out));
+          }
+        },
+      );
+      return FakeLLDBCommand(
+        command: const <String>['xcrun', 'lldb'],
+        completer: exitCompleter,
+        stdin: io.IOSink(stdinController.sink),
+        stdout: Stream<List<int>>.fromFutures(<Future<List<int>>>[
+          processAttachCompleter.future,
+          setupStopHooksCompleter.future,
+          platformStatusCompleter.future,
+          processResumedCompleter.future,
+        ]),
+        stderr: const Stream<List<int>>.empty(),
+      );
+    }
+
+    final firstExitCompleter = Completer<void>();
+    final secondExitCompleter = Completer<void>();
+    final logger = BufferLogger.test();
+    final processManager = FakeLLDBProcessManager(<FakeLLDBCommand>[
+      createAttachCommand(firstExitCompleter),
+      createAttachCommand(secondExitCompleter),
+    ]);
+    final lldb = LLDB(
+      logger: logger,
+      processUtils: ProcessUtils(processManager: processManager, logger: logger),
+      xcode: Xcode.test(
+        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+      ),
+      deviceVersion: Version(16, 0, 0),
+    );
+
+    expect(
+      await lldb.attachAndStart(
+        deviceId: _deviceId,
+        appProcessId: _appProcessId,
+        lldbLogForwarder: FakeLLDBLogForwarder(),
+        mode: BuildMode.profile,
+        deviceSupport: createDeviceSupport(),
+      ),
+      isTrue,
+    );
+    expect(lldb.exit(), isTrue);
+
+    expect(
+      await lldb.attachAndStart(
+        deviceId: _deviceId,
+        appProcessId: _appProcessId,
+        lldbLogForwarder: FakeLLDBLogForwarder(),
+        mode: BuildMode.profile,
+        deviceSupport: createDeviceSupport(),
+      ),
+      isTrue,
+    );
+    expect(lldb.isRunning, isTrue);
+
+    // Simulate the first lldb process finishing after the second launch started.
+    firstExitCompleter.complete();
+    await pumpEventQueue();
+
+    expect(lldb.isRunning, isTrue);
+    expect(lldb.appProcessId, _appProcessId);
+
+    secondExitCompleter.complete();
+    await pumpEventQueue();
+    expect(lldb.isRunning, isFalse);
+    expect(processManager.hasRemainingExpectations, isFalse);
+  });
+
   group('LLDBLogForwarder', () {
     test('addLog', () async {
       const expectedLog = 'hello world';
@@ -778,6 +874,29 @@ void main() {
       await lldbLogForwarder.exit();
       await exitCompleter.future;
       lldbLogForwarder.addLog('hello world');
+    });
+
+    test('can forward logs to new listeners after exit', () async {
+      final firstExitCompleter = Completer<void>();
+      final lldbLogForwarder = LLDBLogForwarder();
+
+      final firstLogs = <String>[];
+      final StreamSubscription<String> firstSub = lldbLogForwarder.logLines.listen(
+        firstLogs.add,
+        onDone: firstExitCompleter.complete,
+      );
+      lldbLogForwarder.addLog('first launch');
+      await lldbLogForwarder.exit();
+      await firstExitCompleter.future;
+      await firstSub.cancel();
+      expect(firstLogs, <String>['first launch']);
+
+      final Future<void> secondLogExpectation = expectLater(
+        lldbLogForwarder.logLines,
+        emits('second launch'),
+      );
+      lldbLogForwarder.addLog('second launch');
+      await secondLogExpectation;
     });
   });
 
