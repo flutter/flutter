@@ -32,6 +32,7 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewStructure;
+import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeProvider;
@@ -157,6 +158,10 @@ public class FlutterView extends FrameLayout
   // Directly implemented View behavior that communicates with Flutter.
   private final FlutterRenderer.ViewportMetrics viewportMetrics =
       new FlutterRenderer.ViewportMetrics();
+  private int topPaddingFromWindowInsets;
+  private int captionBarBottom;
+  private final int[] viewLocationInWindow = new int[2];
+  @Nullable private ViewTreeObserver.OnGlobalLayoutListener captionBarLayoutListener;
 
   private final AccessibilityBridge.OnAccessibilityChangeListener onAccessibilityChangeListener =
       new AccessibilityBridge.OnAccessibilityChangeListener() {
@@ -536,6 +541,9 @@ public class FlutterView extends FrameLayout
       viewportMetrics.maxWidth = viewportMetrics.width;
     }
 
+    if (captionBarBottom > 0) {
+      updateCaptionBarPadding();
+    }
     sendViewportMetricsToFlutter();
   }
 
@@ -589,6 +597,11 @@ public class FlutterView extends FrameLayout
     }
     windowInfoListener = null;
     this.windowInfoRepo = null;
+    if (captionBarLayoutListener != null) {
+      removeCaptionBarLayoutListener();
+      captionBarBottom = 0;
+      updateCaptionBarPadding();
+    }
     super.onDetachedFromWindow();
   }
 
@@ -838,11 +851,8 @@ public class FlutterView extends FrameLayout
     }
     viewportMetrics.setDisplayCutouts(displayCutouts);
 
-    // The caption bar inset is a new addition, and the APIs called to query it utilize a list of
-    // bounding Rects instead of an Insets object, which is a newer API method, as compared to the
-    // existing Insets-based method calls above.
     if (Build.VERSION.SDK_INT >= API_LEVELS.API_35) {
-      delegate.growViewportMetricsToCaptionBar(getContext(), viewportMetrics);
+      updateCaptionBarInsets();
     }
 
     if (Build.VERSION.SDK_INT >= API_LEVELS.API_31) {
@@ -1585,6 +1595,45 @@ public class FlutterView extends FrameLayout
     widthMode = MeasureSpec.getMode(widthMeasureSpec);
     heightMode = MeasureSpec.getMode(heightMeasureSpec);
     super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+  }
+
+  @RequiresApi(API_LEVELS.API_35)
+  private void updateCaptionBarInsets() {
+    topPaddingFromWindowInsets = viewportMetrics.viewPaddingTop;
+    captionBarBottom = delegate.getCaptionBarBottom(getContext());
+    if (captionBarBottom > 0 && captionBarLayoutListener == null) {
+      // Insets can arrive before layout. Observe the view tree because an ancestor can move
+      // FlutterView in window coordinates without changing its own bounds.
+      captionBarLayoutListener = this::onCaptionBarLayout;
+      getViewTreeObserver().addOnGlobalLayoutListener(captionBarLayoutListener);
+    } else if (captionBarBottom == 0) {
+      removeCaptionBarLayoutListener();
+    }
+    updateCaptionBarPadding();
+  }
+
+  private void removeCaptionBarLayoutListener() {
+    if (captionBarLayoutListener != null) {
+      getViewTreeObserver().removeOnGlobalLayoutListener(captionBarLayoutListener);
+      captionBarLayoutListener = null;
+    }
+  }
+
+  private void onCaptionBarLayout() {
+    int previousTopPadding = viewportMetrics.viewPaddingTop;
+    updateCaptionBarPadding();
+    if (viewportMetrics.viewPaddingTop != previousTopPadding) {
+      sendViewportMetricsToFlutter();
+    }
+  }
+
+  private void updateCaptionBarPadding() {
+    int captionBarTopPadding = 0;
+    if (captionBarBottom > 0) {
+      getLocationInWindow(viewLocationInWindow);
+      captionBarTopPadding = Math.max(0, captionBarBottom - viewLocationInWindow[1]);
+    }
+    viewportMetrics.viewPaddingTop = Math.max(topPaddingFromWindowInsets, captionBarTopPadding);
   }
 
   private void sendViewportMetricsToFlutter() {
