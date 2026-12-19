@@ -8,6 +8,7 @@
 
 #include "impeller/base/allocation.h"
 #include "impeller/base/config.h"
+#include "impeller/base/validation.h"
 #include "impeller/renderer/backend/gles/device_buffer_gles.h"
 #include "impeller/renderer/backend/gles/texture_gles.h"
 
@@ -41,6 +42,10 @@ std::shared_ptr<DeviceBuffer> AllocatorGLES::OnCreateBuffer(
 std::shared_ptr<Texture> AllocatorGLES::OnCreateTexture(
     const TextureDescriptor& desc,
     bool threadsafe) {
+  if (desc.type == TextureType::kTexture3D) {
+    VALIDATION_LOG << "3D textures are not supported on OpenGL ES.";
+    return nullptr;
+  }
   return std::make_shared<TextureGLES>(reactor_, desc, threadsafe);
 }
 
