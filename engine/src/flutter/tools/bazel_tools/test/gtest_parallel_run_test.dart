@@ -13,8 +13,9 @@ import 'package:test/test.dart';
 /// script itself with a stand-in for Python that prints its arguments and
 /// what it finds in its environment, and ends as it is told: what the runner
 /// is given and in which order, which of Bazel's variables are gone before
-/// it starts, and run_tests.py's `allowed_failure_output`
-/// (`FLUTTER_GTEST_ALLOWED_FAILURE_OUTPUT`).
+/// it starts, run_tests.py's `allowed_failure_output`
+/// (`FLUTTER_GTEST_ALLOWED_FAILURE_OUTPUT`), and the Vulkan driver's manifest
+/// by its absolute path (`VK_DRIVER_FILES`).
 void main() {
   final String repoRoot = findRepositoryRoot()!;
   final String wrapper = p.joinAll(<String>[
@@ -38,6 +39,7 @@ echo "premature:${TEST_PREMATURE_EXIT_FILE-unset}"
 echo "xml:${XML_OUTPUT_FILE-unset}"
 echo "gtest_shards:${GTEST_TOTAL_SHARDS-unset}"
 echo "cache:${XDG_CACHE_HOME-unset}"
+echo "vk_driver_files:${VK_DRIVER_FILES-unset}"
 if [[ -n "${FAKE_OUTPUT:-}" ]]; then
   echo "$FAKE_OUTPUT"
 fi
@@ -60,6 +62,7 @@ exit "${FAKE_EXIT:-0}"
   io.ProcessResult run(
     List<String> arguments, {
     Map<String, String> environment = const <String, String>{},
+    String? workingDirectory,
   }) {
     return io.Process.runSync(
       'bash',
@@ -70,6 +73,7 @@ exit "${FAKE_EXIT:-0}"
         ...environment,
       },
       includeParentEnvironment: false,
+      workingDirectory: workingDirectory,
     );
   }
 
@@ -143,6 +147,34 @@ exit "${FAKE_EXIT:-0}"
     expect(result.stdout, contains('premature:unset\n'));
     expect(result.stdout, contains('xml:unset\n'));
     expect(result.stdout, contains('gtest_shards:unset\n'));
+  });
+
+  test("the Vulkan driver's manifest reaches the tests by its absolute path", () {
+    // A test's environment names the manifest from the runfiles tree, where
+    // the wrapper starts (ui_unittests' VK_DRIVER_FILES); run_tests.py
+    // names it by its absolute path, which ANGLE's change of the working
+    // directory does not break. The directory as the shell names it: a
+    // Mac's temporary directory is reached through a link.
+    final String here = temp.resolveSymbolicLinksSync();
+    final io.ProcessResult result = run(
+      <String>['binary'],
+      environment: <String, String>{'VK_DRIVER_FILES': 'package/vk_swiftshader_icd.json'},
+      workingDirectory: here,
+    );
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(
+      result.stdout,
+      contains('vk_driver_files:${p.join(here, 'package', 'vk_swiftshader_icd.json')}\n'),
+    );
+    // Of a list, the relative entries; an absolute one stays as it is.
+    final io.ProcessResult list = run(
+      <String>['binary'],
+      environment: <String, String>{'VK_DRIVER_FILES': '/absolute/a.json:b.json'},
+      workingDirectory: here,
+    );
+    expect(list.stdout, contains('vk_driver_files:/absolute/a.json:${p.join(here, 'b.json')}\n'));
+    // A suite that names none gets none.
+    expect(run(<String>['binary']).stdout, contains('vk_driver_files:unset\n'));
   });
 
   test("without allowed strings the runner's exit code is the wrapper's", () {

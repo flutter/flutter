@@ -35,6 +35,17 @@
 # script is run by /bin/bash, a protected binary, from whose environment
 # dyld takes every DYLD_* variable the display wrapper has set.
 #
+# $VK_DRIVER_FILES, when a suite's environment has it (ui_unittests':
+# run_tests.py's extra_env for the suite, the manifest of the Vulkan driver
+# its tests are to use), reaches the tests with every relative entry made
+# absolute. A test's environment can name a file only from the runfiles
+# tree, where this script starts, and run_tests.py names the manifest by
+# its absolute path in the build directory -- which a suite with ANGLE in
+# it needs: while ANGLE opens the Vulkan loader, the working directory is
+# its module's (ScopedVkLoaderEnvironment, on every platform but macOS),
+# and the loader prefers this variable to the one ANGLE sets for itself.
+# With the relative name the suite's OpenGL ES tests found no driver.
+#
 # Usage: gtest_parallel_run.sh <python3> <gtest-parallel> [options...] <binary> -- [arguments...]
 #   options:   gtest-parallel's own (run_tests.py's --timeout=90 for ui_unittests)
 #   arguments: the binary's (flow_unittests' --golden-dir, after run_tests.py's --)
@@ -79,6 +90,19 @@ mkdir -p "$cache"
 export XDG_CACHE_HOME="$cache"
 if [[ "$(uname -s)" == Darwin && -n "${FLUTTER_TEST_LIBRARY_PATH:-}" ]]; then
   export DYLD_LIBRARY_PATH="$PWD/$FLUTTER_TEST_LIBRARY_PATH${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+fi
+if [[ -n "${VK_DRIVER_FILES:-}" ]]; then
+  manifests=
+  remaining="$VK_DRIVER_FILES:"
+  while [[ -n "$remaining" ]]; do
+    manifest="${remaining%%:*}"
+    remaining="${remaining#*:}"
+    if [[ -n "$manifest" && "$manifest" != /* ]]; then
+      manifest="$PWD/$manifest"
+    fi
+    manifests="$manifests${manifests:+:}$manifest"
+  done
+  export VK_DRIVER_FILES="$manifests"
 fi
 
 if [[ -z "${FLUTTER_GTEST_ALLOWED_FAILURE_OUTPUT:-}" ]]; then

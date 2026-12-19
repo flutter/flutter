@@ -65,6 +65,31 @@ class RunnerEnvironmentTest(unittest.TestCase):
       self.assertEqual(result['XDG_CACHE_HOME'], cache)
       self.assertEqual(result['LOCALAPPDATA'], cache)
 
+  def test_names_the_vulkan_drivers_manifests_by_absolute_paths(self):
+    relative = os.path.join('package', 'vk_swiftshader_icd.json')
+    with tempfile.TemporaryDirectory() as temporary:
+      absolute = os.path.join(temporary, 'other_icd.json')
+      result = gtest_parallel_run.runner_environment({
+          'TEST_TMPDIR': temporary,
+          'VK_DRIVER_FILES': os.pathsep.join([absolute, relative]),
+      })
+      without = gtest_parallel_run.runner_environment({'TEST_TMPDIR': temporary})
+    # Each entry by itself: the absolute one as it is, the relative one from here.
+    self.assertEqual(
+        result['VK_DRIVER_FILES'], os.pathsep.join([absolute,
+                                                    os.path.join(os.getcwd(), relative)])
+    )
+    # A suite that names none gets none.
+    self.assertNotIn('VK_DRIVER_FILES', without)
+
+  def test_keeps_an_absolute_path_and_an_empty_entry_as_they_are(self):
+    absolute = os.path.abspath('other_icd.json')
+    self.assertEqual(gtest_parallel_run.absolute_entries(absolute), absolute)
+    self.assertEqual(
+        gtest_parallel_run.absolute_entries(os.pathsep.join(['', 'a.json'])),
+        os.pathsep.join(['', os.path.join(os.getcwd(), 'a.json')])
+    )
+
 
 class AllowedFailureTest(unittest.TestCase):
 
@@ -133,6 +158,13 @@ class MainTest(unittest.TestCase):
                                 TEST_PREMATURE_EXIT_FILE=os.path.join(self.directory, 'exit'))
     self.assertNotIn('XML_OUTPUT_FILE', recorded['environment'])
     self.assertNotIn('TEST_PREMATURE_EXIT_FILE', recorded['environment'])
+
+  def test_gives_the_tests_the_manifest_by_its_absolute_path(self):
+    relative = os.path.join('package', 'vk_swiftshader_icd.json')
+    _, recorded = self.run_main(['suite.exe', '--'], VK_DRIVER_FILES=relative)
+    self.assertEqual(
+        recorded['environment']['VK_DRIVER_FILES'], os.path.join(os.getcwd(), relative)
+    )
 
   def test_returns_the_runners_exit_code(self):
     status, _ = self.run_main(['suite.exe', '--'], FAKE_STATUS='3')

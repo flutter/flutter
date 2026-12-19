@@ -24,7 +24,12 @@ language the runner is written in:
   last `--repeat` counts);
 - `FLUTTER_GTEST_ALLOWED_FAILURE_OUTPUT`, when set, is run_tests.py's
   allowed_failure_output for the suite, a string a line: a run that fails
-  with one of them in its output passes all the same.
+  with one of them in its output passes all the same;
+- `VK_DRIVER_FILES`, when a suite's environment has it, reaches the tests
+  with every relative entry made absolute: a test's environment names a
+  file from the runfiles tree, run_tests.py names the Vulkan driver's
+  manifest by its absolute path, and ANGLE opens the loader from another
+  working directory (the script says more).
 
 Usage: gtest_parallel_run.py <python3> <gtest-parallel> [options...] <binary> -- [arguments...]
 """
@@ -46,6 +51,10 @@ DROPPED = (
 
 ALLOWED_FAILURE_OUTPUT = 'FLUTTER_GTEST_ALLOWED_FAILURE_OUTPUT'
 
+# The Vulkan loader's list of driver manifests (run_tests.py's extra_env for
+# ui_unittests), which a test's environment names from the runfiles tree.
+VULKAN_DRIVER_FILES = 'VK_DRIVER_FILES'
+
 
 def runner_options(environment):
   """gtest-parallel's options ahead of the caller's: the repeat, Bazel's shard, the logs' place."""
@@ -65,18 +74,29 @@ def temporary_directory(environment):
   return environment.get('TEST_TMPDIR') or tempfile.gettempdir()
 
 
+def absolute_entries(paths):
+  """A list of paths (the host's separator) with each relative one made absolute from here."""
+  return os.pathsep.join(
+      entry if not entry or os.path.isabs(entry) else os.path.abspath(entry)
+      for entry in paths.split(os.pathsep)
+  )
+
+
 def runner_environment(environment):
   """The environment the runner and the tests' processes get.
 
-  Without the variables of DROPPED, and with the directory gtest-parallel
+  Without the variables of DROPPED, with the directory gtest-parallel
   keeps its timing cache under (the user's cache directory: XDG_CACHE_HOME,
-  on Windows LOCALAPPDATA) inside the test's temporary directory.
+  on Windows LOCALAPPDATA) inside the test's temporary directory, and with
+  the Vulkan driver's manifests, if the suite names any, by absolute paths.
   """
   result = {name: value for name, value in environment.items() if name not in DROPPED}
   cache = os.path.join(temporary_directory(environment), 'gtest_parallel_run.cache')
   os.makedirs(cache, exist_ok=True)
   result['XDG_CACHE_HOME'] = cache
   result['LOCALAPPDATA'] = cache
+  if result.get(VULKAN_DRIVER_FILES):
+    result[VULKAN_DRIVER_FILES] = absolute_entries(result[VULKAN_DRIVER_FILES])
   return result
 
 
