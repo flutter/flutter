@@ -25,6 +25,7 @@ import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeProcess;
 import '../../src/fakes.dart';
+import '../../src/test_ios_contexts.dart';
 
 const kDyLdLibEntry = <String, String>{'DYLD_LIBRARY_PATH': '/path/to/libraries'};
 
@@ -373,9 +374,21 @@ IOSDevice setUpIOSDevice({
   return IOSDevice(
     '1234',
     name: 'iPhone 1',
-    featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-    toolContext: toolContext,
-    xcode: FakeXcode(),
+    context: TestIOSDeviceContext(
+      analytics: FakeAnalytics(),
+      cocoaPods: FakeCocoaPods(),
+      featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+      mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        analytics: const NoOpAnalytics(),
+        logger: logger,
+        platform: platform,
+      ),
+      plistParser: FakePlistParser(),
+      templateRenderer: FakeTemplateRenderer(),
+      toolContext: toolContext,
+      xcode: FakeXcode(),
+      xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+    ),
     sdkVersion: '13.3',
     cpuArch: .arm64,
     iMobileDevice: IMobileDevice(
@@ -385,25 +398,15 @@ IOSDevice setUpIOSDevice({
       cache: cache,
     ),
     iosDeploy: IOSDeploy(toolContext: toolContext),
-    analytics: FakeAnalytics(),
-    cocoaPods: FakeCocoaPods(),
     coreDeviceControl: FakeIOSCoreDeviceControl(),
     coreDeviceLauncher: FakeIOSCoreDeviceLauncher(),
-    plistParser: FakePlistParser(),
     xcodeDebug: FakeXcodeDebug(),
-    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
     iProxy: IProxy.test(logger: logger, processManager: processManager),
     connectionInterface: interfaceType ?? DeviceConnectionInterface.attached,
     isConnected: true,
     isPaired: true,
     devModeEnabled: true,
     isCoreDevice: isCoreDevice,
-    mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-      analytics: const NoOpAnalytics(),
-      logger: logger,
-      platform: platform,
-    ),
-    templateRenderer: FakeTemplateRenderer(),
   );
 }
 

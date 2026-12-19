@@ -4,19 +4,14 @@
 
 import '../artifacts.dart';
 import '../base/analyze_size.dart';
-import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
-import '../base/terminal.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
-import '../context/apple_context.dart';
 import '../features.dart';
-import '../ios/xcodeproj.dart';
 import '../macos/build_macos.dart';
-import '../macos/xcode.dart';
 import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart' show FlutterGlobalOptions;
 import 'build.dart';
@@ -24,16 +19,11 @@ import 'build.dart';
 /// Dependencies required by [BuildMacosCommand].
 abstract interface class BuildMacosCommandContext
     implements
-        AppleContextProvider,
         ArtifactsProvider,
-        BotDetectorProvider,
+        BuildMacOSContext,
         BuildSystemProvider,
         ProcessManagerProvider,
-        ProcessUtilsProvider,
-        PubAndToolingCommandContext,
-        TerminalProvider,
-        XcodeProjectInterpreterProvider,
-        XcodeProvider {}
+        PubAndToolingCommandContext {}
 
 /// A command to build a macOS desktop target through a build shell script.
 class BuildMacosCommand extends BuildSubCommand<BuildMacosCommandContext> {
@@ -81,11 +71,9 @@ class BuildMacosCommand extends BuildSubCommand<BuildMacosCommandContext> {
     }
 
     await buildMacOS(
-      analytics: analytics,
-      appleContext: context.appleContext,
       buildInfo: buildInfo,
       configOnly: configOnly,
-      featureFlags: featureFlags,
+      context: context,
       flutterProject: project,
       sizeAnalyzer: SizeAnalyzer(
         fileSystem: fs,
@@ -94,8 +82,6 @@ class BuildMacosCommand extends BuildSubCommand<BuildMacosCommandContext> {
         analytics: analytics,
       ),
       targetOverride: targetFile,
-      templateRenderer: context.templateRenderer,
-      toolContext: context.toolContext,
       usingCISystem: usingCISystem,
       verboseLogging: logger.isVerbose || globalResults?[FlutterGlobalOptions.kVerboseFlag] == true,
     );

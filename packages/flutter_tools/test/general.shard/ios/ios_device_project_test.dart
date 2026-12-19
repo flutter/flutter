@@ -23,6 +23,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+import '../../src/test_ios_contexts.dart';
 
 void main() {
   test('IOSDevice.isSupportedForProject is true on module project', () async {
@@ -75,7 +76,7 @@ IOSDevice setUpIOSDevice(FileSystem fileSystem) {
   final ProcessManager processManager = FakeProcessManager.any();
   final toolContext = FakeToolContext(
     artifacts: Artifacts.test(),
-    cache: Cache.test(processManager: processManager),
+    cache: Cache.test(fileSystem: fileSystem, processManager: processManager),
     fs: fileSystem,
     logger: logger,
     platform: platform,
@@ -83,18 +84,26 @@ IOSDevice setUpIOSDevice(FileSystem fileSystem) {
   );
   return IOSDevice(
     'test',
-    featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-    toolContext: toolContext,
-    xcode: FakeXcode(),
+    context: TestIOSDeviceContext(
+      analytics: FakeAnalytics(),
+      cocoaPods: FakeCocoaPods(),
+      featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+      mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        analytics: const NoOpAnalytics(),
+        logger: logger,
+        platform: platform,
+      ),
+      plistParser: FakePlistParser(),
+      templateRenderer: FakeTemplateRenderer(),
+      toolContext: toolContext,
+      xcode: FakeXcode(),
+      xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+    ),
     iosDeploy: IOSDeploy(toolContext: toolContext),
-    analytics: FakeAnalytics(),
-    cocoaPods: FakeCocoaPods(),
     iMobileDevice: IMobileDevice.test(processManager: processManager),
     coreDeviceControl: FakeIOSCoreDeviceControl(),
     coreDeviceLauncher: FakeIOSCoreDeviceLauncher(),
-    plistParser: FakePlistParser(),
     xcodeDebug: FakeXcodeDebug(),
-    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
     name: 'iPhone 1',
     sdkVersion: '13.3',
     cpuArch: .arm64,
@@ -104,12 +113,6 @@ IOSDevice setUpIOSDevice(FileSystem fileSystem) {
     isPaired: true,
     devModeEnabled: true,
     isCoreDevice: false,
-    mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-      analytics: const NoOpAnalytics(),
-      logger: logger,
-      platform: platform,
-    ),
-    templateRenderer: FakeTemplateRenderer(),
   );
 }
 
