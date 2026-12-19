@@ -249,7 +249,7 @@ Gradle home between them (the Android shard, below), which takes a third
 off: the 18 that build for Android pass in 24 minutes two at a time, their
 times summing to 47 minutes against 75.
 
-The Android shard (`//packages/flutter_tools:android_shard`, 25 files; the
+The Android shard (`//packages/flutter_tools:android_shard`, 26 files; the
 root's `//:android_tool_tests`) builds apps, plugins and modules for
 Android through the tool -- `flutter create`, `flutter build
 apk|appbundle|aar` in every mode, the Gradle plugin's own tests (two files'
@@ -325,7 +325,8 @@ under the test's home; and the Flutter Gradle plugin
 compiled in its own directory (build/, .gradle/, .kotlin/) -- in the
 test's runfiles, which the sandbox lets it write, so long as the tool's
 `sources` leaves out what a build in the checkout left there (those would
-come in as read-only symlinks and break the locks). Measured once:
+come in as read-only symlinks and break the locks). Measured once, with
+the 25 files of then:
 **25 of 25 files pass**, 46 min of wall time at `--local_test_jobs=3` with
 the artifacts built (per-test sum 8,613 s; `gradle_jni_packaging_test` the
 longest at 862 s, `flutter_build_config_only_test` 13 s; the shard as one
@@ -397,8 +398,8 @@ the cases were last summed in October, 22,676 over the 1,644 files of
 then),
 flutter_tools' general shard (280 files) and commands shard (the hermetic
 half, 61; the permeable half, 10) and its integration shard where a Linux host
-can run it (65 of 122 files), its desktop shard (14 more) and its Android
-shard (25, with the network; one file is macOS's), its web shard
+can run it (65 of 123 files), its desktop shard (14 more) and its Android
+shard (26, with the network; one file is macOS's), its web shard
 (18 files, on the pinned Chrome) and, on a Mac host, its apple shard (the
 13 files that build for macOS or iOS through Xcode: 6 whole and 2 in part
 without a signing identity, 7 whole with one -- "The recipe's universal
