@@ -26,6 +26,7 @@ import 'src/base/time.dart';
 import 'src/base/user_messages.dart';
 import 'src/cache.dart';
 import 'src/doctor.dart';
+import 'src/experimental/extension_discovery.dart';
 import 'src/features.dart';
 import 'src/reporting/crash_reporting.dart';
 import 'src/reporting/unified_analytics.dart';
@@ -263,6 +264,20 @@ Future<int> _handleToolErrorImpl(
       logger: logger,
       shutdownHooks: shutdownHooks,
     );
+  } else if (error is ExtensionCrashException) {
+    logger.printError(
+      '$error\n'
+      'Please report this issue to the maintainer of package:${error.extensionName}.',
+    );
+    if (verbose) {
+      if (error.remoteStackTrace case final String remoteStack when remoteStack.isNotEmpty) {
+        logger.printError('\nExtension stack trace:\n$remoteStack\n');
+      }
+      if (stackTrace != null) {
+        logger.printError('\n$stackTrace\n');
+      }
+    }
+    return exitWithHooks(1, analytics: analytics, logger: logger, shutdownHooks: shutdownHooks);
   } else if (error is ProcessExit) {
     // We've caught an exit code.
     if (error.immediate) {

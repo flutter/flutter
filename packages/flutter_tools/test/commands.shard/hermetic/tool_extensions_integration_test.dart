@@ -330,6 +330,77 @@ void main() {
 
       await manager.dispose();
     });
+
+    test('aggregate doctor, config, and emulators log warning naming (package:<name>) and continue on handshake timeout', () async {
+      final logger = BufferLogger.test();
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+      final toolContext = FakeToolContext(logger: logger);
+      final manager = ExtensionManager(
+        entryPoints: const <ExtensionEntryPoint>[hungExtensionEntryPoint, linuxExtensionEntryPoint],
+        featureFlags: featureFlags,
+        handshakeTimeout: const Duration(seconds: 1),
+        toolContext: toolContext,
+      );
+      addTearDown(manager.dispose);
+
+      // `flutter doctor` warns and still runs healthy extension validators.
+      final cache = FakeCache();
+      final doctor = Doctor(
+        analytics: const NoOpAnalytics(),
+        cache: cache,
+        clock: const SystemClock(),
+        logger: logger,
+        validatorsProviderBuilder: ({ExtensionManager? extensionManager}) {
+          final doctorToolContext = FakeToolContext(cache: cache, logger: logger);
+          return DoctorValidatorsProvider.create(
+            androidContext: FakeAndroidContext(),
+            androidWorkflow: AndroidWorkflow(
+              androidSdkBuilder: () => null,
+              featureFlags: featureFlags,
+            ),
+            appleContext: FakeAppleContext(),
+            extensionManager: extensionManager,
+            featureFlags: featureFlags,
+            toolContext: doctorToolContext,
+            webContext: FakeWebContext(),
+            windowsWorkflow: WindowsWorkflow(
+              featureFlags: featureFlags,
+              platform: doctorToolContext.platform,
+            ),
+          );
+        },
+      );
+      await doctor.diagnose(extensionManager: manager);
+      expect(
+        logger.warningText,
+        contains(
+          'Tool extension (package:unknown_extension) failed to start: '
+          'Handshake with tool extension isolate timed out.',
+        ),
+      );
+      expect(logger.statusText, contains('Linux Custom Extension Prototype'));
+
+      // `flutter config --list` continues and still lists healthy extension settings.
+      final configCommand = ConfigCommand(
+        context: TestConfigCommandContext(
+          androidContext: FakeAndroidContext(),
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        ),
+      );
+      final configRunner = TestFlutterCommandRunner(
+        toolContext: toolContext,
+        featureFlags: featureFlags,
+        extensionManager: manager,
+      )..addCommand(configCommand);
+      await configRunner.run(const <String>['config', '--list']);
+      expect(logger.statusText, contains('Extension Settings:'));
+
+      // `flutter emulators` discovery continues without throwing.
+      final extensionEmulators = ExtensionEmulators(extensionManager: manager, logger: logger);
+      expect(await extensionEmulators.emulators, isEmpty);
+    });
   });
 }
 

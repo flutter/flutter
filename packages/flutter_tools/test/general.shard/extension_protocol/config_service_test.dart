@@ -832,9 +832,12 @@ void main() {
       );
     });
 
-    test('ConfigurationExtensionClient.runConfigAction translates RpcException and StateError into ToolExtensionException', () async {
+    test('ConfigurationExtensionClient.runConfigAction translates ExtensionCrashException, RpcException, and StateError into ToolExtensionException', () async {
       final logger = BufferLogger.test();
       for (final fail in <Future<Object?> Function()>[
+        () => Future<Object?>.error(
+          const ExtensionCrashException(extensionName: 'broken_ext', message: 'Isolate crashed'),
+        ),
         () => Future<Object?>.error(
           json_rpc.RpcException(error_code.SERVER_ERROR, 'Server exploded'),
         ),

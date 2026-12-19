@@ -72,6 +72,12 @@ base class ExtensionBuildManager {
       _assembleTargetToConnection[targetName]?.extensionName ??
       ExtensionConnection.defaultExtensionName;
 
+  /// Throws a `ToolExit` if any tool extension failed to start during
+  /// initialization while attempting to resolve [targetName].
+  void throwIfStartupFailed({required String targetKind, required String targetName}) {
+    _extensionManager.throwIfStartupFailed('resolve $targetKind target "$targetName"');
+  }
+
   /// Retrieve `flutter build` targets by routing `build.getBuildTargets` to active tool extensions.
   Future<List<ExtensionBuildTarget>> getBuildTargets() async {
     if (!_featureFlags.isToolExtensionsEnabled) {
@@ -81,16 +87,13 @@ base class ExtensionBuildManager {
       return cachedTargets;
     }
 
-    final List<ExtensionBuildTarget>? targets = await _queryTargets<ExtensionBuildTarget>(
+    final List<ExtensionBuildTarget> targets = await _queryTargets<ExtensionBuildTarget>(
       connectionMap: _buildTargetToConnection,
       listFromJson: ExtensionBuildTarget.listFromJson,
       nameOf: (ExtensionBuildTarget target) => target.name,
       rpcMethod: BuildService.getBuildTargetsMethod,
       targetKind: 'build',
     );
-    if (targets == null) {
-      return const <ExtensionBuildTarget>[];
-    }
     _cachedBuildTargets = targets;
     return targets;
   }
@@ -104,33 +107,25 @@ base class ExtensionBuildManager {
       return cachedTargets;
     }
 
-    final List<ExtensionAssembleTarget>? targets = await _queryTargets<ExtensionAssembleTarget>(
+    final List<ExtensionAssembleTarget> targets = await _queryTargets<ExtensionAssembleTarget>(
       connectionMap: _assembleTargetToConnection,
       listFromJson: ExtensionAssembleTarget.listFromJson,
       nameOf: (ExtensionAssembleTarget target) => target.name,
       rpcMethod: BuildService.getAssembleTargetsMethod,
       targetKind: 'assemble',
     );
-    if (targets == null) {
-      return const <ExtensionAssembleTarget>[];
-    }
     _cachedAssembleTargets = targets;
     return targets;
   }
 
-  Future<List<T>?> _queryTargets<T extends Object>({
+  Future<List<T>> _queryTargets<T extends Object>({
     required Map<String, ExtensionConnection> connectionMap,
     required List<T> Function(Object? result) listFromJson,
     required String Function(T target) nameOf,
     required String rpcMethod,
     required String targetKind,
   }) async {
-    try {
-      await _extensionManager.ensureInitialized();
-    } on Object catch (e) {
-      _logger.printTrace('Failed to initialize extension manager: $e');
-      return null;
-    }
+    await _extensionManager.ensureInitialized();
 
     final targets = <T>[];
     connectionMap.clear();
@@ -334,15 +329,7 @@ base class ExtensionBuildManager {
       throw const ToolExtensionException('Tool extensions are disabled.');
     }
 
-    try {
-      await _extensionManager.ensureInitialized();
-    } on ToolExtensionException {
-      rethrow;
-    } on Object catch (e) {
-      _logger.printTrace('Failed to initialize extension manager: $e');
-      throw ToolExtensionException('Failed to initialize extension manager: $e');
-    }
-
+    await _extensionManager.ensureInitialized();
     await ensureTargetsLoaded();
 
     final ExtensionConnection? connection = connectionMap[targetName];

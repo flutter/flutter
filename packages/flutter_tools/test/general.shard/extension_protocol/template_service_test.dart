@@ -641,6 +641,75 @@ void main() {
       },
     );
 
+    test('throws ToolExit for unowned custom platform when an extension fails to start '
+        'but ignores built-in and healthy-owned platforms', () async {
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+
+      final extensionManager = ExtensionManager(
+        entryPoints: const <ExtensionEntryPoint>[hungExtensionEntryPoint, linuxExtensionEntryPoint],
+        featureFlags: featureFlags,
+        handshakeTimeout: const Duration(seconds: 1),
+        toolContext: FakeToolContext(logger: logger),
+      );
+      addTearDown(extensionManager.dispose);
+
+      final templateManager = ExtensionTemplateManager(
+        extensionManager: extensionManager,
+        featureFlags: featureFlags,
+        fileSystem: fs,
+        flutterRoot: '/flutter',
+        logger: logger,
+      );
+
+      // Aggregate platform listing warns and still returns platforms from healthy extensions.
+      expect(
+        await templateManager.getSupportedPlatforms(.app),
+        equals(const <String>{LinuxTemplateService.customLinuxPlatformName}),
+      );
+      expect(
+        logger.warningText,
+        contains(
+          'Tool extension (package:unknown_extension) failed to start: '
+          'Handshake with tool extension isolate timed out.',
+        ),
+      );
+
+      // Built-in platforms and unsupported template types on a healthy-owned
+      // custom platform are not blocked by unrelated extension startup failures.
+      expect(
+        await templateManager.resolvePlatformTemplate(
+          platform: 'linux',
+          templateType: .app,
+          toolParameters: const <String, Object?>{},
+        ),
+        isNull,
+      );
+      expect(
+        await templateManager.resolvePlatformTemplate(
+          platform: LinuxTemplateService.customLinuxPlatformName,
+          templateType: .plugin,
+          toolParameters: const <String, Object?>{},
+        ),
+        isNull,
+      );
+
+      // Targeted unowned custom platform surfaces startup failure via ToolExit.
+      await expectLater(
+        templateManager.resolvePlatformTemplate(
+          platform: 'custom_os',
+          templateType: .app,
+          toolParameters: const <String, Object?>{},
+        ),
+        throwsToolExit(
+          message:
+              'Unable to resolve platform template "custom_os" because one or more tool '
+              'extensions failed to start:\n'
+              '  - Tool extension (package:unknown_extension) failed to start: '
+              'Handshake with tool extension isolate timed out.',
+        ),
+      );
+    });
+
     test('logs warnings for failed and malformed getSupportedPlatforms and rejects invalid RPC payloads', () async {
       final failingConnection = _FakeTemplateConnection(
         extensionName: 'failing_rpc_ext',

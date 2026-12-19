@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:args/args.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide BuildMode;
 import 'package:meta/meta.dart';
 
@@ -91,6 +92,30 @@ class BuildCommand extends FlutterCommand<BuildCommandContext> {
         );
       }
     }
+  }
+
+  // Disable trailing options so unmatched subcommands with flags (e.g.
+  // `flutter build <custom_target> --release`) reach `usageException` with
+  // `argResults.rest` populated.
+  @override
+  ArgParser get argParser => _argParser ??= ArgParser(
+    allowTrailingOptions: false,
+    usageLineLength: context.outputPreferences.wrapText
+        ? context.outputPreferences.wrapColumn
+        : null,
+  );
+  ArgParser? _argParser;
+
+  @override
+  Never usageException(String message) {
+    final List<String>? rest = argResults?.rest;
+    if (rest != null && rest.isNotEmpty) {
+      context.extensionBuildManager.throwIfStartupFailed(
+        targetKind: 'build',
+        targetName: rest.first,
+      );
+    }
+    super.usageException(message);
   }
 
   void _addSubcommand(BuildSubCommand<PubAndToolingCommandContext> command) {

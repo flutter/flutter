@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:isolate';
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/executable.dart';
@@ -24,6 +25,7 @@ import 'package:flutter_tools/src/commands/devices.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_device_manager.dart';
 import 'package:flutter_tools/src/hook_runner.dart';
@@ -33,6 +35,7 @@ import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/persistent_tool_state.dart';
 import 'package:flutter_tools/src/reporting/crash_reporting.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
+import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/testing.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -672,6 +675,107 @@ void main() {
         expect(sentDetails.stackTrace.toString(), contains('CrashingFlutterCommand.runCommand'));
         expect(await sentDetails.doctorText.text, contains('[!] Flutter'));
       });
+    });
+
+    Future<BufferLogger> runExtensionCrash({required String method, bool verbose = false}) async {
+      final logger = BufferLogger.test();
+      final crashReporter = WaitingCrashReporter(Future<void>.value());
+      final ExtensionConnection connection = await ExtensionConnection.spawn(
+        _crashingExtensionEntryPoint,
+        logger: logger,
+      );
+      addTearDown(connection.dispose);
+
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
+        analytics: fakeAnalytics,
+        artifacts: Artifacts.test(),
+        crashReporter: crashReporter,
+        fs: fileSystem,
+        logger: logger,
+        platform: FakePlatform(
+          environment: <String, String>{'FLUTTER_ANALYTICS_LOG_FILE': 'test', 'FLUTTER_ROOT': '/'},
+        ),
+      );
+
+      final completer = Completer<void>();
+      Object? caughtExitError;
+      unawaited(
+        runZonedGuarded<Future<void>?>(
+          () {
+            unawaited(
+              runner.run(
+                <String>[_ExtensionRpcFlutterCommand.commandName],
+                () => <FlutterCommand>[
+                  _ExtensionRpcFlutterCommand(
+                    connection: connection,
+                    context: toolDependencies,
+                    method: method,
+                  ),
+                ],
+                flutterVersion: '[user-branch]/',
+                reportCrashes: true,
+                verbose: verbose,
+                context: toolDependencies,
+              ),
+            );
+            return null;
+          },
+          (Object error, StackTrace stack) {
+            caughtExitError ??= error;
+            if (!completer.isCompleted) {
+              completer.complete();
+            }
+          },
+        ),
+      );
+      await completer.future;
+
+      expect(firstExitCode, 1);
+      expect(caughtExitError.toString(), 'Exception: test exit');
+      expect(logger.errorText, isNot(contains('Oops; flutter has exited unexpectedly')));
+      expect(crashReporter.informUserCalled, isFalse);
+      expect(fileSystem.file('/flutter_01.log').existsSync(), isFalse);
+      expect(
+        fakeAnalytics.sentEvents.where((Event e) => e.eventName == DashEvent.exception),
+        isEmpty,
+      );
+      return logger;
+    }
+
+    test(
+      'excludes unhandled extension RPC (-32000) crashes from first-party crash reporting',
+      () async {
+        final BufferLogger logger = await runExtensionCrash(method: 'broken.crash', verbose: true);
+        expect(
+          logger.errorText,
+          allOf(
+            contains(
+              'Tool extension (package:third_party_crashing_ext) failed unexpectedly '
+              'during "broken.crash": Bad state: extension rpc boom',
+            ),
+            contains(
+              'Please report this issue to the maintainer of package:third_party_crashing_ext.',
+            ),
+            contains('Extension stack trace:'),
+          ),
+        );
+      },
+    );
+
+    test('excludes unexpected extension isolate exits from first-party crash reporting', () async {
+      final BufferLogger logger = await runExtensionCrash(method: 'broken.exitIsolate');
+      expect(
+        logger.errorText,
+        allOf(
+          contains(
+            'Tool extension (package:third_party_crashing_ext) failed unexpectedly '
+            'during "broken.exitIsolate":',
+          ),
+          contains(
+            'Please report this issue to the maintainer of package:third_party_crashing_ext.',
+          ),
+        ),
+      );
     });
   });
 
@@ -1314,11 +1418,63 @@ class WaitingCrashReporter implements CrashReporter {
 
   final Future<void> _future;
   late CrashDetails _details;
+  bool informUserCalled = false;
 
   @override
   Future<void> informUser(CrashDetails details, File crashFile) {
+    informUserCalled = true;
     _details = details;
     return _future;
+  }
+}
+
+final class _CrashingRpcExtensionService extends ToolExtensionService {
+  @override
+  String get namespace => 'broken';
+
+  @override
+  Future<Map<String, ExtensionRpcHandler>> initialize() async => <String, ExtensionRpcHandler>{
+    'crash': (Map<String, Object?> _) => throw StateError('extension rpc boom'),
+    'exitIsolate': (Map<String, Object?> _) {
+      Isolate.current.kill(priority: Isolate.immediate);
+      return Completer<Object?>().future;
+    },
+  };
+}
+
+void _crashingExtensionEntryPoint(SendPort sendPort) {
+  unawaited(
+    ToolExtensionEntryPoint.run(
+      sendPort,
+      <ToolExtensionService>[_CrashingRpcExtensionService()],
+      extensionName: 'third_party_crashing_ext',
+      supportedPlatforms: const <String>{'linux', 'macos', 'windows'},
+    ),
+  );
+}
+
+class _ExtensionRpcFlutterCommand extends FlutterCommand<FlutterCommandContext> {
+  _ExtensionRpcFlutterCommand({
+    required this.connection,
+    required this.method,
+    required super.context,
+  });
+
+  static const commandName = 'extension-rpc';
+
+  final ExtensionConnection connection;
+  final String method;
+
+  @override
+  String get description => '';
+
+  @override
+  String get name => commandName;
+
+  @override
+  Future<FlutterCommandResult> runCommand() async {
+    await connection.sendRequest(method, timeout: null);
+    return FlutterCommandResult.success();
   }
 }
 

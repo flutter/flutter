@@ -86,6 +86,10 @@ void _linuxOnlyExtensionEntryPoint(SendPort sendPort) {
   );
 }
 
+void _throwingInitEntryPoint(SendPort _) {
+  throw StateError('Missing vendor SDK during initialization.');
+}
+
 void main() {
   group('ExtensionManager Integration', () {
     test('ExtensionManager loads extension compatible with hostPlatform', () async {
@@ -476,16 +480,6 @@ void main() {
           },
         ],
       );
-      final Future<void> initErrorExpectation = expectLater(
-        initFuture,
-        throwsA(
-          isA<StateError>().having(
-            (StateError e) => e.message,
-            'message',
-            contains('Simulated extension initialization failure'),
-          ),
-        ),
-      );
 
       final secondGateSendPort = await secondInitStartedPort.first as SendPort;
       expect(manager.connections, hasLength(1));
@@ -499,9 +493,9 @@ void main() {
         secondDisposeCompleted = true;
       });
 
-      // Unblock the failing second entrypoint so initialize() throws while dispose() is awaiting it.
+      // Unblock the failing second entrypoint so initialize() finishes while dispose() is awaiting it.
       secondGateSendPort.send(null);
-      await initErrorExpectation;
+      await initFuture;
 
       // Both concurrent dispose() calls must still await disposal of the first connection.
       final firstShutdownGateSendPort = await firstShutdownStartedPort.first as SendPort;
@@ -515,6 +509,57 @@ void main() {
       expect(secondDisposeCompleted, isTrue);
       expect(manager.connections, isEmpty);
       expect(manager.isInitialized, isFalse);
+    });
+
+    test('logs warning naming (package:<name>), continues initializing healthy extensions, and surfaces ToolExit on targeted failure', () async {
+      final logger = BufferLogger.test();
+      final manager = ExtensionManager(
+        entryPoints: const <ExtensionEntryPoint>[
+          hungExtensionEntryPoint,
+          _throwingInitEntryPoint,
+          _dummyExtensionEntryPoint,
+        ],
+        featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+        handshakeTimeout: const Duration(seconds: 1),
+        toolContext: FakeToolContext(logger: logger),
+      );
+      addTearDown(manager.dispose);
+
+      await manager.ensureInitialized();
+
+      expect(manager.isInitialized, isTrue);
+      expect(manager.connections, hasLength(1));
+
+      expect(
+        logger.warningText,
+        allOf(
+          contains(
+            'Tool extension (package:unknown_extension) failed to start: '
+            'Handshake with tool extension isolate timed out.',
+          ),
+          contains(
+            'Tool extension (package:unknown_extension) failed to start: '
+            'Extension isolate error: Bad state: Missing vendor SDK during initialization.',
+          ),
+        ),
+      );
+
+      expect(
+        () => manager.throwIfStartupFailed('resolve build target "custom-target"'),
+        throwsToolExit(
+          message:
+              'Unable to resolve build target "custom-target" because one or more tool '
+              'extensions failed to start:\n'
+              '  - Tool extension (package:unknown_extension) failed to start: '
+              'Handshake with tool extension isolate timed out.\n'
+              '  - Tool extension (package:unknown_extension) failed to start: '
+              'Extension isolate error: Bad state: Missing vendor SDK during initialization.',
+        ),
+      );
+
+      await manager.dispose();
+      // Recorded startup failures are cleared on dispose.
+      manager.throwIfStartupFailed('resolve build target "custom-target"');
     });
   });
 }

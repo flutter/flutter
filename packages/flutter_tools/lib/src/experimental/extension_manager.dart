@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:meta/meta.dart';
 
+import '../base/common.dart';
 import '../base/config.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
@@ -26,12 +27,14 @@ class ExtensionManager {
     required this._toolContext,
     ExtensionDiscovery? discovery,
     this._entryPoints = const <ExtensionEntryPoint>[],
+    @visibleForTesting this._handshakeTimeout = ExtensionConnection.defaultHandshakeTimeout,
   }) : _discovery = discovery ?? ExtensionDiscovery(logger: _toolContext.logger),
        _prompter = ExtensionTerminalPrompter(toolContext: _toolContext);
 
   final ToolContext _toolContext;
   final ExtensionDiscovery _discovery;
   final List<ExtensionEntryPoint> _entryPoints;
+  final Duration _handshakeTimeout;
   final FeatureFlags _featureFlags;
   final ExtensionTerminalPrompter _prompter;
 
@@ -48,6 +51,19 @@ class ExtensionManager {
   final _diagnosticsExtensions = <DiagnosticsExtension>[];
   final _configurationExtensions = <ConfigurationExtension>[];
   final _deviceExtensions = <DeviceService>[];
+  final _startupFailures = <String>[];
+
+  /// Throws a [ToolExit] surfacing recorded extension startup failures when
+  /// an explicit user-targeted [action] could not be resolved.
+  void throwIfStartupFailed(String action) {
+    if (_startupFailures.isEmpty) {
+      return;
+    }
+    final String details = _startupFailures.map((String failure) => '  - $failure').join('\n');
+    throwToolExit(
+      'Unable to $action because one or more tool extensions failed to start:\n$details',
+    );
+  }
 
   /// Disables tool extension initialization for the current CLI invocation
   /// (for example, when `--no-extensions` is passed).
@@ -107,11 +123,39 @@ class ExtensionManager {
       'ExtensionManager initializing for platform "$hostPlatformName" with ${entryPoints.length} entrypoint(s).',
     );
     for (final entryPoint in entryPoints) {
-      // ignore: invalid_use_of_visible_for_testing_member, transitional until #194774.
-      final ExtensionConnection connection = await ExtensionConnection.spawn(
-        entryPoint,
-        logger: _logger,
-      );
+      final ExtensionConnection connection;
+      try {
+        // TODO(bkonyi): Pass discovered extension package names once dynamic
+        // discovery lands, https://github.com/flutter/flutter/issues/190755.
+        // ignore: invalid_use_of_visible_for_testing_member, transitional until #194774.
+        connection = await ExtensionConnection.spawn(
+          entryPoint,
+          logger: _logger,
+          timeout: _handshakeTimeout,
+        );
+      } on Object catch (error, stackTrace) {
+        // Abort if dispose() ran while spawn was in flight so we neither warn
+        // nor fall through past the loop to set _isInitialized = true.
+        if (_isDisposed) {
+          return;
+        }
+        final (String extensionName, String detail) = switch (error) {
+          ExtensionCrashException(:final String extensionName, :final String message) => (
+            extensionName,
+            message,
+          ),
+          TimeoutException(:final String message) => (
+            ExtensionConnection.defaultExtensionName,
+            message,
+          ),
+          _ => (ExtensionConnection.defaultExtensionName, '$error'),
+        };
+        final failure = 'Tool extension (package:$extensionName) failed to start: $detail';
+        _startupFailures.add(failure);
+        _logger.printWarning(failure);
+        _logger.printTrace('$stackTrace');
+        continue;
+      }
       if (_isDisposed) {
         await connection.dispose();
         return;
@@ -228,6 +272,7 @@ class ExtensionManager {
     _diagnosticsExtensions.clear();
     _configurationExtensions.clear();
     _deviceExtensions.clear();
+    _startupFailures.clear();
     _isInitialized = false;
     try {
       await _initFuture;
