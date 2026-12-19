@@ -83,6 +83,10 @@ ComputePipeline::GetOrCreatePipeline(impeller::Context& context) {
     return status;
   }
 
+  // TODO(https://github.com/flutter/flutter/issues/194118): Build compute
+  // pipelines without blocking too. That needs the shader registered off this
+  // thread, a completion for compute pipelines in the pipeline library, and
+  // the device limit errors below reported through a future.
   std::shared_ptr<BackendComputePipeline> pipeline =
       context.GetPipelineLibrary()->GetPipeline(desc, /*async=*/false).Get();
   if (!pipeline) {

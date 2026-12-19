@@ -252,6 +252,42 @@ TEST(PipelineLibraryGLESAsyncTest, PerformEagerlyCompilesAndWaitsImmediately) {
   EXPECT_EQ(*mock.link_status_queries, 1);
 }
 
+// A pipeline the compile queue builds reports its completion from the IO task
+// that finishes it, so nothing has to wait on the future.
+TEST(PipelineLibraryGLESAsyncTest, RunsPipelineCompletionFromTheCompileQueue) {
+  using VS = SpecConstantVertexShader;
+  using FS = SpecConstantFragmentShader;
+  MockAsyncContext mock = CreateMockAsyncContext();
+  std::shared_ptr<Context> context = mock.context;
+  ASSERT_TRUE(context && context->IsValid());
+  std::optional<PipelineDescriptor> desc =
+      PipelineBuilder<VS, FS>::MakeDefaultPipelineDescriptor(*context);
+  ASSERT_TRUE(desc.has_value());
+
+  std::shared_ptr<PipelineLibrary> library = context->GetPipelineLibrary();
+  PipelineFuture<PipelineDescriptor> future =
+      library->GetPipeline(desc.value(), /*async=*/true, /*threadsafe=*/true);
+  int completions = 0;
+  std::shared_ptr<Pipeline<PipelineDescriptor>> completed;
+  library->AddPipelineCompletion(
+      future, [&](std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline) {
+        completions++;
+        completed = std::move(pipeline);
+      });
+  EXPECT_EQ(completions, 0);
+
+  // The first IO event only starts the compile.
+  mock.io_task_runner->RunOne();
+  EXPECT_EQ(completions, 0);
+  EXPECT_FALSE(IsReady(future));
+
+  mock.io_task_runner->RunAll();
+  EXPECT_EQ(completions, 1);
+  ASSERT_TRUE(IsReady(future));
+  EXPECT_TRUE(completed && completed->IsValid());
+  EXPECT_EQ(completed, future.Get());
+}
+
 // Regression test for a crash when the reactor operations of a pipeline
 // creation are dropped without ever running, which happens at shutdown once
 // the IO thread can no longer react. The promise must still be fulfilled since

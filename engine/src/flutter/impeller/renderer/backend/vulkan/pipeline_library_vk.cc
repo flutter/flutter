@@ -190,6 +190,7 @@ PipelineFuture<PipelineDescriptor> PipelineLibraryVK::GetPipeline(
       PipelineLibraryVK::Cast(*thiz).cache_dirty_ = true;
     }
     promise->set_value(std::move(pipeline));
+    thiz->DidCompletePipeline(descriptor);
   };
 
   if (async) {

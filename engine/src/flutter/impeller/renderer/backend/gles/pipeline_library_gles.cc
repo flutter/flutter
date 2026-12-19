@@ -375,7 +375,17 @@ class PipelineLibraryGLES::PipelineCompileJob final
   /// run in order, so the finish step always runs after the start step.
   void AddReactorOperation(void (*step)(PipelineCreation&)) {
     const bool result = reactor_->AddOperation(
-        [creation = creation_, step](const ReactorGLES&) { step(*creation); });
+        [creation = creation_, step](const ReactorGLES&) {
+          step(*creation);
+          // A step that leaves no program pending fulfilled the promise.
+          if (creation->pending_program) {
+            return;
+          }
+          if (std::shared_ptr<PipelineLibrary> library =
+                  creation->weak_library.lock()) {
+            library->DidCompletePipeline(creation->descriptor);
+          }
+        });
     FML_CHECK(result);
   }
 
