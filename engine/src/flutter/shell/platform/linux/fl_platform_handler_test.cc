@@ -9,6 +9,7 @@
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_method_codec.h"
 #include "flutter/shell/platform/linux/testing/fl_mock_binary_messenger.h"
 #include "flutter/shell/platform/linux/testing/fl_test.h"
+#include "flutter/shell/platform/linux/testing/mock_gtk.h"
 
 #include "flutter/shell/platform/linux/testing/linux_test.h"
 #include "gmock/gmock.h"
@@ -36,6 +37,9 @@ static void fl_test_application_startup(GApplication* application) {
   // application and stop it disposing. See
   // https://gitlab.gnome.org/GNOME/gtk/-/issues/6190
   gtk_application_window_new(GTK_APPLICATION(application));
+
+  // Add a window that is not part of the application.
+  gtk_window_new(GTK_WINDOW_TOPLEVEL);
 }
 
 static void fl_test_application_activate(GApplication* application) {
@@ -211,6 +215,13 @@ TEST_F(FlPlatformHandlerTest, ExitApplication) {
 
 TEST_F(FlPlatformHandlerTest, ExitApplicationDispose) {
   gtk_init(0, nullptr);
+
+  // Windows are destroyed so their views and engines shut down before the
+  // process exits.
+  ::testing::NiceMock<flutter::testing::MockGtk> gtk;
+  EXPECT_CALL(gtk, gtk_widget_destroy)
+      .Times(2)
+      .WillRepeatedly(fl_gtk_widget_destroy);
 
   gboolean dispose_called = false;
   FlTestApplication* application = fl_test_application_new(&dispose_called);
