@@ -148,7 +148,7 @@ class PipelinePromise {
 
   ~PipelinePromise() {
     if (!value_set_) {
-      set_value(nullptr);
+      SetValue(nullptr);
     }
   }
 
@@ -158,7 +158,7 @@ class PipelinePromise {
             completions_};
   }
 
-  void set_value(const std::shared_ptr<Pipeline<T>>& pipeline) {
+  void SetValue(const std::shared_ptr<Pipeline<T>>& pipeline) {
     promise_.set_value(pipeline);
     value_set_ = true;
     completions_->Complete(pipeline);

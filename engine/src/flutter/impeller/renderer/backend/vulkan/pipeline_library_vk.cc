@@ -172,7 +172,7 @@ PipelineFuture<PipelineDescriptor> PipelineLibraryVK::GetPipeline(
   auto generation_task = [descriptor, weak_this, promise, next_key]() {
     auto thiz = weak_this.lock();
     if (!thiz) {
-      promise->set_value(nullptr);
+      promise->SetValue(nullptr);
       return;
     }
 
@@ -187,7 +187,7 @@ PipelineFuture<PipelineDescriptor> PipelineLibraryVK::GetPipeline(
       // is when it is added to the Vulkan pipeline cache.
       PipelineLibraryVK::Cast(*thiz).cache_dirty_ = true;
     }
-    promise->set_value(std::move(pipeline));
+    promise->SetValue(std::move(pipeline));
   };
 
   if (async) {
@@ -227,7 +227,7 @@ PipelineFuture<ComputePipelineDescriptor> PipelineLibraryVK::GetPipeline(
   auto generation_task = [descriptor, weak_this, promise, next_key]() {
     auto self = weak_this.lock();
     if (!self) {
-      promise->set_value(nullptr);
+      promise->SetValue(nullptr);
       VALIDATION_LOG << "Pipeline library was collected before the pipeline "
                         "could be created.";
       return;
@@ -236,7 +236,7 @@ PipelineFuture<ComputePipelineDescriptor> PipelineLibraryVK::GetPipeline(
     auto pipeline = PipelineLibraryVK::Cast(*self).CreateComputePipeline(
         descriptor, next_key);
     if (!pipeline) {
-      promise->set_value(nullptr);
+      promise->SetValue(nullptr);
       VALIDATION_LOG << "Could not create pipeline: " << descriptor.GetLabel();
       return;
     }
@@ -244,7 +244,7 @@ PipelineFuture<ComputePipelineDescriptor> PipelineLibraryVK::GetPipeline(
     // Only mark the cache dirty once the pipeline has been created, as that is
     // when it is added to the Vulkan pipeline cache.
     PipelineLibraryVK::Cast(*self).cache_dirty_ = true;
-    promise->set_value(std::move(pipeline));
+    promise->SetValue(std::move(pipeline));
   };
 
   if (async) {

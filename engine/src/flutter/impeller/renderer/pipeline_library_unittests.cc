@@ -142,7 +142,7 @@ TEST(PipelinePromiseTest, CompletionRunsAtOnceForABuiltPipeline) {
       std::make_shared<TestPipeline>(desc);
   TestPipelinePromise promise;
   PipelineFuture<PipelineDescriptor> future = promise.GetFuture(desc);
-  promise.set_value(pipeline);
+  promise.SetValue(pipeline);
 
   std::shared_ptr<Pipeline<PipelineDescriptor>> completed;
   int completions = 0;
@@ -197,7 +197,7 @@ TEST(PipelinePromiseTest, CompletionRunsWhenThePipelineIsBuilt) {
 
   std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline =
       std::make_shared<TestPipeline>(desc);
-  std::thread builder([&]() { promise.set_value(pipeline); });
+  std::thread builder([&]() { promise.SetValue(pipeline); });
   const std::thread::id builder_thread = builder.get_id();
   builder.join();
   EXPECT_EQ(completions, 1);
@@ -220,7 +220,7 @@ TEST(PipelinePromiseTest, CompletionReportsAFailedBuildAsNull) {
         completed = true;
         result = std::move(pipeline);
       });
-  promise.set_value(nullptr);
+  promise.SetValue(nullptr);
   EXPECT_TRUE(completed);
   EXPECT_EQ(result, nullptr);
 
@@ -270,7 +270,7 @@ TEST(PipelinePromiseTest, CompletionCanAddAnotherCompletion) {
               inner++;
             });
       });
-  promise.set_value(std::make_shared<TestPipeline>(desc));
+  promise.SetValue(std::make_shared<TestPipeline>(desc));
   EXPECT_EQ(inner, 1);
 }
 
