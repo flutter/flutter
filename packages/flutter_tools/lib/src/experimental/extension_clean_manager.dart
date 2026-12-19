@@ -32,12 +32,7 @@ class ExtensionCleanManager {
       return;
     }
 
-    try {
-      await _extensionManager.ensureInitialized();
-    } on Object catch (e) {
-      _logger.printWarning('Failed to initialize extension manager for clean: $e');
-      return;
-    }
+    await _extensionManager.ensureInitialized();
 
     final cleanExtensions = <ExtensionConnection>[
       for (final connection in _extensionManager.connections)

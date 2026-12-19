@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
 import '../base/common.dart';
@@ -11,6 +12,7 @@ import '../base/user_messages.dart';
 import '../context/tool_context.dart';
 import '../device.dart';
 import '../doctor.dart';
+import '../experimental/extension_device_manager.dart';
 import '../ios/devices.dart';
 
 const _checkingForWirelessDevicesMessage = 'Checking for wireless devices...';
@@ -212,7 +214,22 @@ class TargetDevices {
     );
 
     if (_deviceManager.hasSpecifiedDeviceId) {
-      _logger.printStatus(_noMatchingDeviceMessage(_deviceManager.specifiedDeviceId!));
+      final String deviceId = _deviceManager.specifiedDeviceId!;
+      final String lowerDeviceId = deviceId.toLowerCase();
+      // Mirror DeviceManager's case-insensitive id/name prefix matching so
+      // unsupported built-in devices keep their standard error output.
+      final bool matchedUnsupportedDevice = unsupportedDevices.any(
+        (Device device) =>
+            device.id.toLowerCase().startsWith(lowerDeviceId) ||
+            device.name.toLowerCase().startsWith(lowerDeviceId),
+      );
+      if (!matchedUnsupportedDevice) {
+        _deviceManager.deviceDiscoverers
+            .whereType<ExtensionDevices>()
+            .firstOrNull
+            ?.throwIfStartupFailed(deviceId);
+      }
+      _logger.printStatus(_noMatchingDeviceMessage(deviceId));
       if (unsupportedDevices.isNotEmpty) {
         _logger.printStatus('');
         _logger.printStatus('The following devices were found:');

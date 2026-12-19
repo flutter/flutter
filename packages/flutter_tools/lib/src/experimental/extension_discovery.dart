@@ -9,12 +9,48 @@ import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_core/isolate_transport.dart';
 import 'package:flutter_tools_core/json.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
+import 'package:json_rpc_2/error_code.dart' as error_code;
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:meta/meta.dart';
 import 'package:stream_channel/isolate_channel.dart';
 
 import '../base/logger.dart';
 import '../base/terminal.dart';
+
+/// Host-side exception wrapping an unhandled third-party tool extension
+/// failure, such as a JSON-RPC `-32000` server error or an unexpected isolate
+/// exit.
+///
+/// Handled separately from first-party `flutter_tools` crashes in `runner.dart`
+/// so third-party extension bugs are attributed to `(package:<extensionName>)`
+/// and excluded from first-party crash reporting.
+@immutable
+class ExtensionCrashException implements Exception {
+  const ExtensionCrashException({
+    required this.extensionName,
+    required this.message,
+    this.method,
+    this.remoteStackTrace,
+  });
+
+  /// The package name of the tool extension that failed.
+  final String extensionName;
+
+  /// Human-readable description of the unhandled extension failure.
+  final String message;
+
+  /// The JSON-RPC method executing when the failure occurred, if any.
+  final String? method;
+
+  /// Optional stack trace captured from the extension isolate.
+  final String? remoteStackTrace;
+
+  @override
+  String toString() {
+    final location = method != null ? ' during "$method"' : '';
+    return 'Tool extension (package:$extensionName) failed unexpectedly$location: $message';
+  }
+}
 
 /// Typedef for an in-process extension isolate entrypoint function.
 ///
@@ -39,6 +75,10 @@ class ExtensionConnection {
 
   /// Fallback extension name used when an extension does not report one in its capabilities.
   static const defaultExtensionName = 'unknown_extension';
+
+  /// Default timeout enforced across extension initialization and the initial
+  /// `extension.getCapabilities` handshake after isolate spawn.
+  static const defaultHandshakeTimeout = Duration(seconds: 5);
 
   static final _ansiSgrPattern = RegExp(r'^\x1B\[[0-9;:]*m$');
   static final _terminalControlPattern = RegExp(
@@ -76,9 +116,16 @@ class ExtensionConnection {
 
   Future<void>? _disposeFuture;
   bool _isolateExited = false;
+  String? _lastIsolateError;
+  String? _lastIsolateStackTrace;
 
   /// Whether this connection has been disposed.
   bool get isDisposed => _disposeFuture != null;
+
+  static String? _extractRpcStackTrace(Object? data) => switch (data) {
+    {'stack': final String stack} => stack,
+    _ => null,
+  };
 
   /// Handles uncaught async errors from the extension isolate after handshake.
   ///
@@ -89,11 +136,15 @@ class ExtensionConnection {
   /// request handler.
   void _handleIsolateError(Object? error) {
     if (error case [final Object? errorDescription, final Object? stackTrace]) {
+      _lastIsolateError = '$errorDescription';
+      _lastIsolateStackTrace = stackTrace?.toString();
       _logger.printError('Extension isolate "$extensionName" unhandled error: $errorDescription');
       if (stackTrace != null) {
         _logger.printTrace('$stackTrace');
       }
     } else {
+      _lastIsolateError = '$error';
+      _lastIsolateStackTrace = null;
       _logger.printError('Extension isolate "$extensionName" unhandled error: $error');
     }
   }
@@ -104,7 +155,7 @@ class ExtensionConnection {
   /// automatically close when the remote isolate exits. Closing [_receivePort]
   /// when the `onExit` port fires causes the JSON-RPC [json_rpc.Peer] to close
   /// immediately, failing any in-flight [sendRequest] calls (such as
-  /// long-running `timeout: null` build requests) with a [StateError] and
+  /// long-running `timeout: null` build requests) with an [ExtensionCrashException] and
   /// closing active notification streams instead of hanging indefinitely.
   void _handleIsolateExit() {
     _isolateExited = true;
@@ -169,6 +220,9 @@ class ExtensionConnection {
         _logger.printTrace(
           'ExtensionConnection host RPC handler "$method" failed: $error\n$stackTrace',
         );
+        // TODO(bkonyi): Distinguish uncaught first-party host RPC handler
+        // failures from third-party extension crashes when reflected back as
+        // -32000, https://github.com/flutter/flutter/issues/190755.
         rethrow;
       }
     });
@@ -181,6 +235,14 @@ class ExtensionConnection {
     Duration? timeout = const Duration(seconds: 5),
   }) async {
     if (isDisposed) {
+      if (_isolateExited) {
+        throw ExtensionCrashException(
+          extensionName: extensionName,
+          message: _lastIsolateError ?? 'Extension isolate exited unexpectedly.',
+          method: method,
+          remoteStackTrace: _lastIsolateStackTrace,
+        );
+      }
       throw StateError('ExtensionConnection has been disposed.');
     }
     _logger.printTrace('ExtensionConnection sending RPC request "$method"...');
@@ -195,6 +257,25 @@ class ExtensionConnection {
         throw translated;
       }
       _logger.printTrace('ExtensionConnection RPC request "$method" failed with error: $error');
+      if (error.code == error_code.SERVER_ERROR) {
+        throw ExtensionCrashException(
+          extensionName: extensionName,
+          message: error.message,
+          method: method,
+          remoteStackTrace: _extractRpcStackTrace(error.data),
+        );
+      }
+      rethrow;
+    } on StateError catch (error) {
+      _logger.printTrace('ExtensionConnection RPC request "$method" failed with error: $error');
+      if (_isolateExited) {
+        throw ExtensionCrashException(
+          extensionName: extensionName,
+          message: _lastIsolateError ?? 'Extension isolate exited unexpectedly (${error.message}).',
+          method: method,
+          remoteStackTrace: _lastIsolateStackTrace,
+        );
+      }
       rethrow;
     } on Object catch (error) {
       _logger.printTrace('ExtensionConnection RPC request "$method" failed with error: $error');
@@ -219,7 +300,7 @@ class ExtensionConnection {
     required Logger logger,
     ExtensionPackageConfig? expectedConfig,
     String? extensionName,
-    Duration timeout = const Duration(seconds: 5),
+    Duration timeout = defaultHandshakeTimeout,
   }) {
     logger.printTrace('ExtensionConnection spawning extension isolate...');
     return _spawnAndHandshake(
@@ -248,7 +329,7 @@ class ExtensionConnection {
     List<String> args = const <String>[],
     ExtensionPackageConfig? expectedConfig,
     String? extensionName,
-    Duration timeout = const Duration(seconds: 5),
+    Duration timeout = defaultHandshakeTimeout,
   }) {
     logger.printTrace(
       'ExtensionConnection spawning extension isolate from URI "$entrypointUri"...',
@@ -361,13 +442,14 @@ class ExtensionConnection {
     required Logger logger,
     ExtensionPackageConfig? expectedConfig,
     String? extensionName,
-    Duration timeout = const Duration(seconds: 5),
+    Duration timeout = defaultHandshakeTimeout,
   }) async {
     final receivePort = ReceivePort();
     final errorPort = ReceivePort();
     final exitPort = ReceivePort();
     final errorCompleter = Completer<Never>();
     ExtensionConnection? connection;
+    String currentExtensionName = extensionName ?? defaultExtensionName;
 
     // Isolate.spawn delivers uncaught isolate errors as a two-element list:
     // `[String errorDescription, String? stackTrace]`.
@@ -377,11 +459,20 @@ class ExtensionConnection {
         return;
       }
       if (!errorCompleter.isCompleted) {
-        final Object? errorDescription = switch (error) {
-          [final Object? description, _] => description,
-          _ => error,
+        final (Object? errorDescription, String? remoteStackTrace) = switch (error) {
+          [final Object? description, final Object? stackTrace] => (
+            description,
+            stackTrace?.toString(),
+          ),
+          _ => (error, null),
         };
-        errorCompleter.completeError(StateError('Extension isolate error: $errorDescription'));
+        errorCompleter.completeError(
+          ExtensionCrashException(
+            extensionName: currentExtensionName,
+            message: 'Extension isolate error: $errorDescription',
+            remoteStackTrace: remoteStackTrace,
+          ),
+        );
       }
     });
 
@@ -392,14 +483,16 @@ class ExtensionConnection {
       }
       if (!errorCompleter.isCompleted) {
         errorCompleter.completeError(
-          StateError('Extension isolate exited unexpectedly before handshake completed.'),
+          ExtensionCrashException(
+            extensionName: currentExtensionName,
+            message: 'Extension isolate exited unexpectedly before handshake completed.',
+          ),
         );
       }
     });
 
     Isolate? isolate;
     List<json_rpc.Parameters>? pendingLogNotifications = <json_rpc.Parameters>[];
-    String currentExtensionName = extensionName ?? defaultExtensionName;
 
     void flushPendingLogNotifications() {
       final pending = pendingLogNotifications;
@@ -492,6 +585,14 @@ class ExtensionConnection {
       errorPort.close();
       exitPort.close();
       isolate?.kill(priority: Isolate.immediate);
+      if (error is json_rpc.RpcException && error.code == error_code.SERVER_ERROR) {
+        throw ExtensionCrashException(
+          extensionName: currentExtensionName,
+          message: error.message,
+          method: ToolExtensionEntryPoint.getCapabilitiesMethod,
+          remoteStackTrace: _extractRpcStackTrace(error.data),
+        );
+      }
       rethrow;
     }
   }

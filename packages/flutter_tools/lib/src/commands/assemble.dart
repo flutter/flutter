@@ -308,6 +308,7 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
         if (targetMap.containsKey(targetName)) targetMap[targetName]!,
     ];
     if (results.isEmpty) {
+      context.extensionBuildManager.throwIfStartupFailed(targetKind: 'assemble', targetName: name);
       throwToolExit('No target named "$name" defined.');
     }
     return results;

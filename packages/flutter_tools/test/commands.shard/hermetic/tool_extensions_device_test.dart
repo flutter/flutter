@@ -32,6 +32,7 @@ import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
+import 'package:flutter_tools/src/runner/target_devices.dart';
 import 'package:flutter_tools/src/test/integration_test_device.dart';
 import 'package:flutter_tools/src/test/test_device.dart';
 import 'package:flutter_tools/src/version.dart';
@@ -1465,6 +1466,98 @@ flutter:
           throwsToolExit(message: 'Screenshot not supported for No Target Device.'),
         );
       });
+    });
+
+    test('aggregate `flutter devices` warns and continues on handshake timeout while `-d <id>` fails fast with ToolExit', () async {
+      final logger = BufferLogger.test();
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+      final fs = MemoryFileSystem.test();
+      final toolContext = FakeToolContext(fs: fs, logger: logger);
+      final manager = ExtensionManager(
+        entryPoints: <ExtensionEntryPoint>[
+          hungExtensionEntryPoint,
+          _createFakeAppLaunchEntryPoint(),
+        ],
+        featureFlags: featureFlags,
+        handshakeTimeout: const Duration(seconds: 1),
+        toolContext: toolContext,
+      );
+      addTearDown(manager.dispose);
+
+      final extensionDevices = ExtensionDevices(
+        extensionArtifactManager: FakeExtensionArtifactManager(),
+        extensionBuildManager: ExtensionBuildManager(
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          logger: logger,
+        ),
+        extensionManager: manager,
+        fileSystem: fs,
+        logger: logger,
+      );
+      final deviceManager = TestDeviceManager(
+        fileSystem: fs,
+        logger: logger,
+        discoverers: <DeviceDiscovery>[extensionDevices],
+      );
+
+      // Aggregate `flutter devices` logs a warning naming `(package:<name>)` and
+      // still discovers devices from healthy extensions.
+      final devicesCommand = DevicesCommand(
+        context: TestDevicesCommandContext(
+          deviceManager: deviceManager,
+          doctor: FakeDoctor(),
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        ),
+      );
+      final runner = TestFlutterCommandRunner(
+        deviceManager: deviceManager,
+        extensionManager: manager,
+        featureFlags: featureFlags,
+        toolContext: toolContext,
+      )..addCommand(devicesCommand);
+
+      await runner.run(const <String>['devices']);
+      expect(
+        logger.warningText,
+        contains(
+          'Tool extension (package:unknown_extension) failed to start: '
+          'Handshake with tool extension isolate timed out.',
+        ),
+      );
+      expect(logger.statusText, contains('Fake Test Extension Device'));
+
+      // Targeting a healthy extension's device via `-d` still succeeds.
+      deviceManager.specifiedDeviceId = 'fake_test_device';
+      final targetDevices = TargetDevices(
+        deviceManager: deviceManager,
+        doctor: FakeDoctor(),
+        toolContext: toolContext,
+      );
+      final List<Device>? matched = await targetDevices.findAllTargetDevices(
+        canPrompt: false,
+        includeDevicesUnsupportedByProject: true,
+      );
+      expect(matched, hasLength(1));
+      expect(matched!.single.id, 'fake_test_device');
+
+      // Targeting an unresolved `-d <extension_device_id>` surfaces the startup
+      // timeout directly via ToolExit instead of a device-not-found message.
+      deviceManager.specifiedDeviceId = 'hung-ext-device-1';
+      await expectLater(
+        () => targetDevices.findAllTargetDevices(
+          canPrompt: false,
+          includeDevicesUnsupportedByProject: true,
+        ),
+        throwsToolExit(
+          message:
+              'Unable to locate device "hung-ext-device-1" because one or more tool '
+              'extensions failed to start:\n'
+              '  - Tool extension (package:unknown_extension) failed to start: '
+              'Handshake with tool extension isolate timed out.',
+        ),
+      );
     });
   });
 }

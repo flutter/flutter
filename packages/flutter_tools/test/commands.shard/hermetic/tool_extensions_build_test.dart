@@ -543,6 +543,10 @@ void _domainErrorBuildExtensionEntryPoint(SendPort sendPort) {
   );
 }
 
+void _throwingInitBuildExtensionEntryPoint(SendPort _) {
+  throw StateError('Missing custom build toolchain during initialize.');
+}
+
 void _failingConfigExtensionEntryPoint(SendPort sendPort) {
   ToolExtensionEntryPoint.run(
     sendPort,
@@ -1903,6 +1907,123 @@ void main() {
           .split('\n');
       expect(recordedInputs, contains(localSdkStamp.path));
       expect(recordedInputs, isNot(contains('/local/custom_sdk/libcustom.so')));
+    });
+
+    test('BuildCommand and AssembleCommand fail fast with ToolExit on targeted startup timeout/error '
+        'while --help warns and continues with healthy extensions', () async {
+      final logger = BufferLogger.test();
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+      final manager = ExtensionManager(
+        entryPoints: const <ExtensionEntryPoint>[
+          hungExtensionEntryPoint,
+          _throwingInitBuildExtensionEntryPoint,
+          linuxExtensionEntryPoint,
+        ],
+        featureFlags: featureFlags,
+        handshakeTimeout: const Duration(seconds: 1),
+        toolContext: FakeToolContext(logger: logger),
+      );
+      addTearDown(manager.dispose);
+
+      final buildManager = ExtensionBuildManager(
+        extensionManager: manager,
+        featureFlags: featureFlags,
+        logger: logger,
+      );
+
+      final toolContext = FakeToolContext(
+        artifacts: Artifacts.test(fileSystem: fs),
+        cache: cache,
+        fs: fs,
+        logger: logger,
+        processManager: FakeProcessManager.any(),
+      );
+      final buildCommand = BuildCommand(
+        context: TestBuildCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
+          templateLocator: const TemplateLocator(flutterRoot: ''),
+          templateRenderer: FakeTemplateRenderer(),
+          toolContext: toolContext,
+        ),
+      );
+      final CommandRunner<void> buildRunner = createTestCommandRunner(
+        buildCommand,
+        null,
+        toolContext,
+        featureFlags,
+      );
+
+      // Aggregate `--help` logs visible warnings naming `(package:<name>)` and
+      // still registers healthy sibling extension subcommands.
+      await buildRunner.run(<String>['build', '--help']);
+      expect(buildCommand.subcommands.containsKey('custom-linux-build'), isTrue);
+      expect(
+        logger.warningText,
+        allOf(
+          contains(
+            'Tool extension (package:unknown_extension) failed to start: '
+            'Handshake with tool extension isolate timed out.',
+          ),
+          contains(
+            'Tool extension (package:unknown_extension) failed to start: '
+            'Extension isolate error: Bad state: Missing custom build toolchain during initialize.',
+          ),
+        ),
+      );
+
+      // Targeted `flutter build <custom_target>` (including with target flags)
+      // surfaces the startup failure via ToolExit instead of a UsageException.
+      await expectLater(
+        () => buildRunner.run(<String>['build', 'custom-os-bundle', '--release']),
+        throwsToolExit(
+          message:
+              'Unable to resolve build target "custom-os-bundle" because one or more tool '
+              'extensions failed to start:',
+        ),
+      );
+
+      // Targeted `flutter assemble <custom_target>` surfaces the startup failure via ToolExit.
+      final assembleCommand = AssembleCommand(
+        context: TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        ),
+      );
+      final CommandRunner<void> assembleRunner = createTestCommandRunner(
+        assembleCommand,
+        null,
+        toolContext,
+        featureFlags,
+      );
+      await expectLater(
+        () => assembleRunner.run(<String>[
+          'assemble',
+          '-o',
+          '/out',
+          '-d',
+          'BuildMode=debug',
+          'custom-os-assemble',
+        ]),
+        throwsToolExit(
+          message:
+              'Unable to resolve assemble target "custom-os-assemble" because one or more tool '
+              'extensions failed to start:',
+        ),
+      );
+
+      // Built-in assemble target still succeeds even when extensions failed to start.
+      await assembleRunner.run(<String>[
+        'assemble',
+        '-o',
+        '/out',
+        '-d',
+        'BuildMode=debug',
+        'copy_assets',
+      ]);
     });
   });
 }

@@ -28,6 +28,7 @@ import 'package:stream_channel/isolate_channel.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
+import '../../src/fakes.dart';
 
 final class _AdvancingClock extends SystemClock {
   _AdvancingClock([DateTime? initial]) : _current = initial ?? DateTime.utc(2026, 1, 1, 1);
@@ -672,8 +673,24 @@ void main() {
     test('ExtensionConnection.spawn throws and cleans up on isolate startup failure', () async {
       final logger = BufferLogger.test();
       await expectLater(
-        ExtensionConnection.spawn(_failingExtensionEntryPoint, logger: logger),
-        throwsA(isA<StateError>()),
+        ExtensionConnection.spawn(
+          _failingExtensionEntryPoint,
+          extensionName: 'failing_startup_ext',
+          logger: logger,
+        ),
+        throwsA(
+          isA<ExtensionCrashException>()
+              .having(
+                (ExtensionCrashException e) => e.extensionName,
+                'extensionName',
+                'failing_startup_ext',
+              )
+              .having(
+                (ExtensionCrashException e) => e.toString(),
+                'toString',
+                contains('(package:failing_startup_ext)'),
+              ),
+        ),
       );
     });
 
@@ -682,8 +699,8 @@ void main() {
       await expectLater(
         ExtensionConnection.spawn(_failingServiceInitEntryPoint, logger: logger),
         throwsA(
-          isA<StateError>().having(
-            (StateError e) => e.message,
+          isA<ExtensionCrashException>().having(
+            (ExtensionCrashException e) => e.message,
             'message',
             contains('Simulated service initialize failure'),
           ),
@@ -696,14 +713,37 @@ void main() {
       await expectLater(
         ExtensionConnection.spawn(_duplicateRpcEntryPoint, logger: logger),
         throwsA(
-          isA<StateError>().having(
-            (StateError e) => e.message,
+          isA<ExtensionCrashException>().having(
+            (ExtensionCrashException e) => e.message,
             'message',
             contains('Duplicate RPC method registered: "test.ping"'),
           ),
         ),
       );
     });
+
+    test(
+      'ExtensionConnection.spawn times out and kills hung isolate on handshake timeout',
+      () async {
+        final logger = BufferLogger.test();
+
+        await expectLater(
+          ExtensionConnection.spawn(
+            hungExtensionEntryPoint,
+            extensionName: 'hung_ext',
+            logger: logger,
+            timeout: const Duration(milliseconds: 50),
+          ),
+          throwsA(
+            isA<TimeoutException>().having(
+              (TimeoutException e) => e.message,
+              'message',
+              contains('Handshake with tool extension isolate timed out.'),
+            ),
+          ),
+        );
+      },
+    );
 
     test('ExtensionDiscovery registers multiple connections and disposes them', () async {
       final logger = BufferLogger.test();
@@ -1075,39 +1115,65 @@ void main() {
       );
     });
 
-    test(
-      'sendRequest with timeout: null completes with StateError when isolate exits unexpectedly',
-      () async {
-        final logger = BufferLogger.test();
-        final ExtensionConnection connection = await ExtensionConnection.spawn(
-          _exitingExtensionEntryPoint,
-          logger: logger,
-        );
-        addTearDown(connection.dispose);
+    test('sendRequest with timeout: null completes with ExtensionCrashException when isolate exits unexpectedly', () async {
+      final logger = BufferLogger.test();
+      final ExtensionConnection connection = await ExtensionConnection.spawn(
+        _exitingExtensionEntryPoint,
+        extensionName: 'exiting_ext',
+        logger: logger,
+      );
+      addTearDown(connection.dispose);
 
-        final Stream<Map<String, Object?>> notificationStream = connection.onNotification(
-          'notify.customEvent',
-        );
-        final Future<void> streamDone = expectLater(notificationStream, emitsDone);
+      final Stream<Map<String, Object?>> notificationStream = connection.onNotification(
+        'notify.customEvent',
+      );
+      final Future<void> streamDone = expectLater(notificationStream, emitsDone);
 
-        await expectLater(
-          connection.sendRequest('exit.triggerExit', timeout: null),
-          throwsA(
-            isA<StateError>().having(
-              (StateError e) => e.message,
-              'message',
-              contains('The client closed with pending request "exit.triggerExit"'),
-            ),
-          ),
-        );
-        await streamDone;
-      },
-    );
+      await expectLater(
+        connection.sendRequest('exit.triggerExit', timeout: null),
+        throwsA(
+          isA<ExtensionCrashException>()
+              .having(
+                (ExtensionCrashException e) => e.extensionName,
+                'extensionName',
+                'exiting_ext',
+              )
+              .having((ExtensionCrashException e) => e.method, 'method', 'exit.triggerExit')
+              .having(
+                (ExtensionCrashException e) => e.message,
+                'message',
+                contains('The client closed with pending request "exit.triggerExit"'),
+              )
+              .having(
+                (ExtensionCrashException e) => e.toString(),
+                'toString',
+                contains('(package:exiting_ext)'),
+              ),
+        ),
+      );
+      await streamDone;
 
-    test('sendRequest with timeout: null completes with StateError when isolate throws unhandled async error', () async {
+      // Subsequent RPCs on a connection whose isolate exited unexpectedly also
+      // surface ExtensionCrashException rather than a generic StateError.
+      await expectLater(
+        connection.sendRequest('exit.afterExit'),
+        throwsA(
+          isA<ExtensionCrashException>()
+              .having(
+                (ExtensionCrashException e) => e.extensionName,
+                'extensionName',
+                'exiting_ext',
+              )
+              .having((ExtensionCrashException e) => e.method, 'method', 'exit.afterExit'),
+        ),
+      );
+    });
+
+    test('sendRequest with timeout: null completes with ExtensionCrashException when isolate throws unhandled async error', () async {
       final logger = BufferLogger.test();
       final ExtensionConnection connection = await ExtensionConnection.spawn(
         _asyncErrorExtensionEntryPoint,
+        extensionName: 'async_error_ext',
         logger: logger,
       );
       addTearDown(connection.dispose);
@@ -1115,11 +1181,22 @@ void main() {
       await expectLater(
         connection.sendRequest('error.triggerUnhandledError', timeout: null),
         throwsA(
-          isA<StateError>().having(
-            (StateError e) => e.message,
-            'message',
-            contains('The client closed with pending request "error.triggerUnhandledError"'),
-          ),
+          isA<ExtensionCrashException>()
+              .having(
+                (ExtensionCrashException e) => e.extensionName,
+                'extensionName',
+                'async_error_ext',
+              )
+              .having(
+                (ExtensionCrashException e) => e.method,
+                'method',
+                'error.triggerUnhandledError',
+              )
+              .having(
+                (ExtensionCrashException e) => e.toString(),
+                'toString',
+                contains('(package:async_error_ext)'),
+              ),
         ),
       );
       expect(logger.errorText, contains('Simulated unhandled async error'));
@@ -1193,10 +1270,14 @@ void main() {
         await expectLater(
           connection.sendRequest('hardening.throwUnimplementedError'),
           throwsA(
-            isA<json_rpc.RpcException>()
-                .having((json_rpc.RpcException e) => e.code, 'code', error_code.SERVER_ERROR)
+            isA<ExtensionCrashException>()
                 .having(
-                  (json_rpc.RpcException e) => e.message,
+                  (ExtensionCrashException e) => e.method,
+                  'method',
+                  'hardening.throwUnimplementedError',
+                )
+                .having(
+                  (ExtensionCrashException e) => e.message,
                   'message',
                   contains('Not implemented yet'),
                 ),
@@ -1208,10 +1289,14 @@ void main() {
         await expectLater(
           connection.sendRequest('hardening.callProcessExit'),
           throwsA(
-            isA<json_rpc.RpcException>()
-                .having((json_rpc.RpcException e) => e.code, 'code', error_code.SERVER_ERROR)
+            isA<ExtensionCrashException>()
                 .having(
-                  (json_rpc.RpcException e) => e.message,
+                  (ExtensionCrashException e) => e.method,
+                  'method',
+                  'hardening.callProcessExit',
+                )
+                .having(
+                  (ExtensionCrashException e) => e.message,
                   'message',
                   contains(
                     'Bad state: Tool extensions must not call exit(42); '
@@ -1289,11 +1374,17 @@ void main() {
               params: const <String, Object?>{'method': 'host.crash'},
             ),
             throwsA(
-              isA<json_rpc.RpcException>().having(
-                (json_rpc.RpcException e) => e.code,
-                'code',
-                error_code.SERVER_ERROR,
-              ),
+              isA<ExtensionCrashException>()
+                  .having(
+                    (ExtensionCrashException e) => e.method,
+                    'method',
+                    'hardening.invokeHostRpc',
+                  )
+                  .having(
+                    (ExtensionCrashException e) => e.message,
+                    'message',
+                    contains('Simulated host handler failure'),
+                  ),
             ),
           );
           expect(
@@ -1365,8 +1456,8 @@ void main() {
       await expectLater(
         ExtensionConnection.spawn(_exitInInitEntryPoint, logger: logger),
         throwsA(
-          isA<StateError>().having(
-            (StateError e) => e.message,
+          isA<ExtensionCrashException>().having(
+            (ExtensionCrashException e) => e.message,
             'message',
             contains(
               'Tool extensions must not call exit(1); throw ToolExtensionException instead.',
@@ -1402,10 +1493,14 @@ void main() {
             params: <String, Object?>{'mode': mode},
           ),
           throwsA(
-            isA<json_rpc.RpcException>()
-                .having((json_rpc.RpcException e) => e.code, 'code', error_code.SERVER_ERROR)
+            isA<ExtensionCrashException>()
                 .having(
-                  (json_rpc.RpcException e) => e.message,
+                  (ExtensionCrashException e) => e.method,
+                  'method',
+                  'hardening.mutateStdinMode',
+                )
+                .having(
+                  (ExtensionCrashException e) => e.message,
                   'message',
                   contains('Tool extensions must not modify stdin terminal settings'),
                 ),
@@ -1430,10 +1525,14 @@ void main() {
         await expectLater(
           connection.sendRequest('hardening.setCurrentDir'),
           throwsA(
-            isA<json_rpc.RpcException>()
-                .having((json_rpc.RpcException e) => e.code, 'code', error_code.SERVER_ERROR)
+            isA<ExtensionCrashException>()
                 .having(
-                  (json_rpc.RpcException e) => e.message,
+                  (ExtensionCrashException e) => e.method,
+                  'method',
+                  'hardening.setCurrentDir',
+                )
+                .having(
+                  (ExtensionCrashException e) => e.message,
                   'message',
                   contains('Tool extensions must not modify Directory.current'),
                 ),
@@ -1712,8 +1811,8 @@ void main() {
       await expectLater(
         ExtensionConnection.spawn(_reservedLogMethodEntryPoint, logger: logger),
         throwsA(
-          isA<StateError>().having(
-            (StateError e) => e.message,
+          isA<ExtensionCrashException>().having(
+            (ExtensionCrashException e) => e.message,
             'message',
             contains('Reserved RPC method registered: "extension.log"'),
           ),

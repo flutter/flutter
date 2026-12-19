@@ -660,6 +660,10 @@ final class ConfigurationExtensionClient extends ConfigurationExtension {
         },
         timeout: null,
       );
+    } on ExtensionCrashException catch (error) {
+      throw ToolExtensionException(
+        'Extension "${connection.extensionName}" config action "$name" failed: ${error.message}',
+      );
     } on json_rpc.RpcException catch (error) {
       throw ToolExtensionException(
         'Extension "${connection.extensionName}" config action "$name" failed: ${error.message}',
