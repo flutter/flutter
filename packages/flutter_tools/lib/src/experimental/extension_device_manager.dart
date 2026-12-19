@@ -1453,6 +1453,19 @@ class ExtensionEmulators extends EmulatorDiscovery {
   }
 }
 
+/// Analytics helpers on [Device] that anonymize tool extension identifiers.
+extension DeviceAnalytics on Device {
+  /// Platform name for analytics only, returning [kExtensionAnalyticsName] for
+  /// [ExtensionBackedDevice] instances.
+  Future<String> get analyticsTargetPlatformName async =>
+      this is ExtensionBackedDevice ? kExtensionAnalyticsName : (await targetPlatform).getName();
+
+  /// SDK name and version for analytics only, returning
+  /// [kExtensionAnalyticsName] for [ExtensionBackedDevice] instances.
+  Future<String> get analyticsSdkNameAndVersion async =>
+      this is ExtensionBackedDevice ? kExtensionAnalyticsName : await sdkNameAndVersion;
+}
+
 String _extractErrorDetail(Object error) => switch (error) {
   ToolExtensionException(:final String message) ||
   json_rpc.RpcException(:final String message) => message.trim(),

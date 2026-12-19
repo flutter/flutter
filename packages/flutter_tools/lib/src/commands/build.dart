@@ -15,6 +15,7 @@ import '../build_system/targets/extension.dart';
 import '../cache.dart';
 import '../experimental/extension_artifact_manager.dart';
 import '../experimental/extension_build_manager.dart';
+import '../experimental/extension_manager.dart';
 import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart' show FlutterGlobalOptions;
 import 'build_aar.dart';
@@ -158,6 +159,9 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
 
   @override
   String get name => target.name;
+
+  @override
+  String get analyticsName => kExtensionAnalyticsName;
 
   @override
   String get description => target.description;

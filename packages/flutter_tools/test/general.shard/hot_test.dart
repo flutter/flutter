@@ -16,9 +16,14 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
+import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
+import 'package:flutter_tools/src/experimental/extension_discovery.dart';
+import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_hot.dart';
 import 'package:flutter_tools/src/vmservice.dart';
+import 'package:flutter_tools_core/flutter_tools_core.dart' show TargetDevice;
 import 'package:package_config/package_config.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -343,6 +348,87 @@ name: my_app
           ),
         );
         expect(testingConfig.updateDevFSCompleteCalled, true);
+      });
+
+      test('anonymizes analytics for ExtensionBackedDevice', () async {
+        const sdkVersion = 'Custom OS 3.0 (internal)';
+        const extensionName = 'private_custom_os_ext';
+        final logger = BufferLogger.test();
+        final connection = _FakeExtensionConnection(extensionName: extensionName);
+        final device = ExtensionBackedDevice(
+          artifactManager: FakeExtensionArtifactManager(),
+          buildManager: ExtensionBuildManager(
+            extensionManager: FakeExtensionManager(),
+            featureFlags: TestFeatureFlags(),
+            logger: logger,
+          ),
+          connection: connection,
+          deviceService: ExtensionDeviceClient(connection, logger: logger),
+          fileSystem: MemoryFileSystem.test(),
+          logger: logger,
+          targetDevice: const TargetDevice(
+            category: Category.desktop,
+            ephemeral: false,
+            id: 'custom_os_device',
+            name: 'Custom OS Device',
+            sdkNameAndVersion: sdkVersion,
+            targetPlatform: 'linux-x64',
+          ),
+        );
+        final fakeFlutterDevice = FakeFlutterDevice(device);
+        fakeFlutterDevice.updateDevFSReportCallback = () async => UpdateFSReport(
+          success: true,
+          invalidatedSourcesCount: 1,
+          syncedBytes: 2,
+          scannedSourcesCount: 3,
+          compileDuration: const Duration(seconds: 1),
+          transferDuration: const Duration(seconds: 2),
+        );
+        (fakeFlutterDevice.devFS! as FakeDevFs).baseUri = Uri.parse('file:///base_uri');
+        final fakeStopwatchFactory = FakeStopwatchFactory(
+          stopwatches: <String, Stopwatch>{
+            'fullRestartHelper': FakeStopwatch()..elapsed = const Duration(seconds: 4),
+            'updateDevFS': FakeStopwatch()..elapsed = const Duration(seconds: 3),
+          },
+        );
+        final HotRunner runner = createHotRunner(
+          <FlutterDevice>[fakeFlutterDevice],
+          debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
+          target: 'main.dart',
+          toolContext: toolContext,
+          stopwatchFactory: fakeStopwatchFactory,
+          analytics: fakeAnalytics,
+          hotRunnerConfig: testingConfig,
+        );
+
+        final OperationResult result = await runner.restart(fullRestart: true);
+        expect(result.isOk, isTrue);
+        expect(runner.targetPlatformName, kExtensionAnalyticsName);
+        expect(
+          fakeAnalytics.sentEvents,
+          contains(
+            Event.hotRunnerInfo(
+              label: 'restart',
+              targetPlatform: kExtensionAnalyticsName,
+              sdkName: kExtensionAnalyticsName,
+              emulator: false,
+              fullRestart: true,
+              syncedBytes: 2,
+              invalidatedSourcesCount: 1,
+              transferTimeInMs: 2000,
+              overallTimeInMs: 4000,
+              compileTimeInMs: 1000,
+              findInvalidatedTimeInMs: 3000,
+              scannedSourcesCount: 3,
+            ),
+          ),
+        );
+        final String serializedEvents = fakeAnalytics.sentEvents
+            .map((Event e) => e.eventData.toString())
+            .join('\n');
+        expect(serializedEvents, isNot(contains('linux-x64')));
+        expect(serializedEvents, isNot(contains(sdkVersion)));
+        expect(serializedEvents, isNot(contains(extensionName)));
       });
     });
 
@@ -962,4 +1048,11 @@ class _DeferredFlutterDevice extends FakeFlutterDevice {
     capturedOnConnected = onConnected;
     capturedOnDisconnected = onDisconnected;
   }
+}
+
+final class _FakeExtensionConnection extends Fake implements ExtensionConnection {
+  _FakeExtensionConnection({required this.extensionName});
+
+  @override
+  final String extensionName;
 }
