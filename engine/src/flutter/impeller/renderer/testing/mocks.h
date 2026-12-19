@@ -306,6 +306,7 @@ class MockCapabilities : public Capabilities {
   MOCK_METHOD(bool, SupportsManuallyMippedTextures, (), (const override));
 
   MOCK_METHOD(bool, SupportsTextureArrays, (), (const override));
+  MOCK_METHOD(uint32_t, GetMaximumTextureArrayLayers, (), (const override));
   MOCK_METHOD(bool, SupportsExtendedRangeFormats, (), (const override));
   MOCK_METHOD(bool, SupportsFramebufferRenderMipmap, (), (const override));
   MOCK_METHOD(bool,
