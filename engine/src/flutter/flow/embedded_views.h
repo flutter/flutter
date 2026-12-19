@@ -6,6 +6,7 @@
 #define FLUTTER_FLOW_EMBEDDED_VIEWS_H_
 
 #include <memory>
+#include <optional>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -445,6 +446,14 @@ class ExternalViewEmbedder {
   // implicitly allocates necessary resources. These resources must be
   // explicitly deallocated.
   virtual void CollectView(int64_t view_id);
+
+  // Called before the rasterizer paints `view_id`: the part of its render
+  // target that no longer holds the view's previous frame. With a value, only
+  // that and what changed since the previous frame is repainted;
+  // `std::nullopt` (the default) repaints the whole view.
+  virtual std::optional<DlIRect> GetExistingDamage(int64_t view_id) {
+    return std::nullopt;
+  }
 
   // Usually, the root canvas is not owned by the view embedder. However, if
   // the view embedder wants to provide a canvas to the rasterizer, it may
