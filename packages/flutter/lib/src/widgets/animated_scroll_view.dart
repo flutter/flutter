@@ -945,6 +945,13 @@ typedef AnimatedRemovedItemBuilder = Widget Function(
 // The default insert/remove animation duration.
 const Duration _kDuration = Duration(milliseconds: 300);
 
+class _OutgoingItemKey extends ObjectKey {
+  const _OutgoingItemKey(_ActiveItem super.value);
+
+  @override
+  _ActiveItem get value => super.value! as _ActiveItem;
+}
+
 // Incoming and outgoing animated items.
 class _ActiveItem implements Comparable<_ActiveItem> {
   _ActiveItem.incoming(this.controller, this.itemIndex) : removedItemBuilder = null;
@@ -1343,6 +1350,13 @@ abstract class _SliverAnimatedMultiBoxAdaptorState<T extends _SliverAnimatedMult
       findChildIndexCallback: widget.findChildIndexCallback == null
           ? null
           : (Key key) {
+              if (key is _OutgoingItemKey) {
+                final int i = binarySearch(_outgoingItems, key.value);
+                if (i != -1 && identical(_outgoingItems[i], key.value)) {
+                  return key.value.itemIndex;
+                }
+                return null;
+              }
               final int? index = widget.findChildIndexCallback!(key);
               return index != null ? _indexToItemIndex(index) : null;
             },
@@ -1352,7 +1366,10 @@ abstract class _SliverAnimatedMultiBoxAdaptorState<T extends _SliverAnimatedMult
   Widget _itemBuilder(BuildContext context, int itemIndex) {
     final _ActiveItem? outgoingItem = _activeItemAt(_outgoingItems, itemIndex);
     if (outgoingItem != null) {
-      return outgoingItem.removedItemBuilder!(context, outgoingItem.controller!.view);
+      return KeyedSubtree(
+        key: _OutgoingItemKey(outgoingItem),
+        child: outgoingItem.removedItemBuilder!(context, outgoingItem.controller!.view),
+      );
     }
 
     final _ActiveItem? incomingItem = _activeItemAt(_incomingItems, itemIndex);
