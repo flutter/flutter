@@ -173,6 +173,104 @@ void main() {
     },
   );
 
+  testWidgets('Text.rich textSpan stays on one line in the element tree dump', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/39753.
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Text.rich(
+          TextSpan(
+            text: 'test',
+            children: <InlineSpan>[
+              TextSpan(text: 'two\nlines'),
+              TextSpan(children: <InlineSpan>[TextSpan(text: 'nested')]),
+              WidgetSpan(child: SizedBox.shrink()),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final String textLine = tester.element(find.byType(Text)).toStringDeep().split('\n').first;
+    expect(textLine, startsWith('Text('));
+    expect(textLine, contains(r'textSpan: ["test", "two\nlines", "nested", WidgetSpan]'));
+    expect(textLine, isNot(contains('═')));
+  });
+
+  test('Text.rich single-line span list escapes quotes, backslashes and control characters', () {
+    const text = Text.rich(
+      TextSpan(
+        text: 'say "hi"',
+        children: <InlineSpan>[
+          TextSpan(text: r'back\slash'),
+          TextSpan(text: 'a\r\tb\u2028c'),
+        ],
+      ),
+    );
+    expect(text.toString(), contains(r'textSpan: ["say \"hi\"", "back\\slash", "a\r\tb\u2028c"]'));
+  });
+
+  test('Text.rich shows the whole span tree when properties are on separate lines', () {
+    const text = Text.rich(
+      TextSpan(
+        text: 'test',
+        children: <InlineSpan>[TextSpan(text: 'child')],
+      ),
+    );
+    expect(
+      text.toDiagnosticsNode(style: DiagnosticsTreeStyle.sparse).toStringDeep(),
+      equalsIgnoringHashCodes(
+        'Text\n'
+        '   null\n'
+        '   textSpan:\n'
+        '     TextSpan:\n'
+        '       "test"\n'
+        '       TextSpan:\n'
+        '         "child"\n',
+      ),
+    );
+  });
+
+  test('Text.rich with an empty TextSpan shows an empty span list', () {
+    expect(const Text.rich(TextSpan()).toString(), contains('textSpan: []'));
+  });
+
+  test('Text.rich textSpan property keeps the span children in JSON', () {
+    const text = Text.rich(
+      TextSpan(
+        text: 'test',
+        children: <InlineSpan>[
+          TextSpan(
+            text: 'child',
+            children: <InlineSpan>[TextSpan(text: 'grandchild')],
+          ),
+        ],
+      ),
+    );
+    final DiagnosticsNode property = text.toDiagnosticsNode().getProperties().singleWhere(
+      (DiagnosticsNode node) => node.name == 'textSpan',
+    );
+
+    for (final includeProperties in <bool>[false, true]) {
+      final Map<String, Object?> json = property.toJsonMap(
+        InspectorSerializationDelegate(
+          service: WidgetInspectorService.instance,
+          subtreeDepth: 5,
+          includeProperties: includeProperties,
+        ),
+      );
+      expect(json['description'], '["test", "child", "grandchild"]');
+      expect(json['hasChildren'], isTrue);
+      final children = json['children']! as List<Object?>;
+      expect(children, hasLength(1));
+      final child = children.single! as Map<String, Object?>;
+      expect(child['description'], 'TextSpan');
+      expect(child['children'], hasLength(1));
+    }
+  });
+
   testWidgets('Text respects media query', (WidgetTester tester) async {
     await tester.pumpWidget(
       MediaQuery.withClampedTextScaling(
