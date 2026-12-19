@@ -1048,6 +1048,40 @@ class TrialTest(StepsTestCase):
         ]
     )
 
+  def test_a_label_the_platform_cannot_have_is_said_so(self):
+    # Bazel's words under --keep_going for a label that is incompatible with
+    # the platform built for (a Windows suite, on another host): the warning
+    # of its analysis; that it is incompatible; the chain of dependencies,
+    # whose lines begin with a label as a test's line of the summary does,
+    # with the mark of a configuration where that line has its verdict; and
+    # that it failed to build.
+    incompatible = 'is incompatible and cannot be built, but was explicitly requested.'
+    output = os.path.join(self.directory, 'trial.txt')
+    with open(output, 'w', encoding='utf-8') as stream:
+      stream.write(
+          "(13:09:56) WARNING: errors encountered while analyzing target '//engine/a:new', "
+          'it will not be built.\n'
+          'Target //engine/a:new %s\n'
+          'Dependency chain:\n'
+          '    //engine/a:new (5b86ce)\n'
+          '    //engine/a:new_binary (5b86ce)   <-- target platform (@@platforms//host:host) '
+          "didn't satisfy constraint @@platforms//:incompatible\n"
+          '(13:09:56) INFO: Found 3 targets and 1 test target...\n'
+          'Target //engine/a:new failed to build\n'
+          'Target //engine/b:library failed to build\n'
+          '//engine/c:new                 PASSED in 0.7s\n' % incompatible
+      )
+    labels = ('//engine/a:new', '//engine/b:library', '//engine/c:new')
+    self.assertEqual(
+        windows_probe.trial_verdicts(output, labels),
+        [
+            ('//engine/a:new', 'not built: incompatible with the platform built for'),
+            # Of a label that Bazel does not call incompatible, its last word.
+            ('//engine/b:library', 'failed to build'),
+            ('//engine/c:new', 'PASSED in 0.7s'),
+        ]
+    )
+
   def test_the_trial_follows_the_builder_s_steps(self):
     engine = dict(BUILDER_TESTS[2], parameters=['test', '--rbe', '//engine/a:suite'])
     lay_builder(self.engine_src, [engine, BUILDER_TESTS[3]])

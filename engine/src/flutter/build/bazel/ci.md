@@ -765,8 +765,8 @@ but for its labels, read from the builder file -- with `--keep_going`, with
 `--show_result` for as many targets as there are labels (so that Bazel says
 of a label that is no test whether it was built), and with the labels on
 trial; Bazel's verdict of each label is a line of the report (its line of
-the test summary, whether a label that is no test was built, or that its
-analysis failed). Every suite
+the test summary, whether a label that is no test was built, that its
+analysis failed, or that the platform built for cannot have it). Every suite
 GN's builder there still has ahead of the port links the Dart VM, whose
 archives only a Windows host's wrapped build makes: a Linux host compiles
 such a suite for Windows and cannot link it, so the trial is its first link

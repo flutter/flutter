@@ -83,6 +83,7 @@ import glob
 import json
 import os
 import platform
+import re
 import shutil
 import signal
 import stat
@@ -1853,6 +1854,11 @@ def trial_parameters(found, labels):
   return None
 
 
+# The mark of a target's configuration, as Bazel writes it after a label in
+# the chain of dependencies that makes a target incompatible.
+CONFIGURATION_MARK = re.compile(r'\([0-9a-f]+\)$')
+
+
 def trial_verdicts(path, labels):
   """What Bazel's output at `path` says of each label: (label, words) pairs.
 
@@ -1861,21 +1867,32 @@ def trial_verdicts(path, labels):
   counts. A label that is no test has none: of it Bazel says whether it was
   built (`Target <label> up-to-date`, `Target <label> failed to build`). A
   label whose analysis failed has neither: Bazel warns that it will not be
-  built (--keep_going), and that is its verdict. A label that no such line
-  names was not reached, or the command ended before its results.
+  built (--keep_going), and that is its verdict. A label that the platform
+  built for cannot have -- a Windows suite, where the stage runs on another
+  host -- gets all three: the warning, `Target <label> is incompatible and
+  cannot be built`, the chain of dependencies that makes it so (each line a
+  label and the mark of its configuration, `(5b86ce)`: no line of the
+  summary) and `failed to build`; that it is incompatible is its verdict.
+  A label that no such line names was not reached, or the command ended
+  before its results.
   """
   tests = {}
   builds = {}
   unread = {}
+  incompatible = {}
   warning = "errors encountered while analyzing target '"
   try:
     with open(path, encoding='utf-8', errors='replace') as stream:
       for line in stream.read().splitlines():
         words = line.split(None, 2)
-        if len(words) >= 2 and words[0] in labels:
+        if len(words) >= 2 and words[0] in labels and not CONFIGURATION_MARK.match(words[1]):
           tests[words[0]] = line.split(None, 1)[1].strip()
         elif len(words) == 3 and words[0] == 'Target' and words[1] in labels:
-          builds[words[1]] = words[2].strip().rstrip(':')
+          said = words[2].strip().rstrip(':')
+          if said.startswith('is incompatible'):
+            incompatible[words[1]] = 'not built: incompatible with the platform built for'
+          else:
+            builds[words[1]] = said
         elif warning in line:
           label = line.partition(warning)[2].partition("'")[0]
           if label in labels:
@@ -1883,8 +1900,11 @@ def trial_verdicts(path, labels):
   except OSError:
     pass
   none = 'no line of the output names it'
-  return [(label, tests.get(label) or builds.get(label) or unread.get(label) or none)
-          for label in labels]
+  verdicts = []
+  for label in labels:
+    said = tests.get(label) or incompatible.get(label) or builds.get(label) or unread.get(label)
+    verdicts.append((label, said or none))
+  return verdicts
 
 
 # What the launcher of a suite on Windows says of itself begins with this
