@@ -17,6 +17,9 @@ WindowsProcTable::WindowsProcTable() {
       user32_->ResolveFunction<GetPointerInfo_*>("GetPointerInfo");
   get_pointer_pen_info_ =
       user32_->ResolveFunction<GetPointerPenInfo_*>("GetPointerPenInfo");
+  get_pointer_pen_info_history_ =
+      user32_->ResolveFunction<GetPointerPenInfoHistory_*>(
+          "GetPointerPenInfoHistory");
   enable_non_client_dpi_scaling_ =
       user32_->ResolveFunction<EnableNonClientDpiScaling_*>(
           "EnableNonClientDpiScaling");
@@ -58,6 +61,17 @@ BOOL WindowsProcTable::GetPointerPenInfo(
   }
 
   return get_pointer_pen_info_.value()(pointer_id, pointer_pen_info);
+}
+
+BOOL WindowsProcTable::GetPointerPenInfoHistory(
+    UINT32 pointer_id,
+    UINT32* entries_count,
+    POINTER_PEN_INFO* pen_info) const {
+  if (!get_pointer_pen_info_history_.has_value()) {
+    return FALSE;
+  }
+  return get_pointer_pen_info_history_.value()(pointer_id, entries_count,
+                                               pen_info);
 }
 
 LRESULT WindowsProcTable::GetThreadPreferredUILanguages(DWORD flags,

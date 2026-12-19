@@ -47,6 +47,10 @@ class WindowsProcTable {
   // failure. Available on Windows 8 and newer, otherwise returns false.
   virtual BOOL GetPointerPenInfo(UINT32 pointer_id,
                                  POINTER_PEN_INFO* pointer_pen_info) const;
+  // Returns coalesced pen samples, newest first, including the current one.
+  virtual BOOL GetPointerPenInfoHistory(UINT32 pointer_id,
+                                        UINT32* entries_count,
+                                        POINTER_PEN_INFO* pen_info) const;
   // Get the preferred languages for the thread, and optionally the process,
   // and system, in that order, depending on the flags.
   //
@@ -195,6 +199,9 @@ class WindowsProcTable {
                                          POINTER_INFO* pointerInfo);
   using GetPointerPenInfo_ = BOOL __stdcall(UINT32 pointerId,
                                             POINTER_PEN_INFO* penInfo);
+  using GetPointerPenInfoHistory_ = BOOL __stdcall(UINT32 pointerId,
+                                                   UINT32* entriesCount,
+                                                   POINTER_PEN_INFO* penInfo);
   using EnableNonClientDpiScaling_ = BOOL __stdcall(HWND hwnd);
   using SetWindowCompositionAttribute_ =
       BOOL __stdcall(HWND, WINDOWCOMPOSITIONATTRIBDATA*);
@@ -210,6 +217,7 @@ class WindowsProcTable {
   std::optional<GetPointerType_*> get_pointer_type_;
   std::optional<GetPointerInfo_*> get_pointer_info_;
   std::optional<GetPointerPenInfo_*> get_pointer_pen_info_;
+  std::optional<GetPointerPenInfoHistory_*> get_pointer_pen_info_history_;
   std::optional<EnableNonClientDpiScaling_*> enable_non_client_dpi_scaling_;
   std::optional<SetWindowCompositionAttribute_*>
       set_window_composition_attribute_;
