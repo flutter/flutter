@@ -1171,6 +1171,7 @@ class FakeCache extends Fake implements Cache {
   Future<void> updateAll(
     Set<DevelopmentArtifact> requiredArtifacts, {
     bool offline = false,
+    bool force = false,
   }) async {}
 
   @override
@@ -2213,8 +2214,8 @@ class FakeWebContext extends Fake implements WebContext {
 mixin DefaultCreateFlutterDevice on Fake {
   Future<FlutterDevice> createFlutterDevice({
     required BuildInfo buildInfo,
+    required FlutterDeviceFactoryContext context,
     required FlutterProject flutterProject,
-    required ToolContext toolContext,
     DebuggingOptions? debuggingOptions,
     Map<String, Object?> platformArgs = const <String, Object?>{},
     ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
@@ -2224,9 +2225,9 @@ mixin DefaultCreateFlutterDevice on Fake {
   }) => FlutterDevice.createDefault(
     this as Device,
     buildInfo: buildInfo,
+    context: context,
     residentCompilerFactory: residentCompilerFactory,
     targetModelOverride: targetModelOverride,
-    toolContext: toolContext,
     userIdentifier: userIdentifier,
   );
 }

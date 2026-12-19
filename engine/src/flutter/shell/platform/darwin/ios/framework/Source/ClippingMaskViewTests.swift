@@ -64,6 +64,81 @@ private func alpha(at point: CGPoint, in maskView: ClippingMaskView) -> UInt8 {
   }
 }
 
+/// Tests how `ClippingMask` decides to render its clips.
+struct ClippingMaskTests {
+  private let bounds = CGRect(x: 0, y: 0, width: 100, height: 100)
+
+  /// A rotation by 45 degrees about the center of `bounds`.
+  private let rotation = CGAffineTransform(translationX: 50, y: 50).rotated(by: .pi / 4)
+    .translatedBy(x: -50, y: -50)
+
+  /// Verifies that a mask without clips leaves all of its bounds.
+  @Test func noClipsRendersTheBoundsWithTheShapeLayer() {
+    let mask = ClippingMask(bounds: bounds)
+
+    #expect(mask.rendering == .shapeLayerPath(CGPath(rect: bounds, transform: nil)))
+  }
+
+  /// Verifies that a single clip that isn't a rect is rendered by the shape layer.
+  @Test func aSinglePathRendersWithTheShapeLayer() {
+    var mask = ClippingMask(bounds: bounds)
+    let path = CGPath(ellipseIn: CGRect(x: 10, y: 10, width: 50, height: 50), transform: nil)
+
+    mask.addPath(path, transform: .identity)
+
+    #expect(mask.rendering == .shapeLayerPath(path))
+  }
+
+  /// Verifies that a single rotated rect is rendered by the shape layer, as the rotated rect.
+  @Test func aSingleRotatedRectRendersWithTheShapeLayer() throws {
+    var mask = ClippingMask(bounds: bounds)
+    let rect = CGRect(x: 25, y: 25, width: 50, height: 50)
+    var transform = rotation
+    let rotatedRect = try #require(CGPath(rect: rect, transform: nil).copy(using: &transform))
+
+    mask.addRect(rect, transform: rotation)
+
+    #expect(mask.rendering == .shapeLayerPath(rotatedRect))
+  }
+
+  /// Verifies that multiple translated and scaled rects are rendered by the shape layer, as their
+  /// intersection.
+  @Test func axisAlignedRectsRenderTheirIntersectionWithTheShapeLayer() {
+    var mask = ClippingMask(bounds: bounds)
+
+    mask.addRect(CGRect(x: 0, y: 0, width: 30, height: 30), transform: .init(scaleX: 2, y: 2))
+    mask.addRect(
+      CGRect(x: 0, y: 0, width: 50, height: 50), transform: .init(translationX: 40, y: 20))
+
+    let intersection = CGRect(x: 40, y: 20, width: 20, height: 40)
+    #expect(mask.rendering == .shapeLayerPath(CGPath(rect: intersection, transform: nil)))
+  }
+
+  /// Verifies that a rotated rect and another clip are rendered in software.
+  @Test func aRotatedRectAndAnotherClipRenderInSoftware() throws {
+    var mask = ClippingMask(bounds: bounds)
+    let rect = CGRect(x: 25, y: 25, width: 50, height: 50)
+    var transform = rotation
+    let rotatedRect = try #require(CGPath(rect: rect, transform: nil).copy(using: &transform))
+
+    mask.addRect(bounds, transform: .identity)
+    mask.addRect(rect, transform: rotation)
+
+    #expect(mask.rendering == .software([CGPath(rect: bounds, transform: nil), rotatedRect]))
+  }
+
+  /// Verifies that a path and a rect are rendered in software.
+  @Test func aPathAndARectRenderInSoftware() {
+    var mask = ClippingMask(bounds: bounds)
+    let path = CGPath(ellipseIn: CGRect(x: 10, y: 10, width: 50, height: 50), transform: nil)
+
+    mask.addPath(path, transform: .identity)
+    mask.addRect(bounds, transform: .identity)
+
+    #expect(mask.rendering == .software([path, CGPath(rect: bounds, transform: nil)]))
+  }
+}
+
 @MainActor
 @Suite struct ClippingMaskViewPoolTests {
 

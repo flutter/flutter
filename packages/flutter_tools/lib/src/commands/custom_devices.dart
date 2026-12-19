@@ -15,10 +15,7 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
-import '../base/process.dart';
 import '../base/terminal.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
 import '../convert.dart';
 import '../custom_devices/custom_device.dart';
 import '../custom_devices/custom_device_config.dart';
@@ -31,9 +28,9 @@ import '../runner/flutter_command_runner.dart';
 /// Dependencies required by [CustomDevicesCommand] and its subcommands.
 abstract interface class CustomDevicesCommandContext
     implements
+        CustomDeviceContext,
         CustomDevicesConfigProvider,
         FlutterCommandContext,
-        ProcessManagerProvider,
         TerminalProvider {}
 
 class CustomDevicesCommand extends FlutterCommand<CustomDevicesCommandContext> {
@@ -267,18 +264,7 @@ class CustomDevicesAddCommand extends CustomDevicesCommandBase {
   /// Check this config by executing some of the commands, see if they run
   /// fine.
   Future<bool> _checkConfigWithLogging(CustomDeviceConfig config) async {
-    final device = CustomDevice(
-      config: config,
-      analytics: analytics,
-      buildSystem: FlutterBuildSystem(
-        fileSystem: fileSystem,
-        logger: logger,
-        platform: context.platform,
-      ),
-      buildTargets: const NoOpBuildTargets(),
-      featureFlags: featureFlags,
-      toolContext: context.toolContext,
-    );
+    final device = CustomDevice(config: config, context: context);
 
     var result = true;
 

@@ -7,7 +7,6 @@
 
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterEngine.h"
 
-#include "flutter/lib/ui/window/pointer_data_packet.h"
 #include "flutter/lib/ui/window/viewport_metrics.h"
 #include "flutter/shell/common/platform_view.h"
 #include "flutter/shell/common/rasterizer.h"
@@ -34,7 +33,6 @@ NS_ASSUME_NONNULL_BEGIN
 @interface FlutterEngine () <FlutterViewEngineDelegate>
 
 - (void)updateViewportMetrics:(flutter::ViewportMetrics)viewportMetrics;
-- (void)dispatchPointerDataPacket:(std::unique_ptr<flutter::PointerDataPacket>)packet;
 - (void)dispatchPointerEvents:(const FlutterIOSPointerEvent*)events count:(size_t)count;
 - (BOOL)platformViewShouldAcceptTouchAtTouchBeganLocation:(flutter::PointData)location
                                                    viewId:(uint64_t)viewId;
