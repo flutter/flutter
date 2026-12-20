@@ -20,6 +20,7 @@ import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
+import 'package:flutter_tools/src/experimental/project_extension_finder.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide BuildMode, Category;
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
@@ -32,6 +33,7 @@ import 'package:test/fake.dart';
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+import '../../src/package_config.dart';
 
 const _primaryDeviceId = 'custom_device_1';
 const _secondaryDeviceId = 'custom_device_2';
@@ -2090,6 +2092,55 @@ version: 1.2.3+7
               'Simulator binary not found.',
         ),
       );
+    });
+
+    test('getCreatePlatforms refreshes when package_config.json is written and connectionGeneration advances', () async {
+      final fs = MemoryFileSystem.test();
+      final Directory projectDir = fs.directory('/workspace/app')..createSync(recursive: true);
+      fs.currentDirectory = projectDir;
+      projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: app
+dev_dependencies:
+  late_device_ext:
+    path: ../late_device_ext
+''');
+      fs.directory('/workspace/late_device_ext/extension/flutter_tools').childFile('extension.dart')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('Future<void> main(List<String> args, Object? message) async {}');
+
+      final manager = ExtensionManager(
+        extensionFinder: ProjectExtensionFinder(fileSystem: fs, logger: logger),
+        featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+        toolContext: FakeToolContext(logger: logger),
+        uriSpawner:
+            (
+              Uri entrypointUri, {
+              required Logger logger,
+              required Uri packageConfigUri,
+              String? extensionName,
+            }) => ExtensionConnection.spawn(
+              _deviceEntryPoint(
+                _TestDeviceService(emulatorPlatform: 'late_os'),
+                extensionName: extensionName ?? 'late_device_ext',
+              ),
+              extensionName: extensionName,
+              logger: logger,
+            ),
+      );
+      addTearDown(manager.dispose);
+
+      final discovery = ExtensionEmulators(extensionManager: manager, logger: logger);
+      expect(await discovery.getCreatePlatforms(), isEmpty);
+      expect(manager.connectionGeneration, 0);
+
+      writePackageConfigFiles(
+        directory: projectDir,
+        mainLibName: 'app',
+        packages: const <String, String>{'late_device_ext': '../late_device_ext'},
+        devDependencies: const <String>['late_device_ext'],
+      );
+      expect(await discovery.getCreatePlatforms(), equals(const <String>['late_os']));
+      expect(manager.connectionGeneration, 1);
     });
 
     test(
