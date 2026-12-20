@@ -246,6 +246,13 @@ void main() {
       expect(colors[i], isNot(const Color(0xFF0000FF)));
     }
   });
+
+  test('Paint.strokeMiterLimit getter includes default offset', () {
+    final paint = Paint();
+    expect(paint.strokeMiterLimit, 4.0);
+    paint.strokeMiterLimit = 6.0;
+    expect(paint.strokeMiterLimit, 6.0);
+  });
 }
 
 Picture _makePicture(CanvasCallback callback) {
