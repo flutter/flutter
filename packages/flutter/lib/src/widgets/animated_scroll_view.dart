@@ -65,11 +65,12 @@ import 'ticker_provider.dart';
 /// ```
 /// {@end-tool}
 ///
-/// Inserting or removing an item changes the index of every item after it. To
-/// keep the [State] of those items, consider giving each widget returned by
-/// [itemBuilder] a [Key] and providing a [findChildIndexCallback]
-/// (`findItemIndexCallback` for [AnimatedList.separated]) that returns the
-/// current index of the item with that key.
+/// {@template flutter.widgets.AnimatedScrollView.itemState}
+/// The [State] of an item stays with the item when other items are inserted or
+/// removed. A [Key] that is derived from the index of an item changes when the
+/// item moves to another index, which makes the item lose its [State], so
+/// consider using keys that identify the items themselves.
+/// {@endtemplate}
 ///
 /// See also:
 ///
@@ -82,14 +83,9 @@ import 'ticker_provider.dart';
 class AnimatedList extends _AnimatedScrollView {
   /// Creates a scrolling container that animates items when they are inserted
   /// or removed.
-  ///
-  /// If [findChildIndexCallback] is provided, it is used to find the new index
-  /// of a keyed item after other items are inserted or removed, which lets the
-  /// item keep its [State].
   const AnimatedList({
     super.key,
     required super.itemBuilder,
-    super.findChildIndexCallback,
     super.initialItemCount = 0,
     super.scrollDirection = Axis.vertical,
     super.reverse = false,
@@ -109,21 +105,6 @@ class AnimatedList extends _AnimatedScrollView {
   /// [GlobalKey] or use the static [of] method from an item's input callback.
   ///
   /// This widget is similar to one created by [ListView.separated].
-  ///
-  /// If `findItemIndexCallback` is provided, it is used to find the new index
-  /// of a keyed item after other items are inserted or removed, which lets the
-  /// item keep its [State]. It is called with the [Key] of a child of the list
-  /// and should return the index of the item with that key, or null if no item
-  /// in the list has that key, for example if the key belongs to a separator
-  /// or to an item that is being removed.
-  ///
-  /// The indices returned by `findItemIndexCallback` exclude separators. For
-  /// example, in a list with 3 items and 2 separators:
-  /// * Item indices: 0, 1, 2
-  /// * Child indices: 0 (item), 1 (separator), 2 (item), 3 (separator), 4 (item)
-  ///
-  /// For the key of the last item, `findItemIndexCallback` should return 2,
-  /// not 4.
   ///
   /// {@tool dartpad}
   /// This sample application uses an [AnimatedList.separated] to create an effect when
@@ -190,7 +171,6 @@ class AnimatedList extends _AnimatedScrollView {
     required AnimatedItemBuilder itemBuilder,
     required AnimatedItemBuilder separatorBuilder,
     required AnimatedItemBuilder super.removedSeparatorBuilder,
-    ChildIndexGetter? findItemIndexCallback,
     int initialItemCount = 0,
     super.scrollDirection = Axis.vertical,
     super.reverse = false,
@@ -211,12 +191,6 @@ class AnimatedList extends _AnimatedScrollView {
            }
            return separatorBuilder(context, itemIndex, animation);
          },
-         findChildIndexCallback: findItemIndexCallback == null
-             ? null
-             : (Key key) {
-                 final int? itemIndex = findItemIndexCallback(key);
-                 return itemIndex == null ? null : itemIndex * 2;
-               },
        );
 
   /// The state from the closest instance of this class that encloses the given
@@ -352,7 +326,6 @@ class AnimatedListState extends _AnimatedScrollViewState<AnimatedList> {
       SliverAnimatedList(
         key: _sliverAnimatedMultiBoxKey,
         itemBuilder: widget.itemBuilder,
-        findChildIndexCallback: widget.findChildIndexCallback,
         initialItemCount: widget.initialItemCount,
       ),
       widget.scrollDirection,
@@ -408,10 +381,7 @@ class AnimatedListState extends _AnimatedScrollViewState<AnimatedList> {
 /// ```
 /// {@end-tool}
 ///
-/// Inserting or removing an item changes the index of every item after it. To
-/// keep the [State] of those items, consider giving each widget returned by
-/// [itemBuilder] a [Key] and providing a [findChildIndexCallback] that returns
-/// the current index of the item with that key.
+/// {@macro flutter.widgets.AnimatedScrollView.itemState}
 ///
 /// See also:
 ///
@@ -424,15 +394,10 @@ class AnimatedListState extends _AnimatedScrollViewState<AnimatedList> {
 class AnimatedGrid extends _AnimatedScrollView {
   /// Creates a scrolling container that animates items when they are inserted
   /// or removed.
-  ///
-  /// If [findChildIndexCallback] is provided, it is used to find the new index
-  /// of a keyed item after other items are inserted or removed, which lets the
-  /// item keep its [State].
   const AnimatedGrid({
     super.key,
     required super.itemBuilder,
     required this.gridDelegate,
-    super.findChildIndexCallback,
     super.initialItemCount = 0,
     super.scrollDirection = Axis.vertical,
     super.reverse = false,
@@ -576,7 +541,6 @@ class AnimatedGridState extends _AnimatedScrollViewState<AnimatedGrid> {
         key: _sliverAnimatedMultiBoxKey,
         gridDelegate: widget.gridDelegate,
         itemBuilder: widget.itemBuilder,
-        findChildIndexCallback: widget.findChildIndexCallback,
         initialItemCount: widget.initialItemCount,
       ),
       widget.scrollDirection,
@@ -591,7 +555,6 @@ abstract class _AnimatedScrollView extends StatefulWidget {
     super.key,
     required this.itemBuilder,
     this.removedSeparatorBuilder,
-    this.findChildIndexCallback,
     this.initialItemCount = 0,
     this.scrollDirection = Axis.vertical,
     this.reverse = false,
@@ -637,22 +600,6 @@ abstract class _AnimatedScrollView extends StatefulWidget {
   /// `removeItem` removes an item immediately.
   /// {@endtemplate}
   final AnimatedItemBuilder? removedSeparatorBuilder;
-
-  /// {@macro flutter.widgets.SliverChildBuilderDelegate.findChildIndexCallback}
-  ///
-  /// The index to return is the one that [itemBuilder] is called with for the
-  /// item. Removed items do not count, even while they are still animating
-  /// out, and the callback should return null for their keys.
-  ///
-  /// When this callback is provided, a widget that is built to animate a
-  /// removed item out must not have the same [Key] as an item that is in the
-  /// list at the same time, which can happen if an item is removed and
-  /// inserted again to move it.
-  ///
-  /// For [AnimatedList.separated], this is created from the
-  /// `findItemIndexCallback` argument and returns child indices, which count
-  /// both items and separators.
-  final ChildIndexGetter? findChildIndexCallback;
 
   /// {@template flutter.widgets.AnimatedScrollView.initialItemCount}
   /// The number of items the [AnimatedList] or [AnimatedGrid] will start with.
@@ -1037,6 +984,11 @@ class _ActiveItem implements Comparable<_ActiveItem> {
 /// ** See code in examples/api/lib/widgets/animated_list/sliver_animated_list.0.dart **
 /// {@end-tool}
 ///
+/// {@macro flutter.widgets.AnimatedScrollView.itemState}
+///
+/// To keep the [State] of the items when their order changes in another way,
+/// consider providing a [findChildIndexCallback].
+///
 /// See also:
 ///
 ///  * [SliverList], which does not animate items when they are inserted or
@@ -1184,6 +1136,11 @@ class SliverAnimatedListState extends _SliverAnimatedMultiBoxAdaptorState<Sliver
 /// ** See code in examples/api/lib/widgets/animated_grid/sliver_animated_grid.0.dart **
 /// {@end-tool}
 ///
+/// {@macro flutter.widgets.AnimatedScrollView.itemState}
+///
+/// To keep the [State] of the items when their order changes in another way,
+/// consider providing a [findChildIndexCallback].
+///
 /// See also:
 ///
 ///  * [AnimatedGrid], a non-sliver scrolling container that animates items when
@@ -1316,6 +1273,69 @@ class SliverAnimatedGridState extends _SliverAnimatedMultiBoxAdaptorState<Sliver
   }
 }
 
+/// The identity of a child of a [_SliverAnimatedMultiBoxAdaptor] that has been
+/// built.
+///
+/// The identity stays the same when the index of the child changes because
+/// other items are inserted or removed.
+class _ChildIdentity {
+  _ChildIdentity(this.itemIndex);
+
+  /// The key of the [_TrackedChild] that wraps the child.
+  final Key key = UniqueKey();
+
+  /// The index of the child, counting the children that are being removed.
+  int itemIndex;
+
+  /// The key of the widget that was last built for the child, if that widget
+  /// has a key.
+  Key? itemKey;
+
+  /// The number of elements whose widget is the [_TrackedChild] of this
+  /// identity and that have not been unmounted.
+  int elementCount = 0;
+}
+
+/// Wraps a child of a [_SliverAnimatedMultiBoxAdaptor] to give it a key that
+/// does not change when the index of the child changes.
+class _TrackedChild extends StatefulWidget {
+  const _TrackedChild({
+    required Key super.key,
+    required this.onMounted,
+    required this.onUnmounted,
+    required this.child,
+  });
+
+  /// Called with [key] when an element of this widget is mounted.
+  final ValueChanged<Key> onMounted;
+
+  /// Called with [key] when an element of this widget is unmounted.
+  final ValueChanged<Key> onUnmounted;
+
+  /// The widget that the item builder returned.
+  final Widget child;
+
+  @override
+  State<_TrackedChild> createState() => _TrackedChildState();
+}
+
+class _TrackedChildState extends State<_TrackedChild> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onMounted(widget.key!);
+  }
+
+  @override
+  void dispose() {
+    widget.onUnmounted(widget.key!);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 abstract class _SliverAnimatedMultiBoxAdaptor extends StatefulWidget {
   /// Creates a sliver that animates items when they are inserted or removed.
   const _SliverAnimatedMultiBoxAdaptor({
@@ -1328,7 +1348,25 @@ abstract class _SliverAnimatedMultiBoxAdaptor extends StatefulWidget {
   /// {@macro flutter.widgets.AnimatedScrollView.itemBuilder}
   final AnimatedItemBuilder itemBuilder;
 
-  /// {@macro flutter.widgets.SliverChildBuilderDelegate.findChildIndexCallback}
+  /// Called to find the new index of an item, based on its key, when the
+  /// order of the items changes in a way other than by inserting or removing
+  /// items.
+  ///
+  /// The items keep their [State] when other items are inserted or removed,
+  /// whether or not this callback is provided. It is only needed if the order
+  /// of the items changes in another way, for example if the list that the
+  /// items are built from is sorted in a [State.setState] call.
+  ///
+  /// The callback is called with the [Key] of a widget that [itemBuilder]
+  /// returned for an item in the list. It is not called for an item that is
+  /// being removed. It should return the index that [itemBuilder] is called
+  /// with for that item, or null if there is no such item.
+  ///
+  /// An item for which the callback returns null, or a value that is not the
+  /// index of an item in the list, keeps its index unless another item moves
+  /// to that index, in which case it is built again with new [State]. If the
+  /// callback returns the same index for more than one key, at most one of
+  /// those items moves to that index.
   final ChildIndexGetter? findChildIndexCallback;
 
   /// {@macro flutter.widgets.AnimatedScrollView.initialItemCount}
@@ -1398,28 +1436,216 @@ abstract class _SliverAnimatedMultiBoxAdaptorState<T extends _SliverAnimatedMult
     return index;
   }
 
+  // Each child that has been built has a private identity, which is the key
+  // of the _TrackedChild that wraps it. The identity stays with the child when
+  // its index changes, so the inner sliver can find the new index of the
+  // child's element and the child keeps its State.
+  //
+  // Only children that have been built have an identity. It is created the
+  // first time the child is built. It is removed when the last element of the
+  // child is unmounted, when the child's remove animation finishes, or when
+  // another child takes its index in _applyFindChildIndexCallback.
+
+  /// The identities of the children that have been built, sorted by
+  /// [_ChildIdentity.itemIndex].
+  ///
+  /// No two identities have the same item index.
+  final List<_ChildIdentity> _identities = <_ChildIdentity>[];
+
+  /// The entries of [_identities] by their [_ChildIdentity.key].
+  final Map<Key, _ChildIdentity> _identityOfKey = <Key, _ChildIdentity>{};
+
+  /// Whether [_applyFindChildIndexCallback] has run since a child was last
+  /// built.
+  ///
+  /// The inner sliver looks up the index of all of its children before it
+  /// builds any of them, so this is false at the first lookup of each rebuild.
+  bool _findChildIndexCallbackApplied = false;
+
+  /// Returns the position in [_identities] of the first identity whose item
+  /// index is not less than `itemIndex`.
+  int _identityPosition(int itemIndex) {
+    var min = 0;
+    int max = _identities.length;
+    while (min < max) {
+      final int mid = min + ((max - min) >> 1);
+      if (_identities[mid].itemIndex < itemIndex) {
+        min = mid + 1;
+      } else {
+        max = mid;
+      }
+    }
+    return min;
+  }
+
+  /// Returns the identity of the child at `itemIndex`, creating it if the
+  /// child does not have one.
+  _ChildIdentity _identityOf(int itemIndex) {
+    final int position = _identityPosition(itemIndex);
+    if (position < _identities.length && _identities[position].itemIndex == itemIndex) {
+      return _identities[position];
+    }
+    final identity = _ChildIdentity(itemIndex);
+    _identities.insert(position, identity);
+    _identityOfKey[identity.key] = identity;
+    return identity;
+  }
+
+  /// Returns the item index of the child whose identity is `key`, or null if
+  /// there is no such child.
+  int? _indexOfIdentity(Key key) {
+    if (!_findChildIndexCallbackApplied) {
+      _applyFindChildIndexCallback();
+      _findChildIndexCallbackApplied = true;
+    }
+    return _identityOfKey[key]?.itemIndex;
+  }
+
+  /// Removes `identity` from [_identities].
+  void _removeIdentity(_ChildIdentity identity) {
+    final int position = _identityPosition(identity.itemIndex);
+    assert(identical(_identities[position], identity));
+    _identities.removeAt(position);
+    _identityOfKey.remove(identity.key);
+  }
+
+  /// Called when an element of the [_TrackedChild] whose key is `key` is
+  /// mounted.
+  void _handleTrackedChildMounted(Key key) {
+    _identityOfKey[key]?.elementCount += 1;
+  }
+
+  /// Called when an element of the [_TrackedChild] whose key is `key` is
+  /// unmounted.
+  void _handleTrackedChildUnmounted(Key key) {
+    final _ChildIdentity? identity = _identityOfKey[key];
+    if (identity == null) {
+      // The child's remove animation finished, or the child lost its index to
+      // another child in _applyFindChildIndexCallback.
+      return;
+    }
+    identity.elementCount -= 1;
+    // An element is unmounted at the end of the frame in which it was removed.
+    // If the same child was built again in that frame, the new element has the
+    // same identity, which has to be kept.
+    if (identity.elementCount <= 0) {
+      _removeIdentity(identity);
+    }
+  }
+
+  /// Asks [_SliverAnimatedMultiBoxAdaptor.findChildIndexCallback] for the
+  /// index of each child that has been built and that is not being removed,
+  /// and updates [_identities] where the answer is not the index that the
+  /// child already has.
+  ///
+  /// No two children ever end up with the same index:
+  ///
+  ///  * A child that is being removed keeps its index. So does a child for
+  ///    which the callback returns the index that it already has.
+  ///  * A child for which the callback returns a different index moves to that
+  ///    index, unless a child that keeps its index as described above, or a
+  ///    child that moved before it, has that index. The children are visited
+  ///    in index order.
+  ///  * Every other child keeps its index if no child has moved to it. If a
+  ///    child has moved to it, it loses its identity and is built again with
+  ///    new [State]. These are the children that have no key, the ones for
+  ///    which the callback returns null or an index that is not in the list,
+  ///    and the ones that could not move because the index that the callback
+  ///    returns for them was taken.
+  void _applyFindChildIndexCallback() {
+    final ChildIndexGetter? findChildIndexCallback = widget.findChildIndexCallback;
+    if (findChildIndexCallback == null || _identities.isEmpty) {
+      return;
+    }
+    final int itemCount = _itemsCount - _outgoingItems.length;
+    final claimed = <int, _ChildIdentity>{};
+    final moving = <(_ChildIdentity, int)>[];
+    final undecided = <_ChildIdentity>[];
+    for (final _ChildIdentity identity in _identities) {
+      if (_activeItemAt(_outgoingItems, identity.itemIndex) != null) {
+        // A child that is being removed is no longer in the list, so the
+        // callback is not asked about it.
+        claimed[identity.itemIndex] = identity;
+        continue;
+      }
+      final Key? itemKey = identity.itemKey;
+      final int? index = itemKey == null ? null : findChildIndexCallback(itemKey);
+      if (index == null || index < 0 || index >= itemCount) {
+        undecided.add(identity);
+        continue;
+      }
+      final int itemIndex = _indexToItemIndex(index);
+      if (itemIndex == identity.itemIndex) {
+        claimed[itemIndex] = identity;
+      } else {
+        moving.add((identity, itemIndex));
+      }
+    }
+    if (moving.isEmpty) {
+      return;
+    }
+    for (final (_ChildIdentity identity, int itemIndex) in moving) {
+      if (claimed.containsKey(itemIndex)) {
+        undecided.add(identity);
+      } else {
+        claimed[itemIndex] = identity;
+      }
+    }
+    for (final identity in undecided) {
+      if (claimed.containsKey(identity.itemIndex)) {
+        _identityOfKey.remove(identity.key);
+      } else {
+        claimed[identity.itemIndex] = identity;
+      }
+    }
+    _identities.clear();
+    for (final MapEntry<int, _ChildIdentity>(key: int itemIndex, value: _ChildIdentity identity)
+        in claimed.entries) {
+      identity.itemIndex = itemIndex;
+      _identities.add(identity);
+    }
+    _identities.sort((_ChildIdentity a, _ChildIdentity b) => a.itemIndex.compareTo(b.itemIndex));
+    assert(_debugIdentitiesAreValid());
+  }
+
+  bool _debugIdentitiesAreValid() {
+    assert(_identities.length == _identityOfKey.length);
+    for (var i = 0; i < _identities.length; i += 1) {
+      assert(identical(_identityOfKey[_identities[i].key], _identities[i]));
+      assert(i == 0 || _identities[i - 1].itemIndex < _identities[i].itemIndex);
+    }
+    return true;
+  }
+
   SliverChildDelegate _createDelegate() {
     return SliverChildBuilderDelegate(
       _itemBuilder,
       childCount: _itemsCount,
-      findChildIndexCallback: widget.findChildIndexCallback == null
-          ? null
-          : (Key key) {
-              final int? index = widget.findChildIndexCallback!(key);
-              return index != null ? _indexToItemIndex(index) : null;
-            },
+      findChildIndexCallback: _indexOfIdentity,
     );
   }
 
   Widget _itemBuilder(BuildContext context, int itemIndex) {
+    _findChildIndexCallbackApplied = false;
     final _ActiveItem? outgoingItem = _activeItemAt(_outgoingItems, itemIndex);
+    final Widget child;
     if (outgoingItem != null) {
-      return outgoingItem.removedItemBuilder!(context, outgoingItem.controller!.view);
+      child = outgoingItem.removedItemBuilder!(context, outgoingItem.controller!.view);
+    } else {
+      final _ActiveItem? incomingItem = _activeItemAt(_incomingItems, itemIndex);
+      final Animation<double> animation =
+          incomingItem?.controller?.view ?? kAlwaysCompleteAnimation;
+      child = widget.itemBuilder(context, _itemIndexToIndex(itemIndex), animation);
     }
 
-    final _ActiveItem? incomingItem = _activeItemAt(_incomingItems, itemIndex);
-    final Animation<double> animation = incomingItem?.controller?.view ?? kAlwaysCompleteAnimation;
-    return widget.itemBuilder(context, _itemIndexToIndex(itemIndex), animation);
+    final _ChildIdentity identity = _identityOf(itemIndex);
+    identity.itemKey = child.key;
+    return _TrackedChild(
+      key: identity.key,
+      onMounted: _handleTrackedChildMounted,
+      onUnmounted: _handleTrackedChildUnmounted,
+      child: child,
+    );
   }
 
   /// Insert an item at [index] and start an animation that will be passed to
@@ -1446,6 +1672,11 @@ abstract class _SliverAnimatedMultiBoxAdaptorState<T extends _SliverAnimatedMult
       if (item.itemIndex >= itemIndex) {
         item.itemIndex += 1;
       }
+    }
+    // The children at or after the new item keep their identities. The new
+    // item gets its identity when it is built.
+    for (int i = _identityPosition(itemIndex); i < _identities.length; i += 1) {
+      _identities[i].itemIndex += 1;
     }
 
     final controller = AnimationController(duration: duration, vsync: this);
@@ -1516,6 +1747,17 @@ abstract class _SliverAnimatedMultiBoxAdaptorState<T extends _SliverAnimatedMult
           item.itemIndex -= 1;
         }
       }
+      // The removed child no longer has an identity, so its element is not
+      // reused. The children after it keep their identities.
+      final int position = _identityPosition(outgoingItem.itemIndex);
+      if (position < _identities.length &&
+          _identities[position].itemIndex == outgoingItem.itemIndex) {
+        _removeIdentity(_identities[position]);
+      }
+      for (var i = position; i < _identities.length; i += 1) {
+        _identities[i].itemIndex -= 1;
+      }
+      assert(_debugIdentitiesAreValid());
 
       setState(() => _itemsCount -= 1);
     });
