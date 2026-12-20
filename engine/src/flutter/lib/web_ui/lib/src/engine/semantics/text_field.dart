@@ -188,6 +188,12 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
     subscriptions.add(
       DomSubscription(domDocument, 'selectionchange', createDomEventListener(handleChange)),
     );
+    // Delta model clients need the text and range of each edit, which are
+    // captured in `beforeinput`. Without it, every edit is reported as a
+    // non-text update.
+    subscriptions.add(
+      DomSubscription(activeDomElement, 'beforeinput', createDomEventListener(handleBeforeInput)),
+    );
     addCompositionEventHandlers(activeDomElement);
     preventDefaultForMouseEvents();
   }
