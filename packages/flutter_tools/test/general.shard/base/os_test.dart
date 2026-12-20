@@ -53,8 +53,11 @@ void main() {
       fakeProcessManager.addCommand(
         const FakeCommand(command: <String>['which', kExecutable], exitCode: 1),
       );
-      final OperatingSystemUtils utils = createOSUtils(FakePlatform());
+      final OperatingSystemUtils utils = createOSUtils(
+        FakePlatform(environment: <String, String>{'PATH': '/bar/bin'}),
+      );
       expect(utils.which(kExecutable), isNull);
+      expect(fakeProcessManager, hasNoRemainingExpectations);
     });
 
     test('returns exactly one result', () async {
@@ -77,6 +80,57 @@ void main() {
       expect(result, hasLength(2));
       expect(result[0].path, kPath1);
       expect(result[1].path, kPath2);
+    });
+
+    group('without the which utility', () {
+      setUp(() {
+        fakeProcessManager.excludedExecutables.add('which');
+      });
+
+      test('checks executable candidates in PATH order', () {
+        fakeProcessManager.excludedExecutables.add('/skip/bin/$kExecutable');
+        final OperatingSystemUtils utils = createOSUtils(
+          FakePlatform(environment: <String, String>{'PATH': '/skip/bin:/bar/bin:/another/bin'}),
+        );
+
+        expect(utils.which(kExecutable)?.path, kPath1);
+        expect(utils.whichAll(kExecutable).map((File file) => file.path), <String>[kPath1, kPath2]);
+      });
+
+      test('returns no matches when the executable is missing', () {
+        fakeProcessManager.excludedExecutables.add(kPath1);
+        final OperatingSystemUtils utils = createOSUtils(
+          FakePlatform(environment: <String, String>{'PATH': '/bar/bin'}),
+        );
+
+        expect(utils.which(kExecutable), isNull);
+        expect(utils.whichAll(kExecutable), isEmpty);
+      });
+
+      test('returns no matches for an empty PATH', () {
+        final platform = FakePlatform(environment: <String, String>{'PATH': ''});
+        expect(createOSUtils(platform).whichAll(kExecutable), isEmpty);
+      });
+
+      test('checks an explicit path only once', () {
+        final OperatingSystemUtils utils = createOSUtils(
+          FakePlatform(environment: <String, String>{'PATH': '/bar/bin:/another/bin'}),
+        );
+
+        expect(utils.whichAll(kPath1).single.path, kPath1);
+        expect(utils.whichAll('bar/bin/$kExecutable').single.path, kPath1);
+      });
+
+      test('resolves relative PATH entries against the working directory', () {
+        final fs = MemoryFileSystem.test();
+        fs.currentDirectory = fs.directory('/bar')..createSync();
+        final OperatingSystemUtils utils = createOSUtils(
+          FakePlatform(environment: <String, String>{'PATH': 'bin:/another/bin'}),
+          fileSystem: fs,
+        );
+
+        expect(utils.which(kExecutable)?.path, kPath1);
+      });
     });
   });
 

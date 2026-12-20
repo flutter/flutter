@@ -260,6 +260,11 @@ class _PosixUtils extends OperatingSystemUtils {
 
   @override
   List<File> _which(String execName, {bool all = false}) {
+    // Some minimal Linux installations don't include the which utility.
+    if (!_processManager.canRun('which')) {
+      return _searchPath(execName, all: all);
+    }
+
     final command = <String>['which', if (all) '-a', execName];
     final ProcessResult result = _processManager.runSync(command);
     if (result.exitCode != 0) {
@@ -271,6 +276,27 @@ class _PosixUtils extends OperatingSystemUtils {
         .split('\n')
         .map<File>((String path) => _fileSystem.file(path.trim()))
         .toList();
+  }
+
+  List<File> _searchPath(String execName, {required bool all}) {
+    final String? path = _platform.environment['PATH'];
+    if (path == null || path.isEmpty) {
+      return const <File>[];
+    }
+    // An explicit path is relative to the working directory or already absolute.
+    final List<String> directories = execName.contains('/') ? const <String>[''] : path.split(':');
+    final matches = <File>[];
+    for (final directory in directories) {
+      final String candidate = _fileSystem.path.absolute(directory, execName);
+      if (!_processManager.canRun(candidate)) {
+        continue;
+      }
+      matches.add(_fileSystem.file(candidate));
+      if (!all) {
+        break;
+      }
+    }
+    return matches;
   }
 
   // unzip -o -q zipfile -d dest
