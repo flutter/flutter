@@ -46,6 +46,28 @@ cc_test(
     deps = ["@googletest//:gtest_main"],
 )
 
+# A compile whose arguments only a response file read by GNU's rules
+# carries whole (windows_toolchain.bzl): defines with a space, a double
+# quote, a backslash and a single quote in them, each behind a backslash for
+# Bazel's own reading of the attribute. For a Windows toolchain declared
+# with `gnu_response_files`; under the registered one clang-cl takes these
+# arguments apart, so no wildcard builds the target (`manual`).
+cc_test(
+    name = "windows_response_file_test",
+    size = "small",
+    srcs = ["windows_response_file_test.cc"],
+    copts = FLUTTER_COPTS,
+    local_defines = FLUTTER_LOCAL_DEFINES + [
+        "FLUTTER_RESPONSE_FILE_WORDS=\\\"two\\ words\\\"",
+        "FLUTTER_RESPONSE_FILE_LIST={\\ 1,\\ 2,\\ 3\\ }",
+        "FLUTTER_RESPONSE_FILE_BACKSLASH=\\'\\\\\\\\\\'",
+        "FLUTTER_RESPONSE_FILE_QUOTE=\\'\\\\\\'\\'",
+    ],
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = ["@googletest//:gtest_main"],
+)
+
 # The macOS toolchains' test (macos_toolchain.bzl): the same checks against
 # the Xcode SDK, and Objective-C++ through flutter_objc_library -- the rule
 # GN's .mm sources go through, since cc_library takes no Objective-C

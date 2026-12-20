@@ -1022,6 +1022,32 @@ windows_clang_toolchain(
     target_cpu = "x64",
 )
 
+# The two toolchains above with the compiler under its GNU name (`clang
+# --driver-mode=cl`: windows_toolchain.bzl has why), which reads a compile's
+# response file as Bazel writes it; clang-cl does not, and an argument with
+# a space in it -- a define of ANGLE's Direct3D backend, which reaches the
+# suites that link ANGLE -- then arrives in pieces. On trial: nothing
+# registers them, and a build that wants one names it with
+# --extra_toolchains (the Windows builder's probe does for the targets it
+# tries, ci.md; the cross build beside --config=windows_cross). They
+# become the two above once a Windows machine has built with one.
+windows_clang_toolchain(
+    name = "windows_x64_clang_gnu_rsp",
+    clang = "@clang_windows_x64",
+    exec_cpu = "x64",
+    gnu_response_files = True,
+    target_cpu = "x64",
+)
+
+windows_clang_toolchain(
+    name = "windows_x64_clang_cross_gnu_rsp",
+    clang = "@clang_linux_x64",
+    exec_cpu = "x64",
+    exec_os = "linux",
+    gnu_response_files = True,
+    target_cpu = "x64",
+)
+
 # llvm-rc of the machine that builds, for a Windows target's resource
 # scripts (build_defs/cc/windows_resource.bzl, which takes this label in
 # the exec configuration): the Windows package's, or the Linux package's
