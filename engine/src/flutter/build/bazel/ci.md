@@ -717,15 +717,18 @@ two client wrapper suites, `tonic_unittests`, the plugin registrant's two,
 `gpu_unittests` and `embedder_proctable_unittests`; and the first of the
 suites GN's test script runs on a Windows host alone,
 `client_wrapper_windows_unittests`: the Windows client wrapper over stubs
-of the shell's API, built against the shell's public headers -- as much of
-`shell/platform/windows` as the port has reached (its sources read the
-accessibility tree, which it has not); and, since their trials of 20
+of the shell's API, built against the shell's public headers (the shell's
+own suite is on trial: below); and, since their trials of 20
 December, `gpu_surface_unittests`, the first suite that renders with
 SwiftShader -- the Vulkan driver's DLL and the Khronos loader beside its
 binary -- the test of how the toolchain reads a compile's response file,
-and the two small tests of the GPU test backends (`gl_wrap/tests`): ANGLE
+the two small tests of the GPU test backends (`gl_wrap/tests`): ANGLE
 on SwiftShader through EGL, loader and driver found beside the binary, and
-the driver linked whole into a test.
+the driver linked whole into a test; and the four suites that link ANGLE
+-- `runtime_unittests`, `ui_unittests`, `embedder_unittests` and
+`embedder_a11y_unittests` -- with the program that is the test of the
+order in which a link's static objects are made
+(`toolchains/tests:windows_static_handle_test`).
 (12-15, as the step began with the first suite and the compiler:
 2,311 actions in seven minutes, all on the bot's own cores. 12-16, with
 nine labels, after the probe had
@@ -782,19 +785,21 @@ analysis failed, or that the platform built for cannot have it). Every suite
 GN's builder there still has ahead of the port links the Dart VM, whose
 archives only a Windows host's wrapped build makes: a Linux host compiles
 such a suite for Windows and cannot link it, so the trial is its first link
-and its first run. On trial now are the suites that link ANGLE --
-`runtime_unittests`, `ui_unittests`, `embedder_unittests` and
-`embedder_a11y_unittests` -- for the third time, with ANGLE built for
-Windows from its own GN files (its Vulkan backend, the desktop's GL,
-Direct3D 11) and, next to each binary, the Khronos loader that ANGLE's
-Vulkan backend opens (`vulkan-1.dll`) beside SwiftShader's driver; and with
-them a program whose own static object owns a directory handle to its end
-(`toolchains/tests:windows_static_handle_test`), the test of what the
-suites' second trial found (below). A Linux host compiles all of this
-for Windows and links the loader -- its exports are the names of the tree's
-module definition file, 265 of them, and it carries the version resource of
-the script an action of its build writes, which `windows_resource` compiles
-(`docs/toolchains.md`) -- and the small program, and starts nothing it
+and its first run. On trial now are the last three test programs that GN's
+builder runs and the port had not reached: the accessibility tree's own
+suite (`accessibility_unittests`); the desktop embeddings' common suite,
+which on Windows has the accessibility bridge's tests
+(`common_cpp_unittests`); and the Windows shell's
+(`flutter_windows_unittests`), the shell's sources over the bridge and
+over ANGLE linked statically, with the suite's Dart fixtures. The tree is
+Chromium's `ui/accessibility`, trimmed, and on Windows it is written
+against ATL, whose headers and library are the Visual Studio package's
+(`/winsysroot` finds both). Eight headers that these sources include are in
+no GN target's lists -- GN's check passes over a file nothing owns -- and a
+compile that is given its inputs and no more cannot open them: a Linux
+host's sandboxed compile for Windows named each, and the converter's
+manifest gives them to the targets that read them. A Linux host compiles
+all of this for Windows and starts nothing it
 builds for Windows. A label that was built and
 passed on a bot moves into the first step and off the list (the probe's
 test keeps the two apart); one that did not stays, and turns no check red.
@@ -880,6 +885,15 @@ link in two orders (`docs/toolchains.md`): GN's has the table destroyed
 last, Bazel's had it destroyed first. `fml` constructs the table ahead of
 every ordinary static object since, whatever the order.
 
+The seventh, that day still, took the four suites a third time -- ANGLE
+built for Windows from its own GN files (its Vulkan backend, the desktop's
+GL, Direct3D 11) and, next to each binary, the Khronos loader that ANGLE's
+Vulkan backend opens (`vulkan-1.dll`) beside SwiftShader's driver -- and
+with them a program whose own static object owns a directory handle to its
+end (`toolchains/tests:windows_static_handle_test`), the test of what the
+sixth had found. All five passed, the program in a tenth of a second and
+the suites in 3 to 38 s, and moved into the step.
+
 So the probe's last stage is the converter on the machine: the comparison
 of every checked-in generated file with what this host generates
 (`gn_to_bazel --check`, the words of the Linux step "Check generated Bazel
@@ -898,7 +912,13 @@ fails now says at which line the two texts first differ. And after the trial the
 report has what the suites' launcher said in the logs of the steps' and
 the trial's tests: which suites it ran from a short link, and the path
 that was too long -- as the machine has it, where the lengths above are
-computed.
+computed. And it has how many tests each of those logs says ran (the
+`ran:` lines; gtest-parallel numbers each test as it ends, and a program
+whose main is Google Test's own counts at its end): Bazel shows the log of
+a failed test alone, so that a suite that passed after running nothing
+would look like one that ran everything. GN's own run of the same suites,
+on the same machine and with the same runner, is what the numbers are held
+against.
 
 Between the steps' stage and the converter's stands one that builds
 nothing: `resources`. A Windows machine is the one place that has a DLL as

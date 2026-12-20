@@ -1200,10 +1200,8 @@ class TrialTest(StepsTestCase):
     end_servers.assert_called_once_with(probe, 'the root')
 
 
-class LauncherNotesTest(StepsTestCase):
-  """What the suites' launcher said, read from the logs of the tests under an output root."""
-
-  SAID = 'gtest_parallel_run.py: C:\\a\\long\\path is 277 characters long; run from a link.'
+class TestLogsTestCase(StepsTestCase):
+  """Tests of what is read from the logs of the tests under an output root."""
 
   def setUp(self):
     super().setUp()
@@ -1217,8 +1215,14 @@ class LauncherNotesTest(StepsTestCase):
         *package.split('/'), name
     )
     os.makedirs(directory)
-    with open(os.path.join(directory, 'test.log'), 'w', encoding='utf-8') as stream:
+    with open(os.path.join(directory, 'test.log'), 'w', encoding='utf-8', newline='') as stream:
       stream.write(text)
+
+
+class LauncherNotesTest(TestLogsTestCase):
+  """What the suites' launcher said, read from the logs of the tests under an output root."""
+
+  SAID = 'gtest_parallel_run.py: C:\\a\\long\\path is 277 characters long; run from a link.'
 
   def test_the_launcher_s_lines_of_the_tests_logs(self):
     other = self.SAID.replace('277', '283')
@@ -1269,10 +1273,102 @@ class LauncherNotesTest(StepsTestCase):
   def test_the_stage_reports_none_without_an_output_root(self):
     lay_builder(self.engine_src, BUILDER_TESTS)
     probe = self.probe()
-    with unittest.mock.patch.object(windows_probe, 'launcher_notes') as notes:
+    with unittest.mock.patch.object(windows_probe, 'launcher_notes') as notes, \
+         unittest.mock.patch.object(windows_probe, 'suite_counts') as counts:
       probe.stage('steps', windows_probe.steps, probe)
     self.assertNotIn('EXCEPTION', self.report())
     notes.assert_not_called()
+    counts.assert_not_called()
+
+
+def parallel_log(ended, total):
+  """A suite's log under gtest-parallel, with the line ends a Windows machine's has."""
+  lines = ['Executing tests from //engine/a:suite', '-' * 20, '[0/%d] Running tests...' % total]
+  lines += ['[%d/%d] Suite.Test%d (%d ms)' % (n, total, n, n) for n in range(1, ended + 1)]
+  return '\r\r\n'.join(lines) + '\r\r\n'
+
+
+class SuiteCountsTest(TestLogsTestCase):
+  """How many tests a log says ran, read from the logs of the tests under an output root."""
+
+  def test_the_launcher_s_last_number_is_a_suite_s_count(self):
+    self.lay_log('x64_windows-dbg', '//engine/a:suite', parallel_log(92, 92))
+    # A run that did not come to its end.
+    self.lay_log('x64_windows-fastbuild', '//engine/a:suite', parallel_log(3, 4))
+    self.assertEqual(
+        windows_probe.suite_counts(self.root, ('//engine/a:suite',)), [
+            ('//engine/a:suite', 'x64_windows-dbg', '92 of 92 tests ended (gtest-parallel)'),
+            ('//engine/a:suite', 'x64_windows-fastbuild', '3 of 4 tests ended (gtest-parallel)'),
+        ]
+    )
+
+  def test_google_test_s_own_count_where_no_launcher_counts(self):
+    text = (
+        '[==========] Running 14 tests from 3 test suites.\n[ RUN      ] A.B\n'
+        '[       OK ] A.B (0 ms)\n[==========] 14 tests from 3 test suites ran. (12 ms total)\n'
+        '[  PASSED  ] 14 tests.\n'
+    )
+    self.lay_log('x64_windows-dbg', '//engine/a:alone', text)
+    self.lay_log(
+        'x64_windows-dbg', '//engine/a:one',
+        '[==========] 1 test from 1 test suite ran. (0 ms total)\n'
+    )
+    self.assertEqual(
+        windows_probe.suite_counts(self.root, ('//engine/a:alone', '//engine/a:one')), [
+            ('//engine/a:alone', 'x64_windows-dbg', '14 test(s) ran (Google Test)'),
+            ('//engine/a:one', 'x64_windows-dbg', '1 test(s) ran (Google Test)'),
+        ]
+    )
+
+  def test_the_launcher_s_count_before_a_failed_test_s_own(self):
+    # Under the launcher a test that fails prints Google Test's count of itself.
+    own = '[==========] 1 test from 1 test suite ran. (5 ms total)'
+    text = parallel_log(8, 8) + 'FAILED TESTS (1/8):\r\r\n' + own + '\r\r\n'
+    self.lay_log('x64_windows-dbg', '//engine/a:suite', text)
+    self.assertEqual(
+        windows_probe.suite_counts(self.root, ('//engine/a:suite',)),
+        [('//engine/a:suite', 'x64_windows-dbg', '8 of 8 tests ended (gtest-parallel)')]
+    )
+
+  def test_a_number_inside_a_line_is_no_count(self):
+    # A program that is its own test: only a line that begins so is the launcher's.
+    self.lay_log(
+        'x64_windows-dbg', '//engine/a:program', 'ready\n  [3/4] of the way\nstep [1/2] done\n'
+    )
+    self.assertEqual(
+        windows_probe.suite_counts(self.root, ('//engine/a:program',)),
+        [('//engine/a:program', 'x64_windows-dbg', windows_probe.NO_COUNT)]
+    )
+
+  def test_no_count_where_there_is_no_log(self):
+    self.lay_log('x64_windows-dbg', '//engine/a:other', parallel_log(2, 2))
+    self.assertEqual(
+        windows_probe.suite_counts(self.root, ('//engine/a:suite', '//build:tests')), []
+    )
+
+  def test_the_stage_reports_them_after_the_launcher_s_lines(self):
+    engine = dict(
+        BUILDER_TESTS[2], parameters=['test', '--rbe', '//engine/a:suite', '//engine/b:tool']
+    )
+    lay_builder(self.engine_src, [engine, BUILDER_TESTS[3]])
+    said = LauncherNotesTest.SAID
+    self.lay_log('x64_windows-dbg', '//engine/a:suite', said + '\n' + parallel_log(6, 6))
+    self.lay_log('x64_windows-dbg', '//engine/c:new', 'a program that is its own test\n')
+    self.lay_log('x64_windows-dbg', '//engine/e:other', parallel_log(2, 2))
+    probe = self.probe()
+    with unittest.mock.patch.object(windows_probe, 'TRIAL_LABELS', ('//engine/c:new',)), \
+         unittest.mock.patch.object(windows_probe, 'steps_output_root', return_value=self.root), \
+         unittest.mock.patch.object(windows_probe, 'end_servers'):
+      probe.stage('steps', windows_probe.steps, probe)
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    of_step = 'ran: //engine/a:suite (x64_windows-dbg): 6 of 6 tests ended (gtest-parallel)'
+    of_trial = 'ran: //engine/c:new (x64_windows-dbg): ' + windows_probe.NO_COUNT
+    self.assertIn(of_step, report)
+    self.assertIn(of_trial, report)
+    # Of the steps' tests and of the trial's, and of no other; a label that was built has none.
+    self.assertEqual(report.count('\nran: '), 2)
+    self.assertLess(report.index('launcher: //engine/a:suite '), report.index(of_step))
 
 
 # llvm-readobj's listing of a DLL's resources (`--coff-resources`), in the

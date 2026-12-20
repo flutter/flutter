@@ -93,7 +93,12 @@
                 "//engine/src/flutter/shell/gpu:gpu_surface_unittests",
                 "//engine/src/flutter/build/bazel/toolchains/tests:windows_response_file_test",
                 "//engine/src/flutter/build/bazel/gl_wrap/tests:gl_backends_smoke_test",
-                "//engine/src/flutter/build/bazel/gl_wrap/tests:swiftshader_static_smoke_test"
+                "//engine/src/flutter/build/bazel/gl_wrap/tests:swiftshader_static_smoke_test",
+                "//engine/src/flutter/build/bazel/toolchains/tests:windows_static_handle_test",
+                "//engine/src/flutter/runtime:runtime_unittests",
+                "//engine/src/flutter/lib/ui:ui_unittests",
+                "//engine/src/flutter/shell/platform/embedder:embedder_unittests",
+                "//engine/src/flutter/shell/platform/embedder:embedder_a11y_unittests"
             ]
         },
         {

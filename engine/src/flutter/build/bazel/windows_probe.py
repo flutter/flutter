@@ -1780,10 +1780,26 @@ STEP_LINES = 45
 # hosts the port is written on compile it and cannot link it, so a CI
 # machine is the first to build and run it.
 #
-# On trial now: the suites that link ANGLE -- runtime_unittests,
-# ui_unittests and the embedder's two -- for the third time, and with them
-# a program whose own static object owns a directory handle to its end
-# (toolchains/tests:windows_static_handle_test). In the suites' second
+# On trial now: the last three test programs that GN's builder runs and
+# the port had not reached. Two are the accessibility tree's: its own suite
+# (accessibility_unittests) and the desktop embeddings' common suite, which
+# on Windows has the accessibility bridge's tests (common_cpp_unittests).
+# The third is the Windows shell's (flutter_windows_unittests): the shell's
+# sources over the bridge and over ANGLE linked statically, with the
+# suite's Dart fixtures. The tree is Chromium's ui/accessibility, trimmed;
+# on Windows it is written against ATL, whose headers and library are the
+# Visual Studio package's. Eight headers that these sources include are in
+# no GN target's lists -- five for the tree's suite and library, three in
+# the shell's directory -- and a compile that is given its inputs and no
+# more is given them (the converter's manifest). A Linux host compiles all
+# three for Windows; it cannot link them, and it starts nothing it builds
+# for Windows.
+#
+# The suites that link ANGLE -- runtime_unittests, ui_unittests and the
+# embedder's two -- passed their third trial (20 December 2026) and are the
+# builder's step's; so is the program whose own static object owns a
+# directory handle to its end (toolchains/tests:windows_static_handle_test),
+# which passed with them. In the suites' second
 # trial (20 December 2026) they were built and run on the CI machine for
 # the first time, and failed in one way: a case's test ended well -- it
 # passed, or in six runs skipped a comparison -- and the program ended
@@ -1793,8 +1809,8 @@ STEP_LINES = 45
 # Bazel links a library after the files that use it, so that the table was
 # destroyed before the cache -- where GN's link order has it destroyed
 # after. fml constructs the table ahead of every ordinary static object
-# since (fml/unique_fd.cc), whatever the order of a link; the program on
-# trial with the suites is that order's own test. In the suites' first
+# since (fml/unique_fd.cc), whatever the order of a link; the small program
+# is that order's own test. In the suites' first
 # trial one action of ANGLE's build had failed on the CI machine, the
 # script that writes ANGLE's commit into a header: the repository made of
 # ANGLE's tree had the tree's git directory in it, the script found it -- a
@@ -1831,11 +1847,9 @@ STEP_LINES = 45
 # and the driver found beside the binary, and the driver linked whole into
 # a test. The unit tests keep the builder file's labels off this list.
 TRIAL_LABELS = (
-    '//engine/src/flutter/runtime:runtime_unittests',
-    '//engine/src/flutter/lib/ui:ui_unittests',
-    '//engine/src/flutter/shell/platform/embedder:embedder_unittests',
-    '//engine/src/flutter/shell/platform/embedder:embedder_a11y_unittests',
-    '//engine/src/flutter/build/bazel/toolchains/tests:windows_static_handle_test',
+    '//engine/src/flutter/third_party/accessibility:accessibility_unittests',
+    '//engine/src/flutter/shell/platform/common:common_cpp_unittests',
+    '//engine/src/flutter/shell/platform/windows:flutter_windows_unittests',
 )
 
 # The trial's own options, which its command has after the step's: none
@@ -1991,6 +2005,69 @@ def launcher_notes(output_root, labels):
   return found
 
 
+# How a test's log counts the tests that ran. gtest-parallel, which the
+# engine's suites run under (testing/gtest_parallel_run.py), numbers each
+# test as it ends -- `[12/92] Suite.Test (5 ms)` -- so the last such line of
+# a run that came to its end has the count twice. A program whose main is
+# Google Test's own says `[==========] 14 tests from 3 test suites ran.`
+PARALLEL_PROGRESS = re.compile(r'^\[(\d+)/(\d+)\] ')
+GTEST_RAN = re.compile(r'^\[=+\] (\d+) tests? from \d+ test (?:suite|case)s? ran\.')
+
+# What is said of a log that counts nothing.
+NO_COUNT = 'no count in its log'
+
+
+def count_in_log(text):
+  """What a test's log says of how many tests ran, in words.
+
+  The launcher's count where the log has one: under it every test that
+  fails prints Google Test's count of itself, one test. Google Test's
+  otherwise, the last of them. Neither: NO_COUNT.
+  """
+  ended = None
+  ran = None
+  for line in text.splitlines():
+    progress = PARALLEL_PROGRESS.match(line)
+    if progress:
+      ended = (int(progress.group(1)), int(progress.group(2)))
+      continue
+    total = GTEST_RAN.match(line)
+    if total:
+      ran = int(total.group(1))
+  if ended:
+    return '%d of %d tests ended (gtest-parallel)' % ended
+  if ran is not None:
+    return '%d test(s) ran (Google Test)' % ran
+  return NO_COUNT
+
+
+def suite_counts(output_root, labels):
+  """How many tests the logs of `labels`' tests say ran: (label, configuration, words).
+
+  A log is where launcher_notes finds it, there for a test that passed as
+  for one that failed -- and Bazel shows a failed test's alone, so that a
+  suite that passed after running nothing would not be told from one that
+  ran everything. Each log is read whole (count_in_log). A program that is
+  its own test counts nothing, and is said to: what a suite should have run
+  -- GN's build of it, on the same machine, runs as many -- is for the
+  reader of the report to hold against these lines.
+  """
+  found = []
+  for label in labels:
+    package, _, name = label.lstrip('/').partition(':')
+    below = package.split('/') + [name, 'test.log']
+    logs = os.path.join(output_root, '*', 'execroot', '_main', 'bazel-out', '*', 'testlogs', *below)
+    for path in sorted(glob.glob(logs)):
+      configuration = path.split(os.sep)[-len(below) - 2]
+      try:
+        with open(path, encoding='utf-8', errors='replace') as stream:
+          text = stream.read()
+      except OSError:
+        continue
+      found.append((label, configuration, count_in_log(text)))
+  return found
+
+
 def steps(probe):
   """The builder's own Bazel steps, each run once as the recipe runs it after GN's tests.
 
@@ -2012,7 +2089,8 @@ def steps(probe):
   own options (TRIAL_OPTIONS), and Bazel's verdict of each label as a line
   of the report. Last, what the suites'
   launcher said in the logs of the steps' and the trial's tests
-  (launcher_notes): which suites it ran from a short link, and why.
+  (launcher_notes): which suites it ran from a short link, and why; and how
+  many tests each of those logs says ran (suite_counts).
   """
   try:
     found = builder_steps(probe.engine_src)
@@ -2050,6 +2128,8 @@ def steps(probe):
     named = [word for _, parameters in found for word in parameters if word.startswith('//')]
     for label, configuration, line in launcher_notes(output_root, named + list(TRIAL_LABELS)):
       probe.say('launcher: %s (%s): %s' % (label, configuration, bounded(line, 700)))
+    for label, configuration, words in suite_counts(output_root, named + list(TRIAL_LABELS)):
+      probe.say('ran: %s (%s): %s' % (label, configuration, words))
     if ended:
       end_servers(probe, output_root)
 
