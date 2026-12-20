@@ -4031,12 +4031,22 @@ final class _Emitter {
     final rule = _Rule(ruleKind, name, target.comments);
     if (shared) {
       // The macro adds the `lib` itself ([libraryStem]).
-      rule.scalars['output_name'] = '"${libraryStem(outputName ?? target.name)}"';
-      // GN's name on Windows where it is another one: no `lib` goes before
-      // a name there, and the macro's file for that platform is
-      // `<windows_output_name>.dll`.
-      if (libraryNames.windowsName != null && libraryNames.windowsName != outputName) {
-        rule.scalars['windows_output_name'] = '"${libraryNames.windowsName}"';
+      final String stem = libraryStem(outputName ?? target.name);
+      rule.scalars['output_name'] = '"$stem"';
+      // GN's name on Windows where it is another one than the macro's own
+      // for that platform, `<output_name>.dll`: GN's tools put no `lib`
+      // before a name there and take none away, so the DLL has the name the
+      // GN file says, whole (libEGL.dll of ANGLE's `libEGL`, whose Linux
+      // file is libEGL.so; vk_swiftshader.dll of SwiftShader's
+      // `vk_swiftshader`, which is `libvk_swiftshader` off Windows for the
+      // same libvk_swiftshader.so either name would give). Where Windows is
+      // ruled out the file's branches for it are not read, and its name
+      // there is not known: nothing is said, and the macro's DLL, which no
+      // build for Windows reaches yet, has the macro's name.
+      final String windowsName = libraryNames.windowsName ?? target.name;
+      final windowsRead = assumptions.apply(const ConditionVariable('is_win')) != Condition.never;
+      if (windowsRead && windowsName != stem) {
+        rule.scalars['windows_output_name'] = '"$windowsName"';
       }
       // An output_extension GN sets for Linux (the Khronos loader's `so.1`:
       // libvulkan.so.1, the name its clients open): a third file of the

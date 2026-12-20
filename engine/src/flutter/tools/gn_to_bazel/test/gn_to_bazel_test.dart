@@ -5944,6 +5944,79 @@ zip_bundle("artifacts") {
       expect(closed, contains('    files = {"libtessellator.so": ":tessellator_shared"},\n'));
     });
 
+    test('a DLL has the name the GN file gives the library, whole', () async {
+      // GN's Windows tools put no `lib` before a library's name and take
+      // none away. ANGLE's `libEGL` is libEGL.so and libEGL.dll: the macro,
+      // which adds the `lib` off Windows, is told the DLL's name. SwiftShader's
+      // driver is `vk_swiftshader` under is_win and `libvk_swiftshader` off
+      // it, for vk_swiftshader.dll and libvk_swiftshader.so: the macro's own
+      // two names for the one output_name, and nothing more to say.
+      const gn = '''
+shared_library("libEGL") {
+  sources = [ "a.cc" ]
+}
+shared_library("driver") {
+  if (is_win) {
+    output_name = "vk_driver"
+  } else {
+    output_name = "libvk_driver"
+  }
+  sources = [ "b.cc" ]
+}
+shared_library("named") {
+  output_name = "libnamed"
+  sources = [ "c.cc" ]
+}
+shared_library("plain") {
+  sources = [ "d.cc" ]
+}
+''';
+      final open = Assumptions(const <String, GnValue>{
+        'is_android': GnBoolValue(false),
+        'is_fuchsia': GnBoolValue(false),
+        'is_ios': GnBoolValue(false),
+        'is_mac': GnBoolValue(false),
+        'is_qnx': GnBoolValue(false),
+      });
+      final String output = await convert(gn, assumptions: open);
+      expect(
+        output,
+        contains(
+          '    output_name = "EGL",\n'
+          '    windows_output_name = "libEGL",\n',
+        ),
+      );
+      expect(
+        output,
+        contains(
+          '    output_name = "vk_driver",\n'
+          '    deps = [\n',
+        ),
+      );
+      expect(
+        output,
+        contains(
+          '    output_name = "named",\n'
+          '    windows_output_name = "libnamed",\n',
+        ),
+      );
+      expect(
+        output,
+        contains(
+          '    output_name = "plain",\n'
+          '    deps = [\n',
+        ),
+      );
+      expect('windows_output_name'.allMatches(output), hasLength(2));
+      // Where Windows is ruled out the file's branches for it are not read
+      // (the driver's name would come out as the other platforms'): the
+      // name there is not known, and nothing is said of it.
+      final String closed = await convert(gn);
+      expect(closed, contains('    output_name = "EGL",\n'));
+      expect(closed, contains('    output_name = "vk_driver",\n'));
+      expect(closed, isNot(contains('windows_output_name')));
+    });
+
     test("an executable's output_name names the rule, with an alias under the target's", () async {
       // flutter_tester's template forwards output_name = target_name: the
       // file Bazel produces anyway.

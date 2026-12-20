@@ -626,10 +626,15 @@ GN build files are programs; Bazel wants data. The converter has three layers:
    the `lib` unless the name starts with it, so SwiftShader's
    `libvk_swiftshader` is taken without; an `output_extension` under
    `is_linux`, the Khronos loader's `so.1`, is the macro's
-   `linux_output_extension`, a third file; an `output_name` that is one
-   string under `is_win` and another off it -- the tessellator's
-   `libtessellator` there, where GN's tools add no `lib` -- is the macro's
-   `windows_output_name`, for `<name>.dll`) with an
+   `linux_output_extension`, a third file; on Windows, where GN's tools
+   add no `lib` and take none away, the DLL has the name the GN file
+   gives the library, whole, which the macro is told as
+   `windows_output_name` where it is another one than its own
+   `<output_name>.dll` -- the tessellator's `libtessellator` under
+   `is_win`, for libtessellator.dll beside libtessellator.so, and not
+   SwiftShader's `vk_swiftshader` there, which the macro has already; a
+   file generated with `is_win` false has not read its Windows branches,
+   so there the DLL's name is not known and not said) with an
    `alias` under the GN name -- an executable with an `output_name` of its
    own (`_font-subset`, producing `font-subset`) the same way, since a
    `cc_binary`'s file is its name -- the C++ runtime in a shared library's
