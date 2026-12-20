@@ -14,6 +14,9 @@ import '../widgets/button_tester.dart';
 
 typedef SemanticsNodeUpdateObservation = ({
   String identifier,
+  ui.SemanticsInputType inputType,
+  Locale? locale,
+  List<String>? controlsNodes,
   String label,
   List<StringAttribute>? labelAttributes,
   String value,
@@ -826,6 +829,85 @@ void main() {
     handle.dispose();
   });
 
+  group('Semantics updates for a single changed property', () {
+    const fieldKey = ValueKey<String>('field');
+    final Map<int, SemanticsNodeUpdateObservation> updates = SemanticsUpdateBuilderSpy.observations;
+
+    tearDown(updates.clear);
+
+    Future<void> pumpField(
+      WidgetTester tester, {
+      ui.SemanticsInputType inputType = ui.SemanticsInputType.text,
+      Locale? locale,
+      Set<String>? controlsNodes,
+    }) async {
+      updates.clear();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            key: fieldKey,
+            container: true,
+            textField: true,
+            inputType: inputType,
+            localeForSubtree: locale,
+            controlsNodes: controlsNodes,
+            child: const SizedBox(width: 100, height: 40),
+          ),
+        ),
+      );
+    }
+
+    Future<int> buildField(WidgetTester tester) async {
+      await pumpField(tester);
+      return tester.getSemantics(find.byKey(fieldKey)).id;
+    }
+
+    testWidgets('input type', (WidgetTester tester) async {
+      final int id = await buildField(tester);
+      expect(updates[id]?.inputType, ui.SemanticsInputType.text);
+
+      await pumpField(tester, inputType: ui.SemanticsInputType.email);
+      expect(updates[id]?.inputType, ui.SemanticsInputType.email);
+
+      await pumpField(tester, inputType: ui.SemanticsInputType.email);
+      expect(updates, isNot(contains(id)));
+
+      await pumpField(tester, inputType: ui.SemanticsInputType.none);
+      expect(updates[id]?.inputType, ui.SemanticsInputType.none);
+    });
+
+    testWidgets('locale', (WidgetTester tester) async {
+      final int id = await buildField(tester);
+      final Locale? inherited = updates[id]!.locale;
+
+      await pumpField(tester, locale: const Locale('fr'));
+      expect(updates[id]?.locale, const Locale('fr'));
+
+      await pumpField(tester, locale: const Locale('de'));
+      expect(updates[id]?.locale, const Locale('de'));
+
+      await pumpField(tester);
+      expect(updates[id]!.locale, inherited);
+    });
+
+    testWidgets('controlled nodes', (WidgetTester tester) async {
+      final int id = await buildField(tester);
+
+      await pumpField(tester, controlsNodes: <String>{'first', 'second'});
+      expect(updates[id]?.controlsNodes, unorderedEquals(<String>['first', 'second']));
+
+      await pumpField(tester, controlsNodes: <String>{'second', 'first'});
+      expect(updates, isNot(contains(id)));
+
+      await pumpField(tester, controlsNodes: <String>{'second', 'third'});
+      expect(updates[id]?.controlsNodes, unorderedEquals(<String>['second', 'third']));
+
+      await pumpField(tester);
+      expect(updates[id]!.controlsNodes, isNull);
+    });
+  });
+
   testWidgets(
     'Semantics node that moves into a merging sibling stays merged when its old ancestor stops merging',
     (WidgetTester tester) async {
@@ -1066,6 +1148,9 @@ class SemanticsUpdateBuilderSpy extends Fake implements ui.SemanticsUpdateBuilde
     assert(!observations.containsKey(id));
     observations[id] = (
       identifier: identifier,
+      inputType: inputType,
+      locale: locale,
+      controlsNodes: controlsNodes,
       label: label,
       labelAttributes: labelAttributes,
       hint: hint,

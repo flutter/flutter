@@ -3483,6 +3483,7 @@ class SemanticsNode with DiagnosticableTreeMixin {
         _identifier != config.identifier ||
         _flags != config._flags ||
         _textDirection != config.textDirection ||
+        _locale != config.locale ||
         _sortKey != config._sortKey ||
         _textSelection != config._textSelection ||
         _scrollPosition != config._scrollPosition ||
@@ -3499,11 +3500,13 @@ class SemanticsNode with DiagnosticableTreeMixin {
         _linkUrl != config._linkUrl ||
         _role != config.role ||
         _validationResult != config.validationResult ||
+        _inputType != config.inputType ||
         _hitTestBehavior != config.hitTestBehavior ||
         _traversalChildIdentifier != config._traversalChildIdentifier ||
         _traversalParentIdentifier != config._traversalParentIdentifier ||
         _minValue != config._minValue ||
         _maxValue != config._maxValue ||
+        !setEquals<String>(_controlsNodes, config.controlsNodes) ||
         !mapEquals<CustomSemanticsAction, VoidCallback>(
           _customSemanticsActions,
           config._customSemanticsActions,
