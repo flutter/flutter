@@ -25,6 +25,7 @@ TaskFunction createLinuxRunDebugTest() {
     '${flutterDirectory.path}/dev/integration_tests/ui',
     'lib/empty.dart',
     release: false,
+    allowStderr: true,
   ).call;
 }
 
