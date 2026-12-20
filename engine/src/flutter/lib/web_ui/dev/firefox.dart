@@ -50,23 +50,9 @@ class FirefoxEnvironment implements BrowserEnvironment {
   String get packageTestConfigurationYamlFile => 'dart_test_firefox.yaml';
 }
 
-/// Runs desktop Firefox.
-///
-/// Most of the communication with the browser is expected to happen via HTTP,
-/// so this exposes a bare-bones API. The browser starts as soon as the class is
-/// constructed, and is killed when [close] is called.
-///
-/// Any errors starting or running the process are reported through [onExit].
-class Firefox extends Browser {
-  /// Starts a new instance of Firefox open to the given [url], which may be a
-  /// [Uri] or a [String].
-  factory Firefox(Uri url, BrowserInstallation installation, {bool debug = false}) {
-    final remoteDebuggerCompleter = Completer<Uri>.sync();
-    return Firefox._(
-      BrowserProcess(() async {
-        // Using a profile on opening will prevent popups related to profiles.
-        final profile =
-            '''
+/// Preferences for the temporary profile felt creates for each Firefox run.
+String firefoxPreferences({required bool isMacOS, required bool headless}) {
+  final preferences = StringBuffer('''
 user_pref("browser.shell.checkDefaultBrowser", false);
 user_pref("dom.disable_open_during_load", false);
 user_pref("dom.max_script_run_time", 0);
@@ -82,8 +68,36 @@ ${isCi ? '''
 // sandboxes to initialize Mesa llvmpipe (swrast) in headless mode.
 user_pref("gfx.webrender.software", true);
 user_pref("security.sandbox.content.level", 0);
-''' : ''}''';
+''' : ''}''');
+  if (isMacOS && headless) {
+    // Firefox's first-run dialog takes focus from the page on headless macOS.
+    // Use Firefox's automation settings to skip the dialog and block telemetry uploads.
+    preferences.write('''
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("datareporting.healthreport.uploadEnabled", false);
+user_pref("datareporting.usage.uploadEnabled", false);
+user_pref("telemetry.fog.test.localhost_port", -1);
+user_pref("termsofuse.bypassNotification", true);
+''');
+  }
+  return preferences.toString();
+}
 
+/// Runs desktop Firefox.
+///
+/// Most of the communication with the browser is expected to happen via HTTP,
+/// so this exposes a bare-bones API. The browser starts as soon as the class is
+/// constructed, and is killed when [close] is called.
+///
+/// Any errors starting or running the process are reported through [onExit].
+class Firefox extends Browser {
+  /// Starts a new instance of Firefox open to the given [url], which may be a
+  /// [Uri] or a [String].
+  factory Firefox(Uri url, BrowserInstallation installation, {bool debug = false}) {
+    final remoteDebuggerCompleter = Completer<Uri>.sync();
+    return Firefox._(
+      BrowserProcess(() async {
+        final String profile = firefoxPreferences(isMacOS: Platform.isMacOS, headless: !debug);
         final temporaryProfileDirectory = Directory(
           path.join(environment.webUiDartToolDir.path, 'firefox_profile'),
         );
