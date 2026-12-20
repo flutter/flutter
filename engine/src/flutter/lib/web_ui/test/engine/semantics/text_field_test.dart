@@ -465,23 +465,52 @@ void testMain() {
         });
       }
 
-      test('allows native selection and resumes editing after a plain click', () {
+      void pressSelectableLabel() {
         label.style.setProperty('user-select', 'text');
-        final DomElement input = strategy.activeDomElement;
         expect(mouseDownPrevented(), isFalse);
         // Synthetic mouse events do not run the browser's default focus action.
         flutterView.dom.rootElement.focusWithoutScroll();
         expect(strategy.activeTextField, isNull);
+      }
+
+      void releaseOn(DomElement target) {
+        target.dispatchEvent(createDomMouseEvent('mouseup', <Object?, Object?>{'bubbles': true}));
+      }
+
+      test('allows native selection and resumes editing after a plain click', () {
+        final DomElement input = strategy.activeDomElement;
+        pressSelectableLabel();
+        releaseOn(label);
         label.click();
         expect(strategy.domElement, input);
         expect(domDocument.activeElement, input);
       });
 
+      test('a release elsewhere cannot restore editing on a later descendant click', () {
+        final DomElement child = domDocument.createElement('flt-semantics');
+        label.append(child);
+        pressSelectableLabel();
+        releaseOn(flutterView.dom.rootElement);
+        child.click();
+        // The first mouse-up must have removed the pending release handler too.
+        releaseOn(label);
+        expect(strategy.domElement, isNull);
+        expect(domDocument.activeElement, flutterView.dom.rootElement);
+      });
+
+      test('a canceled press cannot restore editing on a later release', () {
+        pressSelectableLabel();
+        label.dispatchEvent(createDomEvent('Event', 'pointercancel'));
+        releaseOn(label);
+        label.click();
+        expect(strategy.domElement, isNull);
+        expect(domDocument.activeElement, flutterView.dom.rootElement);
+      });
+
       test('a click cannot reopen a closed connection', () {
-        label.style.setProperty('user-select', 'text');
-        expect(mouseDownPrevented(), isFalse);
-        flutterView.dom.rootElement.focusWithoutScroll();
+        pressSelectableLabel();
         strategy.disable();
+        releaseOn(label);
         label.click();
         expect(strategy.domElement, isNull);
         expect(domDocument.activeElement, flutterView.dom.rootElement);

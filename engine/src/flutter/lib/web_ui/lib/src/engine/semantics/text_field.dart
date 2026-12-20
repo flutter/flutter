@@ -95,7 +95,7 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
       deactivate(activeTextField!);
     }
 
-    _cancelPendingClick();
+    _cancelPendingPress();
     activeTextField = textField;
     domElement = textField.editableElement;
     // Enable before syncing the style.
@@ -126,7 +126,7 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
   /// dropping the state the connection owns.
   @override
   void disable() {
-    _cancelPendingClick();
+    _cancelPendingPress();
     _detachElement();
     lastEditingState = null;
     _queuedStyle = null;
@@ -200,7 +200,7 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
   // A mouse down on static text can move browser focus to the Flutter view
   // while the framework keeps the field focused (e.g. TextFieldTapRegion).
   void _handleMouseDown(DomEvent event) {
-    _cancelPendingClick();
+    _cancelPendingPress();
     final target = event.target! as DomElement;
     final SemanticTextField field = activeTextField!;
     final DomElement host = field.semanticsObject.owner.semanticsHost;
@@ -219,29 +219,47 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
     }
 
     final DomElement? view = activeDomElementView?.dom.rootElement;
-    _pendingClick = DomSubscription(
-      target,
-      'click',
-      createDomEventListener((DomEvent event) {
-        _cancelPendingClick();
-        // In a shadow tree, Selection.isCollapsed can be true even for a range.
-        if (view?.matches(':focus') == true &&
-            field.semanticsObject.hasFocus &&
-            field.editableElement.isConnected == true &&
-            domWindow.getSelection()?.type != 'Range') {
-          activate(field);
-          field.editableElement.focusWithoutScroll();
-        }
-      }),
-    );
+
+    // Blur detaches the editor's subscriptions. Observe the end of this
+    // press separately, including a release outside the original label.
+    final DomEventListener listener = createDomEventListener((DomEvent end) {
+      _cancelPendingPress();
+      // Selection.isCollapsed can be true for a range in a shadow tree.
+      if (end.type == 'mouseup' &&
+          (end as DomMouseEvent).button == 0 &&
+          end.target == target &&
+          view?.matches(':focus') == true &&
+          field.semanticsObject.hasFocus &&
+          field.editableElement.isConnected == true &&
+          domWindow.getSelection()?.type != 'Range') {
+        activate(field);
+        field.editableElement.focusWithoutScroll();
+      }
+    });
+    // Check the target inside the host, before shadow DOM retargeting.
+    // Let a release elsewhere bubble to the window for cleanup.
+    host.addEventListener('mouseup', listener, true.toJS);
+    domWindow.addEventListener('mouseup', listener);
+    domWindow.addEventListener('blur', listener);
+    const cancelEvents = <String>['mousedown', 'pointercancel', 'keydown'];
+    for (final type in cancelEvents) {
+      domWindow.addEventListener(type, listener, true.toJS);
+    }
+    _removePressListeners = () {
+      host.removeEventListener('mouseup', listener, true.toJS);
+      domWindow.removeEventListener('mouseup', listener);
+      domWindow.removeEventListener('blur', listener);
+      for (final type in cancelEvents) {
+        domWindow.removeEventListener(type, listener, true.toJS);
+      }
+    };
   }
 
-  // Survives the input's blur, but never a change of editor or connection.
-  DomSubscription? _pendingClick;
+  void Function()? _removePressListeners;
 
-  void _cancelPendingClick() {
-    _pendingClick?.cancel();
-    _pendingClick = null;
+  void _cancelPendingPress() {
+    _removePressListeners?.call();
+    _removePressListeners = null;
   }
 
   @override
