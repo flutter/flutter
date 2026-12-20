@@ -486,6 +486,21 @@ void testMain() {
         expect(domDocument.activeElement, input);
       });
 
+      test('preserves a text selection when the mouse is released on the label', () {
+        label.text = 'Selected text';
+        pressSelectableLabel();
+        final DomSelection selection = domWindow.getSelection()!;
+        addTearDown(() => selection.removeAllRanges());
+        selection.selectAllChildren(label);
+        expect(selection.type, 'Range');
+
+        releaseOn(label);
+
+        expect(strategy.domElement, isNull);
+        expect(domDocument.activeElement, flutterView.dom.rootElement);
+        expect(selection.type, 'Range');
+      });
+
       test('a release elsewhere cannot restore editing on a later descendant click', () {
         final DomElement child = domDocument.createElement('flt-semantics');
         label.append(child);
@@ -1701,4 +1716,9 @@ void _testIosMinimumFontSize() {
 /// Emulates sending of a message by the framework to the engine.
 void sendFrameworkMessage(ByteData? message, HybridTextEditing testTextEditing) {
   testTextEditing.channel.handleTextInput(message, (ByteData? data) {});
+}
+
+extension on DomSelection {
+  external void selectAllChildren(DomNode node);
+  external void removeAllRanges();
 }
