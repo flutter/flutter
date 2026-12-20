@@ -134,6 +134,8 @@ abstract class RenderSliverEdgeInsetsPadding extends RenderSliver
     child!.layout(
       constraints.copyWith(
         scrollOffset: childScrollOffset,
+        // The cache area does not move with the padding. Only stop it from
+        // reaching before the child's zero scroll offset.
         cacheOrigin: math.max(constraints.cacheOrigin, -childScrollOffset),
         overlap: overlap,
         remainingPaintExtent:

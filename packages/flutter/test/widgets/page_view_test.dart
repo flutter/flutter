@@ -1764,6 +1764,36 @@ void main() {
     expect(find.text('Page 1', skipOffstage: false), findsOneWidget);
   });
 
+  testWidgets('PageView with viewportFraction caches the same number of pages on both sides', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/196650.
+    final controller = PageController(initialPage: 7, viewportFraction: 0.5);
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: PageView.builder(
+          controller: controller,
+          allowImplicitScrolling: true,
+          itemCount: 30,
+          itemBuilder: (BuildContext context, int index) => Text('$index'),
+        ),
+      ),
+    );
+
+    // Pages are 400 wide with 200 of padding at each end, so pages 6, 7 and 8
+    // are visible. The cache area is one viewport on each side, which is two
+    // pages here, and it ends halfway into pages 4 and 10.
+    expect(find.text('6'), findsOneWidget);
+    expect(find.text('8'), findsOneWidget);
+    expect(find.text('3', skipOffstage: false), findsNothing);
+    expect(find.text('4', skipOffstage: false), findsOneWidget);
+    expect(find.text('10', skipOffstage: false), findsOneWidget);
+    expect(find.text('11', skipOffstage: false), findsNothing);
+  });
+
   testWidgets('PageView updates scrollCacheExtent dynamically', (WidgetTester tester) async {
     final controller = PageController();
     addTearDown(controller.dispose);
