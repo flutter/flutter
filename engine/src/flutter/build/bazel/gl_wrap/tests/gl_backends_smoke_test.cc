@@ -8,7 +8,11 @@
 // does. Both need the driver, its ICD manifest and the loader next to this
 // binary (flutter_gpu_test_backends in the BUILD file).
 
+#if defined(_WIN32)
+#include <windows.h>
+#else
 #include <dlfcn.h>
+#endif
 
 #include <cstring>
 #include <string>
@@ -30,6 +34,66 @@ bool HasExtension(const char* extensions, const char* name) {
   const size_t length = strlen(name);
   return found != nullptr && (found[length] == ' ' || found[length] == '\0');
 }
+
+// The driver opened by its bare name, as //flutter/vulkan/procs opens it:
+// found through the executable's $ORIGIN rpath (a Mac's @loader_path), and
+// on Windows in the executable's own directory, where a DLL is looked for
+// first.
+#if defined(_WIN32)
+using Driver = HMODULE;
+
+Driver OpenDriver(std::string* error) {
+  Driver driver = LoadLibraryA("vk_swiftshader.dll");
+  if (driver == nullptr) {
+    *error = "LoadLibrary: error " + std::to_string(GetLastError());
+  }
+  return driver;
+}
+
+void* DriverSymbol(Driver driver, const char* name, std::string* error) {
+  void* symbol = reinterpret_cast<void*>(GetProcAddress(driver, name));
+  if (symbol == nullptr) {
+    *error = "GetProcAddress: error " + std::to_string(GetLastError());
+  }
+  return symbol;
+}
+
+void CloseDriver(Driver driver) {
+  FreeLibrary(driver);
+}
+#else
+using Driver = void*;
+
+// What dlerror() has to say; it returns no text when no error is pending.
+std::string LastDlError() {
+  const char* message = dlerror();
+  return message != nullptr ? message : "dlerror() has no text";
+}
+
+Driver OpenDriver(std::string* error) {
+#if defined(__APPLE__)
+  Driver driver = dlopen("libvk_swiftshader.dylib", RTLD_NOW | RTLD_LOCAL);
+#else
+  Driver driver = dlopen("libvk_swiftshader.so", RTLD_NOW | RTLD_LOCAL);
+#endif
+  if (driver == nullptr) {
+    *error = LastDlError();
+  }
+  return driver;
+}
+
+void* DriverSymbol(Driver driver, const char* name, std::string* error) {
+  void* symbol = dlsym(driver, name);
+  if (symbol == nullptr) {
+    *error = LastDlError();
+  }
+  return symbol;
+}
+
+void CloseDriver(Driver driver) {
+  dlclose(driver);
+}
+#endif
 
 TEST(GlBackendsSmokeTest, AngleRendersWithSwiftShader) {
   const char* extensions = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
@@ -115,20 +179,15 @@ TEST(GlBackendsSmokeTest, AngleRendersWithSwiftShader) {
 }
 
 TEST(GlBackendsSmokeTest, SwiftShaderOpensAsVulkanDriver) {
-  // A bare name: found through the executable's $ORIGIN rpath (a Mac's
-  // @loader_path), as //flutter/vulkan/procs opens it.
-#if defined(__APPLE__)
-  void* library = dlopen("libvk_swiftshader.dylib", RTLD_NOW | RTLD_LOCAL);
-#else
-  void* library = dlopen("libvk_swiftshader.so", RTLD_NOW | RTLD_LOCAL);
-#endif
-  ASSERT_NE(library, nullptr) << dlerror();
+  std::string error;
+  Driver library = OpenDriver(&error);
+  ASSERT_NE(library, nullptr) << error;
   // vkGetInstanceProcAddr, as //flutter/vulkan/procs resolves it (through
   // the ICD entry point, vk_icdGetInstanceProcAddr, the driver would take
   // the caller for a loader of interface version 4 and refuse Vulkan 1.1).
   auto get_instance_proc_addr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
-      dlsym(library, "vkGetInstanceProcAddr"));
-  ASSERT_NE(get_instance_proc_addr, nullptr) << dlerror();
+      DriverSymbol(library, "vkGetInstanceProcAddr", &error));
+  ASSERT_NE(get_instance_proc_addr, nullptr) << error;
 
   auto create_instance = reinterpret_cast<PFN_vkCreateInstance>(
       get_instance_proc_addr(nullptr, "vkCreateInstance"));
@@ -169,7 +228,7 @@ TEST(GlBackendsSmokeTest, SwiftShaderOpensAsVulkanDriver) {
       << properties.deviceName;
 
   destroy_instance(instance, nullptr);
-  dlclose(library);
+  CloseDriver(library);
 }
 
 }  // namespace
