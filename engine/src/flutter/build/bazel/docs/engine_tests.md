@@ -338,8 +338,9 @@ two failures are from a builder's log; the lengths were computed from the
 directory names in it and a Linux build's lists of runfiles. A builder's
 launcher has reported the same lengths since -- 277 and 283 for the two
 client wrapper suites, 273 for a fixture of
-`embedder_proctable_unittests` -- and ran those three suites from the
-junction, where they passed.)
+`embedder_proctable_unittests`, and then 295 for the Windows client
+wrapper's suite -- and ran those four suites from the junction, where they
+passed.)
 
 A script's test (`checkout_script_test`, below) is started the same way
 there: its batch file (`build_defs/testing/batch_launcher.bzl` writes both)

@@ -1774,10 +1774,12 @@ STEP_LINES = 45
 # hosts the port is written on compile it and cannot link it, so a CI
 # machine is the first to build and run it.
 #
-# On trial now: the Windows client wrapper's suite, the first of the suites
-# that GN's test script runs on a Windows host alone -- the wrapper over
-# stubs of the shell's API, built against the shell's public headers, which
-# is as much of the Windows shell as the port has reached.
+# On trial now: gpu_surface_unittests, the first suite of the port that
+# renders with SwiftShader, the Vulkan driver, built for Windows from its
+# own GN files -- linked whole into the suite, and as vk_swiftshader.dll
+# next to the suite's binary, where the engine's test utilities open it by
+# name. A Linux host has linked the DLL for Windows; it can neither start
+# it nor link the suite.
 #
 # The first trial (19 December 2026) was of ten labels. Two became the
 # builder's step's: common_cpp_core_unittests passed, and the engine's
@@ -1789,11 +1791,11 @@ STEP_LINES = 45
 # files are known by. Those eight passed their second trial the same day --
 # flow_unittests, the two client wrapper suites, tonic_unittests, the plugin
 # registrant's two, gpu_unittests and embedder_proctable_unittests -- and
-# are the step's as well. The unit tests keep the builder file's labels off
-# this list.
-TRIAL_LABELS = (
-    '//engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_windows_unittests',
-)
+# are the step's as well. So is the label of the third trial, which passed
+# it that day too: the Windows client wrapper's suite, the first of the
+# suites that GN's test script runs on a Windows host alone. The unit tests
+# keep the builder file's labels off this list.
+TRIAL_LABELS = ('//engine/src/flutter/shell/gpu:gpu_surface_unittests',)
 
 # Where the engine's packages are, as the first words of a label.
 ENGINE_LABELS = '//engine/'

@@ -714,7 +714,12 @@ since their trials of 19 December (below): the first of GN's suites there
 that links the VM, `common_cpp_core_unittests`; built, the engine's
 snapshot library; and eight more of GN's suites -- `flow_unittests`, the
 two client wrapper suites, `tonic_unittests`, the plugin registrant's two,
-`gpu_unittests` and `embedder_proctable_unittests`.
+`gpu_unittests` and `embedder_proctable_unittests`; and the first of the
+suites GN's test script runs on a Windows host alone,
+`client_wrapper_windows_unittests`: the Windows client wrapper over stubs
+of the shell's API, built against the shell's public headers -- as much of
+`shell/platform/windows` as the port has reached (its sources read ANGLE
+and the accessibility tree, which it has not).
 (12-15, as the step began with the first suite and the compiler:
 2,311 actions in seven minutes, all on the bot's own cores. 12-16, with
 nine labels, after the probe had
@@ -770,12 +775,15 @@ analysis failed, or that the platform built for cannot have it). Every suite
 GN's builder there still has ahead of the port links the Dart VM, whose
 archives only a Windows host's wrapped build makes: a Linux host compiles
 such a suite for Windows and cannot link it, so the trial is its first link
-and its first run. On trial now is `client_wrapper_windows_unittests`, the
-first of the suites GN's test script runs on a Windows host alone: the
-Windows client wrapper over stubs of the shell's API, built against the
-shell's public headers -- as much of `shell/platform/windows` as the port
-has reached (its sources read ANGLE and the accessibility tree, which it
-has not). A label that was built and
+and its first run. On trial now is `gpu_surface_unittests`, the first suite
+of the port that renders with SwiftShader: the Vulkan driver, built for
+Windows from its own GN files, linked whole into the suite and, as
+`vk_swiftshader.dll`, laid next to the suite's binary, where the engine's
+test utilities open it by name. A Linux host links that DLL for Windows --
+its exports are the names of the tree's module definition file, 239 of
+them -- and starts nothing it builds for Windows. (The DLL is without the
+resources GN's has: nothing compiles a resource script yet,
+`docs/toolchains.md`.) A label that was built and
 passed on a bot moves into the first step and off the list (the probe's
 test keeps the two apart); one that did not stays, and turns no check red.
 
@@ -804,6 +812,11 @@ two minutes -- `flow_unittests` in 18 s, each of the others in under four
 machine reported for them were the computed ones (277 and 283 characters
 for the two client wrapper binaries, 273 for a fixture of the embedder's
 suite).
+
+The third trial, still that day, took `client_wrapper_windows_unittests`.
+It was built and passed in 1.3 s, from the short link -- its binary's path
+in its runfiles tree is 295 characters, the longest yet -- and moved into
+the step.
 
 So the probe's last stage is the converter on the machine: the comparison
 of every checked-in generated file with what this host generates
