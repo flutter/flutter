@@ -565,14 +565,14 @@ void main() {
         // this log line is printed whenever the app is archived.
         expect(output.stdout, contains('Sending archive event if usage enabled'));
 
-        // The output contains extra time related prefix, so cannot use a single string.
-        const expectedValidationMessages = <String>[
+        // Verbose output prefixes each line with timing information.
+        final expectedValidationMessages = <String>[
           '[!] App Settings Validation\n',
           '    • Version Number: 1.0.0\n',
           '    • Build Number: 1\n',
           '    • Display Name: Hello\n',
-          '    • Deployment Target: 12.0\n',
-          '    • Bundle Identifier: com.example.hello\n',
+          '    • Deployment Target: ${FlutterDarwinPlatform.ios.deploymentTarget()}\n',
+          '    • Bundle Identifier: com.example.helloExample\n',
           '    ! Your application still contains the default "com.example" bundle identifier.\n',
           '[!] App Icon and Launch Image Assets Validation\n',
           '    ! App icon is set to the default placeholder icon. Replace with unique icons.\n',
@@ -580,7 +580,9 @@ void main() {
           '    ! Launch image is set to the default placeholder icon. Replace with unique launch image.\n',
           'To update the settings, please refer to https://flutter.dev/to/ios-deploy\n',
         ];
-        expect(expectedValidationMessages, unorderedEquals(expectedValidationMessages));
+        for (final message in expectedValidationMessages) {
+          expect(output.stdout, contains(message));
+        }
 
         final Directory archivePath = fileSystem.directory(
           fileSystem.path.join(projectRoot, 'build', 'ios', 'archive', 'Runner.xcarchive'),
