@@ -24,6 +24,8 @@ void main() {
       late Directory tempDir;
       late File hiddenFile;
       late File templateInfoPlist;
+      late List<int> templateBytes;
+      late String templateMode;
 
       setUpAll(() {
         flutterRoot = getFlutterRoot();
@@ -76,6 +78,10 @@ void main() {
         );
         result = processManager.runSync(<String>['chmod', 'a-w', templateInfoPlist.path]);
         expect(result, const ProcessResultMatcher());
+        templateBytes = templateInfoPlist.readAsBytesSync();
+        templateMode = templateInfoPlist.statSync().modeString();
+        expect(templateMode, isNot(contains('w')));
+        expect(templateInfoPlist.readAsStringSync(), isNot(contains('MinimumOSVersion')));
       });
 
       tearDownAll(() {
@@ -209,9 +215,8 @@ void main() {
 
           test('App.framework Info.plist contains correct MinimumOSVersion', () {
             expect(templateInfoPlist, exists);
-            expect(templateInfoPlist.statSync().modeString(), isNot(contains('w')));
-            final String templateContents = templateInfoPlist.readAsStringSync();
-            expect(templateContents, isNot(contains('MinimumOSVersion')));
+            expect(templateInfoPlist.readAsBytesSync(), templateBytes);
+            expect(templateInfoPlist.statSync().modeString(), templateMode);
 
             final File appFrameworkInfoPlist = outputAppFramework.childFile('Info.plist');
             expect(appFrameworkInfoPlist, exists);

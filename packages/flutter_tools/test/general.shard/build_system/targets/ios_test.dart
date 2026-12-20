@@ -46,9 +46,10 @@ const _kSharedConfig = <String>[
   'path/to/iPhoneOS.sdk',
 ];
 
-FakeCommand createPlutilFakeCommand(File infoPlist) {
+FakeCommand createPlutilFakeCommand(File infoPlist, {void Function(List<String>)? onRun}) {
   return FakeCommand(
     command: <String>['plutil', '-replace', 'MinimumOSVersion', '-string', '15.0', infoPlist.path],
+    onRun: onRun,
   );
 }
 
@@ -575,10 +576,10 @@ void main() {
     fileSystem.file('pubspec.yaml').writeAsStringSync('name: my_app');
     writePackageConfigFiles(directory: fileSystem.currentDirectory, mainLibName: 'my_app');
 
-    // Plist file
-    fileSystem
-        .file(fileSystem.path.join('ios', 'Flutter', 'AppFrameworkInfo.plist'))
-        .createSync(recursive: true);
+    final File template = fileSystem.file(
+      fileSystem.path.join('ios', 'Flutter', 'AppFrameworkInfo.plist'),
+    )..createSync(recursive: true);
+    template.writeAsStringSync('template contents');
 
     // Real framework
     environment.buildDir
@@ -599,8 +600,22 @@ void main() {
     final Directory frameworkDirectory = environment.outputDir.childDirectory('App.framework');
     final File frameworkDirectoryBinary = frameworkDirectory.childFile('App');
     final File infoPlist = frameworkDirectory.childFile('Info.plist');
+
+    // Replacing a previous output must leave the link target untouched.
+    final File previous = environment.buildDir.childFile('previous.plist')
+      ..writeAsStringSync('old');
+    frameworkDirectory.childLink('Info.plist').createSync(previous.path, recursive: true);
     processManager.addCommands(<FakeCommand>[
-      createPlutilFakeCommand(infoPlist),
+      createPlutilFakeCommand(
+        infoPlist,
+        onRun: (_) {
+          expect(
+            fileSystem.typeSync(infoPlist.path, followLinks: false),
+            FileSystemEntityType.file,
+          );
+          expect(infoPlist.readAsBytesSync(), template.readAsBytesSync());
+        },
+      ),
       FakeCommand(
         command: <String>[
           'xattr',
@@ -628,7 +643,7 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
 
     expect(frameworkDirectoryBinary, exists);
-    expect(frameworkDirectory.childFile('Info.plist'), exists);
+    expect(previous.readAsStringSync(), 'old');
     expect(
       environment.outputDir
           .childDirectory('App.framework.dSYM')
