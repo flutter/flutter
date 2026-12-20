@@ -95,25 +95,13 @@ user_pref("security.sandbox.content.level", 0);
           temporaryProfileDirectory.deleteSync(recursive: true);
         }
         temporaryProfileDirectory.createSync(recursive: true);
-        File(path.join(temporaryProfileDirectory.path, 'prefs.js')).writeAsStringSync(profile);
-
-        // Policies
-
-        final executable = File(installation.executable);
-        // The FIREFOX_EXECUTABLE path points to a symlink to the downloaded CIPD package. So we
-        // need to create the policies file in the same directory as the actual executable.
-        final resolved = File(executable.resolveSymbolicLinksSync());
-
-        final policiesDir = Directory(path.join(resolved.parent.absolute.path, 'distribution'));
-        policiesDir.createSync(recursive: true);
-        final policiesFile = File(path.join(policiesDir.path, 'policies.json'));
-        policiesFile.writeAsStringSync('''
-{
-  "policies": {
-    "DisableAppUpdate": true
-  }
-}
-''');
+        final preferences = File(path.join(temporaryProfileDirectory.path, 'prefs.js'));
+        preferences.writeAsStringSync(profile);
+        configureFirefoxUpdates(
+          File(installation.executable),
+          preferences,
+          isMacOS: Platform.isMacOS,
+        );
 
         final args = <String>[
           url.toString(),
@@ -279,4 +267,24 @@ user_pref("security.sandbox.content.level", 0);
 
   @override
   Future<void> close() => _process.close();
+}
+
+/// Prevent automatic updates while running the web engine tests.
+void configureFirefoxUpdates(File executable, File preferences, {required bool isMacOS}) {
+  if (isMacOS) {
+    // Firefox stores this setting per profile on macOS. Adding a policy to the
+    // signed app bundle would invalidate its signature.
+    preferences.writeAsStringSync('user_pref("app.update.auto", false);\n', mode: FileMode.append);
+    return;
+  }
+
+  // On Linux FIREFOX_EXECUTABLE can point to a symlink into the CIPD cache.
+  final resolved = File(executable.resolveSymbolicLinksSync());
+  final policy = File(path.join(resolved.parent.path, 'distribution', 'policies.json'));
+  policy.parent.createSync(recursive: true);
+  policy.writeAsStringSync(
+    jsonEncode({
+      'policies': {'DisableAppUpdate': true},
+    }),
+  );
 }
