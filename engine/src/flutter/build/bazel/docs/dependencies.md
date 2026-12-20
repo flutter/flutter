@@ -6,7 +6,10 @@ In a checkout that `gclient sync` populated, gclient is the only fetcher.
 Every source dependency is exposed as a `synced_repository` whose contents
 are symlinks into the checkout, so GN and Bazel compile identical trees and
 nothing is stored twice. (A checkout that was never synced is the next
-section's.) Upstream Bazel
+section's.) A tree's `.git` is not among them: it is no action's input, and
+where actions run without a sandbox -- a Windows host -- a script that
+looks for one beside its sources would find it (ANGLE's `commit_id.py`
+did, and then asked git, which an action's `PATH` has not). Upstream Bazel
 files are used where they are maintained and flag-compatible (`googletest`,
 `abseil-cpp`); everything else gets an overlay. An overlay replaces the
 upstream root `BUILD` file and hides upstream `BUILD` files in subdirectories

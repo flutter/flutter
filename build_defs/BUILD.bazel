@@ -24,6 +24,7 @@ test_suite(
         "//build_defs/impeller:xxd_test",
         "//build_defs/java:maven_lock_test",
         "//build_defs/java:test_manifest_test",
+        "//build_defs/repositories:link_tree_test",
         "//build_defs/repositories:rbe_windows_test",
         "//build_defs/testing:batch_launcher_test",
         "//build_defs/testing:checkout_script_run_test",

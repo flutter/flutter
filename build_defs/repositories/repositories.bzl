@@ -40,6 +40,14 @@ revision and content hash are fixed words unless the build is stamped
 load(":git_deps.bzl", "FETCHED_STAMP", "FETCHED_TREE_DIRECTORY")
 
 _BUILD_FILE_NAMES = ("BUILD", "BUILD.bazel")
+
+# A tree's git directory (the checkout's and a fetched tree's both have one)
+# stays out of the repository made of the tree. No action declares it as an
+# input, so in a sandbox it is not there; but a Windows host runs actions
+# without a sandbox, in the execution root itself, and there a script that
+# looks for it finds it: ANGLE's commit_id.py, finding `.git/HEAD` beside
+# its sources, asks git for more -- and an action's PATH has no git.
+_GIT_DIRECTORY_NAME = ".git"
 _BOUNDARY_FILE_NAMES = ("MODULE.bazel", "REPO.bazel", "WORKSPACE", "WORKSPACE.bazel")
 _BAZEL_FILE_NAMES = _BUILD_FILE_NAMES + _BOUNDARY_FILE_NAMES
 
@@ -164,6 +172,11 @@ def _link_tree(rctx, source, overlaying, exclude, links, packages = [], director
     the rules above would have re-created a directory of the synced one
     (cpu_features' `src` has upstream Bazel files, which the overlay hides),
     they re-create it here, from the fetched tree's entries.
+
+    An entry named `.git` is left out of every directory re-created this
+    way -- the root above all: the tree's git directory is not its content
+    (_GIT_DIRECTORY_NAME). One inside a directory symlinked whole (a tree
+    nested in the tree) is reached through that symlink as before.
     """
     expanded = _directories_with_bazel_files(source) if overlaying else {}
     expanded[""] = True
@@ -217,6 +230,9 @@ def _link_tree(rctx, source, overlaying, exclude, links, packages = [], director
         for child in directory.readdir(watch = "no" if fetched or relative in unwatched else "auto"):
             name = child.basename
             if name in _BOUNDARY_FILE_NAMES:
+                continue
+            if name == _GIT_DIRECTORY_NAME:
+                # Not the tree's content (see _GIT_DIRECTORY_NAME).
                 continue
             if overlaying and name in _BUILD_FILE_NAMES:
                 # The overlay replaces the upstream build files. Without an
