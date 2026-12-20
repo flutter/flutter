@@ -13,8 +13,8 @@
 
 #include "gtest/gtest.h"
 
-#if !defined(FLUTTER_RESPONSE_FILE_WORDS) || \
-    !defined(FLUTTER_RESPONSE_FILE_LIST) || \
+#if !defined(FLUTTER_RESPONSE_FILE_WORDS) ||     \
+    !defined(FLUTTER_RESPONSE_FILE_LIST) ||      \
     !defined(FLUTTER_RESPONSE_FILE_BACKSLASH) || \
     !defined(FLUTTER_RESPONSE_FILE_QUOTE)
 #error "the target's defines did not arrive"
