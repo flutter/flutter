@@ -240,7 +240,7 @@ void main() {
     }
   }
 
-  test('web test compiler issues valid compile command (wasm)', () async {
+  Future<void> compileWasm({required int exitCode, required Matcher expected}) async {
     final logger = BufferLogger.test();
     final fileSystem = MemoryFileSystem.test();
     fileSystem.file('project/test/fake_test.dart').createSync(recursive: true);
@@ -259,8 +259,9 @@ void main() {
       platform: platform,
     );
     final processManager = FakeProcessManager.list(<FakeCommand>[
-      const FakeCommand(
-        command: <Pattern>[
+      FakeCommand(
+        exitCode: exitCode,
+        command: const <Pattern>[
           'Artifact.engineDartBinary.TargetPlatform.web_javascript',
           'compile',
           'wasm',
@@ -301,7 +302,7 @@ void main() {
       packageConfigPath: '.dart_tool/package_config.json',
     );
 
-    await compiler.initialize(
+    final Future<Object?> compilation = compiler.initialize(
       projectDirectory: fileSystem.directory('project'),
       testOutputDir: 'build',
       testFiles: <String>['project/test/fake_test.dart'],
@@ -309,8 +310,22 @@ void main() {
       webRenderer: WebRendererMode.canvaskit,
       useWasm: true,
     );
+    await expectLater(compilation, expected);
 
     expect(processManager.hasRemainingExpectations, isFalse);
+  }
+
+  test('web test compiler issues valid compile command (wasm)', () async {
+    await compileWasm(exitCode: 0, expected: completes);
+  });
+
+  test('web test compiler stops when Wasm compilation fails', () async {
+    await compileWasm(
+      exitCode: 65,
+      expected: throwsToolExit(
+        message: 'Failed to compile tests to Wasm. Check the compiler output above.',
+      ),
+    );
   });
 }
 

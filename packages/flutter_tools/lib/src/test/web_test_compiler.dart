@@ -243,7 +243,10 @@ class WebTestCompiler {
 
     final processUtils = ProcessUtils(logger: logger, processManager: processManager);
 
-    await processUtils.stream(compilationArgs);
+    final int exitCode = await processUtils.stream(compilationArgs);
+    if (exitCode != 0) {
+      throwToolExit('Failed to compile tests to Wasm. Check the compiler output above.');
+    }
 
     return WebMemoryFS();
   }
