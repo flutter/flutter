@@ -203,6 +203,21 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
+  test('IosAssetBundle reports a missing app framework plist template', () async {
+    environment.defines[kBuildMode] = 'release';
+    fileSystem.file('pubspec.yaml').writeAsStringSync('name: my_app');
+    environment.buildDir
+        .childDirectory('App.framework')
+        .childFile('App')
+        .createSync(recursive: true);
+
+    await expectLater(
+      const ReleaseIosApplicationBundle().build(environment),
+      throwsToolExit(message: fileSystem.path.join('ios', 'Flutter', 'AppFrameworkInfo.plist')),
+    );
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
   test('IosAssetBundle warns if plutil fails', () async {
     environment.defines[kBuildMode] = 'debug';
     environment.defines[kCodesignIdentity] = 'ABC123';

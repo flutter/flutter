@@ -23,6 +23,7 @@ void main() {
       late String flutterBin;
       late Directory tempDir;
       late File hiddenFile;
+      late File templateInfoPlist;
 
       setUpAll(() {
         flutterRoot = getFlutterRoot();
@@ -68,6 +69,13 @@ void main() {
 
         pluginRoot = tempDir.childDirectory('hello');
         projectRoot = pluginRoot.childDirectory('example').path;
+
+        // Build systems can stage the project sources as read-only files.
+        templateInfoPlist = fileSystem.file(
+          fileSystem.path.join(projectRoot, 'ios', 'Flutter', 'AppFrameworkInfo.plist'),
+        );
+        result = processManager.runSync(<String>['chmod', 'a-w', templateInfoPlist.path]);
+        expect(result, const ProcessResultMatcher());
       });
 
       tearDownAll(() {
@@ -200,10 +208,8 @@ void main() {
           });
 
           test('App.framework Info.plist contains correct MinimumOSVersion', () {
-            final File templateInfoPlist = fileSystem.file(
-              fileSystem.path.join(projectRoot, 'ios', 'Flutter', 'AppFrameworkInfo.plist'),
-            );
             expect(templateInfoPlist, exists);
+            expect(templateInfoPlist.statSync().modeString(), isNot(contains('w')));
             final String templateContents = templateInfoPlist.readAsStringSync();
             expect(templateContents, isNot(contains('MinimumOSVersion')));
 

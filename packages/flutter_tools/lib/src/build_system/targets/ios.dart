@@ -8,6 +8,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../../artifacts.dart';
 import '../../base/build.dart';
 import '../../base/common.dart';
+import '../../base/error_handling_io.dart';
 import '../../base/file_system.dart';
 import '../../base/io.dart';
 import '../../base/logger.dart' show Logger;
@@ -790,6 +791,12 @@ abstract class IosAssetBundle extends Target {
       environment.projectDir,
     );
     final String? flavor = await flutterProject.ios.parseFlavorFromConfiguration(environment);
+    final File plistTemplate = flutterProject.ios.appFrameworkInfoPlist;
+    if (!plistTemplate.existsSync()) {
+      throwToolExit(
+        'Could not find the app framework Info.plist template at ${plistTemplate.path}.',
+      );
+    }
 
     // Copy the assets.
     final DartHooksResult dartHookResult = await LinkHooks.loadHookResult(environment);
@@ -799,10 +806,7 @@ abstract class IosAssetBundle extends Target {
       dartHookResult: dartHookResult,
       targetPlatform: TargetPlatform.ios,
       buildMode: buildMode,
-      additionalInputs: <File>[
-        flutterProject.ios.infoPlist,
-        flutterProject.ios.appFrameworkInfoPlist,
-      ],
+      additionalInputs: <File>[flutterProject.ios.infoPlist, plistTemplate],
       additionalContent: <String, DevFSContent>{
         'NativeAssetsManifest.json': DevFSFileContent(
           environment.buildDir.childFile('native_assets.json'),
@@ -815,12 +819,12 @@ abstract class IosAssetBundle extends Target {
       environment.buildDir.childFile('flutter_assets.d'),
     );
 
-    // Copy the plist from either the project or module.
-    final File appFrameworkInfoPlist = environment.outputDir
-        .childDirectory('App.framework')
-        .childFile('Info.plist');
-    flutterProject.ios.appFrameworkInfoPlist.copySync(appFrameworkInfoPlist.path);
-
+    // plutil needs a writable file, even when the template or a previous
+    // build's copy is read-only. copySync preserves the template's permissions.
+    final File appFrameworkInfoPlist = frameworkDirectory.childFile('Info.plist');
+    final List<int> plistBytes = plistTemplate.readAsBytesSync();
+    ErrorHandlingFileSystem.deleteIfExists(appFrameworkInfoPlist);
+    appFrameworkInfoPlist.writeAsBytesSync(plistBytes);
     await _updateMinimumOSVersion(appFrameworkInfoPlist, environment);
 
     await _signFramework(environment, frameworkBinary, buildMode);
