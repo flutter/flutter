@@ -634,6 +634,28 @@ side by side on a CI machine, the one place that has both, by the probe's
 `resources` stage (`ci.md`): the driver's two resources came out the same,
 byte for byte.
 
+**The order of a link.** A library with `alwayslink` (a GN source_set) is
+linked whole (`/WHOLEARCHIVE:`), at the place Bazel gives it: after every
+file and library that depends on it. GN lists a source_set's objects where
+its walk of the dependencies first meets the target, which for a library
+that many targets use is early. The two links hold the same objects; what
+differs is the order in which the static objects of different files are
+constructed, and with it the reverse order in which they are destroyed when
+a program ends. One place of the engine's Windows code depended on it.
+`fml` keeps a table of its directory handles, a static object of
+`fml/unique_fd.cc`, and every handle's release looks into it; the shader
+cache's static objects (`common/graphics/persistent_cache.cc`) own
+directory handles to a program's end. In GN's order the table is
+constructed before them and destroyed after them. In Bazel's it was
+destroyed first: on a CI machine the tests of four suites that make a
+`Shell` ended well, and their programs then ended with an access violation
+(`ci.md`). `fml`
+constructs the table in the library's initialization segment since
+(`#pragma init_seg(lib)`), ahead of every ordinary static object in any
+order of a link. `toolchains/tests:windows_static_handle_test` is that
+order's test: a program whose own static object -- of the first file of the
+link -- owns a directory handle to its end.
+
 The platform is `toolchains:windows_x64`, with its runtime modes; the
 toolchain `windows_x64_clang`, whose every target is incompatible off
 Windows; its test `toolchains/tests:windows_cc_toolchain_smoke_test`, a

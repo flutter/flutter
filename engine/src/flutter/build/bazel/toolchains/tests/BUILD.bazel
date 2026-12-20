@@ -66,6 +66,23 @@ cc_test(
     deps = ["@googletest//:gtest_main"],
 )
 
+# A program whose own static object owns a directory handle to its end
+# (windows_static_handle_test.cc says why its exit code is a test). Bazel
+# links a library after the files that use it, so fml's static objects are
+# constructed after this program's and destroyed before them -- and one of
+# fml's is the table every handle's release looks into. fml constructs that
+# table ahead of every ordinary static object (fml/unique_fd.cc), whatever
+# the order of the link; docs/toolchains.md has the two orders.
+cc_test(
+    name = "windows_static_handle_test",
+    size = "small",
+    srcs = ["windows_static_handle_test.cc"],
+    copts = FLUTTER_COPTS,
+    local_defines = FLUTTER_LOCAL_DEFINES,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = ["//engine/src/flutter/fml"],
+)
+
 # The macOS toolchains' test (macos_toolchain.bzl): the same checks against
 # the Xcode SDK, and Objective-C++ through flutter_objc_library -- the rule
 # GN's .mm sources go through, since cc_library takes no Objective-C

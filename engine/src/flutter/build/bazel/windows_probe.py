@@ -1781,21 +1781,29 @@ STEP_LINES = 45
 # machine is the first to build and run it.
 #
 # On trial now: the suites that link ANGLE -- runtime_unittests,
-# ui_unittests and the embedder's two -- for the second time, and with them
-# the two small tests of the GPU test backends those suites render with
-# (gl_wrap/tests): ANGLE on SwiftShader through EGL, with the Khronos loader
-# (vulkan-1.dll) and the driver found beside the binary, and the driver
-# linked whole into a test. They say in seconds whether the files beside a
-# binary are what ANGLE needs there. In the suites' first trial one action
-# of ANGLE's build failed on the CI machine, the script that writes ANGLE's
-# commit into a header: the repository made of ANGLE's tree had the tree's
-# git directory in it, the script found it -- a Windows host runs an action
-# in the execution root itself, not in a sandbox of the action's inputs --
-# and asked git, which an action's PATH has not. A repository leaves a
-# tree's git directory out since (build_defs/repositories/repositories.bzl).
-# What does not need that header was compiled in that trial; no suite was
-# linked. A Linux host has compiled and linked the two small tests for
-# Windows; it cannot start them, and it cannot link a suite.
+# ui_unittests and the embedder's two -- for the third time, and with them
+# a program whose own static object owns a directory handle to its end
+# (toolchains/tests:windows_static_handle_test). In the suites' second
+# trial (20 December 2026) they were built and run on the CI machine for
+# the first time, and failed in one way: a case's test ended well -- it
+# passed, or in six runs skipped a comparison -- and the program ended
+# with an access violation afterwards. The static objects of the
+# shader cache own directory handles to a program's end; a handle's release
+# looks into fml's table of its directory handles, a static object too; and
+# Bazel links a library after the files that use it, so that the table was
+# destroyed before the cache -- where GN's link order has it destroyed
+# after. fml constructs the table ahead of every ordinary static object
+# since (fml/unique_fd.cc), whatever the order of a link; the program on
+# trial with the suites is that order's own test. In the suites' first
+# trial one action of ANGLE's build had failed on the CI machine, the
+# script that writes ANGLE's commit into a header: the repository made of
+# ANGLE's tree had the tree's git directory in it, the script found it -- a
+# Windows host runs an action in the execution root itself, not in a
+# sandbox of the action's inputs -- and asked git, which an action's PATH
+# has not. A repository leaves a tree's git directory out since
+# (build_defs/repositories/repositories.bzl). A Linux host compiles the
+# suites for Windows; it cannot link them, and it starts nothing it builds
+# for Windows.
 #
 # The first trial (19 December 2026) was of ten labels. Two became the
 # builder's step's: common_cpp_core_unittests passed, and the engine's
@@ -1816,15 +1824,18 @@ STEP_LINES = 45
 # where the engine's test utilities open it by name. It passed three trials,
 # the last (20 December 2026) with the loader beside it and built by the
 # toolchain that was on trial then (TRIAL_OPTIONS), and is the step's; so
-# is that toolchain's own test, which passed with it. The unit tests keep
-# the builder file's labels off this list.
+# is that toolchain's own test, which passed with it. And so are the two
+# small tests of the GPU test backends the suites render with
+# (gl_wrap/tests), which passed their trial beside the suites that day:
+# ANGLE on SwiftShader through EGL, with the Khronos loader (vulkan-1.dll)
+# and the driver found beside the binary, and the driver linked whole into
+# a test. The unit tests keep the builder file's labels off this list.
 TRIAL_LABELS = (
     '//engine/src/flutter/runtime:runtime_unittests',
     '//engine/src/flutter/lib/ui:ui_unittests',
     '//engine/src/flutter/shell/platform/embedder:embedder_unittests',
     '//engine/src/flutter/shell/platform/embedder:embedder_a11y_unittests',
-    '//engine/src/flutter/build/bazel/gl_wrap/tests:gl_backends_smoke_test',
-    '//engine/src/flutter/build/bazel/gl_wrap/tests:swiftshader_static_smoke_test',
+    '//engine/src/flutter/build/bazel/toolchains/tests:windows_static_handle_test',
 )
 
 # The trial's own options, which its command has after the step's: none

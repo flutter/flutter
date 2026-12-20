@@ -722,8 +722,10 @@ of the shell's API, built against the shell's public headers -- as much of
 accessibility tree, which it has not); and, since their trials of 20
 December, `gpu_surface_unittests`, the first suite that renders with
 SwiftShader -- the Vulkan driver's DLL and the Khronos loader beside its
-binary -- and the test of how the toolchain reads a compile's response
-file.
+binary -- the test of how the toolchain reads a compile's response file,
+and the two small tests of the GPU test backends (`gl_wrap/tests`): ANGLE
+on SwiftShader through EGL, loader and driver found beside the binary, and
+the driver linked whole into a test.
 (12-15, as the step began with the first suite and the compiler:
 2,311 actions in seven minutes, all on the bot's own cores. 12-16, with
 nine labels, after the probe had
@@ -782,17 +784,17 @@ archives only a Windows host's wrapped build makes: a Linux host compiles
 such a suite for Windows and cannot link it, so the trial is its first link
 and its first run. On trial now are the suites that link ANGLE --
 `runtime_unittests`, `ui_unittests`, `embedder_unittests` and
-`embedder_a11y_unittests` -- for the second time, with ANGLE built for
+`embedder_a11y_unittests` -- for the third time, with ANGLE built for
 Windows from its own GN files (its Vulkan backend, the desktop's GL,
 Direct3D 11) and, next to each binary, the Khronos loader that ANGLE's
 Vulkan backend opens (`vulkan-1.dll`) beside SwiftShader's driver; and with
-them the two small tests of those backends (`gl_wrap/tests`): ANGLE on
-SwiftShader through EGL, loader and driver found beside the binary, and the
-driver linked whole into a test. A Linux host compiles all of this
+them a program whose own static object owns a directory handle to its end
+(`toolchains/tests:windows_static_handle_test`), the test of what the
+suites' second trial found (below). A Linux host compiles all of this
 for Windows and links the loader -- its exports are the names of the tree's
 module definition file, 265 of them, and it carries the version resource of
 the script an action of its build writes, which `windows_resource` compiles
-(`docs/toolchains.md`) -- and the two small tests, and starts nothing it
+(`docs/toolchains.md`) -- and the small program, and starts nothing it
 builds for Windows. A label that was built and
 passed on a bot moves into the first step and off the list (the probe's
 test keeps the two apart); one that did not stays, and turns no check red.
@@ -856,6 +858,27 @@ an action's `PATH` has not -- and failed on what it made of the empty
 answer. A repository leaves a tree's `.git` out since
 (`build_defs/repositories/repositories.bzl`). A Linux host's build for
 Windows had not shown it: there the action runs in the sandbox.
+
+The sixth, later that day, took those four suites again and the two small
+tests of the GPU test backends. The two passed, in half a second and less
+-- ANGLE on SwiftShader through EGL works on a Windows machine in this
+build -- and moved into the step. The four suites were built, linked and
+run for the first time, and failed in one way: a case's test ended well,
+and the program then ended with an access violation -- 446 of the 764
+runs, 440 of them after the test had passed and six after it had skipped
+its comparison with a golden file, none after a failed assertion. The
+machine's backtraces are
+bare addresses; laid out from a Linux host's compile of the same object,
+the innermost of them are the release of a directory handle, which looks
+the handle up in `fml`'s table of its directory handles
+(`fml/unique_fd.cc`, Windows alone). The table is a static object; so are
+the shader cache and its asset manager
+(`common/graphics/persistent_cache.cc`), which own directory handles to a
+program's end once a test has made a `Shell`. Which of them is
+destroyed first is the reverse of the order of the link, and the two builds
+link in two orders (`docs/toolchains.md`): GN's has the table destroyed
+last, Bazel's had it destroyed first. `fml` constructs the table ahead of
+every ordinary static object since, whatever the order.
 
 So the probe's last stage is the converter on the machine: the comparison
 of every checked-in generated file with what this host generates
