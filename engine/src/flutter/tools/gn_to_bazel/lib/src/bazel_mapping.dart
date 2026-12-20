@@ -79,6 +79,9 @@ const Map<String, String> testSizes = <String, String>{
   // build and 57 to 67 s inside the host suites, where small's 60 s
   // stopped it.
   'accessibility_unittests': 'medium',
+  // The Windows shell's suite: 474 tests, each twice, 35 s as GN's binary
+  // with a CI machine to itself.
+  'flutter_windows_unittests': 'medium',
   // The macOS shell's suite: 29 files of engine runs over the fixtures,
   // each test twice and shuffled (testRuns), on a Mac.
   'flutter_desktop_darwin_unittests': 'large',
@@ -238,9 +241,9 @@ const Set<String> gtestParallelSuites = <String>{
   '//flutter/shell/platform/darwin/common:availability_version_check_unittests',
   '//flutter/shell/platform/darwin/common:framework_common_unittests',
   '//flutter/third_party/spring_animation:spring_animation_unittests',
-  // Windows: the suites of the script's Windows branch that the port has
-  // reached.
+  // Windows: the suites of the script's Windows branch.
   '//flutter/shell/platform/windows/client_wrapper:client_wrapper_windows_unittests',
+  '//flutter/shell/platform/windows:flutter_windows_unittests',
 };
 
 /// Suites run with arguments, by GN label (`//dir:name`).

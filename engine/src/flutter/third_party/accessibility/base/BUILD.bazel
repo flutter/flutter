@@ -15,7 +15,16 @@ cc_library(
         "logging.cc",
         "simple_token.cc",
         "string_utils.cc",
-    ],
+    ] + select({
+        "@platforms//os:windows": [
+            "win/display.cc",  # is_win
+            "win/enum_variant.cc",  # is_win
+            "win/scoped_bstr.cc",  # is_win
+            "win/scoped_variant.cc",  # is_win
+            "win/variant_vector.cc",  # is_win
+        ],
+        "//conditions:default": [],
+    }),
     hdrs = [
         "auto_reset.h",
         "color_utils.h",
@@ -26,11 +35,33 @@ cc_library(
         "no_destructor.h",
         "simple_token.h",
         "string_utils.h",
-    ],
+    ] + select({
+        "@platforms//os:windows": [
+            "base_export.h",  # is_win
+            "win/atl.h",  # is_win
+            "win/atl_module.h",  # is_win
+            "win/display.h",  # is_win
+            "win/enum_variant.h",  # is_win
+            "win/scoped_bstr.h",  # is_win
+            "win/scoped_safearray.h",  # is_win
+            "win/scoped_variant.h",  # is_win
+            "win/variant_util.h",  # is_win
+            "win/variant_vector.h",  # is_win
+            "win/windows_types.h",  # is_win
+        ],
+        "//conditions:default": [],
+    }),
     copts = FLUTTER_COPTS,
+    linkopts = select({
+        "@platforms//os:windows": [
+            "propsys.lib",  # is_win
+        ],
+        "//conditions:default": [],
+    }),
     local_defines = FLUTTER_LOCAL_DEFINES,
     target_compatible_with = select({
         "@platforms//os:macos": [],
+        "@platforms//os:windows": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
@@ -51,4 +82,11 @@ cc_library(
 exports_files([
     "logging_unittests.cc",
     "string_utils_unittest.cc",
+    "test/gtest_util.h",
+    "win/dispatch_stub.cc",
+    "win/dispatch_stub.h",
+    "win/display_unittest.cc",
+    "win/scoped_bstr_unittest.cc",
+    "win/scoped_safearray_unittest.cc",
+    "win/scoped_variant_unittest.cc",
 ])

@@ -15,9 +15,12 @@ package(default_visibility = ["//visibility:public"])
 # platforms.
 flutter_objc_library(
     name = "ax_objc",
-    srcs = [
-        "platform/ax_platform_node_mac.mm",  # is_mac
-    ],
+    srcs = select({
+        "@platforms//os:macos": [
+            "platform/ax_platform_node_mac.mm",  # is_mac
+        ],
+        "//conditions:default": [],
+    }),
     hdrs = [
         "ax_action_data.h",
         "ax_action_handler.h",
@@ -56,12 +59,30 @@ flutter_objc_library(
         "platform/ax_platform_node_base.h",
         "platform/ax_platform_node_delegate.h",
         "platform/ax_platform_node_delegate_base.h",
-        "platform/ax_platform_node_mac.h",  # is_mac
         "platform/ax_platform_tree_manager.h",
         "platform/ax_unique_id.h",
         "platform/compute_attributes.h",
-    ],
-    copts = FLUTTER_COPTS + MACOS_CFLAGS_OBJC,
+    ] + select({
+        "@platforms//os:macos": [
+            "platform/ax_platform_node_mac.h",  # is_mac
+        ],
+        "//conditions:default": [],
+    }) + select({
+        "@platforms//os:windows": [
+            "platform/ax_fragment_root_delegate_win.h",  # !(is_mac) && is_win
+            "platform/ax_fragment_root_win.h",  # !(is_mac) && is_win
+            "platform/ax_platform_node_delegate_utils_win.h",  # !(is_mac) && is_win
+            "platform/ax_platform_node_textprovider_win.h",  # !(is_mac) && is_win
+            "platform/ax_platform_node_textrangeprovider_win.h",  # !(is_mac) && is_win
+            "platform/ax_platform_node_win.h",  # !(is_mac) && is_win
+            "platform/uia_registrar_win.h",  # !(is_mac) && is_win
+        ],
+        "//conditions:default": [],
+    }),
+    copts = FLUTTER_COPTS + select({
+        "@platforms//os:macos": MACOS_CFLAGS_OBJC,
+        "//conditions:default": [],
+    }),
     local_defines = FLUTTER_LOCAL_DEFINES,
     target_compatible_with = select({
         "@platforms//os:macos": [],
@@ -73,7 +94,13 @@ flutter_objc_library(
         "//engine/src/flutter/third_party/accessibility/ax_build",
         "//engine/src/flutter/third_party/accessibility/base",
         "//engine/src/flutter/third_party/accessibility/gfx",
-    ],
+    ] + select({
+        "@platforms//os:windows": [
+            "//engine/src/flutter/fml",  # !(is_mac) && is_win
+            "@icu//:icui18n",  # !(is_mac) && is_win
+        ],
+        "//conditions:default": [],
+    }),
     alwayslink = True,
 )
 
@@ -106,7 +133,17 @@ cc_library(
         "platform/ax_platform_node_delegate_base.cc",
         "platform/ax_unique_id.cc",
         "platform/compute_attributes.cc",
-    ],
+    ] + select({
+        "@platforms//os:windows": [
+            "platform/ax_fragment_root_win.cc",  # !(is_mac) && is_win
+            "platform/ax_platform_node_delegate_utils_win.cc",  # !(is_mac) && is_win
+            "platform/ax_platform_node_textprovider_win.cc",  # !(is_mac) && is_win
+            "platform/ax_platform_node_textrangeprovider_win.cc",  # !(is_mac) && is_win
+            "platform/ax_platform_node_win.cc",  # !(is_mac) && is_win
+            "platform/uia_registrar_win.cc",  # !(is_mac) && is_win
+        ],
+        "//conditions:default": [],
+    }),
     hdrs = [
         "ax_action_data.h",
         "ax_action_handler.h",
@@ -145,25 +182,56 @@ cc_library(
         "platform/ax_platform_node_base.h",
         "platform/ax_platform_node_delegate.h",
         "platform/ax_platform_node_delegate_base.h",
-        "platform/ax_platform_node_mac.h",  # is_mac
         "platform/ax_platform_tree_manager.h",
         "platform/ax_unique_id.h",
         "platform/compute_attributes.h",
-    ],
+    ] + select({
+        "@platforms//os:macos": [
+            "platform/ax_platform_node_mac.h",  # is_mac
+        ],
+        "//conditions:default": [],
+    }) + select({
+        "@platforms//os:windows": [
+            "platform/ax_fragment_root_delegate_win.h",  # !(is_mac) && is_win
+            "platform/ax_fragment_root_win.h",  # !(is_mac) && is_win
+            "platform/ax_platform_node_delegate_utils_win.h",  # !(is_mac) && is_win
+            "platform/ax_platform_node_textprovider_win.h",  # !(is_mac) && is_win
+            "platform/ax_platform_node_textrangeprovider_win.h",  # !(is_mac) && is_win
+            "platform/ax_platform_node_win.h",  # !(is_mac) && is_win
+            "platform/uia_registrar_win.h",  # !(is_mac) && is_win
+        ],
+        "//conditions:default": [],
+    }),
     copts = FLUTTER_COPTS,
+    linkopts = select({
+        "@platforms//os:windows": [
+            "oleacc.lib",  # !(is_mac) && is_win
+            "uiautomationcore.lib",  # !(is_mac) && is_win
+        ],
+        "//conditions:default": [],
+    }),
     local_defines = FLUTTER_LOCAL_DEFINES,
     target_compatible_with = select({
         "@platforms//os:macos": [],
+        "@platforms//os:windows": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
-        ":ax_objc",
         "//engine/src:include_root",
         "//engine/src/flutter/third_party/accessibility:accessibility_config",
         "//engine/src/flutter/third_party/accessibility/ax_build",
         "//engine/src/flutter/third_party/accessibility/base",
         "//engine/src/flutter/third_party/accessibility/gfx",
-    ],
+    ] + select({
+        "@platforms//os:windows": [
+            "//engine/src/flutter/fml",  # !(is_mac) && is_win
+            "@icu//:icui18n",  # !(is_mac) && is_win
+        ],
+        "//conditions:default": [],
+    }) + select({
+        "@platforms//os:macos": [":ax_objc"],
+        "//conditions:default": [],
+    }),
     alwayslink = True,
 )
 
@@ -180,11 +248,16 @@ exports_files([
     "ax_role_properties_unittest.cc",
     "ax_table_info_unittest.cc",
     "ax_tree_unittest.cc",
+    "platform/ax_fragment_root_win_unittest.cc",
     "platform/ax_platform_node_base_unittest.cc",
     "platform/ax_platform_node_mac_unittest.h",
     "platform/ax_platform_node_mac_unittest.mm",
+    "platform/ax_platform_node_textprovider_win_unittest.cc",
+    "platform/ax_platform_node_textrangeprovider_win_unittest.cc",
     "platform/ax_platform_node_unittest.cc",
     "platform/ax_platform_node_unittest.h",
+    "platform/ax_platform_node_win_unittest.cc",
+    "platform/ax_platform_node_win_unittest.h",
     "platform/ax_unique_id_unittest.cc",
     "platform/test_ax_node_wrapper.cc",
     "platform/test_ax_node_wrapper.h",

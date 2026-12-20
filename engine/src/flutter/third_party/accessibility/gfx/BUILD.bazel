@@ -15,9 +15,12 @@ package(default_visibility = ["//visibility:public"])
 # platforms.
 flutter_objc_library(
     name = "gfx_objc",
-    srcs = [
-        "mac/coordinate_conversion.mm",  # is_mac
-    ],
+    srcs = select({
+        "@platforms//os:macos": [
+            "mac/coordinate_conversion.mm",  # is_mac
+        ],
+        "//conditions:default": [],
+    }),
     hdrs = [
         "geometry/insets.h",
         "geometry/insets_f.h",
@@ -34,13 +37,20 @@ flutter_objc_library(
         "geometry/vector2d_conversions.h",
         "geometry/vector2d_f.h",
         "gfx_export.h",
-        "mac/coordinate_conversion.h",  # is_mac
         "native_widget_types.h",
         "range/gfx_range_export.h",
         "range/range.h",
         "transform.h",
-    ],
-    copts = FLUTTER_COPTS + MACOS_CFLAGS_OBJC,
+    ] + select({
+        "@platforms//os:macos": [
+            "mac/coordinate_conversion.h",  # is_mac
+        ],
+        "//conditions:default": [],
+    }),
+    copts = FLUTTER_COPTS + select({
+        "@platforms//os:macos": MACOS_CFLAGS_OBJC,
+        "//conditions:default": [],
+    }),
     local_defines = FLUTTER_LOCAL_DEFINES,
     target_compatible_with = select({
         "@platforms//os:macos": [],
@@ -91,25 +101,32 @@ cc_library(
         "geometry/vector2d_conversions.h",
         "geometry/vector2d_f.h",
         "gfx_export.h",
-        "mac/coordinate_conversion.h",  # is_mac
         "native_widget_types.h",
         "range/gfx_range_export.h",
         "range/range.h",
         "transform.h",
-    ],
+    ] + select({
+        "@platforms//os:macos": [
+            "mac/coordinate_conversion.h",  # is_mac
+        ],
+        "//conditions:default": [],
+    }),
     copts = FLUTTER_COPTS,
     local_defines = FLUTTER_LOCAL_DEFINES,
     target_compatible_with = select({
         "@platforms//os:macos": [],
+        "@platforms//os:windows": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
-        ":gfx_objc",
         "//engine/src:include_root",
         "//engine/src/flutter/third_party/accessibility:accessibility_config",
         "//engine/src/flutter/third_party/accessibility/ax_build",
         "//engine/src/flutter/third_party/accessibility/base",
-    ],
+    ] + select({
+        "@platforms//os:macos": [":gfx_objc"],
+        "//conditions:default": [],
+    }),
     alwayslink = True,
 )
 

@@ -19,7 +19,8 @@ import 'gn_eval.dart';
 import 'mirrored_lists.dart';
 import 'run_tests_lists.dart';
 
-/// A manifest's file condition ([ConvertedFile.condition]) as a
+/// A manifest's condition -- a file's ([ConvertedFile.condition]) or a
+/// target's (a value of [ConvertedFile.targetConditions]) -- as a
 /// [Condition]: always for null, the variable, or the disjunction of the
 /// variables around `||` (`is_ios || is_mac`).
 Condition fileConditionOf(String? condition) {
@@ -90,6 +91,13 @@ final class ConvertedFile {
   /// [condition] as a [Condition]: always for null, the variable, or the
   /// disjunction of the variables around `||`.
   Condition get fileCondition => fileConditionOf(condition);
+
+  /// [targetConditions] as [Condition]s, each read as a file's condition is
+  /// ([fileConditionOf]): what the file's evaluation takes.
+  Map<String, Condition> get targetConditionsRead => <String, Condition>{
+    for (final MapEntry<String, String> entry in targetConditions.entries)
+      entry.key: fileConditionOf(entry.value),
+  };
 
   /// GN labels (`//dir:name`) the file's groups depend on that have no Bazel
   /// counterpart yet -- targets of files not converted, or skipped in theirs
@@ -164,12 +172,13 @@ final class ConvertedFile {
   /// host ([hostOsCases], [angleHosts]), or an argument fixed for the file.
   final Map<String, GnValue> assume;
 
-  /// The GN variable under which a target of the file is reached at all,
-  /// when neither the file nor the target's block says so (as [condition]
-  /// is for a whole file): shell/platform/common's accessibility bridge,
-  /// defined outright but named only by the macOS and Windows shells and
-  /// compiling for them alone. The target is evaluated as if inside
-  /// `if (variable)`, so it is incompatible elsewhere.
+  /// The GN variable under which a target of the file is reached at all --
+  /// or the variables, around `||` -- when neither the file nor the
+  /// target's block says so (as [condition] is for a whole file):
+  /// shell/platform/common's accessibility bridge, defined outright but
+  /// named only by the macOS and Windows shells and compiling for them
+  /// alone. The target is evaluated as if inside `if (variable)`, so it is
+  /// incompatible elsewhere.
   final Map<String, String> targetConditions;
 
   /// The file's groups whose `data_deps` are not carried, with the reason
@@ -241,6 +250,12 @@ const Set<String> windowsPort = <String>{
   '//flutter/shell/profiling',
   '//flutter/shell/version',
   '//flutter/testing',
+  '//flutter/third_party/accessibility',
+  '//flutter/third_party/accessibility/ax',
+  '//flutter/third_party/accessibility/ax_build',
+  '//flutter/third_party/accessibility/base',
+  '//flutter/third_party/accessibility/base/numerics',
+  '//flutter/third_party/accessibility/gfx',
   '//flutter/third_party/tonic',
   '//flutter/third_party/tonic/tests',
   '//flutter/tools/font_subset',
@@ -376,8 +391,9 @@ const String _angleD3dCompiler =
     "a copy of the Windows SDK's d3dcompiler_47.dll into the build directory, where ANGLE's "
     'Direct3D backend opens it to compile a shader: a file of the Visual Studio package and '
     'not of the tree (its path is of visual_studio_version.gni, which runs a script of the '
-    'checkout). Nothing lays it beside a binary yet: no suite of the Windows port asks ANGLE '
-    'for Direct3D (the suites that render ask for Vulkan on SwiftShader)';
+    'checkout). Nothing lays it beside a binary yet: the suites that render ask ANGLE for '
+    "Vulkan on SwiftShader, and the Windows shell's suite, the first to ask for Direct3D, is "
+    'tried without it (Windows has a copy among its own files)';
 
 const List<ConvertedFile> convertedFiles = <ConvertedFile>[
   // The root: GN's default target `flutter` (what `ninja` with no target
@@ -439,26 +455,34 @@ filegroup(
 
 # config("export_dynamic_symbols") in BUILD.gn: the symbols a test binary
 # keeps in its dynamic symbol table, for the Dart VM to resolve at runtime
-# (the snapshot symbols, dart:ffi's lookups). GNU --dynamic-list on ELF, the
-# macOS linker's exported symbols list on a Mac; the files are
+# (the snapshot symbols, dart:ffi's lookups). GNU --dynamic-list where GN
+# gives it, on Linux and Fuchsia; the macOS linker's exported symbols list
+# on a Mac; nothing elsewhere, as in GN -- Windows' linker has no such
+# argument and says so of every link that is given one. The files are
 # //flutter/common's. Link flags alone: only a target that links depends on
 # this library, where GN gives it the config (configEffects).
 cc_library(
     name = "export_dynamic_symbols",
     additional_linker_inputs = select({
+        "@platforms//os:fuchsia": ["//engine/src/flutter/common:exported_symbols.sym"],
+        "@platforms//os:linux": ["//engine/src/flutter/common:exported_symbols.sym"],
         "@platforms//os:macos": ["//engine/src/flutter/common:exported_symbols_mac.sym"],
-        "//conditions:default": ["//engine/src/flutter/common:exported_symbols.sym"],
+        "//conditions:default": [],
     }),
     linkopts = select({
+        "@platforms//os:fuchsia": [
+            "-Wl,--dynamic-list=$(execpath //engine/src/flutter/common:exported_symbols.sym)",
+        ],
+        "@platforms//os:linux": [
+            "-Wl,--dynamic-list=$(execpath //engine/src/flutter/common:exported_symbols.sym)",
+        ],
         "@platforms//os:macos": [
             "-Xlinker",
             "-exported_symbols_list",
             "-Xlinker",
             "$(execpath //engine/src/flutter/common:exported_symbols_mac.sym)",
         ],
-        "//conditions:default": [
-            "-Wl,--dynamic-list=$(execpath //engine/src/flutter/common:exported_symbols.sym)",
-        ],
+        "//conditions:default": [],
     }),
     visibility = ["//visibility:public"],
 )
@@ -468,19 +492,25 @@ cc_library(
 cc_library(
     name = "export_dynamic_test_symbols",
     additional_linker_inputs = select({
+        "@platforms//os:fuchsia": ["//engine/src/flutter/common:exported_test_symbols.sym"],
+        "@platforms//os:linux": ["//engine/src/flutter/common:exported_test_symbols.sym"],
         "@platforms//os:macos": ["//engine/src/flutter/common:exported_test_symbols_mac.sym"],
-        "//conditions:default": ["//engine/src/flutter/common:exported_test_symbols.sym"],
+        "//conditions:default": [],
     }),
     linkopts = select({
+        "@platforms//os:fuchsia": [
+            "-Wl,--dynamic-list=$(execpath //engine/src/flutter/common:exported_test_symbols.sym)",
+        ],
+        "@platforms//os:linux": [
+            "-Wl,--dynamic-list=$(execpath //engine/src/flutter/common:exported_test_symbols.sym)",
+        ],
         "@platforms//os:macos": [
             "-Xlinker",
             "-exported_symbols_list",
             "-Xlinker",
             "$(execpath //engine/src/flutter/common:exported_test_symbols_mac.sym)",
         ],
-        "//conditions:default": [
-            "-Wl,--dynamic-list=$(execpath //engine/src/flutter/common:exported_test_symbols.sym)",
-        ],
+        "//conditions:default": [],
     }),
     visibility = ["//visibility:public"],
 )
@@ -2158,7 +2188,7 @@ exports_files(glob([
     // The accessibility bridge is defined outright but compiles for the
     // macOS and Windows shells alone (gfx::NativeWindow is theirs; GN
     // never builds it on Linux): a Mac's for now, as its tree is.
-    targetConditions: <String, String>{'common_cpp_accessibility': 'is_mac'},
+    targetConditions: <String, String>{'common_cpp_accessibility': 'is_mac || is_win'},
   ),
   // The C++ client wrapper (plugin API) the desktop embeddings build on,
   // with its suite; its file lists come from core_wrapper_files.gni. The
@@ -2219,26 +2249,33 @@ exports_files(["README"] + glob(
     },
   ),
   ConvertedFile('//flutter/shell/platform/glfw/client_wrapper'),
-  // The Windows shell's public headers (flutter_windows.h and the internal
-  // header beside it) with the config that puts them on the include path:
-  // what the client wrapper builds against, and all of the shell that the
-  // port has reached. The file asserts is_win.
+  // The Windows shell: its public headers (flutter_windows.h and the
+  // internal header beside it) with the config that puts them on the
+  // include path, which the client wrapper builds against; its sources,
+  // over ANGLE linked statically and the accessibility bridge; and its
+  // suite with the suite's fixtures. The shell's DLL waits for the archives.
+  // The file asserts is_win.
+  // Three headers of the directory are in no GN list: one that the engine's
+  // header includes, two that the suite's sources include. GN's check passes
+  // over a file nothing owns; a compile that is given its inputs and no
+  // more must be given them ([extraSources]).
   ConvertedFile(
     '//flutter/shell/platform/windows',
     condition: 'is_win',
     skip: <String, String>{
-      'flutter_windows_source':
-          "the shell's sources: they read ANGLE's headers and link it statically, and "
-          'depend on the accessibility bridge (//flutter/third_party/accessibility), '
-          'neither of which the Windows port has reached',
       'flutter_windows': "the shell's DLL, of flutter_windows_source",
-      'flutter_windows_fixtures': "the fixtures of the shell's suite",
-      'flutter_windows_unittests': "the shell's suite, over flutter_windows_source",
       'flutter_windows_glfw':
           'the GLFW shell as a DLL; GN reaches it under build_glfw_shell, which is false '
           'for a Windows build (config.gni)',
       'windows_glfw': 'the group of flutter_windows_glfw',
       'windows': "the shell's group: flutter_windows is not converted",
+    },
+    extraSources: <String, List<String>>{
+      'flutter_windows_source': <String>['flutter_desktop_messenger.h'],
+      'flutter_windows_unittests': <String>[
+        'testing/mock_window_binding_handler_delegate.h',
+        'testing/test_binary_messenger.h',
+      ],
     },
   ),
   // The Windows client wrapper (the C++ classes an application builds
@@ -2695,18 +2732,41 @@ _BACKEND_PLATFORMS = {
   // The accessibility tree the desktop embeddings' bridge builds on
   // (Chromium's ui/accessibility, trimmed): the macOS and Windows shells'
   // alone -- on Linux it neither compiles nor is reached (see
-  // shell/platform/common above) -- so a Mac's for now. Its include
+  // shell/platform/common above) -- so a Mac's and Windows'. Its include
   // directory is the tree's root, which the root's config carries
-  // (includeDirLibraries).
+  // (includeDirLibraries) -- and with the directory, on Windows, the
+  // config's one define, to the tree's libraries that GN gives the directory
+  // alone (base, gfx): it silences a deprecation of the C++ library's and
+  // changes no code.
   // The root file's accessibility_unittests lists the subpackages' test
   // sources (`ax/ax_tree_unittest.cc`, ...), which no target of theirs
   // names: a file another package's target lists must be exported by the
   // package that owns it, so each subpackage's appendix exports its test
   // files.
-  ConvertedFile('//flutter/third_party/accessibility', condition: 'is_mac'),
+  // Four headers of the tree are in no GN target's lists and are included
+  // where Windows is built for: two by the suite's Windows sources, two by
+  // the base library's Windows headers and, through them, by everything
+  // that reads gfx's native types. One of the suite's two includes a fifth,
+  // the build root's build_config.h, by its path under the source root. GN's
+  // check passes over a file nothing owns; a compile that is given its
+  // inputs and no more -- on a remote worker, in a sandbox -- must be given
+  // them ([extraSourcesWhen]).
+  ConvertedFile(
+    '//flutter/third_party/accessibility',
+    condition: 'is_mac || is_win',
+    extraSourcesWhen: <String, Map<String, List<String>>>{
+      'accessibility_unittests': <String, List<String>>{
+        'is_win': <String>[
+          '//engine/src/build:build_config.h',
+          '//engine/src/flutter/third_party/accessibility/ax:platform/ax_platform_node_win_unittest.h',
+          '//engine/src/flutter/third_party/accessibility/base:test/gtest_util.h',
+        ],
+      },
+    },
+  ),
   ConvertedFile(
     '//flutter/third_party/accessibility/ax',
-    condition: 'is_mac',
+    condition: 'is_mac || is_win',
     appendix: '''
 # The tests' sources, which the root package's accessibility_unittests lists.
 exports_files([
@@ -2718,11 +2778,16 @@ exports_files([
     "ax_role_properties_unittest.cc",
     "ax_table_info_unittest.cc",
     "ax_tree_unittest.cc",
+    "platform/ax_fragment_root_win_unittest.cc",
     "platform/ax_platform_node_base_unittest.cc",
     "platform/ax_platform_node_mac_unittest.h",
     "platform/ax_platform_node_mac_unittest.mm",
+    "platform/ax_platform_node_textprovider_win_unittest.cc",
+    "platform/ax_platform_node_textrangeprovider_win_unittest.cc",
     "platform/ax_platform_node_unittest.cc",
     "platform/ax_platform_node_unittest.h",
+    "platform/ax_platform_node_win_unittest.cc",
+    "platform/ax_platform_node_win_unittest.h",
     "platform/ax_unique_id_unittest.cc",
     "platform/test_ax_node_wrapper.cc",
     "platform/test_ax_node_wrapper.h",
@@ -2733,22 +2798,34 @@ exports_files([
 ])
 ''',
   ),
-  ConvertedFile('//flutter/third_party/accessibility/ax_build', condition: 'is_mac'),
+  ConvertedFile('//flutter/third_party/accessibility/ax_build', condition: 'is_mac || is_win'),
   ConvertedFile(
     '//flutter/third_party/accessibility/base',
-    condition: 'is_mac',
+    condition: 'is_mac || is_win',
+    extraSourcesWhen: <String, Map<String, List<String>>>{
+      'base': <String, List<String>>{
+        'is_win': <String>['base_export.h', 'win/windows_types.h'],
+      },
+    },
     appendix: '''
 # The tests' sources, which the root package's accessibility_unittests lists.
 exports_files([
     "logging_unittests.cc",
     "string_utils_unittest.cc",
+    "test/gtest_util.h",
+    "win/dispatch_stub.cc",
+    "win/dispatch_stub.h",
+    "win/display_unittest.cc",
+    "win/scoped_bstr_unittest.cc",
+    "win/scoped_safearray_unittest.cc",
+    "win/scoped_variant_unittest.cc",
 ])
 ''',
   ),
-  ConvertedFile('//flutter/third_party/accessibility/base/numerics', condition: 'is_mac'),
+  ConvertedFile('//flutter/third_party/accessibility/base/numerics', condition: 'is_mac || is_win'),
   ConvertedFile(
     '//flutter/third_party/accessibility/gfx',
-    condition: 'is_mac',
+    condition: 'is_mac || is_win',
     appendix: '''
 # The tests' sources, which the root package's accessibility_unittests lists.
 exports_files([

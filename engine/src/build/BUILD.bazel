@@ -43,6 +43,13 @@ exports_files([
 # (build_defs/dist/framework.bzl) runs as GN does.
 exports_files(["config/mac/package_framework.py"])
 
+# The header that says which platform is built for, as Chromium's code asks:
+# one header of the accessibility tree's Windows tests includes it by its
+# path under the source root (base/test/gtest_util.h: "build/build_config.h").
+# GN lists it for no target and finds it through the root on the include
+# path; the suite that includes the header is given it.
+exports_files(["build_config.h"])
+
 # What the scripts of android/gyp import (their util/ package, jar.py,
 # md5_check.py), for the actions that run them.
 filegroup(

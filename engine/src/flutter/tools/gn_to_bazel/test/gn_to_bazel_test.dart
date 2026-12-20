@@ -9246,6 +9246,48 @@ cc_library(
       );
     });
 
+    test('a target reached on two platforms: a targetConditions of two variables', () async {
+      // The bridge with the Windows port's reach: the manifest says
+      // `is_mac || is_win`, read as a file's condition is
+      // (ConvertedFile.targetConditionsRead, the reading every user of the
+      // manifest takes). Compatible with both; each platform's own files
+      // under its key; what neither platform has, nowhere.
+      final String output = await convert(
+        r'''
+source_set("bridge") {
+  sources = [ "bridge.cc" ]
+  if (is_mac) {
+    sources += [ "bridge_mac.cc" ]
+  }
+  if (is_win) {
+    sources += [ "bridge_win.cc" ]
+  }
+  if (is_linux) {
+    sources += [ "bridge_linux.cc" ]
+  }
+}
+''',
+        assumptions: generationAssumptions().without(const <String>{'is_win'}),
+        targetConditions: const ConvertedFile(
+          '//flutter/shell/platform/common',
+          targetConditions: <String, String>{'bridge': 'is_mac || is_win'},
+        ).targetConditionsRead,
+      );
+      expect(
+        output,
+        contains('''
+    target_compatible_with = select({
+        "@platforms//os:macos": [],
+        "@platforms//os:windows": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+'''),
+      );
+      expect(output, contains('"bridge_mac.cc",  # is_mac'));
+      expect(output, contains('"bridge_win.cc",  # is_win'));
+      expect(output, isNot(contains('bridge_linux.cc')));
+    });
+
     test(
       'zip_bundle_from_file over a directory of the build directory is a build_directory_tree',
       () async {
@@ -13750,10 +13792,7 @@ flutter_dart_tests(
           tree: tree,
           importPolicy: engineImportPolicy,
           condition: file.fileCondition,
-          targetConditions: <String, Condition>{
-            for (final MapEntry<String, String> entry in file.targetConditions.entries)
-              entry.key: ConditionVariable(entry.value),
-          },
+          targetConditions: file.targetConditionsRead,
         );
         final String output = emitBuildFile(
           evaluation,

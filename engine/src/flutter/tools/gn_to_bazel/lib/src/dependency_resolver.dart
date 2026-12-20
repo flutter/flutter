@@ -255,11 +255,7 @@ final class DependencyResolver {
           // The file's own condition (the Android shell's is_android), as
           // its conversion evaluates it.
           condition: fileConditionOf(manifest?.condition),
-          targetConditions: <String, Condition>{
-            for (final MapEntry<String, String> entry
-                in (manifest?.targetConditions ?? const <String, String>{}).entries)
-              entry.key: ConditionVariable(entry.value),
-          },
+          targetConditions: manifest?.targetConditionsRead ?? const <String, Condition>{},
           // A hand-written package's file is read here for its targets'
           // names and kinds alone.
           unlikeDefinitions: handWrittenPackages.contains('engine/src/${directory.substring(2)}'),

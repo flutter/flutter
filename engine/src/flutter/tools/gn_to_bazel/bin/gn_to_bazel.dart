@@ -205,11 +205,7 @@ Future<int> run(List<String> arguments) async {
         tree: tree,
         importPolicy: engineImportPolicy,
         condition: fileConditionOf(manifest?.condition),
-        targetConditions: <String, Condition>{
-          for (final MapEntry<String, String> entry
-              in (manifest?.targetConditions ?? const <String, String>{}).entries)
-            entry.key: ConditionVariable(entry.value),
-        },
+        targetConditions: manifest?.targetConditionsRead ?? const <String, Condition>{},
       );
       convertedTargets[gnPackage] = <String>{
         for (final GnTarget target in evaluation.targets)

@@ -116,9 +116,13 @@ tests and of the display list's rendering tests, and those of the first
 suites that link the Dart VM -- `//flutter/flow` with Impeller's root
 package, its two backends, `//flutter/flutter_vma` and
 `//flutter/vulkan/procs`; the platforms' common directory with
-the core and the GLFW client wrappers; the Windows client wrapper with the
-shell's public headers (of `//flutter/shell/platform/windows`, whose other
-targets are on its skip list); and, for the suites over the Dart
+the core and the GLFW client wrappers; the Windows client wrapper and the
+Windows shell (`//flutter/shell/platform/windows`: its public headers, its
+sources and its suite; the shell's DLL is still on its skip list); the
+accessibility tree the shell's bridge builds on
+(`//flutter/third_party/accessibility`, six files, a Mac's and Windows'
+alone, as the bridge is: a target's condition in the manifest may name
+variables around `||`, as a file's may); and, for the suites over the Dart
 runtime, `//flutter/lib/ui`, `//flutter/lib/gpu`, `//flutter/lib/io`,
 `//flutter/third_party/tonic` with its tests, `//flutter/vulkan`,
 `//flutter/shell/gpu`, `//flutter/shell/profiling`,
@@ -147,7 +151,8 @@ it generates for Windows has been built for Windows -- from a Linux host
 first (the cross toolchain, `build/bazel/docs/toolchains.md`), where a
 sandboxed compile shows the headers GN's lists leave out: fml's
 `platform/win/windows_shim.h`, which the manifest's `extraSourcesWhen`
-lists under `is_win`.
+lists under `is_win`, and eight that the accessibility tree's and the
+Windows shell's sources include (`extraSourcesWhen`, `extraSources`).
 What the defaults leave open on purpose -- `is_debug`, the runtime mode,
 `slimpeller` -- becomes a `select()` on the engine's config_settings. A
 list config.gni computes from those (`feature_defines_list`, read by

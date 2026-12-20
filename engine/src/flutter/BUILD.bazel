@@ -322,26 +322,34 @@ filegroup(
 
 # config("export_dynamic_symbols") in BUILD.gn: the symbols a test binary
 # keeps in its dynamic symbol table, for the Dart VM to resolve at runtime
-# (the snapshot symbols, dart:ffi's lookups). GNU --dynamic-list on ELF, the
-# macOS linker's exported symbols list on a Mac; the files are
+# (the snapshot symbols, dart:ffi's lookups). GNU --dynamic-list where GN
+# gives it, on Linux and Fuchsia; the macOS linker's exported symbols list
+# on a Mac; nothing elsewhere, as in GN -- Windows' linker has no such
+# argument and says so of every link that is given one. The files are
 # //flutter/common's. Link flags alone: only a target that links depends on
 # this library, where GN gives it the config (configEffects).
 cc_library(
     name = "export_dynamic_symbols",
     additional_linker_inputs = select({
+        "@platforms//os:fuchsia": ["//engine/src/flutter/common:exported_symbols.sym"],
+        "@platforms//os:linux": ["//engine/src/flutter/common:exported_symbols.sym"],
         "@platforms//os:macos": ["//engine/src/flutter/common:exported_symbols_mac.sym"],
-        "//conditions:default": ["//engine/src/flutter/common:exported_symbols.sym"],
+        "//conditions:default": [],
     }),
     linkopts = select({
+        "@platforms//os:fuchsia": [
+            "-Wl,--dynamic-list=$(execpath //engine/src/flutter/common:exported_symbols.sym)",
+        ],
+        "@platforms//os:linux": [
+            "-Wl,--dynamic-list=$(execpath //engine/src/flutter/common:exported_symbols.sym)",
+        ],
         "@platforms//os:macos": [
             "-Xlinker",
             "-exported_symbols_list",
             "-Xlinker",
             "$(execpath //engine/src/flutter/common:exported_symbols_mac.sym)",
         ],
-        "//conditions:default": [
-            "-Wl,--dynamic-list=$(execpath //engine/src/flutter/common:exported_symbols.sym)",
-        ],
+        "//conditions:default": [],
     }),
     visibility = ["//visibility:public"],
 )
@@ -351,19 +359,25 @@ cc_library(
 cc_library(
     name = "export_dynamic_test_symbols",
     additional_linker_inputs = select({
+        "@platforms//os:fuchsia": ["//engine/src/flutter/common:exported_test_symbols.sym"],
+        "@platforms//os:linux": ["//engine/src/flutter/common:exported_test_symbols.sym"],
         "@platforms//os:macos": ["//engine/src/flutter/common:exported_test_symbols_mac.sym"],
-        "//conditions:default": ["//engine/src/flutter/common:exported_test_symbols.sym"],
+        "//conditions:default": [],
     }),
     linkopts = select({
+        "@platforms//os:fuchsia": [
+            "-Wl,--dynamic-list=$(execpath //engine/src/flutter/common:exported_test_symbols.sym)",
+        ],
+        "@platforms//os:linux": [
+            "-Wl,--dynamic-list=$(execpath //engine/src/flutter/common:exported_test_symbols.sym)",
+        ],
         "@platforms//os:macos": [
             "-Xlinker",
             "-exported_symbols_list",
             "-Xlinker",
             "$(execpath //engine/src/flutter/common:exported_test_symbols_mac.sym)",
         ],
-        "//conditions:default": [
-            "-Wl,--dynamic-list=$(execpath //engine/src/flutter/common:exported_test_symbols.sym)",
-        ],
+        "//conditions:default": [],
     }),
     visibility = ["//visibility:public"],
 )
