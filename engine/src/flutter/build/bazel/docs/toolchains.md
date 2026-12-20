@@ -598,16 +598,18 @@ file before it reads it, by its own name or a `--driver-mode=cl` on its
 command line, and reads by GNU's rules otherwise; so the same program
 under its GNU name (the package's `clang.exe` and `clang-cl.exe` are the
 same bytes), with `--driver-mode=cl` first among the file's arguments,
-reads what Bazel wrote and is clang-cl from there on. Two toolchains
-declared that way (`gnu_response_files`:
-`toolchains:windows_x64_clang_gnu_rsp` and, from Linux,
-`toolchains:windows_x64_clang_cross_gnu_rsp`) are on trial: nothing
-registers them, a build names one with `--extra_toolchains`, as CI's
-probe does for the suites it tries (`ci.md`), and
+reads what Bazel wrote and is clang-cl from there on. Both Windows
+toolchains run the compiler that way (`toolchains:windows_x64_clang` and,
+from Linux, `toolchains:windows_x64_clang_cross`): first on trial beside
+ones that ran clang-cl by its own name, named with `--extra_toolchains` by
+CI's probe for the suites it tried (`ci.md`), and the registered ones since
+a Windows machine and its workers compiled with one.
 `toolchains/tests:windows_response_file_test` is a compile with such
-defines. They become the registered ones when a Windows machine has built
-with one; until then a target that links ANGLE compiles for Windows with
-them alone.
+defines, a space, a quote and a backslash in them. GN's own compiles run
+clang-cl by its name. With the Linux package's compiler, whose two names
+are links to one program, an object came out the same byte for byte under
+either name; an object's debug information records the path of the program
+that compiled it, and the Windows package's two names are two files.
 
 A shared library is a DLL with its import library (`<name>.dll.if.lib`)
 and its PDB. A module definition file names its exports where the GN

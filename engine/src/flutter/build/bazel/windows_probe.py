@@ -1780,18 +1780,22 @@ STEP_LINES = 45
 # hosts the port is written on compile it and cannot link it, so a CI
 # machine is the first to build and run it.
 #
-# On trial now: the first suites that link ANGLE -- runtime_unittests,
-# ui_unittests and the embedder's two -- with ANGLE built for Windows from
-# its own GN files (its Vulkan backend, the desktop's GL, Direct3D 11) and,
-# beside each binary, the Khronos loader that ANGLE's Vulkan backend opens
-# (vulkan-1.dll, whose resource script an action of its build writes) and
-# SwiftShader's driver. gpu_surface_unittests passed its trial with the
-# driver alone and stays for one more: the files beside its binary have the
-# loader now, which no Windows machine has built. The last label is a test
-# of the toolchain the trial builds with (TRIAL_OPTIONS): a compile whose
-# defines have a space, a quote and a backslash in them. A Linux host has
-# compiled ANGLE and linked the loader for Windows; it can neither start
-# them nor link a suite.
+# On trial now: the suites that link ANGLE -- runtime_unittests,
+# ui_unittests and the embedder's two -- for the second time, and with them
+# the two small tests of the GPU test backends those suites render with
+# (gl_wrap/tests): ANGLE on SwiftShader through EGL, with the Khronos loader
+# (vulkan-1.dll) and the driver found beside the binary, and the driver
+# linked whole into a test. They say in seconds whether the files beside a
+# binary are what ANGLE needs there. In the suites' first trial one action
+# of ANGLE's build failed on the CI machine, the script that writes ANGLE's
+# commit into a header: the repository made of ANGLE's tree had the tree's
+# git directory in it, the script found it -- a Windows host runs an action
+# in the execution root itself, not in a sandbox of the action's inputs --
+# and asked git, which an action's PATH has not. A repository leaves a
+# tree's git directory out since (build_defs/repositories/repositories.bzl).
+# What does not need that header was compiled in that trial; no suite was
+# linked. A Linux host has compiled and linked the two small tests for
+# Windows; it cannot start them, and it cannot link a suite.
 #
 # The first trial (19 December 2026) was of ten labels. Two became the
 # builder's step's: common_cpp_core_unittests passed, and the engine's
@@ -1809,27 +1813,28 @@ STEP_LINES = 45
 # gpu_surface_unittests, the first suite of the port that renders with
 # SwiftShader, the Vulkan driver, built for Windows from its own GN files:
 # linked whole into the suite, and as vk_swiftshader.dll next to its binary,
-# where the engine's test utilities open it by name. The unit tests keep the
-# builder file's labels off this list.
+# where the engine's test utilities open it by name. It passed three trials,
+# the last (20 December 2026) with the loader beside it and built by the
+# toolchain that was on trial then (TRIAL_OPTIONS), and is the step's; so
+# is that toolchain's own test, which passed with it. The unit tests keep
+# the builder file's labels off this list.
 TRIAL_LABELS = (
-    '//engine/src/flutter/shell/gpu:gpu_surface_unittests',
     '//engine/src/flutter/runtime:runtime_unittests',
     '//engine/src/flutter/lib/ui:ui_unittests',
     '//engine/src/flutter/shell/platform/embedder:embedder_unittests',
     '//engine/src/flutter/shell/platform/embedder:embedder_a11y_unittests',
-    '//engine/src/flutter/build/bazel/toolchains/tests:windows_response_file_test',
+    '//engine/src/flutter/build/bazel/gl_wrap/tests:gl_backends_smoke_test',
+    '//engine/src/flutter/build/bazel/gl_wrap/tests:swiftshader_static_smoke_test',
 )
 
-# The trial's own options, which its command has after the step's. ANGLE's
+# The trial's own options, which its command has after the step's: none
+# now. One trial had a toolchain here: the compiler under its GNU name,
+# which reads a compile's response file as Bazel writes it -- ANGLE's
 # Direct3D backend hands every target that links it a define with spaces in
-# it. A compile's arguments reach the compiler in a response file, which
-# Bazel writes by rules clang-cl does not read it by, and such a define
-# arrives in pieces (toolchains/windows_toolchain.bzl). The toolchain named
-# here runs the same program under its GNU name, which reads the file as it
-# was written. It is on trial with the labels: no step of the builder is
-# built with it before a CI machine has built these.
-TOOLCHAINS = '//engine/src/flutter/build/bazel/toolchains'
-TRIAL_OPTIONS = ('--extra_toolchains=%s:windows_x64_clang_gnu_rsp_toolchain' % TOOLCHAINS,)
+# it, and clang-cl under its own name takes such an argument apart
+# (toolchains/windows_toolchain.bzl). A CI machine built with it in that
+# trial, and it is the Windows toolchain since.
+TRIAL_OPTIONS = ()
 
 # Where the engine's packages are, as the first words of a label.
 ENGINE_LABELS = '//engine/'
@@ -2046,8 +2051,8 @@ def steps(probe):
 # clang-cl's preprocessor (build_defs/cc/windows_resource.bzl). What each
 # leaves in the DLL is set side by side here. SwiftShader's Vulkan driver
 # has a resource script of its tree; the Khronos loader has one that an
-# action of its build writes. A suite on trial runs with both, from beside
-# its binary.
+# action of its build writes. The Vulkan surface's suite runs with both,
+# from beside its binary.
 RESOURCE_DLLS = (
     ('vk_swiftshader.dll', 'engine/src/flutter/shell/gpu/vk_swiftshader.dll'),
     ('vulkan-1.dll', 'engine/src/flutter/shell/gpu/vulkan-1.dll'),
@@ -2154,7 +2159,7 @@ def dll_resources(probe, variant):
   The listing is kept in the logs directory; of each resource the report
   has the size, a digest of the bytes and the texts in them. Then a line
   for each copy Bazel built: the same as GN's, or how it differs. Nothing is
-  built here: where the trial did not build the DLL, or GN's build is not
+  built here: where the steps did not build the DLL, or GN's build is not
   there, the stage says so.
   """
   readobj = os.path.join(

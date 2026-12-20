@@ -89,7 +89,9 @@
                 "//engine/src/flutter/runtime:dart_plugin_registrant_unittests",
                 "//engine/src/flutter/lib/gpu:gpu_unittests",
                 "//engine/src/flutter/shell/platform/embedder:embedder_proctable_unittests",
-                "//engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_windows_unittests"
+                "//engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_windows_unittests",
+                "//engine/src/flutter/shell/gpu:gpu_surface_unittests",
+                "//engine/src/flutter/build/bazel/toolchains/tests:windows_response_file_test"
             ]
         },
         {

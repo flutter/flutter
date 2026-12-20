@@ -49,11 +49,14 @@ define does that ANGLE's Direct3D backend hands its dependents, a braced
 list of DLL names, which GN gives to the engine's own compiles too. The
 driver settles the rules before it reads the file, by its own name or by a
 `--driver-mode=cl` on its command line, and reads by GNU's rules
-otherwise. So the same program under its GNU name (`clang`; the package's
-clang-cl is that program), with `--driver-mode=cl` among the file's
-arguments, reads the file as Bazel wrote it and is clang-cl from there on.
-A toolchain declared with `gnu_response_files` runs the compiler that way;
-one without runs clang-cl as GN does, and cannot compile such an argument.
+otherwise. So these toolchains run the same program under its GNU name
+(`clang`; the package's clang-cl is that program) with `--driver-mode=cl`
+first among the file's arguments: it reads the file as Bazel wrote it and
+is clang-cl from there on. GN's own compiles run clang-cl by its name. With
+the Linux package's compiler, whose two names are links to one program, an
+object came out the same byte for byte under either name; an object's
+debug information records the path of the program that compiled it, and
+the Windows package's two names are two files.
 """
 
 load("@rules_cc//cc:action_names.bzl", "ACTION_NAMES")
@@ -318,6 +321,10 @@ def _impl(ctx):
         # No GCC command lines: every feature a compile, a link or an
         # archive needs is in this list, in the order of its flags.
         feature(name = "no_legacy_features"),
+
+        # The compiler runs under its GNU name (the file's comment): this
+        # says whose command line follows, ahead of every other argument.
+        _flag_feature("driver_mode", _COMPILE_ACTIONS, ["--driver-mode=cl"]),
         _flag_feature("nologo", _COMPILE_ACTIONS + _LINK_ACTIONS + _ARCHIVE_ACTIONS, ["/nologo"]),
 
         # Compile, in the order of GN's `cc` and `cxx` tools: the defines,
@@ -615,10 +622,6 @@ def _impl(ctx):
         feature(name = "no_stripping", enabled = True),
         feature(name = "generate_pdb_file", enabled = True),
     ]
-    if ctx.attr.gnu_response_files:
-        # The compiler under its GNU name (the file's comment): this says
-        # whose command line follows, ahead of every other argument.
-        features.insert(1, _flag_feature("driver_mode", _COMPILE_ACTIONS, ["--driver-mode=cl"]))
 
     compiler = tool(tool = ctx.file.clang_cl)
     linker = tool(tool = ctx.file.lld_link)
@@ -678,10 +681,7 @@ flutter_windows_cc_toolchain_config = rule(
         "clang_cl": attr.label(
             mandatory = True,
             allow_single_file = True,
-            doc = "The compiler driver, for C and C++: clang-cl, or the same program as clang under `gnu_response_files`.",
-        ),
-        "gnu_response_files": attr.bool(
-            doc = "Whether `clang_cl` is the driver under its GNU name, which takes `--driver-mode=cl` as its first argument and reads a response file by GNU's rules (the file's comment).",
+            doc = "The compiler driver, for C and C++: the package's clang, which is clang-cl by the `--driver-mode=cl` it gets as its first argument (the file's comment).",
         ),
         "lld_link": attr.label(mandatory = True, allow_single_file = True, doc = "The linker."),
         "llvm_lib": attr.label(mandatory = True, allow_single_file = True, doc = "The librarian (GN's `lld-link /lib`)."),
@@ -723,7 +723,7 @@ _EXEC_OSES = {
     ),
 }
 
-def windows_clang_toolchain(name, exec_cpu, target_cpu, clang, package = "@win_toolchain", exec_os = "windows", gnu_response_files = False):
+def windows_clang_toolchain(name, exec_cpu, target_cpu, clang, package = "@win_toolchain", exec_os = "windows"):
     """Declares a Windows cc_toolchain, `name`, its `<name>_toolchain` and the files and configuration behind it.
 
     Args:
@@ -735,20 +735,20 @@ def windows_clang_toolchain(name, exec_cpu, target_cpu, clang, package = "@win_t
         libraries as directory inputs; its BUILD file marks its root).
       exec_os: the OS of the machine that runs the toolchain: "windows", or
         "linux" for the cross toolchain.
-      gnu_response_files: whether the compiler runs under its GNU name with
-        `--driver-mode=cl`, so that it reads a response file as Bazel
-        writes one (the file's comment); clang-cl by default.
     """
     exec = _CPUS[exec_cpu]
     exec_machine = _EXEC_OSES[exec_os]
     target = _CPUS[target_cpu]
-    clang_cl = clang + "//:bin/" + ("clang" if gnu_response_files else "clang-cl") + exec_machine.suffix
+
+    # The compiler under its GNU name (the file's comment).
+    clang_cl = clang + "//:bin/clang" + exec_machine.suffix
     lld_link = clang + "//:bin/lld-link" + exec_machine.suffix
     llvm_lib = clang + "//:bin/llvm-lib" + exec_machine.suffix
 
     # Each group names its program too: an action's inputs are its group's
-    # files, and the Linux package's groups are those of its GCC-style
-    # toolchains, which hold clang and ld.lld but not clang-cl or lld-link.
+    # files; the Windows package's compiler group names clang-cl (what GN's
+    # own builds run), and the Linux package's groups are those of its
+    # GCC-style toolchains, which hold clang and ld.lld but not lld-link.
     native.filegroup(
         name = name + "_compiler_files",
         srcs = [
@@ -788,7 +788,6 @@ def windows_clang_toolchain(name, exec_cpu, target_cpu, clang, package = "@win_t
     flutter_windows_cc_toolchain_config(
         name = name + "_config",
         clang_cl = clang_cl,
-        gnu_response_files = gnu_response_files,
         lld_link = lld_link,
         llvm_lib = llvm_lib,
         resource_include_marker = clang + "//:resource_include_marker",

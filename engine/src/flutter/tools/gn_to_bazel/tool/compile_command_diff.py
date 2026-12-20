@@ -45,7 +45,11 @@ A Windows build's compiles are clang-cl's, on both sides (GN's from a
 Windows machine's compile_commands.json, a bot's; Bazel's from an aquery
 for a Windows platform, which a Linux host answers too): their spellings
 (`/c`, `/Fo`, `/D`, `/I`, `/winsysroot`) are read as the others' are, and
-GN's remote-execution wrapper ahead of the compiler is left out.
+GN's remote-execution wrapper ahead of the compiler is left out. Bazel's
+Windows toolchains run clang-cl under its GNU name, `clang` with
+`--driver-mode=cl` for its first argument (toolchains/windows_toolchain.bzl):
+that is read as clang-cl, and the argument, which says how the command line
+is read and nothing of what is compiled, is left out.
 `--gn-toolchain=canvaskit` compares one web variant (an aquery of
 the module's target, built for its platform) with the GN toolchain of that
 name; `--full` prints every class including Bazel-only include
@@ -151,9 +155,18 @@ def program_name(path):
   return os.path.basename(path.replace('\\', '/')).lower()
 
 
-def is_clang_cl(compiler):
-  """Whether a compiler is clang-cl, whose command line is MSVC's."""
-  return program_name(compiler) in ('clang-cl', 'clang-cl.exe')
+# The argument that makes clang read its command line as clang-cl does.
+DRIVER_MODE_CL = '--driver-mode=cl'
+
+
+def is_clang_cl(compiler, args=()):
+  """Whether a compiler is clang-cl, whose command line is MSVC's.
+
+  By its name, or as clang with `--driver-mode=cl` for its first argument.
+  """
+  if program_name(compiler) in ('clang-cl', 'clang-cl.exe'):
+    return True
+  return list(args[:1]) == [DRIVER_MODE_CL]
 
 
 def compiler_index(argv):
@@ -172,10 +185,11 @@ def from_clang_cl(args):
   a word of its own after `/Fo`); `/D` and `/I` are `-D` and `-I`; the PDB
   and listing a compile names (`/Fd`, `/Fa`, `/Fi`) go, as outputs do; the
   Visual Studio package is a placeholder, as a sysroot is; and `-Xclang
-  <option>` is one word, as Bazel's response files need it.
+  <option>` is one word, as Bazel's response files need it. A leading
+  `--driver-mode=cl` goes: it is how clang is told to be clang-cl.
   """
   result = []
-  tokens = iter(args)
+  tokens = iter(args[1:] if list(args[:1]) == [DRIVER_MODE_CL] else args)
   for token in tokens:
     bare = token.strip('"').strip("'")
     if bare == '/c':
@@ -202,7 +216,7 @@ def compiler_arguments(argv):
   argv = argv[compiler_index(argv):]
   if not argv:
     return '', []
-  return argv[0], from_clang_cl(argv[1:]) if is_clang_cl(argv[0]) else argv[1:]
+  return argv[0], from_clang_cl(argv[1:]) if is_clang_cl(argv[0], argv[1:]) else argv[1:]
 
 
 class Flags(frozenset):

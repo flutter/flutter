@@ -986,10 +986,15 @@ ios_clang_toolchain(
 
 # ---------------------------------------------------------------------------
 # Windows: GN's //build/toolchain/win:clang_x64 (a Windows x64 host): the
-# checkout's clang for Windows (@clang_windows_x64: clang-cl, lld-link,
+# checkout's clang for Windows (@clang_windows_x64: the compiler, lld-link,
 # llvm-lib) over the Visual Studio package depot_tools keeps in the checkout
 # (@win_toolchain, /winsysroot), Microsoft's C runtime and C++ library,
-# linked statically (windows_toolchain.bzl). Incompatible off Windows.
+# linked statically (windows_toolchain.bzl). The compiler is clang-cl under
+# its GNU name (`clang --driver-mode=cl`), which reads a compile's response
+# file as Bazel writes it; clang-cl by its own name does not, and an
+# argument with a space in it -- a define of ANGLE's Direct3D backend, which
+# reaches the suites that link ANGLE -- then arrives in pieces
+# (windows_toolchain.bzl has the whole of it). Incompatible off Windows.
 # ---------------------------------------------------------------------------
 
 runtime_mode_platforms(
@@ -1008,7 +1013,7 @@ windows_clang_toolchain(
 )
 
 # Windows targets from a Linux x64 host: the same configuration with the
-# Linux package's clang-cl, lld-link and llvm-lib, over a /winsysroot
+# Linux package's compiler, lld-link and llvm-lib, over a /winsysroot
 # directory the developer names (FLUTTER_BAZEL_WINSYSROOT:
 # build_defs/repositories/win_toolchain.bzl). Not registered: the root
 # .bazelrc's `--config=windows_cross` names it. It compiles and links, which
@@ -1019,32 +1024,6 @@ windows_clang_toolchain(
     clang = "@clang_linux_x64",
     exec_cpu = "x64",
     exec_os = "linux",
-    target_cpu = "x64",
-)
-
-# The two toolchains above with the compiler under its GNU name (`clang
-# --driver-mode=cl`: windows_toolchain.bzl has why), which reads a compile's
-# response file as Bazel writes it; clang-cl does not, and an argument with
-# a space in it -- a define of ANGLE's Direct3D backend, which reaches the
-# suites that link ANGLE -- then arrives in pieces. On trial: nothing
-# registers them, and a build that wants one names it with
-# --extra_toolchains (the Windows builder's probe does for the targets it
-# tries, ci.md; the cross build beside --config=windows_cross). They
-# become the two above once a Windows machine has built with one.
-windows_clang_toolchain(
-    name = "windows_x64_clang_gnu_rsp",
-    clang = "@clang_windows_x64",
-    exec_cpu = "x64",
-    gnu_response_files = True,
-    target_cpu = "x64",
-)
-
-windows_clang_toolchain(
-    name = "windows_x64_clang_cross_gnu_rsp",
-    clang = "@clang_linux_x64",
-    exec_cpu = "x64",
-    exec_os = "linux",
-    gnu_response_files = True,
     target_cpu = "x64",
 )
 

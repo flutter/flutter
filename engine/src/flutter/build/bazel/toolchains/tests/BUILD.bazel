@@ -28,9 +28,9 @@ cc_test(
     deps = ["@googletest//:gtest_main"],
 )
 
-# The Windows toolchain's test (windows_toolchain.bzl): clang-cl against the
-# Visual Studio package -- Microsoft's C++ library and static C runtime, the
-# SDK at Windows 10 with GN's defines -- and a link with GN's system
+# The Windows toolchain's test (windows_toolchain.bzl): the compiler against
+# the Visual Studio package -- Microsoft's C++ library and static C runtime,
+# the SDK at Windows 10 with GN's defines -- and a link with GN's system
 # libraries. A cc_test: Windows starts the program itself, where the engine's
 # suites go through a launcher.
 cc_test(
@@ -47,11 +47,10 @@ cc_test(
 )
 
 # A compile whose arguments only a response file read by GNU's rules
-# carries whole (windows_toolchain.bzl): defines with a space, a double
-# quote, a backslash and a single quote in them, each behind a backslash for
-# Bazel's own reading of the attribute. For a Windows toolchain declared
-# with `gnu_response_files`; under the registered one clang-cl takes these
-# arguments apart, so no wildcard builds the target (`manual`).
+# carries whole (windows_toolchain.bzl, which says how the Windows
+# toolchains read it so): defines with a space, a double quote, a backslash
+# and a single quote in them, each behind a backslash for Bazel's own
+# reading of the attribute.
 cc_test(
     name = "windows_response_file_test",
     size = "small",
@@ -63,7 +62,6 @@ cc_test(
         "FLUTTER_RESPONSE_FILE_BACKSLASH=\\'\\\\\\\\\\'",
         "FLUTTER_RESPONSE_FILE_QUOTE=\\'\\\\\\'\\'",
     ],
-    tags = ["manual"],
     target_compatible_with = ["@platforms//os:windows"],
     deps = ["@googletest//:gtest_main"],
 )
