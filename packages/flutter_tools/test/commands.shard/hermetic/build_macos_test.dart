@@ -251,7 +251,7 @@ $additionalStderr''',
     );
   }
 
-  test('macOS build explains a codesign failure when PRODUCT_NAME has non-ASCII letters', () async {
+  test('macOS build explains a codesign failure when PRODUCT_NAME has letters like ç', () async {
     createMinimalMockProjectFiles();
 
     await expectLater(
@@ -262,6 +262,7 @@ $additionalStderr''',
             exitCode: 1,
             additionalStderr:
                 '/build/Hçüşaböc Özel.app: code object is not signed at all\n'
+                'In subcomponent: /build/Hçüşaböc Özel.app/Contents/MacOS/Hçüşaböc Özel\n'
                 'Command CodeSign failed with a nonzero exit code',
           ),
         ]),
@@ -284,7 +285,9 @@ $additionalStderr''',
           setUpFakeXcodeBuildHandler(
             'Release',
             exitCode: 1,
-            additionalStderr: '/build/example.app: code object is not signed at all',
+            additionalStderr:
+                '/build/example.app: code object is not signed at all\n'
+                'In subcomponent: /build/example.app/Contents/MacOS/example',
           ),
         ]),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
@@ -305,11 +308,38 @@ $additionalStderr''',
           setUpFakeXcodeBuildHandler(
             'Release',
             exitCode: 1,
-            additionalStderr: '/build/Hçüşaböc Özel.app: code object is not signed at all',
+            additionalStderr:
+                '/build/Hçüşaböc Özel.app: code object is not signed at all\n'
+                'In subcomponent: /build/Hçüşaböc Özel.app/Contents/MacOS/MyApp',
           ),
         ]),
         xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
           overrides: <String, String>{'PRODUCT_NAME': 'Hçüşaböc Özel', 'EXECUTABLE_NAME': 'MyApp'},
+        ),
+      ).run(const <String>['build', 'macos', '--no-pub']),
+      throwsToolExit(message: 'Build process failed'),
+    );
+    expect(logger.errorText, isNot(contains('EXECUTABLE_NAME')));
+  });
+
+  test('macOS build does not blame a non-ASCII PRODUCT_NAME that codesign accepts', () async {
+    createMinimalMockProjectFiles();
+
+    // 日本 has no decomposed Unicode form, so codesign recognizes the main
+    // executable. Here signing fails on a framework instead.
+    await expectLater(
+      () => createBuildRunner(
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          setUpFakeXcodeBuildHandler(
+            'Release',
+            exitCode: 1,
+            additionalStderr:
+                '/build/日本.app: code object is not signed at all\n'
+                'In subcomponent: /build/日本.app/Contents/Frameworks/FlutterMacOS.framework',
+          ),
+        ]),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
+          overrides: <String, String>{'PRODUCT_NAME': '日本'},
         ),
       ).run(const <String>['build', 'macos', '--no-pub']),
       throwsToolExit(message: 'Build process failed'),
