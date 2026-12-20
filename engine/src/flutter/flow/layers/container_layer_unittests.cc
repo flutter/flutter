@@ -752,6 +752,44 @@ TEST_F(ContainerLayerDiffTest, ReplaceLayer) {
   EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(200, 0, 250, 150));
 }
 
+TEST_F(ContainerLayerTest, PreservesAllRenderableStateFlagsForNonOverlappingChildren) {
+  class StateFlagLayer : public Layer {
+   public:
+    StateFlagLayer(const DlRect& bounds, int flags)
+        : bounds_(bounds), flags_(flags) {}
+
+    void Preroll(PrerollContext* context) override {
+      context->renderable_state_flags = flags_;
+      set_paint_bounds(bounds_);
+    }
+
+    void Paint(PaintContext& context) const override {}
+
+   private:
+    DlRect bounds_;
+    int flags_;
+  };
+
+  constexpr int kAllFlags = LayerStateStack::kCallerCanApplyOpacity |
+                            LayerStateStack::kCallerCanApplyColorFilter |
+                            LayerStateStack::kCallerCanApplyImageFilter;
+  auto container = std::make_shared<ContainerLayer>();
+  container->Add(std::make_shared<StateFlagLayer>(
+      DlRect::MakeLTRB(0, 0, 10, 10), kAllFlags));
+  container->Add(std::make_shared<StateFlagLayer>(
+      DlRect::MakeLTRB(20, 0, 30, 10),
+      LayerStateStack::kCallerCanApplyOpacity |
+          LayerStateStack::kCallerCanApplyColorFilter));
+
+  container->Preroll(preroll_context());
+  EXPECT_EQ(preroll_context()->renderable_state_flags,
+            LayerStateStack::kCallerCanApplyOpacity |
+                LayerStateStack::kCallerCanApplyColorFilter);
+  EXPECT_EQ(container->children_renderable_state_flags(),
+            LayerStateStack::kCallerCanApplyOpacity |
+                LayerStateStack::kCallerCanApplyColorFilter);
+}
+
 }  // namespace testing
 }  // namespace flutter
 
