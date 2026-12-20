@@ -36,10 +36,17 @@ cc_library(
 # config("absl_define_config") of abseil's Chromium-style BUILD.gn, which
 # ANGLE's own abseil config lists (so that ANGLE's sources see abseil's
 # allocator trait as abseil's GN-built sources do): as a library, for the
-# converted ANGLE to depend on.
+# converted ANGLE to depend on. Its second define is the config's under
+# `is_win && !use_custom_libcxx` -- extended alignment acknowledged to
+# Microsoft's C++ library, which is the one a Windows build of the engine
+# uses (toolchains/windows_toolchain.bzl) -- and reaches what links ANGLE
+# there, as in GN's build.
 cc_library(
     name = "absl_define_config",
-    defines = ["ABSL_ALLOCATOR_NOTHROW=1"],
+    defines = ["ABSL_ALLOCATOR_NOTHROW=1"] + select({
+        "@platforms//os:windows": ["_ENABLE_EXTENDED_ALIGNED_STORAGE"],
+        "//conditions:default": [],
+    }),
 )
 
 # config("absl_include_config") of the same file: abseil's root as an

@@ -133,8 +133,11 @@ out the same way); and the synced
 trees of `windowsPortTrees`, each whole: freetype2, harfbuzz and libpng
 for font-subset, the fourteen `impellerc` adds, Skia among them, the
 Vulkan headers, whose Windows define the rendering tests' closure takes,
-the Vulkan memory allocator of Impeller's Vulkan backend, and SwiftShader,
-whose Vulkan driver the suites that render open as a DLL or link whole)
+the Vulkan memory allocator of Impeller's Vulkan backend, SwiftShader,
+whose Vulkan driver the suites that render open as a DLL or link whole,
+ANGLE, which those suites link (with the three backends GN builds it with
+on Windows: Vulkan, the desktop's GL and Direct3D 11), and the Khronos
+loader, which ANGLE's Vulkan backend opens (vulkan-1.dll))
 it is a
 condition, and the generated file selects on `@platforms//os:windows`; every
 other file is still generated with it false, its Windows branches naming
@@ -171,7 +174,9 @@ or the negation of one or several (`!is_win`; `!is_win && !is_mac`, the
 as they are built, using the one fact BUILDCONFIG.gn guarantees: the `is_*`
 OS predicates (and the values one variable is compared with) are mutually
 exclusive, so the path of `else if (is_mac)` after `if (is_ios)` is
-`is_mac`, not `!is_ios && is_mac`. A conjunction of mixed settings
+`is_mac`, not `!is_ios && is_mac`, and `(is_win || is_linux) && !is_mac`,
+what a file's `!is_mac` leaves of a flag two other hosts have, is `is_win ||
+is_linux`. A conjunction of mixed settings
 (`impeller_enable_opengles && !is_wasm`) keys a `config_setting_group`
 generated into the file (`when_<condition>`, `match_all` over the terms'
 settings), where a denied OS predicate is its complement group in
@@ -191,10 +196,15 @@ file (`.def`, the DLL's exports) and a resource script (`.rc`) under
 `is_win` and nothing else are its `windows_def_file` and
 `windows_resources`, not `srcs` (SwiftShader's driver has one of each;
 the macro compiles each script and links the result into the DLL,
-`build_defs/cc/windows_resource.bzl`). Under any other
+`build_defs/cc/windows_resource.bzl`). A script that an action of the
+same file writes (the Khronos loader's, from a template of its tree) is
+that action among `windows_resources`, when the script is the action's
+one output; the library's dependency on such an action is not written,
+as it gives a compile nothing. Under any other
 condition either is an error, as is a resource script among the sources
 of any other kind of target, where it would be a textual header and
-vanish from the build.
+vanish from the build, and a dependency on an action that writes scripts
+alone from a target that does not list them.
 
 A GN argument whose default GN derives from the platform -- Impeller's
 `impeller_enable_{metal,opengles,vulkan}`, and `enable_unittests` -- is a
@@ -379,7 +389,8 @@ toolchain's default, then their own); the two SPIRV-Tools trees
 among their `cflags` (`-std=c++17`, `/std:c++17` on Windows), which GN's
 own, in `cflags_cc`, follows and overrides, and which the converter leaves
 out; and on Windows SwiftShader's own sources take back the Unicode
-defines of a config GN removes from them (`/U_UNICODE /UUNICODE`).
+defines of a config GN removes from them (`/U_UNICODE /UUNICODE`), and the
+Khronos loader's those and `NOMINMAX` (`/UNOMINMAX`).
 
 A Windows build's compiles are clang-cl's on both sides, and are read the
 same way: GN's from a bot's `compile_commands.json` (the Windows probe
@@ -436,7 +447,18 @@ for Windows with the Linux and macOS branches of `:optimize` alone -- its
 sources unoptimized where GN optimizes them in a debug build too, its DLL
 linked without `/OPT:REF` and nearly twice the size of GN's -- and without
 the one define its root config has on Windows, until the comparison with a
-Windows bot's record showed both.
+Windows bot's record showed both. ANGLE's comparison there, made before it
+was built on a Windows machine, showed two more of the kind: an argument
+`tools/gn` gives a Windows host alone (`angle_force_context_check_every_call`,
+which the manifest's assumptions for ANGLE did not have: a define its
+dependents get there, and one they lose), and a define abseil's GN config
+has under `is_win` (`_ENABLE_EXTENDED_ALIGNED_STORAGE`), which the overlay's
+library of that config lacked. A library's `defines` reach every dependent
+in Bazel and a GN public config the direct ones, so the engine's sources
+have many defines GN does not give them, and the report lists those apart
+from its classes, by name and count: a wrong define among a tree's own
+compiles does not stand out there, and for a tree that enters a port that
+list is to be read name by name.
 
 The same against a GN Android build directory (`out/android_debug_arm64`,
 made with `tools/gn --android --android-cpu=arm64` and `ninja`) and

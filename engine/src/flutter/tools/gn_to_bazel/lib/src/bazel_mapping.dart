@@ -1534,6 +1534,11 @@ const Map<String, ConfigEffect> configEffects = <String, ConfigEffect>{
   // _UNICODE and UNICODE the Windows toolchain defines for every compile;
   // SwiftShader's templates remove it: the two undefined again.
   '//build/config/win:unicode': ConfigToolchain(removalCopts: <String>['/U_UNICODE', '/UUNICODE']),
+  // //build/config/win:nominmax, a default config of a Windows build too:
+  // NOMINMAX, which keeps <windows.h> from defining min and max as macros
+  // and which the Windows toolchain defines for every compile; the Khronos
+  // loader removes it: undefined again.
+  '//build/config/win:nominmax': ConfigToolchain(removalCopts: <String>['/UNOMINMAX']),
   // //build/config/gcc:symbol_visibility_hidden, a default config whose
   // -fvisibility=hidden and _LIBCPP_DISABLE_VISIBILITY_ANNOTATIONS are the
   // toolchain's; OCMock removes it (its classes are mocked across the
@@ -1598,18 +1603,23 @@ const Map<String, ConfigEffect> configEffects = <String, ConfigEffect>{
   ),
   // //build/config/compiler:optimize_max, which ANGLE lists in place of
   // the default optimization in a build that is not a debug one:
-  // -O2 and the flags :optimize has with it, on the hosts that build ANGLE.
+  // -O2 and the flags :optimize has with it, on the hosts that build ANGLE
+  // -- on Windows /O2 (speed, where :optimize's /O1 is size) with the same
+  // inlining, frame pointers and data COMDATs, and the link's /OPT:REF.
+  // A copy as :optimize's is, with a branch for each host.
   '//build/config/compiler:optimize_max': ConfigCopts(
     <(Condition, List<String>)>[
       (
         ConditionOr(<Condition>[ConditionVariable('is_linux'), ConditionVariable('is_mac')]),
         <String>['-O2', '-fno-ident', '-fdata-sections', '-ffunction-sections'],
       ),
+      (ConditionVariable('is_win'), <String>['/O2', '/Ob2', '/Oy-', '/Gw']),
     ],
     linkopts: <(Condition, List<String>)>[
       (ConditionVariable('is_linux'), <String>['-Wl,-O2', '-Wl,--gc-sections']),
       (_linuxWithoutSanitizer, <String>['-Wl,--as-needed']),
       (ConditionVariable('is_mac'), <String>['-Wl,-dead_strip']),
+      (ConditionVariable('is_win'), <String>['/OPT:REF']),
     ],
   ),
   // Default configs ANGLE takes off its targets: the source root and the
@@ -3248,6 +3258,12 @@ const ImportPolicy engineImportPolicy = ImportPolicy(
     '//testing/libfuzzer/fuzzer_test.gni',
     // build_gn_logs, the lines ANGLE's root file writes to gn_logs.txt.
     '//build/gn_logs.gni',
+    // Where Visual Studio and the Windows SDK are (visual_studio_path,
+    // windows_sdk_path, ...: answers of a script of the checkout,
+    // build/vs_toolchain.py), which ANGLE's arguments import on Windows;
+    // of ANGLE's files, the one target that reads any of it is the copy
+    // of the SDK's Direct3D compiler, which is skipped.
+    '//build/config/win/visual_studio_version.gni',
     // The Dart tree's copy_tree and copy_trees templates: copy_tree in
     // templateMappings (the iOS scenario app's project), copy_trees imported
     // by the root file without invoking.

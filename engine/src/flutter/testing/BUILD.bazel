@@ -470,12 +470,20 @@ cc_library(
     srcs = ["test_swangle_utils.cc"],
     hdrs = ["test_swangle_utils.h"],
     copts = FLUTTER_COPTS + select({
+        "@platforms//os:windows": [
+            "/wd4530",  # from //flutter/third_party/angle:libGLESv2_static
+        ],
+        "//conditions:default": [],
+    }) + select({
         "@platforms//os:macos": [
             "-fno-sanitize=function",  # from //flutter/third_party/angle:libGLESv2_static
             "-Wno-redundant-parens",  # from //flutter/third_party/angle:libGLESv2_static
         ],
         "//conditions:default": [],
     }) + select({
+        "@platforms//os:windows": [
+            "-Wno-redundant-parens",  # from //flutter/third_party/angle:libGLESv2_static
+        ],
         "@platforms//os:linux": [
             "-Wno-redundant-parens",  # from //flutter/third_party/angle:libGLESv2_static
         ],
@@ -512,12 +520,20 @@ cc_library(
         "-Wno-string-conversion",  # configs -= //build/config/clang:extra_warnings
         "-Wno-newline-eof",  # configs -= //build/config/clang:extra_warnings
     ] + select({
+        "@platforms//os:windows": [
+            "/wd4530",  # from :test_swangle_utils
+        ],
+        "//conditions:default": [],
+    }) + select({
         "@platforms//os:macos": [
             "-fno-sanitize=function",  # from :test_swangle_utils
             "-Wno-redundant-parens",  # from :test_swangle_utils
         ],
         "//conditions:default": [],
     }) + select({
+        "@platforms//os:windows": [
+            "-Wno-redundant-parens",  # from :test_swangle_utils
+        ],
         "@platforms//os:linux": [
             "-Wno-redundant-parens",  # from :test_swangle_utils
         ],

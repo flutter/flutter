@@ -268,11 +268,16 @@ const Set<String> windowsPortTrees = <String>{
   '//flutter/third_party/libwebp',
   '//flutter/third_party/re2',
   '//flutter/third_party/skia',
+  // ANGLE, which a Windows suite that renders links statically, with three
+  // backends there (Vulkan, the desktop's GL, Direct3D 11), and the Khronos
+  // loader its Vulkan backend opens (vulkan-1.dll).
+  '//flutter/third_party/angle',
   '//flutter/third_party/swiftshader',
   '//flutter/third_party/vulkan-deps/glslang/src',
   '//flutter/third_party/vulkan-deps/spirv-headers/src',
   '//flutter/third_party/vulkan-deps/spirv-tools/src',
   '//flutter/third_party/vulkan-deps/vulkan-headers/src',
+  '//flutter/third_party/vulkan-deps/vulkan-loader/src',
   '//flutter/third_party/vulkan_memory_allocator',
   '//flutter/third_party/wuffs',
   '//third_party/inja',
@@ -301,14 +306,19 @@ Assumptions fileAssumptions(Assumptions assumptions, String gnPackage, Converted
 }
 
 /// What ANGLE's files are evaluated under: ANGLE is the hosts' (the GPU
-/// suites' GL implementation), Linux's and a Mac's -- its Vulkan backend on
-/// both, the desktop GL backend on Linux and the Metal one on a Mac -- with
-/// tools/gn's arguments for ANGLE.
+/// suites' GL implementation), Linux's, a Mac's and Windows' -- its Vulkan
+/// backend on all three, the desktop GL backend on Linux and Windows, the
+/// Metal one on a Mac and the Direct3D 11 one on Windows -- with tools/gn's
+/// arguments for ANGLE.
 const Map<String, GnValue> angleHosts = <String, GnValue>{
   'is_android': GnBoolValue(false),
   'is_ios': GnBoolValue(false),
   // BUILDCONFIG.gn's is_apple (`is_ios || is_mac`) with iOS ruled out.
   'is_apple': GnConditionValue(ConditionVariable('is_mac')),
+  // angle.gni's own word for a Universal Windows Platform build
+  // (`is_win && target_os == "winuwp"`, or the Windows App SDK): the engine
+  // builds for Windows as `target_os = "win"` and no other.
+  'angle_is_winuwp': GnBoolValue(false),
   // A host builds ANGLE for its own OS (a cross build that compiles it, the
   // Linux arm64 desktop's, is Linux's too): metal_backend.gni's `target_os
   // == host_os`, under which the Metal backend's shaders are compiled at
@@ -319,6 +329,11 @@ const Map<String, GnValue> angleHosts = <String, GnValue>{
   // vulkan-deps; and no GL backend where the host is a Mac (OpenGL is
   // deprecated there) -- ANGLE being the host's, where the target is one.
   'angle_enable_gl': GnConditionValue(ConditionNot(ConditionVariable('is_mac'))),
+  // ... and a context check on every call where the host is Windows
+  // (tools/gn: against crashes there; the engine's ANGLE fork holds
+  // ANGLE's global mutex in the EGL entry points under the same flag). The
+  // per-context mutex is off with it.
+  'angle_force_context_check_every_call': GnConditionValue(ConditionVariable('is_win')),
   'angle_build_all': GnBoolValue(false),
   'angle_enable_commit_id': GnBoolValue(false),
   'angle_enable_libdrm': GnBoolValue(false),
@@ -355,6 +370,14 @@ const String _angleSecondaries =
 const String _angleLoaderAtRunTime =
     "the loader, which ANGLE opens from beside the executable: a suite's "
     'flutter_gpu_test_backends puts it there';
+
+/// Why the copy of the Direct3D compiler is not converted.
+const String _angleD3dCompiler =
+    "a copy of the Windows SDK's d3dcompiler_47.dll into the build directory, where ANGLE's "
+    'Direct3D backend opens it to compile a shader: a file of the Visual Studio package and '
+    'not of the tree (its path is of visual_studio_version.gni, which runs a script of the '
+    'checkout). Nothing lays it beside a binary yet: no suite of the Windows port asks ANGLE '
+    'for Direct3D (the suites that render ask for Vulkan on SwiftShader)';
 
 const List<ConvertedFile> convertedFiles = <ConvertedFile>[
   // The root: GN's default target `flutter` (what `ninja` with no target
@@ -3505,15 +3528,16 @@ cc_library(
 )
 ''',
   ),
-  // ANGLE (OpenGL ES over Vulkan, over the desktop's GL and over Metal):
-  // libEGL_static and libGLESv2_static, which the GPU suites and
-  // flutter_tester link, and the shared libEGL and libGLESv2, which a Mac's
-  // golden suite opens by name -- from the tree's own GN: the libraries, the
-  // translator and the preprocessor, and the backends of the two hosts that
-  // build it (Vulkan on both, the desktop's GL on Linux, Metal on a Mac,
-  // where tools/gn turns the GL one off). The files are evaluated for those
-  // hosts alone (angleHosts). The engine's labels for the libraries are
-  // gl_wrap's facades, which take these targets.
+  // ANGLE (OpenGL ES over Vulkan, over the desktop's GL, over Metal and
+  // over Direct3D 11): libEGL_static and libGLESv2_static, which the GPU
+  // suites and flutter_tester link, and the shared libEGL and libGLESv2,
+  // which a Mac's golden suite opens by name -- from the tree's own GN: the
+  // libraries, the translator and the preprocessor, and the backends of the
+  // three hosts that build it (Vulkan on all, the desktop's GL on Linux and
+  // Windows, Metal on a Mac, where tools/gn turns the GL one off, Direct3D
+  // 11 on Windows). The files are evaluated for those hosts alone
+  // (angleHosts). The engine's labels for the libraries are gl_wrap's
+  // facades, which take these targets.
   ConvertedFile(
     '//flutter/third_party/angle',
     assume: angleHosts,
@@ -3529,6 +3553,7 @@ cc_library(
     skip: <String, String>{
       'xxhash_fuzzer': 'a fuzzer (fuzzer_test(), which no engine build has)',
       'translator_fuzzer': 'a fuzzer (which no engine build has)',
+      'copy_compiler_dll': _angleD3dCompiler,
       'angle': _angleSharedLibrary,
       'libGLESv1_CM': _angleSharedLibrary,
       'libANGLE_with_capture': _angleFrameCapture,
@@ -3585,6 +3610,7 @@ cc_library(
         "//src/common/linux:headers",
         "//src/common/spirv:headers",
         "//src/common/vulkan:headers",
+        "//src/libANGLE/renderer/d3d:headers",
         "//src/libANGLE/renderer/gl:headers",
         "//src/libANGLE/renderer/metal:headers",
         "//src/libANGLE/renderer/vulkan:headers",
@@ -3693,6 +3719,30 @@ exports_files(glob([
     "**/*.cpp",
     "**/*.h",
     "**/*.mm",
+]))
+''',
+  ),
+  // The Direct3D backends, Windows' (GN reaches the file under
+  // angle_enable_d3d9 or angle_enable_d3d11; the engine's build has the
+  // second): the code both share and the Direct3D 11 renderer, whose
+  // shaders are the tree's own compiled headers.
+  ConvertedFile(
+    '//flutter/third_party/angle/src/libANGLE/renderer/d3d',
+    assume: angleHosts,
+    condition: 'is_win',
+    implicitDeps: <String>['@angle//:all_headers'],
+    appendix: '''
+cc_library(
+    name = "headers",
+    hdrs = glob([
+        "**/*.h",
+        "**/*.inc",
+    ]),
+)
+
+exports_files(glob([
+    "**/*.cpp",
+    "**/*.h",
 ]))
 ''',
   ),

@@ -179,6 +179,24 @@ sealed class Condition {
           asserted[alternative.family] != null &&
           asserted[alternative.family] != alternative.member;
     });
+    // A denial is said already, too, beside a disjunction whose every term
+    // asserts another member of the family: `(is_win || is_linux) &&
+    // !is_mac` is `is_win || is_linux` (what ANGLE's `!is_mac` leaves of a
+    // flag once the file is read for three hosts and not two).
+    final List<ConditionOr> disjunctions = terms.whereType<ConditionOr>().toList();
+    terms.removeWhere((Condition term) {
+      final _Alternative? alternative = term._alternative;
+      return alternative != null &&
+          !alternative.asserted &&
+          disjunctions.any(
+            (ConditionOr others) => others.terms.every(
+              (Condition t) => t._alternatives.any(
+                (_Alternative a) =>
+                    a.asserted && a.family == alternative.family && a.member != alternative.member,
+              ),
+            ),
+          );
+    });
     // A disjunction beside the negation of one of its own terms loses that
     // term (`a && (!a || b)` is `a && b`), and beside one of its terms goes
     // altogether (`a && (a || b)` is `a`): the shape a scalar's cases take

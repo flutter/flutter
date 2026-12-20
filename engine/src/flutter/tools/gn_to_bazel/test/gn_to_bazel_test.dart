@@ -1233,6 +1233,28 @@ source_set("x") {
       expect(targetPlatformParts('nonsense'), isNull);
       expect(wasm.and(fuchsia.negated), wasm);
       expect(wasm.negated.or(fuchsia.negated), Condition.always);
+      // A denial beside a disjunction of other members of its family is
+      // said already (`(is_win || is_linux) && !is_mac`); beside one that
+      // has a term from elsewhere it is not, and beside one that names the
+      // denied member that member goes.
+      const Condition win = ConditionVariable('is_win');
+      expect(win.or(linux).and(mac.negated), const ConditionOr(<Condition>[win, linux]));
+      expect(mac.negated.and(win.or(linux)), const ConditionOr(<Condition>[win, linux]));
+      expect(
+        slim.and(win.or(linuxX64)).and(mac.negated),
+        const ConditionAnd(<Condition>[
+          slim,
+          ConditionOr(<Condition>[win, linuxX64]),
+        ]),
+      );
+      expect(
+        win.or(slim).and(mac.negated),
+        const ConditionAnd(<Condition>[
+          ConditionOr(<Condition>[win, slim]),
+          ConditionNot(mac),
+        ]),
+      );
+      expect(win.or(mac).and(mac.negated), win);
       // Unrelated predicates are left alone, in order; so is anything that
       // would take more than one look (no resolution). A disjunction beside
       // the negation of one of its terms is absorbed, though: `!(slim &&
@@ -6173,6 +6195,202 @@ source_set("thing") {
 ''');
       expect(closed, contains('    srcs = ["a.cc"],\n'));
       expect(closed, isNot(contains('thing.rc')));
+    });
+
+    // The Khronos loader's shape: under is_win an action writes the
+    // resource script from a template of the tree; the library lists the
+    // output among its sources and the action among its deps.
+    String generatedScript(String rest, {String outputs = r'"$target_gen_dir/loader.rc"'}) =>
+        'if (is_win) {\n'
+        '  action("gen_rc") {\n'
+        '    script = "gen.py"\n'
+        '    inputs = [ "loader.rc" ]\n'
+        '    outputs = [ $outputs ]\n'
+        '  }\n'
+        '}\n'
+        '\n'
+        '$rest';
+
+    String convertWithScript(String gn, {bool windows = true}) {
+      final GnSourceTree tree = sourceTree(<String, String>{
+        'flutter/example/gen.py': '',
+        'flutter/example/loader.rc': '',
+        'flutter/example/BUILD.gn': gn,
+      });
+      return emitBuildFile(
+        evaluateIn(
+          tree,
+          '//flutter/example/BUILD.gn',
+          assumptions: windows
+              ? Assumptions(const <String, GnValue>{
+                  'is_android': GnBoolValue(false),
+                  'is_fuchsia': GnBoolValue(false),
+                  'is_ios': GnBoolValue(false),
+                  'is_mac': GnBoolValue(false),
+                  'is_qnx': GnBoolValue(false),
+                })
+              : null,
+        ),
+        gnPackage: '//flutter/example',
+        tree: tree,
+      );
+    }
+
+    test('a resource script that an action writes is the action among windows_resources', () {
+      final String gn = generatedScript(r'''
+shared_library("vulkan") {
+  sources = [ "a.c" ]
+  deps = []
+  if (is_win) {
+    sources += [
+      "$target_gen_dir/loader.rc",
+      "vulkan-1.def",
+    ]
+    deps += [ ":gen_rc" ]
+  }
+}
+''');
+      final String output = convertWithScript(gn);
+      // The macro's attribute takes the action, whose one output is the
+      // script; the dependency on it adds nothing to a compile, and a
+      // cc_binary takes no script among its srcs.
+      expect(
+        output,
+        contains(
+          '    windows_def_file = "vulkan-1.def",\n'
+          '    windows_resources = [":gen_rc"],\n',
+        ),
+      );
+      expect(output, contains('    srcs = ["a.c"],\n'));
+      expect('":gen_rc"'.allMatches(output), hasLength(1));
+      expect(output, contains('gn_action(\n    name = "gen_rc",\n'));
+      // Where Windows is ruled out there is neither the action nor the
+      // script.
+      final String closed = convertWithScript(gn, windows: false);
+      expect(closed, isNot(contains('gen_rc')));
+      expect(closed, isNot(contains('windows_')));
+    });
+
+    test('a generated resource script anywhere else is an error', () {
+      // A target that is no shared library has no attribute for it.
+      expect(
+        () => convertWithScript(
+          generatedScript(r'''
+executable("tool") {
+  sources = [ "a.c" ]
+  if (is_win) {
+    sources += [ "$target_gen_dir/loader.rc" ]
+    deps = [ ":gen_rc" ]
+  }
+}
+'''),
+        ),
+        throwsGnError(
+          line: 12,
+          message:
+              r'$root_gen_dir/flutter/example/loader.rc, a generated resource script among the '
+              'sources of tool, is converted where it is the one output of an action of the '
+              'same file and the target is a shared library',
+        ),
+      );
+      // An action with a second output is not the script: the attribute
+      // takes a label for one file.
+      expect(
+        () => convertWithScript(
+          generatedScript(r'''
+shared_library("vulkan") {
+  sources = [ "a.c" ]
+  if (is_win) {
+    sources += [ "$target_gen_dir/loader.rc" ]
+    deps = [ ":gen_rc" ]
+  }
+}
+''', outputs: r'"$target_gen_dir/loader.rc", "$target_gen_dir/more.rc"'),
+        ),
+        throwsGnError(line: 12, message: 'a generated resource script among the sources of vulkan'),
+      );
+      // Under is_win and something more: the DLL's attribute has no
+      // conditions.
+      expect(
+        () => convertWithScript(
+          generatedScript(r'''
+shared_library("vulkan") {
+  sources = [ "a.c" ]
+  if (is_win && is_debug) {
+    sources += [ "$target_gen_dir/loader.rc" ]
+    deps = [ ":gen_rc" ]
+  }
+}
+'''),
+        ),
+        throwsGnError(
+          line: 12,
+          message:
+              r'$root_gen_dir/flutter/example/loader.rc of the shared library vulkan is '
+              'converted when it is under is_win and nothing else; here it is under is_win && '
+              'is_debug',
+        ),
+      );
+      // A dependency on the action alone: nothing takes its script, and as
+      // a source of a compile Bazel would refuse it.
+      for (final (String rule, String name) in <(String, String)>[
+        ('source_set', 'lib'),
+        ('shared_library', 'vulkan'),
+      ]) {
+        expect(
+          () => convertWithScript(
+            generatedScript('''
+$rule("$name") {
+  sources = [ "a.c" ]
+  if (is_win) {
+    deps = [ ":gen_rc" ]
+  }
+}
+'''),
+          ),
+          throwsGnError(
+            line: 12,
+            message:
+                '$name depends on :gen_rc, an action that writes resource scripts alone: '
+                'converted where the target is a shared library that lists them among its sources',
+          ),
+          reason: rule,
+        );
+      }
+    });
+
+    test("removing the Windows NOMINMAX config undefines the toolchain's macro", () async {
+      // //build/config/win:nominmax, a default config as :unicode is: the
+      // Khronos loader removes both under is_win.
+      const gn = '''
+source_set("x") {
+  sources = [ "a.cc" ]
+  if (is_win) {
+    configs -= [ "//build/config/win:nominmax" ]
+  }
+}
+''';
+      final open = Assumptions(const <String, GnValue>{
+        'is_android': GnBoolValue(false),
+        'is_fuchsia': GnBoolValue(false),
+        'is_ios': GnBoolValue(false),
+        'is_mac': GnBoolValue(false),
+        'is_qnx': GnBoolValue(false),
+      });
+      final String output = await convert(gn, assumptions: open);
+      expect(
+        output,
+        contains(
+          '    copts = CHROMIUM_CODE_COPTS + select({\n'
+          '        "@platforms//os:windows": [\n'
+          '            "/UNOMINMAX",  # configs -= //build/config/win:nominmax\n'
+          '        ],\n'
+          '        "//conditions:default": [],\n'
+          '    }),\n',
+        ),
+      );
+      final String closed = await convert(gn);
+      expect(closed, isNot(contains('NOMINMAX')));
     });
 
     test("removing the Windows Unicode config undefines the toolchain's two macros", () async {
@@ -11937,6 +12155,97 @@ shared_library("so") {
             .allMatches(output),
         hasLength(1),
       );
+    });
+
+    test("optimize_max on Windows: /O2 with :optimize's other flags, and the link's", () async {
+      // The copy of the config has a branch for each host that builds ANGLE;
+      // Windows' is /O2 (speed, where :optimize's /O1 is size) with the
+      // inlining, the frame pointers and the data COMDATs, and /OPT:REF on
+      // the link of what links.
+      final String output = await convert(
+        '''
+source_set("lib") {
+  if (!is_debug) {
+    configs -= [ "//build/config/compiler:default_optimization" ]
+    configs += [ "//build/config/compiler:optimize_max" ]
+  }
+  sources = [ "a.cc" ]
+}
+shared_library("so") {
+  if (!is_debug) {
+    configs -= [ "//build/config/compiler:default_optimization" ]
+    configs += [ "//build/config/compiler:optimize_max" ]
+  }
+  sources = [ "b.cc" ]
+}
+''',
+        assumptions: Assumptions(const <String, GnValue>{
+          'is_android': GnBoolValue(false),
+          'is_fuchsia': GnBoolValue(false),
+          'is_ios': GnBoolValue(false),
+          'is_mac': GnBoolValue(false),
+          'is_qnx': GnBoolValue(false),
+        }),
+      );
+      expect(
+        '''
+        ":when_not_is_debug_and_is_win": [
+            "/O2",  # from //build/config/compiler:optimize_max
+            "/Ob2",  # from //build/config/compiler:optimize_max
+            "/Oy-",  # from //build/config/compiler:optimize_max
+            "/Gw",  # from //build/config/compiler:optimize_max
+        ],
+'''
+            .allMatches(output),
+        hasLength(2),
+      );
+      expect(
+        '''
+        ":when_not_is_debug_and_is_win": [
+            "/OPT:REF",  # from //build/config/compiler:optimize_max
+        ],
+'''
+            .allMatches(output),
+        hasLength(1),
+      );
+    });
+
+    test("a define under another OS's negation keeps GN's place in a one-OS target", () async {
+      // ANGLE's shared libEGL, a Mac's alone, has `EGLAPI=...` under
+      // `!is_win` between defines it has everywhere. Within the target the
+      // condition says nothing: the define is unconditional there, in the
+      // place GN gave it and not behind the others (a command line in
+      // another order is another action).
+      final String output = await convert(
+        '''
+config("internal") {
+  defines = [ "FROM_CONFIG" ]
+}
+shared_library("egl") {
+  sources = [ "a.cc" ]
+  configs += [ ":internal" ]
+  defines = [ "FIRST" ]
+  if (!is_win) {
+    defines += [ "SECOND" ]
+  }
+  defines += [ "THIRD" ]
+}
+''',
+        assumptions: Assumptions(const <String, GnValue>{
+          'is_android': GnBoolValue(false),
+          'is_fuchsia': GnBoolValue(false),
+          'is_ios': GnBoolValue(false),
+          'is_qnx': GnBoolValue(false),
+        }),
+        targetConditions: const <String, Condition>{'egl': ConditionVariable('is_mac')},
+      );
+      final int first = output.indexOf('"FIRST"');
+      final int second = output.indexOf('"SECOND",  # !is_win');
+      final int third = output.indexOf('"THIRD"');
+      expect(first, greaterThan(0));
+      expect(second, greaterThan(first));
+      expect(third, greaterThan(second));
+      expect(output, isNot(contains('select({\n        "@platforms//os:windows"')));
     });
   });
 

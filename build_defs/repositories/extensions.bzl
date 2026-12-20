@@ -312,8 +312,8 @@ _SOURCE_REPOSITORIES = {
         gn_repository = "@vulkan-headers=//flutter/third_party/vulkan-deps/vulkan-headers/src",
     ),
     # The Khronos Vulkan loader (libvulkan.so.1 on Linux, libvulkan.dylib on
-    # a Mac), which ANGLE and GLFW open in the GPU suites (build/bazel/gl_wrap's
-    # product), from the tree's own GN.
+    # a Mac, vulkan-1.dll on Windows), which ANGLE and GLFW open in the GPU
+    # suites (build/bazel/gl_wrap's product), from the tree's own GN.
     "vulkan-loader": struct(
         path = "engine/src/flutter/third_party/vulkan-deps/vulkan-loader/src",
         build_file = None,
@@ -347,13 +347,14 @@ _SOURCE_REPOSITORIES = {
         gn_build_files = ["engine/src/flutter/build/secondary/flutter/third_party/vulkan_memory_allocator/BUILD.gn"],
         gn_repository = "@vulkan_memory_allocator=//flutter/third_party/vulkan_memory_allocator",
     ),
-    # ANGLE (OpenGL ES over Vulkan, over the desktop's GL and over Metal),
-    # from the tree's own GN: the Khronos headers it ships
+    # ANGLE (OpenGL ES over Vulkan, over the desktop's GL, over Metal and
+    # over Direct3D 11), from the tree's own GN: the Khronos headers it ships
     # (GLES2/GLES3/EGL/KHR), which Impeller's GLES backend includes on every
-    # platform, and the GPU suites' GL implementation on the two hosts --
+    # platform, and the GPU suites' GL implementation on the three hosts --
     # libEGL_static and libGLESv2_static, the translator, the Vulkan backend,
-    # Linux's GL backend, a Mac's Metal backend, and the two shared libraries
-    # a Mac's golden suite opens by name.
+    # the GL backend of Linux and Windows, a Mac's Metal backend, Windows'
+    # Direct3D 11 backend, and the two shared libraries a Mac's golden suite
+    # opens by name.
     "angle": struct(
         path = "engine/src/flutter/third_party/angle",
         build_file = None,
@@ -362,6 +363,7 @@ _SOURCE_REPOSITORIES = {
             "engine/src/flutter/third_party/angle/src/common/linux/BUILD.gn",
             "engine/src/flutter/third_party/angle/src/common/spirv/BUILD.gn",
             "engine/src/flutter/third_party/angle/src/common/vulkan/BUILD.gn",
+            "engine/src/flutter/third_party/angle/src/libANGLE/renderer/d3d/BUILD.gn",
             "engine/src/flutter/third_party/angle/src/libANGLE/renderer/gl/BUILD.gn",
             "engine/src/flutter/third_party/angle/src/libANGLE/renderer/metal/BUILD.gn",
             "engine/src/flutter/third_party/angle/src/libANGLE/renderer/vulkan/BUILD.gn",

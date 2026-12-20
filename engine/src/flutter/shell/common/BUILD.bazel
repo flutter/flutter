@@ -853,13 +853,18 @@ flutter_cc_test(
         ],
         "//conditions:default": [],
     }) + select({
+        ":when_shell_enable_gl_and_is_win": [
+            "/wd4530",  # from //flutter/third_party/angle:libGLESv2_static
+        ],
+        "//conditions:default": [],
+    }) + select({
         ":when_shell_enable_gl_and_is_mac": [
             "-fno-sanitize=function",  # from //flutter/third_party/angle:libGLESv2_static
             "-Wno-redundant-parens",  # from //flutter/third_party/angle:libGLESv2_static
         ],
         "//conditions:default": [],
     }) + select({
-        ":when_shell_enable_gl_and_is_linux": [
+        ":when_shell_enable_gl_and_is_win_or_is_linux": [
             "-Wno-redundant-parens",  # from //flutter/third_party/angle:libGLESv2_static
         ],
         "//conditions:default": [],
@@ -1120,6 +1125,15 @@ selects.config_setting_group(
     ],
 )
 
+# `shell_enable_gl && is_win`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_shell_enable_gl_and_is_win",
+    match_all = [
+        "//engine/src/flutter/shell:enable_gl",
+        "@platforms//os:windows",
+    ],
+)
+
 # `shell_enable_gl && is_mac`, for the select()s of this file.
 selects.config_setting_group(
     name = "when_shell_enable_gl_and_is_mac",
@@ -1129,11 +1143,20 @@ selects.config_setting_group(
     ],
 )
 
-# `shell_enable_gl && is_linux`, for the select()s of this file.
+# `is_win || is_linux`, for the select()s of this file.
 selects.config_setting_group(
-    name = "when_shell_enable_gl_and_is_linux",
+    name = "when_is_win_or_is_linux",
+    match_any = [
+        "@platforms//os:windows",
+        "@platforms//os:linux",
+    ],
+)
+
+# `shell_enable_gl && (is_win || is_linux)`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_shell_enable_gl_and_is_win_or_is_linux",
     match_all = [
         "//engine/src/flutter/shell:enable_gl",
-        "@platforms//os:linux",
+        ":when_is_win_or_is_linux",
     ],
 )

@@ -315,11 +315,38 @@ final class _ListAttribute {
         }
         continue;
       }
-      always.add(item);
+      always.insert(_placeAmongAlways(at), item);
       if (at >= 0) {
         sequence[at] = (Condition.always, item);
       }
     }
+  }
+
+  /// Where the item at [at] of [sequence] belongs in [always]: behind the
+  /// nearest unconditional item before it in GN's order, or ahead of the
+  /// nearest one after it; at the end where the order knows neither. (The
+  /// unconditional part is what a list without a select() is written from:
+  /// a define GN gives a Mac-only target under `!is_win` stays where GN
+  /// has it.)
+  int _placeAmongAlways(int at) {
+    int placeOf(int index) => sequence[index].$1 == Condition.always
+        ? always.indexWhere((_Item existing) => identical(existing, sequence[index].$2))
+        : -1;
+    if (at >= 0) {
+      for (int i = at - 1; i >= 0; i--) {
+        final int place = placeOf(i);
+        if (place >= 0) {
+          return place + 1;
+        }
+      }
+      for (int i = at + 1; i < sequence.length; i++) {
+        final int place = placeOf(i);
+        if (place >= 0) {
+          return place;
+        }
+      }
+    }
+    return always.length;
   }
 
   /// Removes the items under [condition] (one the target's own condition
@@ -2978,6 +3005,22 @@ final class _Emitter {
       _ => null,
     };
   }
+
+  /// Whether the build output [path] is the one output of an action of this
+  /// file: what a rule that takes a single file can take the action for.
+  bool _onlyOutputOfAnAction(String path) => localTargets.values.any((GnTarget producer) {
+    if (producer.rule != 'action') {
+      return false;
+    }
+    final List<GnValue> outputs =
+        producer.variables['outputs']?.liveItems.map((GnListItem i) => i.value).toList() ??
+        const <GnValue>[];
+    return outputs.length == 1 &&
+        switch (outputs.single) {
+          GnStringValue(:final String value) => value == path,
+          _ => false,
+        };
+  });
 
   /// The label of the target that produces the build output [path]
   /// (`//@out/font-subset`, `//@gen/flutter/lib/snapshot/isolate_snapshot.bin`):
@@ -6204,6 +6247,24 @@ final class _Emitter {
       }
       final String label = bazelLabel(gnLabel, package: gnPackage, location: e.assignment.location);
       final bool action = _isLocalAction(gnLabel);
+      // An action that writes resource scripts and nothing else gives a
+      // compile nothing: the shared library that lists the scripts among
+      // its sources has the action as one of its `windows_resources`
+      // ([_windowsLibrarySource]; a target of another kind that lists one
+      // is an error there), and no rule takes a script as a source. A
+      // target that depends on such an action without listing its scripts
+      // has no place for it.
+      if (action && _localActionOutputsAll(gnLabel, (String file) => file.endsWith('.rc'))) {
+        if (!_sourcesHaveOutputsOf(target, gnLabel)) {
+          throw GnError(
+            e.assignment.location,
+            '${target.name} depends on $gnLabel, an action that writes resource scripts alone: '
+            'converted where the target is a shared library that lists them among its sources '
+            '(flutter_shared_library compiles them: windows_resources)',
+          );
+        }
+        return;
+      }
       // A public dependency on an action that generates headers publishes
       // them: the library's own headers, for its dependents' compiles too
       // (GN's public_deps let a dependent include what the dependency
@@ -6241,17 +6302,33 @@ final class _Emitter {
 
   /// Whether every output of the action [gnLabel] of this file is a header:
   /// what a dependent library's `hdrs` can hold.
-  bool _localActionMakesHeadersOnly(String gnLabel) {
+  bool _localActionMakesHeadersOnly(String gnLabel) => _localActionOutputsAll(
+    gnLabel,
+    (String file) => file.endsWith('.h') || file.endsWith('.hpp') || file.endsWith('.inc'),
+  );
+
+  /// Whether the action [gnLabel] of this file has outputs and [test] holds
+  /// of each one's path.
+  bool _localActionOutputsAll(String gnLabel, bool Function(String file) test) {
     final GnTarget action = localTargets[_localName(gnLabel)]!;
     final List<GnListItem> outputs = action.variables['outputs']?.liveItems ?? const <GnListItem>[];
     return outputs.isNotEmpty &&
         outputs.every(
           (GnListItem item) => switch (item.value) {
-            GnStringValue(:final String value) =>
-              value.endsWith('.h') || value.endsWith('.hpp') || value.endsWith('.inc'),
+            GnStringValue(:final String value) => test(value),
             _ => false,
           },
         );
+  }
+
+  /// Whether [target] lists every output of the action [gnLabel] of this
+  /// file among its sources.
+  bool _sourcesHaveOutputsOf(GnTarget target, String gnLabel) {
+    final sources = <String>{
+      for (final GnListItem item in target.variables['sources']?.liveItems ?? const <GnListItem>[])
+        if (item.value case GnStringValue(:final String value)) value,
+    };
+    return _localActionOutputsAll(gnLabel, sources.contains);
   }
 
   /// The public configs of the action [gnLabel] of this file (the include
@@ -6740,6 +6817,8 @@ final class _Emitter {
         return;
       }
       final String path = _string(e);
+      final int dot = path.lastIndexOf('.');
+      final String extension = dot < 0 ? '' : path.substring(dot);
       // A generated file named by its build-directory path (the embedder's
       // `$root_build_dir/gen/.../icudtl.dat.S`, the Android shell's assembly
       // of icudtl.dat): the target that produces it, as a zip_bundle's
@@ -6748,24 +6827,31 @@ final class _Emitter {
       // (the header ANGLE's Metal backend embeds its shader library in,
       // one of the backend's sources).
       if (path.startsWith('$buildDirRoot/') || path.startsWith('$genDirRoot/')) {
-        rule
-            .list('srcs')
-            .addUnique(
-              e.condition,
-              _item(
-                _localLabel(
-                  _buildOutputLabel(path, target, e.assignment.location, actionItself: true),
-                ),
-                e,
-              ),
+        final String label = _localLabel(
+          _buildOutputLabel(path, target, e.assignment.location, actionItself: true),
+        );
+        // A resource script that an action of the build writes (the Khronos
+        // loader's, of its template and the build's version): the action is
+        // the script, for the attribute that takes a shared library's.
+        if (extension == '.rc') {
+          if (rule.kind != 'flutter_shared_library' || !_onlyOutputOfAnAction(path)) {
+            throw GnError(
+              e.assignment.location,
+              '${_shown(path)}, a generated resource script among the sources of ${target.name}, '
+              'is converted where it is the one output of an action of the same file and the '
+              'target is a shared library (flutter_shared_library has the attribute for one, '
+              'windows_resources)',
             );
+          }
+          _windowsLibrarySource(rule, e, path, extension, target, label: label);
+          return;
+        }
+        rule.list('srcs').addUnique(e.condition, _item(label, e));
         for (final String input in buildOutputCompilerInputs[path] ?? const <String>[]) {
           rule.list('additional_compiler_inputs').addUnique(e.condition, _Item(input));
         }
         return;
       }
-      final int dot = path.lastIndexOf('.');
-      final String extension = dot < 0 ? '' : path.substring(dot);
       // What only a Windows link reads of a shared library's sources: the
       // macro's own attributes, not sources of a compile.
       if (rule.kind == 'flutter_shared_library' && (extension == '.def' || extension == '.rc')) {
@@ -6805,25 +6891,26 @@ final class _Emitter {
   /// has an attribute for each, `windows_def_file` and `windows_resources`,
   /// and gives them to its DLL alone; so the file has to be under `is_win`
   /// and nothing else, as SwiftShader's driver has its two. (What the macro
-  /// does with a script: build_defs/cc/shared_library.bzl. A script that an
-  /// action of the build writes -- the Vulkan loader's -- is a label and
-  /// not a file, and is not handed over here yet.)
+  /// does with a script: build_defs/cc/shared_library.bzl.) [label] is the
+  /// action that writes the script where one does (the Khronos loader's),
+  /// in place of a file of the tree.
   void _windowsLibrarySource(
     _Rule rule,
     _Element e,
     String path,
     String extension,
-    GnTarget target,
-  ) {
+    GnTarget target, {
+    String? label,
+  }) {
     if (e.condition != const ConditionVariable('is_win')) {
       final where = e.condition == Condition.always ? 'unconditional' : 'under ${e.condition}';
       throw GnError(
         e.assignment.location,
-        '$path of the shared library ${target.name} is converted when it is under is_win and '
-        'nothing else; here it is $where',
+        '${_shown(path)} of the shared library ${target.name} is converted when it is under '
+        'is_win and nothing else; here it is $where',
       );
     }
-    final String file = _filePath(path, e.assignment.location);
+    final String file = label ?? _filePath(path, e.assignment.location);
     if (extension == '.rc') {
       rule.list('windows_resources').addUnique(Condition.always, _item(file, e, note: false));
       return;
@@ -6836,6 +6923,12 @@ final class _Emitter {
     }
     rule.scalars['windows_def_file'] = '"$file"';
   }
+
+  /// [path] as GN's source has it, for a message: a build output under the
+  /// variable that names its directory, a file of the tree as it is.
+  static String _shown(String path) => path.startsWith('$genDirRoot/')
+      ? path.replaceFirst('$genDirRoot/', r'$root_gen_dir/')
+      : path.replaceFirst('$buildDirRoot/', r'$root_build_dir/');
 
   /// What Bazel compiles from `srcs` -- and what GN compiles that a
   /// companion rule takes from there: Objective-C (_splitObjcSources) and

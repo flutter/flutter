@@ -640,24 +640,6 @@ selects.config_setting_group(
     ],
 )
 
-# `is_linux || is_android`, for the select()s of this file.
-selects.config_setting_group(
-    name = "when_is_linux_or_is_android",
-    match_any = [
-        "@platforms//os:linux",
-        "@platforms//os:android",
-    ],
-)
-
-# `!is_mac && (is_linux || is_android)`, for the select()s of this file.
-selects.config_setting_group(
-    name = "when_not_is_mac_and_is_linux_or_is_android",
-    match_all = [
-        "//engine/src/flutter/build/bazel:not_mac",
-        ":when_is_linux_or_is_android",
-    ],
-)
-
 zip_bundle(
     name = "sdk",
     files = {
@@ -671,7 +653,8 @@ zip_bundle(
         "@platforms//os:macos": {"lib/libimpeller.dylib": ":shared_library"},
         "//conditions:default": {},
     }) | select({
-        ":when_not_is_mac_and_is_linux_or_is_android": {"lib/libimpeller.so": ":shared_library"},
+        "@platforms//os:linux": {"lib/libimpeller.so": ":shared_library"},
+        "@platforms//os:android": {"lib/libimpeller.so": ":shared_library"},
         "//conditions:default": {},
     }) | select({
         "@platforms//os:macos": {"lib/libimpeller.a": ":static_library"},
@@ -702,7 +685,8 @@ zip_bundle(
         "@platforms//os:macos": {"lib/libimpeller.dylib": "libimpeller.dylib"},
         "//conditions:default": {},
     }) | select({
-        ":when_not_is_mac_and_is_linux_or_is_android": {"lib/libimpeller.so": "libimpeller.so"},
+        "@platforms//os:linux": {"lib/libimpeller.so": "libimpeller.so"},
+        "@platforms//os:android": {"lib/libimpeller.so": "libimpeller.so"},
         "//conditions:default": {},
     }) | select({
         "@platforms//os:macos": {"lib/libimpeller.a": "obj/flutter/impeller/toolkit/interop/libimpeller.a"},
