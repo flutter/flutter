@@ -62,15 +62,14 @@ module definition file (`.def`: the names the DLL exports) is
 `windows_def_file`: GN's link names it with `/DEF:`, and so does the DLL's
 link here (cc_binary's `win_def_file`). A resource script (`.rc`) is one of
 `windows_resources`: GN's toolchain compiles it with the Windows SDK's
-resource compiler and links the result into the DLL. Nothing compiles one
-here yet -- the Bazel toolchain for Windows has no resource compiler -- so
-a DLL of this build is without the resources GN's has. The driver's are its
-version information and the dialog that waits for a debugger, which its
-code opens only in a build with the tree's GN argument
-`swiftshader_startup_dialog` (off by default and in CI's build; the
-converted files never define its DEBUGGER_WAIT_DIALOG). The attribute keeps
-the files with their target, as the group `<name>_windows_resources` that
-nothing depends on, for the rule that will compile them.
+resource compiler and links the result into the DLL. Here each is compiled
+by a `windows_resource` of its own (windows_resource.bzl has how, and what
+it keeps of Microsoft's compiler), with the library's dependencies and
+defines as GN's tool has the target's, and the DLL's link takes the
+results. The driver's resources are its version information and the dialog
+that waits for a debugger, which its code opens only in a build with the
+tree's GN argument `swiftshader_startup_dialog` (off by default and in CI's
+build; the converted files never define its DEBUGGER_WAIT_DIALOG).
 
 On Linux and on Android the link names the library in it, as GN's solink
 tool does for every ELF library (build/toolchain/gcc_toolchain.gni:
@@ -93,6 +92,7 @@ or include directories of its own.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_import", "cc_library")
+load(":windows_resource.bzl", "windows_resource")
 
 _APPLE = [
     "@platforms//os:ios",
@@ -124,21 +124,43 @@ def shared_library_files(output_name, linux_output_extension = None, windows_out
     files["//conditions:default"] = "lib%s.so" % output_name
     return files
 
-def dll_attributes(file, files, windows_def_file = None):
+def resource_name(name, script):
+    """The name of a library's compiled resource script.
+
+    Args:
+      name: the library's name.
+      script: the script, a file or a label.
+
+    Returns:
+      `<name>_<the script's base name without .rc>_res`.
+    """
+    base = script.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
+    return "%s_%s_res" % (name, base.removesuffix(".rc"))
+
+def dll_attributes(file, files, windows_def_file = None, resources = []):
     """cc_binary's attributes that the DLL among a library's files has and its other files have not.
 
     Args:
       file: one of the library's files.
       files: shared_library_files' result.
       windows_def_file: flutter_shared_library's.
+      resources: the labels of the library's compiled resource scripts.
 
     Returns:
-      A dict of attributes: the DLL's module definition file where there
-      is one (a word of the Microsoft linker's), nothing for another file.
+      Two dicts, both empty for a file that is not the DLL: the attributes
+      to set -- the module definition file where there is one (a word of
+      the Microsoft linker's) -- and the list attributes to add to: the
+      compiled resources as inputs of the link, and each by its path among
+      the link's options, where lld-link takes a `.res`.
     """
-    if windows_def_file and file == files[_WINDOWS]:
-        return {"win_def_file": windows_def_file}
-    return {}
+    if file != files[_WINDOWS]:
+        return {}, {}
+    values = {"win_def_file": windows_def_file} if windows_def_file else {}
+    additions = {}
+    if resources:
+        additions["additional_linker_inputs"] = list(resources)
+        additions["linkopts"] = ["$(execpath %s)" % resource for resource in resources]
+    return values, additions
 
 def flutter_shared_library(name, output_name, linux_output_extension = None, windows_output_name = None, windows_def_file = None, windows_resources = [], apple_install_name = None, target_compatible_with = [], visibility = None, testonly = None, interface_deps = [], **kwargs):
     """GN's shared_library(): see the file's docstring.
@@ -154,9 +176,9 @@ def flutter_shared_library(name, output_name, linux_output_extension = None, win
         there, <output_name>.dll without it.
       windows_def_file: the DLL's module definition file, where the GN
         target has one among its sources: the DLL's link names it (/DEF:).
-      windows_resources: the GN target's resource scripts (.rc). Not
-        compiled yet (see the file's docstring): the DLL has no resources,
-        and the files are the group `<name>_windows_resources`.
+      windows_resources: the GN target's resource scripts (.rc): each is
+        compiled (`<name>_<script>_res`, a windows_resource with the
+        library's deps and defines) and linked into the DLL.
       apple_install_name: the dylib's install name (`@rpath/lib<name>.dylib`),
         for a library the build's own targets link against and run with;
         by default the link names none.
@@ -173,12 +195,31 @@ def flutter_shared_library(name, output_name, linux_output_extension = None, win
     # The platform's file, by the select() key it is built under.
     files = shared_library_files(output_name, linux_output_extension, windows_output_name)
     dylib = files[_APPLE[0]]
+
+    # GN's rc tool: each resource script compiled with what the target
+    # depends on and defines, for the DLL's link.
+    resources = []
+    for script in windows_resources:
+        resource = resource_name(name, script)
+        windows_resource(
+            name = resource,
+            src = script,
+            defines = kwargs.get("local_defines", []) + kwargs.get("defines", []),
+            target_compatible_with = [_WINDOWS] + target_compatible_with,
+            visibility = ["//visibility:private"],
+            testonly = testonly,
+            deps = kwargs.get("deps", []),
+        )
+        resources.append(":" + resource)
     for file in {file: None for file in files.values()}:
         attributes = dict(kwargs)
         if apple_install_name and file == dylib:
             # The dylib's link alone: -install_name is ld64's word.
             attributes["linkopts"] = attributes.get("linkopts", []) + ["-Wl,-install_name," + apple_install_name]
-        attributes.update(dll_attributes(file, files, windows_def_file))
+        values, additions = dll_attributes(file, files, windows_def_file, resources)
+        attributes.update(values)
+        for attribute, more in additions.items():
+            attributes[attribute] = attributes.get(attribute, []) + more
         if file != dylib:
             # GN's solink tool for ELF: the library's own name as its SONAME.
             attributes["linkopts"] = attributes.get("linkopts", []) + select({
@@ -203,15 +244,6 @@ def flutter_shared_library(name, output_name, linux_output_extension = None, win
         visibility = visibility,
         testonly = testonly,
     )
-    if windows_resources:
-        # Not compiled yet (the file's docstring): the scripts stay with
-        # their target, as a group no link reads.
-        native.filegroup(
-            name = name + "_windows_resources",
-            srcs = windows_resources,
-            visibility = ["//visibility:private"],
-            testonly = testonly,
-        )
     cc_import(
         name = name + "_import_library",
         shared_library = ":" + name,

@@ -97,6 +97,16 @@ filegroup(
     srcs = ["bin/llvm-objcopy"] + _MULTICALL,
 )
 
+# llvm-rc, the resource compiler of a Windows build made on this host
+# (build_defs/cc/windows_resource.bzl). A Mac's package may be without it.
+filegroup(
+    name = "rc_files",
+    srcs = glob(
+        ["bin/llvm-rc"],  # buildifier: disable=constant-glob
+        allow_empty = True,
+    ) + _MULTICALL,
+)
+
 # llvm-nm, for the forbidden-symbol check of the shared libraries
 # (build_defs/testing/native_symbols.bzl).
 filegroup(

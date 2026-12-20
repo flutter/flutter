@@ -44,7 +44,7 @@ Those steps stand after GN's own tests in the builder file, and the recipe
 ends a build at the first test step that fails. GN's tests failed on every
 attempt in 10 of this builder's 57 builds before 19 December 2026,
 whatever the pull request: in such a build the Bazel steps do not run, and
-the check says nothing of the port. So the last stage here runs each of
+the check says nothing of the port. So a stage here, `steps`, runs each of
 them once as the recipe will -- the same script, with the builder file's
 own parameters, in this process's environment and working directory, and
 so into the same directories. This script stands first and cannot fail:
@@ -57,6 +57,10 @@ for the step's own and --keep_going, and what Bazel says of each label in
 the report. A label that was built and passed here on a CI machine moves
 into the builder's step and off the list; one that did not stays here,
 where it turns no check red.
+
+Then the resources of a DLL both builds made (RESOURCE_DLLS): what GN's
+toolchain compiled into it with the Windows SDK's resource compiler, beside
+what this build's rule did with llvm-rc, resource by resource.
 
 Last, the converter of the GN files (tools/gn_to_bazel) checks itself on
 the machine: its unit tests, and its comparison of every checked-in
@@ -80,6 +84,7 @@ printed.
 
 import argparse
 import glob
+import hashlib
 import json
 import os
 import platform
@@ -1999,6 +2004,168 @@ def steps(probe):
       end_servers(probe, output_root)
 
 
+# The DLLs whose resources are read, as GN's build has them and as the
+# builder's Bazel steps left them: the file's name in GN's build directory,
+# and its place under a configuration's `bin` in Bazel's output. GN's
+# toolchain compiles a target's resource scripts with the Windows SDK's
+# resource compiler; the Bazel build compiles them with llvm-rc, after
+# clang-cl's preprocessor (build_defs/cc/windows_resource.bzl). What each
+# leaves in the DLL is set side by side here. SwiftShader's Vulkan driver is
+# the port's one DLL with a resource script; the suite on trial runs with
+# it, from beside its binary.
+RESOURCE_DLLS = (('vk_swiftshader.dll', 'engine/src/flutter/shell/gpu/vk_swiftshader.dll'),)
+
+# Seconds for llvm-readobj to list a file's resources.
+RESOURCES_LIMIT_SECS = 120
+
+# What llvm-readobj's listing nests a resource in, outermost first.
+RESOURCE_PARTS = ('Type', 'Name', 'Language')
+
+
+def resource_files(engine_src, variant, output_root, dlls=RESOURCE_DLLS):
+  """The copies of each DLL to read: (DLL, whose, path), GN's first.
+
+  GN's is the file in its build directory (`whose` is 'gn'), there or not.
+  Bazel's are the files at the DLL's place under each configuration's `bin`
+  in every output base under `output_root` (`whose` is the configuration's
+  name): none when the root is not known, or when nothing built the DLL.
+  """
+  found = []
+  out = ('out/' + variant.replace('\\', '/')).split('/')
+  for dll, place in dlls:
+    found.append((dll, 'gn', os.path.join(engine_src, *out, dll)))
+    if not output_root:
+      continue
+    below = place.split('/')
+    built = os.path.join(output_root, '*', 'execroot', '_main', 'bazel-out', '*', 'bin', *below)
+    for path in sorted(glob.glob(built)):
+      found.append((dll, path.split(os.sep)[-len(below) - 2], path))
+  return found
+
+
+def resource_entries(text):
+  """The resources in llvm-readobj's listing of a file (`--coff-resources`).
+
+  Each as (type, name, language, bytes). The listing nests a resource's
+  languages in its names and those in its types (`Type: VERSIONINFO (ID 16) [`,
+  `Name: (ID 1) [`, `Language: (ID 1033) [`), and prints a resource's bytes
+  between `Data (` and `)`: lines of hexadecimal words, each after its
+  offset and before the same bytes as text. Anything else -- what the tool
+  says of a file it cannot read -- has none.
+  """
+  entries = []
+  where = {}
+  data = None
+  for line in text.splitlines():
+    words = line.strip()
+    key, _, value = words.partition(':')
+    if data is not None:
+      if words == ')':
+        kind, name, language = (where.get(part, '') for part in RESOURCE_PARTS)
+        entries.append((kind, name, language, bytes(data)))
+        data = None
+        continue
+      try:
+        data += bytes.fromhex(''.join(value.partition('|')[0].split()))
+      except ValueError:
+        pass
+    elif words == 'Data (':
+      data = bytearray()
+    elif key in RESOURCE_PARTS and value.endswith(' ['):
+      where[key] = value[:-1].strip()
+  return entries
+
+
+def resource_texts(data):
+  """The texts in a resource's bytes: its runs of four or more printable characters, as UTF-16."""
+  return re.findall('[ -~]{4,}', bytes(data).decode('utf-16-le', errors='replace'))
+
+
+def resource_differences(of_gn, of_bazel):
+  """How the resources Bazel built differ from GN's (resource_entries): lines; none when the same.
+
+  A resource is known by its type, its name and its language. Of one that
+  both have with other bytes, the line has the two sizes and the texts only
+  one of them has (a description that says `64-bit` here and `32-bit` there).
+  """
+  ours = {entry[:3]: entry[3] for entry in of_gn}
+  theirs = {entry[:3]: entry[3] for entry in of_bazel}
+  lines = []
+  for key in sorted(set(ours) | set(theirs)):
+    label = ' / '.join(key)
+    if key not in theirs:
+      lines.append("%s: GN's alone" % label)
+    elif key not in ours:
+      lines.append("%s: Bazel's alone" % label)
+    elif ours[key] != theirs[key]:
+      first, second = resource_texts(ours[key]), resource_texts(theirs[key])
+      lines.append(
+          "%s: %d bytes in GN's, %d in Bazel's; texts of GN's alone: %s; of Bazel's alone: %s" % (
+              label, len(ours[key]), len(theirs[key]),
+              bounded(' | '.join(text for text in first if text not in second) or 'none', 400),
+              bounded(' | '.join(text for text in second if text not in first) or 'none', 400)
+          )
+      )
+  return lines
+
+
+def dll_resources(probe, variant):
+  """What each DLL of RESOURCE_DLLS has of resources, as GN built it and as Bazel's steps did.
+
+  llvm-readobj of the checkout's clang package lists a file's resources.
+  The listing is kept in the logs directory; of each resource the report
+  has the size, a digest of the bytes and the texts in them. Then a line
+  for each copy Bazel built: the same as GN's, or how it differs. Nothing is
+  built here: where the trial did not build the DLL, or GN's build is not
+  there, the stage says so.
+  """
+  readobj = os.path.join(
+      probe.engine_src, 'flutter', 'buildtools', PREBUILT_HOST, 'clang', 'bin', 'llvm-readobj' + EXE
+  )
+  read = {}
+  root = steps_output_root(probe.engine_src)
+  for dll, whose, path in resource_files(probe.engine_src, variant, root):
+    name = '%s (%s)' % (dll, whose)
+    if not os.path.isfile(path):
+      probe.say('resources: %s: %s is not there' % (name, path))
+      continue
+    listing_name = 'resources_' + re.sub('[^A-Za-z0-9_.-]', '_', '%s_%s' % (dll, whose))
+    verdict, output = probe.run(
+        listing_name, [readobj, '--coff-resources', path], RESOURCES_LIMIT_SECS, show=0
+    )
+    try:
+      with open(output, encoding='utf-8', errors='replace') as stream:
+        entries = resource_entries(stream.read())
+    except OSError:
+      entries = []
+    probe.say(
+        'resources: %s: %d resource(s); the file has %d bytes' %
+        (name, len(entries), os.path.getsize(path))
+    )
+    for kind, label, language, data in entries:
+      probe.say(
+          'resources: %s: %s / %s / %s: %d bytes, sha256 %s: %s' % (
+              name, kind, label, language, len(data), hashlib.sha256(data).hexdigest()[:16],
+              bounded(' | '.join(resource_texts(data)), 700)
+          )
+      )
+    if verdict == 'exit 0':
+      read.setdefault(dll, {})[whose] = entries
+  for dll, copies in read.items():
+    for whose, entries in copies.items():
+      if whose == 'gn':
+        continue
+      name = '%s (%s)' % (dll, whose)
+      if 'gn' not in copies:
+        probe.say("resources: %s: GN's was not read: nothing to hold it against" % name)
+        continue
+      differences = resource_differences(copies['gn'], entries)
+      if not differences:
+        probe.say("resources: %s: the %d resource(s) of GN's, byte for byte" % (name, len(entries)))
+      for line in differences:
+        probe.say("resources: %s against GN's: %s" % (name, line))
+
+
 # The converter of the GN files, and the package configuration gclient's
 # hook writes for the engine's Dart tools (the converter's dependencies are
 # packages of the checkout).
@@ -2117,6 +2284,7 @@ def main(argv):
       ('gn', gn_build, (probe, arguments.variant)),
       ('bazel', bazel, (probe, home)),
       ('steps', steps, (probe,)),
+      ('resources', dll_resources, (probe, arguments.variant)),
       ('converter', converter, (probe,)),
   )
   for name, function, parameters in stages:

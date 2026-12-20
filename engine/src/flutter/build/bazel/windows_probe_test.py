@@ -788,7 +788,7 @@ class StepsTestCase(ProbeTestCase):
 
 
 class StepsStageTest(StepsTestCase):
-  """The builder's Bazel steps, as the last stage finds and starts them."""
+  """The builder's Bazel steps, as the stage finds and starts them."""
 
   def test_the_steps_are_the_tests_that_run_bazel_ci(self):
     lay_builder(self.engine_src, BUILDER_TESTS)
@@ -1254,6 +1254,343 @@ class LauncherNotesTest(StepsTestCase):
     notes.assert_not_called()
 
 
+# llvm-readobj's listing of a DLL's resources (`--coff-resources`), in the
+# form the clang package's program prints it of SwiftShader's driver, with
+# a few bytes for each of the two resources: a dialog's, which hold the bar
+# the listing sets its text column off with, and the version's, whose
+# description names the bits where the test puts them.
+READOBJ_LISTING = """
+File: C:\\b\\out\\vk_swiftshader.dll
+Format: COFF-x86-64
+Arch: x86_64
+AddressSize: 64bit
+Resources [
+  Total Number of Resources: 2
+  Base Table Address: 0xF33A00
+
+  Number of String Entries: 0
+  Number of ID Entries: 2
+  Type: DIALOG (ID 5) [
+    Table Offset: 0x20
+    Number of String Entries: 0
+    Number of ID Entries: 1
+    Name: (ID 101) [
+      Table Offset: 0x50
+      Number of String Entries: 0
+      Number of ID Entries: 1
+      Language: (ID 1033) [
+        Entry Offset: 0x80
+        Time/Date Stamp: 1970-01-01 00:00:00 (0x0)
+        Major Version: 0
+        Minor Version: 0
+        Characteristics: 0
+        Data [
+          DataRVA: 0xF4D3E0
+          DataSize: 24
+          Codepage: 0
+          Reserved: 0
+          Data (
+            0000: 43006100 6E006300 65006C00 00000000  |C.a.n.c.e.l.....|
+            0010: 7C007C00 4F004B00                    ||.|.O.K.|
+          )
+        ]
+      ]
+    ]
+  ]
+  Type: VERSIONINFO (ID 16) [
+    Table Offset: 0x38
+    Number of String Entries: 0
+    Number of ID Entries: 1
+    Name: (ID 1) [
+      Table Offset: 0x68
+      Number of String Entries: 0
+      Number of ID Entries: 1
+      Language: (ID 1033) [
+        Entry Offset: 0x90
+        Time/Date Stamp: 1970-01-01 00:00:00 (0x0)
+        Major Version: 0
+        Minor Version: 0
+        Characteristics: 0
+        Data [
+          DataRVA: 0xF4D0A0
+          DataSize: 36
+          Codepage: 0
+          Reserved: 0
+          Data (
+            0000: 53007700 69006600 74005300 68006100  |S.w.i.f.t.S.h.a.|
+            0010: 64006500 72002000 HEXBITS 2D006200  |d.e.r. .TXTB-.b.|
+            0020: 69007400                             |i.t.|
+          )
+        ]
+      ]
+    ]
+  ]
+]
+"""
+
+# The listing of a DLL whose description says `32-bit`, and of one that says
+# `64-bit`.
+LISTING_32 = READOBJ_LISTING.replace('HEXBITS', '33003200').replace('TXTB', '3.2.')
+LISTING_64 = READOBJ_LISTING.replace('HEXBITS', '36003400').replace('TXTB', '6.4.')
+
+DIALOG = ('DIALOG (ID 5)', '(ID 101)', '(ID 1033)', 'Cancel\0\0||OK'.encode('utf-16-le'))
+
+
+def version(bits):
+  """The version resource of the listings above, by the bits its description names."""
+  text = 'SwiftShader %d-bit' % bits
+  return ('VERSIONINFO (ID 16)', '(ID 1)', '(ID 1033)', text.encode('utf-16-le'))
+
+
+def lay_file(path, size=3):
+  """A file of `size` bytes at `path`; the path."""
+  os.makedirs(os.path.dirname(path), exist_ok=True)
+  with open(path, 'wb') as stream:
+    stream.write(b'x' * size)
+  return path
+
+
+class ResourcesTest(ProbeTestCase):
+  """A DLL's resources as GN built it and as Bazel's steps did, read and set side by side."""
+
+  DLL = 'vk_swiftshader.dll'
+  PLACE = ('engine', 'src', 'flutter', 'shell', 'gpu')
+
+  def setUp(self):
+    super().setUp()
+    self.root = os.path.join(self.directory, 'output')
+    self.gn_dll = os.path.join(self.engine_src, 'out', 'ci', 'host_debug_unopt', self.DLL)
+    self.readobj = os.path.join(
+        self.engine_src, 'flutter', 'buildtools', windows_probe.PREBUILT_HOST, 'clang', 'bin',
+        'llvm-readobj' + windows_probe.EXE
+    )
+
+  def built(self, configuration, name=None, base='base'):
+    """The path of a file beside the suite, under a configuration of Bazel's output."""
+    return os.path.join(
+        self.root, base, 'execroot', '_main', 'bazel-out', configuration, 'bin', *self.PLACE,
+        name or self.DLL
+    )
+
+  def stage(self, listings, verdicts=None):
+    """Runs the stage with `listings` for llvm-readobj's output, by the file listed; the starts."""
+    probe = self.probe()
+    starts = []
+
+    def run(name, command, limit, **options):
+      starts.append((name, command, limit, options))
+      output = os.path.join(self.logs, windows_probe.PREFIX + name + '.txt')
+      with open(output, 'w', encoding='utf-8') as stream:
+        stream.write(listings.get(command[-1], ''))
+      return (verdicts or {}).get(command[-1], 'exit 0'), output
+
+    with unittest.mock.patch.object(probe, 'run', side_effect=run), \
+         unittest.mock.patch.object(windows_probe, 'steps_output_root', return_value=self.root):
+      probe.stage('resources', windows_probe.dll_resources, probe, 'ci/host_debug_unopt')
+    return starts
+
+  def test_the_copies_of_a_dll(self):
+    debug = lay_file(self.built('x64_windows-dbg'))
+    fast = lay_file(self.built('x64_windows-fastbuild'))
+    # Files that are not the DLL's copies beside the suite: another name
+    # there, and the DLL's name one directory up.
+    lay_file(self.built('x64_windows-dbg', 'vk_swiftshader_icd.json'))
+    lay_file(os.path.join(os.path.dirname(os.path.dirname(debug)), self.DLL))
+    # GN's is named whether it is there or not; either slash in the variant.
+    for variant in ('ci/host_debug_unopt', 'ci\\host_debug_unopt'):
+      self.assertEqual(
+          windows_probe.resource_files(self.engine_src, variant, self.root), [
+              (self.DLL, 'gn', self.gn_dll),
+              (self.DLL, 'x64_windows-dbg', debug),
+              (self.DLL, 'x64_windows-fastbuild', fast),
+          ]
+      )
+    # Without an output root, or with nothing built: GN's alone.
+    for root in (None, '', os.path.join(self.directory, 'no_output')):
+      self.assertEqual(
+          windows_probe.resource_files(self.engine_src, 'ci/host_debug_unopt', root),
+          [(self.DLL, 'gn', self.gn_dll)]
+      )
+    # The port's DLL with a resource script, beside the suite on trial.
+    self.assertEqual(windows_probe.RESOURCE_DLLS, ((self.DLL, '/'.join(self.PLACE + (self.DLL,))),))
+
+  def test_the_resources_of_a_listing(self):
+    self.assertEqual(windows_probe.resource_entries(LISTING_32), [DIALOG, version(32)])
+    self.assertEqual(windows_probe.resource_entries(LISTING_64), [DIALOG, version(64)])
+    # The listing of a Windows machine: its line ends.
+    self.assertEqual(
+        windows_probe.resource_entries(LISTING_32.replace('\n', '\r\n')),
+        [DIALOG, version(32)]
+    )
+    # A line among a resource's bytes that is none of them is passed over.
+    marked = LISTING_32.replace('  0010: 7C007C00', '  a note: not bytes\n  0010: 7C007C00')
+    self.assertNotEqual(marked, LISTING_32)
+    self.assertEqual(windows_probe.resource_entries(marked), [DIALOG, version(32)])
+
+  def test_a_listing_without_resources(self):
+    said = "llvm-readobj: error: 'C:\\b\\out\\vk_swiftshader.dll': No such file or directory\n"
+    for text in ('', said, 'Format: COFF-x86-64\nResources [\n  Total Number of Resources: 0\n]\n'):
+      self.assertEqual(windows_probe.resource_entries(text), [])
+    # A listing that ends inside a resource's bytes has not that resource.
+    cut = LISTING_32[:LISTING_32.index('0020: 69007400')]
+    self.assertEqual(windows_probe.resource_entries(cut), [DIALOG])
+
+  def test_the_texts_of_a_resource(self):
+    self.assertEqual(windows_probe.resource_texts(DIALOG[3]), ['Cancel', '||OK'])
+    self.assertEqual(windows_probe.resource_texts(version(32)[3]), ['SwiftShader 32-bit'])
+    # A byte left over, bytes that are no text, and none at all.
+    self.assertEqual(windows_probe.resource_texts(version(64)[3] + b'A'), ['SwiftShader 64-bit'])
+    self.assertEqual(
+        windows_probe.resource_texts(bytes(range(1, 9)) + 'abc'.encode('utf-16-le')), []
+    )
+    self.assertEqual(windows_probe.resource_texts(b''), [])
+
+  def test_how_bazel_s_resources_differ_from_gn_s(self):
+    same = [DIALOG, version(32)]
+    self.assertEqual(windows_probe.resource_differences(same, list(reversed(same))), [])
+    self.assertEqual(windows_probe.resource_differences([], []), [])
+    # Other bytes: the sizes, and the texts only one of them has.
+    self.assertEqual(
+        windows_probe.resource_differences([DIALOG, version(64)], [DIALOG, version(32)]), [
+            "VERSIONINFO (ID 16) / (ID 1) / (ID 1033): 36 bytes in GN's, 36 in Bazel's; "
+            "texts of GN's alone: SwiftShader 64-bit; of Bazel's alone: SwiftShader 32-bit"
+        ]
+    )
+    # Other bytes and the same texts.
+    padded = DIALOG[:3] + (DIALOG[3] + b'\0\0',)
+    self.assertEqual(
+        windows_probe.resource_differences([DIALOG], [padded]), [
+            "DIALOG (ID 5) / (ID 101) / (ID 1033): 24 bytes in GN's, 26 in Bazel's; "
+            "texts of GN's alone: none; of Bazel's alone: none"
+        ]
+    )
+    # A resource only one of them has, by its type, name and language.
+    other = ('DIALOG (ID 5)', '(ID 102)', '(ID 1033)', DIALOG[3])
+    self.assertEqual(
+        windows_probe.resource_differences([DIALOG, version(32)], [DIALOG, other]), [
+            "DIALOG (ID 5) / (ID 102) / (ID 1033): Bazel's alone",
+            "VERSIONINFO (ID 16) / (ID 1) / (ID 1033): GN's alone",
+        ]
+    )
+
+  def test_the_stage_sets_bazel_s_beside_gn_s(self):
+    lay_file(self.gn_dll, size=7)
+    built = lay_file(self.built('x64_windows-dbg'), size=5)
+    starts = self.stage({self.gn_dll: LISTING_64, built: LISTING_32})
+    # llvm-readobj of the checkout's clang package, of GN's file first; the
+    # listings are files of the logs directory, and none of them is shown.
+    self.assertEqual(
+        starts, [
+            (
+                'resources_vk_swiftshader.dll_gn', [self.readobj, '--coff-resources', self.gn_dll],
+                windows_probe.RESOURCES_LIMIT_SECS, {'show': 0}
+            ),
+            (
+                'resources_vk_swiftshader.dll_x64_windows-dbg', [
+                    self.readobj, '--coff-resources', built
+                ], windows_probe.RESOURCES_LIMIT_SECS, {'show': 0}
+            ),
+        ]
+    )
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn(
+        'resources: vk_swiftshader.dll (gn): 2 resource(s); the file has 7 bytes\n', report
+    )
+    self.assertIn(
+        'resources: vk_swiftshader.dll (x64_windows-dbg): 2 resource(s); the file has 5 bytes\n',
+        report
+    )
+    # Of each resource: its size, a digest of its bytes, its texts.
+    for whose, bits in (('gn', 64), ('x64_windows-dbg', 32)):
+      self.assertRegex(
+          report, r'resources: vk_swiftshader\.dll \(%s\): DIALOG \(ID 5\) / \(ID 101\) / '
+          r'\(ID 1033\): 24 bytes, sha256 [0-9a-f]{16}: Cancel \| \|\|OK\n' % whose
+      )
+      self.assertRegex(
+          report, r'resources: vk_swiftshader\.dll \(%s\): VERSIONINFO \(ID 16\) / \(ID 1\) / '
+          r'\(ID 1033\): 36 bytes, sha256 [0-9a-f]{16}: SwiftShader %d-bit\n' % (whose, bits)
+      )
+    # The dialog's digest is one, the versions' are two.
+    digests = [
+        line.partition('sha256 ')[2][:16] for line in report.splitlines() if 'sha256' in line
+    ]
+    self.assertEqual(len(digests), 4)
+    self.assertEqual(digests[0], digests[2])
+    self.assertNotEqual(digests[1], digests[3])
+    # Bazel's against GN's: the one resource that differs, and how.
+    self.assertIn(
+        "resources: vk_swiftshader.dll (x64_windows-dbg) against GN's: VERSIONINFO (ID 16) / "
+        "(ID 1) / (ID 1033): 36 bytes in GN's, 36 in Bazel's; texts of GN's alone: "
+        "SwiftShader 64-bit; of Bazel's alone: SwiftShader 32-bit\n", report
+    )
+    self.assertEqual(report.count("against GN's"), 1)
+    self.assertNotIn('byte for byte', report)
+
+  def test_the_same_resources_are_said_so(self):
+    lay_file(self.gn_dll)
+    debug = lay_file(self.built('x64_windows-dbg'))
+    fast = lay_file(self.built('x64_windows-fastbuild'))
+    self.stage({self.gn_dll: LISTING_32, debug: LISTING_32, fast: LISTING_64})
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn(
+        "resources: vk_swiftshader.dll (x64_windows-dbg): the 2 resource(s) of GN's, "
+        'byte for byte\n', report
+    )
+    # Each copy Bazel built is held against GN's.
+    self.assertIn("resources: vk_swiftshader.dll (x64_windows-fastbuild) against GN's: ", report)
+    self.assertEqual(report.count('byte for byte'), 1)
+
+  def test_a_dll_that_is_not_there(self):
+    # Neither build's: nothing is started, and the stage says what it missed.
+    self.assertEqual(self.stage({}), [])
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn('resources: vk_swiftshader.dll (gn): %s is not there\n' % self.gn_dll, report)
+    self.assertEqual(report.count('\nresources: '), 1)
+    # Bazel's alone: read, and said to have nothing to be held against.
+    built = lay_file(self.built('x64_windows-dbg'))
+    starts = self.stage({built: LISTING_32})
+    self.assertEqual([start[0] for start in starts],
+                     ['resources_vk_swiftshader.dll_x64_windows-dbg'])
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn(
+        "resources: vk_swiftshader.dll (x64_windows-dbg): GN's was not read: nothing to hold it "
+        'against\n', report
+    )
+
+  def test_a_listing_that_fails(self):
+    lay_file(self.gn_dll)
+    built = lay_file(self.built('x64_windows-dbg'))
+    said = "llvm-readobj: error: '%s': The file was not recognized as a valid object file\n"
+    self.stage({self.gn_dll: said % self.gn_dll, built: LISTING_32}, {self.gn_dll: 'exit 1'})
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn(
+        'resources: vk_swiftshader.dll (gn): 0 resource(s); the file has 3 bytes\n', report
+    )
+    self.assertIn('resources: vk_swiftshader.dll (x64_windows-dbg): 2 resource(s); ', report)
+    # A listing that failed is not what Bazel's is held against.
+    self.assertIn("GN's was not read: nothing to hold it against\n", report)
+    self.assertNotIn("against GN's", report)
+    self.assertNotIn('byte for byte', report)
+
+  def test_the_stage_without_the_program(self):
+    # The real command, in a checkout without the clang package.
+    lay_file(self.gn_dll)
+    probe = self.probe()
+    with unittest.mock.patch.object(windows_probe, 'steps_output_root', return_value=None):
+      probe.stage('resources', windows_probe.dll_resources, probe, 'ci/host_debug_unopt')
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn('-- resources_vk_swiftshader.dll_gn: not started', report)
+    self.assertIn(
+        'resources: vk_swiftshader.dll (gn): 0 resource(s); the file has 3 bytes\n', report
+    )
+
+
 class ConverterStageTest(ProbeTestCase):
   """The converter's checks of itself, as the last stage starts them."""
 
@@ -1365,13 +1702,27 @@ class ScriptTest(ProbeTestCase):
 
   def test_every_stage_left_out(self):
     status, output = self.script([
-        '--engine-src', self.engine_src, '--skip', 'machine,tools,gn,bazel,steps,converter'
+        '--engine-src', self.engine_src, '--skip',
+        'machine,tools,gn,bazel,steps,resources,converter'
     ])
     self.assertEqual(status, 0, output)
     self.assertIn('#### summary', output)
     self.assertIn('#### summary', self.report())
-    self.assertEqual(output.count(': left out (--skip)'), 6)
+    self.assertEqual(output.count(': left out (--skip)'), 7)
     self.assertNotIn('\n-- ', output)
+
+  def test_the_stages_in_their_order(self):
+    names = ['machine', 'tools', 'gn', 'bazel', 'steps', 'resources', 'converter']
+    status, output = self.script(['--engine-src', self.engine_src, '--skip', ','.join(names)])
+    self.assertEqual(status, 0, output)
+    # The resources' stage reads what the steps' stage built; the
+    # converter's, the longest of the three, is the last.
+    left_out = [
+        line[len('#### '):].partition(':')[0]
+        for line in output.splitlines()
+        if line.startswith('#### ') and line.endswith(': left out (--skip)')
+    ]
+    self.assertEqual(left_out, names)
 
   def test_a_step_that_fails_leaves_the_status_at_0(self):
     self.addCleanup(os.environ.pop, 'WINDOWS_PROBE_TEST_RECORD', None)
@@ -1392,6 +1743,12 @@ class ScriptTest(ProbeTestCase):
     self.assertIn('is not there: nothing to read', output)
     self.assertNotIn('EXCEPTION', output)
     # The stages after the builder's steps are reached all the same.
+    self.assertIn('#### resources', output)
+    # GN's DLL is looked for in the script's own build directory. (Read in
+    # the report: on standard output a path's characters outside ASCII are
+    # written another way.)
+    gn_s = os.path.join(self.engine_src, 'out', 'ci', 'host_debug_unopt', 'vk_swiftshader.dll')
+    self.assertIn('resources: vk_swiftshader.dll (gn): %s is not there\n' % gn_s, self.report())
     self.assertIn('#### converter', output)
     self.assertIn('-- converter_check: not started', output)
 

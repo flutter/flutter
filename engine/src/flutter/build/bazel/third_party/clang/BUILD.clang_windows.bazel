@@ -84,6 +84,13 @@ filegroup(
     srcs = ["bin/llvm-strip.exe"],
 )
 
+# llvm-rc, the resource compiler of a Windows build made here
+# (build_defs/cc/windows_resource.bzl), where GN runs the Windows SDK's.
+filegroup(
+    name = "rc_files",
+    srcs = ["bin/llvm-rc.exe"],
+)
+
 # The other packages' multicall binary, which the rules that carry
 # llvm-symbolizer into a sanitized test's runfiles name beside it
 # (build_defs/cc/sanitizers.bzl). Here the symbolizer is a program of its

@@ -1022,6 +1022,19 @@ windows_clang_toolchain(
     target_cpu = "x64",
 )
 
+# llvm-rc of the machine that builds, for a Windows target's resource
+# scripts (build_defs/cc/windows_resource.bzl, which takes this label in
+# the exec configuration): the Windows package's, or the Linux package's
+# for the cross toolchain above. No other host builds for Windows.
+filegroup(
+    name = "llvm_rc",
+    srcs = select({
+        "@platforms//os:linux": ["@clang_linux_x64//:rc_files"],
+        "@platforms//os:windows": ["@clang_windows_x64//:rc_files"],
+        "//conditions:default": [],
+    }),
+)
+
 filegroup(
     name = "empty",
     srcs = [],

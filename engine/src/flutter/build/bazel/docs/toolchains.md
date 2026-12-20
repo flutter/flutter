@@ -586,12 +586,22 @@ A shared library is a DLL with its import library (`<name>.dll.if.lib`)
 and its PDB. A module definition file names its exports where the GN
 target has one among its sources: GN's link takes it as `/DEF:`, and so
 does the DLL's here (the configuration's `def_file`, from `cc_binary`'s
-`win_def_file`, which `flutter_shared_library` sets). There is no resource
-compiler: GN's toolchain compiles a target's resource scripts with the
-Windows SDK's `rc.exe` and links the result, and nothing does here yet, so
-a DLL of this build is without the resources GN's has
-(`build_defs/cc/shared_library.bzl` has what those are for the one DLL
-with any so far, SwiftShader's driver).
+`win_def_file`, which `flutter_shared_library` sets). A resource script
+among its sources is compiled and linked into the DLL: GN's toolchain
+compiles it with the Windows SDK's `rc.exe`, a program of a Windows host;
+here `windows_resource` (`build_defs/cc/windows_resource.bzl`) does, in
+two actions with programs the clang package has on either host -- the
+toolchain's compiler as the preprocessor (its flags of a C compile, the
+include directories and defines of the library's dependencies,
+`RC_INVOKED`, and `_WIN64` undefined, as Microsoft's compiler is described
+to leave it), then `llvm-rc` (`toolchains:llvm_rc`, the builder's own) on
+what it wrote -- and the DLL's link takes the `.res` among its inputs.
+SwiftShader's driver is the one DLL with a script so far (its version
+information and a dialog); what GN's build and this one leave in it is set
+side by side on a CI machine, the one place that has both, by the probe's
+`resources` stage (`ci.md`). The Vulkan
+loader's script is written by an action of its build, which the converter
+does not hand to the rule yet; its tree is not in the port.
 
 The platform is `toolchains:windows_x64`, with its runtime modes; the
 toolchain `windows_x64_clang`, whose every target is incompatible off
@@ -643,7 +653,7 @@ their Windows flags; the wrapped GN build of the Dart VM has its Windows
 branches, and CI's Windows machines build it (`docs/wrapped_gn_builds.md`);
 and a build that asks for it compiles on the RBE instance's Windows
 workers (`ci.md`). What is not there: nothing assembles (GN runs the
-package's `ml64.exe`); nothing compiles a resource script (above); of the
+package's `ml64.exe`); of the
 test rules' launchers the gtest-parallel one and the script tests' have a
 Windows form (`docs/engine_tests.md`, `build_defs/testing`); and a
 checkout that builds with an installed Visual Studio in place of the

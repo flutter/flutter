@@ -158,9 +158,8 @@ cc_library(
 # whose toolchain strips nothing; its install name there is the one
 # SwiftShader's own link flags give it (`@rpath/libvk_swiftshader.dylib`).
 # On Windows it is vk_swiftshader.dll, as linked: its exports are those of
-# the tree's module definition file, and it is without the resources GN's
-# has (build_defs/cc/shared_library.bzl: no resource script is compiled
-# yet).
+# the tree's module definition file, and its resources those of the tree's
+# resource script (build_defs/cc/shared_library.bzl, windows_resource.bzl).
 build_root_binary(
     name = "libvk_swiftshader.so",
     binary = "@swiftshader//src/Vulkan:swiftshader_libvulkan",

@@ -10,10 +10,14 @@
 # swiftc.py) and apple.bzl (what they and the toolchains agree on); and
 # complete_static_library.bzl, GN's complete_static_lib for what links one;
 # and shared_library.bzl, GN's shared_library() under the platform's name
-# for one, with its unit tests.
+# for one, with its unit tests; and windows_resource.bzl, GN's `rc` tool for
+# a DLL's resource scripts, with its own.
 
 load(":shared_library_test.bzl", "shared_library_test_suite")
+load(":windows_resource_test.bzl", "windows_resource_test_suite")
 
 package(default_visibility = ["//visibility:public"])
 
 shared_library_test_suite(name = "shared_library_test")
+
+windows_resource_test_suite(name = "windows_resource_test")

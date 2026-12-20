@@ -5,7 +5,7 @@
 """Unit tests of shared_library.bzl: a library's file on each platform, and what its DLL alone has."""
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load(":shared_library.bzl", "dll_attributes", "shared_library_files")
+load(":shared_library.bzl", "dll_attributes", "resource_name", "shared_library_files")
 
 _IOS = "@platforms//os:ios"
 _LINUX = "@platforms//os:linux"
@@ -64,23 +64,84 @@ def _dll_attributes_test_impl(ctx):
     env = unittest.begin(ctx)
     files = shared_library_files("vk_swiftshader", linux_output_extension = "so.1")
 
+    resources = [":swiftshader_libvulkan_Vulkan_res", ":swiftshader_libvulkan_dialogs_res"]
+
     # A module definition file is the DLL's link's, and no other file's:
-    # only the Microsoft linker reads one.
+    # only the Microsoft linker reads one. It is an attribute to set;
+    # nothing is added to a list.
     asserts.equals(
         env,
-        {"win_def_file": "vk_swiftshader.def"},
+        ({"win_def_file": "vk_swiftshader.def"}, {}),
         dll_attributes("vk_swiftshader.dll", files, windows_def_file = "vk_swiftshader.def"),
     )
+
+    # The compiled resource scripts are the DLL's link's too: its inputs,
+    # and each named by its path among the link's options, in the scripts'
+    # order. They are added to what the library has of both already.
+    asserts.equals(
+        env,
+        (
+            {"win_def_file": "vk_swiftshader.def"},
+            {
+                "additional_linker_inputs": resources,
+                "linkopts": [
+                    "$(execpath :swiftshader_libvulkan_Vulkan_res)",
+                    "$(execpath :swiftshader_libvulkan_dialogs_res)",
+                ],
+            },
+        ),
+        dll_attributes("vk_swiftshader.dll", files, windows_def_file = "vk_swiftshader.def", resources = resources),
+    )
+
+    # Resources without a module definition file: no attribute is set.
+    asserts.equals(
+        env,
+        (
+            {},
+            {
+                "additional_linker_inputs": resources[:1],
+                "linkopts": ["$(execpath :swiftshader_libvulkan_Vulkan_res)"],
+            },
+        ),
+        dll_attributes("vk_swiftshader.dll", files, resources = resources[:1]),
+    )
+
+    # The library's other files have neither.
     for file in ["libvk_swiftshader.so", "libvk_swiftshader.so.1", "libvk_swiftshader.dylib"]:
         asserts.true(env, file in files.values(), file)
-        asserts.equals(env, {}, dll_attributes(file, files, windows_def_file = "vk_swiftshader.def"))
+        asserts.equals(
+            env,
+            ({}, {}),
+            dll_attributes(file, files, windows_def_file = "vk_swiftshader.def", resources = resources),
+        )
 
-    # A library without one: nothing for any file.
+    # A library without either: nothing for any file.
     for file in files.values():
-        asserts.equals(env, {}, dll_attributes(file, files))
+        asserts.equals(env, ({}, {}), dll_attributes(file, files))
     return unittest.end(env)
 
 _dll_attributes_test = unittest.make(_dll_attributes_test_impl)
+
+def _resource_name_test_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # A script among the library's files: the library's name, then the
+    # script's without its extension.
+    asserts.equals(env, "swiftshader_libvulkan_Vulkan_res", resource_name("swiftshader_libvulkan", "Vulkan.rc"))
+
+    # A script in a directory of the package, or of another package: its
+    # base name alone.
+    asserts.equals(env, "vulkan_loader_res", resource_name("vulkan", "loader/loader.rc"))
+    asserts.equals(env, "vulkan_loader_res", resource_name("vulkan", ":loader.rc"))
+    asserts.equals(env, "vulkan_loader_res", resource_name("vulkan", "//third_party/vulkan:gen/loader.rc"))
+    asserts.equals(env, "vulkan_loader_res", resource_name("vulkan", "@vulkan_loader//:loader.rc"))
+
+    # A label that is not a file's name (a rule that writes the script):
+    # whole.
+    asserts.equals(env, "vulkan_loader_rc_res", resource_name("vulkan", ":loader_rc"))
+    return unittest.end(env)
+
+_resource_name_test = unittest.make(_resource_name_test_impl)
 
 def shared_library_test_suite(name):
     """The unit tests of shared_library.bzl.
@@ -92,4 +153,5 @@ def shared_library_test_suite(name):
         name,
         _files_test,
         _dll_attributes_test,
+        _resource_name_test,
     )

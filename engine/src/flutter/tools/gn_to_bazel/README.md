@@ -190,7 +190,8 @@ Windows link reads of a shared library's sources: a module definition
 file (`.def`, the DLL's exports) and a resource script (`.rc`) under
 `is_win` and nothing else are its `windows_def_file` and
 `windows_resources`, not `srcs` (SwiftShader's driver has one of each;
-the macro compiles no resource script yet, and says so). Under any other
+the macro compiles each script and links the result into the DLL,
+`build_defs/cc/windows_resource.bzl`). Under any other
 condition either is an error, as is a resource script among the sources
 of any other kind of target, where it would be a textual header and
 vanish from the build.

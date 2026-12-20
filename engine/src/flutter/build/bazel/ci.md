@@ -750,8 +750,8 @@ found a fault in the wrapped builds' script that only a Windows host shows.
 Standing after GN's tests has its price: when those fail, the port's steps
 do not run, and the check says nothing of the port. GN's host tests failed
 on all three attempts in 10 of the builder's 57 builds before 19 December,
-whatever the pull request. So the probe's last stage runs the two steps
-first: `bazel_ci.py` with the builder file's own parameters for each --
+whatever the pull request. So a stage of the probe, `steps`, runs the two
+steps first: `bazel_ci.py` with the builder file's own parameters for each --
 read from the file, so that the two cannot come apart -- under the same
 Python, in the probe's own environment and working directory, which are the
 recipe's: `bazel_ci.py` then names the directories it names for the recipe.
@@ -781,9 +781,9 @@ Windows from its own GN files, linked whole into the suite and, as
 `vk_swiftshader.dll`, laid next to the suite's binary, where the engine's
 test utilities open it by name. A Linux host links that DLL for Windows --
 its exports are the names of the tree's module definition file, 239 of
-them -- and starts nothing it builds for Windows. (The DLL is without the
-resources GN's has: nothing compiles a resource script yet,
-`docs/toolchains.md`.) A label that was built and
+them, and it carries the two resources of the tree's resource script, which
+`windows_resource` compiles (`docs/toolchains.md`) -- and starts nothing it
+builds for Windows. A label that was built and
 passed on a bot moves into the first step and off the list (the probe's
 test keeps the two apart); one that did not stays, and turns no check red.
 
@@ -837,6 +837,17 @@ report has what the suites' launcher said in the logs of the steps' and
 the trial's tests: which suites it ran from a short link, and the path
 that was too long -- as the machine has it, where the lengths above are
 computed.
+
+Between the steps' stage and the converter's stands one that builds
+nothing: `resources`. A Windows machine is the one place that has a DLL as
+GN built it -- its resource scripts compiled by the Windows SDK's `rc.exe`
+-- and as this build did, with clang-cl's preprocessor and `llvm-rc`. The
+stage lists the resources of both with the clang package's `llvm-readobj`
+(of `vk_swiftshader.dll`: GN's in its build directory, Bazel's beside the
+suite on trial), and the report has each resource's type, name, language,
+size, a digest of its bytes and the texts in them, then for Bazel's copy
+whether it has GN's resources byte for byte, or which differ and by which
+texts.
 
 `bazel_ci.py test --rbe` on a Windows host adds the root `.bazelrc`'s
 `--config=rbe_win`: the C++ compiles run on Windows workers of the RBE
