@@ -368,8 +368,17 @@ configuration left out). With `--engine-only` the accepted differences are:
 Anything else is a converter gap or a GN oddity worth a look; `--full` lists
 every class. Without `--engine-only` the third-party trees come in, each
 with classes of its own: abseil is compiled by its own Bazel files, with
-their warning set and without `-Werror`; ICU, libc++ and libc++abi name RTTI
-and exceptions twice (the toolchain's default, then their own).
+their warning set and without `-Werror`, and without the
+`ABSL_FLAGS_STRIP_NAMES=0` GN's file gives the flags library and what
+depends on it (config.h's default off the mobile platforms, where the one
+program of the engine that reads a flag by name, the license checker, is
+built); ICU, libc++ and libc++abi name RTTI and exceptions twice (the
+toolchain's default, then their own); the two SPIRV-Tools trees
+(SwiftShader's and the Vulkan dependencies') name a language standard
+among their `cflags` (`-std=c++17`, `/std:c++17` on Windows), which GN's
+own, in `cflags_cc`, follows and overrides, and which the converter leaves
+out; and on Windows SwiftShader's own sources take back the Unicode
+defines of a config GN removes from them (`/U_UNICODE /UUNICODE`).
 
 A Windows build's compiles are clang-cl's on both sides, and are read the
 same way: GN's from a bot's `compile_commands.json` (the Windows probe
@@ -419,7 +428,14 @@ Run it after a roll of a tree whose flags the converter holds as a copy
 (`configEffects` in `bazel_mapping.dart`: the Dart runtime's `dart_config`,
 the configs of `//build/config/compiler`): a roll that changes such a config
 changes GN's command lines and not the copy. That is how `lib/io` came to
-compile with a `-g3 -ggdb3` Dart's config had dropped.
+compile with a `-g3 -ggdb3` Dart's config had dropped. Run it as well when
+a tree enters another platform's port, over that tree's compiles for the
+platform: a copy has a branch per platform. SwiftShader was first built
+for Windows with the Linux and macOS branches of `:optimize` alone -- its
+sources unoptimized where GN optimizes them in a debug build too, its DLL
+linked without `/OPT:REF` and nearly twice the size of GN's -- and without
+the one define its root config has on Windows, until the comparison with a
+Windows bot's record showed both.
 
 The same against a GN Android build directory (`out/android_debug_arm64`,
 made with `tools/gn --android --android-cpu=arm64` and `ninja`) and

@@ -3229,8 +3229,8 @@ cc_library(
     filesGroups: <String>{'swiftshader'},
     skip: <String, String>{
       'swiftshader_config':
-          'a config of compiler flags alone, which every SwiftShader target lists through '
-          "swiftshader.gni's templates: the tables carry it (configEffects)",
+          'a config of compiler flags, and on Windows one define, which every SwiftShader target '
+          "lists through swiftshader.gni's templates: the tables carry it (configEffects)",
     },
     // The include roots the packages below name from under them (Bazel's
     // `includes` is package-relative; includeDirLibraries), and the trees

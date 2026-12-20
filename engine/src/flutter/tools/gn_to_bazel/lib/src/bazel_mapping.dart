@@ -1566,23 +1566,34 @@ const Map<String, ConfigEffect> configEffects = <String, ConfigEffect>{
   '//build/config/compiler:default_optimization': ConfigToolchain(removalCopts: <String>[]),
   // //build/config/compiler:optimize as a target lists it over the mode's
   // default (SwiftShader's sources in a debug build, optimized all the
-  // same: swiftshader_optimized_debug_build): its flags on Linux and macOS,
-  // the hosts that build SwiftShader -- -O2 (optimize_for_size is no host
-  // builder's), no GCC ident, sections for --gc-sections -- and its link
+  // same: swiftshader_optimized_debug_build): its flags on Linux, macOS and
+  // Windows, the hosts that build SwiftShader -- -O2 (optimize_for_size is
+  // no host builder's), no GCC ident, sections for --gc-sections, and on
+  // Windows /O1 with the inlining, the frame pointers, the data COMDATs
+  // (/Gw: GN's unless the build is an ASan one, which no Windows build of
+  // the engine is) and the intrinsics GN names with it -- and its link
   // flags there (enable_lto is off in a debug build, which is where a
   // target lists it), --as-needed among them unless a sanitizer is on
-  // (common_optimize_on_ldflags; [_linuxWithoutSanitizer]).
+  // (common_optimize_on_ldflags; [_linuxWithoutSanitizer]), and on Windows
+  // /OPT:REF, which leaves out of a link what nothing in it refers to. A
+  // copy of the config, which the converter does not read: the flag
+  // comparison with GN (tool/compile_command_diff.py over SwiftShader's
+  // sources, on each host that builds them) is what shows when a branch of
+  // it is missing here -- as the Windows one was when SwiftShader was
+  // first built for Windows.
   '//build/config/compiler:optimize': ConfigCopts(
     <(Condition, List<String>)>[
       (
         ConditionOr(<Condition>[ConditionVariable('is_linux'), ConditionVariable('is_mac')]),
         <String>['-O2', '-fno-ident', '-fdata-sections', '-ffunction-sections'],
       ),
+      (ConditionVariable('is_win'), <String>['/O1', '/Ob2', '/Oy-', '/Gw', '/Oi']),
     ],
     linkopts: <(Condition, List<String>)>[
       (ConditionVariable('is_linux'), <String>['-Wl,-O2', '-Wl,--gc-sections']),
       (_linuxWithoutSanitizer, <String>['-Wl,--as-needed']),
       (ConditionVariable('is_mac'), <String>['-Wl,-dead_strip']),
+      (ConditionVariable('is_win'), <String>['/OPT:REF']),
     ],
   ),
   // //build/config/compiler:optimize_max, which ANGLE lists in place of
@@ -1613,9 +1624,13 @@ const Map<String, ConfigEffect> configEffects = <String, ConfigEffect>{
   '//flutter/third_party/angle:external_config': ConfigDependency('@angle//:headers'),
   '//flutter/third_party/angle:gl_prototypes': ConfigDependency('@angle//:gl_prototypes'),
   // SwiftShader's config, which the test utilities list privately: -Wno-shadow
-  // under clang, and -Os in an optimized build on anything but Windows.
+  // under clang, -Os in an optimized build on anything but Windows, and on
+  // Windows the define that quiets the standard library about
+  // std::aligned_storage (as a flag, since the list is of flags: the config
+  // is listed privately, and a define of it goes no further than a flag).
   '//flutter/third_party/swiftshader:swiftshader_config': ConfigCopts(<(Condition, List<String>)>[
     (Condition.always, <String>['-Wno-shadow']),
+    (ConditionVariable('is_win'), <String>['-D_ENABLE_EXTENDED_ALIGNED_STORAGE']),
     (
       ConditionAnd(<Condition>[
         ConditionNot(ConditionVariable('is_win')),

@@ -11079,6 +11079,112 @@ shared_library("so") {
         '"-Wl,-dead_strip",  # from //build/config/compiler:optimize'.allMatches(output),
         hasLength(1),
       );
+      // A file the Windows port has not reached is read with is_win false:
+      // none of the config's flags for Windows.
+      expect(output, isNot(contains('"/O1"')));
+      expect(output, isNot(contains('/OPT:REF')));
+    });
+
+    test(
+      "a debug build's optimized third-party code on Windows: clang-cl's flags, /OPT:REF",
+      () async {
+        // The same swap in a file of the Windows port (SwiftShader's): GN's
+        // config has `/O1` and the flags it names with it on the compile
+        // there, after the mode's `/Od`, and `/OPT:REF` on the link. A
+        // Windows build without them compiles the driver unoptimized and
+        // links a DLL twice the size of GN's.
+        const from = '# from //build/config/compiler:optimize';
+        final String output = await convert('''
+source_set("lib") {
+  if (is_debug) {
+    configs -= [ "//build/config/compiler:default_optimization" ]
+    configs += [ "//build/config/compiler:optimize" ]
+  }
+  sources = [ "a.cc" ]
+}
+shared_library("so") {
+  if (is_debug) {
+    configs -= [ "//build/config/compiler:default_optimization" ]
+    configs += [ "//build/config/compiler:optimize" ]
+  }
+  sources = [ "b.cc" ]
+}
+''', assumptions: generationAssumptions().without(const <String>{'is_win'}));
+        // The compile flags on both, in GN's order, under `is_debug && is_win`.
+        expect(
+          '''
+        ":when_is_debug_and_is_win": [
+            "/O1",  $from
+            "/Ob2",  $from
+            "/Oy-",  $from
+            "/Gw",  $from
+            "/Oi",  $from
+        ],
+'''
+              .allMatches(output),
+          hasLength(2),
+        );
+        // The link flag on the shared library alone.
+        expect(
+          '''
+        ":when_is_debug_and_is_win": [
+            "/OPT:REF",  $from
+        ],
+'''
+              .allMatches(output),
+          hasLength(1),
+        );
+        expect(
+          output,
+          contains(
+            '    name = "when_is_debug_and_is_win",\n'
+            '    match_all = [\n'
+            '        "//engine/src/flutter/build/bazel:unoptimized",\n'
+            '        "@platforms//os:windows",\n'
+            '    ],\n',
+          ),
+        );
+        // The other hosts' flags stand beside them, as before.
+        expect('"-ffunction-sections",  $from'.allMatches(output), hasLength(2));
+        expect('"-Wl,--gc-sections",  $from'.allMatches(output), hasLength(1));
+      },
+    );
+
+    test("SwiftShader's config: its define on Windows, with its flags", () async {
+      // The tree's root config, which every SwiftShader target lists
+      // through the tree's templates and the engine's test utilities list
+      // privately. The tables carry it: -Wno-shadow everywhere, -Os in an
+      // optimized build off Windows, and on Windows the define GN has there
+      // (`_ENABLE_EXTENDED_ALIGNED_STORAGE`), as a flag of the compile.
+      const gn = '''
+source_set("vulkan") {
+  sources = [ "test_vulkan_context.cc" ]
+  configs += [ "//flutter/third_party/swiftshader:swiftshader_config" ]
+}
+''';
+      const from = '# from //flutter/third_party/swiftshader:swiftshader_config';
+      final String reached = await convert(
+        gn,
+        assumptions: generationAssumptions().without(const <String>{'is_win'}),
+      );
+      expect(reached, contains('        "-Wno-shadow",  $from\n'));
+      expect(
+        reached,
+        contains(
+          ' + select({\n'
+          '        "@platforms//os:windows": [\n'
+          '            "-D_ENABLE_EXTENDED_ALIGNED_STORAGE",  $from\n'
+          '        ],\n'
+          '        "//conditions:default": [],\n'
+          '    })',
+        ),
+      );
+      expect('"-Os",  $from'.allMatches(reached), hasLength(1));
+      // A file the Windows port has not reached: the flags, and no define.
+      final String before = await convert(gn, assumptions: generationAssumptions());
+      expect(before, contains('        "-Wno-shadow",  $from\n'));
+      expect('"-Os",  $from'.allMatches(before), hasLength(1));
+      expect(before, isNot(contains('_ENABLE_EXTENDED_ALIGNED_STORAGE')));
     });
 
     test("the Dart runtime's config has clang-cl's flags for a Windows target", () async {

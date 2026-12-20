@@ -6804,8 +6804,10 @@ final class _Emitter {
   /// compiles with the resource compiler and links). flutter_shared_library
   /// has an attribute for each, `windows_def_file` and `windows_resources`,
   /// and gives them to its DLL alone; so the file has to be under `is_win`
-  /// and nothing else, as SwiftShader's driver has its two. (The macro
-  /// compiles no resource script yet: build_defs/cc/shared_library.bzl.)
+  /// and nothing else, as SwiftShader's driver has its two. (What the macro
+  /// does with a script: build_defs/cc/shared_library.bzl. A script that an
+  /// action of the build writes -- the Vulkan loader's -- is a label and
+  /// not a file, and is not handed over here yet.)
   void _windowsLibrarySource(
     _Rule rule,
     _Element e,
