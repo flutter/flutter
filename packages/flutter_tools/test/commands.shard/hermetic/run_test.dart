@@ -15,40 +15,38 @@ import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/net.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
-import 'package:flutter_tools/src/build_system/build_targets.dart';
+import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/daemon.dart';
 import 'package:flutter_tools/src/commands/run.dart';
-import 'package:flutter_tools/src/context/apple_context.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
+import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/features.dart';
-import 'package:flutter_tools/src/flutter_application_package.dart';
-import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
-import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
+import 'package:flutter_tools/src/run_cold.dart';
+import 'package:flutter_tools/src/run_hot.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
-import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
-import 'package:flutter_tools/src/web/web_runner.dart';
+import 'package:flutter_tools/src/web/web_device.dart';
+import 'package:package_config/package_config.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart' as analytics;
 import 'package:vm_service/vm_service.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
-import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 void main() {
@@ -70,26 +68,14 @@ void main() {
     });
 
     test('preserves expected hidden and visible options across verboseHelp modes', () {
-      final defaultCommand = RunCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: toolContext,
-      );
+      final defaultCommand = RunCommand(context: TestRunCommandContext(toolContext: toolContext));
       expect(defaultCommand.argParser.options['track-widget-creation']?.hide, isFalse);
       expect(defaultCommand.argParser.options['native-null-assertions']?.hide, isTrue);
       expect(defaultCommand.argParser.options['adb-log-filtering']?.hide, isTrue);
 
       final verboseCommand = RunCommand(
         verboseHelp: true,
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: toolContext,
+        context: TestRunCommandContext(toolContext: toolContext),
       );
       expect(verboseCommand.argParser.options['track-widget-creation']?.hide, isFalse);
       expect(verboseCommand.argParser.options['native-null-assertions']?.hide, isFalse);
@@ -97,16 +83,8 @@ void main() {
     });
 
     test('fails when target not found', () async {
-      final command = RunCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: toolContext,
-      );
-      final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
-        ..addCommand(command);
+      final command = RunCommand(context: TestRunCommandContext(toolContext: toolContext));
+      final CommandRunner<void> runner = createTestCommandRunner(command);
       await expectLater(
         () => runner.run(<String>['run', '-t', 'abc123', '--no-pub']),
         throwsA(
@@ -128,16 +106,8 @@ void main() {
       fileSystem.file('lib/main.dart').createSync(recursive: true);
       fileSystem.currentDirectory = fileSystem.directory('a/b/c')..createSync(recursive: true);
 
-      final command = RunCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: toolContext,
-      );
-      final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
-        ..addCommand(command);
+      final command = RunCommand(context: TestRunCommandContext(toolContext: toolContext));
+      final CommandRunner<void> runner = createTestCommandRunner(command);
       await expectLater(() => runner.run(<String>['run', '--no-pub']), throwsToolExit());
       expect(
         logger.statusText,
@@ -149,16 +119,8 @@ void main() {
       fileSystem.currentDirectory = fileSystem.directory('a/b/c')..createSync(recursive: true);
       fileSystem.file('lib/main.dart').createSync(recursive: true);
 
-      final command = RunCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: toolContext,
-      );
-      final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
-        ..addCommand(command);
+      final command = RunCommand(context: TestRunCommandContext(toolContext: toolContext));
+      final CommandRunner<void> runner = createTestCommandRunner(command);
       await expectLater(
         () => runner.run(<String>['run', '--no-pub']),
         throwsToolExit(message: 'No pubspec.yaml file found'),
@@ -167,14 +129,7 @@ void main() {
 
     test('accepts --[no-]deprecated-js-interop', () {
       expectAcceptsDeprecatedJsInteropFlag(
-        RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-        ),
+        RunCommand(context: TestRunCommandContext(toolContext: toolContext)),
       );
     });
 
@@ -220,11 +175,13 @@ void main() {
         'prebuiltApplicationBinaryPath is set when --use-application-binary is provided',
         () async {
           testDeviceManager.devices = <Device>[FakeDevice()];
-          final RunCommand command = TestRunCommandThatOnlyValidates(toolContext: toolContext);
-          final CommandRunner<void> runner = TestFlutterCommandRunner(
-            deviceManager: testDeviceManager,
-            toolContext: toolContext,
-          )..addCommand(command);
+          final RunCommand command = TestRunCommandThatOnlyValidates(
+            context: TestRunCommandContext(
+              deviceManager: testDeviceManager,
+              toolContext: toolContext,
+            ),
+          );
+          final CommandRunner<void> runner = createTestCommandRunner(command);
           await runner.run(<String>['run', '--no-pub', '--use-application-binary=path/to/binary']);
           expect(command.prebuiltApplicationBinaryPath, 'path/to/binary');
         },
@@ -235,11 +192,13 @@ void main() {
           'fails when --use-application-binary is provided with --release and --$flag for Android',
           () async {
             testDeviceManager.devices = <Device>[FakeDevice()];
-            final RunCommand command = TestRunCommandThatOnlyValidates(toolContext: toolContext);
-            final CommandRunner<void> runner = TestFlutterCommandRunner(
-              deviceManager: testDeviceManager,
-              toolContext: toolContext,
-            )..addCommand(command);
+            final RunCommand command = TestRunCommandThatOnlyValidates(
+              context: TestRunCommandContext(
+                deviceManager: testDeviceManager,
+                toolContext: toolContext,
+              ),
+            );
+            final CommandRunner<void> runner = createTestCommandRunner(command);
             final String flagArg = switch (flag) {
               AndroidEngineCliFlags.route => '--route=/',
               AndroidEngineCliFlags.traceAllowlist => '--trace-allowlist=foo',
@@ -275,11 +234,13 @@ void main() {
 
       test('succeeds when --use-application-binary is provided with --release and engine config flags for iOS', () async {
         testDeviceManager.devices = <Device>[FakeDevice()];
-        final RunCommand command = TestRunCommandThatOnlyValidates(toolContext: toolContext);
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          toolContext: toolContext,
-        )..addCommand(command);
+        final RunCommand command = TestRunCommandThatOnlyValidates(
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            toolContext: toolContext,
+          ),
+        );
+        final CommandRunner<void> runner = createTestCommandRunner(command);
 
         await runner.run(<String>[
           'run',
@@ -293,11 +254,13 @@ void main() {
 
       test('succeeds when --use-application-binary is provided with --release and engine config flags for Windows', () async {
         testDeviceManager.devices = <Device>[FakeDevice()];
-        final RunCommand command = TestRunCommandThatOnlyValidates(toolContext: toolContext);
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          toolContext: toolContext,
-        )..addCommand(command);
+        final RunCommand command = TestRunCommandThatOnlyValidates(
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            toolContext: toolContext,
+          ),
+        );
+        final CommandRunner<void> runner = createTestCommandRunner(command);
 
         await runner.run(<String>[
           'run',
@@ -311,11 +274,13 @@ void main() {
 
       test('succeeds when --use-application-binary is provided with --release and engine config flags for macOS', () async {
         testDeviceManager.devices = <Device>[FakeDevice()];
-        final RunCommand command = TestRunCommandThatOnlyValidates(toolContext: toolContext);
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          toolContext: toolContext,
-        )..addCommand(command);
+        final RunCommand command = TestRunCommandThatOnlyValidates(
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            toolContext: toolContext,
+          ),
+        );
+        final CommandRunner<void> runner = createTestCommandRunner(command);
 
         await runner.run(<String>[
           'run',
@@ -329,18 +294,13 @@ void main() {
 
       test('exits with a user message when no supported devices attached', () async {
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            toolContext: toolContext,
+          ),
         );
         testDeviceManager.devices = <Device>[];
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
 
         await expectLater(
           () => runner.run(<String>['run', '--no-pub', '--no-hot']),
@@ -352,21 +312,16 @@ void main() {
 
       test('exits and lists available devices when specified device not found', () async {
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            toolContext: toolContext,
+          ),
         );
         final device = FakeDevice(isLocalEmulator: true);
         testDeviceManager
           ..devices = <Device>[device]
           ..specifiedDeviceId = 'invalid-device-id';
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
 
         await expectLater(
           () => runner.run(<String>['run', '-d', 'invalid-device-id', '--no-pub', '--no-hot']),
@@ -388,11 +343,13 @@ void main() {
 
         testDeviceManager.devices = <Device>[device];
 
-        final command = TestRunCommandThatOnlyValidates(toolContext: toolContext);
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          toolContext: toolContext,
-        )..addCommand(command);
+        final command = TestRunCommandThatOnlyValidates(
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            toolContext: toolContext,
+          ),
+        );
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectLater(
           runner.run(<String>['run', '--no-pub', '--device-user', '10']),
           throwsToolExit(
@@ -406,23 +363,23 @@ void main() {
 
         testDeviceManager.devices = <Device>[device];
 
-        final command = TestRunCommandThatOnlyValidates(toolContext: toolContext);
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          toolContext: toolContext,
-        )..addCommand(command);
+        final command = TestRunCommandThatOnlyValidates(
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            toolContext: toolContext,
+          ),
+        );
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await runner.run(<String>['run', '--no-pub', '--device-user', '10']);
         // Finishes normally without error.
       });
 
       test('shows unsupported devices when no supported devices are found', () async {
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            toolContext: toolContext,
+          ),
         );
         final mockDevice = FakeDevice(
           targetPlatform: TargetPlatform.android_arm,
@@ -431,10 +388,7 @@ void main() {
           isSupported: false,
         );
         testDeviceManager.devices = <Device>[mockDevice];
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
 
         await expectLater(
           () => runner.run(<String>['run', '--no-pub', '--no-hot']),
@@ -466,10 +420,14 @@ void main() {
         final deviceWithFlavorSupport = FakeDevice(supportsFlavors: true);
         testDeviceManager.devices = <Device>[deviceWithoutFlavorSupport, deviceWithFlavorSupport];
 
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          toolContext: toolContext,
-        )..addCommand(TestRunCommandThatOnlyValidates(toolContext: toolContext));
+        final CommandRunner<void> runner = createTestCommandRunner(
+          TestRunCommandThatOnlyValidates(
+            context: TestRunCommandContext(
+              deviceManager: testDeviceManager,
+              toolContext: toolContext,
+            ),
+          ),
+        );
         await runner.run(runCommand);
 
         expect(
@@ -484,12 +442,10 @@ void main() {
 
       test('forwards --uninstall-only to DebuggingOptions', () async {
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            toolContext: toolContext,
+          ),
         );
         final mockDevice = FakeDevice(sdkNameAndVersion: 'iOS 13')..startAppSuccess = false;
 
@@ -501,10 +457,7 @@ void main() {
             .childFile('AppDelegate.swift')
             .createSync(recursive: true);
 
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectToolExitLater(
           runner.run(<String>['run', '--no-pub', '--no-hot', '--uninstall-first']),
           isNull,
@@ -516,12 +469,12 @@ void main() {
 
       test('passes device target platform to analytics', () async {
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestRunCommandContext(
+            analytics: fakeAnalytics,
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
         final mockDevice = FakeDevice(sdkNameAndVersion: 'iOS 13')..startAppSuccess = false;
 
@@ -533,12 +486,7 @@ void main() {
             .childFile('AppDelegate.swift')
             .createSync(recursive: true);
 
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          analytics: fakeAnalytics,
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectToolExitLater(runner.run(<String>['run', '--no-pub', '--no-hot']), isNull);
 
         expect(
@@ -570,23 +518,18 @@ void main() {
             .childFile('AppDelegate.swift')
             .createSync(recursive: true);
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
+          context: TestRunCommandContext(
+            analytics: fakeAnalytics,
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
         final mockDevice = FakeDevice(sdkNameAndVersion: 'iOS 13')..startAppSuccess = false;
 
         testDeviceManager.devices = <Device>[mockDevice];
 
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          analytics: fakeAnalytics,
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectToolExitLater(
           runner.run(<String>['run', '--no-pub', '--no-hot', 'test/widget_test.dart']),
           isNull,
@@ -625,15 +568,14 @@ void main() {
 
         test('can pass --device-user', () async {
           final command = DaemonCapturingRunCommand(
-            toolContext: machineToolContext,
-            appleContext: FakeAppleContext(),
+            context: TestRunCommandContext(
+              deviceManager: testDeviceManager,
+              toolContext: machineToolContext,
+            ),
           );
           final device = FakeDevice(platformType: PlatformType.android);
           testDeviceManager.devices = <Device>[device];
-          final CommandRunner<void> runner = TestFlutterCommandRunner(
-            deviceManager: testDeviceManager,
-            toolContext: machineToolContext,
-          )..addCommand(command);
+          final CommandRunner<void> runner = createTestCommandRunner(command);
 
           await expectLater(
             () => runner.run(<String>[
@@ -651,59 +593,44 @@ void main() {
         });
 
         group('web', () {
-          late FakeWebRunnerFactory fakeWebRunnerFactory;
-
-          setUp(() {
-            fakeWebRunnerFactory = FakeWebRunnerFactory();
-          });
-
           test('can pass --web-define', () async {
+            _FakeRunWebFlutterDevice? lastDevice;
             final command = RunCommand(
-              appleContext: FakeAppleContext(),
-              buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-              assetBundleFactory: _FakeAssetBundleFactory(),
-              buildTargets: const BuildTargetsImpl(),
-              devtoolsLauncher: FakeDevtoolsLauncher(),
-              toolContext: machineToolContext,
-              webRunnerFactory: fakeWebRunnerFactory,
+              context: TestRunCommandContext(
+                deviceManager: testDeviceManager,
+                featureFlags: FakeFeatureFlags(),
+                toolContext: machineToolContext,
+              ),
             );
-            final device = FakeDevice(
-              platformType: PlatformType.web,
-              targetPlatform: TargetPlatform.web_javascript,
+            final _FakeRunWebDevice device = _createRunWebDevice(
+              logger: logger,
+              onCreated: (_FakeRunWebFlutterDevice created) => lastDevice = created,
             );
             testDeviceManager.devices = <Device>[device];
-            final CommandRunner<void> runner = TestFlutterCommandRunner(
-              deviceManager: testDeviceManager,
-              featureFlags: FakeFeatureFlags(),
-              toolContext: machineToolContext,
-            )..addCommand(command);
+            final CommandRunner<void> runner = createTestCommandRunner(command);
 
-            await expectLater(
-              () => runner.run(<String>[
-                'run',
-                '--no-pub',
-                '--machine',
-                '-d',
-                device.id,
-                '--web-define=NAME=VAL',
-              ]),
-              throwsToolExit(),
-            );
-            expect(fakeWebRunnerFactory.lastWebDefines, <String, String>{'NAME': 'VAL'});
+            await runner.run(<String>[
+              'run',
+              '--no-pub',
+              '--machine',
+              '-d',
+              device.id,
+              '--web-define=NAME=VAL',
+            ]);
+            expect(lastDevice!.webConfig.webDefines, <String, String>{'NAME': 'VAL'});
           });
         });
 
         test('can disable devtools with --no-devtools', () async {
           final command = DaemonCapturingRunCommand(
-            toolContext: machineToolContext,
-            appleContext: FakeAppleContext(),
+            context: TestRunCommandContext(
+              deviceManager: testDeviceManager,
+              toolContext: machineToolContext,
+            ),
           );
           final device = FakeDevice();
           testDeviceManager.devices = <Device>[device];
-          final CommandRunner<void> runner = TestFlutterCommandRunner(
-            deviceManager: testDeviceManager,
-            toolContext: machineToolContext,
-          )..addCommand(command);
+          final CommandRunner<void> runner = createTestCommandRunner(command);
 
           await expectLater(
             () => runner.run(<String>[
@@ -729,13 +656,13 @@ void main() {
       setUp(() {
         fs = MemoryFileSystem.test();
         toolContext = FakeToolContext(fs: fs, logger: logger);
-        command = TestRunCommandWithFakeResidentRunner(toolContext: toolContext)
-          ..fakeResidentRunner = FakeResidentRunner();
+        command = TestRunCommandWithFakeResidentRunner(
+          context: TestRunCommandContext(toolContext: toolContext),
+        )..fakeResidentRunner = FakeResidentRunner();
       });
 
       test("doesn't fail if --fatal-warnings specified and no warnings occur", () async {
-        final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
-          ..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         try {
           await runner.run(<String>[
             'run',
@@ -750,8 +677,7 @@ void main() {
 
       test("doesn't fail if --fatal-warnings not specified", () async {
         logger.printWarning('Warning: Mild annoyance Will Robinson!');
-        final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
-          ..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         try {
           await runner.run(<String>['run', '--no-pub', '--no-hot']);
         } on Exception {
@@ -761,8 +687,7 @@ void main() {
 
       test('fails if --fatal-warnings specified and warnings emitted', () async {
         logger.printWarning('Warning: Mild annoyance Will Robinson!');
-        final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
-          ..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectLater(
           runner.run(<String>['run', '--no-pub', '--no-hot', '--${FlutterOptions.kFatalWarnings}']),
           throwsToolExit(
@@ -774,8 +699,7 @@ void main() {
 
       test('fails if --fatal-warnings specified and errors emitted', () async {
         logger.printError('Error: Danger Will Robinson!');
-        final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
-          ..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectLater(
           runner.run(<String>['run', '--no-pub', '--no-hot', '--${FlutterOptions.kFatalWarnings}']),
           throwsToolExit(
@@ -789,18 +713,12 @@ void main() {
     test('should only request artifacts corresponding to connected devices', () async {
       Future<Set<DevelopmentArtifact>> getRequiredArtifacts() {
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          deviceManager: testDeviceManager,
-          toolContext: toolContext,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            toolContext: toolContext,
+          ),
         );
-        TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          toolContext: toolContext,
-        ).addCommand(command);
+        createTestCommandRunner(command);
         return command.requiredArtifacts;
       }
 
@@ -859,12 +777,15 @@ void main() {
             platformType: PlatformType.android,
           ),
         ];
-        final command = TestRunCommandForUsageValues(devices: devices, toolContext: toolContext);
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final command = TestRunCommandForUsageValues(
+          devices: devices,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
+        );
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectLater(
           () => runner.run(<String>['run']),
           throwsToolExit(message: 'No pubspec.yaml file found'),
@@ -892,12 +813,15 @@ void main() {
 
       test('with only iOS usb device', () async {
         final devices = <Device>[FakeIOSDevice(sdkNameAndVersion: 'iOS 16.2')];
-        final command = TestRunCommandForUsageValues(devices: devices, toolContext: toolContext);
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final command = TestRunCommandForUsageValues(
+          devices: devices,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
+        );
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectLater(
           () => runner.run(<String>['run']),
           throwsToolExit(message: 'No pubspec.yaml file found'),
@@ -931,12 +855,15 @@ void main() {
             sdkNameAndVersion: 'iOS 16.2',
           ),
         ];
-        final command = TestRunCommandForUsageValues(devices: devices, toolContext: toolContext);
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final command = TestRunCommandForUsageValues(
+          devices: devices,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
+        );
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectLater(
           () => runner.run(<String>['run']),
           throwsToolExit(message: 'No pubspec.yaml file found'),
@@ -971,12 +898,15 @@ void main() {
           ),
           FakeIOSDevice(sdkNameAndVersion: 'iOS 16.2'),
         ];
-        final command = TestRunCommandForUsageValues(devices: devices, toolContext: toolContext);
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final command = TestRunCommandForUsageValues(
+          devices: devices,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
+        );
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectLater(
           () => runner.run(<String>['run']),
           throwsToolExit(message: 'No pubspec.yaml file found'),
@@ -1015,12 +945,15 @@ void main() {
         final devices = <Device>[
           FakeDevice(targetPlatform: TargetPlatform.android, platformType: PlatformType.android),
         ];
-        final command = TestRunCommandForUsageValues(devices: devices, toolContext: toolContext);
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final command = TestRunCommandForUsageValues(
+          devices: devices,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
+        );
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectLater(() => runner.run(<String>['run', '--no-pub']), throwsToolExit());
 
         final analytics.Event usageValues = await command.unifiedAnalyticsUsageValues('run');
@@ -1057,12 +990,15 @@ void main() {
         final devices = <Device>[
           FakeDevice(targetPlatform: TargetPlatform.android, platformType: PlatformType.android),
         ];
-        final command = TestRunCommandForUsageValues(devices: devices, toolContext: toolContext);
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final command = TestRunCommandForUsageValues(
+          devices: devices,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
+        );
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectLater(
           () => runner.run(<String>['run', '--no-pub', '--no-enable-hcpp']),
           throwsToolExit(),
@@ -1092,10 +1028,10 @@ void main() {
     });
 
     group('--web-header', () {
-      late FakeWebRunnerFactory fakeWebRunnerFactory;
+      _FakeRunWebFlutterDevice? lastDevice;
 
       setUp(() {
-        fakeWebRunnerFactory = FakeWebRunnerFactory();
+        lastDevice = null;
 
         fileSystem.file('lib/main.dart').createSync(recursive: true);
         fileSystem.file('pubspec.yaml').createSync();
@@ -1107,54 +1043,40 @@ void main() {
   "configVersion": 2
 }
 ''');
-        final device = FakeDevice(
-          isLocalEmulator: true,
-          platformType: PlatformType.web,
-          targetPlatform: TargetPlatform.web_javascript,
+        final _FakeRunWebDevice device = _createRunWebDevice(
+          logger: logger,
+          onCreated: (_FakeRunWebFlutterDevice created) => lastDevice = created,
         );
         testDeviceManager.devices = <Device>[device];
       });
 
       test('can accept simple, valid values', () async {
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-          webRunnerFactory: fakeWebRunnerFactory,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await runner.run(<String>['run', '--no-pub', '--no-hot', '--web-header', 'foo=bar']);
 
-        expect(fakeWebRunnerFactory.lastOptions, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig, isNotNull);
-        expect(
-          fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.headers,
-          <String, String>{'foo': 'bar'},
-        );
+        expect(lastDevice?.lastOptions, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig!.headers, <String, String>{
+          'foo': 'bar',
+        });
       });
 
       test('throws a ToolExit when no value is provided', () async {
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-          webRunnerFactory: fakeWebRunnerFactory,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectLater(
           () => runner.run(<String>[
             'run',
@@ -1174,19 +1096,13 @@ void main() {
         fileSystem.file('.dart_tool/package_config.json').createSync(recursive: true);
 
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-          webRunnerFactory: fakeWebRunnerFactory,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectLater(
           () => runner.run(<String>[
             'run',
@@ -1203,40 +1119,46 @@ void main() {
       test('throws a ToolExit when using --wasm on a non-web platform', () async {
         testDeviceManager.devices = <Device>[FakeDevice(platformType: PlatformType.android)];
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-          webRunnerFactory: fakeWebRunnerFactory,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectLater(
           () => runner.run(<String>['run', '--no-pub', '--no-resident', '--wasm']),
           throwsToolExit(message: '--wasm is only supported on the web platform'),
         );
       });
 
-      test('throws a ToolExit when using the skwasm renderer without --wasm', () async {
+      test('passes debuggingOptions with useWasm to device.createFlutterDevice', () async {
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-          webRunnerFactory: fakeWebRunnerFactory,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
           featureFlags: FakeFeatureFlags(),
           toolContext: toolContext,
         )..addCommand(command);
+        await runner.run(<String>['run', '--no-pub', '--no-hot', '--wasm']);
+
+        expect(lastDevice!.webConfig.useWasm, isTrue);
+      });
+
+      test('throws a ToolExit when using the skwasm renderer without --wasm', () async {
+        final command = RunCommand(
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
+        );
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectLater(
           () => runner.run(<String>[
             'run',
@@ -1250,19 +1172,13 @@ void main() {
 
       test('accepts headers with commas in them', () async {
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-          webRunnerFactory: fakeWebRunnerFactory,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await runner.run(<String>[
           'run',
           '--no-pub',
@@ -1271,20 +1187,19 @@ void main() {
           'hurray=flutter,flutter=hurray',
         ]);
 
-        expect(fakeWebRunnerFactory.lastOptions, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig, isNotNull);
-        expect(
-          fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.headers,
-          <String, String>{'hurray': 'flutter,flutter=hurray'},
-        );
+        expect(lastDevice?.lastOptions, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig!.headers, <String, String>{
+          'hurray': 'flutter,flutter=hurray',
+        });
       });
     });
 
     group('CLI precedence over web_dev_config.yaml', () {
-      late FakeWebRunnerFactory fakeWebRunnerFactory;
+      _FakeRunWebFlutterDevice? lastDevice;
 
       setUp(() {
-        fakeWebRunnerFactory = FakeWebRunnerFactory();
+        lastDevice = null;
 
         fileSystem.file('lib/main.dart').createSync(recursive: true);
         fileSystem.file('pubspec.yaml').createSync();
@@ -1296,10 +1211,9 @@ void main() {
   "configVersion": 2
 }
 ''');
-        final device = FakeDevice(
-          isLocalEmulator: true,
-          platformType: PlatformType.web,
-          targetPlatform: TargetPlatform.web_javascript,
+        final _FakeRunWebDevice device = _createRunWebDevice(
+          logger: logger,
+          onCreated: (_FakeRunWebFlutterDevice created) => lastDevice = created,
         );
         testDeviceManager.devices = <Device>[device];
       });
@@ -1311,24 +1225,18 @@ server:
   port: 9000
 ''');
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-          webRunnerFactory: fakeWebRunnerFactory,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await runner.run(<String>['run', '--no-pub', '--no-hot', '--web-port=8080']);
 
-        expect(fakeWebRunnerFactory.lastOptions, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.port, 8080);
+        expect(lastDevice?.lastOptions, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig!.port, 8080);
       });
 
       test('CLI --web-hostname overrides web_dev_config.yaml host', () async {
@@ -1338,24 +1246,18 @@ server:
   port: 9000
 ''');
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-          webRunnerFactory: fakeWebRunnerFactory,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await runner.run(<String>['run', '--no-pub', '--no-hot', '--web-hostname=clihost']);
 
-        expect(fakeWebRunnerFactory.lastOptions, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.host, 'clihost');
+        expect(lastDevice?.lastOptions, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig!.host, 'clihost');
       });
 
       test('CLI --web-header overrides web_dev_config.yaml headers', () async {
@@ -1370,19 +1272,13 @@ server:
       value: from-config
 ''');
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-          webRunnerFactory: fakeWebRunnerFactory,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await runner.run(<String>[
           'run',
           '--no-pub',
@@ -1391,10 +1287,10 @@ server:
           '--web-header=X-Cli-Header=cli-value',
         ]);
 
-        expect(fakeWebRunnerFactory.lastOptions, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig, isNotNull);
+        expect(lastDevice?.lastOptions, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig, isNotNull);
         final Map<String, String> headers =
-            fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.headers;
+            lastDevice!.lastOptions!.webConfig.devServerConfig!.headers;
         // CLI headers override file config headers with same name
         expect(headers['X-Shared-Header'], 'from-cli');
         // CLI-only headers are included
@@ -1410,25 +1306,19 @@ server:
   port: 9000
 ''');
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-          webRunnerFactory: fakeWebRunnerFactory,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await runner.run(<String>['run', '--no-pub', '--no-hot']);
 
-        expect(fakeWebRunnerFactory.lastOptions, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.host, 'confighost');
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.port, 9000);
+        expect(lastDevice?.lastOptions, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig!.host, 'confighost');
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig!.port, 9000);
       });
 
       test('CLI TLS cert args override web_dev_config.yaml https config', () async {
@@ -1441,19 +1331,13 @@ server:
     cert-key-path: /config/key.pem
 ''');
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-          webRunnerFactory: fakeWebRunnerFactory,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await runner.run(<String>[
           'run',
           '--no-pub',
@@ -1462,15 +1346,15 @@ server:
           '--web-tls-cert-key-path=/cli/key.pem',
         ]);
 
-        expect(fakeWebRunnerFactory.lastOptions, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.https, isNotNull);
+        expect(lastDevice?.lastOptions, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig!.https, isNotNull);
         expect(
-          fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.https!.certPath,
+          lastDevice!.lastOptions!.webConfig.devServerConfig!.https!.certPath,
           '/cli/cert.pem',
         );
         expect(
-          fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.https!.certKeyPath,
+          lastDevice!.lastOptions!.webConfig.devServerConfig!.https!.certKeyPath,
           '/cli/key.pem',
         );
       });
@@ -1485,19 +1369,13 @@ server:
     cert-key-path: /config/key.pem
 ''');
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-          webRunnerFactory: fakeWebRunnerFactory,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await runner.run(<String>[
           'run',
           '--no-pub',
@@ -1505,17 +1383,17 @@ server:
           '--web-tls-cert-path=/cli/cert.pem',
         ]);
 
-        expect(fakeWebRunnerFactory.lastOptions, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.https, isNotNull);
+        expect(lastDevice?.lastOptions, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig!.https, isNotNull);
         // CLI cert path overrides file config
         expect(
-          fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.https!.certPath,
+          lastDevice!.lastOptions!.webConfig.devServerConfig!.https!.certPath,
           '/cli/cert.pem',
         );
         // File config key path is used as fallback
         expect(
-          fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.https!.certKeyPath,
+          lastDevice!.lastOptions!.webConfig.devServerConfig!.https!.certKeyPath,
           '/config/key.pem',
         );
       });
@@ -1523,19 +1401,13 @@ server:
       test('CLI TLS args work without web_dev_config.yaml file', () async {
         // No web_dev_config.yaml file exists
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-          webRunnerFactory: fakeWebRunnerFactory,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await runner.run(<String>[
           'run',
           '--no-pub',
@@ -1544,25 +1416,25 @@ server:
           '--web-tls-cert-key-path=/cli/key.pem',
         ]);
 
-        expect(fakeWebRunnerFactory.lastOptions, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.https, isNotNull);
+        expect(lastDevice?.lastOptions, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig!.https, isNotNull);
         expect(
-          fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.https!.certPath,
+          lastDevice!.lastOptions!.webConfig.devServerConfig!.https!.certPath,
           '/cli/cert.pem',
         );
         expect(
-          fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.https!.certKeyPath,
+          lastDevice!.lastOptions!.webConfig.devServerConfig!.https!.certKeyPath,
           '/cli/key.pem',
         );
       });
     });
 
     group('--base-href', () {
-      late FakeWebRunnerFactory fakeWebRunnerFactory;
+      _FakeRunWebFlutterDevice? lastDevice;
 
       setUp(() {
-        fakeWebRunnerFactory = FakeWebRunnerFactory();
+        lastDevice = null;
 
         fileSystem.file('lib/main.dart').createSync(recursive: true);
         fileSystem.file('pubspec.yaml').createSync();
@@ -1574,51 +1446,38 @@ server:
   "configVersion": 2
 }
 ''');
-        final device = FakeDevice(
-          isLocalEmulator: true,
-          platformType: PlatformType.web,
-          targetPlatform: TargetPlatform.web_javascript,
+        final _FakeRunWebDevice device = _createRunWebDevice(
+          logger: logger,
+          onCreated: (_FakeRunWebFlutterDevice created) => lastDevice = created,
         );
         testDeviceManager.devices = <Device>[device];
       });
 
       test('passes base-href to WebDevServerConfig', () async {
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-          webRunnerFactory: fakeWebRunnerFactory,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await runner.run(<String>['run', '--no-pub', '--no-hot', '--base-href=/preview/']);
 
-        expect(fakeWebRunnerFactory.lastOptions, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.baseHref, '/preview/');
+        expect(lastDevice?.lastOptions, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig!.baseHref, '/preview/');
       });
 
       test('throws ToolExit when base-href does not start with /', () async {
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-          webRunnerFactory: fakeWebRunnerFactory,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectLater(
           () => runner.run(<String>['run', '--no-pub', '--no-hot', '--base-href=preview/']),
           throwsToolExit(message: '--base-href should start and end with /'),
@@ -1627,19 +1486,13 @@ server:
 
       test('throws ToolExit when base-href does not end with /', () async {
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-          webRunnerFactory: fakeWebRunnerFactory,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await expectLater(
           () => runner.run(<String>['run', '--no-pub', '--no-hot', '--base-href=/preview']),
           throwsToolExit(message: '--base-href should start and end with /'),
@@ -1648,24 +1501,18 @@ server:
 
       test('base-href defaults to null when not provided', () async {
         final command = RunCommand(
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: toolContext,
-          webRunnerFactory: fakeWebRunnerFactory,
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          featureFlags: FakeFeatureFlags(),
-          toolContext: toolContext,
-        )..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await runner.run(<String>['run', '--no-pub', '--no-hot']);
 
-        expect(fakeWebRunnerFactory.lastOptions, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig, isNotNull);
-        expect(fakeWebRunnerFactory.lastOptions!.webConfig.devServerConfig!.baseHref, isNull);
+        expect(lastDevice?.lastOptions, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig, isNotNull);
+        expect(lastDevice!.lastOptions!.webConfig.devServerConfig!.baseHref, isNull);
       });
     });
   });
@@ -1681,10 +1528,11 @@ server:
 
     test('Flutter run sets terminal singleCharMode to false on exit', () async {
       final residentRunner = FakeResidentRunner();
-      final command = TestRunCommandWithFakeResidentRunner(toolContext: toolContext);
+      final command = TestRunCommandWithFakeResidentRunner(
+        context: TestRunCommandContext(toolContext: toolContext),
+      );
       command.fakeResidentRunner = residentRunner;
-      final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
-        ..addCommand(command);
+      final CommandRunner<void> runner = createTestCommandRunner(command);
 
       await runner.run(<String>['run', '--no-pub']);
       // The sync completer where we initially set `terminal.singleCharMode` to
@@ -1699,10 +1547,11 @@ server:
       () async {
         fakeTerminal.hasStdin = false;
         final residentRunner = FakeResidentRunner();
-        final command = TestRunCommandWithFakeResidentRunner(toolContext: toolContext);
+        final command = TestRunCommandWithFakeResidentRunner(
+          context: TestRunCommandContext(toolContext: toolContext),
+        );
         command.fakeResidentRunner = residentRunner;
-        final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
-          ..addCommand(command);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
 
         try {
           await runner.run(<String>['run', '--no-pub']);
@@ -1722,10 +1571,11 @@ server:
       RPCErrorKind.kServiceDisappeared.code,
       '',
     );
-    final command = TestRunCommandWithFakeResidentRunner(toolContext: toolContext);
+    final command = TestRunCommandWithFakeResidentRunner(
+      context: TestRunCommandContext(toolContext: toolContext),
+    );
     command.fakeResidentRunner = residentRunner;
-    final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
-      ..addCommand(command);
+    final CommandRunner<void> runner = createTestCommandRunner(command);
 
     await expectToolExitLater(
       runner.run(<String>['run', '--no-pub']),
@@ -1752,10 +1602,11 @@ server:
       RPCErrorKind.kServiceDisappeared.code,
       '',
     );
-    final command = TestRunCommandWithFakeResidentRunner(toolContext: toolContext);
+    final command = TestRunCommandWithFakeResidentRunner(
+      context: TestRunCommandContext(toolContext: toolContext),
+    );
     command.fakeResidentRunner = residentRunner;
-    final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
-      ..addCommand(command);
+    final CommandRunner<void> runner = createTestCommandRunner(command);
 
     await expectToolExitLater(
       runner.run(<String>['run', '--no-pub']),
@@ -1778,10 +1629,11 @@ server:
     final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
     final residentRunner = FakeResidentRunner();
     residentRunner.rpcError = RPCError('flutter._listViews', RPCErrorKind.kInvalidParams.code, '');
-    final command = TestRunCommandWithFakeResidentRunner(toolContext: toolContext);
+    final command = TestRunCommandWithFakeResidentRunner(
+      context: TestRunCommandContext(toolContext: toolContext),
+    );
     command.fakeResidentRunner = residentRunner;
-    final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
-      ..addCommand(command);
+    final CommandRunner<void> runner = createTestCommandRunner(command);
 
     await expectLater(() => runner.run(<String>['run', '--no-pub']), throwsA(isA<RPCError>()));
   });
@@ -1789,17 +1641,9 @@ server:
   test('Configures web connection options to use web sockets by default', () async {
     final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
     final command = RunCommand(
-      appleContext: FakeAppleContext(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: toolContext,
+      context: TestRunCommandContext(featureFlags: FakeFeatureFlags(), toolContext: toolContext),
     );
-    final CommandRunner<void> runner = TestFlutterCommandRunner(
-      featureFlags: FakeFeatureFlags(),
-      toolContext: toolContext,
-    )..addCommand(command);
+    final CommandRunner<void> runner = createTestCommandRunner(command);
     await expectLater(() => runner.run(<String>['run', '--no-pub']), throwsToolExit());
 
     final DebuggingOptions options = await command.createDebuggingOptions();
@@ -1811,16 +1655,8 @@ server:
 
   test('flags propagate to debugging options', () async {
     final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
-    final command = RunCommand(
-      appleContext: FakeAppleContext(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: toolContext,
-    );
-    final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
-      ..addCommand(command);
+    final command = RunCommand(context: TestRunCommandContext(toolContext: toolContext));
+    final CommandRunner<void> runner = createTestCommandRunner(command);
     await expectLater(
       () => runner.run(<String>[
         'run',
@@ -1876,16 +1712,8 @@ server:
       fs: MemoryFileSystem.test(),
       platform: FakePlatform(environment: <String, String>{'LUCI_CI': 'True'}),
     );
-    final command = RunCommand(
-      appleContext: FakeAppleContext(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: toolContext,
-    );
-    final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
-      ..addCommand(command);
+    final command = RunCommand(context: TestRunCommandContext(toolContext: toolContext));
+    final CommandRunner<void> runner = createTestCommandRunner(command);
     await expectLater(() => runner.run(<String>['run']), throwsToolExit());
 
     final DebuggingOptions options = await command.createDebuggingOptions();
@@ -1895,16 +1723,8 @@ server:
 
   test('wasm mode selects skwasm renderer by default', () async {
     final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
-    final command = RunCommand(
-      appleContext: FakeAppleContext(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: toolContext,
-    );
-    final CommandRunner<void> runner = TestFlutterCommandRunner(toolContext: toolContext)
-      ..addCommand(command);
+    final command = RunCommand(context: TestRunCommandContext(toolContext: toolContext));
+    final CommandRunner<void> runner = createTestCommandRunner(command);
     await expectLater(() => runner.run(<String>['run', '-d chrome', '--wasm']), throwsToolExit());
 
     final DebuggingOptions options = await command.createDebuggingOptions();
@@ -1916,17 +1736,9 @@ server:
   test('fails when "--web-launch-url" is not supported', () async {
     final toolContext = FakeToolContext(fs: MemoryFileSystem.test(), logger: BufferLogger.test());
     final command = RunCommand(
-      appleContext: FakeAppleContext(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: toolContext,
+      context: TestRunCommandContext(featureFlags: FakeFeatureFlags(), toolContext: toolContext),
     );
-    final CommandRunner<void> runner = TestFlutterCommandRunner(
-      featureFlags: FakeFeatureFlags(),
-      toolContext: toolContext,
-    )..addCommand(command);
+    final CommandRunner<void> runner = createTestCommandRunner(command);
     await expectLater(
       () => runner.run(<String>['run', '--web-launch-url=http://flutter.dev']),
       throwsA(
@@ -1970,10 +1782,14 @@ server:
     // TODO(nshahan): Safe to remove after
     // https://github.com/flutter/flutter/issues/142060.
     test('no warning triggered when web hot reload flag not present', () async {
-      final CommandRunner<void> runner = TestFlutterCommandRunner(
-        deviceManager: testDeviceManager,
-        toolContext: toolContext,
-      )..addCommand(TestRunCommandThatOnlyValidates(toolContext: toolContext));
+      final CommandRunner<void> runner = createTestCommandRunner(
+        TestRunCommandThatOnlyValidates(
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            toolContext: toolContext,
+          ),
+        ),
+      );
       await runner.run(<String>['run']);
       expect(logger.warningText, isEmpty);
     });
@@ -1981,10 +1797,14 @@ server:
     test(
       'warning triggered when web hot reload flag is passed (enabled)',
       () async {
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          toolContext: toolContext,
-        )..addCommand(TestRunCommandThatOnlyValidates(toolContext: toolContext));
+        final CommandRunner<void> runner = createTestCommandRunner(
+          TestRunCommandThatOnlyValidates(
+            context: TestRunCommandContext(
+              deviceManager: testDeviceManager,
+              toolContext: toolContext,
+            ),
+          ),
+        );
         await runner.run(<String>['run', '--web-experimental-hot-reload']);
         expect(
           logger.warningText,
@@ -2002,10 +1822,14 @@ server:
     test(
       'warning triggered when web hot reload flag is passed (disabled)',
       () async {
-        final CommandRunner<void> runner = TestFlutterCommandRunner(
-          deviceManager: testDeviceManager,
-          toolContext: toolContext,
-        )..addCommand(TestRunCommandThatOnlyValidates(toolContext: toolContext));
+        final CommandRunner<void> runner = createTestCommandRunner(
+          TestRunCommandThatOnlyValidates(
+            context: TestRunCommandContext(
+              deviceManager: testDeviceManager,
+              toolContext: toolContext,
+            ),
+          ),
+        );
         await runner.run(<String>['run', '--no-web-experimental-hot-reload']);
 
         expect(
@@ -2025,10 +1849,14 @@ server:
     );
 
     test('warning triggered when --build flag is passed', () async {
-      final CommandRunner<void> runner = TestFlutterCommandRunner(
-        deviceManager: testDeviceManager,
-        toolContext: toolContext,
-      )..addCommand(TestRunCommandThatOnlyValidates(toolContext: toolContext));
+      final CommandRunner<void> runner = createTestCommandRunner(
+        TestRunCommandThatOnlyValidates(
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            toolContext: toolContext,
+          ),
+        ),
+      );
       await runner.run(<String>['run', '--build']);
 
       expect(
@@ -2041,10 +1869,14 @@ server:
     });
 
     test('warning triggered when --no-build flag is passed', () async {
-      final CommandRunner<void> runner = TestFlutterCommandRunner(
-        deviceManager: testDeviceManager,
-        toolContext: toolContext,
-      )..addCommand(TestRunCommandThatOnlyValidates(toolContext: toolContext));
+      final CommandRunner<void> runner = createTestCommandRunner(
+        TestRunCommandThatOnlyValidates(
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            toolContext: toolContext,
+          ),
+        ),
+      );
       await runner.run(<String>['run', '--no-build']);
 
       expect(
@@ -2057,10 +1889,14 @@ server:
     });
 
     test('no warning triggered when --build or --no-build flag is not passed', () async {
-      final CommandRunner<void> runner = TestFlutterCommandRunner(
-        deviceManager: testDeviceManager,
-        toolContext: toolContext,
-      )..addCommand(TestRunCommandThatOnlyValidates(toolContext: toolContext));
+      final CommandRunner<void> runner = createTestCommandRunner(
+        TestRunCommandThatOnlyValidates(
+          context: TestRunCommandContext(
+            deviceManager: testDeviceManager,
+            toolContext: toolContext,
+          ),
+        ),
+      );
       await runner.run(<String>['run']);
 
       expect(logger.warningText, isNot(contains('is deprecated')));
@@ -2068,14 +1904,7 @@ server:
   });
 
   test('RunCommand registers --flavor, --track-widget-creation, and AndroidGradleOptionsBundle without AndroidBuildOptionsBundle flags', () {
-    final command = RunCommand(
-      appleContext: FakeAppleContext(),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: FakeToolContext(),
-    );
+    final command = RunCommand(context: TestRunCommandContext(toolContext: FakeToolContext()));
 
     expect(command.argParser.options, contains('flavor'));
     expect(command.argParser.options, contains('track-widget-creation'));
@@ -2097,7 +1926,7 @@ class TestDeviceManager extends DeviceManager {
   }
 }
 
-class FakeDevice extends Fake implements Device {
+class FakeDevice extends Fake with DefaultCreateFlutterDevice implements Device {
   FakeDevice({
     this._isLocalEmulator = false,
     this._targetPlatform = TargetPlatform.ios,
@@ -2253,17 +2082,7 @@ class FakeIOSDevice extends Fake implements IOSDevice {
 }
 
 class TestRunCommandForUsageValues extends RunCommand {
-  TestRunCommandForUsageValues({
-    required super.toolContext,
-    AppleContext? appleContext,
-    List<Device>? devices,
-  }) : super(
-         appleContext: appleContext ?? FakeAppleContext(),
-         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-         assetBundleFactory: _FakeAssetBundleFactory(),
-         buildTargets: const BuildTargetsImpl(),
-         devtoolsLauncher: FakeDevtoolsLauncher(),
-       ) {
+  TestRunCommandForUsageValues({required super.context, List<Device>? devices}) {
     this.devices = devices;
   }
 
@@ -2285,14 +2104,7 @@ class TestRunCommandForUsageValues extends RunCommand {
 }
 
 class TestRunCommandWithFakeResidentRunner extends RunCommand {
-  TestRunCommandWithFakeResidentRunner({required super.toolContext, AppleContext? appleContext})
-    : super(
-        appleContext: appleContext ?? FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-      );
+  TestRunCommandWithFakeResidentRunner({required super.context});
 
   late FakeResidentRunner fakeResidentRunner;
 
@@ -2314,14 +2126,7 @@ class TestRunCommandWithFakeResidentRunner extends RunCommand {
 }
 
 class TestRunCommandThatOnlyValidates extends RunCommand {
-  TestRunCommandThatOnlyValidates({required super.toolContext, AppleContext? appleContext})
-    : super(
-        appleContext: appleContext ?? FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-      );
+  TestRunCommandThatOnlyValidates({required super.context});
 
   @override
   Future<FlutterCommandResult> runCommand() async {
@@ -2356,14 +2161,7 @@ class FakeResidentRunner extends Fake implements ResidentRunner {
 }
 
 class DaemonCapturingRunCommand extends RunCommand {
-  DaemonCapturingRunCommand({required super.toolContext, AppleContext? appleContext})
-    : super(
-        appleContext: appleContext ?? FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-      );
+  DaemonCapturingRunCommand({required super.context});
 
   late Daemon daemon;
   late CapturingAppDomain appDomain;
@@ -2371,28 +2169,14 @@ class DaemonCapturingRunCommand extends RunCommand {
   @override
   Daemon createMachineDaemon() {
     daemon = super.createMachineDaemon();
-    appDomain = daemon.appDomain = CapturingAppDomain(daemon, toolContext: toolContext);
+    appDomain = daemon.appDomain = CapturingAppDomain(daemon);
     daemon.registerDomain(appDomain);
     return daemon;
   }
 }
 
 class CapturingAppDomain extends AppDomain {
-  CapturingAppDomain(super.daemon, {required ToolContext toolContext})
-    : super(
-        analytics: const analytics.NoOpAnalytics(),
-        applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          toolContext: toolContext,
-        ),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
-        featureFlags: TestFeatureFlags(),
-        xcode: null,
-      );
+  CapturingAppDomain(super.daemon);
 
   String? userIdentifier;
   bool? enableDevTools;
@@ -2464,42 +2248,120 @@ class FakeFeatureFlags extends Fake implements FeatureFlags {
   List<Feature> get allFeatures => const <Feature>[];
 }
 
-/// A Fake WebRunnerFactory that CAPTURES the debugging options passed to it.
-class FakeWebRunnerFactory extends Fake implements WebRunnerFactory {
-  DebuggingOptions? lastOptions;
-  Map<String, String>? lastWebDefines;
-
-  @override
-  ResidentRunner createWebRunner(
-    FlutterDevice device, {
-    required analytics.Analytics analytics,
-    required ApplicationPackageFactory applicationPackageFactory,
-    required AssetBundleFactory assetBundleFactory,
-    required BuildSystem buildSystem,
-    required BuildTargets buildTargets,
-    required DebuggingOptions debuggingOptions,
-    required FeatureFlags featureFlags,
-    required FlutterProject flutterProject,
-    required bool stayResident,
-    required ToolContext toolContext,
-    FlutterHookRunner? flutterHookRunner,
-    bool machine = false,
-    Map<String, Object?> platformArgs = const <String, Object?>{},
-    String? target,
-    Future<String> Function(String)? urlTunneller,
-  }) {
-    lastOptions = debuggingOptions;
-    lastWebDefines = debuggingOptions.webConfig.webDefines;
-    return FakeResidentRunner();
-  }
+_FakeRunWebDevice _createRunWebDevice({
+  required Logger logger,
+  void Function(_FakeRunWebFlutterDevice device)? onCreated,
+}) {
+  return _FakeRunWebDevice(
+    logger: logger,
+    webFlutterDeviceBuilder:
+        (
+          Device device, {
+          required BuildInfo buildInfo,
+          required FlutterDeviceFactoryContext context,
+          required DevelopmentShaderCompiler developmentShaderCompiler,
+          required FlutterProject flutterProject,
+          required ResidentCompiler? generator,
+          required TargetPlatform targetPlatform,
+          Map<String, Object?> platformArgs = const <String, Object?>{},
+          UrlTunneller? urlTunneller,
+          String? userIdentifier,
+          WebDebugConfig webConfig = const WebDebugConfig(),
+        }) {
+          final created = _FakeRunWebFlutterDevice(
+            device,
+            buildInfo: buildInfo,
+            context: context,
+            developmentShaderCompiler: developmentShaderCompiler,
+            targetPlatform: targetPlatform,
+            webConfig: webConfig,
+          );
+          onCreated?.call(created);
+          return created;
+        },
+  );
 }
 
-class _FakeAssetBundleFactory extends Fake implements AssetBundleFactory {
+class _FakeRunWebDevice extends WebServerDevice {
+  _FakeRunWebDevice({required super.logger, super.webFlutterDeviceBuilder});
+
   @override
-  AssetBundle createBundle() => AssetBundleFactory.defaultInstance(
-    fileSystem: MemoryFileSystem.test(),
-    flutterRoot: '',
-    logger: BufferLogger.test(),
-    platform: FakePlatform(),
-  ).createBundle();
+  bool isSupportedForProject(FlutterProject flutterProject) => true;
+}
+
+class _FakeRunWebDevFS extends Fake implements DevFS {
+  @override
+  DateTime? lastCompiled;
+
+  @override
+  PackageConfig? lastPackageConfig;
+
+  @override
+  List<Uri> sources = const <Uri>[];
+
+  @override
+  Uri get baseUri => Uri.parse('http://localhost:8080/');
+
+  @override
+  Future<void> destroy() async {}
+}
+
+class _FakeRunWebFlutterDevice extends FlutterDevice {
+  _FakeRunWebFlutterDevice(
+    super.device, {
+    required super.buildInfo,
+    required super.context,
+    required super.developmentShaderCompiler,
+    required super.targetPlatform,
+    this.webConfig = const WebDebugConfig(),
+  }) : super(generator: null) {
+    devFS = _FakeRunWebDevFS();
+  }
+
+  final WebDebugConfig webConfig;
+
+  DebuggingOptions? lastOptions;
+
+  @override
+  bool get defersServiceProtocolConnection => true;
+
+  @override
+  bool get supportsDebugRuntime => !webConfig.useWasm;
+
+  @override
+  bool get supportsProfileServiceProtocol => false;
+
+  @override
+  bool get usesSharedDartPluginRegistry => false;
+
+  @override
+  bool usesHotRunner({required bool hotMode}) => buildInfo.isDebug && !webConfig.useWasm;
+
+  @override
+  Future<UpdateFSReport> updateDevFS({
+    required Uri mainUri,
+    String? target,
+    AssetBundle? bundle,
+    bool bundleFirstUpload = false,
+    bool bundleDirty = false,
+    bool fullRestart = false,
+    required String pathToReload,
+    required String dillOutputPath,
+    required List<Uri> invalidatedFiles,
+    required PackageConfig packageConfig,
+  }) async => UpdateFSReport(success: true);
+
+  @override
+  Future<int> runHot({required HotRunner hotRunner, String? route}) async {
+    lastOptions = hotRunner.debuggingOptions;
+    await hotRunner.exitApp();
+    return 0;
+  }
+
+  @override
+  Future<int> runCold({required ColdRunner coldRunner, String? route}) async {
+    lastOptions = coldRunner.debuggingOptions;
+    await coldRunner.exitApp();
+    return 0;
+  }
 }

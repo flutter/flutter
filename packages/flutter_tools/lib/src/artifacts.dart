@@ -39,15 +39,27 @@ enum Artifact {
   flutterFrameworkDsym('Flutter.framework.dSYM'),
   flutterXcframework('Flutter.xcframework'),
 
+  /// JSON file with the Swift package checksum and download URL of the zip archive containing
+  /// [flutterXcframework]. Only recorded on macOS hosts.
+  iosFrameworkArchiveChecksum('artifacts.zip.checksum.json'),
+
   /// The framework directory of the macOS desktop.
   flutterMacOSFramework('FlutterMacOS.framework'),
   flutterMacOSFrameworkDsym('FlutterMacOS.framework.dSYM'),
   flutterMacOSXcframework('FlutterMacOS.xcframework'),
+
+  /// JSON file with the Swift package checksum and download URL of the zip archive containing
+  /// [flutterMacOSXcframework]. Only recorded on macOS hosts.
+  macOSFrameworkArchiveChecksum('framework.zip.checksum.json'),
   vmSnapshotData('vm_isolate_snapshot.bin'),
   isolateSnapshotData('isolate_snapshot.bin'),
   icuData('icudtl.dat'),
   platformKernelDill('platform_strong.dill'),
   platformLibrariesJson('libraries.json'),
+
+  /// The framework directory of the VM service on iOS and macOS in profile mode.
+  vmserviceFramework('VMService.framework'),
+  vmserviceKernelDill('vmservice_snapshot.dill'),
   flutterPatchedSdkPath('', isPatchedSdk: true),
 
   /// The root directory of the dart SDK.
@@ -512,6 +524,8 @@ class CachedArtifacts implements Artifacts {
       case Artifact.genSnapshotArm64:
       case Artifact.genSnapshotRiscv64:
       case Artifact.genSnapshotX64:
+      case Artifact.vmserviceKernelDill:
+      case Artifact.vmserviceFramework:
         return _fileSystem.path.join(engineDir, artifact.getFileName(_platform));
       case Artifact.engineDartSdkPath:
       case Artifact.engineDartBinary:
@@ -524,9 +538,11 @@ class CachedArtifacts implements Artifacts {
       case Artifact.flutterMacOSFrameworkDsym:
         return _getMacOSFrameworkDsymPath(engineDir, _fileSystem, _platform);
       case Artifact.flutterMacOSXcframework:
+      case Artifact.macOSFrameworkArchiveChecksum:
       case Artifact.flutterPatchedSdkPath:
       case Artifact.flutterTester:
       case Artifact.flutterXcframework:
+      case Artifact.iosFrameworkArchiveChecksum:
       case Artifact.fontSubset:
       case Artifact.fuchsiaFlutterRunner:
       case Artifact.fuchsiaKernelCompiler:
@@ -575,9 +591,11 @@ class CachedArtifacts implements Artifacts {
       case Artifact.flutterMacOSFramework:
       case Artifact.flutterMacOSFrameworkDsym:
       case Artifact.flutterMacOSXcframework:
+      case Artifact.macOSFrameworkArchiveChecksum:
       case Artifact.flutterPatchedSdkPath:
       case Artifact.flutterTester:
       case Artifact.flutterXcframework:
+      case Artifact.iosFrameworkArchiveChecksum:
       case Artifact.fontSubset:
       case Artifact.fuchsiaFlutterRunner:
       case Artifact.fuchsiaKernelCompiler:
@@ -593,6 +611,9 @@ class CachedArtifacts implements Artifacts {
       case Artifact.windowsDesktopPath:
       case Artifact.flutterToolsFileGenerators:
         return _getHostArtifactPath(artifact, platform, mode);
+      case Artifact.vmserviceFramework:
+      case Artifact.vmserviceKernelDill:
+        return _fileSystem.path.join(engineDir, artifact.getFileName(_platform));
     }
   }
 
@@ -608,6 +629,9 @@ class CachedArtifacts implements Artifacts {
       case Artifact.genSnapshotRiscv64:
       case Artifact.genSnapshotX64:
       case Artifact.flutterXcframework:
+      case Artifact.iosFrameworkArchiveChecksum:
+      case Artifact.vmserviceFramework:
+      case Artifact.vmserviceKernelDill:
         final String artifactFileName = artifact.getFileName(_platform);
         final String engineDir = _getEngineArtifactsPath(platform, mode)!;
         return _fileSystem.path.join(engineDir, artifactFileName);
@@ -624,6 +648,7 @@ class CachedArtifacts implements Artifacts {
       case Artifact.flutterMacOSFramework:
       case Artifact.flutterMacOSFrameworkDsym:
       case Artifact.flutterMacOSXcframework:
+      case Artifact.macOSFrameworkArchiveChecksum:
       case Artifact.flutterPatchedSdkPath:
       case Artifact.flutterTester:
       case Artifact.fontSubset:
@@ -677,8 +702,10 @@ class CachedArtifacts implements Artifacts {
       case Artifact.flutterMacOSFramework:
       case Artifact.flutterMacOSFrameworkDsym:
       case Artifact.flutterMacOSXcframework:
+      case Artifact.macOSFrameworkArchiveChecksum:
       case Artifact.flutterTester:
       case Artifact.flutterXcframework:
+      case Artifact.iosFrameworkArchiveChecksum:
       case Artifact.fontSubset:
       case Artifact.engineDartSdkPath:
       case Artifact.engineDartBinary:
@@ -694,6 +721,8 @@ class CachedArtifacts implements Artifacts {
       case Artifact.windowsCppClientWrapper:
       case Artifact.windowsDesktopPath:
       case Artifact.flutterToolsFileGenerators:
+      case Artifact.vmserviceFramework:
+      case Artifact.vmserviceKernelDill:
         return _getHostArtifactPath(artifact, platform, mode);
     }
   }
@@ -779,9 +808,12 @@ class CachedArtifacts implements Artifacts {
           _platform,
         );
       case Artifact.flutterMacOSXcframework:
+      case Artifact.macOSFrameworkArchiveChecksum:
       case Artifact.linuxDesktopPath:
       case Artifact.windowsDesktopPath:
       case Artifact.linuxHeaders:
+      case Artifact.vmserviceKernelDill:
+      case Artifact.vmserviceFramework:
         // TODO(zanderso): remove once debug desktop artifacts are uploaded
         // under a separate directory from the host artifacts.
         // https://github.com/flutter/flutter/issues/38935
@@ -815,6 +847,7 @@ class CachedArtifacts implements Artifacts {
       case Artifact.flutterFramework:
       case Artifact.flutterFrameworkDsym:
       case Artifact.flutterXcframework:
+      case Artifact.iosFrameworkArchiveChecksum:
       case Artifact.fuchsiaFlutterRunner:
       case Artifact.fuchsiaKernelCompiler:
         throw StateError('Artifact $artifact not available for platform $platform.');
@@ -1107,7 +1140,11 @@ class CachedLocalEngineArtifacts implements Artifacts {
         );
       case Artifact.icuData:
       case Artifact.flutterXcframework:
+      case Artifact.iosFrameworkArchiveChecksum:
       case Artifact.flutterMacOSXcframework:
+      case Artifact.macOSFrameworkArchiveChecksum:
+      case Artifact.vmserviceKernelDill:
+      case Artifact.vmserviceFramework:
         return fs.path.join(localEngineInfo.targetOutPath, artifactFileName);
       case Artifact.platformKernelDill:
         if (platform?.os == .fuchsia) {
@@ -1308,9 +1345,11 @@ class CachedLocalWebSdkArtifacts implements Artifacts {
         case Artifact.flutterFramework:
         case Artifact.flutterFrameworkDsym:
         case Artifact.flutterXcframework:
+        case Artifact.iosFrameworkArchiveChecksum:
         case Artifact.flutterMacOSFramework:
         case Artifact.flutterMacOSFrameworkDsym:
         case Artifact.flutterMacOSXcframework:
+        case Artifact.macOSFrameworkArchiveChecksum:
         case Artifact.vmSnapshotData:
         case Artifact.isolateSnapshotData:
         case Artifact.icuData:
@@ -1326,6 +1365,8 @@ class CachedLocalWebSdkArtifacts implements Artifacts {
         case Artifact.fuchsiaFlutterRunner:
         case Artifact.fontSubset:
         case Artifact.flutterToolsFileGenerators:
+        case Artifact.vmserviceFramework:
+        case Artifact.vmserviceKernelDill:
           break;
       }
     }
@@ -1555,4 +1596,9 @@ String _getPrebuiltTarget(Platform platform, OperatingSystemUtils operatingSyste
     case TargetPlatform.unsupported:
       TargetPlatform.throwUnsupportedTarget();
   }
+}
+
+/// Provides access to [Artifacts].
+abstract interface class ArtifactsProvider {
+  Artifacts get artifacts;
 }

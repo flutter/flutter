@@ -420,9 +420,8 @@ class CkParagraph implements BackendParagraph {
 
   @override
   void dispose() {
-    final deletable = skiaObject as SkDeletable;
-    if (!deletable.isDeleted()) {
-      deletable.delete();
+    if (!skiaObject.isDeleted()) {
+      skiaObject.delete();
     }
   }
 }

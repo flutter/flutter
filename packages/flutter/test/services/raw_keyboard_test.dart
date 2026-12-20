@@ -3294,8 +3294,5 @@ Future<void> _runWhileOverridingOnError(
 }
 
 Map<String, DiagnosticsNode> _groupDiagnosticsByName(Iterable<DiagnosticsNode> infos) {
-  return Map<String, DiagnosticsNode>.fromIterable(
-    infos,
-    key: (Object? node) => (node! as DiagnosticsNode).name ?? '',
-  );
+  return <String, DiagnosticsNode>{for (final DiagnosticsNode node in infos) node.name ?? '': node};
 }

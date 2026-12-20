@@ -287,6 +287,9 @@ class CapabilitiesVK final : public Capabilities,
       CompressedTextureFamily family) const override;
 
   // |Capabilities|
+  bool SupportsFloat16Formats() const override;
+
+  // |Capabilities|
   bool SupportsFramebufferRenderMipmap() const override;
 
   // |Capabilities|
@@ -318,6 +321,9 @@ class CapabilitiesVK final : public Capabilities,
 
   // |Capabilities|
   bool NeedsPartitionedHostBuffer() const override;
+
+  // |Capabilities|
+  bool NeedsTextureGradients() const override;
 
   // |Capabilities|
   ComputeLimits GetComputeLimits() const override;
