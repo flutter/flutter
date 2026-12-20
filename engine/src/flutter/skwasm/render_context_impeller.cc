@@ -69,6 +69,9 @@ class ImpellerRenderContext : public Skwasm::RenderContext {
 
   virtual void RenderPicture(
       const sk_sp<flutter::DisplayList> display_list) override {
+    if (!surface_) {
+      return;
+    }
     Skwasm::PrecacheImages(display_list.get(), *content_context_);
     impeller::RenderToTarget(
         *content_context_, surface_->GetRenderTarget(), display_list,
@@ -108,12 +111,13 @@ class ImpellerRenderContext : public Skwasm::RenderContext {
     return true;
   }
 
-  virtual void Resize(int width, int height) override {
-    if (width_ != width || height_ != height) {
+  virtual bool Resize(int width, int height) override {
+    if (width_ != width || height_ != height || !surface_) {
       width_ = width;
       height_ = height;
       RecreateSurface();
     }
+    return surface_ != nullptr;
   }
 
   void RemoveImage(const flutter::DlImage* image) {
@@ -182,6 +186,10 @@ std::unique_ptr<Skwasm::RenderContext> Skwasm::RenderContext::Make(
   auto context = impeller::ContextGLES::Create(
       impeller::Flags{}, std::move(gl), ShaderLibraryMappingsForApplication(),
       false);
+  if (!context ||
+      !static_cast<const impeller::Context*>(context.get())->IsValid()) {
+    return nullptr;
+  }
 
   auto worker = std::make_shared<ReactorWorker>();
   context->AddReactorWorker(worker);

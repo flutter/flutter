@@ -179,19 +179,28 @@ void Skwasm::Surface::ReceiveCanvasOnWorker(SkwasmObject canvas,
   emscripten_glClearStencil(0);
   emscripten_glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 
-  int sample_count;
-  int stencil;
+  int sample_count = 0;
+  int stencil = 0;
   emscripten_glGetIntegerv(GL_SAMPLES, &sample_count);
   emscripten_glGetIntegerv(GL_STENCIL_BITS, &stencil);
 
   render_context_ = Skwasm::RenderContext::Make(sample_count, stencil);
-  render_context_->Resize(canvas_width_, canvas_height_);
+  if (!render_context_ ||
+      !render_context_->Resize(canvas_width_, canvas_height_)) {
+    FailInitializationOnWorker(callback_id);
+    return;
+  }
 
   if (resource_cache_limit_) {
     render_context_->SetResourceCacheLimit(*resource_cache_limit_);
   }
 
   skwasm_reportInitialized(this, callback_id, true);
+}
+
+void Skwasm::Surface::FailInitializationOnWorker(uint32_t callback_id) {
+  ReleaseContext();
+  skwasm_reportInitialized(this, callback_id, false);
 }
 
 // Resizing
@@ -263,6 +272,11 @@ void Skwasm::Surface::RenderPicturesOnWorker(
     uint32_t callback_id,
     double raster_start,
     bool capture_image_bitmaps) {
+  if (!gl_context_ || !render_context_) {
+    skwasm_resolveAndPostImages(this, __builtin_wasm_ref_null_extern(),
+                                raster_start, callback_id);
+    return;
+  }
   // Resizing here, rather than in a separate message, guarantees that no other
   // message (e.g. a render for a differently-sized view) can resize the surface
   // between the resize and the capture below.
@@ -307,6 +321,12 @@ void Skwasm::Surface::RasterizeImageOnWorker(flutter::DlImage* image,
   // We handle PNG encoding with browser APIs so that we can omit libpng from
   // skia to save binary size.
   assert(format != Skwasm::ImageByteFormat::png);
+  if (!gl_context_ || !render_context_) {
+    image->unref();
+    skwasm_postRasterizeResult(this, SkData::MakeEmpty().release(),
+                               callback_id);
+    return;
+  }
   // The Skia render context draws the image to the surface and reads it back
   // with `glReadPixels`, so the surface must be at least as large as the image.
   // Resize in this message so that a concurrent render cannot change the size
@@ -352,8 +372,10 @@ void Skwasm::Surface::ReportContextLost(uint32_t callback_id) {
 }
 
 void Skwasm::Surface::TriggerContextLossOnWorker(uint32_t callback_id) {
-  Skwasm::makeCurrent(gl_context_);
-  skwasm_triggerContextLossOnCanvas();
+  if (gl_context_) {
+    Skwasm::makeCurrent(gl_context_);
+    skwasm_triggerContextLossOnCanvas();
+  }
   skwasm_reportContextLossTriggered(this, callback_id);
 }
 
@@ -393,6 +415,9 @@ Skwasm::Surface::CreateTextureSourceWrapper(SkwasmObject texture_source) {
 // Private methods
 
 void Skwasm::Surface::RecreateSurface() {
+  if (!gl_context_ || !render_context_) {
+    return;
+  }
   Skwasm::makeCurrent(gl_context_);
   skwasm_resizeCanvas(gl_context_, canvas_width_, canvas_height_);
   render_context_->Resize(canvas_width_, canvas_height_);
@@ -430,6 +455,11 @@ SKWASM_EXPORT void surface_receiveCanvasOnWorker(Skwasm::Surface* surface,
                                                  SkwasmObject canvas,
                                                  uint32_t callback_id) {
   surface->ReceiveCanvasOnWorker(canvas, callback_id);
+}
+
+SKWASM_EXPORT void surface_failInitializationOnWorker(Skwasm::Surface* surface,
+                                                      uint32_t callback_id) {
+  surface->FailInitializationOnWorker(callback_id);
 }
 
 SKWASM_EXPORT void surface_onInitialized(Skwasm::Surface* surface,

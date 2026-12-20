@@ -173,6 +173,131 @@ void testMain() {
       skip:
           !isSkwasm || isMultiThreaded || isFirefox || isSafari || !browserSupportsOffscreenCanvas,
     );
+
+    test(
+      'initialized completes with an error if the initial WebGL context is already lost',
+      () async {
+        final Rasterizer rasterizer = renderer.rasterizer;
+        final surfaceProvider = rasterizer.surfaceProvider as OffscreenSurfaceProvider;
+        final OffscreenSurface surface = surfaceProvider.surfaceCreateFn(
+          LostWebGLOffscreenCanvasProvider(),
+        );
+        addTearDown(surface.dispose);
+        await expectLater(surface.initialized, throwsStateError);
+
+        final ui.Picture picture = drawPicture((ui.Canvas canvas) {
+          canvas.drawRect(
+            const ui.Rect.fromLTWH(0, 0, 10, 10),
+            ui.Paint()..color = const ui.Color(0xFFFF0000),
+          );
+        });
+        final List<DomImageBitmap> bitmaps = await surface.rasterizeToImageBitmaps(
+          const BitmapSize(10, 10),
+          <ui.Picture>[picture],
+        );
+        expect(bitmaps, isEmpty);
+      },
+      skip:
+          !isSkwasm || isMultiThreaded || isFirefox || isSafari || !browserSupportsOffscreenCanvas,
+    );
+
+    test(
+      'context loss recovery onto an already-lost WebGL canvas reports error without crashing',
+      () async {
+        final Rasterizer rasterizer = renderer.rasterizer;
+        final surfaceProvider = rasterizer.surfaceProvider as OffscreenSurfaceProvider;
+        final OffscreenSurface surface = surfaceProvider.surfaceCreateFn(
+          LostWebGLOffscreenCanvasProvider(validCanvasCount: 1),
+        );
+        addTearDown(surface.dispose);
+        await surface.initialized;
+
+        final ui.Picture picture = drawPicture((ui.Canvas canvas) {
+          canvas.drawRect(
+            const ui.Rect.fromLTWH(0, 0, 10, 10),
+            ui.Paint()..color = const ui.Color(0xFFFF0000),
+          );
+        });
+        final List<DomImageBitmap> initialBitmaps = await surface.rasterizeToImageBitmaps(
+          const BitmapSize(10, 10),
+          <ui.Picture>[picture],
+        );
+        expect(initialBitmaps, hasLength(1));
+
+        await surface.triggerContextLoss();
+        await surface.handledContextLossEvent;
+        await expectLater(surface.initialized, throwsStateError);
+
+        // Give any queued `webglcontextlost` event on the rejected canvas a
+        // turn to fire and verify it does not dispatch an unregistered callback.
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        final List<DomImageBitmap> bitmaps = await surface.rasterizeToImageBitmaps(
+          const BitmapSize(10, 10),
+          <ui.Picture>[picture],
+        );
+        expect(bitmaps, isEmpty);
+      },
+      skip:
+          !isSkwasm || isMultiThreaded || isFirefox || isSafari || !browserSupportsOffscreenCanvas,
+    );
+
+    test(
+      'rasterizeToImageBitmaps does not throw or hang if WebGL context is lost before capture',
+      () async {
+        final Rasterizer rasterizer = renderer.rasterizer;
+        final surfaceProvider = rasterizer.surfaceProvider as OffscreenSurfaceProvider;
+        final provider = _TrackingOffscreenCanvasProvider();
+        final OffscreenSurface surface = surfaceProvider.surfaceCreateFn(provider);
+        addTearDown(surface.dispose);
+        await surface.initialized;
+
+        final ui.Picture redPicture = drawPicture((ui.Canvas canvas) {
+          canvas.drawRect(
+            const ui.Rect.fromLTWH(0, 0, 10, 10),
+            ui.Paint()..color = const ui.Color(0xFFFF0000),
+          );
+        });
+        final List<DomImageBitmap> initialBitmaps = await surface.rasterizeToImageBitmaps(
+          const BitmapSize(10, 10),
+          <ui.Picture>[redPicture],
+        );
+        expect(initialBitmaps, hasLength(1));
+
+        // Lose the active WebGL context and render immediately before the
+        // asynchronous `webglcontextlost` event runs.
+        final WebGLContext gl = provider.canvases.single.getGlContext(2);
+        gl.loseContextExtension.loseContext();
+        expect(gl.isContextLost(), isTrue);
+
+        final List<DomImageBitmap> lostBitmaps = await surface.rasterizeToImageBitmaps(
+          const BitmapSize(10, 10),
+          <ui.Picture>[redPicture],
+        );
+        expect(lostBitmaps, isEmpty);
+
+        // Wait for context-loss recovery to replace the canvas and confirm
+        // subsequent rendering succeeds.
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await surface.initialized;
+        expect(provider.canvases.length, greaterThan(1));
+
+        final ui.Picture bluePicture = drawPicture((ui.Canvas canvas) {
+          canvas.drawRect(
+            const ui.Rect.fromLTWH(0, 0, 10, 10),
+            ui.Paint()..color = const ui.Color(0xFF0000FF),
+          );
+        });
+        final List<DomImageBitmap> recoveredBitmaps = await surface.rasterizeToImageBitmaps(
+          const BitmapSize(10, 10),
+          <ui.Picture>[bluePicture],
+        );
+        expect(recoveredBitmaps, hasLength(1));
+        await expectBitmapColor(recoveredBitmaps.single, const ui.Color(0xFF0000FF));
+      },
+      skip:
+          !isSkwasm || isMultiThreaded || isFirefox || isSafari || !browserSupportsOffscreenCanvas,
+    );
   });
 }
 
@@ -206,6 +331,37 @@ class NoWebGLOffscreenCanvasProvider extends OffscreenCanvasProvider {
     } else {
       canvas.getContext('2d');
     }
+    return canvas;
+  }
+}
+
+/// Hands out canvases whose WebGL2 context is already lost after
+/// [validCanvasCount] normal canvases.
+class LostWebGLOffscreenCanvasProvider extends OffscreenCanvasProvider {
+  LostWebGLOffscreenCanvasProvider({this.validCanvasCount = 0});
+
+  int validCanvasCount;
+
+  @override
+  DomOffscreenCanvas acquireCanvas(BitmapSize size, {required ui.VoidCallback onContextLost}) {
+    final DomOffscreenCanvas canvas = super.acquireCanvas(size, onContextLost: onContextLost);
+    if (validCanvasCount > 0) {
+      validCanvasCount--;
+    } else {
+      final WebGLContext gl = canvas.getGlContext(2);
+      gl.loseContextExtension.loseContext();
+    }
+    return canvas;
+  }
+}
+
+class _TrackingOffscreenCanvasProvider extends OffscreenCanvasProvider {
+  final List<DomOffscreenCanvas> canvases = <DomOffscreenCanvas>[];
+
+  @override
+  DomOffscreenCanvas acquireCanvas(BitmapSize size, {required ui.VoidCallback onContextLost}) {
+    final DomOffscreenCanvas canvas = super.acquireCanvas(size, onContextLost: onContextLost);
+    canvases.add(canvas);
     return canvas;
   }
 }

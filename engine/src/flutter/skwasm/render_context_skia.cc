@@ -27,10 +27,12 @@ SKWASM_EXPORT bool skwasm_isWimp() {
 namespace {
 class SkiaRenderContext : public Skwasm::RenderContext {
  public:
-  SkiaRenderContext(int sample_count, int stencil)
+  SkiaRenderContext(int sample_count,
+                    int stencil,
+                    sk_sp<GrDirectContext> gr_context)
       : sample_count_(sample_count),
         stencil_(stencil),
-        gr_context_(GrDirectContexts::MakeGL(GrGLInterfaces::MakeWebGL())),
+        gr_context_(std::move(gr_context)),
         fb_info_({0, GL_RGBA8_OES}) {
     gr_context_->resetContext(kRenderTarget_GrGLBackendState |
                               kMisc_GrGLBackendState);
@@ -38,6 +40,9 @@ class SkiaRenderContext : public Skwasm::RenderContext {
 
   virtual void RenderPicture(
       const sk_sp<flutter::DisplayList> display_list) override {
+    if (!surface_) {
+      return;
+    }
     auto canvas = surface_->getCanvas();
     canvas->drawColor(SK_ColorTRANSPARENT, SkBlendMode::kSrc);
     auto dispatcher = flutter::DlSkCanvasDispatcher(canvas);
@@ -51,6 +56,9 @@ class SkiaRenderContext : public Skwasm::RenderContext {
   virtual bool RasterizeImage(flutter::DlImage* image,
                               Skwasm::ImageByteFormat format,
                               void* out_pixels) override {
+    if (!surface_) {
+      return false;
+    }
     // TODO(jacksongardner):
     // Normally we'd just call `readPixels` on the image. However, this doesn't
     // actually work in some cases due to a skia bug. Instead, we just draw the
@@ -64,8 +72,8 @@ class SkiaRenderContext : public Skwasm::RenderContext {
     return true;
   }
 
-  virtual void Resize(int width, int height) override {
-    if (width_ != width || height_ != height) {
+  virtual bool Resize(int width, int height) override {
+    if (width_ != width || height_ != height || !surface_) {
       width_ = width;
       height_ = height;
       auto target = GrBackendRenderTargets::MakeGL(width, height, sample_count_,
@@ -74,6 +82,7 @@ class SkiaRenderContext : public Skwasm::RenderContext {
           gr_context_.get(), target, kBottomLeft_GrSurfaceOrigin,
           kRGBA_8888_SkColorType, SkColorSpace::MakeSRGB(), nullptr);
     }
+    return surface_ != nullptr;
   }
 
   virtual void SetResourceCacheLimit(int bytes) override {
@@ -111,5 +120,14 @@ class SkiaRenderContext : public Skwasm::RenderContext {
 std::unique_ptr<Skwasm::RenderContext> Skwasm::RenderContext::Make(
     int sample_count,
     int stencil) {
-  return std::make_unique<SkiaRenderContext>(sample_count, stencil);
+  auto interface = GrGLInterfaces::MakeWebGL();
+  if (!interface) {
+    return nullptr;
+  }
+  auto gr_context = GrDirectContexts::MakeGL(std::move(interface));
+  if (!gr_context) {
+    return nullptr;
+  }
+  return std::make_unique<SkiaRenderContext>(sample_count, stencil,
+                                             std::move(gr_context));
 }
