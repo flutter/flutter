@@ -4905,20 +4905,14 @@ Future<void> testMain() async {
       final DomHTMLElement input = editingStrategy!.activeDomElement;
       expect(domDocument.activeElement, input, reason: 'the input element should be focused');
 
-      expect(input.style.color, contains('transparent'));
-      if (isSafari) {
-        // macOS 13+ / 26 returns different values than macOS 12.
-        expect(input.style.background, anyOf(contains('transparent'), contains('none')));
-        expect(
-          input.style.outline,
-          anyOf(contains('none'), contains('currentcolor'), contains('medium')),
-        );
-        expect(input.style.border, anyOf(contains('none'), contains('medium')));
-      } else {
-        expect(input.style.background, contains('transparent'));
-        expect(input.style.outline, contains('none'));
-        expect(input.style.border, anyOf(contains('none'), contains('medium')));
+      // Browsers serialize CSS shorthands differently for the same styles.
+      final DomCSSStyleDeclaration computed = domWindow.getComputedStyle(input);
+      expect(computed.backgroundImage, 'none');
+      expect(computed.getPropertyValue('outline-style'), 'none');
+      for (final side in const <String>['top', 'right', 'bottom', 'left']) {
+        expect(computed.getPropertyValue('border-$side-style'), 'none', reason: '$side border');
       }
+      expect(input.style.color, contains('transparent'));
       expect(input.style.backgroundColor, contains('transparent'));
       expect(input.style.caretColor, contains('transparent'));
       expect(input.style.textShadow, contains('none'));
