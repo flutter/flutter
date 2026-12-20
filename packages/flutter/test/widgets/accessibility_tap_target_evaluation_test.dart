@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 import 'package:flutter/rendering.dart';
-import 'package:flutter/src/widgets/_accessibility_evaluations.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -28,7 +27,7 @@ void main() {
             ),
           ),
         );
-        final EvaluationResult result = await const MinimumTapTargetEvaluation(
+        final AccessibilityEvaluationResult result = await const MinimumTapTargetEvaluation(
           size: Size(48.0, 48.0),
         ).evaluate(tester.binding);
         expect(result.violations, hasLength(1));
@@ -64,7 +63,7 @@ void main() {
         for (final offset in <double>[0.0, 400.0]) {
           controller.jumpTo(offset);
           await tester.pump();
-          final EvaluationResult result = await const MinimumTapTargetEvaluation(
+          final AccessibilityEvaluationResult result = await const MinimumTapTargetEvaluation(
             size: Size(48.0, 48.0),
           ).evaluate(tester.binding);
           expect(result.violations, hasLength(1), reason: 'offset: $offset');
@@ -99,7 +98,7 @@ void main() {
             ),
           ),
         );
-        final EvaluationResult result = await const MinimumTapTargetEvaluation(
+        final AccessibilityEvaluationResult result = await const MinimumTapTargetEvaluation(
           size: Size(48.0, 48.0),
         ).evaluate(tester.binding);
         expect(result.violations, hasLength(1));
@@ -173,7 +172,7 @@ void main() {
           ]) {
             expect(scrollData.hasAction(action), action == revealAction);
           }
-          final EvaluationResult result = await const MinimumTapTargetEvaluation(
+          final AccessibilityEvaluationResult result = await const MinimumTapTargetEvaluation(
             size: Size(48.0, 48.0),
           ).evaluate(tester.binding);
           expect(result.violations, isEmpty);
@@ -242,7 +241,7 @@ void main() {
           );
           expect(target.flagsCollection.isHidden, isFalse);
           expect(axis == Axis.vertical ? target.rect.height : target.rect.width, 10.0);
-          final EvaluationResult result = await const MinimumTapTargetEvaluation(
+          final AccessibilityEvaluationResult result = await const MinimumTapTargetEvaluation(
             size: Size(48.0, 48.0),
           ).evaluate(tester.binding);
           expect(result.violations, isEmpty);
@@ -281,53 +280,60 @@ void main() {
         );
         // Scrolling reveals more of the target along the scroll axis, but never
         // along the cross axis.
-        final EvaluationResult result = await const MinimumTapTargetEvaluation(
+        final AccessibilityEvaluationResult result = await const MinimumTapTargetEvaluation(
           size: Size(48.0, 48.0),
         ).evaluate(tester.binding);
         expect(result.violations, hasLength(1));
       });
     }
 
-    testWidgets('Clipped $axis target in a rotated scrollable is skipped', (
-      WidgetTester tester,
-    ) async {
-      final controller = ScrollController(initialScrollOffset: 90.0);
-      addTearDown(controller.dispose);
-      await tester.pumpWidget(
-        TestWidgetsApp(
-          home: Center(
-            child: RotatedBox(
-              quarterTurns: 1,
-              child: SizedBox.square(
-                dimension: 200.0,
-                child: SingleChildScrollView(
-                  controller: controller,
-                  scrollDirection: axis,
-                  child: Flex(
-                    direction: axis,
-                    children: <Widget>[
-                      Semantics(
-                        key: const ValueKey<String>('target'),
-                        onTap: () {},
-                        child: const SizedBox.square(dimension: 100.0),
+    for (final undersized in <bool>[false, true]) {
+      testWidgets(
+        'Clipped $axis target in a rotated scrollable, undersized cross axis: $undersized',
+        (WidgetTester tester) async {
+          final controller = ScrollController(initialScrollOffset: 90.0);
+          addTearDown(controller.dispose);
+          await tester.pumpWidget(
+            TestWidgetsApp(
+              home: Center(
+                child: RotatedBox(
+                  quarterTurns: 1,
+                  child: SizedBox.square(
+                    dimension: 200.0,
+                    child: SingleChildScrollView(
+                      controller: controller,
+                      scrollDirection: axis,
+                      child: Flex(
+                        direction: axis,
+                        children: <Widget>[
+                          Semantics(
+                            key: const ValueKey<String>('target'),
+                            onTap: () {},
+                            child: SizedBox(
+                              width: undersized && axis == Axis.vertical ? 20.0 : 100.0,
+                              height: undersized && axis == Axis.horizontal ? 20.0 : 100.0,
+                            ),
+                          ),
+                          const SizedBox.square(dimension: 400.0),
+                        ],
                       ),
-                      const SizedBox.square(dimension: 400.0),
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
+          );
+          final SemanticsNode target = tester.getSemantics(
+            find.byKey(const ValueKey<String>('target')),
+          );
+          expect(axis == Axis.vertical ? target.rect.height : target.rect.width, 10.0);
+          final AccessibilityEvaluationResult result = await const MinimumTapTargetEvaluation(
+            size: Size(48.0, 48.0),
+          ).evaluate(tester.binding);
+          expect(result.violations, hasLength(undersized ? 1 : 0));
+        },
       );
-      final SemanticsNode target = tester.getSemantics(
-        find.byKey(const ValueKey<String>('target')),
-      );
-      expect(axis == Axis.vertical ? target.rect.height : target.rect.width, 10.0);
-      final EvaluationResult result = await const MinimumTapTargetEvaluation(size: Size(48.0, 48.0))
-          .evaluate(tester.binding);
-      expect(result.violations, isEmpty);
-    });
+    }
 
     testWidgets('Targets at the boundary of a $axis ListView', (WidgetTester tester) async {
       final controller = ScrollController();
@@ -360,8 +366,9 @@ void main() {
         isTrue,
       );
 
-      EvaluationResult result = await const MinimumTapTargetEvaluation(size: Size(48.0, 48.0))
-          .evaluate(tester.binding);
+      AccessibilityEvaluationResult result = await const MinimumTapTargetEvaluation(
+        size: Size(48.0, 48.0),
+      ).evaluate(tester.binding);
       expect(result.violations, hasLength(1));
 
       controller.jumpTo(30.0);
@@ -441,13 +448,53 @@ void main() {
         ]) {
           expect(scrollData.hasAction(action), action == revealAction);
         }
-        final EvaluationResult result = await const MinimumTapTargetEvaluation(
+        final AccessibilityEvaluationResult result = await const MinimumTapTargetEvaluation(
           size: Size(48.0, 48.0),
         ).evaluate(tester.binding);
         expect(result.violations, isEmpty);
       }
     });
   }
+
+  testWidgets('Full-size target clipped by a pinned header is not a violation', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController(initialScrollOffset: 90.0);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: Center(
+          child: SizedBox.square(
+            dimension: 200.0,
+            child: CustomScrollView(
+              controller: controller,
+              slivers: <Widget>[
+                const PinnedHeaderSliver(child: SizedBox(height: 60.0)),
+                SliverList.list(
+                  children: <Widget>[
+                    Semantics(
+                      key: const ValueKey<String>('pinned target'),
+                      onTap: () {},
+                      child: const SizedBox(height: 100.0),
+                    ),
+                    const SizedBox(height: 400.0),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final Finder targetFinder = find.byKey(const ValueKey<String>('pinned target'));
+    final SemanticsNode target = tester.getSemantics(targetFinder);
+    expect(target.rect.height, 10.0);
+    const evaluation = MinimumTapTargetEvaluation(size: Size(48.0, 48.0));
+    expect((await evaluation.evaluate(tester.binding)).violations, isEmpty);
+    controller.jumpTo(0.0);
+    await tester.pump();
+    expect(tester.getSemantics(targetFinder).rect.height, 100.0);
+  });
 
   testWidgets('Clipped target in a NestedScrollView body is skipped', (WidgetTester tester) async {
     final controller = ScrollController();
@@ -503,9 +550,61 @@ void main() {
     ]) {
       expect(scrollData.hasAction(action), isFalse);
     }
-    final EvaluationResult result = await const MinimumTapTargetEvaluation(size: Size(48.0, 48.0))
-        .evaluate(tester.binding);
+    final AccessibilityEvaluationResult result = await const MinimumTapTargetEvaluation(
+      size: Size(48.0, 48.0),
+    ).evaluate(tester.binding);
     expect(result.violations, isEmpty);
+  });
+
+  testWidgets('Full-size target clipped by a nested viewport overlap is not a violation', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: Center(
+          child: SizedBox.square(
+            dimension: 200.0,
+            child: NestedScrollView(
+              headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) => <Widget>[
+                SliverOverlapAbsorber(
+                  handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                  sliver: const PinnedHeaderSliver(child: SizedBox(height: 60.0)),
+                ),
+              ],
+              body: Builder(
+                builder: (BuildContext context) => CustomScrollView(
+                  slivers: <Widget>[
+                    SliverOverlapInjector(
+                      handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                    ),
+                    SliverList.list(
+                      children: <Widget>[
+                        Semantics(
+                          key: const ValueKey<String>('nested target'),
+                          onTap: () {},
+                          child: const SizedBox(height: 100.0),
+                        ),
+                        const SizedBox(height: 400.0),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final Finder targetFinder = find.byKey(const ValueKey<String>('nested target'));
+    final ScrollPosition position = Scrollable.of(tester.element(targetFinder)).position;
+    position.jumpTo(90.0);
+    await tester.pump();
+    expect(tester.getSemantics(targetFinder).rect.height, 10.0);
+    const evaluation = MinimumTapTargetEvaluation(size: Size(48.0, 48.0));
+    expect((await evaluation.evaluate(tester.binding)).violations, isEmpty);
+    position.jumpTo(0.0);
+    await tester.pump();
+    expect(tester.getSemantics(targetFinder).rect.height, 100.0);
   });
 
   testWidgets('Undersized scrollable target is not skipped against itself', (
@@ -516,8 +615,9 @@ void main() {
         home: Center(child: SizedBox.square(dimension: 40.0, child: _TappableScrollable())),
       ),
     );
-    final EvaluationResult result = await const MinimumTapTargetEvaluation(size: Size(48.0, 48.0))
-        .evaluate(tester.binding);
+    final AccessibilityEvaluationResult result = await const MinimumTapTargetEvaluation(
+      size: Size(48.0, 48.0),
+    ).evaluate(tester.binding);
     expect(result.violations, hasLength(1));
   });
 }

@@ -20,7 +20,6 @@ import '../base/version.dart';
 import '../build_info.dart';
 import '../build_system/tools/shader_compiler.dart';
 import '../compile.dart';
-import '../context/tool_context.dart';
 import '../context/web_context.dart';
 import '../device.dart';
 import '../device_port_forwarder.dart';
@@ -145,8 +144,8 @@ abstract class WebDevice extends Device {
   @override
   Future<FlutterDevice> createFlutterDevice({
     required BuildInfo buildInfo,
+    required FlutterDeviceFactoryContext context,
     required FlutterProject flutterProject,
-    required ToolContext toolContext,
     DebuggingOptions? debuggingOptions,
     Map<String, Object?> platformArgs = const <String, Object?>{},
     ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
@@ -156,17 +155,7 @@ abstract class WebDevice extends Device {
   }) async {
     final WebFlutterDeviceBuilder? webFlutterDeviceBuilder = _webFlutterDeviceBuilder;
     if (webFlutterDeviceBuilder == null) {
-      return super.createFlutterDevice(
-        buildInfo: buildInfo,
-        debuggingOptions: debuggingOptions,
-        flutterProject: flutterProject,
-        platformArgs: platformArgs,
-        residentCompilerFactory: residentCompilerFactory,
-        targetModelOverride: targetModelOverride,
-        toolContext: toolContext,
-        urlTunneller: urlTunneller,
-        userIdentifier: userIdentifier,
-      );
+      throw StateError('webFlutterDeviceBuilder is required for web devices.');
     }
     final WebDebugConfig webConfig = debuggingOptions?.webConfig ?? const WebDebugConfig();
     final (
@@ -176,21 +165,21 @@ abstract class WebDevice extends Device {
     ) = await FlutterDevice.createCompilers(
       this,
       buildInfo: buildInfo,
+      context: context,
       createGenerator: buildInfo.isDebug && !webConfig.useWasm,
       residentCompilerFactory: residentCompilerFactory,
       targetModelOverride: targetModelOverride,
-      toolContext: toolContext,
     );
     _webLogReader ??= WebDeviceLogReader(flutterProject.manifest.appName);
     return webFlutterDeviceBuilder(
       this,
       buildInfo: buildInfo,
+      context: context,
       developmentShaderCompiler: developmentShaderCompiler,
       flutterProject: flutterProject,
       generator: generator,
       platformArgs: platformArgs,
       targetPlatform: targetPlatform,
-      toolContext: toolContext,
       urlTunneller: webConfig.enableExposeUrl ? urlTunneller : null,
       userIdentifier: userIdentifier,
       webConfig: webConfig,
@@ -278,7 +267,7 @@ abstract class ChromiumDevice extends WebDevice {
     bool prebuiltApplication = false,
     String? userIdentifier,
   }) async {
-    // See [ResidentWebRunner.run] in flutter_tools/lib/src/resident_web_runner.dart
+    // See [WebFlutterDevice] in flutter_tools/lib/src/isolated/web_flutter_device.dart
     // for the web initialization and server logic.
     final WebDebugConfig(
       :String? launchUrl,

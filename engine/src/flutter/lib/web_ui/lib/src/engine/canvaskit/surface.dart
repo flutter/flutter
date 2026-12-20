@@ -4,7 +4,6 @@
 
 import 'dart:async';
 import 'dart:js_interop';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
@@ -94,6 +93,9 @@ abstract class CkSurface extends Surface {
 
   /// Returns the WebGL context for [canvas].
   WebGLContext _webGlContextOf(DomEventTarget canvas);
+
+  /// Resets [canvas]'s dimensions to 0x0 to release its drawing buffer.
+  void _resetCanvasSize(DomEventTarget canvas);
 
   /// The current size of [canvas] in physical pixels.
   BitmapSize get _canvasSize;
@@ -229,14 +231,8 @@ abstract class CkSurface extends Surface {
     }
     try {
       previousSurface.dispose();
-    } catch (e) {
-      // CanvasKit may throw bare JavaScript values (such as strings), which
-      // are not Dart errors. Convert those to a StateError and let Dart
-      // errors and exceptions propagate unchanged.
-      if (e is Error || e is Exception) {
-        rethrow;
-      }
-      throw StateError('Failed to dispose CanvasKit SkSurface: $e');
+    } catch (error, stackTrace) {
+      rethrowOrWrapJsError(error, stackTrace, 'Failed to dispose CanvasKit SkSurface');
     }
   }
 
@@ -247,13 +243,8 @@ abstract class CkSurface extends Surface {
     final SkSurface? newSurface;
     try {
       newSurface = createSurface();
-    } catch (e) {
-      // As in `_disposeSkSurface`, convert bare JavaScript throwables to a
-      // StateError.
-      if (e is Error || e is Exception) {
-        rethrow;
-      }
-      throw StateError('Failed to create CanvasKit SkSurface: $e');
+    } catch (error, stackTrace) {
+      rethrowOrWrapJsError(error, stackTrace, 'Failed to create CanvasKit SkSurface');
     }
     if (newSurface == null) {
       throw StateError('Failed to initialize CanvasKit SkSurface.');
@@ -342,9 +333,13 @@ abstract class CkSurface extends Surface {
     _canvasHasWebGlContext = false;
   }
 
-  /// Explicitly loses [oldCanvas]'s WebGL context so the browser reclaims it
-  /// immediately instead of waiting for garbage collection.
+  /// Resets [oldCanvas]'s drawing buffer to 0x0 and explicitly loses its WebGL
+  /// context so the browser reclaims it immediately instead of waiting for
+  /// garbage collection.
   void _destroyGlContext(DomEventTarget oldCanvas) {
+    // Resize the canvas to 0x0 before losing the context: on Safari,
+    // `loseContext()` alone leaves the drawing buffer allocated until GC.
+    _resetCanvasSize(oldCanvas);
     try {
       final WebGLContext gl = _webGlContextOf(oldCanvas);
       if (!gl.isContextLost()) {
@@ -358,22 +353,27 @@ abstract class CkSurface extends Surface {
 
   double _currentDevicePixelRatio = -1;
 
+  /// Resizes the underlying canvas and Skia surface to [size].
+  ///
+  /// Throws an [ArgumentError] if [size] has a non-positive width or height,
+  /// before touching any canvas or GL state, so bad input never degrades WebGL
+  /// to software rendering.
   @override
   void setSize(BitmapSize size) {
+    if (size.width <= 0 || size.height <= 0) {
+      throw ArgumentError.value(size, 'size', 'must have a positive width and height');
+    }
     final double devicePixelRatio = EngineFlutterDisplay.instance.devicePixelRatio;
-    // A zero-sized canvas cannot back a WebGL SkSurface and would force the
-    // surface into a permanent software fallback, so never go below 1x1.
-    final clampedSize = BitmapSize(math.max(1, size.width), math.max(1, size.height));
     final SkSurface? surface = _skSurface;
     if (surface != null &&
-        surface.width().toInt() == clampedSize.width &&
-        surface.height().toInt() == clampedSize.height &&
+        surface.width().toInt() == size.width &&
+        surface.height().toInt() == size.height &&
         devicePixelRatio == _currentDevicePixelRatio) {
       return;
     }
     final BitmapSize previousSize = _canvasSize;
     try {
-      _resizeCanvas(clampedSize, previousSize);
+      _resizeCanvas(size, previousSize);
     } catch (e) {
       // An `UnsupportedError` means `_resizeCanvas` left a usable surface at
       // the previous size. After any other failure, dispose the SkSurface so
@@ -470,7 +470,10 @@ abstract class CkSurface extends Surface {
     final paint = ui.Paint();
 
     canvas.drawImage(engineImage, ui.Offset.zero, paint);
-    final SkImage snapshot = skSurface.makeImageSnapshot();
+    final SkImage? snapshot = skSurface.makeImageSnapshot();
+    if (snapshot == null) {
+      return null;
+    }
 
     try {
       if (format == ui.ImageByteFormat.rawRgba || format == ui.ImageByteFormat.rawStraightRgba) {
@@ -662,6 +665,13 @@ class CkOffscreenSurface extends CkSurface implements OffscreenSurface {
   WebGLContext _webGlContextOf(DomEventTarget canvas) =>
       (canvas as DomOffscreenCanvas).getGlContext(webGLVersion);
 
+  @override
+  void _resetCanvasSize(DomEventTarget canvas) {
+    final offscreenCanvas = canvas as DomOffscreenCanvas;
+    offscreenCanvas.width = 0;
+    offscreenCanvas.height = 0;
+  }
+
   /// Resizes the offscreen canvas to [size], preserving fast in-place resizing
   /// unless the browser's physical WebGL drawing buffer is clamped.
   ///
@@ -790,6 +800,13 @@ class CkOnscreenSurface extends CkSurface implements OnscreenSurface {
   @override
   WebGLContext _webGlContextOf(DomEventTarget canvas) =>
       (canvas as DomHTMLCanvasElement).getGlContext(webGLVersion);
+
+  @override
+  void _resetCanvasSize(DomEventTarget canvas) {
+    final htmlCanvas = canvas as DomHTMLCanvasElement;
+    htmlCanvas.width = 0;
+    htmlCanvas.height = 0;
+  }
 
   @override
   BitmapSize get _canvasSize {
