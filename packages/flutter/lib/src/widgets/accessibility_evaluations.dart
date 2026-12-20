@@ -235,11 +235,6 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
     }
     Rect paintBounds = node.rect;
     SemanticsNode? current = node;
-    // Two-pane viewport children can be clipped by an overlapping pinned
-    // sliver while the scrolling semantics pane still spans the viewport.
-    Rect? viewportPaintClip = node.isTagged(RenderViewport.useTwoPaneSemantics)
-        ? node.parentPaintClipRect
-        : null;
 
     // Whether scrolling can reveal more of the target's width and height, in
     // the coordinate space of paintBounds.
@@ -247,16 +242,6 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
     var canRevealHeight = false;
 
     while (current != null) {
-      // A target can only be scrolled out of view by its ancestors. Compare
-      // bounds before moving into the parent's coordinate space.
-      if (current != node && current.flagsCollection.hasImplicitScrolling) {
-        final (bool width, bool height) = _revealableAxes(paintBounds, current, viewportPaintClip);
-        canRevealWidth = canRevealWidth || width;
-        canRevealHeight = canRevealHeight || height;
-        if (canRevealWidth && canRevealHeight) {
-          return violations;
-        }
-      }
       final Matrix4? transform = current.transform;
       if (transform != null) {
         if (canRevealWidth || canRevealHeight) {
@@ -267,11 +252,19 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
           );
         }
         paintBounds = MatrixUtils.transformRect(transform, paintBounds);
-        if (viewportPaintClip != null) {
-          viewportPaintClip = MatrixUtils.transformRect(transform, viewportPaintClip);
+      }
+      // Only an ancestor can scroll the target out of view. At this point
+      // paintBounds is in the parent's coordinate space.
+      final SemanticsNode? parent = current.parent;
+      if (parent != null && parent.flagsCollection.hasImplicitScrolling) {
+        final (bool width, bool height) = _revealableAxes(paintBounds, parent, current);
+        canRevealWidth = canRevealWidth || width;
+        canRevealHeight = canRevealHeight || height;
+        if (canRevealWidth && canRevealHeight) {
+          return violations;
         }
       }
-      current = current.parent;
+      current = parent;
     }
 
     final Rect viewRect = Offset.zero & view.physicalSize;
@@ -297,8 +290,12 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
   /// Returns whether scrolling `scrollable` can reveal more of the width and
   /// the height of `child`, whose bounds are in the scrollable's coordinate
   /// space.
-  static (bool, bool) _revealableAxes(Rect child, SemanticsNode scrollable, Rect? paintClip) {
-    final Rect bounds = _scrollableClipBounds(scrollable.rect, paintClip);
+  static (bool, bool) _revealableAxes(
+    Rect child,
+    SemanticsNode scrollable,
+    SemanticsNode viewportChild,
+  ) {
+    final Rect bounds = _scrollableClipBounds(scrollable.rect, viewportChild);
     final bool atLeft = child.left - bounds.left <= _kMinimumGapToBoundary;
     final bool atRight = bounds.right - child.right <= _kMinimumGapToBoundary;
     final bool atTop = child.top - bounds.top <= _kMinimumGapToBoundary;
@@ -327,22 +324,26 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
     );
   }
 
-  // The viewport's overlap clip insets one edge only. A clip that does not
-  // share the other three edges does not establish a scrollable boundary.
-  static Rect _scrollableClipBounds(Rect bounds, Rect? paintClip) {
-    if (paintClip == null || paintClip.isEmpty) {
+  // Pinned slivers can obscure part of a viewport even though its scrolling
+  // semantics pane spans the entire viewport. The clip belongs to the direct
+  // child of that pane, which can be an ancestor of the tap target.
+  static Rect _scrollableClipBounds(Rect bounds, SemanticsNode child) {
+    final Rect? clip = child.parentPaintClipRect;
+    if (clip == null || !child.isTagged(RenderViewport.useTwoPaneSemantics)) {
       return bounds;
     }
+    final Matrix4? transform = child.transform;
+    final Rect paintClip = transform == null ? clip : MatrixUtils.transformRect(transform, clip);
+    if (paintClip.isEmpty) {
+      return bounds;
+    }
+    // A viewport overlap insets just one edge. Ignore unrelated clips.
     bool matches(double a, double b) => (a - b).abs() <= _kMinimumGapToBoundary;
     final bool left = matches(paintClip.left, bounds.left);
     final bool right = matches(paintClip.right, bounds.right);
     final bool top = matches(paintClip.top, bounds.top);
     final bool bottom = matches(paintClip.bottom, bounds.bottom);
-    if ((left && right && (top || bottom) || top && bottom && (left || right)) &&
-        paintClip.left >= bounds.left - _kMinimumGapToBoundary &&
-        paintClip.right <= bounds.right + _kMinimumGapToBoundary &&
-        paintClip.top >= bounds.top - _kMinimumGapToBoundary &&
-        paintClip.bottom <= bounds.bottom + _kMinimumGapToBoundary) {
+    if ((left && right && (top || bottom)) || (top && bottom && (left || right))) {
       return bounds.intersect(paintClip);
     }
     return bounds;

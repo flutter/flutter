@@ -456,45 +456,51 @@ void main() {
     });
   }
 
-  testWidgets('Full-size target clipped by a pinned header is not a violation', (
-    WidgetTester tester,
-  ) async {
-    final controller = ScrollController(initialScrollOffset: 90.0);
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      TestWidgetsApp(
-        home: Center(
-          child: SizedBox.square(
-            dimension: 200.0,
-            child: CustomScrollView(
-              controller: controller,
-              slivers: <Widget>[
-                const PinnedHeaderSliver(child: SizedBox(height: 60.0)),
-                SliverList.list(
-                  children: <Widget>[
-                    Semantics(
-                      key: const ValueKey<String>('pinned target'),
-                      onTap: () {},
-                      child: const SizedBox(height: 100.0),
-                    ),
-                    const SizedBox(height: 400.0),
-                  ],
-                ),
-              ],
+  for (final grouped in <bool>[false, true]) {
+    testWidgets('Target clipped by a pinned header, inside a semantics group: $grouped', (
+      WidgetTester tester,
+    ) async {
+      final controller = ScrollController(initialScrollOffset: 90.0);
+      addTearDown(controller.dispose);
+      final Widget targetWidget = Semantics(
+        key: const ValueKey<String>('pinned target'),
+        onTap: () {},
+        child: const SizedBox(height: 100.0),
+      );
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: Center(
+            child: SizedBox.square(
+              dimension: 200.0,
+              child: CustomScrollView(
+                controller: controller,
+                slivers: <Widget>[
+                  const PinnedHeaderSliver(child: SizedBox(height: 60.0)),
+                  SliverList.list(
+                    children: <Widget>[
+                      if (grouped)
+                        Semantics(container: true, explicitChildNodes: true, child: targetWidget)
+                      else
+                        targetWidget,
+                      const SizedBox(height: 400.0),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
-      ),
-    );
-    final Finder targetFinder = find.byKey(const ValueKey<String>('pinned target'));
-    final SemanticsNode target = tester.getSemantics(targetFinder);
-    expect(target.rect.height, 10.0);
-    const evaluation = MinimumTapTargetEvaluation(size: Size(48.0, 48.0));
-    expect((await evaluation.evaluate(tester.binding)).violations, isEmpty);
-    controller.jumpTo(0.0);
-    await tester.pump();
-    expect(tester.getSemantics(targetFinder).rect.height, 100.0);
-  });
+      );
+      final Finder targetFinder = find.byKey(const ValueKey<String>('pinned target'));
+      final SemanticsNode target = tester.getSemantics(targetFinder);
+      expect(target.rect.height, 10.0);
+      const evaluation = MinimumTapTargetEvaluation(size: Size(48.0, 48.0));
+      expect((await evaluation.evaluate(tester.binding)).violations, isEmpty);
+      controller.jumpTo(0.0);
+      await tester.pump();
+      expect(tester.getSemantics(targetFinder).rect.height, 100.0);
+    });
+  }
 
   testWidgets('Clipped target in a NestedScrollView body is skipped', (WidgetTester tester) async {
     final controller = ScrollController();
