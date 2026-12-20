@@ -54,8 +54,9 @@ _RELEASE_MODES = _PRODUCT_MODES
 # from vulkan-data/), by the OS whose names the libraries carry: Linux's
 # (.so, the loader libvulkan.so.1) or macOS's (.dylib). The manifests are
 # the same on both. Windows' are the driver, which the test utilities open
-# by name (vk_swiftshader.dll), and its manifest, so far: the loader and
-# the layer are of trees whose build for Windows is not converted yet.
+# by name (vk_swiftshader.dll), its manifest, and the loader, which ANGLE's
+# Vulkan backend opens from beside the executable (vulkan-1.dll); the
+# layer's build for Windows is not converted yet.
 _GPU_TEST_BACKEND_MANIFESTS = {
     "vk_swiftshader_icd.json": "vk_swiftshader_icd.json",
     "VkLayer_khronos_validation.json": "vulkan-data/VkLayer_khronos_validation.json",
@@ -80,6 +81,7 @@ _GPU_TEST_BACKEND_FILES = {
     "@platforms//os:windows": {
         "vk_swiftshader.dll": "vk_swiftshader.dll",
         "vk_swiftshader_icd.json": "vk_swiftshader_icd.json",
+        "vulkan-1.dll": "vulkan-1.dll",
     },
 }
 

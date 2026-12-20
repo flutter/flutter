@@ -840,12 +840,19 @@ class StepsStageTest(StepsTestCase):
     self.assertEqual(sorted(named.intersection(windows_probe.TRIAL_LABELS)), [])
     self.assertEqual(len(set(windows_probe.TRIAL_LABELS)), len(windows_probe.TRIAL_LABELS))
     if windows_probe.TRIAL_LABELS:
-      trial = windows_probe.trial_parameters(found, windows_probe.TRIAL_LABELS)
+      trial = windows_probe.trial_parameters(
+          found, windows_probe.TRIAL_LABELS, windows_probe.TRIAL_OPTIONS
+      )
       self.assertIsNotNone(trial)
       self.assertEqual(trial[0], 'test')
       self.assertEqual([word for word in trial if word.startswith('//')],
                        list(windows_probe.TRIAL_LABELS))
       self.assertEqual([word for word in trial if '${' in word], [])
+      # The trial's own options are Bazel's, each one word, and none is a
+      # label: the labels are what follows them.
+      for option in windows_probe.TRIAL_OPTIONS:
+        self.assertRegex(option, r'^--[a-z_]+=\S+$')
+        self.assertIn(option, trial)
 
   def test_the_command_of_a_step(self):
     script = lay_builder(self.engine_src, BUILDER_TESTS)
@@ -970,6 +977,15 @@ class TrialTest(StepsTestCase):
             '//engine/d:newer'
         ]
     )
+    # The trial's own options: after the step's, before the labels.
+    self.assertEqual(
+        windows_probe.trial_parameters(
+            found, ('//engine/c:new',), ('--extra_toolchains=//engine/t:other', '--an=option')
+        ), [
+            'test', '--rbe', '-c', 'dbg', '--extra_toolchains=//engine/t:other', '--an=option',
+            '--keep_going', '--show_result=1', '//engine/c:new'
+        ]
+    )
 
   def test_no_trial_without_labels_or_without_a_step_of_the_engine(self):
     found = [('Tests of the rules', ['test', '//build_defs:tests']),
@@ -1090,21 +1106,26 @@ class TrialTest(StepsTestCase):
     probe = self.probe()
     labels = ('//engine/c:new', '//engine/d:newer')
     with unittest.mock.patch.object(windows_probe, 'TRIAL_LABELS', labels), \
+         unittest.mock.patch.object(windows_probe, 'TRIAL_OPTIONS', ('--of=the_trial',)), \
          unittest.mock.patch.object(windows_probe, 'end_servers') as end_servers:
       probe.stage('steps', windows_probe.steps, probe)
     report = self.report()
     self.assertNotIn('EXCEPTION', report)
     # The builder's two steps as they are, then the trial: the first step's
-    # words with the labels on trial for its own.
+    # words, the trial's own option, and the labels on trial for the step's.
     self.assertEqual([start['arguments'] for start in self.starts()], [
         ['test', '--rbe', '//engine/a:suite'],
         ['test', '//build_defs:tests'],
-        ['test', '--rbe', '--keep_going', '--show_result=2', '//engine/c:new', '//engine/d:newer'],
+        [
+            'test', '--rbe', '--of=the_trial', '--keep_going', '--show_result=2', '//engine/c:new',
+            '//engine/d:newer'
+        ],
     ])
     for start in self.starts():
       self.assertEqual(os.path.realpath(start['directory']), os.path.realpath(os.getcwd()))
       self.assertEqual(start['marker'], 'from the recipe')
     self.assertIn('trial of 2 label(s) no step of the builder names', report)
+    self.assertIn('trial: with --of=the_trial\n', report)
     self.assertIn('-- trial: exit 0', report)
     self.assertIn('trial: //engine/c:new: PASSED in 0.2s', report)
     self.assertIn('trial: //engine/d:newer: no line of the output names it', report)
@@ -1364,6 +1385,17 @@ class ResourcesTest(ProbeTestCase):
         self.engine_src, 'flutter', 'buildtools', windows_probe.PREBUILT_HOST, 'clang', 'bin',
         'llvm-readobj' + windows_probe.EXE
     )
+    # The stage is tried with one DLL; the script's own list is held as it
+    # is (test_the_dlls_whose_resources_are_read), and two DLLs are tried
+    # where a test lists two.
+    self.listed = windows_probe.RESOURCE_DLLS
+    one = unittest.mock.patch.object(windows_probe, 'RESOURCE_DLLS', (self.place(self.DLL),))
+    one.start()
+    self.addCleanup(one.stop)
+
+  def place(self, dll):
+    """A DLL as the script lists it: its name, and its place beside the suite."""
+    return (dll, '/'.join(self.PLACE + (dll,)))
 
   def built(self, configuration, name=None, base='base'):
     """The path of a file beside the suite, under a configuration of Bazel's output."""
@@ -1411,8 +1443,42 @@ class ResourcesTest(ProbeTestCase):
           windows_probe.resource_files(self.engine_src, 'ci/host_debug_unopt', root),
           [(self.DLL, 'gn', self.gn_dll)]
       )
-    # The port's DLL with a resource script, beside the suite on trial.
-    self.assertEqual(windows_probe.RESOURCE_DLLS, ((self.DLL, '/'.join(self.PLACE + (self.DLL,))),))
+
+  def test_the_dlls_whose_resources_are_read(self):
+    # The port's DLLs with a resource script, each beside the suite of the
+    # Vulkan surface: SwiftShader's driver and the Khronos loader.
+    self.assertEqual(self.listed, (self.place(self.DLL), self.place('vulkan-1.dll')))
+
+  def test_each_dll_is_held_against_gn_s_copy_of_it(self):
+    loader = 'vulkan-1.dll'
+    lay_file(self.gn_dll)
+    gn_loader = lay_file(os.path.join(os.path.dirname(self.gn_dll), loader))
+    driver = lay_file(self.built('x64_windows-dbg'))
+    built_loader = lay_file(self.built('x64_windows-dbg', loader))
+    both = (self.place(self.DLL), self.place(loader))
+    with unittest.mock.patch.object(windows_probe, 'RESOURCE_DLLS', both):
+      starts = self.stage({
+          self.gn_dll: LISTING_32,
+          driver: LISTING_32,
+          gn_loader: LISTING_64,
+          built_loader: LISTING_32,
+      })
+    self.assertEqual([start[0] for start in starts], [
+        'resources_vk_swiftshader.dll_gn',
+        'resources_vk_swiftshader.dll_x64_windows-dbg',
+        'resources_vulkan-1.dll_gn',
+        'resources_vulkan-1.dll_x64_windows-dbg',
+    ])
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    # The driver's copy is GN's driver's; the loader's is not GN's loader's,
+    # though it is the same as GN's driver's.
+    self.assertIn(
+        "resources: vk_swiftshader.dll (x64_windows-dbg): the 2 resource(s) of GN's, "
+        'byte for byte\n', report
+    )
+    self.assertIn("resources: vulkan-1.dll (x64_windows-dbg) against GN's: VERSIONINFO ", report)
+    self.assertNotIn('resources: vulkan-1.dll (x64_windows-dbg): the 2 resource(s)', report)
 
   def test_the_resources_of_a_listing(self):
     self.assertEqual(windows_probe.resource_entries(LISTING_32), [DIALOG, version(32)])
@@ -1749,6 +1815,8 @@ class ScriptTest(ProbeTestCase):
     # written another way.)
     gn_s = os.path.join(self.engine_src, 'out', 'ci', 'host_debug_unopt', 'vk_swiftshader.dll')
     self.assertIn('resources: vk_swiftshader.dll (gn): %s is not there\n' % gn_s, self.report())
+    loader = os.path.join(os.path.dirname(gn_s), 'vulkan-1.dll')
+    self.assertIn('resources: vulkan-1.dll (gn): %s is not there\n' % loader, self.report())
     self.assertIn('#### converter', output)
     self.assertIn('-- converter_check: not started', output)
 

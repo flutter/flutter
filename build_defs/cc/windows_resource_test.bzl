@@ -15,7 +15,7 @@ def _arguments_test_impl(ctx):
     env = unittest.begin(ctx)
 
     # The preprocessor's own, after the toolchain's flags: `_WIN64`
-    # undefined, as Microsoft's resource compiler is described to have it;
+    # undefined, as Microsoft's resource compiler has it;
     # a preprocessor's run alone, into the named file; the script read as
     # C, last.
     asserts.equals(

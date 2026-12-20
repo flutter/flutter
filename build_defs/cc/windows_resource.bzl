@@ -20,12 +20,12 @@ Linux one:
    Windows build, the mode's -- and the include directories and defines of
    `deps`. `RC_INVOKED` is defined, as Microsoft's compiler defines it and
    the SDK's headers ask. `_WIN64` is undefined: Microsoft's resource
-   compiler is described as defining `_WIN32` and not `_WIN64`, whatever
-   it builds for, so a script that asks (SwiftShader's driver's, for the
-   "32-bit" or "64-bit" of its description) should be answered as in GN's
-   build. That is a description's word, which no host this rule was
-   written on can check: a Windows CI machine has both builds, and the
-   probe sets their DLLs side by side (below). The C compiler's other
+   compiler defines `_WIN32` and not `_WIN64`, whatever it builds for, so
+   a script that asks (SwiftShader's driver's, for the "32-bit" or
+   "64-bit" of its description) is answered as in GN's build -- whose DLL
+   on a Windows CI machine says "32-bit", and has the two resources this
+   rule makes of the script, byte for byte (the probe sets the two builds'
+   DLLs side by side, below). The C compiler's other
    macros (`_MSC_VER`, `_M_X64`) stay defined, which Microsoft's resource
    compiler has not: a script that asks for one of them is answered here
    and not there.
@@ -54,7 +54,7 @@ def preprocess_arguments(script, output):
 
     Returns:
       The arguments: `_WIN64` undefined, as Microsoft's resource compiler
-      is described to have it; the output of a preprocessor's run alone
+      has it; the output of a preprocessor's run alone
       (`/P`, `/Fi`); the script as C, which its name does not say (`/TC`).
     """
     return ["/U_WIN64", "/P", "/Fi" + output, "/TC", script]
@@ -165,7 +165,7 @@ windows_resource = rule(
         "src": attr.label(
             mandatory = True,
             allow_single_file = [".rc"],
-            doc = "The resource script.",
+            doc = "The resource script: a file of the tree, or a target that writes it as its one output (an action).",
         ),
         "deps": attr.label_list(
             allow_files = True,

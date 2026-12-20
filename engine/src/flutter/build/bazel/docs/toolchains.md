@@ -582,6 +582,33 @@ librarian is `llvm-lib` where GN runs `lld-link /lib`: lld-link becomes
 the librarian only when `/lib` is its first argument, and an action's
 arguments are all in the response file.
 
+A compile's response file is the one place where the compiler's name
+matters. Bazel writes it by GCC's rules whatever the compiler is -- a
+space, a quote or a backslash inside an argument stands behind a backslash
+-- and clang-cl reads a response file by Windows' rules, where a backslash
+before a space says nothing: an argument with a space in it arrives in
+pieces. No compile of the port had one until ANGLE's Direct3D backend, whose
+public config defines a braced list of DLL names
+(`ANGLE_PRELOADED_D3DCOMPILER_MODULE_NAMES={ "d3dcompiler_47.dll", ... }`)
+for everything that links ANGLE, 236 compiles of GN's Windows build, 74 of
+them the engine's own. GN's compiles have no response file; without one a
+Bazel compile's command line, 14,600 characters at its longest so far, has
+Windows' limit of 32,767 ahead of it. The driver settles how it reads the
+file before it reads it, by its own name or a `--driver-mode=cl` on its
+command line, and reads by GNU's rules otherwise; so the same program
+under its GNU name (the package's `clang.exe` and `clang-cl.exe` are the
+same bytes), with `--driver-mode=cl` first among the file's arguments,
+reads what Bazel wrote and is clang-cl from there on. Two toolchains
+declared that way (`gnu_response_files`:
+`toolchains:windows_x64_clang_gnu_rsp` and, from Linux,
+`toolchains:windows_x64_clang_cross_gnu_rsp`) are on trial: nothing
+registers them, a build names one with `--extra_toolchains`, as CI's
+probe does for the suites it tries (`ci.md`), and
+`toolchains/tests:windows_response_file_test` is a compile with such
+defines. They become the registered ones when a Windows machine has built
+with one; until then a target that links ANGLE compiles for Windows with
+them alone.
+
 A shared library is a DLL with its import library (`<name>.dll.if.lib`)
 and its PDB. A module definition file names its exports where the GN
 target has one among its sources: GN's link takes it as `/DEF:`, and so
@@ -593,15 +620,17 @@ here `windows_resource` (`build_defs/cc/windows_resource.bzl`) does, in
 two actions with programs the clang package has on either host -- the
 toolchain's compiler as the preprocessor (its flags of a C compile, the
 include directories and defines of the library's dependencies,
-`RC_INVOKED`, and `_WIN64` undefined, as Microsoft's compiler is described
-to leave it), then `llvm-rc` (`toolchains:llvm_rc`, the builder's own) on
+`RC_INVOKED`, and `_WIN64` undefined, as Microsoft's compiler leaves it:
+the DLL GN builds on a CI machine describes itself as 32-bit), then
+`llvm-rc` (`toolchains:llvm_rc`, the builder's own) on
 what it wrote -- and the DLL's link takes the `.res` among its inputs.
-SwiftShader's driver is the one DLL with a script so far (its version
-information and a dialog); what GN's build and this one leave in it is set
+Two DLLs have a script: SwiftShader's driver (its version information and
+a dialog), and the Khronos Vulkan loader, whose script an action of its
+build writes from a template of the tree -- the action is the rule's
+script there. What GN's build and this one leave in each is set
 side by side on a CI machine, the one place that has both, by the probe's
-`resources` stage (`ci.md`). The Vulkan
-loader's script is written by an action of its build, which the converter
-does not hand to the rule yet; its tree is not in the port.
+`resources` stage (`ci.md`): the driver's two resources came out the same,
+byte for byte.
 
 The platform is `toolchains:windows_x64`, with its runtime modes; the
 toolchain `windows_x64_clang`, whose every target is incompatible off
@@ -639,7 +668,8 @@ every spelling the sources and the library lists use that its files do
 not have (in the engine's sources `<Fileapi.h>` and `<Windowsx.h>`,
 among GN's default libraries `Rpcrt4.lib`, among Skia's `Ole32.lib`,
 `OleAut32.lib`, `FontSub.lib`, `User32.lib`, `Usp10.lib` and
-`OpenGL32.lib`), beside the ones Microsoft's own headers use of each
+`OpenGL32.lib`, the Vulkan loader's `Cfgmgr32.lib`), beside the ones
+Microsoft's own headers use of each
 other.
 
 This is a port under way, written without a Windows machine but CI's

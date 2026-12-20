@@ -66,7 +66,10 @@ resource compiler and links the result into the DLL. Here each is compiled
 by a `windows_resource` of its own (windows_resource.bzl has how, and what
 it keeps of Microsoft's compiler), with the library's dependencies and
 defines as GN's tool has the target's, and the DLL's link takes the
-results. The driver's resources are its version information and the dialog
+results. A script is a file of the tree or, where an action of the build
+writes it, that action (the Khronos loader's, from a template of its tree
+and the build's version). The driver's resources are its version
+information and the dialog
 that waits for a debugger, which its code opens only in a build with the
 tree's GN argument `swiftshader_startup_dialog` (off by default and in CI's
 build; the converted files never define its DEBUGGER_WAIT_DIALOG).
@@ -132,7 +135,8 @@ def resource_name(name, script):
       script: the script, a file or a label.
 
     Returns:
-      `<name>_<the script's base name without .rc>_res`.
+      `<name>_<the script's base name without .rc>_res`: for a label, its
+      target's name.
     """
     base = script.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
     return "%s_%s_res" % (name, base.removesuffix(".rc"))
@@ -176,7 +180,8 @@ def flutter_shared_library(name, output_name, linux_output_extension = None, win
         there, <output_name>.dll without it.
       windows_def_file: the DLL's module definition file, where the GN
         target has one among its sources: the DLL's link names it (/DEF:).
-      windows_resources: the GN target's resource scripts (.rc): each is
+      windows_resources: the GN target's resource scripts (.rc), each a
+        file or the action that writes it: each is
         compiled (`<name>_<script>_res`, a windows_resource with the
         library's deps and defines) and linked into the DLL.
       apple_install_name: the dylib's install name (`@rpath/lib<name>.dylib`),

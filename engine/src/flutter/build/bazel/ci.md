@@ -766,7 +766,8 @@ stage ends the servers under `bazel_ci.py`'s output root for it.
 
 After the two steps the stage holds the port's next targets on trial
 (`TRIAL_LABELS` in the probe): the first step's own command -- its words
-but for its labels, read from the builder file -- with `--keep_going`, with
+but for its labels, read from the builder file -- with the trial's own
+options (`TRIAL_OPTIONS`), with `--keep_going`, with
 `--show_result` for as many targets as there are labels (so that Bazel says
 of a label that is no test whether it was built), and with the labels on
 trial; Bazel's verdict of each label is a line of the report (its line of
@@ -775,14 +776,26 @@ analysis failed, or that the platform built for cannot have it). Every suite
 GN's builder there still has ahead of the port links the Dart VM, whose
 archives only a Windows host's wrapped build makes: a Linux host compiles
 such a suite for Windows and cannot link it, so the trial is its first link
-and its first run. On trial now is `gpu_surface_unittests`, the first suite
-of the port that renders with SwiftShader: the Vulkan driver, built for
-Windows from its own GN files, linked whole into the suite and, as
-`vk_swiftshader.dll`, laid next to the suite's binary, where the engine's
-test utilities open it by name. A Linux host links that DLL for Windows --
-its exports are the names of the tree's module definition file, 239 of
-them, and it carries the two resources of the tree's resource script, which
-`windows_resource` compiles (`docs/toolchains.md`) -- and starts nothing it
+and its first run. On trial now are the first suites that link ANGLE --
+`runtime_unittests`, `ui_unittests`, `embedder_unittests` and
+`embedder_a11y_unittests` -- with ANGLE built for Windows from its own GN
+files (its Vulkan backend, the desktop's GL, Direct3D 11) and, next to each
+binary, the Khronos loader that ANGLE's Vulkan backend opens
+(`vulkan-1.dll`) beside SwiftShader's driver. They are built with a
+toolchain that is on trial itself, which `TRIAL_OPTIONS` names
+(`--extra_toolchains`): the compiler under its GNU name, which reads a
+compile's response file as Bazel writes it. ANGLE's Direct3D backend hands
+every target that links it a define with spaces in it, and clang-cl's own
+reading of the file takes such an argument apart (`docs/toolchains.md`);
+`toolchains/tests:windows_response_file_test`, a compile with such
+defines, is on the list for that, and the builder's steps keep the
+registered toolchain until a machine has built these. `gpu_surface_unittests`
+passed its trial with the driver alone and stays for one more: the files
+next to its binary have the loader now. A Linux host compiles all of this
+for Windows and links the loader -- its exports are the names of the tree's
+module definition file, 265 of them, and it carries the version resource of
+the script an action of its build writes, which `windows_resource` compiles
+(`docs/toolchains.md`) -- and starts nothing it
 builds for Windows. A label that was built and
 passed on a bot moves into the first step and off the list (the probe's
 test keeps the two apart); one that did not stays, and turns no check red.
@@ -818,6 +831,13 @@ It was built and passed in 1.3 s, from the short link -- its binary's path
 in its runfiles tree is 295 characters, the longest yet -- and moved into
 the step.
 
+The fourth, that evening, took `gpu_surface_unittests`, the first suite of
+the port that renders with SwiftShader: the Vulkan driver, built for
+Windows from its own GN files, linked whole into the suite and, as
+`vk_swiftshader.dll` (239 exports, the names of the tree's module
+definition file), laid next to the suite's binary, where the engine's test
+utilities open it by name. It was built and passed in 2.6 s.
+
 So the probe's last stage is the converter on the machine: the comparison
 of every checked-in generated file with what this host generates
 (`gn_to_bazel --check`, the words of the Linux step "Check generated Bazel
@@ -843,11 +863,15 @@ nothing: `resources`. A Windows machine is the one place that has a DLL as
 GN built it -- its resource scripts compiled by the Windows SDK's `rc.exe`
 -- and as this build did, with clang-cl's preprocessor and `llvm-rc`. The
 stage lists the resources of both with the clang package's `llvm-readobj`
-(of `vk_swiftshader.dll`: GN's in its build directory, Bazel's beside the
-suite on trial), and the report has each resource's type, name, language,
+(of `vk_swiftshader.dll` and `vulkan-1.dll`: GN's in its build directory,
+Bazel's beside the Vulkan surface's suite, which is on trial), and the
+report has each resource's type, name, language,
 size, a digest of its bytes and the texts in them, then for Bazel's copy
 whether it has GN's resources byte for byte, or which differ and by which
-texts.
+texts. The driver's two resources were GN's, byte for byte, the first time
+the stage ran (19 December) -- and GN's copy calls itself a 32-bit library
+in its version resource: Microsoft's compiler leaves `_WIN64` undefined for
+a script, which the rule's preprocessor does too.
 
 `bazel_ci.py test --rbe` on a Windows host adds the root `.bazelrc`'s
 `--config=rbe_win`: the C++ compiles run on Windows workers of the RBE
