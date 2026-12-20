@@ -500,7 +500,9 @@ void testMain() {
 
       test('a canceled press cannot restore editing on a later release', () {
         pressSelectableLabel();
-        label.dispatchEvent(createDomEvent('Event', 'pointercancel'));
+        label.dispatchEvent(
+          createDomPointerEvent('pointercancel', <String, Object>{'pointerType': 'mouse'}),
+        );
         releaseOn(label);
         label.click();
         expect(strategy.domElement, isNull);
