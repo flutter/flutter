@@ -55,6 +55,23 @@ Windows nor Apple's. A dependent's link on Windows takes a DLL's import
 library, which `<name>_import` does not carry: no target of the Windows
 port depends on a shared library yet.
 
+Two kinds of a GN shared library's sources are read by a Windows link
+alone, and the converter hands each to an attribute of its own instead of
+`srcs` (SwiftShader's Vulkan driver has one of each under `is_win`). A
+module definition file (`.def`: the names the DLL exports) is
+`windows_def_file`: GN's link names it with `/DEF:`, and so does the DLL's
+link here (cc_binary's `win_def_file`). A resource script (`.rc`) is one of
+`windows_resources`: GN's toolchain compiles it with the Windows SDK's
+resource compiler and links the result into the DLL. Nothing compiles one
+here yet -- the Bazel toolchain for Windows has no resource compiler -- so
+a DLL of this build is without the resources GN's has. The driver's are its
+version information and the dialog that waits for a debugger, which its
+code opens only in a build with the tree's GN argument
+`swiftshader_startup_dialog` (off by default and in CI's build; the
+converted files never define its DEBUGGER_WAIT_DIALOG). The attribute keeps
+the files with their target, as the group `<name>_windows_resources` that
+nothing depends on, for the rule that will compile them.
+
 On Linux and on Android the link names the library in it, as GN's solink
 tool does for every ELF library (build/toolchain/gcc_toolchain.gni:
 `-Wl,-soname=` and the file's name, libflutter.so, libvulkan.so.1). A
@@ -86,7 +103,44 @@ _LINUX = "@platforms//os:linux"
 
 _WINDOWS = "@platforms//os:windows"
 
-def flutter_shared_library(name, output_name, linux_output_extension = None, windows_output_name = None, apple_install_name = None, target_compatible_with = [], visibility = None, testonly = None, interface_deps = [], **kwargs):
+def shared_library_files(output_name, linux_output_extension = None, windows_output_name = None):
+    """A shared library's file on each platform, by the select() key it is built under.
+
+    Args:
+      output_name: flutter_shared_library's.
+      linux_output_extension: flutter_shared_library's.
+      windows_output_name: flutter_shared_library's.
+
+    Returns:
+      A dict from a platform's constraint to the file's name there; under
+      `//conditions:default`, the `.so` of every platform that has no key
+      of its own.
+    """
+    dylib = "lib%s.dylib" % output_name
+    files = {os: dylib for os in _APPLE}
+    if linux_output_extension:
+        files[_LINUX] = "lib%s.%s" % (output_name, linux_output_extension)
+    files[_WINDOWS] = "%s.dll" % (windows_output_name or output_name)
+    files["//conditions:default"] = "lib%s.so" % output_name
+    return files
+
+def dll_attributes(file, files, windows_def_file = None):
+    """cc_binary's attributes that the DLL among a library's files has and its other files have not.
+
+    Args:
+      file: one of the library's files.
+      files: shared_library_files' result.
+      windows_def_file: flutter_shared_library's.
+
+    Returns:
+      A dict of attributes: the DLL's module definition file where there
+      is one (a word of the Microsoft linker's), nothing for another file.
+    """
+    if windows_def_file and file == files[_WINDOWS]:
+        return {"win_def_file": windows_def_file}
+    return {}
+
+def flutter_shared_library(name, output_name, linux_output_extension = None, windows_output_name = None, windows_def_file = None, windows_resources = [], apple_install_name = None, target_compatible_with = [], visibility = None, testonly = None, interface_deps = [], **kwargs):
     """GN's shared_library(): see the file's docstring.
 
     Args:
@@ -98,6 +152,11 @@ def flutter_shared_library(name, output_name, linux_output_extension = None, win
       windows_output_name: GN's output_name on Windows where it is another
         one than `output_name`: the library is <windows_output_name>.dll
         there, <output_name>.dll without it.
+      windows_def_file: the DLL's module definition file, where the GN
+        target has one among its sources: the DLL's link names it (/DEF:).
+      windows_resources: the GN target's resource scripts (.rc). Not
+        compiled yet (see the file's docstring): the DLL has no resources,
+        and the files are the group `<name>_windows_resources`.
       apple_install_name: the dylib's install name (`@rpath/lib<name>.dylib`),
         for a library the build's own targets link against and run with;
         by default the link names none.
@@ -112,17 +171,14 @@ def flutter_shared_library(name, output_name, linux_output_extension = None, win
     """
 
     # The platform's file, by the select() key it is built under.
-    dylib = "lib%s.dylib" % output_name
-    files = {os: dylib for os in _APPLE}
-    if linux_output_extension:
-        files[_LINUX] = "lib%s.%s" % (output_name, linux_output_extension)
-    files[_WINDOWS] = "%s.dll" % (windows_output_name or output_name)
-    files["//conditions:default"] = "lib%s.so" % output_name
+    files = shared_library_files(output_name, linux_output_extension, windows_output_name)
+    dylib = files[_APPLE[0]]
     for file in {file: None for file in files.values()}:
         attributes = dict(kwargs)
         if apple_install_name and file == dylib:
             # The dylib's link alone: -install_name is ld64's word.
             attributes["linkopts"] = attributes.get("linkopts", []) + ["-Wl,-install_name," + apple_install_name]
+        attributes.update(dll_attributes(file, files, windows_def_file))
         if file != dylib:
             # GN's solink tool for ELF: the library's own name as its SONAME.
             attributes["linkopts"] = attributes.get("linkopts", []) + select({
@@ -147,6 +203,15 @@ def flutter_shared_library(name, output_name, linux_output_extension = None, win
         visibility = visibility,
         testonly = testonly,
     )
+    if windows_resources:
+        # Not compiled yet (the file's docstring): the scripts stay with
+        # their target, as a group no link reads.
+        native.filegroup(
+            name = name + "_windows_resources",
+            srcs = windows_resources,
+            visibility = ["//visibility:private"],
+            testonly = testonly,
+        )
     cc_import(
         name = name + "_import_library",
         shared_library = ":" + name,

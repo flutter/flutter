@@ -268,6 +268,7 @@ const Set<String> windowsPortTrees = <String>{
   '//flutter/third_party/libwebp',
   '//flutter/third_party/re2',
   '//flutter/third_party/skia',
+  '//flutter/third_party/swiftshader',
   '//flutter/third_party/vulkan-deps/glslang/src',
   '//flutter/third_party/vulkan-deps/spirv-headers/src',
   '//flutter/third_party/vulkan-deps/spirv-tools/src',
@@ -3218,7 +3219,9 @@ cc_library(
   // GN -- the driver, its pipeline and device, the Reactor JIT on Subzero
   // (x64) or LLVM (arm64), marl, and its own SPIRV-Tools and SPIRV-Headers.
   // The engine's labels for it are gl_wrap's facades, which take these
-  // targets on Linux and on a Mac.
+  // targets on Linux, on a Mac and on Windows (where the driver is
+  // vk_swiftshader.dll, linked with the module definition file that is
+  // among its sources there).
   ConvertedFile(
     '//flutter/third_party/swiftshader',
     // The root group's data_deps, the driver and its manifest: a group of
@@ -3290,6 +3293,12 @@ cc_library(
     name = "llvm_subzero_macos_include",
     hdrs = glob(["third_party/llvm-subzero/build/MacOS/include/**"]),
     includes = ["third_party/llvm-subzero/build/MacOS/include"],
+)
+
+cc_library(
+    name = "llvm_subzero_windows_include",
+    hdrs = glob(["third_party/llvm-subzero/build/Windows/include/**"]),
+    includes = ["third_party/llvm-subzero/build/Windows/include"],
 )
 
 cc_library(
@@ -3487,6 +3496,12 @@ cc_library(
     name = "configs_darwin_include",
     hdrs = glob(["configs/darwin/include/**"]),
     includes = ["configs/darwin/include"],
+)
+
+cc_library(
+    name = "configs_windows_include",
+    hdrs = glob(["configs/windows/include/**"]),
+    includes = ["configs/windows/include"],
 )
 ''',
   ),

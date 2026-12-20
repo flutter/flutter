@@ -330,7 +330,11 @@ the build directory through `data_deps`. Here a suite lists
 files in the suite's own package, in GN's layout (the layer's manifest under
 `vulkan-data/`, which its `library_path` is relative to), which is where the
 binary is in the runfiles tree (`bazel test`), in `bazel-bin` and for
-`bazel run`. The converter declares the target in every package with a
+`bazel run`. A Windows suite's copies are the driver, `vk_swiftshader.dll`
+-- which the test utilities open by name and Windows finds in the
+executable's directory -- and its manifest, so far: the loader and the
+validation layer are of trees not converted for Windows yet. The converter
+declares the target in every package with a
 suite of `gpuBackendTests` (bazel_mapping.dart) -- the suites whose GN
 `runtime_deps` name `libvk_swiftshader.so`, kept as a list because the
 converter sees one file at a time.

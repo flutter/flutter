@@ -6017,6 +6017,203 @@ shared_library("plain") {
       expect(closed, isNot(contains('windows_output_name')));
     });
 
+    test(
+      "a shared library's .def and .rc under is_win are the macro's Windows attributes",
+      () async {
+        // SwiftShader's Vulkan driver: under is_win its sources are a module
+        // definition file, which GN's link names (/DEF:), and a resource
+        // script, which GN's toolchain compiles and links into the DLL.
+        // Neither is a source of a compile, and cc_binary takes neither in
+        // srcs: each is an attribute of the macro, which gives it to its DLL
+        // alone -- so neither is under a select.
+        const gn = '''
+shared_library("driver") {
+  sources = [ "a.cc" ]
+  if (is_win) {
+    sources += [
+      "Driver.rc",
+      "driver.def",
+    ]
+  }
+}
+''';
+        final open = Assumptions(const <String, GnValue>{
+          'is_android': GnBoolValue(false),
+          'is_fuchsia': GnBoolValue(false),
+          'is_ios': GnBoolValue(false),
+          'is_mac': GnBoolValue(false),
+          'is_qnx': GnBoolValue(false),
+        });
+        final String output = await convert(gn, assumptions: open);
+        expect(
+          output,
+          contains(
+            'flutter_shared_library(\n'
+            '    name = "driver",\n'
+            '    srcs = ["a.cc"],\n'
+            '    copts = CHROMIUM_CODE_COPTS,\n'
+            '    local_defines = FLUTTER_LOCAL_DEFINES,\n'
+            '    output_name = "driver",\n'
+            '    windows_def_file = "driver.def",\n'
+            '    windows_resources = ["Driver.rc"],\n'
+            '    deps = [\n',
+          ),
+        );
+        // Where Windows is ruled out the two are no sources at all.
+        final String closed = await convert(gn);
+        expect(closed, isNot(contains('windows_')));
+        expect(closed, isNot(contains('driver.def')));
+        expect(closed, isNot(contains('Driver.rc')));
+      },
+    );
+
+    test("a shared library's .def or .rc anywhere but under is_win is an error", () async {
+      final open = Assumptions(const <String, GnValue>{
+        'is_android': GnBoolValue(false),
+        'is_fuchsia': GnBoolValue(false),
+        'is_ios': GnBoolValue(false),
+        'is_mac': GnBoolValue(false),
+        'is_qnx': GnBoolValue(false),
+      });
+      // The macro's two attributes are its DLL's: a file every platform's
+      // library would list has no place in them.
+      for (final file in <String>['driver.def', 'Driver.rc']) {
+        await expectLater(
+          convert('''
+shared_library("driver") {
+  sources = [
+    "a.cc",
+    "$file",
+  ]
+}
+''', assumptions: open),
+          throwsGnError(
+            line: 2,
+            message:
+                '$file of the shared library driver is converted when it is under is_win and '
+                'nothing else; here it is unconditional',
+          ),
+          reason: file,
+        );
+      }
+      // Under Windows and something more.
+      await expectLater(
+        convert('''
+shared_library("driver") {
+  sources = [ "a.cc" ]
+  if (is_win && is_debug) {
+    sources += [ "driver.def" ]
+  }
+}
+''', assumptions: open),
+        throwsGnError(
+          line: 4,
+          message: 'under is_win and nothing else; here it is under is_win && is_debug',
+        ),
+      );
+      // A link names one module definition file.
+      await expectLater(
+        convert('''
+shared_library("driver") {
+  sources = [ "a.cc" ]
+  if (is_win) {
+    sources += [
+      "driver.def",
+      "more.def",
+    ]
+  }
+}
+''', assumptions: open),
+        throwsGnError(
+          line: 4,
+          message: 'more.def is a second module definition file of the shared library driver',
+        ),
+      );
+    });
+
+    test('a resource script of a target that is no shared library is an error', () async {
+      // GN compiles one and links the result into what the target is linked
+      // into. Only flutter_shared_library has an attribute for it; as a
+      // textual header of a library, which takes any file, it would vanish
+      // from the build without a word.
+      final open = Assumptions(const <String, GnValue>{
+        'is_android': GnBoolValue(false),
+        'is_fuchsia': GnBoolValue(false),
+        'is_ios': GnBoolValue(false),
+        'is_mac': GnBoolValue(false),
+        'is_qnx': GnBoolValue(false),
+      });
+      for (final rule in <String>['source_set', 'static_library', 'executable']) {
+        await expectLater(
+          convert('''
+$rule("thing") {
+  sources = [ "a.cc" ]
+  if (is_win) {
+    sources += [ "thing.rc" ]
+  }
+}
+''', assumptions: open),
+          throwsGnError(
+            line: 4,
+            message:
+                'thing.rc, a resource script, is among the sources of thing, which is no shared '
+                'library',
+          ),
+          reason: rule,
+        );
+      }
+      // Where Windows is ruled out the file is no source.
+      final String closed = await convert('''
+source_set("thing") {
+  sources = [ "a.cc" ]
+  if (is_win) {
+    sources += [ "thing.rc" ]
+  }
+}
+''');
+      expect(closed, contains('    srcs = ["a.cc"],\n'));
+      expect(closed, isNot(contains('thing.rc')));
+    });
+
+    test("removing the Windows Unicode config undefines the toolchain's two macros", () async {
+      // //build/config/win:unicode is a default config of a Windows build;
+      // its _UNICODE and UNICODE are the Windows toolchain's, on every
+      // compile. SwiftShader's templates remove the config under is_win:
+      // the two are undefined again, on Windows alone.
+      const gn = '''
+source_set("x") {
+  sources = [ "a.cc" ]
+  if (is_win) {
+    configs -= [ "//build/config/win:unicode" ]
+  }
+}
+''';
+      final open = Assumptions(const <String, GnValue>{
+        'is_android': GnBoolValue(false),
+        'is_fuchsia': GnBoolValue(false),
+        'is_ios': GnBoolValue(false),
+        'is_mac': GnBoolValue(false),
+        'is_qnx': GnBoolValue(false),
+      });
+      final String output = await convert(gn, assumptions: open);
+      expect(
+        output,
+        contains(
+          '    copts = CHROMIUM_CODE_COPTS + select({\n'
+          '        "@platforms//os:windows": [\n'
+          '            "/U_UNICODE",  # configs -= //build/config/win:unicode\n'
+          '            "/UUNICODE",  # configs -= //build/config/win:unicode\n'
+          '        ],\n'
+          '        "//conditions:default": [],\n'
+          '    }),\n',
+        ),
+      );
+      // Where Windows is ruled out nothing removes it, and nothing is said.
+      final String closed = await convert(gn);
+      expect(closed, isNot(contains('UNICODE')));
+      expect(closed, contains('    copts = CHROMIUM_CODE_COPTS,\n'));
+    });
+
     test("an executable's output_name names the rule, with an alias under the target's", () async {
       // flutter_tester's template forwards output_name = target_name: the
       // file Bazel produces anyway.

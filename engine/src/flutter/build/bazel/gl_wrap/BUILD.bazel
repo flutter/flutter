@@ -16,6 +16,12 @@
 # shared libraries, which the Impeller golden suite opens by name there).
 # GN builds nothing of them.
 #
+# On Windows only SwiftShader's tree is converted so far: the driver
+# (vk_swiftshader.dll, which //flutter/testing:vulkan opens by name) with
+# its ICD manifest, and the driver as a static library. ANGLE, the loader
+# and the validation layer are of trees whose build for Windows is not
+# converted yet; no suite that needs one of them is built for Windows.
+#
 # A Mac's ANGLE is what tools/gn and ANGLE's own gni make it there: no GL
 # backend (tools/gn's angle_enable_gl = false when the host is a Mac), the
 # Metal backend instead -- whose shaders the Metal toolchain of the host's
@@ -108,7 +114,9 @@ cc_library(
 # no other copy of SPIRV-Tools (the Vulkan surface's suite does not). On a
 # Mac the library's WSI brings Cocoa and QuartzCore (its Metal surface) and
 # -weak_framework Metal (its public config) -- which is where GN's
-# flutter_tester gets QuartzCore for its own Metal context.
+# flutter_tester gets QuartzCore for its own Metal context. On Windows the
+# driver's own libraries are its link's (gdi32, user32: the converted
+# tree's), and the two the other hosts' links name are not.
 #
 # GN's target is a complete static library: one archive of the driver's
 # whole closure, from which the link of flutter_tester takes what it names.
@@ -125,10 +133,13 @@ complete_static_library(
 
 cc_library(
     name = "swiftshader_static",
-    linkopts = [
-        "-ldl",
-        "-lpthread",
-    ],
+    linkopts = select({
+        "@platforms//os:windows": [],
+        "//conditions:default": [
+            "-ldl",
+            "-lpthread",
+        ],
+    }),
     deps = [
         ":swiftshader_libvulkan_static",
         "@vulkan-headers//:vulkan_headers",
@@ -146,6 +157,10 @@ cc_library(
 # as GN's build root holds it -- stripped on Linux, as linked on a Mac,
 # whose toolchain strips nothing; its install name there is the one
 # SwiftShader's own link flags give it (`@rpath/libvk_swiftshader.dylib`).
+# On Windows it is vk_swiftshader.dll, as linked: its exports are those of
+# the tree's module definition file, and it is without the resources GN's
+# has (build_defs/cc/shared_library.bzl: no resource script is compiled
+# yet).
 build_root_binary(
     name = "libvk_swiftshader.so",
     binary = "@swiftshader//src/Vulkan:swiftshader_libvulkan",
@@ -158,10 +173,17 @@ build_root_binary(
     target_compatible_with = ["@platforms//os:macos"],
 )
 
+build_root_binary(
+    name = "vk_swiftshader.dll",
+    binary = "@swiftshader//src/Vulkan:swiftshader_libvulkan",
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
 # //flutter/third_party/swiftshader/src/Vulkan:icd_file, the driver's ICD
 # manifest (GN's vk_swiftshader_icd.json in the build root, with the
 # driver's path relative to it: ./libvk_swiftshader.so, a Mac's
-# ./libvk_swiftshader.dylib): the converted tree's action.
+# ./libvk_swiftshader.dylib, Windows' .\vk_swiftshader.dll): the converted
+# tree's action.
 alias(
     name = "vk_swiftshader_icd.json",
     actual = "@swiftshader//src/Vulkan:icd_file",
@@ -238,15 +260,15 @@ build_root_binary(
     target_compatible_with = ["@platforms//os:macos"],
 )
 
-# The files a GPU test suite needs next to its binary.
+# The files a GPU test suite needs next to its binary. Windows' are the
+# driver and its manifest so far (the file comment).
 filegroup(
     name = "runtime_files",
-    srcs = [
-        ":VkLayer_khronos_validation.json",
-        ":vk_swiftshader_icd.json",
-    ] + select({
-        "@platforms//os:macos": [":" + library for library in _MACOS_LIBRARIES],
+    srcs = [":vk_swiftshader_icd.json"] + select({
+        "@platforms//os:macos": [":VkLayer_khronos_validation.json"] + [":" + library for library in _MACOS_LIBRARIES],
+        "@platforms//os:windows": [":vk_swiftshader.dll"],
         "//conditions:default": [
+            ":VkLayer_khronos_validation.json",
             ":libVkLayer_khronos_validation.so",
             ":libvk_swiftshader.so",
             ":libvulkan.so.1",

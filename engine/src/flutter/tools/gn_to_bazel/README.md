@@ -124,13 +124,17 @@ runtime, `//flutter/lib/ui`, `//flutter/lib/gpu`, `//flutter/lib/io`,
 `//flutter/shell/gpu`, `//flutter/shell/profiling`,
 `//flutter/shell/platform/embedder` and
 `//flutter/impeller/renderer/testing` -- so far (of `//flutter/lib/ui` the
-oracle still reports one thing for a Windows build: the run-time files of
-`ui_unittests`, SwiftShader and the Vulkan loader, GN's `data_deps`, which
-the port has not reached); and the synced
+oracle reports one thing, for a Windows build as for a Linux one: the
+run-time files of `ui_unittests`, SwiftShader and the Vulkan loader. They
+are GN's `data_deps`, which `gn desc` lists among a target's deps and the
+oracle, comparing `deps` and `public_deps`, counts against the converter;
+SwiftShader's own root group, which is `data_deps` and nothing else, comes
+out the same way); and the synced
 trees of `windowsPortTrees`, each whole: freetype2, harfbuzz and libpng
 for font-subset, the fourteen `impellerc` adds, Skia among them, the
 Vulkan headers, whose Windows define the rendering tests' closure takes,
-and the Vulkan memory allocator of Impeller's Vulkan backend)
+the Vulkan memory allocator of Impeller's Vulkan backend, and SwiftShader,
+whose Vulkan driver the suites that render open as a DLL or link whole)
 it is a
 condition, and the generated file selects on `@platforms//os:windows`; every
 other file is still generated with it false, its Windows branches naming
@@ -181,7 +185,15 @@ attribute, with `None` where GN leaves the variable undefined. A boolean
 written that way is read back as one formula. A list may only be appended
 to in a branch, and a target's name cannot vary -- but for a shared
 library's `output_name` under `is_win`, which its macro has a word for
-(`windows_output_name`).
+(`windows_output_name`). The macro has two more words for what only a
+Windows link reads of a shared library's sources: a module definition
+file (`.def`, the DLL's exports) and a resource script (`.rc`) under
+`is_win` and nothing else are its `windows_def_file` and
+`windows_resources`, not `srcs` (SwiftShader's driver has one of each;
+the macro compiles no resource script yet, and says so). Under any other
+condition either is an error, as is a resource script among the sources
+of any other kind of target, where it would be a textual header and
+vanish from the build.
 
 A GN argument whose default GN derives from the platform -- Impeller's
 `impeller_enable_{metal,opengles,vulkan}`, and `enable_unittests` -- is a

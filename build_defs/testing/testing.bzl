@@ -53,7 +53,9 @@ _RELEASE_MODES = _PRODUCT_MODES
 # relative to (the layer's is ../libVkLayer_khronos_validation.<so|dylib>
 # from vulkan-data/), by the OS whose names the libraries carry: Linux's
 # (.so, the loader libvulkan.so.1) or macOS's (.dylib). The manifests are
-# the same on both.
+# the same on both. Windows' are the driver, which the test utilities open
+# by name (vk_swiftshader.dll), and its manifest, so far: the loader and
+# the layer are of trees whose build for Windows is not converted yet.
 _GPU_TEST_BACKEND_MANIFESTS = {
     "vk_swiftshader_icd.json": "vk_swiftshader_icd.json",
     "VkLayer_khronos_validation.json": "vulkan-data/VkLayer_khronos_validation.json",
@@ -75,6 +77,10 @@ _GPU_TEST_BACKEND_FILES = {
         "libEGL.dylib": "libEGL.dylib",
         "libGLESv2.dylib": "libGLESv2.dylib",
     } | _GPU_TEST_BACKEND_MANIFESTS,
+    "@platforms//os:windows": {
+        "vk_swiftshader.dll": "vk_swiftshader.dll",
+        "vk_swiftshader_icd.json": "vk_swiftshader_icd.json",
+    },
 }
 
 _GPU_TEST_BACKENDS_PACKAGE = "//engine/src/flutter/build/bazel/gl_wrap"

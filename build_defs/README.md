@@ -67,7 +67,7 @@ the engine's CI steps run; `Linux linux_unopt` runs it
 | `android/` | `native_activity_apk.bzl` | GN's `native_activity_apk` template: a gtest suite packaged as an Android APK around `android.app.NativeActivity`. |
 | `cc/` | `apple.bzl` | What the engine's Apple builds agree on (the deployment targets), for the rules and the toolchains. |
 | `cc/` | `complete_static_library.bzl` | `complete_static_library`: a GN `complete_static_lib` for a target that links it -- the objects of the closure's source_sets as one archive, from which the link takes what it names, where the converted `cc_library` of the closure would put every object on the link line (SwiftShader's driver in `flutter_tester`). |
-| `cc/` | `shared_library.bzl` | `flutter_shared_library`: GN's `shared_library()`, named as the platform names its shared libraries (`lib<name>.so`, `lib<name>.dylib`, `<name>.dll`). |
+| `cc/` | `shared_library.bzl` | `flutter_shared_library`: GN's `shared_library()`, named as the platform names its shared libraries (`lib<name>.so`, `lib<name>.dylib`, `<name>.dll`). A DLL links with the GN target's module definition file, and without its resources: nothing compiles a resource script yet. `//build_defs/cc:shared_library_test` holds the files' names and what the DLL alone has. |
 | `cc/` | `swift_library.bzl` | `flutter_swift_library`: a GN source_set of Swift sources, compiled as GN's `tool("swift")` compiles it. |
 | `config/` | `platforms.bzl` | A platform and its runtime modes: one output directory per mode, as GN has one build directory per mode. |
 | `dart/` | `flutter_snapshot.bzl` | GN's `flutter_snapshot` template: a Flutter app's kernel and snapshot. |

@@ -582,6 +582,17 @@ librarian is `llvm-lib` where GN runs `lld-link /lib`: lld-link becomes
 the librarian only when `/lib` is its first argument, and an action's
 arguments are all in the response file.
 
+A shared library is a DLL with its import library (`<name>.dll.if.lib`)
+and its PDB. A module definition file names its exports where the GN
+target has one among its sources: GN's link takes it as `/DEF:`, and so
+does the DLL's here (the configuration's `def_file`, from `cc_binary`'s
+`win_def_file`, which `flutter_shared_library` sets). There is no resource
+compiler: GN's toolchain compiles a target's resource scripts with the
+Windows SDK's `rc.exe` and links the result, and nothing does here yet, so
+a DLL of this build is without the resources GN's has
+(`build_defs/cc/shared_library.bzl` has what those are for the one DLL
+with any so far, SwiftShader's driver).
+
 The platform is `toolchains:windows_x64`, with its runtime modes; the
 toolchain `windows_x64_clang`, whose every target is incompatible off
 Windows; its test `toolchains/tests:windows_cc_toolchain_smoke_test`, a
@@ -621,24 +632,22 @@ among GN's default libraries `Rpcrt4.lib`, among Skia's `Ole32.lib`,
 `OpenGL32.lib`), beside the ones Microsoft's own headers use of each
 other.
 
-This is the beginning of a port, written without a Windows machine but
-CI's (`ci.md`, "Windows: a probe, and a port's first step") and compiled
-and linked from Linux as above: the generated
-BUILD files have Windows branches where the converter's port has reached
-(fml and testing, for `fml_unittests`; `tools/font_subset`; Impeller's
-compiler with Skia, for `impellerc`; the display list, the text library
-and what they take of Impeller, for the `testing`, `geometry`, `assets`,
-`display_list` and `txt` unit tests, the display list's rendering tests
-and the tessellator's DLL;
-`tools/gn_to_bazel/README.md`), and
-ICU's, zlib's and boringssl's overlays have their Windows flags, and the
-wrapped GN build of the Dart VM its Windows branches, which no Windows
-machine has built yet (`docs/wrapped_gn_builds.md`); nothing assembles (GN
-runs the package's `ml64.exe`), nothing builds remotely, of the test
-rules' launchers the gtest-parallel one and the script tests' have a
-Windows form (`docs/engine_tests.md`, `build_defs/testing`), and a
-checkout that builds with an installed
-Visual Studio in place of the depot_tools package is not supported. On
+This is a port under way, written without a Windows machine but CI's
+(`ci.md`, "Windows: a probe, and a port's first step") and compiled and
+linked from Linux as above. The generated BUILD files have Windows
+branches where the converter's port has reached
+(`tools/gn_to_bazel/README.md` has the list: from fml and testing, for
+`fml_unittests`, to the first suites over the Dart runtime and
+SwiftShader's Vulkan driver); ICU's, zlib's and boringssl's overlays have
+their Windows flags; the wrapped GN build of the Dart VM has its Windows
+branches, and CI's Windows machines build it (`docs/wrapped_gn_builds.md`);
+and a build that asks for it compiles on the RBE instance's Windows
+workers (`ci.md`). What is not there: nothing assembles (GN runs the
+package's `ml64.exe`); nothing compiles a resource script (above); of the
+test rules' launchers the gtest-parallel one and the script tests' have a
+Windows form (`docs/engine_tests.md`, `build_defs/testing`); and a
+checkout that builds with an installed Visual Studio in place of the
+depot_tools package is not supported. On
 another host the package's repository is empty; an analysis for the
 Windows platform works there, with the Windows clang package fetched like
 any tool repository the checkout lacks.

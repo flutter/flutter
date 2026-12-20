@@ -6766,6 +6766,23 @@ final class _Emitter {
       }
       final int dot = path.lastIndexOf('.');
       final String extension = dot < 0 ? '' : path.substring(dot);
+      // What only a Windows link reads of a shared library's sources: the
+      // macro's own attributes, not sources of a compile.
+      if (rule.kind == 'flutter_shared_library' && (extension == '.def' || extension == '.rc')) {
+        _windowsLibrarySource(rule, e, path, extension, target);
+        return;
+      }
+      // GN's toolchain for Windows compiles a resource script and links the
+      // result into whatever the target is linked into; no other rule has
+      // an attribute for one, and among the textual headers below it would
+      // be dropped without a word.
+      if (extension == '.rc') {
+        throw GnError(
+          e.assignment.location,
+          '$path, a resource script, is among the sources of ${target.name}, which is no shared '
+          'library: only flutter_shared_library has an attribute for one (windows_resources)',
+        );
+      }
       final String list;
       if (splitHeaders && _headerExtensions.contains(extension)) {
         list = 'hdrs';
@@ -6779,6 +6796,43 @@ final class _Emitter {
       }
       rule.list(list).addUnique(e.condition, _item(_filePath(path, e.assignment.location), e));
     });
+  }
+
+  /// A source of a shared library that only a Windows link reads: its
+  /// module definition file (`.def`: the DLL's exports, which GN's link
+  /// takes as `/DEF:`) or a resource script (`.rc`, which GN's toolchain
+  /// compiles with the resource compiler and links). flutter_shared_library
+  /// has an attribute for each, `windows_def_file` and `windows_resources`,
+  /// and gives them to its DLL alone; so the file has to be under `is_win`
+  /// and nothing else, as SwiftShader's driver has its two. (The macro
+  /// compiles no resource script yet: build_defs/cc/shared_library.bzl.)
+  void _windowsLibrarySource(
+    _Rule rule,
+    _Element e,
+    String path,
+    String extension,
+    GnTarget target,
+  ) {
+    if (e.condition != const ConditionVariable('is_win')) {
+      final where = e.condition == Condition.always ? 'unconditional' : 'under ${e.condition}';
+      throw GnError(
+        e.assignment.location,
+        '$path of the shared library ${target.name} is converted when it is under is_win and '
+        'nothing else; here it is $where',
+      );
+    }
+    final String file = _filePath(path, e.assignment.location);
+    if (extension == '.rc') {
+      rule.list('windows_resources').addUnique(Condition.always, _item(file, e, note: false));
+      return;
+    }
+    if (rule.scalars.containsKey('windows_def_file')) {
+      throw GnError(
+        e.assignment.location,
+        '$path is a second module definition file of the shared library ${target.name}',
+      );
+    }
+    rule.scalars['windows_def_file'] = '"$file"';
   }
 
   /// What Bazel compiles from `srcs` -- and what GN compiles that a

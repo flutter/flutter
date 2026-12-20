@@ -1017,6 +1017,8 @@ const Map<String, String> includeDirLibraries = <String, String>{
       '@swiftshader//:llvm_subzero_linux_include',
   '//flutter/third_party/swiftshader/third_party/llvm-subzero/build/MacOS/include':
       '@swiftshader//:llvm_subzero_macos_include',
+  '//flutter/third_party/swiftshader/third_party/llvm-subzero/build/Windows/include':
+      '@swiftshader//:llvm_subzero_windows_include',
   '//flutter/third_party/swiftshader/third_party/astc-encoder/Source':
       '@swiftshader//:astc_encoder_include',
   '//flutter/third_party/swiftshader/third_party/SPIRV-Tools/include':
@@ -1033,6 +1035,8 @@ const Map<String, String> includeDirLibraries = <String, String>{
       '@swiftshader//third_party/llvm-16.0:configs_android_include',
   '//flutter/third_party/swiftshader/third_party/llvm-16.0/configs/darwin/include':
       '@swiftshader//third_party/llvm-16.0:configs_darwin_include',
+  '//flutter/third_party/swiftshader/third_party/llvm-16.0/configs/windows/include':
+      '@swiftshader//third_party/llvm-16.0:configs_windows_include',
   // tonic's config: its headers as "tonic/..." and "third_party/tonic/...".
   '//flutter/third_party': '//engine/src/flutter/third_party:include_dir',
   '//flutter': '//engine/src/flutter:config',
@@ -1526,6 +1530,10 @@ const Map<String, ConfigEffect> configEffects = <String, ConfigEffect>{
   // the toolchain's; the Vulkan validation layer removes it and lists
   // :rtti, which is empty outside Windows (/GR): -frtti turns it back on.
   '//build/config/compiler:no_rtti': ConfigToolchain(removalCopts: <String>['-frtti']),
+  // //build/config/win:unicode, a default config of a Windows build whose
+  // _UNICODE and UNICODE the Windows toolchain defines for every compile;
+  // SwiftShader's templates remove it: the two undefined again.
+  '//build/config/win:unicode': ConfigToolchain(removalCopts: <String>['/U_UNICODE', '/UUNICODE']),
   // //build/config/gcc:symbol_visibility_hidden, a default config whose
   // -fvisibility=hidden and _LIBCPP_DISABLE_VISIBILITY_ANNOTATIONS are the
   // toolchain's; OCMock removes it (its classes are mocked across the
