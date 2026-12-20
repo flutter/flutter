@@ -95,6 +95,7 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
       deactivate(activeTextField!);
     }
 
+    _cancelPendingClick();
     activeTextField = textField;
     domElement = textField.editableElement;
     // Enable before syncing the style.
@@ -125,6 +126,7 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
   /// dropping the state the connection owns.
   @override
   void disable() {
+    _cancelPendingClick();
     _detachElement();
     lastEditingState = null;
     _queuedStyle = null;
@@ -191,24 +193,55 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
     addCompositionEventHandlers(activeDomElement);
     preventDefaultForMouseEvents();
 
-    // A mouse down on static text can move browser focus to the Flutter view
-    // even when the framework keeps the field focused (e.g. TextFieldTapRegion).
-    // Leave focus changes to the framework, but allow native focus transfers.
-    subscriptions.add(
-      DomSubscription(
-        activeTextField!.semanticsObject.owner.semanticsHost,
-        'mousedown',
-        createDomEventListener((DomEvent event) {
-          final target = event.target! as DomElement;
-          if ((event as DomMouseEvent).button == 0 &&
-              domDocument.activeElement == activeDomElement &&
-              target.tagName == 'FLT-SEMANTICS' &&
-              target.closest('flt-semantics[tabindex], a[href]') == null) {
-            event.preventDefault();
-          }
-        }),
-      ),
+    final DomElement host = activeTextField!.semanticsObject.owner.semanticsHost;
+    subscriptions.add(DomSubscription(host, 'mousedown', createDomEventListener(_handleMouseDown)));
+  }
+
+  // A mouse down on static text can move browser focus to the Flutter view
+  // while the framework keeps the field focused (e.g. TextFieldTapRegion).
+  void _handleMouseDown(DomEvent event) {
+    _cancelPendingClick();
+    final target = event.target! as DomElement;
+    final SemanticTextField field = activeTextField!;
+    final DomElement host = field.semanticsObject.owner.semanticsHost;
+    if ((event as DomMouseEvent).button != 0 ||
+        !activeDomElement.matches(':focus') ||
+        target.tagName != 'FLT-SEMANTICS' ||
+        host.contains(target.closest('[tabindex], a[href]'))) {
+      return;
+    }
+
+    // Full-page Flutter disables native selection. In an embedded view,
+    // canceling mouse down would also prevent dragging to select text.
+    if (domWindow.getComputedStyle(target).getPropertyValue('user-select') == 'none') {
+      event.preventDefault();
+      return;
+    }
+
+    final DomElement? view = activeDomElementView?.dom.rootElement;
+    _pendingClick = DomSubscription(
+      target,
+      'click',
+      createDomEventListener((DomEvent event) {
+        _cancelPendingClick();
+        // In a shadow tree, Selection.isCollapsed can be true even for a range.
+        if (view?.matches(':focus') == true &&
+            field.semanticsObject.hasFocus &&
+            field.editableElement.isConnected == true &&
+            domWindow.getSelection()?.type != 'Range') {
+          activate(field);
+          field.editableElement.focusWithoutScroll();
+        }
+      }),
     );
+  }
+
+  // Survives the input's blur, but never a change of editor or connection.
+  DomSubscription? _pendingClick;
+
+  void _cancelPendingClick() {
+    _pendingClick?.cancel();
+    _pendingClick = null;
   }
 
   @override

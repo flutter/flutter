@@ -412,12 +412,21 @@ void testMain() {
       strategy.disable();
     });
 
-    test('Mouse down on static semantics does not move focus away from the editor', () {
-      strategy.enable(singlelineConfig, onChange: (_, _) {}, onAction: (_) {});
-      createTextFieldSemantics(value: 'hello', isFocused: true);
-      final DomElement label = domDocument.createElement('flt-semantics');
-      owner().semanticsHost.append(label);
-      addTearDown(() => label.remove());
+    // Regression test for https://github.com/flutter/flutter/issues/195291.
+    group('Mouse down on a semantics label while editing', () {
+      late DomElement label;
+
+      setUp(() {
+        strategy.enable(singlelineConfig, onChange: (_, _) {}, onAction: (_) {});
+        createTextFieldSemantics(value: 'hello', isFocused: true);
+        label = domDocument.createElement('flt-semantics');
+        label.style.setProperty('user-select', 'none');
+        owner().semanticsHost.append(label);
+        addTearDown(() {
+          strategy.disable();
+          label.remove();
+        });
+      });
 
       bool mouseDownPrevented({int button = 0}) {
         final DomMouseEvent event = createDomMouseEvent('mousedown', <Object?, Object?>{
@@ -429,14 +438,81 @@ void testMain() {
         return event.defaultPrevented;
       }
 
-      // Synthetic events do not run the browser's default focus action.
-      expect(mouseDownPrevented(), isTrue);
-      expect(mouseDownPrevented(button: 2), isFalse);
-      label.tabIndex = 0;
-      expect(mouseDownPrevented(), isFalse);
-      label.removeAttribute('tabindex');
-      strategy.disable();
-      expect(mouseDownPrevented(), isFalse);
+      test('protects only primary clicks on static labels while editing', () {
+        expect(mouseDownPrevented(), isTrue);
+        expect(mouseDownPrevented(button: 2), isFalse);
+        label.tabIndex = 0;
+        expect(mouseDownPrevented(), isFalse);
+        label.removeAttribute('tabindex');
+        strategy.disable();
+        expect(mouseDownPrevented(), isFalse);
+      });
+
+      for (final tag in <String>['h2', 'header', 'a']) {
+        test('respects focusable <$tag> ancestors', () {
+          final DomElement parent = domDocument.createElement(tag);
+          owner().semanticsHost.append(parent);
+          addTearDown(() => parent.remove());
+          parent.append(label);
+          expect(mouseDownPrevented(), isTrue);
+          parent.tabIndex = 0;
+          expect(mouseDownPrevented(), isFalse);
+          if (tag == 'a') {
+            parent.removeAttribute('tabindex');
+            parent.setAttribute('href', '#target');
+            expect(mouseDownPrevented(), isFalse);
+          }
+        });
+      }
+
+      test('allows native selection and resumes editing after a plain click', () {
+        label.style.setProperty('user-select', 'text');
+        final DomElement input = strategy.activeDomElement;
+        expect(mouseDownPrevented(), isFalse);
+        // Synthetic mouse events do not run the browser's default focus action.
+        flutterView.dom.rootElement.focusWithoutScroll();
+        expect(strategy.activeTextField, isNull);
+        label.click();
+        expect(strategy.domElement, input);
+        expect(domDocument.activeElement, input);
+      });
+
+      test('a click cannot reopen a closed connection', () {
+        label.style.setProperty('user-select', 'text');
+        expect(mouseDownPrevented(), isFalse);
+        flutterView.dom.rootElement.focusWithoutScroll();
+        strategy.disable();
+        label.click();
+        expect(strategy.domElement, isNull);
+        expect(domDocument.activeElement, flutterView.dom.rootElement);
+      });
+    });
+
+    test('detects a focused editor inside a shadow root', () {
+      final DomElement host = domDocument.createElement('div');
+      final DomElement view = flutterView.dom.rootElement;
+      final DomNode parent = view.parentNode!;
+      parent.append(host);
+      final DomShadowRoot shadow = host.attachShadow(<String, String>{'mode': 'open'});
+      shadow.append(view);
+      addTearDown(() {
+        strategy.disable();
+        parent.append(view);
+        host.remove();
+      });
+      strategy.enable(singlelineConfig, onChange: (_, _) {}, onAction: (_) {});
+      createTextFieldSemantics(value: 'hello', isFocused: true);
+      expect(domDocument.activeElement, host);
+      expect(shadow.activeElement, strategy.activeDomElement);
+      final DomElement label = domDocument.createElement('flt-semantics');
+      label.style.setProperty('user-select', 'none');
+      owner().semanticsHost.append(label);
+      final DomMouseEvent event = createDomMouseEvent('mousedown', <Object?, Object?>{
+        'bubbles': true,
+        'cancelable': true,
+      });
+      label.dispatchEvent(event);
+      expect(event.defaultPrevented, isTrue);
     });
 
     test('Gives up focus after DOM blur', () {

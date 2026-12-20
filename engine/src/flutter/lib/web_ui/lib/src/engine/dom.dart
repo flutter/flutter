@@ -106,8 +106,14 @@ extension type DomPropertyDataDescriptor._primary(JSObject _) implements JSObjec
   external bool get writable;
 }
 
+@JS('Selection')
+extension type DomSelection._(JSObject _) implements JSObject {
+  external String get type;
+}
+
 @JS('Window')
 extension type DomWindow._(JSObject _) implements DomEventTarget {
+  external DomSelection? getSelection();
   external DomConsole get console;
   external double get devicePixelRatio;
   external DomDocument get document;
