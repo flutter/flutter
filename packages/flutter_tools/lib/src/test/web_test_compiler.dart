@@ -51,27 +51,33 @@ class WebTestCompiler {
     required LanguageVersion languageVersion,
   }) async {
     final WebTestCompilerContext(:FileSystem fs, :Logger logger) = _context;
+    final String testDirectory = projectDirectory.childDirectory('test').path;
     final List<WebTestInfo> testInfos = testFiles.map((String testFilePath) {
       final List<String> relativeTestSegments = fs.path.split(
-        fs.path.relative(testFilePath, from: projectDirectory.childDirectory('test').path),
+        fs.path.relative(testFilePath, from: testDirectory),
       );
 
-      final File? testConfigFile = findTestConfigFile(fs.file(testFilePath), logger);
-      String? testConfigPath;
+      final File testFile = fs.file(testFilePath);
+      final File? testConfigFile = findTestConfigFile(testFile, logger);
+      Uri? testConfigUri;
       if (testConfigFile != null) {
-        testConfigPath = fs.path
-            .split(
-              fs.path.relative(
-                testConfigFile.path,
-                from: projectDirectory.childDirectory('test').path,
-              ),
-            )
-            .join('/');
+        // The compiler's virtual root is test/. A config next to pubspec.yaml
+        // is outside that root and needs its own file URI.
+        if (fs.path.equals(testConfigFile.parent.absolute.path, projectDirectory.absolute.path)) {
+          testConfigUri = testConfigFile.absolute.uri;
+        } else {
+          final String relativePath = fs.path.relative(testConfigFile.path, from: testDirectory);
+          testConfigUri = Uri(
+            scheme: 'org-dartlang-app',
+            host: '',
+            pathSegments: fs.path.split(relativePath),
+          );
+        }
       }
       return (
         entryPoint: relativeTestSegments.join('/'),
-        configFile: testConfigPath,
-        goldensUri: Uri.file(testFilePath),
+        configFile: testConfigUri,
+        testFile: testFile.absolute.uri,
       );
     }).toList();
     return fs.file(fs.path.join(outputDirectory.path, 'main.dart'))

@@ -11,15 +11,20 @@ void main() {
   test('generateTestEntrypoint generates proper imports and mappings for tests', () {
     final String result = generateTestEntrypoint(
       testInfos: <WebTestInfo>[
-        (entryPoint: 'foo.dart', goldensUri: Uri.parse('foo.dart'), configFile: null),
-        (entryPoint: 'bar.dart', goldensUri: Uri.parse('bar.dart'), configFile: 'bar_config.dart'),
+        (entryPoint: 'foo%20bar.dart', testFile: Uri.file('foo%20bar.dart'), configFile: null),
+        (
+          entryPoint: 'bar.dart',
+          testFile: Uri.parse('bar.dart'),
+          configFile: Uri.parse('org-dartlang-app:///bar_config.dart'),
+        ),
       ],
       languageVersion: LanguageVersion(2, 8),
     );
 
-    expect(result, contains("import 'org-dartlang-app:///foo.dart'"));
-    expect(result, contains("import 'org-dartlang-app:///bar.dart'"));
-    expect(result, contains("import 'org-dartlang-app:///bar_config.dart'"));
+    expect(result, contains('import r"org-dartlang-app:///foo%2520bar.dart"'));
+    expect(result, contains("'foo%20bar.dart': ("));
+    expect(result, contains('import r"org-dartlang-app:///bar.dart"'));
+    expect(result, contains('import r"org-dartlang-app:///bar_config.dart"'));
   });
 
   test('bootstrap script embeds urls correctly', () {

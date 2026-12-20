@@ -365,7 +365,7 @@ String generateDDCLibraryBundleOnLoadEndBootstrap() {
   return '''window.$_onLoadEndCallback();''';
 }
 
-typedef WebTestInfo = ({String entryPoint, Uri goldensUri, String? configFile});
+typedef WebTestInfo = ({String entryPoint, Uri testFile, Uri? configFile});
 
 /// Generates the bootstrap logic required for running a group of unit test
 /// files in the browser.
@@ -387,15 +387,19 @@ String generateTestEntrypoint({
   for (var index = 0; index < testInfos.length; index++) {
     final WebTestInfo testInfo = testInfos[index];
     final String entryPointPath = testInfo.entryPoint;
-    importMainStatements.add(
-      "import 'org-dartlang-app:///${Uri.file(entryPointPath)}' as test_$index show main;",
-    );
+    final Uri? testConfigUri = testInfo.configFile;
 
-    final String? testConfigPath = testInfo.configFile;
+    // Use the same scheme for both imports so relative imports shared by the
+    // test and its configuration refer to the same library.
+    final Uri entryPointUri = testConfigUri?.isScheme('file') ?? false
+        ? testInfo.testFile
+        : Uri(scheme: 'org-dartlang-app', host: '', pathSegments: entryPointPath.split('/'));
+    importMainStatements.add('import r"$entryPointUri" as test_$index show main;');
+
     String? testConfigFunction = 'null';
-    if (testConfigPath != null) {
+    if (testConfigUri != null) {
       importTestConfigStatements.add(
-        "import 'org-dartlang-app:///${Uri.file(testConfigPath)}' as test_config_$index show testExecutable;",
+        'import r"$testConfigUri" as test_config_$index show testExecutable;',
       );
       testConfigFunction = 'test_config_$index.testExecutable';
     }
@@ -403,7 +407,7 @@ String generateTestEntrypoint({
   '$entryPointPath': (
     entryPoint: test_$index.main,
     entryPointRunner: $testConfigFunction,
-    goldensUri: Uri.parse('${testInfo.goldensUri}'),
+    goldensUri: Uri.parse(r"${testInfo.testFile}"),
   ),
 ''');
   }

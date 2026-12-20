@@ -32,10 +32,35 @@ void main() {
     );
   });
 
+  List<String> createTestsWithConfigs(FileSystem fileSystem) {
+    const rootTest = 'project/test/fake_test.dart';
+    const nestedTest = 'project/test/nested/fake_test.dart';
+    fileSystem.file(rootTest).createSync(recursive: true);
+    fileSystem.file(nestedTest).createSync(recursive: true);
+    fileSystem.file('project/flutter_test_config.dart').createSync();
+    fileSystem.file('project/test/nested/flutter_test_config.dart').createSync();
+    return <String>[rootTest, nestedTest];
+  }
+
+  void expectConfigImports(FileSystem fileSystem) {
+    final String main = fileSystem.file('build/main.dart').readAsStringSync();
+    expect(
+      main.split('\n'),
+      containsAll(<String>[
+        'import r"file:///project/test/fake_test.dart" as test_0 show main;',
+        'import r"file:///project/flutter_test_config.dart" as test_config_0 show testExecutable;',
+        'import r"org-dartlang-app:///nested/fake_test.dart" as test_1 show main;',
+        'import r"org-dartlang-app:///nested/flutter_test_config.dart" as test_config_1 show testExecutable;',
+      ]),
+    );
+    expect(main, contains("'fake_test.dart': ("));
+    expect(main, contains("'nested/fake_test.dart': ("));
+  }
+
   test('web test compiler issues valid compile command', () async {
     final logger = BufferLogger.test();
     final fileSystem = MemoryFileSystem.test();
-    fileSystem.file('project/test/fake_test.dart').createSync(recursive: true);
+    final List<String> testFiles = createTestsWithConfigs(fileSystem);
     fileSystem.file('build/out').createSync(recursive: true);
     fileSystem.file('build/build/out.sources').createSync(recursive: true);
     fileSystem.file('build/build/out.json')
@@ -116,12 +141,13 @@ void main() {
     await compiler.initialize(
       projectDirectory: fileSystem.directory('project'),
       testOutputDir: 'build',
-      testFiles: <String>['project/test/fake_test.dart'],
+      testFiles: testFiles,
       buildInfo: buildInfo,
       webRenderer: WebRendererMode.canvaskit,
       useWasm: false,
     );
 
+    expectConfigImports(fileSystem);
     expect(processManager.hasRemainingExpectations, isFalse);
     expect(fakeAnalytics.sentEvents, isEmpty);
   });
@@ -243,7 +269,7 @@ void main() {
   test('web test compiler issues valid compile command (wasm)', () async {
     final logger = BufferLogger.test();
     final fileSystem = MemoryFileSystem.test();
-    fileSystem.file('project/test/fake_test.dart').createSync(recursive: true);
+    final List<String> testFiles = createTestsWithConfigs(fileSystem);
     fileSystem.file('build/out').createSync(recursive: true);
     fileSystem.file('build/build/out.sources').createSync(recursive: true);
     fileSystem.file('build/build/out.json')
@@ -304,12 +330,13 @@ void main() {
     await compiler.initialize(
       projectDirectory: fileSystem.directory('project'),
       testOutputDir: 'build',
-      testFiles: <String>['project/test/fake_test.dart'],
+      testFiles: testFiles,
       buildInfo: buildInfo,
       webRenderer: WebRendererMode.canvaskit,
       useWasm: true,
     );
 
+    expectConfigImports(fileSystem);
     expect(processManager.hasRemainingExpectations, isFalse);
   });
 }
