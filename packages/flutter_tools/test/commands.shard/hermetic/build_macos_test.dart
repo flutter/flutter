@@ -296,6 +296,27 @@ $additionalStderr''',
     expect(logger.errorText, isNot(contains('EXECUTABLE_NAME')));
   });
 
+  test('macOS build does not blame PRODUCT_NAME when EXECUTABLE_NAME is already ASCII', () async {
+    createMinimalMockProjectFiles();
+
+    await expectLater(
+      () => createBuildRunner(
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          setUpFakeXcodeBuildHandler(
+            'Release',
+            exitCode: 1,
+            additionalStderr: '/build/Hçüşaböc Özel.app: code object is not signed at all',
+          ),
+        ]),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
+          overrides: <String, String>{'PRODUCT_NAME': 'Hçüşaböc Özel', 'EXECUTABLE_NAME': 'MyApp'},
+        ),
+      ).run(const <String>['build', 'macos', '--no-pub']),
+      throwsToolExit(message: 'Build process failed'),
+    );
+    expect(logger.errorText, isNot(contains('EXECUTABLE_NAME')));
+  });
+
   test('macOS build fails when there is no macos project', () async {
     createCoreMockProjectFiles();
 

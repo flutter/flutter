@@ -399,11 +399,14 @@ Future<void> buildMacOS({
         emphasis: true,
       );
     }
-    final String? productName = buildSettings['PRODUCT_NAME'];
+    // EXECUTABLE_NAME defaults to PRODUCT_NAME. If it is already ASCII, the
+    // workaround is in place and the failure has another cause.
+    final String? executableName =
+        buildSettings['EXECUTABLE_NAME'] ?? buildSettings['PRODUCT_NAME'];
     if (hasUnsignedCodeObject &&
-        productName != null &&
-        productName.runes.any((int r) => r > 0x7F)) {
-      logger.printError(_macOSNonAsciiExecutableNameMessage(productName), emphasis: true);
+        executableName != null &&
+        executableName.runes.any((int r) => r > 0x7F)) {
+      logger.printError(_macOSNonAsciiExecutableNameMessage(executableName), emphasis: true);
     }
     throwToolExit('Build process failed');
   }
@@ -582,12 +585,12 @@ File? _createDisabledSandboxEntitlementFile(
   return disabledSandboxEntitlementFile;
 }
 
-String _macOSNonAsciiExecutableNameMessage(String productName) {
+String _macOSNonAsciiExecutableNameMessage(String executableName) {
   return '''
 ════════════════════════════════════════════════════════════════════════════════
-The app could not be signed. Its executable is named after PRODUCT_NAME,
-"$productName", and codesign does not recognize an executable whose name has
-accented letters such as ç, ü or é as the app's executable.
+The app could not be signed. Its executable is named "$executableName"
+(by default, after PRODUCT_NAME), and codesign does not recognize an executable
+whose name has accented letters such as ç, ü or é as the app's executable.
 
 To keep the app's name, give the executable an ASCII name instead. Add a line
 like this one to macos/Runner/Configs/AppInfo.xcconfig:
