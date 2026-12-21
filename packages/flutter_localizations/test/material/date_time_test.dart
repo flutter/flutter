@@ -7,7 +7,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:intl/intl.dart';
+import 'package:intl4x/datetime_format.dart' as intl_datetime;
+import 'package:intl4x/locale.dart' as intl_locale;
 
 void main() {
   group(GlobalMaterialLocalizations, () {
@@ -294,14 +295,86 @@ void main() {
         expect(formatted[DateType.full], 'sreda, 1. avgust 2018.');
         expect(formatted[DateType.monthYear], 'avgust 2018.');
       });
+
+      test('formatCompactDate uses full year and round-trips as local DateTime', () async {
+        await runZoned(() async {
+          final MaterialLocalizations localizations = await GlobalMaterialLocalizations.delegate
+              .load(const Locale('en', 'US'));
+          final date = DateTime(1920);
+          expect(localizations.formatCompactDate(date), '1/1/1920');
+          final DateTime? parsed = localizations.parseCompactDate('1/1/1920');
+          expect(parsed, date);
+          expect(parsed!.isUtc, isFalse);
+          expect(localizations.parseCompactDate('1-1-1920'), isNull);
+        }, zoneValues: const <Object?, Object?>{#test.allowFormatting: true});
+      });
+
+      test('uses Gregorian calendar for fa, ps, and th', () async {
+        await runZoned(() async {
+          final MaterialLocalizations fa = await GlobalMaterialLocalizations.delegate.load(
+            const Locale('fa'),
+          );
+          final MaterialLocalizations ps = await GlobalMaterialLocalizations.delegate.load(
+            const Locale('ps'),
+          );
+          final MaterialLocalizations th = await GlobalMaterialLocalizations.delegate.load(
+            const Locale('th'),
+          );
+          final date = DateTime(2026, 12, 17);
+          expect(fa.formatCompactDate(date), '۲۰۲۶/۱۲/۱۷');
+          expect(fa.parseCompactDate('۲۰۲۶/۱۲/۱۷'), date);
+          expect(fa.formatYear(date), '۲۰۲۶');
+          expect(ps.formatCompactDate(date), '۲۰۲۶/۱۲/۱۷');
+          expect(ps.parseCompactDate('۲۰۲۶/۱۲/۱۷'), date);
+          expect(th.formatCompactDate(date), '17/12/2026');
+          expect(th.parseCompactDate('17/12/2026'), date);
+          expect(th.formatYear(date), '2026');
+        }, zoneValues: const <Object?, Object?>{#test.allowFormatting: true});
+      });
+
+      test('firstDayOfWeekIndex preserves caller region', () async {
+        Future<int> firstDayOf(Locale locale) async {
+          final MaterialLocalizations localizations = await GlobalMaterialLocalizations.delegate
+              .load(locale);
+          return localizations.firstDayOfWeekIndex;
+        }
+
+        expect(await firstDayOf(const Locale('en', 'US')), 0);
+        expect(await firstDayOf(const Locale('en', 'GB')), 1);
+        expect(await firstDayOf(const Locale('en', 'DE')), 1);
+        expect(await firstDayOf(const Locale('ar')), 6);
+        expect(await firstDayOf(const Locale('ar', 'MA')), 1);
+        expect(await firstDayOf(const Locale('ar', 'IL')), 0);
+        expect(await firstDayOf(const Locale('pt', 'BR')), 0);
+      });
+
+      test('narrowWeekdays preserves grapheme clusters and avoids stub cache poisoning', () async {
+        final MaterialLocalizations hi = await GlobalMaterialLocalizations.delegate.load(
+          const Locale('hi'),
+        );
+        // Trigger a read in the default zone (stubbed unless
+        // -Dintl4x.brittle_i18n_testing=true) before verifying real output.
+        expect(hi.narrowWeekdays, hasLength(7));
+
+        await runZoned(() async {
+          expect(hi.narrowWeekdays, <String>['र', 'सो', 'मं', 'बु', 'गु', 'शु', 'श']);
+          final MaterialLocalizations bn = await GlobalMaterialLocalizations.delegate.load(
+            const Locale('bn'),
+          );
+          expect(bn.narrowWeekdays, <String>['র', 'সো', 'ম', 'বু', 'বৃ', 'শু', 'শ']);
+        }, zoneValues: const <Object?, Object?>{#test.allowFormatting: true});
+      });
     });
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/67644.
-  testWidgets('en_US is initialized correctly by Flutter when DateFormat is used', (
+  // Note: package:intl4x requires no global initialization from
+  // GlobalMaterialLocalizations.delegates; this verifies both direct
+  // DateTimeFormat usage and loaded MaterialLocalizations output.
+  testWidgets('en_US is initialized correctly by Flutter when DateTimeFormat is used', (
     WidgetTester tester,
   ) async {
-    late DateFormat dateFormat;
+    late intl_datetime.DateTimeFormatter dateFormat;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -309,20 +382,28 @@ void main() {
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: Builder(
           builder: (BuildContext context) {
-            dateFormat = DateFormat('EEE, d MMM yyyy HH:mm:ss', 'en_US');
+            dateFormat = intl_datetime.DateTimeFormat.yearMonthDayWeekdayTime(
+              locale: intl_locale.Locale.parse('en-US'),
+              length: intl_datetime.DateTimeLength.medium,
+              timePrecision: intl_datetime.TimePrecision.second,
+              yearStyle: intl_datetime.YearStyle.full,
+            );
             return Container();
           },
         ),
       ),
     );
 
-    expect(dateFormat.locale, 'en_US');
+    expect(
+      dateFormat.format(DateTime(2023, 4, 10, 2, 32)),
+      equals('Mon, Apr 10, 2023, 2:32:00\u202fAM'),
+    );
   });
 
-  testWidgets('cy is initialized correctly by Flutter when DateFormat is used', (
+  testWidgets('cy is initialized correctly by Flutter when DateTimeFormat is used', (
     WidgetTester tester,
   ) async {
-    late DateFormat dateFormat;
+    late intl_datetime.DateTimeFormatter dateFormat;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -330,21 +411,23 @@ void main() {
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: Builder(
           builder: (BuildContext context) {
-            dateFormat = DateFormat.yMMMd('cy');
+            dateFormat = intl_datetime.DateTimeFormat.yearMonthDay(
+              locale: intl_locale.Locale.parse('cy'),
+              length: intl_datetime.DateTimeLength.medium,
+            );
             return Container();
           },
         ),
       ),
     );
 
-    expect(dateFormat.locale, 'cy');
     expect(dateFormat.format(DateTime(2023, 4, 10, 2, 32)), equals('10 Ebr 2023'));
   });
 
-  testWidgets('ga is initialized correctly by Flutter when DateFormat is used', (
+  testWidgets('ga is initialized correctly by Flutter when DateTimeFormat is used', (
     WidgetTester tester,
   ) async {
-    late DateFormat dateFormat;
+    late intl_datetime.DateTimeFormatter dateFormat;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -352,20 +435,24 @@ void main() {
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: Builder(
           builder: (BuildContext context) {
-            dateFormat = DateFormat.yMMMd('ga');
+            dateFormat = intl_datetime.DateTimeFormat.yearMonthDay(
+              locale: intl_locale.Locale.parse('ga'),
+              length: intl_datetime.DateTimeLength.medium,
+            );
             return Container();
           },
         ),
       ),
     );
 
-    expect(dateFormat.locale, 'ga');
     expect(dateFormat.format(DateTime(2023, 4, 10, 2, 32)), equals('10 Aib 2023'));
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/187767.
-  testWidgets('ar is initialized correctly when DateFormat is used', (WidgetTester tester) async {
-    late DateFormat dateFormat;
+  testWidgets('ar is initialized correctly when DateTimeFormat is used', (
+    WidgetTester tester,
+  ) async {
+    late intl_datetime.DateTimeFormatter dateFormat;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -373,14 +460,16 @@ void main() {
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: Builder(
           builder: (BuildContext context) {
-            dateFormat = DateFormat.jm('ar');
+            dateFormat = intl_datetime.DateTimeFormat.time(
+              locale: intl_locale.Locale.parse('ar'),
+              timePrecision: intl_datetime.TimePrecision.minute,
+            );
             return Container();
           },
         ),
       ),
     );
 
-    expect(dateFormat.locale, 'ar');
     expect(dateFormat.format(DateTime(2026, 1, 1, 20, 30)), equals('٨:٣٠ م'));
   });
 }

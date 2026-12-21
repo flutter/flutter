@@ -9,7 +9,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:intl/intl.dart' as intl;
 
 import 'stock_strings_en.dart';
 import 'stock_strings_es.dart';
@@ -43,7 +42,7 @@ import 'stock_strings_es.dart';
 ///   # Internationalization support.
 ///   flutter_localizations:
 ///     sdk: flutter
-///   intl: any # Use the pinned version from flutter_localizations
+///   intl4x: any # Use the pinned version from flutter_localizations
 ///
 ///   # Rest of dependencies
 /// ```
@@ -68,7 +67,7 @@ import 'stock_strings_es.dart';
 /// be consistent with the languages listed in the StockStrings.supportedLocales
 /// property.
 abstract class StockStrings {
-  StockStrings(String locale) : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+  StockStrings(String locale) : localeName = _canonicalizedLocale(locale);
 
   final String localeName;
 
@@ -158,4 +157,24 @@ StockStrings lookupStockStrings(Locale locale) {
     'on GitHub with a reproducible sample app and the gen-l10n configuration '
     'that was used.',
   );
+}
+
+String _canonicalizedLocale(String locale) {
+  if (locale == 'C') {
+    return 'en_ISO';
+  }
+  if (locale.length < 5) {
+    return locale;
+  }
+  final int separatorIndex;
+  if (locale[2] == '-' || locale[2] == '_') {
+    separatorIndex = 2;
+  } else if (locale[3] == '-' || locale[3] == '_') {
+    separatorIndex = 3;
+  } else {
+    return locale;
+  }
+  final String language = locale.substring(0, separatorIndex);
+  final String region = locale.substring(separatorIndex + 1);
+  return '${language}_${region.length <= 3 ? region.toUpperCase() : region}';
 }

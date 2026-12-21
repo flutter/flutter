@@ -7,9 +7,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:intl/intl.dart' as intl;
 
 import 'gallery_localizations_en.dart';
+
+// ignore_for_file: type=lint
 
 /// Callers can lookup localized strings with an instance of GalleryLocalizations
 /// returned by `GalleryLocalizations.of(context)`.
@@ -19,7 +20,7 @@ import 'gallery_localizations_en.dart';
 /// `supportedLocales` list. For example:
 ///
 /// ```dart
-/// import 'gen_l10n/gallery_localizations.dart';
+/// import 'lib/gallery_localizations.dart';
 ///
 /// return MaterialApp(
 ///   localizationsDelegates: GalleryLocalizations.localizationsDelegates,
@@ -38,7 +39,7 @@ import 'gallery_localizations_en.dart';
 ///   # Internationalization support.
 ///   flutter_localizations:
 ///     sdk: flutter
-///   intl: any # Use the pinned version from flutter_localizations
+///   intl4x: any # Use the pinned version from flutter_localizations
 ///
 ///   # Rest of dependencies
 /// ```
@@ -63,7 +64,7 @@ import 'gallery_localizations_en.dart';
 /// be consistent with the languages listed in the GalleryLocalizations.supportedLocales
 /// property.
 abstract class GalleryLocalizations {
-  GalleryLocalizations(String locale) : localeName = intl.Intl.canonicalizedLocale(locale);
+  GalleryLocalizations(String locale) : localeName = _canonicalizedLocale(locale);
 
   final String localeName;
 
@@ -78,19 +79,13 @@ abstract class GalleryLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
   /// of delegates is preferred or required.
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
-      <LocalizationsDelegate<dynamic>>[
-        delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-      ];
+      <LocalizationsDelegate<dynamic>>[delegate, ...GlobalMaterialLocalizations.delegates];
 
   /// A list of this localizations delegate's supported locales.
   static const List<Locale> supportedLocales = <Locale>[Locale('en'), Locale('en', 'IS')];
@@ -4953,4 +4948,24 @@ GalleryLocalizations lookupGalleryLocalizations(Locale locale) {
     'on GitHub with a reproducible sample app and the gen-l10n configuration '
     'that was used.',
   );
+}
+
+String _canonicalizedLocale(String locale) {
+  if (locale == 'C') {
+    return 'en_ISO';
+  }
+  if (locale.length < 5) {
+    return locale;
+  }
+  final int separatorIndex;
+  if (locale[2] == '-' || locale[2] == '_') {
+    separatorIndex = 2;
+  } else if (locale[3] == '-' || locale[3] == '_') {
+    separatorIndex = 3;
+  } else {
+    return locale;
+  }
+  final String language = locale.substring(0, separatorIndex);
+  final String region = locale.substring(separatorIndex + 1);
+  return '${language}_${region.length <= 3 ? region.toUpperCase() : region}';
 }

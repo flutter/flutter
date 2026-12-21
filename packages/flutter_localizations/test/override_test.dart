@@ -6,21 +6,55 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:intl/intl.dart' as intl;
+import 'package:intl4x/datetime_format.dart' as intl_datetime;
+import 'package:intl4x/locale.dart' as intl_locale;
+import 'package:intl4x/number_format.dart' as intl_number;
 
 class FooMaterialLocalizations extends MaterialLocalizationEn {
-  FooMaterialLocalizations(Locale localeName, this.backButtonTooltip)
-    : super(
+  FooMaterialLocalizations(Locale localeName, String backButtonTooltip)
+    : this._(localeName, backButtonTooltip, intl_locale.Locale.parse('en-US'));
+
+  FooMaterialLocalizations._(
+    Locale localeName,
+    this.backButtonTooltip,
+    intl_locale.Locale intlLocale,
+  ) : super(
         localeName: localeName.toString(),
-        fullYearFormat: intl.DateFormat.y(),
-        compactDateFormat: intl.DateFormat.yMd(),
-        shortDateFormat: intl.DateFormat.yMMMd(),
-        mediumDateFormat: intl.DateFormat('E, MMM\u00a0d'),
-        longDateFormat: intl.DateFormat.yMMMMEEEEd(),
-        yearMonthFormat: intl.DateFormat.yMMMM(),
-        shortMonthDayFormat: intl.DateFormat.MMMd(),
-        decimalFormat: intl.NumberFormat.decimalPattern(),
-        twoDigitZeroPaddedFormat: intl.NumberFormat('00'),
+        fullYearFormat: intl_datetime.DateTimeFormat.year(
+          locale: intlLocale,
+          yearStyle: intl_datetime.YearStyle.full,
+        ),
+        compactDateFormat: intl_datetime.DateTimeFormat.yearMonthDay(
+          locale: intlLocale,
+          length: intl_datetime.DateTimeLength.short,
+          yearStyle: intl_datetime.YearStyle.full,
+        ),
+        shortDateFormat: intl_datetime.DateTimeFormat.yearMonthDay(
+          locale: intlLocale,
+          length: intl_datetime.DateTimeLength.medium,
+        ),
+        mediumDateFormat: intl_datetime.DateTimeFormat.monthDayWeekday(
+          locale: intlLocale,
+          length: intl_datetime.DateTimeLength.medium,
+        ),
+        longDateFormat: intl_datetime.DateTimeFormat.yearMonthDayWeekday(
+          locale: intlLocale,
+          length: intl_datetime.DateTimeLength.long,
+        ),
+        yearMonthFormat: intl_datetime.DateTimeFormat.yearMonth(
+          locale: intlLocale,
+          length: intl_datetime.DateTimeLength.long,
+        ),
+        shortMonthDayFormat: intl_datetime.DateTimeFormat.monthDay(
+          locale: intlLocale,
+          length: intl_datetime.DateTimeLength.medium,
+        ),
+        decimalFormat: intl_number.NumberFormat(locale: intlLocale),
+        twoDigitZeroPaddedFormat: intl_number.NumberFormat(
+          locale: intlLocale,
+          minimumIntegerDigits: 2,
+          useGrouping: intl_number.Grouping.never,
+        ),
       );
 
   @override

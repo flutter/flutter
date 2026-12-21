@@ -2,13 +2,18 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:intl/intl.dart' as intl;
+import 'package:intl4x/locale.dart' as intl_locale;
+import 'package:intl4x/plural_rules.dart' as intl_plural;
 
 import 'gallery_localizations.dart';
 
+// ignore_for_file: type=lint
+
 /// The translations for English (`en`).
 class GalleryLocalizationsEn extends GalleryLocalizations {
-  GalleryLocalizationsEn([super.locale = 'en']);
+  GalleryLocalizationsEn([String locale = 'en']) : super(locale);
+
+  late final intl_locale.Locale _intlLocale = intl_locale.Locale.parse(localeName);
 
   @override
   String githubRepo(Object repoName) {
@@ -254,7 +259,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
   String get rallyLoginLoginToRally => 'Login to Rally';
 
   @override
-  String get rallyLoginNoAccount => "Don't have an account?";
+  String get rallyLoginNoAccount => 'Don\'t have an account?';
 
   @override
   String get rallyLoginSignUp => 'SIGN UP';
@@ -276,17 +281,17 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String rallyAlertsMessageHeadsUpShopping(Object percent) {
-    return "Heads up, you've used up $percent of your Shopping budget for this month.";
+    return 'Heads up, you\'ve used up $percent of your Shopping budget for this month.';
   }
 
   @override
   String rallyAlertsMessageSpentOnRestaurants(Object amount) {
-    return "You've spent $amount on Restaurants this week.";
+    return 'You\'ve spent $amount on Restaurants this week.';
   }
 
   @override
   String rallyAlertsMessageATMFees(Object amount) {
-    return "You've spent $amount in ATM fees this month";
+    return 'You\'ve spent $amount in ATM fees this month';
   }
 
   @override
@@ -296,14 +301,15 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String rallyAlertsMessageUnassignedTransactions(num count) {
-    final String temp0 = intl.Intl.pluralLogic(
+    String _temp0 = intl_plural.PluralRules(locale: this._intlLocale).select(
       count,
-      locale: localeName,
       other:
           'Increase your potential tax deduction! Assign categories to $count unassigned transactions.',
-      one: 'Increase your potential tax deduction! Assign categories to 1 unassigned transaction.',
+      exact: <num, String>{
+        1: 'Increase your potential tax deduction! Assign categories to 1 unassigned transaction.',
+      },
     );
-    return temp0;
+    return '$_temp0';
   }
 
   @override
@@ -342,7 +348,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
   String get homeCategoryReference => 'STYLES & OTHER';
 
   @override
-  String get demoInvalidURL => "Couldn't display URL:";
+  String get demoInvalidURL => 'Couldn\'t display URL:';
 
   @override
   String get demoOptionsTooltip => 'Options';
@@ -451,7 +457,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String get demoAppBarDescription =>
-      "The App bar provides content and actions related to the current screen. It's used for branding, screen titles, navigation, and actions";
+      'The App bar provides content and actions related to the current screen. It\'s used for branding, screen titles, navigation, and actions';
 
   @override
   String get demoBottomAppBarTitle => 'Bottom app bar';
@@ -600,7 +606,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String get demoDataTableDescription =>
-      "Data tables display information in a grid-like format of rows and columns. They organize information in a way that's easy to scan, so that users can look for patterns and insights.";
+      'Data tables display information in a grid-like format of rows and columns. They organize information in a way that\'s easy to scan, so that users can look for patterns and insights.';
 
   @override
   String get dataTableHeader => 'Nutrition';
@@ -1125,7 +1131,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
   String get demoSharedXAxisDemoInstructions => 'Next and Back Buttons';
 
   @override
-  String get demoSharedYAxisDemoInstructions => 'Sort by "Recently Played"';
+  String get demoSharedYAxisDemoInstructions => 'Sort by \"Recently Played\"';
 
   @override
   String get demoSharedZAxisDemoInstructions => 'Settings icon button';
@@ -1353,7 +1359,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String get demoColorsDescription =>
-      "Color and color swatch constants which represent Material Design's color palette.";
+      'Color and color swatch constants which represent Material Design\'s color palette.';
 
   @override
   String get demoTypographyTitle => 'Typography';
@@ -1511,7 +1517,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String get demoSnackbarsDescription =>
-      "Snackbars inform users of a process that an app has performed or will perform. They appear temporarily, towards the bottom of the screen. They shouldn't interrupt the user experience, and they don't require user input to disappear.";
+      'Snackbars inform users of a process that an app has performed or will perform. They appear temporarily, towards the bottom of the screen. They shouldn\'t interrupt the user experience, and they don\'t require user input to disappear.';
 
   @override
   String get demoSnackbarsButtonLabel => 'SHOW A SNACKBAR';
@@ -1536,7 +1542,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String get demoSelectionControlsCheckboxDescription =>
-      "Checkboxes allow the user to select multiple options from a set. A normal checkbox's value is true or false and a tristate checkbox's value can also be null.";
+      'Checkboxes allow the user to select multiple options from a set. A normal checkbox\'s value is true or false and a tristate checkbox\'s value can also be null.';
 
   @override
   String get demoSelectionControlsRadioTitle => 'Radio';
@@ -1550,7 +1556,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String get demoSelectionControlsSwitchDescription =>
-      "On/off switches toggle the state of a single settings option. The option that the switch controls, as well as the state it's in, should be made clear from the corresponding inline label.";
+      'On/off switches toggle the state of a single settings option. The option that the switch controls, as well as the state it\'s in, should be made clear from the corresponding inline label.';
 
   @override
   String get demoBottomTextFieldsTitle => 'Text fields';
@@ -1587,7 +1593,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
   String get demoTextFieldEnterPassword => 'Please enter a password.';
 
   @override
-  String get demoTextFieldPasswordsDoNotMatch => "The passwords don't match";
+  String get demoTextFieldPasswordsDoNotMatch => 'The passwords don\'t match';
 
   @override
   String get demoTextFieldWhatDoPeopleCallYou => 'What do people call you?';
@@ -1681,7 +1687,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String dialogSelectedOption(Object value) {
-    return 'You selected: "$value"';
+    return 'You selected: \"$value\"';
   }
 
   @override
@@ -1721,7 +1727,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
   String get dialogDiscardTitle => 'Discard draft?';
 
   @override
-  String get dialogLocationTitle => "Use Google's location service?";
+  String get dialogLocationTitle => 'Use Google\'s location service?';
 
   @override
   String get dialogLocationDescription =>
@@ -1771,7 +1777,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String get cupertinoAlertLocationTitle =>
-      'Allow "Maps" to access your location while you are using the app?';
+      'Allow \"Maps\" to access your location while you are using the app?';
 
   @override
   String get cupertinoAlertLocationDescription =>
@@ -1781,7 +1787,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
   String get cupertinoAlertAllow => 'Allow';
 
   @override
-  String get cupertinoAlertDontAllow => "Don't Allow";
+  String get cupertinoAlertDontAllow => 'Don\'t Allow';
 
   @override
   String get cupertinoAlertFavoriteDessert => 'Select Favorite Dessert';
@@ -1987,13 +1993,10 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String shrineCartItemCount(num quantity) {
-    return intl.Intl.pluralLogic(
-      quantity,
-      locale: localeName,
-      other: '$quantity ITEMS',
-      one: '1 ITEM',
-      zero: 'NO ITEMS',
-    );
+    String _temp0 = intl_plural.PluralRules(
+      locale: this._intlLocale,
+    ).select(quantity, other: '$quantity ITEMS', exact: <num, String>{0: 'NO ITEMS', 1: '1 ITEM'});
+    return '$_temp0';
   }
 
   @override
@@ -2139,13 +2142,12 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String shrineScreenReaderCart(num quantity) {
-    return intl.Intl.pluralLogic(
+    String _temp0 = intl_plural.PluralRules(locale: this._intlLocale).select(
       quantity,
-      locale: localeName,
       other: 'Shopping cart, $quantity items',
-      one: 'Shopping cart, 1 item',
-      zero: 'Shopping cart, no items',
+      exact: <num, String>{0: 'Shopping cart, no items', 1: 'Shopping cart, 1 item'},
     );
+    return '$_temp0';
   }
 
   @override
@@ -2185,24 +2187,16 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String craneHours(num hours) {
-    final String temp0 = intl.Intl.pluralLogic(
-      hours,
-      locale: localeName,
-      other: '${hours}h',
-      one: '1h',
-    );
-    return temp0;
+    String _temp0 = intl_plural.PluralRules(locale: this._intlLocale)
+        .select(hours, other: '${hours}h', exact: <num, String>{1: '1h'});
+    return '$_temp0';
   }
 
   @override
   String craneMinutes(num minutes) {
-    final String temp0 = intl.Intl.pluralLogic(
-      minutes,
-      locale: localeName,
-      other: '${minutes}m',
-      one: '1m',
-    );
-    return temp0;
+    String _temp0 = intl_plural.PluralRules(locale: this._intlLocale)
+        .select(minutes, other: '${minutes}m', exact: <num, String>{1: '1m'});
+    return '$_temp0';
   }
 
   @override
@@ -2230,38 +2224,32 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String craneFlyStops(num numberOfStops) {
-    final String temp0 = intl.Intl.pluralLogic(
+    String _temp0 = intl_plural.PluralRules(locale: this._intlLocale).select(
       numberOfStops,
-      locale: localeName,
       other: '$numberOfStops stops',
-      one: '1 stop',
-      zero: 'Nonstop',
+      exact: <num, String>{0: 'Nonstop', 1: '1 stop'},
     );
-    return temp0;
+    return '$_temp0';
   }
 
   @override
   String craneSleepProperties(num totalProperties) {
-    final String temp0 = intl.Intl.pluralLogic(
+    String _temp0 = intl_plural.PluralRules(locale: this._intlLocale).select(
       totalProperties,
-      locale: localeName,
       other: '$totalProperties Available Properties',
-      one: '1 Available Properties',
-      zero: 'No Available Properties',
+      exact: <num, String>{0: 'No Available Properties', 1: '1 Available Properties'},
     );
-    return temp0;
+    return '$_temp0';
   }
 
   @override
   String craneEatRestaurants(num totalRestaurants) {
-    final String temp0 = intl.Intl.pluralLogic(
+    String _temp0 = intl_plural.PluralRules(locale: this._intlLocale).select(
       totalRestaurants,
-      locale: localeName,
       other: '$totalRestaurants Restaurants',
-      one: '1 Restaurant',
-      zero: 'No Restaurants',
+      exact: <num, String>{0: 'No Restaurants', 1: '1 Restaurant'},
     );
-    return temp0;
+    return '$_temp0';
   }
 
   @override
@@ -2873,7 +2861,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
   String get rallyLoginLoginToRally => 'Log in to Rally';
 
   @override
-  String get rallyLoginNoAccount => "Don't have an account?";
+  String get rallyLoginNoAccount => 'Don\'t have an account?';
 
   @override
   String get rallyLoginSignUp => 'SIGN UP';
@@ -2895,17 +2883,17 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String rallyAlertsMessageHeadsUpShopping(Object percent) {
-    return "Heads up: you've used up $percent of your shopping budget for this month.";
+    return 'Heads up: you\'ve used up $percent of your shopping budget for this month.';
   }
 
   @override
   String rallyAlertsMessageSpentOnRestaurants(Object amount) {
-    return "You've spent $amount on restaurants this week.";
+    return 'You\'ve spent $amount on restaurants this week.';
   }
 
   @override
   String rallyAlertsMessageATMFees(Object amount) {
-    return "You've spent $amount in ATM fees this month";
+    return 'You\'ve spent $amount in ATM fees this month';
   }
 
   @override
@@ -2915,14 +2903,15 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String rallyAlertsMessageUnassignedTransactions(num count) {
-    final String temp0 = intl.Intl.pluralLogic(
+    String _temp0 = intl_plural.PluralRules(locale: this._intlLocale).select(
       count,
-      locale: localeName,
       other:
           'Increase your potential tax deduction! Assign categories to $count unassigned transactions.',
-      one: 'Increase your potential tax deduction! Assign categories to 1 unassigned transaction.',
+      exact: <num, String>{
+        1: 'Increase your potential tax deduction! Assign categories to 1 unassigned transaction.',
+      },
     );
-    return temp0;
+    return '$_temp0';
   }
 
   @override
@@ -2961,7 +2950,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
   String get homeCategoryReference => 'STYLES AND OTHER';
 
   @override
-  String get demoInvalidURL => "Couldn't display URL:";
+  String get demoInvalidURL => 'Couldn\'t display URL:';
 
   @override
   String get demoOptionsTooltip => 'Options';
@@ -3070,7 +3059,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String get demoAppBarDescription =>
-      "The app bar provides content and actions related to the current screen. It's used for branding, screen titles, navigation and actions";
+      'The app bar provides content and actions related to the current screen. It\'s used for branding, screen titles, navigation and actions';
 
   @override
   String get demoBottomAppBarTitle => 'Bottom app bar';
@@ -3219,7 +3208,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String get demoDataTableDescription =>
-      "Data tables display information in a grid-like format of rows and columns. They organise information in a way that's easy to scan, so that users can look for patterns and insights.";
+      'Data tables display information in a grid-like format of rows and columns. They organise information in a way that\'s easy to scan, so that users can look for patterns and insights.';
 
   @override
   String get dataTableHeader => 'Nutrition';
@@ -3744,7 +3733,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
   String get demoSharedXAxisDemoInstructions => 'Next and back buttons';
 
   @override
-  String get demoSharedYAxisDemoInstructions => "Sort by 'Recently played'";
+  String get demoSharedYAxisDemoInstructions => 'Sort by \'Recently played\'';
 
   @override
   String get demoSharedZAxisDemoInstructions => 'Settings icon button';
@@ -3972,7 +3961,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String get demoColorsDescription =>
-      "Colour and colour swatch constants which represent Material Design's colour palette.";
+      'Colour and colour swatch constants which represent Material Design\'s colour palette.';
 
   @override
   String get demoTypographyTitle => 'Typography';
@@ -4130,7 +4119,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String get demoSnackbarsDescription =>
-      "Snackbars inform users of a process that an app has performed or will perform. They appear temporarily, towards the bottom of the screen. They shouldn't interrupt the user experience, and they don't require user input to disappear.";
+      'Snackbars inform users of a process that an app has performed or will perform. They appear temporarily, towards the bottom of the screen. They shouldn\'t interrupt the user experience, and they don\'t require user input to disappear.';
 
   @override
   String get demoSnackbarsButtonLabel => 'SHOW A SNACKBAR';
@@ -4155,7 +4144,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String get demoSelectionControlsCheckboxDescription =>
-      "Tick boxes allow the user to select multiple options from a set. A normal tick box's value is true or false and a tristate tick box's value can also be null.";
+      'Tick boxes allow the user to select multiple options from a set. A normal tick box\'s value is true or false and a tristate tick box\'s value can also be null.';
 
   @override
   String get demoSelectionControlsRadioTitle => 'Radio';
@@ -4169,7 +4158,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String get demoSelectionControlsSwitchDescription =>
-      "On/off switches toggle the state of a single settings option. The option that the switch controls, as well as the state it's in, should be made clear from the corresponding inline label.";
+      'On/off switches toggle the state of a single settings option. The option that the switch controls, as well as the state it\'s in, should be made clear from the corresponding inline label.';
 
   @override
   String get demoBottomTextFieldsTitle => 'Text fields';
@@ -4206,7 +4195,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
   String get demoTextFieldEnterPassword => 'Please enter a password.';
 
   @override
-  String get demoTextFieldPasswordsDoNotMatch => "The passwords don't match";
+  String get demoTextFieldPasswordsDoNotMatch => 'The passwords don\'t match';
 
   @override
   String get demoTextFieldWhatDoPeopleCallYou => 'What do people call you?';
@@ -4300,7 +4289,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String dialogSelectedOption(Object value) {
-    return "You selected: '$value'";
+    return 'You selected: \'$value\'';
   }
 
   @override
@@ -4340,7 +4329,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
   String get dialogDiscardTitle => 'Discard draft?';
 
   @override
-  String get dialogLocationTitle => "Use Google's location service?";
+  String get dialogLocationTitle => 'Use Google\'s location service?';
 
   @override
   String get dialogLocationDescription =>
@@ -4390,7 +4379,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String get cupertinoAlertLocationTitle =>
-      "Allow 'Maps' to access your location while you are using the app?";
+      'Allow \'Maps\' to access your location while you are using the app?';
 
   @override
   String get cupertinoAlertLocationDescription =>
@@ -4400,7 +4389,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
   String get cupertinoAlertAllow => 'Allow';
 
   @override
-  String get cupertinoAlertDontAllow => "Don't allow";
+  String get cupertinoAlertDontAllow => 'Don\'t allow';
 
   @override
   String get cupertinoAlertFavoriteDessert => 'Select Favourite Dessert';
@@ -4606,14 +4595,10 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String shrineCartItemCount(num quantity) {
-    final String temp0 = intl.Intl.pluralLogic(
-      quantity,
-      locale: localeName,
-      other: '$quantity ITEMS',
-      one: '1 ITEM',
-      zero: 'NO ITEMS',
-    );
-    return temp0;
+    String _temp0 = intl_plural.PluralRules(
+      locale: this._intlLocale,
+    ).select(quantity, other: '$quantity ITEMS', exact: <num, String>{0: 'NO ITEMS', 1: '1 ITEM'});
+    return '$_temp0';
   }
 
   @override
@@ -4759,14 +4744,12 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String shrineScreenReaderCart(num quantity) {
-    final String temp0 = intl.Intl.pluralLogic(
+    String _temp0 = intl_plural.PluralRules(locale: this._intlLocale).select(
       quantity,
-      locale: localeName,
       other: 'Shopping basket, $quantity items',
-      one: 'Shopping basket, 1 item',
-      zero: 'Shopping basket, no items',
+      exact: <num, String>{0: 'Shopping basket, no items', 1: 'Shopping basket, 1 item'},
     );
-    return temp0;
+    return '$_temp0';
   }
 
   @override
@@ -4806,24 +4789,16 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String craneHours(num hours) {
-    final String temp0 = intl.Intl.pluralLogic(
-      hours,
-      locale: localeName,
-      other: '${hours}h',
-      one: '1 h',
-    );
-    return temp0;
+    String _temp0 = intl_plural.PluralRules(locale: this._intlLocale)
+        .select(hours, other: '${hours}h', exact: <num, String>{1: '1 h'});
+    return '$_temp0';
   }
 
   @override
   String craneMinutes(num minutes) {
-    final String temp0 = intl.Intl.pluralLogic(
-      minutes,
-      locale: localeName,
-      other: '${minutes}m',
-      one: '1 m',
-    );
-    return temp0;
+    String _temp0 = intl_plural.PluralRules(locale: this._intlLocale)
+        .select(minutes, other: '${minutes}m', exact: <num, String>{1: '1 m'});
+    return '$_temp0';
   }
 
   @override
@@ -4851,37 +4826,32 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String craneFlyStops(num numberOfStops) {
-    final String temp0 = intl.Intl.pluralLogic(
+    String _temp0 = intl_plural.PluralRules(locale: this._intlLocale).select(
       numberOfStops,
-      locale: localeName,
       other: '$numberOfStops stops',
-      one: '1 stop',
-      zero: 'Non-stop',
+      exact: <num, String>{0: 'Non-stop', 1: '1 stop'},
     );
-    return temp0;
+    return '$_temp0';
   }
 
   @override
   String craneSleepProperties(num totalProperties) {
-    final String temp0 = intl.Intl.pluralLogic(
+    String _temp0 = intl_plural.PluralRules(locale: this._intlLocale).select(
       totalProperties,
-      locale: localeName,
       other: '$totalProperties available properties',
-      one: '1 available property',
-      zero: 'No available properties',
+      exact: <num, String>{0: 'No available properties', 1: '1 available property'},
     );
-    return temp0;
+    return '$_temp0';
   }
 
   @override
   String craneEatRestaurants(num totalRestaurants) {
-    return intl.Intl.pluralLogic(
+    String _temp0 = intl_plural.PluralRules(locale: this._intlLocale).select(
       totalRestaurants,
-      locale: localeName,
       other: '$totalRestaurants restaurants',
-      one: '1 restaurant',
-      zero: 'No restaurants',
+      exact: <num, String>{0: 'No restaurants', 1: '1 restaurant'},
     );
+    return '$_temp0';
   }
 
   @override

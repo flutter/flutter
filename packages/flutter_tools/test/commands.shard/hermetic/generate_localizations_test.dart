@@ -446,7 +446,7 @@ format: false
     );
     expect(outputFile.existsSync(), isTrue);
     final String content = outputFile.readAsStringSync();
-    expect(content, contains('count == 1'));
+    expect(content, contains("1: 'exactly one',"));
     expect(content, contains(r"one: '$count item',"));
   });
 

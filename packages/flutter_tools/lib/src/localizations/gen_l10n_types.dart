@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 import 'package:analyzer/dart/ast/token.dart';
-import 'package:intl/locale.dart';
 
 import '../base/common.dart';
 import '../base/file_system.dart';
@@ -12,23 +11,8 @@ import '../convert.dart';
 import 'localizations_utils.dart';
 import 'message_parser.dart';
 
-// The set of date formats that can be automatically localized.
-//
-// The localizations generation tool makes use of the intl library's
-// DateFormat class to properly format dates based on the locale, the
-// desired format, as well as the passed in [DateTime]. For example, using
-// DateFormat.yMMMMd("en_US").format(DateTime.utc(1996, 7, 10)) results
-// in the string "July 10, 1996".
-//
-// Since the tool generates code that uses DateFormat's constructor and its
-// add_* methods, it is necessary to verify that the constructor/method exists,
-// or the tool will generate code that may cause a compile-time error.
-//
-// See also:
-//
-// * <https://pub.dev/packages/intl>
-// * <https://pub.dev/documentation/intl/latest/intl/DateFormat-class.html>
-// * <https://api.dartlang.org/stable/2.7.0/dart-core/DateTime-class.html>
+// The set of recognized date format skeletons that may be specified in ARB
+// files (mapped to package:intl4x DateTimeFormat calls in gen_l10n.dart).
 const validDateFormats = <String>{
   'd',
   'E',
@@ -75,22 +59,8 @@ const validDateFormats = <String>{
 
 const _dateFormatPartsDelimiter = '+';
 
-// The set of number formats that can be automatically localized.
-//
-// The localizations generation tool makes use of the intl library's
-// NumberFormat class to properly format numbers based on the locale and
-// the desired format. For example, using
-// NumberFormat.compactLong("en_US").format(1200000) results
-// in the string "1.2 million".
-//
-// Since the tool generates code that uses NumberFormat's constructor, it is
-// necessary to verify that the constructor exists, or the
-// tool will generate code that may cause a compile-time error.
-//
-// See also:
-//
-// * <https://pub.dev/packages/intl>
-// * <https://pub.dev/documentation/intl/latest/intl/NumberFormat-class.html>
+// The set of number formats that can be automatically localized (mapped to
+// package:intl4x NumberFormat calls in gen_l10n.dart).
 const _validNumberFormats = <String>{
   'compact',
   'compactCurrency',
@@ -102,29 +72,6 @@ const _validNumberFormats = <String>{
   'decimalPercentPattern',
   'percentPattern',
   'scientificPattern',
-  'simpleCurrency',
-};
-
-// The names of the NumberFormat factory constructors which have named
-// parameters rather than positional parameters.
-//
-// This helps the tool correctly generate number formatting code correctly.
-//
-// Example of code that uses named parameters:
-// final NumberFormat format = NumberFormat.compact(
-//   locale: localeName,
-// );
-//
-// Example of code that uses positional parameters:
-// final NumberFormat format = NumberFormat.scientificPattern(localeName);
-const _numberFormatsWithNamedParameters = <String>{
-  'compact',
-  'compactCurrency',
-  'compactSimpleCurrency',
-  'compactLong',
-  'currency',
-  'decimalPatternDigits',
-  'decimalPercentPattern',
   'simpleCurrency',
 };
 
@@ -218,9 +165,8 @@ void _validatePlaceholderName(String resourceId, String name) {
 // }
 //
 // Each placeholder can optionally specify a valid Dart type. If the type
-// is NumberFormat or DateFormat then a format which matches one of the
-// type's factory constructors can also be specified. In this example the
-// date placeholder is to be formatted with DateFormat.yMMMMd:
+// is a numeric type or DateTime then a supported format can also be specified.
+// In this example the date placeholder is formatted with the yMMMMd skeleton:
 //
 // "helloWorldOn": "Hello World on {date}",
 // "@helloWorldOn": {
@@ -258,7 +204,6 @@ class Placeholder {
   bool get requiresNumFormatting =>
       <String>['int', 'num', 'double'].contains(type) && format != null;
   bool get hasValidNumberFormat => _validNumberFormats.contains(format);
-  bool get hasNumberFormatWithParameters => _numberFormatsWithNamedParameters.contains(format);
   // 'format' can contain a number of date time formats separated by `dateFormatPartsDelimiter`.
   List<String> get dateFormatParts => format?.split(_dateFormatPartsDelimiter) ?? <String>[];
   bool get hasValidDateFormat => dateFormatParts.every(validDateFormats.contains);
@@ -687,17 +632,17 @@ class AppResourceBundle {
     String? fileNameLocale;
 
     // First, try parsing the whole filename as a locale.
-    Locale? parserResult = Locale.tryParse(fileName);
-    if (parserResult != null && _iso639Languages.contains(parserResult.languageCode)) {
-      fileNameLocale = parserResult.toString().replaceAll('-', '_');
+    _ParsedLocaleTag? parserResult = _tryParseLocale(fileName);
+    if (parserResult != null && _iso639Languages.contains(parserResult.language)) {
+      fileNameLocale = parserResult.toUnderscoreTag();
     } else {
       // If that fails, look for underscores and try parsing after each one.
       for (var index = 0; index < fileName.length; index += 1) {
         if (fileName[index] == '_') {
-          parserResult = Locale.tryParse(fileName.substring(index + 1));
-          if (parserResult != null && _iso639Languages.contains(parserResult.languageCode)) {
+          parserResult = _tryParseLocale(fileName.substring(index + 1));
+          if (parserResult != null && _iso639Languages.contains(parserResult.language)) {
             // The parsed result uses dashes ('-'), but we want underscores ('_').
-            fileNameLocale = parserResult.toString().replaceAll('-', '_');
+            fileNameLocale = parserResult.toUnderscoreTag();
             break;
           }
         }
@@ -1023,3 +968,66 @@ final _iso639Languages = <String>{
   'zh',
   'zu',
 };
+
+// Pure-Dart BCP47 tag parser for ARB filenames (avoids FFI/native-asset
+// dependency in flutter_tools app-jit snapshot).
+final RegExp _bcp47TagPattern = RegExp(
+  r'^([a-zA-Z]{2,3})(?:[-_]([a-zA-Z]{4}))?(?:[-_]([a-zA-Z]{2}|\d{3}))?(?:[-_]([a-zA-Z0-9]{5,8}|\d[a-zA-Z0-9]{3}))*$',
+);
+
+final RegExp _localeSeparatorPattern = RegExp(r'[-_]');
+
+// Deprecated ISO 639 language subtags whose canonical replacements are in
+// `_iso639Languages` (matching package:intl's Locale.tryParse).
+const _deprecatedLanguageSubtags = <String, String>{
+  'adp': 'dz',
+  'in': 'id',
+  'iw': 'he',
+  'ji': 'yi',
+  'jw': 'jv',
+  'mo': 'ro',
+};
+
+// Deprecated ISO 3166 region subtags (matching package:intl's Locale.tryParse).
+const _deprecatedRegionSubtags = <String, String>{
+  'BU': 'MM',
+  'DD': 'DE',
+  'FX': 'FR',
+  'TP': 'TL',
+  'YD': 'YE',
+  'ZR': 'CD',
+};
+
+class _ParsedLocaleTag {
+  const _ParsedLocaleTag(this.language, this.script, this.region, this.variants);
+
+  final String language;
+  final String? script;
+  final String? region;
+  final List<String> variants;
+
+  String toUnderscoreTag() => <String>[language, ?script, ?region, ...variants].join('_');
+}
+
+_ParsedLocaleTag? _tryParseLocale(String tag) {
+  final Match? match = _bcp47TagPattern.firstMatch(tag);
+  if (match == null) {
+    return null;
+  }
+  final String rawLanguage = match.group(1)!.toLowerCase();
+  final String language = _deprecatedLanguageSubtags[rawLanguage] ?? rawLanguage;
+  final String? rawScript = match.group(2);
+  final String? script = rawScript == null
+      ? null
+      : '${rawScript[0].toUpperCase()}${rawScript.substring(1).toLowerCase()}';
+  final String? rawRegion = match.group(3)?.toUpperCase();
+  final String? region = rawRegion == null
+      ? null
+      : (_deprecatedRegionSubtags[rawRegion] ?? rawRegion);
+  final List<String> parts = tag.split(_localeSeparatorPattern);
+  final int variantStart = 1 + (script != null ? 1 : 0) + (region != null ? 1 : 0);
+  final List<String> variants = variantStart < parts.length
+      ? parts.sublist(variantStart).map((String v) => v.toLowerCase()).toList()
+      : const <String>[];
+  return _ParsedLocaleTag(language, script, region, variants);
+}

@@ -10,7 +10,6 @@ dependencies:
   analyzer: any
   args: any
   crypto: any
-  intl: any
   file: any
   flutter_devicelab:
     path: ../devicelab
@@ -34,4 +33,4 @@ dependencies:
   yaml_edit: any
 
 
-# PUBSPEC CHECKSUM: 8lua9g
+# PUBSPEC CHECKSUM: h34285

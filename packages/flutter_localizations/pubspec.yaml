@@ -13,11 +13,11 @@ dependencies:
 
   flutter:
     sdk: flutter
-  intl: ^0.20.3
+  intl4x: ^1.1.0
   path: ^1.9.1
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
 
-# PUBSPEC CHECKSUM: 71747h
+# PUBSPEC CHECKSUM: d7f12a

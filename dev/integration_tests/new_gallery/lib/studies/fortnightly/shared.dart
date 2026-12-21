@@ -4,7 +4,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:intl/intl.dart';
+import 'package:intl4x/locale.dart' as intl_locale;
+import 'package:intl4x/number_format.dart' hide Locale;
 
 import '../../data/gallery_options.dart';
 import '../../gallery_localizations.dart';
@@ -350,9 +351,12 @@ class StockItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final TextTheme textTheme = Theme.of(context).textTheme;
-    final percentFormat = NumberFormat.decimalPercentPattern(
-      locale: GalleryOptions.of(context).locale.toString(),
-      decimalDigits: 2,
+    // TODO(mosuem): NumberFormat.percent is not implemented on native yet.
+    final Locale currentLocale =
+        GalleryOptions.of(context).locale ?? Localizations.localeOf(context);
+    final percentFormat = NumberFormat.percent(
+      locale: intl_locale.Locale.parse(currentLocale.toLanguageTag()),
+      digits: const Digits.withFractionDigits(minimum: 2, maximum: 2),
     );
 
     return Column(

@@ -46,9 +46,11 @@ const singleZhMessageArbFileString = '''
 {
   "title": "标题"
 }''';
-const intlImportDartCode = '''
-import 'package:intl/intl.dart' as intl;
-''';
+const intlDatetimeImportDartCode =
+    "import 'package:intl4x/datetime_format.dart' as intl_datetime;\n";
+const intlLocaleImportDartCode = "import 'package:intl4x/locale.dart' as intl_locale;\n";
+const intlNumberImportDartCode = "import 'package:intl4x/number_format.dart' as intl_number;\n";
+const intlPluralImportDartCode = "import 'package:intl4x/plural_rules.dart' as intl_plural;\n";
 const foundationImportDartCode = '''
 import 'package:flutter/foundation.dart';
 ''';
@@ -839,8 +841,6 @@ flutter:
       expect(fs.file('/lib/l10n/bar_en.dart').readAsStringSync(), '''
 HEADER
 
-// ignore: unused_import
-import 'package:intl/intl.dart' as intl;
 import 'bar.dart';
 
 // ignore_for_file: type=lint
@@ -943,8 +943,6 @@ flutter:\r
       );
 
       expect(fs.file('/lib/l10n/app_localizations_en.dart').readAsStringSync(), '''
-// ignore: unused_import
-import 'package:intl/intl.dart' as intl;
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -977,8 +975,6 @@ class AppLocalizationsEn extends AppLocalizations {
       expect(fs.file('/lib/l10n/app_localizations_en.dart').readAsStringSync(), '''
 HEADER
 
-// ignore: unused_import
-import 'package:intl/intl.dart' as intl;
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -1829,7 +1825,7 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
     });
 
     group('DateTime tests', () {
-      test('imports package:intl', () {
+      test('imports package:intl4x datetime_format and locale', () {
         setupLocalizations(<String, String>{
           'en': '''
 {
@@ -1846,7 +1842,9 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
   }
 }''',
         });
-        expect(getGeneratedFileContent(locale: 'en'), contains(intlImportDartCode));
+        final String content = getGeneratedFileContent(locale: 'en');
+        expect(content, contains(intlDatetimeImportDartCode));
+        expect(content, contains(intlLocaleImportDartCode));
       });
 
       test('throws an exception when improperly formatted date is passed in', () {
@@ -1876,7 +1874,7 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
                 contains('locale "en"'),
                 contains('asdf'),
                 contains('springStartDate'),
-                contains('does not have a corresponding DateFormat'),
+                contains('is not a recognized date format skeleton'),
               ),
             ),
           ),
@@ -1900,12 +1898,23 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
 }''',
         });
         final String content = getGeneratedFileContent(locale: 'en');
-        expect(content, contains('DateFormat.yMd(localeName)'));
+        expect(
+          content,
+          contains(
+            'intl_datetime.DateTimeFormat.yearMonthDay('
+            'locale: this._intlLocale, '
+            'length: intl_datetime.DateTimeLength.short, '
+            'yearStyle: intl_datetime.YearStyle.full)',
+          ),
+        );
       });
 
-      test('handle arbitrary formatted date', () {
-        setupLocalizations(<String, String>{
-          'en': '''
+      // TODO(mosuem): Custom date format patterns are not supported by package:intl4x / ICU4X.
+      test('rejects arbitrary formatted date', () {
+        expect(
+          () {
+            setupLocalizations(<String, String>{
+              'en': '''
 {
   "@@locale": "en",
   "springBegins": "Spring begins on {springStartDate}",
@@ -1920,14 +1929,26 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
     }
   }
 }''',
-        });
-        final String content = getGeneratedFileContent(locale: 'en');
-        expect(content, contains(r"DateFormat('asdf o\'clock', localeName)"));
+            });
+          },
+          throwsA(
+            isA<L10nException>().having(
+              (L10nException e) => e.message,
+              'message',
+              allOf(
+                contains('custom date format "asdf o\'clock"'),
+                contains('not supported by package:intl4x'),
+              ),
+            ),
+          ),
+        );
       });
 
-      test('handle arbitrary formatted date with actual boolean', () {
-        setupLocalizations(<String, String>{
-          'en': '''
+      test('rejects arbitrary formatted date with actual boolean', () {
+        expect(
+          () {
+            setupLocalizations(<String, String>{
+              'en': '''
 {
   "@@locale": "en",
   "springBegins": "Spring begins on {springStartDate}",
@@ -1942,9 +1963,19 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
     }
   }
 }''',
-        });
-        final String content = getGeneratedFileContent(locale: 'en');
-        expect(content, contains(r"DateFormat('asdf o\'clock', localeName)"));
+            });
+          },
+          throwsA(
+            isA<L10nException>().having(
+              (L10nException e) => e.message,
+              'message',
+              allOf(
+                contains('custom date format "asdf o\'clock"'),
+                contains('not supported by package:intl4x'),
+              ),
+            ),
+          ),
+        );
       });
 
       test('handles adding two valid formats', () {
@@ -1963,12 +1994,24 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
 }''',
         });
         final String content = getGeneratedFileContent(locale: 'en');
-        expect(content, contains(r'DateFormat.yMd(localeName).add_jms()'));
+        expect(
+          content,
+          contains(
+            'intl_datetime.DateTimeFormat.yearMonthDayTime('
+            'locale: this._intlLocale, '
+            'length: intl_datetime.DateTimeLength.short, '
+            'timePrecision: intl_datetime.TimePrecision.second, '
+            'yearStyle: intl_datetime.YearStyle.full)',
+          ),
+        );
       });
 
-      test('handles adding three valid formats', () {
-        setupLocalizations(<String, String>{
-          'en': '''
+      // TODO(mosuem): 3-part '+' date skeletons (and QQQQ) are not yet supported by package:intl4x.
+      test('rejects adding three valid formats', () {
+        expect(
+          () {
+            setupLocalizations(<String, String>{
+              'en': '''
 {
   "loggedIn": "Last logged in on {lastLoginDate}",
   "@loggedIn": {
@@ -1980,9 +2023,19 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
     }
   }
 }''',
-        });
-        final String content = getGeneratedFileContent(locale: 'en');
-        expect(content, contains(r'DateFormat.yMMMMEEEEd(localeName).add_QQQQ().add_Hm()'));
+            });
+          },
+          throwsA(
+            isA<L10nException>().having(
+              (L10nException e) => e.message,
+              'message',
+              allOf(
+                contains('"yMMMMEEEEd+QQQQ+Hm"'),
+                contains('not yet supported by package:intl4x'),
+              ),
+            ),
+          ),
+        );
       });
 
       test('throws an exception when adding invalid formats', () {
@@ -2116,10 +2169,21 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
 }''',
         });
 
-        expect(getGeneratedFileContent(locale: 'en'), contains('intl.DateFormat.MMMd(localeName)'));
+        expect(
+          getGeneratedFileContent(locale: 'en'),
+          contains(
+            'intl_datetime.DateTimeFormat.monthDay('
+            'locale: this._intlLocale, '
+            'length: intl_datetime.DateTimeLength.medium)',
+          ),
+        );
         expect(
           getGeneratedFileContent(locale: 'ja'),
-          contains('intl.DateFormat.MMMMd(localeName)'),
+          contains(
+            'intl_datetime.DateTimeFormat.monthDay('
+            'locale: this._intlLocale, '
+            'length: intl_datetime.DateTimeLength.long)',
+          ),
         );
         expect(
           getGeneratedFileContent(locale: 'en'),
@@ -2154,8 +2218,22 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
 }''',
         });
 
-        expect(getGeneratedFileContent(locale: 'en'), contains('intl.DateFormat.MMMd(localeName)'));
-        expect(getGeneratedFileContent(locale: 'ja'), contains('intl.DateFormat.MMMd(localeName)'));
+        expect(
+          getGeneratedFileContent(locale: 'en'),
+          contains(
+            'intl_datetime.DateTimeFormat.monthDay('
+            'locale: this._intlLocale, '
+            'length: intl_datetime.DateTimeLength.medium)',
+          ),
+        );
+        expect(
+          getGeneratedFileContent(locale: 'ja'),
+          contains(
+            'intl_datetime.DateTimeFormat.monthDay('
+            'locale: this._intlLocale, '
+            'length: intl_datetime.DateTimeLength.medium)',
+          ),
+        );
         expect(
           getGeneratedFileContent(locale: 'en'),
           contains('String springBegins(DateTime springStartDate)'),
@@ -2198,8 +2276,22 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
 }''',
         });
 
-        expect(getGeneratedFileContent(locale: 'en'), contains('intl.DateFormat.MMMd(localeName)'));
-        expect(getGeneratedFileContent(locale: 'ja'), contains('intl.DateFormat.MMMd(localeName)'));
+        expect(
+          getGeneratedFileContent(locale: 'en'),
+          contains(
+            'intl_datetime.DateTimeFormat.monthDay('
+            'locale: this._intlLocale, '
+            'length: intl_datetime.DateTimeLength.medium)',
+          ),
+        );
+        expect(
+          getGeneratedFileContent(locale: 'ja'),
+          contains(
+            'intl_datetime.DateTimeFormat.monthDay('
+            'locale: this._intlLocale, '
+            'length: intl_datetime.DateTimeLength.medium)',
+          ),
+        );
         expect(
           getGeneratedFileContent(locale: 'en'),
           contains('String springBegins(DateTime springStartDate)'),
@@ -2312,9 +2404,11 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
         },
       );
 
-      test('handle ordinary formatted date and arbitrary formatted date', () {
-        setupLocalizations(<String, String>{
-          'en': '''
+      test('rejects ordinary formatted date mixed with arbitrary formatted date', () {
+        expect(
+          () {
+            setupLocalizations(<String, String>{
+              'en': '''
 {
   "@@locale": "en",
   "springBegins": "Spring begins on {springStartDate}",
@@ -2328,7 +2422,7 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
     }
   }
 }''',
-          'ja': '''
+              'ja': '''
 {
   "@@locale": "ja",
   "springBegins": "春が始まるのは{springStartDate}",
@@ -2342,23 +2436,27 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
     }
   }
 }''',
-        });
-
-        expect(getGeneratedFileContent(locale: 'en'), contains('intl.DateFormat.MMMd(localeName)'));
-        expect(getGeneratedFileContent(locale: 'ja'), contains(r"DateFormat('立春', localeName)"));
-        expect(
-          getGeneratedFileContent(locale: 'en'),
-          contains('String springBegins(DateTime springStartDate)'),
-        );
-        expect(
-          getGeneratedFileContent(locale: 'ja'),
-          contains('String springBegins(DateTime springStartDate)'),
+            });
+          },
+          throwsA(
+            isA<L10nException>().having(
+              (L10nException e) => e.message,
+              'message',
+              allOf(
+                contains('custom date format "立春"'),
+                contains('locale "ja"'),
+                contains('not supported by package:intl4x'),
+              ),
+            ),
+          ),
         );
       });
 
-      test('handle arbitrary formatted date with multiple locale', () {
-        setupLocalizations(<String, String>{
-          'en': '''
+      test('rejects arbitrary formatted date with multiple locale', () {
+        expect(
+          () {
+            setupLocalizations(<String, String>{
+              'en': '''
 {
   "@@locale": "en",
   "springBegins": "Spring begins on {springStartDate}",
@@ -2373,7 +2471,7 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
     }
   }
 }''',
-          'ja': '''
+              'ja': '''
 {
   "@@locale": "ja",
   "springBegins": "春が始まるのは{springStartDate}",
@@ -2387,26 +2485,25 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
     }
   }
 }''',
-        });
-
-        expect(
-          getGeneratedFileContent(locale: 'en'),
-          contains(r"DateFormat('asdf o\'clock', localeName)"),
-        );
-        expect(getGeneratedFileContent(locale: 'ja'), contains(r"DateFormat('立春', localeName)"));
-        expect(
-          getGeneratedFileContent(locale: 'en'),
-          contains('String springBegins(DateTime springStartDate)'),
-        );
-        expect(
-          getGeneratedFileContent(locale: 'ja'),
-          contains('String springBegins(DateTime springStartDate)'),
+            });
+          },
+          throwsA(
+            isA<L10nException>().having(
+              (L10nException e) => e.message,
+              'message',
+              allOf(
+                contains('custom date format "asdf o\'clock"'),
+                contains('locale "en"'),
+                contains('not supported by package:intl4x'),
+              ),
+            ),
+          ),
         );
       });
     });
 
     group('NumberFormat tests', () {
-      test('imports package:intl', () {
+      test('imports package:intl4x number_format and locale', () {
         setupLocalizations(<String, String>{
           'en': '''
 {
@@ -2423,7 +2520,8 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
 }''',
         });
         final String content = getGeneratedFileContent(locale: 'en');
-        expect(content, contains(intlImportDartCode));
+        expect(content, contains(intlNumberImportDartCode));
+        expect(content, contains(intlLocaleImportDartCode));
       });
 
       test('throws an exception when improperly formatted number is passed in', () {
@@ -2454,7 +2552,7 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
                 contains('locale "en"'),
                 contains('asdf'),
                 contains('progress'),
-                contains('does not have a corresponding NumberFormat'),
+                contains('is not a recognized number format'),
               ),
             ),
           ),
@@ -2463,16 +2561,13 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
     });
 
     group('plural messages', () {
-      test(
-        'intl package import should be omitted in subclass files when no plurals are included',
-        () {
-          setupLocalizations(<String, String>{
-            'en': singleMessageArbFileString,
-            'es': singleEsMessageArbFileString,
-          });
-          expect(getGeneratedFileContent(locale: 'es'), contains(intlImportDartCode));
-        },
-      );
+      test('intl4x package imports are omitted in subclass files when no formatting or plurals are included', () {
+        setupLocalizations(<String, String>{
+          'en': singleMessageArbFileString,
+          'es': singleEsMessageArbFileString,
+        });
+        expect(getGeneratedFileContent(locale: 'es'), isNot(contains('package:intl4x/')));
+      });
 
       test('warnings are generated when plural parts are repeated', () {
         setupLocalizations(<String, String>{
@@ -2492,6 +2587,10 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
     {count,plural, =0{Hello}zero{hello} other{hi}}
                    ^'''),
         );
+        final String content = getGeneratedFileContent(locale: 'en');
+        expect(content, contains("zero: 'hello',"));
+        expect(content, contains("        0: 'hello',"));
+        expect(content, isNot(contains("'Hello'")));
       });
 
       test('undefined plural cases throws syntax error', () {
@@ -2502,6 +2601,7 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
   "count": "{count,plural, =0{None} =1{One} =2{Two} =3{Undefined Behavior!} other{Hmm...}}"
 }''',
           });
+          fail('Expected L10nException for undefined plural case =3.');
         } on L10nException catch (error) {
           expect(error.message, contains('Found syntax errors.'));
           expect(logger.hadErrorOutput, isTrue);
@@ -2516,20 +2616,35 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
         }
       });
 
-      test('explicit plural values are mapped to plural categories by default', () {
-        setupLocalizations(<String, String>{
-          'en': '''
+      test(
+        'explicit plural values are mapped to plural categories and exact matches by default',
+        () {
+          setupLocalizations(<String, String>{
+            'en': '''
 {
-  "itemCount": "{count,plural, =0{none} =1{exactly one} other{many}}"
+  "itemCount": "{count,plural, =0{none} =1{exactly one} =2{exactly two} other{many}}"
 }''',
-        });
-        final String content = getGeneratedFileContent(locale: 'en');
-        expect(content, contains("zero: 'none',"));
-        expect(content, contains("one: 'exactly one',"));
-        expect(content, isNot(contains('count == ')));
-      });
+          });
+          expect(
+            getGeneratedFileContent(locale: 'en'),
+            contains('''
+    String _temp0 = intl_plural.PluralRules(locale: this._intlLocale).select(
+      count,
+      other: 'many',
+      two: 'exactly two',
+      one: 'exactly one',
+      zero: 'none',
+      exact: <num, String>{
+        0: 'none',
+        1: 'exactly one',
+        2: 'exactly two',
+      },
+    );'''),
+          );
+        },
+      );
 
-      test('explicit plural values generate exact-match checks before intl.Intl.pluralLogic', () {
+      test('explicit plural values are passed via exact to intl_plural.PluralRules.select', () {
         setupLocalizations(<String, String>{
           'en': '''
 {
@@ -2540,15 +2655,14 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
         expect(
           getGeneratedFileContent(locale: 'en'),
           contains(r'''
-    String _temp0 = count == 0
-        ? 'none'
-        : count == 1
-        ? 'exactly one'
-        : intl.Intl.pluralLogic(
+    String _temp0 = intl_plural.PluralRules(locale: this._intlLocale).select(
       count,
-      locale: localeName,
       other: '$count items',
       one: '$count item',
+      exact: <num, String>{
+        0: 'none',
+        1: 'exactly one',
+      },
     );'''),
         );
       });
@@ -2557,20 +2671,27 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
         setupLocalizations(<String, String>{
           'en': '''
 {
-  "itemCount": "{count,plural, =0{none} =1{exactly one} =2{exactly two} other{many}}"
+  "itemCount": "{count,plural, =0{none} =1{exactly one} =2{exactly two} =42{forty two} other{many}}"
 }''',
         }, useExplicitPluralValues: true);
         final String content = getGeneratedFileContent(locale: 'en');
-        expect(content, contains("count == 0\n        ? 'none'"));
-        expect(content, contains("count == 1\n        ? 'exactly one'"));
-        expect(content, contains("count == 2\n        ? 'exactly two'"));
+        expect(
+          content,
+          contains('''
+      exact: <num, String>{
+        0: 'none',
+        1: 'exactly one',
+        2: 'exactly two',
+        42: 'forty two',
+      },'''),
+        );
         expect(content, isNot(contains('zero:')));
         expect(content, isNot(contains('one:')));
         expect(content, isNot(contains('two:')));
         expect(content, contains("other: 'many',"));
       });
 
-      test('explicit plural values without categories only emit other', () {
+      test('explicit plural values without categories only emit other and exact', () {
         setupLocalizations(<String, String>{
           'en': '''
 {
@@ -2579,22 +2700,49 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
         }, useExplicitPluralValues: true);
         expect(
           getGeneratedFileContent(locale: 'en'),
-          contains(r'''
-    String _temp0 = count == 5
-        ? 'five'
-        : intl.Intl.pluralLogic('''),
+          contains('''
+    String _temp0 = intl_plural.PluralRules(locale: this._intlLocale).select(
+      count,
+      other: 'many',
+      exact: <num, String>{
+        5: 'five',
+      },
+    );'''),
         );
       });
 
-      test('plural messages without explicit values are unchanged by the option', () {
+      test('zero/one/two categories emit exact only when explicit plural values are disabled', () {
         const arb = '''
 {
-  "itemCount": "{count,plural, zero{none} one{one} other{many}}"
+  "itemCount": "{count,plural, zero{none} one{one} two{two} other{many}}"
 }''';
         setupLocalizations(<String, String>{'en': arb});
         final String withoutOption = getGeneratedFileContent(locale: 'en');
+        expect(
+          withoutOption,
+          contains('''
+      exact: <num, String>{
+        0: 'none',
+        1: 'one',
+        2: 'two',
+      },'''),
+        );
         setupLocalizations(<String, String>{'en': arb}, useExplicitPluralValues: true);
-        expect(getGeneratedFileContent(locale: 'en'), withoutOption);
+        final String withOption = getGeneratedFileContent(locale: 'en');
+        expect(withOption, isNot(contains('exact:')));
+        expect(withOption, contains("zero: 'none',"));
+        expect(withOption, contains("one: 'one',"));
+        expect(withOption, contains("two: 'two',"));
+
+        const fewManyArb = '''
+{
+  "itemCount": "{count,plural, few{few} many{many} other{other}}"
+}''';
+        setupLocalizations(<String, String>{'en': fewManyArb});
+        final String fewManyWithout = getGeneratedFileContent(locale: 'en');
+        expect(fewManyWithout, isNot(contains('exact:')));
+        setupLocalizations(<String, String>{'en': fewManyArb}, useExplicitPluralValues: true);
+        expect(getGeneratedFileContent(locale: 'en'), fewManyWithout);
       });
 
       test('explicit plural values and plural categories coexist without warnings', () {
@@ -2606,9 +2754,15 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
         }, useExplicitPluralValues: true);
         expect(logger.hadWarningOutput, isFalse);
         final String content = getGeneratedFileContent(locale: 'en');
-        expect(content, contains("'none'"));
-        expect(content, contains("'exactly one'"));
-        expect(content, contains("'exactly two'"));
+        expect(
+          content,
+          contains('''
+      exact: <num, String>{
+        0: 'none',
+        1: 'exactly one',
+        2: 'exactly two',
+      },'''),
+        );
         expect(content, contains("zero: 'zero category',"));
         expect(content, contains("one: 'one category',"));
         expect(content, contains("two: 'two category',"));
@@ -2622,9 +2776,15 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
 }''',
         }, useExplicitPluralValues: true);
         final String content = getGeneratedFileContent(locale: 'en');
-        expect(content, contains("count == 3\n        ? 'three'"));
-        expect(content, contains("count == 10\n        ? 'ten'"));
-        expect(content, contains("count == 7\n        ? 'seven'"));
+        expect(
+          content,
+          contains('''
+      exact: <num, String>{
+        3: 'three',
+        10: 'ten',
+        7: 'seven',
+      },'''),
+        );
       });
 
       test('explicit plural values support placeholders and nested messages', () {
@@ -2635,7 +2795,7 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
 }''',
         }, useExplicitPluralValues: true);
         final String content = getGeneratedFileContent(locale: 'en');
-        expect(content, contains("count == 1\n        ? 'one \$name'"));
+        expect(content, contains(r"        1: 'one $name',"));
         expect(content, contains(r"other: '$name has $count items',"));
       });
 
@@ -2647,11 +2807,9 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
 }''',
         }, useExplicitPluralValues: true);
         final String content = getGeneratedFileContent(locale: 'en');
-        expect(content, contains("'Costs @(count)'"));
-        expect(content, contains("'@(pluralLogicArgs)'"));
+        expect(content, contains("        1: 'Costs @(count)',"));
+        expect(content, contains("        2: '@(pluralLogicArgs)',"));
         expect(content, contains("other: '@(explicitPluralCases)',"));
-        expect(content, contains('count == 1'));
-        expect(content, contains('count == 2'));
       });
 
       test('explicit plural values too large for an integer throw when enabled', () {
@@ -2689,7 +2847,7 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
                    ^'''),
         );
         final String content = getGeneratedFileContent(locale: 'en');
-        expect(content, contains("count == 1\n        ? 'hello'"));
+        expect(content, contains("        1: 'hello',"));
         expect(content, isNot(contains("'Hello'")));
       });
 
@@ -2835,7 +2993,7 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
     });
 
     group('argument messages', () {
-      test('should generate proper calls to intl.DateFormat', () {
+      test('should generate proper calls to intl_datetime.DateTimeFormat', () {
         setupLocalizations(<String, String>{
           'en': '''
 {
@@ -2844,11 +3002,16 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
         });
         expect(
           getGeneratedFileContent(locale: 'en'),
-          contains('intl.DateFormat.yMd(localeName).format(today)'),
+          contains(
+            'intl_datetime.DateTimeFormat.yearMonthDay('
+            'locale: this._intlLocale, '
+            'length: intl_datetime.DateTimeLength.short, '
+            'yearStyle: intl_datetime.YearStyle.full).format(today)',
+          ),
         );
       });
 
-      test('should generate proper calls to intl.DateFormat when using time', () {
+      test('should generate proper calls to intl_datetime.DateTimeFormat when using time', () {
         setupLocalizations(<String, String>{
           'en': '''
 {
@@ -2857,7 +3020,11 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
         });
         expect(
           getGeneratedFileContent(locale: 'en'),
-          contains('intl.DateFormat.jms(localeName).format(current)'),
+          contains(
+            'intl_datetime.DateTimeFormat.time('
+            'locale: this._intlLocale, '
+            'timePrecision: intl_datetime.TimePrecision.second).format(current)',
+          ),
         );
       });
 
@@ -2908,7 +3075,7 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
               contains('message "datetime"'),
               contains('locale "en"'),
               contains(
-                'date format "yMMMMMd" for placeholder today does not have a corresponding DateFormat constructor',
+                'date format "yMMMMMd" for placeholder today is not a recognized date format skeleton',
               ),
             ),
           );
@@ -2973,8 +3140,10 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
       });
     });
 
-    test('intl package import should be kept in subclass files when plurals are included', () {
-      const pluralMessageArb = '''
+    test(
+      'intl4x plural_rules and locale imports are kept in subclass files when plurals are included',
+      () {
+        const pluralMessageArb = '''
 {
   "helloWorlds": "{count,plural, =0{Hello} =1{Hello World} =2{Hello two worlds} few{Hello {count} worlds} many{Hello all {count} worlds} other{Hello other {count} worlds}}",
   "@helloWorlds": {
@@ -2985,17 +3154,20 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
   }
 }
 ''';
-      const pluralMessageEsArb = '''
+        const pluralMessageEsArb = '''
 {
   "helloWorlds": "{count,plural, =0{ES - Hello} =1{ES - Hello World} =2{ES - Hello two worlds} few{ES - Hello {count} worlds} many{ES - Hello all {count} worlds} other{ES - Hello other {count} worlds}}"
 }
 ''';
-      setupLocalizations(<String, String>{'en': pluralMessageArb, 'es': pluralMessageEsArb});
-      expect(getGeneratedFileContent(locale: 'en'), contains(intlImportDartCode));
-      expect(getGeneratedFileContent(locale: 'es'), contains(intlImportDartCode));
-    });
+        setupLocalizations(<String, String>{'en': pluralMessageArb, 'es': pluralMessageEsArb});
+        expect(getGeneratedFileContent(locale: 'en'), contains(intlPluralImportDartCode));
+        expect(getGeneratedFileContent(locale: 'en'), contains(intlLocaleImportDartCode));
+        expect(getGeneratedFileContent(locale: 'es'), contains(intlPluralImportDartCode));
+        expect(getGeneratedFileContent(locale: 'es'), contains(intlLocaleImportDartCode));
+      },
+    );
 
-    test('intl package import should be kept in subclass files when select is included', () {
+    test('intl4x imports are omitted in subclass files when only select is included', () {
       const selectMessageArb = '''
 {
   "genderSelect": "{gender, select, female {She} male {He} other {they} }",
@@ -3013,8 +3185,8 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
 }
 ''';
       setupLocalizations(<String, String>{'en': selectMessageArb, 'es': selectMessageEsArb});
-      expect(getGeneratedFileContent(locale: 'en'), contains(intlImportDartCode));
-      expect(getGeneratedFileContent(locale: 'es'), contains(intlImportDartCode));
+      expect(getGeneratedFileContent(locale: 'en'), isNot(contains('package:intl4x/')));
+      expect(getGeneratedFileContent(locale: 'es'), isNot(contains('package:intl4x/')));
     });
 
     test('check indentation on generated files', () {
@@ -3416,7 +3588,10 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
   "placeholders": {
     "number": {
       "type": "int",
-      "format": "currency"
+      "format": "currency",
+      "optionalParameters": {
+        "name": "USD"
+      }
     }
   }
 }
@@ -3441,12 +3616,18 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
 
       expect(getGeneratedFileContent(locale: 'en'), contains('String money(int number)'));
       expect(getGeneratedFileContent(locale: 'ja'), contains('String money(int number)'));
-      expect(getGeneratedFileContent(locale: 'en'), contains('intl.NumberFormat.currency('));
+      expect(
+        getGeneratedFileContent(locale: 'en'),
+        contains(
+          "intl_number.NumberFormat.currency(locale: this._intlLocale, currency: 'USD', currencyDisplay: intl_number.CurrencyDisplay.code)",
+        ),
+      );
       expect(
         getGeneratedFileContent(locale: 'ja'),
-        contains('intl.NumberFormat.decimalPatternDigits('),
+        contains(
+          'intl_number.NumberFormat(locale: this._intlLocale, digits: const intl_number.Digits.withFractionDigits(minimum: 3, maximum: 3))',
+        ),
       );
-      expect(getGeneratedFileContent(locale: 'ja'), contains('decimalDigits: 3'));
     });
 
     test('handle number with multiple locale specifying a format only in template', () {
@@ -3485,11 +3666,12 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
       expect(getGeneratedFileContent(locale: 'ja'), contains('String money(int number)'));
       expect(
         getGeneratedFileContent(locale: 'en'),
-        contains('intl.NumberFormat.decimalPatternDigits('),
+        contains(
+          'intl_number.NumberFormat(locale: this._intlLocale, digits: const intl_number.Digits.withFractionDigits(minimum: 3, maximum: 3))',
+        ),
       );
-      expect(getGeneratedFileContent(locale: 'en'), contains('decimalDigits: 3'));
       expect(getGeneratedFileContent(locale: 'en'), contains(r"return 'Sum $numberString'"));
-      expect(getGeneratedFileContent(locale: 'ja'), isNot(contains('intl.NumberFormat')));
+      expect(getGeneratedFileContent(locale: 'ja'), isNot(contains('intl_number.NumberFormat')));
       expect(getGeneratedFileContent(locale: 'ja'), contains(r"return '合計 $number'"));
     });
 
@@ -3527,13 +3709,14 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
 
       expect(getGeneratedFileContent(locale: 'en'), contains('String money(int number)'));
       expect(getGeneratedFileContent(locale: 'ja'), contains('String money(int number)'));
-      expect(getGeneratedFileContent(locale: 'en'), isNot(contains('intl.NumberFormat')));
+      expect(getGeneratedFileContent(locale: 'en'), isNot(contains('intl_number.NumberFormat')));
       expect(getGeneratedFileContent(locale: 'en'), contains(r"return 'Sum $number'"));
       expect(
         getGeneratedFileContent(locale: 'ja'),
-        contains('intl.NumberFormat.decimalPatternDigits('),
+        contains(
+          'intl_number.NumberFormat(locale: this._intlLocale, digits: const intl_number.Digits.withFractionDigits(minimum: 3, maximum: 3))',
+        ),
       );
-      expect(getGeneratedFileContent(locale: 'ja'), contains('decimalDigits: 3'));
       expect(getGeneratedFileContent(locale: 'ja'), contains(r"return '合計 $numberString'"));
     });
   });
@@ -3560,7 +3743,7 @@ String orderNumber(int number) {
 }
 '''),
     );
-    expect(getGeneratedFileContent(locale: 'en'), contains(intlImportDartCode));
+    expect(getGeneratedFileContent(locale: 'en'), isNot(contains('package:intl4x/')));
   });
 
   test('app localizations lookup is a public method', () {
@@ -3628,12 +3811,10 @@ String treeHeight(double height) {
     );
     expect(
       localizationsFile,
-      containsIgnoringWhitespace(r'''
-NumberFormat.decimalPatternDigits(
-  locale: localeName,
-  decimalDigits: 3
-);
-'''),
+      contains(
+        'intl_number.NumberFormat(locale: this._intlLocale, '
+        'digits: const intl_number.Digits.withFractionDigits(minimum: 3, maximum: 3));',
+      ),
     );
   });
 
@@ -3960,6 +4141,251 @@ flutter:
         'es': '{"greeting": "Hola {user}", "@greeting": {"placeholders": {"user": {"type": "String"}, "1": {"type": "String"}}}}',
       });
       expect(getGeneratedFileContent(locale: 'es'), contains('String greeting(String user)'));
+    });
+  });
+
+  group('intl4x code generation', () {
+    test('omits const on CompactNotation and ScientificNotation and sets CurrencyDisplay', () {
+      setupLocalizations(<String, String>{
+        'en': '''
+{
+  "a": "{v}",
+  "@a": {"placeholders": {"v": {"type": "double", "format": "currency", "optionalParameters": {"name": "eur"}}}},
+  "b": "{v}",
+  "@b": {"placeholders": {"v": {"type": "double", "format": "simpleCurrency", "optionalParameters": {"name": "USD"}}}},
+  "c": "{v}",
+  "@c": {"placeholders": {"v": {"type": "double", "format": "compactCurrency", "optionalParameters": {"name": "USD", "decimalDigits": 0}}}},
+  "d": "{v}",
+  "@d": {"placeholders": {"v": {"type": "double", "format": "compactSimpleCurrency", "optionalParameters": {"name": "JPY"}}}},
+  "e": "{v}",
+  "@e": {"placeholders": {"v": {"type": "double", "format": "scientificPattern"}}}
+}''',
+      });
+      final String content = getGeneratedFileContent(locale: 'en');
+      expect(content, isNot(contains('const intl_number.CompactNotation')));
+      expect(content, isNot(contains('const intl_number.ScientificNotation')));
+      expect(
+        content,
+        contains(
+          "intl_number.NumberFormat.currency(locale: this._intlLocale, currency: 'EUR', currencyDisplay: intl_number.CurrencyDisplay.code)",
+        ),
+      );
+      expect(
+        content,
+        contains(
+          "intl_number.NumberFormat.currency(locale: this._intlLocale, currency: 'USD', currencyDisplay: intl_number.CurrencyDisplay.narrowSymbol)",
+        ),
+      );
+      expect(
+        content,
+        contains(
+          "intl_number.NumberFormat.currency(locale: this._intlLocale, currency: 'USD', currencyDisplay: intl_number.CurrencyDisplay.code, notation: intl_number.CompactNotation(), digits: const intl_number.Digits.withFractionDigits(minimum: 0, maximum: 0))",
+        ),
+      );
+      expect(
+        content,
+        contains(
+          "intl_number.NumberFormat.currency(locale: this._intlLocale, currency: 'JPY', currencyDisplay: intl_number.CurrencyDisplay.narrowSymbol, notation: intl_number.CompactNotation())",
+        ),
+      );
+      expect(
+        content,
+        contains(
+          'intl_number.NumberFormat(locale: this._intlLocale, notation: intl_number.ScientificNotation())',
+        ),
+      );
+    });
+
+    test('passes digits directly to NumberFormat.percent for decimalPercentPattern', () {
+      setupLocalizations(<String, String>{
+        'en': '''
+{
+  "withDigits": "{v}",
+  "@withDigits": {"placeholders": {"v": {"type": "double", "format": "decimalPercentPattern", "optionalParameters": {"decimalDigits": 2}}}},
+  "withoutDigits": "{v}",
+  "@withoutDigits": {"placeholders": {"v": {"type": "double", "format": "decimalPercentPattern"}}}
+}''',
+      });
+      final String content = getGeneratedFileContent(locale: 'en');
+      expect(
+        content,
+        contains(
+          'intl_number.NumberFormat.percent(locale: this._intlLocale, digits: const intl_number.Digits.withFractionDigits(minimum: 2, maximum: 2))',
+        ),
+      );
+      expect(content, contains('intl_number.NumberFormat.percent(locale: this._intlLocale)'));
+      expect(content, isNot(contains('PercentStyle')));
+    });
+
+    test('validates decimalDigits, currency name, and optionalParameters', () {
+      const invalidArbs = <String>[
+        '{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "decimalPatternDigits", "optionalParameters": {"decimalDigits": 2.0}}}}}',
+        '{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "decimalPatternDigits", "optionalParameters": {"decimalDigits": 1.5}}}}}',
+        '{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "decimalPatternDigits", "optionalParameters": {"decimalDigits": "2"}}}}}',
+        '{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "decimalPatternDigits", "optionalParameters": {"decimalDigits": -1}}}}}',
+        '{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "decimalPatternDigits", "optionalParameters": {"decimalDigits": 21}}}}}',
+        '{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "decimalPattern", "optionalParameters": {"decimalDigits": 2}}}}}',
+        '{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "currency"}}}}',
+        '{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "simpleCurrency"}}}}',
+        '{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "compactCurrency"}}}}',
+        '{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "compactSimpleCurrency"}}}}',
+        r'{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "currency", "optionalParameters": {"name": "BTC\u0027"}}}}}',
+        r'{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "currency", "optionalParameters": {"name": "$"}}}}}',
+        '{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "currency", "optionalParameters": {"name": "US"}}}}}',
+        '{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "currency", "optionalParameters": {"name": 123}}}}}',
+        '{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "currency", "optionalParameters": {"name": "EUR", "symbol": "€"}}}}}',
+        '{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "currency", "optionalParameters": {"name": "USD", "customPattern": "#,##0"}}}}}',
+        '{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "compact", "optionalParameters": {"explicitSign": true}}}}}',
+        '{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "decimalPatternDigits", "optionalParameters": {"decimalDigit": 2}}}}}',
+      ];
+      for (final arb in invalidArbs) {
+        expect(
+          () => setupLocalizations(<String, String>{'en': arb}),
+          throwsA(isA<L10nException>()),
+          reason: arb,
+        );
+      }
+      // Boundary values 0 and 20 are accepted.
+      setupLocalizations(<String, String>{
+        'en': '{"m": "{v}", "@m": {"placeholders": {"v": {"type": "double", "format": "decimalPatternDigits", "optionalParameters": {"decimalDigits": 20}}}}}',
+      });
+      expect(
+        getGeneratedFileContent(locale: 'en'),
+        contains('Digits.withFractionDigits(minimum: 20, maximum: 20)'),
+      );
+    });
+
+    test('emits YearStyle.full for short-year date skeletons', () {
+      setupLocalizations(<String, String>{
+        'en': '''
+{
+  "a": "{d}", "@a": {"placeholders": {"d": {"type": "DateTime", "format": "yM"}}},
+  "b": "{d}", "@b": {"placeholders": {"d": {"type": "DateTime", "format": "yMd"}}},
+  "c": "{d}", "@c": {"placeholders": {"d": {"type": "DateTime", "format": "yMEd"}}},
+  "d": "{d}", "@d": {"placeholders": {"d": {"type": "DateTime", "format": "yMd+Hm"}}},
+  "e": "{d}", "@e": {"placeholders": {"d": {"type": "DateTime", "format": "yMEd+jms"}}}
+}''',
+      });
+      final String content = getGeneratedFileContent(locale: 'en');
+      expect('yearStyle: intl_datetime.YearStyle.full'.allMatches(content).length, 5);
+    });
+
+    test('rejects recognized but unsupported intl4x date skeletons cleanly', () {
+      for (final skeleton in <String>[
+        'QQQ',
+        'QQQQ',
+        'yQQQ',
+        'm',
+        'ms',
+        's',
+        'jmz',
+        'MEd+jm',
+        'yM+jm',
+      ]) {
+        expect(
+          () => setupLocalizations(<String, String>{
+            'en':
+                '{"m": "{d}", "@m": {"placeholders": {"d": {"type": "DateTime", "format": "$skeleton"}}}}',
+          }),
+          throwsA(
+            isA<L10nException>().having(
+              (L10nException e) => e.message,
+              'message',
+              contains('is not yet supported by package:intl4x'),
+            ),
+          ),
+          reason: skeleton,
+        );
+      }
+      expect(
+        () => setupLocalizations(<String, String>{'en': '{"m": "{d, date, ::QQQQ}"}'}),
+        throwsA(isA<L10nException>()),
+      );
+      expect(logger.errorText, contains('is not yet supported by package:intl4x'));
+    });
+
+    test(
+      'base class stays pure Dart without intlLocale and shares lazy _intlLocale with subclasses',
+      () {
+        setupLocalizations(<String, String>{
+          'en': '''
+{
+  "intlLocale": "No collision",
+  "money": "Sum {n}",
+  "@money": {"placeholders": {"n": {"type": "int"}}},
+  "shadow": "{_intlLocale} {d}",
+  "@shadow": {"placeholders": {"_intlLocale": {"type": "String"}, "d": {"type": "DateTime", "format": "d"}}}
+}''',
+          'en_US': '''
+{
+  "money": "US {n}",
+  "@money": {"placeholders": {"n": {"type": "int", "format": "decimalPattern"}}}
+}''',
+        });
+        final String base = getGeneratedFileContent();
+        expect(base, isNot(contains('package:intl4x/')));
+        expect(base, isNot(contains('final intl_locale.Locale')));
+        expect(base, contains('String get intlLocale;'));
+        expect(base, contains('localeName = _canonicalizedLocale(locale)'));
+
+        final String en = getGeneratedFileContent(locale: 'en');
+        expect(en, contains(intlDatetimeImportDartCode));
+        expect(en, contains(intlLocaleImportDartCode));
+        expect(en, contains(intlNumberImportDartCode));
+        expect(en, isNot(contains(intlPluralImportDartCode)));
+        expect(
+          'late final intl_locale.Locale _intlLocale = intl_locale.Locale.parse(localeName);'
+              .allMatches(en)
+              .length,
+          1,
+        );
+        expect(en, contains("String get intlLocale => 'No collision';"));
+        expect(en, contains('locale: this._intlLocale'));
+      },
+    );
+
+    test('canonicalizes deprecated ISO-639 language and region subtags in ARB filenames', () {
+      const expected = <String, String>{
+        'iw': 'he',
+        'IW': 'he',
+        'in': 'id',
+        'ji': 'yi',
+        'jw': 'jv',
+        'mo': 'ro',
+        'adp': 'dz',
+      };
+      for (final MapEntry<String, String> entry in expected.entries) {
+        final localFs = MemoryFileSystem.test();
+        final LocalizationsGenerator generator = setupLocalizations(<String, String>{
+          'en': '{"title": "Hello"}',
+          entry.key: '{"title": "Hi"}',
+        }, fileSystem: localFs);
+        expect(
+          generator.supportedLocales.map((LocaleInfo l) => l.toString()),
+          contains(entry.value),
+          reason: '${entry.key} -> ${entry.value}',
+        );
+      }
+      final LocalizationsGenerator regionGen = setupLocalizations(<String, String>{
+        'en': '{"title": "Hello"}',
+        'en_BU': '{"title": "Hi"}',
+      });
+      expect(regionGen.supportedLocales.map((LocaleInfo l) => l.toString()), contains('en_MM'));
+    });
+
+    test('select deduplicates duplicate keys with last-wins semantics and splits on dot', () {
+      setupLocalizations(<String, String>{
+        'en': '''
+{
+  "genderSelect": "{gender, select, male {First} female {She} male {Second} other {Other1} other {Other2}}"
+}''',
+      });
+      final String content = getGeneratedFileContent(locale: 'en');
+      expect(content, contains("switch (gender.split('.').last)"));
+      expect("'male' =>".allMatches(content).length, 1);
+      expect(content, contains("'male' => 'Second',"));
+      expect(content, isNot(contains('First')));
+      expect(content, contains("_ => 'Other2',"));
     });
   });
 }
