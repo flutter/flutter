@@ -64,15 +64,22 @@ toolchain compiled into it with the Windows SDK's resource compiler, beside
 what this build's rule did with llvm-rc, resource by resource.
 
 Then what the Windows archives ship, as far as both builds have made it
-(ARTIFACT_BINARIES, ARTIFACT_ARCHIVES): of each DLL the names it exports,
-the DLLs it imports from and the name of its PDB as the DLL holds it, GN's
-beside this build's; of each archive its entries.
+(ARTIFACT_BINARIES, ARTIFACT_ARCHIVES): of each binary the names it exports,
+the DLLs it imports from, the name of its PDB as the binary holds it and
+its sections, GN's beside this build's; of each archive its entries, held
+against GN's archive or, where GN's build has not written one, against the
+names GN's command for it gives them.
 
-Last, the converter of the GN files (tools/gn_to_bazel) checks itself on
+Then the converter of the GN files (tools/gn_to_bazel) checks itself on
 the machine: its unit tests, and its comparison of every checked-in
 generated file with what this host generates. A repository made of GN
 files is converted where it is fetched, by the host's Dart over the host's
 paths, and the hosts the converter is written on are not this one.
+
+Last, GN is asked what it would run for the Windows builds that upload an
+engine, which other machines build (OTHER_BUILDER_FILES): tools/gn writes
+each one's build directory, nothing is built, the arguments, the commands
+and the targets' descriptions are kept, and the directory is removed.
 
 Every stage and every command has a time limit, a watchdog ends the script
 when the stages have not, and the exit status is always 0: a probe that
@@ -1785,26 +1792,44 @@ STEP_LINES = 45
 # wrapped build makes: the hosts the port is written on compile it and
 # cannot link it, so a CI machine is the first to build and run it.
 #
-# On trial now, and no tests: the first of what a Windows build ships. The
-# Windows shell's DLL (flutter_windows.dll: the sources that the shell's
-# suite links, as GN's shared library of them) in its archive
-# (windows-x64-flutter.zip), which holds the public headers, the DLL, what
-# its link leaves beside it -- the import library and the PDB, under the
-# names GN's link gives them, where Bazel's link has others
+# On trial now, and no tests: the rest of what the build that uploads a
+# debug engine ships. artifacts.zip (the tester, flutter_tester.exe, which
+# no step has linked, beside the files of the step: gen_snapshot, the
+# snapshots, impellerc, the shader library, two DLLs); the Dart SDK's
+# archive (the prebuilt SDK's tree, file by file); the Impeller SDK's
+# (impeller_sdk.zip: impeller.dll with its import library, and the static
+# library of the same objects, impeller.lib -- one archive of a whole
+# closure, an action no Windows build of the port has run); and the C++
+# client wrapper's sources (flutter-cpp-client-wrapper.zip). And the
+# tester's second program (flutter_tester_opengles.exe, over ANGLE), which
+# GN's group of the two builds beside the first and no archive holds: a
+# build of the archive does not ask for it, so it is a label of its own.
+# Of a label that is no test Bazel says whether it was built; the
+# `artifacts` stage then sets the files beside GN's own, and an archive
+# GN's build has not written beside the names GN's command gives its
+# entries.
+#
+# The first three of that kind passed their trial (21 December 2026) and
+# are the builder's step's: the Windows shell's DLL (flutter_windows.dll:
+# the sources that the shell's suite links, as GN's shared library of them)
+# in its archive (windows-x64-flutter.zip), which holds the public headers,
+# the DLL, what its link leaves beside it -- the import library and the
+# PDB, under the names GN's link gives them, where Bazel's link has others
 # (build_defs/cc/shared_library.bzl) -- and the host's gen_snapshot; the
 # embedder's DLL (flutter_engine.dll) in its archive
-# (windows-x64-embedder.zip); and the path operations' DLL (path_ops.dll).
-# Of a label that is no test Bazel says whether it was built; the
-# `artifacts` stage then sets the files beside GN's own.
+# (windows-x64-embedder.zip); and the path operations' DLL (path_ops.dll,
+# whose label stands for the target named after the file: Bazel's line of
+# the build names that one). Each archive had the names of GN's command in
+# its order, and each DLL GN's exports and imported DLLs.
 #
-# With them, for the third time, the Windows shell's suite
+# With them, for the fourth time, the Windows shell's suite
 # (flutter_windows_unittests): the shell's sources over the accessibility
 # bridge and over ANGLE linked statically, with the suite's Dart fixtures.
-# It passed its second trial (21 December 2026) and stays here for one
-# reason: one of its tests fails in some runs of GN's own builder, whatever
-# the change, and whether the suite enters the step with a retry, as it
-# is, or without that test is not decided. The accessibility tree's own
-# suite (accessibility_unittests) passed that trial too and is the
+# It passed its second and third trials (21 December 2026) and stays here
+# for one reason: one of its tests fails in some runs of GN's own builder,
+# whatever the change, and whether the suite enters the step with a retry,
+# as it is, or without that test is not decided. The accessibility tree's
+# own suite (accessibility_unittests) passed the second trial too and is the
 # builder's step's. Both had been built and run on a CI machine in their
 # first trial (20 December 2026), and each failed for something that GN's
 # build directory gives an executable without a word, and the port had not. One
@@ -1889,9 +1914,11 @@ STEP_LINES = 45
 # and the driver found beside the binary, and the driver linked whole into
 # a test. The unit tests keep the builder file's labels off this list.
 TRIAL_LABELS = (
-    '//engine/src/flutter/build/archives:windows_flutter',
-    '//engine/src/flutter/shell/platform/embedder:embedder-archive',
-    '//engine/src/flutter/tools/path_ops:path_ops',
+    '//engine/src/flutter/build/archives:artifacts',
+    '//engine/src/flutter/build/archives:dart_sdk_archive',
+    '//engine/src/flutter/impeller/toolkit/interop:sdk',
+    '//engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_archive',
+    '//engine/src/flutter/shell/testing:flutter_tester_opengles',
     '//engine/src/flutter/shell/platform/windows:flutter_windows_unittests',
 )
 
@@ -2353,7 +2380,8 @@ def dll_resources(probe, variant):
 # What a Windows build ships, as far as GN's unoptimized build leaves it in
 # its build directory and a step or the trial of this build makes it too:
 # each file's path under GN's build directory, and its place under a
-# configuration's `bin` in Bazel's output. The DLLs of the archives first.
+# configuration's `bin` in Bazel's output. The DLLs of the archives first,
+# then their programs.
 # GN's link names a DLL's import library and PDB after the DLL
 # (flutter_windows.dll.lib, flutter_windows.dll.pdb) and writes the PDB's
 # path on the machine into the DLL; Bazel's link names the two files
@@ -2364,19 +2392,31 @@ ARTIFACT_BINARIES = (
     ('flutter_engine.dll', 'engine/src/flutter/shell/platform/embedder/flutter_engine.dll'),
     ('libtessellator.dll', 'engine/src/flutter/impeller/tessellator/libtessellator.dll'),
     ('path_ops.dll', 'engine/src/flutter/tools/path_ops/path_ops.dll'),
+    ('impeller.dll', 'engine/src/flutter/impeller/toolkit/interop/impeller.dll'),
+    ('flutter_tester.exe', 'engine/src/flutter/shell/testing/flutter_tester.exe'),
+    ('flutter_tester_opengles.exe', 'engine/src/flutter/shell/testing/flutter_tester_opengles.exe'),
+    ('impellerc.exe', 'engine/src/flutter/impeller/compiler/impellerc.exe'),
+    ('font-subset.exe', 'engine/src/flutter/tools/font_subset/font-subset.exe'),
 )
 
-# The archives: each one's path under GN's build directory, and the package
-# of its rule, under whose directory Bazel's copy has the same path. GN's
-# default target writes the last of them, which the builder's step builds
-# too; the others GN builds for the builders that upload them, and here
-# its copy is not there.
+# The archives of the build that uploads a debug engine: each one's path
+# under GN's build directory, and the package of its rule, under whose
+# directory Bazel's copy has the same path. GN's default target writes the
+# last two; the others GN builds for the builder that uploads them, and
+# here its command for the archive says what it would hold.
 ARTIFACT_ARCHIVES = (
     ('zip_archives/windows-x64-debug/windows-x64-flutter.zip', 'engine/src/flutter/build/archives'),
     (
         'zip_archives/windows-x64/windows-x64-embedder.zip',
         'engine/src/flutter/shell/platform/embedder'
     ),
+    ('zip_archives/windows-x64/artifacts.zip', 'engine/src/flutter/build/archives'),
+    ('zip_archives/dart-sdk-windows-x64.zip', 'engine/src/flutter/build/archives'),
+    (
+        'zip_archives/windows-x64/flutter-cpp-client-wrapper.zip',
+        'engine/src/flutter/shell/platform/windows/client_wrapper'
+    ),
+    ('zip_archives/windows-x64/impeller_sdk.zip', 'engine/src/flutter/impeller/toolkit/interop'),
     ('zip_archives/windows-x64/font-subset.zip', 'engine/src/flutter/tools/font_subset'),
 )
 
@@ -2439,6 +2479,40 @@ def pdb_words(path):
   return '%s (%s)' % (name, 'no directory' if name == path else 'after a directory')
 
 
+# A section's name or its size in the file, in llvm-readobj's listing.
+SECTION_LINE = re.compile(r'^(Name|RawDataSize): (\S+)')
+
+
+def section_sizes(text):
+  """The sections in llvm-readobj's listing of a binary: (name, bytes in the file), in its order.
+
+  The listing of `--sections` has, for each section, a `Name:` (the name,
+  then its bytes) and further down a `RawDataSize:`, a number as C writes
+  one (`0x12F2200`). Anything else has none.
+  """
+  sizes = []
+  name = None
+  for line in text.splitlines():
+    found = SECTION_LINE.match(line.strip())
+    if found and found.group(1) == 'Name':
+      name = found.group(2)
+    elif found and name is not None:
+      try:
+        sizes.append((name, int(found.group(2), 0)))
+      except ValueError:
+        pass
+      name = None
+  return sizes
+
+
+def pdb_file_size(binary):
+  """The size of the PDB a link left beside `binary`, or None: GN's `a.dll.pdb`, Bazel's `a.pdb`."""
+  for path in (binary + '.pdb', os.path.splitext(binary)[0] + '.pdb'):
+    if os.path.isfile(path):
+      return os.path.getsize(path)
+  return None
+
+
 def name_differences(kind, of_gn, of_bazel):
   """How the names of Bazel's file differ from those of GN's: lines; none when they are the same.
 
@@ -2465,6 +2539,40 @@ def archive_entries(path):
     return None
 
 
+# A pair of GN's command for an archive: a source, and its name in the
+# archive.
+ARCHIVE_PAIR = re.compile(r' -i (\S+) (\S+)')
+
+
+def archive_command_entries(build_directory, archive):
+  """The names GN's build gives the entries of `archive`, by its command for it; None without one.
+
+  The build directory's toolchain.ninja has the command of every archive,
+  built or not: zip_bundle.gni runs build/zip.py with the archive after
+  `-o` and, for each entry, `-i`, the source from the build directory and
+  the entry's name. A source that is a directory there stands for the files
+  under it, each named by its path below the name.
+  """
+  try:
+    with open(os.path.join(build_directory, 'toolchain.ninja'), encoding='utf-8',
+              errors='replace') as stream:
+      commands = [line for line in stream if 'zip.py -o %s ' % archive in line]
+  except OSError:
+    return None
+  if not commands:
+    return None
+  names = []
+  for source, name in ARCHIVE_PAIR.findall(commands[0]):
+    directory = os.path.join(build_directory, *source.split('/'))
+    if not os.path.isdir(directory):
+      names.append(name)
+      continue
+    for folder, _, files in os.walk(directory):
+      below = os.path.relpath(folder, directory).replace(os.sep, '/')
+      names += ['/'.join(([name] if below == '.' else [name, below]) + [file]) for file in files]
+  return names
+
+
 def held_against_gn(probe, read, same):
   """Says of each copy Bazel built how its names differ from those of GN's copy, if they do.
 
@@ -2488,8 +2596,25 @@ def held_against_gn(probe, read, same):
         probe.say("artifacts: %s against GN's: %s" % (name, line))
 
 
+def binary_sections(probe, readobj, log, name, path):
+  """Says how the bytes of the binary at `path` are spread over its sections, and its PDB's size."""
+  _, output = probe.run(log, [readobj, '--sections', path], RESOURCES_LIMIT_SECS, show=0)
+  try:
+    with open(output, encoding='utf-8', errors='replace') as stream:
+      sizes = section_sizes(stream.read())
+  except OSError:
+    sizes = []
+  pdb = pdb_file_size(path)
+  probe.say(
+      'artifacts: %s: sections, bytes in the file: %s; the PDB beside it: %s' % (
+          name, ', '.join('%s %d' % pair for pair in sizes) or
+          'none read', 'none' if pdb is None else '%d bytes' % pdb
+      )
+  )
+
+
 def artifact_binaries(probe, variant, root):
-  """Each DLL of ARTIFACT_BINARIES as both builds made it: its ties to others, compared."""
+  """Each binary of ARTIFACT_BINARIES as both builds made it: its ties to others, compared."""
   readobj = os.path.join(
       probe.engine_src, 'flutter', 'buildtools', PREBUILT_HOST, 'clang', 'bin', 'llvm-readobj' + EXE
   )
@@ -2515,6 +2640,7 @@ def artifact_binaries(probe, variant, root):
             bounded(', '.join(imports) or 'none', 400), pdb_words(pdb)
         )
     )
+    binary_sections(probe, readobj, listing_name.replace('artifacts_', 'sections_', 1), name, path)
     if verdict == 'exit 0':
       read.setdefault(dll, {})[whose] = [('export(s)', exports), ('imported DLL(s)', imports)]
   held_against_gn(
@@ -2524,12 +2650,25 @@ def artifact_binaries(probe, variant, root):
 
 
 def artifact_archives(probe, variant, root):
-  """Each archive of ARTIFACT_ARCHIVES as both builds made it: its entries, compared."""
+  """Each archive of ARTIFACT_ARCHIVES as both builds made it: its entries, compared.
+
+  Where GN's build has not made an archive, the names its command for the
+  archive gives the entries stand for it (archive_command_entries).
+  """
   read = {}
   places = [(archive, package + '/' + archive) for archive, package in ARTIFACT_ARCHIVES]
+  out = os.path.join(probe.engine_src, *('out/' + variant.replace('\\', '/')).split('/'))
   for archive, whose, path in built_copies(probe.engine_src, variant, root, places):
     name = '%s (%s)' % (archive.split('/')[-1], whose)
     entries = archive_entries(path)
+    listed = archive_command_entries(out, archive) if entries is None and whose == 'gn' else None
+    if listed is not None:
+      probe.say(
+          'artifacts: %s: not built; its command names %d entries: %s' %
+          (name, len(listed), bounded(', '.join(listed), 1500))
+      )
+      read.setdefault(archive, {})[whose] = [('entries', listed)]
+      continue
     if entries is None:
       probe.say('artifacts: %s: %s is not there, or is no archive' % (name, path))
       continue
@@ -2546,14 +2685,15 @@ def artifact_archives(probe, variant, root):
 def artifacts(probe, variant):
   """What a Windows build ships, as GN built it and as Bazel's steps did, side by side.
 
-  For each DLL of ARTIFACT_BINARIES, llvm-readobj of the checkout's clang
-  package lists what it exports and imports and the name of its PDB as the
-  DLL holds it; the listing is kept in the logs directory, and the report
-  has the counts, the DLLs imported from and the PDB's name. For each
-  archive of ARTIFACT_ARCHIVES the report has its entries with their
+  For each binary of ARTIFACT_BINARIES, llvm-readobj of the checkout's
+  clang package lists what it exports and imports and the name of its PDB
+  as the binary holds it; the listing is kept in the logs directory, and
+  the report has the counts, the DLLs imported from and the PDB's name. For
+  each archive of ARTIFACT_ARCHIVES the report has its entries with their
   sizes. Then a line for each copy Bazel built: the same names as GN's, or
   which names only one of the two has. Nothing is built here: where the
-  steps did not build a file, or GN's build has not, the stage says so.
+  steps did not build a file, the stage says so; an archive GN's build has
+  not made is held against the names GN's command for it gives.
   """
   root = steps_output_root(probe.engine_src)
   artifact_binaries(probe, variant, root)
@@ -2622,6 +2762,148 @@ def converter(probe):
     probe.run('converter_' + name, command, limit, cwd=directory, env=environment, show=show)
 
 
+# The builder files of the Windows builds that upload an engine. This
+# machine builds none of them; GN can say what each would run, without a
+# build. A build counts when its name is a host's (ci\host_...): the
+# Android builds need what this builder's checkout leaves out.
+OTHER_BUILDER_FILES = (
+    'flutter/ci/builders/windows_host_engine.json',
+    'flutter/ci/builders/windows_arm_host_engine.json',
+)
+
+# The name of a host's build, and a build directory's path under out/ as
+# such a build's flags name it.
+HOST_BUILD = re.compile(r'^ci[\\/]host_[a-z0-9_]+$')
+TARGET_DIRECTORY = re.compile(r'^[A-Za-z0-9_]+(/[A-Za-z0-9_]+)*$')
+
+# Seconds for tools/gn to write a build directory, and for the stage's
+# builds together: no build is begun after them.
+GN_GEN_LIMIT_SECS = 420
+GN_BUILDS_LIMIT_SECS = 12 * 60
+
+
+def other_builds(engine_src, files=OTHER_BUILDER_FILES):
+  """The host builds of the builder files: (name, directory under out/, GN's flags, targets) each.
+
+  In the files' order. The directory is the one the flags name
+  (`--target-dir`). A build is left out when its name is not a host
+  build's, when its flags name no directory or one that is no plain path,
+  or ask for a Bazel build directory (`--bazel`); so is a file that cannot
+  be read.
+  """
+  found = []
+  for file in files:
+    try:
+      with open(os.path.join(engine_src, *file.split('/')), encoding='utf-8') as stream:
+        builds = json.load(stream)['builds']
+    except (OSError, ValueError, KeyError, TypeError):
+      continue
+    for build in builds if isinstance(builds, list) else []:
+      if not isinstance(build, dict):
+        continue
+      name, flags = build.get('name'), build.get('gn')
+      if not isinstance(name, str) or not HOST_BUILD.match(name) or not isinstance(flags, list):
+        continue
+      flags = [str(flag) for flag in flags]
+      where = flags.index('--target-dir') + 1 if '--target-dir' in flags else len(flags)
+      if '--bazel' in flags or where >= len(flags) or not TARGET_DIRECTORY.match(flags[where]):
+        continue
+      ninja = build.get('ninja')
+      targets = ninja.get('targets') if isinstance(ninja, dict) else None
+      targets = [str(target) for target in targets] if isinstance(targets, list) else []
+      found.append((name, flags[where], flags, targets))
+  return found
+
+
+def record_gn_build(probe, directory, flags, targets):
+  """Has tools/gn write a build directory and keeps what GN says of the build.
+
+  `directory` is the build directory's path under out/. Kept under the
+  directory's last name: the arguments and the ninja files, the values of
+  GN's arguments, the commands of the build's own targets -- and of the
+  default target where ninja does not list them -- and GN's description
+  of every target. Nothing is built.
+  """
+  flutter = os.path.join(probe.engine_src, 'flutter')
+  gn_exe = os.path.join(flutter, 'third_party', 'gn', 'gn' + EXE)
+  ninja_exe = find_ninja(probe.engine_src) or 'ninja'
+  out = 'out/' + directory
+  tag = directory.split('/')[-1]
+  verdict, _ = probe.run(
+      'gn_gen_' + tag, [sys.executable, os.path.join(flutter, 'tools', 'gn')] + flags,
+      GN_GEN_LIMIT_SECS,
+      cwd=probe.engine_src,
+      show=4
+  )
+  if verdict != 'exit 0':
+    return
+  written = os.path.join(probe.engine_src, *out.split('/'))
+  probe.archive(
+      'gn_files_' + tag,
+      [os.path.join(written, name) for name in ('args.gn', 'build.ninja', 'toolchain.ninja')]
+  )
+  big = []
+  _, path = probe.run(
+      'gn_args_' + tag, [gn_exe, 'args', out, '--list', '--short'],
+      180,
+      cwd=probe.engine_src,
+      show=0,
+      big=True
+  )
+  big.append(path)
+  commands = [ninja_exe, '-C', out, '-t', 'commands']
+  verdict, path = probe.run(
+      'ninja_commands_' + tag, commands + targets, 300, cwd=probe.engine_src, show=0, big=True
+  )
+  big.append(path)
+  if verdict != 'exit 0' and targets:
+    # A target ninja does not know ends the listing with nothing: the
+    # commands of the default target then, which builds more.
+    _, path = probe.run(
+        'ninja_commands_all_' + tag, commands, 300, cwd=probe.engine_src, show=0, big=True
+    )
+    big.append(path)
+  probe.archive('gn_commands_' + tag, big)
+  _, path = probe.run(
+      'gn_desc_' + tag, [gn_exe, 'desc', out, '//*', '--format=json', '--all-toolchains'],
+      420,
+      cwd=probe.engine_src,
+      show=0,
+      big=True
+  )
+  probe.archive('gn_desc_' + tag, [path])
+
+
+def gn_builds(probe):
+  """What GN would run for the Windows host builds that this machine does not build.
+
+  For each host build of OTHER_BUILDER_FILES, tools/gn writes the build
+  directory from the build's own flags, as the recipe runs it, and the
+  report keeps of it what the `gn` stage keeps of the machine's own build
+  (record_gn_build). The directory is removed again. A directory that is
+  there already is somebody's build: it is left alone, and nothing is
+  asked about it. The builds have GN_BUILDS_LIMIT_SECS together: one that
+  would begin after them is not asked about.
+  """
+  builds = other_builds(probe.engine_src)
+  probe.say('%d host build(s) in %s' % (len(builds), ', '.join(OTHER_BUILDER_FILES)))
+  started = time.time()
+  for name, directory, flags, targets in builds:
+    written = os.path.join(probe.engine_src, 'out', *directory.split('/'))
+    if time.time() - started > GN_BUILDS_LIMIT_SECS:
+      probe.say('%s: not asked about: the stage has had its time' % name)
+      continue
+    if os.path.lexists(written):
+      probe.say('%s: %s is there already: left alone' % (name, written))
+      continue
+    try:
+      record_gn_build(probe, directory, flags, targets)
+    finally:
+      remove_tree(written)
+      state = 'is still there' if os.path.lexists(written) else 'is removed again'
+      probe.say('%s: %s %s' % (name, written, state))
+
+
 def writable_then_retry(function, path, _):
   """shutil.rmtree's handler: Bazel's outputs are read-only, which stops a removal on Windows.
 
@@ -2681,6 +2963,7 @@ def main(argv):
       ('resources', dll_resources, (probe, arguments.variant)),
       ('artifacts', artifacts, (probe, arguments.variant)),
       ('converter', converter, (probe,)),
+      ('gn_builds', gn_builds, (probe,)),
   )
   for name, function, parameters in stages:
     if name in skipped:

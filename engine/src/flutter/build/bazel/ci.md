@@ -731,8 +731,12 @@ order in which a link's static objects are made
 (`toolchains/tests:windows_static_handle_test`); and the desktop
 embeddings' common suite, which on Windows has the accessibility bridge's
 tests (`common_cpp_unittests`); and, since its trial of 21 December, the
-accessibility tree's own suite (`accessibility_unittests`): 34 labels, and
-23 of the 24 test programs that GN's builder runs.
+accessibility tree's own suite (`accessibility_unittests`): 23 of the 24
+test programs that GN's builder runs. And since their trial the same day,
+the first of what a Windows build ships: the Windows shell's DLL in its
+archive (`build/archives:windows_flutter`), the embedder's in its
+(`embedder-archive`), and the path operations' DLL (`tools/path_ops`): 37
+labels.
 (12-15, as the step began with the first suite and the compiler:
 2,311 actions in seven minutes, all on the bot's own cores. 12-16, with
 nine labels, after the probe had
@@ -789,13 +793,19 @@ analysis failed, or that the platform built for cannot have it). Every suite
 GN's builder there still has ahead of the port links the Dart VM, whose
 archives only a Windows host's wrapped build makes: a Linux host compiles
 such a suite for Windows and cannot link it, so the trial is its first link
-and its first run. On trial now are the first of the files a Windows
-build ships, which are no tests: the Windows shell's DLL
-(`flutter_windows.dll`) in its archive (`windows-x64-flutter.zip`: the
-public headers, the DLL, its import library and its PDB under the names
-GN's link gives them, and the host's `gen_snapshot`), the embedder's DLL
-(`flutter_engine.dll`) in its archive (`windows-x64-embedder.zip`), and
-the path operations' DLL (`path_ops.dll`). With them, for the third time,
+and its first run. On trial now is the rest of what the build that uploads
+a debug engine ships, none of it a test: `artifacts.zip` (with the tester,
+`flutter_tester.exe`, which no step has linked), the Dart SDK's archive
+(the prebuilt SDK's tree), the Impeller SDK's (`impeller_sdk.zip`:
+`impeller.dll` with its import library, and `impeller.lib`, the static
+library of the same closure's objects -- an archive of a whole closure is
+an action no Windows build of the port has run) and the C++ client
+wrapper's sources (`flutter-cpp-client-wrapper.zip`); and the tester's
+second program (`flutter_tester_opengles.exe`, over ANGLE), which GN's
+group of the two builds beside the first and no archive holds -- a build
+of the archive does not ask for it, so it is a label of its own. With
+them, for the
+fourth time,
 is the one test program that GN's builder runs and the step does not: the
 Windows shell's suite (`flutter_windows_unittests`), the shell's sources
 over the accessibility bridge and over ANGLE linked statically, with the
@@ -943,7 +953,29 @@ run the suite, passed at the first attempt in 5 of 11 builds read between
 suite enters the step with Bazel's retry of a flaky test, as it is, or
 without that test is not decided.
 
-So the probe's last stage is the converter on the machine: the comparison
+The tenth (21 December) was the first of labels that are no tests: the
+Windows shell's DLL (`flutter_windows.dll`) in its archive
+(`windows-x64-flutter.zip`: the public headers, the DLL, its import library
+and its PDB under the names GN's link gives them, and the host's
+`gen_snapshot`), the embedder's DLL (`flutter_engine.dll`) in its archive
+(`windows-x64-embedder.zip`), and the path operations' DLL
+(`path_ops.dll`) -- with the shell's suite, which passed again. All three
+were built, the two engine DLLs for the first time anywhere, and moved
+into the step. Each archive had the names of GN's command for it in their
+order; each DLL exported GN's names and imported from GN's DLLs (the stage
+below). The unoptimized DLLs were smaller than GN's, by 0.2 % to 16 %
+(`flutter_windows.dll` 103 MB against 108); the stage
+lists a binary's sections since, to say where. (The label of the path
+operations' DLL is GN's name for it and stands for the target named after
+the file; Bazel's line of a build names that one, so the trial's line for
+the label said that no line of the output named it.) In the same build
+GN's own host tests failed twice on the flaky test above and passed at
+the third attempt; of the builder's last 60 builds on all pull requests
+(18 to 21 December), 7
+were red, each from those tests failing three times.
+
+So the probe's last stage but one is the converter on the machine: the
+comparison
 of every checked-in generated file with what this host generates
 (`gn_to_bazel --check`, the words of the Linux step "Check generated Bazel
 files") and the converter's unit tests, both under the Dart a fetch
@@ -988,17 +1020,42 @@ resource, its version, was GN's byte for byte as well, the first time a
 machine built the loader (20 December).
 
 The second is `artifacts`: the files a Windows build ships, as far as both
-builds have made them on the machine. Of each DLL (`flutter_windows.dll`,
-`flutter_engine.dll`, `libtessellator.dll`, `path_ops.dll`: GN's default
-target links all four) the report has the size, how many names it exports,
-the DLLs it imports from, and the name of its PDB as the DLL holds it --
+builds have made them on the machine. Of each binary -- five DLLs
+(`flutter_windows.dll`, `flutter_engine.dll`, `libtessellator.dll`,
+`path_ops.dll`, `impeller.dll`) and four programs (`flutter_tester.exe`,
+`flutter_tester_opengles.exe`, `impellerc.exe`, `font-subset.exe`): GN's
+default
+target links all nine -- the report has the size, how many names it exports,
+the DLLs it imports from, and the name of its PDB as the binary holds it --
 GN's link writes the file's path on the machine there, this build's the
-file's name alone (`docs/toolchains.md`) -- and then, for Bazel's copy,
+file's name alone (`docs/toolchains.md`) -- then its sections with their
+sizes in the file and the size of the PDB beside it, and then, for Bazel's
+copy,
 whether its exports and its imported DLLs are GN's name for name, or which
-names only one of the two has. Of each archive (`windows-x64-flutter.zip`,
-`windows-x64-embedder.zip`, `font-subset.zip`) it has the entries with
-their sizes, and the same comparison of their names where GN's default
-target writes the archive, which it does for the last of them alone.
+names only one of the two has. Of each archive -- the seven of the build
+that uploads a debug engine -- it has the entries with
+their sizes, and the same comparison of their names. GN's default
+target writes two of the seven (`impeller_sdk.zip`, `font-subset.zip`);
+for the others the names that GN's command for the archive gives its
+entries stand for GN's copy: the build directory's `toolchain.ninja` has
+the command of every archive, built or not (`build/zip.py -o <archive>`
+and `-i <source> <name>` for each entry), and a source that is a directory
+stands for the files under it, so that the Dart SDK's archive is held
+against the prebuilt SDK's tree file by file.
+
+The last stage, `gn_builds`, asks GN about the builds this machine does not
+make. The Windows builds that upload an engine are other builders'
+(`ci/builders/windows_host_engine.json` and `windows_arm_host_engine.json`:
+debug, profile and release, for x64 and for arm64): optimized, and but for
+the debug ones with ThinLTO, where this machine's build is neither. For
+each of them `tools/gn` writes the build directory from the build's own
+flags, as the recipe would -- nothing is built -- and the report keeps of
+it what the `gn` stage keeps of the machine's own build: `args.gn` and the
+ninja files, the values of GN's arguments, the commands of the build's own
+targets (`ninja -t commands`), and GN's description of every target. The
+directory is removed again; one that is there already is somebody's build
+and is left alone. It is what an optimized Windows build of this port is
+held against before a machine has built one.
 
 `bazel_ci.py test --rbe` on a Windows host adds the root `.bazelrc`'s
 `--config=rbe_win`: the C++ compiles run on Windows workers of the RBE

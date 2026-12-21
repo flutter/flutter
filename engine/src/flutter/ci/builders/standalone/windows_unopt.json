@@ -100,7 +100,10 @@
                 "//engine/src/flutter/shell/platform/embedder:embedder_unittests",
                 "//engine/src/flutter/shell/platform/embedder:embedder_a11y_unittests",
                 "//engine/src/flutter/shell/platform/common:common_cpp_unittests",
-                "//engine/src/flutter/third_party/accessibility:accessibility_unittests"
+                "//engine/src/flutter/third_party/accessibility:accessibility_unittests",
+                "//engine/src/flutter/build/archives:windows_flutter",
+                "//engine/src/flutter/shell/platform/embedder:embedder-archive",
+                "//engine/src/flutter/tools/path_ops:path_ops"
             ]
         },
         {
