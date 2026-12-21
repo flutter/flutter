@@ -2,9 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/cupertino.dart';
+import 'package:flutter/cupertino.dart' hide Locale;
 import 'package:intl4x/datetime_format.dart';
-import 'package:intl4x/locale.dart' as intl_locale;
 
 import '../../gallery/demo.dart';
 import 'cupertino_navigation_demo.dart' show coolColorNames;
@@ -185,7 +184,7 @@ class _CupertinoPickerDemoState extends State<CupertinoPickerDemo> {
           const Text('Date'),
           Text(
             DateTimeFormat.yearMonthDay(
-              locale: intl_locale.Locale.parse(Localizations.localeOf(context).toLanguageTag()),
+              locale: Locale.parse(Localizations.localeOf(context).toLanguageTag()),
               length: DateTimeLength.long,
             ).format(date),
             style: TextStyle(
@@ -222,7 +221,7 @@ class _CupertinoPickerDemoState extends State<CupertinoPickerDemo> {
           const Text('Time'),
           Text(
             DateTimeFormat.time(
-              locale: intl_locale.Locale.parse(Localizations.localeOf(context).toLanguageTag()),
+              locale: Locale.parse(Localizations.localeOf(context).toLanguageTag()),
               timePrecision: TimePrecision.minute,
             ).format(time),
             style: TextStyle(
@@ -258,7 +257,7 @@ class _CupertinoPickerDemoState extends State<CupertinoPickerDemo> {
           const Text('Date and Time'),
           Text(
             DateTimeFormat.yearMonthDayTime(
-              locale: intl_locale.Locale.parse(Localizations.localeOf(context).toLanguageTag()),
+              locale: Locale.parse(Localizations.localeOf(context).toLanguageTag()),
               length: DateTimeLength.medium,
               timePrecision: TimePrecision.minute,
             ).format(dateTime),

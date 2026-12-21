@@ -2,8 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
-import 'package:intl4x/locale.dart' as intl_locale;
+import 'package:flutter/material.dart' hide Locale;
 import 'package:intl4x/number_format.dart';
 import 'package:scoped_model/scoped_model.dart';
 
@@ -67,7 +66,7 @@ Widget _buildProductCard({
     currency: 'USD',
     currencyDisplay: CurrencyDisplay.narrowSymbol,
     digits: const Digits.withFractionDigits(minimum: 0, maximum: 0),
-    locale: intl_locale.Locale.parse(Localizations.localeOf(context).toLanguageTag()),
+    locale: Locale.parse(Localizations.localeOf(context).toLanguageTag()),
   );
   final ThemeData theme = Theme.of(context);
   final imageWidget = FadeInImagePlaceholder(

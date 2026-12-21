@@ -8,7 +8,7 @@ import 'package:flutter_localizations/src/utils/date_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl4x/calendar.dart' as intl_calendar;
 import 'package:intl4x/datetime_format.dart' as intl_datetime;
-import 'package:intl4x/locale.dart' as intl_locale;
+import 'package:intl4x/locale.dart';
 
 const bool _allowBrittleI18nTesting = bool.fromEnvironment('intl4x.brittle_i18n_testing');
 
@@ -17,7 +17,7 @@ intl_datetime.DateTimeFormatter _compactFormatter(
   intl_datetime.YearStyle yearStyle = intl_datetime.YearStyle.full,
   bool gregorian = true,
 }) {
-  intl_locale.Locale locale = intl_locale.Locale.parse(tag);
+  Locale locale = Locale.parse(tag);
   if (gregorian) {
     locale = locale.withCalendar(intl_calendar.Calendar.gregorian);
   }

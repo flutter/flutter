@@ -2,11 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Locale;
 import 'package:intl4x/calendar.dart' as intl_calendar;
 import 'package:intl4x/datetime_format.dart' as intl_datetime;
-import 'package:intl4x/locale.dart' as intl_locale;
+import 'package:intl4x/locale.dart';
 import 'package:intl4x/number_format.dart' as intl_number;
 
 import 'cupertino_localizations.dart';
@@ -26,7 +28,7 @@ import 'widgets_localizations.dart';
 ///
 /// ## Supported languages
 ///
-/// This class supports locales with the following [Locale.languageCode]s:
+/// This class supports locales with the following [ui.Locale.languageCode]s:
 ///
 /// {@macro flutter.localizations.material.languages}
 ///
@@ -223,7 +225,7 @@ abstract class GlobalMaterialLocalizations implements MaterialLocalizations {
   }
 
   List<String> _computeNarrowWeekdays() {
-    final intl_locale.Locale intlLocale = intl_locale.Locale.parse(_localeName)
+    final Locale intlLocale = Locale.parse(_localeName)
         .withCalendar(intl_calendar.Calendar.gregorian);
     final intl_datetime.DateTimeFormatter formatter = intl_datetime.DateTimeFormat.weekday(
       locale: intlLocale,
@@ -244,7 +246,7 @@ abstract class GlobalMaterialLocalizations implements MaterialLocalizations {
     if (cached != null) {
       return cached;
     }
-    final intl_locale.Locale intlLocale = intl_locale.Locale.parse(_localeName);
+    final Locale intlLocale = Locale.parse(_localeName);
     final int index = intl_calendar.Weekday.firstDayOfWeek(intlLocale).isoIndex % 7;
     putBoundedCacheEntry(_firstDayOfWeekCache, _localeName, index);
     return index;
@@ -799,13 +801,13 @@ class _MaterialLocalizationsDelegate extends LocalizationsDelegate<MaterialLocal
   const _MaterialLocalizationsDelegate();
 
   @override
-  bool isSupported(Locale locale) => kMaterialSupportedLanguages.contains(locale.languageCode);
+  bool isSupported(ui.Locale locale) => kMaterialSupportedLanguages.contains(locale.languageCode);
 
-  static final Map<Locale, Future<MaterialLocalizations>> _loadedTranslations =
-      <Locale, Future<MaterialLocalizations>>{};
+  static final Map<ui.Locale, Future<MaterialLocalizations>> _loadedTranslations =
+      <ui.Locale, Future<MaterialLocalizations>>{};
 
   @override
-  Future<MaterialLocalizations> load(Locale locale) {
+  Future<MaterialLocalizations> load(ui.Locale locale) {
     assert(isSupported(locale));
     return _loadedTranslations.putIfAbsent(locale, () {
       // Pin the Gregorian calendar to match Flutter's Material pickers and the
@@ -817,7 +819,7 @@ class _MaterialLocalizationsDelegate extends LocalizationsDelegate<MaterialLocal
       // TODO(mosuem): `bo`, `gsw`, and `tl` currently fall back to ICU4X root
       // data on native (`tl` is not canonicalized to `fil`, unlike web
       // Intl.Locale). Revisit once icu4x/intl4x adds data or canonicalization.
-      final intl_locale.Locale intlLocale = intl_locale.Locale.parse(locale.toLanguageTag())
+      final Locale intlLocale = Locale.parse(locale.toLanguageTag())
           .withCalendar(intl_calendar.Calendar.gregorian);
 
       final intl_datetime.DateTimeFormatterStandalone fullYearFormat = intl_datetime

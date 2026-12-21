@@ -2,12 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/cupertino.dart';
+import 'dart:ui' as ui;
+
+import 'package:flutter/cupertino.dart' hide Locale;
 import 'package:flutter/foundation.dart';
 import 'package:intl4x/calendar.dart' as intl_calendar;
-import 'package:intl4x/case_mapping.dart' hide Locale;
+import 'package:intl4x/case_mapping.dart';
 import 'package:intl4x/datetime_format.dart' as intl_datetime;
-import 'package:intl4x/locale.dart' as intl_locale;
 import 'package:intl4x/number_format.dart' as intl_number;
 
 import 'l10n/generated_cupertino_localizations.dart';
@@ -28,7 +29,7 @@ import 'widgets_localizations.dart';
 ///
 /// ## Supported languages
 ///
-/// This class supports locales with the following [Locale.languageCode]s:
+/// This class supports locales with the following [ui.Locale.languageCode]s:
 ///
 /// {@macro flutter.localizations.cupertino.languages}
 ///
@@ -138,7 +139,7 @@ abstract class GlobalCupertinoLocalizations implements CupertinoLocalizations {
   }
 
   List<String> _computeMonths() {
-    final intl_locale.Locale intlLocale = intl_locale.Locale.parse(_localeName)
+    final Locale intlLocale = Locale.parse(_localeName)
         .withCalendar(intl_calendar.Calendar.gregorian);
     final intl_datetime.DateTimeFormatter mdFormatter = intl_datetime.DateTimeFormat.monthDay(
       locale: intlLocale,
@@ -186,7 +187,7 @@ abstract class GlobalCupertinoLocalizations implements CupertinoLocalizations {
   }
 
   List<String> _computeStandaloneMonths() {
-    final intl_locale.Locale intlLocale = intl_locale.Locale.parse(_localeName)
+    final Locale intlLocale = Locale.parse(_localeName)
         .withCalendar(intl_calendar.Calendar.gregorian);
     final intl_datetime.DateTimeFormatterStandalone formatter = intl_datetime.DateTimeFormat.month(
       locale: intlLocale,
@@ -604,13 +605,13 @@ class _GlobalCupertinoLocalizationsDelegate extends LocalizationsDelegate<Cupert
   const _GlobalCupertinoLocalizationsDelegate();
 
   @override
-  bool isSupported(Locale locale) => kCupertinoSupportedLanguages.contains(locale.languageCode);
+  bool isSupported(ui.Locale locale) => kCupertinoSupportedLanguages.contains(locale.languageCode);
 
-  static final Map<Locale, Future<CupertinoLocalizations>> _loadedTranslations =
-      <Locale, Future<CupertinoLocalizations>>{};
+  static final Map<ui.Locale, Future<CupertinoLocalizations>> _loadedTranslations =
+      <ui.Locale, Future<CupertinoLocalizations>>{};
 
   @override
-  Future<CupertinoLocalizations> load(Locale locale) {
+  Future<CupertinoLocalizations> load(ui.Locale locale) {
     assert(isSupported(locale));
     return _loadedTranslations.putIfAbsent(locale, () {
       // Pin the Gregorian calendar to match CupertinoDatePicker and the prior
@@ -622,7 +623,7 @@ class _GlobalCupertinoLocalizationsDelegate extends LocalizationsDelegate<Cupert
       // TODO(mosuem): `bo`, `gsw`, and `tl` currently fall back to ICU4X root
       // data on native (`tl` is not canonicalized to `fil`, unlike web
       // Intl.Locale). Revisit once icu4x/intl4x adds data or canonicalization.
-      final intl_locale.Locale intlLocale = intl_locale.Locale.parse(locale.toLanguageTag())
+      final Locale intlLocale = Locale.parse(locale.toLanguageTag())
           .withCalendar(intl_calendar.Calendar.gregorian);
 
       final intl_datetime.DateTimeFormatterStandalone fullYearFormat = intl_datetime

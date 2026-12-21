@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:intl4x/locale.dart' as intl_locale;
 import 'package:intl4x/plural_rules.dart';
 
 import 'intl4x_utils.dart';
@@ -69,7 +68,7 @@ PluralRules? _getPluralRules(String locale) {
   }
   // Fall back to `null` on malformed locale tags (matching Intl.pluralLogic's
   // 'default' fallback).
-  final intl_locale.Locale? intlLocale = intl_locale.Locale.tryParse(normalized);
+  final Locale? intlLocale = Locale.tryParse(normalized);
   final PluralRules? rules = intlLocale == null ? null : PluralRules(locale: intlLocale);
   putBoundedCacheEntry(_pluralRulesCache, normalized, rules);
   return rules;

@@ -2,9 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Locale;
 import 'package:intl4x/datetime_format.dart';
-import 'package:intl4x/locale.dart' as intl_locale;
 
 import '../../gallery_localizations.dart';
 import 'material_demo_types.dart';
@@ -146,7 +145,7 @@ class _PickerDemoState extends State<PickerDemo> with RestorationMixin {
 
   String get _labelText {
     final DateTimeFormatter yMMMd = DateTimeFormat.yearMonthDay(
-      locale: intl_locale.Locale.parse(Localizations.localeOf(context).toLanguageTag()),
+      locale: Locale.parse(Localizations.localeOf(context).toLanguageTag()),
       length: DateTimeLength.medium,
     );
     return switch (widget.type) {

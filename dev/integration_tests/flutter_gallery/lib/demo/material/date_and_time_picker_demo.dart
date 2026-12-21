@@ -2,9 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Locale;
 import 'package:intl4x/datetime_format.dart';
-import 'package:intl4x/locale.dart' as intl_locale;
 
 import '../../gallery/demo.dart';
 
@@ -86,7 +85,7 @@ class _DateTimePicker extends StatelessWidget {
           child: _InputDropdown(
             labelText: labelText,
             valueText: DateTimeFormat.yearMonthDay(
-              locale: intl_locale.Locale.parse(Localizations.localeOf(context).toLanguageTag()),
+              locale: Locale.parse(Localizations.localeOf(context).toLanguageTag()),
               length: DateTimeLength.medium,
             ).format(selectedDate!),
             valueStyle: valueStyle,

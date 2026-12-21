@@ -2,11 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:ui' as ui;
+
 import 'package:collection/collection.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Locale;
 // ignore: experimental_member_use
-import 'package:intl4x/display_names.dart' hide Locale;
-import 'package:intl4x/locale.dart' as intl_locale;
+import 'package:intl4x/display_names.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../constants.dart';
@@ -73,7 +74,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   // ignore: experimental_member_use
-  DisplayNames? _getDisplayNames(intl_locale.Locale locale) {
+  DisplayNames? _getDisplayNames(Locale locale) {
     final String tag = locale.toLanguageTag();
     if (_displayNamesCache.containsKey(tag)) {
       return _displayNamesCache[tag];
@@ -91,7 +92,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return _displayNamesCache[tag] = displayNames;
   }
 
-  String? _lookupLocaleName(intl_locale.Locale displayLocale, intl_locale.Locale targetLocale) {
+  String? _lookupLocaleName(Locale displayLocale, Locale targetLocale) {
     // ignore: experimental_member_use
     final DisplayNames? displayNames = _getDisplayNames(displayLocale);
     if (displayNames == null) {
@@ -121,14 +122,14 @@ class _SettingsPageState extends State<SettingsPage> {
     };
   }
 
-  /// Given a [Locale], returns a [DisplayOption] with its native name for a
+  /// Given a [ui.Locale], returns a [DisplayOption] with its native name for a
   /// title and its name in the currently selected locale for a subtitle. If the
   /// native name can't be determined, it is omitted. If the locale can't be
   /// determined, the locale code is used.
-  DisplayOption _getLocaleDisplayOption(intl_locale.Locale? currentLocale, Locale locale) {
+  DisplayOption _getLocaleDisplayOption(Locale? currentLocale, ui.Locale locale) {
     final localeCode = locale.toString();
     final DisplayOption? fallbackOption = _fallbackLocaleDisplayOption(localeCode);
-    final intl_locale.Locale? targetLocale = intl_locale.Locale.tryParse(locale.toLanguageTag());
+    final Locale? targetLocale = Locale.tryParse(locale.toLanguageTag());
     if (targetLocale == null) {
       return fallbackOption ?? DisplayOption(localeCode);
     }
@@ -147,12 +148,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// Create a sorted — by native name – map of supported locales to their
   /// intended display string, with a system option as the first element.
-  Map<Locale, DisplayOption> _getLocaleOptions() {
-    final intl_locale.Locale? currentLocale = intl_locale.Locale.tryParse(
-      Localizations.localeOf(context).toLanguageTag(),
-    );
-    final Locale? currentDeviceLocale = deviceLocale;
-    final localeOptions = Map<Locale, DisplayOption>.of(<Locale, DisplayOption>{
+  Map<ui.Locale, DisplayOption> _getLocaleOptions() {
+    final Locale? currentLocale = Locale.tryParse(Localizations.localeOf(context).toLanguageTag());
+    final ui.Locale? currentDeviceLocale = deviceLocale;
+    final localeOptions = Map<ui.Locale, DisplayOption>.of(<ui.Locale, DisplayOption>{
       systemLocaleOption: DisplayOption(
         GalleryLocalizations.of(context)!.settingsSystemDefault +
             (currentDeviceLocale != null
@@ -160,19 +159,19 @@ class _SettingsPageState extends State<SettingsPage> {
                 : ''),
       ),
     });
-    final supportedLocales = List<Locale>.from(GalleryLocalizations.supportedLocales);
-    supportedLocales.removeWhere((Locale locale) => locale == currentDeviceLocale);
+    final supportedLocales = List<ui.Locale>.from(GalleryLocalizations.supportedLocales);
+    supportedLocales.removeWhere((ui.Locale locale) => locale == currentDeviceLocale);
 
-    final List<MapEntry<Locale, DisplayOption>> displayLocales =
-        <Locale, DisplayOption>{
-          for (final Locale locale in supportedLocales)
+    final List<MapEntry<ui.Locale, DisplayOption>> displayLocales =
+        <ui.Locale, DisplayOption>{
+          for (final ui.Locale locale in supportedLocales)
             locale: _getLocaleDisplayOption(currentLocale, locale),
         }.entries.toList()..sort(
-          (MapEntry<Locale, DisplayOption> l1, MapEntry<Locale, DisplayOption> l2) =>
+          (MapEntry<ui.Locale, DisplayOption> l1, MapEntry<ui.Locale, DisplayOption> l2) =>
               compareAsciiUpperCase(l1.value.title, l2.value.title),
         );
 
-    localeOptions.addAll(Map<Locale, DisplayOption>.fromEntries(displayLocales));
+    localeOptions.addAll(Map<ui.Locale, DisplayOption>.fromEntries(displayLocales));
     return localeOptions;
   }
 
@@ -216,11 +215,11 @@ class _SettingsPageState extends State<SettingsPage> {
         onTapSetting: () => onTapSetting(_ExpandableSetting.textDirection),
         isExpanded: _expandedSettingId == _ExpandableSetting.textDirection,
       ),
-      SettingsListItem<Locale?>(
+      SettingsListItem<ui.Locale?>(
         title: localizations.settingsLocale,
         selectedOption: options.locale == deviceLocale ? systemLocaleOption : options.locale,
         optionsMap: _getLocaleOptions(),
-        onOptionChanged: (Locale? newLocale) {
+        onOptionChanged: (ui.Locale? newLocale) {
           if (newLocale == systemLocaleOption) {
             newLocale = deviceLocale;
           }

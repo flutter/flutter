@@ -3,12 +3,13 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Locale;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl4x/datetime_format.dart' as intl_datetime;
-import 'package:intl4x/locale.dart' as intl_locale;
+import 'package:intl4x/locale.dart';
 
 const Map<Object?, Object?> _allowFormattingZone = <Object?, Object?>{#test.allowFormatting: true};
 
@@ -20,7 +21,7 @@ void main() {
       'uses exact locale when exists',
       () => _withFormatting(() async {
         final localizations = await GlobalMaterialLocalizations.delegate.load(
-          const Locale('pt', 'PT'),
+          const ui.Locale('pt', 'PT'),
         ) as GlobalMaterialLocalizations;
         expect(localizations.formatDecimal(10000), '10\u00A0000');
       }),
@@ -30,7 +31,7 @@ void main() {
       'falls back to language code when exact locale is missing',
       () => _withFormatting(() async {
         final localizations = await GlobalMaterialLocalizations.delegate.load(
-          const Locale('pt', 'XX'),
+          const ui.Locale('pt', 'XX'),
         ) as GlobalMaterialLocalizations;
         expect(localizations.formatDecimal(10000), '10.000');
       }),
@@ -38,16 +39,16 @@ void main() {
 
     test('fails when neither language code nor exact locale are available', () async {
       await expectLater(() async {
-        await GlobalMaterialLocalizations.delegate.load(const Locale('xx', 'XX'));
+        await GlobalMaterialLocalizations.delegate.load(const ui.Locale('xx', 'XX'));
       }, throwsAssertionError);
     });
 
     group('formatHour', () {
-      Future<String> formatHour(WidgetTester tester, Locale locale, TimeOfDay timeOfDay) async {
+      Future<String> formatHour(WidgetTester tester, ui.Locale locale, TimeOfDay timeOfDay) async {
         final completer = Completer<String>();
         await tester.pumpWidget(
           MaterialApp(
-            supportedLocales: <Locale>[locale],
+            supportedLocales: <ui.Locale>[locale],
             locale: locale,
             localizationsDelegates: GlobalMaterialLocalizations.delegates,
             home: Builder(
@@ -67,7 +68,7 @@ void main() {
           expect(
             await formatHour(
               tester,
-              const Locale('en', 'US'),
+              const ui.Locale('en', 'US'),
               const TimeOfDay(hour: 10, minute: 0),
             ),
             '10',
@@ -75,7 +76,7 @@ void main() {
           expect(
             await formatHour(
               tester,
-              const Locale('en', 'US'),
+              const ui.Locale('en', 'US'),
               const TimeOfDay(hour: 20, minute: 0),
             ),
             '8',
@@ -87,22 +88,26 @@ void main() {
         'formats HH',
         (WidgetTester tester) => _withFormatting(() async {
           expect(
-            await formatHour(tester, const Locale('de'), const TimeOfDay(hour: 9, minute: 0)),
+            await formatHour(tester, const ui.Locale('de'), const TimeOfDay(hour: 9, minute: 0)),
             '09',
           );
           expect(
-            await formatHour(tester, const Locale('de'), const TimeOfDay(hour: 20, minute: 0)),
+            await formatHour(tester, const ui.Locale('de'), const TimeOfDay(hour: 20, minute: 0)),
             '20',
           );
 
           expect(
-            await formatHour(tester, const Locale('en', 'GB'), const TimeOfDay(hour: 9, minute: 0)),
+            await formatHour(
+              tester,
+              const ui.Locale('en', 'GB'),
+              const TimeOfDay(hour: 9, minute: 0),
+            ),
             '09',
           );
           expect(
             await formatHour(
               tester,
-              const Locale('en', 'GB'),
+              const ui.Locale('en', 'GB'),
               const TimeOfDay(hour: 20, minute: 0),
             ),
             '20',
@@ -114,20 +119,20 @@ void main() {
         'formats H',
         (WidgetTester tester) => _withFormatting(() async {
           expect(
-            await formatHour(tester, const Locale('es'), const TimeOfDay(hour: 9, minute: 0)),
+            await formatHour(tester, const ui.Locale('es'), const TimeOfDay(hour: 9, minute: 0)),
             '9',
           );
           expect(
-            await formatHour(tester, const Locale('es'), const TimeOfDay(hour: 20, minute: 0)),
+            await formatHour(tester, const ui.Locale('es'), const TimeOfDay(hour: 20, minute: 0)),
             '20',
           );
 
           expect(
-            await formatHour(tester, const Locale('fa'), const TimeOfDay(hour: 9, minute: 0)),
+            await formatHour(tester, const ui.Locale('fa'), const TimeOfDay(hour: 9, minute: 0)),
             '۹',
           );
           expect(
-            await formatHour(tester, const Locale('fa'), const TimeOfDay(hour: 20, minute: 0)),
+            await formatHour(tester, const ui.Locale('fa'), const TimeOfDay(hour: 20, minute: 0)),
             '۲۰',
           );
         }),
@@ -139,7 +144,7 @@ void main() {
         'formats English',
         () => _withFormatting(() async {
           final localizations = await GlobalMaterialLocalizations.delegate.load(
-            const Locale('en', 'US'),
+            const ui.Locale('en', 'US'),
           ) as GlobalMaterialLocalizations;
           expect(localizations.formatMinute(const TimeOfDay(hour: 1, minute: 32)), '32');
         }),
@@ -149,13 +154,13 @@ void main() {
     group('formatTimeOfDay', () {
       Future<String> formatTimeOfDay(
         WidgetTester tester,
-        Locale locale,
+        ui.Locale locale,
         TimeOfDay timeOfDay,
       ) async {
         final completer = Completer<String>();
         await tester.pumpWidget(
           MaterialApp(
-            supportedLocales: <Locale>[locale],
+            supportedLocales: <ui.Locale>[locale],
             locale: locale,
             localizationsDelegates: GlobalMaterialLocalizations.delegates,
             home: Builder(
@@ -173,13 +178,17 @@ void main() {
         'formats ${TimeOfDayFormat.h_colon_mm_space_a}',
         (WidgetTester tester) => _withFormatting(() async {
           expect(
-            await formatTimeOfDay(tester, const Locale('en'), const TimeOfDay(hour: 9, minute: 32)),
+            await formatTimeOfDay(
+              tester,
+              const ui.Locale('en'),
+              const TimeOfDay(hour: 9, minute: 32),
+            ),
             '9:32 AM',
           );
           expect(
             await formatTimeOfDay(
               tester,
-              const Locale('en'),
+              const ui.Locale('en'),
               const TimeOfDay(hour: 20, minute: 32),
             ),
             '8:32 PM',
@@ -191,13 +200,17 @@ void main() {
         'formats ${TimeOfDayFormat.HH_colon_mm}',
         (WidgetTester tester) => _withFormatting(() async {
           expect(
-            await formatTimeOfDay(tester, const Locale('de'), const TimeOfDay(hour: 9, minute: 32)),
+            await formatTimeOfDay(
+              tester,
+              const ui.Locale('de'),
+              const TimeOfDay(hour: 9, minute: 32),
+            ),
             '09:32',
           );
           expect(
             await formatTimeOfDay(
               tester,
-              const Locale('en', 'ZA'),
+              const ui.Locale('en', 'ZA'),
               const TimeOfDay(hour: 9, minute: 32),
             ),
             '09:32',
@@ -209,26 +222,34 @@ void main() {
         'formats ${TimeOfDayFormat.H_colon_mm}',
         (WidgetTester tester) => _withFormatting(() async {
           expect(
-            await formatTimeOfDay(tester, const Locale('es'), const TimeOfDay(hour: 9, minute: 32)),
+            await formatTimeOfDay(
+              tester,
+              const ui.Locale('es'),
+              const TimeOfDay(hour: 9, minute: 32),
+            ),
             '9:32',
           );
           expect(
             await formatTimeOfDay(
               tester,
-              const Locale('es'),
+              const ui.Locale('es'),
               const TimeOfDay(hour: 20, minute: 32),
             ),
             '20:32',
           );
 
           expect(
-            await formatTimeOfDay(tester, const Locale('ja'), const TimeOfDay(hour: 9, minute: 32)),
+            await formatTimeOfDay(
+              tester,
+              const ui.Locale('ja'),
+              const TimeOfDay(hour: 9, minute: 32),
+            ),
             '9:32',
           );
           expect(
             await formatTimeOfDay(
               tester,
-              const Locale('ja'),
+              const ui.Locale('ja'),
               const TimeOfDay(hour: 20, minute: 32),
             ),
             '20:32',
@@ -242,17 +263,25 @@ void main() {
           expect(
             await formatTimeOfDay(
               tester,
-              const Locale('fi'),
+              const ui.Locale('fi'),
               const TimeOfDay(hour: 20, minute: 32),
             ),
             '20.32',
           );
           expect(
-            await formatTimeOfDay(tester, const Locale('fi'), const TimeOfDay(hour: 9, minute: 32)),
+            await formatTimeOfDay(
+              tester,
+              const ui.Locale('fi'),
+              const TimeOfDay(hour: 9, minute: 32),
+            ),
             '09.32',
           );
           expect(
-            await formatTimeOfDay(tester, const Locale('da'), const TimeOfDay(hour: 9, minute: 32)),
+            await formatTimeOfDay(
+              tester,
+              const ui.Locale('da'),
+              const TimeOfDay(hour: 9, minute: 32),
+            ),
             '09.32',
           );
         }),
@@ -264,7 +293,7 @@ void main() {
           expect(
             await formatTimeOfDay(
               tester,
-              const Locale('fr', 'CA'),
+              const ui.Locale('fr', 'CA'),
               const TimeOfDay(hour: 9, minute: 32),
             ),
             '09 h 32',
@@ -276,11 +305,19 @@ void main() {
         'formats ${TimeOfDayFormat.a_space_h_colon_mm}',
         (WidgetTester tester) => _withFormatting(() async {
           expect(
-            await formatTimeOfDay(tester, const Locale('zh'), const TimeOfDay(hour: 9, minute: 32)),
+            await formatTimeOfDay(
+              tester,
+              const ui.Locale('zh'),
+              const TimeOfDay(hour: 9, minute: 32),
+            ),
             '上午 9:32',
           );
           expect(
-            await formatTimeOfDay(tester, const Locale('ta'), const TimeOfDay(hour: 9, minute: 32)),
+            await formatTimeOfDay(
+              tester,
+              const ui.Locale('ta'),
+              const TimeOfDay(hour: 9, minute: 32),
+            ),
             '9:32 AM',
           );
         }),
@@ -290,13 +327,13 @@ void main() {
     group('date formatters', () {
       Future<Map<DateType, String>> formatDate(
         WidgetTester tester,
-        Locale locale,
+        ui.Locale locale,
         DateTime dateTime,
       ) async {
         final completer = Completer<Map<DateType, String>>();
         await tester.pumpWidget(
           MaterialApp(
-            supportedLocales: <Locale>[locale],
+            supportedLocales: <ui.Locale>[locale],
             locale: locale,
             localizationsDelegates: GlobalMaterialLocalizations.delegates,
             home: Builder(
@@ -321,7 +358,7 @@ void main() {
         (WidgetTester tester) => _withFormatting(() async {
           final Map<DateType, String> formatted = await formatDate(
             tester,
-            const Locale('en'),
+            const ui.Locale('en'),
             DateTime(2018, 8),
           );
           expect(formatted[DateType.year], '2018');
@@ -336,7 +373,7 @@ void main() {
         (WidgetTester tester) => _withFormatting(() async {
           final Map<DateType, String> formatted = await formatDate(
             tester,
-            const Locale('de'),
+            const ui.Locale('de'),
             DateTime(2018, 8),
           );
           expect(formatted[DateType.year], '2018');
@@ -351,7 +388,7 @@ void main() {
         (WidgetTester tester) => _withFormatting(() async {
           final Map<DateType, String> formatted = await formatDate(
             tester,
-            const Locale('sr'),
+            const ui.Locale('sr'),
             DateTime(2018, 8),
           );
           expect(formatted[DateType.year], '2018.');
@@ -366,7 +403,7 @@ void main() {
         (WidgetTester tester) => _withFormatting(() async {
           final Map<DateType, String> formatted = await formatDate(
             tester,
-            const Locale.fromSubtags(languageCode: 'sr', scriptCode: 'Latn'),
+            const ui.Locale.fromSubtags(languageCode: 'sr', scriptCode: 'Latn'),
             DateTime(2018, 8),
           );
           expect(formatted[DateType.year], '2018.');
@@ -379,7 +416,7 @@ void main() {
       test('formatCompactDate uses full year and round-trips as local DateTime', () async {
         await runZoned(() async {
           final MaterialLocalizations localizations = await GlobalMaterialLocalizations.delegate
-              .load(const Locale('en', 'US'));
+              .load(const ui.Locale('en', 'US'));
           final date = DateTime(1920);
           expect(localizations.formatCompactDate(date), '1/1/1920');
           final DateTime? parsed = localizations.parseCompactDate('1/1/1920');
@@ -392,13 +429,13 @@ void main() {
       test('uses Gregorian calendar for fa, ps, and th', () async {
         await runZoned(() async {
           final MaterialLocalizations fa = await GlobalMaterialLocalizations.delegate.load(
-            const Locale('fa'),
+            const ui.Locale('fa'),
           );
           final MaterialLocalizations ps = await GlobalMaterialLocalizations.delegate.load(
-            const Locale('ps'),
+            const ui.Locale('ps'),
           );
           final MaterialLocalizations th = await GlobalMaterialLocalizations.delegate.load(
-            const Locale('th'),
+            const ui.Locale('th'),
           );
           final date = DateTime(2026, 12, 17);
           expect(fa.formatCompactDate(date), '۲۰۲۶/۱۲/۱۷');
@@ -413,24 +450,24 @@ void main() {
       });
 
       test('firstDayOfWeekIndex preserves caller region', () async {
-        Future<int> firstDayOf(Locale locale) async {
+        Future<int> firstDayOf(ui.Locale locale) async {
           final MaterialLocalizations localizations = await GlobalMaterialLocalizations.delegate
               .load(locale);
           return localizations.firstDayOfWeekIndex;
         }
 
-        expect(await firstDayOf(const Locale('en', 'US')), 0);
-        expect(await firstDayOf(const Locale('en', 'GB')), 1);
-        expect(await firstDayOf(const Locale('en', 'DE')), 1);
-        expect(await firstDayOf(const Locale('ar')), 6);
-        expect(await firstDayOf(const Locale('ar', 'MA')), 1);
-        expect(await firstDayOf(const Locale('ar', 'IL')), 0);
-        expect(await firstDayOf(const Locale('pt', 'BR')), 0);
+        expect(await firstDayOf(const ui.Locale('en', 'US')), 0);
+        expect(await firstDayOf(const ui.Locale('en', 'GB')), 1);
+        expect(await firstDayOf(const ui.Locale('en', 'DE')), 1);
+        expect(await firstDayOf(const ui.Locale('ar')), 6);
+        expect(await firstDayOf(const ui.Locale('ar', 'MA')), 1);
+        expect(await firstDayOf(const ui.Locale('ar', 'IL')), 0);
+        expect(await firstDayOf(const ui.Locale('pt', 'BR')), 0);
       });
 
       test('narrowWeekdays preserves grapheme clusters and avoids stub cache poisoning', () async {
         final MaterialLocalizations hi = await GlobalMaterialLocalizations.delegate.load(
-          const Locale('hi'),
+          const ui.Locale('hi'),
         );
         // Trigger a read in the default zone (stubbed unless
         // -Dintl4x.brittle_i18n_testing=true) before verifying real output.
@@ -439,7 +476,7 @@ void main() {
         await runZoned(() async {
           expect(hi.narrowWeekdays, <String>['र', 'सो', 'मं', 'बु', 'गु', 'शु', 'श']);
           final MaterialLocalizations bn = await GlobalMaterialLocalizations.delegate.load(
-            const Locale('bn'),
+            const ui.Locale('bn'),
           );
           expect(bn.narrowWeekdays, <String>['র', 'সো', 'ম', 'বু', 'বৃ', 'শু', 'শ']);
         }, zoneValues: _allowFormattingZone);
@@ -458,12 +495,12 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          locale: const Locale('en', 'US'),
+          locale: const ui.Locale('en', 'US'),
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: Builder(
             builder: (BuildContext context) {
               dateFormat = intl_datetime.DateTimeFormat.yearMonthDayWeekdayTime(
-                locale: intl_locale.Locale.parse('en-US'),
+                locale: Locale.parse('en-US'),
                 length: intl_datetime.DateTimeLength.medium,
                 timePrecision: intl_datetime.TimePrecision.second,
                 yearStyle: intl_datetime.YearStyle.full,
@@ -488,12 +525,12 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          locale: const Locale('cy'),
+          locale: const ui.Locale('cy'),
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: Builder(
             builder: (BuildContext context) {
               dateFormat = intl_datetime.DateTimeFormat.yearMonthDay(
-                locale: intl_locale.Locale.parse('cy'),
+                locale: Locale.parse('cy'),
                 length: intl_datetime.DateTimeLength.medium,
               );
               return Container();
@@ -513,12 +550,12 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          locale: const Locale('ga'),
+          locale: const ui.Locale('ga'),
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: Builder(
             builder: (BuildContext context) {
               dateFormat = intl_datetime.DateTimeFormat.yearMonthDay(
-                locale: intl_locale.Locale.parse('ga'),
+                locale: Locale.parse('ga'),
                 length: intl_datetime.DateTimeLength.medium,
               );
               return Container();
@@ -539,12 +576,12 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          locale: const Locale('ar'),
+          locale: const ui.Locale('ar'),
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: Builder(
             builder: (BuildContext context) {
               dateFormat = intl_datetime.DateTimeFormat.time(
-                locale: intl_locale.Locale.parse('ar'),
+                locale: Locale.parse('ar'),
                 timePrecision: intl_datetime.TimePrecision.minute,
               );
               return Container();

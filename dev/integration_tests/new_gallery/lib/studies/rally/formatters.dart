@@ -2,17 +2,17 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
-import 'package:intl4x/datetime_format.dart' hide Locale;
-import 'package:intl4x/locale.dart' as intl_locale;
-import 'package:intl4x/number_format.dart' hide Locale;
+import 'package:flutter/material.dart' hide Locale;
+import 'package:intl4x/datetime_format.dart';
+import 'package:intl4x/number_format.dart';
 
 import '../../data/gallery_options.dart';
 
 /// Get the locale for the context.
-intl_locale.Locale locale(BuildContext context) {
-  final Locale currentLocale = GalleryOptions.of(context).locale ?? Localizations.localeOf(context);
-  return intl_locale.Locale.parse(currentLocale.toLanguageTag());
+Locale locale(BuildContext context) {
+  return Locale.parse(
+    (GalleryOptions.of(context).locale ?? Localizations.localeOf(context)).toLanguageTag(),
+  );
 }
 
 /// Currency formatter for USD.
