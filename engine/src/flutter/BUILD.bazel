@@ -11,6 +11,7 @@ load("@host_platform//:host.bzl", "ENGINE_PACKAGE_CONFIG")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//build_defs/dist:everything.bzl", "everything_assemble", "everything_contents", "everything_files", "everything_trees")
 load("//build_defs/dist:local_engine.bzl", "local_engine")
+load("//build_defs/gn:gn_action.bzl", "gn_copy")
 load("//build_defs/testing:checkout_script_test.bzl", "checkout_script_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -305,6 +306,24 @@ cc_library(
     includes = ["."],
     visibility = ["//visibility:public"],
     deps = ["//engine/src:include_root"],
+)
+
+# copy("gen_snapshot") in BUILD.gn, a Windows host's alone (`host_os ==
+# "win"`, which this file's conversion reads as false): the host's
+# gen_snapshot for the target, laid at gen_snapshot/gen_snapshot.exe of the
+# build directory, where a Windows host's archives take it from
+# (build/archives: windows_flutter and archive_win_gen_snapshot) and which
+# the builders' `gen_snapshot` ninja target names. The program is the
+# wrapped Dart build's.
+gn_copy(
+    name = "gen_snapshot",
+    srcs = ["//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot_host"],
+    outputs = ["$root_out_dir/gen_snapshot/gen_snapshot.exe"],
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    visibility = ["//visibility:public"],
 )
 
 # The engine's Dart package configuration, which `gclient sync` writes (the

@@ -118,7 +118,11 @@ package, its two backends, `//flutter/flutter_vma` and
 `//flutter/vulkan/procs`; the platforms' common directory with
 the core and the GLFW client wrappers; the Windows client wrapper and the
 Windows shell (`//flutter/shell/platform/windows`: its public headers, its
-sources and its suite; the shell's DLL is still on its skip list); the
+sources, its DLL and its suite); the archives' file
+(`//flutter/build/archives`), where a Windows machine is a host of the
+build as well -- its `host_os == "win"` branches, that host's archives,
+are a case of the host's setting (`windowsHostOsCases`, which the
+embedder's file has too, for the library its archive holds); the
 accessibility tree the shell's bridge builds on
 (`//flutter/third_party/accessibility`, six files, a Mac's and Windows'
 alone, as the bridge is: a target's condition in the manifest may name
@@ -899,7 +903,13 @@ GN build files are programs; Bazel wants data. The converter has three layers:
    build directory is resolved to the target that produces it -- of the
    same file, or of a file the bundle's `deps` name, through a group among
    them, read through `dependency_resolver.dart`, or of a wrapped tree,
-   `buildOutputLabels`; a directory, `directorySources`, is a `zip_tree`
+   `buildOutputLabels`; a file that one copy lays at the build root under
+   its own name (`$root_out_dir/{{source_file_part}}`, the embedders'
+   public headers) is the copy's source; what GN's link of a DLL leaves
+   beside it -- the import library `<name>.dll.lib` and `<name>.dll.pdb`,
+   `windowsLinkProducts` -- is the target of that name, which
+   `flutter_shared_library` declares over the file Bazel's link names
+   otherwise; a directory, `directorySources`, is a `zip_tree`
    of its files; an entry whose destination varies with a condition is an
    entry per case; an entry over every output of a copy at its
    build-directory path -- `foreach(source, get_target_outputs(":copy"))`

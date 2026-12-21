@@ -447,6 +447,66 @@ selects.config_setting_group(
     ],
 )
 
+# `!dart_dynamic_modules && full_target_platform_name == "windows-arm64" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_not_dart_dynamic_modules_and_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_disabled",
+        "//engine/src/flutter/common:platform_windows_arm64",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `!dart_dynamic_modules && full_target_platform_name == "windows-arm64" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_not_dart_dynamic_modules_and_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_disabled",
+        "//engine/src/flutter/common:platform_windows_arm64",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `!dart_dynamic_modules && full_target_platform_name == "windows-arm64" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_not_dart_dynamic_modules_and_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_disabled",
+        "//engine/src/flutter/common:platform_windows_arm64",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
+# `!dart_dynamic_modules && full_target_platform_name == "windows-x64" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_not_dart_dynamic_modules_and_full_target_platform_name_windows_x64_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_disabled",
+        "//engine/src/flutter/common:platform_windows_x64",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `!dart_dynamic_modules && full_target_platform_name == "windows-x64" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_not_dart_dynamic_modules_and_full_target_platform_name_windows_x64_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_disabled",
+        "//engine/src/flutter/common:platform_windows_x64",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `!dart_dynamic_modules && full_target_platform_name == "windows-x64" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_not_dart_dynamic_modules_and_full_target_platform_name_windows_x64_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_disabled",
+        "//engine/src/flutter/common:platform_windows_x64",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
 # `flutter_runtime_mode == "debug" && !dart_dynamic_modules && full_target_platform_name == "android-arm"`, for the select()s of this file.
 selects.config_setting_group(
     name = "when_flutter_runtime_mode_debug_and_not_dart_dynamic_modules_and_full_target_platform_name_android_arm",
@@ -544,6 +604,26 @@ selects.config_setting_group(
         "//engine/src/flutter/common:runtime_mode_debug",
         "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_disabled",
         "//engine/src/flutter/common:platform_wasm_wasm",
+    ],
+)
+
+# `flutter_runtime_mode == "debug" && !dart_dynamic_modules && full_target_platform_name == "windows-arm64"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_flutter_runtime_mode_debug_and_not_dart_dynamic_modules_and_full_target_platform_name_windows_arm64",
+    match_all = [
+        "//engine/src/flutter/common:runtime_mode_debug",
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_disabled",
+        "//engine/src/flutter/common:platform_windows_arm64",
+    ],
+)
+
+# `flutter_runtime_mode == "debug" && !dart_dynamic_modules && full_target_platform_name == "windows-x64"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_flutter_runtime_mode_debug_and_not_dart_dynamic_modules_and_full_target_platform_name_windows_x64",
+    match_all = [
+        "//engine/src/flutter/common:runtime_mode_debug",
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_disabled",
+        "//engine/src/flutter/common:platform_windows_x64",
     ],
 )
 
@@ -935,6 +1015,66 @@ selects.config_setting_group(
     ],
 )
 
+# `dart_dynamic_modules && full_target_platform_name == "windows-arm64" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_dart_dynamic_modules_and_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_enabled",
+        "//engine/src/flutter/common:platform_windows_arm64",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `dart_dynamic_modules && full_target_platform_name == "windows-arm64" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_dart_dynamic_modules_and_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_enabled",
+        "//engine/src/flutter/common:platform_windows_arm64",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `dart_dynamic_modules && full_target_platform_name == "windows-arm64" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_dart_dynamic_modules_and_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_enabled",
+        "//engine/src/flutter/common:platform_windows_arm64",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
+# `dart_dynamic_modules && full_target_platform_name == "windows-x64" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_dart_dynamic_modules_and_full_target_platform_name_windows_x64_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_enabled",
+        "//engine/src/flutter/common:platform_windows_x64",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `dart_dynamic_modules && full_target_platform_name == "windows-x64" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_dart_dynamic_modules_and_full_target_platform_name_windows_x64_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_enabled",
+        "//engine/src/flutter/common:platform_windows_x64",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `dart_dynamic_modules && full_target_platform_name == "windows-x64" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_dart_dynamic_modules_and_full_target_platform_name_windows_x64_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_enabled",
+        "//engine/src/flutter/common:platform_windows_x64",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
 # `dart_dynamic_modules && flutter_runtime_mode == "debug" && full_target_platform_name == "android-arm"`, for the select()s of this file.
 selects.config_setting_group(
     name = "when_dart_dynamic_modules_and_flutter_runtime_mode_debug_and_full_target_platform_name_android_arm",
@@ -1035,6 +1175,26 @@ selects.config_setting_group(
     ],
 )
 
+# `dart_dynamic_modules && flutter_runtime_mode == "debug" && full_target_platform_name == "windows-arm64"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_dart_dynamic_modules_and_flutter_runtime_mode_debug_and_full_target_platform_name_windows_arm64",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_enabled",
+        "//engine/src/flutter/common:runtime_mode_debug",
+        "//engine/src/flutter/common:platform_windows_arm64",
+    ],
+)
+
+# `dart_dynamic_modules && flutter_runtime_mode == "debug" && full_target_platform_name == "windows-x64"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_dart_dynamic_modules_and_flutter_runtime_mode_debug_and_full_target_platform_name_windows_x64",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_enabled",
+        "//engine/src/flutter/common:runtime_mode_debug",
+        "//engine/src/flutter/common:platform_windows_x64",
+    ],
+)
+
 zip_tree(
     name = "artifacts_shader_lib",
     srcs = ["//engine/src/flutter/impeller/compiler/shader_lib:all_files"],
@@ -1046,11 +1206,30 @@ zip_tree(
     }),
 )
 
-# `flutter_runtime_mode == "debug" && host_os != "mac"`, for the select()s of this file.
+# `flutter_runtime_mode == "debug" && host_os != "win"`, for the select()s of this file.
 selects.config_setting_group(
-    name = "when_flutter_runtime_mode_debug_and_host_os_not_mac",
+    name = "when_flutter_runtime_mode_debug_and_host_os_not_win",
     match_all = [
         "//engine/src/flutter/common:runtime_mode_debug",
+        "//engine/src/flutter/build/bazel:host_os_is_not_win",
+    ],
+)
+
+# `flutter_runtime_mode == "debug" && host_os == "win"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_flutter_runtime_mode_debug_and_host_os_win",
+    match_all = [
+        "//engine/src/flutter/common:runtime_mode_debug",
+        "//engine/src/flutter/build/bazel:host_os_is_win",
+    ],
+)
+
+# `flutter_runtime_mode == "debug" && host_os != "win" && host_os != "mac"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_flutter_runtime_mode_debug_and_host_os_not_win_and_host_os_not_mac",
+    match_all = [
+        "//engine/src/flutter/common:runtime_mode_debug",
+        "//engine/src/flutter/build/bazel:host_os_is_not_win",
         "//engine/src/flutter/build/bazel:host_os_is_not_mac",
     ],
 )
@@ -1066,11 +1245,12 @@ selects.config_setting_group(
 
 zip_bundle(
     name = "artifacts",
-    files = {"gen_snapshot": "//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot"} | select({
+    files = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": {"gen_snapshot.exe": "//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot"},
+        "//conditions:default": {"gen_snapshot": "//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot"},
+    }) | select({
         "//engine/src/flutter/common:runtime_mode_debug": {
             "icudtl.dat": "@icu//:flutter/icudtl.dat",
-            "flutter_tester": "//engine/src/flutter/shell/testing:flutter_tester",
-            "impellerc": "//engine/src/flutter/impeller/compiler:impellerc",
             "isolate_snapshot.bin": "//engine/src/flutter/lib/snapshot:isolate_snapshot.bin",
             "vm_isolate_snapshot.bin": "//engine/src/flutter/lib/snapshot:vm_isolate_snapshot.bin",
             "frontend_server_aot.dart.snapshot": "//engine/src/flutter/flutter_frontend_server:frontend_server",
@@ -1078,7 +1258,21 @@ zip_bundle(
         },
         "//conditions:default": {},
     }) | select({
-        ":when_flutter_runtime_mode_debug_and_host_os_not_mac": {
+        ":when_flutter_runtime_mode_debug_and_host_os_not_win": {
+            "flutter_tester": "//engine/src/flutter/shell/testing:flutter_tester",
+            "impellerc": "//engine/src/flutter/impeller/compiler:impellerc",
+        },
+        "//conditions:default": {},
+    }) | select({
+        ":when_flutter_runtime_mode_debug_and_host_os_win": {
+            "flutter_tester.exe": "//engine/src/flutter/shell/testing:flutter_tester",
+            "impellerc.exe": "//engine/src/flutter/impeller/compiler:impellerc",
+            "path_ops.dll": "//engine/src/flutter/tools/path_ops",
+            "libtessellator.dll": "//engine/src/flutter/impeller/tessellator:tessellator_shared",
+        },
+        "//conditions:default": {},
+    }) | select({
+        ":when_flutter_runtime_mode_debug_and_host_os_not_win_and_host_os_not_mac": {
             "libpath_ops.so": "//engine/src/flutter/tools/path_ops",
             "libtessellator.so": "//engine/src/flutter/impeller/tessellator:tessellator_shared",
         },
@@ -1135,6 +1329,12 @@ zip_bundle(
         ":when_not_dart_dynamic_modules_and_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_profile": "wasm-wasm-profile/artifacts.zip",
         ":when_not_dart_dynamic_modules_and_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_release": "wasm-wasm-release/artifacts.zip",
         ":when_not_dart_dynamic_modules_and_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_jit_release": "wasm-wasm-jit_release/artifacts.zip",
+        ":when_not_dart_dynamic_modules_and_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_profile": "windows-arm64-profile/artifacts.zip",
+        ":when_not_dart_dynamic_modules_and_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_release": "windows-arm64-release/artifacts.zip",
+        ":when_not_dart_dynamic_modules_and_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_jit_release": "windows-arm64-jit_release/artifacts.zip",
+        ":when_not_dart_dynamic_modules_and_full_target_platform_name_windows_x64_and_flutter_runtime_mode_profile": "windows-x64-profile/artifacts.zip",
+        ":when_not_dart_dynamic_modules_and_full_target_platform_name_windows_x64_and_flutter_runtime_mode_release": "windows-x64-release/artifacts.zip",
+        ":when_not_dart_dynamic_modules_and_full_target_platform_name_windows_x64_and_flutter_runtime_mode_jit_release": "windows-x64-jit_release/artifacts.zip",
         ":when_flutter_runtime_mode_debug_and_not_dart_dynamic_modules_and_full_target_platform_name_android_arm": "android-arm/artifacts.zip",
         ":when_flutter_runtime_mode_debug_and_not_dart_dynamic_modules_and_full_target_platform_name_android_arm64": "android-arm64/artifacts.zip",
         ":when_flutter_runtime_mode_debug_and_not_dart_dynamic_modules_and_full_target_platform_name_android_riscv64": "android-riscv64/artifacts.zip",
@@ -1145,6 +1345,8 @@ zip_bundle(
         ":when_flutter_runtime_mode_debug_and_not_dart_dynamic_modules_and_full_target_platform_name_linux_arm64": "linux-arm64/artifacts.zip",
         ":when_flutter_runtime_mode_debug_and_not_dart_dynamic_modules_and_full_target_platform_name_linux_x64": "linux-x64/artifacts.zip",
         ":when_flutter_runtime_mode_debug_and_not_dart_dynamic_modules_and_full_target_platform_name_wasm_wasm": "wasm-wasm/artifacts.zip",
+        ":when_flutter_runtime_mode_debug_and_not_dart_dynamic_modules_and_full_target_platform_name_windows_arm64": "windows-arm64/artifacts.zip",
+        ":when_flutter_runtime_mode_debug_and_not_dart_dynamic_modules_and_full_target_platform_name_windows_x64": "windows-x64/artifacts.zip",
         ":when_dart_dynamic_modules_and_is_mac_and_flutter_runtime_mode_debug_and_target_cpu_arm64": "darwin-arm64-ddm/artifacts.zip",
         ":when_dart_dynamic_modules_and_is_mac_and_flutter_runtime_mode_debug_and_target_cpu_x64": "darwin-x64-ddm/artifacts.zip",
         ":when_dart_dynamic_modules_and_is_mac_and_target_cpu_arm64_and_flutter_runtime_mode_profile": "darwin-arm64-profile-ddm/artifacts.zip",
@@ -1183,6 +1385,12 @@ zip_bundle(
         ":when_dart_dynamic_modules_and_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_profile": "wasm-wasm-profile-ddm/artifacts.zip",
         ":when_dart_dynamic_modules_and_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_release": "wasm-wasm-release-ddm/artifacts.zip",
         ":when_dart_dynamic_modules_and_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_jit_release": "wasm-wasm-jit_release-ddm/artifacts.zip",
+        ":when_dart_dynamic_modules_and_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_profile": "windows-arm64-profile-ddm/artifacts.zip",
+        ":when_dart_dynamic_modules_and_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_release": "windows-arm64-release-ddm/artifacts.zip",
+        ":when_dart_dynamic_modules_and_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_jit_release": "windows-arm64-jit_release-ddm/artifacts.zip",
+        ":when_dart_dynamic_modules_and_full_target_platform_name_windows_x64_and_flutter_runtime_mode_profile": "windows-x64-profile-ddm/artifacts.zip",
+        ":when_dart_dynamic_modules_and_full_target_platform_name_windows_x64_and_flutter_runtime_mode_release": "windows-x64-release-ddm/artifacts.zip",
+        ":when_dart_dynamic_modules_and_full_target_platform_name_windows_x64_and_flutter_runtime_mode_jit_release": "windows-x64-jit_release-ddm/artifacts.zip",
         ":when_dart_dynamic_modules_and_flutter_runtime_mode_debug_and_full_target_platform_name_android_arm": "android-arm-ddm/artifacts.zip",
         ":when_dart_dynamic_modules_and_flutter_runtime_mode_debug_and_full_target_platform_name_android_arm64": "android-arm64-ddm/artifacts.zip",
         ":when_dart_dynamic_modules_and_flutter_runtime_mode_debug_and_full_target_platform_name_android_riscv64": "android-riscv64-ddm/artifacts.zip",
@@ -1193,20 +1401,29 @@ zip_bundle(
         ":when_dart_dynamic_modules_and_flutter_runtime_mode_debug_and_full_target_platform_name_linux_arm64": "linux-arm64-ddm/artifacts.zip",
         ":when_dart_dynamic_modules_and_flutter_runtime_mode_debug_and_full_target_platform_name_linux_x64": "linux-x64-ddm/artifacts.zip",
         ":when_dart_dynamic_modules_and_flutter_runtime_mode_debug_and_full_target_platform_name_wasm_wasm": "wasm-wasm-ddm/artifacts.zip",
+        ":when_dart_dynamic_modules_and_flutter_runtime_mode_debug_and_full_target_platform_name_windows_arm64": "windows-arm64-ddm/artifacts.zip",
+        ":when_dart_dynamic_modules_and_flutter_runtime_mode_debug_and_full_target_platform_name_windows_x64": "windows-x64-ddm/artifacts.zip",
         "//conditions:default": None,
     }),
-    sources = {"gen_snapshot": "gen_snapshot"} | select({
-        "//engine/src/flutter/common:runtime_mode_debug": {
+    sources = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": {"gen_snapshot.exe": "gen_snapshot.exe"},
+        "//conditions:default": {"gen_snapshot": "gen_snapshot"},
+    }) | select({
+        ":when_flutter_runtime_mode_debug_and_host_os_not_win": {
             "flutter_tester": "flutter_tester",
             "impellerc": "impellerc",
-            "isolate_snapshot.bin": "gen/flutter/lib/snapshot/isolate_snapshot.bin",
-            "vm_isolate_snapshot.bin": "gen/flutter/lib/snapshot/vm_isolate_snapshot.bin",
-            "frontend_server_aot.dart.snapshot": "gen/frontend_server_aot.dart.snapshot",
-            "vmservice_snapshot.dill": "vmservice_snapshot.dill",
         },
         "//conditions:default": {},
     }) | select({
-        ":when_flutter_runtime_mode_debug_and_host_os_not_mac": {
+        ":when_flutter_runtime_mode_debug_and_host_os_win": {
+            "flutter_tester.exe": "flutter_tester.exe",
+            "impellerc.exe": "impellerc.exe",
+            "path_ops.dll": "path_ops.dll",
+            "libtessellator.dll": "libtessellator.dll",
+        },
+        "//conditions:default": {},
+    }) | select({
+        ":when_flutter_runtime_mode_debug_and_host_os_not_win_and_host_os_not_mac": {
             "libpath_ops.so": "libpath_ops.so",
             "libtessellator.so": "libtessellator.so",
         },
@@ -1215,6 +1432,14 @@ zip_bundle(
         ":when_flutter_runtime_mode_debug_and_host_os_mac": {
             "libpath_ops.dylib": "libpath_ops.dylib",
             "libtessellator.dylib": "libtessellator.dylib",
+        },
+        "//conditions:default": {},
+    }) | select({
+        "//engine/src/flutter/common:runtime_mode_debug": {
+            "isolate_snapshot.bin": "gen/flutter/lib/snapshot/isolate_snapshot.bin",
+            "vm_isolate_snapshot.bin": "gen/flutter/lib/snapshot/vm_isolate_snapshot.bin",
+            "frontend_server_aot.dart.snapshot": "gen/frontend_server_aot.dart.snapshot",
+            "vmservice_snapshot.dill": "vmservice_snapshot.dill",
         },
         "//conditions:default": {},
     }) | select({
@@ -1259,6 +1484,7 @@ cc_library(
     data = ["//engine/src/flutter/shell/platform/embedder:embedder-archive"],
     target_compatible_with = select({
         "//engine/src/flutter/build/bazel:host_os_is_linux": [],
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
 )
@@ -1422,6 +1648,24 @@ selects.config_setting_group(
     ],
 )
 
+# `dart_dynamic_modules && full_target_platform_name == "windows-arm64"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_dart_dynamic_modules_and_full_target_platform_name_windows_arm64",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_enabled",
+        "//engine/src/flutter/common:platform_windows_arm64",
+    ],
+)
+
+# `dart_dynamic_modules && full_target_platform_name == "windows-x64"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_dart_dynamic_modules_and_full_target_platform_name_windows_x64",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_enabled",
+        "//engine/src/flutter/common:platform_windows_x64",
+    ],
+)
+
 # `!dart_dynamic_modules && full_target_platform_name == "android-arm"`, for the select()s of this file.
 selects.config_setting_group(
     name = "when_not_dart_dynamic_modules_and_full_target_platform_name_android_arm",
@@ -1512,6 +1756,24 @@ selects.config_setting_group(
     ],
 )
 
+# `!dart_dynamic_modules && full_target_platform_name == "windows-arm64"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_not_dart_dynamic_modules_and_full_target_platform_name_windows_arm64",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_disabled",
+        "//engine/src/flutter/common:platform_windows_arm64",
+    ],
+)
+
+# `!dart_dynamic_modules && full_target_platform_name == "windows-x64"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_not_dart_dynamic_modules_and_full_target_platform_name_windows_x64",
+    match_all = [
+        "//engine/src/flutter/build/bazel/dart_wrap:dart_dynamic_modules_disabled",
+        "//engine/src/flutter/common:platform_windows_x64",
+    ],
+)
+
 # `is_mac && target_cpu == "arm64"`, for the select()s of this file.
 selects.config_setting_group(
     name = "when_is_mac_and_target_cpu_arm64",
@@ -1561,6 +1823,8 @@ zip_bundle(
         ":when_dart_dynamic_modules_and_full_target_platform_name_linux_arm64": "dart-sdk-linux-arm64-ddm.zip",
         ":when_dart_dynamic_modules_and_full_target_platform_name_linux_x64": "dart-sdk-linux-x64-ddm.zip",
         ":when_dart_dynamic_modules_and_full_target_platform_name_wasm_wasm": "dart-sdk-wasm-wasm-ddm.zip",
+        ":when_dart_dynamic_modules_and_full_target_platform_name_windows_arm64": "dart-sdk-windows-arm64-ddm.zip",
+        ":when_dart_dynamic_modules_and_full_target_platform_name_windows_x64": "dart-sdk-windows-x64-ddm.zip",
         ":when_not_dart_dynamic_modules_and_full_target_platform_name_android_arm": "dart-sdk-android-arm.zip",
         ":when_not_dart_dynamic_modules_and_full_target_platform_name_android_arm64": "dart-sdk-android-arm64.zip",
         ":when_not_dart_dynamic_modules_and_full_target_platform_name_android_riscv64": "dart-sdk-android-riscv64.zip",
@@ -1571,6 +1835,8 @@ zip_bundle(
         ":when_not_dart_dynamic_modules_and_full_target_platform_name_linux_arm64": "dart-sdk-linux-arm64.zip",
         ":when_not_dart_dynamic_modules_and_full_target_platform_name_linux_x64": "dart-sdk-linux-x64.zip",
         ":when_not_dart_dynamic_modules_and_full_target_platform_name_wasm_wasm": "dart-sdk-wasm-wasm.zip",
+        ":when_not_dart_dynamic_modules_and_full_target_platform_name_windows_arm64": "dart-sdk-windows-arm64.zip",
+        ":when_not_dart_dynamic_modules_and_full_target_platform_name_windows_x64": "dart-sdk-windows-x64.zip",
         ":when_is_mac_and_target_cpu_arm64": "dart-sdk-darwin-arm64.zip",
         ":when_is_mac_and_target_cpu_x64": "dart-sdk-darwin-x64.zip",
         "//conditions:default": None,
@@ -1593,6 +1859,625 @@ zip_bundle(
     ],
 )
 
+# `full_target_platform_name == "android-arm" && flutter_runtime_mode == "debug"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_arm_and_flutter_runtime_mode_debug",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_arm",
+        "//engine/src/flutter/common:runtime_mode_debug",
+    ],
+)
+
+# `full_target_platform_name == "android-arm" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_arm_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_arm",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `full_target_platform_name == "android-arm" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_arm_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_arm",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `full_target_platform_name == "android-arm" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_arm_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_arm",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
+# `full_target_platform_name == "android-arm64" && flutter_runtime_mode == "debug"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_arm64_and_flutter_runtime_mode_debug",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_arm64",
+        "//engine/src/flutter/common:runtime_mode_debug",
+    ],
+)
+
+# `full_target_platform_name == "android-arm64" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_arm64_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_arm64",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `full_target_platform_name == "android-arm64" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_arm64_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_arm64",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `full_target_platform_name == "android-arm64" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_arm64_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_arm64",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
+# `full_target_platform_name == "android-riscv64" && flutter_runtime_mode == "debug"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_riscv64_and_flutter_runtime_mode_debug",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_riscv64",
+        "//engine/src/flutter/common:runtime_mode_debug",
+    ],
+)
+
+# `full_target_platform_name == "android-riscv64" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_riscv64_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_riscv64",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `full_target_platform_name == "android-riscv64" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_riscv64_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_riscv64",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `full_target_platform_name == "android-riscv64" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_riscv64_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_riscv64",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
+# `full_target_platform_name == "android-x64" && flutter_runtime_mode == "debug"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_x64_and_flutter_runtime_mode_debug",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_x64",
+        "//engine/src/flutter/common:runtime_mode_debug",
+    ],
+)
+
+# `full_target_platform_name == "android-x64" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_x64_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_x64",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `full_target_platform_name == "android-x64" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_x64_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_x64",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `full_target_platform_name == "android-x64" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_x64_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_x64",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
+# `full_target_platform_name == "android-x86" && flutter_runtime_mode == "debug"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_x86_and_flutter_runtime_mode_debug",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_x86",
+        "//engine/src/flutter/common:runtime_mode_debug",
+    ],
+)
+
+# `full_target_platform_name == "android-x86" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_x86_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_x86",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `full_target_platform_name == "android-x86" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_x86_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_x86",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `full_target_platform_name == "android-x86" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_android_x86_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_android_x86",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
+# `full_target_platform_name == "darwin-arm64" && flutter_runtime_mode == "debug"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_darwin_arm64_and_flutter_runtime_mode_debug",
+    match_all = [
+        "//engine/src/flutter/common:platform_darwin_arm64",
+        "//engine/src/flutter/common:runtime_mode_debug",
+    ],
+)
+
+# `full_target_platform_name == "darwin-arm64" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_darwin_arm64_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/common:platform_darwin_arm64",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `full_target_platform_name == "darwin-arm64" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_darwin_arm64_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_darwin_arm64",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `full_target_platform_name == "darwin-arm64" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_darwin_arm64_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_darwin_arm64",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
+# `full_target_platform_name == "darwin-x64" && flutter_runtime_mode == "debug"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_darwin_x64_and_flutter_runtime_mode_debug",
+    match_all = [
+        "//engine/src/flutter/common:platform_darwin_x64",
+        "//engine/src/flutter/common:runtime_mode_debug",
+    ],
+)
+
+# `full_target_platform_name == "darwin-x64" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_darwin_x64_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/common:platform_darwin_x64",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `full_target_platform_name == "darwin-x64" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_darwin_x64_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_darwin_x64",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `full_target_platform_name == "darwin-x64" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_darwin_x64_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_darwin_x64",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
+# `full_target_platform_name == "ios-arm64" && flutter_runtime_mode == "debug"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_ios_arm64_and_flutter_runtime_mode_debug",
+    match_all = [
+        "//engine/src/flutter/common:platform_ios_arm64",
+        "//engine/src/flutter/common:runtime_mode_debug",
+    ],
+)
+
+# `full_target_platform_name == "ios-arm64" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_ios_arm64_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/common:platform_ios_arm64",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `full_target_platform_name == "ios-arm64" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_ios_arm64_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_ios_arm64",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `full_target_platform_name == "ios-arm64" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_ios_arm64_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_ios_arm64",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
+# `full_target_platform_name == "ios-x64" && flutter_runtime_mode == "debug"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_ios_x64_and_flutter_runtime_mode_debug",
+    match_all = [
+        "//engine/src/flutter/common:platform_ios_x64",
+        "//engine/src/flutter/common:runtime_mode_debug",
+    ],
+)
+
+# `full_target_platform_name == "ios-x64" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_ios_x64_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/common:platform_ios_x64",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `full_target_platform_name == "ios-x64" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_ios_x64_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_ios_x64",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `full_target_platform_name == "ios-x64" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_ios_x64_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_ios_x64",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
+# `full_target_platform_name == "linux-arm64" && flutter_runtime_mode == "debug"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_linux_arm64_and_flutter_runtime_mode_debug",
+    match_all = [
+        "//engine/src/flutter/common:platform_linux_arm64",
+        "//engine/src/flutter/common:runtime_mode_debug",
+    ],
+)
+
+# `full_target_platform_name == "linux-arm64" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_linux_arm64_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/common:platform_linux_arm64",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `full_target_platform_name == "linux-arm64" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_linux_arm64_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_linux_arm64",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `full_target_platform_name == "linux-arm64" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_linux_arm64_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_linux_arm64",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
+# `full_target_platform_name == "linux-x64" && flutter_runtime_mode == "debug"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_linux_x64_and_flutter_runtime_mode_debug",
+    match_all = [
+        "//engine/src/flutter/common:platform_linux_x64",
+        "//engine/src/flutter/common:runtime_mode_debug",
+    ],
+)
+
+# `full_target_platform_name == "linux-x64" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_linux_x64_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/common:platform_linux_x64",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `full_target_platform_name == "linux-x64" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_linux_x64_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_linux_x64",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `full_target_platform_name == "linux-x64" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_linux_x64_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_linux_x64",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
+# `full_target_platform_name == "wasm-wasm" && flutter_runtime_mode == "debug"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_debug",
+    match_all = [
+        "//engine/src/flutter/common:platform_wasm_wasm",
+        "//engine/src/flutter/common:runtime_mode_debug",
+    ],
+)
+
+# `full_target_platform_name == "wasm-wasm" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/common:platform_wasm_wasm",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `full_target_platform_name == "wasm-wasm" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_wasm_wasm",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `full_target_platform_name == "wasm-wasm" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_wasm_wasm",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
+# `full_target_platform_name == "windows-arm64" && flutter_runtime_mode == "debug"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_debug",
+    match_all = [
+        "//engine/src/flutter/common:platform_windows_arm64",
+        "//engine/src/flutter/common:runtime_mode_debug",
+    ],
+)
+
+# `full_target_platform_name == "windows-arm64" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/common:platform_windows_arm64",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `full_target_platform_name == "windows-arm64" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_windows_arm64",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `full_target_platform_name == "windows-arm64" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_windows_arm64",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
+# `full_target_platform_name == "windows-x64" && flutter_runtime_mode == "debug"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_windows_x64_and_flutter_runtime_mode_debug",
+    match_all = [
+        "//engine/src/flutter/common:platform_windows_x64",
+        "//engine/src/flutter/common:runtime_mode_debug",
+    ],
+)
+
+# `full_target_platform_name == "windows-x64" && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_windows_x64_and_flutter_runtime_mode_profile",
+    match_all = [
+        "//engine/src/flutter/common:platform_windows_x64",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `full_target_platform_name == "windows-x64" && flutter_runtime_mode == "release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_windows_x64_and_flutter_runtime_mode_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_windows_x64",
+        "//engine/src/flutter/common:runtime_mode_release",
+    ],
+)
+
+# `full_target_platform_name == "windows-x64" && flutter_runtime_mode == "jit_release"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_full_target_platform_name_windows_x64_and_flutter_runtime_mode_jit_release",
+    match_all = [
+        "//engine/src/flutter/common:platform_windows_x64",
+        "//engine/src/flutter/common:runtime_mode_jit_release",
+    ],
+)
+
+# `flutter_runtime_mode == "profile" && target_os != "android"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_flutter_runtime_mode_profile_and_target_os_not_android",
+    match_all = [
+        "//engine/src/flutter/common:runtime_mode_profile",
+        "//engine/src/flutter/build/bazel:not_android",
+    ],
+)
+
+zip_bundle(
+    name = "windows_flutter",
+    files = {
+        "flutter_export.h": "//engine/src/flutter/shell/platform/common:public/flutter_export.h",
+        "flutter_windows.h": "//engine/src/flutter/shell/platform/windows:public/flutter_windows.h",
+        "flutter_messenger.h": "//engine/src/flutter/shell/platform/common:public/flutter_messenger.h",
+        "flutter_plugin_registrar.h": "//engine/src/flutter/shell/platform/common:public/flutter_plugin_registrar.h",
+        "flutter_texture_registrar.h": "//engine/src/flutter/shell/platform/common:public/flutter_texture_registrar.h",
+        "flutter_windows.dll": "//engine/src/flutter/shell/platform/windows:flutter_windows",
+        "flutter_windows.dll.lib": "//engine/src/flutter/shell/platform/windows:flutter_windows.dll.lib",
+        "flutter_windows.dll.pdb": "//engine/src/flutter/shell/platform/windows:flutter_windows.dll.pdb",
+        "gen_snapshot.exe": "//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot_host",
+    } | select({
+        ":when_flutter_runtime_mode_profile_and_target_os_not_android": {"libvmservice_snapshot.dll": "//engine/src/flutter/shell/vmservice:libvmservice_snapshot.dll"},
+        "//conditions:default": {},
+    }),
+    output = select({
+        ":when_full_target_platform_name_android_arm_and_flutter_runtime_mode_debug": "android-arm-debug/android-arm-flutter.zip",
+        ":when_full_target_platform_name_android_arm_and_flutter_runtime_mode_profile": "android-arm-profile/android-arm-flutter.zip",
+        ":when_full_target_platform_name_android_arm_and_flutter_runtime_mode_release": "android-arm-release/android-arm-flutter.zip",
+        ":when_full_target_platform_name_android_arm_and_flutter_runtime_mode_jit_release": "android-arm-jit_release/android-arm-flutter.zip",
+        ":when_full_target_platform_name_android_arm64_and_flutter_runtime_mode_debug": "android-arm64-debug/android-arm64-flutter.zip",
+        ":when_full_target_platform_name_android_arm64_and_flutter_runtime_mode_profile": "android-arm64-profile/android-arm64-flutter.zip",
+        ":when_full_target_platform_name_android_arm64_and_flutter_runtime_mode_release": "android-arm64-release/android-arm64-flutter.zip",
+        ":when_full_target_platform_name_android_arm64_and_flutter_runtime_mode_jit_release": "android-arm64-jit_release/android-arm64-flutter.zip",
+        ":when_full_target_platform_name_android_riscv64_and_flutter_runtime_mode_debug": "android-riscv64-debug/android-riscv64-flutter.zip",
+        ":when_full_target_platform_name_android_riscv64_and_flutter_runtime_mode_profile": "android-riscv64-profile/android-riscv64-flutter.zip",
+        ":when_full_target_platform_name_android_riscv64_and_flutter_runtime_mode_release": "android-riscv64-release/android-riscv64-flutter.zip",
+        ":when_full_target_platform_name_android_riscv64_and_flutter_runtime_mode_jit_release": "android-riscv64-jit_release/android-riscv64-flutter.zip",
+        ":when_full_target_platform_name_android_x64_and_flutter_runtime_mode_debug": "android-x64-debug/android-x64-flutter.zip",
+        ":when_full_target_platform_name_android_x64_and_flutter_runtime_mode_profile": "android-x64-profile/android-x64-flutter.zip",
+        ":when_full_target_platform_name_android_x64_and_flutter_runtime_mode_release": "android-x64-release/android-x64-flutter.zip",
+        ":when_full_target_platform_name_android_x64_and_flutter_runtime_mode_jit_release": "android-x64-jit_release/android-x64-flutter.zip",
+        ":when_full_target_platform_name_android_x86_and_flutter_runtime_mode_debug": "android-x86-debug/android-x86-flutter.zip",
+        ":when_full_target_platform_name_android_x86_and_flutter_runtime_mode_profile": "android-x86-profile/android-x86-flutter.zip",
+        ":when_full_target_platform_name_android_x86_and_flutter_runtime_mode_release": "android-x86-release/android-x86-flutter.zip",
+        ":when_full_target_platform_name_android_x86_and_flutter_runtime_mode_jit_release": "android-x86-jit_release/android-x86-flutter.zip",
+        ":when_full_target_platform_name_darwin_arm64_and_flutter_runtime_mode_debug": "darwin-arm64-debug/darwin-arm64-flutter.zip",
+        ":when_full_target_platform_name_darwin_arm64_and_flutter_runtime_mode_profile": "darwin-arm64-profile/darwin-arm64-flutter.zip",
+        ":when_full_target_platform_name_darwin_arm64_and_flutter_runtime_mode_release": "darwin-arm64-release/darwin-arm64-flutter.zip",
+        ":when_full_target_platform_name_darwin_arm64_and_flutter_runtime_mode_jit_release": "darwin-arm64-jit_release/darwin-arm64-flutter.zip",
+        ":when_full_target_platform_name_darwin_x64_and_flutter_runtime_mode_debug": "darwin-x64-debug/darwin-x64-flutter.zip",
+        ":when_full_target_platform_name_darwin_x64_and_flutter_runtime_mode_profile": "darwin-x64-profile/darwin-x64-flutter.zip",
+        ":when_full_target_platform_name_darwin_x64_and_flutter_runtime_mode_release": "darwin-x64-release/darwin-x64-flutter.zip",
+        ":when_full_target_platform_name_darwin_x64_and_flutter_runtime_mode_jit_release": "darwin-x64-jit_release/darwin-x64-flutter.zip",
+        ":when_full_target_platform_name_ios_arm64_and_flutter_runtime_mode_debug": "ios-arm64-debug/ios-arm64-flutter.zip",
+        ":when_full_target_platform_name_ios_arm64_and_flutter_runtime_mode_profile": "ios-arm64-profile/ios-arm64-flutter.zip",
+        ":when_full_target_platform_name_ios_arm64_and_flutter_runtime_mode_release": "ios-arm64-release/ios-arm64-flutter.zip",
+        ":when_full_target_platform_name_ios_arm64_and_flutter_runtime_mode_jit_release": "ios-arm64-jit_release/ios-arm64-flutter.zip",
+        ":when_full_target_platform_name_ios_x64_and_flutter_runtime_mode_debug": "ios-x64-debug/ios-x64-flutter.zip",
+        ":when_full_target_platform_name_ios_x64_and_flutter_runtime_mode_profile": "ios-x64-profile/ios-x64-flutter.zip",
+        ":when_full_target_platform_name_ios_x64_and_flutter_runtime_mode_release": "ios-x64-release/ios-x64-flutter.zip",
+        ":when_full_target_platform_name_ios_x64_and_flutter_runtime_mode_jit_release": "ios-x64-jit_release/ios-x64-flutter.zip",
+        ":when_full_target_platform_name_linux_arm64_and_flutter_runtime_mode_debug": "linux-arm64-debug/linux-arm64-flutter.zip",
+        ":when_full_target_platform_name_linux_arm64_and_flutter_runtime_mode_profile": "linux-arm64-profile/linux-arm64-flutter.zip",
+        ":when_full_target_platform_name_linux_arm64_and_flutter_runtime_mode_release": "linux-arm64-release/linux-arm64-flutter.zip",
+        ":when_full_target_platform_name_linux_arm64_and_flutter_runtime_mode_jit_release": "linux-arm64-jit_release/linux-arm64-flutter.zip",
+        ":when_full_target_platform_name_linux_x64_and_flutter_runtime_mode_debug": "linux-x64-debug/linux-x64-flutter.zip",
+        ":when_full_target_platform_name_linux_x64_and_flutter_runtime_mode_profile": "linux-x64-profile/linux-x64-flutter.zip",
+        ":when_full_target_platform_name_linux_x64_and_flutter_runtime_mode_release": "linux-x64-release/linux-x64-flutter.zip",
+        ":when_full_target_platform_name_linux_x64_and_flutter_runtime_mode_jit_release": "linux-x64-jit_release/linux-x64-flutter.zip",
+        ":when_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_debug": "wasm-wasm-debug/wasm-wasm-flutter.zip",
+        ":when_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_profile": "wasm-wasm-profile/wasm-wasm-flutter.zip",
+        ":when_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_release": "wasm-wasm-release/wasm-wasm-flutter.zip",
+        ":when_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_jit_release": "wasm-wasm-jit_release/wasm-wasm-flutter.zip",
+        ":when_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_debug": "windows-arm64-debug/windows-arm64-flutter.zip",
+        ":when_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_profile": "windows-arm64-profile/windows-arm64-flutter.zip",
+        ":when_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_release": "windows-arm64-release/windows-arm64-flutter.zip",
+        ":when_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_jit_release": "windows-arm64-jit_release/windows-arm64-flutter.zip",
+        ":when_full_target_platform_name_windows_x64_and_flutter_runtime_mode_debug": "windows-x64-debug/windows-x64-flutter.zip",
+        ":when_full_target_platform_name_windows_x64_and_flutter_runtime_mode_profile": "windows-x64-profile/windows-x64-flutter.zip",
+        ":when_full_target_platform_name_windows_x64_and_flutter_runtime_mode_release": "windows-x64-release/windows-x64-flutter.zip",
+        ":when_full_target_platform_name_windows_x64_and_flutter_runtime_mode_jit_release": "windows-x64-jit_release/windows-x64-flutter.zip",
+        "//conditions:default": None,
+    }),
+    sources = {
+        "flutter_export.h": "flutter_export.h",
+        "flutter_windows.h": "flutter_windows.h",
+        "flutter_messenger.h": "flutter_messenger.h",
+        "flutter_plugin_registrar.h": "flutter_plugin_registrar.h",
+        "flutter_texture_registrar.h": "flutter_texture_registrar.h",
+        "flutter_windows.dll": "flutter_windows.dll",
+        "flutter_windows.dll.lib": "flutter_windows.dll.lib",
+        "flutter_windows.dll.pdb": "flutter_windows.dll.pdb",
+        "gen_snapshot.exe": "gen_snapshot/gen_snapshot.exe",
+    } | select({
+        ":when_flutter_runtime_mode_profile_and_target_os_not_android": {"libvmservice_snapshot.dll": "libvmservice_snapshot.dll"},
+        "//conditions:default": {},
+    }),
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "//engine/src/flutter:gen_snapshot",
+        "//engine/src/flutter/shell/platform/common:publish_headers",
+        "//engine/src/flutter/shell/platform/windows:flutter_windows",
+        "//engine/src/flutter/shell/platform/windows:publish_headers_windows",
+    ] + select({
+        ":when_flutter_runtime_mode_profile_and_target_os_not_android": [
+            "//engine/src/flutter/shell/vmservice:vmservice_snapshot",  # flutter_runtime_mode == "profile" && (target_os != "android")
+        ],
+        "//conditions:default": [],
+    }),
+)
+
 cc_library(
     name = "flutter_embedder_framework",
     data = ["//engine/src/flutter/shell/platform/embedder:flutter_embedder_framework_archive"],
@@ -1600,6 +2485,76 @@ cc_library(
         "@platforms//os:macos": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
+)
+
+zip_bundle(
+    name = "archive_win_gen_snapshot",
+    files = {"gen_snapshot.exe": "//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot_host"},
+    output = select({
+        ":when_full_target_platform_name_android_arm_and_flutter_runtime_mode_debug": "android-arm-debug/windows-x64.zip",
+        ":when_full_target_platform_name_android_arm_and_flutter_runtime_mode_profile": "android-arm-profile/windows-x64.zip",
+        ":when_full_target_platform_name_android_arm_and_flutter_runtime_mode_release": "android-arm-release/windows-x64.zip",
+        ":when_full_target_platform_name_android_arm_and_flutter_runtime_mode_jit_release": "android-arm-jit_release/windows-x64.zip",
+        ":when_full_target_platform_name_android_arm64_and_flutter_runtime_mode_debug": "android-arm64-debug/windows-x64.zip",
+        ":when_full_target_platform_name_android_arm64_and_flutter_runtime_mode_profile": "android-arm64-profile/windows-x64.zip",
+        ":when_full_target_platform_name_android_arm64_and_flutter_runtime_mode_release": "android-arm64-release/windows-x64.zip",
+        ":when_full_target_platform_name_android_arm64_and_flutter_runtime_mode_jit_release": "android-arm64-jit_release/windows-x64.zip",
+        ":when_full_target_platform_name_android_riscv64_and_flutter_runtime_mode_debug": "android-riscv64-debug/windows-x64.zip",
+        ":when_full_target_platform_name_android_riscv64_and_flutter_runtime_mode_profile": "android-riscv64-profile/windows-x64.zip",
+        ":when_full_target_platform_name_android_riscv64_and_flutter_runtime_mode_release": "android-riscv64-release/windows-x64.zip",
+        ":when_full_target_platform_name_android_riscv64_and_flutter_runtime_mode_jit_release": "android-riscv64-jit_release/windows-x64.zip",
+        ":when_full_target_platform_name_android_x64_and_flutter_runtime_mode_debug": "android-x64-debug/windows-x64.zip",
+        ":when_full_target_platform_name_android_x64_and_flutter_runtime_mode_profile": "android-x64-profile/windows-x64.zip",
+        ":when_full_target_platform_name_android_x64_and_flutter_runtime_mode_release": "android-x64-release/windows-x64.zip",
+        ":when_full_target_platform_name_android_x64_and_flutter_runtime_mode_jit_release": "android-x64-jit_release/windows-x64.zip",
+        ":when_full_target_platform_name_android_x86_and_flutter_runtime_mode_debug": "android-x86-debug/windows-x64.zip",
+        ":when_full_target_platform_name_android_x86_and_flutter_runtime_mode_profile": "android-x86-profile/windows-x64.zip",
+        ":when_full_target_platform_name_android_x86_and_flutter_runtime_mode_release": "android-x86-release/windows-x64.zip",
+        ":when_full_target_platform_name_android_x86_and_flutter_runtime_mode_jit_release": "android-x86-jit_release/windows-x64.zip",
+        ":when_full_target_platform_name_darwin_arm64_and_flutter_runtime_mode_debug": "darwin-arm64-debug/windows-x64.zip",
+        ":when_full_target_platform_name_darwin_arm64_and_flutter_runtime_mode_profile": "darwin-arm64-profile/windows-x64.zip",
+        ":when_full_target_platform_name_darwin_arm64_and_flutter_runtime_mode_release": "darwin-arm64-release/windows-x64.zip",
+        ":when_full_target_platform_name_darwin_arm64_and_flutter_runtime_mode_jit_release": "darwin-arm64-jit_release/windows-x64.zip",
+        ":when_full_target_platform_name_darwin_x64_and_flutter_runtime_mode_debug": "darwin-x64-debug/windows-x64.zip",
+        ":when_full_target_platform_name_darwin_x64_and_flutter_runtime_mode_profile": "darwin-x64-profile/windows-x64.zip",
+        ":when_full_target_platform_name_darwin_x64_and_flutter_runtime_mode_release": "darwin-x64-release/windows-x64.zip",
+        ":when_full_target_platform_name_darwin_x64_and_flutter_runtime_mode_jit_release": "darwin-x64-jit_release/windows-x64.zip",
+        ":when_full_target_platform_name_ios_arm64_and_flutter_runtime_mode_debug": "ios-arm64-debug/windows-x64.zip",
+        ":when_full_target_platform_name_ios_arm64_and_flutter_runtime_mode_profile": "ios-arm64-profile/windows-x64.zip",
+        ":when_full_target_platform_name_ios_arm64_and_flutter_runtime_mode_release": "ios-arm64-release/windows-x64.zip",
+        ":when_full_target_platform_name_ios_arm64_and_flutter_runtime_mode_jit_release": "ios-arm64-jit_release/windows-x64.zip",
+        ":when_full_target_platform_name_ios_x64_and_flutter_runtime_mode_debug": "ios-x64-debug/windows-x64.zip",
+        ":when_full_target_platform_name_ios_x64_and_flutter_runtime_mode_profile": "ios-x64-profile/windows-x64.zip",
+        ":when_full_target_platform_name_ios_x64_and_flutter_runtime_mode_release": "ios-x64-release/windows-x64.zip",
+        ":when_full_target_platform_name_ios_x64_and_flutter_runtime_mode_jit_release": "ios-x64-jit_release/windows-x64.zip",
+        ":when_full_target_platform_name_linux_arm64_and_flutter_runtime_mode_debug": "linux-arm64-debug/windows-x64.zip",
+        ":when_full_target_platform_name_linux_arm64_and_flutter_runtime_mode_profile": "linux-arm64-profile/windows-x64.zip",
+        ":when_full_target_platform_name_linux_arm64_and_flutter_runtime_mode_release": "linux-arm64-release/windows-x64.zip",
+        ":when_full_target_platform_name_linux_arm64_and_flutter_runtime_mode_jit_release": "linux-arm64-jit_release/windows-x64.zip",
+        ":when_full_target_platform_name_linux_x64_and_flutter_runtime_mode_debug": "linux-x64-debug/windows-x64.zip",
+        ":when_full_target_platform_name_linux_x64_and_flutter_runtime_mode_profile": "linux-x64-profile/windows-x64.zip",
+        ":when_full_target_platform_name_linux_x64_and_flutter_runtime_mode_release": "linux-x64-release/windows-x64.zip",
+        ":when_full_target_platform_name_linux_x64_and_flutter_runtime_mode_jit_release": "linux-x64-jit_release/windows-x64.zip",
+        ":when_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_debug": "wasm-wasm-debug/windows-x64.zip",
+        ":when_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_profile": "wasm-wasm-profile/windows-x64.zip",
+        ":when_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_release": "wasm-wasm-release/windows-x64.zip",
+        ":when_full_target_platform_name_wasm_wasm_and_flutter_runtime_mode_jit_release": "wasm-wasm-jit_release/windows-x64.zip",
+        ":when_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_debug": "windows-arm64-debug/windows-x64.zip",
+        ":when_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_profile": "windows-arm64-profile/windows-x64.zip",
+        ":when_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_release": "windows-arm64-release/windows-x64.zip",
+        ":when_full_target_platform_name_windows_arm64_and_flutter_runtime_mode_jit_release": "windows-arm64-jit_release/windows-x64.zip",
+        ":when_full_target_platform_name_windows_x64_and_flutter_runtime_mode_debug": "windows-x64-debug/windows-x64.zip",
+        ":when_full_target_platform_name_windows_x64_and_flutter_runtime_mode_profile": "windows-x64-profile/windows-x64.zip",
+        ":when_full_target_platform_name_windows_x64_and_flutter_runtime_mode_release": "windows-x64-release/windows-x64.zip",
+        ":when_full_target_platform_name_windows_x64_and_flutter_runtime_mode_jit_release": "windows-x64-jit_release/windows-x64.zip",
+        "//conditions:default": None,
+    }),
+    sources = {"gen_snapshot.exe": "gen_snapshot/gen_snapshot.exe"},
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = ["//engine/src/flutter:gen_snapshot"],
 )
 
 # What GN has no words for; maintained in the converter's manifest

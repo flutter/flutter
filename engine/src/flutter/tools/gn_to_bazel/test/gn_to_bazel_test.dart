@@ -9519,6 +9519,99 @@ zip_bundle("sdk") {
       expect(resolver.targetOf('//flutter/nowhere:nothing'), isNull);
     });
 
+    test("zip_bundle: a Windows host's archive names what a DLL's link leaves beside it, and "
+        'a header that a copy lays at the build root under its own name', () async {
+      // build/archives' windows_flutter, under `host_os == "win"` (a cased
+      // value for that file: windowsHostOsCases). GN's link leaves the
+      // import library and the PDB beside flutter_windows.dll, named after
+      // it; each is a target of that name, which flutter_shared_library
+      // declares. The public headers are laid at the build root by one copy
+      // whose output is a pattern; each is its source.
+      String gn(String product) =>
+          '''
+import("//flutter/build/zip_bundle.gni")
+
+copy("publish_headers") {
+  sources = [
+    "public/flutter_export.h",
+    "public/flutter_messenger.h",
+  ]
+  outputs = [ "\$root_out_dir/{{source_file_part}}" ]
+}
+
+shared_library("flutter_windows") {
+  sources = [ "w.cc" ]
+}
+
+if (host_os == "win") {
+  zip_bundle("windows_flutter") {
+    output = "windows/flutter.zip"
+    deps = [
+      ":flutter_windows",
+      ":publish_headers",
+    ]
+    files = [
+      {
+        source = "\$root_out_dir/flutter_messenger.h"
+        destination = "flutter_messenger.h"
+      },
+      {
+        source = "\$root_out_dir/flutter_windows.dll"
+        destination = "flutter_windows.dll"
+      },
+      {
+        source = "\$root_out_dir/flutter_windows.dll.lib"
+        destination = "flutter_windows.dll.lib"
+      },
+      {
+        source = "\$root_out_dir/flutter_windows.dll.$product"
+        destination = "flutter_windows.dll.$product"
+      },
+    ]
+  }
+}
+''';
+      Future<String> converted(String product, Map<String, GnValue> hostCases) => convert(
+        gn(product),
+        assumptions: Assumptions(hostCases),
+        templates: <String>{'zip_bundle'},
+      );
+      final String output = await converted('pdb', windowsHostOsCases);
+      expect(
+        output,
+        contains('''
+zip_bundle(
+    name = "windows_flutter",
+    files = {
+        "flutter_messenger.h": ":public/flutter_messenger.h",
+        "flutter_windows.dll": ":flutter_windows",
+        "flutter_windows.dll.lib": ":flutter_windows.dll.lib",
+        "flutter_windows.dll.pdb": ":flutter_windows.dll.pdb",
+    },
+    output = "windows/flutter.zip",
+    sources = {
+        "flutter_messenger.h": "flutter_messenger.h",
+        "flutter_windows.dll": "flutter_windows.dll",
+        "flutter_windows.dll.lib": "flutter_windows.dll.lib",
+        "flutter_windows.dll.pdb": "flutter_windows.dll.pdb",
+    },
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+'''),
+      );
+      // The link leaves nothing else there that an archive may name: the
+      // export file GN's tool lists beside the two is no target.
+      await expectLater(
+        converted('exp', windowsHostOsCases),
+        throwsGnError(line: 22, message: r'produces $root_out_dir/flutter_windows.dll.exp'),
+      );
+      // Where a Windows machine is no host of the build (the Linux and Mac
+      // hosts' cases alone), the branch is not there.
+      expect(await converted('pdb', hostOsCases), isNot(contains('windows_flutter')));
+    });
+
     test('zip_bundle: conditional destinations and names, a directory, a group', () {
       // build/archives' shapes: the patched SDK's layout by mode, the
       // artifacts' prefix with the mode's name, a directory source, a

@@ -6,13 +6,14 @@
 # isolate's kernel and snapshot, through the flutter_snapshot template
 # (build/dart/internal/flutter_snapshot.gni) in every shape it has -- an ELF
 # for Android and for Linux, an assembly linked into a dylib for macOS and
-# iOS -- and a name, vmservice_snapshot_dill, that the file defines by two
+# iOS (Windows' DLL, the same way, is not built yet: below) -- and a name,
+# vmservice_snapshot_dill, that the file defines by two
 # rules under complementary conditions (the frontend server's own compile
 # in the AOT modes, a copy of the snapshot's kernel otherwise), which the
 # converter does not merge. The converter reads the GN file for the labels
 # other files name, and maps what GN lays at the build root
-# (vmservice_snapshot.dill, libvmservice_snapshot.so or .dylib) to the files
-# here (tools/gn_to_bazel: bazel_mapping.dart's buildOutputLabels).
+# (vmservice_snapshot.dill, libvmservice_snapshot.so, .dylib or .dll) to the
+# files here (tools/gn_to_bazel: bazel_mapping.dart's buildOutputLabels).
 #
 # The isolate is the Dart tree's: its entry point
 # (pkg/dart_runtime_service_vm/bin/vm_service_entrypoint.dart) compiled with
@@ -220,6 +221,22 @@ cc_binary(
         "//engine/src:include_root",
         "//engine/src/flutter/build/bazel/toolchains:cxx_runtime",
     ],
+)
+
+# Under is_win the template writes the assembly again
+# (win/snapshot_assembly.S), has clang-cl compile it by itself
+# (build/raw_command.py: --target and /c, nothing else) and links the
+# object alone into $root_out_dir/libvmservice_snapshot.dll (/NOENTRY,
+# without the delay-load flags every other Windows link has), which a
+# profile build's Windows archive ships (build/archives:
+# windows-x64-flutter.zip). No Windows build under Bazel is a profile build
+# yet, and the DLL is not built: the name is here for the archive's entry,
+# and a build that asks for the file is told the platform cannot have it.
+filegroup(
+    name = "libvmservice_snapshot.dll",
+    srcs = [],
+    target_compatible_with = ["@platforms//:incompatible"],
+    visibility = ["//visibility:public"],
 )
 
 # No snapshot where the template has none (a CPU of no Android ABI; wasm32):

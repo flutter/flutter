@@ -205,6 +205,7 @@ final class ConvertedFile {
 /// `is_ios` did, and this set goes.
 const Set<String> windowsPort = <String>{
   '//flutter/assets',
+  '//flutter/build/archives',
   '//flutter/common',
   '//flutter/common/graphics',
   '//flutter/display_list',
@@ -420,6 +421,7 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//build_defs/testing:checkout_script_test.bzl", "checkout_script_test")
 load("//build_defs/dist:everything.bzl", "everything_assemble", "everything_contents", "everything_files", "everything_trees")
 load("//build_defs/dist:local_engine.bzl", "local_engine")
+load("//build_defs/gn:gn_action.bzl", "gn_copy")
 
 # config("config"), config("export_dynamic_symbols") and
 # config("export_dynamic_test_symbols") of BUILD.gn, by hand: the first is the
@@ -438,6 +440,24 @@ cc_library(
     includes = ["."],
     visibility = ["//visibility:public"],
     deps = ["//engine/src:include_root"],
+)
+
+# copy("gen_snapshot") in BUILD.gn, a Windows host's alone (`host_os ==
+# "win"`, which this file's conversion reads as false): the host's
+# gen_snapshot for the target, laid at gen_snapshot/gen_snapshot.exe of the
+# build directory, where a Windows host's archives take it from
+# (build/archives: windows_flutter and archive_win_gen_snapshot) and which
+# the builders' `gen_snapshot` ninja target names. The program is the
+# wrapped Dart build's.
+gn_copy(
+    name = "gen_snapshot",
+    srcs = ["//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot_host"],
+    outputs = ["$root_out_dir/gen_snapshot/gen_snapshot.exe"],
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    visibility = ["//visibility:public"],
 )
 
 # The engine's Dart package configuration, which `gclient sync` writes (the
@@ -1111,7 +1131,7 @@ exports_files(
     // metadata, walked at conversion time -- and the rest) are the Mac's
     // branches of this file; `host_os == "mac"` is the host's setting
     // (hostOsCases: the .dylib names of the host's libraries).
-    assume: hostOsCases,
+    assume: windowsHostOsCases,
     appendix: '''
 load("@engine_version//:version.bzl", "ENGINE_REALM", "ENGINE_VERSION")
 load("//build_defs/android:build_tools.bzl", "android_engine_artifacts")
@@ -2263,12 +2283,10 @@ exports_files(["README"] + glob(
     '//flutter/shell/platform/windows',
     condition: 'is_win',
     skip: <String, String>{
-      'flutter_windows': "the shell's DLL, of flutter_windows_source",
       'flutter_windows_glfw':
           'the GLFW shell as a DLL; GN reaches it under build_glfw_shell, which is false '
           'for a Windows build (config.gni)',
       'windows_glfw': 'the group of flutter_windows_glfw',
-      'windows': "the shell's group: flutter_windows is not converted",
     },
     extraSources: <String, List<String>>{
       'flutter_windows_source': <String>['flutter_desktop_messenger.h'],
@@ -2726,8 +2744,11 @@ _BACKEND_PLATFORMS = {
     filesGroups: <String>{'flutter_embedder_framework'},
     // The framework's archive is named by the host's platform
     // (`$full_platform_name/FlutterEmbedder.framework.zip`): darwin-<cpu>
-    // on the Mac that builds it (hostPlatformNameCases).
-    assume: <String, GnValue>{'full_platform_name': hostPlatformNameCases},
+    // on the Mac that builds it (hostPlatformNameCases). The library's
+    // archive holds the host's file: libflutter_engine.so from a Linux
+    // host, flutter_engine.dll and its import library from a Windows one
+    // (windowsHostOsCases).
+    assume: <String, GnValue>{'full_platform_name': hostPlatformNameCases, ...windowsHostOsCases},
   ),
   // The accessibility tree the desktop embeddings' bridge builds on
   // (Chromium's ui/accessibility, trimmed): the macOS and Windows shells'

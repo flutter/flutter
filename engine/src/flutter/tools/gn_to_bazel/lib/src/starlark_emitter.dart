@@ -3131,15 +3131,22 @@ final class _Emitter {
     return null;
   }
 
+  /// GN's substitution for a source's file name, in a copy's output pattern.
+  static const String _sourceFilePart = '{{source_file_part}}';
+
   /// The build outputs of [targets] (of the GN directory [directory]), each
   /// as the GN label of what produces it: an executable's file is its
   /// `output_name` or name, a shared library's `lib<name>.so` (and the
-  /// Apple platforms' `lib<name>.dylib`), a complete static library's
+  /// Apple platforms' `lib<name>.dylib`; on Windows `<name>.dll`, and
+  /// beside it what GN's link leaves there, the import library
+  /// `<name>.dll.lib` and `<name>.dll.pdb`, each a target of that name
+  /// which flutter_shared_library declares), a complete static library's
   /// `lib<name>.a` under its `obj/` directory, and a copy's, an action's or
   /// a generated_file's its `outputs` -- the source itself for a copy that
-  /// keeps the file as it is, the output file for one that renames or an
-  /// action that generates. The host's file names: these files are the
-  /// Linux host's.
+  /// keeps the file as it is (one that lists its outputs, or one that
+  /// names a directory for all of them, `{{source_file_part}}`), the output
+  /// file for one that renames or an action that generates. The host's
+  /// file names: these files are the Linux host's.
   ///
   /// With [actionItself], every output of an action is the action instead
   /// of a file's label: for a rule that takes the file from what the action
@@ -3179,7 +3186,13 @@ final class _Emitter {
           final String stem = libraryStem(names.name ?? name());
           outputs['$buildDirRoot/lib$stem.so'] = label;
           outputs['$buildDirRoot/lib$stem.dylib'] = label;
-          outputs['$buildDirRoot/${names.windowsName ?? name()}.dll'] = label;
+          final dll = '${names.windowsName ?? name()}.dll';
+          outputs['$buildDirRoot/$dll'] = label;
+          // What GN's link leaves beside the DLL: each a target of GN's
+          // name for the file.
+          for (final String product in windowsLinkProducts) {
+            outputs['$buildDirRoot/$dll$product'] = '$directory:$dll$product';
+          }
         case 'static_library':
           final List<GnValue>? complete =
               target.variables['complete_static_lib']?.unconditionalItems;
@@ -3205,6 +3218,30 @@ final class _Emitter {
           final genDir = '$genDirRoot${directory.substring(1)}/';
           for (var i = 0; i < files.length; i++) {
             final GnValue file = files[i];
+            if (file is GnStringValue &&
+                target.rule == 'copy' &&
+                files.length == 1 &&
+                file.value.endsWith('/$_sourceFilePart') &&
+                !file.value
+                    .substring(0, file.value.length - _sourceFilePart.length)
+                    .contains('{{')) {
+              // A copy of several files into one directory, each under its
+              // own name (the embedders' public headers at the build
+              // root): every output is its source, as it is for a copy
+              // that lists its outputs one by one.
+              final String into = file.value.substring(
+                0,
+                file.value.length - _sourceFilePart.length,
+              );
+              for (final GnValue source in sources ?? const <GnValue>[]) {
+                if (source is GnStringValue) {
+                  outputs['$into${source.value.split('/').last}'] = source.value.startsWith('//')
+                      ? source.value.replaceFirst(RegExp(r'/(?=[^/]*$)'), ':')
+                      : '$directory:${source.value}';
+                }
+              }
+              continue;
+            }
             if (file is! GnStringValue || file.value.contains('{{')) {
               continue;
             }

@@ -1974,6 +1974,16 @@ const Map<String, GnValue> hostOsCases = <String, GnValue>{
   'host_os': GnCasedValue('host_os', <String, String>{'linux': 'linux', 'mac': 'mac'}),
 };
 
+/// [hostOsCases] with a Windows host's case: for a file whose
+/// `host_os == "win"` branches are a Windows host's archives.
+const Map<String, GnValue> windowsHostOsCases = <String, GnValue>{
+  'host_os': GnCasedValue('host_os', <String, String>{
+    'linux': 'linux',
+    'mac': 'mac',
+    'win': 'win',
+  }),
+};
+
 /// The assumptions of a file that only a Mac builds (the macOS shell): the
 /// host is a Mac, and the host's platform name (`full_platform_name`, the
 /// archives' `darwin-<cpu>`) is the target's -- the shell is built for the
@@ -2360,6 +2370,14 @@ const String _coptsBzl = '//build_defs/cc:copts.bzl';
 /// when it generates a GN build.
 const String _versionBzl = '@engine_version//:version.bzl';
 
+/// What GN's link of a DLL leaves beside it, as an ending of the DLL's name
+/// (build/toolchain/win: `/IMPLIB:<dll>.lib` and `/PDB:<dll>.pdb`): the
+/// import library and the debug information. Bazel's link names the two
+/// otherwise, so flutter_shared_library declares a target under each of
+/// GN's names (build_defs/cc/shared_library.bzl: dll_link_products), which
+/// an archive's entry names.
+const List<String> windowsLinkProducts = <String>['.lib', '.pdb'];
+
 /// The build outputs a zip_bundle's entries may name that no converted GN
 /// file produces -- the wrapped and hand-written trees' -- each as the
 /// Bazel label of the file: GN's path under the build directory
@@ -2370,6 +2388,12 @@ const Map<String, String> buildOutputLabels = <String, String>{
   // The Dart SDK's gen_snapshot, out of the wrapped GN build of the Dart
   // tree (build/bazel/dart_wrap).
   '//@out/gen_snapshot': '//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot',
+  // A Windows host's: the same products under the names its tools give
+  // them, and the host's gen_snapshot where //flutter:gen_snapshot copies it
+  // (a Windows host's archives name the copy).
+  '//@out/gen_snapshot.exe': '//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot',
+  '//@out/gen_snapshot/gen_snapshot.exe':
+      '//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot_host',
   // The host toolchain's gen_snapshot and analyze_snapshot in a cross build
   // (get_label_info(..., "root_out_dir") of a host-toolchain label), the
   // wrap's host products.
@@ -2407,14 +2431,17 @@ const Map<String, String> buildOutputLabels = <String, String>{
       '//engine/src/flutter/lib/snapshot:flutter_patched_sdk/vm_outline_strong.dill',
   // //flutter/shell/vmservice (hand-written): the VM service isolate's
   // kernel, which a debug build lays at the build root, and its AOT
-  // snapshot, a profile build's -- an ELF on Linux, a dylib on macOS and iOS
-  // (artifacts.zip's and the GTK archive's entries; the binary the Apple
-  // shells copy into VMService.framework).
+  // snapshot, a profile build's -- an ELF on Linux, a dylib on macOS and
+  // iOS, a DLL on Windows (artifacts.zip's, the GTK archive's and the
+  // Windows archive's entries; the binary the Apple shells copy into
+  // VMService.framework).
   '//@out/vmservice_snapshot.dill': '//engine/src/flutter/shell/vmservice:vmservice_snapshot.dill',
   '//@out/libvmservice_snapshot.so':
       '//engine/src/flutter/shell/vmservice:libvmservice_snapshot.so',
   '//@out/libvmservice_snapshot.dylib':
       '//engine/src/flutter/shell/vmservice:libvmservice_snapshot.dylib',
+  '//@out/libvmservice_snapshot.dll':
+      '//engine/src/flutter/shell/vmservice:libvmservice_snapshot.dll',
 };
 
 /// What the compile of a generated source of [buildOutputLabels] reads
