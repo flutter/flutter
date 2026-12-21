@@ -1309,13 +1309,13 @@ class EditableText extends StatefulWidget {
   /// This affects the height of the field itself and does not limit the number
   /// of lines that can be entered into the field.
   ///
+  /// This can be used in combination with [maxLines] for a varying set of behaviors.
+  ///
   /// If this is null (default), the field is always [maxLines] lines tall. For
   /// example, `TextField(maxLines: 4)` is four lines tall even when empty. When
   /// [maxLines] is also null, the text container starts with enough vertical
   /// space for one line and grows to accommodate additional lines as they are
   /// entered.
-  ///
-  /// This can be used in combination with [maxLines] for a varying set of behaviors.
   ///
   /// If the value is set, it must be greater than zero. If the value is greater
   /// than 1, [maxLines] should also be set to either null or greater than
