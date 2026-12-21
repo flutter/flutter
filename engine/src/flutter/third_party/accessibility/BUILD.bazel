@@ -8,7 +8,7 @@ load("@bazel_skylib//lib:selects.bzl", "selects")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//build_defs/cc:copts.bzl", "FLUTTER_COPTS", "FLUTTER_LOCAL_DEFINES", "MACOS_CFLAGS_OBJC")
 load("//build_defs/cc:objc_library.bzl", "flutter_objc_library")
-load("//build_defs/testing:testing.bzl", "flutter_cc_test", "flutter_test_fixtures")
+load("//build_defs/testing:testing.bzl", "flutter_cc_test", "flutter_icu_data_file", "flutter_test_fixtures")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -84,6 +84,17 @@ selects.config_setting_group(
         ":when_is_mac_or_is_win",
         "//engine/src/flutter/testing:unittests_enabled",
     ],
+)
+
+# ICU's data file next to the suites below, for Windows (GN: @icu's
+# copy_icudata lays icudtl.dat in the build directory, next to every
+# executable).
+flutter_icu_data_file(
+    name = "icu_data_file",
+    target_compatible_with = select({
+        ":when_is_mac_or_is_win_and_enable_unittests": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
 )
 
 # `enable_unittests && is_mac`, for the select()s of this file.
@@ -230,6 +241,7 @@ flutter_cc_test(
     cxxopts = [
         "-Wno-inconsistent-missing-override",  # from //flutter/testing
     ],
+    data = [":icu_data_file"],
     linkopts = select({
         "@platforms//os:macos": [
             "-ObjC",  # is_mac || is_win && is_mac

@@ -8,7 +8,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//build_defs/cc:copts.bzl", "FLUTTER_COPTS", "FLUTTER_LOCAL_DEFINES")
 load("//build_defs/gn:gn_action.bzl", "gn_copy")
-load("//build_defs/testing:testing.bzl", "flutter_cc_test", "flutter_test_fixtures")
+load("//build_defs/testing:testing.bzl", "flutter_cc_test", "flutter_icu_data_file", "flutter_test_fixtures")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -243,6 +243,17 @@ flutter_test_fixtures(
     }),
 )
 
+# ICU's data file next to the suites below, for Windows (GN: @icu's
+# copy_icudata lays icudtl.dat in the build directory, next to every
+# executable).
+flutter_icu_data_file(
+    name = "icu_data_file",
+    target_compatible_with = select({
+        "@platforms//os:windows": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
 flutter_cc_test(
     name = "flutter_windows_unittests",
     size = "medium",
@@ -319,7 +330,11 @@ flutter_cc_test(
     cxxopts = [
         "-Wno-inconsistent-missing-override",  # from //flutter/testing
     ],
+    data = [":icu_data_file"],
+    env = {"FLUTTER_TEST_FIXTURES_DIR": "engine/src/flutter/shell/platform/windows/assets"},
+    executable_name = "flutter_windows_unittests",
     local_defines = FLUTTER_LOCAL_DEFINES,
+    runner_args = ["--timeout=240"],
     target_compatible_with = select({
         "@platforms//os:windows": [],
         "//conditions:default": ["@platforms//:incompatible"],

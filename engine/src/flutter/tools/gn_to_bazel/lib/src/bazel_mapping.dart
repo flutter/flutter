@@ -149,6 +149,7 @@ final class TestRun {
     this.macRunnerArgs,
     this.macAllowedFailureOutput = const <String>[],
     this.flaky = false,
+    this.runsUnderGnName = false,
   });
 
   final List<String> args;
@@ -156,6 +157,12 @@ final class TestRun {
   /// Whether Bazel retries the suite (the test's `flaky`): a suite CI
   /// itself treats as flaky, with the issue on record.
   final bool flaky;
+
+  /// Whether the suite's binary runs under GN's name of its executable
+  /// (flutter_cc_test's `executable_name`): a test of the suite reads the
+  /// name of its own executable and expects GN's, the target's, where the
+  /// binary of a suite of [gtestParallelSuites] is `<name>_binary`.
+  final bool runsUnderGnName;
 
   /// The arguments run_tests.py passes on a macOS host, where they differ
   /// from [args] (a Linux host's): a select() on the host's setting
@@ -384,6 +391,34 @@ const Map<String, TestRun> testRuns = <String, TestRun>{
     args: <String>['--icu-data-file-path=../+synced_deps+icu/common/icudtl.dat'],
     data: <String>['@icu//:icudata'],
   ),
+  // The Windows shell's suite, which run_tests.py gives no arguments. Three
+  // things GN's build gives it without a word are said here. Its tests hand
+  // the shell the fixtures' directory (GetFixturesPath) as the project's
+  // assets, and the shell resolves a relative path against the directory of
+  // the executable (flutter_project_bundle.cc): GN compiles the absolute
+  // path in, a Bazel build can compile in the path from the runfiles root
+  // alone, so the environment names the directory and the runner's wrapper
+  // makes the name absolute (testing/gtest_parallel_run.py). Two tests
+  // expect the executable's name to be `flutter_windows_unittests.exe`
+  // (FlutterWindowsEngineTest.GetExecutableName and
+  // WindowsTest.PlatformExecutable). And ICU's data is looked for beside
+  // the executable ([icuDataBinaries]).
+  //
+  // The runner's limit is not run_tests.py's, which has none for the
+  // suite. The suite's first run under Bazel on a CI machine stopped
+  // ending tests after 256 of 948 and was cut off by Bazel's limit, which
+  // leaves no word on which tests were running; gtest-parallel's own limit,
+  // a minute inside the test's, ends such a run with the list of the tests
+  // it interrupted.
+  '//flutter/shell/platform/windows:flutter_windows_unittests': TestRun(
+    args: <String>[],
+    data: <String>[],
+    env: <String, String>{
+      'FLUTTER_TEST_FIXTURES_DIR': 'engine/src/flutter/shell/platform/windows/assets',
+    },
+    runnerArgs: <String>['--timeout=240'],
+    runsUnderGnName: true,
+  ),
   // run_tests.py --type impeller-golden (the Mac builders) runs the golden
   // suite with a temporary directory for the PNGs and the digest it writes
   // (`--working_dir=<temp_dir>`, under the Metal and Vulkan validation
@@ -540,6 +575,29 @@ const Set<String> vmServiceBinaries = <String>{
 /// The name of the flutter_vm_service_files target the converter declares
 /// in a package with executables of [vmServiceBinaries].
 const String vmServiceFilesTargetName = 'vm_service_files';
+
+/// The suites that look for ICU's data file next to the running executable
+/// on Windows, by GN label. GN's copy("copy_icudata") lays icudtl.dat at the
+/// root of the build directory, next to every executable. The accessibility
+/// suite's text range provider test
+/// (ax_platform_node_textrangeprovider_win_unittest.cc, compiled for
+/// Windows alone) initializes ICU from the file beside its executable "if
+/// it exists", and its finds that ignore case fail without it. The Windows
+/// shell's tests give the engine the relative path `icudtl.dat`
+/// (shell/platform/windows/testing/windows_test_context.h), which the
+/// shell resolves against the executable's directory
+/// (flutter_project_bundle.cc). As with [gpuBackendTests], no GN target
+/// says which executables read the file there, so the list is kept here:
+/// each of these gets a copy in its own package (flutter_icu_data_file in
+/// testing.bzl, which has it for Windows alone) as `data`.
+const Set<String> icuDataBinaries = <String>{
+  '//flutter/shell/platform/windows:flutter_windows_unittests',
+  '//flutter/third_party/accessibility:accessibility_unittests',
+};
+
+/// The name of the flutter_icu_data_file target the converter declares in a
+/// package with executables of [icuDataBinaries].
+const String icuDataFileTargetName = 'icu_data_file';
 
 /// Attributes the generated macro calls get besides what the GN invocation
 /// says, by GN label (`//dir:name`) and attribute, as Starlark text: what

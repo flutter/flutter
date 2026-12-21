@@ -7946,6 +7946,78 @@ executable("flutter_tester") {
       );
     });
 
+    test("ICU's data file goes beside the Windows suites that look for it there", () async {
+      // icuDataBinaries: the accessibility suite, whose text range provider
+      // test reads icudtl.dat from the directory of its executable, and the
+      // Windows shell's, whose engines are given the relative path. GN's
+      // copy_icudata lays the file next to every executable; each package
+      // gets a copy (flutter_icu_data_file) and the suites list it as data.
+      final GnFileEvaluation suite = await evaluate('''
+executable("accessibility_unittests") {
+  testonly = true
+  sources = [ "accessibility_unittests.cc" ]
+}
+executable("other_unittests") {
+  testonly = true
+  sources = [ "other_unittests.cc" ]
+}
+''');
+      final String accessibility = emitBuildFile(
+        suite,
+        gnPackage: '//flutter/third_party/accessibility',
+      );
+      expect(accessibility, contains('"flutter_icu_data_file"'));
+      expect('flutter_icu_data_file('.allMatches(accessibility).length, 1);
+      expect(
+        accessibility,
+        contains('''
+flutter_icu_data_file(
+    name = "icu_data_file",
+)
+'''),
+      );
+      expect(accessibility, contains('    data = [":icu_data_file"],\n'));
+      expect(':icu_data_file"'.allMatches(accessibility).length, 1);
+      // The same file elsewhere names no such executable.
+      expect(
+        emitBuildFile(suite, gnPackage: '//flutter/example'),
+        isNot(contains('icu_data_file')),
+      );
+    });
+
+    test("the Windows shell's suite runs under GN's name, its fixtures named", () async {
+      // testRuns: two of the suite's tests expect the executable to be
+      // called flutter_windows_unittests.exe, where the binary of a suite
+      // run through gtest-parallel is <name>_binary; the shell resolves a
+      // relative assets path against the executable's directory, so the
+      // fixtures are named in the environment for the runner's wrapper to
+      // make absolute; and the runner has a limit of its own inside the
+      // test's.
+      final GnFileEvaluation suite = await evaluate('''
+executable("flutter_windows_unittests") {
+  testonly = true
+  sources = [ "flutter_windows_unittests.cc" ]
+}
+''');
+      final String shell = emitBuildFile(suite, gnPackage: '//flutter/shell/platform/windows');
+      expect(shell, contains('flutter_cc_test(\n    name = "flutter_windows_unittests",\n'));
+      expect(shell, contains('    executable_name = "flutter_windows_unittests",\n'));
+      expect(
+        shell,
+        contains(
+          '    env = {"FLUTTER_TEST_FIXTURES_DIR": '
+          '"engine/src/flutter/shell/platform/windows/assets"},\n',
+        ),
+      );
+      expect(shell, contains('    runner_args = ["--timeout=240"],\n'));
+      expect(shell, contains('    data = [":icu_data_file"],\n'));
+      // The same target in another package is a suite like any other.
+      final String other = emitBuildFile(suite, gnPackage: '//flutter/example');
+      expect(other, isNot(contains('executable_name')));
+      expect(other, isNot(contains('FLUTTER_TEST_FIXTURES_DIR')));
+      expect(other, isNot(contains('runner_args')));
+    });
+
     test('a source that turns the VM service on belongs to an executable of vmServiceBinaries', () {
       // The engine looks for the service isolate's kernel next to the running
       // executable. GN lays it there for every test at once (the root group

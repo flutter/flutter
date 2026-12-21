@@ -1065,6 +1065,10 @@ final class _Emitter {
   /// (one per package, for its executables of [vmServiceBinaries]).
   bool _declaredVmServiceFiles = false;
 
+  /// Whether the file's flutter_icu_data_file target has been declared
+  /// (one per package, for its executables of [icuDataBinaries]).
+  bool _declaredIcuDataFile = false;
+
   /// Registers the `load("file", "symbol", ...)` lines at the top of
   /// [appendix] as the file's own and returns the appendix without them.
   String _takeLoads(String appendix) {
@@ -4204,6 +4208,18 @@ final class _Emitter {
         if (run.flaky) {
           rule.scalars['flaky'] = 'True';
         }
+        // The binary under GN's name of the executable (runsUnderGnName),
+        // which the suite's launcher makes a copy for.
+        if (run.runsUnderGnName) {
+          if (!gtestParallel) {
+            throw GnError(
+              target.location,
+              '${target.name} has runsUnderGnName in testRuns but is not in '
+              'gtestParallelSuites: a cc_test is its own binary and has the name already',
+            );
+          }
+          rule.scalars['executable_name'] = '"${outputName ?? target.name}"';
+        }
       }
       if (display && gtestParallel) {
         rule.scalars['gtest_parallel'] = 'True';
@@ -4262,6 +4278,23 @@ final class _Emitter {
         );
       }
       rule.list('data').addUnique(Condition.always, const _Item(':$vmServiceFilesTargetName'));
+    }
+    // ICU's data file next to the binary on Windows (icuDataBinaries),
+    // where GN's copy_icudata lays it for every executable: one copy per
+    // package.
+    if (!library && !shared && icuDataBinaries.contains('$gnPackage:${target.name}')) {
+      if (!_declaredIcuDataFile) {
+        _declaredIcuDataFile = true;
+        _use('//build_defs/testing:testing.bzl', 'flutter_icu_data_file');
+        rules.add(
+          _Rule('flutter_icu_data_file', icuDataFileTargetName, const <String>[
+            "# ICU's data file next to the suites below, for Windows (GN: @icu's",
+            '# copy_icudata lays icudtl.dat in the build directory, next to every',
+            '# executable).',
+          ]),
+        );
+      }
+      rule.list('data').addUnique(Condition.always, const _Item(':$icuDataFileTargetName'));
     }
     if (shared) {
       _sharedLibraryOutputs.add('lib${libraryStem(outputName ?? target.name)}.so');

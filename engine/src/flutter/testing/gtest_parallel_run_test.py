@@ -150,6 +150,25 @@ class RunnerEnvironmentTest(unittest.TestCase):
     # A suite that names none gets none.
     self.assertNotIn('VK_DRIVER_FILES', without)
 
+  def test_names_the_fixtures_directory_by_its_absolute_path(self):
+    relative = os.path.join('package', 'assets')
+    absolute = os.path.abspath('other_assets')
+    with tempfile.TemporaryDirectory() as temporary:
+      result = gtest_parallel_run.runner_environment({
+          'TEST_TMPDIR': temporary,
+          'FLUTTER_TEST_FIXTURES_DIR': relative,
+      })
+      kept = gtest_parallel_run.runner_environment({
+          'TEST_TMPDIR': temporary,
+          'FLUTTER_TEST_FIXTURES_DIR': absolute,
+      })
+      without = gtest_parallel_run.runner_environment({'TEST_TMPDIR': temporary})
+    # A relative one from here; an absolute one as it is.
+    self.assertEqual(result['FLUTTER_TEST_FIXTURES_DIR'], os.path.join(os.getcwd(), relative))
+    self.assertEqual(kept['FLUTTER_TEST_FIXTURES_DIR'], absolute)
+    # A suite that names none gets none.
+    self.assertNotIn('FLUTTER_TEST_FIXTURES_DIR', without)
+
   def test_keeps_an_absolute_path_and_an_empty_entry_as_they_are(self):
     absolute = os.path.abspath('other_icd.json')
     self.assertEqual(gtest_parallel_run.absolute_entries(absolute), absolute)
@@ -504,6 +523,23 @@ class MainShortPathTest(RunfilesTreeTestCase):
     )
     self.assertEqual(told(os.getcwd()), told(self.workspace))
     self.assertFalse(os.path.lexists(self.link))
+
+  def test_names_the_fixtures_from_where_the_tests_run(self):
+    relative = os.path.join('package', 'assets')
+    # Under the link for a suite over the limit,
+    _, recorded = self.run_main(len(self.longest) - 1, FLUTTER_TEST_FIXTURES_DIR=relative)
+    self.assertEqual(
+        told(recorded['environment']['FLUTTER_TEST_FIXTURES_DIR']),
+        told(os.path.join(self.link, '_main', relative))
+    )
+    # and in the tree for one within it.
+    _, recorded = self.run_main(
+        len(self.longest), linked=forbidden, FLUTTER_TEST_FIXTURES_DIR=relative
+    )
+    self.assertEqual(
+        told(recorded['environment']['FLUTTER_TEST_FIXTURES_DIR']),
+        told(os.path.join(self.workspace, relative))
+    )
 
   def test_runs_a_suite_within_the_limit_where_it_is(self):
     status, recorded = self.run_main(len(self.longest), linked=forbidden)

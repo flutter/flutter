@@ -2,11 +2,12 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-"""Unit tests of a Windows test's batch file: batch_launcher.bzl, and checkout_script_test.bzl's words for it."""
+"""Unit tests of a Windows test's batch file: batch_launcher.bzl, checkout_script_test.bzl's words for it, and the name a suite's binary is run under."""
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
 load(":batch_launcher.bzl", "batch_launcher", "batch_path", "batch_word")
 load(":checkout_script_test.bzl", "checkout_script_batch_words")
+load(":testing.bzl", "executable_file_name")
 
 _PYTHON = "../cpython3/bin/python3"
 _RUNNER = "build_defs/testing/checkout_script_run.py"
@@ -113,10 +114,22 @@ def _in_checkout_words_test_impl(ctx):
 
 _in_checkout_words_test = unittest.make(_in_checkout_words_test_impl)
 
+def _executable_file_name_test_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # GN's name of a suite's executable (flutter_cc_test's executable_name)
+    # with the extension the binary has: Windows', and none elsewhere.
+    asserts.equals(env, "flutter_windows_unittests.exe", executable_file_name("flutter_windows_unittests", "exe"))
+    asserts.equals(env, "flutter_windows_unittests", executable_file_name("flutter_windows_unittests", ""))
+    return unittest.end(env)
+
+_executable_file_name_test = unittest.make(_executable_file_name_test_impl)
+
 def batch_launcher_test_suite(name):
     unittest.suite(
         name,
         _batch_file_test,
         _view_words_test,
         _in_checkout_words_test,
+        _executable_file_name_test,
     )

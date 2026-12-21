@@ -30,6 +30,12 @@ language the runner is written in:
   file from the runfiles tree, run_tests.py names the Vulkan driver's
   manifest by its absolute path, and ANGLE opens the loader from another
   working directory (the script says more);
+- `FLUTTER_TEST_FIXTURES_DIR`, when a suite's environment has it, reaches
+  the tests as an absolute path: GN compiles the absolute path of a suite's
+  fixtures in (testing/testing.gni), a Bazel build can name them from the
+  runfiles tree alone, and the Windows shell resolves a relative path of its
+  assets against the directory of the executable, not the working directory
+  (shell/platform/windows/flutter_project_bundle.cc);
 - a suite with a path in its runfiles tree that Windows cannot use -- it
   starts no program from a path of 260 characters or more, a test's binary
   opens no file from one, and a path there holds the package's and the
@@ -62,6 +68,11 @@ ALLOWED_FAILURE_OUTPUT = 'FLUTTER_GTEST_ALLOWED_FAILURE_OUTPUT'
 # The Vulkan loader's list of driver manifests (run_tests.py's extra_env for
 # ui_unittests), which a test's environment names from the runfiles tree.
 VULKAN_DRIVER_FILES = 'VK_DRIVER_FILES'
+
+# Where a suite's fixtures are, when its environment says (testing.cc's
+# GetFixturesPath reads it ahead of the path compiled in): a directory of
+# the runfiles tree.
+FIXTURES_DIRECTORY = 'FLUTTER_TEST_FIXTURES_DIR'
 
 # The longest path Windows starts a program from, and the longest a program
 # opens a file from unless its manifest says it knows long paths (the
@@ -118,7 +129,8 @@ def runner_environment(environment):
   Without the variables of DROPPED, with the directory gtest-parallel
   keeps its timing cache under (the user's cache directory: XDG_CACHE_HOME,
   on Windows LOCALAPPDATA) inside the test's temporary directory, and with
-  the Vulkan driver's manifests, if the suite names any, by absolute paths.
+  the Vulkan driver's manifests and the fixtures' directory, if the suite
+  names any, by absolute paths.
   """
   result = {name: value for name, value in environment.items() if name not in DROPPED}
   cache = os.path.join(temporary_directory(environment), 'gtest_parallel_run.cache')
@@ -127,6 +139,8 @@ def runner_environment(environment):
   result['LOCALAPPDATA'] = cache
   if result.get(VULKAN_DRIVER_FILES):
     result[VULKAN_DRIVER_FILES] = absolute_entries(result[VULKAN_DRIVER_FILES])
+  if result.get(FIXTURES_DIRECTORY):
+    result[FIXTURES_DIRECTORY] = os.path.abspath(result[FIXTURES_DIRECTORY])
   return result
 
 

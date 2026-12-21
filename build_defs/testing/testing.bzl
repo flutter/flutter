@@ -547,6 +547,48 @@ def flutter_vm_service_files(name, visibility = None, **kwargs):
         **kwargs
     )
 
+def flutter_icu_data_file(name, visibility = None, **kwargs):
+    """ICU's data file in this package, next to its test binaries, for Windows.
+
+    GN's copy("copy_icudata") (@icu) lays icudtl.dat at the root of the
+    build directory, next to every executable, and two of the Windows
+    builder's suites look for it there. The Windows shell resolves a
+    relative path of ICU's data against the directory of the executable
+    (shell/platform/windows/flutter_project_bundle.cc), and its tests name
+    the file `icudtl.dat`
+    (shell/platform/windows/testing/windows_test_context.h); the
+    accessibility suite's text range provider test initializes ICU from
+    `icudtl.dat` beside its executable "if it exists", and its seven finds
+    that ignore case fail without it. Such a suite lists this target as
+    `data`: a copy of the file in the suite's package, which is where the
+    binary sits in the runfiles tree, in bazel-bin and for `bazel run`.
+    For Windows alone: the tests that read the file there are compiled for
+    no other platform, and on the others the target is empty.
+
+    Args:
+      name: name of the target (a filegroup of the copy).
+      visibility: visibility of the target.
+      **kwargs: the filegroup's other attributes (target_compatible_with,
+        for a target GN defines under a condition).
+    """
+    copy_file(
+        name = "_icu_%s" % name,
+        src = "@icu//:icudata",
+        out = "icudtl.dat",
+        allow_symlink = True,
+        target_compatible_with = ["@platforms//os:windows"],
+        visibility = ["//visibility:private"],
+    )
+    native.filegroup(
+        name = name,
+        srcs = select({
+            "@platforms//os:windows": ["icudtl.dat"],
+            "//conditions:default": [],
+        }),
+        visibility = visibility,
+        **kwargs
+    )
+
 def _source_tree_files_impl(ctx):
     # Each file of a tree at `<path>/<its path in the repository>` in this
     # package: with the package at the tree's place under the source root,
@@ -651,14 +693,14 @@ def _gtest_parallel_words(ctx):
 def _is_windows(ctx):
     return ctx.target_platform_has_constraint(ctx.attr._windows[platform_common.ConstraintValueInfo])
 
-def _gtest_parallel_batch_launcher(ctx):
+def _gtest_parallel_batch_launcher(ctx, binary):
     """The Windows launcher of a suite -- Python, the wrapper, Python, the runner, its options, the binary -- and its runfiles."""
     runner = [f for f in ctx.files._gtest_parallel if f.basename == "gtest-parallel"]
     if len(runner) != 1:
         fail("%s: @gtest_parallel//:gtest_parallel should hold the gtest-parallel script" % ctx.label)
     python = batch_path(ctx.file._python.short_path)
     words = [python, "-B", batch_path(ctx.file._gtest_parallel_wrapper_windows.short_path), python, batch_path(runner[0].short_path)]
-    words += ctx.attr.runner_args + [batch_path(ctx.executable.binary.short_path), "--"]
+    words += ctx.attr.runner_args + [batch_path(binary.short_path), "--"]
 
     # One command, as the shell launcher's one `exec` line: the words, then
     # the test's own arguments; the batch file ends with its exit code.
@@ -681,24 +723,55 @@ def _launcher_line(words, prologue = []):
     # then the test's own arguments.
     return "#!/bin/bash\n" + "".join([line + "\n" for line in prologue]) + "exec " + " ".join(["'" + w.replace("'", "'\\''") + "'" for w in words]) + " \"$@\"\n"
 
+def executable_file_name(executable_name, extension):
+    """The file a suite's binary is copied to for its `executable_name`.
+
+    Args:
+      executable_name: the name, without an extension.
+      extension: the binary's own extension, without the dot (`exe` for
+        Windows, none elsewhere).
+
+    Returns:
+      the name with the binary's extension, if it has one.
+    """
+    return executable_name + ("." + extension if extension else "")
+
+def _copy_under_gn_name(ctx):
+    """A copy of the suite's binary under its `executable_name`, beside it; None for a suite without one.
+
+    GN names a suite's executable after its target. Here the test has that
+    name and the binary is `<name>_binary`, which no test minds but one
+    that reads the name of its own executable: such a suite runs from a
+    copy of the binary under GN's name, in the same directory, so that what
+    the suite looks for next to its executable is next to the copy too.
+    """
+    if not ctx.attr.executable_name:
+        return None
+    binary = ctx.executable.binary
+    named = ctx.actions.declare_file(executable_file_name(ctx.attr.executable_name, binary.extension))
+    ctx.actions.symlink(output = named, target_file = binary, is_executable = True)
+    return named
+
 def _gtest_parallel_test_impl(ctx):
     prologue, sanitizer_runfiles = sanitizer_launcher_lines(ctx)
+    named = _copy_under_gn_name(ctx)
+    binary = named or ctx.executable.binary
     if _is_windows(ctx):
         if prologue:
             fail("%s: a sanitized build's test launcher has no Windows form" % ctx.label)
         launcher = ctx.actions.declare_file(ctx.label.name + ".bat")
-        content, runfiles = _gtest_parallel_batch_launcher(ctx)
+        content, runfiles = _gtest_parallel_batch_launcher(ctx, binary)
     else:
         launcher = ctx.actions.declare_file(ctx.label.name + ".sh")
         words, runfiles = _gtest_parallel_words(ctx)
-        content = _launcher_line(words + [ctx.executable.binary.short_path, "--"], prologue)
+        content = _launcher_line(words + [binary.short_path, "--"], prologue)
     ctx.actions.write(
         output = launcher,
         content = content,
         is_executable = True,
     )
     runfiles = runfiles.merge(sanitizer_runfiles)
-    runfiles = runfiles.merge(ctx.runfiles(files = [ctx.executable.binary] + ctx.files.data))
+    runfiles = runfiles.merge(ctx.runfiles(files = [ctx.executable.binary] + ([named] if named else []) + ctx.files.data))
     runfiles = runfiles.merge(ctx.attr.binary[DefaultInfo].default_runfiles)
     for target in ctx.attr.data:
         runfiles = runfiles.merge(target[DefaultInfo].default_runfiles)
@@ -726,10 +799,15 @@ _gtest_parallel_test = rule(
         "env": attr.string_dict(
             doc = "Environment of the test (run_tests.py's extra_env).",
         ),
+        "executable_name": attr.string(
+            doc = "The name the binary is run under, without an extension (the host's is added): GN's name of " +
+                  "the suite's executable, for a suite with a test that reads its own executable's name. " +
+                  "Empty: the binary's own.",
+        ),
     } | _GTEST_PARALLEL_ATTRS | SANITIZER_ATTRS,
 )
 
-def flutter_cc_test(name, size = None, timeout = None, shard_count = None, flaky = None, args = [], runner_args = [], allowed_failure_output = [], data = [], env = {}, tags = [], visibility = None, **kwargs):
+def flutter_cc_test(name, size = None, timeout = None, shard_count = None, flaky = None, args = [], runner_args = [], allowed_failure_output = [], data = [], env = {}, executable_name = None, tags = [], visibility = None, **kwargs):
     """A googletest suite of the engine, run as testing/run_tests.py runs it: through gtest-parallel.
 
     The binary is a cc_binary (`<name>_binary`, in this package, so that the
@@ -753,6 +831,11 @@ def flutter_cc_test(name, size = None, timeout = None, shard_count = None, flaky
         with one of which in its output a failed run passes.
       data: runfiles of the test.
       env: environment of the test.
+      executable_name: the name the binary is run under (GN's name of the
+        suite's executable, without an extension), for a suite with a test
+        that reads the name of its own executable: the Windows shell's
+        expects `flutter_windows_unittests.exe`. A copy of the binary
+        beside it. None: the binary runs under its own name.
       tags: tags of the test.
       visibility: visibility of the test.
       **kwargs: the binary's attributes (cc_test's: srcs, deps, copts, ...).
@@ -775,6 +858,7 @@ def flutter_cc_test(name, size = None, timeout = None, shard_count = None, flaky
         allowed_failure_output = allowed_failure_output,
         data = data,
         env = env,
+        executable_name = executable_name,
         tags = _gtest_parallel_tags(tags),
         visibility = visibility,
     )

@@ -342,6 +342,31 @@ client wrapper suites, 273 for a fixture of
 wrapper's suite -- and ran those four suites from the junction, where they
 passed.)
 
+GN's build directory gives every executable three things without a word,
+and the two last suites of GN's Windows builder each read one of them or
+more. ICU's data file is at the root of the build directory
+(`copy_icudata`), next to every executable: one test of
+`accessibility_unittests` initializes ICU from `icudtl.dat` beside its
+executable, and the Windows shell resolves the relative path its tests give
+it against the executable's directory. Such a suite carries a copy of the
+file in its package (`flutter_icu_data_file`, for Windows alone; the
+converter's `icuDataBinaries`). A suite's fixtures have an absolute path
+compiled in, where a Bazel build can compile in the path from the runfiles
+root alone; that is enough for a suite that opens them from its working
+directory, and not for the Windows shell, which resolves a relative path of
+its assets against the executable's directory too: the suite's environment
+names the fixtures (`FLUTTER_TEST_FIXTURES_DIR`, which `GetFixturesPath`
+reads ahead of the compiled-in path), and the Python wrapper makes the name
+absolute, from where the tests run. And the executable has the target's
+name: two tests of `flutter_windows_unittests` expect it, so that suite
+runs from a copy of its binary under that name, beside the binary
+(`flutter_cc_test`'s `executable_name`). The shell's suite also has a limit
+of gtest-parallel's own inside Bazel's (`--timeout=240`, not
+`run_tests.py`'s, which has none for it): its first run on a CI machine
+stopped ending tests and was cut off by Bazel's limit, which does not say
+which tests were running, where the runner's limit ends a run with the
+names of the tests it interrupted.
+
 A script's test (`checkout_script_test`, below) is started the same way
 there: its batch file (`build_defs/testing/batch_launcher.bzl` writes both)
 runs `build_defs/testing/checkout_script_run.py` under the same Python, and

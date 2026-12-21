@@ -968,7 +968,17 @@ the engine looks next to the
 executable, where GN's root group lays `//flutter/shell/vmservice`'s files,
 and each package gets a `flutter_vm_service_files` copy; two tests keep the
 list whole, one for the sources that turn the service on and one for those
-that take an engine's settings from a command line, which has it on).
+that take an engine's settings from a command line, which has it on), and
+which suites look for ICU's data file next to their executable on Windows
+(`icuDataBinaries`: the accessibility tree's suite, one of whose tests
+reads `icudtl.dat` from there, and the Windows shell's, whose engines are
+given that relative path; GN's `copy_icudata` lays the file at the root of
+the build directory, and each package gets a `flutter_icu_data_file` copy,
+which has the file for Windows alone). A suite's entry in `testRuns` also
+says when it runs under GN's name of its executable (`runsUnderGnName`,
+the macro's `executable_name`): two tests of the Windows shell's suite
+expect `flutter_windows_unittests.exe`, where the binary of a suite run
+through gtest-parallel is `<name>_binary`.
 A test executable with an `output_name` of its own is named
 after it, with an alias under the GN name, as a binary is (above), since
 the file Bazel produces is the rule's name and `run_tests.py` runs the
