@@ -44,6 +44,9 @@ struct BackdropData {
   size_t backdrop_count = 0;
   bool all_filters_equal = true;
   std::shared_ptr<Texture> texture_slot;
+  // The global position of the pass that `texture_slot` was read from. Backdrop
+  // filters in other passes can share it.
+  Point texture_position;
   // A single snapshot of the backdrop filter that is used when there are
   // multiple backdrops that share an identical filter.
   std::optional<Snapshot> shared_filter_snapshot;

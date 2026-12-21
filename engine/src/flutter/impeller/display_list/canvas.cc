@@ -1936,10 +1936,9 @@ void Canvas::SaveLayer(const Paint& paint,
   std::shared_ptr<FilterContents> backdrop_filter_contents;
   Point local_position = Point(0, 0);
   if (backdrop_filter) {
-    local_position =
-        adjusted_subpass_coverage.GetOrigin() - GetGlobalPassPosition();
-
     std::shared_ptr<Texture> input_texture;
+    // The global position of the pass that the backdrop is read from.
+    Point backdrop_position = GetGlobalPassPosition();
 
     // If the backdrop ID is not nullopt and there is more than one usage
     // of it in the current scene, cache the backdrop texture and remove it from
@@ -1983,10 +1982,13 @@ void Canvas::SaveLayer(const Paint& paint,
 
       if (will_cache_backdrop_texture) {
         backdrop_data->texture_slot = input_texture;
+        backdrop_data->texture_position = backdrop_position;
       }
     } else {
       input_texture = backdrop_data->texture_slot;
+      backdrop_position = backdrop_data->texture_position;
     }
+    local_position = adjusted_subpass_coverage.GetOrigin() - backdrop_position;
 
     backdrop_filter_contents =
         WrapInput(renderer_, backdrop_filter,
@@ -1994,7 +1996,7 @@ void Canvas::SaveLayer(const Paint& paint,
     backdrop_filter_contents->SetEffectTransform(
         transform_stack_.back().transform.Basis());
     backdrop_filter_contents->SetLocalToPassTransform(
-        Matrix::MakeTranslation(Vector3(-GetGlobalPassPosition())) *
+        Matrix::MakeTranslation(Vector3(-backdrop_position)) *
         transform_stack_.back().transform);
     backdrop_filter_contents->SetRenderingMode(
         transform_stack_.back().transform.HasTranslation()
@@ -2008,7 +2010,8 @@ void Canvas::SaveLayer(const Paint& paint,
       if (backdrop_data->all_filters_equal &&
           !backdrop_data->shared_filter_snapshot.has_value()) {
         Contents::SnapshotOptions snapshot_options = {
-            .coverage_limit = backdrop_data->coverage_union,
+            .coverage_limit =
+                backdrop_data->coverage_union.Shift(-backdrop_position),
         };
         backdrop_data->shared_filter_snapshot =
             backdrop_filter_contents->RenderToSnapshot(renderer_, {},
@@ -2021,8 +2024,9 @@ void Canvas::SaveLayer(const Paint& paint,
         const Snapshot& snapshot = maybe_snapshot.value();
         std::shared_ptr<TextureContents> contents = TextureContents::MakeRect(
             subpass_coverage.Shift(-GetGlobalPassPosition()));
-        auto scaled =
-            subpass_coverage.TransformBounds(snapshot.transform.Invert());
+        // The snapshot is relative to the pass that the backdrop is read from.
+        auto scaled = subpass_coverage.Shift(-backdrop_position)
+                          .TransformBounds(snapshot.transform.Invert());
         contents->SetTexture(snapshot.texture);
         contents->SetSourceRect(scaled);
         contents->SetSamplerDescriptor(snapshot.sampler_descriptor);
