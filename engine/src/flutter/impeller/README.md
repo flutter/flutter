@@ -81,11 +81,11 @@ states of completion:
   framework. The render-pass optimization and pass-rewriting framework also
   resides there. This allows authoring composable 2D rendering optimizations
   (like collapsing passes, or, eliding them completely).
-* **`//impeller/display_list`**: The replacement for `//impeller/aiks` to serve
-  in the integration of Impeller in `//flutter/flow`. This is pending graphics
-  package agnosticism in the Impeller interface. This sub-framework primarily
-  provides a custom implementation of the `flutter::DisplayListDispatcher` that
-  forwards Flutter rendering intent to Impeller.
+* **`//impeller/display_list`**: Impeller's execution layer for
+  `//flutter/display_list` used by `//flutter/flow`. Implements
+  `flutter::DlOpReceiver` (via `DlDispatcherBase`) to translate recorded display
+  lists into Impeller render passes, entities, and clip replays. See
+  [`display_list/README.md`](/engine/src/flutter/impeller/display_list/README.md).
 * **`//impeller/typographer`**: Contains a backend agnostic interface for
   rendering typefaces. While Impeller does **not** do any text layout or
   shaping, it does render shaped glyph runs. The application specifies these

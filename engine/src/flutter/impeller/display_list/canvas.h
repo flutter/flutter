@@ -374,23 +374,37 @@ class Canvas {
 
   absl::Status SetupRenderPass();
 
-  /// @brief  Ends the current render pass, saving the result as a texture, and
-  ///         thenrestart it with the backdrop cleared to the previous contents.
+  /// @brief  Ends the current render pass, obtains its color texture (resolving
+  ///         MSAA if active), and starts a new render pass initialized with the
+  ///         previous backdrop contents and active clips.
   ///
   /// The returned texture is used as the input for backdrop filters and
   /// emulated advanced blends. Returns nullptr if there was a validation
   /// failure.
+  ///
+  /// Starting a new render pass clears the depth and stencil buffers. When the
+  /// new pass uses a different color attachment (the MSAA path or switching to
+  /// the root target), this method draws the previous backdrop texture into the
+  /// new pass (`TextureContents` with `BlendMode::kSrc`); when reusing the same
+  /// non-MSAA target, the pass reloads color directly via `LoadAction::kLoad`
+  /// and skips the draw. In both cases, it replays active clips for the current
+  /// subpass from [clip_coverage_stack_] whose `clip_depth` exceeds the current
+  /// depth, restoring both scissor rects and depth-buffer clip geometry.
   ///
   /// [should_remove_texture] defaults to false. If true, the render target
   /// texture is removed from the entity pass target. This allows the texture to
   /// be cached by the canvas dispatcher for usage in the backdrop filter reuse
   /// mechanism.
   ///
-  /// [should_use_onscreen] defaults to false. If true, the results are flipped
-  /// to the onscreen render target. This will set requires_readback_ to false.
-  /// This action is only safe to perform when there are no more backdrop
-  /// filters or advanced blends, or no more backdrop filters and the device
-  /// supports framebuffer fetch.
+  /// [should_use_onscreen] defaults to false. If true, the new render pass
+  /// targets the original root render target (which may be onscreen or an
+  /// offscreen snapshot) and sets requires_readback_ to false. Only set by the
+  /// backdrop-filter path on the root pass when `backdrop_count_ == 0` and the
+  /// device supports framebuffer fetch.
+  ///
+  /// [post_depth_increment] defaults to false. If true, clip replay compares
+  /// against `current_depth_ - 1` because the blended entity's depth is already
+  /// assigned (even when reused), so replay must include clips at that depth.
   std::shared_ptr<Texture> FlipBackdrop(Point global_pass_position,
                                         bool should_remove_texture = false,
                                         bool should_use_onscreen = false,
