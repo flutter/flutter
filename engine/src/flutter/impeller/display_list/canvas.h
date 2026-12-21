@@ -42,12 +42,16 @@ namespace impeller {
 
 struct BackdropData {
   size_t backdrop_count = 0;
+  // Whether all backdrop filters have the same result, so that it only has to
+  // be rendered once.
   bool all_filters_equal = true;
   std::shared_ptr<Texture> texture_slot;
   // A single snapshot of the backdrop filter that is used when there are
   // multiple backdrops that share an identical filter.
   std::optional<Snapshot> shared_filter_snapshot;
   std::shared_ptr<flutter::DlImageFilter> last_backdrop;
+  // The transform of the canvas that `last_backdrop` was applied with.
+  Matrix last_transform;
   // The union of the coverage bounding boxes for all backdrop filters
   // that share this backdrop_id.
   Rect coverage_union;

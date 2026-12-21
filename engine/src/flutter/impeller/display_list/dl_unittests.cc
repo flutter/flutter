@@ -1761,6 +1761,48 @@ TEST_P(DisplayListTest, FirstPassDispatcherBackdropCoverageUnion) {
   EXPECT_EQ(it->second.coverage_union, Rect::MakeLTRB(10, 20, 150, 150));
 }
 
+// Backdrop filters with the same backdrop id share one result if they are
+// equal. That doesn't work for a filter that is defined in the local space of
+// the canvas, when that space is somewhere else for each of them.
+TEST_P(DisplayListTest, FirstPassDispatcherBackdropFiltersDependOnLocalSpace) {
+  auto all_filters_equal =
+      [&](const std::shared_ptr<flutter::DlImageFilter>& filter, bool move) {
+        flutter::DisplayListBuilder builder;
+        flutter::DlPaint save_paint;
+        for (int i = 0; i < 2; i++) {
+          builder.Save();
+          if (move) {
+            builder.Translate(100 * i, 0);
+          }
+          builder.ClipRect(DlRect::MakeLTRB(0, 0, 50, 50));
+          builder.SaveLayer(std::nullopt, &save_paint, filter.get(),
+                            /*backdrop_id=*/1);
+          builder.Restore();
+          builder.Restore();
+        }
+        FirstPassDispatcher collector(GetContentContext(), Matrix(),
+                                      Rect::MakeLTRB(0, 0, 1000, 1000));
+        builder.Build()->Dispatch(collector);
+        auto [backdrop_data, backdrop_count] = collector.TakeBackdropData();
+        return backdrop_data.at(1).all_filters_equal;
+      };
+
+  auto blur =
+      flutter::DlImageFilter::MakeBlur(10, 10, flutter::DlTileMode::kClamp);
+  EXPECT_TRUE(all_filters_equal(blur, /*move=*/false));
+  EXPECT_TRUE(all_filters_equal(blur, /*move=*/true));
+
+  auto matrix = flutter::DlImageFilter::MakeMatrix(
+      flutter::DlMatrix::MakeScale({2, 2, 1}),
+      flutter::DlImageSampling::kLinear);
+  EXPECT_TRUE(all_filters_equal(matrix, /*move=*/false));
+  EXPECT_FALSE(all_filters_equal(matrix, /*move=*/true));
+
+  auto composed = flutter::DlImageFilter::MakeCompose(blur, matrix);
+  EXPECT_TRUE(all_filters_equal(composed, /*move=*/false));
+  EXPECT_FALSE(all_filters_equal(composed, /*move=*/true));
+}
+
 TEST_P(DisplayListTest, FirstPassDispatcherBackdropCoverageUnionClippedOut) {
   flutter::DisplayListBuilder builder;
   auto blur =
