@@ -127,6 +127,79 @@ TEST(StandardMethodCodec, HandlesErrorEnvelopesWithNulls) {
   EXPECT_TRUE(decoded_successfully);
 }
 
+TEST(StandardMethodCodec, DecodeErrorEnvelopeChecksTypes) {
+  struct Case {
+    std::string description;
+    std::vector<uint8_t> bytes;
+    bool expected;
+    std::string expected_code;
+    std::string expected_message;
+  };
+  // Bytes: 0x01 = error envelope, then code, message, details.
+  // 0x00 = null, 0x03 = int32, 0x07 = string, 0x0c = list.
+  const Case cases[] = {
+      {"positive: string code and message",
+       {0x01, 0x07, 0x01, 'c', 0x07, 0x01, 'm', 0x00},
+       true,
+       "c",
+       "m"},
+      {"positive: string code, message and details",
+       {0x01, 0x07, 0x01, 'c', 0x07, 0x01, 'm', 0x07, 0x01, 'd'},
+       true,
+       "c",
+       "m"},
+      {"negative: int code",
+       {0x01, 0x03, 0x01, 0x00, 0x00, 0x00, 0x07, 0x01, 'm', 0x00},
+       false,
+       "",
+       ""},
+      {"negative: null code",
+       {0x01, 0x00, 0x07, 0x01, 'm', 0x00},
+       false,
+       "",
+       ""},
+      {"negative: int message",
+       {0x01, 0x07, 0x01, 'c', 0x03, 0x01, 0x00, 0x00, 0x00, 0x00},
+       false,
+       "",
+       ""},
+      {"negative: list message",
+       {0x01, 0x07, 0x01, 'c', 0x0c, 0x00, 0x00},
+       false,
+       "",
+       ""},
+      {"boundary: empty code and message",
+       {0x01, 0x07, 0x00, 0x07, 0x00, 0x00},
+       true,
+       "",
+       ""},
+      {"corner: null message",
+       {0x01, 0x07, 0x01, 'c', 0x00, 0x00},
+       true,
+       "c",
+       ""},
+  };
+  const StandardMethodCodec& codec = StandardMethodCodec::GetInstance();
+  for (const Case& c : cases) {
+    std::string code;
+    std::string message;
+    MethodResultFunctions<> result_handler(
+        nullptr,
+        [&code, &message](const std::string& error_code,
+                          const std::string& error_message,
+                          const EncodableValue* details) {
+          code = error_code;
+          message = error_message;
+        },
+        nullptr);
+    bool decoded = codec.DecodeAndProcessResponseEnvelope(
+        c.bytes.data(), c.bytes.size(), &result_handler);
+    EXPECT_EQ(decoded, c.expected) << c.description;
+    EXPECT_EQ(code, c.expected_code) << c.description;
+    EXPECT_EQ(message, c.expected_message) << c.description;
+  }
+}
+
 TEST(StandardMethodCodec, HandlesErrorEnvelopesWithDetails) {
   const StandardMethodCodec& codec = StandardMethodCodec::GetInstance();
   EncodableValue details(EncodableList{

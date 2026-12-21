@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:ui';
+///
 /// @docImport 'package:flutter/widgets.dart';
 ///
 /// @docImport 'proxy_sliver.dart';
@@ -2811,6 +2813,7 @@ class RenderFittedBox extends RenderProxyBox {
   void _markNeedResolution() {
     _resolvedAlignment = null;
     markNeedsPaint();
+    markNeedsSemanticsUpdate();
   }
 
   bool _fitAffectsLayout(BoxFit fit) {
@@ -2841,6 +2844,7 @@ class RenderFittedBox extends RenderProxyBox {
     } else {
       _clearPaintData();
       markNeedsPaint();
+      markNeedsSemanticsUpdate();
     }
   }
 
@@ -3051,6 +3055,22 @@ class RenderFittedBox extends RenderProxyBox {
     } else {
       _updatePaintData();
       transform.multiply(_transform!);
+    }
+  }
+
+  @override
+  Rect? describeApproximatePaintClip(RenderObject child) {
+    switch (clipBehavior) {
+      case Clip.none:
+        return null;
+      case Clip.hardEdge:
+      case Clip.antiAlias:
+      case Clip.antiAliasWithSaveLayer:
+        if (child is! RenderBox || !paintsChild(child)) {
+          return null;
+        }
+        _updatePaintData();
+        return _hasVisualOverflow! ? Offset.zero & size : null;
     }
   }
 
@@ -3493,7 +3513,7 @@ class RenderRepaintBoundary extends RenderProxyBox {
   ///
   /// The [pixelRatio] describes the scale between the logical pixels and the
   /// size of the output image. It is independent of the
-  /// [dart:ui.FlutterView.devicePixelRatio] for the device, so specifying 1.0
+  /// [FlutterView.devicePixelRatio] for the device, so specifying 1.0
   /// (the default) will give you a 1:1 mapping between logical pixels and the
   /// output pixels in the image.
   ///
@@ -3540,7 +3560,7 @@ class RenderRepaintBoundary extends RenderProxyBox {
   /// See also:
   ///
   ///  * [OffsetLayer.toImage] for a similar API at the layer level.
-  ///  * [dart:ui.Scene.toImage] for more information about the image returned.
+  ///  * [Scene.toImage] for more information about the image returned.
   Future<ui.Image> toImage({double pixelRatio = 1.0}) {
     assert(!debugNeedsPaint);
     final offsetLayer = layer! as OffsetLayer;
@@ -3558,7 +3578,7 @@ class RenderRepaintBoundary extends RenderProxyBox {
   ///
   /// The [pixelRatio] describes the scale between the logical pixels and the
   /// size of the output image. It is independent of the
-  /// [dart:ui.FlutterView.devicePixelRatio] for the device, so specifying 1.0
+  /// [FlutterView.devicePixelRatio] for the device, so specifying 1.0
   /// (the default) will give you a 1:1 mapping between logical pixels and the
   /// output pixels in the image.
   ///
@@ -3606,7 +3626,7 @@ class RenderRepaintBoundary extends RenderProxyBox {
   /// See also:
   ///
   ///  * [OffsetLayer.toImageSync] for a similar API at the layer level.
-  ///  * [dart:ui.Scene.toImageSync] for more information about the image returned.
+  ///  * [Scene.toImageSync] for more information about the image returned.
   ui.Image toImageSync({double pixelRatio = 1.0}) {
     assert(!debugNeedsPaint);
     final offsetLayer = layer! as OffsetLayer;
@@ -4002,9 +4022,12 @@ class RenderSemanticsGestureHandler extends RenderProxyBoxWithHitTestBehavior {
     this._onLongPress,
     this._onHorizontalDragUpdate,
     this._onVerticalDragUpdate,
-    this.scrollFactor = 0.8,
+    this.scrollFactor = kScrollFactor,
     super.behavior,
   });
+
+  /// The default value for [scrollFactor].
+  static const double kScrollFactor = 0.8;
 
   /// If non-null, the set of actions to allow. Other actions will be omitted,
   /// even if their callback is provided.

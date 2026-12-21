@@ -37,8 +37,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../foundation/_features.dart';
-import '_accessibility_evaluations.dart';
 import '_window.dart';
+import 'accessibility_evaluations.dart';
 import 'accessibility_inspector.dart';
 import 'app.dart';
 import 'debug.dart';
@@ -217,7 +217,7 @@ abstract mixin class WidgetsBindingObserver {
   /// when a phone is rotated.
   ///
   /// This method exposes notifications from
-  /// [dart:ui.PlatformDispatcher.onMetricsChanged].
+  /// [PlatformDispatcher.onMetricsChanged].
   ///
   /// {@tool snippet}
   ///
@@ -286,7 +286,7 @@ abstract mixin class WidgetsBindingObserver {
   /// application.
   ///
   /// This method exposes notifications from
-  /// [dart:ui.PlatformDispatcher.onTextScaleFactorChanged].
+  /// [PlatformDispatcher.onTextScaleFactorChanged].
   ///
   /// {@tool snippet}
   ///
@@ -340,7 +340,7 @@ abstract mixin class WidgetsBindingObserver {
   /// Called when the platform brightness changes.
   ///
   /// This method exposes notifications from
-  /// [dart:ui.PlatformDispatcher.onPlatformBrightnessChanged].
+  /// [PlatformDispatcher.onPlatformBrightnessChanged].
   ///
   /// See also:
   ///
@@ -353,7 +353,7 @@ abstract mixin class WidgetsBindingObserver {
   /// settings.
   ///
   /// This method exposes notifications from
-  /// [dart:ui.PlatformDispatcher.onLocaleChanged].
+  /// [PlatformDispatcher.onLocaleChanged].
   void didChangeLocales(List<Locale>? locales) {}
 
   /// Called when the system puts the app in the background or returns
@@ -407,8 +407,19 @@ abstract mixin class WidgetsBindingObserver {
   /// features.
   ///
   /// This method exposes notifications from
-  /// [dart:ui.PlatformDispatcher.onAccessibilityFeaturesChanged].
+  /// [PlatformDispatcher.onAccessibilityFeaturesChanged].
   void didChangeAccessibilityFeatures() {}
+
+  /// Called when the [PlatformDispatcher.alwaysUse24HourFormat] setting changes.
+  ///
+  /// This method exposes notifications from
+  /// [PlatformDispatcher.onAlwaysUse24HourFormatChanged].
+  ///
+  /// See also:
+  ///
+  ///  * [MediaQuery.alwaysUse24HourFormatOf], which provides a similar service with
+  ///    less boilerplate.
+  void didChangeAlwaysUse24HourFormat() {}
 }
 
 /// The glue between the widgets layer and the Flutter engine.
@@ -520,6 +531,33 @@ mixin WidgetsBinding
       _debugShowWidgetInspectorOverrideNotifierObject ??= ValueNotifier<bool>(false);
   ValueNotifier<bool>? _debugShowWidgetInspectorOverrideNotifierObject;
 
+  /// If true, forces the semantics debugger to be visible in every
+  /// [WidgetsApp].
+  ///
+  /// Overrides [WidgetsApp.showSemanticsDebugger]. Only has an effect in debug
+  /// mode.
+  ///
+  /// Used by the `showSemanticsDebugger` VM service extension.
+  ///
+  /// See also:
+  ///
+  ///  * [WidgetsApp.showSemanticsDebugger], which turns on the semantics
+  ///    debugger for one [WidgetsApp].
+  ///  * [debugShowSemanticsDebuggerOverrideNotifier], which notifies listeners
+  ///    when this value changes.
+  bool get debugShowSemanticsDebuggerOverride {
+    return debugShowSemanticsDebuggerOverrideNotifier.value;
+  }
+
+  set debugShowSemanticsDebuggerOverride(bool value) {
+    debugShowSemanticsDebuggerOverrideNotifier.value = value;
+  }
+
+  /// Notifier for [debugShowSemanticsDebuggerOverride].
+  ValueNotifier<bool> get debugShowSemanticsDebuggerOverrideNotifier =>
+      _debugShowSemanticsDebuggerOverrideNotifierObject ??= ValueNotifier<bool>(false);
+  ValueNotifier<bool>? _debugShowSemanticsDebuggerOverrideNotifierObject;
+
   /// The notifier for whether or not taps on the device are treated as widget
   /// selections when the widget inspector is enabled.
   ///
@@ -557,6 +595,8 @@ mixin WidgetsBinding
     _debugShowWidgetInspectorOverrideNotifierObject = null;
     _debugWidgetInspectorSelectionOnTapEnabledNotifierObject?.dispose();
     _debugWidgetInspectorSelectionOnTapEnabledNotifierObject = null;
+    _debugShowSemanticsDebuggerOverrideNotifierObject?.dispose();
+    _debugShowSemanticsDebuggerOverrideNotifierObject = null;
   }
 
   void _debugAddStackFilters() {
@@ -774,25 +814,29 @@ mixin WidgetsBinding
                 'minNormalTextContrastRatio': final String minNormalTextContrastRatio,
                 'minLargeTextContrastRatio': final String minLargeTextContrastRatio,
               }) {
-                final EvaluationResult result = await MinimumTextContrastEvaluation(
-                  minNormalTextContrastRatio: double.parse(minNormalTextContrastRatio),
-                  minLargeTextContrastRatio: double.parse(minLargeTextContrastRatio),
+                final double normalRatio = double.parse(minNormalTextContrastRatio);
+                final double largeRatio = double.parse(minLargeTextContrastRatio);
+                final AccessibilityEvaluationResult result = await MinimumTextContrastEvaluation(
+                  targetContrastRatio: (double? fontSize, {required bool bold}) {
+                    return MinimumTextContrastEvaluation.isLargeText(fontSize, bold: bold)
+                        ? largeRatio
+                        : normalRatio;
+                  },
                 ).evaluate(this);
                 return _formatEvaluationResult(result.violations);
               }
               throw Exception('Invalid arguments');
             case AccessibilityEvaluationType.minimumTapTarget:
               if (parameters case {'targetSize': final String targetSize}) {
-                final EvaluationResult result = await MinimumTapTargetEvaluation(
+                final AccessibilityEvaluationResult result = await MinimumTapTargetEvaluation(
                   size: Size.square(double.parse(targetSize)),
                 ).evaluate(this);
                 return _formatEvaluationResult(result.violations);
               }
               throw Exception('Invalid arguments');
             case AccessibilityEvaluationType.labeledTapTarget:
-              final EvaluationResult result = await const LabeledTapTargetEvaluation().evaluate(
-                this,
-              );
+              final AccessibilityEvaluationResult result = await const LabeledTapTargetEvaluation()
+                  .evaluate(this);
               return _formatEvaluationResult(result.violations);
             case AccessibilityEvaluationType.minimumNonTextContrast:
             case AccessibilityEvaluationType.unlabeledLeafNode:
@@ -816,6 +860,13 @@ mixin WidgetsBinding
           return _forceRebuild();
         },
       );
+      registerBoolServiceExtension(
+        name: WidgetsServiceExtensions.showSemanticsDebugger.name,
+        getter: () async => debugShowSemanticsDebuggerOverride,
+        setter: (bool value) async {
+          debugShowSemanticsDebuggerOverride = value;
+        },
+      );
       AccessibilityInspector.instance.initServiceExtensions(registerServiceExtension);
       WidgetInspectorService.instance.initServiceExtensions(registerServiceExtension);
 
@@ -823,9 +874,11 @@ mixin WidgetsBinding
     }());
   }
 
-  Map<String, List<Map<String, String>>> _formatEvaluationResult(List<Violation> violations) {
+  Map<String, List<Map<String, String>>> _formatEvaluationResult(
+    List<AccessibilityViolation> violations,
+  ) {
     return <String, List<Map<String, String>>>{
-      'result': violations.map((Violation violation) {
+      'result': violations.map((AccessibilityViolation violation) {
         return <String, String>{
           'nodeId': violation.node.id.toString(),
           'message': violation.reason,
@@ -994,6 +1047,27 @@ mixin WidgetsBinding
   }
 
   @override
+  void handleAlwaysUse24HourFormatChanged() {
+    super.handleAlwaysUse24HourFormatChanged();
+    for (final observer in List<WidgetsBindingObserver>.of(_observers)) {
+      try {
+        observer.didChangeAlwaysUse24HourFormat();
+      } catch (exception, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'widgets library',
+            context: ErrorDescription(
+              'while dispatching notifications for WidgetsBindingObserver.didChangeAlwaysUse24HourFormat',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  @override
   void handleAccessibilityFeaturesChanged() {
     super.handleAccessibilityFeaturesChanged();
     for (final observer in List<WidgetsBindingObserver>.of(_observers)) {
@@ -1018,7 +1092,7 @@ mixin WidgetsBinding
   ///
   /// Calls [dispatchLocalesChanged] to notify the binding observers.
   ///
-  /// See [dart:ui.PlatformDispatcher.onLocaleChanged].
+  /// See [PlatformDispatcher.onLocaleChanged].
   @protected
   @mustCallSuper
   @visibleForTesting

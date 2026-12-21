@@ -2,13 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import '../base/context.dart';
 import '../base/platform.dart';
 import '../doctor_validator.dart';
 import '../features.dart';
-
-/// The [WindowsWorkflow] instance.
-WindowsWorkflow? get windowsWorkflow => context.get<WindowsWorkflow>();
 
 /// The Windows-specific implementation of a [Workflow].
 ///
@@ -31,4 +27,9 @@ class WindowsWorkflow implements Workflow {
 
   @override
   bool get canListEmulators => false;
+}
+
+/// Provides access to [WindowsWorkflow].
+abstract interface class WindowsWorkflowProvider {
+  WindowsWorkflow get windowsWorkflow;
 }

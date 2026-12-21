@@ -90,16 +90,21 @@ A build configuration has at _least_:
 Build configurations are _typically_ defined in
 [`ci/builders`](../../ci/builders/), where they either live in a task-specific
 configuration file (i.e. to build and run tests on CI), such as
-[`mac_unopt.json`](../../ci/builders/mac_unopt.json), or one of many
+[`standalone/mac_host_debug_unopt_arm64.json`](../../ci/builders/standalone/mac_host_debug_unopt_arm64.json),
+or one of many
 configurations that are used only for local development and iteration in
-[`local_engine.json`](../../ci/builders/local_engine.json). The builds specified
-in these files are referenced _by name_ as `--config`:
+[`local_engine.json`](../../ci/builders/local_engine.json) and
+[`local_engine_common.json`](../../ci/builders/local_engine_common.json).
+`local_engine_common.json` holds the handful of debug unopt configurations most
+contributors build day to day and is verified on every PR. `local_engine.json`
+holds everything else and is only verified after merge. The builds specified in
+these files are referenced _by name_ as `--config`:
 
 ```sh
-# Implicitly references ci/builders/mac_unopt.json
+# Implicitly references ci/builders/standalone/mac_host_debug_unopt_arm64.json
 et build --config ci/host_debug_unopt_arm64
 
-# Implicitly references ci/builders/local_engine.json
+# Implicitly references ci/builders/local_engine_common.json
 et build --config host_debug_unopt_arm64
 ```
 
@@ -129,7 +134,10 @@ engine build.
 # Builds the current platform's (host) debug build.
 et build
 
-# Equivalent to the above.
+# Equivalent to the above on an ARM64 (Apple Silicon) macOS host.
+et build --config host_debug_unopt_arm64
+
+# Equivalent to the above on other hosts (e.g. x64 Linux).
 et build --config host_debug
 ```
 
@@ -210,6 +218,17 @@ et test //flutter/impeller:impeller_unittests
 ```
 
 Both `/...` and `:all` are supported as well.
+
+Arguments after `--` are passed to each test executable that is run. For
+example, to run a subset of the tests in a gtest binary:
+
+```sh
+et test //flutter/impeller:impeller_unittests -- --gtest_filter="EntityTest.*"
+```
+
+> [!NOTE]
+> If a pattern matches more than one test target, every test executable
+> receives the same arguments.
 
 > [!NOTE]
 > Support for non-C++ tests is limited. See [running Dart tests](#running-dart-tests).

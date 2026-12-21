@@ -16,14 +16,13 @@ import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/targets/macos.dart';
 import '../cache.dart';
-import '../context/apple_context.dart';
-import '../context/tool_context.dart';
 import '../darwin/darwin.dart';
 import '../flutter_plugins.dart';
 import '../ios/plist_parser.dart';
 import '../ios/xcodeproj.dart';
 import '../macos/cocoapod_utils.dart';
 import '../macos/xcode.dart';
+import '../project.dart';
 import '../runner/flutter_command.dart';
 import '../version.dart';
 import 'build_ios_framework.dart';
@@ -35,11 +34,8 @@ import 'darwin_add_to_app.dart';
 /// managers.
 class BuildMacOSFrameworkCommand extends BuildFrameworkCommand {
   BuildMacOSFrameworkCommand({
-    required super.appleContext,
-    required super.buildSystem,
     required super.codesign,
-    required super.templateRenderer,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
   });
 
@@ -65,20 +61,19 @@ class BuildMacOSFrameworkCommand extends BuildFrameworkCommand {
 
   @override
   String get deprecationWarning {
-    return '${toolContext.logger.terminal.warningMark} The "flutter build macos-framework" command is '
+    return '${context.logger.terminal.warningMark} The "flutter build macos-framework" command is '
         'deprecated and has been replaced by "flutter build swift-package --platform macos". '
         'For more information, see: https://docs.flutter.dev/add-to-app/macos/project-setup\n';
   }
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(
-      :Cache cache,
+    final BuildFrameworkCommandContext(
       :Config config,
       :FileSystem fs,
       :Logger logger,
       :ProcessManager processManager,
-    ) = toolContext;
+    ) = context;
 
     final String outputArgument =
         getValue(BuildFrameworkCommand.output) ??
@@ -146,9 +141,10 @@ class BuildMacOSFrameworkCommand extends BuildFrameworkCommand {
           project.macos,
           getMacOSBuildDirectory(config: config, fileSystem: fs),
           buildInfo.mode,
-          cocoaPods: appleContext.cocoaPods,
-          templateRenderer: templateRenderer,
-          toolContext: toolContext,
+          cocoaPods: context.cocoaPods,
+          featureFlags: context.featureFlags,
+          templateRenderer: context.templateRenderer,
+          toolContext: context.toolContext,
           forceCocoaPodsOnly: true,
         );
         if (hasPlugins(project)) {
@@ -200,6 +196,14 @@ class BuildMacOSFrameworkCommand extends BuildFrameworkCommand {
       );
       logger.printStatus(
         '\nCopy ${fs.path.basename(pluginRegistrantImplementation.path)} into your project.',
+      );
+    }
+
+    if (buildInfos.any((BuildInfo info) => info.isProfile)) {
+      logger.printWarning(
+        'Profile mode is not supported by "flutter build macos-framework". '
+        'Please migrate to "flutter build swift-package --platform macos" to use profile mode.\n'
+        'For more information, see: https://docs.flutter.dev/add-to-app/macos/project-setup',
       );
     }
 
@@ -276,14 +280,16 @@ end
     Directory macosBuildOutput,
     String? codesignIdentity,
   ) async {
-    final ToolContext(
+    final BuildFrameworkCommandContext(
       :Artifacts artifacts,
       :Cache cache,
       :FileSystem fs,
       :Logger logger,
       :Platform platform,
       :ProcessManager processManager,
-    ) = toolContext;
+      :FlutterProjectFactory projectFactory,
+      :Xcode xcode,
+    ) = context;
 
     final Status status = logger.startProgress(' ├─Building App.xcframework...');
     try {
@@ -300,6 +306,7 @@ end
           kDarwinArchs: defaultMacOSArchsForEnvironment(artifacts)
               .map((CpuArch e) => e.darwinArchName)
               .join(' '),
+          kSdkRoot: await xcode.sdkLocation(XcodeSdk.MacOSX),
           ...buildInfo.toBuildSystemEnvironment(),
         },
         artifacts: artifacts,
@@ -308,6 +315,11 @@ end
         processManager: processManager,
         platform: platform,
         analytics: analytics,
+        androidSdkBuilder: null,
+        featureFlags: context.featureFlags,
+        projectFactory: projectFactory,
+        visualStudio: null,
+        xcode: xcode,
         engineVersion: artifacts.usesLocalArtifacts ? null : flutterVersion.engineRevision,
         generateDartPluginRegistry: true,
       );
@@ -349,12 +361,12 @@ end
     Directory modeDirectory,
     String? codesignIdentity,
   ) async {
-    final ToolContext(
+    final BuildFrameworkCommandContext(
       :Artifacts artifacts,
       :FileSystem fs,
       :Logger logger,
       :ProcessManager processManager,
-    ) = toolContext;
+    ) = context;
 
     final Status status = logger.startProgress(' ├─Copying FlutterMacOS.xcframework...');
     final String engineCacheFlutterFrameworkDirectory = artifacts.getArtifactPath(
@@ -392,13 +404,14 @@ end
     BuildMode mode,
     String? codesignIdentity,
   ) async {
-    final ToolContext(
+    final BuildFrameworkCommandContext(
       :FileSystem fs,
       :Logger logger,
+      :PlistParser plistParser,
       :ProcessManager processManager,
       :ProcessUtils processUtils,
-    ) = toolContext;
-    final AppleContext(:PlistParser plistParser, :Xcode xcode) = appleContext;
+      :Xcode xcode,
+    ) = context;
 
     final Status status = logger.startProgress(' ├─Building plugins...');
     try {

@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:quiver/testing/async.dart';
-import 'package:quiver/time.dart';
+import 'package:clock/clock.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 

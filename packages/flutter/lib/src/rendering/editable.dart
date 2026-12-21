@@ -725,8 +725,8 @@ class RenderEditable extends RenderBox
   }
 
   void _setSelection(TextSelection nextSelection, SelectionChangedCause cause) {
-    var effectiveNextSelection = nextSelection;
-    if (effectiveNextSelection.isValid) {
+    var updatedNextSelection = nextSelection;
+    if (nextSelection.isValid) {
       // The nextSelection is calculated based on plainText, which can be out
       // of sync with the textSelectionDelegate.textEditingValue by one frame.
       // This is due to the render editable and editable text handle pointer
@@ -736,13 +736,13 @@ class RenderEditable extends RenderBox
       //
       // If this happens, we need to make sure the new selection is still valid.
       final int textLength = textSelectionDelegate.textEditingValue.text.length;
-      effectiveNextSelection = effectiveNextSelection.copyWith(
-        baseOffset: math.min(effectiveNextSelection.baseOffset, textLength),
-        extentOffset: math.min(effectiveNextSelection.extentOffset, textLength),
+      updatedNextSelection = nextSelection.copyWith(
+        baseOffset: math.min(nextSelection.baseOffset, textLength),
+        extentOffset: math.min(nextSelection.extentOffset, textLength),
       );
     }
     _setTextEditingValue(
-      textSelectionDelegate.textEditingValue.copyWith(selection: effectiveNextSelection),
+      textSelectionDelegate.textEditingValue.copyWith(selection: updatedNextSelection),
       cause,
     );
   }

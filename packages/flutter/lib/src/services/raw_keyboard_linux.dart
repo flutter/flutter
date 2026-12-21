@@ -339,18 +339,18 @@ class GLFWKeyHelper implements KeyHelper {
     required int keyCode,
     required bool isDown,
   }) {
-    final int effectiveModifiers = _mergeModifiers(
+    final int updatedModifiers = _mergeModifiers(
       modifiers: modifiers,
       keyCode: keyCode,
       isDown: isDown,
     );
     return switch (key) {
-      ModifierKey.controlModifier => effectiveModifiers & modifierControl != 0,
-      ModifierKey.shiftModifier => effectiveModifiers & modifierShift != 0,
-      ModifierKey.altModifier => effectiveModifiers & modifierAlt != 0,
-      ModifierKey.metaModifier => effectiveModifiers & modifierMeta != 0,
-      ModifierKey.capsLockModifier => effectiveModifiers & modifierCapsLock != 0,
-      ModifierKey.numLockModifier => effectiveModifiers & modifierNumericPad != 0,
+      ModifierKey.controlModifier => updatedModifiers & modifierControl != 0,
+      ModifierKey.shiftModifier => updatedModifiers & modifierShift != 0,
+      ModifierKey.altModifier => updatedModifiers & modifierAlt != 0,
+      ModifierKey.metaModifier => updatedModifiers & modifierMeta != 0,
+      ModifierKey.capsLockModifier => updatedModifiers & modifierCapsLock != 0,
+      ModifierKey.numLockModifier => updatedModifiers & modifierNumericPad != 0,
       // These are not used in GLFW keyboards.
       ModifierKey.functionModifier => false,
       ModifierKey.symbolModifier => false,
@@ -474,18 +474,18 @@ class GtkKeyHelper implements KeyHelper {
     required int keyCode,
     required bool isDown,
   }) {
-    final int effectiveModifiers = _mergeModifiers(
+    final int updatedModifiers = _mergeModifiers(
       modifiers: modifiers,
       keyCode: keyCode,
       isDown: isDown,
     );
     return switch (key) {
-      ModifierKey.controlModifier => effectiveModifiers & modifierControl != 0,
-      ModifierKey.shiftModifier => effectiveModifiers & modifierShift != 0,
-      ModifierKey.altModifier => effectiveModifiers & modifierMod1 != 0,
-      ModifierKey.metaModifier => effectiveModifiers & modifierMeta != 0,
-      ModifierKey.capsLockModifier => effectiveModifiers & modifierCapsLock != 0,
-      ModifierKey.numLockModifier => effectiveModifiers & modifierMod2 != 0,
+      ModifierKey.controlModifier => updatedModifiers & modifierControl != 0,
+      ModifierKey.shiftModifier => updatedModifiers & modifierShift != 0,
+      ModifierKey.altModifier => updatedModifiers & modifierMod1 != 0,
+      ModifierKey.metaModifier => updatedModifiers & modifierMeta != 0,
+      ModifierKey.capsLockModifier => updatedModifiers & modifierCapsLock != 0,
+      ModifierKey.numLockModifier => updatedModifiers & modifierMod2 != 0,
       // These are not used in GTK keyboards.
       ModifierKey.functionModifier => false,
       ModifierKey.symbolModifier => false,

@@ -129,6 +129,26 @@ class ContentContext {
 
   ~ContentContext();
 
+  //----------------------------------------------------------------------------
+  /// @brief      Requests the default pipelines that every `ContentContext`
+  ///             creates, without creating a `ContentContext`.
+  ///
+  ///             The pipelines are requested asynchronously from the pipeline
+  ///             library of `context`, which keeps them for the life of the
+  ///             context. `ContentContext`s created with `context` afterwards
+  ///             find them there, compiled or in flight, instead of compiling
+  ///             them again. This lets embedders start compiling pipelines as
+  ///             soon as a context is available, before there is a surface to
+  ///             render to.
+  ///
+  ///             This must be called on the thread that the `ContentContext`s
+  ///             for `context` are used on, since some pipeline libraries
+  ///             (OpenGL ES) are not thread-safe.
+  ///
+  /// @param[in]  context  The context whose pipeline library to warm.
+  ///
+  static void WarmDefaultPipelines(const Context& context);
+
   bool IsValid() const;
 
   Tessellator& GetTessellator() const;
@@ -216,6 +236,24 @@ class ContentContext {
   std::shared_ptr<Context> GetContext() const;
 
   const Capabilities& GetDeviceCapabilities() const;
+
+  /// @brief  The pixel format of the color attachment of offscreen render
+  ///         targets, such as those of save layers, filters, and snapshots.
+  ///
+  ///         This is the format set by `SetOffscreenColorFormat`, or the
+  ///         default color format of the capabilities if none has been set.
+  PixelFormat GetOffscreenColorFormat() const;
+
+  /// @brief  Sets the pixel format of the color attachment of offscreen render
+  ///         targets created from now on.
+  ///
+  ///         Except on OpenGL ES, `RenderToTarget` sets this to the format of
+  ///         the render target it draws to, so that the offscreen render
+  ///         targets it creates match that render target.
+  ///
+  ///         Like the rest of this class, this must only be called on the
+  ///         thread that renders with it.
+  void SetOffscreenColorFormat(PixelFormat format);
 
   using SubpassCallback =
       std::function<bool(const ContentContext&, RenderPass&)>;
@@ -362,6 +400,14 @@ class ContentContext {
   struct Pipelines;
   std::unique_ptr<Pipelines> pipelines_;
 
+  /// Requests the default variant of every pipeline from the pipeline library
+  /// of `context`.
+  ///
+  /// @return     The pipelines holding the default variants, or nullptr if a
+  ///             default pipeline descriptor could not be created.
+  static std::unique_ptr<Pipelines> CreateDefaultPipelines(
+      const Context& context);
+
   bool is_valid_ = false;
   std::shared_ptr<Tessellator> tessellator_;
   std::shared_ptr<RenderTargetAllocator> render_target_cache_;
@@ -369,6 +415,9 @@ class ContentContext {
   std::shared_ptr<HostBuffer> indexes_host_buffer_;
   std::shared_ptr<Texture> empty_texture_;
   std::unique_ptr<TextShadowCache> text_shadow_cache_;
+
+  /// See `GetOffscreenColorFormat`.
+  std::optional<PixelFormat> offscreen_color_format_;
 
   bool is_texture_caching_enabled_ = false;
   mutable std::unordered_map<const flutter::DlImage*, std::shared_ptr<Texture>>

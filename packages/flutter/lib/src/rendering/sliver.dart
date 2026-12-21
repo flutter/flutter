@@ -1063,7 +1063,7 @@ class SliverHitTestEntry extends HitTestEntry<RenderSliver> {
 
   @override
   String toString() =>
-      '${target.runtimeType}@(mainAxis: $mainAxisPosition, crossAxis: $crossAxisPosition)';
+      '${describeIdentity(target)}@(mainAxis: $mainAxisPosition, crossAxis: $crossAxisPosition)';
 }
 
 /// Parent data structure used by parents of slivers that position their
@@ -1118,7 +1118,9 @@ class SliverPhysicalParentData extends ParentData {
   /// If null or zero, the child is inflexible and determines its own size in the cross axis.
   /// If non-zero, the amount of space the child can occupy in the cross axis is
   /// determined by dividing the free space (after placing the inflexible children)
-  /// according to the flex factors of the flexible children.
+  /// according to the flex factors of the flexible children. If the inflexible
+  /// children consume all of the available cross axis space, flexible children
+  /// receive zero extent.
   ///
   /// This value is only used by the [SliverCrossAxisGroup] widget to determine
   /// how to allocate its [SliverConstraints.crossAxisExtent] to its children.
@@ -1800,27 +1802,21 @@ abstract class RenderSliver extends RenderObject {
       }
       assert(p0.dx == p1.dx || p0.dy == p1.dy); // must be axis-aligned
       final double d = (p1 - p0).distance * 0.2;
-      var start = p0;
-      var end = p1;
-      double dx1, dx2, dy1, dy2;
-      switch (direction) {
-        case GrowthDirection.forward:
-          dx1 = dx2 = dy1 = dy2 = d;
-        case GrowthDirection.reverse:
-          start = p1;
-          end = p0;
-          dx1 = dx2 = dy1 = dy2 = -d;
-      }
-      if (start.dx == end.dx) {
-        dx2 = -dx2;
-      } else {
-        dy2 = -dy2;
-      }
+
+      final (Offset start, Offset end, double headOffset) = switch (direction) {
+        GrowthDirection.forward => (p0, p1, d),
+        GrowthDirection.reverse => (p1, p0, -d),
+      };
+
+      final (double dx2, double dy2) = start.dx == end.dx
+          ? (-headOffset, headOffset)
+          : (headOffset, -headOffset);
+
       canvas.drawPath(
         Path()
           ..moveTo(start.dx, start.dy)
           ..lineTo(end.dx, end.dy)
-          ..moveTo(end.dx - dx1, end.dy - dy1)
+          ..moveTo(end.dx - headOffset, end.dy - headOffset)
           ..lineTo(end.dx, end.dy)
           ..lineTo(end.dx - dx2, end.dy - dy2),
         paint,
