@@ -105,8 +105,7 @@ class Surface {
  private:
   void Init();
   void ReleaseContext();
-  void ResizeSurface(int width, int height);
-  void RecreateSurface();
+  bool ResizeSurface(int width, int height);
 
   CallbackHandler* callback_handler_ = nullptr;
 

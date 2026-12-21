@@ -226,12 +226,19 @@ void Skwasm::Surface::ResizeOnWorker(int width,
   skwasm_reportResizeComplete(this, callback_id);
 }
 
-void Skwasm::Surface::ResizeSurface(int width, int height) {
+bool Skwasm::Surface::ResizeSurface(int width, int height) {
+  if (!gl_context_ || !render_context_) {
+    return false;
+  }
+  Skwasm::makeCurrent(gl_context_);
   if (width != canvas_width_ || height != canvas_height_) {
+    skwasm_resizeCanvas(gl_context_, width, height);
     canvas_width_ = width;
     canvas_height_ = height;
-    RecreateSurface();
   }
+  // The canvas may already be the right size even if the render context
+  // failed to wrap its render target on the previous frame.
+  return render_context_->Resize(width, height);
 }
 
 // Rendering
@@ -272,16 +279,14 @@ void Skwasm::Surface::RenderPicturesOnWorker(
     uint32_t callback_id,
     double raster_start,
     bool capture_image_bitmaps) {
-  if (!gl_context_ || !render_context_) {
+  // Resizing here, rather than in a separate message, guarantees that no other
+  // message (e.g. a render for a differently-sized view) can resize the surface
+  // between the resize and the capture below.
+  if (!ResizeSurface(width, height)) {
     skwasm_resolveAndPostImages(this, __builtin_wasm_ref_null_extern(),
                                 raster_start, callback_id);
     return;
   }
-  // Resizing here, rather than in a separate message, guarantees that no other
-  // message (e.g. a render for a differently-sized view) can resize the surface
-  // between the resize and the capture below.
-  ResizeSurface(width, height);
-  Skwasm::makeCurrent(gl_context_);
   // This is initialized on the first call to `skwasm_captureImageBitmap` and
   // then populated with more bitmaps on subsequent calls.
   SkwasmObject image_bitmap_array = __builtin_wasm_ref_null_extern();
@@ -321,18 +326,16 @@ void Skwasm::Surface::RasterizeImageOnWorker(flutter::DlImage* image,
   // We handle PNG encoding with browser APIs so that we can omit libpng from
   // skia to save binary size.
   assert(format != Skwasm::ImageByteFormat::png);
-  if (!gl_context_ || !render_context_) {
+  // The Skia render context draws the image to the surface and reads it back
+  // with `glReadPixels`, so the surface must be at least as large as the image.
+  // Resize in this message so that a concurrent render cannot change the size
+  // in between.
+  if (!ResizeSurface(image->width(), image->height())) {
     image->unref();
     skwasm_postRasterizeResult(this, SkData::MakeEmpty().release(),
                                callback_id);
     return;
   }
-  // The Skia render context draws the image to the surface and reads it back
-  // with `glReadPixels`, so the surface must be at least as large as the image.
-  // Resize in this message so that a concurrent render cannot change the size
-  // in between.
-  ResizeSurface(image->width(), image->height());
-  Skwasm::makeCurrent(gl_context_);
   SkAlphaType alpha_type = format == Skwasm::ImageByteFormat::rawStraightRgba
                                ? SkAlphaType::kUnpremul_SkAlphaType
                                : SkAlphaType::kPremul_SkAlphaType;
@@ -410,17 +413,6 @@ std::unique_ptr<Skwasm::TextureSourceWrapper>
 Skwasm::Surface::CreateTextureSourceWrapper(SkwasmObject texture_source) {
   return std::unique_ptr<Skwasm::TextureSourceWrapper>(
       new Skwasm::TextureSourceWrapper(texture_source));
-}
-
-// Private methods
-
-void Skwasm::Surface::RecreateSurface() {
-  if (!gl_context_ || !render_context_) {
-    return;
-  }
-  Skwasm::makeCurrent(gl_context_);
-  skwasm_resizeCanvas(gl_context_, canvas_width_, canvas_height_);
-  render_context_->Resize(canvas_width_, canvas_height_);
 }
 
 // TextureSourceWrapper implementation
