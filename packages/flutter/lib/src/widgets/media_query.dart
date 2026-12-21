@@ -409,39 +409,39 @@ class MediaQueryData {
       displayCornerRadii = _displayCornerRadiiFromView(view),
       _verticalBarEdge = view.verticalBarEdge;
 
-  // Copies `data`, replacing its vertical bar edge with `_verticalBarEdge`.
+  // Used by the methods that copy this object.
   //
-  // The public constructor does not take the vertical bar edge, so the methods
-  // that copy this object use this constructor to keep the edge that came from
-  // the view.
-  MediaQueryData._withVerticalBarEdge(MediaQueryData data, this._verticalBarEdge)
-    : size = data.size,
-      devicePixelRatio = data.devicePixelRatio,
-      _textScaleFactor = data._textScaleFactor,
-      _textScaler = data._textScaler,
-      platformBrightness = data.platformBrightness,
-      padding = data.padding,
-      viewPadding = data.viewPadding,
-      viewInsets = data.viewInsets,
-      systemGestureInsets = data.systemGestureInsets,
-      alwaysUse24HourFormat = data.alwaysUse24HourFormat,
-      accessibleNavigation = data.accessibleNavigation,
-      invertColors = data.invertColors,
-      highContrast = data.highContrast,
-      onOffSwitchLabels = data.onOffSwitchLabels,
-      disableAnimations = data.disableAnimations,
-      reduceMotion = data.reduceMotion,
-      boldText = data.boldText,
-      supportsAnnounce = data.supportsAnnounce,
-      navigationMode = data.navigationMode,
-      gestureSettings = data.gestureSettings,
-      displayFeatures = data.displayFeatures,
-      supportsShowingSystemContextMenu = data.supportsShowingSystemContextMenu,
-      lineHeightScaleFactorOverride = data.lineHeightScaleFactorOverride,
-      letterSpacingOverride = data.letterSpacingOverride,
-      wordSpacingOverride = data.wordSpacingOverride,
-      paragraphSpacingOverride = data.paragraphSpacingOverride,
-      displayCornerRadii = data.displayCornerRadii;
+  // Every parameter is required, so that a method that leaves out a property
+  // does not compile, instead of resetting that property to its default value.
+  const MediaQueryData._({
+    required this.size,
+    required this.devicePixelRatio,
+    required this._textScaler,
+    required this.platformBrightness,
+    required this.padding,
+    required this.viewPadding,
+    required this.viewInsets,
+    required this.systemGestureInsets,
+    required this.alwaysUse24HourFormat,
+    required this.accessibleNavigation,
+    required this.invertColors,
+    required this.highContrast,
+    required this.onOffSwitchLabels,
+    required this.disableAnimations,
+    required this.reduceMotion,
+    required this.boldText,
+    required this.supportsAnnounce,
+    required this.navigationMode,
+    required this.gestureSettings,
+    required this.displayFeatures,
+    required this.supportsShowingSystemContextMenu,
+    required this.lineHeightScaleFactorOverride,
+    required this.letterSpacingOverride,
+    required this.wordSpacingOverride,
+    required this.paragraphSpacingOverride,
+    required this.displayCornerRadii,
+    required this._verticalBarEdge,
+  }) : _textScaleFactor = 1.0; // _textScaler is the source of truth.
 
   static TextScaler _textScalerFromView(ui.FlutterView view, MediaQueryData? platformData) {
     return platformData?.textScaler ?? SystemTextScaler._(view.platformDispatcher);
@@ -1028,7 +1028,7 @@ class MediaQueryData {
     if (textScaleFactor != null) {
       textScaler ??= TextScaler.linear(textScaleFactor);
     }
-    final copy = MediaQueryData(
+    return MediaQueryData._(
       size: size ?? this.size,
       devicePixelRatio: devicePixelRatio ?? this.devicePixelRatio,
       textScaler: textScaler ?? this.textScaler,
@@ -1056,8 +1056,8 @@ class MediaQueryData {
       wordSpacingOverride: wordSpacingOverride,
       paragraphSpacingOverride: paragraphSpacingOverride,
       displayCornerRadii: displayCornerRadii,
+      verticalBarEdge: _verticalBarEdge,
     );
-    return MediaQueryData._withVerticalBarEdge(copy, _verticalBarEdge);
   }
 
   /// Creates a copy of this media query data but with the
@@ -1078,7 +1078,7 @@ class MediaQueryData {
     required double? wordSpacingOverride,
     required double? paragraphSpacingOverride,
   }) {
-    final copy = MediaQueryData(
+    return MediaQueryData._(
       size: size,
       devicePixelRatio: devicePixelRatio,
       textScaler: textScaler,
@@ -1105,8 +1105,8 @@ class MediaQueryData {
       wordSpacingOverride: wordSpacingOverride,
       paragraphSpacingOverride: paragraphSpacingOverride,
       displayCornerRadii: displayCornerRadii,
+      verticalBarEdge: _verticalBarEdge,
     );
-    return MediaQueryData._withVerticalBarEdge(copy, _verticalBarEdge);
   }
 
   /// Creates a copy of this media query data but with the `displayCornerRadii`
@@ -1115,7 +1115,7 @@ class MediaQueryData {
   /// If the argument is null (the default), then this [MediaQueryData]
   /// is returned with the `displayCornerRadii` set to null.
   MediaQueryData applyDisplayCornerRadii(BorderRadius? displayCornerRadii) {
-    final copy = MediaQueryData(
+    return MediaQueryData._(
       size: size,
       devicePixelRatio: devicePixelRatio,
       textScaler: textScaler,
@@ -1142,8 +1142,8 @@ class MediaQueryData {
       wordSpacingOverride: wordSpacingOverride,
       paragraphSpacingOverride: paragraphSpacingOverride,
       displayCornerRadii: displayCornerRadii,
+      verticalBarEdge: _verticalBarEdge,
     );
-    return MediaQueryData._withVerticalBarEdge(copy, _verticalBarEdge);
   }
 
   /// Creates a copy of this media query data but with the given [padding]s
