@@ -120,8 +120,9 @@ class SkwasmSurface extends OffscreenSurface {
     }
     _initializedCompleter = Completer<void>();
     _initializationFailed = false;
-    if (_handledContextLostEvent?.isCompleted == false) {
-      _handledContextLostEvent!.complete();
+    final Completer<void>? handledContextLostEvent = _handledContextLostEvent;
+    if (handledContextLostEvent != null && !handledContextLostEvent.isCompleted) {
+      handledContextLostEvent.complete();
     }
     final DomOffscreenCanvas newCanvas = _canvasProvider.acquireCanvas(
       _currentSize,
