@@ -728,7 +728,10 @@ the driver linked whole into a test; and the four suites that link ANGLE
 -- `runtime_unittests`, `ui_unittests`, `embedder_unittests` and
 `embedder_a11y_unittests` -- with the program that is the test of the
 order in which a link's static objects are made
-(`toolchains/tests:windows_static_handle_test`).
+(`toolchains/tests:windows_static_handle_test`); and the desktop
+embeddings' common suite, which on Windows has the accessibility bridge's
+tests (`common_cpp_unittests`): 33 labels, and 22 of the 24 test programs
+that GN's builder runs.
 (12-15, as the step began with the first suite and the compiler:
 2,311 actions in seven minutes, all on the bot's own cores. 12-16, with
 nine labels, after the probe had
@@ -785,13 +788,12 @@ analysis failed, or that the platform built for cannot have it). Every suite
 GN's builder there still has ahead of the port links the Dart VM, whose
 archives only a Windows host's wrapped build makes: a Linux host compiles
 such a suite for Windows and cannot link it, so the trial is its first link
-and its first run. On trial now are the last three test programs that GN's
-builder runs and the port had not reached: the accessibility tree's own
-suite (`accessibility_unittests`); the desktop embeddings' common suite,
-which on Windows has the accessibility bridge's tests
-(`common_cpp_unittests`); and the Windows shell's
-(`flutter_windows_unittests`), the shell's sources over the bridge and
-over ANGLE linked statically, with the suite's Dart fixtures. The tree is
+and its first run. On trial now, for the second time, are the two test
+programs that GN's builder runs and the step does not: the accessibility
+tree's own suite (`accessibility_unittests`) and the Windows shell's
+(`flutter_windows_unittests`), the shell's sources over the accessibility
+bridge and over ANGLE linked statically, with the suite's Dart fixtures
+(their first trial, the eighth, is below). The tree is
 Chromium's `ui/accessibility`, trimmed, and on Windows it is written
 against ATL, whose headers and library are the Visual Studio package's
 (`/winsysroot` finds both). Eight headers that these sources include are in
@@ -893,6 +895,36 @@ with them a program whose own static object owns a directory handle to its
 end (`toolchains/tests:windows_static_handle_test`), the test of what the
 sixth had found. All five passed, the program in a tenth of a second and
 the suites in 3 to 38 s, and moved into the step.
+
+The eighth, the same day, took the last three test programs that GN's
+builder runs: the accessibility tree's suite, the desktop embeddings'
+common suite and the Windows shell's. All three were built, linked and run
+on the machine for the first time. `common_cpp_unittests` passed in 6 s and
+moved into the step. The other two failed, each for something GN's build
+directory gives every executable without a word.
+`accessibility_unittests` ran all of its tests and failed one, in both of
+its runs: the text range provider's test of finding text reads ICU's data
+from `icudtl.dat` beside its executable "if it exists", and its seven
+finds that ignore case fail without it. GN's `copy_icudata` lays that file
+at the root of the build directory; the suite's binary had nothing beside
+it. `flutter_windows_unittests` ended 256 of its 948 runs and then no
+more, until Bazel's limit cut it off at 300 s. Four tests had failed
+because their engines found no kernel: the tests give the shell the
+fixtures' directory as the project's assets, the shell resolves a relative
+path against the directory of the executable
+(`shell/platform/windows/flutter_project_bundle.cc`), GN compiles the
+absolute path in, and a Bazel build can compile in the path from the
+runfiles root alone. A fifth had failed on the executable's name, which
+two tests expect to be `flutter_windows_unittests.exe`, where a suite's
+binary is `<name>_binary.exe`. Which tests were running when the limit
+fell, a run that is cut off does not say; a test of the suite that waits
+for a word from its engine waits in a loop without a limit. Since then
+each of the two has ICU's data beside its binary
+(`flutter_icu_data_file`); the shell's suite is told its fixtures in its
+environment, by a path the suites' launcher makes absolute, runs from a
+copy of its binary under GN's name (`executable_name`), and has a limit of
+gtest-parallel's own inside Bazel's (`--timeout=240`), which ends a run
+that stalls with the names of the tests it interrupted.
 
 So the probe's last stage is the converter on the machine: the comparison
 of every checked-in generated file with what this host generates

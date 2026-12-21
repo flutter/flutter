@@ -98,7 +98,8 @@
                 "//engine/src/flutter/runtime:runtime_unittests",
                 "//engine/src/flutter/lib/ui:ui_unittests",
                 "//engine/src/flutter/shell/platform/embedder:embedder_unittests",
-                "//engine/src/flutter/shell/platform/embedder:embedder_a11y_unittests"
+                "//engine/src/flutter/shell/platform/embedder:embedder_a11y_unittests",
+                "//engine/src/flutter/shell/platform/common:common_cpp_unittests"
             ]
         },
         {

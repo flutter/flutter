@@ -1780,19 +1780,41 @@ STEP_LINES = 45
 # hosts the port is written on compile it and cannot link it, so a CI
 # machine is the first to build and run it.
 #
-# On trial now: the last three test programs that GN's builder runs and
-# the port had not reached. Two are the accessibility tree's: its own suite
-# (accessibility_unittests) and the desktop embeddings' common suite, which
-# on Windows has the accessibility bridge's tests (common_cpp_unittests).
-# The third is the Windows shell's (flutter_windows_unittests): the shell's
-# sources over the bridge and over ANGLE linked statically, with the
-# suite's Dart fixtures. The tree is Chromium's ui/accessibility, trimmed;
+# On trial now, for the second time: the two test programs of GN's builder
+# that the step does not run yet, the accessibility tree's own suite
+# (accessibility_unittests) and the Windows shell's
+# (flutter_windows_unittests): the shell's sources over the accessibility
+# bridge and over ANGLE linked statically, with the suite's Dart fixtures.
+# Both were built and run on a CI machine in their first trial
+# (20 December 2026), and each failed for something that GN's build
+# directory gives an executable without a word, and the port had not. One
+# test of the accessibility suite's reads ICU's data from icudtl.dat beside
+# its executable, which was not there; the suite's other tests passed. The
+# shell's suite stopped ending tests after 256 of its 948 runs and was cut
+# off by Bazel's limit. Before that, four of its tests had failed because
+# their engines found no kernel: the shell resolves a relative path of the
+# fixtures against the directory of the executable, where GN compiles an
+# absolute path in. (A test of the suite that waits for a word from its
+# engine waits in a loop without a limit; which tests were running at the
+# end, the log of a run that is cut off does not say.) And two of its tests
+# expect the executable to be flutter_windows_unittests.exe, where a
+# suite's binary is <name>_binary.exe. Each of the two suites has ICU's
+# data beside its binary now. The shell's is told its fixtures by an
+# absolute path, runs under GN's name, and has a limit of gtest-parallel's
+# own inside Bazel's, so that a run that stalls again ends with the names
+# of the tests it interrupted (build_defs/testing/testing.bzl; the
+# converter's testRuns and icuDataBinaries). The third suite of that trial
+# passed and is the builder's step's: the desktop embeddings' common suite,
+# which on Windows has the accessibility bridge's tests
+# (common_cpp_unittests).
+#
+# The tree is Chromium's ui/accessibility, trimmed;
 # on Windows it is written against ATL, whose headers and library are the
 # Visual Studio package's. Eight headers that these sources include are in
 # no GN target's lists -- five for the tree's suite and library, three in
 # the shell's directory -- and a compile that is given its inputs and no
-# more is given them (the converter's manifest). A Linux host compiles all
-# three for Windows; it cannot link them, and it starts nothing it builds
+# more is given them (the converter's manifest). A Linux host compiles the
+# suites for Windows; it cannot link them, and it starts nothing it builds
 # for Windows.
 #
 # The suites that link ANGLE -- runtime_unittests, ui_unittests and the
@@ -1848,7 +1870,6 @@ STEP_LINES = 45
 # a test. The unit tests keep the builder file's labels off this list.
 TRIAL_LABELS = (
     '//engine/src/flutter/third_party/accessibility:accessibility_unittests',
-    '//engine/src/flutter/shell/platform/common:common_cpp_unittests',
     '//engine/src/flutter/shell/platform/windows:flutter_windows_unittests',
 )
 
