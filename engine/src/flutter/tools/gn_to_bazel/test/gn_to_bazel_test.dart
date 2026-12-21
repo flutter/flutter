@@ -9612,6 +9612,204 @@ zip_bundle(
       expect(await converted('pdb', hostOsCases), isNot(contains('windows_flutter')));
     });
 
+    test('zip_bundle: entries listed by loops, each header at its path below a directory', () {
+      // The C++ client wrapper's archive: loops over lists that a .gni of
+      // the core wrapper's has, the headers there by their absolute paths.
+      // rebase_path(header, "//the/wrapper's/directory") is a header's
+      // place in the archive: its path from that directory.
+      String gn(String directory) =>
+          '''
+import("//flutter/build/zip_bundle.gni")
+import("//flutter/common/wrapper/files.gni")
+
+_wrapper_includes = [ "include/flutter/w.h" ]
+
+zip_bundle("archive") {
+  output = "wrapper.zip"
+  tmp_files = []
+  foreach(source_file, core_sources) {
+    tmp_files += [
+      {
+        source = "//flutter/common/wrapper/\$source_file"
+        destination = "cpp_client_wrapper/\$source_file"
+      },
+    ]
+  }
+  headers = core_includes + core_internal_headers
+  foreach(header, headers) {
+    rebased_path = rebase_path(header, "$directory")
+    tmp_files += [
+      {
+        source = header
+        destination = "cpp_client_wrapper/\$rebased_path"
+      },
+    ]
+  }
+  foreach(header, _wrapper_includes) {
+    rebased_path = rebase_path("//flutter/windows/wrapper/\$header",
+                               "//flutter/windows/wrapper/")
+    tmp_files += [
+      {
+        source = header
+        destination = "cpp_client_wrapper/\$rebased_path"
+      },
+    ]
+  }
+  files = tmp_files
+}
+
+source_set("listed") {
+  sources = rebase_path([
+                          "include/flutter/w.h",
+                          "//flutter/windows/wrapper/w.cc",
+                        ],
+                        "//flutter/windows/wrapper")
+}
+''';
+      GnSourceTree tree(String directory) => sourceTree(<String, String>{
+        'flutter/build/zip_bundle.gni': '',
+        'flutter/common/wrapper/files.gni': '''
+core_sources = [ "core.cc" ]
+core_includes = get_path_info([
+                                "include/flutter/a.h",
+                                "include/flutter/b.h",
+                              ],
+                              "abspath")
+core_internal_headers = get_path_info([ "impl.h" ], "abspath")
+''',
+        'flutter/common/wrapper/BUILD.gn': '',
+        'flutter/common/wrapper/core.cc': '',
+        'flutter/common/wrapper/impl.h': '',
+        'flutter/common/wrapper/include/flutter/a.h': '',
+        'flutter/common/wrapper/include/flutter/b.h': '',
+        'flutter/windows/wrapper/BUILD.gn': gn(directory),
+        'flutter/windows/wrapper/w.cc': '',
+        'flutter/windows/wrapper/include/flutter/w.h': '',
+      });
+      GnFileEvaluation evaluated(GnSourceTree tree) => evaluateIn(
+        tree,
+        '//flutter/windows/wrapper/BUILD.gn',
+        templates: <String>{'zip_bundle'},
+        importPolicy: const ImportPolicy(
+          evaluatedPrefixes: <String>{'//flutter/common/'},
+          known: <String>{'//flutter/build/zip_bundle.gni'},
+        ),
+      );
+      final GnSourceTree wrapper = tree('//flutter/common/wrapper');
+      final GnFileEvaluation evaluation = evaluated(wrapper);
+      expect(
+        emitBuildFile(
+          evaluation,
+          gnPackage: '//flutter/windows/wrapper',
+          // The core wrapper's files are another package's.
+          layout: const OutputLayout.main(
+            packages: <String>{
+              'engine/src/flutter/common/wrapper',
+              'engine/src/flutter/windows/wrapper',
+            },
+          ),
+          tree: wrapper,
+          forwardedFlags: DependencyResolver(tree: wrapper, assumptions: linuxHostAssumptions()),
+        ),
+        contains('''
+zip_bundle(
+    name = "archive",
+    files = {
+        "cpp_client_wrapper/core.cc": "//engine/src/flutter/common/wrapper:core.cc",
+        "cpp_client_wrapper/include/flutter/a.h": "//engine/src/flutter/common/wrapper:include/flutter/a.h",
+        "cpp_client_wrapper/include/flutter/b.h": "//engine/src/flutter/common/wrapper:include/flutter/b.h",
+        "cpp_client_wrapper/impl.h": "//engine/src/flutter/common/wrapper:impl.h",
+        "cpp_client_wrapper/include/flutter/w.h": "include/flutter/w.h",
+    },
+    output = "wrapper.zip",
+'''),
+      );
+      // A list of files, one written from this file's directory: each
+      // one's path from the directory.
+      expect(
+        strings(
+          evaluation.targets.singleWhere((GnTarget target) => target.name == 'listed'),
+          'sources',
+        ),
+        <String>['include/flutter/w.h', 'w.cc'],
+      );
+      // A directory the headers are not below: GN spells such a path
+      // through `..`; here it stays unknown, and an entry cannot be at it.
+      expect(
+        () => evaluated(tree('//flutter/common/other')),
+        throwsGnError(line: 23, message: r'string expansion of $rebased_path is not supported'),
+      );
+    });
+
+    test('zip_bundle: a complete static library under obj, by the name its platform '
+        'gives it', () async {
+      // The Impeller SDK's archive packs the static library from where
+      // GN's tool leaves a complete one: obj/<the file's directory>, named
+      // libimpeller.a, or impeller.lib on Windows, whose tools put nothing
+      // before a library's name. Either file is the library's target.
+      String gn(String windowsName) =>
+          '''
+import("//flutter/build/zip_bundle.gni")
+
+source_set("objects") {
+  sources = [ "a.cc" ]
+}
+
+static_library("static_library") {
+  complete_static_lib = true
+  output_name = "impeller"
+  deps = [ ":objects" ]
+}
+
+zip_bundle("sdk") {
+  output = "sdk.zip"
+  deps = [ ":static_library" ]
+  files = []
+  if (is_win) {
+    files += [
+      {
+        source = "\$root_build_dir/obj/flutter/example/$windowsName"
+        destination = "lib/impeller.lib"
+      },
+    ]
+  } else {
+    files += [
+      {
+        source = "\$root_build_dir/obj/flutter/example/libimpeller.a"
+        destination = "lib/libimpeller.a"
+      },
+    ]
+  }
+}
+''';
+      final open = Assumptions(const <String, GnValue>{
+        'is_android': GnBoolValue(false),
+        'is_fuchsia': GnBoolValue(false),
+        'is_ios': GnBoolValue(false),
+        'is_mac': GnBoolValue(false),
+        'is_qnx': GnBoolValue(false),
+      });
+      Future<String> converted(String windowsName) =>
+          convert(gn(windowsName), assumptions: open, templates: <String>{'zip_bundle'});
+      expect(
+        await converted('impeller.lib'),
+        contains(
+          '    files = select({\n'
+          '        "@platforms//os:windows": {"lib/impeller.lib": ":static_library"},\n'
+          '        "//conditions:default": {"lib/libimpeller.a": ":static_library"},\n'
+          '    }),\n',
+        ),
+      );
+      // Not under the name another platform's tools would give it.
+      await expectLater(
+        converted('libimpeller.lib'),
+        throwsGnError(
+          line: 18,
+          message: r'produces $root_out_dir/obj/flutter/example/libimpeller.lib',
+        ),
+      );
+    });
+
     test('zip_bundle: conditional destinations and names, a directory, a group', () {
       // build/archives' shapes: the patched SDK's layout by mode, the
       // artifacts' prefix with the mode's name, a directory source, a

@@ -232,6 +232,7 @@ const Set<String> windowsPort = <String>{
   '//flutter/impeller/shader_archive',
   '//flutter/impeller/shader_bundle',
   '//flutter/impeller/tessellator',
+  '//flutter/impeller/toolkit/interop',
   '//flutter/impeller/typographer',
   '//flutter/impeller/typographer/backends/skia',
   '//flutter/lib/gpu',
@@ -249,6 +250,7 @@ const Set<String> windowsPort = <String>{
   '//flutter/shell/platform/windows',
   '//flutter/shell/platform/windows/client_wrapper',
   '//flutter/shell/profiling',
+  '//flutter/shell/testing',
   '//flutter/shell/version',
   '//flutter/testing',
   '//flutter/third_party/accessibility',
@@ -2301,15 +2303,7 @@ exports_files(["README"] + glob(
   // over stubs of the shell's API. GN reaches the file in a Windows build
   // alone: from the Windows shell, and from the root file's tests under
   // is_win.
-  ConvertedFile(
-    '//flutter/shell/platform/windows/client_wrapper',
-    condition: 'is_win',
-    skip: <String, String>{
-      'client_wrapper_archive':
-          "flutter-cpp-client-wrapper.zip, one of the Windows builders' archives: its "
-          "entries are computed in loops over the core wrapper's lists",
-    },
-  ),
+  ConvertedFile('//flutter/shell/platform/windows/client_wrapper', condition: 'is_win'),
   // The GTK shell (the Linux embedding) with its suite, which runs under a
   // display with GLib's criticals fatal as run_tests.py runs it; its
   // system libraries are //flutter/shell/platform/linux/config's.

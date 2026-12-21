@@ -122,7 +122,10 @@ sources, its DLL and its suite); the archives' file
 (`//flutter/build/archives`), where a Windows machine is a host of the
 build as well -- its `host_os == "win"` branches, that host's archives,
 are a case of the host's setting (`windowsHostOsCases`, which the
-embedder's file has too, for the library its archive holds); the
+embedder's file has too, for the library its archive holds); the tester's
+file (`//flutter/shell/testing`) and the Impeller SDK's
+(`//flutter/impeller/toolkit/interop`), whose files two more of that host's
+archives pack; the
 accessibility tree the shell's bridge builds on
 (`//flutter/third_party/accessibility`, six files, a Mac's and Windows'
 alone, as the bridge is: a target's condition in the manifest may name
@@ -643,7 +646,10 @@ GN build files are programs; Bazel wants data. The converter has three layers:
    the same for `x` under an absolute `base` (sky_engine's way of naming
    the Dart SDK's library sources through its `<library>_sources.gni`
    lists), `rebase_path(x, ".", base)` that path unmarked (a script named
-   relative to the current directory); any other `rebase_path()` and
+   relative to the current directory), `rebase_path(x, "//a/directory")` a
+   file's path from a source directory it is below (the C++ client
+   wrapper's archive placing each header where the wrapper's directory has
+   it); any other `rebase_path()` and
    `exec_script()` yield opaque values that are an error only if they reach
    the output. `+=` and
    `-=` on a variable of an enclosing scope (a template body appending to a
@@ -888,7 +894,7 @@ GN build files are programs; Bazel wants data. The converter has three layers:
    (`embedder.h` to `$root_out_dir/flutter_embedder.h`), when the copy is
    produced under the new name. A `static_library` with `complete_static_lib` -- an
    archive of every object in its closure, the Impeller SDK's
-   `libimpeller.a` -- becomes `cc_static_library`, named after its
+   `libimpeller.a` (`impeller.lib` on Windows) -- becomes `cc_static_library`, named after its
    `output_name` with an alias under the GN name; one that other targets
    link (the manifest's `linkedStaticLibraries`) becomes a `cc_library` of
    its dependencies, and where a binary that ships links it

@@ -3199,8 +3199,11 @@ final class _Emitter {
           if (complete != null &&
               complete.length == 1 &&
               complete.single == const GnBoolValue(true)) {
-            outputs['$buildDirRoot/obj${directory.substring(1)}/lib${libraryStem(name())}.a'] =
-                label;
+            final objDir = '$buildDirRoot/obj${directory.substring(1)}';
+            outputs['$objDir/lib${libraryStem(name())}.a'] = label;
+            // On Windows, whose tools put nothing before a library's name
+            // and end it in .lib.
+            outputs['$objDir/${name()}.lib'] = label;
           }
         case 'copy' || 'action' || 'generated_file':
           // An action's outputs may be partly conditional (android_jar's

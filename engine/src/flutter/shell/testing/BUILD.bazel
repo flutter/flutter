@@ -349,6 +349,15 @@ cc_binary(
         "//conditions:default": [],
     }),
     data = [":vm_service_files"],
+    linkopts = select({
+        "@platforms//os:windows": [
+            "psapi.lib",  # is_win
+            "user32.lib",  # is_win
+            "FontSub.lib",  # is_win
+            "shlwapi.lib",  # is_win
+        ],
+        "//conditions:default": [],
+    }),
     local_defines = FLUTTER_LOCAL_DEFINES + select({
         "//engine/src/flutter/impeller/tools:metal": [
             "SHELL_ENABLE_SOFTWARE",  # invoker.enable_software
@@ -461,13 +470,18 @@ cc_binary(
         ],
         "//conditions:default": [],
     }) + select({
+        ":when_impeller_enable_metal_or_impeller_enable_opengles_or_impeller_enable_vulkan_and_is_win": [
+            "/wd4530",  # from //flutter/testing:test_swangle_utils
+        ],
+        "//conditions:default": [],
+    }) + select({
         ":when_impeller_enable_metal_or_impeller_enable_opengles_or_impeller_enable_vulkan_and_is_mac": [
             "-fno-sanitize=function",  # from //flutter/testing:test_swangle_utils
             "-Wno-redundant-parens",  # from //flutter/testing:test_swangle_utils
         ],
         "//conditions:default": [],
     }) + select({
-        ":when_impeller_enable_metal_or_impeller_enable_opengles_or_impeller_enable_vulkan_and_is_linux": [
+        ":when_impeller_enable_metal_or_impeller_enable_opengles_or_impeller_enable_vulkan_and_is_win_or_is_linux": [
             "-Wno-redundant-parens",  # from //flutter/testing:test_swangle_utils
         ],
         "//conditions:default": [],
@@ -501,6 +515,15 @@ cc_binary(
         ":gpu_test_backends",
         ":vm_service_files",
     ],
+    linkopts = select({
+        "@platforms//os:windows": [
+            "psapi.lib",  # is_win
+            "user32.lib",  # is_win
+            "FontSub.lib",  # is_win
+            "shlwapi.lib",  # is_win
+        ],
+        "//conditions:default": [],
+    }),
     local_defines = FLUTTER_LOCAL_DEFINES + select({
         "//engine/src/flutter/impeller/tools:metal": [
             "SHELL_ENABLE_GL",  # invoker.enable_gl
@@ -662,6 +685,15 @@ selects.config_setting_group(
     ],
 )
 
+# `(impeller_enable_metal || impeller_enable_opengles || impeller_enable_vulkan) && is_win`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_impeller_enable_metal_or_impeller_enable_opengles_or_impeller_enable_vulkan_and_is_win",
+    match_all = [
+        ":when_impeller_enable_metal_or_impeller_enable_opengles_or_impeller_enable_vulkan",
+        "@platforms//os:windows",
+    ],
+)
+
 # `(impeller_enable_metal || impeller_enable_opengles || impeller_enable_vulkan) && is_mac`, for the select()s of this file.
 selects.config_setting_group(
     name = "when_impeller_enable_metal_or_impeller_enable_opengles_or_impeller_enable_vulkan_and_is_mac",
@@ -671,11 +703,20 @@ selects.config_setting_group(
     ],
 )
 
-# `(impeller_enable_metal || impeller_enable_opengles || impeller_enable_vulkan) && is_linux`, for the select()s of this file.
+# `is_win || is_linux`, for the select()s of this file.
 selects.config_setting_group(
-    name = "when_impeller_enable_metal_or_impeller_enable_opengles_or_impeller_enable_vulkan_and_is_linux",
+    name = "when_is_win_or_is_linux",
+    match_any = [
+        "@platforms//os:windows",
+        "@platforms//os:linux",
+    ],
+)
+
+# `(impeller_enable_metal || impeller_enable_opengles || impeller_enable_vulkan) && (is_win || is_linux)`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_impeller_enable_metal_or_impeller_enable_opengles_or_impeller_enable_vulkan_and_is_win_or_is_linux",
     match_all = [
         ":when_impeller_enable_metal_or_impeller_enable_opengles_or_impeller_enable_vulkan",
-        "@platforms//os:linux",
+        ":when_is_win_or_is_linux",
     ],
 )

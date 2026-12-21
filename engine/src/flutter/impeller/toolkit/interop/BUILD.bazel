@@ -657,6 +657,14 @@ zip_bundle(
         "@platforms//os:android": {"lib/libimpeller.so": ":shared_library"},
         "//conditions:default": {},
     }) | select({
+        "@platforms//os:windows": {
+            "lib/impeller.dll": ":shared_library",
+            "lib/impeller.dll.lib": ":impeller.dll.lib",
+            "lib/impeller.lib": ":static_library",
+            "bin/impellerc.exe": "//engine/src/flutter/impeller/compiler:impellerc",
+        },
+        "//conditions:default": {},
+    }) | select({
         "@platforms//os:macos": {"lib/libimpeller.a": ":static_library"},
         "@platforms//os:linux": {"lib/libimpeller.a": ":static_library"},
         "@platforms//os:android": {"lib/libimpeller.a": ":static_library"},
@@ -679,6 +687,8 @@ zip_bundle(
         "//engine/src/flutter/common:platform_linux_arm64": "linux-arm64/impeller_sdk.zip",
         "//engine/src/flutter/common:platform_linux_x64": "linux-x64/impeller_sdk.zip",
         "//engine/src/flutter/common:platform_wasm_wasm": "wasm-wasm/impeller_sdk.zip",
+        "//engine/src/flutter/common:platform_windows_arm64": "windows-arm64/impeller_sdk.zip",
+        "//engine/src/flutter/common:platform_windows_x64": "windows-x64/impeller_sdk.zip",
         "//conditions:default": None,
     }),
     sources = select({
@@ -687,6 +697,14 @@ zip_bundle(
     }) | select({
         "@platforms//os:linux": {"lib/libimpeller.so": "libimpeller.so"},
         "@platforms//os:android": {"lib/libimpeller.so": "libimpeller.so"},
+        "//conditions:default": {},
+    }) | select({
+        "@platforms//os:windows": {
+            "lib/impeller.dll": "impeller.dll",
+            "lib/impeller.dll.lib": "impeller.dll.lib",
+            "lib/impeller.lib": "obj/flutter/impeller/toolkit/interop/impeller.lib",
+            "bin/impellerc.exe": "impellerc.exe",
+        },
         "//conditions:default": {},
     }) | select({
         "@platforms//os:macos": {"lib/libimpeller.a": "obj/flutter/impeller/toolkit/interop/libimpeller.a"},
@@ -706,6 +724,9 @@ zip_bundle(
             "//engine/src/flutter/impeller/compiler:impellerc",  # is_linux || is_mac || is_win
         ],
         "@platforms//os:macos": [
+            "//engine/src/flutter/impeller/compiler:impellerc",  # is_linux || is_mac || is_win
+        ],
+        "@platforms//os:windows": [
             "//engine/src/flutter/impeller/compiler:impellerc",  # is_linux || is_mac || is_win
         ],
         "//conditions:default": [],

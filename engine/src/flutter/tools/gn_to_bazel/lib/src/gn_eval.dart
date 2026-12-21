@@ -3002,6 +3002,15 @@ final class _Evaluator {
             return _Expression.scalar(rebased(single));
           }
         }
+        // rebase_path(x, "//a/source/directory"): x, a file below that
+        // directory, as its path from there -- the C++ client wrapper's
+        // archive placing each header where the wrapper's directory has it.
+        if (args.length == 2 && args[1] is GnLiteral) {
+          final _Expression? below = _pathsBelow(args[0], args[1], scope, node);
+          if (below != null) {
+            return below;
+          }
+        }
         // rebase_path(x, root_build_dir, root_build_dir): x, a path relative
         // to the build directory, as the build runs it -- the same path
         // (the Android embedding's `rebase_path("flutter.jar",
@@ -3280,6 +3289,40 @@ final class _Evaluator {
       throw GnError(node.location, 'get_path_info() needs the source tree');
     }
     return tree.gnPath(p.normalize(p.join(p.dirname(node.location.file), path)));
+  }
+
+  /// `rebase_path(what, directory)`, [directory] a source directory written
+  /// out and [what] one file below it or a list of such: each as its path
+  /// from the directory. Null for anything else -- a path elsewhere, which
+  /// GN spells through `..`, a path of the build directory, a value that is
+  /// no string -- which stays what the converter does not know.
+  _Expression? _pathsBelow(GnNode what, GnNode directory, _Scope scope, GnNode node) {
+    final String base = _stringExpression(directory, scope);
+    if (!base.startsWith('//') || base.startsWith(buildDirRoot) || base.startsWith(genDirRoot)) {
+      return null;
+    }
+    final prefix = base.endsWith('/') ? base : '$base/';
+    final _Expression input = _expression(what, scope);
+    final paths = <_Value>[];
+    for (final _Value item in input.items) {
+      final GnValue value = item.value;
+      if (value is! GnStringValue || value.value.startsWith(rebasedPathMarker)) {
+        return null;
+      }
+      final String absolute = _absolutePath(value.value, node);
+      if (!absolute.startsWith(prefix)) {
+        return null;
+      }
+      paths.add(
+        _Value(
+          GnStringValue(absolute.substring(prefix.length)),
+          item.comments,
+          condition: item.condition,
+          sourceConditions: item.sourceConditions,
+        ),
+      );
+    }
+    return paths.isEmpty && !input.isList ? null : _Expression(paths, isList: input.isList);
   }
 
   /// The source-absolute path a `rebase_path()` result holds (the marked
