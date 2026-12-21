@@ -41,6 +41,12 @@ class DeviceBufferVK final : public DeviceBuffer,
   struct BufferResource {
     std::shared_ptr<ResourceTracker> tracker;
     UniqueBufferVMA buffer;
+    /// Non-owning pointer to memory persistently mapped by `buffer`'s VMA
+    /// allocation, or null if the buffer is not host-visible or has been
+    /// invalidated. Cleared to null before `buffer` is destroyed in
+    /// `Invalidate()` or `~BufferResource()`. Callers that dereference this
+    /// pointer must keep `ContextVK` alive for the duration of the access so
+    /// context teardown cannot unmap it underneath them.
     std::atomic<uint8_t*> mapped_data{nullptr};
 
     BufferResource() = default;
