@@ -114,11 +114,10 @@ T* UseMostRecent(std::vector<T>& items, const Matches& matches) {
 
 }  // namespace
 
-const TextureSourceVK::CachedFrameDataEntry* TextureSourceVK::FindFrameData(
-    const std::vector<CachedFrameDataEntry>& entries,
-    SampleCount sample_count,
-    uint32_t mip_level,
-    uint32_t slice) {
+const TextureSourceVK::CachedFrameDataEntry*
+TextureSourceVK::FrameDataCache::Find(SampleCount sample_count,
+                                      uint32_t mip_level,
+                                      uint32_t slice) const {
   for (const auto& entry : entries) {
     if (entry.sample_count == sample_count && entry.mip_level == mip_level &&
         entry.slice == slice) {
@@ -128,13 +127,13 @@ const TextureSourceVK::CachedFrameDataEntry* TextureSourceVK::FindFrameData(
   return nullptr;
 }
 
-TextureSourceVK::CachedFrameDataEntry* TextureSourceVK::FindFrameData(
-    std::vector<CachedFrameDataEntry>& entries,
+TextureSourceVK::CachedFrameDataEntry* TextureSourceVK::FrameDataCache::Find(
     SampleCount sample_count,
     uint32_t mip_level,
     uint32_t slice) {
   return const_cast<CachedFrameDataEntry*>(
-      FindFrameData(std::as_const(entries), sample_count, mip_level, slice));
+      static_cast<const FrameDataCache&>(*this).Find(sample_count, mip_level,
+                                                     slice));
 }
 
 void TextureSourceVK::SetCachedFrameData(
@@ -146,7 +145,7 @@ void TextureSourceVK::SetCachedFrameData(
     const FramebufferAttachmentsVK& attachments) {
   Lock lock(frame_data_->mutex);
   CachedFrameDataEntry* entry =
-      FindFrameData(frame_data_->entries, sample_count, mip_level, slice);
+      frame_data_->Find(sample_count, mip_level, slice);
   if (!entry) {
     entry = &frame_data_->entries.emplace_back();
     entry->sample_count = sample_count;
@@ -182,7 +181,7 @@ FramebufferAndRenderPass TextureSourceVK::GetCachedFrameData(
   Lock lock(frame_data_->mutex);
   FramebufferAndRenderPass result;
   CachedFrameDataEntry* entry =
-      FindFrameData(frame_data_->entries, sample_count, mip_level, slice);
+      frame_data_->Find(sample_count, mip_level, slice);
   if (!entry) {
     return result;
   }
@@ -208,7 +207,8 @@ FramebufferAndRenderPass TextureSourceVK::GetCachedFrameData(
   Lock lock(frame_data_->mutex);
   FramebufferAndRenderPass result;
   const CachedFrameDataEntry* entry =
-      FindFrameData(frame_data_->entries, sample_count, mip_level, slice);
+      static_cast<const FrameDataCache&>(*frame_data_)
+          .Find(sample_count, mip_level, slice);
   if (!entry) {
     return result;
   }

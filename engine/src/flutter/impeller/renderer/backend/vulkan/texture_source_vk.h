@@ -281,6 +281,16 @@ class TextureSourceVK {
     // mip chain).
     std::vector<CachedFrameDataEntry> entries IPLR_GUARDED_BY(mutex);
 
+    /// Returns the cached entry for `(sample_count, mip_level, slice)`, or
+    /// null if none exists. The returned pointer is valid only while `mutex`
+    /// remains held and `entries` is not modified.
+    const CachedFrameDataEntry* Find(SampleCount sample_count,
+                                     uint32_t mip_level,
+                                     uint32_t slice) const IPLR_REQUIRES(mutex);
+    CachedFrameDataEntry* Find(SampleCount sample_count,
+                               uint32_t mip_level,
+                               uint32_t slice) IPLR_REQUIRES(mutex);
+
     void Clear() {
       Lock lock(mutex);
       entries.clear();
@@ -303,17 +313,6 @@ class TextureSourceVK {
   /// How many render passes and how many framebuffers are kept per
   /// subresource. The least recently used one is dropped past this.
   static constexpr size_t kMaxCachedPerSubresource = 8u;
-
-  static const CachedFrameDataEntry* FindFrameData(
-      const std::vector<CachedFrameDataEntry>& entries,
-      SampleCount sample_count,
-      uint32_t mip_level,
-      uint32_t slice);
-  static CachedFrameDataEntry* FindFrameData(
-      std::vector<CachedFrameDataEntry>& entries,
-      SampleCount sample_count,
-      uint32_t mip_level,
-      uint32_t slice);
 
   const uint64_t unique_id_;
   std::shared_ptr<FrameDataCache> frame_data_ =
