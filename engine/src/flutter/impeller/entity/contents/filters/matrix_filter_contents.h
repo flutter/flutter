@@ -30,6 +30,15 @@ class MatrixFilterContents final : public FilterContents {
       const Matrix& effect_transform) const override;
 
  private:
+  /// @brief  The transform that has the effect of `matrix_` on a snapshot or a
+  ///         coverage of this filter's input.
+  ///
+  ///         `matrix_` is defined in the local space of the canvas. This
+  ///         applies it there: it maps the input back to the local space,
+  ///         applies the matrix and maps the result out again.
+  Matrix GetMatrixInEntitySpace(const Entity& entity,
+                                const Matrix& effect_transform) const;
+
   // |FilterContents|
   std::optional<Entity> RenderFilter(
       const FilterInput::Vector& input_textures,

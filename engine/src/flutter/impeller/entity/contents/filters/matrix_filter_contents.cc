@@ -24,27 +24,28 @@ void MatrixFilterContents::SetSamplerDescriptor(const SamplerDescriptor& desc) {
   sampler_descriptor_ = desc;
 }
 
-namespace {
-Matrix CalculateSubpassTransform(const Matrix& snapshot_transform,
-                                 const Matrix& effect_transform,
-                                 const Matrix& matrix,
-                                 Entity::RenderingMode rendering_mode) {
-  if (rendering_mode ==
-      Entity::RenderingMode::kSubpassAppendSnapshotTransform) {
-    return snapshot_transform *  //
-           effect_transform *    //
-           matrix *              //
-           effect_transform.Invert();
-  } else {
-    FML_DCHECK(rendering_mode ==
-               Entity::RenderingMode::kSubpassPrependSnapshotTransform);
-    return effect_transform *           //
-           matrix *                     //
-           effect_transform.Invert() *  //
-           snapshot_transform;
+Matrix MatrixFilterContents::GetMatrixInEntitySpace(
+    const Entity& entity,
+    const Matrix& effect_transform) const {
+  // The transform from the local space of the canvas, where the matrix is
+  // defined, to the space the entity is rendered in.
+  Matrix local_to_entity;
+  switch (rendering_mode_) {
+    case Entity::RenderingMode::kDirect:
+      local_to_entity = entity.GetTransform();
+      break;
+    case Entity::RenderingMode::kSubpass:
+      local_to_entity = effect_transform;
+      break;
+    case Entity::RenderingMode::kBackdrop:
+      // The effect transform of a backdrop filter is only the basis of the
+      // current transform, which is enough to scale a blur radius but not to
+      // tell where the origin of the matrix is.
+      local_to_entity = entity.GetTransform() * GetLocalToPassTransform();
+      break;
   }
+  return local_to_entity * matrix_ * local_to_entity.Invert();
 }
-}  // namespace
 
 std::optional<Entity> MatrixFilterContents::RenderFilter(
     const FilterInput::Vector& inputs,
@@ -58,45 +59,11 @@ std::optional<Entity> MatrixFilterContents::RenderFilter(
     return std::nullopt;
   }
 
-  if (rendering_mode_ ==
-          Entity::RenderingMode::kSubpassPrependSnapshotTransform ||
-      rendering_mode_ ==
-          Entity::RenderingMode::kSubpassAppendSnapshotTransform) {
-    // There are two special quirks with how Matrix filters behave when used as
-    // subpass backdrop filters:
-    //
-    // 1. For subpass backdrop filters, the snapshot transform is always just a
-    //    translation that positions the parent pass texture correctly relative
-    //    to the subpass texture. However, this translation always needs to be
-    //    applied in screen space.
-    //
-    //    Since we know the snapshot transform will always have an identity
-    //    basis in this case, we safely reverse the order and apply the filter's
-    //    matrix within the snapshot transform space.
-    //
-    // 2. The filter's matrix needs to be applied within the space defined by
-    //    the scene's current transformation matrix (CTM). For example: If the
-    //    CTM is scaled up, then translations applied by the matrix should be
-    //    magnified accordingly.
-    //
-    //    To accomplish this, we sandwitch the filter's matrix within the CTM in
-    //    both cases. But notice that for the subpass backdrop filter case, we
-    //    use the "effect transform" instead of the Entity's transform!
-    //
-    //    That's because in the subpass backdrop filter case, the Entity's
-    //    transform isn't actually the captured CTM of the scene like it usually
-    //    is; instead, it's just a screen space translation that offsets the
-    //    backdrop texture (as mentioned above). And so we sneak the subpass's
-    //    captured CTM in through the effect transform.
-    //
-    snapshot->transform = CalculateSubpassTransform(
-        snapshot->transform, effect_transform, matrix_, rendering_mode_);
-  } else {
-    snapshot->transform = entity.GetTransform() *           //
-                          matrix_ *                         //
-                          entity.GetTransform().Invert() *  //
-                          snapshot->transform;
-  }
+  // If the input is another filter, the transform of its snapshot already holds
+  // the effect of that filter, for example the padding of a blur. The matrix is
+  // applied on top of it.
+  snapshot->transform =
+      GetMatrixInEntitySpace(entity, effect_transform) * snapshot->transform;
   snapshot->sampler_descriptor = sampler_descriptor_;
   if (!snapshot.has_value()) {
     return std::nullopt;
@@ -130,21 +97,8 @@ std::optional<Rect> MatrixFilterContents::GetFilterCoverage(
     return std::nullopt;
   }
 
-  Matrix input_transform = inputs[0]->GetTransform(entity);
-  if (rendering_mode_ ==
-          Entity::RenderingMode::kSubpassPrependSnapshotTransform ||
-      rendering_mode_ ==
-          Entity::RenderingMode::kSubpassAppendSnapshotTransform) {
-    Rect coverage_bounds = coverage->TransformBounds(input_transform.Invert());
-    Matrix transform = CalculateSubpassTransform(
-        input_transform, effect_transform, matrix_, rendering_mode_);
-    return coverage_bounds.TransformBounds(transform);
-  } else {
-    Matrix transform = input_transform *          //
-                       matrix_ *                  //
-                       input_transform.Invert();  //
-    return coverage->TransformBounds(transform);
-  }
+  return coverage->TransformBounds(
+      GetMatrixInEntitySpace(entity, effect_transform));
 }
 
 }  // namespace impeller
