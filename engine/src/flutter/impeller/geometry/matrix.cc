@@ -155,10 +155,25 @@ Matrix Matrix::Invert() const {
 
   det = 1.0 / det;
 
-  return {tmp.m[0] * det,  tmp.m[1] * det,  tmp.m[2] * det,  tmp.m[3] * det,
-          tmp.m[4] * det,  tmp.m[5] * det,  tmp.m[6] * det,  tmp.m[7] * det,
-          tmp.m[8] * det,  tmp.m[9] * det,  tmp.m[10] * det, tmp.m[11] * det,
-          tmp.m[12] * det, tmp.m[13] * det, tmp.m[14] * det, tmp.m[15] * det};
+  Matrix result = {
+      tmp.m[0] * det,  tmp.m[1] * det,  tmp.m[2] * det,  tmp.m[3] * det,
+      tmp.m[4] * det,  tmp.m[5] * det,  tmp.m[6] * det,  tmp.m[7] * det,
+      tmp.m[8] * det,  tmp.m[9] * det,  tmp.m[10] * det, tmp.m[11] * det,
+      tmp.m[12] * det, tmp.m[13] * det, tmp.m[14] * det, tmp.m[15] * det};
+
+  // The inverse of an affine matrix is affine. For its last entry the lines
+  // above multiply the determinant by its reciprocal, and in floating point
+  // that isn't always exactly 1: for a scale of 2.75 it is 0.99999994. Checks
+  // like `HasPerspective` and `IsTranslationScaleOnly` compare that entry with
+  // 1 and would take the inverse, and every product with it, for a perspective
+  // transform.
+  if (!HasPerspective()) {
+    result.m[3] = 0.0f;
+    result.m[7] = 0.0f;
+    result.m[11] = 0.0f;
+    result.m[15] = 1.0f;
+  }
+  return result;
 }
 
 Scalar Matrix::GetDeterminant() const {

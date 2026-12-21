@@ -503,6 +503,49 @@ TEST_P(AiksTest, ClippedComposeBackdropRuntimeOuterBlurInnerSmallSigma) {
   ASSERT_TRUE(OpenPlaygroundHere(callback));
 }
 
+// The halved backdrop has to be rasterized before the shader runs, whatever the
+// scale of the canvas is: the red spot is 60 pixels wide, around (60, 60).
+// Inverting a scale of 2.75 is not exact, see
+// `MatrixTest.InvertKeepsAffineMatricesAffine`.
+TEST_P(AiksTest, ComposeBackdropRuntimeOuterMatrixInnerFractionalScale) {
+  auto runtime_stages_result =
+      OpenAssetAsRuntimeStage("runtime_stage_filter_circle.frag.iplr");
+  ABSL_ASSERT_OK(runtime_stages_result);
+  std::shared_ptr<RuntimeStage> runtime_stage =
+      runtime_stages_result.value()[GetRuntimeStageBackend()];
+  ASSERT_TRUE(runtime_stage);
+  ASSERT_TRUE(runtime_stage->IsDirty());
+
+  std::vector<std::shared_ptr<DlColorSource>> sampler_inputs = {
+      nullptr,
+  };
+  struct FragUniforms {
+    Vector2 size;
+    Vector2 origin;
+  } frag_uniforms = {.size = Vector2(1, 1), .origin = Vector2(60.f, 60.f)};
+  auto uniform_data = std::make_shared<std::vector<uint8_t>>();
+  uniform_data->resize(sizeof(FragUniforms));
+  memcpy(uniform_data->data(), &frag_uniforms, sizeof(FragUniforms));
+  auto runtime_filter = DlImageFilter::MakeRuntimeEffect(
+      DlRuntimeEffectImpeller::Make(runtime_stage), sampler_inputs,
+      uniform_data);
+  auto matrix_filter = DlImageFilter::MakeMatrix(
+      DlMatrix::MakeScale({0.5, 0.5, 1}), DlImageSampling::kLinear);
+  auto backdrop_filter = DlImageFilter::MakeCompose(/*outer=*/runtime_filter,
+                                                    /*inner=*/matrix_filter);
+
+  DisplayListBuilder builder;
+  builder.Scale(2.75, 2.75);
+  auto image = DlImageImpeller::Make(CreateTextureForFixture("kalimba.jpg"));
+  builder.DrawImage(image, DlPoint(0, 0), DlImageSampling::kNearestNeighbor);
+  DlPaint save_paint;
+  save_paint.setBlendMode(DlBlendMode::kSrc);
+  builder.SaveLayer(std::nullopt, &save_paint, backdrop_filter.get());
+  builder.Restore();
+
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
 TEST_P(AiksTest, ClippedBackdropFilterWithShader) {
   struct FragUniforms {
     Vector2 uSize;
