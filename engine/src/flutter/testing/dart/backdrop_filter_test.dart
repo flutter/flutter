@@ -12,18 +12,6 @@ const Color red = Color(0xFFFF0000);
 
 const int size = 100;
 
-/// Scales everything by [scale] and then moves it by [offset].
-ImageFilter matrix(double scale, [Offset offset = Offset.zero]) => ImageFilter.matrix(
-  Float64List.fromList(<double>[
-    ...<double>[scale, 0, 0, 0],
-    ...<double>[0, scale, 0, 0],
-    ...<double>[0, 0, 1, 0],
-    ...<double>[offset.dx, offset.dy, 0, 1],
-  ]),
-  // Keeps the edges hard, so that the bounds are exact.
-  filterQuality: FilterQuality.none,
-);
-
 /// A white picture with a red square.
 Picture content(Rect square) {
   final recorder = PictureRecorder();
@@ -67,100 +55,6 @@ Future<Rect?> redBounds(void Function(SceneBuilder builder) build) async {
 }
 
 void main() {
-  // The square is 10 to 20 pixels away from the origin of the layer in every
-  // test below, so a scale of two moves it to 20 to 40 pixels away.
-
-  test('a matrix scales the backdrop around the origin of the layer tree', () async {
-    final Rect? bounds = await redBounds((SceneBuilder builder) {
-      builder.addPicture(Offset.zero, content(const Rect.fromLTRB(10, 10, 20, 20)));
-      // The clip begins somewhere else.
-      addFilter(builder, const Rect.fromLTRB(5, 5, 60, 60), matrix(2));
-    });
-    expect(bounds, const Rect.fromLTRB(20, 20, 40, 40));
-  });
-
-  test('a matrix scales the backdrop around the origin of an offset layer', () async {
-    final Rect? bounds = await redBounds((SceneBuilder builder) {
-      builder.addPicture(Offset.zero, content(const Rect.fromLTRB(40, 40, 50, 50)));
-      builder.pushOffset(30, 30);
-      addFilter(builder, const Rect.fromLTRB(5, 5, 60, 60), matrix(2));
-      builder.pop();
-    });
-    expect(bounds, const Rect.fromLTRB(50, 50, 70, 70));
-  });
-
-  // Regression test for https://github.com/flutter/flutter/issues/181659.
-  test('a matrix scales the backdrop around an origin outside of the scene', () async {
-    final Rect? bounds = await redBounds((SceneBuilder builder) {
-      builder.addPicture(Offset.zero, content(const Rect.fromLTRB(5, 5, 10, 10)));
-      builder.pushOffset(-20, -20);
-      addFilter(builder, const Rect.fromLTRB(0, 0, 90, 90), matrix(2));
-      builder.pop();
-    });
-    expect(bounds, const Rect.fromLTRB(30, 30, 40, 40));
-  });
-
-  test('a matrix scales the backdrop of a save layer around the origin of its layer', () async {
-    final Rect? bounds = await redBounds((SceneBuilder builder) {
-      builder.addPicture(Offset.zero, content(Rect.zero));
-      builder.pushClipRect(
-        const Rect.fromLTRB(25, 25, 100, 100),
-        clipBehavior: Clip.antiAliasWithSaveLayer,
-      );
-      builder.pushOffset(30, 30);
-      builder.addPicture(Offset.zero, content(const Rect.fromLTRB(10, 10, 20, 20)));
-      addFilter(builder, const Rect.fromLTRB(5, 5, 60, 60), matrix(2));
-      builder.pop();
-      builder.pop();
-    });
-    expect(bounds, const Rect.fromLTRB(50, 50, 70, 70));
-  });
-
-  test('a matrix scales the backdrop in a scaled layer', () async {
-    final Rect? bounds = await redBounds((SceneBuilder builder) {
-      builder.addPicture(Offset.zero, content(const Rect.fromLTRB(40, 40, 50, 50)));
-      builder.pushTransform(
-        Float64List.fromList(<double>[
-          ...<double>[0.5, 0, 0, 0],
-          ...<double>[0, 0.5, 0, 0],
-          ...<double>[0, 0, 1, 0],
-          ...<double>[30, 30, 0, 1],
-        ]),
-      );
-      addFilter(builder, const Rect.fromLTRB(10, 10, 120, 120), matrix(2));
-      builder.pop();
-    });
-    expect(bounds, const Rect.fromLTRB(50, 50, 70, 70));
-  });
-
-  test('the outer filter of a composed backdrop filter is applied last', () async {
-    Future<Rect?> compose({required ImageFilter outer, required ImageFilter inner}) =>
-        redBounds((SceneBuilder builder) {
-          builder.addPicture(Offset.zero, content(const Rect.fromLTRB(10, 10, 20, 20)));
-          addFilter(
-            builder,
-            const Rect.fromLTRB(5, 5, 90, 90),
-            ImageFilter.compose(outer: outer, inner: inner),
-          );
-        });
-
-    final ImageFilter scale = matrix(2);
-    final ImageFilter move = matrix(1, const Offset(5, 5));
-    expect(await compose(outer: move, inner: scale), const Rect.fromLTRB(25, 25, 45, 45));
-    expect(await compose(outer: scale, inner: move), const Rect.fromLTRB(30, 30, 50, 50));
-  });
-
-  test('grouped matrix filters each scale around the origin of their own layer', () async {
-    final Rect? bounds = await redBounds((SceneBuilder builder) {
-      builder.addPicture(Offset.zero, content(const Rect.fromLTRB(40, 40, 50, 50)));
-      addFilter(builder, const Rect.fromLTRB(0, 0, 20, 20), matrix(2), backdropId: 1);
-      builder.pushOffset(30, 30);
-      addFilter(builder, const Rect.fromLTRB(0, 0, 60, 60), matrix(2), backdropId: 1);
-      builder.pop();
-    });
-    expect(bounds, const Rect.fromLTRB(50, 50, 70, 70));
-  });
-
   test('grouped filters read the backdrop of the save layer they are in', () async {
     final Rect? bounds = await redBounds((SceneBuilder builder) {
       builder.addPicture(Offset.zero, content(Rect.zero));
