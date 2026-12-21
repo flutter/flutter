@@ -5053,6 +5053,518 @@ Future<void> testMain() async {
       expect(strategy.activeDomElement.style.fontSize, isEmpty);
     });
   }, skip: isIosSafari);
+
+  // Covers deferred mount and click-time focus retry for iOS Safari touch taps
+  // when the document lacks focus at pointer release.
+  // See: https://github.com/flutter/flutter/issues/197795
+  group('$IOSTextEditingStrategy deferred touch focus (issue #197795)', () {
+    late HybridTextEditing owner;
+    late _FocusCountingIOSTextEditingStrategy strategy;
+
+    setUp(() {
+      debugEmulateIosSafari = true;
+      owner = HybridTextEditing();
+      owner.debugDocumentHasFocusOverride = false;
+      strategy = _FocusCountingIOSTextEditingStrategy(owner);
+      owner.debugTextEditingStrategyOverride = strategy;
+      owner.configuration = singlelineConfig;
+    });
+
+    tearDown(() {
+      owner.supersedeIosTouchGesture();
+      if (owner.isEditing) {
+        owner.stopEditing();
+      } else if (strategy.isEnabled) {
+        strategy.disable();
+      }
+      owner.debugDocumentHasFocusOverride = null;
+      strategy.debugDocumentVisibilityStateOverride = null;
+      debugEmulateIosSafari = false;
+      clearForms();
+    });
+
+    InputConfiguration autofillGroupConfig({
+      int viewId = kImplicitViewId,
+      String focusedHint = 'username',
+    }) {
+      final List<Map<String, Object?>> fields = createFieldValues(
+        <String>['username', 'password'],
+        <String>['username', 'password'],
+      );
+      final Map<String, Object?> focusedField = fields.firstWhere(
+        (Map<String, Object?> field) =>
+            (field['autofill']! as Map<String, Object?>)['uniqueIdentifier'] == focusedHint,
+      );
+      final focusedAutofillMap = focusedField['autofill']! as Map<String, Object?>;
+      return InputConfiguration(
+        viewId: viewId,
+        autofill: AutofillInfo.fromFrameworkMessage(focusedAutofillMap),
+        autofillGroup: EngineAutofillForm.fromFrameworkMessage(viewId, focusedAutofillMap, fields),
+      );
+    }
+
+    void releaseUnfocusedTap({int viewId = kImplicitViewId, int pointerId = 1}) {
+      owner.debugDocumentHasFocusOverride = false;
+      owner.recordIosTouchDown(viewId: viewId, pointerId: pointerId);
+      owner.recordIosTouchRelease(viewId: viewId, pointerId: pointerId);
+    }
+
+    void releaseFocusedTap({int viewId = kImplicitViewId, int pointerId = 1}) {
+      owner.debugDocumentHasFocusOverride = true;
+      owner.recordIosTouchDown(viewId: viewId, pointerId: pointerId);
+      owner.recordIosTouchRelease(viewId: viewId, pointerId: pointerId);
+    }
+
+    void sendClientShow(int clientId, InputConfiguration config) {
+      owner.acceptCommand(TextInputSetClient(clientId: clientId, configuration: config), () {});
+      owner.acceptCommand(const TextInputShow(), () {});
+    }
+
+    test('defers standalone mount and focus until trusted click and retains state', () async {
+      releaseUnfocusedTap();
+      sendClientShow(1, singlelineConfig);
+
+      final DomHTMLElement element = strategy.activeDomElement;
+      expect(element.isConnected, isFalse);
+      expect(strategy.focusCallCount, 0);
+      expect(element.style.transform, 'translate(${offScreenOffset}px, ${offScreenOffset}px)');
+
+      owner.acceptCommand(
+        TextInputSetEditingState(
+          state: EditingState(text: 'hello', baseOffset: 1, extentOffset: 4),
+        ),
+        () {},
+      );
+      owner.acceptCommand(
+        TextInputSetStyle(
+          style: EditableTextStyle(
+            textDirection: ui.TextDirection.ltr,
+            fontSize: 14.0,
+            textAlign: ui.TextAlign.left,
+            fontFamily: 'Arial',
+            fontWeight: 'normal',
+            letterSpacing: null,
+            wordSpacing: null,
+            lineHeight: null,
+          ),
+        ),
+        () {},
+      );
+      owner.acceptCommand(
+        TextInputSetEditableSizeAndTransform(
+          geometry: EditableTextGeometry(
+            width: 240,
+            height: 48,
+            globalTransform: Matrix4.translationValues(12, 34, 0).storage,
+          ),
+        ),
+        () {},
+      );
+
+      expect(element.isConnected, isFalse);
+      expect(strategy.focusCallCount, 0);
+      expect(element.style.fontSize, '16px');
+      expect(element.style.fontFamily, contains('Arial'));
+
+      // Untrusted clicks and clicks from another view must not commit.
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: false);
+      owner.handleIosTouchClick(viewId: kImplicitViewId + 1, isTrusted: true);
+      expect(element.isConnected, isFalse);
+      expect(strategy.focusCallCount, 0);
+
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      expect(element.isConnected, isTrue);
+      expect(strategy.focusCallCount, 1);
+      final input = element as DomHTMLInputElement;
+      expect(input.value, 'hello');
+      expect(input.selectionStart, 1);
+      expect(input.selectionEnd, 4);
+
+      // Existing 100ms post-focus placement timer applies geometry.
+      element.dispatchEvent(createDomEvent('Event', 'focus'));
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+      expect(element.style.width, '240px');
+      expect(element.style.height, '48px');
+
+      // Verify input event listener works after deferred mount.
+      EditingState? received;
+      strategy.onChange = (EditingState? state, TextEditingDeltaState? _) {
+        received = state;
+      };
+      input.value = 'world';
+      input.dispatchEvent(createDomEvent('Event', 'input'));
+      expect(received?.text, 'world');
+    });
+
+    test('defers autofill form creation and keeps sibling fields across updateConfig', () {
+      releaseUnfocusedTap();
+      sendClientShow(1, autofillGroupConfig());
+
+      expect(defaultTextEditingRoot.querySelectorAll('form'), isEmpty);
+      expect(strategy.activeDomElement.isConnected, isFalse);
+      expect(strategy.focusCallCount, 0);
+
+      // updateConfig carries only the focused field (no sibling `fields`).
+      final Map<String, dynamic> updateJson = createFlutterConfig(
+        'text',
+        autofillHint: 'username',
+        inputAction: 'TextInputAction.next',
+      );
+      owner.configuration = InputConfiguration.fromFrameworkMessage(updateJson);
+      owner.acceptCommand(const TextInputUpdateConfig(), () {});
+      expect(defaultTextEditingRoot.querySelectorAll('form'), isEmpty);
+      expect(strategy.activeDomElement.getAttribute('enterkeyhint'), 'next');
+
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+
+      final List<DomElement> forms = defaultTextEditingRoot.querySelectorAll('form').toList();
+      expect(forms, hasLength(1));
+      expect(forms.single.contains(strategy.activeDomElement), isTrue);
+      expect(strategy.focusCallCount, 1);
+      expect(strategy.inputConfiguration.autofillGroup!.elements.keys, <String>[
+        'username',
+        'password',
+      ]);
+
+      // Verify sibling input listener was attached after deferred placeForm().
+      final spy = PlatformMessagesSpy()..setUp();
+      addTearDown(spy.tearDown);
+      final passwordElement =
+          strategy.inputConfiguration.autofillGroup!.elements['password']! as DomHTMLInputElement;
+      passwordElement.value = 'secret';
+      passwordElement.dispatchEvent(createDomEvent('Event', 'input'));
+      expect(
+        spy.messages.any(
+          (PlatformMessage msg) =>
+              msg.channel == 'flutter/textinput' &&
+              msg.methodName == 'TextInputClient.updateEditingStateWithTag',
+        ),
+        isTrue,
+      );
+    });
+
+    test('defers dormant autofill form replacement until trusted click', () {
+      // Create and park a dormant form on a focused page.
+      releaseFocusedTap();
+      sendClientShow(1, autofillGroupConfig());
+      final DomElement form = defaultTextEditingRoot.querySelectorAll('form').single;
+      owner.acceptCommand(const TextInputClearClient(), () {});
+      expect(dormantForms, isNotEmpty);
+
+      // Re-enter the same group on an unfocused page.
+      releaseUnfocusedTap(pointerId: 2);
+      sendClientShow(2, autofillGroupConfig(focusedHint: 'password'));
+
+      final DomHTMLElement nextElement = strategy.activeDomElement;
+      expect(form.contains(nextElement), isFalse);
+      expect(nextElement.isConnected, isFalse);
+      expect(strategy.focusCallCount, 1); // Only from client 1.
+
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      expect(form.contains(nextElement), isTrue);
+      expect(nextElement.isConnected, isTrue);
+      expect(strategy.focusCallCount, 2);
+    });
+
+    test('retries focus in click on already-connected editor after tab return', () {
+      releaseFocusedTap();
+      sendClientShow(1, singlelineConfig);
+      expect(strategy.activeDomElement.isConnected, isTrue);
+      expect(strategy.focusCallCount, 1);
+
+      // Release happens while unfocused; window focus arrives before Flutter
+      // requests focus and before click.
+      releaseUnfocusedTap(pointerId: 2);
+      owner.debugDocumentHasFocusOverride = true;
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(strategy.focusCallCount, 2);
+
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      expect(strategy.focusCallCount, 3);
+    });
+
+    test('does not retry focus on timeout when no mount was deferred', () async {
+      releaseFocusedTap();
+      sendClientShow(1, singlelineConfig);
+      // Let the initial 100ms iOS placement timer settle before starting the
+      // tab-return gesture so only the deferred-gesture timer runs below.
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+      final int baselineFocusCalls = strategy.focusCallCount;
+
+      releaseUnfocusedTap(pointerId: 2);
+      owner.debugDocumentHasFocusOverride = true;
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(strategy.focusCallCount, baselineFocusCalls + 1);
+
+      await Future<void>.delayed(const Duration(milliseconds: 620));
+      expect(strategy.focusCallCount, baselineFocusCalls + 1);
+    });
+
+    test('keeps focused-page switches immediate without waiting for click', () {
+      releaseFocusedTap();
+      sendClientShow(1, autofillGroupConfig());
+      expect(strategy.activeDomElement.isConnected, isTrue);
+      expect(defaultTextEditingRoot.querySelectorAll('form'), hasLength(1));
+      expect(strategy.focusCallCount, 1);
+
+      releaseFocusedTap(pointerId: 2);
+      sendClientShow(2, autofillGroupConfig(focusedHint: 'password'));
+      expect(strategy.activeDomElement.isConnected, isTrue);
+      expect(strategy.focusCallCount, 2);
+    });
+
+    test('executes immediately when trusted click already arrived', () {
+      releaseUnfocusedTap();
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+
+      sendClientShow(1, singlelineConfig);
+      expect(strategy.activeDomElement.isConnected, isTrue);
+      expect(strategy.focusCallCount, 1);
+    });
+
+    test(
+      'completes deferred mount and focus after bounded timeout when no click arrives',
+      () async {
+        releaseUnfocusedTap();
+        sendClientShow(1, singlelineConfig);
+
+        final DomHTMLElement element = strategy.activeDomElement;
+        expect(element.isConnected, isFalse);
+        expect(strategy.focusCallCount, 0);
+
+        await Future<void>.delayed(const Duration(milliseconds: 620));
+        expect(element.isConnected, isTrue);
+        expect(strategy.focusCallCount, 1);
+      },
+    );
+
+    test('cancels deferred mount cleanly on early disable and client switch', () async {
+      releaseUnfocusedTap();
+      sendClientShow(1, singlelineConfig);
+      final DomHTMLElement firstElement = strategy.activeDomElement;
+      expect(firstElement.isConnected, isFalse);
+
+      // Early close must not resurrect client 1 on click or timeout.
+      owner.acceptCommand(const TextInputHide(), () {});
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(firstElement.isConnected, isFalse);
+      expect(strategy.focusCallCount, 0);
+
+      // Client switch within the same unfocused release cancels client 1 while
+      // still deferring client 2 until click.
+      releaseUnfocusedTap(pointerId: 2);
+      sendClientShow(2, singlelineConfig);
+      final DomHTMLElement secondElement = strategy.activeDomElement;
+      sendClientShow(3, singlelineConfig);
+      final DomHTMLElement thirdElement = strategy.activeDomElement;
+
+      expect(secondElement.isConnected, isFalse);
+      expect(thirdElement.isConnected, isFalse);
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      expect(secondElement.isConnected, isFalse);
+      expect(thirdElement.isConnected, isTrue);
+      expect(strategy.focusCallCount, 1);
+    });
+
+    test('flushes deferred mount without focus on cancel, supersession, and keydown', () {
+      releaseUnfocusedTap();
+      sendClientShow(1, singlelineConfig);
+      final DomHTMLElement first = strategy.activeDomElement;
+      owner.cancelIosTouchGesture(viewId: kImplicitViewId, pointerId: 1);
+      expect(first.isConnected, isTrue);
+      expect(strategy.focusCallCount, 0);
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      expect(strategy.focusCallCount, 0);
+      owner.stopEditing();
+
+      releaseUnfocusedTap(pointerId: 2);
+      sendClientShow(2, singlelineConfig);
+      final DomHTMLElement second = strategy.activeDomElement;
+      owner.supersedeIosTouchGesture();
+      expect(second.isConnected, isTrue);
+      expect(strategy.focusCallCount, 0);
+      owner.stopEditing();
+
+      releaseUnfocusedTap(pointerId: 3);
+      sendClientShow(3, singlelineConfig);
+      final DomHTMLElement third = strategy.activeDomElement;
+      domDocument.dispatchEvent(createDomKeyboardEvent('keydown', <String, Object>{'keyCode': 65}));
+      expect(third.isConnected, isTrue);
+      expect(strategy.focusCallCount, 0);
+    });
+
+    test('recovers via same-client TextInputShow after supersession and cancel', () {
+      releaseUnfocusedTap();
+      sendClientShow(1, singlelineConfig);
+      final DomHTMLElement element = strategy.activeDomElement;
+      expect(element.isConnected, isFalse);
+      expect(strategy.focusCallCount, 0);
+
+      owner.supersedeIosTouchGesture();
+      expect(element.isConnected, isTrue);
+      expect(strategy.focusCallCount, 0);
+
+      // Same-client show on a focused page recovers focus immediately.
+      releaseFocusedTap(pointerId: 2);
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(strategy.focusCallCount, 1);
+
+      // Repeated show without recovery needed or an eligible unfocused gesture
+      // does not spuriously refocus.
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(strategy.focusCallCount, 1);
+
+      // After another unfocused supersession, same-client show on an unfocused
+      // release focuses immediately and arms the click retry.
+      owner.stopEditing();
+      releaseUnfocusedTap(pointerId: 3);
+      sendClientShow(1, singlelineConfig);
+      owner.supersedeIosTouchGesture();
+      expect(strategy.focusCallCount, 1);
+
+      releaseUnfocusedTap(pointerId: 4);
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(strategy.focusCallCount, 2);
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      expect(strategy.focusCallCount, 3);
+    });
+
+    test('closes deferred mount on pagehide and remounts on same-client show', () {
+      final spy = PlatformMessagesSpy()..setUp();
+      addTearDown(spy.tearDown);
+
+      releaseUnfocusedTap();
+      sendClientShow(1, singlelineConfig);
+      final DomHTMLElement first = strategy.activeDomElement;
+      domWindow.dispatchEvent(createDomEvent('Event', 'pagehide'));
+
+      expect(first.isConnected, isFalse);
+      expect(strategy.focusCallCount, 0);
+      expect(owner.isEditing, isFalse);
+      expect(strategy.isEnabled, isFalse);
+      expect(connectionClosedMessages(spy), hasLength(1));
+
+      // Resume and request the same client without calling stopEditing() or setClient.
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(owner.isEditing, isTrue);
+      expect(strategy.activeDomElement.isConnected, isTrue);
+      expect(strategy.focusCallCount, 1);
+
+      // Pagehide during a connected-editor retry drops only the retry and
+      // keeps the live editor open.
+      releaseUnfocusedTap(pointerId: 2);
+      owner.debugDocumentHasFocusOverride = true;
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(strategy.focusCallCount, 2);
+      domWindow.dispatchEvent(createDomEvent('Event', 'pagehide'));
+      expect(owner.isEditing, isTrue);
+      expect(connectionClosedMessages(spy), hasLength(1));
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      expect(strategy.focusCallCount, 2);
+    });
+
+    test('closes both deferred mount and pending retry on view dispose', () {
+      final spy = PlatformMessagesSpy()..setUp();
+      addTearDown(spy.tearDown);
+
+      releaseUnfocusedTap();
+      sendClientShow(1, singlelineConfig);
+      final DomHTMLElement first = strategy.activeDomElement;
+      owner.cancelIosTouchGestureForView(kImplicitViewId);
+      expect(first.isConnected, isFalse);
+      expect(strategy.focusCallCount, 0);
+      expect(owner.isEditing, isFalse);
+      expect(connectionClosedMessages(spy), hasLength(1));
+
+      // Disposing the view during a pending connected-editor retry also closes
+      // the dead view's editing state.
+      sendClientShow(2, singlelineConfig);
+      expect(strategy.focusCallCount, 1);
+      releaseUnfocusedTap(pointerId: 2);
+      owner.debugDocumentHasFocusOverride = true;
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(strategy.focusCallCount, 2);
+      owner.cancelIosTouchGestureForView(kImplicitViewId);
+      expect(owner.isEditing, isFalse);
+      expect(strategy.isEnabled, isFalse);
+      expect(connectionClosedMessages(spy), hasLength(2));
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      expect(strategy.focusCallCount, 2);
+    });
+
+    test('cancels pending click wait and mounts in new view on viewId change', () {
+      final DomElement secondHost = createDomHTMLDivElement();
+      domDocument.body!.append(secondHost);
+      final secondView = EngineFlutterView(dispatcher, secondHost);
+      dispatcher.viewManager.registerView(secondView);
+      addTearDown(() {
+        dispatcher.viewManager.unregisterView(secondView.viewId);
+        secondView.dispose();
+        secondHost.remove();
+      });
+
+      releaseUnfocusedTap();
+      sendClientShow(1, singlelineConfig);
+      final DomHTMLElement element = strategy.activeDomElement;
+      expect(element.isConnected, isFalse);
+
+      owner.configuration = InputConfiguration(viewId: secondView.viewId);
+      owner.acceptCommand(const TextInputUpdateConfig(), () {});
+
+      expect(secondView.dom.textEditingHost.contains(element), isTrue);
+      expect(strategy.focusCallCount, 0);
+
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      expect(strategy.focusCallCount, 0);
+
+      // A subsequent focused same-client show recovers focus in the new view.
+      releaseFocusedTap(viewId: secondView.viewId, pointerId: 2);
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(strategy.focusCallCount, 1);
+    });
+
+    test('keeps programmatic, long-press, hidden-page, and non-iOS flows immediate', () {
+      // Programmatic (no gesture).
+      sendClientShow(1, singlelineConfig);
+      expect(strategy.activeDomElement.isConnected, isTrue);
+      expect(strategy.focusCallCount, 1);
+      owner.stopEditing();
+
+      // Long press (touch down, not yet released).
+      owner.recordIosTouchDown(viewId: kImplicitViewId, pointerId: 1);
+      sendClientShow(2, singlelineConfig);
+      expect(strategy.activeDomElement.isConnected, isTrue);
+      expect(strategy.focusCallCount, 2);
+      owner.stopEditing();
+
+      // Hidden document skips deferral.
+      strategy.debugDocumentVisibilityStateOverride = 'hidden';
+      releaseUnfocusedTap(pointerId: 2);
+      sendClientShow(3, singlelineConfig);
+      expect(strategy.activeDomElement.isConnected, isTrue);
+      expect(strategy.focusCallCount, 3);
+      strategy.debugDocumentVisibilityStateOverride = null;
+      owner.stopEditing();
+
+      // Non-iOS strategy does not defer.
+      debugEmulateIosSafari = false;
+      final nonIosOwner = HybridTextEditing();
+      final nonIosStrategy = GloballyPositionedTextEditingStrategy(nonIosOwner);
+      nonIosOwner.debugTextEditingStrategyOverride = nonIosStrategy;
+      nonIosOwner.debugDocumentHasFocusOverride = false;
+      nonIosOwner.recordIosTouchDown(viewId: kImplicitViewId, pointerId: 3);
+      nonIosOwner.recordIosTouchRelease(viewId: kImplicitViewId, pointerId: 3);
+      nonIosOwner.acceptCommand(
+        TextInputSetClient(clientId: 1, configuration: singlelineConfig),
+        () {},
+      );
+      nonIosOwner.acceptCommand(const TextInputShow(), () {});
+      expect(nonIosStrategy.activeDomElement.isConnected, isTrue);
+      nonIosOwner.stopEditing();
+      nonIosOwner.supersedeIosTouchGesture();
+    });
+  });
 }
 
 DomKeyboardEvent dispatchKeyboardEvent(DomEventTarget target, String type, {required int keyCode}) {
@@ -5102,6 +5614,7 @@ void cleanTestFlags() {
   ui_web.browser.debugBrowserEngineOverride = null;
   ui_web.browser.debugOperatingSystemOverride = null;
   debugEmulateIosSafari = false;
+  textEditing.debugDocumentHasFocusOverride = null;
   textEditing.strategy.debugDocumentHasFocusOverride = null;
   textEditing.strategy.debugDocumentVisibilityStateOverride = null;
 }
@@ -5285,6 +5798,18 @@ class GlobalTextEditingStrategySpy extends GloballyPositionedTextEditingStrategy
   void placeElement() {
     placeElementCount++;
     super.placeElement();
+  }
+}
+
+class _FocusCountingIOSTextEditingStrategy extends IOSTextEditingStrategy {
+  _FocusCountingIOSTextEditingStrategy(super.owner);
+
+  int focusCallCount = 0;
+
+  @override
+  void focusDomElement(DomHTMLElement element) {
+    focusCallCount++;
+    super.focusDomElement(element);
   }
 }
 
