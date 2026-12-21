@@ -2112,8 +2112,11 @@ class _ViewConfiguration {
 
   /// Areas of the display that are obstructed by hardware features.
   ///
-  /// This list is populated only on Android. If the device has no display
-  /// features, this list is empty.
+  /// This list is populated on Android and, from iOS 27.1, on iOS. If the
+  /// device has no display features, this list is empty.
+  ///
+  /// A feature whose [DisplayFeature.isActive] is false is reported for its
+  /// position only and does not obstruct the display.
   ///
   /// The coordinate space in which the [DisplayFeature.bounds] are defined spans
   /// across the screens currently in use. This means that the space between the screens
@@ -2691,7 +2694,7 @@ class ViewConstraints {
 
 /// Area of the display that may be obstructed by a hardware feature.
 ///
-/// This is populated only on Android.
+/// This is populated on Android and, from iOS 27.1, on iOS.
 ///
 /// The [bounds] are measured in logical pixels. On devices with two screens the
 /// coordinate system starts with (0,0) in the top-left corner of the left or top screen
@@ -2719,11 +2722,15 @@ class ViewConstraints {
 class DisplayFeature {
   // TODO(matanlurey): have original authors document; see https://github.com/flutter/flutter/issues/151917.
   // ignore: public_member_api_docs
-  const DisplayFeature({required this.bounds, required this.type, required this.state})
-    : assert(
-        !identical(type, DisplayFeatureType.cutout) ||
-            identical(state, DisplayFeatureState.unknown),
-      );
+  const DisplayFeature({
+    required this.bounds,
+    required this.type,
+    required this.state,
+    this.isActive = true,
+  }) : assert(
+         !identical(type, DisplayFeatureType.cutout) ||
+             identical(state, DisplayFeatureState.unknown),
+       );
 
   /// The area of the flutter view occupied by this display feature, measured in logical pixels.
   ///
@@ -2746,6 +2753,20 @@ class DisplayFeature {
   /// For cutouts, this is [DisplayFeatureState.unknown]
   final DisplayFeatureState state;
 
+  /// Whether this display feature can currently constrain layout.
+  ///
+  /// When false, the feature is reported for its position only: it keeps its
+  /// [bounds], but nothing is in the way of content drawn across it, and
+  /// layout code should skip it, as `DisplayFeatureSubScreen` does. When true,
+  /// whether the feature obstructs the display still depends on its [bounds],
+  /// [type] and [state].
+  ///
+  /// Only iOS reports inactive features: the fold of a device that lies flat,
+  /// mirroring the `isActive` property of its reserved region. Android has no
+  /// such notion and reports every feature as active, including a flat fold,
+  /// which it describes with [DisplayFeatureState.postureFlat].
+  final bool isActive;
+
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) {
@@ -2757,15 +2778,16 @@ class DisplayFeature {
     return other is DisplayFeature &&
         bounds == other.bounds &&
         type == other.type &&
-        state == other.state;
+        state == other.state &&
+        isActive == other.isActive;
   }
 
   @override
-  int get hashCode => Object.hash(bounds, type, state);
+  int get hashCode => Object.hash(bounds, type, state, isActive);
 
   @override
   String toString() {
-    return 'DisplayFeature(rect: $bounds, type: $type, state: $state)';
+    return 'DisplayFeature(rect: $bounds, type: $type, state: $state, isActive: $isActive)';
   }
 }
 
@@ -2775,7 +2797,8 @@ class DisplayFeature {
 /// Some types of [DisplayFeature], like [DisplayFeatureType.fold], can be
 /// reported without actually impeding drawing on the screen. They are useful
 /// for knowing where the display is bent or has a crease. The
-/// [DisplayFeature.bounds] can be 0-width in such cases.
+/// [DisplayFeature.bounds] can be 0-width in such cases. On iOS such a fold
+/// keeps its bounds and has [DisplayFeature.isActive] set to false.
 ///
 /// The shape formed by the screens for types [DisplayFeatureType.fold] and
 /// [DisplayFeatureType.hinge] is called the posture and is exposed in

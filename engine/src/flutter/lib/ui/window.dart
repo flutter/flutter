@@ -310,8 +310,11 @@ class FlutterView {
   /// {@template dart.ui.ViewConfiguration.displayFeatures}
   /// Areas of the display that are obstructed by hardware features.
   ///
-  /// This list is populated only on Android. If the device has no display
-  /// features, this list is empty.
+  /// This list is populated on Android and, from iOS 27.1, on iOS. If the
+  /// device has no display features, this list is empty.
+  ///
+  /// A feature whose [DisplayFeature.isActive] is false is reported for its
+  /// position only and does not obstruct the display.
   ///
   /// The coordinate space in which the [DisplayFeature.bounds] are defined spans
   /// across the screens currently in use. This means that the space between the screens

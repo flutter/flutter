@@ -40,6 +40,7 @@ struct ViewportMetrics {
                   const std::vector<double>& p_physical_display_features_bounds,
                   const std::vector<int>& p_physical_display_features_type,
                   const std::vector<int>& p_physical_display_features_state,
+                  const std::vector<int>& p_physical_display_features_active,
                   size_t p_display_id,
                   double p_physical_display_corner_radius_top_left,
                   double p_physical_display_corner_radius_top_right,
@@ -68,6 +69,7 @@ struct ViewportMetrics {
   std::vector<double> physical_display_features_bounds;
   std::vector<int> physical_display_features_type;
   std::vector<int> physical_display_features_state;
+  std::vector<int> physical_display_features_active;
   size_t display_id = 0;
   double physical_display_corner_radius_top_left = -1.0;
   double physical_display_corner_radius_top_right = -1.0;

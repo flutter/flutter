@@ -1574,9 +1574,15 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   for (NSNumber* value in features.states) {
     states.push_back(value.intValue);
   }
+  std::vector<int> active;
+  active.reserve(features.active.count);
+  for (NSNumber* value in features.active) {
+    active.push_back(value.intValue);
+  }
   _viewportMetrics.physical_display_features_bounds = std::move(bounds);
   _viewportMetrics.physical_display_features_type = std::move(types);
   _viewportMetrics.physical_display_features_state = std::move(states);
+  _viewportMetrics.physical_display_features_active = std::move(active);
 }
 
 #pragma mark - Keyboard events

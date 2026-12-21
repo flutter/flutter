@@ -310,6 +310,7 @@ public class FlutterRendererTest {
     ArgumentCaptor<int[]> boundsCaptor = ArgumentCaptor.forClass(int[].class);
     ArgumentCaptor<int[]> typeCaptor = ArgumentCaptor.forClass(int[].class);
     ArgumentCaptor<int[]> stateCaptor = ArgumentCaptor.forClass(int[].class);
+    ArgumentCaptor<int[]> activeCaptor = ArgumentCaptor.forClass(int[].class);
     verify(fakeFlutterJNI)
         .setViewportMetrics(
             anyFloat(),
@@ -331,6 +332,7 @@ public class FlutterRendererTest {
             boundsCaptor.capture(),
             typeCaptor.capture(),
             stateCaptor.capture(),
+            activeCaptor.capture(),
             anyInt(),
             anyInt(),
             anyInt(),
@@ -353,6 +355,8 @@ public class FlutterRendererTest {
           FlutterRenderer.DisplayFeatureState.UNKNOWN.encodedValue
         },
         stateCaptor.getValue());
+    // Android has no notion of an inactive feature.
+    assertArrayEquals(new int[] {1, 1}, activeCaptor.getValue());
   }
 
   @Test

@@ -32,6 +32,7 @@ import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -1316,6 +1317,9 @@ public class FlutterRenderer implements TextureRegistry {
     int[] displayFeaturesBounds = new int[totalFeaturesAndCutouts * 4];
     int[] displayFeaturesType = new int[totalFeaturesAndCutouts];
     int[] displayFeaturesState = new int[totalFeaturesAndCutouts];
+    // Android has no notion of an inactive feature: every one it reports is active.
+    int[] displayFeaturesActive = new int[totalFeaturesAndCutouts];
+    Arrays.fill(displayFeaturesActive, 1);
     for (int i = 0; i < viewportMetrics.displayFeatures.size(); i++) {
       DisplayFeature displayFeature = viewportMetrics.displayFeatures.get(i);
       translateFeatureBounds(displayFeaturesBounds, 4 * i, displayFeature.bounds);
@@ -1352,6 +1356,7 @@ public class FlutterRenderer implements TextureRegistry {
         displayFeaturesBounds,
         displayFeaturesType,
         displayFeaturesState,
+        displayFeaturesActive,
         viewportMetrics.minWidth,
         viewportMetrics.maxWidth,
         viewportMetrics.minHeight,

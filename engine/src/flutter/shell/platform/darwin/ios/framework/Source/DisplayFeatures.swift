@@ -5,8 +5,9 @@
 import UIKit
 
 /// The display features of a view, laid out the way `ViewportMetrics` expects them: four values
-/// per feature in `bounds` (left, top, right, bottom) and one entry per feature in `types` and
-/// `states`. `bounds` is in points; `FlutterViewController` scales it to physical pixels.
+/// per feature in `bounds` (left, top, right, bottom) and one entry per feature in `types`,
+/// `states` and `active`. `bounds` is in points; `FlutterViewController` scales it to physical
+/// pixels.
 @objc(FlutterDisplayFeatureList)
 final class DisplayFeatureList: NSObject {
   /// Mirrors the index order of `dart:ui`'s `DisplayFeatureType`.
@@ -34,18 +35,21 @@ final class DisplayFeatureList: NSObject {
   @objc let bounds: [Double]
   @objc let types: [Int32]
   @objc let states: [Int32]
+  /// 1 for a feature that constrains layout, 0 for one that is reported but out of the way.
+  @objc let active: [Int32]
 
   /// Exposed to Objective-C for the `FlutterViewController` tests.
-  @objc init(bounds: [Double], types: [Int32], states: [Int32]) {
+  @objc init(bounds: [Double], types: [Int32], states: [Int32], active: [Int32]) {
     self.bounds = bounds
     self.types = types
     self.states = states
+    self.active = active
     super.init()
   }
 
   /// No display features. Exposed to Objective-C for the `FlutterViewController` tests.
   @objc override convenience init() {
-    self.init(bounds: [], types: [], states: [])
+    self.init(bounds: [], types: [], states: [], active: [])
   }
 
   /// The display features of `view`, read from its reserved regions.
@@ -68,11 +72,9 @@ final class DisplayFeatureList: NSObject {
   /// * An active division (the device is partially folded) is a `fold` in `postureHalfOpened`
   ///   with the frame of the region. A fold rather than a hinge, because the inner display is one
   ///   continuous panel.
-  /// * An inactive division (the device is flat) is a `fold` in `postureFlat` with zero width: the
-  ///   crease line through the centre of the region. An inactive region places no constraint on
-  ///   layout, and a zero-width flat fold is how `dart:ui` describes a crease that does not impede
-  ///   drawing. Reported with its full frame instead, `DisplayFeatureSubScreen` would treat it as
-  ///   an obstruction and split every dialog on a flat device.
+  /// * An inactive division (the device is flat) is a `fold` in `postureFlat` with its full frame
+  ///   and `isActive == false`. The crease is still where it is, but it places no constraint on
+  ///   layout; `DisplayFeatureSubScreen` skips inactive features, so a flat device is not split.
   /// * An active occlusion (a camera in use) is a `cutout` in the `unknown` state, as `dart:ui`
   ///   requires. An inactive occlusion is not reported: the display under an idle camera is
   ///   fully usable.
@@ -80,30 +82,20 @@ final class DisplayFeatureList: NSObject {
     var bounds: [Double] = []
     var types: [Int32] = []
     var states: [Int32] = []
-    func append(_ frame: CGRect, _ type: FeatureType, _ state: FeatureState) {
-      bounds += [frame.minX, frame.minY, frame.maxX, frame.maxY]
+    var active: [Int32] = []
+    func append(_ region: Region, _ type: FeatureType, _ state: FeatureState) {
+      bounds += [region.frame.minX, region.frame.minY, region.frame.maxX, region.frame.maxY]
       types.append(type.rawValue)
       states.append(state.rawValue)
+      active.append(region.isActive ? 1 : 0)
     }
     for region in divisions {
-      if region.isActive {
-        append(region.frame, .fold, .postureHalfOpened)
-      } else {
-        append(Self.crease(of: region.frame), .fold, .postureFlat)
-      }
+      append(region, .fold, region.isActive ? .postureHalfOpened : .postureFlat)
     }
     for region in occlusions where region.isActive {
-      append(region.frame, .cutout, .unknown)
+      append(region, .cutout, .unknown)
     }
-    self.init(bounds: bounds, types: types, states: states)
-  }
-
-  /// The zero-width line through the centre of a division, along its longer side.
-  private static func crease(of frame: CGRect) -> CGRect {
-    if frame.width < frame.height {
-      return CGRect(x: frame.midX, y: frame.minY, width: 0, height: frame.height)
-    }
-    return CGRect(x: frame.minX, y: frame.midY, width: frame.width, height: 0)
+    self.init(bounds: bounds, types: types, states: states, active: active)
   }
 }
 

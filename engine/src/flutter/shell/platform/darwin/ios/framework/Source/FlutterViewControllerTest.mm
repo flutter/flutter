@@ -3585,7 +3585,8 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
 - (FlutterDisplayFeatureList*)halfOpenedFold {
   return [[FlutterDisplayFeatureList alloc] initWithBounds:@[ @455.5, @0, @495.5, @669 ]
                                                      types:@[ @1 ]
-                                                    states:@[ @2 ]];
+                                                    states:@[ @2 ]
+                                                    active:@[ @1 ]];
 }
 
 - (void)testSetViewportMetricsDisplayFeatures_writesFeaturesInPhysicalPixels {
@@ -3604,6 +3605,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   XCTAssertTrue(metrics.physical_display_features_bounds == expectedBounds);
   XCTAssertTrue(metrics.physical_display_features_type == std::vector<int>{1});
   XCTAssertTrue(metrics.physical_display_features_state == std::vector<int>{2});
+  XCTAssertTrue(metrics.physical_display_features_active == std::vector<int>{1});
 }
 
 - (void)testSetViewportMetricsDisplayFeatures_emptyListClearsPreviousFeatures {
@@ -3623,6 +3625,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   XCTAssertTrue(metrics.physical_display_features_bounds.empty());
   XCTAssertTrue(metrics.physical_display_features_type.empty());
   XCTAssertTrue(metrics.physical_display_features_state.empty());
+  XCTAssertTrue(metrics.physical_display_features_active.empty());
 }
 
 - (void)testSetViewportMetricsDisplayFeatures_leavesMetricsUnchangedWithoutAScreen {

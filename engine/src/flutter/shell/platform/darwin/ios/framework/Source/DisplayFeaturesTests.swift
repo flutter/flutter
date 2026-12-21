@@ -25,26 +25,19 @@ extension DisplayFeatureList.Region {
 
     #expect(features.types == [DisplayFeatureList.FeatureType.fold.rawValue])
     #expect(features.states == [DisplayFeatureList.FeatureState.postureHalfOpened.rawValue])
+    #expect(features.active == [1])
     // Left, top, right, bottom, in points.
     #expect(features.bounds == [455.5, 0, 495.5, 669])
   }
 
-  @Test func inactiveDivisionIsAZeroWidthFlatFold() {
+  @Test func inactiveDivisionIsAFlatFoldWithItsFrame() {
     let features = DisplayFeatureList(divisions: [.division(active: false)], occlusions: [])
 
     #expect(features.types == [DisplayFeatureList.FeatureType.fold.rawValue])
     #expect(features.states == [DisplayFeatureList.FeatureState.postureFlat.rawValue])
-    // The crease line through the centre of the 40pt region.
-    #expect(features.bounds == [475.5, 0, 475.5, 669])
-  }
-
-  @Test func creaseOfAHorizontalDivisionRunsAlongItsLength() {
-    // The division of a device held in landscape.
-    let division = DisplayFeatureList.Region(
-      frame: CGRect(x: 0, y: 455.5, width: 669, height: 40), isActive: false)
-    let features = DisplayFeatureList(divisions: [division], occlusions: [])
-
-    #expect(features.bounds == [0, 475.5, 669, 475.5])
+    #expect(features.active == [0])
+    // The region keeps its frame while inactive; the flag says it is out of the way.
+    #expect(features.bounds == [455.5, 0, 495.5, 669])
   }
 
   @Test func activeOcclusionIsACutoutInTheUnknownState() {
@@ -53,6 +46,7 @@ extension DisplayFeatureList.Region {
     #expect(features.types == [DisplayFeatureList.FeatureType.cutout.rawValue])
     // dart:ui asserts this pairing in the DisplayFeature constructor.
     #expect(features.states == [DisplayFeatureList.FeatureState.unknown.rawValue])
+    #expect(features.active == [1])
     #expect(features.bounds == [867, 0, 951, 120])
   }
 
@@ -60,6 +54,7 @@ extension DisplayFeatureList.Region {
     let features = DisplayFeatureList(divisions: [], occlusions: [.occlusion(active: false)])
 
     #expect(features.types.isEmpty)
+    #expect(features.active.isEmpty)
     #expect(features.bounds.isEmpty)
   }
 
@@ -74,6 +69,7 @@ extension DisplayFeatureList.Region {
         DisplayFeatureList.FeatureType.cutout.rawValue,
       ])
     #expect(features.states.count == 2)
+    #expect(features.active == [1, 1])
     #expect(features.bounds.count == 8)
   }
 
@@ -83,6 +79,7 @@ extension DisplayFeatureList.Region {
     #expect(features.bounds.isEmpty)
     #expect(features.types.isEmpty)
     #expect(features.states.isEmpty)
+    #expect(features.active.isEmpty)
   }
 
   @available(iOS 27.1, *)
