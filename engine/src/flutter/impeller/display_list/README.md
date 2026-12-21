@@ -16,12 +16,17 @@ decisions come from precomputed `DisplayList` metadata
 pass in `RenderToTarget` and `DisplayListToTexture` (`dl_dispatcher.h`):
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
 flowchart TD
-    Start["<b>Start of frame</b><br/>&nbsp;<br/>RenderToTarget / DisplayListToTexture"]
-    Pass1["<b>Pass 1: FirstPassDispatcher</b><br/>&nbsp;<br/>Walks DisplayList to count backdrops,<br/>compute group coverage unions, and prep text"]
-    Setup["<b>Create CanvasDlDispatcher</b><br/>&nbsp;<br/>Reads static DisplayList root readback hints<br/>Passes backdrop data to Canvas via SetBackdropData()"]
-    Pass2["<b>Pass 2: CanvasDlDispatcher</b><br/>&nbsp;<br/>Walks DisplayList, decodes Paint attributes,<br/>and issues draws, clips, transforms, and layers to Canvas"]
-    End["<b>End of frame</b><br/>&nbsp;<br/>FinishRecording() calls Canvas::EndReplay()<br/>to end root pass, blit if needed, and submit GPU commands"]
+    Start["<b>Start of frame</b><br/>&nbsp;<br/>RenderToTarget or<br/>DisplayListToTexture"]
+    Pass1["<b>Pass 1: FirstPassDispatcher</b><br/>&nbsp;<br/>Counts backdrops<br/>Computes group bounds<br/>Prepares text frames"]
+    Setup["<b>Create CanvasDlDispatcher</b><br/>&nbsp;<br/>Reads root readback hints<br/>Calls SetBackdropData()"]
+    Pass2["<b>Pass 2: CanvasDlDispatcher</b><br/>&nbsp;<br/>Decodes Paint attributes<br/>Issues draws, clips, layers"]
+    End["<b>End of frame</b><br/>&nbsp;<br/>FinishRecording() calls<br/>Canvas::EndReplay() to end<br/>root pass and submit GPU work"]
 
     Start --> Pass1
     Pass1 -- TakeBackdropData() --> Setup
@@ -56,18 +61,23 @@ attachment in place without splitting.) Pass splits occur in two cases:
   `SaveLayer` with an advanced blend mode.
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
 flowchart TD
-    CurPass["<b>Current render pass</b><br/>&nbsp;<br/>Draws clips and entities<br/>Records active clips in EntityPassClipStack"]
+    CurPass["<b>Current render pass</b><br/>&nbsp;<br/>Draws clips and entities<br/>Records clips in clip stack"]
     NeedSplit{"Uncached BackdropFilter or<br/>emulated advanced blend?"}
-    EndCur["<b>FlipBackdrop: End current pass</b><br/>&nbsp;<br/>Color attachment becomes a sampleable Texture"]
-    StartNew["<b>Start new render pass</b><br/>&nbsp;<br/>Fresh cleared depth/stencil buffer"]
-    RestoreColor["Restore prior color into new pass"]
-    ReplayClips["Replay current-subpass clips from EntityPassClipStack"]
+    EndCur["<b>FlipBackdrop: End pass</b><br/>&nbsp;<br/>Color becomes a Texture"]
+    StartNew["<b>Start new render pass</b><br/>&nbsp;<br/>Fresh depth/stencil buffer"]
+    RestoreColor["Restore prior color<br/>into new pass"]
+    ReplayClips["Replay current-subpass clips<br/>from EntityPassClipStack"]
     PushSubpass["Push SaveLayer subpass"]
-    DrawSubpass["Draw filtered backdrop and layer children"]
-    RestoreSubpass["Restore: composite subpass into new pass"]
-    ContinueCur["Continue drawing in current pass"]
-    DrawBlend["Draw blended entity in new pass"]
+    DrawSubpass["Draw filtered backdrop<br/>and layer children"]
+    RestoreSubpass["Restore: composite subpass<br/>into new pass"]
+    ContinueCur["Continue drawing<br/>in current pass"]
+    DrawBlend["Draw blended entity<br/>in new pass"]
 
     CurPass --> NeedSplit
     NeedSplit -- Yes --> EndCur

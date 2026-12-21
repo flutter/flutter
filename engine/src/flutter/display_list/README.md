@@ -12,11 +12,16 @@ Recording lives in `dl_canvas.h` and `dl_builder.h`, immutable storage in
 classes and state trackers in `utils/`):
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
 flowchart TD
-    Caller["<b>Flutter Framework / dart:ui / Engine (flow)</b>"]
-    Builder["<b>DisplayListBuilder</b> (implements DlCanvas)<br/>&nbsp;<br/>Records paint-per-call draw commands<br/>Tracks transform, clip, and save state<br/>Computes summary metadata"]
-    DL["<b>DisplayList</b><br/>&nbsp;<br/>Immutable op stream, bounds, optional RTree,<br/>and precomputed hints"]
-    Receiver["<b>DlOpReceiver</b> (interface)<br/>&nbsp;<br/>Stateful op visitor invoked during dispatch"]
+    Caller["<b>Flutter Framework / dart:ui</b><br/>and engine callers (flow)"]
+    Builder["<b>DisplayListBuilder</b><br/>implements DlCanvas<br/>&nbsp;<br/>Paint-per-call recording<br/>Tracks transform, clip, save<br/>Computes summary metadata"]
+    DL["<b>DisplayList</b><br/>&nbsp;<br/>Immutable op stream<br/>Bounds and optional RTree<br/>Precomputed hints"]
+    Receiver["<b>DlOpReceiver</b> (interface)<br/>&nbsp;<br/>Stateful op visitor<br/>Invoked during dispatch"]
     Impeller["<b>CanvasDlDispatcher</b><br/>&nbsp;<br/>Impeller renderer"]
     Skia["<b>DlSkCanvasDispatcher</b><br/>&nbsp;<br/>Skia renderer"]
     Screen["<b>GPU / Screen</b>"]
