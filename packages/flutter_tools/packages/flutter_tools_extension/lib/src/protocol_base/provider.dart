@@ -38,6 +38,13 @@ abstract final class ToolExtensionEntryPoint {
   /// otherwise). If provided, [extensionName] should be the name of the
   /// extension package and is surfaced by the host tool in error messages and
   /// artifact cache directories.
+  ///
+  /// The host tool caches the reported [services] and [supportedPlatforms]
+  /// alongside the compiled `.dill` kernel and uses them to decide whether to
+  /// spawn the isolate on subsequent invocations. Extensions must pass static
+  /// [services] lists and [supportedPlatforms] sets rather than varying them
+  /// dynamically at runtime based on environment variables, configuration, or
+  /// host state.
   static Future<void> run(
     Object? sendPort,
     List<ToolExtensionService> services, {
