@@ -27,6 +27,7 @@ import '../device_port_forwarder.dart';
 import '../emulator.dart';
 import '../project.dart';
 import '../vmservice.dart';
+import 'extension_artifact_manager.dart';
 import 'extension_build_manager.dart';
 import 'extension_discovery.dart';
 import 'extension_manager.dart';
@@ -564,6 +565,7 @@ class ExtensionDeviceLogReader extends DeviceLogReader {
 class ExtensionDevices extends PollingDeviceDiscovery {
   /// Creates an [ExtensionDevices] instance.
   ExtensionDevices({
+    required this._extensionArtifactManager,
     required this._extensionBuildManager,
     required this._extensionManager,
     required this._fileSystem,
@@ -576,6 +578,7 @@ class ExtensionDevices extends PollingDeviceDiscovery {
   final Artifacts? _artifacts;
   final Cache? _cache;
   final Config? _config;
+  final ExtensionArtifactManager _extensionArtifactManager;
   final ExtensionBuildManager _extensionBuildManager;
   final ExtensionManager _extensionManager;
   final FileSystem _fileSystem;
@@ -598,7 +601,10 @@ class ExtensionDevices extends PollingDeviceDiscovery {
     bool forWirelessDiscovery = false,
   }) async {
     _logger.printTrace('ExtensionDevices polling active tool extension devices...');
-    await _extensionManager.ensureInitialized();
+    await _extensionManager.ensureInitialized(
+      includeWorkspaceMembers: true,
+      requiredServices: const <String>{DeviceService.serviceNamespace},
+    );
     final List<DeviceService> deviceServices = _extensionManager.deviceExtensions;
     if (deviceServices.isEmpty) {
       _logger.printTrace('ExtensionDevices found 0 active device extensions.');
@@ -654,6 +660,7 @@ class ExtensionDevices extends PollingDeviceDiscovery {
           device = existing;
         } else {
           device = ExtensionBackedDevice(
+            artifactManager: _extensionArtifactManager,
             artifacts: _artifacts,
             buildManager: _extensionBuildManager,
             cache: _cache,
@@ -711,6 +718,7 @@ class ExtensionDevices extends PollingDeviceDiscovery {
 class ExtensionBackedDevice extends Device {
   /// Creates an [ExtensionBackedDevice] wrapping a [TargetDevice].
   ExtensionBackedDevice({
+    required this._artifactManager,
     required this._buildManager,
     required this.connection,
     required this._deviceService,
@@ -727,6 +735,7 @@ class ExtensionBackedDevice extends Device {
          platformType: PlatformType.custom,
        );
 
+  final ExtensionArtifactManager _artifactManager;
   final Artifacts? _artifacts;
   final ExtensionBuildManager _buildManager;
   final Cache? _cache;
@@ -1004,7 +1013,7 @@ class ExtensionBackedDevice extends Device {
     final Uri? executableUri = isPrebuilt
         ? installBundleUri(package)
         : await _buildApplicationExecutableUri(
-            buildMode: debuggingOptions.buildInfo.mode,
+            buildInfo: debuggingOptions.buildInfo,
             mainPath: mainPath,
           );
     if (executableUri == null) {
@@ -1051,19 +1060,22 @@ class ExtensionBackedDevice extends Device {
     return LaunchResult.succeeded();
   }
 
-  // TODO(bkonyi): Forward additional BuildInfo fields (e.g. dartDefines,
-  // flavor), https://github.com/flutter/flutter/issues/190753.
   Future<Uri?> _buildApplicationExecutableUri({
-    required BuildMode buildMode,
+    required BuildInfo buildInfo,
     required String? mainPath,
   }) async {
+    final BuildMode buildMode = buildInfo.mode;
     final String? buildTargetName = _targetDevice.buildTarget;
     if (buildTargetName == null) {
       logger.printError('Device $name does not specify a buildTarget for launching applications.');
       return null;
     }
 
-    final String targetMainPath = mainPath ?? 'lib/main.dart';
+    final Directory projectDir = _fileSystem.currentDirectory;
+    final String targetMainPath = _fileSystem
+        .file(mainPath ?? _fileSystem.path.join('lib', 'main.dart'))
+        .absolute
+        .path;
     logger.printTrace('Building application using extension target "$buildTargetName"...');
 
     final List<ExtensionBuildTarget> targets = await _buildManager.getBuildTargets();
@@ -1075,49 +1087,63 @@ class ExtensionBackedDevice extends Device {
       return null;
     }
 
-    final Directory projectDir = _fileSystem.currentDirectory;
     final Directory buildOutputDir = projectDir.childDirectory(
       _config != null ? getBuildDirectory(_config, _fileSystem) : 'build',
     );
-    final Directory outputDir = target.outputDir.contains('{')
-        ? resolveExtensionOutputDir(
-            buildMode: buildMode,
-            buildOutputDir: buildOutputDir,
-            fileSystem: _fileSystem,
-            projectDir: projectDir,
-            target: target,
-          )
-        : _fileSystem.directory(
-            _fileSystem.path.isRelative(target.outputDir)
-                ? _fileSystem.path.join(projectDir.path, target.outputDir)
-                : target.outputDir,
-          );
+    final Directory outputDir = resolveExtensionOutputDir(
+      buildMode: buildMode,
+      buildOutputDir: buildOutputDir,
+      fileSystem: _fileSystem,
+      projectDir: projectDir,
+      target: target,
+    );
+    final String? targetPlatform = target.targetPlatform;
+    final Map<String, ResolvedExtensionArtifact> extensionArtifacts = await _artifactManager
+        .ensureArtifactsDownloaded(
+          artifactNames: customArtifactNamesForBuildTarget(target),
+          extensionName: _buildManager.extensionNameForBuildTarget(buildTargetName),
+          targetPlatforms: targetPlatform != null ? <String>{targetPlatform} : null,
+        );
     final Map<String, String> resolvedArtifacts = _artifacts != null
         ? resolveExtensionBuildTargetArtifacts(
             artifacts: _artifacts,
             buildMode: buildMode,
+            extensionArtifacts: extensionArtifacts,
             target: target,
           )
-        : const <String, String>{};
+        : <String, String>{
+            for (final MapEntry(:String key, :ResolvedExtensionArtifact value)
+                in extensionArtifacts.entries)
+              key: value.path,
+          };
 
     final String flutterRootPath = _cache?.flutterRoot ?? projectDir.path;
-
-    final ExtensionBuildResult result = await _buildManager.build(
-      buildMode: buildMode,
-      flutterRoot: _fileSystem.directory(flutterRootPath).uri,
-      mainPath: targetMainPath,
-      outputDir: outputDir.uri,
-      projectRoot: projectDir.uri,
-      resolvedArtifacts: resolvedArtifacts,
-      targetName: buildTargetName,
+    final FlutterProject project = FlutterProject.current(
+      _fileSystem,
+      config: _config,
+      logger: logger,
     );
-    if (!result.success) {
-      final String? errorMessage = result.errorMessage;
-      logger.printError(
-        errorMessage != null && errorMessage.isNotEmpty
-            ? 'Build failed: $errorMessage'
-            : 'Build failed.',
+
+    final ExtensionBuildResult result;
+    try {
+      result = await _buildManager.build(
+        context: createExtensionBuildContext(
+          buildInfo: buildInfo,
+          defaultBuildName: project.manifest.buildName,
+          defaultBuildNumber: project.manifest.buildNumber,
+          fileSystem: _fileSystem,
+          flutterRoot: _fileSystem.directory(flutterRootPath).uri,
+          mainPath: targetMainPath,
+          outputDir: outputDir,
+          projectDir: projectDir,
+          resolvedArtifacts: resolvedArtifacts,
+          targetDeviceId: id,
+          targetPlatform: _targetDevice.targetPlatform ?? target.targetPlatform,
+        ),
+        targetName: buildTargetName,
       );
+    } on ToolExtensionException catch (e) {
+      logger.printError(e.message.isNotEmpty ? 'Build failed: ${e.message}' : 'Build failed.');
       return null;
     }
     final Uri? builtExecutableUri = result.executableUri;
@@ -1245,7 +1271,9 @@ class ExtensionEmulators extends EmulatorDiscovery {
 
   final ExtensionManager _extensionManager;
   final Logger _logger;
-  Future<Map<String, DeviceService>>? _createProvidersFuture;
+  Map<String, DeviceService>? _cachedCreateProviders;
+  int _cachedCreateProvidersGeneration = -1;
+  Future<void>? _createProvidersLoadFuture;
 
   static String? _extensionNameOf(DeviceService service) => switch (service) {
     ExtensionDeviceClient(connection: ExtensionConnection(:final String extensionName)) =>
@@ -1297,7 +1325,10 @@ class ExtensionEmulators extends EmulatorDiscovery {
 
   Future<List<Emulator>> _queryEmulators() async {
     _logger.printTrace('ExtensionEmulators querying active tool extension emulators...');
-    await _extensionManager.ensureInitialized();
+    await _extensionManager.ensureInitialized(
+      includeWorkspaceMembers: true,
+      requiredServices: const <String>{DeviceService.serviceNamespace},
+    );
     final List<DeviceService> deviceServices = _sortedDeviceServices();
     if (deviceServices.isEmpty) {
       _logger.printTrace('ExtensionEmulators found 0 active device extensions.');
@@ -1375,14 +1406,27 @@ class ExtensionEmulators extends EmulatorDiscovery {
     }
   }
 
-  Future<Map<String, DeviceService>> _getCreateProviders() =>
-      _createProvidersFuture ??= _loadCreateProviders();
+  Future<Map<String, DeviceService>> _getCreateProviders() async {
+    await _extensionManager.ensureInitialized(
+      includeWorkspaceMembers: true,
+      requiredServices: const <String>{DeviceService.serviceNamespace},
+    );
+    while (_cachedCreateProviders == null ||
+        _extensionManager.connectionGeneration != _cachedCreateProvidersGeneration) {
+      await (_createProvidersLoadFuture ??= _loadCreateProviders().whenComplete(() {
+        _createProvidersLoadFuture = null;
+      }));
+    }
+    return _cachedCreateProviders!;
+  }
 
-  Future<Map<String, DeviceService>> _loadCreateProviders() async {
-    await _extensionManager.ensureInitialized();
+  Future<void> _loadCreateProviders() async {
+    final int generation = _extensionManager.connectionGeneration;
     final List<DeviceService> deviceServices = _sortedDeviceServices();
     if (deviceServices.isEmpty) {
-      return const <String, DeviceService>{};
+      _cachedCreateProviders = const <String, DeviceService>{};
+      _cachedCreateProvidersGeneration = generation;
+      return;
     }
 
     final List<(DeviceService, String?)> results = await Future.wait(
@@ -1426,7 +1470,8 @@ class ExtensionEmulators extends EmulatorDiscovery {
       }
       providers[platform] = service;
     }
-    return providers;
+    _cachedCreateProviders = providers;
+    _cachedCreateProvidersGeneration = generation;
   }
 }
 

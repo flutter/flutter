@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
@@ -13,12 +14,12 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/native_assets.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/flutter_tester_device.dart';
 import 'package:flutter_tools/src/test/font_config_manager.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/vmservice.dart';
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test/fake.dart';
@@ -69,11 +70,9 @@ void main() {
 
   test('Missing dir error caught for FontConfigManger.dispose', () async {
     final fontConfigManager = FontConfigManager(
-      toolContext: FakeToolContext(
-        cache: Cache.test(processManager: processManager),
-        fs: fileSystem,
-        logger: BufferLogger.test(),
-      ),
+      cache: Cache.test(processManager: processManager),
+      fs: fileSystem,
+      logger: BufferLogger.test(),
     );
 
     final Directory fontsDirectory = fileSystem.file(fontConfigManager.fontConfigFile).parent;
@@ -149,7 +148,7 @@ void main() {
           'APP_NAME': '',
           'FLUTTER_TEST_IMPELLER': 'true',
           'PATH':
-              '${device.nativeAssetsBuilder!.windowsBuildDirectory(project, toolContext: FakeToolContext(fs: fileSystem))};${platform.environment['PATH']}',
+              '${FakeNativeAssetsBuilder().windowsBuildDirectory(project, config: Config.test())};${platform.environment['PATH']}',
         },
       ),
     );
@@ -403,6 +402,39 @@ void main() {
   });
 }
 
+class _TestFlutterTesterTestDeviceContext implements FlutterTesterTestDeviceContext {
+  _TestFlutterTesterTestDeviceContext({
+    required this.artifacts,
+    required this.config,
+    required this.flutterVersion,
+    required this.logger,
+    required this.nativeAssetsBuilder,
+    required this.platform,
+    required this.processManager,
+  });
+
+  @override
+  final Artifacts artifacts;
+
+  @override
+  final Config config;
+
+  @override
+  final FlutterVersion flutterVersion;
+
+  @override
+  final Logger logger;
+
+  @override
+  final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessManager processManager;
+}
+
 /// A Flutter Tester device.
 ///
 /// Uses a mock HttpServer. We don't want to bind random ports in our CI hosts.
@@ -422,11 +454,12 @@ class TestFlutterTesterDevice extends FlutterTesterTestDevice {
     this.vmServiceHost,
   }) : super(
          id: 999,
-         toolContext: FakeToolContext(
+         context: _TestFlutterTesterTestDeviceContext(
            artifacts: Artifacts.test(),
+           config: Config.test(),
            flutterVersion: FakeFlutterVersion(),
-           fs: fileSystem,
            logger: BufferLogger.test(),
+           nativeAssetsBuilder: FakeNativeAssetsBuilder(),
            platform: platform,
            processManager: processManager,
          ),
@@ -453,13 +486,10 @@ class TestFlutterTesterDevice extends FlutterTesterTestDevice {
          fontConfigManager:
              fontConfigManager ??
              FontConfigManager(
-               toolContext: FakeToolContext(
-                 cache: Cache.test(processManager: FakeProcessManager.any()),
-                 fs: fileSystem,
-                 logger: BufferLogger.test(),
-               ),
+               cache: Cache.test(processManager: FakeProcessManager.any()),
+               fs: fileSystem,
+               logger: BufferLogger.test(),
              ),
-         nativeAssetsBuilder: FakeNativeAssetsBuilder(),
        );
 
   final FakeVmServiceHost? vmServiceHost;
@@ -497,6 +527,6 @@ class FakeFontConfigManager extends Fake implements FontConfigManager {
 
 class FakeNativeAssetsBuilder extends Fake implements TestCompilerNativeAssetsBuilder {
   @override
-  String windowsBuildDirectory(FlutterProject project, {required ToolContext toolContext}) =>
+  String windowsBuildDirectory(FlutterProject project, {required Config config}) =>
       r'C:\native_assets\path';
 }

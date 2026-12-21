@@ -24,12 +24,43 @@ TEST(CapabilitiesGLES, CanInitializeWithDefaults) {
   EXPECT_FALSE(capabilities->SupportsReadFromResolve());
   EXPECT_FALSE(capabilities->SupportsDecalSamplerAddressMode());
   EXPECT_FALSE(capabilities->SupportsDeviceTransientTextures());
+  EXPECT_FALSE(capabilities->NeedsTextureGradients());
 
   EXPECT_EQ(capabilities->GetDefaultColorFormat(),
             PixelFormat::kR8G8B8A8UNormInt);
   EXPECT_EQ(capabilities->GetDefaultStencilFormat(), PixelFormat::kS8UInt);
   EXPECT_EQ(capabilities->GetDefaultDepthStencilFormat(),
             PixelFormat::kD24UnormS8Uint);
+}
+
+TEST(CapabilitiesGLES, NeedsTextureGradientsOnSwiftShader) {
+  // The Android emulator's software rendering, and SwiftShader on a device.
+  for (const char* renderer :
+       {"Android Emulator OpenGL ES Translator (Google SwiftShader)",
+        "Google SwiftShader"}) {
+    auto mock_gles = MockGLES::Init(std::nullopt, "OpenGL ES 3.0",
+                                    kMockResolverGLES, renderer);
+    auto capabilities = mock_gles->GetProcTable().GetCapabilities();
+    EXPECT_TRUE(capabilities->NeedsTextureGradients()) << renderer;
+  }
+}
+
+TEST(CapabilitiesGLES, NoTextureGradientsOnOtherRenderers) {
+  auto mock_gles = MockGLES::Init(std::nullopt, "OpenGL ES 3.2",
+                                  kMockResolverGLES, "Mali-G78");
+  auto capabilities = mock_gles->GetProcTable().GetCapabilities();
+  EXPECT_FALSE(capabilities->NeedsTextureGradients());
+}
+
+TEST(CapabilitiesGLES, NoTextureGradientsOnANGLEOverSwiftShaderVulkan) {
+  auto mock_gles = MockGLES::Init(
+      std::nullopt, "OpenGL ES 3.0 (OpenGL ES 3.0.0 (ANGLE 2.1.0))",
+      kMockResolverGLES,
+      "Android Emulator OpenGL ES Translator (ANGLE (Google, Vulkan 1.2.0 "
+      "(SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader "
+      "driver-5.0.0))");
+  auto capabilities = mock_gles->GetProcTable().GetCapabilities();
+  EXPECT_FALSE(capabilities->NeedsTextureGradients());
 }
 
 TEST(CapabilitiesGLES, SupportsDecalSamplerAddressMode) {

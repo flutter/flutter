@@ -10,6 +10,7 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
+import 'package:flutter_tools/src/experimental/project_extension_finder.dart';
 import 'package:flutter_tools/src/experimental/templates.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
@@ -21,6 +22,7 @@ import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fakes.dart';
+import '../../src/package_config.dart';
 
 ExtensionEntryPoint _templateEntryPoint(String name, TemplateService Function() createService) {
   return (SendPort sendPort) {
@@ -190,7 +192,14 @@ final class _FakeExtensionManager extends Fake implements ExtensionManager {
   final List<ExtensionConnection> connections;
 
   @override
-  Future<void> ensureInitialized() async {}
+  int get connectionGeneration => 0;
+
+  @override
+  Future<void> ensureInitialized({
+    bool includeWorkspaceMembers = false,
+    Set<String>? requiredServices,
+    Directory? startDir,
+  }) async {}
 }
 
 void main() {
@@ -216,7 +225,6 @@ void main() {
         extensionManager: manager,
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
         fileSystem: fs,
-        flutterRoot: '/flutter',
         logger: logger,
       );
       return (manager, templateManager);
@@ -235,7 +243,6 @@ void main() {
           extensionManager: manager,
           featureFlags: TestFeatureFlags(),
           fileSystem: fs,
-          flutterRoot: '/flutter',
           logger: logger,
         );
 
@@ -552,34 +559,28 @@ void main() {
         extensionManager: manager,
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
         fileSystem: fs,
-        flutterRoot: '/flutter',
         logger: logger,
       );
 
-      final Directory toolsDir = templateManager.resolveTemplateDirectory(
-        ExtensionPlatformTemplate(templateUri: Uri.parse('package:flutter_tools/templates/app')),
-      );
       expect(
-        toolsDir.path,
-        fs.path.join('/flutter', 'packages', 'flutter_tools', 'lib', 'templates', 'app'),
+        () => templateManager.resolveTemplateDirectory(
+          ExtensionPlatformTemplate(templateUri: Uri.parse('package:flutter_tools/templates/app')),
+        ),
+        throwsArgumentError,
       );
 
-      final Directory protoDir = templateManager.resolveTemplateDirectory(
-        ExtensionPlatformTemplate(templateUri: LinuxTemplateService.customLinuxTemplateUri),
-      );
       expect(
-        protoDir.path,
-        fs.path.join(
-          '/flutter',
-          'packages',
-          'flutter_tools',
-          'packages',
-          'flutter_tools_extension_linux_prototype',
-          'lib',
-          'templates',
-          'app',
-          'custom_linux.tmpl',
+        () => templateManager.resolveTemplateDirectory(
+          ExtensionPlatformTemplate(templateUri: Uri.parse('package:flutter_tools/..%2Foutside')),
         ),
+        throwsArgumentError,
+      );
+
+      expect(
+        () => templateManager.resolveTemplateDirectory(
+          ExtensionPlatformTemplate(templateUri: LinuxTemplateService.customLinuxTemplateUri),
+        ),
+        throwsArgumentError,
       );
 
       expect(
@@ -589,6 +590,72 @@ void main() {
         throwsArgumentError,
       );
     });
+
+    test(
+      'ExtensionTemplateManager resolves package: template paths for discovered extensions',
+      () async {
+        final Directory projectDir = fs.directory('/workspace/app')..createSync(recursive: true);
+        fs.currentDirectory = projectDir;
+
+        projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: app
+dev_dependencies:
+  my_custom_ext:
+    path: ../my_custom_ext
+''');
+
+        final Directory extDir = fs.directory('/workspace/my_custom_ext')
+          ..createSync(recursive: true);
+        extDir
+            .childDirectory('extension')
+            .childDirectory('flutter_tools')
+            .childFile('extension.dart')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('Future<void> main(List<String> args, Object? message) async {}');
+        final Directory templateSourceDir =
+            extDir.childDirectory('lib').childDirectory('templates').childDirectory('custom-app')
+              ..createSync(recursive: true);
+        templateSourceDir.childFile('.custom_info.copy.tmpl').writeAsStringSync('Verified\n');
+
+        writePackageConfigFiles(
+          directory: projectDir,
+          mainLibName: 'app',
+          packages: <String, String>{'my_custom_ext': '../my_custom_ext'},
+          devDependencies: <String>['my_custom_ext'],
+        );
+
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final manager = ExtensionManager(
+          extensionFinder: ProjectExtensionFinder(fileSystem: fs, logger: logger),
+          featureFlags: featureFlags,
+          toolContext: FakeToolContext(logger: logger),
+        );
+        addTearDown(manager.dispose);
+        final templateManager = ExtensionTemplateManager(
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          fileSystem: fs,
+          logger: logger,
+        );
+
+        await manager.discoverExtensions(startDir: projectDir);
+
+        final Directory resolvedDir = templateManager.resolveTemplateDirectory(
+          ExtensionPlatformTemplate(
+            templateUri: Uri.parse('package:my_custom_ext/templates/custom-app'),
+          ),
+        );
+        expect(resolvedDir.path, templateSourceDir.path);
+        expect(resolvedDir.existsSync(), isTrue);
+
+        expect(
+          () => templateManager.resolveTemplateDirectory(
+            ExtensionPlatformTemplate(templateUri: Uri.parse('package:my_custom_ext/..%2Foutside')),
+          ),
+          throwsArgumentError,
+        );
+      },
+    );
 
     test(
       'surfaces resolvePlatformTemplate and generatePlatformTemplateParameters errors as ToolExit',
@@ -641,6 +708,65 @@ void main() {
       },
     );
 
+    test(
+      'refreshes cached platforms when ExtensionManager connectionGeneration advances',
+      () async {
+        final Directory projectDir = fs.directory('/workspace/app')..createSync(recursive: true);
+        fs.currentDirectory = projectDir;
+        projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: app
+dev_dependencies:
+  late_template_ext:
+    path: ../late_template_ext
+''');
+        fs
+            .directory('/workspace/late_template_ext/extension/flutter_tools')
+            .childFile('extension.dart')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('Future<void> main(List<String> args, Object? message) async {}');
+
+        final manager = ExtensionManager(
+          extensionFinder: ProjectExtensionFinder(fileSystem: fs, logger: logger),
+          featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+          toolContext: FakeToolContext(logger: logger),
+          uriSpawner:
+              (
+                Uri entrypointUri, {
+                required Logger logger,
+                required Uri packageConfigUri,
+                String? extensionName,
+              }) => ExtensionConnection.spawn(
+                linuxExtensionEntryPoint,
+                extensionName: extensionName,
+                logger: logger,
+              ),
+        );
+        addTearDown(manager.dispose);
+        final templateManager = ExtensionTemplateManager(
+          extensionManager: manager,
+          featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+          fileSystem: fs,
+          logger: logger,
+        );
+
+        // Before package_config.json exists, discovery returns empty at generation 0.
+        expect(await templateManager.getSupportedPlatforms(.app), isEmpty);
+
+        // Once pub get creates package_config.json, ensureInitialized registers the extension and
+        // advances connectionGeneration, invalidating the empty cache.
+        writePackageConfigFiles(
+          directory: projectDir,
+          mainLibName: 'app',
+          packages: const <String, String>{'late_template_ext': '../late_template_ext'},
+          devDependencies: const <String>['late_template_ext'],
+        );
+        expect(
+          await templateManager.getSupportedPlatforms(.app),
+          equals(const <String>{LinuxTemplateService.customLinuxPlatformName}),
+        );
+      },
+    );
+
     test('logs warnings for failed and malformed getSupportedPlatforms and rejects invalid RPC payloads', () async {
       final failingConnection = _FakeTemplateConnection(
         extensionName: 'failing_rpc_ext',
@@ -670,7 +796,6 @@ void main() {
         ),
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
         fileSystem: fs,
-        flutterRoot: '/flutter',
         logger: logger,
       );
 

@@ -19,10 +19,10 @@ import UIKit
 
     textField.becomeFirstResponder()
     try #require(textField.isFirstResponder)
-    #expect(textField.flt_hasFirstResponderInViewHierarchySubtree)
+    #expect(textField.hasFirstResponderInViewHierarchySubtree)
     textField.resignFirstResponder()
     try #require(!textField.isFirstResponder)
-    #expect(!textField.flt_hasFirstResponderInViewHierarchySubtree)
+    #expect(!textField.hasFirstResponderInViewHierarchySubtree)
   }
 
   /// Verifies the result when a descendant of the view becomes the first responder.
@@ -38,10 +38,10 @@ import UIKit
 
     textField.becomeFirstResponder()
     try #require(textField.isFirstResponder)
-    #expect(view.flt_hasFirstResponderInViewHierarchySubtree)
+    #expect(view.hasFirstResponderInViewHierarchySubtree)
     textField.resignFirstResponder()
     try #require(!textField.isFirstResponder)
-    #expect(!view.flt_hasFirstResponderInViewHierarchySubtree)
+    #expect(!view.hasFirstResponderInViewHierarchySubtree)
   }
 
   /// Verifies that a first responder outside the view's subtree doesn't count.
@@ -59,7 +59,7 @@ import UIKit
     defer { textField.resignFirstResponder() }
     try #require(textField.isFirstResponder)
 
-    #expect(!sibling.flt_hasFirstResponderInViewHierarchySubtree)
-    #expect(!textFieldChild.flt_hasFirstResponderInViewHierarchySubtree)
+    #expect(!sibling.hasFirstResponderInViewHierarchySubtree)
+    #expect(!textFieldChild.hasFirstResponderInViewHierarchySubtree)
   }
 }

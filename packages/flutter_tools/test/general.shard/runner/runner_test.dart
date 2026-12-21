@@ -33,7 +33,6 @@ import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/persistent_tool_state.dart';
 import 'package:flutter_tools/src/reporting/crash_reporting.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
-import 'package:flutter_tools/src/web/web_runner.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/testing.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -66,7 +65,6 @@ Future<ExecutableToolDependencies> _bootstrapForTest({
   io.Stdio? stdio,
   AnsiTerminal? terminal,
   UserMessages? userMessages,
-  WebRunnerFactory? webRunnerFactory,
   XCDevice? xcdevice,
   Xcode? xcode,
 }) async {
@@ -114,7 +112,6 @@ Future<ExecutableToolDependencies> _bootstrapForTest({
       templateRenderer: FakeTemplateRenderer(),
       terminal: resolvedTerminal,
       userMessages: userMessages ?? UserMessages(),
-      webRunnerFactory: webRunnerFactory,
       xcdevice: xcdevice,
       xcode: xcode,
       xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
@@ -862,21 +859,17 @@ void main() {
     });
 
     test('binds bootstrapped DeviceManager into runner for command execution', () async {
-      late final _DeviceManagerRecordingFlutterCommand command;
       final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(fs: fs);
       await runner.run(
-        <String>[_DeviceManagerRecordingFlutterCommand.commandName],
-        () {
-          command = _DeviceManagerRecordingFlutterCommand(context: toolDependencies);
-          return <FlutterCommand>[command];
-        },
+        <String>['-d', 'test-device', _DeviceManagerRecordingFlutterCommand.commandName],
+        () => <FlutterCommand>[_DeviceManagerRecordingFlutterCommand(context: toolDependencies)],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
         context: toolDependencies,
       );
 
       expect(toolDependencies.deviceManager, isA<FlutterDeviceManager>());
-      expect(command.deviceManager, same(toolDependencies.deviceManager));
+      expect(toolDependencies.deviceManager.specifiedDeviceId, 'test-device');
     });
 
     test('does not eagerly evaluate AndroidSdk, AndroidStudio, or Java during bootstrap or generateCommands', () async {
@@ -1210,8 +1203,6 @@ class _DeviceManagerRecordingFlutterCommand extends FlutterCommand<FlutterComman
 
   static const commandName = 'record-device-manager';
 
-  DeviceManager? deviceManager;
-
   @override
   String get description => '';
 
@@ -1220,7 +1211,6 @@ class _DeviceManagerRecordingFlutterCommand extends FlutterCommand<FlutterComman
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    deviceManager = super.runner?.deviceManager;
     return FlutterCommandResult.success();
   }
 }
@@ -1381,7 +1371,11 @@ class FakeCache extends Fake implements Cache {
   void releaseLock() {}
 
   @override
-  Future<void> updateAll(Set<DevelopmentArtifact> requiredArtifacts, {bool offline = false}) async {
+  Future<void> updateAll(
+    Set<DevelopmentArtifact> requiredArtifacts, {
+    bool offline = false,
+    bool force = false,
+  }) async {
     _logger.startProgress('Downloading package Foo').stop();
   }
 

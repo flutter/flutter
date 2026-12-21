@@ -4,12 +4,24 @@
 
 #include "impeller/renderer/backend/vulkan/texture_source_vk.h"
 
+#include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <utility>
 
 namespace impeller {
 
-TextureSourceVK::TextureSourceVK(TextureDescriptor desc) : desc_(desc) {}
+namespace {
+
+uint64_t NextTextureSourceID() {
+  static std::atomic<uint64_t> next_id{1};
+  return next_id.fetch_add(1, std::memory_order_relaxed);
+}
+
+}  // namespace
+
+TextureSourceVK::TextureSourceVK(TextureDescriptor desc)
+    : desc_(desc), unique_id_(NextTextureSourceID()) {}
 
 TextureSourceVK::~TextureSourceVK() = default;
 
@@ -37,6 +49,10 @@ vk::ImageLayout TextureSourceVK::SetLayoutWithoutEncoding(
 }
 
 absl::Status TextureSourceVK::SetLayout(const BarrierVK& barrier) const {
+  vk::Image image = GetImage();
+  if (!image) {
+    return absl::FailedPreconditionError("Texture image is null.");
+  }
   const vk::ImageLayout old_layout =
       SetLayoutWithoutEncoding(barrier.new_layout);
   vk::ImageMemoryBarrier image_barrier;
@@ -44,7 +60,7 @@ absl::Status TextureSourceVK::SetLayout(const BarrierVK& barrier) const {
   image_barrier.dstAccessMask = barrier.dst_access;
   image_barrier.oldLayout = old_layout;
   image_barrier.newLayout = barrier.new_layout;
-  image_barrier.image = GetImage();
+  image_barrier.image = image;
   image_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
   image_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
   image_barrier.subresourceRange.aspectMask = ToImageAspectFlags(desc_.format);
@@ -65,38 +81,7 @@ absl::Status TextureSourceVK::SetLayout(const BarrierVK& barrier) const {
   return {};
 }
 
-bool FramebufferAttachmentVK::IsSameAttachment(
-    const FramebufferAttachmentVK& other) const {
-  // `owner_before` compares control blocks, so a released source never
-  // matches a new one that happens to live at the same address.
-  return mip_level == other.mip_level && slice == other.slice &&
-         !source.expired() && !source.owner_before(other.source) &&
-         !other.source.owner_before(source);
-}
-
 namespace {
-
-bool IsSameAttachments(const FramebufferAttachmentsVK& a,
-                       const FramebufferAttachmentsVK& b) {
-  if (a.size() != b.size()) {
-    return false;
-  }
-  for (size_t i = 0; i < a.size(); i++) {
-    if (!a[i].IsSameAttachment(b[i])) {
-      return false;
-    }
-  }
-  return true;
-}
-
-bool HasReleasedAttachment(const FramebufferAttachmentsVK& attachments) {
-  for (const FramebufferAttachmentVK& attachment : attachments) {
-    if (attachment.source.expired()) {
-      return true;
-    }
-  }
-  return false;
-}
 
 /// Moves `item` to the back of `items`, past any element `matches`, and drops
 /// the front elements past `max_size`.
@@ -113,13 +98,28 @@ void StoreMostRecent(std::vector<T>& items,
   }
 }
 
+/// Returns the last element of `items` that `matches`, after moving it to the
+/// back, or null if none does.
+template <typename T, typename Matches>
+T* UseMostRecent(std::vector<T>& items, const Matches& matches) {
+  for (size_t i = items.size(); i-- > 0;) {
+    if (matches(items[i])) {
+      std::rotate(items.begin() + static_cast<ptrdiff_t>(i),
+                  items.begin() + static_cast<ptrdiff_t>(i + 1), items.end());
+      return &items.back();
+    }
+  }
+  return nullptr;
+}
+
 }  // namespace
 
 const TextureSourceVK::CachedFrameDataEntry* TextureSourceVK::FindFrameData(
+    const std::vector<CachedFrameDataEntry>& entries,
     SampleCount sample_count,
     uint32_t mip_level,
-    uint32_t slice) const {
-  for (const auto& entry : frame_data_) {
+    uint32_t slice) {
+  for (const auto& entry : entries) {
     if (entry.sample_count == sample_count && entry.mip_level == mip_level &&
         entry.slice == slice) {
       return &entry;
@@ -128,23 +128,27 @@ const TextureSourceVK::CachedFrameDataEntry* TextureSourceVK::FindFrameData(
   return nullptr;
 }
 
+TextureSourceVK::CachedFrameDataEntry* TextureSourceVK::FindFrameData(
+    std::vector<CachedFrameDataEntry>& entries,
+    SampleCount sample_count,
+    uint32_t mip_level,
+    uint32_t slice) {
+  return const_cast<CachedFrameDataEntry*>(
+      FindFrameData(std::as_const(entries), sample_count, mip_level, slice));
+}
+
 void TextureSourceVK::SetCachedFrameData(
     const FramebufferAndRenderPass& data,
     SampleCount sample_count,
     uint32_t mip_level,
     uint32_t slice,
-    const RenderPassDescriptionVK& description,
+    const RenderPassKeyVK& key,
     const FramebufferAttachmentsVK& attachments) {
-  CachedFrameDataEntry* entry = nullptr;
-  for (auto& existing : frame_data_) {
-    if (existing.sample_count == sample_count &&
-        existing.mip_level == mip_level && existing.slice == slice) {
-      entry = &existing;
-      break;
-    }
-  }
+  Lock lock(frame_data_->mutex);
+  CachedFrameDataEntry* entry =
+      FindFrameData(frame_data_->entries, sample_count, mip_level, slice);
   if (!entry) {
-    entry = &frame_data_.emplace_back();
+    entry = &frame_data_->entries.emplace_back();
     entry->sample_count = sample_count;
     entry->mip_level = mip_level;
     entry->slice = slice;
@@ -152,23 +156,18 @@ void TextureSourceVK::SetCachedFrameData(
   if (data.render_pass) {
     StoreMostRecent(
         entry->render_passes,
-        CachedRenderPass{.description = description,
-                         .render_pass = data.render_pass},
-        [&description](const CachedRenderPass& cached) {
-          return cached.description == description;
-        },
+        CachedRenderPass{.key = key, .render_pass = data.render_pass},
+        [&key](const CachedRenderPass& cached) { return cached.key == key; },
         kMaxCachedPerSubresource);
   }
 
   if (data.framebuffer) {
-    // Framebuffers that view a released texture can never be matched again.
     StoreMostRecent(
         entry->framebuffers,
         CachedFramebuffer{.attachments = attachments,
                           .framebuffer = data.framebuffer},
         [&attachments](const CachedFramebuffer& cached) {
-          return HasReleasedAttachment(cached.attachments) ||
-                 IsSameAttachments(cached.attachments, attachments);
+          return cached.attachments == attachments;
         },
         kMaxCachedPerSubresource);
   }
@@ -178,25 +177,26 @@ FramebufferAndRenderPass TextureSourceVK::GetCachedFrameData(
     SampleCount sample_count,
     uint32_t mip_level,
     uint32_t slice,
-    const RenderPassDescriptionVK& description,
-    const FramebufferAttachmentsVK& attachments) const {
+    const RenderPassKeyVK& key,
+    const FramebufferAttachmentsVK& attachments) {
+  Lock lock(frame_data_->mutex);
   FramebufferAndRenderPass result;
-  const CachedFrameDataEntry* entry =
-      FindFrameData(sample_count, mip_level, slice);
+  CachedFrameDataEntry* entry =
+      FindFrameData(frame_data_->entries, sample_count, mip_level, slice);
   if (!entry) {
     return result;
   }
-  for (const CachedRenderPass& cached : entry->render_passes) {
-    if (cached.description == description) {
-      result.render_pass = cached.render_pass;
-      break;
-    }
+  if (const CachedRenderPass* cached = UseMostRecent(
+          entry->render_passes, [&key](const CachedRenderPass& cached) {
+            return cached.key == key;
+          })) {
+    result.render_pass = cached->render_pass;
   }
-  for (const CachedFramebuffer& cached : entry->framebuffers) {
-    if (IsSameAttachments(cached.attachments, attachments)) {
-      result.framebuffer = cached.framebuffer;
-      break;
-    }
+  if (const CachedFramebuffer* cached = UseMostRecent(
+          entry->framebuffers, [&attachments](const CachedFramebuffer& cached) {
+            return cached.attachments == attachments;
+          })) {
+    result.framebuffer = cached->framebuffer;
   }
   return result;
 }
@@ -205,9 +205,10 @@ FramebufferAndRenderPass TextureSourceVK::GetCachedFrameData(
     SampleCount sample_count,
     uint32_t mip_level,
     uint32_t slice) const {
+  Lock lock(frame_data_->mutex);
   FramebufferAndRenderPass result;
   const CachedFrameDataEntry* entry =
-      FindFrameData(sample_count, mip_level, slice);
+      FindFrameData(frame_data_->entries, sample_count, mip_level, slice);
   if (!entry) {
     return result;
   }
