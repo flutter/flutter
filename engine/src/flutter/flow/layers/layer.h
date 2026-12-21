@@ -67,7 +67,8 @@ struct PrerollContext {
   // render itself without requiring the parent to perform a protective
   // saveLayer with those attributes.
   // For containers, the flags will be set to the intersection (logical
-  // and) of all of the state bits that all of the children can render
+  // and) of all of the state bits that all of the children can render,
+  // restricted to opacity when multiple non-empty children do not overlap,
   // or to 0 if some of the children overlap and, as such, cannot apply
   // those attributes individually and separately.
   int renderable_state_flags = 0;
