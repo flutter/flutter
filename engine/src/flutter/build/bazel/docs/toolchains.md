@@ -612,7 +612,22 @@ either name; an object's debug information records the path of the program
 that compiled it, and the Windows package's two names are two files.
 
 A shared library is a DLL with its import library (`<name>.dll.if.lib`)
-and its PDB. A module definition file names its exports where the GN
+and its PDB (`<name>.pdb`). Those are the names of Bazel's link; GN's link
+names the two after the DLL, whole (`<name>.dll.lib`, `<name>.dll.pdb`),
+and under those names an archive and a build directory carry them:
+`flutter_shared_library` declares a target under each of GN's names whose
+one file is the link's (`build_defs/cc/shared_library.bzl`). A link writes
+the path of its PDB into the binary, for a debugger to find the file by.
+Here that is the file's name without a directory -- for a DLL the name GN
+gives the file (`/PDBALTPATH:<name>.dll.pdb`, from the DLL's target), for
+an executable the PDB's own (`/PDBALTPATH:%_PDB%`, the configuration's
+`pdb_name`) -- where lld-link's default, and so GN's, is the absolute path
+on the machine that linked, which under Bazel is a sandbox's or a remote
+worker's. The one difference from GN's link that is made on purpose; a
+debugger that does not find the path looks for the name beside the binary,
+in either build. (The time of the link, which lld-link also writes into a
+binary, is each link's own in both builds.) A module definition file names
+its exports where the GN
 target has one among its sources: GN's link takes it as `/DEF:`, and so
 does the DLL's here (the configuration's `def_file`, from `cc_binary`'s
 `win_def_file`, which `flutter_shared_library` sets). A resource script

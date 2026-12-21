@@ -55,6 +55,25 @@ Windows nor Apple's. A dependent's link on Windows takes a DLL's import
 library, which `<name>_import` does not carry: no target of the Windows
 port depends on a shared library yet.
 
+A Windows link leaves two files beside the DLL, and GN's tool names both
+after it: the import library `<name>.dll.lib`, which a link against the DLL
+takes, and `<name>.dll.pdb`, the debug information (build/toolchain/win:
+/IMPLIB: and /PDB:). Bazel's link names them `<name>.dll.if.lib` and
+`<name>.pdb`, and a cc_binary has no word for another name. So the macro
+declares a target under each of GN's names, `<name>.dll.lib` and
+`<name>.dll.pdb`, whose one file is the link's (shared_library_link_product
+reads it from the link's output group): an archive's entry or a build
+directory names GN's file and takes Bazel's, under GN's name there
+(build/archives' windows-x64-flutter.zip has the Windows shell's three
+files). A DLL holds the path of its PDB, for a debugger to find the file;
+the link is told GN's name, the file's alone (/PDBALTPATH:), which is where
+the two builds differ on purpose: lld-link's default, and so GN's, is the
+absolute path on the machine that linked, which for a link under Bazel is a
+sandbox's or a remote worker's. A debugger that does not find that path
+looks for the file's name beside the DLL, where an archive and a build
+directory lay it; Bazel's own output directory has the file under Bazel's
+name.
+
 Two kinds of a GN shared library's sources are read by a Windows link
 alone, and the converter hands each to an attribute of its own instead of
 `srcs` (SwiftShader's Vulkan driver has one of each under `is_win`). A
@@ -141,6 +160,21 @@ def resource_name(name, script):
     base = script.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
     return "%s_%s_res" % (name, base.removesuffix(".rc"))
 
+def dll_link_products(dll):
+    """What a Windows link leaves beside a DLL: GN's name of each file, by the output group of Bazel's link that has it.
+
+    Args:
+      dll: the DLL's file name.
+
+    Returns:
+      A dict from the output group of a cc_binary's link to the name GN's
+      link gives the group's one file: the import library and the PDB.
+    """
+    return {
+        "interface_library": dll + ".lib",
+        "pdb_file": dll + ".pdb",
+    }
+
 def dll_attributes(file, files, windows_def_file = None, resources = []):
     """cc_binary's attributes that the DLL among a library's files has and its other files have not.
 
@@ -153,18 +187,49 @@ def dll_attributes(file, files, windows_def_file = None, resources = []):
     Returns:
       Two dicts, both empty for a file that is not the DLL: the attributes
       to set -- the module definition file where there is one (a word of
-      the Microsoft linker's) -- and the list attributes to add to: the
-      compiled resources as inputs of the link, and each by its path among
+      the Microsoft linker's) -- and the list attributes to add to: among
+      the link's options, the name of the DLL's PDB as the DLL is to hold
+      it (GN's name of the file, dll_link_products, and no directory); and
+      the compiled resources as inputs of the link, each by its path among
       the link's options, where lld-link takes a `.res`.
     """
     if file != files[_WINDOWS]:
         return {}, {}
     values = {"win_def_file": windows_def_file} if windows_def_file else {}
-    additions = {}
+    additions = {"linkopts": ["/PDBALTPATH:" + dll_link_products(file)["pdb_file"]]}
     if resources:
         additions["additional_linker_inputs"] = list(resources)
-        additions["linkopts"] = ["$(execpath %s)" % resource for resource in resources]
+        additions["linkopts"] += ["$(execpath %s)" % resource for resource in resources]
     return values, additions
+
+def _shared_library_link_product_impl(ctx):
+    groups = ctx.attr.library[OutputGroupInfo]
+    files = getattr(groups, ctx.attr.group).to_list() if hasattr(groups, ctx.attr.group) else []
+    if len(files) != 1:
+        fail("%s: the link of %s has %d files in its output group %s, where one is expected" % (
+            ctx.label,
+            ctx.attr.library.label,
+            len(files),
+            ctx.attr.group,
+        ))
+    return [DefaultInfo(files = depset(files))]
+
+shared_library_link_product = rule(
+    implementation = _shared_library_link_product_impl,
+    doc = "One file that the link of a shared library leaves beside the library, as a target of its own: " +
+          "the one file of an output group of the link (a DLL's import library, its PDB).",
+    attrs = {
+        "library": attr.label(
+            mandatory = True,
+            providers = [OutputGroupInfo],
+            doc = "The library's link (a cc_binary).",
+        ),
+        "group": attr.string(
+            mandatory = True,
+            doc = "The output group of the link that has the file.",
+        ),
+    },
+)
 
 def flutter_shared_library(name, output_name, linux_output_extension = None, windows_output_name = None, windows_def_file = None, windows_resources = [], apple_install_name = None, target_compatible_with = [], visibility = None, testonly = None, interface_deps = [], **kwargs):
     """GN's shared_library(): see the file's docstring.
@@ -243,6 +308,17 @@ def flutter_shared_library(name, output_name, linux_output_extension = None, win
             testonly = testonly,
             **attributes
         )
+        if file == files[_WINDOWS]:
+            # GN's names of what the DLL's link leaves beside it.
+            for group, product in dll_link_products(file).items():
+                shared_library_link_product(
+                    name = product,
+                    library = ":" + file,
+                    group = group,
+                    target_compatible_with = [_WINDOWS] + target_compatible_with,
+                    visibility = visibility,
+                    testonly = testonly,
+                )
     native.alias(
         name = name,
         actual = select({key: ":" + file for key, file in files.items()}),

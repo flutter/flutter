@@ -584,6 +584,18 @@ def _impl(ctx):
         ),
         _flag_feature("flutter_link_libs", _LINK_ACTIONS, _LINK_LIBS),
         feature(name = "flutter_link_flags", enabled = True, flag_sets = _link_flag_sets()),
+
+        # The path of its PDB that a link writes into an executable: the
+        # file's name alone (lld-link's %_PDB%). The linker's default, and
+        # so GN's, is the file's absolute path on the machine that linked:
+        # under Bazel a sandbox's or a remote worker's, which is of no use
+        # to whoever gets the binary and differs from one machine to the
+        # next. A debugger that does not find the path looks for the name
+        # beside the binary. An executable's alone: a DLL's link gets the
+        # name from its target (build_defs/cc/shared_library.bzl: GN's name
+        # of the file, under which an archive carries it), whose options
+        # come before these, and the linker reads the last.
+        _flag_feature("pdb_name", [ACTION_NAMES.cpp_link_executable], ["/PDBALTPATH:%%_PDB%%"]),
         # A link's and an archive's arguments in a response file, as GN's
         # tools have them.
         feature(
