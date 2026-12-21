@@ -239,6 +239,9 @@ class Parser {
     // Index specifying where to match from
     var startIndex = 0;
     var depth = 0;
+    // Index just past the last quoted section, used to tell when a quoted
+    // section directly follows another one.
+    var quotedSectionEnd = -1;
 
     // At every iteration, we should be able to match a new token until we
     // reach the end of the string. If for some reason we don't match a
@@ -259,11 +262,13 @@ class Parser {
             final String string = match.group(0)!;
             if (string == "''") {
               tokens.add(Node.string(startIndex, "'"));
-            } else if (startIndex > 1 && messageString[startIndex - 1] == "'") {
+            } else if (startIndex == quotedSectionEnd) {
               // Include a single quote in the beginning of the token.
               tokens.add(Node.string(startIndex, string.substring(0, string.length - 1)));
+              quotedSectionEnd = match.end;
             } else {
               tokens.add(Node.string(startIndex, string.substring(1, string.length - 1)));
+              quotedSectionEnd = match.end;
             }
             startIndex = match.end;
             continue;
