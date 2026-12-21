@@ -56,6 +56,11 @@ void testMain() {
       return instance.getProperty<JSObject?>('policy'.toJS);
     }
 
+    // Every browser's error names the policy, which tells a CSP refusal apart
+    // from any other throw.
+    Matcher throwsRefusalOf(String policyName) =>
+        throwsA(predicate((Object error) => error.toString().contains(policyName)));
+
     // Compares in JS, because dart2wasm wraps each JS value it returns.
     bool isSamePolicy(JSObject? a, JSObject? b) => a.strictEquals(b).toDart;
 
@@ -87,13 +92,14 @@ void testMain() {
 
       expect(
         () => createPolicy(validPatterns: wasmPatterns, policyName: testPolicyName),
-        throwsA(anything),
+        throwsRefusalOf(testPolicyName),
       );
     });
 
     test('does not remember a creation that threw', () {
-      expect(() => createPolicy(policyName: 'flutter-js-blocked'), throwsA(anything));
-      expect(() => createPolicy(policyName: 'flutter-js-blocked'), throwsA(anything));
+      const blockedPolicyName = 'flutter-js-blocked';
+      expect(() => createPolicy(policyName: blockedPolicyName), throwsRefusalOf(blockedPolicyName));
+      expect(() => createPolicy(policyName: blockedPolicyName), throwsRefusalOf(blockedPolicyName));
     });
   }, skip: domWindow.trustedTypes == null);
 }
