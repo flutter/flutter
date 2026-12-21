@@ -2216,7 +2216,6 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   ///   positioning the input field.
   bool _canPosition = true;
 
-  bool _deferCurrentMount = false;
   bool _needsFocusAfterUnfocusedMount = false;
   bool _needsScrollTopRestore = false;
 
@@ -2238,7 +2237,8 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   }
 
   @override
-  bool get shouldDeferEditingElementMount => _deferCurrentMount;
+  bool get shouldDeferEditingElementMount =>
+      _eligibleDeferredGesture(inputConfiguration.viewId) != null;
 
   @override
   bool shouldPreserveAutofillGroup(InputConfiguration nextConfig) {
@@ -2346,12 +2346,7 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     _needsFocusAfterUnfocusedMount = false;
     _needsScrollTopRestore = true;
     final _IosTouchGesture? gesture = _eligibleDeferredGesture(inputConfig.viewId);
-    _deferCurrentMount = gesture != null;
-    try {
-      super.initializeTextEditing(inputConfig, onChange: onChange, onAction: onAction);
-    } finally {
-      _deferCurrentMount = false;
-    }
+    super.initializeTextEditing(inputConfig, onChange: onChange, onAction: onAction);
     if (gesture != null) {
       // On iOS Safari, mounting the editor or autofill form while the page
       // lacks focus at pointer release lets WebKit suppress the synthetic click
