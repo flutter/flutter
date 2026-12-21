@@ -125,7 +125,7 @@ void main() {
     );
 
     final labels00To22 = List<String>.generate(12, (int index) {
-      return '${index * 2}//en-US';
+      return '${index * 2}//en-US-u-ca-gregory';
     });
     final CustomPaint dialPaint = tester.widget(findDialPaint);
     final dynamic dialPainter = dialPaint.painter;
@@ -229,7 +229,7 @@ void main() {
     );
 
     final labels00To23 = List<String>.generate(24, (int index) {
-      return '$index//en-US';
+      return '$index//en-US-u-ca-gregory';
     });
     final inner0To23 = List<bool>.generate(24, (int index) => index >= 12);
 
@@ -719,18 +719,18 @@ void main() {
       ) async {
         await mediaQueryBoilerplate(tester, materialType: materialType);
         const labels12To11 = <String>[
-          '12//en-US',
-          '1//en-US',
-          '2//en-US',
-          '3//en-US',
-          '4//en-US',
-          '5//en-US',
-          '6//en-US',
-          '7//en-US',
-          '8//en-US',
-          '9//en-US',
-          '10//en-US',
-          '11//en-US',
+          '12//en-US-u-ca-gregory',
+          '1//en-US-u-ca-gregory',
+          '2//en-US-u-ca-gregory',
+          '3//en-US-u-ca-gregory',
+          '4//en-US-u-ca-gregory',
+          '5//en-US-u-ca-gregory',
+          '6//en-US-u-ca-gregory',
+          '7//en-US-u-ca-gregory',
+          '8//en-US-u-ca-gregory',
+          '9//en-US-u-ca-gregory',
+          '10//en-US-u-ca-gregory',
+          '11//en-US-u-ca-gregory',
         ];
 
         final CustomPaint dialPaint = tester.widget(findDialPaint);
@@ -1249,7 +1249,9 @@ void main() {
           materialType: materialType,
         );
 
-        final double minutesDisplayHeight = tester.getSize(find.text('41//en-US')).height;
+        final double minutesDisplayHeight = tester
+            .getSize(find.text('41//en-US-u-ca-gregory'))
+            .height;
         final double amHeight = tester.getSize(find.text(amString)).height;
 
         await tester.tap(find.text(okString)); // dismiss the dialog
@@ -1264,7 +1266,10 @@ void main() {
         );
 
         final double amHeight2x = tester.getSize(find.text(amString)).height;
-        expect(tester.getSize(find.text('41//en-US')).height, equals(minutesDisplayHeight));
+        expect(
+          tester.getSize(find.text('41//en-US-u-ca-gregory')).height,
+          equals(minutesDisplayHeight),
+        );
         expect(amHeight2x, math.min(38.0, amHeight * 2));
 
         await tester.tap(find.text(okString)); // dismiss the dialog
@@ -1278,7 +1283,10 @@ void main() {
           materialType: materialType,
         );
 
-        expect(tester.getSize(find.text('41//en-US')).height, equals(minutesDisplayHeight));
+        expect(
+          tester.getSize(find.text('41//en-US-u-ca-gregory')).height,
+          equals(minutesDisplayHeight),
+        );
         expect(tester.getSize(find.text(amString)).height, math.min(38.0, amHeight * 2));
       });
 
@@ -1461,14 +1469,14 @@ void main() {
 
         expect(semantics, isNot(includesNodeWith(label: ':')));
         expect(
-          semantics.nodesWith(value: 'Select minutes 0//en-US'),
+          semantics.nodesWith(value: 'Select minutes 0//en-US-u-ca-gregory'),
           hasLength(1),
-          reason: '0//en-US appears once in the header',
+          reason: '0//en-US-u-ca-gregory appears once in the header',
         );
         expect(
-          semantics.nodesWith(value: 'Select hours 7//en-US'),
+          semantics.nodesWith(value: 'Select hours 7//en-US-u-ca-gregory'),
           hasLength(1),
-          reason: '7//en-US appears once in the header',
+          reason: '7//en-US-u-ca-gregory appears once in the header',
         );
         expect(semantics, includesNodeWith(label: 'CANCEL'));
         expect(semantics, includesNodeWith(label: okString));
@@ -1492,14 +1500,14 @@ void main() {
 
         expect(semantics, isNot(includesNodeWith(label: ':')));
         expect(
-          semantics.nodesWith(value: 'Select minutes 0//en-US'),
+          semantics.nodesWith(value: 'Select minutes 0//en-US-u-ca-gregory'),
           hasLength(1),
-          reason: '0//en-US appears once in the header',
+          reason: '0//en-US-u-ca-gregory appears once in the header',
         );
         expect(
-          semantics.nodesWith(value: 'Select hours 7//en-US'),
+          semantics.nodesWith(value: 'Select hours 7//en-US-u-ca-gregory'),
           hasLength(1),
-          reason: '7//en-US appears once in the header',
+          reason: '7//en-US-u-ca-gregory appears once in the header',
         );
         expect(semantics, includesNodeWith(label: 'Cancel'));
         expect(semantics, includesNodeWith(label: okString));
@@ -1606,7 +1614,7 @@ void main() {
           semantics,
           includesNodeWith(
             label: 'Hour',
-            value: '7//en-US',
+            value: '7//en-US-u-ca-gregory',
             actions: <SemanticsAction>[SemanticsAction.tap, SemanticsAction.focus],
             flags: <SemanticsFlag>[
               SemanticsFlag.isTextField,
@@ -1621,7 +1629,7 @@ void main() {
           semantics,
           includesNodeWith(
             label: 'Minute',
-            value: '0//en-US',
+            value: '0//en-US-u-ca-gregory',
             actions: <SemanticsAction>[SemanticsAction.tap, SemanticsAction.focus],
             flags: <SemanticsFlag>[
               SemanticsFlag.isTextField,
@@ -1665,14 +1673,14 @@ void main() {
           materialType: materialType,
         );
         await actAndExpect(
-          initialValue: '11//en-US',
+          initialValue: '11//en-US-u-ca-gregory',
           action: SemanticsAction.increase,
-          finalValue: '12//en-US',
+          finalValue: '12//en-US-u-ca-gregory',
         );
         await actAndExpect(
-          initialValue: '12//en-US',
+          initialValue: '12//en-US-u-ca-gregory',
           action: SemanticsAction.increase,
-          finalValue: '1//en-US',
+          finalValue: '1//en-US-u-ca-gregory',
         );
 
         // Ensure we preserve day period as we roll over.
@@ -1681,9 +1689,9 @@ void main() {
         expect(pickerState.selectedTime.value, const TimeOfDay(hour: 1, minute: 0));
 
         await actAndExpect(
-          initialValue: '1//en-US',
+          initialValue: '1//en-US-u-ca-gregory',
           action: SemanticsAction.decrease,
-          finalValue: '12//en-US',
+          finalValue: '12//en-US-u-ca-gregory',
         );
         await tester.pumpWidget(Container()); // clear old boilerplate
 
@@ -1695,24 +1703,24 @@ void main() {
           materialType: materialType,
         );
         await actAndExpect(
-          initialValue: '23//en-US',
+          initialValue: '23//en-US-u-ca-gregory',
           action: SemanticsAction.increase,
-          finalValue: '0//en-US',
+          finalValue: '0//en-US-u-ca-gregory',
         );
         await actAndExpect(
-          initialValue: '0//en-US',
+          initialValue: '0//en-US-u-ca-gregory',
           action: SemanticsAction.increase,
-          finalValue: '1//en-US',
+          finalValue: '1//en-US-u-ca-gregory',
         );
         await actAndExpect(
-          initialValue: '1//en-US',
+          initialValue: '1//en-US-u-ca-gregory',
           action: SemanticsAction.decrease,
-          finalValue: '0//en-US',
+          finalValue: '0//en-US-u-ca-gregory',
         );
         await actAndExpect(
-          initialValue: '0//en-US',
+          initialValue: '0//en-US-u-ca-gregory',
           action: SemanticsAction.decrease,
-          finalValue: '23//en-US',
+          finalValue: '23//en-US-u-ca-gregory',
         );
 
         semantics.dispose();
@@ -1746,14 +1754,14 @@ void main() {
           materialType: materialType,
         );
         await actAndExpect(
-          initialValue: '58//en-US',
+          initialValue: '58//en-US-u-ca-gregory',
           action: SemanticsAction.increase,
-          finalValue: '59//en-US',
+          finalValue: '59//en-US-u-ca-gregory',
         );
         await actAndExpect(
-          initialValue: '59//en-US',
+          initialValue: '59//en-US-u-ca-gregory',
           action: SemanticsAction.increase,
-          finalValue: '0//en-US',
+          finalValue: '0//en-US-u-ca-gregory',
         );
 
         // Ensure we preserve hour period as we roll over.
@@ -1762,14 +1770,14 @@ void main() {
         expect(pickerState.selectedTime.value, const TimeOfDay(hour: 11, minute: 0));
 
         await actAndExpect(
-          initialValue: '0//en-US',
+          initialValue: '0//en-US-u-ca-gregory',
           action: SemanticsAction.decrease,
-          finalValue: '59//en-US',
+          finalValue: '59//en-US-u-ca-gregory',
         );
         await actAndExpect(
-          initialValue: '59//en-US',
+          initialValue: '59//en-US-u-ca-gregory',
           action: SemanticsAction.decrease,
-          finalValue: '58//en-US',
+          finalValue: '58//en-US-u-ca-gregory',
         );
 
         semantics.dispose();
@@ -1790,13 +1798,13 @@ void main() {
         expect(dayPeriodControlSize.height, greaterThanOrEqualTo(80));
 
         final Size hourSize = tester.getSize(
-          find.ancestor(of: find.text('7//en-US'), matching: find.byType(InkWell)),
+          find.ancestor(of: find.text('7//en-US-u-ca-gregory'), matching: find.byType(InkWell)),
         );
         expect(hourSize.width, greaterThanOrEqualTo(48));
         expect(hourSize.height, greaterThanOrEqualTo(48));
 
         final Size minuteSize = tester.getSize(
-          find.ancestor(of: find.text('0//en-US'), matching: find.byType(InkWell)),
+          find.ancestor(of: find.text('0//en-US-u-ca-gregory'), matching: find.byType(InkWell)),
         );
         expect(minuteSize.width, greaterThanOrEqualTo(48));
         expect(minuteSize.height, greaterThanOrEqualTo(48));
@@ -2068,7 +2076,7 @@ void main() {
       ) async {
         await mediaQueryBoilerplate(tester, materialType: materialType);
         final Finder hourFinder = find.ancestor(
-          of: find.text('7//en-US'),
+          of: find.text('7//en-US-u-ca-gregory'),
           matching: find.byType(InkWell),
         );
 
@@ -2088,11 +2096,11 @@ void main() {
       ) async {
         await mediaQueryBoilerplate(tester, materialType: materialType);
         final Finder hourFinder = find.ancestor(
-          of: find.text('7//en-US'),
+          of: find.text('7//en-US-u-ca-gregory'),
           matching: find.byType(InkWell),
         );
         final Finder minuteFinder = find.ancestor(
-          of: find.text('0//en-US'),
+          of: find.text('0//en-US-u-ca-gregory'),
           matching: find.byType(InkWell),
         );
 
@@ -2116,7 +2124,7 @@ void main() {
       ) async {
         await mediaQueryBoilerplate(tester, materialType: materialType);
         final Finder minuteFinder = find.ancestor(
-          of: find.text('0//en-US'),
+          of: find.text('0//en-US-u-ca-gregory'),
           matching: find.byType(InkWell),
         );
 
@@ -2140,7 +2148,7 @@ void main() {
       ) async {
         await mediaQueryBoilerplate(tester, materialType: materialType);
         final Finder minuteFinder = find.ancestor(
-          of: find.text('0//en-US'),
+          of: find.text('0//en-US-u-ca-gregory'),
           matching: find.byType(InkWell),
         );
 
@@ -2626,7 +2634,7 @@ void main() {
         matching: find.byType(Material),
       );
       final Finder timeControlFinder = find
-          .ancestor(of: find.text('7//ko-KR'), matching: find.byType(Row))
+          .ancestor(of: find.text('7//ko-KR-u-ca-gregory'), matching: find.byType(Row))
           .first;
 
       // Render in portrait mode.

@@ -49,7 +49,7 @@ void main() {
     expect(
       tester.getSemantics(find.byType(TabPageSelector)),
       // Numbers use package:intl4x deterministic test stubs in default mode.
-      matchesSemantics(label: 'Guia 1//pt-BR de 2//pt-BR'),
+      matchesSemantics(label: 'Guia 1//pt-BR-u-ca-gregory de 2//pt-BR-u-ca-gregory'),
     );
 
     handle.dispose();
