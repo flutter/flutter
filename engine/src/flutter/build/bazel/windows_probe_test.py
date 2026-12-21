@@ -1753,6 +1753,386 @@ class ResourcesTest(ProbeTestCase):
     )
 
 
+def link_listing(exports, imports, delayed=(), pdb=None):
+  """llvm-readobj's listing of a binary with these exports, imports, delayed imports and PDB."""
+  lines = ['', 'File: a.dll', 'Format: COFF-x86-64', 'Arch: x86_64', 'AddressSize: 64bit']
+  for name in imports:
+    lines += [
+        'Import {',
+        '  Name: ' + name,
+        '  ImportLookupTableRVA: 0x16ACFB8',
+        '  ImportAddressTableRVA: 0x16AD700',
+        '  Symbol: CloseHandle (140)',
+        '}',
+    ]
+  for name in delayed:
+    lines += [
+        'DelayImport {',
+        '  Name: ' + name,
+        '  Attributes: 0x1',
+        '  ModuleHandle: 0x178DF70',
+        '  Import {',
+        '    Symbol: SymInitialize (0)',
+        '    Address: 0x18152D636',
+        '  }',
+        '}',
+    ]
+  for ordinal, name in enumerate(exports):
+    lines += ['Export {', '  Ordinal: %d' % (ordinal + 1), '  Name: ' + name, '  RVA: 0x1280', '}']
+  lines += ['DebugDirectory [']
+  if pdb:
+    lines += [
+        '  DebugEntry {',
+        '    Characteristics: 0x0',
+        '    Type: CodeView (0x2)',
+        '    PDBInfo {',
+        '      PDBSignature: 0x53445352',
+        '      PDBGUID: {4D98E022-F173-5142-4C4C-44205044422E}',
+        '      PDBAge: 1',
+        '      PDBFileName: ' + pdb,
+        '    }',
+        '  }',
+    ]
+  return '\n'.join(lines + [']', ''])
+
+
+def lay_archive(path, entries):
+  """An archive at `path` with `entries`, (name, bytes) pairs in that order; the path."""
+  os.makedirs(os.path.dirname(path), exist_ok=True)
+  with zipfile.ZipFile(path, 'w') as archive:
+    for name, data in entries:
+      archive.writestr(name, data)
+  return path
+
+
+class ArtifactsTest(ProbeTestCase):
+  """What a Windows build ships, as GN built it and as Bazel's steps did, set side by side."""
+
+  DLL = 'flutter_windows.dll'
+  PLACE = 'engine/src/flutter/shell/platform/windows/flutter_windows.dll'
+  ARCHIVE = 'zip_archives/windows-x64/font-subset.zip'
+  PACKAGE = 'engine/src/flutter/tools/font_subset'
+  API = ['FlutterDesktopEngineCreate', 'FlutterDesktopEngineRun']
+  SYSTEM = ['KERNEL32.dll', 'USER32.dll']
+
+  def setUp(self):
+    super().setUp()
+    self.root = os.path.join(self.directory, 'output')
+    self.out = os.path.join(self.engine_src, 'out', 'ci', 'host_debug_unopt')
+    self.gn_dll = os.path.join(self.out, self.DLL)
+    self.gn_archive = os.path.join(self.out, *self.ARCHIVE.split('/'))
+    # The stage is tried with one DLL and one archive; the script's own
+    # lists are held as they are (test_the_files_set_beside_gn_s).
+    self.binaries = windows_probe.ARTIFACT_BINARIES
+    self.archives = windows_probe.ARTIFACT_ARCHIVES
+    for name, one in (('ARTIFACT_BINARIES', ((self.DLL, self.PLACE),)),
+                      ('ARTIFACT_ARCHIVES', ((self.ARCHIVE, self.PACKAGE),))):
+      patch = unittest.mock.patch.object(windows_probe, name, one)
+      patch.start()
+      self.addCleanup(patch.stop)
+
+  def built(self, configuration, place=None, base='base'):
+    """A file's path under a configuration of Bazel's output: the DLL's, or the one at `place`."""
+    return os.path.join(
+        self.root, base, 'execroot', '_main', 'bazel-out', configuration, 'bin',
+        *(place or self.PLACE).split('/')
+    )
+
+  def built_archive(self, configuration):
+    """The archive's path under a configuration of Bazel's output."""
+    return self.built(configuration, self.PACKAGE + '/' + self.ARCHIVE)
+
+  def stage(self, listings, verdicts=None):
+    """Runs the stage with `listings` for llvm-readobj's output, by the file listed; the starts."""
+    probe = self.probe()
+    starts = []
+
+    def run(name, command, limit, **options):
+      starts.append((name, command, limit, options))
+      output = os.path.join(self.logs, windows_probe.PREFIX + name + '.txt')
+      with open(output, 'w', encoding='utf-8') as stream:
+        stream.write(listings.get(command[-1], ''))
+      return (verdicts or {}).get(command[-1], 'exit 0'), output
+
+    with unittest.mock.patch.object(probe, 'run', side_effect=run), \
+         unittest.mock.patch.object(windows_probe, 'steps_output_root', return_value=self.root):
+      probe.stage('artifacts', windows_probe.artifacts, probe, 'ci/host_debug_unopt')
+    return starts
+
+  def test_the_files_set_beside_gn_s(self):
+    # The DLLs of the Windows archives that GN's default target links, each
+    # at its target's place; the archives, each with its rule's package.
+    flutter = 'engine/src/flutter/'
+    self.assertEqual(
+        self.binaries, (
+            (self.DLL, self.PLACE),
+            ('flutter_engine.dll', flutter + 'shell/platform/embedder/flutter_engine.dll'),
+            ('libtessellator.dll', flutter + 'impeller/tessellator/libtessellator.dll'),
+            ('path_ops.dll', flutter + 'tools/path_ops/path_ops.dll'),
+        )
+    )
+    self.assertEqual(
+        self.archives, (
+            ('zip_archives/windows-x64-debug/windows-x64-flutter.zip', flutter + 'build/archives'),
+            (
+                'zip_archives/windows-x64/windows-x64-embedder.zip',
+                flutter + 'shell/platform/embedder'
+            ),
+            (self.ARCHIVE, self.PACKAGE),
+        )
+    )
+
+  def test_the_copies_of_a_file_in_a_directory_of_gn_s_build(self):
+    # A file below GN's build directory, not at its root: GN's copy is at
+    # that path, and Bazel's at its place under each configuration.
+    place = self.PACKAGE + '/' + self.ARCHIVE
+    debug = lay_file(self.built_archive('x64_windows-dbg'))
+    lay_file(self.built('x64_windows-dbg', self.PACKAGE + '/zip_archives/font-subset.zip'))
+    for variant in ('ci/host_debug_unopt', 'ci\\host_debug_unopt'):
+      self.assertEqual(
+          windows_probe.built_copies(self.engine_src, variant, self.root, [(self.ARCHIVE, place)]),
+          [(self.ARCHIVE, 'gn', self.gn_archive), (self.ARCHIVE, 'x64_windows-dbg', debug)]
+      )
+    self.assertEqual(
+        windows_probe.built_copies(self.engine_src, 'ci/host_debug_unopt', None, [(self.DLL, 'a')]),
+        [(self.DLL, 'gn', self.gn_dll)]
+    )
+
+  def test_what_a_listing_says_of_a_binary(self):
+    # The exports sorted; the DLLs imported from in lower case, those on
+    # first use among them; the PDB's path as it is. A symbol's own block
+    # inside a delayed import is no DLL, and the braces of the PDB's
+    # identifier open no block.
+    listing = link_listing(['Tessellate', '??4Vertices@impeller@@QEAAAEAU01@AEBU01@@Z', 'Close'],
+                           ['ole32.dll', 'KERNEL32.dll'], ['dbghelp.dll', 'SHELL32.dll'],
+                           'C:\\b\\out\\libtessellator.dll.pdb')
+    self.assertEqual(
+        windows_probe.link_facts(listing), (
+            ['??4Vertices@impeller@@QEAAAEAU01@AEBU01@@Z', 'Close', 'Tessellate'],
+            ['dbghelp.dll', 'kernel32.dll', 'ole32.dll', 'shell32.dll'],
+            'C:\\b\\out\\libtessellator.dll.pdb',
+        )
+    )
+    # A name twice is one name.
+    self.assertEqual(
+        windows_probe.link_facts(link_listing(['A', 'A'], ['a.dll', 'A.DLL'])),
+        (['A'], ['a.dll'], None)
+    )
+
+  def test_a_listing_that_says_nothing(self):
+    # A binary without exports, imports or a PDB, and what the tool says of
+    # a file it cannot read.
+    self.assertEqual(windows_probe.link_facts(link_listing([], [])), ([], [], None))
+    said = "llvm-readobj: error: 'a.dll': The file was not recognized as a valid object file\n"
+    self.assertEqual(windows_probe.link_facts(said), ([], [], None))
+    self.assertEqual(windows_probe.link_facts(''), ([], [], None))
+
+  def test_a_pdb_s_name_for_the_report(self):
+    # The file's name; whether a directory was before it, not which one.
+    self.assertEqual(windows_probe.pdb_words(None), 'none named')
+    self.assertEqual(windows_probe.pdb_words(''), 'none named')
+    self.assertEqual(
+        windows_probe.pdb_words('flutter_windows.dll.pdb'), 'flutter_windows.dll.pdb (no directory)'
+    )
+    for path in ('C:\\b\\s\\out\\flutter_windows.dll.pdb', 'bazel-out/bin/flutter_windows.dll.pdb'):
+      self.assertEqual(windows_probe.pdb_words(path), 'flutter_windows.dll.pdb (after a directory)')
+
+  def test_the_names_only_one_of_the_two_has(self):
+    self.assertEqual(windows_probe.name_differences('export(s)', ['a', 'b'], ['b', 'a']), [])
+    self.assertEqual(
+        windows_probe.name_differences('export(s)', ['a', 'b', 'd'], ['b', 'c']),
+        ["2 export(s) of GN's alone: a, d", "1 export(s) of Bazel's alone: c"]
+    )
+    # A long list is cut, and says by how many.
+    many = ['n%02d' % number for number in range(windows_probe.ARTIFACT_NAMES + 3)]
+    self.assertEqual(
+        windows_probe.name_differences('entries', [], many), [
+            "%d entries of Bazel's alone: %s, and 3 more" %
+            (len(many), ', '.join(many[:windows_probe.ARTIFACT_NAMES]))
+        ]
+    )
+    exactly = many[:windows_probe.ARTIFACT_NAMES]
+    self.assertEqual(
+        windows_probe.name_differences('entries', exactly, []),
+        ["%d entries of GN's alone: %s" % (len(exactly), ', '.join(exactly))]
+    )
+
+  def test_an_archive_s_entries(self):
+    archive = lay_archive(
+        os.path.join(self.directory, 'a.zip'), [('LICENSE.font_subset.md', b'license'),
+                                                ('font-subset.exe', b'x' * 40)]
+    )
+    self.assertEqual(
+        windows_probe.archive_entries(archive), [('LICENSE.font_subset.md', 7),
+                                                 ('font-subset.exe', 40)]
+    )
+    # A file that is no archive, and no file.
+    self.assertIsNone(windows_probe.archive_entries(lay_file(os.path.join(self.directory, 'b'))))
+    self.assertIsNone(windows_probe.archive_entries(os.path.join(self.directory, 'none.zip')))
+
+  def test_each_dll_is_held_against_gn_s_copy_of_it(self):
+    lay_file(self.gn_dll, 5)
+    debug = lay_file(self.built('x64_windows-dbg'), 7)
+    fast = lay_file(self.built('x64_windows-fastbuild'), 9)
+    starts = self.stage({
+        self.gn_dll:
+            link_listing(
+                self.API, self.SYSTEM, ['dbghelp.dll'], 'C:\\b\\out\\' + self.DLL + '.pdb'
+            ),
+        debug:
+            link_listing(self.API, self.SYSTEM, ['dbghelp.dll'], self.DLL + '.pdb'),
+        fast:
+            link_listing(
+                self.API[:1] + ['Extra'], self.SYSTEM[:1] + ['d3d11.dll'], [], 'flutter_windows.pdb'
+            ),
+    })
+    self.assertEqual([start[0] for start in starts], [
+        'artifacts_flutter_windows.dll_gn',
+        'artifacts_flutter_windows.dll_x64_windows-dbg',
+        'artifacts_flutter_windows.dll_x64_windows-fastbuild',
+    ])
+    # The listing asked for: exports, imports and the debug directory of the file.
+    self.assertEqual(
+        starts[0][1][1:],
+        ['--coff-exports', '--coff-imports', '--coff-debug-directory', self.gn_dll]
+    )
+    self.assertEqual(starts[0][2], windows_probe.RESOURCES_LIMIT_SECS)
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    # GN's holds its PDB's path on the machine; the report has the name.
+    self.assertIn(
+        'artifacts: flutter_windows.dll (gn): 5 bytes; 2 export(s); imports from 3 DLL(s): '
+        'dbghelp.dll, kernel32.dll, user32.dll; its PDB: flutter_windows.dll.pdb '
+        '(after a directory)\n', report
+    )
+    self.assertNotIn('C:\\b\\out', report)
+    self.assertIn(
+        'artifacts: flutter_windows.dll (x64_windows-dbg): 7 bytes; 2 export(s); imports from '
+        '3 DLL(s): dbghelp.dll, kernel32.dll, user32.dll; its PDB: flutter_windows.dll.pdb '
+        '(no directory)\n', report
+    )
+    self.assertIn(
+        "artifacts: flutter_windows.dll (x64_windows-dbg): GN's 2 export(s) and 3 imported "
+        'DLL(s), name for name\n', report
+    )
+    # The other copy differs in both, each way.
+    for line in (
+        "1 export(s) of GN's alone: FlutterDesktopEngineRun",
+        "1 export(s) of Bazel's alone: Extra",
+        "2 imported DLL(s) of GN's alone: dbghelp.dll, user32.dll",
+        "1 imported DLL(s) of Bazel's alone: d3d11.dll",
+    ):
+      self.assertIn(
+          "artifacts: flutter_windows.dll (x64_windows-fastbuild) against GN's: %s\n" % line, report
+      )
+    self.assertEqual(report.count('name for name'), 1)
+
+  def test_a_dll_that_is_not_there(self):
+    # Neither build's: nothing is started, and the stage says what it missed.
+    self.assertEqual(self.stage({}), [])
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn('artifacts: flutter_windows.dll (gn): %s is not there\n' % self.gn_dll, report)
+    # Bazel's alone: read, and said to have nothing to be held against.
+    built = lay_file(self.built('x64_windows-dbg'))
+    starts = self.stage({built: link_listing(self.API, self.SYSTEM)})
+    self.assertEqual([start[0] for start in starts],
+                     ['artifacts_flutter_windows.dll_x64_windows-dbg'])
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn(
+        "artifacts: flutter_windows.dll (x64_windows-dbg): GN's was not read: nothing to hold "
+        'it against\n', report
+    )
+    self.assertIn('its PDB: none named\n', report)
+
+  def test_a_listing_that_fails(self):
+    lay_file(self.gn_dll)
+    built = lay_file(self.built('x64_windows-dbg'))
+    said = "llvm-readobj: error: '%s': The file was not recognized as a valid object file\n"
+    self.stage({self.gn_dll: said % self.gn_dll, built: link_listing(self.API, self.SYSTEM)},
+               {self.gn_dll: 'exit 1'})
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn(
+        'artifacts: flutter_windows.dll (gn): 3 bytes; 0 export(s); imports from 0 DLL(s): none; '
+        'its PDB: none named\n', report
+    )
+    # A listing that failed is not what Bazel's is held against.
+    self.assertIn("GN's was not read: nothing to hold it against\n", report)
+    self.assertNotIn("against GN's", report)
+    self.assertNotIn('name for name', report)
+
+  def test_each_archive_is_held_against_gn_s_copy_of_it(self):
+    entries = [('LICENSE.font_subset.md', b'license'), ('font-subset.exe', b'x' * 40)]
+    gn_s = lay_archive(self.gn_archive, entries)
+    debug = lay_archive(
+        self.built_archive('x64_windows-dbg'), entries[:1] + [(entries[1][0], b'y')]
+    )
+    lay_archive(self.built_archive('x64_windows-fastbuild'), entries[:1] + [('font-subset', b'z')])
+    self.assertEqual(self.stage({}), [])
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn(
+        'artifacts: font-subset.zip (gn): %d bytes; 2 entries: LICENSE.font_subset.md (7 bytes), '
+        'font-subset.exe (40 bytes)\n' % os.path.getsize(gn_s), report
+    )
+    # The same names are the same entries here: a size may differ.
+    self.assertIn(
+        'artifacts: font-subset.zip (x64_windows-dbg): %d bytes; 2 entries: '
+        'LICENSE.font_subset.md (7 bytes), font-subset.exe (1 bytes)\n' % os.path.getsize(debug),
+        report
+    )
+    self.assertIn(
+        "artifacts: font-subset.zip (x64_windows-dbg): GN's 2 entries, name for name\n", report
+    )
+    for line in ("1 entries of GN's alone: font-subset.exe",
+                 "1 entries of Bazel's alone: font-subset"):
+      self.assertIn(
+          "artifacts: font-subset.zip (x64_windows-fastbuild) against GN's: %s\n" % line, report
+      )
+
+  def test_an_archive_that_is_not_there(self):
+    # GN's default target does not write every archive: Bazel's is listed,
+    # and said to have nothing to be held against. A file that is no
+    # archive is said so.
+    built = lay_archive(self.built_archive('x64_windows-dbg'), [('font-subset.exe', b'x')])
+    broken = lay_file(self.built_archive('x64_windows-fastbuild'))
+    self.stage({})
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn(
+        'artifacts: font-subset.zip (gn): %s is not there, or is no archive\n' % self.gn_archive,
+        report
+    )
+    self.assertIn(
+        'artifacts: font-subset.zip (x64_windows-dbg): %d bytes; 1 entries: font-subset.exe '
+        '(1 bytes)\n' % os.path.getsize(built), report
+    )
+    self.assertIn(
+        "artifacts: font-subset.zip (x64_windows-dbg): GN's was not read: nothing to hold it "
+        'against\n', report
+    )
+    self.assertIn(
+        'artifacts: font-subset.zip (x64_windows-fastbuild): %s is not there, or is no archive\n' %
+        broken, report
+    )
+
+  def test_the_stage_without_the_program(self):
+    # The real command, in a checkout without the clang package.
+    lay_file(self.gn_dll)
+    probe = self.probe()
+    with unittest.mock.patch.object(windows_probe, 'steps_output_root', return_value=None):
+      probe.stage('artifacts', windows_probe.artifacts, probe, 'ci/host_debug_unopt')
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn('-- artifacts_flutter_windows.dll_gn: not started', report)
+    self.assertIn(
+        'artifacts: flutter_windows.dll (gn): 3 bytes; 0 export(s); imports from 0 DLL(s): none; '
+        'its PDB: none named\n', report
+    )
+
+
 class ConverterStageTest(ProbeTestCase):
   """The converter's checks of itself, as the last stage starts them."""
 
@@ -1865,12 +2245,12 @@ class ScriptTest(ProbeTestCase):
   def test_every_stage_left_out(self):
     status, output = self.script([
         '--engine-src', self.engine_src, '--skip',
-        'machine,tools,gn,bazel,steps,resources,converter'
+        'machine,tools,gn,bazel,steps,resources,artifacts,converter'
     ])
     self.assertEqual(status, 0, output)
     self.assertIn('#### summary', output)
     self.assertIn('#### summary', self.report())
-    self.assertEqual(output.count(': left out (--skip)'), 7)
+    self.assertEqual(output.count(': left out (--skip)'), 8)
     self.assertNotIn('\n-- ', output)
 
   def test_the_stages_in_their_order(self):
@@ -1913,6 +2293,15 @@ class ScriptTest(ProbeTestCase):
     self.assertIn('resources: vk_swiftshader.dll (gn): %s is not there\n' % gn_s, self.report())
     loader = os.path.join(os.path.dirname(gn_s), 'vulkan-1.dll')
     self.assertIn('resources: vulkan-1.dll (gn): %s is not there\n' % loader, self.report())
+    # So are the files a Windows build ships, the last of them an archive.
+    self.assertIn('#### artifacts', output)
+    shell = os.path.join(os.path.dirname(gn_s), 'flutter_windows.dll')
+    self.assertIn('artifacts: flutter_windows.dll (gn): %s is not there\n' % shell, self.report())
+    archive = os.path.join(os.path.dirname(gn_s), 'zip_archives', 'windows-x64', 'font-subset.zip')
+    self.assertIn(
+        'artifacts: font-subset.zip (gn): %s is not there, or is no archive\n' % archive,
+        self.report()
+    )
     self.assertIn('#### converter', output)
     self.assertIn('-- converter_check: not started', output)
 

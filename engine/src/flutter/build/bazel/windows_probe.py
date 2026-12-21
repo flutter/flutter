@@ -63,6 +63,11 @@ Then the resources of a DLL both builds made (RESOURCE_DLLS): what GN's
 toolchain compiled into it with the Windows SDK's resource compiler, beside
 what this build's rule did with llvm-rc, resource by resource.
 
+Then what the Windows archives ship, as far as both builds have made it
+(ARTIFACT_BINARIES, ARTIFACT_ARCHIVES): of each DLL the names it exports,
+the DLLs it imports from and the name of its PDB as the DLL holds it, GN's
+beside this build's; of each archive its entries.
+
 Last, the converter of the GN files (tools/gn_to_bazel) checks itself on
 the machine: its unit tests, and its comparison of every checked-in
 generated file with what this host generates. A repository made of GN
@@ -1774,20 +1779,35 @@ STEP_SCRIPT = 'flutter/build/bazel/bazel_ci.py'
 STEP_LIMIT_SECS = 30 * 60
 STEP_LINES = 45
 
-# The labels on trial: targets of GN's Windows builder that the port has
-# reached and no step of the builder file names yet. A suite there links the
-# Dart VM, whose archives only a Windows host's wrapped build makes: the
-# hosts the port is written on compile it and cannot link it, so a CI
-# machine is the first to build and run it.
+# The labels on trial: targets of GN's Windows builders that the port has
+# reached and no step of the builder file names yet. A suite there, and the
+# engine as a DLL, links the Dart VM, whose archives only a Windows host's
+# wrapped build makes: the hosts the port is written on compile it and
+# cannot link it, so a CI machine is the first to build and run it.
 #
-# On trial now, for the second time: the two test programs of GN's builder
-# that the step does not run yet, the accessibility tree's own suite
-# (accessibility_unittests) and the Windows shell's
+# On trial now, and no tests: the first of what a Windows build ships. The
+# Windows shell's DLL (flutter_windows.dll: the sources that the shell's
+# suite links, as GN's shared library of them) in its archive
+# (windows-x64-flutter.zip), which holds the public headers, the DLL, what
+# its link leaves beside it -- the import library and the PDB, under the
+# names GN's link gives them, where Bazel's link has others
+# (build_defs/cc/shared_library.bzl) -- and the host's gen_snapshot; the
+# embedder's DLL (flutter_engine.dll) in its archive
+# (windows-x64-embedder.zip); and the path operations' DLL (path_ops.dll).
+# Of a label that is no test Bazel says whether it was built; the
+# `artifacts` stage then sets the files beside GN's own.
+#
+# With them, for the third time, the Windows shell's suite
 # (flutter_windows_unittests): the shell's sources over the accessibility
 # bridge and over ANGLE linked statically, with the suite's Dart fixtures.
-# Both were built and run on a CI machine in their first trial
-# (20 December 2026), and each failed for something that GN's build
-# directory gives an executable without a word, and the port had not. One
+# It passed its second trial (21 December 2026) and stays here for one
+# reason: one of its tests fails in some runs of GN's own builder, whatever
+# the change, and whether the suite enters the step with a retry, as it
+# is, or without that test is not decided. The accessibility tree's own
+# suite (accessibility_unittests) passed that trial too and is the
+# builder's step's. Both had been built and run on a CI machine in their
+# first trial (20 December 2026), and each failed for something that GN's
+# build directory gives an executable without a word, and the port had not. One
 # test of the accessibility suite's reads ICU's data from icudtl.dat beside
 # its executable, which was not there; the suite's other tests passed. The
 # shell's suite stopped ending tests after 256 of its 948 runs and was cut
@@ -1799,7 +1819,7 @@ STEP_LINES = 45
 # end, the log of a run that is cut off does not say.) And two of its tests
 # expect the executable to be flutter_windows_unittests.exe, where a
 # suite's binary is <name>_binary.exe. Each of the two suites has ICU's
-# data beside its binary now. The shell's is told its fixtures by an
+# data beside its binary since. The shell's is told its fixtures by an
 # absolute path, runs under GN's name, and has a limit of gtest-parallel's
 # own inside Bazel's, so that a run that stalls again ends with the names
 # of the tests it interrupted (build_defs/testing/testing.bzl; the
@@ -1869,7 +1889,9 @@ STEP_LINES = 45
 # and the driver found beside the binary, and the driver linked whole into
 # a test. The unit tests keep the builder file's labels off this list.
 TRIAL_LABELS = (
-    '//engine/src/flutter/third_party/accessibility:accessibility_unittests',
+    '//engine/src/flutter/build/archives:windows_flutter',
+    '//engine/src/flutter/shell/platform/embedder:embedder-archive',
+    '//engine/src/flutter/tools/path_ops:path_ops',
     '//engine/src/flutter/shell/platform/windows:flutter_windows_unittests',
 )
 
@@ -2177,25 +2199,32 @@ RESOURCES_LIMIT_SECS = 120
 RESOURCE_PARTS = ('Type', 'Name', 'Language')
 
 
-def resource_files(engine_src, variant, output_root):
-  """The copies of each DLL of RESOURCE_DLLS to read: (DLL, whose, path), GN's first.
+def built_copies(engine_src, variant, output_root, files):
+  """The copies of each file of `files` that the two builds made: (file, whose, path), GN's first.
 
-  GN's is the file in its build directory (`whose` is 'gn'), there or not.
-  Bazel's are the files at the DLL's place under each configuration's `bin`
-  in every output base under `output_root` (`whose` is the configuration's
-  name): none when the root is not known, or when nothing built the DLL.
+  `files` are pairs: a file's path under GN's build directory, and its
+  place under a configuration's `bin` in Bazel's output. GN's copy is the
+  file in its build directory (`whose` is 'gn'), there or not. Bazel's are
+  the files at the place under each configuration's `bin` in every output
+  base under `output_root` (`whose` is the configuration's name): none when
+  the root is not known, or when nothing built the file.
   """
   found = []
   out = ('out/' + variant.replace('\\', '/')).split('/')
-  for dll, place in RESOURCE_DLLS:
-    found.append((dll, 'gn', os.path.join(engine_src, *out, dll)))
+  for file, place in files:
+    found.append((file, 'gn', os.path.join(engine_src, *out, *file.split('/'))))
     if not output_root:
       continue
     below = place.split('/')
     built = os.path.join(output_root, '*', 'execroot', '_main', 'bazel-out', '*', 'bin', *below)
     for path in sorted(glob.glob(built)):
-      found.append((dll, path.split(os.sep)[-len(below) - 2], path))
+      found.append((file, path.split(os.sep)[-len(below) - 2], path))
   return found
+
+
+def resource_files(engine_src, variant, output_root):
+  """The copies of each DLL of RESOURCE_DLLS to read (built_copies)."""
+  return built_copies(engine_src, variant, output_root, RESOURCE_DLLS)
 
 
 def resource_entries(text):
@@ -2321,6 +2350,216 @@ def dll_resources(probe, variant):
         probe.say("resources: %s against GN's: %s" % (name, line))
 
 
+# What a Windows build ships, as far as GN's unoptimized build leaves it in
+# its build directory and a step or the trial of this build makes it too:
+# each file's path under GN's build directory, and its place under a
+# configuration's `bin` in Bazel's output. The DLLs of the archives first.
+# GN's link names a DLL's import library and PDB after the DLL
+# (flutter_windows.dll.lib, flutter_windows.dll.pdb) and writes the PDB's
+# path on the machine into the DLL; Bazel's link names the two files
+# otherwise, an archive holds them under GN's names, and the DLL is told
+# GN's name of its PDB without a directory (build_defs/cc/shared_library.bzl).
+ARTIFACT_BINARIES = (
+    ('flutter_windows.dll', 'engine/src/flutter/shell/platform/windows/flutter_windows.dll'),
+    ('flutter_engine.dll', 'engine/src/flutter/shell/platform/embedder/flutter_engine.dll'),
+    ('libtessellator.dll', 'engine/src/flutter/impeller/tessellator/libtessellator.dll'),
+    ('path_ops.dll', 'engine/src/flutter/tools/path_ops/path_ops.dll'),
+)
+
+# The archives: each one's path under GN's build directory, and the package
+# of its rule, under whose directory Bazel's copy has the same path. GN's
+# default target writes the last of them, which the builder's step builds
+# too; the others GN builds for the builders that upload them, and here
+# its copy is not there.
+ARTIFACT_ARCHIVES = (
+    ('zip_archives/windows-x64-debug/windows-x64-flutter.zip', 'engine/src/flutter/build/archives'),
+    (
+        'zip_archives/windows-x64/windows-x64-embedder.zip',
+        'engine/src/flutter/shell/platform/embedder'
+    ),
+    ('zip_archives/windows-x64/font-subset.zip', 'engine/src/flutter/tools/font_subset'),
+)
+
+# How many names of one kind a line of the report lists before it says
+# that there are more.
+ARTIFACT_NAMES = 12
+
+# The first line of a block in llvm-readobj's listing: a word and a bracket.
+LISTING_BLOCK = re.compile(r'^([A-Za-z]+) [{\[]$')
+
+
+def link_facts(text):
+  """What llvm-readobj's listing says of a binary's ties to others: (exports, imports, PDB).
+
+  The listing of `--coff-exports --coff-imports --coff-debug-directory` has
+  a block for each name the binary exports (`Export {`, with a `Name:`),
+  one for each DLL it imports from, at once or on first use (`Import {`,
+  `DelayImport {`: a `Name:`, then the symbols), and in its debug directory
+  the path of its PDB as the binary holds it (`PDBFileName:`). The exports
+  and the DLLs come back sorted, the DLLs in lower case -- Windows takes
+  KERNEL32.dll and kernel32.dll for one -- and the path as it is, None
+  where the listing has none. Anything else, what the tool says of a file
+  it cannot read, has nothing.
+  """
+  exports = set()
+  imports = set()
+  pdb = None
+  block = None
+  depth = 0
+  for line in text.splitlines():
+    words = line.strip()
+    opening = LISTING_BLOCK.match(words)
+    if opening:
+      if depth == 0:
+        block = opening.group(1)
+      depth += 1
+    elif words in ('}', ']'):
+      depth = max(0, depth - 1)
+    else:
+      key, _, value = words.partition(':')
+      value = value.strip()
+      if key == 'PDBFileName':
+        pdb = value
+      elif key == 'Name' and depth == 1 and block == 'Export':
+        exports.add(value)
+      elif key == 'Name' and depth == 1 and block in ('Import', 'DelayImport'):
+        imports.add(value.lower())
+  return sorted(exports), sorted(imports), pdb
+
+
+def pdb_words(path):
+  """A PDB's path as a binary holds it, for the report: its name, and whether in a directory.
+
+  The directory itself is left out: GN's link writes the path on the
+  machine that linked.
+  """
+  if not path:
+    return 'none named'
+  name = re.split(r'[\\/]', path)[-1]
+  return '%s (%s)' % (name, 'no directory' if name == path else 'after a directory')
+
+
+def name_differences(kind, of_gn, of_bazel):
+  """How the names of Bazel's file differ from those of GN's: lines; none when they are the same.
+
+  A line has how many names of `kind` only one of the two has, whose they
+  are, and the first ARTIFACT_NAMES of them.
+  """
+  lines = []
+  alone = (("GN's", set(of_gn) - set(of_bazel)), ("Bazel's", set(of_bazel) - set(of_gn)))
+  for whose, names in alone:
+    if names:
+      listed = sorted(names)
+      more = len(listed) - ARTIFACT_NAMES
+      shown = ', '.join(listed[:ARTIFACT_NAMES]) + (', and %d more' % more if more > 0 else '')
+      lines.append('%d %s of %s alone: %s' % (len(listed), kind, whose, shown))
+  return lines
+
+
+def archive_entries(path):
+  """An archive's entries in its order, (name, size) pairs; None where no archive is at `path`."""
+  try:
+    with zipfile.ZipFile(path) as archive:
+      return [(entry.filename, entry.file_size) for entry in archive.infolist()]
+  except (OSError, zipfile.BadZipFile):
+    return None
+
+
+def held_against_gn(probe, read, same):
+  """Says of each copy Bazel built how its names differ from those of GN's copy, if they do.
+
+  `read` has, by file and by whose copy it is, a list of (kind, names)
+  pairs; `same` makes the line for a copy without a difference from them.
+  """
+  for file, copies in read.items():
+    for whose, kinds in copies.items():
+      if whose == 'gn':
+        continue
+      name = '%s (%s)' % (file.split('/')[-1], whose)
+      if 'gn' not in copies:
+        probe.say("artifacts: %s: GN's was not read: nothing to hold it against" % name)
+        continue
+      differences = []
+      for (kind, of_gn), (_, of_bazel) in zip(copies['gn'], kinds):
+        differences += name_differences(kind, of_gn, of_bazel)
+      if not differences:
+        probe.say('artifacts: %s: %s' % (name, same(kinds)))
+      for line in differences:
+        probe.say("artifacts: %s against GN's: %s" % (name, line))
+
+
+def artifact_binaries(probe, variant, root):
+  """Each DLL of ARTIFACT_BINARIES as both builds made it: its ties to others, compared."""
+  readobj = os.path.join(
+      probe.engine_src, 'flutter', 'buildtools', PREBUILT_HOST, 'clang', 'bin', 'llvm-readobj' + EXE
+  )
+  options = ['--coff-exports', '--coff-imports', '--coff-debug-directory']
+  read = {}
+  for dll, whose, path in built_copies(probe.engine_src, variant, root, ARTIFACT_BINARIES):
+    name = '%s (%s)' % (dll, whose)
+    if not os.path.isfile(path):
+      probe.say('artifacts: %s: %s is not there' % (name, path))
+      continue
+    listing_name = 'artifacts_' + re.sub('[^A-Za-z0-9_.-]', '_', '%s_%s' % (dll, whose))
+    verdict, output = probe.run(
+        listing_name, [readobj] + options + [path], RESOURCES_LIMIT_SECS, show=0
+    )
+    try:
+      with open(output, encoding='utf-8', errors='replace') as stream:
+        exports, imports, pdb = link_facts(stream.read())
+    except OSError:
+      exports, imports, pdb = [], [], None
+    probe.say(
+        'artifacts: %s: %d bytes; %d export(s); imports from %d DLL(s): %s; its PDB: %s' % (
+            name, os.path.getsize(path), len(exports), len(imports),
+            bounded(', '.join(imports) or 'none', 400), pdb_words(pdb)
+        )
+    )
+    if verdict == 'exit 0':
+      read.setdefault(dll, {})[whose] = [('export(s)', exports), ('imported DLL(s)', imports)]
+  held_against_gn(
+      probe, read, lambda kinds: "GN's %d export(s) and %d imported DLL(s), name for name" %
+      (len(kinds[0][1]), len(kinds[1][1]))
+  )
+
+
+def artifact_archives(probe, variant, root):
+  """Each archive of ARTIFACT_ARCHIVES as both builds made it: its entries, compared."""
+  read = {}
+  places = [(archive, package + '/' + archive) for archive, package in ARTIFACT_ARCHIVES]
+  for archive, whose, path in built_copies(probe.engine_src, variant, root, places):
+    name = '%s (%s)' % (archive.split('/')[-1], whose)
+    entries = archive_entries(path)
+    if entries is None:
+      probe.say('artifacts: %s: %s is not there, or is no archive' % (name, path))
+      continue
+    probe.say(
+        'artifacts: %s: %d bytes; %d entries: %s' % (
+            name, os.path.getsize(path), len(entries),
+            bounded(', '.join('%s (%d bytes)' % entry for entry in entries), 1500)
+        )
+    )
+    read.setdefault(archive, {})[whose] = [('entries', [entry[0] for entry in entries])]
+  held_against_gn(probe, read, lambda kinds: "GN's %d entries, name for name" % len(kinds[0][1]))
+
+
+def artifacts(probe, variant):
+  """What a Windows build ships, as GN built it and as Bazel's steps did, side by side.
+
+  For each DLL of ARTIFACT_BINARIES, llvm-readobj of the checkout's clang
+  package lists what it exports and imports and the name of its PDB as the
+  DLL holds it; the listing is kept in the logs directory, and the report
+  has the counts, the DLLs imported from and the PDB's name. For each
+  archive of ARTIFACT_ARCHIVES the report has its entries with their
+  sizes. Then a line for each copy Bazel built: the same names as GN's, or
+  which names only one of the two has. Nothing is built here: where the
+  steps did not build a file, or GN's build has not, the stage says so.
+  """
+  root = steps_output_root(probe.engine_src)
+  artifact_binaries(probe, variant, root)
+  artifact_archives(probe, variant, root)
+
+
 # The converter of the GN files, and the package configuration gclient's
 # hook writes for the engine's Dart tools (the converter's dependencies are
 # packages of the checkout).
@@ -2440,6 +2679,7 @@ def main(argv):
       ('bazel', bazel, (probe, home)),
       ('steps', steps, (probe,)),
       ('resources', dll_resources, (probe, arguments.variant)),
+      ('artifacts', artifacts, (probe, arguments.variant)),
       ('converter', converter, (probe,)),
   )
   for name, function, parameters in stages:

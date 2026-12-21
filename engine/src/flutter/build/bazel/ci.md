@@ -730,8 +730,9 @@ the driver linked whole into a test; and the four suites that link ANGLE
 order in which a link's static objects are made
 (`toolchains/tests:windows_static_handle_test`); and the desktop
 embeddings' common suite, which on Windows has the accessibility bridge's
-tests (`common_cpp_unittests`): 33 labels, and 22 of the 24 test programs
-that GN's builder runs.
+tests (`common_cpp_unittests`); and, since its trial of 21 December, the
+accessibility tree's own suite (`accessibility_unittests`): 34 labels, and
+23 of the 24 test programs that GN's builder runs.
 (12-15, as the step began with the first suite and the compiler:
 2,311 actions in seven minutes, all on the bot's own cores. 12-16, with
 nine labels, after the probe had
@@ -788,12 +789,18 @@ analysis failed, or that the platform built for cannot have it). Every suite
 GN's builder there still has ahead of the port links the Dart VM, whose
 archives only a Windows host's wrapped build makes: a Linux host compiles
 such a suite for Windows and cannot link it, so the trial is its first link
-and its first run. On trial now, for the second time, are the two test
-programs that GN's builder runs and the step does not: the accessibility
-tree's own suite (`accessibility_unittests`) and the Windows shell's
-(`flutter_windows_unittests`), the shell's sources over the accessibility
-bridge and over ANGLE linked statically, with the suite's Dart fixtures
-(their first trial, the eighth, is below). The tree is
+and its first run. On trial now are the first of the files a Windows
+build ships, which are no tests: the Windows shell's DLL
+(`flutter_windows.dll`) in its archive (`windows-x64-flutter.zip`: the
+public headers, the DLL, its import library and its PDB under the names
+GN's link gives them, and the host's `gen_snapshot`), the embedder's DLL
+(`flutter_engine.dll`) in its archive (`windows-x64-embedder.zip`), and
+the path operations' DLL (`path_ops.dll`). With them, for the third time,
+is the one test program that GN's builder runs and the step does not: the
+Windows shell's suite (`flutter_windows_unittests`), the shell's sources
+over the accessibility bridge and over ANGLE linked statically, with the
+suite's Dart fixtures (its first two trials, the eighth and the ninth, are
+below). The accessibility tree under the bridge is
 Chromium's `ui/accessibility`, trimmed, and on Windows it is written
 against ATL, whose headers and library are the Visual Studio package's
 (`/winsysroot` finds both). Eight headers that these sources include are in
@@ -926,6 +933,16 @@ copy of its binary under GN's name (`executable_name`), and has a limit of
 gtest-parallel's own inside Bazel's (`--timeout=240`), which ends a run
 that stalls with the names of the tests it interrupted.
 
+The ninth (21 December) took the two again, and both passed:
+`accessibility_unittests` its 2,306 tests in 55 s,
+`flutter_windows_unittests` its 948 in 38 s. The first moved into the
+step. The second stays on trial: one of its tests fails in some runs of
+GN's own builder, whatever the change -- the builder's host tests, which
+run the suite, passed at the first attempt in 5 of 11 builds read between
+17 and 21 December, at the third in 3, and at none in 3. Whether the
+suite enters the step with Bazel's retry of a flaky test, as it is, or
+without that test is not decided.
+
 So the probe's last stage is the converter on the machine: the comparison
 of every checked-in generated file with what this host generates
 (`gn_to_bazel --check`, the words of the Linux step "Check generated Bazel
@@ -952,8 +969,9 @@ would look like one that ran everything. GN's own run of the same suites,
 on the same machine and with the same runner, is what the numbers are held
 against.
 
-Between the steps' stage and the converter's stands one that builds
-nothing: `resources`. A Windows machine is the one place that has a DLL as
+Between the steps' stage and the converter's stand two that build
+nothing. The first is `resources`. A Windows machine is the one place
+that has a DLL as
 GN built it -- its resource scripts compiled by the Windows SDK's `rc.exe`
 -- and as this build did, with clang-cl's preprocessor and `llvm-rc`. The
 stage lists the resources of both with the clang package's `llvm-readobj`
@@ -968,6 +986,19 @@ in its version resource: Microsoft's compiler leaves `_WIN64` undefined for
 a script, which the rule's preprocessor does too. The loader's one
 resource, its version, was GN's byte for byte as well, the first time a
 machine built the loader (20 December).
+
+The second is `artifacts`: the files a Windows build ships, as far as both
+builds have made them on the machine. Of each DLL (`flutter_windows.dll`,
+`flutter_engine.dll`, `libtessellator.dll`, `path_ops.dll`: GN's default
+target links all four) the report has the size, how many names it exports,
+the DLLs it imports from, and the name of its PDB as the DLL holds it --
+GN's link writes the file's path on the machine there, this build's the
+file's name alone (`docs/toolchains.md`) -- and then, for Bazel's copy,
+whether its exports and its imported DLLs are GN's name for name, or which
+names only one of the two has. Of each archive (`windows-x64-flutter.zip`,
+`windows-x64-embedder.zip`, `font-subset.zip`) it has the entries with
+their sizes, and the same comparison of their names where GN's default
+target writes the archive, which it does for the last of them alone.
 
 `bazel_ci.py test --rbe` on a Windows host adds the root `.bazelrc`'s
 `--config=rbe_win`: the C++ compiles run on Windows workers of the RBE
