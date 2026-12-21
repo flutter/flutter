@@ -2302,9 +2302,7 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
 
   bool _mountPendingElement(DomHTMLElement element) {
     if (hasAutofillGroup) {
-      if (inputConfiguration.autofill != null) {
-        placeForm();
-      }
+      placeForm();
     } else {
       _insertEditingElementInView(element, inputConfiguration.viewId);
       _appendedToForm = false;
