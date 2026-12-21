@@ -733,8 +733,12 @@ class Rasterizer final : public SnapshotDelegate,
         return snapshot_surface->GetAiksContext();
       }
     }
-    // Other backends can construct an AiksContext directly.
-    if (auto context = impeller_context_->GetContext()) {
+    // Other backends can construct an AiksContext directly. OpenGL ES can't
+    // since there is no guarantee a context is current.
+    std::shared_ptr<impeller::Context> context =
+        impeller_context_->GetContext();
+    if (context && context->GetBackendType() !=
+                       impeller::Context::BackendType::kOpenGLES) {
       return std::make_shared<impeller::AiksContext>(
           context, impeller::TypographerContextSkia::Make());
     }

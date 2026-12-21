@@ -21,6 +21,7 @@ import 'package:flutter_tools/src/experimental/extension_kernel_compiler.dart';
 import 'package:flutter_tools/src/experimental/project_extension_finder.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
+import 'package:json_rpc_2/error_code.dart' as error_code;
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:package_config/package_config.dart';
 import 'package:stream_channel/isolate_channel.dart';
@@ -259,6 +260,10 @@ void _asyncErrorExtensionEntryPoint(SendPort sendPort) {
 }
 
 final class _ProtocolHardeningService extends ToolExtensionService {
+  _ProtocolHardeningService({this.onBeforeGetCurrentDir});
+
+  final void Function()? onBeforeGetCurrentDir;
+
   @override
   String get namespace => 'hardening';
 
@@ -266,18 +271,105 @@ final class _ProtocolHardeningService extends ToolExtensionService {
   Future<Map<String, ExtensionRpcHandler>> initialize() async {
     return <String, ExtensionRpcHandler>{
       'throwUserError': (Map<String, Object?> _) {
-        throw const ToolExtensionException('Missing custom SDK at /opt/custom_sdk');
+        throw const ToolExtensionException(
+          'Missing custom SDK at /opt/custom_sdk',
+          data: <String, Object?>{'sdkPath': '/opt/custom_sdk'},
+        );
+      },
+      'throwUserErrorWithoutData': (Map<String, Object?> _) {
+        throw const ToolExtensionException('Missing custom SDK without extra data');
+      },
+      'throwUnsupportedCapability': (Map<String, Object?> _) {
+        throw UnsupportedError('Screen recording is not supported.');
+      },
+      'throwUnimplementedError': (Map<String, Object?> _) {
+        throw UnimplementedError('Not implemented yet');
       },
       'callProcessExit': (Map<String, Object?> _) {
         io.exit(42);
       },
+      'returnNonStringKeyMap': (Map<String, Object?> _) => const <Object?, Object?>{
+        1: 'a',
+        null: 'b',
+      },
+      'invokeHostRpc': (Map<String, Object?> params) async {
+        final method = params['method']! as String;
+        final Object? rawParams = params['params'];
+        final Map<String, Object?> hostParams = rawParams is Map<String, Object?>
+            ? rawParams
+            : const <String, Object?>{};
+        return sendHostRequest(method, hostParams);
+      },
+      'invokeHostRpcCatching': (Map<String, Object?> params) async {
+        final method = params['method']! as String;
+        try {
+          await sendHostRequest(method, const <String, Object?>{});
+          return const <String, Object?>{'caught': false};
+        } on ToolExtensionException catch (error) {
+          return <String, Object?>{
+            'caught': true,
+            'code': error.code,
+            'message': error.message,
+            'data': error.data,
+          };
+        }
+      },
+      'inspectStdin': (Map<String, Object?> _) async {
+        return <String, Object?>{
+          'echoMode': io.stdin.echoMode,
+          'echoNewlineMode': io.stdin.echoNewlineMode,
+          'hasTerminal': io.stdin.hasTerminal,
+          'isEmpty': await io.stdin.isEmpty,
+          'lineMode': io.stdin.lineMode,
+          'readByteSync': io.stdin.readByteSync(),
+          'readLineSync': io.stdin.readLineSync(),
+          'supportsAnsiEscapes': io.stdin.supportsAnsiEscapes,
+        };
+      },
+      'mutateStdinMode': (Map<String, Object?> params) {
+        switch (params['mode']) {
+          case 'echoMode':
+            io.stdin.echoMode = true;
+          case 'echoNewlineMode':
+            io.stdin.echoNewlineMode = true;
+          case 'lineMode':
+            io.stdin.lineMode = false;
+        }
+        return null;
+      },
+      'getCurrentDir': (Map<String, Object?> _) {
+        onBeforeGetCurrentDir?.call();
+        return io.Directory.current.path;
+      },
+      'setCurrentDir': (Map<String, Object?> _) {
+        io.Directory.current = io.Directory.systemTemp;
+        return null;
+      },
     };
+  }
+
+  Future<Object?> invokeHostRequestUnattached() {
+    return sendHostRequest('host.echo', const <String, Object?>{});
   }
 }
 
 void _protocolHardeningEntryPoint(SendPort sendPort) {
   unawaited(
     ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[_ProtocolHardeningService()]),
+  );
+}
+
+void _cwdSnapshotEntryPoint(SendPort sendPort) {
+  var currentDir = io.Directory('/initial_cwd');
+  unawaited(
+    io.IOOverrides.runZoned(
+      () => ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
+        _ProtocolHardeningService(
+          onBeforeGetCurrentDir: () => currentDir = io.Directory('/mutated_cwd'),
+        ),
+      ]),
+      getCurrentDirectory: () => currentDir,
+    ),
   );
 }
 
@@ -517,6 +609,7 @@ void main() {
         logger: logger,
       );
       expect(connection.capabilities, isA<ToolExtensionCapabilities>());
+      expect(connection.capabilities.protocolVersion, kExtensionProtocolVersion);
 
       final discovery = ExtensionDiscovery(logger: logger);
       discovery.registerConnection(connection);
@@ -525,6 +618,56 @@ void main() {
       await discovery.dispose();
       expect(discovery.connections, isEmpty);
     });
+
+    test(
+      'ExtensionConnection.spawn sends protocolVersion in handshake and rejects newer versions',
+      () async {
+        final logger = BufferLogger.test();
+        final capturedParamsPort = ReceivePort();
+        addTearDown(capturedParamsPort.close);
+        final SendPort capturedParamsSendPort = capturedParamsPort.sendPort;
+
+        void futureProtocolEntryPoint(SendPort sendPort) {
+          final channel = IsolateChannel<Object?>.connectSend(sendPort);
+          final peer = json_rpc.Peer.withoutJson(channel);
+          peer.registerMethod(ToolExtensionEntryPoint.getCapabilitiesMethod, (
+            json_rpc.Parameters params,
+          ) {
+            capturedParamsSendPort.send(params.value);
+            return <String, Object?>{
+              ToolExtensionCapabilities.extensionNameKey: 'future_extension',
+              ToolExtensionCapabilities.protocolVersionKey: kExtensionProtocolVersion + 1,
+              ToolExtensionCapabilities.servicesKey: const <String>[],
+              ToolExtensionCapabilities.supportedPlatformsKey: const <String>[
+                'linux',
+                'macos',
+                'windows',
+              ],
+            };
+          });
+          unawaited(peer.listen());
+        }
+
+        await expectLater(
+          ExtensionConnection.spawn(futureProtocolEntryPoint, logger: logger),
+          throwsA(
+            isA<StateError>().having(
+              (StateError e) => e.message,
+              'message',
+              allOf(
+                contains('future_extension'),
+                contains('${kExtensionProtocolVersion + 1}'),
+                contains('Upgrade Flutter'),
+              ),
+            ),
+          ),
+        );
+
+        expect(await capturedParamsPort.first, const <String, Object?>{
+          ToolExtensionCapabilities.protocolVersionKey: kExtensionProtocolVersion,
+        });
+      },
+    );
 
     test('ExtensionConnection.spawn throws and cleans up on isolate startup failure', () async {
       final logger = BufferLogger.test();
@@ -585,18 +728,25 @@ void main() {
       'ToolExtensionCapabilities.fromJson eagerly deserializes lists and normalizes platforms',
       () {
         final capabilities = ToolExtensionCapabilities.fromJson(const <String, Object?>{
-          'services': <Object?>['diagnostics', 'config'],
-          'supportedPlatforms': <Object?>['Linux', 'MacOS'],
+          ToolExtensionCapabilities.protocolVersionKey: kExtensionProtocolVersion,
+          ToolExtensionCapabilities.servicesKey: <Object?>['diagnostics', 'config'],
+          ToolExtensionCapabilities.supportedPlatformsKey: <Object?>['Linux', 'MacOS'],
         });
 
+        expect(capabilities.protocolVersion, kExtensionProtocolVersion);
         expect(capabilities.services, const <String>['diagnostics', 'config']);
         expect(capabilities.supportedPlatforms, const <String>{'linux', 'macos'});
         expect(capabilities.supportsHostPlatform('LINUX'), isTrue);
         expect(capabilities.supportsHostPlatform('windows'), isFalse);
+        expect(
+          capabilities.toMap()[ToolExtensionCapabilities.protocolVersionKey],
+          kExtensionProtocolVersion,
+        );
 
         final defaultPlatformsCapabilities = ToolExtensionCapabilities.fromJson(
           const <String, Object?>{
-            'services': <Object?>['diagnostics'],
+            ToolExtensionCapabilities.protocolVersionKey: kExtensionProtocolVersion,
+            ToolExtensionCapabilities.servicesKey: <Object?>['diagnostics'],
           },
         );
         expect(defaultPlatformsCapabilities.supportedPlatforms, isEmpty);
@@ -606,19 +756,40 @@ void main() {
     test('ToolExtensionCapabilities.fromJson throws FormatException on invalid field types', () {
       expect(
         () => ToolExtensionCapabilities.fromJson(const <String, Object?>{
+          ToolExtensionCapabilities.protocolVersionKey: kExtensionProtocolVersion,
           ToolExtensionCapabilities.extensionNameKey: 42,
         }),
         throwsFormatException,
       );
       expect(
         () => ToolExtensionCapabilities.fromJson(const <String, Object?>{
+          ToolExtensionCapabilities.protocolVersionKey: kExtensionProtocolVersion,
           ToolExtensionCapabilities.servicesKey: 'not-a-list',
         }),
         throwsFormatException,
       );
       expect(
         () => ToolExtensionCapabilities.fromJson(const <String, Object?>{
+          ToolExtensionCapabilities.protocolVersionKey: kExtensionProtocolVersion,
           ToolExtensionCapabilities.supportedPlatformsKey: <Object?>[123],
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ToolExtensionCapabilities.fromJson(const <String, Object?>{
+          ToolExtensionCapabilities.servicesKey: <Object?>[],
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ToolExtensionCapabilities.fromJson(const <String, Object?>{
+          ToolExtensionCapabilities.protocolVersionKey: '1',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ToolExtensionCapabilities.fromJson(const <String, Object?>{
+          ToolExtensionCapabilities.protocolVersionKey: 0,
         }),
         throwsFormatException,
       );
@@ -688,15 +859,11 @@ void main() {
       );
     });
 
-    test('ExtensionConnection.spawn completes handshake and matches expectedConfig', () async {
+    test('ExtensionConnection.spawn completes handshake and reports capabilities', () async {
       final logger = BufferLogger.test();
       final ExtensionConnection connection = await ExtensionConnection.spawn(
         _singleServiceEntryPoint,
-        expectedConfig: ExtensionPackageConfig(
-          name: 'test_extension',
-          hostPlatforms: const <String>{'linux', 'macos'},
-          services: const <String>{'test'},
-        ),
+        extensionName: 'test_extension',
         logger: logger,
       );
       addTearDown(connection.dispose);
@@ -704,113 +871,6 @@ void main() {
       expect(connection.extensionName, 'test_extension');
       expect(connection.capabilities.services, const <String>['test']);
       expect(connection.capabilities.supportedPlatforms, const <String>{'linux', 'macos'});
-    });
-
-    test('ExtensionConnection.spawn throws StateError when expectedConfig does not match capabilities', () async {
-      final logger = BufferLogger.test();
-      await expectLater(
-        ExtensionConnection.spawn(
-          _dummyExtensionEntryPoint,
-          expectedConfig: ExtensionPackageConfig(
-            name: 'test_extension',
-            hostPlatforms: const <String>{'linux'},
-            services: const <String>{'diagnostics'},
-          ),
-          logger: logger,
-        ),
-        throwsA(
-          isA<StateError>().having(
-            (StateError e) => e.message,
-            'message',
-            contains(
-              'capabilities mismatch: extension/flutter_tools/config.yaml declares services',
-            ),
-          ),
-        ),
-      );
-
-      await expectLater(
-        ExtensionConnection.spawn(
-          _singleServiceEntryPoint,
-          expectedConfig: ExtensionPackageConfig(
-            name: 'test_extension',
-            hostPlatforms: const <String>{'linux', 'macos'},
-            services: const <String>{'other'},
-          ),
-          logger: logger,
-        ),
-        throwsA(
-          isA<StateError>().having(
-            (StateError e) => e.message,
-            'message',
-            contains(
-              'capabilities mismatch: extension/flutter_tools/config.yaml declares services',
-            ),
-          ),
-        ),
-      );
-
-      await expectLater(
-        ExtensionConnection.spawn(
-          _singleServiceEntryPoint,
-          expectedConfig: ExtensionPackageConfig(
-            name: 'test_extension',
-            hostPlatforms: const <String>{'linux', 'macos'},
-          ),
-          logger: logger,
-        ),
-        throwsA(
-          isA<StateError>().having(
-            (StateError e) => e.message,
-            'message',
-            contains(
-              'capabilities mismatch: extension/flutter_tools/config.yaml declares services',
-            ),
-          ),
-        ),
-      );
-
-      await expectLater(
-        ExtensionConnection.spawn(
-          _singleServiceEntryPoint,
-          expectedConfig: ExtensionPackageConfig(
-            name: 'test_extension',
-            hostPlatforms: const <String>{'linux', 'windows'},
-            services: const <String>{'test'},
-          ),
-          logger: logger,
-        ),
-        throwsA(
-          isA<StateError>().having(
-            (StateError e) => e.message,
-            'message',
-            contains(
-              'capabilities mismatch: extension/flutter_tools/config.yaml declares host_platforms',
-            ),
-          ),
-        ),
-      );
-
-      await expectLater(
-        ExtensionConnection.spawn(
-          _singleServiceEntryPoint,
-          expectedConfig: ExtensionPackageConfig(
-            name: 'test_extension',
-            hostPlatforms: const <String>{'linux'},
-            services: const <String>{'test'},
-          ),
-          logger: logger,
-        ),
-        throwsA(
-          isA<StateError>().having(
-            (StateError e) => e.message,
-            'message',
-            contains(
-              'capabilities mismatch: extension/flutter_tools/config.yaml declares host_platforms',
-            ),
-          ),
-        ),
-      );
     });
 
     test('ToolExtensionService.sendNotification throws StateError before peer attachment', () {
@@ -954,44 +1014,236 @@ void main() {
       expect(logger.errorText, contains('Simulated unhandled async error'));
     });
 
-    test('ToolExtensionException with domainErrorCode (-32001) translates to ToolExtensionException on sendRequest', () async {
+    group('protocol hardening and bidirectional RPC', () {
+      late BufferLogger logger;
+      late ExtensionConnection connection;
+
+      setUp(() async {
+        logger = BufferLogger.test();
+        connection = await ExtensionConnection.spawn(_protocolHardeningEntryPoint, logger: logger);
+      });
+
+      tearDown(() => connection.dispose());
+
+      test('serializes ToolExtensionException.data and strips json_rpc_2 request entry', () async {
+        await expectLater(
+          connection.sendRequest('hardening.throwUserError'),
+          throwsA(
+            isA<ToolExtensionException>()
+                .having(
+                  (ToolExtensionException e) => e.message,
+                  'message',
+                  'Missing custom SDK at /opt/custom_sdk',
+                )
+                .having(
+                  (ToolExtensionException e) => e.code,
+                  'code',
+                  ToolExtensionException.domainErrorCode,
+                )
+                .having((ToolExtensionException e) => e.data, 'data', const <String, Object?>{
+                  'sdkPath': '/opt/custom_sdk',
+                }),
+          ),
+        );
+
+        await expectLater(
+          connection.sendRequest('hardening.throwUserErrorWithoutData'),
+          throwsA(
+            isA<ToolExtensionException>()
+                .having(
+                  (ToolExtensionException e) => e.code,
+                  'code',
+                  ToolExtensionException.domainErrorCode,
+                )
+                .having((ToolExtensionException e) => e.data, 'data', isNull),
+          ),
+        );
+      });
+
+      test('maps UnsupportedError to -32002 and keeps UnimplementedError as -32000', () async {
+        await expectLater(
+          connection.sendRequest('hardening.throwUnsupportedCapability'),
+          throwsA(
+            isA<ToolExtensionException>()
+                .having(
+                  (ToolExtensionException e) => e.message,
+                  'message',
+                  'Screen recording is not supported.',
+                )
+                .having(
+                  (ToolExtensionException e) => e.code,
+                  'code',
+                  ToolExtensionException.unsupportedCapabilityErrorCode,
+                )
+                .having((ToolExtensionException e) => e.data, 'data', isNull),
+          ),
+        );
+
+        await expectLater(
+          connection.sendRequest('hardening.throwUnimplementedError'),
+          throwsA(
+            isA<json_rpc.RpcException>()
+                .having((json_rpc.RpcException e) => e.code, 'code', error_code.SERVER_ERROR)
+                .having(
+                  (json_rpc.RpcException e) => e.message,
+                  'message',
+                  contains('Not implemented yet'),
+                ),
+          ),
+        );
+      });
+
+      test('IOOverrides exit guard intercepts exit() inside RPC handler', () async {
+        await expectLater(
+          connection.sendRequest('hardening.callProcessExit'),
+          throwsA(
+            isA<json_rpc.RpcException>()
+                .having((json_rpc.RpcException e) => e.code, 'code', error_code.SERVER_ERROR)
+                .having(
+                  (json_rpc.RpcException e) => e.message,
+                  'message',
+                  contains(
+                    'Bad state: Tool extensions must not call exit(42); '
+                    'throw ToolExtensionException instead.',
+                  ),
+                ),
+          ),
+        );
+      });
+
+      test(
+        'bidirectional host RPC round-trips responses and propagates ToolExtensionException',
+        () async {
+          connection
+            ..registerRequestHandler('host.echo', (Map<String, Object?> params) {
+              return <String, Object?>{'echoed': params['value']};
+            })
+            ..registerRequestHandler('host.fail', (Map<String, Object?> _) {
+              throw const ToolExtensionException(
+                'Interactive prompt unavailable in machine mode.',
+                code: ToolExtensionException.unsupportedCapabilityErrorCode,
+                data: <String, Object?>{'mode': 'machine'},
+              );
+            })
+            ..registerRequestHandler('host.crash', (Map<String, Object?> _) {
+              throw StateError('Simulated host handler failure');
+            });
+
+          final Object? response = await connection.sendRequest(
+            'hardening.invokeHostRpc',
+            params: const <String, Object?>{
+              'method': 'host.echo',
+              'params': <String, Object?>{'value': 'hello'},
+            },
+          );
+          expect(response, const <String, Object?>{'echoed': 'hello'});
+
+          final Object? caughtResult = await connection.sendRequest(
+            'hardening.invokeHostRpcCatching',
+            params: const <String, Object?>{'method': 'host.fail'},
+          );
+          expect(caughtResult, const <String, Object?>{
+            'caught': true,
+            'code': ToolExtensionException.unsupportedCapabilityErrorCode,
+            'message': 'Interactive prompt unavailable in machine mode.',
+            'data': <String, Object?>{'mode': 'machine'},
+          });
+
+          await expectLater(
+            connection.sendRequest(
+              'hardening.invokeHostRpc',
+              params: const <String, Object?>{'method': 'host.fail'},
+            ),
+            throwsA(
+              isA<ToolExtensionException>()
+                  .having(
+                    (ToolExtensionException e) => e.message,
+                    'message',
+                    'Interactive prompt unavailable in machine mode.',
+                  )
+                  .having(
+                    (ToolExtensionException e) => e.code,
+                    'code',
+                    ToolExtensionException.unsupportedCapabilityErrorCode,
+                  )
+                  .having((ToolExtensionException e) => e.data, 'data', const <String, Object?>{
+                    'mode': 'machine',
+                  }),
+            ),
+          );
+
+          await expectLater(
+            connection.sendRequest(
+              'hardening.invokeHostRpc',
+              params: const <String, Object?>{'method': 'host.crash'},
+            ),
+            throwsA(
+              isA<json_rpc.RpcException>().having(
+                (json_rpc.RpcException e) => e.code,
+                'code',
+                error_code.SERVER_ERROR,
+              ),
+            ),
+          );
+          expect(
+            logger.traceText,
+            contains(
+              'ExtensionConnection host RPC handler "host.crash" failed: '
+              'Bad state: Simulated host handler failure',
+            ),
+          );
+          expect(logger.errorText, isEmpty);
+        },
+      );
+
+      test('rejects non-Map<String, Object?> params with INVALID_PARAMS and survives non-String-key responses', () async {
+        for (final invalidParams in const <Object>[
+          <Object?>[1, 2],
+          <Object?, Object?>{1: 'a'},
+        ]) {
+          await expectLater(
+            connection.sendRequest('hardening.throwUserError', params: invalidParams),
+            throwsA(
+              isA<json_rpc.RpcException>().having(
+                (json_rpc.RpcException e) => e.code,
+                'code',
+                error_code.INVALID_PARAMS,
+              ),
+            ),
+          );
+        }
+
+        final Object? response = await connection.sendRequest('hardening.returnNonStringKeyMap');
+        expect(response, const <Object?, Object?>{1: 'a', null: 'b'});
+        expect(connection.isDisposed, isFalse);
+        expect(logger.errorText, isEmpty);
+      });
+    });
+
+    test('registerRequestHandler throws StateError after dispose', () async {
       final logger = BufferLogger.test();
       final ExtensionConnection connection = await ExtensionConnection.spawn(
-        _protocolHardeningEntryPoint,
+        _dummyExtensionEntryPoint,
         logger: logger,
       );
-      addTearDown(connection.dispose);
+      await connection.dispose();
 
-      await expectLater(
-        connection.sendRequest('hardening.throwUserError'),
-        throwsA(
-          isA<ToolExtensionException>().having(
-            (ToolExtensionException e) => e.message,
-            'message',
-            'Missing custom SDK at /opt/custom_sdk',
-          ),
-        ),
+      expect(
+        () => connection.registerRequestHandler('host.echo', (Map<String, Object?> _) => null),
+        throwsStateError,
       );
     });
 
-    test('IOOverrides exit guard intercepts exit() inside extension RPC handler without killing host process', () async {
-      final logger = BufferLogger.test();
-      final ExtensionConnection connection = await ExtensionConnection.spawn(
-        _protocolHardeningEntryPoint,
-        logger: logger,
-      );
-      addTearDown(connection.dispose);
+    test('ToolExtensionService.sendHostRequest throws StateError before peer attachment', () async {
+      final service = _ProtocolHardeningService();
 
       await expectLater(
-        connection.sendRequest('hardening.callProcessExit'),
+        service.invokeHostRequestUnattached(),
         throwsA(
-          isA<json_rpc.RpcException>().having(
-            (json_rpc.RpcException e) => e.message,
+          isA<StateError>().having(
+            (StateError e) => e.message,
             'message',
-            contains(
-              'Unsupported operation: Tool extensions must not call exit(42); '
-              'throw ToolExtensionException instead.',
-            ),
+            contains('not attached to an active peer'),
           ),
         ),
       );
@@ -1011,6 +1263,89 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('IOOverrides stdin override provides empty non-blocking stream and blocks terminal mode mutations', () async {
+      final logger = BufferLogger.test();
+      final ExtensionConnection connection = await ExtensionConnection.spawn(
+        _protocolHardeningEntryPoint,
+        logger: logger,
+      );
+      addTearDown(connection.dispose);
+
+      expect(await connection.sendRequest('hardening.inspectStdin'), const <String, Object?>{
+        'echoMode': false,
+        'echoNewlineMode': false,
+        'hasTerminal': false,
+        'isEmpty': true,
+        'lineMode': true,
+        'readByteSync': -1,
+        'readLineSync': null,
+        'supportsAnsiEscapes': false,
+      });
+
+      for (final mode in const <String>['echoMode', 'echoNewlineMode', 'lineMode']) {
+        await expectLater(
+          connection.sendRequest(
+            'hardening.mutateStdinMode',
+            params: <String, Object?>{'mode': mode},
+          ),
+          throwsA(
+            isA<json_rpc.RpcException>()
+                .having((json_rpc.RpcException e) => e.code, 'code', error_code.SERVER_ERROR)
+                .having(
+                  (json_rpc.RpcException e) => e.message,
+                  'message',
+                  contains('Tool extensions must not modify stdin terminal settings'),
+                ),
+          ),
+        );
+      }
+    });
+
+    test(
+      'IOOverrides Directory.current guard snapshots working directory and blocks mutation',
+      () async {
+        final logger = BufferLogger.test();
+        final String hostCwdBefore = io.Directory.current.path;
+        final ExtensionConnection connection = await ExtensionConnection.spawn(
+          _cwdSnapshotEntryPoint,
+          logger: logger,
+        );
+        addTearDown(connection.dispose);
+
+        expect(await connection.sendRequest('hardening.getCurrentDir'), '/initial_cwd');
+
+        await expectLater(
+          connection.sendRequest('hardening.setCurrentDir'),
+          throwsA(
+            isA<json_rpc.RpcException>()
+                .having((json_rpc.RpcException e) => e.code, 'code', error_code.SERVER_ERROR)
+                .having(
+                  (json_rpc.RpcException e) => e.message,
+                  'message',
+                  contains('Tool extensions must not modify Directory.current'),
+                ),
+          ),
+        );
+        expect(io.Directory.current.path, hostCwdBefore);
+      },
+    );
+
+    test('extension.shutdown returns acknowledged response', () async {
+      final receivePort = ReceivePort();
+      final Isolate isolate = await Isolate.spawn(_dummyExtensionEntryPoint, receivePort.sendPort);
+      final channel = IsolateChannel<Object?>.connectReceive(receivePort);
+      final peer = json_rpc.Peer.withoutJson(channel);
+      unawaited(peer.listen());
+      addTearDown(() async {
+        receivePort.close();
+        await peer.close();
+        isolate.kill(priority: Isolate.immediate);
+      });
+
+      final Object? response = await peer.sendRequest(ToolExtensionEntryPoint.shutdownMethod);
+      expect(response, const <String, Object?>{'acknowledged': true});
     });
 
     test('ExtensionConnection.dispose sends extension.shutdown and isolates per-service shutdown failures', () async {
@@ -1761,23 +2096,28 @@ dependencies:
       );
 
       // 1. Initial compilation runs `dart compile kernel`.
-      final (:String buildToken, dillUri: Uri firstDillUri) = await compiler.compile(extension);
+      final (:String buildToken, cachedCapabilities: _, dillUri: Uri firstDillUri) = await compiler
+          .compile(extension);
       expect(buildToken, isNotEmpty);
       expect(firstDillUri, fs.file(expectedDillPath).uri);
       expect(fs.file('$expectedDillPath.lock').existsSync(), isTrue);
       expect(fs.file('$expectedDillPath.tmp').existsSync(), isFalse);
 
       // 2. Second compilation hits the cache without invoking `dart compile kernel`.
-      final (buildToken: String cachedToken, dillUri: Uri cachedDillUri) = await compiler.compile(
-        extension,
-      );
+      final (buildToken: String cachedToken, cachedCapabilities: _, dillUri: Uri cachedDillUri) =
+          await compiler.compile(extension);
       expect(cachedToken, buildToken);
       expect(fs.file(cachedDillUri).readAsBytesSync(), const <int>[1, 2, 3]);
 
       // 3. Touching a transitive file listed in extension.dill.d invalidates the cache.
       helperFile.setLastModifiedSync(DateTime.utc(2026, 1, 1, 2));
-      final (buildToken: String recompiledToken, dillUri: Uri recompiledDillUri) = await compiler
-          .compile(extension);
+      final (
+        buildToken: String recompiledToken,
+        cachedCapabilities: _,
+        dillUri: Uri recompiledDillUri,
+      ) = await compiler.compile(
+        extension,
+      );
       expect(recompiledToken, isNot(buildToken));
       expect(fs.file(recompiledDillUri).readAsBytesSync(), const <int>[4, 5, 6]);
 
@@ -1863,11 +2203,14 @@ dependencies:
         const ToolExtensionCapabilities(services: <String>['diagnostics']),
         buildToken: firstCompile.buildToken,
       );
-      expect(compiler.readCachedCapabilities(extension), isNull);
+      final File stampFile = fs.file('$expectedDillPath.stamp');
+      final stampJson = jsonDecode(stampFile.readAsStringSync()) as Map<String, Object?>;
+      expect(stampJson.containsKey('capabilities'), isFalse);
 
       // Next compile at 01:00:10.250Z (truncated to 01:00:10Z) recompiles and self-heals.
       clock.current = DateTime.utc(2026, 1, 1, 1, 0, 10, 250);
       final CompiledExtensionKernel recompiled = await compiler.compile(extension);
+      expect(recompiled.cachedCapabilities, isNull);
       expect(fs.file(recompiled.dillUri).readAsBytesSync(), const <int>[2, 2, 2]);
 
       // Third compile with no further edits reuses the cached .dill.
@@ -2371,10 +2714,10 @@ dev_dependencies:
     test('persists, round-trips, validates malformed stamps, and commits .d -> .dill -> .stamp in order', () async {
       const expectedDillPath =
           '/workspace/app/.dart_tool/flutter_tools/extensions/my_ext/extension.dill';
-      var newDillPresentAndOldStampRejectedBeforeStampCommit = false;
+      List<int>? observedDillBytesBeforeStampCommit;
+      var depExistsBeforeStampCommit = false;
+      String? observedStampBeforeStampCommit;
       var watchRecompileCommitOrder = false;
-      ExtensionKernelCompiler? concurrentReader;
-      DiscoveredProjectExtension? watchedExtension;
       late final MemoryFileSystem delegateFs;
       delegateFs = MemoryFileSystem.test(
         opHandle: (String context, FileSystemOp operation) {
@@ -2384,14 +2727,16 @@ dev_dependencies:
             watchRecompileCommitOrder = false;
             // At the moment the new stamp is being staged (before it is renamed onto `.stamp`),
             // `.d` and `.dill` ([4, 5, 6]) have already been committed into place, while the
-            // previous stamp on disk is rejected by an unlocked reader because inputs changed.
+            // previous stamp remains intact on disk until the rename commits.
             final File activeDill = delegateFs.file(expectedDillPath);
-            final bool newDillCommitted =
-                activeDill.existsSync() && activeDill.readAsBytesSync().first == 4;
-            final oldStampRejected =
-                concurrentReader!.readCachedCapabilities(watchedExtension!) == null;
-            newDillPresentAndOldStampRejectedBeforeStampCommit =
-                newDillCommitted && oldStampRejected;
+            final File activeStamp = delegateFs.file('$expectedDillPath.stamp');
+            observedDillBytesBeforeStampCommit = activeDill.existsSync()
+                ? activeDill.readAsBytesSync()
+                : null;
+            depExistsBeforeStampCommit = delegateFs.file('$expectedDillPath.d').existsSync();
+            observedStampBeforeStampCommit = activeStamp.existsSync()
+                ? activeStamp.readAsStringSync()
+                : null;
           }
         },
       );
@@ -2418,7 +2763,6 @@ dev_dependencies:
 
       final File stampFile = fs.file('$expectedDillPath.stamp');
       final DiscoveredProjectExtension ext = _discoveredExtension(fs);
-      watchedExtension = ext;
 
       final processManager = FakeProcessManager.list(<FakeCommand>[
         _compileKernelCommand(
@@ -2438,10 +2782,31 @@ dev_dependencies:
         ),
       ]);
       final ExtensionKernelCompiler compiler = _createCompiler(fs, processManager: processManager);
-      concurrentReader = _createCompiler(fs);
+      final ExtensionKernelCompiler cacheOnlyCompiler = _createCompiler(fs);
 
-      // 1. Before compile, readCachedCapabilities is null and writeCachedCapabilities is a no-op.
-      expect(compiler.readCachedCapabilities(ext), isNull);
+      Future<void> expectCacheMiss(DiscoveredProjectExtension extension) async {
+        final probeProcessManager = FakeProcessManager.list(<FakeCommand>[
+          _compileKernelCommand(
+            fs,
+            entrypointPath: entrypointFile.path,
+            outputDillPath: expectedDillPath,
+            exitCode: 1,
+            stderr: 'forced cache-miss probe failure',
+          ),
+        ]);
+        final ExtensionKernelCompiler probeCompiler = _createCompiler(
+          fs,
+          processManager: probeProcessManager,
+        );
+        await expectLater(
+          probeCompiler.compile(extension),
+          throwsA(isA<ExtensionCompileException>()),
+        );
+        expect(probeProcessManager, hasNoRemainingExpectations);
+      }
+
+      // 1. Before compile, compile() misses the cache and writeCachedCapabilities is a no-op.
+      await expectCacheMiss(ext);
       await compiler.writeCachedCapabilities(
         ext,
         const ToolExtensionCapabilities(services: <String>['diagnostics']),
@@ -2456,9 +2821,10 @@ dev_dependencies:
       final initialStampJson = jsonDecode(validStampContent) as Map<String, Object?>;
       expect(initialStampJson['compiledAt'], '2026-01-01T01:00:00.000Z');
       expect(initialStampJson['buildToken'], firstBuild.buildToken);
-      expect(compiler.readCachedCapabilities(ext), isNull);
+      expect(firstBuild.cachedCapabilities, isNull);
+      expect((await cacheOnlyCompiler.compile(ext)).cachedCapabilities, isNull);
 
-      // 3. Malformed or incomplete stamp files safely return null from readCachedCapabilities.
+      // 3. Malformed or incomplete stamp files safely invalidate the cache.
       for (final invalidStamp in const <String>[
         '{corrupt json',
         '[1, 2, 3]',
@@ -2466,7 +2832,7 @@ dev_dependencies:
         '{"buildToken": "tok", "compiledAt": "not-a-date", "packageConfigHash": "abc", "sdkRevision": "rev"}',
       ]) {
         stampFile.writeAsStringSync(invalidStamp);
-        expect(compiler.readCachedCapabilities(ext), isNull);
+        await expectCacheMiss(ext);
       }
       stampFile.writeAsStringSync(validStampContent);
 
@@ -2481,50 +2847,56 @@ dev_dependencies:
         expectedCapabilities,
         buildToken: firstBuild.buildToken,
       );
-      final updatedStampJson = jsonDecode(stampFile.readAsStringSync()) as Map<String, Object?>;
+      final String updatedStampContent = stampFile.readAsStringSync();
+      final updatedStampJson = jsonDecode(updatedStampContent) as Map<String, Object?>;
       expect(updatedStampJson['compiledAt'], '2026-01-01T01:00:00.000Z');
-      final ToolExtensionCapabilities? cached = compiler.readCachedCapabilities(ext);
+      final CompiledExtensionKernel reused = await cacheOnlyCompiler.compile(ext);
+      expect(reused.buildToken, firstBuild.buildToken);
+      final ToolExtensionCapabilities? cached = reused.cachedCapabilities;
       expect(cached, isNotNull);
       expect(cached!.extensionName, 'my_ext');
       expect(cached.services, const <String>['diagnostics', 'device']);
       expect(cached.supportedPlatforms, const <String>{'linux'});
 
-      // 5. Freshness check ordering BEFORE compile():
-      // (a) Modifying a .dart source listed in extension.dill.d invalidates readCachedCapabilities immediately.
+      // 5. Freshness check ordering:
+      // (a) Modifying a .dart source listed in extension.dill.d invalidates the cache immediately.
       helperFile.setLastModifiedSync(DateTime.utc(2026, 1, 1, 2));
-      expect(compiler.readCachedCapabilities(ext), isNull);
+      await expectCacheMiss(ext);
       helperFile.setLastModifiedSync(DateTime.utc(2026));
-      expect(compiler.readCachedCapabilities(ext), isNotNull);
+      expect((await cacheOnlyCompiler.compile(ext)).cachedCapabilities, isNotNull);
 
       // (b) Bumping package_config.json mtime without content changes preserves cached capabilities.
       packageConfigFile.setLastModifiedSync(DateTime.utc(2026, 1, 1, 2));
-      expect(compiler.readCachedCapabilities(ext), isNotNull);
+      expect((await cacheOnlyCompiler.compile(ext)).cachedCapabilities, isNotNull);
 
-      // (c) Changing sdkRevision (even with an older mtime, e.g. fvm downgrade) invalidates readCachedCapabilities immediately.
+      // (c) Changing sdkRevision (even with an older mtime, e.g. fvm downgrade) invalidates the cache immediately.
       final File revisionFile = fs.file('/flutter/bin/cache/dart-sdk/revision');
       final String originalRevision = revisionFile.readAsStringSync();
       revisionFile
         ..writeAsStringSync('0000000000000000000000000000000000000000\n')
         ..setLastModifiedSync(DateTime.utc(2025));
-      expect(compiler.readCachedCapabilities(ext), isNull);
+      await expectCacheMiss(ext);
       revisionFile
         ..writeAsStringSync(originalRevision)
         ..setLastModifiedSync(DateTime.utc(2026));
-      expect(compiler.readCachedCapabilities(ext), isNotNull);
+      expect((await cacheOnlyCompiler.compile(ext)).cachedCapabilities, isNotNull);
 
-      // (d) Changing package_config.json bytes (even with older mtime) invalidates readCachedCapabilities immediately
+      // (d) Changing package_config.json bytes (even with older mtime) invalidates the cache immediately
       // and commits `.d` -> `.dill` -> `.stamp` last on compile().
-      watchRecompileCommitOrder = true;
       _writePackageConfig(appDir, const <String, String>{
         'app': '../',
         'my_ext': '/workspace/my_ext',
         'local_dep': '/workspace/local_dep_v2',
       }).setLastModifiedSync(DateTime.utc(2026));
-      expect(compiler.readCachedCapabilities(ext), isNull);
+      await expectCacheMiss(ext);
 
-      await compiler.compile(ext);
-      expect(newDillPresentAndOldStampRejectedBeforeStampCommit, isTrue);
-      expect(compiler.readCachedCapabilities(ext), isNull);
+      watchRecompileCommitOrder = true;
+      final CompiledExtensionKernel secondBuild = await compiler.compile(ext);
+      expect(observedDillBytesBeforeStampCommit, const <int>[4, 5, 6]);
+      expect(depExistsBeforeStampCommit, isTrue);
+      expect(observedStampBeforeStampCommit, updatedStampContent);
+      expect(secondBuild.buildToken, isNot(firstBuild.buildToken));
+      expect(secondBuild.cachedCapabilities, isNull);
       expect(processManager, hasNoRemainingExpectations);
     });
 
@@ -2611,7 +2983,7 @@ dev_dependencies:
         const ToolExtensionCapabilities(services: <String>['config']),
         buildToken: buildFastPath.buildToken,
       );
-      expect(compilerB.readCachedCapabilities(ext), isNull);
+      expect((await compilerB.compile(ext)).cachedCapabilities, isNull);
 
       // Process B's own capabilities write succeeds because its buildToken matches v2.
       await compilerB.writeCachedCapabilities(
@@ -2619,7 +2991,7 @@ dev_dependencies:
         const ToolExtensionCapabilities(services: <String>['diagnostics', 'build']),
         buildToken: buildB.buildToken,
       );
-      expect(compilerB.readCachedCapabilities(ext)?.services, const <String>[
+      expect((await compilerB.compile(ext)).cachedCapabilities?.services, const <String>[
         'diagnostics',
         'build',
       ]);

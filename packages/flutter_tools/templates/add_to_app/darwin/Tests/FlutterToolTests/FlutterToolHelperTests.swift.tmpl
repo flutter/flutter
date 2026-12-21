@@ -134,3 +134,140 @@ func updateSymlinkThrowsIfNewLinkDoesNotExist() async throws {
     )
   }
 }
+
+@Test
+func verifySymlinkMatches() async throws {
+  let fileManager = MockFileManager()
+
+  try FlutterToolHelper.verifySymlink(
+    targetBuildMode: "Release",
+    integrationPackagePath: "/path/to/SwiftPackages/FlutterNativeIntegration",
+    fileManager: fileManager
+  )
+
+  #expect(fileManager.filesRemoved.count == 0)
+  #expect(fileManager.symlinksCreated.count == 0)
+}
+
+@Test
+func verifySymlinkThrowsWhenMismatch() async throws {
+  let fileManager = MockFileManager()
+
+  let targetBuildMode = "Debug"
+  let flutterNativeIntegrationPath = "/path/to/SwiftPackages/FlutterNativeIntegration"
+
+  #expect(throws: XcodeErrorAndExit.self) {
+    try FlutterToolHelper.verifySymlink(
+      targetBuildMode: targetBuildMode,
+      integrationPackagePath: flutterNativeIntegrationPath,
+      fileManager: fileManager
+    )
+  }
+
+  #expect(fileManager.filesRemoved.count == 0)
+  #expect(fileManager.symlinksCreated.count == 0)
+}
+
+@Test(
+  "validateBuildMode rejects Profile and Release on iOS simulator",
+  arguments: [
+    ("./Debug", "Profile"),
+    ("./Profile", "Profile"),
+    ("./Profile", "Release"),
+    ("./Release", "Release"),
+  ]
+)
+func validateBuildModeRejectsNonDebugOnIOSSimulator(
+  currentTarget: String,
+  targetBuildMode: String
+) async throws {
+  let fileManager = MockFileManager()
+  let integrationPackagePath = "/path/to/SwiftPackages/FlutterNativeIntegration"
+  fileManager.symlinkDestinations["\(integrationPackagePath)/FlutterPluginRegistrant"] = currentTarget
+
+  do {
+    try FlutterToolHelper.validateBuildMode(
+      targetBuildMode: targetBuildMode,
+      targetPlatform: .ios,
+      integrationPackagePath: integrationPackagePath,
+      env: ["SDKROOT": "iphonesimulator26.2"],
+      fileManager: fileManager
+    )
+    Issue.record("Expected XcodeErrorAndExit")
+  } catch let XcodeErrorAndExit.error(messages) {
+    let combined = messages.joined(separator: "\n")
+    #expect(combined.contains("\(targetBuildMode) is only supported for physical devices"))
+  }
+}
+
+@Test(
+  "validateBuildMode requires manual switch when leaving Profile",
+  arguments: [
+    (FlutterPlatform.ios, "iphoneos26.2", "Debug"),
+    (FlutterPlatform.ios, "iphoneos26.2", "Release"),
+    (FlutterPlatform.ios, "iphonesimulator26.2", "Debug"),
+    (FlutterPlatform.macos, "macosx26.2", "Debug"),
+    (FlutterPlatform.macos, "macosx26.2", "Release"),
+  ]
+)
+func validateBuildModeRejectsLeavingProfile(
+  targetPlatform: FlutterPlatform,
+  sdkRoot: String,
+  targetBuildMode: String
+) async throws {
+  let fileManager = MockFileManager()
+  let integrationPackagePath = "/path/to/SwiftPackages/FlutterNativeIntegration"
+  fileManager.symlinkDestinations["\(integrationPackagePath)/FlutterPluginRegistrant"] = "./Profile"
+
+  do {
+    try FlutterToolHelper.validateBuildMode(
+      targetBuildMode: targetBuildMode,
+      targetPlatform: targetPlatform,
+      integrationPackagePath: integrationPackagePath,
+      env: ["SDKROOT": sdkRoot],
+      fileManager: fileManager
+    )
+    Issue.record("Expected XcodeErrorAndExit")
+  } catch let XcodeErrorAndExit.error(messages) {
+    let combined = messages.joined(separator: "\n")
+    #expect(
+      combined.contains(
+        "Due to Xcode caching, switching from Profile mode to \(targetBuildMode) must be done manually."
+      )
+    )
+    #expect(combined.contains("switch-to-\(targetBuildMode.lowercased())"))
+  }
+}
+
+@Test(
+  "validateBuildMode allows supported build mode transitions",
+  arguments: [
+    (FlutterPlatform.ios, "iphoneos26.2", "./Debug", "Release"),
+    (FlutterPlatform.ios, "iphoneos26.2", "./Debug", "Profile"),
+    (FlutterPlatform.ios, "iphoneos26.2", "./Release", "Profile"),
+    (FlutterPlatform.ios, "iphoneos26.2", "./Profile", "Profile"),
+    (FlutterPlatform.ios, "iphonesimulator26.2", "./Debug", "Debug"),
+    (FlutterPlatform.macos, "macosx26.2", "./Debug", "Release"),
+    (FlutterPlatform.macos, "macosx26.2", "./Debug", "Profile"),
+    (FlutterPlatform.macos, "macosx26.2", "./Release", "Profile"),
+    (FlutterPlatform.macos, "macosx26.2", "./Profile", "Profile"),
+  ]
+)
+func validateBuildModeSucceedsForSupportedTransitions(
+  targetPlatform: FlutterPlatform,
+  sdkRoot: String,
+  currentTarget: String,
+  targetBuildMode: String
+) async throws {
+  let fileManager = MockFileManager()
+  let integrationPackagePath = "/path/to/SwiftPackages/FlutterNativeIntegration"
+  fileManager.symlinkDestinations["\(integrationPackagePath)/FlutterPluginRegistrant"] = currentTarget
+
+  try FlutterToolHelper.validateBuildMode(
+    targetBuildMode: targetBuildMode,
+    targetPlatform: targetPlatform,
+    integrationPackagePath: integrationPackagePath,
+    env: ["SDKROOT": sdkRoot],
+    fileManager: fileManager
+  )
+}

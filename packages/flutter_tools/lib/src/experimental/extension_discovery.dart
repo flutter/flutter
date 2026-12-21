@@ -6,6 +6,8 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'package:flutter_tools_core/flutter_tools_core.dart';
+import 'package:flutter_tools_core/isolate_transport.dart';
+import 'package:flutter_tools_core/json.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:meta/meta.dart';
@@ -17,9 +19,7 @@ import '../base/terminal.dart';
 /// Typedef for an in-process extension isolate entrypoint function.
 ///
 /// Used by unit tests to spawn lightweight in-process extension isolates via
-/// [ExtensionConnection.spawn] without compiling a `.dill` kernel file, and
-/// during transitional bootstrap before dynamic project discovery is wired via
-/// [ExtensionConnection.spawnUri].
+/// [ExtensionConnection.spawn] without compiling a `.dill` kernel file.
 typedef ExtensionEntryPoint = void Function(SendPort sendPort);
 
 /// Represents an active host-side connection to a running tool extension isolate.
@@ -145,6 +145,33 @@ class ExtensionConnection {
     return controller.stream;
   }
 
+  /// Registers a host-side JSON-RPC 2.0 request handler for [method] invoked by
+  /// the extension isolate.
+  void registerRequestHandler(String method, ExtensionRpcHandler handler) {
+    if (isDisposed) {
+      throw StateError('ExtensionConnection has been disposed.');
+    }
+    _peer.registerMethod(method, (json_rpc.Parameters params) async {
+      final Map<String, Object?> paramMap = switch (params.value) {
+        null => const <String, Object?>{},
+        final Map<String, Object?> map => map,
+        final Object other => throw json_rpc.RpcException.invalidParams(
+          'Expected params for "$method" to be a Map<String, Object?>, got ${other.runtimeType}.',
+        ),
+      };
+      try {
+        return await handler(paramMap);
+      } on ToolExtensionException catch (error) {
+        throw json_rpc.RpcException(error.code, error.message, data: error.data);
+      } on Object catch (error, stackTrace) {
+        _logger.printTrace(
+          'ExtensionConnection host RPC handler "$method" failed: $error\n$stackTrace',
+        );
+        rethrow;
+      }
+    });
+  }
+
   /// Sends an RPC request to the extension isolate.
   Future<Object?> sendRequest(
     String method, {
@@ -161,8 +188,9 @@ class ExtensionConnection {
       _logger.printTrace('ExtensionConnection received response for RPC request "$method".');
       return result;
     } on json_rpc.RpcException catch (error) {
-      if (error.code == ToolExtensionException.domainErrorCode) {
-        throw ToolExtensionException(error.message);
+      if (tryParseToolExtensionRpcError(code: error.code, message: error.message, data: error.data)
+          case final ToolExtensionException translated) {
+        throw translated;
       }
       _logger.printTrace('ExtensionConnection RPC request "$method" failed with error: $error');
       rethrow;
@@ -176,25 +204,17 @@ class ExtensionConnection {
   /// capability handshake.
   ///
   /// Used by unit tests to exercise extension protocol behavior in-process
-  /// without compiling a `.dill` kernel file, and during transitional bootstrap
-  /// before dynamic project discovery is wired via [spawnUri].
-  ///
-  /// When [expectedConfig] is provided, validates that the runtime
-  /// [ToolExtensionCapabilities] reported by `extension.getCapabilities` match
-  /// the static declarations in `extension/flutter_tools/config.yaml`,
-  /// killing the extension isolate and throwing a [StateError] if they drift.
+  /// without compiling a `.dill` kernel file.
   @visibleForTesting
   static Future<ExtensionConnection> spawn(
     ExtensionEntryPoint entryPoint, {
     required Logger logger,
-    ExtensionPackageConfig? expectedConfig,
     String? extensionName,
     Duration timeout = const Duration(seconds: 5),
   }) {
     logger.printTrace('ExtensionConnection spawning extension isolate...');
     return _spawnAndHandshake(
-      expectedConfig: expectedConfig,
-      extensionName: extensionName ?? expectedConfig?.name,
+      extensionName: extensionName,
       isolateLauncher: (SendPort sendPort, SendPort onError, SendPort onExit) {
         return Isolate.spawn(entryPoint, sendPort, onError: onError, onExit: onExit);
       },
@@ -206,17 +226,11 @@ class ExtensionConnection {
   /// Spawns an extension isolate dynamically from [entrypointUri] (a compiled
   /// `.dill` Kernel URI or `.dart` script URI) using [packageConfigUri] and
   /// completes the capability handshake.
-  ///
-  /// When [expectedConfig] is provided, validates that the runtime
-  /// [ToolExtensionCapabilities] reported by `extension.getCapabilities` match
-  /// the static declarations in `extension/flutter_tools/config.yaml`,
-  /// killing the extension isolate and throwing a [StateError] if they drift.
   static Future<ExtensionConnection> spawnUri(
     Uri entrypointUri, {
     required Logger logger,
     required Uri packageConfigUri,
     List<String> args = const <String>[],
-    ExtensionPackageConfig? expectedConfig,
     String? extensionName,
     Duration timeout = const Duration(seconds: 5),
   }) {
@@ -224,8 +238,7 @@ class ExtensionConnection {
       'ExtensionConnection spawning extension isolate from URI "$entrypointUri"...',
     );
     return _spawnAndHandshake(
-      expectedConfig: expectedConfig,
-      extensionName: extensionName ?? expectedConfig?.name,
+      extensionName: extensionName,
       isolateLauncher: (SendPort sendPort, SendPort onError, SendPort onExit) {
         return Isolate.spawnUri(
           entrypointUri,
@@ -295,41 +308,10 @@ class ExtensionConnection {
     }
   }
 
-  static void _validateCapabilitiesMatchConfig(
-    ToolExtensionCapabilities capabilities,
-    ExtensionPackageConfig expectedConfig, {
-    required String extensionName,
-  }) {
-    final Set<String> actualServices = capabilities.services.toSet();
-    if (actualServices.length != expectedConfig.services.length ||
-        !actualServices.containsAll(expectedConfig.services)) {
-      throw StateError(
-        'Extension "$extensionName" capabilities mismatch: '
-        'extension/flutter_tools/config.yaml declares services '
-        '${expectedConfig.services.toList()}, '
-        'but ToolExtensionEntryPoint.run registered ${capabilities.services}.',
-      );
-    }
-    if (expectedConfig.hostPlatforms.isNotEmpty) {
-      final Set<String> actualPlatforms = capabilities.supportedPlatforms;
-      if (actualPlatforms.length != expectedConfig.hostPlatforms.length ||
-          !actualPlatforms.containsAll(expectedConfig.hostPlatforms)) {
-        throw StateError(
-          'Extension "$extensionName" capabilities mismatch: '
-          'extension/flutter_tools/config.yaml declares host_platforms '
-          '${expectedConfig.hostPlatforms.toList()}, '
-          'but ToolExtensionEntryPoint.run registered supportedPlatforms '
-          '${actualPlatforms.toList()}.',
-        );
-      }
-    }
-  }
-
   static Future<ExtensionConnection> _spawnAndHandshake({
     required Future<Isolate> Function(SendPort sendPort, SendPort onError, SendPort onExit)
     isolateLauncher,
     required Logger logger,
-    ExtensionPackageConfig? expectedConfig,
     String? extensionName,
     Duration timeout = const Duration(seconds: 5),
   }) async {
@@ -385,8 +367,9 @@ class ExtensionConnection {
     try {
       isolate = await isolateLauncher(receivePort.sendPort, errorPort.sendPort, exitPort.sendPort);
       logger.printTrace('ExtensionConnection isolate spawned; connecting IsolateChannel...');
-      final channel = IsolateChannel<Object?>.connectReceive(receivePort);
-      final peer = json_rpc.Peer.withoutJson(channel);
+      final peer = json_rpc.Peer.withoutJson(
+        IsolateChannel<Object?>.connectReceive(receivePort).changeSink(sanitizeIsolateSink),
+      );
 
       peer.registerMethod(ToolExtensionEntryPoint.logNotificationMethod, (
         json_rpc.Parameters params,
@@ -402,7 +385,9 @@ class ExtensionConnection {
 
       logger.printTrace('ExtensionConnection querying extension.getCapabilities...');
       final Object? responseObj = await Future.any<Object?>([
-        peer.sendRequest(ToolExtensionEntryPoint.getCapabilitiesMethod),
+        peer.sendRequest(ToolExtensionEntryPoint.getCapabilitiesMethod, <String, Object?>{
+          ToolExtensionCapabilities.protocolVersionKey: kExtensionProtocolVersion,
+        }),
         errorCompleter.future,
       ]).timeout(timeout);
       if (responseObj is! Map<String, Object?>) {
@@ -419,11 +404,12 @@ class ExtensionConnection {
           extensionName ?? capabilities.extensionName ?? defaultExtensionName;
       currentExtensionName = resolvedExtensionName;
       flushPendingLogNotifications();
-      if (expectedConfig != null) {
-        _validateCapabilitiesMatchConfig(
-          capabilities,
-          expectedConfig,
-          extensionName: resolvedExtensionName,
+      if (capabilities.protocolVersion > kExtensionProtocolVersion) {
+        throw StateError(
+          'Extension "$resolvedExtensionName" requires tool extension protocol version '
+          '${capabilities.protocolVersion}, but this Flutter SDK only supports up to '
+          'version $kExtensionProtocolVersion. Upgrade Flutter or pin a compatible version '
+          'of "$resolvedExtensionName".',
         );
       }
       return connection = ExtensionConnection._(

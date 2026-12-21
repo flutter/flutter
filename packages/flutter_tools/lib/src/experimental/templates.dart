@@ -11,171 +11,316 @@ import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../features.dart';
+import '../template.dart' show kAllCreatePlatforms;
 import 'extension_discovery.dart';
 import 'extension_manager.dart';
+import 'project_extension_finder.dart';
 
-const Duration _kRpcTimeout = Duration(seconds: 5);
-
-/// Manages querying project templates from extension isolates.
+/// Manages querying platform templates from extension isolates.
 ///
-/// This manager interacts with active [ExtensionConnection]s to discover custom
-/// project templates, resolve their directories on the host, and generate
-/// template parameters over the extension protocol RPC.
-base class ExtensionTemplateManager extends TemplateService {
+/// Interacts with active [ExtensionConnection]s to discover custom platform
+/// identifiers, resolve [ExtensionPlatformTemplate] descriptors and local
+/// template directories on the host, and generate platform template parameters
+/// over the extension protocol RPC.
+base class ExtensionTemplateManager {
   /// Creates an [ExtensionTemplateManager].
   ExtensionTemplateManager({
     required this._extensionManager,
     required this._featureFlags,
     required this._fileSystem,
-    required this._flutterRoot,
     required this._logger,
   });
 
   final ExtensionManager _extensionManager;
   final FeatureFlags _featureFlags;
   final FileSystem _fileSystem;
-  final String _flutterRoot;
   final Logger _logger;
 
-  List<ProjectTemplate>? _cachedTemplates;
+  Map<ExtensionTemplateType, Set<String>>? _cachedPlatforms;
+  int _cachedGeneration = -1;
+  final _platformOwners = <String, ExtensionConnection>{};
 
-  /// Retrieve the cached templates synchronously.
-  ///
-  /// Returns the list of project templates cached from the last [getProjectTemplates] call.
-  List<ProjectTemplate> get cachedTemplates => _cachedTemplates ?? const <ProjectTemplate>[];
+  /// Cached custom platform identifiers for [templateType].
+  Set<String> cachedPlatforms(ExtensionTemplateType templateType) =>
+      _cachedPlatforms?[templateType] ?? const <String>{};
 
-  /// Retrieve templates by routing `template.getProjectTemplates` to active tool extensions.
+  /// Retrieves custom platform identifiers for [templateType] by routing
+  /// `template.getSupportedPlatforms` to active tool extensions.
   ///
-  /// Results are cached after the first successful call.
-  Future<List<ProjectTemplate>> getProjectTemplates() async {
+  /// Results are cached after the first call and refreshed if additional
+  /// extension connections are registered.
+  Future<Set<String>> getSupportedPlatforms(ExtensionTemplateType templateType) async {
     if (!_featureFlags.isToolExtensionsEnabled) {
-      return const <ProjectTemplate>[];
+      return const <String>{};
     }
-    if (_cachedTemplates != null) {
-      return _cachedTemplates!;
+    await _ensureSupportedPlatformsLoaded();
+    return cachedPlatforms(templateType);
+  }
+
+  Future<void> _ensureSupportedPlatformsLoaded() async {
+    await _extensionManager.ensureInitialized(
+      requiredServices: const <String>{TemplateService.serviceNamespace},
+    );
+    if (_cachedPlatforms == null || _cachedGeneration != _extensionManager.connectionGeneration) {
+      await _loadSupportedPlatforms();
     }
+  }
 
-    await _extensionManager.ensureInitialized();
+  Future<void> _loadSupportedPlatforms() async {
+    final int generation = _extensionManager.connectionGeneration;
+    final connections = <ExtensionConnection>[
+      for (final ExtensionConnection connection in _extensionManager.connections)
+        if (connection.capabilities.services.contains(TemplateService.serviceNamespace)) connection,
+    ];
 
-    final templates = <ProjectTemplate>[];
-    final List<ExtensionConnection> connections = _extensionManager.connections
-        .where(
-          (ExtensionConnection c) =>
-              c.capabilities.services.contains(TemplateService.serviceNamespace),
-        )
-        .toList();
+    final platformsByType = <ExtensionTemplateType, Set<String>>{
+      for (final ExtensionTemplateType type in ExtensionTemplateType.values) type: <String>{},
+    };
 
-    final List<List<ExtensionProjectTemplate>> results = await Future.wait(
+    final List<(ExtensionConnection, Object?)?> results = await Future.wait(
       connections.map((ExtensionConnection connection) async {
         try {
-          final Object? rpcResult = await connection
-              .sendRequest(TemplateService.getProjectTemplatesMethod)
-              .timeout(_kRpcTimeout);
-          return ExtensionProjectTemplate.listFromJson(rpcResult);
+          return (
+            connection,
+            await connection.sendRequest(TemplateService.getSupportedPlatformsMethod),
+          );
         } on ToolExtensionException catch (e) {
           _logger.printWarning('Extension "${connection.extensionName}": ${e.message}');
-          return const <ExtensionProjectTemplate>[];
+          return null;
         } on Object catch (e) {
-          _logger.printTrace(
-            'Failed to get results from extension for ${TemplateService.getProjectTemplatesMethod}: $e',
+          _logger.printWarning(
+            'Failed to get supported platforms from extension "${connection.extensionName}": $e',
           );
-          return const <ExtensionProjectTemplate>[];
+          return null;
         }
       }),
     );
 
-    results.forEach(templates.addAll);
+    _platformOwners.clear();
+    for (final (ExtensionConnection connection, Object? rpcResult) in results.nonNulls) {
+      _collectSupportedPlatforms(
+        connection: connection,
+        rpcResult: rpcResult,
+        platformsByType: platformsByType,
+      );
+    }
 
-    _cachedTemplates = templates;
-    return templates;
+    _cachedPlatforms = <ExtensionTemplateType, Set<String>>{
+      for (final MapEntry(:key, :value) in platformsByType.entries)
+        key: Set<String>.unmodifiable(value),
+    };
+    _cachedGeneration = generation;
   }
 
-  /// Resolves a template package URI to a local directory.
-  ///
-  /// Currently only supports 'package:flutter_tools/' and
-  /// 'package:flutter_tools_extension_linux_prototype/' URIs, resolving them
-  /// relative to the Flutter SDK root.
-  Directory resolveTemplateDirectory(String templatePath) {
-    if (templatePath.startsWith('package:flutter_tools/')) {
-      final String relativePath = templatePath.substring('package:flutter_tools/'.length);
-      final String absolutePath = _fileSystem.path.join(
-        _flutterRoot,
-        'packages',
-        'flutter_tools',
-        'lib',
-        relativePath,
+  void _collectSupportedPlatforms({
+    required ExtensionConnection connection,
+    required Object? rpcResult,
+    required Map<ExtensionTemplateType, Set<String>> platformsByType,
+  }) {
+    if (rpcResult is! Map<String, Object?>) {
+      _logger.printWarning(
+        'Extension "${connection.extensionName}" returned malformed '
+        '"${TemplateService.getSupportedPlatformsMethod}" response: '
+        'expected Map<String, Object?>, got ${rpcResult.runtimeType}.',
       );
-      return _fileSystem.directory(absolutePath);
+      return;
     }
-    // TODO(bkonyi): Resolve package URIs generically using package config or discovered paths.
-    if (templatePath.startsWith('package:flutter_tools_extension_linux_prototype/')) {
-      final String relativePath = templatePath.substring(
-        'package:flutter_tools_extension_linux_prototype/'.length,
-      );
-      final String absolutePath = _fileSystem.path.join(
-        _flutterRoot,
-        'packages',
-        'flutter_tools',
-        'packages',
-        'flutter_tools_extension_linux_prototype',
-        'lib',
-        relativePath,
-      );
-      return _fileSystem.directory(absolutePath);
-    }
-    throw ArgumentError('Unsupported template path format: $templatePath');
-  }
-
-  /// Request template parameter generation over extension protocol RPC.
-  ///
-  /// Delegates the parameter generation for [templateName] to the active tool
-  /// extension, passing the host's [toolParameters]. Falls back to returning
-  /// [toolParameters] unchanged if the extension fails or is not available.
-  Future<Map<String, Object?>> generateTemplateParameters(
-    String templateName,
-    Map<String, Object?> toolParameters,
-  ) async {
-    if (!_featureFlags.isToolExtensionsEnabled) {
-      return toolParameters;
-    }
-
-    final List<ExtensionConnection> connections = _extensionManager.connections
-        .where(
-          (ExtensionConnection c) =>
-              c.capabilities.services.contains(TemplateService.serviceNamespace),
-        )
-        .toList();
-
-    for (final connection in connections) {
-      try {
-        final Object? result = await connection
-            .sendRequest(
-              TemplateService.generateTemplateParametersMethod,
-              params: <String, Object?>{
-                'templateName': templateName,
-                'toolParameters': toolParameters,
-              },
-            )
-            .timeout(_kRpcTimeout);
-        if (result is Map) {
-          return result.cast<String, Object?>();
+    for (final ExtensionTemplateType type in ExtensionTemplateType.values) {
+      final Object? rawList = rpcResult[type.name];
+      if (rawList == null) {
+        continue;
+      }
+      if (rawList is! List<Object?>) {
+        _logger.printWarning(
+          'Extension "${connection.extensionName}" returned malformed '
+          '"${type.name}" entry in "${TemplateService.getSupportedPlatformsMethod}": '
+          'expected List, got ${rawList.runtimeType}.',
+        );
+        continue;
+      }
+      final Set<String> targetSet = platformsByType[type]!;
+      for (final Object? entry in rawList) {
+        if (entry is! String) {
+          _logger.printWarning(
+            'Extension "${connection.extensionName}" returned invalid ${type.name} '
+            'platform identifier (${entry.runtimeType}). Ignoring entry.',
+          );
+          continue;
         }
-      } on ToolExtensionException catch (e) {
-        throwToolExit(e.message);
-      } on Object catch (e) {
-        _logger.printTrace('Failed to generate template parameters from extension: $e');
+        if (!DeviceService.isValidPlatformName(entry)) {
+          _logger.printWarning(
+            'Extension "${connection.extensionName}" returned invalid ${type.name} '
+            'platform identifier "$entry". Ignoring entry.',
+          );
+          continue;
+        }
+        if (kAllCreatePlatforms.contains(entry)) {
+          _logger.printWarning(
+            'Extension "${connection.extensionName}" attempted to register ${type.name} '
+            'platform template "$entry", which conflicts with a built-in Flutter platform. '
+            'Ignoring extension template mapping.',
+          );
+          continue;
+        }
+        final ExtensionConnection? existingOwner = _platformOwners[entry];
+        if (existingOwner != null && existingOwner != connection) {
+          if (targetSet.contains(entry)) {
+            _logger.printWarning(
+              'Duplicate ${type.name} platform template "$entry" provided by extension '
+              '"${connection.extensionName}" (already registered by extension '
+              '"${existingOwner.extensionName}"). Ignoring subsequent template mapping.',
+            );
+          } else {
+            _logger.printWarning(
+              'Conflicting ${type.name} platform template "$entry" provided by extension '
+              '"${connection.extensionName}" (platform already registered by extension '
+              '"${existingOwner.extensionName}"). Ignoring subsequent template mapping.',
+            );
+          }
+        } else {
+          targetSet.add(entry);
+          _platformOwners[entry] = connection;
+        }
       }
     }
-
-    return toolParameters;
   }
 
-  @override
-  Set<ProjectTemplate> get projectTemplates => cachedTemplates.toSet();
+  Future<(ExtensionConnection, Object?)?> _sendPlatformTemplateRequest({
+    required String action,
+    required String method,
+    required String platform,
+    required ExtensionTemplateType templateType,
+    required Map<String, Object?> toolParameters,
+  }) async {
+    if (!_featureFlags.isToolExtensionsEnabled) {
+      return null;
+    }
+    await _ensureSupportedPlatformsLoaded();
 
-  @override
-  Set<String> get appPlatformTemplates => const <String>{};
+    final ExtensionConnection? owner = _platformOwners[platform];
+    if (owner == null || !cachedPlatforms(templateType).contains(platform)) {
+      return null;
+    }
 
-  @override
-  Set<String> get pluginPlatformTemplates => const <String>{};
+    try {
+      final Object? result = await owner.sendRequest(
+        method,
+        params: <String, Object?>{
+          TemplateService.platformParam: platform,
+          TemplateService.templateTypeParam: templateType.name,
+          TemplateService.toolParametersParam: toolParameters,
+        },
+      );
+      return (owner, result);
+    } on ToolExtensionException catch (e) {
+      throwToolExit(e.message);
+    } on Object catch (e) {
+      throwToolExit(
+        'Failed to $action from extension "${owner.extensionName}" for platform "$platform": $e',
+      );
+    }
+  }
+
+  /// Resolves the [ExtensionPlatformTemplate] descriptor for [platform] and
+  /// [templateType] over RPC.
+  Future<ExtensionPlatformTemplate?> resolvePlatformTemplate({
+    required String platform,
+    required ExtensionTemplateType templateType,
+    required Map<String, Object?> toolParameters,
+  }) async {
+    final (ExtensionConnection, Object?)? response = await _sendPlatformTemplateRequest(
+      action: 'resolve platform template',
+      method: TemplateService.resolvePlatformTemplateMethod,
+      platform: platform,
+      templateType: templateType,
+      toolParameters: toolParameters,
+    );
+    if (response == null) {
+      return null;
+    }
+    final (ExtensionConnection owner, Object? result) = response;
+    if (result == null) {
+      return null;
+    }
+    if (result is! Map<String, Object?>) {
+      throwToolExit(
+        'Invalid platform template descriptor from extension "${owner.extensionName}" '
+        'for platform "$platform": expected Map<String, Object?>?, got ${result.runtimeType}.',
+      );
+    }
+    try {
+      return ExtensionPlatformTemplate.fromJson(result);
+    } on FormatException catch (e) {
+      throwToolExit(
+        'Invalid platform template descriptor from extension "${owner.extensionName}" '
+        'for platform "$platform": ${e.message}',
+      );
+    }
+  }
+
+  /// Resolves a [template]'s `package:` URI to a local directory.
+  ///
+  /// Supports discovered project extension package URIs.
+  Directory resolveTemplateDirectory(ExtensionPlatformTemplate template) {
+    final List<String> segments = template.templateUri.pathSegments;
+    final String packageName = segments.first;
+    final DiscoveredProjectExtension? extension = _extensionManager.discoveredExtension(
+      packageName,
+    );
+    if (extension == null) {
+      throw ArgumentError.value(
+        template.templateUri,
+        'template',
+        'Unsupported template package: "$packageName".',
+      );
+    }
+    final String normalizedLibPath = _fileSystem.path.normalize(
+      _fileSystem.directory(extension.packageUri).absolute.path,
+    );
+    final String resolvedPath = _fileSystem.path.normalize(
+      _fileSystem.path.joinAll(<String>[normalizedLibPath, ...segments.skip(1)]),
+    );
+    // Defense in depth; ExtensionPlatformTemplate already rejects traversal segments.
+    if (!_fileSystem.path.isWithin(normalizedLibPath, resolvedPath)) {
+      throw ArgumentError.value(
+        template.templateUri,
+        'template',
+        'Template URI escapes package lib directory: "${template.templateUri}".',
+      );
+    }
+    return _fileSystem.directory(resolvedPath);
+  }
+
+  /// Requests platform template parameter generation over extension protocol RPC.
+  ///
+  /// Delegates parameter generation for [platform] and [templateType] to the
+  /// active tool extension that provides platform support for [platform],
+  /// passing the host's [toolParameters]. Returns [toolParameters] unchanged if
+  /// tool extensions are disabled or no extension supports [platform] for
+  /// [templateType]. Throws a [ToolExit] if the extension fails or returns an
+  /// invalid response.
+  Future<Map<String, Object?>> generatePlatformTemplateParameters({
+    required String platform,
+    required ExtensionTemplateType templateType,
+    required Map<String, Object?> toolParameters,
+  }) async {
+    final (ExtensionConnection, Object?)? response = await _sendPlatformTemplateRequest(
+      action: 'generate platform template parameters',
+      method: TemplateService.generatePlatformTemplateParametersMethod,
+      platform: platform,
+      templateType: templateType,
+      toolParameters: toolParameters,
+    );
+    if (response == null) {
+      return toolParameters;
+    }
+    final (ExtensionConnection owner, Object? result) = response;
+    if (result is! Map<String, Object?>) {
+      throwToolExit(
+        'Invalid platform template parameters from extension "${owner.extensionName}" '
+        'for platform "$platform": expected Map<String, Object?>, got ${result.runtimeType}.',
+      );
+    }
+    return result;
+  }
 }

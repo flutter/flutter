@@ -13,6 +13,10 @@ import '../dart/package_map.dart';
 import '../flutter_manifest.dart';
 import '../project.dart';
 
+/// Stat snapshot of a resolved `.dart_tool/package_config.json` file used to
+/// detect changes between extension discovery scans.
+typedef PackageConfigStamp = ({DateTime modified, String path, int size});
+
 /// Metadata for a project-scoped tool extension discovered via the project's
 /// `.dart_tool/package_config.json` and the extension package's
 /// `extension/flutter_tools/extension.dart` entrypoint.
@@ -90,6 +94,34 @@ class ProjectExtensionFinder {
 
   final FileSystem _fileSystem;
   final Logger _logger;
+
+  /// Resolves and normalizes the search directory path for [startDirectory],
+  /// defaulting to the file system's current directory when `null`.
+  String resolveSearchPath([Directory? startDirectory]) =>
+      _fileSystem.path.canonicalize((startDirectory ?? _fileSystem.currentDirectory).absolute.path);
+
+  /// Returns a [PackageConfigStamp] for the nearest `.dart_tool/package_config.json`
+  /// visible from [startDirectory] (defaulting to the file system's current
+  /// directory when `null`), or `null` if none exists.
+  PackageConfigStamp? packageConfigStamp([Directory? startDirectory]) {
+    final Directory searchDir = startDirectory ?? _fileSystem.currentDirectory;
+    if (!searchDir.existsSync()) {
+      return null;
+    }
+    final File? packageConfigFile = findPackageConfigFile(searchDir);
+    if (packageConfigFile == null) {
+      return null;
+    }
+    final FileStat stat = packageConfigFile.statSync();
+    if (stat.type == FileSystemEntityType.notFound) {
+      return null;
+    }
+    return (
+      modified: stat.modified,
+      path: _fileSystem.path.canonicalize(packageConfigFile.absolute.path),
+      size: stat.size,
+    );
+  }
 
   /// Discovers tool extensions starting from [startDirectory] (if null, falls back to
   /// `fileSystem.currentDirectory`), sorted deterministically by package name.

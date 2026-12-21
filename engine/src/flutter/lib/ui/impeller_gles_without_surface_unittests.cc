@@ -51,6 +51,7 @@ namespace testing {
 namespace {
 
 using ::testing::_;
+using ::testing::AtLeast;
 using ::testing::NiceMock;
 using ::testing::Return;
 
@@ -114,19 +115,30 @@ class FakePbufferSnapshotSurfaceProducer final
   std::shared_ptr<FakeEGL> egl_;
 };
 
+class MockSnapshotSurfaceProducer : public SnapshotSurfaceProducer {
+ public:
+  MOCK_METHOD(std::unique_ptr<Surface>, CreateSnapshotSurface, (), (override));
+};
+
 /// A platform view with an Impeller OpenGL ES context that never gets a window
 /// surface: the test never calls |PlatformViewNotifyCreated|, like an Android
 /// app before `SurfaceView.surfaceCreated` (or after `surfaceDestroyed`).
+///
+/// Uses |snapshot_surface_producer| if provided, otherwise a
+/// |FakePbufferSnapshotSurfaceProducer|.
 class NoSurfaceGLESPlatformView final : public PlatformView,
                                         public GPUSurfaceGLDelegate {
  public:
   NoSurfaceGLESPlatformView(PlatformView::Delegate& delegate,
                             const TaskRunners& task_runners,
                             std::shared_ptr<impeller::ContextGLES> context,
-                            std::shared_ptr<FakeEGL> egl)
+                            std::shared_ptr<FakeEGL> egl,
+                            std::unique_ptr<SnapshotSurfaceProducer>
+                                snapshot_surface_producer = nullptr)
       : PlatformView(delegate, task_runners),
         context_(std::move(context)),
-        egl_(std::move(egl)) {}
+        egl_(std::move(egl)),
+        snapshot_surface_producer_(std::move(snapshot_surface_producer)) {}
 
   // |PlatformView|
   std::shared_ptr<impeller::Context> GetImpellerContext() const override {
@@ -136,6 +148,9 @@ class NoSurfaceGLESPlatformView final : public PlatformView,
   // |PlatformView|
   std::unique_ptr<SnapshotSurfaceProducer> CreateSnapshotSurfaceProducer()
       override {
+    if (snapshot_surface_producer_) {
+      return std::move(snapshot_surface_producer_);
+    }
     return std::make_unique<FakePbufferSnapshotSurfaceProducer>(this, context_,
                                                                 egl_);
   }
@@ -165,6 +180,7 @@ class NoSurfaceGLESPlatformView final : public PlatformView,
  private:
   std::shared_ptr<impeller::ContextGLES> context_;
   std::shared_ptr<FakeEGL> egl_;
+  std::unique_ptr<SnapshotSurfaceProducer> snapshot_surface_producer_;
 };
 
 std::vector<std::shared_ptr<fml::Mapping>> ShaderLibraryMappings() {
@@ -382,6 +398,69 @@ TEST_F(ShellTest, ImageToByteDataWithoutSurfaceOnImpellerGLES) {
   latch.Wait();
   EXPECT_EQ(error, std::nullopt);
   EXPECT_EQ(length, 8 * 8 * 4);
+
+  DestroyShell(std::move(shell), task_runners);
+}
+
+// If no snapshot surface can be created, no context can be made current, so
+// the snapshot must fail rather than construct an AiksContext. Otherwise, in
+// unoptimized builds this stops at the FML_DCHECK in
+// ReactorGLES::CreateUntrackedHandle.
+TEST_F(ShellTest,
+       SceneToImageWithoutSurfaceFailsWithoutSnapshotSurfaceOnImpellerGLES) {
+  FakeGLESContext gles = CreateFakeGLESContext();
+  ASSERT_TRUE(gles.context);
+  ASSERT_TRUE(
+      std::static_pointer_cast<impeller::Context>(gles.context)->IsValid());
+
+  Settings settings = CreateSettingsForFixture();
+  settings.enable_impeller = true;
+  TaskRunners task_runners("test",                  // label
+                           GetCurrentTaskRunner(),  // platform
+                           CreateNewThread(),       // raster
+                           CreateNewThread(),       // ui
+                           CreateNewThread()        // io
+  );
+
+  std::unique_ptr<Shell> shell = CreateShell({
+      .settings = settings,
+      .task_runners = task_runners,
+      .platform_view_create_callback =
+          [&gles](Shell& shell) -> std::unique_ptr<PlatformView> {
+        // Like `AndroidSurfaceGLImpeller` when it can't create or make current
+        // an offscreen surface.
+        auto producer = std::make_unique<MockSnapshotSurfaceProducer>();
+        EXPECT_CALL(*producer, CreateSnapshotSurface())
+            .Times(AtLeast(1))
+            .WillRepeatedly([] { return nullptr; });
+        return std::make_unique<NoSurfaceGLESPlatformView>(
+            shell, shell.GetTaskRunners(), gles.context, gles.egl,
+            std::move(producer));
+      },
+  });
+  ASSERT_TRUE(shell->IsSetup());
+  // Deliberately no PlatformViewNotifyCreated(): the rasterizer has no
+  // surface, so no context is current on the raster thread.
+
+  fml::AutoResetWaitableEvent latch;
+  std::optional<std::string> error;
+  AddNativeCallback(
+      "SceneToImageResult", CREATE_NATIVE_ENTRY([&](Dart_NativeArguments args) {
+        Dart_Handle error_handle = Dart_GetNativeArgument(args, 2);
+        if (!Dart_IsNull(error_handle)) {
+          error = tonic::DartConverter<std::string>::FromDart(error_handle);
+        }
+        latch.Signal();
+      }));
+
+  auto configuration = RunConfiguration::InferFromSettings(settings);
+  configuration.SetEntrypoint("sceneToImageWithoutSurface");
+  shell->RunEngine(std::move(configuration), [](auto result) {
+    ASSERT_EQ(result, Engine::RunStatus::Success);
+  });
+
+  latch.Wait();
+  EXPECT_NE(error, std::nullopt);
 
   DestroyShell(std::move(shell), task_runners);
 }

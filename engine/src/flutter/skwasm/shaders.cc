@@ -18,7 +18,8 @@ struct UniformData {
   std::shared_ptr<std::vector<uint8_t>> data;
 };
 
-sk_sp<flutter::DlRuntimeEffect> CreateRuntimeEffect(SkString* string);
+sk_sp<flutter::DlRuntimeEffect> CreateRuntimeEffect(SkString* source,
+                                                    SkString** error_out);
 }  // namespace Skwasm
 
 SKWASM_EXPORT Skwasm::sp_wrapper<flutter::DlColorSource>*
@@ -142,9 +143,19 @@ SKWASM_EXPORT void shader_dispose(
   delete shader;
 }
 
-SKWASM_EXPORT flutter::DlRuntimeEffect* runtimeEffect_create(SkString* source) {
+SKWASM_EXPORT flutter::DlRuntimeEffect* runtimeEffect_create(
+    SkString* source,
+    SkString** error_out) {
+  if (error_out != nullptr) {
+    *error_out = nullptr;
+  }
+  sk_sp<flutter::DlRuntimeEffect> effect =
+      Skwasm::CreateRuntimeEffect(source, error_out);
+  if (effect == nullptr) {
+    return nullptr;
+  }
   Skwasm::live_runtime_effect_count++;
-  return Skwasm::CreateRuntimeEffect(source).release();
+  return effect.release();
 }
 
 SKWASM_EXPORT void runtimeEffect_dispose(flutter::DlRuntimeEffect* effect) {

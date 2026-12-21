@@ -19,6 +19,8 @@ import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/isolated/web_flutter_device.dart';
+import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/vmservice.dart';
 import 'package:test/fake.dart';
@@ -27,6 +29,8 @@ import 'package:vm_service/vm_service.dart' as vm_service;
 import '../src/common.dart';
 import '../src/fake_vm_services.dart';
 import '../src/fakes.dart';
+import 'resident_runner_helpers.dart'
+    show TestFlutterDeviceContext, TestFlutterDeviceFactoryContext;
 
 final fakeUnpausedIsolate = vm_service.Isolate(
   id: '1',
@@ -933,6 +937,17 @@ void main() {
       await terminalHandler.processTerminalInput('R');
     });
 
+    test('R - hotRestart allowed when supportsRestart is true even if hotMode is false', () async {
+      final TerminalHandler terminalHandler = setUpTerminalHandler(<FakeVmServiceRequest>[]);
+      final runner = terminalHandler.residentRunner as FakeResidentRunner
+        ..hotMode = false
+        ..reloadIsRestart = false;
+
+      await terminalHandler.processTerminalInput('R');
+
+      expect(runner.calledRestart, true);
+    });
+
     test('r - hotReload', () async {
       final TerminalHandler terminalHandler = setUpTerminalHandler(<FakeVmServiceRequest>[]);
       final runner = terminalHandler.residentRunner as FakeResidentRunner;
@@ -1339,11 +1354,13 @@ void main() {
     final residentRunner = FakeResidentRunner(
       FlutterDevice(
         FakeDevice(),
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
-          fs: fs,
-          logger: testLogger,
-          processInfo: processInfo,
+        context: TestFlutterDeviceContext(
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(),
+            fs: fs,
+            logger: testLogger,
+            processInfo: processInfo,
+          ),
         ),
         targetPlatform: .unsupported,
         buildInfo: BuildInfo.debug,
@@ -1716,24 +1733,40 @@ TerminalHandler setUpTerminalHandler(
   final terminal = Terminal.test();
   final FileSystem localFileSystem = fileSystem ?? MemoryFileSystem.test();
   final processInfo = ProcessInfo.test(MemoryFileSystem.test());
-  final device = FlutterDevice(
-    FakeDevice()..supportsScreenshot = supportsScreenshot,
+  final deviceContext = TestFlutterDeviceFactoryContext(
     toolContext: FakeToolContext(
       artifacts: Artifacts.test(),
       fs: localFileSystem,
       logger: testLogger,
       processInfo: processInfo,
     ),
-    buildInfo: BuildInfo(
-      buildMode,
-      '',
-      treeShakeIcons: false,
-      packageConfigPath: '.dart_tool/package_config.json',
-    ),
-    generator: FakeResidentCompiler(),
-    developmentShaderCompiler: const FakeShaderCompiler(),
-    targetPlatform: web ? TargetPlatform.web_javascript : TargetPlatform.android_arm,
   );
+  final buildInfo = BuildInfo(
+    buildMode,
+    '',
+    treeShakeIcons: false,
+    packageConfigPath: '.dart_tool/package_config.json',
+  );
+  final fakeDevice = FakeDevice()..supportsScreenshot = supportsScreenshot;
+  final FlutterDevice device = web
+      ? WebFlutterDevice(
+          fakeDevice,
+          buildInfo: buildInfo,
+          context: deviceContext,
+          developmentShaderCompiler: const FakeShaderCompiler(),
+          flutterProject: FlutterProject.fromDirectoryTest(localFileSystem.currentDirectory),
+          generator: FakeResidentCompiler(),
+          targetPlatform: TargetPlatform.web_javascript,
+          templateRenderer: FakeTemplateRenderer(),
+        )
+      : FlutterDevice(
+          fakeDevice,
+          context: deviceContext,
+          buildInfo: buildInfo,
+          generator: FakeResidentCompiler(),
+          developmentShaderCompiler: const FakeShaderCompiler(),
+          targetPlatform: TargetPlatform.android_arm,
+        );
   device.vmService = nullVmService ? null : FakeVmServiceHost(requests: requests).vmService;
   final residentRunner = FakeResidentRunner(device, testLogger, localFileSystem)
     ..supportsServiceProtocol = supportsServiceProtocol

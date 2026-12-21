@@ -220,7 +220,7 @@ void testMain() {
 }
 ''';
       final Uint8List data = utf8.encode(textureShaderJson);
-      final program = CkFragmentProgram.fromBytes('texture_test', data);
+      final program = EngineFragmentProgram.fromBytes('texture_test', data);
       final fragmentShader = program.fragmentShader() as EngineFragmentShader;
 
       final ui.Image image = await _createBitmapTestImage();
@@ -302,7 +302,7 @@ void testMain() {
         final canvas = ui.Canvas(recorder);
         canvas.drawImage(image, ui.Offset.zero, ui.Paint());
         final picture = recorder.endRecording() as EnginePicture;
-        final skPicture = (picture.backendPicture as CkPicture).skiaObject as SkDeletable;
+        final SkPicture skPicture = (picture.backendPicture as CkPicture).skiaObject;
 
         // Simulate GC collection of the undisposed EngineImage while CkPicture is alive.
         mockFinalizer.trigger(image.box);
