@@ -8,89 +8,102 @@ taking over the role of the removed `//impeller/aiks` layer.
 
 ## Two-Pass Dispatch
 
-Impeller encodes GPU commands eagerly as operations are dispatched to `Canvas`,
-so it needs certain frame-wide facts before rendering begins. Static root-level
-decisions, such as whether the root pass requires offscreen readback for a
-backdrop filter or an emulated advanced blend, come from precomputed
-`DisplayList` metadata (`root_has_backdrop_filter()` and
-`max_root_blend_mode()`, checked in `CanvasDlDispatcher::Create`). Dynamic
-frame-wide data, such as how many backdrop filters remain (so the final flip can
-target the original root render target), the combined coverage of backdrop
-filters that share a group ID, and which glyphs need to be populated in text
-atlases, is gathered by an upfront pass.
+Impeller encodes GPU commands eagerly as operations arrive on `Canvas`, so it
+needs frame-wide facts before rendering begins. Static root-level readback
+decisions come from precomputed `DisplayList` metadata
+(`root_has_backdrop_filter()` and `max_root_blend_mode()`, checked in
+`CanvasDlDispatcher::Create`). Dynamic frame-wide data is gathered by an upfront
+pass in `RenderToTarget` and `DisplayListToTexture` (`dl_dispatcher.h`):
 
-To gather that dynamic information before rendering, `RenderToTarget` and
-`DisplayListToTexture` in `dl_dispatcher.h` dispatch the `DisplayList` in two
-passes:
+```mermaid
+flowchart TD
+    Start["<b>Start of frame</b><br/>&nbsp;<br/>RenderToTarget / DisplayListToTexture"]
+    Pass1["<b>Pass 1: FirstPassDispatcher</b><br/>&nbsp;<br/>Walks DisplayList to count backdrops,<br/>compute group coverage unions, and prep text"]
+    Setup["<b>Create CanvasDlDispatcher</b><br/>&nbsp;<br/>Reads static DisplayList root readback hints<br/>Passes backdrop data to Canvas via SetBackdropData()"]
+    Pass2["<b>Pass 2: CanvasDlDispatcher</b><br/>&nbsp;<br/>Walks DisplayList, decodes Paint attributes,<br/>and issues draws, clips, transforms, and layers to Canvas"]
+    End["<b>End of frame</b><br/>&nbsp;<br/>FinishRecording() calls Canvas::EndReplay()<br/>to end root pass, blit if needed, and submit GPU commands"]
 
-1. **`FirstPassDispatcher`** walks the display list before rendering begins to
-   collect frame-wide metadata for `Canvas`. It counts backdrop filters,
-   computes the coverage union for backdrop filters that share a `backdrop_id`,
-   and prepares text frames.
-2. **`CanvasDlDispatcher`** walks the display list to issue draw, clip,
-   transform, and layer calls on `impeller::Canvas`, decoding `DlOpReceiver`
-   attributes into `Paint` and converting geometry into Impeller `Entity` and
-   `Contents` objects.
+    Start --> Pass1
+    Pass1 -- TakeBackdropData() --> Setup
+    Setup --> Pass2
+    Pass2 --> End
+```
 
 The two passes perform slightly different culling (see
 [flutter/flutter#182639](https://github.com/flutter/flutter/issues/182639)), so
 `CanvasDlDispatcher` does not assume a 1:1 operation order match with
-`FirstPassDispatcher`. Data from the first pass is passed via keyed maps such as
+`FirstPassDispatcher`. First-pass data is passed via keyed maps such as
 `backdrop_data_` rather than positionally indexed vectors.
 
 ## Render Passes and `Canvas::FlipBackdrop`
 
-`Canvas` maintains a stack of lazy render passes in `render_passes_` alongside a
-matching clip tracker in `EntityPassClipStack`. A `SaveLayer` that requires an
+`Canvas` maintains a stack of lazy render passes (`render_passes_`) alongside a
+per-subpass clip tracker (`EntityPassClipStack`). A `SaveLayer` that requires an
 offscreen buffer pushes a new subpass onto `render_passes_`, and its matching
-`Restore` ends that subpass and composites the resolved texture back into the
+`Restore` ends that subpass and composites the resulting texture back into the
 parent pass.
 
-In addition to `SaveLayer` subpasses, Impeller must sometimes split the current
-render pass in place. A GPU render pass cannot sample from its own active color
-attachment, so any operation that requires a separate sampled backdrop texture
-must flush the active pass first. (On devices that support framebuffer fetch,
-advanced blends read the active color attachment in place without splitting the
-pass.) Pass splits happen in two situations:
+In addition to `SaveLayer` subpasses, Impeller must split the current render
+pass in place whenever an operation needs a separate sampled backdrop texture,
+because a GPU render pass cannot sample from its own active color attachment.
+(On devices with framebuffer fetch, advanced blends read the active color
+attachment in place without splitting.) Pass splits occur in two cases:
 
 * **`SaveLayer` with a `backdrop_filter`**, when the backdrop texture is not
   already cached by a shared `backdrop_id`.
-* **Emulated advanced blends** on devices that do not support framebuffer fetch,
-  both for direct draws in `Canvas::AddRenderEntityToCurrentPass` and when
-  restoring a `SaveLayer` with an advanced blend mode.
+* **Emulated advanced blends** on devices without framebuffer fetch, both for
+  direct draws (`Canvas::AddRenderEntityToCurrentPass`) and when restoring a
+  `SaveLayer` with an advanced blend mode.
 
-In both cases, `Canvas::FlipBackdrop` performs the pass split:
+```mermaid
+flowchart TD
+    CurPass["<b>Current render pass</b><br/>&nbsp;<br/>Draws clips and entities<br/>Records active clips in EntityPassClipStack"]
+    NeedSplit{"Uncached BackdropFilter or<br/>emulated advanced blend?"}
+    EndCur["<b>FlipBackdrop: End current pass</b><br/>&nbsp;<br/>Color attachment becomes a sampleable Texture"]
+    StartNew["<b>Start new render pass</b><br/>&nbsp;<br/>Fresh cleared depth/stencil buffer"]
+    RestoreColor["Restore prior color into new pass"]
+    ReplayClips["Replay current-subpass clips from EntityPassClipStack"]
+    PushSubpass["Push SaveLayer subpass"]
+    DrawSubpass["Draw filtered backdrop and layer children"]
+    RestoreSubpass["Restore: composite subpass into new pass"]
+    ContinueCur["Continue drawing in current pass"]
+    DrawBlend["Draw blended entity in new pass"]
 
-1. Ends the current render pass so its color attachment is available as a
-   sampleable `Texture` (resolving MSAA if MSAA is active).
-2. Starts a **new render pass**, either on the offscreen pass target or on the
-   original root `RenderTarget` (which may be onscreen or an offscreen snapshot)
-   when `should_use_onscreen` is true. Only the backdrop-filter path can set
-   `should_use_onscreen`, and only when all three hold: the device supports
-   framebuffer fetch (`SupportsFramebufferFetch()`), `backdrop_count_` reaches
-   zero, and `Canvas` is in the root pass (`render_passes_.size() == 1u`). Both
-   emulated advanced-blend callers pass `should_use_onscreen = false`.
-3. Preserves the prior color contents in the new render pass:
-   * When MSAA is active or the new pass targets a different color attachment
-     (such as switching to the root target), draws the previous backdrop texture
-     into the new pass as an `MSAA backdrop` `TextureContents` entity with
-     `BlendMode::kSrc`, avoiding storing and reloading transient MSAA
-     attachments (explicitly a texture draw, not a blit).
-   * When reusing the same non-MSAA target (`contents_already_present`),
-     `InlinePassContext` reloads the attachment directly with
-     `LoadAction::kLoad` and skips the draw, because drawing a texture into
-     itself is undefined behavior.
-4. Replays every still-active clip for the **current subpass** from
-   `EntityPassClipStack::GetReplayEntities` into the new pass, restoring both
-   each clip's scissor rect (`SetClipScissor`) and any depth-buffer clip
-   geometry into the pass's cleared depth/stencil buffer. Parent-subpass clips
-   are not replayed into a child subpass, and `Restore` pops the child subpass
-   before calling `FlipBackdrop` when needed.
+    CurPass --> NeedSplit
+    NeedSplit -- Yes --> EndCur
+    NeedSplit -- No --> ContinueCur
+    EndCur --> StartNew
+    StartNew --> RestoreColor
+    RestoreColor --> ReplayClips
+    ReplayClips -- BackdropFilter --> PushSubpass
+    ReplayClips -- Advanced blend --> DrawBlend
+    PushSubpass --> DrawSubpass
+    DrawSubpass --> RestoreSubpass
+```
+
+Key details of the pass split:
+
+* **Target selection**: On the backdrop-filter path, the new render pass
+  switches to the original root `RenderTarget` (onscreen or offscreen snapshot)
+  when `should_use_onscreen` is true. That requires all three conditions:
+  framebuffer fetch support (`SupportsFramebufferFetch()`),
+  `backdrop_count_ == 0`, and being in the root pass
+  (`render_passes_.size() == 1u`). Both emulated advanced-blend callers pass
+  `should_use_onscreen = false`.
+* **Restoring prior color**: When MSAA is active or the new pass targets a
+  different color attachment, `FlipBackdrop` draws the previous texture as a
+  `TextureContents` entity with `BlendMode::kSrc`. When reusing the same
+  non-MSAA target (`contents_already_present`), `InlinePassContext` reloads the
+  attachment in place with `LoadAction::kLoad` and skips the draw, since
+  sampling a texture while rendering into it is undefined behavior.
+* **Per-subpass clip replay**: `FlipBackdrop` replays only the **current
+  subpass** entries whose `clip_depth > current_depth`, restoring both scissor
+  rects (`SetClipScissor`) and depth clip geometry. Parent-subpass clips are not
+  replayed into a child subpass, and `Restore` pops the child subpass before
+  calling `FlipBackdrop` when needed.
 
 Because `FlipBackdrop` starts a new render pass with cleared depth/stencil
-buffers and fresh scissor state, active clips are only preserved across a
-backdrop filter or emulated advanced blend if they are still present in the
-current subpass of `EntityPassClipStack`. Bugs that drop or misorder entries in
+buffers and fresh scissor state, bugs that drop or misorder entries in
 `EntityPassClipStack` may stay invisible within a single render pass, where the
 existing depth buffer and scissor still hold prior clips, and only surface once
 `FlipBackdrop` forces a pass split and clip replay.

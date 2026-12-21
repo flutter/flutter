@@ -7,18 +7,28 @@ Impeller and Skia, or inspected by engine analysis utilities.
 
 ## Architecture
 
-The library separates recording, storage, and execution into three main pieces:
+Recording lives in `dl_canvas.h` and `dl_builder.h`, immutable storage in
+`display_list.h`, and visitor dispatch in `dl_op_receiver.h` (with helper base
+classes and state trackers in `utils/`):
 
-* **`DlCanvas` and `DisplayListBuilder`** (`dl_canvas.h`, `dl_builder.h`)
-  provide the paint-per-call (attribute-stateless) recording API used by the
-  engine and `dart:ui` to build a `DisplayList`, while tracking transform, clip,
-  and save state.
-* **`DisplayList`** (`display_list.h`) holds the immutable stream of recorded
-  operations along with precomputed properties and an optional RTree for spatial
-  culling.
-* **`DlOpReceiver`** (`dl_op_receiver.h`) is the pure virtual visitor interface
-  that `DisplayList::Dispatch` invokes for each stored operation. Helper base
-  classes and state trackers live in `utils/`.
+```mermaid
+flowchart TD
+    Caller["<b>Flutter Framework / dart:ui / Engine (flow)</b>"]
+    Builder["<b>DisplayListBuilder</b> (implements DlCanvas)<br/>&nbsp;<br/>Records paint-per-call draw commands<br/>Tracks transform, clip, and save state<br/>Computes summary metadata"]
+    DL["<b>DisplayList</b><br/>&nbsp;<br/>Immutable op stream, bounds, optional RTree,<br/>and precomputed hints"]
+    Receiver["<b>DlOpReceiver</b> (interface)<br/>&nbsp;<br/>Stateful op visitor invoked during dispatch"]
+    Impeller["<b>CanvasDlDispatcher</b><br/>&nbsp;<br/>Impeller renderer"]
+    Skia["<b>DlSkCanvasDispatcher</b><br/>&nbsp;<br/>Skia renderer"]
+    Screen["<b>GPU / Screen</b>"]
+
+    Caller -- records draw commands --> Builder
+    Builder -- builds --> DL
+    DL -- dispatches ops --> Receiver
+    Receiver -. implemented by .-> Impeller
+    Receiver -. implemented by .-> Skia
+    Impeller -- drives impeller::Canvas --> Screen
+    Skia -- rasterizes via SkCanvas --> Screen
+```
 
 ## Precomputed Metadata
 
