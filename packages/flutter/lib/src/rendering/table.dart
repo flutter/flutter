@@ -19,6 +19,11 @@ class TableCellParentData extends BoxParentData {
   /// When using [TableCellVerticalAlignment.baseline], the text baseline must be set as well.
   TableCellVerticalAlignment? verticalAlignment;
 
+  /// The number of adjacent columns this cell occupies. Must be at least 1,
+  /// the default. The spans of the cells in each row of a [RenderTable] must
+  /// sum to the same number of columns.
+  int columnSpan = 1;
+
   /// The column that the child was in the last time it was laid out.
   int? x;
 
@@ -27,7 +32,8 @@ class TableCellParentData extends BoxParentData {
 
   @override
   String toString() =>
-      '${super.toString()}; ${verticalAlignment == null ? "default vertical alignment" : "$verticalAlignment"}';
+      '${super.toString()}; ${verticalAlignment == null ? "default vertical alignment" : "$verticalAlignment"}'
+      '${columnSpan == 1 ? "" : "; columnSpan=$columnSpan"}';
 }
 
 /// Base class to describe how wide a column in a [RenderTable] should be.
@@ -388,14 +394,97 @@ class RenderTable extends RenderBox {
        _columns = columns ?? (children != null && children.isNotEmpty ? children.first.length : 0),
        _rows = rows ?? 0,
        _columnWidths = columnWidths ?? HashMap<int, TableColumnWidth>() {
-    _children = <RenderBox?>[]..length = _columns * _rows;
+    _cellRows = List<List<RenderBox?>>.generate(
+      _rows,
+      (int y) => List<RenderBox?>.filled(_columns, null),
+    );
     this.rowDecorations = rowDecorations; // must use setter to initialize box painters array
     children?.forEach(addRow);
   }
 
-  // Children are stored in row-major order.
-  // _children.length must be rows * columns
+  // The cells of each row; a row holds fewer cells than the table has
+  // columns when some of its cells span multiple columns.
+  List<List<RenderBox?>> _cellRows = <List<RenderBox?>>[];
+
+  // Row-major anchor grid built by _resolveGrid: each cell appears once at
+  // its anchor column; covered and empty slots are null.
   List<RenderBox?> _children = const <RenderBox?>[];
+
+  List<_SpanningCell> _spanningCells = const <_SpanningCell>[];
+
+  bool _gridIsResolved = false;
+
+  @override
+  void markNeedsLayout() {
+    _gridIsResolved = false;
+    super.markNeedsLayout();
+  }
+
+  static int _spanOf(RenderBox? cell) =>
+      cell == null ? 1 : (cell.parentData! as TableCellParentData).columnSpan;
+
+  // Rebuilds _children, _spanningCells, and _columns from _cellRows and the
+  // cells' columnSpan parent data. A row whose spans do not sum to the same
+  // number of columns as the others throws a FlutterError in debug mode.
+  void _resolveGrid() {
+    if (_gridIsResolved) {
+      return;
+    }
+    _gridIsResolved = true;
+    if (_cellRows.isEmpty) {
+      _children = const <RenderBox?>[];
+      _spanningCells = const <_SpanningCell>[];
+      return;
+    }
+    var columns = 0;
+    for (final List<RenderBox?> row in _cellRows) {
+      var rowSpanSum = 0;
+      for (final cell in row) {
+        final int span = _spanOf(cell);
+        assert(span >= 1);
+        rowSpanSum += span;
+      }
+      columns = math.max(columns, rowSpanSum);
+    }
+    assert(() {
+      for (var y = 0; y < _cellRows.length; y += 1) {
+        final int rowSpanSum = _cellRows[y].fold<int>(
+          0,
+          (int sum, RenderBox? cell) => sum + _spanOf(cell),
+        );
+        if (rowSpanSum != columns) {
+          throw FlutterError(
+            'The column spans of the cells of each row of a table must sum to the same '
+            'number of columns.\n'
+            'The cells of row $y of this table span $rowSpanSum columns, but the widest '
+            'row spans $columns columns. A cell occupies one column unless its '
+            'TableCellParentData.columnSpan says otherwise (for example via '
+            'TableCell.columnSpan).',
+          );
+        }
+      }
+      return true;
+    }());
+    _columns = columns;
+    final grid = List<RenderBox?>.filled(columns * _cellRows.length, null);
+    final spanningCells = <_SpanningCell>[];
+    for (var y = 0; y < _cellRows.length; y += 1) {
+      var x = 0;
+      for (final RenderBox? cell in _cellRows[y]) {
+        final int span = _spanOf(cell);
+        if (x + span > columns) {
+          break; // Release-mode fallback for an over-wide row.
+        }
+        grid[x + y * columns] = cell;
+        if (cell != null && span > 1) {
+          spanningCells.add(_SpanningCell(x: x, y: y, span: span, cell: cell));
+        }
+        x += span;
+      }
+    }
+    _children = grid;
+    _spanningCells = spanningCells;
+  }
 
   /// The number of vertical alignment lines in this table.
   ///
@@ -404,31 +493,29 @@ class RenderTable extends RenderBox {
   ///
   /// Changing the number of columns is an expensive operation because the table
   /// needs to rearrange its internal representation.
-  int get columns => _columns;
+  int get columns {
+    _resolveGrid();
+    return _columns;
+  }
+
   int _columns;
   set columns(int value) {
     assert(value >= 0);
-    if (value == columns) {
+    if (value == _columns) {
       return;
     }
-    final int oldColumns = columns;
-    final List<RenderBox?> oldChildren = _children;
     _columns = value;
-    _children = List<RenderBox?>.filled(columns * rows, null);
-    final int columnsToCopy = math.min(columns, oldColumns);
-    for (var y = 0; y < rows; y += 1) {
-      for (var x = 0; x < columnsToCopy; x += 1) {
-        _children[x + y * columns] = oldChildren[x + y * oldColumns];
-      }
-    }
-    if (oldColumns > columns) {
-      for (var y = 0; y < rows; y += 1) {
-        for (int x = columns; x < oldColumns; x += 1) {
-          final int xy = x + y * oldColumns;
-          if (oldChildren[xy] != null) {
-            dropChild(oldChildren[xy]!);
+    for (var y = 0; y < _cellRows.length; y += 1) {
+      final List<RenderBox?> row = _cellRows[y];
+      if (row.length < value) {
+        _cellRows[y] = List<RenderBox?>.of(row)..length = value;
+      } else if (row.length > value) {
+        for (var x = value; x < row.length; x += 1) {
+          if (row[x] != null) {
+            dropChild(row[x]!);
           }
         }
+        _cellRows[y] = row.sublist(0, value);
       }
     }
     markNeedsLayout();
@@ -446,14 +533,20 @@ class RenderTable extends RenderBox {
       return;
     }
     if (_rows > value) {
-      for (int xy = columns * value; xy < _children.length; xy += 1) {
-        if (_children[xy] != null) {
-          dropChild(_children[xy]!);
+      for (var y = value; y < _cellRows.length; y += 1) {
+        for (final RenderBox? cell in _cellRows[y]) {
+          if (cell != null) {
+            dropChild(cell);
+          }
         }
+      }
+      _cellRows.length = value;
+    } else {
+      while (_cellRows.length < value) {
+        _cellRows.add(List<RenderBox?>.filled(_columns, null));
       }
     }
     _rows = value;
-    _children.length = columns * rows;
     markNeedsLayout();
   }
 
@@ -803,65 +896,65 @@ class RenderTable extends RenderBox {
   /// children are moved to their new location in the table rather than
   /// removed from the table and re-added.
   void setFlatChildren(int columns, List<RenderBox?> cells) {
-    if (cells == _children && columns == _columns) {
-      return;
-    }
     assert(columns >= 0);
-    // consider the case of a newly empty table
-    if (columns == 0 || cells.isEmpty) {
-      assert(cells.isEmpty);
-      _columns = columns;
-      if (_children.isEmpty) {
-        assert(_rows == 0);
-        return;
-      }
-      for (final RenderBox? oldChild in _children) {
-        if (oldChild != null) {
-          dropChild(oldChild);
+    assert(columns == 0 || cells.length % columns == 0);
+    setRaggedChildren(<List<RenderBox?>>[
+      for (var y = 0; columns > 0 && y * columns < cells.length; y += 1)
+        cells.sublist(y * columns, (y + 1) * columns),
+    ], columnsIfEmpty: columns);
+  }
+
+  /// Replaces the children of this table with the given rows of cells.
+  ///
+  /// Unlike [setFlatChildren], the rows do not need to have the same number
+  /// of cells: a cell whose [TableCellParentData.columnSpan] is greater than
+  /// one occupies that many columns of its row. The spans of the cells of
+  /// each row must sum to the same number of columns.
+  ///
+  /// If the new cells contain any existing children of the table, those
+  /// children are moved to their new location in the table rather than
+  /// removed from the table and re-added.
+  ///
+  /// The `columnsIfEmpty` argument gives the number of columns the table
+  /// reports when `cellRows` is empty.
+  void setRaggedChildren(List<List<RenderBox?>> cellRows, {int columnsIfEmpty = 0}) {
+    assert(columnsIfEmpty >= 0);
+    // It's important not to dropChild a child that's remaining with us,
+    // because that would clear its parentData field.
+    final Set<RenderBox> oldCells = HashSet<RenderBox>();
+    for (final List<RenderBox?> row in _cellRows) {
+      for (final cell in row) {
+        if (cell != null) {
+          oldCells.add(cell);
         }
       }
-      _rows = 0;
-      _children.clear();
-      markNeedsLayout();
-      return;
     }
-    assert(cells.length % columns == 0);
-    // fill a set with the cells that are moving (it's important not
-    // to dropChild a child that's remaining with us, because that
-    // would clear their parentData field)
-    final Set<RenderBox> lostChildren = HashSet<RenderBox>();
-    for (var y = 0; y < _rows; y += 1) {
-      for (var x = 0; x < _columns; x += 1) {
-        final int xyOld = x + y * _columns;
-        final int xyNew = x + y * columns;
-        if (_children[xyOld] != null &&
-            (x >= columns || xyNew >= cells.length || _children[xyOld] != cells[xyNew])) {
-          lostChildren.add(_children[xyOld]!);
+    final Set<RenderBox> newCells = HashSet<RenderBox>();
+    for (final row in cellRows) {
+      for (final cell in row) {
+        if (cell != null) {
+          final bool added = newCells.add(cell);
+          assert(added, 'A cell was placed in the table more than once.');
         }
       }
     }
-    // adopt cells that are arriving, and cross cells that are just moving off our list of lostChildren
-    var y = 0;
-    while (y * columns < cells.length) {
-      for (var x = 0; x < columns; x += 1) {
-        final int xyNew = x + y * columns;
-        final int xyOld = x + y * _columns;
-        if (cells[xyNew] != null &&
-            (x >= _columns || y >= _rows || _children[xyOld] != cells[xyNew])) {
-          if (!lostChildren.remove(cells[xyNew])) {
-            adoptChild(cells[xyNew]!);
-          }
-        }
+    for (final cell in newCells) {
+      if (!oldCells.contains(cell)) {
+        adoptChild(cell);
       }
-      y += 1;
     }
-    // drop all the lost children
-    lostChildren.forEach(dropChild);
-    // update our internal values
-    _columns = columns;
-    _rows = cells.length ~/ columns;
-    _children = List<RenderBox?>.of(cells);
-    assert(_children.length == rows * columns);
+    for (final cell in oldCells) {
+      if (!newCells.contains(cell)) {
+        dropChild(cell);
+      }
+    }
+    _cellRows = <List<RenderBox?>>[
+      for (final List<RenderBox?> row in cellRows) List<RenderBox?>.of(row),
+    ];
+    _rows = _cellRows.length;
+    if (_cellRows.isEmpty) {
+      _columns = columnsIfEmpty;
+    }
     markNeedsLayout();
   }
 
@@ -872,26 +965,29 @@ class RenderTable extends RenderBox {
       setFlatChildren(0, const <RenderBox?>[]);
       return;
     }
-    for (final RenderBox? oldChild in _children) {
-      if (oldChild != null) {
-        dropChild(oldChild);
+    for (final List<RenderBox?> row in _cellRows) {
+      for (final oldChild in row) {
+        if (oldChild != null) {
+          dropChild(oldChild);
+        }
       }
     }
-    _children.clear();
+    _cellRows = <List<RenderBox?>>[];
     _columns = cells.isNotEmpty ? cells.first.length : 0;
     _rows = 0;
     cells.forEach(addRow);
-    assert(_children.length == rows * columns);
   }
 
   /// Adds a row to the end of the table.
   ///
   /// The newly added children must not already have parents.
+  ///
+  /// The row may hold fewer cells than the table has columns if some of its
+  /// cells are given a [TableCellParentData.columnSpan] greater than one.
   void addRow(List<RenderBox?> cells) {
-    assert(cells.length == columns);
-    assert(_children.length == rows * columns);
+    assert(cells.length <= columns);
+    _cellRows.add(List<RenderBox?>.of(cells));
     _rows += 1;
-    _children.addAll(cells);
     for (final cell in cells) {
       if (cell != null) {
         adoptChild(cell);
@@ -902,31 +998,36 @@ class RenderTable extends RenderBox {
 
   /// Replaces the child at the given position with the given child.
   ///
+  /// The `x` argument is the index of the cell in its row (which is the same
+  /// as its column, unless earlier cells of the row span multiple columns).
+  ///
   /// If the given child is already located at the given position, this function
   /// does not modify the table. Otherwise, the given child must not already
   /// have a parent.
   void setChild(int x, int y, RenderBox? value) {
-    assert(x >= 0 && x < columns && y >= 0 && y < rows);
-    assert(_children.length == rows * columns);
-    final int xy = x + y * columns;
-    final RenderBox? oldChild = _children[xy];
+    assert(y >= 0 && y < _cellRows.length);
+    assert(x >= 0 && x < _cellRows[y].length);
+    final RenderBox? oldChild = _cellRows[y][x];
     if (oldChild == value) {
       return;
     }
     if (oldChild != null) {
       dropChild(oldChild);
     }
-    _children[xy] = value;
+    _cellRows[y][x] = value;
     if (value != null) {
       adoptChild(value);
     }
+    markNeedsLayout();
   }
 
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    for (final RenderBox? child in _children) {
-      child?.attach(owner);
+    for (final List<RenderBox?> row in _cellRows) {
+      for (final child in row) {
+        child?.attach(owner);
+      }
     }
   }
 
@@ -939,17 +1040,20 @@ class RenderTable extends RenderBox {
       }
       _rowDecorationPainters = List<BoxPainter?>.filled(_rowDecorations!.length, null);
     }
-    for (final RenderBox? child in _children) {
-      child?.detach();
+    for (final List<RenderBox?> row in _cellRows) {
+      for (final child in row) {
+        child?.detach();
+      }
     }
   }
 
   @override
   void visitChildren(RenderObjectVisitor visitor) {
-    assert(_children.length == rows * columns);
-    for (final RenderBox? child in _children) {
-      if (child != null) {
-        visitor(child);
+    for (final List<RenderBox?> row in _cellRows) {
+      for (final child in row) {
+        if (child != null) {
+          visitor(child);
+        }
       }
     }
   }
@@ -960,53 +1064,112 @@ class RenderTable extends RenderBox {
     visitChildren(redepthChild);
   }
 
+  // The cells anchored in column x that span only that column; spanning
+  // cells take part in column sizing via _distributeSpanningCellWidths.
+  Iterable<RenderBox> _singleSpanColumnCells(int x) sync* {
+    assert(_gridIsResolved);
+    for (var y = 0; y < rows; y += 1) {
+      final RenderBox? child = _children[x + y * _columns];
+      if (child != null && _spanOf(child) == 1) {
+        yield child;
+      }
+    }
+  }
+
+  static double _spannedWidth(List<double> widths, int x, int span) {
+    var sum = 0.0;
+    for (var i = x; i < x + span; i += 1) {
+      sum += widths[i];
+    }
+    return sum;
+  }
+
+  // Grows the spanned columns of `widths` until each spanning cell's
+  // `target` width fits, sharing the shortfall in proportion to the
+  // columns' current widths (equally when all are zero), narrower spans
+  // first.
+  void _distributeSpanningCellWidths(List<double> widths, double Function(RenderBox cell) target) {
+    assert(_gridIsResolved);
+    if (_spanningCells.isEmpty) {
+      return;
+    }
+    final cells = List<_SpanningCell>.of(_spanningCells)
+      ..sort((_SpanningCell a, _SpanningCell b) => a.span - b.span);
+    for (final cell in cells) {
+      final double current = _spannedWidth(widths, cell.x, cell.span);
+      final double deficit = target(cell.cell) - current;
+      if (deficit <= 0.0) {
+        continue;
+      }
+      if (current <= 0.0) {
+        final double share = deficit / cell.span;
+        for (int i = cell.x; i < cell.x + cell.span; i += 1) {
+          widths[i] += share;
+        }
+      } else {
+        for (int i = cell.x; i < cell.x + cell.span; i += 1) {
+          widths[i] += deficit * widths[i] / current;
+        }
+      }
+    }
+  }
+
   @override
   double computeMinIntrinsicWidth(double height) {
-    assert(_children.length == rows * columns);
-    if (rows * columns == 0) {
+    _resolveGrid();
+    if (rows * _columns == 0) {
       return 0.0;
     }
-    var totalMinWidth = 0.0;
-    for (var x = 0; x < columns; x += 1) {
+    final minWidths = List<double>.filled(_columns, 0.0);
+    for (var x = 0; x < _columns; x += 1) {
       final TableColumnWidth columnWidth = _columnWidths[x] ?? defaultColumnWidth;
-      final Iterable<RenderBox> columnCells = column(x);
-      totalMinWidth += columnWidth.minIntrinsicWidth(columnCells, double.infinity);
+      minWidths[x] = columnWidth.minIntrinsicWidth(_singleSpanColumnCells(x), double.infinity);
     }
-    return totalMinWidth;
+    _distributeSpanningCellWidths(
+      minWidths,
+      (RenderBox cell) => cell.getMinIntrinsicWidth(double.infinity),
+    );
+    return minWidths.fold(0.0, (double a, double b) => a + b);
   }
 
   @override
   double computeMaxIntrinsicWidth(double height) {
-    assert(_children.length == rows * columns);
-    if (rows * columns == 0) {
+    _resolveGrid();
+    if (rows * _columns == 0) {
       return 0.0;
     }
-    var totalMaxWidth = 0.0;
-    for (var x = 0; x < columns; x += 1) {
+    final maxWidths = List<double>.filled(_columns, 0.0);
+    for (var x = 0; x < _columns; x += 1) {
       final TableColumnWidth columnWidth = _columnWidths[x] ?? defaultColumnWidth;
-      final Iterable<RenderBox> columnCells = column(x);
-      totalMaxWidth += columnWidth.maxIntrinsicWidth(columnCells, double.infinity);
+      maxWidths[x] = columnWidth.maxIntrinsicWidth(_singleSpanColumnCells(x), double.infinity);
     }
-    return totalMaxWidth;
+    _distributeSpanningCellWidths(
+      maxWidths,
+      (RenderBox cell) => cell.getMaxIntrinsicWidth(double.infinity),
+    );
+    return maxWidths.fold(0.0, (double a, double b) => a + b);
   }
 
   @override
   double computeMinIntrinsicHeight(double width) {
     // winner of the 2016 world's most expensive intrinsic dimension function award
     // honorable mention, most likely to improve if taught about memoization award
-    assert(_children.length == rows * columns);
-    if (rows * columns == 0) {
+    _resolveGrid();
+    if (rows * _columns == 0) {
       return 0.0;
     }
     final List<double> widths = _computeColumnWidths(BoxConstraints.tightForFinite(width: width));
     var rowTop = 0.0;
     for (var y = 0; y < rows; y += 1) {
       var rowHeight = 0.0;
-      for (var x = 0; x < columns; x += 1) {
-        final int xy = x + y * columns;
+      for (var x = 0; x < _columns; x += 1) {
+        final int xy = x + y * _columns;
         final RenderBox? child = _children[xy];
         if (child != null) {
-          rowHeight = math.max(rowHeight, child.getMaxIntrinsicHeight(widths[x]));
+          rowHeight = math.max(
+            rowHeight,
+            child.getMaxIntrinsicHeight(_spannedWidth(widths, x, _spanOf(child))),
+          );
         }
       }
       rowTop += rowHeight;
@@ -1035,8 +1198,9 @@ class RenderTable extends RenderBox {
   // The following uses sync* because it is public API documented to return a
   // lazy iterable.
   Iterable<RenderBox> column(int x) sync* {
+    _resolveGrid();
     for (var y = 0; y < rows; y += 1) {
-      final int xy = x + y * columns;
+      final int xy = x + y * _columns;
       final RenderBox? child = _children[xy];
       if (child != null) {
         yield child;
@@ -1051,8 +1215,9 @@ class RenderTable extends RenderBox {
   // The following uses sync* because it is public API documented to return a
   // lazy iterable.
   Iterable<RenderBox> row(int y) sync* {
-    final int start = y * columns;
-    final int end = (y + 1) * columns;
+    _resolveGrid();
+    final int start = y * _columns;
+    final int end = (y + 1) * _columns;
     for (var xy = start; xy < end; xy += 1) {
       final RenderBox? child = _children[xy];
       if (child != null) {
@@ -1062,6 +1227,8 @@ class RenderTable extends RenderBox {
   }
 
   List<double> _computeColumnWidths(BoxConstraints constraints) {
+    _resolveGrid();
+    final int columns = _columns;
     assert(_children.length == rows * columns);
     // We apply the constraints to the column widths in the order of
     // least important to most important:
@@ -1082,7 +1249,7 @@ class RenderTable extends RenderBox {
     var totalFlex = 0.0;
     for (var x = 0; x < columns; x += 1) {
       final TableColumnWidth columnWidth = _columnWidths[x] ?? defaultColumnWidth;
-      final Iterable<RenderBox> columnCells = column(x);
+      final Iterable<RenderBox> columnCells = _singleSpanColumnCells(x);
       // apply ideal width (maxIntrinsicWidth)
       final double maxIntrinsicWidth = columnWidth.maxIntrinsicWidth(
         columnCells,
@@ -1110,6 +1277,27 @@ class RenderTable extends RenderBox {
         totalFlex += flex;
       } else {
         unflexedTableWidth = unflexedTableWidth + maxIntrinsicWidth;
+      }
+    }
+
+    // 1b. grow the spanned columns to fit the spanning cells
+    if (_spanningCells.isNotEmpty) {
+      _distributeSpanningCellWidths(
+        minWidths,
+        (RenderBox cell) => cell.getMinIntrinsicWidth(double.infinity),
+      );
+      _distributeSpanningCellWidths(
+        widths,
+        (RenderBox cell) => cell.getMaxIntrinsicWidth(double.infinity),
+      );
+      tableWidth = 0.0;
+      unflexedTableWidth = 0.0;
+      for (var x = 0; x < columns; x += 1) {
+        widths[x] = math.max(widths[x], minWidths[x]);
+        tableWidth += widths[x];
+        if (flexes[x] == null) {
+          unflexedTableWidth += widths[x];
+        }
       }
     }
     final double maxWidthConstraint = constraints.maxWidth;
@@ -1177,7 +1365,7 @@ class RenderTable extends RenderBox {
       // So what we do is we repeatedly iterate through the flexible
       // columns shrinking them proportionally until we have no
       // available columns, then do the same to the non-flexible ones.
-      int availableColumns = columns;
+      var availableColumns = columns;
       while (deficit > precisionErrorTolerance && totalFlex > precisionErrorTolerance) {
         var newTotalFlex = 0.0;
         for (var x = 0; x < columns; x += 1) {
@@ -1232,7 +1420,7 @@ class RenderTable extends RenderBox {
   // cache the table geometry for painting purposes
   final List<double> _rowTops = <double>[];
   Iterable<double>? _columnLefts;
-  late double _tableWidth;
+  double _tableWidth = 0.0;
 
   /// Returns the position and dimensions of the box that the given
   /// row covers, in this render object's coordinate space (so the
@@ -1255,12 +1443,14 @@ class RenderTable extends RenderBox {
     }
     final List<double> widths = _computeColumnWidths(constraints);
     double? baselineOffset;
-    for (var col = 0; col < columns; col += 1) {
+    for (var col = 0; col < _columns; col += 1) {
       final RenderBox? child = _children[col];
-      final childConstraints = BoxConstraints.tightFor(width: widths[col]);
       if (child == null) {
         continue;
       }
+      final childConstraints = BoxConstraints.tightFor(
+        width: _spannedWidth(widths, col, _spanOf(child)),
+      );
       final childParentData = child.parentData! as TableCellParentData;
       final double? childBaseline = switch (childParentData.verticalAlignment ??
           defaultVerticalAlignment) {
@@ -1290,8 +1480,8 @@ class RenderTable extends RenderBox {
     var rowTop = 0.0;
     for (var y = 0; y < rows; y += 1) {
       var rowHeight = 0.0;
-      for (var x = 0; x < columns; x += 1) {
-        final int xy = x + y * columns;
+      for (var x = 0; x < _columns; x += 1) {
+        final int xy = x + y * _columns;
         final RenderBox? child = _children[xy];
         if (child != null) {
           final childParentData = child.parentData! as TableCellParentData;
@@ -1307,7 +1497,11 @@ class RenderTable extends RenderBox {
             case TableCellVerticalAlignment.middle:
             case TableCellVerticalAlignment.bottom:
             case TableCellVerticalAlignment.intrinsicHeight:
-              final Size childSize = child.getDryLayout(BoxConstraints.tightFor(width: widths[x]));
+              final Size childSize = child.getDryLayout(
+                BoxConstraints.tightFor(
+                  width: _spannedWidth(widths, x, childParentData.columnSpan),
+                ),
+              );
               rowHeight = math.max(rowHeight, childSize.height);
             case TableCellVerticalAlignment.fill:
               break;
@@ -1322,8 +1516,9 @@ class RenderTable extends RenderBox {
   @override
   void performLayout() {
     final BoxConstraints constraints = this.constraints;
+    _resolveGrid();
     final int rows = this.rows;
-    final int columns = this.columns;
+    final int columns = _columns;
     assert(_children.length == rows * columns);
     if (rows * columns == 0) {
       // TODO(ianh): if columns is zero, this should be zero width
@@ -1361,6 +1556,9 @@ class RenderTable extends RenderBox {
       var beforeBaselineDistance = 0.0;
       var afterBaselineDistance = 0.0;
       final baselines = List<double>.filled(columns, 0.0);
+      // In RTL the leftmost spanned column is the last one.
+      double childLeft(int x, int span) =>
+          textDirection == TextDirection.rtl ? positions[x + span - 1] : positions[x];
       for (var x = 0; x < columns; x += 1) {
         final int xy = x + y * columns;
         final RenderBox? child = _children[xy];
@@ -1368,13 +1566,15 @@ class RenderTable extends RenderBox {
           final childParentData = child.parentData! as TableCellParentData;
           childParentData.x = x;
           childParentData.y = y;
+          final int span = childParentData.columnSpan;
+          final double childWidth = _spannedWidth(widths, x, span);
           switch (childParentData.verticalAlignment ?? defaultVerticalAlignment) {
             case TableCellVerticalAlignment.baseline:
               assert(
                 textBaseline != null,
                 'An explicit textBaseline is required when using baseline alignment.',
               );
-              child.layout(BoxConstraints.tightFor(width: widths[x]), parentUsesSize: true);
+              child.layout(BoxConstraints.tightFor(width: childWidth), parentUsesSize: true);
               final double? childBaseline = child.getDistanceToBaseline(
                 textBaseline!,
                 onlyReal: true,
@@ -1389,13 +1589,13 @@ class RenderTable extends RenderBox {
                 haveBaseline = true;
               } else {
                 rowHeight = math.max(rowHeight, child.size.height);
-                childParentData.offset = Offset(positions[x], rowTop);
+                childParentData.offset = Offset(childLeft(x, span), rowTop);
               }
             case TableCellVerticalAlignment.top:
             case TableCellVerticalAlignment.middle:
             case TableCellVerticalAlignment.bottom:
             case TableCellVerticalAlignment.intrinsicHeight:
-              child.layout(BoxConstraints.tightFor(width: widths[x]), parentUsesSize: true);
+              child.layout(BoxConstraints.tightFor(width: childWidth), parentUsesSize: true);
               rowHeight = math.max(rowHeight, child.size.height);
             case TableCellVerticalAlignment.fill:
               break;
@@ -1413,25 +1613,23 @@ class RenderTable extends RenderBox {
         final RenderBox? child = _children[xy];
         if (child != null) {
           final childParentData = child.parentData! as TableCellParentData;
+          final int span = childParentData.columnSpan;
+          final double left = childLeft(x, span);
           switch (childParentData.verticalAlignment ?? defaultVerticalAlignment) {
             case TableCellVerticalAlignment.baseline:
-              childParentData.offset = Offset(
-                positions[x],
-                rowTop + beforeBaselineDistance - baselines[x],
-              );
+              childParentData.offset = Offset(left, rowTop + beforeBaselineDistance - baselines[x]);
             case TableCellVerticalAlignment.top:
-              childParentData.offset = Offset(positions[x], rowTop);
+              childParentData.offset = Offset(left, rowTop);
             case TableCellVerticalAlignment.middle:
-              childParentData.offset = Offset(
-                positions[x],
-                rowTop + (rowHeight - child.size.height) / 2.0,
-              );
+              childParentData.offset = Offset(left, rowTop + (rowHeight - child.size.height) / 2.0);
             case TableCellVerticalAlignment.bottom:
-              childParentData.offset = Offset(positions[x], rowTop + rowHeight - child.size.height);
+              childParentData.offset = Offset(left, rowTop + rowHeight - child.size.height);
             case TableCellVerticalAlignment.fill:
             case TableCellVerticalAlignment.intrinsicHeight:
-              child.layout(BoxConstraints.tightFor(width: widths[x], height: rowHeight));
-              childParentData.offset = Offset(positions[x], rowTop);
+              child.layout(
+                BoxConstraints.tightFor(width: _spannedWidth(widths, x, span), height: rowHeight),
+              );
+              childParentData.offset = Offset(left, rowTop);
           }
         }
       }
@@ -1547,6 +1745,7 @@ class RenderTable extends RenderBox {
 
   @override
   List<DiagnosticsNode> debugDescribeChildren() {
+    _resolveGrid();
     if (_children.isEmpty) {
       return <DiagnosticsNode>[DiagnosticsNode.message('table is empty')];
     }
@@ -1565,6 +1764,17 @@ class RenderTable extends RenderBox {
             ),
     ];
   }
+}
+
+/// A cell that spans more than one column.
+@immutable
+class _SpanningCell {
+  const _SpanningCell({required this.x, required this.y, required this.span, required this.cell});
+
+  final int x;
+  final int y;
+  final int span;
+  final RenderBox cell;
 }
 
 /// Index for a cell.
