@@ -3486,7 +3486,7 @@ void testMain() {
       required bool isPrimary,
       int buttons = 1,
     }) {
-      return createDomPointerEvent(type, <String, dynamic>{
+      return createDomPointerEvent(type, <String, Object>{
         'bubbles': true,
         'pointerId': pointerId,
         'button': 0,
@@ -3518,15 +3518,13 @@ void testMain() {
     });
 
     test('records document.hasFocus() at pointerup before framework callback', () {
-      var sawSampledRelease = false;
-      var sampledHasFocus = true;
+      var sawUnfocusedRelease = false;
       ui.PlatformDispatcher.instance.onPointerDataPacket = (ui.PointerDataPacket packet) {
         if (packet.data.any((ui.PointerData d) => d.change == ui.PointerChange.up)) {
-          final ({int viewId, int pointerId, bool released, bool hasFocusAtRelease})? state =
+          final ({int viewId, int pointerId, bool released})? state =
               textEditing.debugIosTouchGestureState;
-          sawSampledRelease = state != null && state.released && state.viewId == iosView.viewId;
-          sampledHasFocus = state?.hasFocusAtRelease ?? true;
-          // Flip focus during framework handling; the release sample must keep false.
+          sawUnfocusedRelease = state != null && state.released && state.viewId == iosView.viewId;
+          // Flip focus during framework handling; the release sample must keep it tracked.
           textEditing.debugDocumentHasFocusOverride = true;
         }
       };
@@ -3538,13 +3536,30 @@ void testMain() {
         viewId: iosView.viewId,
         pointerId: 7,
         released: false,
-        hasFocusAtRelease: false,
       ));
 
       iosView.dom.rootElement.dispatchEvent(touchEvent('pointerup', pointerId: 7, isPrimary: true));
-      expect(sawSampledRelease, isTrue);
-      expect(sampledHasFocus, isFalse);
-      expect(textEditing.debugIosTouchGestureState?.hasFocusAtRelease, isFalse);
+      expect(sawUnfocusedRelease, isTrue);
+      expect(textEditing.debugIosTouchGestureState, (
+        viewId: iosView.viewId,
+        pointerId: 7,
+        released: true,
+      ));
+
+      // A focused release clears the candidate immediately before framework handling.
+      var sawClearedGesture = false;
+      ui.PlatformDispatcher.instance.onPointerDataPacket = (ui.PointerDataPacket packet) {
+        if (packet.data.any((ui.PointerData d) => d.change == ui.PointerChange.up)) {
+          sawClearedGesture = textEditing.debugIosTouchGestureState == null;
+          textEditing.debugDocumentHasFocusOverride = false;
+        }
+      };
+      iosView.dom.rootElement.dispatchEvent(
+        touchEvent('pointerdown', pointerId: 8, isPrimary: true),
+      );
+      iosView.dom.rootElement.dispatchEvent(touchEvent('pointerup', pointerId: 8, isPrimary: true));
+      expect(sawClearedGesture, isTrue);
+      expect(textEditing.debugIosTouchGestureState, isNull);
     });
 
     test('ignores mouse, pen, platform views, multi-touch, and semantics mode', () {
@@ -3668,7 +3683,6 @@ void testMain() {
         viewId: otherView.viewId,
         pointerId: 23,
         released: false,
-        hasFocusAtRelease: false,
       ));
       otherView.dom.rootElement.dispatchEvent(
         touchEvent('pointerup', pointerId: 23, isPrimary: true),

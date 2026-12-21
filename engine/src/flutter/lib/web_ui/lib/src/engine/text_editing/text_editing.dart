@@ -1633,12 +1633,12 @@ abstract class DefaultTextEditingStrategy
   bool get _documentHasFocus => debugDocumentHasFocusOverride ?? domDocument.hasFocus();
 
   String get _documentVisibilityState =>
-      debugDocumentVisibilityStateOverride ?? domDocument.visibilityState;
+      debugDocumentVisibilityStateOverride ?? owner._documentVisibilityState;
 
   bool get hasAutofillGroup => inputConfiguration.autofillGroup != null;
 
-  /// Whether [initializeTextEditing] should leave creating and inserting the
-  /// standalone editing element to a subclass until a later browser gesture.
+  /// Whether [initializeTextEditing] should leave inserting the standalone
+  /// editing element to a subclass until a later browser gesture.
   @protected
   bool get shouldDeferEditingElementMount => false;
 
@@ -1710,10 +1710,16 @@ abstract class DefaultTextEditingStrategy
     // editing element is part of a live form, keep that form. Otherwise
     // [disable] would remove the element from the form instead of letting the
     // form go dormant, and the next connection could not reuse it.
+    final originalConfig = config;
     if (isEnabled && config.autofillGroup != null) {
       final EngineAutofillForm? activeGroup = inputConfiguration.autofillGroup;
       if (activeGroup != null && shouldPreserveAutofillGroup(config)) {
         config = config.copyWith(autofillGroup: activeGroup);
+        if (activeGroup.formElement == null &&
+            identical(owner.configuration, originalConfig) &&
+            activeGroup.viewId == originalConfig.viewId) {
+          owner.configuration = config;
+        }
       }
     }
 
@@ -1829,8 +1835,10 @@ abstract class DefaultTextEditingStrategy
     _pendingBlurConnectionCloseTimer?.cancel();
     _pendingBlurConnectionCloseTimer = null;
 
-    // Preserve the internal scroll position.
-    if (geometry != null && lastEditingState != null) {
+    // Preserve the internal scroll position only when the element is connected
+    // and ready to be saved, because a detached or unplaced element would
+    // overwrite the saved offset with 0 or a clamped value.
+    if (canPreserveScrollTop && geometry != null && lastEditingState != null) {
       final key = '${geometry!.hashCode}_${lastEditingState!.text.hashCode}';
       _preservedScrollTops[key] = activeDomElement.scrollTop;
     }
@@ -2087,10 +2095,34 @@ abstract class DefaultTextEditingStrategy
     moveFocusToActiveDomElement();
 
     // Restore the internal scroll position.
-    if (geometry != null && lastEditingState != null) {
-      final key = '${geometry!.hashCode}_${lastEditingState!.text.hashCode}';
-      activeDomElement.scrollTop = _preservedScrollTops.remove(key) ?? 0.0;
+    restorePreservedScrollTop();
+  }
+
+  /// Whether [disable] may save `activeDomElement.scrollTop`.
+  @protected
+  bool get canPreserveScrollTop => activeDomElement.isConnected ?? false;
+
+  /// Restores any saved internal scroll offset once the editing element is
+  /// connected to the DOM.
+  ///
+  /// Returns `true` when the lookup ran (even if no saved offset matched), or
+  /// `false` if the element was not ready to restore.
+  @protected
+  bool restorePreservedScrollTop() {
+    final DomHTMLElement? element = domElement;
+    if (!isEnabled ||
+        element == null ||
+        geometry == null ||
+        lastEditingState == null ||
+        !(element.isConnected ?? false)) {
+      return false;
     }
+    final key = '${geometry!.hashCode}_${lastEditingState!.text.hashCode}';
+    final double? savedScrollTop = _preservedScrollTops.remove(key);
+    if (savedScrollTop != null) {
+      element.scrollTop = savedScrollTop;
+    }
+    return true;
   }
 
   /// Prevent default behavior for mouse down, up and move.
@@ -2185,9 +2217,25 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   bool _canPosition = true;
 
   bool _deferCurrentMount = false;
-  bool _formInputListenersAttached = false;
   bool _needsFocusAfterUnfocusedMount = false;
-  _PendingIosTouchOperation? _pendingOperation;
+  bool _needsScrollTopRestore = false;
+
+  _PendingIosTouchOperation? get _pendingOperation => owner._iosTouchGesture?.pendingOperation;
+
+  @override
+  bool get canPreserveScrollTop => super.canPreserveScrollTop && !_needsScrollTopRestore;
+
+  @override
+  bool restorePreservedScrollTop() {
+    if (!_canPosition || !_needsScrollTopRestore) {
+      return false;
+    }
+    if (!super.restorePreservedScrollTop()) {
+      return false;
+    }
+    _needsScrollTopRestore = false;
+    return true;
+  }
 
   @override
   bool get shouldDeferEditingElementMount => _deferCurrentMount;
@@ -2202,7 +2250,7 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
       return true;
     }
     final _PendingIosTouchOperation? pending = _pendingOperation;
-    return pending != null && pending.deferMount && activeGroup.viewId == nextConfig.viewId;
+    return pending != null && pending.isDeferredMount && activeGroup.viewId == nextConfig.viewId;
   }
 
   _IosTouchGesture? _eligibleDeferredGesture(int viewId) {
@@ -2212,80 +2260,44 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     return owner._eligibleIosTouchGesture(viewId);
   }
 
+  bool _matchesPendingTarget(_PendingIosTouchOperation pending) =>
+      isEnabled &&
+      domElement == pending.element &&
+      owner._clientId == pending.clientId &&
+      inputConfiguration.viewId == pending.viewId;
+
   void _attachPendingOperation({
     required _IosTouchGesture gesture,
     required DomHTMLElement element,
-    required bool deferMount,
-    required bool deferFocus,
-    required bool retryFocus,
+    required _PendingIosTouchAction action,
   }) {
-    void onDisposition(_IosTouchDisposition disposition) {
-      switch (disposition) {
-        case _IosTouchDisposition.click:
-          _completePendingOperation(allowFocus: true);
-        case _IosTouchDisposition.timeout:
-          _completePendingOperation(allowFocus: deferMount);
-        case _IosTouchDisposition.cancel:
-          _completePendingOperation(allowFocus: false);
-        case _IosTouchDisposition.pageExit:
-          _handlePendingPageExit();
-        case _IosTouchDisposition.dispose:
-          _handlePendingViewDispose();
-      }
-    }
-
-    _pendingOperation = _PendingIosTouchOperation(
-      gesture: gesture,
-      onDisposition: onDisposition,
+    _cancelPendingOperation();
+    gesture.pendingOperation = _PendingIosTouchOperation(
+      onDisposition: _handlePendingDisposition,
       element: element,
       clientId: owner._clientId,
       viewId: inputConfiguration.viewId,
-      deferMount: deferMount,
-      deferFocus: deferFocus,
-      retryFocus: retryFocus,
+      action: action,
     );
-    gesture.onDisposition = onDisposition;
   }
 
   void _cancelPendingOperation() {
-    final _PendingIosTouchOperation? pending = _pendingOperation;
-    if (pending == null) {
-      return;
-    }
-    _pendingOperation = null;
-    pending.gesture.detachHandler(pending.onDisposition);
+    owner._iosTouchGesture?.pendingOperation = null;
   }
 
   void _closePendingConnection(_PendingIosTouchOperation pending) {
-    if (!isEnabled ||
-        domElement != pending.element ||
-        owner._clientId != pending.clientId ||
-        inputConfiguration.viewId != pending.viewId) {
-      return;
-    }
-    owner.sendTextConnectionClosedToFrameworkIfAny();
-  }
-
-  void _handlePendingPageExit() {
-    final _PendingIosTouchOperation? pending = _pendingOperation;
-    if (pending == null) {
-      return;
-    }
-    _cancelPendingOperation();
-    // Keep already-connected editors alive on tab hide (matching handleBlur).
-    // A deferred mount cannot stay enabled while detached with no click path.
-    if (pending.deferMount) {
-      _closePendingConnection(pending);
+    if (_matchesPendingTarget(pending)) {
+      owner.sendTextConnectionClosedToFrameworkIfAny();
     }
   }
 
-  void _handlePendingViewDispose() {
-    final _PendingIosTouchOperation? pending = _pendingOperation;
-    if (pending == null) {
-      return;
+  void _attachMountedEventHandlers() {
+    if (inputConfiguration.autofillGroup != null) {
+      subscriptions.addAll(inputConfiguration.autofillGroup!.addInputEventListeners());
     }
-    _cancelPendingOperation();
-    _closePendingConnection(pending);
+    subscriptions.add(
+      DomSubscription(domDocument, 'selectionchange', createDomEventListener(handleChange)),
+    );
   }
 
   bool _mountPendingElement(DomHTMLElement element) {
@@ -2293,18 +2305,17 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
       if (inputConfiguration.autofill != null) {
         placeForm();
       }
-      if (!isEnabled || domElement != element) {
-        return false;
-      }
-      if (!_formInputListenersAttached) {
-        subscriptions.addAll(inputConfiguration.autofillGroup!.addInputEventListeners());
-        _formInputListenersAttached = true;
-      }
-      return true;
+    } else {
+      _insertEditingElementInView(element, inputConfiguration.viewId);
+      _appendedToForm = false;
     }
-    _insertEditingElementInView(element, inputConfiguration.viewId);
-    _appendedToForm = false;
-    return isEnabled && domElement == element;
+    if (!isEnabled || domElement != element) {
+      return false;
+    }
+    if (element.isConnected ?? false) {
+      _attachMountedEventHandlers();
+    }
+    return true;
   }
 
   /// Calls native focus without scrolling on [element].
@@ -2317,42 +2328,49 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     element.focusWithoutScroll();
   }
 
-  void _completePendingOperation({required bool allowFocus}) {
-    final _PendingIosTouchOperation? pending = _pendingOperation;
-    if (pending == null) {
+  void _handlePendingDisposition(
+    _PendingIosTouchOperation pending,
+    _IosTouchDisposition disposition,
+  ) {
+    if (disposition == _IosTouchDisposition.dispose) {
+      _closePendingConnection(pending);
       return;
     }
-    _pendingOperation = null;
-    pending.gesture.detachHandler(pending.onDisposition);
-
-    if (!isEnabled ||
-        domElement != pending.element ||
-        owner._clientId != pending.clientId ||
-        inputConfiguration.viewId != pending.viewId ||
-        _documentVisibilityState == 'hidden') {
+    if (!_matchesPendingTarget(pending)) {
+      return;
+    }
+    if (disposition == _IosTouchDisposition.pageExit || _documentVisibilityState == 'hidden') {
+      // Keep connected editors alive on page hide; close only an unmounted
+      // deferred connection so it cannot stay enabled while detached.
+      if (pending.isDeferredMount) {
+        owner.sendTextConnectionClosedToFrameworkIfAny();
+      }
       return;
     }
 
     final DomHTMLElement element = pending.element;
-    if (pending.deferMount) {
-      if (!_mountPendingElement(element)) {
-        return;
+    if (!pending.isDeferredMount) {
+      if (disposition == _IosTouchDisposition.click && (element.isConnected ?? false)) {
+        focusDomElement(element);
       }
-      if (!allowFocus || !pending.deferFocus) {
-        if (pending.deferFocus) {
-          _needsFocusAfterUnfocusedMount = true;
-        }
-        return;
-      }
+      return;
+    }
+
+    if (!_mountPendingElement(element)) {
+      return;
+    }
+    final bool shouldFocus =
+        pending.action == _PendingIosTouchAction.mountAndFocus &&
+        disposition != _IosTouchDisposition.cancel;
+    if (shouldFocus) {
       if (lastEditingState != null && lastEditingState!.isValid) {
         lastEditingState!.applyToDomElement(element);
       }
       focusDomElement(element);
       return;
     }
-
-    if (allowFocus && pending.retryFocus && (element.isConnected ?? false)) {
-      focusDomElement(element);
+    if (pending.action == _PendingIosTouchAction.mountAndFocus) {
+      _needsFocusAfterUnfocusedMount = true;
     }
   }
 
@@ -2362,14 +2380,18 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
       return;
     }
     _cancelPendingOperation();
-    if (!pending.deferMount ||
+    if (!pending.isDeferredMount ||
         !isEnabled ||
         domElement != pending.element ||
-        owner._clientId != pending.clientId ||
-        _documentVisibilityState == 'hidden') {
+        owner._clientId != pending.clientId) {
       return;
     }
-    if (_mountPendingElement(pending.element) && pending.deferFocus) {
+    if (_documentVisibilityState == 'hidden') {
+      owner.sendTextConnectionClosedToFrameworkIfAny();
+      return;
+    }
+    if (_mountPendingElement(pending.element) &&
+        pending.action == _PendingIosTouchAction.mountAndFocus) {
       _needsFocusAfterUnfocusedMount = true;
     }
   }
@@ -2381,8 +2403,8 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     required OnActionCallback onAction,
   }) {
     _cancelPendingOperation();
-    _formInputListenersAttached = false;
     _needsFocusAfterUnfocusedMount = false;
+    _needsScrollTopRestore = true;
     final _IosTouchGesture? gesture = _eligibleDeferredGesture(inputConfig.viewId);
     _deferCurrentMount = gesture != null;
     try {
@@ -2399,9 +2421,7 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
       _attachPendingOperation(
         gesture: gesture,
         element: activeDomElement,
-        deferMount: true,
-        deferFocus: false,
-        retryFocus: false,
+        action: _PendingIosTouchAction.mountOnly,
       );
       return;
     }
@@ -2431,9 +2451,8 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
 
   @override
   void addEventHandlers() {
-    if (inputConfiguration.autofillGroup != null && !(_pendingOperation?.deferMount ?? false)) {
-      subscriptions.addAll(inputConfiguration.autofillGroup!.addInputEventListeners());
-      _formInputListenersAttached = true;
+    if (!(_pendingOperation?.isDeferredMount ?? false)) {
+      _attachMountedEventHandlers();
     }
 
     // Subscribe to text and selection changes.
@@ -2443,10 +2462,6 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
 
     subscriptions.add(
       DomSubscription(activeDomElement, 'keydown', createDomEventListener(maybeSendAction)),
-    );
-
-    subscriptions.add(
-      DomSubscription(domDocument, 'selectionchange', createDomEventListener(handleChange)),
     );
 
     subscriptions.add(
@@ -2493,30 +2508,19 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   @override
   void moveFocusToActiveDomElement() {
     final _PendingIosTouchOperation? pending = _pendingOperation;
-    if (pending != null &&
-        pending.deferMount &&
-        pending.element == domElement &&
-        pending.clientId == owner._clientId &&
-        pending.viewId == inputConfiguration.viewId) {
-      pending.deferFocus = true;
+    if (pending != null && pending.isDeferredMount && _matchesPendingTarget(pending)) {
+      pending.action = _PendingIosTouchAction.mountAndFocus;
       return;
     }
     final _IosTouchGesture? gesture = _eligibleDeferredGesture(inputConfiguration.viewId);
-    if (gesture != null &&
-        (pending == null ||
-            pending.gesture != gesture ||
-            pending.element != activeDomElement ||
-            pending.clientId != owner._clientId ||
-            pending.viewId != inputConfiguration.viewId)) {
+    if (gesture != null && (pending == null || !_matchesPendingTarget(pending))) {
       // Returning from another tab can connect or refocus the editor after
       // window focus arrives while pointer release was still unfocused. Keep
       // the immediate call and retry once in the matching trusted click.
       _attachPendingOperation(
         gesture: gesture,
         element: activeDomElement,
-        deferMount: false,
-        deferFocus: false,
-        retryFocus: true,
+        action: _PendingIosTouchAction.retryFocus,
       );
     }
     focusDomElement(activeDomElement);
@@ -2524,7 +2528,7 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
 
   @override
   void onShowRequested() {
-    if (!isEnabled || domElement == null || (_pendingOperation?.deferMount ?? false)) {
+    if (!isEnabled || domElement == null || (_pendingOperation?.isDeferredMount ?? false)) {
       return;
     }
     if (_needsFocusAfterUnfocusedMount ||
@@ -2536,9 +2540,9 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   @override
   void disable() {
     _cancelPendingOperation();
-    _formInputListenersAttached = false;
     _needsFocusAfterUnfocusedMount = false;
     super.disable();
+    _needsScrollTopRestore = false;
     _positionInputElementTimer?.cancel();
     _positionInputElementTimer = null;
   }
@@ -2594,6 +2598,7 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     moveFocusToActiveDomElement();
     geometry?.applyToDomElement(activeDomElement);
     scrollIntoViewIfEmbedded();
+    restorePreservedScrollTop();
   }
 }
 
@@ -3134,7 +3139,7 @@ final dormantForms = <String, EngineAutofillForm>{};
 
 enum _IosTouchDisposition { click, timeout, cancel, pageExit, dispose }
 
-typedef _IosTouchDispositionCallback = void Function(_IosTouchDisposition disposition);
+enum _PendingIosTouchAction { mountOnly, mountAndFocus, retryFocus }
 
 final class _IosTouchGesture {
   _IosTouchGesture({required this.viewId, required this.pointerId});
@@ -3142,37 +3147,26 @@ final class _IosTouchGesture {
   final int viewId;
   final int pointerId;
   bool released = false;
-  bool hasFocusAtRelease = false;
-  _IosTouchDispositionCallback? onDisposition;
   Timer? timer;
-
-  void detachHandler(_IosTouchDispositionCallback target) {
-    if (identical(onDisposition, target)) {
-      onDisposition = null;
-    }
-  }
+  _PendingIosTouchOperation? pendingOperation;
 }
 
 final class _PendingIosTouchOperation {
   _PendingIosTouchOperation({
-    required this.gesture,
     required this.onDisposition,
     required this.element,
     required this.clientId,
     required this.viewId,
-    required this.deferMount,
-    required this.deferFocus,
-    required this.retryFocus,
+    required this.action,
   });
 
-  final _IosTouchGesture gesture;
-  final _IosTouchDispositionCallback onDisposition;
+  final void Function(_PendingIosTouchOperation, _IosTouchDisposition) onDisposition;
   final DomHTMLElement element;
   final int? clientId;
   final int viewId;
-  final bool deferMount;
-  bool deferFocus;
-  final bool retryFocus;
+  _PendingIosTouchAction action;
+
+  bool get isDeferredMount => action != _PendingIosTouchAction.retryFocus;
 }
 
 /// Should be used as a singleton to provide support for text editing in
@@ -3213,31 +3207,37 @@ class HybridTextEditing {
   static const Duration _iosTouchDeferredCommitTimeout = Duration(milliseconds: 550);
   static final DomEventListenerOptions _captureOptions = DomEventListenerOptions(capture: true);
   _IosTouchGesture? _iosTouchGesture;
-  DomEventListener? _iosVisibilityListener;
-  DomEventListener? _iosPageHideListener;
-  DomEventListener? _iosKeyDownListener;
-  DomEventListener? _iosPointerDownListener;
+  bool _iosAbortListenersAttached = false;
+  late final DomEventListener _iosPageExitListener = createDomEventListener((DomEvent event) {
+    if (event.type == 'pagehide' || _documentVisibilityState == 'hidden') {
+      _finishIosTouchGesture(_IosTouchDisposition.pageExit);
+    }
+  });
+  late final DomEventListener _iosCancelListener = createDomEventListener((DomEvent _) {
+    _finishIosTouchGesture(_IosTouchDisposition.cancel);
+  });
 
   /// Overrides the result of [domDocument.hasFocus] when sampling iOS touch
   /// release focus state for testing.
   @visibleForTesting
   bool? debugDocumentHasFocusOverride;
 
+  /// Overrides the result of [domDocument.visibilityState] for testing.
+  @visibleForTesting
+  String? debugDocumentVisibilityStateOverride;
+
+  String get _documentVisibilityState =>
+      debugDocumentVisibilityStateOverride ?? domDocument.visibilityState;
+
   /// Current tracked iOS touch gesture state for testing without touching
   /// [strategy].
   @visibleForTesting
-  ({int viewId, int pointerId, bool released, bool hasFocusAtRelease})?
-  get debugIosTouchGestureState {
+  ({int viewId, int pointerId, bool released})? get debugIosTouchGestureState {
     final _IosTouchGesture? gesture = _iosTouchGesture;
     if (gesture == null) {
       return null;
     }
-    return (
-      viewId: gesture.viewId,
-      pointerId: gesture.pointerId,
-      released: gesture.released,
-      hasFocusAtRelease: gesture.hasFocusAtRelease,
-    );
+    return (viewId: gesture.viewId, pointerId: gesture.pointerId, released: gesture.released);
   }
 
   /// Records the start of a single-finger touch gesture in [viewId].
@@ -3255,21 +3255,21 @@ class HybridTextEditing {
         gesture.released) {
       return;
     }
-    if (domDocument.visibilityState == 'hidden') {
-      _clearIosTouchGesture()?.onDisposition?.call(_IosTouchDisposition.pageExit);
+    if (_documentVisibilityState == 'hidden') {
+      _finishIosTouchGesture(_IosTouchDisposition.pageExit);
+      return;
+    }
+    if (debugDocumentHasFocusOverride ?? domDocument.hasFocus()) {
+      _finishIosTouchGesture(_IosTouchDisposition.cancel);
       return;
     }
     gesture.released = true;
-    gesture.hasFocusAtRelease = debugDocumentHasFocusOverride ?? domDocument.hasFocus();
-    if (!gesture.hasFocusAtRelease) {
-      gesture.timer = Timer(_iosTouchDeferredCommitTimeout, () {
-        if (!identical(_iosTouchGesture, gesture)) {
-          return;
-        }
-        _clearIosTouchGesture()?.onDisposition?.call(_IosTouchDisposition.timeout);
-      });
-      _attachIosGestureAbortListeners();
-    }
+    gesture.timer = Timer(_iosTouchDeferredCommitTimeout, () {
+      if (identical(_iosTouchGesture, gesture)) {
+        _finishIosTouchGesture(_IosTouchDisposition.timeout);
+      }
+    });
+    _attachIosGestureAbortListeners();
   }
 
   /// Handles a DOM `click` event in [viewId] for the active iOS touch gesture.
@@ -3281,7 +3281,7 @@ class HybridTextEditing {
     if (gesture == null || gesture.viewId != viewId || !gesture.released) {
       return;
     }
-    _clearIosTouchGesture()?.onDisposition?.call(_IosTouchDisposition.click);
+    _finishIosTouchGesture(_IosTouchDisposition.click);
   }
 
   /// Cancels the active iOS touch gesture if it matches [viewId] and [pointerId].
@@ -3290,7 +3290,7 @@ class HybridTextEditing {
     if (gesture == null || gesture.viewId != viewId || gesture.pointerId != pointerId) {
       return;
     }
-    _clearIosTouchGesture()?.onDisposition?.call(_IosTouchDisposition.cancel);
+    _finishIosTouchGesture(_IosTouchDisposition.cancel);
   }
 
   /// Cancels the active iOS touch gesture if it belongs to [viewId].
@@ -3299,76 +3299,56 @@ class HybridTextEditing {
     if (gesture == null || gesture.viewId != viewId) {
       return;
     }
-    _clearIosTouchGesture()?.onDisposition?.call(_IosTouchDisposition.dispose);
+    _finishIosTouchGesture(_IosTouchDisposition.dispose);
   }
 
   /// Supersedes any active iOS touch gesture due to a newer gesture or input.
   void supersedeIosTouchGesture() {
-    _clearIosTouchGesture()?.onDisposition?.call(_IosTouchDisposition.cancel);
+    _finishIosTouchGesture(_IosTouchDisposition.cancel);
   }
 
   _IosTouchGesture? _eligibleIosTouchGesture(int viewId) {
     final _IosTouchGesture? gesture = _iosTouchGesture;
-    if (gesture == null ||
-        gesture.viewId != viewId ||
-        !gesture.released ||
-        gesture.hasFocusAtRelease) {
+    if (gesture == null || gesture.viewId != viewId || !gesture.released) {
       return null;
     }
     return gesture;
   }
 
-  _IosTouchGesture? _clearIosTouchGesture() {
+  void _finishIosTouchGesture(_IosTouchDisposition disposition) {
     final _IosTouchGesture? gesture = _iosTouchGesture;
     if (gesture == null) {
-      return null;
+      return;
     }
     _iosTouchGesture = null;
     gesture.timer?.cancel();
     gesture.timer = null;
     _detachIosGestureAbortListeners();
-    return gesture;
+    final _PendingIosTouchOperation? pending = gesture.pendingOperation;
+    gesture.pendingOperation = null;
+    pending?.onDisposition(pending, disposition);
   }
 
   void _attachIosGestureAbortListeners() {
-    _detachIosGestureAbortListeners();
-    _iosVisibilityListener = createDomEventListener((DomEvent _) {
-      if (domDocument.visibilityState == 'hidden') {
-        _clearIosTouchGesture()?.onDisposition?.call(_IosTouchDisposition.pageExit);
-      }
-    });
-    _iosPageHideListener = createDomEventListener((DomEvent _) {
-      _clearIosTouchGesture()?.onDisposition?.call(_IosTouchDisposition.pageExit);
-    });
-    _iosKeyDownListener = createDomEventListener((DomEvent _) {
-      _clearIosTouchGesture()?.onDisposition?.call(_IosTouchDisposition.cancel);
-    });
-    _iosPointerDownListener = createDomEventListener((DomEvent _) {
-      _clearIosTouchGesture()?.onDisposition?.call(_IosTouchDisposition.cancel);
-    });
-    domDocument.addEventListener('visibilitychange', _iosVisibilityListener);
-    domWindow.addEventListener('pagehide', _iosPageHideListener);
-    domDocument.addEventListener('keydown', _iosKeyDownListener, _captureOptions);
-    domDocument.addEventListener('pointerdown', _iosPointerDownListener, _captureOptions);
+    if (_iosAbortListenersAttached) {
+      return;
+    }
+    _iosAbortListenersAttached = true;
+    domDocument.addEventListener('visibilitychange', _iosPageExitListener);
+    domWindow.addEventListener('pagehide', _iosPageExitListener);
+    domDocument.addEventListener('keydown', _iosCancelListener, _captureOptions);
+    domDocument.addEventListener('pointerdown', _iosCancelListener, _captureOptions);
   }
 
   void _detachIosGestureAbortListeners() {
-    if (_iosVisibilityListener != null) {
-      domDocument.removeEventListener('visibilitychange', _iosVisibilityListener);
-      _iosVisibilityListener = null;
+    if (!_iosAbortListenersAttached) {
+      return;
     }
-    if (_iosPageHideListener != null) {
-      domWindow.removeEventListener('pagehide', _iosPageHideListener);
-      _iosPageHideListener = null;
-    }
-    if (_iosKeyDownListener != null) {
-      domDocument.removeEventListener('keydown', _iosKeyDownListener, _captureOptions);
-      _iosKeyDownListener = null;
-    }
-    if (_iosPointerDownListener != null) {
-      domDocument.removeEventListener('pointerdown', _iosPointerDownListener, _captureOptions);
-      _iosPointerDownListener = null;
-    }
+    _iosAbortListenersAttached = false;
+    domDocument.removeEventListener('visibilitychange', _iosPageExitListener);
+    domWindow.removeEventListener('pagehide', _iosPageExitListener);
+    domDocument.removeEventListener('keydown', _iosCancelListener, _captureOptions);
+    domDocument.removeEventListener('pointerdown', _iosCancelListener, _captureOptions);
   }
 
   /// Flag which shows if there is an ongoing editing.

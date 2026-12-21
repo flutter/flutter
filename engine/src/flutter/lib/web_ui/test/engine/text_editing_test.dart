@@ -5078,6 +5078,7 @@ Future<void> testMain() async {
         strategy.disable();
       }
       owner.debugDocumentHasFocusOverride = null;
+      owner.debugDocumentVisibilityStateOverride = null;
       strategy.debugDocumentVisibilityStateOverride = null;
       debugEmulateIosSafari = false;
       clearForms();
@@ -5120,80 +5121,94 @@ Future<void> testMain() async {
       owner.acceptCommand(const TextInputShow(), () {});
     }
 
-    test('defers standalone mount and focus until trusted click and retains state', () async {
-      releaseUnfocusedTap();
-      sendClientShow(1, singlelineConfig);
+    test('defers standalone mount and focus until trusted click and retains state', () {
+      final spy = ZoneSpy();
+      spy.run(() {
+        releaseUnfocusedTap();
+        sendClientShow(1, singlelineConfig);
 
-      final DomHTMLElement element = strategy.activeDomElement;
-      expect(element.isConnected, isFalse);
-      expect(strategy.focusCallCount, 0);
-      expect(element.style.transform, 'translate(${offScreenOffset}px, ${offScreenOffset}px)');
+        final DomHTMLElement element = strategy.activeDomElement;
+        expect(element.isConnected, isFalse);
+        expect(strategy.focusCallCount, 0);
+        expect(element.style.transform, 'translate(${offScreenOffset}px, ${offScreenOffset}px)');
 
-      owner.acceptCommand(
-        TextInputSetEditingState(
-          state: EditingState(text: 'hello', baseOffset: 1, extentOffset: 4),
-        ),
-        () {},
-      );
-      owner.acceptCommand(
-        TextInputSetStyle(
-          style: EditableTextStyle(
-            textDirection: ui.TextDirection.ltr,
-            fontSize: 14.0,
-            textAlign: ui.TextAlign.left,
-            fontFamily: 'Arial',
-            fontWeight: 'normal',
-            letterSpacing: null,
-            wordSpacing: null,
-            lineHeight: null,
+        owner.acceptCommand(
+          TextInputSetEditingState(
+            state: EditingState(text: 'hello', baseOffset: 1, extentOffset: 4),
           ),
-        ),
-        () {},
-      );
-      owner.acceptCommand(
-        TextInputSetEditableSizeAndTransform(
-          geometry: EditableTextGeometry(
-            width: 240,
-            height: 48,
-            globalTransform: Matrix4.translationValues(12, 34, 0).storage,
+          () {},
+        );
+        owner.acceptCommand(
+          TextInputSetStyle(
+            style: EditableTextStyle(
+              textDirection: ui.TextDirection.ltr,
+              fontSize: 14.0,
+              textAlign: ui.TextAlign.left,
+              fontFamily: 'Arial',
+              fontWeight: 'normal',
+              letterSpacing: null,
+              wordSpacing: null,
+              lineHeight: null,
+            ),
           ),
-        ),
-        () {},
-      );
+          () {},
+        );
+        owner.acceptCommand(
+          TextInputSetEditableSizeAndTransform(
+            geometry: EditableTextGeometry(
+              width: 240,
+              height: 48,
+              globalTransform: Matrix4.translationValues(12, 34, 0).storage,
+            ),
+          ),
+          () {},
+        );
 
-      expect(element.isConnected, isFalse);
-      expect(strategy.focusCallCount, 0);
-      expect(element.style.fontSize, '16px');
-      expect(element.style.fontFamily, contains('Arial'));
+        // Global selectionchange must not read a detached editor.
+        EditingState? received;
+        strategy.onChange = (EditingState? state, TextEditingDeltaState? _) {
+          received = state;
+        };
+        final input = element as DomHTMLInputElement;
+        input.setSelectionRange(0, 2);
+        domDocument.dispatchEvent(createDomEvent('Event', 'selectionchange'));
+        expect(received, isNull);
 
-      // Untrusted clicks and clicks from another view must not commit.
-      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: false);
-      owner.handleIosTouchClick(viewId: kImplicitViewId + 1, isTrusted: true);
-      expect(element.isConnected, isFalse);
-      expect(strategy.focusCallCount, 0);
+        expect(element.isConnected, isFalse);
+        expect(strategy.focusCallCount, 0);
+        expect(element.style.fontSize, '16px');
+        expect(element.style.fontFamily, contains('Arial'));
 
-      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
-      expect(element.isConnected, isTrue);
-      expect(strategy.focusCallCount, 1);
-      final input = element as DomHTMLInputElement;
-      expect(input.value, 'hello');
-      expect(input.selectionStart, 1);
-      expect(input.selectionEnd, 4);
+        // Untrusted clicks and clicks from another view must not commit.
+        owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: false);
+        owner.handleIosTouchClick(viewId: kImplicitViewId + 1, isTrusted: true);
+        expect(element.isConnected, isFalse);
+        expect(strategy.focusCallCount, 0);
 
-      // Existing 100ms post-focus placement timer applies geometry.
-      element.dispatchEvent(createDomEvent('Event', 'focus'));
-      await Future<void>.delayed(const Duration(milliseconds: 140));
-      expect(element.style.width, '240px');
-      expect(element.style.height, '48px');
+        owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+        expect(element.isConnected, isTrue);
+        expect(strategy.focusCallCount, 1);
+        expect(input.value, 'hello');
+        expect(input.selectionStart, 1);
+        expect(input.selectionEnd, 4);
 
-      // Verify input event listener works after deferred mount.
-      EditingState? received;
-      strategy.onChange = (EditingState? state, TextEditingDeltaState? _) {
-        received = state;
-      };
-      input.value = 'world';
-      input.dispatchEvent(createDomEvent('Event', 'input'));
-      expect(received?.text, 'world');
+        // Existing 100ms post-focus placement timer applies geometry.
+        element.dispatchEvent(createDomEvent('Event', 'focus'));
+        spy.fakeAsync.elapse(const Duration(milliseconds: 100));
+        expect(element.style.width, '240px');
+        expect(element.style.height, '48px');
+
+        // Verify selectionchange listener attaches once mounted.
+        input.setSelectionRange(2, 3);
+        domDocument.dispatchEvent(createDomEvent('Event', 'selectionchange'));
+        expect(received?.baseOffset, 2);
+        expect(received?.extentOffset, 3);
+
+        // Verify input event listener works after deferred mount.
+        input.value = 'world';
+        input.dispatchEvent(createDomEvent('Event', 'input'));
+        expect(received?.text, 'world');
+      });
     });
 
     test('defers autofill form creation and keeps sibling fields across updateConfig', () {
@@ -5205,12 +5220,9 @@ Future<void> testMain() async {
       expect(strategy.focusCallCount, 0);
 
       // updateConfig carries only the focused field (no sibling `fields`).
-      final Map<String, dynamic> updateJson = createFlutterConfig(
-        'text',
-        autofillHint: 'username',
-        inputAction: 'TextInputAction.next',
+      owner.configuration = InputConfiguration.fromFrameworkMessage(
+        createFlutterConfig('text', autofillHint: 'username', inputAction: 'TextInputAction.next'),
       );
-      owner.configuration = InputConfiguration.fromFrameworkMessage(updateJson);
       owner.acceptCommand(const TextInputUpdateConfig(), () {});
       expect(defaultTextEditingRoot.querySelectorAll('form'), isEmpty);
       expect(strategy.activeDomElement.getAttribute('enterkeyhint'), 'next');
@@ -5241,6 +5253,47 @@ Future<void> testMain() async {
         ),
         isTrue,
       );
+    });
+
+    test('keeps autofill siblings after updateConfig and hidden recovery', () {
+      final spy = PlatformMessagesSpy()..setUp();
+      addTearDown(spy.tearDown);
+
+      final zoneSpy = ZoneSpy();
+      zoneSpy.run(() {
+        releaseUnfocusedTap();
+        sendClientShow(1, autofillGroupConfig());
+        owner.configuration = InputConfiguration.fromFrameworkMessage(
+          createFlutterConfig(
+            'emailAddress',
+            autofillHint: 'username',
+            inputAction: 'TextInputAction.next',
+          ),
+        );
+        owner.acceptCommand(const TextInputUpdateConfig(), () {});
+        expect(defaultTextEditingRoot.querySelectorAll('form'), isEmpty);
+        expect(strategy.activeDomElement.isConnected, isFalse);
+        expect(strategy.activeDomElement.getAttribute('enterkeyhint'), 'next');
+
+        strategy.debugDocumentVisibilityStateOverride = 'hidden';
+        zoneSpy.fakeAsync.elapse(const Duration(milliseconds: 550));
+        expect(owner.isEditing, isFalse);
+        expect(defaultTextEditingRoot.querySelectorAll('form'), isEmpty);
+        expect(strategy.focusCallCount, 0);
+        expect(connectionClosedMessages(spy), hasLength(1));
+      });
+
+      strategy.debugDocumentVisibilityStateOverride = 'visible';
+      owner.acceptCommand(const TextInputShow(), () {});
+      final List<DomElement> forms = defaultTextEditingRoot.querySelectorAll('form').toList();
+      expect(forms, hasLength(1));
+      expect(forms.single.contains(strategy.activeDomElement), isTrue);
+      expect(strategy.activeDomElement.getAttribute('enterkeyhint'), 'next');
+      expect(strategy.inputConfiguration.autofillGroup!.elements.keys, <String>[
+        'username',
+        'password',
+      ]);
+      expect(strategy.focusCallCount, 1);
     });
 
     test('defers dormant autofill form replacement until trusted click', () {
@@ -5283,21 +5336,24 @@ Future<void> testMain() async {
       expect(strategy.focusCallCount, 3);
     });
 
-    test('does not retry focus on timeout when no mount was deferred', () async {
-      releaseFocusedTap();
-      sendClientShow(1, singlelineConfig);
-      // Let the initial 100ms iOS placement timer settle before starting the
-      // tab-return gesture so only the deferred-gesture timer runs below.
-      await Future<void>.delayed(const Duration(milliseconds: 140));
-      final int baselineFocusCalls = strategy.focusCallCount;
+    test('does not retry focus on timeout when no mount was deferred', () {
+      final spy = ZoneSpy();
+      spy.run(() {
+        releaseFocusedTap();
+        sendClientShow(1, singlelineConfig);
+        // Let the initial 100ms iOS placement timer settle before starting the
+        // tab-return gesture so only the deferred-gesture timer runs below.
+        spy.fakeAsync.elapse(const Duration(milliseconds: 100));
+        final int baselineFocusCalls = strategy.focusCallCount;
 
-      releaseUnfocusedTap(pointerId: 2);
-      owner.debugDocumentHasFocusOverride = true;
-      owner.acceptCommand(const TextInputShow(), () {});
-      expect(strategy.focusCallCount, baselineFocusCalls + 1);
+        releaseUnfocusedTap(pointerId: 2);
+        owner.debugDocumentHasFocusOverride = true;
+        owner.acceptCommand(const TextInputShow(), () {});
+        expect(strategy.focusCallCount, baselineFocusCalls + 1);
 
-      await Future<void>.delayed(const Duration(milliseconds: 620));
-      expect(strategy.focusCallCount, baselineFocusCalls + 1);
+        spy.fakeAsync.elapse(const Duration(milliseconds: 550));
+        expect(strategy.focusCallCount, baselineFocusCalls + 1);
+      });
     });
 
     test('keeps focused-page switches immediate without waiting for click', () {
@@ -5322,9 +5378,9 @@ Future<void> testMain() async {
       expect(strategy.focusCallCount, 1);
     });
 
-    test(
-      'completes deferred mount and focus after bounded timeout when no click arrives',
-      () async {
+    test('completes deferred mount and focus after bounded timeout when no click arrives', () {
+      final spy = ZoneSpy();
+      spy.run(() {
         releaseUnfocusedTap();
         sendClientShow(1, singlelineConfig);
 
@@ -5332,38 +5388,49 @@ Future<void> testMain() async {
         expect(element.isConnected, isFalse);
         expect(strategy.focusCallCount, 0);
 
-        await Future<void>.delayed(const Duration(milliseconds: 620));
+        spy.fakeAsync.elapse(const Duration(milliseconds: 550));
         expect(element.isConnected, isTrue);
         expect(strategy.focusCallCount, 1);
-      },
-    );
+      });
+    });
 
-    test('cancels deferred mount cleanly on early disable and client switch', () async {
+    test('cancels deferred mount cleanly on early disable and client switch', () {
+      // Early close must not resurrect client 1 on click.
       releaseUnfocusedTap();
       sendClientShow(1, singlelineConfig);
       final DomHTMLElement firstElement = strategy.activeDomElement;
       expect(firstElement.isConnected, isFalse);
-
-      // Early close must not resurrect client 1 on click or timeout.
       owner.acceptCommand(const TextInputHide(), () {});
       owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
-      await Future<void>.delayed(const Duration(milliseconds: 60));
       expect(firstElement.isConnected, isFalse);
       expect(strategy.focusCallCount, 0);
 
-      // Client switch within the same unfocused release cancels client 1 while
-      // still deferring client 2 until click.
-      releaseUnfocusedTap(pointerId: 2);
-      sendClientShow(2, singlelineConfig);
-      final DomHTMLElement secondElement = strategy.activeDomElement;
+      // Early close must not resurrect client 1 when the fallback timer fires.
+      final spy = ZoneSpy();
+      spy.run(() {
+        releaseUnfocusedTap(pointerId: 2);
+        sendClientShow(2, singlelineConfig);
+        final DomHTMLElement timedOutElement = strategy.activeDomElement;
+        expect(timedOutElement.isConnected, isFalse);
+        owner.acceptCommand(const TextInputHide(), () {});
+        spy.fakeAsync.elapse(const Duration(milliseconds: 550));
+        expect(timedOutElement.isConnected, isFalse);
+        expect(strategy.focusCallCount, 0);
+      });
+
+      // Client switch within the same unfocused release cancels client 3 while
+      // still deferring client 4 until click.
+      releaseUnfocusedTap(pointerId: 3);
       sendClientShow(3, singlelineConfig);
       final DomHTMLElement thirdElement = strategy.activeDomElement;
+      sendClientShow(4, singlelineConfig);
+      final DomHTMLElement fourthElement = strategy.activeDomElement;
 
-      expect(secondElement.isConnected, isFalse);
       expect(thirdElement.isConnected, isFalse);
+      expect(fourthElement.isConnected, isFalse);
       owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
-      expect(secondElement.isConnected, isFalse);
-      expect(thirdElement.isConnected, isTrue);
+      expect(thirdElement.isConnected, isFalse);
+      expect(fourthElement.isConnected, isTrue);
       expect(strategy.focusCallCount, 1);
     });
 
@@ -5524,6 +5591,338 @@ Future<void> testMain() async {
       expect(strategy.focusCallCount, 1);
     });
 
+    test('closes deferred mount on hidden visibilitychange and retains connected retry', () {
+      final spy = PlatformMessagesSpy()..setUp();
+      addTearDown(spy.tearDown);
+
+      releaseUnfocusedTap();
+      sendClientShow(1, singlelineConfig);
+      final DomHTMLElement first = strategy.activeDomElement;
+
+      // A visibilitychange event while still visible leaves the deferred mount intact.
+      owner.debugDocumentVisibilityStateOverride = 'visible';
+      domDocument.dispatchEvent(createDomEvent('Event', 'visibilitychange'));
+      expect(owner.isEditing, isTrue);
+      expect(first.isConnected, isFalse);
+      expect(connectionClosedMessages(spy), isEmpty);
+
+      owner.debugDocumentVisibilityStateOverride = 'hidden';
+      domDocument.dispatchEvent(createDomEvent('Event', 'visibilitychange'));
+      expect(first.isConnected, isFalse);
+      expect(strategy.focusCallCount, 0);
+      expect(owner.isEditing, isFalse);
+      expect(strategy.isEnabled, isFalse);
+      expect(connectionClosedMessages(spy), hasLength(1));
+
+      // Restoring visibility lets same-client show remount cleanly.
+      owner.debugDocumentVisibilityStateOverride = 'visible';
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(owner.isEditing, isTrue);
+      expect(strategy.activeDomElement.isConnected, isTrue);
+      expect(strategy.focusCallCount, 1);
+
+      // Hidden visibilitychange during a connected-editor retry drops only the retry.
+      releaseUnfocusedTap(pointerId: 2);
+      owner.debugDocumentHasFocusOverride = true;
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(strategy.focusCallCount, 2);
+      owner.debugDocumentVisibilityStateOverride = 'hidden';
+      domDocument.dispatchEvent(createDomEvent('Event', 'visibilitychange'));
+      expect(owner.isEditing, isTrue);
+      expect(connectionClosedMessages(spy), hasLength(1));
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      expect(strategy.focusCallCount, 2);
+    });
+
+    test('closes deferred mount if page turns hidden before completion and retains retry', () {
+      final spy = PlatformMessagesSpy()..setUp();
+      addTearDown(spy.tearDown);
+
+      // Timeout completion after visibility flips hidden closes the detached editor.
+      final zoneSpy = ZoneSpy();
+      zoneSpy.run(() {
+        releaseUnfocusedTap();
+        sendClientShow(1, singlelineConfig);
+        final DomHTMLElement first = strategy.activeDomElement;
+        strategy.debugDocumentVisibilityStateOverride = 'hidden';
+
+        zoneSpy.fakeAsync.elapse(const Duration(milliseconds: 550));
+        expect(first.isConnected, isFalse);
+        expect(strategy.focusCallCount, 0);
+        expect(owner.isEditing, isFalse);
+        expect(strategy.isEnabled, isFalse);
+        expect(connectionClosedMessages(spy), hasLength(1));
+      });
+
+      // Restoring visibility lets same-client show remount cleanly.
+      strategy.debugDocumentVisibilityStateOverride = 'visible';
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(owner.isEditing, isTrue);
+      expect(strategy.activeDomElement.isConnected, isTrue);
+      expect(strategy.focusCallCount, 1);
+
+      // Click completion after visibility flips hidden follows the same policy.
+      owner.stopEditing();
+      releaseUnfocusedTap(pointerId: 2);
+      sendClientShow(2, singlelineConfig);
+      final DomHTMLElement second = strategy.activeDomElement;
+      strategy.debugDocumentVisibilityStateOverride = 'hidden';
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      expect(second.isConnected, isFalse);
+      expect(strategy.focusCallCount, 1);
+      expect(owner.isEditing, isFalse);
+      expect(connectionClosedMessages(spy), hasLength(2));
+
+      strategy.debugDocumentVisibilityStateOverride = 'visible';
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(owner.isEditing, isTrue);
+      expect(strategy.activeDomElement.isConnected, isTrue);
+      expect(strategy.focusCallCount, 2);
+
+      // Hidden completion on a connected retry drops only the retry.
+      releaseUnfocusedTap(pointerId: 3);
+      owner.debugDocumentHasFocusOverride = true;
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(strategy.focusCallCount, 3);
+      strategy.debugDocumentVisibilityStateOverride = 'hidden';
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      expect(owner.isEditing, isTrue);
+      expect(connectionClosedMessages(spy), hasLength(2));
+      expect(strategy.focusCallCount, 3);
+    });
+
+    test('closes deferred mount on hidden viewId change and retains connected retry', () {
+      final spy = PlatformMessagesSpy()..setUp();
+      addTearDown(spy.tearDown);
+      final DomElement secondHost = createDomHTMLDivElement();
+      domDocument.body!.append(secondHost);
+      final secondView = EngineFlutterView(dispatcher, secondHost);
+      dispatcher.viewManager.registerView(secondView);
+      addTearDown(() {
+        dispatcher.viewManager.unregisterView(secondView.viewId);
+        secondView.dispose();
+        secondHost.remove();
+      });
+
+      releaseUnfocusedTap();
+      sendClientShow(1, singlelineConfig);
+      final DomHTMLElement first = strategy.activeDomElement;
+      strategy.debugDocumentVisibilityStateOverride = 'hidden';
+      owner.configuration = InputConfiguration(viewId: secondView.viewId);
+      owner.acceptCommand(const TextInputUpdateConfig(), () {});
+
+      expect(first.isConnected, isFalse);
+      expect(strategy.focusCallCount, 0);
+      expect(owner.isEditing, isFalse);
+      expect(strategy.isEnabled, isFalse);
+      expect(connectionClosedMessages(spy), hasLength(1));
+
+      // Restoring visibility remounts in the new view on same-client show.
+      strategy.debugDocumentVisibilityStateOverride = 'visible';
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(owner.isEditing, isTrue);
+      expect(secondView.dom.textEditingHost.contains(strategy.activeDomElement), isTrue);
+      expect(strategy.focusCallCount, 1);
+
+      // View migration while hidden on a connected retry drops only the retry.
+      releaseUnfocusedTap(pointerId: 2, viewId: secondView.viewId);
+      owner.debugDocumentHasFocusOverride = true;
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(strategy.focusCallCount, 2);
+      strategy.debugDocumentVisibilityStateOverride = 'hidden';
+      owner.configuration = InputConfiguration(viewId: kImplicitViewId);
+      owner.acceptCommand(const TextInputUpdateConfig(), () {});
+      expect(owner.isEditing, isTrue);
+      expect(connectionClosedMessages(spy), hasLength(1));
+      owner.handleIosTouchClick(viewId: secondView.viewId, isTrusted: true);
+      expect(strategy.focusCallCount, 2);
+    });
+
+    test('preserves multiline scrollTop across deferred enable, cancel, and early hide', () {
+      final spy = ZoneSpy();
+      spy.run(() {
+        final state = EditingState(text: 'word ' * 200, baseOffset: 0, extentOffset: 0);
+        final geometry = EditableTextGeometry(
+          width: 60,
+          height: 40,
+          globalTransform: Matrix4.identity().storage,
+        );
+
+        void prepare() {
+          owner.acceptCommand(
+            TextInputSetClient(clientId: 1, configuration: multilineConfig),
+            () {},
+          );
+          owner.acceptCommand(TextInputSetEditingState(state: state), () {});
+          owner.acceptCommand(TextInputSetEditableSizeAndTransform(geometry: geometry), () {});
+          owner.acceptCommand(const TextInputShow(), () {});
+        }
+
+        void settlePlacement() {
+          strategy.activeDomElement.dispatchEvent(createDomEvent('Event', 'focus'));
+          spy.fakeAsync.elapse(const Duration(milliseconds: 100));
+          expect(strategy.activeDomElement.style.width, '60px');
+        }
+
+        double seedScrolledMultiline() {
+          releaseFocusedTap();
+          prepare();
+          settlePlacement();
+          final textarea = strategy.activeDomElement as DomHTMLTextAreaElement;
+          textarea.scrollTop = 50000.0;
+          final double savedOffset = textarea.scrollTop;
+          expect(savedOffset, greaterThan(0.0));
+          owner.stopEditing();
+          return savedOffset;
+        }
+
+        // Deferred click preserves saved scrollTop until placement applies narrow dimensions.
+        final double clickOffset = seedScrolledMultiline();
+        releaseUnfocusedTap(pointerId: 2);
+        prepare();
+        expect(strategy.activeDomElement.isConnected, isFalse);
+        owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+        expect(strategy.activeDomElement.isConnected, isTrue);
+        settlePlacement();
+        final clickTextarea = strategy.activeDomElement as DomHTMLTextAreaElement;
+        expect(clickTextarea.scrollTop, clickOffset);
+
+        // Connected retry and later placement must not overwrite the current scrollTop.
+        final double updatedOffset = clickOffset / 2;
+        clickTextarea.scrollTop = updatedOffset;
+        final double actualUpdatedOffset = clickTextarea.scrollTop;
+        releaseUnfocusedTap(pointerId: 3);
+        owner.debugDocumentHasFocusOverride = true;
+        owner.acceptCommand(const TextInputShow(), () {});
+        owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+        settlePlacement();
+        expect(clickTextarea.scrollTop, actualUpdatedOffset);
+        owner.stopEditing();
+
+        // Cancel / supersession retains saved scrollTop until refocus and placement.
+        final double cancelOffset = seedScrolledMultiline();
+        final int focusBeforeCancel = strategy.focusCallCount;
+        releaseUnfocusedTap(pointerId: 4);
+        sendClientShow(1, multilineConfig);
+        owner.acceptCommand(TextInputSetEditingState(state: state), () {});
+        owner.acceptCommand(TextInputSetEditableSizeAndTransform(geometry: geometry), () {});
+        owner.supersedeIosTouchGesture();
+        expect(strategy.activeDomElement.isConnected, isTrue);
+        expect(strategy.focusCallCount, focusBeforeCancel);
+        releaseFocusedTap(pointerId: 5);
+        owner.acceptCommand(const TextInputShow(), () {});
+        settlePlacement();
+        expect((strategy.activeDomElement as DomHTMLTextAreaElement).scrollTop, cancelOffset);
+        owner.stopEditing();
+
+        // Early TextInputHide before attachment followed by immediate show keeps offset.
+        final double earlyHideOffset = seedScrolledMultiline();
+        releaseUnfocusedTap(pointerId: 6);
+        prepare();
+        expect(strategy.activeDomElement.isConnected, isFalse);
+        owner.acceptCommand(const TextInputHide(), () {});
+        releaseFocusedTap(pointerId: 7);
+        prepare();
+        settlePlacement();
+        expect((strategy.activeDomElement as DomHTMLTextAreaElement).scrollTop, earlyHideOffset);
+        owner.stopEditing();
+
+        // Hidden timeout before attachment followed by immediate show keeps offset.
+        final double hiddenOffset = seedScrolledMultiline();
+        releaseUnfocusedTap(pointerId: 8);
+        prepare();
+        expect(strategy.activeDomElement.isConnected, isFalse);
+        strategy.debugDocumentVisibilityStateOverride = 'hidden';
+        spy.fakeAsync.elapse(const Duration(milliseconds: 550));
+        expect(owner.isEditing, isFalse);
+        strategy.debugDocumentVisibilityStateOverride = 'visible';
+        owner.acceptCommand(TextInputSetEditingState(state: state), () {});
+        owner.acceptCommand(TextInputSetEditableSizeAndTransform(geometry: geometry), () {});
+        owner.acceptCommand(const TextInputShow(), () {});
+        settlePlacement();
+        expect((strategy.activeDomElement as DomHTMLTextAreaElement).scrollTop, hiddenOffset);
+      });
+    });
+
+    test('preserves scrollTop on repark disable and ignores stale geometry entries', () {
+      final spy = ZoneSpy();
+      spy.run(() {
+        final state = EditingState(text: 'word ' * 200, baseOffset: 0, extentOffset: 0);
+        final geometryA = EditableTextGeometry(
+          width: 60,
+          height: 40,
+          globalTransform: Matrix4.identity().storage,
+        );
+        final geometryB = EditableTextGeometry(
+          width: 60,
+          height: 40,
+          globalTransform: Matrix4.translationValues(0, 100, 0).storage,
+        );
+
+        void layout(EditableTextGeometry value) {
+          owner.acceptCommand(TextInputSetEditableSizeAndTransform(geometry: value), () {});
+        }
+
+        void reopen(EditableTextGeometry value, int pointerId) {
+          releaseFocusedTap(pointerId: pointerId);
+          owner.acceptCommand(
+            TextInputSetClient(clientId: 1, configuration: multilineConfig),
+            () {},
+          );
+          owner.acceptCommand(TextInputSetEditingState(state: state), () {});
+          layout(value);
+          owner.acceptCommand(const TextInputShow(), () {});
+          strategy.activeDomElement.dispatchEvent(createDomEvent('Event', 'focus'));
+          spy.fakeAsync.elapse(const Duration(milliseconds: 100));
+          expect(strategy.activeDomElement.style.width, '60px');
+        }
+
+        // Clicking an already-positioned editor temporarily sets _canPosition
+        // to false; disabling within 100ms must still save the valid scrollTop.
+        reopen(geometryA, 1);
+        strategy.activeDomElement.scrollTop = 100.0;
+        expect(strategy.activeDomElement.scrollTop, 100.0);
+        strategy.activeDomElement.dispatchEvent(createDomEvent('MouseEvent', 'click'));
+        expect(strategy.activeDomElement.scrollTop, 100.0);
+        owner.stopEditing();
+        reopen(geometryA, 2);
+        expect(strategy.activeDomElement.scrollTop, 100.0);
+
+        // After reopening at geometryB (cache miss), changing back to geometryA
+        // must not restore the stale offset saved for geometryA.
+        expect(geometryB.hashCode, isNot(geometryA.hashCode));
+        owner.stopEditing();
+        reopen(geometryB, 3);
+        strategy.activeDomElement.scrollTop = 250.0;
+        expect(strategy.activeDomElement.scrollTop, 250.0);
+        layout(geometryA);
+        expect(strategy.activeDomElement.scrollTop, 250.0);
+      });
+    });
+
+    test('handles synchronous close during immediate focus without throwing', () {
+      final nonIosOwner = HybridTextEditing();
+      final nonIosStrategy = GloballyPositionedTextEditingStrategy(nonIosOwner);
+      nonIosOwner.debugTextEditingStrategyOverride = nonIosStrategy;
+
+      final DomEventListener listener = createDomEventListener((DomEvent event) {
+        if (event.target == nonIosStrategy.domElement && nonIosOwner.isEditing) {
+          nonIosOwner.stopEditing();
+        }
+      });
+      final opts = DomEventListenerOptions(capture: true);
+      domDocument.addEventListener('focus', listener, opts);
+      addTearDown(() => domDocument.removeEventListener('focus', listener, opts));
+
+      nonIosOwner.acceptCommand(
+        TextInputSetClient(clientId: 1, configuration: singlelineConfig),
+        () {},
+      );
+      nonIosOwner.acceptCommand(const TextInputShow(), () {});
+      expect(nonIosOwner.isEditing, isFalse);
+      expect(nonIosStrategy.isEnabled, isFalse);
+    });
+
     test('keeps programmatic, long-press, hidden-page, and non-iOS flows immediate', () {
       // Programmatic (no gesture).
       sendClientShow(1, singlelineConfig);
@@ -5615,6 +6014,7 @@ void cleanTestFlags() {
   ui_web.browser.debugOperatingSystemOverride = null;
   debugEmulateIosSafari = false;
   textEditing.debugDocumentHasFocusOverride = null;
+  textEditing.debugDocumentVisibilityStateOverride = null;
   textEditing.strategy.debugDocumentHasFocusOverride = null;
   textEditing.strategy.debugDocumentVisibilityStateOverride = null;
 }
