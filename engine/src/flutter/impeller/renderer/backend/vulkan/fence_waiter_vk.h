@@ -49,7 +49,6 @@ class FenceWaiterVK {
   std::condition_variable wait_set_cv_;
   WaitSet wait_set_;
   bool terminate_ = false;
-  bool device_lost_ = false;
 
   explicit FenceWaiterVK(std::weak_ptr<DeviceHolderVK> device_holder);
 

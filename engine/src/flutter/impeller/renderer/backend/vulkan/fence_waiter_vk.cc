@@ -76,7 +76,7 @@ absl::Status FenceWaiterVK::AddFence(
   {
     // Maintain the invariant that terminate_ is accessed only under the lock.
     std::scoped_lock lock(wait_set_mutex_);
-    if (terminate_ || device_lost_) {
+    if (terminate_) {
       return absl::Status(absl::StatusCode::kCancelled,
                           "Fence waiter is terminated");
     }
@@ -236,7 +236,7 @@ void FenceWaiterVK::DrainAfterDeviceLoss(const vk::Device& device) {
   WaitSet pending;
   {
     std::scoped_lock lock(wait_set_mutex_);
-    device_lost_ = true;
+    terminate_ = true;
     pending.swap(wait_set_);
   }
   FML_LOG(ERROR) << "Vulkan device lost while waiting for submission fences.";
