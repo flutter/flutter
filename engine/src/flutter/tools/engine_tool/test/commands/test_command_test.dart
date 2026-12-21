@@ -2,13 +2,143 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:args/args.dart';
 import 'package:engine_tool/src/commands/command_runner.dart';
+import 'package:engine_tool/src/commands/test_command.dart';
 import 'package:test/test.dart';
 
 import '../src/test_build_configs.dart';
 import '../src/utils.dart';
 
 void main() {
+  group('arguments after --', () {
+    const gnDescOutput = '''
+      {
+        "//flutter/fml:display_list_unittests": {
+          "outputs": ["//out/host_debug/flutter/fml:display_list_unittests"],
+          "testonly": true,
+          "type": "executable"
+        }
+      }
+    ''';
+
+    /// Runs `et` with [args] and returns the executed processes.
+    Future<List<ExecutedProcess>> runEt(List<String> args) async {
+      final testEnvironment = TestEnvironment.withTestEngine(
+        cannedProcesses: [
+          CannedProcess((command) => command.contains('desc'), stdout: gnDescOutput),
+        ],
+      );
+      addTearDown(testEnvironment.cleanup);
+
+      final builders = TestBuilderConfig();
+      builders.addBuild(
+        name: 'linux/host_debug',
+        dimension: TestDroneDimension.linux,
+        targetDir: 'host_debug',
+      );
+
+      final runner = ToolCommandRunner(
+        environment: testEnvironment.environment,
+        configs: {
+          'linux_test_config': builders.buildConfig(path: 'ci/builders/linux_test_config.json'),
+        },
+      );
+      final int result = await runner.run(args);
+
+      printOnFailure(testEnvironment.testLogs.map((t) => t.message).join('\n'));
+      expect(result, equals(0));
+      return testEnvironment.processHistory;
+    }
+
+    List<String> testCommand(List<ExecutedProcess> history) {
+      return history
+          .map((e) => e.command)
+          .singleWhere((command) => command.first.endsWith('display_list_unittests'));
+    }
+
+    test('are passed to the test executable', () async {
+      final List<ExecutedProcess> history = await runEt([
+        'test',
+        '//flutter/fml:display_list_unittests',
+        '--',
+        '--gtest_filter=Foo.*',
+        '--gtest_repeat=2',
+      ]);
+
+      expect(testCommand(history), [
+        endsWith('display_list_unittests'),
+        '--gtest_filter=Foo.*',
+        '--gtest_repeat=2',
+      ]);
+    });
+
+    test('are not treated as target patterns', () async {
+      final List<ExecutedProcess> history = await runEt([
+        'test',
+        '//flutter/fml:display_list_unittests',
+        '--config=host_debug',
+        '--',
+        '//not/a:pattern',
+      ]);
+
+      expect(testCommand(history), [endsWith('display_list_unittests'), '//not/a:pattern']);
+      expect(
+        history.map((e) => e.command),
+        isNot(contains(allOf(contains('desc'), contains(contains('//not/a'))))),
+        reason: 'Arguments after -- should not be resolved with gn desc',
+      );
+    });
+
+    test('test executable receives no extra arguments without --', () async {
+      final List<ExecutedProcess> history = await runEt([
+        'test',
+        '//flutter/fml:display_list_unittests',
+      ]);
+
+      expect(testCommand(history), [endsWith('display_list_unittests')]);
+    });
+  });
+
+  group('splitPatternsAndTestArgs', () {
+    test('without -- everything is a pattern', () {
+      final ArgResults results = ArgParser().parse(['//a', '//b']);
+      final ({List<String> patterns, List<String> testArgs}) split =
+          TestCommand.splitPatternsAndTestArgs(results);
+
+      expect(split.patterns, ['//a', '//b']);
+      expect(split.testArgs, isEmpty);
+    });
+
+    test('splits on the first --, preserving later -- verbatim', () {
+      final ArgResults results = ArgParser().parse(['//a', '//b', '--', 'x', '--', 'y']);
+      final ({List<String> patterns, List<String> testArgs}) split =
+          TestCommand.splitPatternsAndTestArgs(results);
+
+      expect(split.patterns, ['//a', '//b']);
+      expect(split.testArgs, ['x', '--', 'y']);
+    });
+
+    test('handles options interleaved with patterns', () {
+      final parser = ArgParser()..addOption('config', abbr: 'c');
+      final ArgResults results = parser.parse(['//a', '-c', 'foo', '//b', '--', '--flag']);
+      final ({List<String> patterns, List<String> testArgs}) split =
+          TestCommand.splitPatternsAndTestArgs(results);
+
+      expect(split.patterns, ['//a', '//b']);
+      expect(split.testArgs, ['--flag']);
+    });
+
+    test('-- with nothing after it forwards no arguments', () {
+      final ArgResults results = ArgParser().parse(['//a', '--']);
+      final ({List<String> patterns, List<String> testArgs}) split =
+          TestCommand.splitPatternsAndTestArgs(results);
+
+      expect(split.patterns, ['//a']);
+      expect(split.testArgs, isEmpty);
+    });
+  });
+
   test('test implicitly picks a configuration and executes tests', () async {
     final testEnvironment = TestEnvironment.withTestEngine(
       cannedProcesses: [
