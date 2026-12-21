@@ -82,6 +82,8 @@ class _SettingsPageState extends State<SettingsPage> {
     // ignore: experimental_member_use
     DisplayNames? displayNames;
     try {
+      // TODO(mosuem): Remove this try/catch once DisplayNames stops throwing
+      // DataError on unsupported locales (https://github.com/dart-lang/i18n/issues/1193).
       // icu4x throws DataError (implements Exception) when compiled data for
       // the locale is missing; avoid catching Error so FFI failures surface.
       // ignore: experimental_member_use
@@ -110,37 +112,21 @@ class _SettingsPageState extends State<SettingsPage> {
     return name;
   }
 
-  static DisplayOption? _fallbackLocaleDisplayOption(String localeCode) {
-    // gsw, fil, and es_419 may lack compiled display-name data (including
-    // DisplayNames(self) throwing DataError.identifierNotFound), so keep
-    // explicit fallbacks.
-    return switch (localeCode) {
-      'gsw' => DisplayOption('Schwiizertüütsch', subtitle: 'Swiss German'),
-      'fil' => DisplayOption('Filipino', subtitle: 'Filipino'),
-      'es_419' => DisplayOption('español (Latinoamérica)', subtitle: 'Spanish (Latin America)'),
-      _ => null,
-    };
-  }
-
   /// Given a [ui.Locale], returns a [DisplayOption] with its native name for a
   /// title and its name in the currently selected locale for a subtitle. If the
   /// native name can't be determined, it is omitted. If the locale can't be
   /// determined, the locale code is used.
   DisplayOption _getLocaleDisplayOption(Locale? currentLocale, ui.Locale locale) {
     final localeCode = locale.toString();
-    final DisplayOption? fallbackOption = _fallbackLocaleDisplayOption(localeCode);
     final Locale? targetLocale = Locale.tryParse(locale.toLanguageTag());
-    if (targetLocale == null) {
-      return fallbackOption ?? DisplayOption(localeCode);
+    if (targetLocale == null || currentLocale == null) {
+      return DisplayOption(localeCode);
     }
-    final String? localeName = currentLocale != null
-        ? _lookupLocaleName(currentLocale, targetLocale)
-        : null;
+    final String? localeName = _lookupLocaleName(currentLocale, targetLocale);
     if (localeName == null) {
-      return fallbackOption ?? DisplayOption(localeCode);
+      return DisplayOption(localeCode);
     }
-    final String? localeNativeName =
-        _lookupLocaleName(targetLocale, targetLocale) ?? fallbackOption?.title;
+    final String? localeNativeName = _lookupLocaleName(targetLocale, targetLocale);
     return localeNativeName != null
         ? DisplayOption(localeNativeName, subtitle: localeName)
         : DisplayOption(localeName);
