@@ -342,7 +342,13 @@ class ScrollController extends ChangeNotifier {
       description.add('no clients');
     } else if (_positions.length == 1) {
       // Don't actually list the client itself, since its toString may refer to us.
-      description.add('one client, offset ${offset.toStringAsFixed(1)}');
+      // The position has no offset yet if it has not been laid out, for example
+      // when the scroll view is in an offstage route that was never shown.
+      if (position.hasPixels) {
+        description.add('one client, offset ${offset.toStringAsFixed(1)}');
+      } else {
+        description.add('one client');
+      }
     } else {
       description.add('${_positions.length} clients');
     }

@@ -409,6 +409,63 @@ void main() {
     expect(isScrolling, isTrue);
   });
 
+  // Regression test for https://github.com/flutter/flutter/issues/198194.
+  testWidgets('toString does not throw when the position has not been laid out yet', (
+    WidgetTester tester,
+  ) async {
+    final controller = PageController();
+    addTearDown(controller.dispose);
+    late final OverlayEntry pageEntry;
+    addTearDown(
+      () => pageEntry
+        ..remove()
+        ..dispose(),
+    );
+    late final OverlayEntry topEntry;
+    addTearDown(
+      () => topEntry
+        ..remove()
+        ..dispose(),
+    );
+
+    // The PageView is kept alive below an opaque entry, so it is built but
+    // never laid out, and its position does not have pixels yet.
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Overlay(
+          initialEntries: <OverlayEntry>[
+            pageEntry = OverlayEntry(
+              maintainState: true,
+              builder: (BuildContext context) {
+                return PageView(
+                  controller: controller,
+                  children: const <Widget>[Text('Page 0'), Text('Page 1')],
+                );
+              },
+            ),
+            topEntry = OverlayEntry(
+              opaque: true,
+              builder: (BuildContext context) => const Text('Top'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    expect(controller.hasClients, isTrue);
+    expect(controller.position.hasPixels, isFalse);
+    expect(controller.toString(), endsWith('(one client)'));
+    // This is what debugDumpApp prints.
+    expect(() => tester.binding.rootElement!.toStringDeep(), returnsNormally);
+
+    // Once the PageView is shown and laid out, the offset is described again.
+    topEntry.opaque = false;
+    await tester.pump();
+    expect(controller.position.hasPixels, isTrue);
+    expect(controller.toString(), endsWith('(one client, offset 0.0)'));
+  });
+
   test('$ScrollController dispatches object creation in constructor', () async {
     await expectLater(
       await memoryEvents(() => ScrollController().dispose(), ScrollController),
