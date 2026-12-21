@@ -8,50 +8,56 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+const Map<Object?, Object?> _allowFormattingZone = <Object?, Object?>{#test.allowFormatting: true};
+
+T _withFormatting<T>(T Function() body) => runZoned(body, zoneValues: _allowFormattingZone);
+
 void main() {
-  testWidgets('Test correct month form for CupertinoDatePicker in monthYear mode', (
-    WidgetTester tester,
-  ) async {
-    await tester.pumpWidget(
-      CupertinoApp(
-        home: CupertinoPageScaffold(
-          child: Center(
-            child: CupertinoDatePicker(
-              initialDateTime: DateTime(2023, 5),
-              onDateTimeChanged: (_) {},
-              mode: CupertinoDatePickerMode.monthYear,
+  testWidgets(
+    'Test correct month form for CupertinoDatePicker in monthYear mode',
+    (WidgetTester tester) => _withFormatting(() async {
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: CupertinoPageScaffold(
+            child: Center(
+              child: CupertinoDatePicker(
+                initialDateTime: DateTime(2023, 5),
+                onDateTimeChanged: (_) {},
+                mode: CupertinoDatePickerMode.monthYear,
+              ),
             ),
           ),
+          supportedLocales: const <Locale>[Locale('ru', 'RU')],
+          localizationsDelegates: GlobalCupertinoLocalizations.delegates,
         ),
-        supportedLocales: const <Locale>[Locale('ru', 'RU')],
-        localizationsDelegates: GlobalCupertinoLocalizations.delegates,
-      ),
-    );
+      );
 
-    expect(find.text('Май'), findsWidgets);
-  });
+      expect(find.text('Май'), findsWidgets);
+    }),
+  );
 
-  testWidgets('Test correct month form for CupertinoDatePicker in date mode', (
-    WidgetTester tester,
-  ) async {
-    await tester.pumpWidget(
-      CupertinoApp(
-        home: CupertinoPageScaffold(
-          child: Center(
-            child: CupertinoDatePicker(
-              initialDateTime: DateTime(2023, 5),
-              onDateTimeChanged: (_) {},
-              mode: CupertinoDatePickerMode.date,
+  testWidgets(
+    'Test correct month form for CupertinoDatePicker in date mode',
+    (WidgetTester tester) => _withFormatting(() async {
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: CupertinoPageScaffold(
+            child: Center(
+              child: CupertinoDatePicker(
+                initialDateTime: DateTime(2023, 5),
+                onDateTimeChanged: (_) {},
+                mode: CupertinoDatePickerMode.date,
+              ),
             ),
           ),
+          supportedLocales: const <Locale>[Locale('ru', 'RU')],
+          localizationsDelegates: GlobalCupertinoLocalizations.delegates,
         ),
-        supportedLocales: const <Locale>[Locale('ru', 'RU')],
-        localizationsDelegates: GlobalCupertinoLocalizations.delegates,
-      ),
-    );
+      );
 
-    expect(find.text('мая'), findsWidgets);
-  });
+      expect(find.text('мая'), findsWidgets);
+    }),
+  );
 
   test('datePickerMonth strips day tokens cleanly and preserves Gregorian calendar', () async {
     Future<CupertinoLocalizations> load(Locale locale) =>
@@ -90,6 +96,6 @@ void main() {
       expect((await load(const Locale('ja'))).datePickerYear(2024), '2024年');
       expect((await load(const Locale('fa'))).datePickerYear(2024), '۲۰۲۴');
       expect((await load(const Locale('th'))).datePickerYear(2024), '2024');
-    }, zoneValues: const <Object?, Object?>{#test.allowFormatting: true});
+    }, zoneValues: _allowFormattingZone);
   });
 }

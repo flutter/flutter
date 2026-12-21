@@ -4,6 +4,9 @@
 
 import 'dart:async';
 
+import 'package:intl4x/calendar.dart' as intl_calendar;
+import 'package:intl4x/locale.dart' as intl_locale;
+
 const bool _allowBrittleI18nTesting = bool.fromEnvironment('intl4x.brittle_i18n_testing');
 
 /// Maximum number of entries retained in per-locale `intl4x` lookup caches.
@@ -32,4 +35,18 @@ void putBoundedCacheEntry<K, V>(Map<K, V> cache, K key, V value) {
     cache.remove(cache.keys.first);
   }
   cache[key] = value;
+}
+
+const Set<String> _nonGregorianDefaultLanguages = <String>{'fa', 'ps', 'th'};
+
+/// Returns [locale] pinned to the Gregorian calendar for languages whose
+/// default ICU4X calendar is non-Gregorian (`fa`, `ps` -> Persian; `th` ->
+/// Buddhist), leaving other locales untouched.
+///
+/// Only use this for date/time formatters so `NumberFormat` locales remain free
+/// of unnecessary `-u-ca-gregory` extensions.
+intl_locale.Locale gregorianDateLocale(intl_locale.Locale locale) {
+  return _nonGregorianDefaultLanguages.contains(locale.language)
+      ? locale.withCalendar(intl_calendar.Calendar.gregorian)
+      : locale;
 }

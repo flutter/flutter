@@ -223,8 +223,9 @@ abstract class GlobalMaterialLocalizations implements MaterialLocalizations {
   }
 
   List<String> _computeNarrowWeekdays() {
-    final intl_locale.Locale intlLocale = intl_locale.Locale.parse(_localeName)
-        .withCalendar(intl_calendar.Calendar.gregorian);
+    final intl_locale.Locale intlLocale = gregorianDateLocale(
+      intl_locale.Locale.parse(_localeName),
+    );
     final intl_datetime.DateTimeFormatter formatter = intl_datetime.DateTimeFormat.weekday(
       locale: intlLocale,
       length: intl_datetime.DateTimeLength.short,
@@ -817,36 +818,36 @@ class _MaterialLocalizationsDelegate extends LocalizationsDelegate<MaterialLocal
       // TODO(mosuem): `bo`, `gsw`, and `tl` currently fall back to ICU4X root
       // data on native (`tl` is not canonicalized to `fil`, unlike web
       // Intl.Locale). Revisit once icu4x/intl4x adds data or canonicalization.
-      final intl_locale.Locale intlLocale = intl_locale.Locale.parse(locale.toLanguageTag())
-          .withCalendar(intl_calendar.Calendar.gregorian);
+      final intl_locale.Locale intlLocale = intl_locale.Locale.parse(locale.toLanguageTag());
+      final intl_locale.Locale dateLocale = gregorianDateLocale(intlLocale);
 
       final intl_datetime.DateTimeFormatterStandalone fullYearFormat = intl_datetime
-          .DateTimeFormat.year(locale: intlLocale, yearStyle: intl_datetime.YearStyle.full);
+          .DateTimeFormat.year(locale: dateLocale, yearStyle: intl_datetime.YearStyle.full);
       final intl_datetime.DateTimeFormatter compactDateFormat =
           intl_datetime.DateTimeFormat.yearMonthDay(
-            locale: intlLocale,
+            locale: dateLocale,
             length: intl_datetime.DateTimeLength.short,
             yearStyle: intl_datetime.YearStyle.full,
           );
       final intl_datetime.DateTimeFormatter shortDateFormat =
           intl_datetime.DateTimeFormat.yearMonthDay(
-            locale: intlLocale,
+            locale: dateLocale,
             length: intl_datetime.DateTimeLength.medium,
           );
       final intl_datetime.DateTimeFormatter mediumDateFormat =
           intl_datetime.DateTimeFormat.monthDayWeekday(
-            locale: intlLocale,
+            locale: dateLocale,
             length: intl_datetime.DateTimeLength.medium,
           );
       final intl_datetime.DateTimeFormatter longDateFormat =
           intl_datetime.DateTimeFormat.yearMonthDayWeekday(
-            locale: intlLocale,
+            locale: dateLocale,
             length: intl_datetime.DateTimeLength.long,
           );
       final intl_datetime.DateTimeFormatter yearMonthFormat = intl_datetime
-          .DateTimeFormat.yearMonth(locale: intlLocale, length: intl_datetime.DateTimeLength.long);
+          .DateTimeFormat.yearMonth(locale: dateLocale, length: intl_datetime.DateTimeLength.long);
       final intl_datetime.DateTimeFormatter shortMonthDayFormat = intl_datetime
-          .DateTimeFormat.monthDay(locale: intlLocale, length: intl_datetime.DateTimeLength.medium);
+          .DateTimeFormat.monthDay(locale: dateLocale, length: intl_datetime.DateTimeLength.medium);
       final decimalFormat = intl_number.NumberFormat(locale: intlLocale);
       final twoDigitZeroPaddedFormat = intl_number.NumberFormat(
         locale: intlLocale,

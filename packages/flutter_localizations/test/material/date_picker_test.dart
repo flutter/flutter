@@ -2,11 +2,17 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl4x/locale.dart' as intl_locale;
 import 'package:intl4x/number_format.dart' as intl_number;
+
+const Map<Object?, Object?> _allowFormattingZone = <Object?, Object?>{#test.allowFormatting: true};
+
+T _withFormatting<T>(T Function() body) => runZoned(body, zoneValues: _allowFormattingZone);
 
 void main() {
   late DateTime firstDate;
@@ -49,65 +55,70 @@ void main() {
       const Locale('ar', 'AR'): <String, dynamic>{
         'textDirection': TextDirection.rtl,
         'expectedDaysOfWeek': <String>['ح', 'ن', 'ث', 'ر', 'خ', 'ج', 'س'],
-        'expectedDaysOfMonth': List<String>.generate(30, (int i) => arabicNumbers.format(i + 1)),
+        'expectedDaysOfMonth': _withFormatting(
+          () => List<String>.generate(30, (int i) => arabicNumbers.format(i + 1)),
+        ),
         'expectedMonthYearHeader': 'سبتمبر ٢٠١٧',
       },
     };
 
     for (final Locale locale in testLocales.keys) {
-      testWidgets('shows dates for $locale', (WidgetTester tester) async {
-        final expectedDaysOfWeek = testLocales[locale]!['expectedDaysOfWeek'] as List<String>;
-        final expectedDaysOfMonth = testLocales[locale]!['expectedDaysOfMonth'] as List<String>;
-        final expectedMonthYearHeader = testLocales[locale]!['expectedMonthYearHeader'] as String;
-        final textDirection = testLocales[locale]!['textDirection'] as TextDirection;
-        final baseDate = DateTime(2017, 9, 27);
+      testWidgets(
+        'shows dates for $locale',
+        (WidgetTester tester) => _withFormatting(() async {
+          final expectedDaysOfWeek = testLocales[locale]!['expectedDaysOfWeek'] as List<String>;
+          final expectedDaysOfMonth = testLocales[locale]!['expectedDaysOfMonth'] as List<String>;
+          final expectedMonthYearHeader = testLocales[locale]!['expectedMonthYearHeader'] as String;
+          final textDirection = testLocales[locale]!['textDirection'] as TextDirection;
+          final baseDate = DateTime(2017, 9, 27);
 
-        await _pumpBoilerplate(
-          tester,
-          CalendarDatePicker(
-            initialDate: baseDate,
-            firstDate: baseDate.subtract(const Duration(days: 90)),
-            lastDate: baseDate.add(const Duration(days: 90)),
-            onDateChanged: (DateTime newValue) {},
-          ),
-          locale: locale,
-          textDirection: textDirection,
-        );
-        expect(find.text(expectedMonthYearHeader), findsOneWidget);
-
-        for (final dayOfWeek in expectedDaysOfWeek) {
-          expect(find.text(dayOfWeek), findsWidgets);
-        }
-
-        Offset? previousCellOffset;
-        for (final dayOfMonth in expectedDaysOfMonth) {
-          final Finder dayCell = find.descendant(
-            of: find.byType(GridView),
-            matching: find.text(dayOfMonth),
+          await _pumpBoilerplate(
+            tester,
+            CalendarDatePicker(
+              initialDate: baseDate,
+              firstDate: baseDate.subtract(const Duration(days: 90)),
+              lastDate: baseDate.add(const Duration(days: 90)),
+              onDateChanged: (DateTime newValue) {},
+            ),
+            locale: locale,
+            textDirection: textDirection,
           );
-          expect(dayCell, findsOneWidget);
+          expect(find.text(expectedMonthYearHeader), findsOneWidget);
 
-          // Check that cells are correctly positioned relative to each other,
-          // taking text direction into account.
-          final Offset offset = tester.getCenter(dayCell);
-          if (previousCellOffset != null) {
-            if (textDirection == TextDirection.ltr) {
-              expect(
-                offset.dx > previousCellOffset.dx && offset.dy == previousCellOffset.dy ||
-                    offset.dy > previousCellOffset.dy,
-                true,
-              );
-            } else {
-              expect(
-                offset.dx < previousCellOffset.dx && offset.dy == previousCellOffset.dy ||
-                    offset.dy > previousCellOffset.dy,
-                true,
-              );
-            }
+          for (final dayOfWeek in expectedDaysOfWeek) {
+            expect(find.text(dayOfWeek), findsWidgets);
           }
-          previousCellOffset = offset;
-        }
-      });
+
+          Offset? previousCellOffset;
+          for (final dayOfMonth in expectedDaysOfMonth) {
+            final Finder dayCell = find.descendant(
+              of: find.byType(GridView),
+              matching: find.text(dayOfMonth),
+            );
+            expect(dayCell, findsOneWidget);
+
+            // Check that cells are correctly positioned relative to each other,
+            // taking text direction into account.
+            final Offset offset = tester.getCenter(dayCell);
+            if (previousCellOffset != null) {
+              if (textDirection == TextDirection.ltr) {
+                expect(
+                  offset.dx > previousCellOffset.dx && offset.dy == previousCellOffset.dy ||
+                      offset.dy > previousCellOffset.dy,
+                  true,
+                );
+              } else {
+                expect(
+                  offset.dx < previousCellOffset.dx && offset.dy == previousCellOffset.dy ||
+                      offset.dy > previousCellOffset.dy,
+                  true,
+                );
+              }
+            }
+            previousCellOffset = offset;
+          }
+        }),
+      );
     }
   });
 

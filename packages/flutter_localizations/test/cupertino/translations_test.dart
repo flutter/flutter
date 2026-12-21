@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -14,6 +15,10 @@ import 'package:path/path.dart' as path;
 import '../test_utils.dart';
 
 final String rootDirectoryPath = Directory.current.path;
+
+const Map<Object?, Object?> _allowFormattingZone = <Object?, Object?>{#test.allowFormatting: true};
+
+T _withFormatting<T>(T Function() body) => runZoned(body, zoneValues: _allowFormattingZone);
 
 void main() {
   for (final String language in kCupertinoSupportedLanguages) {
@@ -122,39 +127,45 @@ void main() {
     });
   }
 
-  testWidgets('Spot check French', (WidgetTester tester) async {
-    const locale = Locale('fr');
-    expect(GlobalCupertinoLocalizations.delegate.isSupported(locale), isTrue);
-    final CupertinoLocalizations localizations = await GlobalCupertinoLocalizations.delegate.load(
-      locale,
-    );
-    expect(localizations, isA<CupertinoLocalizationFr>());
-    expect(localizations.alertDialogLabel, 'Alerte');
-    expect(localizations.datePickerHourSemanticsLabel(1), '1 heure');
-    expect(localizations.datePickerHourSemanticsLabel(12), '12 heures');
-    expect(localizations.pasteButtonLabel, 'Coller');
-    expect(localizations.datePickerDateOrder, DatePickerDateOrder.dmy);
-    expect(localizations.timerPickerSecondLabel(20), 's');
-    expect(localizations.selectAllButtonLabel, 'Tout sélectionner');
-    expect(localizations.timerPickerMinute(10), '10');
-  });
+  testWidgets(
+    'Spot check French',
+    (WidgetTester tester) => _withFormatting(() async {
+      const locale = Locale('fr');
+      expect(GlobalCupertinoLocalizations.delegate.isSupported(locale), isTrue);
+      final CupertinoLocalizations localizations = await GlobalCupertinoLocalizations.delegate.load(
+        locale,
+      );
+      expect(localizations, isA<CupertinoLocalizationFr>());
+      expect(localizations.alertDialogLabel, 'Alerte');
+      expect(localizations.datePickerHourSemanticsLabel(1), '1 heure');
+      expect(localizations.datePickerHourSemanticsLabel(12), '12 heures');
+      expect(localizations.pasteButtonLabel, 'Coller');
+      expect(localizations.datePickerDateOrder, DatePickerDateOrder.dmy);
+      expect(localizations.timerPickerSecondLabel(20), 's');
+      expect(localizations.selectAllButtonLabel, 'Tout sélectionner');
+      expect(localizations.timerPickerMinute(10), '10');
+    }),
+  );
 
-  testWidgets('Spot check Chinese', (WidgetTester tester) async {
-    const locale = Locale('zh');
-    expect(GlobalCupertinoLocalizations.delegate.isSupported(locale), isTrue);
-    final CupertinoLocalizations localizations = await GlobalCupertinoLocalizations.delegate.load(
-      locale,
-    );
-    expect(localizations, isA<CupertinoLocalizationZh>());
-    expect(localizations.alertDialogLabel, '提醒');
-    expect(localizations.datePickerHourSemanticsLabel(1), '1 点');
-    expect(localizations.datePickerHourSemanticsLabel(12), '12 点');
-    expect(localizations.pasteButtonLabel, '粘贴');
-    expect(localizations.datePickerDateOrder, DatePickerDateOrder.ymd);
-    expect(localizations.timerPickerSecondLabel(20), '秒');
-    expect(localizations.selectAllButtonLabel, '全选');
-    expect(localizations.timerPickerMinute(10), '10');
-  });
+  testWidgets(
+    'Spot check Chinese',
+    (WidgetTester tester) => _withFormatting(() async {
+      const locale = Locale('zh');
+      expect(GlobalCupertinoLocalizations.delegate.isSupported(locale), isTrue);
+      final CupertinoLocalizations localizations = await GlobalCupertinoLocalizations.delegate.load(
+        locale,
+      );
+      expect(localizations, isA<CupertinoLocalizationZh>());
+      expect(localizations.alertDialogLabel, '提醒');
+      expect(localizations.datePickerHourSemanticsLabel(1), '1 点');
+      expect(localizations.datePickerHourSemanticsLabel(12), '12 点');
+      expect(localizations.pasteButtonLabel, '粘贴');
+      expect(localizations.datePickerDateOrder, DatePickerDateOrder.ymd);
+      expect(localizations.timerPickerSecondLabel(20), '秒');
+      expect(localizations.selectAllButtonLabel, '全选');
+      expect(localizations.timerPickerMinute(10), '10');
+    }),
+  );
 
   // Regression test for https://github.com/flutter/flutter/issues/53036.
   testWidgets('`nb` uses `no` as its synonym when `nb` arb file is not present', (
@@ -215,15 +226,18 @@ void main() {
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/110451.
-  testWidgets('Finnish translation for tab label', (WidgetTester tester) async {
-    const locale = Locale('fi');
-    expect(GlobalCupertinoLocalizations.delegate.isSupported(locale), isTrue);
-    final CupertinoLocalizations localizations = await GlobalCupertinoLocalizations.delegate.load(
-      locale,
-    );
-    expect(localizations, isA<CupertinoLocalizationFi>());
-    expect(localizations.tabSemanticsLabel(tabIndex: 1, tabCount: 2), 'Välilehti 1 kautta 2');
-  });
+  testWidgets(
+    'Finnish translation for tab label',
+    (WidgetTester tester) => _withFormatting(() async {
+      const locale = Locale('fi');
+      expect(GlobalCupertinoLocalizations.delegate.isSupported(locale), isTrue);
+      final CupertinoLocalizations localizations = await GlobalCupertinoLocalizations.delegate.load(
+        locale,
+      );
+      expect(localizations, isA<CupertinoLocalizationFi>());
+      expect(localizations.tabSemanticsLabel(tabIndex: 1, tabCount: 2), 'Välilehti 1 kautta 2');
+    }),
+  );
 
   // Regression test for https://github.com/flutter/flutter/issues/130874.
   testWidgets(
@@ -274,18 +288,19 @@ void main() {
     expect(localizations.pasteButtonLabel, '붙여넣기');
   });
 
-  testWidgets('localizations.datePickerDayOfMonth uses the current locale for weekdays', (
-    WidgetTester tester,
-  ) async {
-    const locale = Locale('zh');
-    expect(GlobalCupertinoLocalizations.delegate.isSupported(locale), isTrue);
-    final CupertinoLocalizations localizations = await GlobalCupertinoLocalizations.delegate.load(
-      locale,
-    );
-    expect(localizations, isA<CupertinoLocalizationZh>());
-    expect(localizations.datePickerDayOfMonth(1), '1日');
-    expect(localizations.datePickerDayOfMonth(1, 2), '周二 1日');
-  });
+  testWidgets(
+    'localizations.datePickerDayOfMonth uses the current locale for weekdays',
+    (WidgetTester tester) => _withFormatting(() async {
+      const locale = Locale('zh');
+      expect(GlobalCupertinoLocalizations.delegate.isSupported(locale), isTrue);
+      final CupertinoLocalizations localizations = await GlobalCupertinoLocalizations.delegate.load(
+        locale,
+      );
+      expect(localizations, isA<CupertinoLocalizationZh>());
+      expect(localizations.datePickerDayOfMonth(1), '1日');
+      expect(localizations.datePickerDayOfMonth(1, 2), '周二 1日');
+    }),
+  );
 
   testWidgets('Test correct time order for CupertinoDatePicker in Korean locale', (
     WidgetTester tester,
