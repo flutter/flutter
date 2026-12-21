@@ -2220,7 +2220,7 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   bool _needsFocusAfterUnfocusedMount = false;
   bool _needsScrollTopRestore = false;
 
-  _PendingIosTouchOperation? get _pendingOperation => owner._iosTouchGesture?.pendingOperation;
+  _PendingIosTouchAction? get _pendingAction => owner._iosTouchGesture?.pendingAction;
 
   @override
   bool get canPreserveScrollTop => super.canPreserveScrollTop && !_needsScrollTopRestore;
@@ -2249,8 +2249,8 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     if (activeGroup.formElement != null) {
       return true;
     }
-    final _PendingIosTouchOperation? pending = _pendingOperation;
-    return pending != null && pending.isDeferredMount && activeGroup.viewId == nextConfig.viewId;
+    return _pendingAction == _PendingIosTouchAction.deferredMount &&
+        activeGroup.viewId == nextConfig.viewId;
   }
 
   _IosTouchGesture? _eligibleDeferredGesture(int viewId) {
@@ -2260,35 +2260,8 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     return owner._eligibleIosTouchGesture(viewId);
   }
 
-  bool _matchesPendingTarget(_PendingIosTouchOperation pending) =>
-      isEnabled &&
-      domElement == pending.element &&
-      owner._clientId == pending.clientId &&
-      inputConfiguration.viewId == pending.viewId;
-
-  void _attachPendingOperation({
-    required _IosTouchGesture gesture,
-    required DomHTMLElement element,
-    required _PendingIosTouchAction action,
-  }) {
-    _cancelPendingOperation();
-    gesture.pendingOperation = _PendingIosTouchOperation(
-      onDisposition: _handlePendingDisposition,
-      element: element,
-      clientId: owner._clientId,
-      viewId: inputConfiguration.viewId,
-      action: action,
-    );
-  }
-
   void _cancelPendingOperation() {
-    owner._iosTouchGesture?.pendingOperation = null;
-  }
-
-  void _closePendingConnection(_PendingIosTouchOperation pending) {
-    if (_matchesPendingTarget(pending)) {
-      owner.sendTextConnectionClosedToFrameworkIfAny();
-    }
+    owner._iosTouchGesture?.pendingAction = null;
   }
 
   void _attachMountedEventHandlers() {
@@ -2326,72 +2299,41 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     element.focusWithoutScroll();
   }
 
-  void _handlePendingDisposition(
-    _PendingIosTouchOperation pending,
-    _IosTouchDisposition disposition,
-  ) {
+  void _handlePendingDisposition(_PendingIosTouchAction action, _IosTouchDisposition disposition) {
+    final DomHTMLElement? element = domElement;
+    if (!isEnabled || element == null) {
+      return;
+    }
     if (disposition == _IosTouchDisposition.dispose) {
-      _closePendingConnection(pending);
+      owner.sendTextConnectionClosedToFrameworkIfAny();
       return;
     }
-    if (!_matchesPendingTarget(pending)) {
-      return;
-    }
+    final isDeferredMount = action == _PendingIosTouchAction.deferredMount;
     if (disposition == _IosTouchDisposition.pageExit || _documentVisibilityState == 'hidden') {
       // Keep connected editors alive on page hide; close only an unmounted
       // deferred connection so it cannot stay enabled while detached.
-      if (pending.isDeferredMount) {
+      if (isDeferredMount) {
         owner.sendTextConnectionClosedToFrameworkIfAny();
       }
       return;
     }
-
-    final DomHTMLElement element = pending.element;
-    if (!pending.isDeferredMount) {
+    if (!isDeferredMount) {
       if (disposition == _IosTouchDisposition.click && (element.isConnected ?? false)) {
         focusDomElement(element);
       }
       return;
     }
-
     if (!_mountPendingElement(element)) {
       return;
     }
-    final bool shouldFocus =
-        pending.action == _PendingIosTouchAction.mountAndFocus &&
-        disposition != _IosTouchDisposition.cancel;
-    if (shouldFocus) {
-      if (lastEditingState != null && lastEditingState!.isValid) {
-        lastEditingState!.applyToDomElement(element);
-      }
-      focusDomElement(element);
-      return;
-    }
-    if (pending.action == _PendingIosTouchAction.mountAndFocus) {
+    if (disposition == _IosTouchDisposition.cancel) {
       _needsFocusAfterUnfocusedMount = true;
-    }
-  }
-
-  void _handleViewChangedWhilePending() {
-    final _PendingIosTouchOperation? pending = _pendingOperation;
-    if (pending == null) {
       return;
     }
-    _cancelPendingOperation();
-    if (!pending.isDeferredMount ||
-        !isEnabled ||
-        domElement != pending.element ||
-        owner._clientId != pending.clientId) {
-      return;
+    if (lastEditingState != null && lastEditingState!.isValid) {
+      lastEditingState!.applyToDomElement(element);
     }
-    if (_documentVisibilityState == 'hidden') {
-      owner.sendTextConnectionClosedToFrameworkIfAny();
-      return;
-    }
-    if (_mountPendingElement(pending.element) &&
-        pending.action == _PendingIosTouchAction.mountAndFocus) {
-      _needsFocusAfterUnfocusedMount = true;
-    }
+    focusDomElement(element);
   }
 
   @override
@@ -2416,11 +2358,7 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
       // or run focus outside user activation. Defer insertion and initial focus
       // to the matching trusted click (or bounded completion).
       // See: https://github.com/flutter/flutter/issues/197795
-      _attachPendingOperation(
-        gesture: gesture,
-        element: activeDomElement,
-        action: _PendingIosTouchAction.mountOnly,
-      );
+      gesture.pendingAction = _PendingIosTouchAction.deferredMount;
       return;
     }
     if (hasAutofillGroup) {
@@ -2433,7 +2371,11 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     final int? previousViewId = isEnabled ? inputConfiguration.viewId : null;
     super.applyConfiguration(config);
     if (previousViewId != null && config.viewId != previousViewId) {
-      _handleViewChangedWhilePending();
+      final _PendingIosTouchAction? action = _pendingAction;
+      if (action != null) {
+        _cancelPendingOperation();
+        _handlePendingDisposition(action, _IosTouchDisposition.cancel);
+      }
     }
   }
 
@@ -2449,7 +2391,7 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
 
   @override
   void addEventHandlers() {
-    if (!(_pendingOperation?.isDeferredMount ?? false)) {
+    if (_pendingAction != _PendingIosTouchAction.deferredMount) {
       _attachMountedEventHandlers();
     }
 
@@ -2505,28 +2447,24 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
 
   @override
   void moveFocusToActiveDomElement() {
-    final _PendingIosTouchOperation? pending = _pendingOperation;
-    if (pending != null && pending.isDeferredMount && _matchesPendingTarget(pending)) {
-      pending.action = _PendingIosTouchAction.mountAndFocus;
+    if (_pendingAction == _PendingIosTouchAction.deferredMount) {
       return;
     }
     final _IosTouchGesture? gesture = _eligibleDeferredGesture(inputConfiguration.viewId);
-    if (gesture != null && (pending == null || !_matchesPendingTarget(pending))) {
+    if (gesture != null && gesture.pendingAction == null) {
       // Returning from another tab can connect or refocus the editor after
       // window focus arrives while pointer release was still unfocused. Keep
       // the immediate call and retry once in the matching trusted click.
-      _attachPendingOperation(
-        gesture: gesture,
-        element: activeDomElement,
-        action: _PendingIosTouchAction.retryFocus,
-      );
+      gesture.pendingAction = _PendingIosTouchAction.retryFocus;
     }
     focusDomElement(activeDomElement);
   }
 
   @override
   void onShowRequested() {
-    if (!isEnabled || domElement == null || (_pendingOperation?.isDeferredMount ?? false)) {
+    if (!isEnabled ||
+        domElement == null ||
+        _pendingAction == _PendingIosTouchAction.deferredMount) {
       return;
     }
     if (_needsFocusAfterUnfocusedMount ||
@@ -3137,7 +3075,7 @@ final dormantForms = <String, EngineAutofillForm>{};
 
 enum _IosTouchDisposition { click, timeout, cancel, pageExit, dispose }
 
-enum _PendingIosTouchAction { mountOnly, mountAndFocus, retryFocus }
+enum _PendingIosTouchAction { deferredMount, retryFocus }
 
 final class _IosTouchGesture {
   _IosTouchGesture({required this.viewId, required this.pointerId});
@@ -3146,25 +3084,7 @@ final class _IosTouchGesture {
   final int pointerId;
   bool released = false;
   Timer? timer;
-  _PendingIosTouchOperation? pendingOperation;
-}
-
-final class _PendingIosTouchOperation {
-  _PendingIosTouchOperation({
-    required this.onDisposition,
-    required this.element,
-    required this.clientId,
-    required this.viewId,
-    required this.action,
-  });
-
-  final void Function(_PendingIosTouchOperation, _IosTouchDisposition) onDisposition;
-  final DomHTMLElement element;
-  final int? clientId;
-  final int viewId;
-  _PendingIosTouchAction action;
-
-  bool get isDeferredMount => action != _PendingIosTouchAction.retryFocus;
+  _PendingIosTouchAction? pendingAction;
 }
 
 /// Should be used as a singleton to provide support for text editing in
@@ -3322,9 +3242,11 @@ class HybridTextEditing {
     gesture.timer?.cancel();
     gesture.timer = null;
     _detachIosGestureAbortListeners();
-    final _PendingIosTouchOperation? pending = gesture.pendingOperation;
-    gesture.pendingOperation = null;
-    pending?.onDisposition(pending, disposition);
+    final _PendingIosTouchAction? action = gesture.pendingAction;
+    gesture.pendingAction = null;
+    if (action != null) {
+      (strategy as IOSTextEditingStrategy)._handlePendingDisposition(action, disposition);
+    }
   }
 
   void _attachIosGestureAbortListeners() {
