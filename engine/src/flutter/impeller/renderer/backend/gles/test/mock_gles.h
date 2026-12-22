@@ -63,6 +63,7 @@ class IMockGLESImpl {
                           GLenum type,
                           void* pixels) {}
   virtual void DeleteFramebuffers(GLsizei n, const GLuint* framebuffers) {}
+  virtual void Flush() {}
   virtual void ObjectLabelKHR(GLenum identifier,
                               GLuint name,
                               GLsizei length,
@@ -261,6 +262,7 @@ class MockGLESImpl : public IMockGLESImpl {
               DeleteFramebuffers,
               (GLsizei n, const GLuint* framebuffers),
               (override));
+  MOCK_METHOD(void, Flush, (), (override));
   MOCK_METHOD(
       void,
       ObjectLabelKHR,

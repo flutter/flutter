@@ -132,6 +132,9 @@ class ContextGLES final : public Context,
   std::shared_ptr<CompletionFence> CreateCompletionFence() const override;
 
   // |Context|
+  void ClearCachedTransients() override;
+
+  // |Context|
   void ResetThreadLocalState() const override;
 
   // |Context|

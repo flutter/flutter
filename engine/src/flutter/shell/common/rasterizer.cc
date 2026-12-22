@@ -46,6 +46,19 @@
 
 namespace flutter {
 
+#if IMPELLER_SUPPORTS_RENDERING
+namespace {
+
+// Requires a current render context. Clearing the render target cache also
+// deletes released GL objects, so release the textures first.
+void ClearImpellerCaches(const impeller::AiksContext& aiks_context) {
+  aiks_context.ClearCachedTextures();
+  aiks_context.ClearRenderTargetCache();
+}
+
+}  // namespace
+#endif  // IMPELLER_SUPPORTS_RENDERING
+
 // The rasterizer will tell Skia to purge cached resources that have not been
 // used within this interval.
 [[maybe_unused]] static constexpr std::chrono::milliseconds
@@ -197,8 +210,7 @@ void Rasterizer::ClearRenderTargetCache() const {
   if (auto aiks_context = surface_->GetAiksContext()) {
     auto context_switch = surface_->MakeRenderContextCurrent();
     if (context_switch->GetResult()) {
-      aiks_context->ClearRenderTargetCache();
-      aiks_context->ClearCachedTextures();
+      ClearImpellerCaches(*aiks_context);
     }
     return;
   }
