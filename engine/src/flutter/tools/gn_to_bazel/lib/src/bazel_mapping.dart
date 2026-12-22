@@ -13,6 +13,7 @@ library;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
+import 'buildconfig.dart';
 import 'gn_ast.dart';
 import 'gn_eval.dart';
 
@@ -1476,13 +1477,25 @@ final class ConfigCopts extends ConfigEffect {
 
 /// The config is one GN's BUILDCONFIG.gn applies to every target and the
 /// Bazel toolchain carries for every compile: listing it adds nothing, and a
-/// target that removes it (`configs -= [...]`) gets the flags that undo it.
+/// target that removes it (`configs -= [...]`) gets the flags that undo it,
+/// or has the toolchain features that are the config turned off.
 final class ConfigToolchain extends ConfigEffect {
-  const ConfigToolchain({required this.removalCopts});
+  const ConfigToolchain({required this.removalCopts, this.removalFeatures = const <String>[]});
 
   /// The flags that take the config's effect back on one target.
   final List<String> removalCopts;
+
+  /// The toolchain features that are the config, where a target can do
+  /// without it as a whole: `features = ["-<name>"]` on a target that
+  /// removes it. A toolchain with no feature of the name (another
+  /// platform's) takes no notice.
+  final List<String> removalFeatures;
 }
+
+/// The Windows toolchain's feature for [windowsThinLtoConfig]
+/// (windows_toolchain.bzl): on in an optimized build with the build's two
+/// LTO settings, which is where GN's config has its flag.
+const String windowsThinLtoFeature = 'win_thin_lto';
 
 /// Where GN's optimized links have `-Wl,--as-needed`: Linux, and no
 /// sanitizer (`common_optimize_on_ldflags` in //build/config/compiler adds
@@ -1600,6 +1613,17 @@ const Map<String, ConfigEffect> configEffects = <String, ConfigEffect>{
   // and which the Windows toolchain defines for every compile; the Khronos
   // loader removes it: undefined again.
   '//build/config/win:nominmax': ConfigToolchain(removalCopts: <String>['/UNOMINMAX']),
+  // //build/config/compiler:win_thin_lto, a default config of an optimized
+  // Windows build: -flto=thin on the compiles of a build with ThinLTO, which
+  // the Windows toolchain has as a feature. A target that removes the
+  // config is compiled without: the feature off for the target.
+  // BUILDCONFIG.gn itself removes it from the shared libraries it names
+  // (buildconfig.dart), which the emitter takes for the library's own
+  // removal.
+  windowsThinLtoConfig: ConfigToolchain(
+    removalCopts: <String>[],
+    removalFeatures: <String>[windowsThinLtoFeature],
+  ),
   // //build/config/gcc:symbol_visibility_hidden, a default config whose
   // -fvisibility=hidden and _LIBCPP_DISABLE_VISIBILITY_ANNOTATIONS are the
   // toolchain's; OCMock removes it (its classes are mocked across the

@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'bazel_mapping.dart';
+import 'buildconfig.dart';
 import 'dependency_resolver.dart';
 import 'gn_ast.dart';
 import 'gn_eval.dart';
@@ -1032,6 +1033,20 @@ final class _Emitter {
   /// The install names of shared libraries on the Apple platforms (the
   /// manifest's installNames), by the shared library's name.
   final Map<String, String> installNames = <String, String>{};
+
+  /// The shared libraries BUILDCONFIG.gn compiles without Windows' ThinLTO
+  /// config, by GN label (buildconfig.dart); none without a tree, or in a
+  /// tree without the file. Read when a shared library is converted: a file
+  /// that has none does not depend on BUILDCONFIG.gn.
+  late final Set<String> _windowsThinLtoOptOuts = () {
+    final GnSourceTree? tree = this.tree;
+    final String? buildconfig = tree?.buildconfig;
+    if (tree == null || buildconfig == null) {
+      return const <String>{};
+    }
+    final String file = tree.resolve(buildconfig);
+    return File(file).existsSync() ? windowsThinLtoOptOuts(tree.load(file)) : const <String>{};
+  }();
 
   /// The local configs some target of the file lists (whose compiler flags
   /// are therefore inlined there).
@@ -4159,6 +4174,17 @@ final class _Emitter {
       if (installName != null) {
         rule.scalars['apple_install_name'] = '"$installName"';
       }
+      // BUILDCONFIG.gn's shared_library template takes Windows' ThinLTO
+      // config off the libraries it names (buildconfig.dart): what the
+      // library's own `configs -=` of it comes to.
+      if (_windowsThinLtoOptOuts.contains(gnLabel)) {
+        _removeToolchainConfig(
+          rule,
+          configEffects[windowsThinLtoConfig]! as ConfigToolchain,
+          Condition.always,
+          'BUILDCONFIG.gn: configs -= $windowsThinLtoConfig',
+        );
+      }
     }
     if (kind == 'cc_test') {
       // A device suite is pushed unstripped and run whole on an emulator:
@@ -7230,22 +7256,36 @@ final class _Emitter {
                 }
               }
             }
-          case ConfigToolchain(:final List<String> removalCopts):
+          case final ConfigToolchain toolchain:
             if (assignment.op != '-=') {
               // Already on every compile.
               break;
             }
             // Under the removal's own condition, when it has one
             // (swiftshader.gni's configs_to_delete).
-            for (final flag in removalCopts) {
-              rule
-                  .list('copts')
-                  .addUnique(assignment.condition, _Item(flag, comment: 'configs -= $config'));
-            }
+            _removeToolchainConfig(rule, toolchain, assignment.condition, 'configs -= $config');
         }
       }
     }
     return result;
+  }
+
+  /// Takes a config of the toolchain's back off [rule] under [condition]:
+  /// the flags that undo it on the rule's compiles, and the toolchain
+  /// features that are the config turned off for the rule. [comment] says
+  /// whose removal it is.
+  void _removeToolchainConfig(
+    _Rule rule,
+    ConfigToolchain config,
+    Condition condition,
+    String comment,
+  ) {
+    for (final String flag in config.removalCopts) {
+      rule.list('copts').addUnique(condition, _Item(flag, comment: comment));
+    }
+    for (final String feature in config.removalFeatures) {
+      rule.list('features').addUnique(condition, _Item('-$feature', comment: comment));
+    }
   }
 
   /// The value of a variable that must be one unconditional string, or null

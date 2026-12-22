@@ -51,6 +51,14 @@ files that repeat a list of their GN file (`mirroredLists`: the Dart test
 packages' `tests`, GN's `foreach` over it being what keeps those files
 hand-written) against the GN assignment, and fails on a test the two do not
 both name -- the one way a test added to GN's list could go missing here.
+BUILDCONFIG.gn itself is not run: what it gives every target is the
+toolchains' and the tables' to say. One thing in it is about single
+targets: its `shared_library` template takes Windows' ThinLTO config off
+the libraries it names by label. The conversion of a file with a shared
+library reads those labels from it (`lib/src/buildconfig.dart`; any other
+use of the config's variable stops the conversion) and turns the Windows
+toolchain's feature off for them, `features = ["-win_thin_lto"]`, as it
+does for a target whose own block removes the config.
 A run over the manifest also reads the builder files
 (`ci/builders/{linux,mac,windows}_*.json` and `standalone/*.json`, and
 `local_engine.json`'s and `local_engine_common.json`'s `linux/`, `macos/` and

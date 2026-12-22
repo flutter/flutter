@@ -1716,6 +1716,7 @@ const Set<String> _defaultTargetConfigs = <String>{
   '//build/config/compiler:optimize',
   '//build/config/compiler:runtime_library',
   '//build/config/compiler:symbols',
+  '//build/config/compiler:win_thin_lto',
   '//build/config/gcc:no_exceptions',
   '//build/config/gcc:relative_paths',
   '//build/config/gcc:symbol_visibility_hidden',

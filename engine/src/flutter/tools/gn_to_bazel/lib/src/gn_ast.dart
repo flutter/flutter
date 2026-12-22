@@ -299,9 +299,15 @@ final class GnSourceTree {
     p.Context? pathContext,
   }) : _paths = pathContext ?? p.context,
        root = sourcePath(root, context: pathContext),
-       secondarySource = _secondarySource(
+       secondarySource = _dotGnPath(
          sourcePath(root, context: pathContext),
          pathContext ?? p.context,
+         'secondary_source',
+       ),
+       buildconfig = _dotGnPath(
+         sourcePath(root, context: pathContext),
+         pathContext ?? p.context,
+         'buildconfig',
        ),
        absentTrees = List<String>.unmodifiable(absentTrees);
 
@@ -322,19 +328,28 @@ final class GnSourceTree {
   /// or null when `.gn` declares none.
   final String? secondarySource;
 
+  /// The build configuration file as a GN path (`buildconfig` in `.gn`: the
+  /// engine's `//build/config/BUILDCONFIG.gn`), or null when `.gn` names
+  /// none. GN runs it before every build file; the converter does not, and
+  /// reads of it what buildconfig.dart says.
+  final String? buildconfig;
+
   final Map<String, GnBlock> _cache = <String, GnBlock>{};
   final Set<String> _loaded = <String>{};
 
   /// Every file loaded so far, in load order.
   List<String> get loadedFiles => List<String>.unmodifiable(_loaded);
 
-  static String? _secondarySource(String root, p.Context paths) {
+  /// The GN path `.gn` assigns [name] (`secondary_source`, `buildconfig`),
+  /// without a slash at its end; null when the root has no `.gn` or the
+  /// file does not assign it.
+  static String? _dotGnPath(String root, p.Context paths, String name) {
     final dotGn = File(paths.join(root, '.gn'));
     if (!dotGn.existsSync()) {
       return null;
     }
     final Match? match = RegExp(
-      r'^\s*secondary_source\s*=\s*"(//[^"]*?)/?"',
+      '^\\s*$name\\s*=\\s*"(//[^"]*?)/?"',
       multiLine: true,
     ).firstMatch(readText(dotGn.path));
     return match?.group(1);

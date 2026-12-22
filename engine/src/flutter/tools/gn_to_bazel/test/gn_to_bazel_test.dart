@@ -101,6 +101,31 @@ GnSourceTree sourceTree(Map<String, String> files) {
   return GnSourceTree(root.path, gnBinary: gnBinary);
 }
 
+/// A BUILDCONFIG.gn with Windows' ThinLTO config as the engine's has it: the
+/// config among the defaults of an optimized Windows build, and the
+/// `shared_library` template that takes it off one library by label.
+const String thinLtoBuildconfig = r'''
+_native_compiler_configs = [ "//build/config/compiler:compiler" ]
+_win_thin_lto_config = "//build/config/compiler:win_thin_lto"
+_use_win_thin_lto_config = is_win && !is_debug
+if (_use_win_thin_lto_config) {
+  _native_compiler_configs += [ _win_thin_lto_config ]
+}
+if (_use_win_thin_lto_config) {
+  assert(!use_flutter_cxx, "Conflicts with the shared_library template above.")
+
+  template("shared_library") {
+    target("shared_library", target_name) {
+      forward_variables_from(invoker, "*")
+      _label = get_label_info(":$target_name", "label_no_toolchain")
+      if (_label == "//flutter/loader:libvulkan") {
+        configs -= [ _win_thin_lto_config ]
+      }
+    }
+  }
+}
+''';
+
 /// Evaluates [file] of [tree] with imports under `//lib/` evaluated and
 /// `//known/config.gni` taken as known, like the engine's policy.
 GnFileEvaluation evaluateIn(
@@ -11322,6 +11347,86 @@ source_set("other") {
       );
     });
 
+    test(
+      "a shared library BUILDCONFIG.gn compiles without Windows' ThinLTO has the feature off",
+      () {
+        // BUILDCONFIG.gn's shared_library template takes the ThinLTO config
+        // off the Khronos loader, by its label; a target may take it off
+        // itself. Either is the Windows toolchain's feature turned off for the
+        // target, and for no other.
+        final GnSourceTree tree = sourceTree(<String, String>{
+          'BUILDCONFIG.gn': thinLtoBuildconfig,
+          'flutter/loader/BUILD.gn': '''
+shared_library("libvulkan") {
+  sources = [ "loader.c" ]
+}
+shared_library("other") {
+  sources = [ "other.c" ]
+}
+source_set("removes") {
+  sources = [ "a.cc" ]
+  configs -= [ "//build/config/compiler:win_thin_lto" ]
+}
+source_set("plain") {
+  sources = [ "b.cc" ]
+}
+''',
+        });
+        expect(tree.buildconfig, '//BUILDCONFIG.gn');
+        final String output = emitBuildFile(
+          evaluateIn(tree, '//flutter/loader/BUILD.gn', assumptions: generationAssumptions()),
+          gnPackage: '//flutter/loader',
+          tree: tree,
+        );
+        // A rule of the output, from its name to its last attribute.
+        String rule(String name) {
+          final int start = output.indexOf('    name = "$name",\n');
+          expect(start, isNonNegative, reason: name);
+          return output.substring(start, output.indexOf('\n)\n', start) + 1);
+        }
+
+        expect(
+          rule('libvulkan'),
+          contains('''
+    features = [
+        "-win_thin_lto",  # BUILDCONFIG.gn: configs -= //build/config/compiler:win_thin_lto
+    ],
+'''),
+        );
+        expect(
+          rule('removes'),
+          contains('''
+    features = [
+        "-win_thin_lto",  # configs -= //build/config/compiler:win_thin_lto
+    ],
+'''),
+        );
+        expect(rule('other'), isNot(contains('features')));
+        expect(rule('plain'), isNot(contains('features')));
+        // BUILDCONFIG.gn is among the files read: the conversion's depfile
+        // names it, and a change of it converts again.
+        expect(tree.loadedFiles, contains(endsWithPath('BUILDCONFIG.gn')));
+
+        // A tree whose `.gn` names a file that is not there (the trees of
+        // these tests): no library has the feature off.
+        final GnSourceTree without = sourceTree(<String, String>{
+          'flutter/loader/BUILD.gn': '''
+shared_library("libvulkan") {
+  sources = [ "loader.c" ]
+}
+''',
+        });
+        expect(
+          emitBuildFile(
+            evaluateIn(without, '//flutter/loader/BUILD.gn', assumptions: generationAssumptions()),
+            gnPackage: '//flutter/loader',
+            tree: without,
+          ),
+          isNot(contains('features')),
+        );
+      },
+    );
+
     test("a compiled target's data_deps are its data", () async {
       // ANGLE's libEGL opens libGLESv2 by name at run time; GN's data_deps
       // place it beside libEGL in the build directory. Bazel's word for a
@@ -11626,6 +11731,18 @@ source_set("x") {
   sources = [ "a.cc" ]
   if (filter_include(configs, [ "//build/config/compiler:no_rtti" ]) != []) {
     sources += [ "rtti.cc" ]
+  }
+}
+''', assumptions: generationAssumptions()),
+        throwsGnError(line: 3, message: 'filter_include() of the default configs'),
+      );
+      // Windows' ThinLTO config is one of them.
+      await expectLater(
+        convert('''
+source_set("x") {
+  sources = [ "a.cc" ]
+  if (filter_include(configs, [ "//build/config/compiler:win_thin_lto" ]) != []) {
+    sources += [ "lto.cc" ]
   }
 }
 ''', assumptions: generationAssumptions()),
@@ -14324,6 +14441,160 @@ flutter_dart_tests(
       expect(bazelListAttribute('tests = ["a.dart"] + more\n', 'tests'), <String>['a.dart']);
       expect(bazelListAttribute('tests = [name + ".dart"]\n', 'tests'), isNull);
       expect(bazelListAttribute('srcs = ["a.dart"]\n', 'tests'), isNull);
+    });
+  });
+
+  group("BUILDCONFIG.gn's Windows ThinLTO config", () {
+    Set<String> optOuts(String buildconfig) {
+      final GnSourceTree tree = sourceTree(<String, String>{'BUILDCONFIG.gn': buildconfig});
+      return windowsThinLtoOptOuts(tree.load(tree.resolve(tree.buildconfig!)));
+    }
+
+    Matcher stops(String message) =>
+        throwsA(isA<GnError>().having((GnError e) => e.message, 'message', contains(message)));
+
+    // The removal as the file has it, for the other shapes to replace.
+    const removal = '''
+      if (_label == "//flutter/loader:libvulkan") {
+        configs -= [ _win_thin_lto_config ]
+      }
+''';
+
+    test('the shared libraries the template names are read', () {
+      expect(thinLtoBuildconfig, contains(removal));
+      expect(optOuts(thinLtoBuildconfig), <String>{'//flutter/loader:libvulkan'});
+      // Several: in one comparison, and in comparisons of their own.
+      expect(
+        optOuts(
+          thinLtoBuildconfig.replaceFirst(removal, '''
+      if (_label == "//a:b" || _label == "//c:d") {
+        configs -= [ _win_thin_lto_config ]
+      }
+      if (_label == "//e:f") {
+        configs -= [ _win_thin_lto_config ]
+      }
+'''),
+        ),
+        <String>{'//a:b', '//c:d', '//e:f'},
+      );
+      // None: the template without a removal; a file without the config.
+      expect(optOuts(thinLtoBuildconfig.replaceFirst(removal, '')), isEmpty);
+      expect(optOuts('is_win = current_os == "win"\n'), isEmpty);
+    });
+
+    test("the engine's own file names the Khronos loader", () {
+      // The package lives at engine/src/flutter/tools/gn_to_bazel.
+      final tree = GnSourceTree(
+        p.join(Directory.current.path, '..', '..', '..'),
+        gnBinary: gnBinary,
+      );
+      expect(tree.buildconfig, '//build/config/BUILDCONFIG.gn');
+      expect(windowsThinLtoOptOuts(tree.load(tree.resolve(tree.buildconfig!))), <String>{
+        '//flutter/third_party/vulkan-deps/vulkan-loader/src:libvulkan',
+      });
+    });
+
+    test('any other use of the config stops the conversion', () {
+      const unread = 'in a way the converter does not read';
+      String replaced(String from, String to) {
+        expect(thinLtoBuildconfig, contains(from));
+        return thinLtoBuildconfig.replaceFirst(from, to);
+      }
+
+      // Another kind of target built without: a template for it, a template
+      // of another name over shared libraries, or the shared_library
+      // template declaring another kind.
+      expect(
+        () => optOuts(
+          replaced('template("shared_library")', 'template("executable")').replaceFirst(
+            'target("shared_library", target_name)',
+            'target("executable", target_name)',
+          ),
+        ),
+        stops(unread),
+      );
+      expect(
+        () => optOuts(replaced('template("shared_library")', 'template("plugin_library")')),
+        stops(unread),
+      );
+      expect(
+        () => optOuts(
+          replaced(
+            'target("shared_library", target_name)',
+            'target("loadable_module", target_name)',
+          ),
+        ),
+        stops(unread),
+      );
+      // Every shared library built without.
+      expect(
+        () => optOuts(replaced(removal, '      configs -= [ _win_thin_lto_config ]\n')),
+        stops(unread),
+      );
+      // A label that is not the target's own.
+      expect(
+        () => optOuts(replaced('"label_no_toolchain"', '"label_with_toolchain"')),
+        stops(unread),
+      );
+      // A condition on anything but the label being one of some.
+      expect(
+        () => optOuts(
+          replaced(
+            '_label == "//flutter/loader:libvulkan"',
+            '_label != "//flutter/loader:libvulkan"',
+          ),
+        ),
+        stops(unread),
+      );
+      expect(
+        () => optOuts(
+          replaced(
+            '_label == "//flutter/loader:libvulkan"',
+            '_label == "//flutter/loader:libvulkan" && is_official_build',
+          ),
+        ),
+        stops(unread),
+      );
+      // A branch for the libraries not named.
+      expect(
+        () => optOuts(
+          replaced(removal, '''
+      if (_label == "//flutter/loader:libvulkan") {
+        configs -= [ _win_thin_lto_config ]
+      } else {
+        configs += [ "//build/config/compiler:optimize" ]
+      }
+'''),
+        ),
+        stops(unread),
+      );
+      // The config a default under another condition (the first of the
+      // file's two).
+      expect(
+        () => optOuts(replaced('if (_use_win_thin_lto_config) {', 'if (is_win) {')),
+        stops(unread),
+      );
+      // The config somewhere else: in another list, in a string.
+      expect(
+        () => optOuts('${thinLtoBuildconfig}_executable_configs = [ _win_thin_lto_config ]\n'),
+        stops(unread),
+      );
+      expect(
+        () => optOuts('${thinLtoBuildconfig}print("\$_win_thin_lto_config")\n'),
+        stops(unread),
+      );
+      // Another config under the name; another condition for listing it.
+      expect(
+        () => optOuts(
+          replaced('"//build/config/compiler:win_thin_lto"', '"//build/config/compiler:thin_lto"'),
+        ),
+        stops('is not //build/config/compiler:win_thin_lto'),
+      );
+      expect(
+        () =>
+            optOuts(replaced('is_win && !is_debug', 'is_win && !is_debug && target_cpu == "x64"')),
+        stops('is not `is_win && !is_debug`'),
+      );
     });
   });
 
