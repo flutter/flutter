@@ -58,7 +58,10 @@ anything under a `third_party` directory skipped -- matches the entries,
 as it does for GN's file; and the compiler, so that the toolchain's
 `clang-tidy` is found beside it (`.../buildtools/linux-x64/clang/bin/
 clang++`; the repository symlink resolved, the name kept, since the binary
-is a multicall that reads its name).
+is a multicall that reads its name). A source of the main repository is
+spelled from the workspace itself, not through the execution root's links
+to the workspace's directories: a build plants those, and the query runs
+before this tool's own build -- in a new output base, before any.
 
 A source compiled in several configurations gets the command of the one
 the command line names -- the configuration of `--config=<name>`, whose
@@ -175,7 +178,7 @@ def _aquery(bazel, targets):
 
 
 def _info(bazel):
-  """`bazel info`'s execution_root, output_base, and the build's own output directory name.
+  """`bazel info`'s execution_root, output_base and workspace, and the build's output directory.
 
     The last is the `<mnemonic>` of `bazel-bin`'s `bazel-out/<mnemonic>/bin`
     (`linux_x64_debug-opt`): the configuration the command line names, as
@@ -185,7 +188,7 @@ def _info(bazel):
   info = dict(line.split(': ', 1) for line in output.splitlines() if ': ' in line)
   parts = info['bazel-bin'].split('/')
   mnemonic = parts[parts.index('bazel-out') + 1] if 'bazel-out' in parts else ''
-  return info['execution_root'], info['output_base'], mnemonic
+  return info['execution_root'], info['output_base'], info['workspace'], mnemonic
 
 
 # GN's default target, converted: the root group, whose closure under a
@@ -234,6 +237,7 @@ def _build(bazel, owners, out_dir):
 
 
 _EXTERNAL = 'external/'
+_BAZEL_OUT = 'bazel-out/'
 
 # Flags that take a path in the same argument; `-isystem external/...` and
 # `-iquote external/...` come as two arguments, the second a bare path.
@@ -263,15 +267,24 @@ def _lasting_argument(argument, execution_root, output_base):
   return argument
 
 
-def _checkout_path(execution_root, output_base, relative):
+def _checkout_path(execution_root, output_base, workspace, relative):
   """`relative` (a path from the execution root) as the checkout spells it.
 
-    Sources of the main repository and of the synced repositories are
-    symlinks (the execution root's, or a repository's directory of them) to
-    the checkout; generated files under bazel-out have no other spelling and
-    come back absolute under the execution root.
+    A source of a synced repository is a symlink, in the repository's
+    directory of them, to the checkout: resolved. A generated file under
+    bazel-out has no other spelling and comes back absolute under the
+    execution root. A source of the main repository is the workspace's file
+    of that path -- and is not looked for through the execution root, whose
+    links to the workspace's directories a build plants: a server that has
+    only analysed has none (this tool's query in a new output base, ahead
+    of its own build), such a path came back as it went in, under the
+    execution root, and the lint, which selects the checkout's files, then
+    had a command for none of them (a whole lint fails on that; a lint of
+    some files passes with nothing linted).
     """
-  return os.path.realpath(_lasting_path(execution_root, output_base, relative))
+  if relative.startswith((_EXTERNAL, _BAZEL_OUT)):
+    return os.path.realpath(_lasting_path(execution_root, output_base, relative))
+  return os.path.realpath(os.path.join(workspace, relative))
 
 
 def _compiler_path(execution_root, output_base, compiler):
@@ -394,7 +407,7 @@ def _standard_library_includes(arguments):
   return result
 
 
-def compile_commands(aquery, execution_root, output_base, own_configuration):
+def compile_commands(aquery, execution_root, output_base, workspace, own_configuration):
   """The compile_commands.json entries of an aquery, the sources left out, the entries' owners.
 
     Source -> entry, the build's own configuration first (configuration_ranks;
@@ -446,7 +459,7 @@ def compile_commands(aquery, execution_root, output_base, own_configuration):
         rank,
         {
             'directory': execution_root,
-            'file': _checkout_path(execution_root, output_base, source),
+            'file': _checkout_path(execution_root, output_base, workspace, source),
             'arguments': arguments,
             'command': shlex.join(arguments),
         },
@@ -531,9 +544,9 @@ def main(argv):
     bazel = Bazel(_bazel(args.bazel), workspace, args.config)
     out = args.out
   aquery = _aquery(bazel, args.targets)
-  execution_root, output_base, own_configuration = _info(bazel)
+  execution_root, output_base, workspace, own_configuration = _info(bazel)
   entries, left_out, owners = compile_commands(
-      aquery, execution_root, output_base, own_configuration
+      aquery, execution_root, output_base, workspace, own_configuration
   )
   os.makedirs(out, exist_ok=True)
   if args.build:

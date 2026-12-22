@@ -23,9 +23,10 @@ filegroup(
 )
 
 # tool/compile_commands.py's unit tests: the arguments of the database that
-# the lint and clangd read. In the checkout, since the script imports the
-# build directory's description from build/bazel. A Linux or a Mac host's:
-# those are the hosts whose builds are linted.
+# the lint and clangd read, and the path it gives each source. In the
+# checkout, since the script imports the build directory's description from
+# build/bazel. A Linux or a Mac host's: those are the hosts whose builds are
+# linted.
 checkout_script_test(
     name = "compile_commands_test",
     srcs = [

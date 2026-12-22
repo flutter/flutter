@@ -3,14 +3,18 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-"""Unit tests of compile_commands.py: what the database's arguments are.
+"""Unit tests of compile_commands.py: the database's arguments, and how it spells a source.
 
     python3 compile_commands_test.py
 """
 
+import json
 import os
+import shutil
 import sys
+import tempfile
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import compile_commands  # pylint: disable=wrong-import-position
@@ -86,7 +90,7 @@ class CompileCommandsTest(unittest.TestCase):
         }],
     }
     entries, left_out, owners = compile_commands.compile_commands(
-        aquery, '/exec', '/base', 'linux_x64_debug-dbg'
+        aquery, '/exec', '/base', '/checkout', 'linux_x64_debug-dbg'
     )
     self.assertEqual(left_out, {})
     self.assertEqual(owners, ['//engine/src/flutter/shell/platform/linux:flutter_linux'])
@@ -102,7 +106,7 @@ class CompileCommandsTest(unittest.TestCase):
         '-isystemexternal/+synced_deps+sysroot_linux_x64/usr/include/gtk-3.0',
     ])
     self.assertEqual(entry['directory'], '/exec')
-    self.assertEqual(entry['file'], '/exec/' + SOURCE)
+    self.assertEqual(entry['file'], '/checkout/' + SOURCE)
     self.assertEqual(
         entry['arguments'],
         [
@@ -119,6 +123,146 @@ class CompileCommandsTest(unittest.TestCase):
             'bazel-out/fl_view.o',
         ],
     )
+
+
+def write(path):
+  """Writes a source file at `path`, with its directories; the path."""
+  os.makedirs(os.path.dirname(path), exist_ok=True)
+  with open(path, 'w', encoding='utf-8') as stream:
+    stream.write('// a source\n')
+  return path
+
+
+class CheckoutPathTest(unittest.TestCase):
+  """A source as the checkout spells it, whatever the execution root holds."""
+
+  def setUp(self):
+    # A Mac's temporary directory is itself behind a link: every path here
+    # is spelled as the file system resolves it.
+    self.directory = os.path.realpath(tempfile.mkdtemp(prefix='compile_commands_test'))
+    self.addCleanup(shutil.rmtree, self.directory, ignore_errors=True)
+    self.workspace = os.path.join(self.directory, 'checkout')
+    self.base = os.path.join(self.directory, 'base')
+    # An output base whose server has analysed and built nothing: the
+    # repositories are there, the execution root is not.
+    self.root = os.path.join(self.base, 'execroot', '_main')
+    write(os.path.join(self.workspace, SOURCE))
+
+  def path(self, relative):
+    return compile_commands._checkout_path(  # pylint: disable=protected-access
+        self.root, self.base, self.workspace, relative
+    )
+
+  def test_a_main_repository_source_without_the_roots_links(self):
+    self.assertFalse(os.path.lexists(self.root))
+    self.assertEqual(self.path(SOURCE), os.path.join(self.workspace, SOURCE))
+
+  def test_the_same_spelling_once_a_build_has_planted_the_links(self):
+    before = self.path(SOURCE)
+    os.makedirs(self.root)
+    os.symlink(os.path.join(self.workspace, 'engine'), os.path.join(self.root, 'engine'))
+    self.assertEqual(self.path(SOURCE), before)
+    # What the path through the execution root resolves to, when it does.
+    self.assertEqual(os.path.realpath(os.path.join(self.root, SOURCE)), before)
+
+  def test_a_link_inside_the_checkout_is_resolved(self):
+    real = write(os.path.join(self.directory, 'elsewhere', 'tree', 'a.cc'))
+    os.symlink(os.path.dirname(real), os.path.join(self.workspace, 'linked'))
+    self.assertEqual(self.path('linked/a.cc'), real)
+
+  def test_a_synced_repositorys_source_through_the_output_base(self):
+    # The repository is a directory of links into the checkout; the
+    # execution root's own link to it is one command's.
+    real = write(os.path.join(self.workspace, 'engine', 'src', 'third_party', 'lib', 'a.cc'))
+    repository = os.path.join(self.base, 'external', '+synced_deps+lib')
+    os.makedirs(os.path.dirname(repository))
+    os.symlink(os.path.dirname(real), repository)
+    self.assertEqual(self.path('external/+synced_deps+lib/a.cc'), real)
+    # Not a file of that path in the workspace, were there one.
+    write(os.path.join(self.workspace, 'external', '+synced_deps+lib', 'a.cc'))
+    self.assertEqual(self.path('external/+synced_deps+lib/a.cc'), real)
+
+  def test_a_generated_source_stays_under_the_execution_root(self):
+    relative = 'bazel-out/linux_x64_debug-opt/bin/engine/src/flutter/assets/_fixtures.cc'
+    self.assertEqual(self.path(relative), os.path.join(self.root, relative))
+    # Not a file of that path in the workspace, were there one.
+    write(os.path.join(self.workspace, relative))
+    self.assertEqual(self.path(relative), os.path.join(self.root, relative))
+
+
+# `bazel info`, the lines this tool reads among those Bazel prints.
+INFO = """bazel-bin: %(base)s/execroot/_main/bazel-out/linux_x64_debug-opt/bin
+bazel-testlogs: %(base)s/execroot/_main/bazel-out/linux_x64_debug-opt/testlogs
+character-encoding: file.encoding = ISO-8859-1, defaultCharset = ISO-8859-1
+execution_root: %(base)s/execroot/_main
+output_base: %(base)s
+output_path: %(base)s/execroot/_main/bazel-out
+package_path: %%workspace%%
+release: release 8.8.1
+workspace: %(workspace)s
+"""
+
+
+class FakeBazel:
+  """A Bazel whose commands are recorded and answered here."""
+
+  def __init__(self, answers):
+    self.answers = answers
+    self.commands = []
+
+  def run(self, command, arguments, capture_output=False):
+    self.commands.append((command, list(arguments), capture_output))
+    return self.answers.get(command)
+
+
+class InfoTest(unittest.TestCase):
+
+  def test_the_roots_the_workspace_and_the_builds_directory(self):
+    bazel = FakeBazel({'info': INFO % {'base': '/base', 'workspace': '/checkout'}})
+    self.assertEqual(
+        compile_commands._info(bazel),  # pylint: disable=protected-access
+        ('/base/execroot/_main', '/base', '/checkout', 'linux_x64_debug-opt'),
+    )
+    self.assertEqual(bazel.commands, [('info', [], True)])
+
+
+class MainTest(unittest.TestCase):
+  """The database as the tool writes it, with Bazel's answers given here."""
+
+  def setUp(self):
+    self.directory = os.path.realpath(tempfile.mkdtemp(prefix='compile_commands_test'))
+    self.addCleanup(shutil.rmtree, self.directory, ignore_errors=True)
+    self.workspace = os.path.join(self.directory, 'checkout')
+    self.base = os.path.join(self.directory, 'base')
+    write(os.path.join(self.workspace, SOURCE))
+    self.aquery = {
+        'configuration': [{'id': 1, 'mnemonic': 'linux_x64_debug-opt'}],
+        'targets': [{'id': 7, 'label': '//engine/src/flutter/shell/platform/linux:flutter_linux'}],
+        'actions': [{
+            'mnemonic': 'CppCompile',
+            'configurationId': 1,
+            'targetId': 7,
+            'arguments': [CLANG, '-c', SOURCE, '-o', 'bazel-out/fl_view.o'],
+        }],
+    }
+
+  def test_a_new_output_bases_database_names_the_checkouts_file(self):
+    # Bazel has answered the query and built nothing: no execution root.
+    bazel = FakeBazel({
+        'aquery': json.dumps(self.aquery),
+        'info': INFO % {'base': self.base, 'workspace': self.workspace},
+    })
+    out = os.path.join(self.directory, 'out')
+    with unittest.mock.patch.object(compile_commands, 'Bazel', return_value=bazel), \
+        unittest.mock.patch.object(compile_commands, '_bazel', return_value='bazel'), \
+        unittest.mock.patch('builtins.print'):
+      self.assertEqual(compile_commands.main(['--out', out]), 0)
+    self.assertFalse(os.path.lexists(os.path.join(self.base, 'execroot')))
+    with open(os.path.join(out, 'compile_commands.json'), encoding='utf-8') as stream:
+      entries = json.load(stream)
+    self.assertEqual([entry['file'] for entry in entries], [os.path.join(self.workspace, SOURCE)])
+    self.assertEqual(entries[0]['directory'], os.path.join(self.base, 'execroot', '_main'))
+    self.assertEqual([command[0] for command in bazel.commands], ['aquery', 'info'])
 
 
 if __name__ == '__main__':
