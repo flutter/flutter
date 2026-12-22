@@ -4843,11 +4843,9 @@
           "--rbe"
         ],
         "build_directory": "ci/host_profile",
-        "config": null,
-        "unsupported": [
-          "--thin-lto (tools/gn turns LTO on unless --no-lto; the Windows toolchain of the Bazel build has none yet)"
-        ],
-        "install": null,
+        "config": "ci_windows_host_profile",
+        "unsupported": [],
+        "install": "//engine/src/flutter/ci/builders:ci_windows_host_profile",
         "ninja_targets": [
           "windows",
           "gen_snapshot",
@@ -4875,11 +4873,9 @@
           "--rbe"
         ],
         "build_directory": "ci/host_release",
-        "config": null,
-        "unsupported": [
-          "--thin-lto (tools/gn turns LTO on unless --no-lto; the Windows toolchain of the Bazel build has none yet)"
-        ],
-        "install": null,
+        "config": "ci_windows_host_release",
+        "unsupported": [],
+        "install": "//engine/src/flutter/ci/builders:ci_windows_host_release",
         "ninja_targets": [
           "windows",
           "gen_snapshot",

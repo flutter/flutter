@@ -842,13 +842,13 @@ final class BuilderBuild {
     // builders) also passes the flag under which its shared libraries'
     // links keep the object LTO compiles ([appleLtoObjectFlag]).
     final wasm = platform == '--platforms=$wasmPlatform';
-    // A Windows target: the Windows toolchain has no LTO yet (GN's is
-    // ThinLTO, under --thin-lto), so a build with it has no configuration
-    // rather than one that would quietly build without -- its flags are
-    // still the build's own, settings and all, which keeps it apart from
-    // the developer's build of the name without LTO; and a Windows machine
-    // builds for no other platform yet (the Android builders' host
-    // gen_snapshot).
+    // A Windows target takes the two settings like the others. Its LTO is
+    // ThinLTO or nothing, as GN's is (//build/config/compiler:win_thin_lto,
+    // the Windows toolchain's feature of the name): `lto` without
+    // `thin_lto` changes no command line there. The settings are the
+    // build's own flags, which keeps CI's build apart from the developer's
+    // build of the name without LTO. A Windows machine builds for no other
+    // platform yet (the Android builders' host gen_snapshot).
     final bool windows = windowsPlatforms.values.any((String p) => platform == '--platforms=$p');
     if (host == BuilderHost.windows && !windows && platform != null) {
       unsupported.add(
@@ -860,12 +860,6 @@ final class BuilderBuild {
       settings.add('--$ltoSetting');
       if (thinLto) {
         settings.add('--$thinLtoSetting');
-      }
-      if (windows) {
-        unsupported.add(
-          '${thinLto ? '--thin-lto' : 'LTO'} (tools/gn turns LTO on unless --no-lto; the Windows '
-          'toolchain of the Bazel build has none yet)',
-        );
       }
       final bool apple =
           macosPlatforms.values.any((String p) => platform == '--platforms=$p') ||

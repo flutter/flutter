@@ -33,7 +33,9 @@ which a shared library's link keeps LTO's object for the dSYM,
 `--thin-lto` the `thin_lto` setting beside it
 (`//engine/src/flutter/build/bazel:thin_lto`: `-flto=thin` in place of
 `-flto`, in a build with LTO alone, as `tools/gn` passes `use_thin_lto`;
-CI's Linux profile and release builds),
+CI's Linux and Windows profile and release builds -- for a Windows target
+`lto` without `thin_lto` changes no command line, GN's LTO there being
+ThinLTO alone),
 `--no-dart-secure-socket` the Dart wrap's `dart_disable_secure_socket` flag
 (the size-experiment builds; the archives take their `-size-exp` names from
 it), `--enable-vulkan-validation-layers` nothing where GN's default formula
@@ -158,7 +160,18 @@ on an Apple-silicon Mac builds; `ci/host_debug_unopt_arm64` and
 `mac_debug_arm64`, `mac_profile_arm64`, `mac_release_arm64`,
 `mac_release_arm64_tests`, and the `_framework` and `_gen_snapshot` builds
 of each mode for either CPU (`host_debug_framework`,
-`mac_debug_gen_snapshot_arm64`, ...). The iOS builds have configurations
+`mac_debug_gen_snapshot_arm64`, ...). A Windows machine's own x64 builds
+follow the same rules, `windows_<name>` where another host has the name:
+`windows_host_debug` (CI's `ci\host_debug` and the developer's
+`windows/host_debug` set the same flags), `windows_host_debug_test`,
+`windows_host_debug_unopt`, the developer's `windows_host_profile` and
+`windows_host_release` (`--no-lto`) and CI's `ci_windows_host_profile` and
+`ci_windows_host_release` (`--thin-lto`: the two LTO settings, which the
+Windows toolchain reads). Its arm64 builds and the Android builders' host
+tools have no configuration yet, each with its reason in `configs.bazelrc`.
+No builder builds CI's two under Bazel so far, and the profile build's
+archive ships `libvmservice_snapshot.dll`, which `shell/vmservice` does not
+build for Windows yet. The iOS builds have configurations
 too: `--ios` is the device platform (`ios_arm64`), `--simulator` the
 simulator's of `--simulator-cpu` (`ios_sim_x64` unless given,
 `ios_sim_arm64`), each with its mode (`ci_ios_debug`, `ios_debug_sim_arm64`,

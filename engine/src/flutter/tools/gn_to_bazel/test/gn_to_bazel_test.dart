@@ -14231,7 +14231,7 @@ test_suite(
       );
     });
 
-    test('a Windows machine is the third host: its own x64 builds without LTO are configured', () {
+    test('a Windows machine is the third host: its own x64 builds are configured', () {
       // The files of ci/builders that a Windows machine builds from: names
       // with a backslash, the CPU by --windows-cpu, the Android builders'
       // host tools; and the developer's windows/ builds.
@@ -14280,21 +14280,18 @@ test_suite(
       // --no-stripped is nothing for a Windows target: the developer's build
       // is CI's.
       expect(named('windows/host_debug').bazelFlags, named(r'ci\host_debug').bazelFlags);
-      // What has no configuration yet, each with its reason: LTO (its
-      // settings are among the flags all the same), arm64, and another
-      // platform's build on a Windows machine.
-      expect(
-        named(r'ci\host_release').unsupported.single,
-        '--thin-lto (tools/gn turns LTO on unless --no-lto; the Windows toolchain of the Bazel '
-        'build has none yet)',
-      );
-      expect(
-        named(r'ci\host_release').bazelFlags,
-        containsAll(<String>[
-          '--//engine/src/flutter/build/bazel:lto',
-          '--//engine/src/flutter/build/bazel:thin_lto',
-        ]),
-      );
+      // CI's release build, with ThinLTO: the mode's platform and the
+      // build's two LTO settings, which the Windows toolchain reads.
+      expect(named(r'ci\host_release').unsupported, isEmpty);
+      expect(named(r'ci\host_release').bazelFlags, <String>[
+        '--compilation_mode=opt',
+        '--//engine/src/flutter/common:runtime_mode=release',
+        '--platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64_release',
+        '--//engine/src/flutter/build/bazel:lto',
+        '--//engine/src/flutter/build/bazel:thin_lto',
+      ]);
+      // What has no configuration yet, each with its reason: arm64, and
+      // another platform's build on a Windows machine.
       expect(named(r'ci\host_debug_arm64').unsupported, <String>[
         '--windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)',
       ]);
@@ -14329,7 +14326,14 @@ build:windows_host_debug --compilation_mode=opt --//engine/src/flutter/common:ru
 #   --windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)
 '''),
       );
-      expect(bazelrc, isNot(contains('build:ci_host_release')));
+      expect(
+        bazelrc,
+        contains(r'''
+# windows_host_engine.json: ci\host_release
+#   --target-dir ci/host_release --runtime-mode release --thin-lto --rbe
+build:ci_host_release --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:thin_lto
+'''),
+      );
       expect(bazelrc, isNot(contains('build:android_release')));
 
       // fileHolds: a file GN reads under is_win exists for the machine's own
@@ -14365,6 +14369,24 @@ install(
 )
 '''),
       );
+      // CI's release build, into its own directory under its own name.
+      expect(
+        buildFile,
+        contains(r'''
+# windows_host_engine.json: ci\host_release
+#   bazel run --config=ci_host_release :ci_host_release
+install(
+    name = "ci_host_release",
+    testonly = True,
+    contents = ["//engine/src/flutter/build/archives:artifacts"],
+    directory = "ci/host_release",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+'''),
+      );
 
       // The table tools/gn --bazel reads has the machine's builds under
       // their own key; a build without a configuration is listed with why.
@@ -14386,8 +14408,17 @@ install(
       expect(hostDebug['config'], 'windows_host_debug');
       expect(hostDebug['install'], '//engine/src/flutter/ci/builders:windows_host_debug');
       expect(hostDebug['build_directory'], 'ci/host_debug');
-      expect(windows[3]['config'], isNull);
-      expect(windows[3]['install'], isNull);
+      final Map<String, Object?> hostRelease = windows[3];
+      expect(hostRelease['config'], 'ci_host_release');
+      expect(hostRelease['unsupported'], isEmpty);
+      expect(hostRelease['install'], '//engine/src/flutter/ci/builders:ci_host_release');
+      expect(hostRelease['build_directory'], 'ci/host_release');
+      final Map<String, Object?> hostDebugArm64 = windows[1];
+      expect(hostDebugArm64['config'], isNull);
+      expect(hostDebugArm64['unsupported'], <String>[
+        '--windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)',
+      ]);
+      expect(hostDebugArm64['install'], isNull);
       expect(table['mac']! as List<Object?>, isEmpty);
     });
   });

@@ -2293,8 +2293,7 @@ install(
 )
 
 # windows_host_engine.json: ci\host_profile
-#   no configuration (configs.bazelrc); the flags would be:
-#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64_profile --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:thin_lto
+#   bazel run --config=ci_windows_host_profile :ci_windows_host_profile
 install(
     name = "ci_windows_host_profile",
     testonly = True,
@@ -2311,8 +2310,7 @@ install(
 )
 
 # windows_host_engine.json: ci\host_release
-#   no configuration (configs.bazelrc); the flags would be:
-#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:thin_lto
+#   bazel run --config=ci_windows_host_release :ci_windows_host_release
 install(
     name = "ci_windows_host_release",
     testonly = True,
