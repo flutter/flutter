@@ -3073,11 +3073,9 @@ enum _IosTouchDisposition { click, timeout, cancel, pageExit, dispose }
 enum _PendingIosTouchAction { deferredMount, retryFocus }
 
 final class _IosTouchGesture {
-  _IosTouchGesture({required this.viewId, required this.pointerId});
+  _IosTouchGesture({required this.viewId});
 
   final int viewId;
-  final int pointerId;
-  bool released = false;
   Timer? timer;
   _PendingIosTouchAction? pendingAction;
 }
@@ -3120,7 +3118,6 @@ class HybridTextEditing {
   static const Duration _iosTouchDeferredCommitTimeout = Duration(milliseconds: 550);
   static final DomEventListenerOptions _captureOptions = DomEventListenerOptions(capture: true);
   _IosTouchGesture? _iosTouchGesture;
-  bool _iosAbortListenersAttached = false;
   late final DomEventListener _iosPageExitListener = createDomEventListener((DomEvent event) {
     if (event.type == 'pagehide' || _documentVisibilityState == 'hidden') {
       _finishIosTouchGesture(_IosTouchDisposition.pageExit);
@@ -3142,41 +3139,20 @@ class HybridTextEditing {
   String get _documentVisibilityState =>
       debugDocumentVisibilityStateOverride ?? domDocument.visibilityState;
 
-  /// Current tracked iOS touch gesture state for testing without touching
-  /// [strategy].
+  /// View ID of the active released iOS touch gesture wait, for testing without
+  /// touching [strategy].
   @visibleForTesting
-  ({int viewId, int pointerId, bool released})? get debugIosTouchGestureState {
-    final _IosTouchGesture? gesture = _iosTouchGesture;
-    if (gesture == null) {
-      return null;
-    }
-    return (viewId: gesture.viewId, pointerId: gesture.pointerId, released: gesture.released);
-  }
-
-  /// Records the start of a single-finger touch gesture in [viewId].
-  void recordIosTouchDown({required int viewId, required int pointerId}) {
-    supersedeIosTouchGesture();
-    _iosTouchGesture = _IosTouchGesture(viewId: viewId, pointerId: pointerId);
-  }
+  int? get debugIosTouchGestureViewId => _iosTouchGesture?.viewId;
 
   /// Samples `document.hasFocus()` at touch release before framework handling.
-  void recordIosTouchRelease({required int viewId, required int pointerId}) {
-    final _IosTouchGesture? gesture = _iosTouchGesture;
-    if (gesture == null ||
-        gesture.viewId != viewId ||
-        gesture.pointerId != pointerId ||
-        gesture.released) {
+  void recordIosTouchRelease({required int viewId}) {
+    _finishIosTouchGesture(_IosTouchDisposition.cancel);
+    if (_documentVisibilityState == 'hidden' ||
+        (debugDocumentHasFocusOverride ?? domDocument.hasFocus())) {
       return;
     }
-    if (_documentVisibilityState == 'hidden') {
-      _finishIosTouchGesture(_IosTouchDisposition.pageExit);
-      return;
-    }
-    if (debugDocumentHasFocusOverride ?? domDocument.hasFocus()) {
-      _finishIosTouchGesture(_IosTouchDisposition.cancel);
-      return;
-    }
-    gesture.released = true;
+    final gesture = _IosTouchGesture(viewId: viewId);
+    _iosTouchGesture = gesture;
     gesture.timer = Timer(_iosTouchDeferredCommitTimeout, () {
       if (identical(_iosTouchGesture, gesture)) {
         _finishIosTouchGesture(_IosTouchDisposition.timeout);
@@ -3191,19 +3167,10 @@ class HybridTextEditing {
       return;
     }
     final _IosTouchGesture? gesture = _iosTouchGesture;
-    if (gesture == null || gesture.viewId != viewId || !gesture.released) {
+    if (gesture == null || gesture.viewId != viewId) {
       return;
     }
     _finishIosTouchGesture(_IosTouchDisposition.click);
-  }
-
-  /// Cancels the active iOS touch gesture if it matches [viewId] and [pointerId].
-  void cancelIosTouchGesture({required int viewId, required int pointerId}) {
-    final _IosTouchGesture? gesture = _iosTouchGesture;
-    if (gesture == null || gesture.viewId != viewId || gesture.pointerId != pointerId) {
-      return;
-    }
-    _finishIosTouchGesture(_IosTouchDisposition.cancel);
   }
 
   /// Cancels the active iOS touch gesture if it belongs to [viewId].
@@ -3215,14 +3182,9 @@ class HybridTextEditing {
     _finishIosTouchGesture(_IosTouchDisposition.dispose);
   }
 
-  /// Supersedes any active iOS touch gesture due to a newer gesture or input.
-  void supersedeIosTouchGesture() {
-    _finishIosTouchGesture(_IosTouchDisposition.cancel);
-  }
-
   _IosTouchGesture? _eligibleIosTouchGesture(int viewId) {
     final _IosTouchGesture? gesture = _iosTouchGesture;
-    if (gesture == null || gesture.viewId != viewId || !gesture.released) {
+    if (gesture == null || gesture.viewId != viewId) {
       return null;
     }
     return gesture;
@@ -3245,10 +3207,6 @@ class HybridTextEditing {
   }
 
   void _attachIosGestureAbortListeners() {
-    if (_iosAbortListenersAttached) {
-      return;
-    }
-    _iosAbortListenersAttached = true;
     domDocument.addEventListener('visibilitychange', _iosPageExitListener);
     domWindow.addEventListener('pagehide', _iosPageExitListener);
     domDocument.addEventListener('keydown', _iosCancelListener, _captureOptions);
@@ -3256,10 +3214,6 @@ class HybridTextEditing {
   }
 
   void _detachIosGestureAbortListeners() {
-    if (!_iosAbortListenersAttached) {
-      return;
-    }
-    _iosAbortListenersAttached = false;
     domDocument.removeEventListener('visibilitychange', _iosPageExitListener);
     domWindow.removeEventListener('pagehide', _iosPageExitListener);
     domDocument.removeEventListener('keydown', _iosCancelListener, _captureOptions);

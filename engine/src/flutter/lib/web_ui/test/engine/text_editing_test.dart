@@ -5071,12 +5071,13 @@ Future<void> testMain() async {
     });
 
     tearDown(() {
-      owner.supersedeIosTouchGesture();
       if (owner.isEditing) {
         owner.stopEditing();
       } else if (strategy.isEnabled) {
         strategy.disable();
       }
+      domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
+      PointerBinding.debugResetGlobalState();
       owner.debugDocumentHasFocusOverride = null;
       owner.debugDocumentVisibilityStateOverride = null;
       strategy.debugDocumentVisibilityStateOverride = null;
@@ -5106,14 +5107,12 @@ Future<void> testMain() async {
 
     void releaseUnfocusedTap({int viewId = kImplicitViewId, int pointerId = 1}) {
       owner.debugDocumentHasFocusOverride = false;
-      owner.recordIosTouchDown(viewId: viewId, pointerId: pointerId);
-      owner.recordIosTouchRelease(viewId: viewId, pointerId: pointerId);
+      owner.recordIosTouchRelease(viewId: viewId);
     }
 
     void releaseFocusedTap({int viewId = kImplicitViewId, int pointerId = 1}) {
       owner.debugDocumentHasFocusOverride = true;
-      owner.recordIosTouchDown(viewId: viewId, pointerId: pointerId);
-      owner.recordIosTouchRelease(viewId: viewId, pointerId: pointerId);
+      owner.recordIosTouchRelease(viewId: viewId);
     }
 
     void sendClientShow(int clientId, InputConfiguration config) {
@@ -5434,22 +5433,14 @@ Future<void> testMain() async {
       expect(strategy.focusCallCount, 1);
     });
 
-    test('flushes deferred mount without focus on cancel, supersession, and keydown', () {
-      releaseUnfocusedTap();
-      sendClientShow(1, singlelineConfig);
-      final DomHTMLElement first = strategy.activeDomElement;
-      owner.cancelIosTouchGesture(viewId: kImplicitViewId, pointerId: 1);
-      expect(first.isConnected, isTrue);
-      expect(strategy.focusCallCount, 0);
-      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
-      expect(strategy.focusCallCount, 0);
-      owner.stopEditing();
-
+    test('flushes deferred mount without focus on superseding pointerdown and keydown', () {
       releaseUnfocusedTap(pointerId: 2);
       sendClientShow(2, singlelineConfig);
       final DomHTMLElement second = strategy.activeDomElement;
-      owner.supersedeIosTouchGesture();
+      domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
       expect(second.isConnected, isTrue);
+      expect(strategy.focusCallCount, 0);
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
       expect(strategy.focusCallCount, 0);
       owner.stopEditing();
 
@@ -5468,7 +5459,7 @@ Future<void> testMain() async {
       expect(element.isConnected, isFalse);
       expect(strategy.focusCallCount, 0);
 
-      owner.supersedeIosTouchGesture();
+      domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
       expect(element.isConnected, isTrue);
       expect(strategy.focusCallCount, 0);
 
@@ -5487,7 +5478,7 @@ Future<void> testMain() async {
       owner.stopEditing();
       releaseUnfocusedTap(pointerId: 3);
       sendClientShow(1, singlelineConfig);
-      owner.supersedeIosTouchGesture();
+      domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
       expect(strategy.focusCallCount, 1);
 
       releaseUnfocusedTap(pointerId: 4);
@@ -5806,7 +5797,7 @@ Future<void> testMain() async {
         sendClientShow(1, multilineConfig);
         owner.acceptCommand(TextInputSetEditingState(state: state), () {});
         owner.acceptCommand(TextInputSetEditableSizeAndTransform(geometry: geometry), () {});
-        owner.supersedeIosTouchGesture();
+        domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
         expect(strategy.activeDomElement.isConnected, isTrue);
         expect(strategy.focusCallCount, focusBeforeCancel);
         releaseFocusedTap(pointerId: 5);
@@ -5931,10 +5922,29 @@ Future<void> testMain() async {
       owner.stopEditing();
 
       // Long press (touch down, not yet released).
-      owner.recordIosTouchDown(viewId: kImplicitViewId, pointerId: 1);
+      dispatcher.implicitView!.dom.rootElement.dispatchEvent(
+        createDomPointerEvent('pointerdown', <String, Object>{
+          'bubbles': true,
+          'pointerId': 1,
+          'button': 0,
+          'buttons': 1,
+          'pointerType': 'touch',
+          'isPrimary': true,
+        }),
+      );
       sendClientShow(2, singlelineConfig);
       expect(strategy.activeDomElement.isConnected, isTrue);
       expect(strategy.focusCallCount, 2);
+      dispatcher.implicitView!.dom.rootElement.dispatchEvent(
+        createDomPointerEvent('pointercancel', <String, Object>{
+          'bubbles': true,
+          'pointerId': 1,
+          'button': 0,
+          'buttons': 0,
+          'pointerType': 'touch',
+          'isPrimary': true,
+        }),
+      );
       owner.stopEditing();
 
       // Hidden document skips deferral.
@@ -5952,8 +5962,7 @@ Future<void> testMain() async {
       final nonIosStrategy = GloballyPositionedTextEditingStrategy(nonIosOwner);
       nonIosOwner.debugTextEditingStrategyOverride = nonIosStrategy;
       nonIosOwner.debugDocumentHasFocusOverride = false;
-      nonIosOwner.recordIosTouchDown(viewId: kImplicitViewId, pointerId: 3);
-      nonIosOwner.recordIosTouchRelease(viewId: kImplicitViewId, pointerId: 3);
+      nonIosOwner.recordIosTouchRelease(viewId: kImplicitViewId);
       nonIosOwner.acceptCommand(
         TextInputSetClient(clientId: 1, configuration: singlelineConfig),
         () {},
@@ -5961,7 +5970,7 @@ Future<void> testMain() async {
       nonIosOwner.acceptCommand(const TextInputShow(), () {});
       expect(nonIosStrategy.activeDomElement.isConnected, isTrue);
       nonIosOwner.stopEditing();
-      nonIosOwner.supersedeIosTouchGesture();
+      domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
     });
   });
 }

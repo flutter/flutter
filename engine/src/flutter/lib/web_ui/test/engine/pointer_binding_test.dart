@@ -3511,7 +3511,8 @@ void testMain() {
       EnginePlatformDispatcher.instance.viewManager.unregisterView(iosView.viewId);
       iosView.dispose();
       iosHost.remove();
-      textEditing.supersedeIosTouchGesture();
+      domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
+      PointerBinding.debugResetGlobalState();
       textEditing.debugDocumentHasFocusOverride = null;
       debugEmulateIosSafari = false;
       EngineSemantics.instance.semanticsEnabled = false;
@@ -3521,9 +3522,7 @@ void testMain() {
       var sawUnfocusedRelease = false;
       ui.PlatformDispatcher.instance.onPointerDataPacket = (ui.PointerDataPacket packet) {
         if (packet.data.any((ui.PointerData d) => d.change == ui.PointerChange.up)) {
-          final ({int viewId, int pointerId, bool released})? state =
-              textEditing.debugIosTouchGestureState;
-          sawUnfocusedRelease = state != null && state.released && state.viewId == iosView.viewId;
+          sawUnfocusedRelease = textEditing.debugIosTouchGestureViewId == iosView.viewId;
           // Flip focus during framework handling; the release sample must keep it tracked.
           textEditing.debugDocumentHasFocusOverride = true;
         }
@@ -3532,25 +3531,17 @@ void testMain() {
       iosView.dom.rootElement.dispatchEvent(
         touchEvent('pointerdown', pointerId: 7, isPrimary: true),
       );
-      expect(textEditing.debugIosTouchGestureState, (
-        viewId: iosView.viewId,
-        pointerId: 7,
-        released: false,
-      ));
+      expect(textEditing.debugIosTouchGestureViewId, isNull);
 
       iosView.dom.rootElement.dispatchEvent(touchEvent('pointerup', pointerId: 7, isPrimary: true));
       expect(sawUnfocusedRelease, isTrue);
-      expect(textEditing.debugIosTouchGestureState, (
-        viewId: iosView.viewId,
-        pointerId: 7,
-        released: true,
-      ));
+      expect(textEditing.debugIosTouchGestureViewId, iosView.viewId);
 
       // A focused release clears the candidate immediately before framework handling.
       var sawClearedGesture = false;
       ui.PlatformDispatcher.instance.onPointerDataPacket = (ui.PointerDataPacket packet) {
         if (packet.data.any((ui.PointerData d) => d.change == ui.PointerChange.up)) {
-          sawClearedGesture = textEditing.debugIosTouchGestureState == null;
+          sawClearedGesture = textEditing.debugIosTouchGestureViewId == null;
           textEditing.debugDocumentHasFocusOverride = false;
         }
       };
@@ -3559,65 +3550,103 @@ void testMain() {
       );
       iosView.dom.rootElement.dispatchEvent(touchEvent('pointerup', pointerId: 8, isPrimary: true));
       expect(sawClearedGesture, isTrue);
-      expect(textEditing.debugIosTouchGestureState, isNull);
+      expect(textEditing.debugIosTouchGestureViewId, isNull);
     });
 
     test('ignores mouse, pen, platform views, multi-touch, and semantics mode', () {
       iosView.dom.rootElement.dispatchEvent(context.mouseDown(clientX: 1, clientY: 1));
-      expect(textEditing.debugIosTouchGestureState, isNull);
+      iosView.dom.rootElement.dispatchEvent(context.mouseUp(clientX: 1, clientY: 1));
+      expect(textEditing.debugIosTouchGestureViewId, isNull);
 
       iosView.dom.rootElement.dispatchEvent(context.stylusTouchDown(clientX: 1, clientY: 1));
-      expect(textEditing.debugIosTouchGestureState, isNull);
+      iosView.dom.rootElement.dispatchEvent(context.stylusTouchUp(clientX: 1, clientY: 1));
+      expect(textEditing.debugIosTouchGestureViewId, isNull);
 
       final DomElement platformView = createDomElement('flt-platform-view');
       iosView.dom.platformViewsHost.append(platformView);
       platformView.dispatchEvent(touchEvent('pointerdown', pointerId: 9, isPrimary: true));
-      expect(textEditing.debugIosTouchGestureState, isNull);
       platformView.dispatchEvent(touchEvent('pointerup', pointerId: 9, isPrimary: true));
+      expect(textEditing.debugIosTouchGestureViewId, isNull);
       platformView.remove();
 
       // Multi-touch cancels single-tap tracking.
       iosView.dom.rootElement.dispatchEvent(
         touchEvent('pointerdown', pointerId: 10, isPrimary: true),
       );
-      expect(textEditing.debugIosTouchGestureState?.pointerId, 10);
       iosView.dom.rootElement.dispatchEvent(
         touchEvent('pointerdown', pointerId: 11, isPrimary: false),
       );
-      expect(textEditing.debugIosTouchGestureState, isNull);
+      iosView.dom.rootElement.dispatchEvent(
+        touchEvent('pointerup', pointerId: 11, isPrimary: false),
+      );
+      iosView.dom.rootElement.dispatchEvent(
+        touchEvent('pointerup', pointerId: 10, isPrimary: true),
+      );
+      expect(textEditing.debugIosTouchGestureViewId, isNull);
 
       // Semantics mode disables tracking.
       EngineSemantics.instance.semanticsEnabled = true;
       iosView.dom.rootElement.dispatchEvent(
         touchEvent('pointerdown', pointerId: 12, isPrimary: true),
       );
-      expect(textEditing.debugIosTouchGestureState, isNull);
+      iosView.dom.rootElement.dispatchEvent(
+        touchEvent('pointerup', pointerId: 12, isPrimary: true),
+      );
+      expect(textEditing.debugIosTouchGestureViewId, isNull);
     });
 
-    test('cancels on pointercancel and view dispose, and ignores untrusted click', () {
-      iosView.dom.rootElement.dispatchEvent(
-        touchEvent('pointerdown', pointerId: 15, isPrimary: true),
-      );
-      iosView.dom.rootElement.dispatchEvent(
-        touchEvent('pointercancel', pointerId: 15, isPrimary: true, buttons: 0),
-      );
-      expect(textEditing.debugIosTouchGestureState, isNull);
+    test(
+      'cancels on pointercancel, lostpointercapture, and view dispose, and ignores untrusted click',
+      () {
+        iosView.dom.rootElement.dispatchEvent(
+          touchEvent('pointerdown', pointerId: 15, isPrimary: true),
+        );
+        iosView.dom.rootElement.dispatchEvent(
+          touchEvent('pointercancel', pointerId: 15, isPrimary: true, buttons: 0),
+        );
+        iosView.dom.rootElement.dispatchEvent(
+          touchEvent('pointerup', pointerId: 15, isPrimary: true),
+        );
+        expect(textEditing.debugIosTouchGestureViewId, isNull);
 
-      iosView.dom.rootElement.dispatchEvent(
-        touchEvent('pointerdown', pointerId: 16, isPrimary: true),
-      );
-      iosView.dom.rootElement.dispatchEvent(
-        touchEvent('pointerup', pointerId: 16, isPrimary: true),
-      );
-      expect(textEditing.debugIosTouchGestureState?.released, isTrue);
+        iosView.dom.rootElement.dispatchEvent(
+          touchEvent('pointerdown', pointerId: 17, isPrimary: true),
+        );
+        iosView.dom.rootElement.dispatchEvent(
+          touchEvent('lostpointercapture', pointerId: 17, isPrimary: true),
+        );
+        iosView.dom.rootElement.dispatchEvent(
+          touchEvent('pointerup', pointerId: 17, isPrimary: true),
+        );
+        expect(textEditing.debugIosTouchGestureViewId, isNull);
 
-      // DOM-dispatched click has isTrusted == false and must be ignored.
-      iosView.dom.rootElement.dispatchEvent(createDomEvent('MouseEvent', 'click'));
-      expect(textEditing.debugIosTouchGestureState?.released, isTrue);
+        iosView.dom.rootElement.dispatchEvent(
+          touchEvent('pointerdown', pointerId: 16, isPrimary: true),
+        );
+        iosView.dom.rootElement.dispatchEvent(
+          touchEvent('pointerup', pointerId: 16, isPrimary: true),
+        );
+        expect(textEditing.debugIosTouchGestureViewId, iosView.viewId);
 
-      iosView.dispose();
-      expect(textEditing.debugIosTouchGestureState, isNull);
-    });
+        // DOM-dispatched click has isTrusted == false and must be ignored.
+        iosView.dom.rootElement.dispatchEvent(createDomEvent('MouseEvent', 'click'));
+        expect(textEditing.debugIosTouchGestureViewId, iosView.viewId);
+
+        iosView.dispose();
+        expect(textEditing.debugIosTouchGestureViewId, isNull);
+      },
+    );
+
+    test('cancels candidate on abandoned touch reconciliation', () {
+      iosView.dom.rootElement.dispatchEvent(
+        touchEvent('pointerdown', pointerId: 18, isPrimary: true),
+      );
+      iosView.dom.rootElement.dispatchEvent(_createTouchEvent('touchend', <int>[18]));
+      iosView.dom.rootElement.dispatchEvent(
+        touchEvent('pointerup', pointerId: 18, isPrimary: true),
+      );
+      expect(textEditing.debugIosTouchGestureViewId, isNull);
+    }, skip: !_canConstructTouchEvents);
 
     test('cancels pending unfocused gesture on external pointerdown', () {
       iosView.dom.rootElement.dispatchEvent(
@@ -3626,13 +3655,13 @@ void testMain() {
       iosView.dom.rootElement.dispatchEvent(
         touchEvent('pointerup', pointerId: 18, isPrimary: true),
       );
-      expect(textEditing.debugIosTouchGestureState?.released, isTrue);
+      expect(textEditing.debugIosTouchGestureViewId, iosView.viewId);
 
       final DomElement outside = createDomHTMLDivElement();
       domDocument.body!.append(outside);
       addTearDown(() => outside.remove());
       outside.dispatchEvent(touchEvent('pointerdown', pointerId: 19, isPrimary: true));
-      expect(textEditing.debugIosTouchGestureState, isNull);
+      expect(textEditing.debugIosTouchGestureViewId, isNull);
     });
 
     test('isolates multi-view pointerup and rejects cross-view secondary touch', () {
@@ -3653,23 +3682,21 @@ void testMain() {
       otherView.dom.rootElement.dispatchEvent(
         touchEvent('pointerup', pointerId: 20, isPrimary: true),
       );
-      expect(textEditing.debugIosTouchGestureState?.viewId, iosView.viewId);
-      expect(textEditing.debugIosTouchGestureState?.released, isFalse);
+      expect(textEditing.debugIosTouchGestureViewId, isNull);
 
       // A secondary touch in the second view while finger 20 is down in the
       // first view disqualifies single-touch handling across both views.
       otherView.dom.rootElement.dispatchEvent(
         touchEvent('pointerdown', pointerId: 21, isPrimary: false),
       );
-      expect(textEditing.debugIosTouchGestureState, isNull);
       otherView.dom.rootElement.dispatchEvent(
         touchEvent('pointerup', pointerId: 21, isPrimary: false),
       );
-      expect(textEditing.debugIosTouchGestureState, isNull);
+      expect(textEditing.debugIosTouchGestureViewId, isNull);
       iosView.dom.rootElement.dispatchEvent(
         touchEvent('pointerup', pointerId: 20, isPrimary: true),
       );
-      expect(textEditing.debugIosTouchGestureState, isNull);
+      expect(textEditing.debugIosTouchGestureViewId, isNull);
 
       // A lost terminal event on an earlier view must not poison a subsequent
       // primary touch in another view.
@@ -3679,15 +3706,11 @@ void testMain() {
       otherView.dom.rootElement.dispatchEvent(
         touchEvent('pointerdown', pointerId: 23, isPrimary: true),
       );
-      expect(textEditing.debugIosTouchGestureState, (
-        viewId: otherView.viewId,
-        pointerId: 23,
-        released: false,
-      ));
+      expect(textEditing.debugIosTouchGestureViewId, isNull);
       otherView.dom.rootElement.dispatchEvent(
         touchEvent('pointerup', pointerId: 23, isPrimary: true),
       );
-      expect(textEditing.debugIosTouchGestureState?.released, isTrue);
+      expect(textEditing.debugIosTouchGestureViewId, otherView.viewId);
     });
   });
 }
