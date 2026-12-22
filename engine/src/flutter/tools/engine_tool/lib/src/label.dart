@@ -236,7 +236,17 @@ final class TargetPattern {
   ///
   /// The string representation is compatible with [parse].
   @override
-  String toString() => target == null ? package : '$package:$target';
+  String toString() {
+    if (target != null) {
+      return '$package:$target';
+    }
+    // Recursive patterns store the package as `//foo...`; restore the slash so
+    // the result round-trips through [parse] (`//...` needs no fix-up).
+    if (package != '//...') {
+      return '${package.substring(0, package.length - 3)}/...';
+    }
+    return package;
+  }
 
   /// Returns a string representation of the target pattern in [GN format][gn].
   ///
