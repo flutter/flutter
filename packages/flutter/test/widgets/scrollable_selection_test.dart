@@ -2040,12 +2040,15 @@ void main() {
     // A vertical list whose first child is a [horizontalHeight] tall horizontal
     // list of 100 wide 'H n' items, followed by sixty 20 tall 'V n' rows. When
     // [horizontalWidth] is given, the horizontal list is that wide and left
-    // aligned.
+    // aligned. When [horizontalTranslation] is given, the vertical list does not
+    // clip and the horizontal list is painted translated by that offset, so it
+    // can extend past the origin of the vertical list.
     Widget nestedListViews({
       required ScrollController verticalController,
       required ScrollController horizontalController,
       double horizontalHeight = 100,
       double? horizontalWidth,
+      Offset? horizontalTranslation,
     }) {
       Widget horizontalList = SizedBox(
         height: horizontalHeight,
@@ -2062,8 +2065,12 @@ void main() {
       if (horizontalWidth != null) {
         horizontalList = Align(alignment: Alignment.centerLeft, child: horizontalList);
       }
+      if (horizontalTranslation != null) {
+        horizontalList = Transform.translate(offset: horizontalTranslation, child: horizontalList);
+      }
       return ListView(
         controller: verticalController,
+        clipBehavior: horizontalTranslation == null ? Clip.hardEdge : Clip.none,
         children: <Widget>[
           horizontalList,
           for (var i = 0; i < 60; i += 1) nestedFixtureRow('V $i'),
@@ -2426,6 +2433,82 @@ void main() {
         // cell has been scrolled away.
         await tester.tapAt(const Offset(790, 590), kind: ui.PointerDeviceKind.mouse);
         await tester.pump();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    // Regression test for https://github.com/flutter/flutter/issues/199152.
+    testWidgets(
+      'selection started above a vertical list and released below it does not auto scroll a child horizontal list that extends past its origin',
+      (WidgetTester tester) async {
+        final outerController = ScrollController();
+        addTearDown(outerController.dispose);
+        final verticalController = ScrollController();
+        addTearDown(verticalController.dispose);
+        final horizontalController = ScrollController();
+        addTearDown(horizontalController.dispose);
+        await pumpNestedScrollableFixture(
+          tester,
+          outerController: outerController,
+          nested: nestedListViews(
+            verticalController: verticalController,
+            horizontalController: horizontalController,
+            // The horizontal list spans x -5..795, y 195..295, so it contains
+            // the origin of the vertical list (x 0, y 200) and every point
+            // near it.
+            horizontalTranslation: const Offset(-5, -5),
+          ),
+        );
+
+        await dragAcrossNestedScrollableAndExpectItSelected(tester);
+        expect(outerController.offset, 0.0);
+        expect(verticalController.offset, 0.0);
+        expect(horizontalController.offset, 0.0);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    // Regression test for https://github.com/flutter/flutter/issues/199152.
+    testWidgets(
+      'selection started above a vertical list does not auto scroll a child horizontal list that extends past its origin when dragged past its edge',
+      (WidgetTester tester) async {
+        final outerController = ScrollController();
+        addTearDown(outerController.dispose);
+        final verticalController = ScrollController();
+        addTearDown(verticalController.dispose);
+        final horizontalController = ScrollController();
+        addTearDown(horizontalController.dispose);
+        await pumpNestedScrollableFixture(
+          tester,
+          outerController: outerController,
+          nested: nestedListViews(
+            verticalController: verticalController,
+            horizontalController: horizontalController,
+            // The horizontal list spans x -5..795, y 195..295.
+            horizontalTranslation: const Offset(-5, -5),
+          ),
+        );
+
+        final TestGesture gesture = await tester.startGesture(
+          insideText(tester, 'Above 8'),
+          kind: ui.PointerDeviceKind.mouse,
+        );
+        addTearDown(gesture.removePointer);
+        await tester.pump();
+        // Inside the vertical list, just past the right edge of the horizontal
+        // list.
+        await gesture.moveTo(const Offset(798, 250));
+        await tester.pumpAndSettle();
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        expect(horizontalController.offset, 0.0);
+        expect(outerController.offset, 0.0);
+        expect(verticalController.offset, 0.0);
+        expect(paragraphOf(tester, 'Above 9').selections, <TextSelection>[
+          const TextSelection(baseOffset: 0, extentOffset: 7),
+        ]);
+        expect(paragraphOf(tester, 'V 0').selections, isEmpty);
         expect(tester.takeException(), isNull);
       },
     );

@@ -2124,6 +2124,14 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
   /// The global position of the last selection end edge update.
   Offset? _lastEndEdgeUpdateGlobalPosition;
 
+  /// Whether the last selection start edge update was
+  /// [SelectionEdgeUpdateEvent.synthesized].
+  bool _lastStartEdgeUpdateSynthesized = false;
+
+  /// Whether the last selection end edge update was
+  /// [SelectionEdgeUpdateEvent.synthesized].
+  bool _lastEndEdgeUpdateSynthesized = false;
+
   /// Tracks whether a selection edge update event for a given [Selectable] was received.
   ///
   /// When `forEnd` is true, the [Selectable] will be registered as having received
@@ -2184,8 +2192,10 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
   }) {
     if (forEnd) {
       _lastEndEdgeUpdateGlobalPosition = globalSelectionEdgeLocation;
+      _lastEndEdgeUpdateSynthesized = false;
     } else {
       _lastStartEdgeUpdateGlobalPosition = globalSelectionEdgeLocation;
+      _lastStartEdgeUpdateSynthesized = false;
     }
   }
 
@@ -2232,6 +2242,8 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
     selectables.forEach(clearInternalSelectionStateForSelectable);
     _lastStartEdgeUpdateGlobalPosition = null;
     _lastEndEdgeUpdateGlobalPosition = null;
+    _lastStartEdgeUpdateSynthesized = false;
+    _lastEndEdgeUpdateSynthesized = false;
   }
 
   /// Clears the internal selection state for a given [Selectable].
@@ -2287,6 +2299,13 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
       globalSelectionEdgeLocation: event.globalPosition,
       forEnd: event.type == SelectionEventType.endEdgeUpdate,
     );
+    // Remembered so that the edge stays synthesized when it is replayed to
+    // children that have not received it yet.
+    if (event.type == SelectionEventType.endEdgeUpdate) {
+      _lastEndEdgeUpdateSynthesized = event.synthesized;
+    } else {
+      _lastStartEdgeUpdateSynthesized = event.synthesized;
+    }
     return super.handleSelectionEdgeUpdate(event);
   }
 
@@ -2334,6 +2353,7 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
     if (_lastEndEdgeUpdateGlobalPosition != null && _hasReceivedEndEvent.add(selectable)) {
       final synthesizedEvent = SelectionEdgeUpdateEvent.forEnd(
         globalPosition: _lastEndEdgeUpdateGlobalPosition!,
+        synthesized: _lastEndEdgeUpdateSynthesized,
       );
       if (currentSelectionEndIndex == -1) {
         handleSelectionEdgeUpdate(synthesizedEvent);
@@ -2343,6 +2363,7 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
     if (_lastStartEdgeUpdateGlobalPosition != null && _hasReceivedStartEvent.add(selectable)) {
       final synthesizedEvent = SelectionEdgeUpdateEvent.forStart(
         globalPosition: _lastStartEdgeUpdateGlobalPosition!,
+        synthesized: _lastStartEdgeUpdateSynthesized,
       );
       if (currentSelectionStartIndex == -1) {
         handleSelectionEdgeUpdate(synthesizedEvent);
@@ -2355,12 +2376,18 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
   void didChangeSelectables() {
     if (_lastEndEdgeUpdateGlobalPosition != null) {
       handleSelectionEdgeUpdate(
-        SelectionEdgeUpdateEvent.forEnd(globalPosition: _lastEndEdgeUpdateGlobalPosition!),
+        SelectionEdgeUpdateEvent.forEnd(
+          globalPosition: _lastEndEdgeUpdateGlobalPosition!,
+          synthesized: _lastEndEdgeUpdateSynthesized,
+        ),
       );
     }
     if (_lastStartEdgeUpdateGlobalPosition != null) {
       handleSelectionEdgeUpdate(
-        SelectionEdgeUpdateEvent.forStart(globalPosition: _lastStartEdgeUpdateGlobalPosition!),
+        SelectionEdgeUpdateEvent.forStart(
+          globalPosition: _lastStartEdgeUpdateGlobalPosition!,
+          synthesized: _lastStartEdgeUpdateSynthesized,
+        ),
       );
     }
     final Set<Selectable> selectableSet = selectables.toSet();
