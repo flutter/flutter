@@ -96,11 +96,20 @@ interface class Gn {
           if (properties is! Map<String, Object?>) {
             return null;
           }
-          final BuildTarget? target = BuildTarget._fromJson(label, JsonObject(properties));
+          final BuildTarget? target;
+          try {
+            target = BuildTarget._fromJson(label, JsonObject(properties));
+          } on FormatException catch (e) {
+            // A single target engine_tool cannot represent should not prevent
+            // reporting every other target.
+            _environment.logger.warning('Skipping $label: ${e.message}');
+            return null;
+          }
           if (target == null) {
-            _environment.logger.warning(
-              'Unknown target type for $label: type=${properties['type']}',
-            );
+            // Most targets in the engine are types engine_tool does not need to
+            // represent (e.g. source_set, copy, action_foreach), so only report
+            // them in verbose mode; a full `gn desc //...` has well over 1000.
+            _environment.logger.info('Unknown target type for $label: type=${properties['type']}');
             return null;
           }
           return target;
