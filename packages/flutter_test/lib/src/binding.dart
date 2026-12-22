@@ -87,7 +87,7 @@ typedef _MockMessageHandler = Future<void> Function(Object?);
 ///
 /// This is used to identify how to handle events in the
 /// [LiveTestWidgetsFlutterBinding]. See
-/// [TestWidgetsFlutterBinding.dispatchEvent].
+/// [LiveTestWidgetsFlutterBinding.handlePointerEvent].
 enum TestBindingEventSource {
   /// The pointer event came from the test framework itself, e.g. from a
   /// [TestGesture] created by [WidgetTester.startGesture].
@@ -1625,8 +1625,8 @@ abstract class TestWidgetsFlutterBinding extends BindingBase
   /// The source of the current pointer event.
   ///
   /// The [pointerEventSource] is set as the `source` parameter of
-  /// [handlePointerEventForSource] and can be used in the immediate enclosing
-  /// [dispatchEvent].
+  /// [handlePointerEventForSource] and is valid during the enclosing
+  /// [handlePointerEvent] call.
   ///
   /// When [handlePointerEvent] is called directly, [pointerEventSource]
   /// is [TestBindingEventSource.device].
@@ -3184,26 +3184,37 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
   /// a [TestBindingEventSource.test] event.
   final Set<int> _testSourcedPointers = <int>{};
 
-  /// The IDs of the test-sourced pointers for which [cancelPointer] has queued
-  /// a [PointerCancelEvent] that has not been handled yet.
-  final Set<int> _pendingTestPointerCancels = <int>{};
+  /// The number of [PointerCancelEvent]s queued by [cancelPointer] that have
+  /// not been handled yet, keyed by test-sourced pointer ID.
+  final Map<int, int> _pendingTestPointerCancels = <int, int>{};
 
   @override
   void cancelPointer(int pointer) {
     if (_testSourcedPointers.contains(pointer)) {
-      _pendingTestPointerCancels.add(pointer);
+      _pendingTestPointerCancels[pointer] = (_pendingTestPointerCancels[pointer] ?? 0) + 1;
     }
     super.cancelPointer(pointer);
   }
 
-  void _handlePointerEvent(PointerEvent event) {
-    var isPendingTestPointerCancel = false;
-    if (event is PointerCancelEvent) {
-      isPendingTestPointerCancel = _pendingTestPointerCancels.remove(event.pointer);
-    }
+  @override
+  void resetGestureBinding() {
+    _testSourcedPointers.clear();
+    _pendingTestPointerCancels.clear();
+    _deviceHitTests.clear();
+    super.resetGestureBinding();
+  }
 
+  void _handlePointerEvent(PointerEvent event) {
     final isDeviceEvent = pointerEventSource == TestBindingEventSource.device;
-    if (isPendingTestPointerCancel && isDeviceEvent) {
+    final int? pendingCancelCount = isDeviceEvent && event is PointerCancelEvent
+        ? _pendingTestPointerCancels[event.pointer]
+        : null;
+    if (pendingCancelCount != null) {
+      if (pendingCancelCount == 1) {
+        _pendingTestPointerCancels.remove(event.pointer);
+      } else {
+        _pendingTestPointerCancels[event.pointer] = pendingCancelCount - 1;
+      }
       _testSourcedPointers.remove(event.pointer);
       // GestureBinding.cancelPointer delivers its PointerCancelEvent in a
       // microtask, after the withPointerEventSource scope of the test event
@@ -3222,9 +3233,6 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
     }
 
     if (event is PointerDownEvent || event is PointerPanZoomStartEvent) {
-      // A new down event starts a new pointer lifecycle, which also covers a
-      // recycled pointer ID.
-      _pendingTestPointerCancels.remove(event.pointer);
       if (pointerEventSource == TestBindingEventSource.test) {
         _testSourcedPointers.add(event.pointer);
       } else {
@@ -3290,14 +3298,32 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
   void _dispatchDeviceEvent(PointerEvent event) {
     final HitTestDispatcher? dispatcher = deviceEventDispatcher;
     if (dispatcher == null) {
+      // No device pointer can be dispatched until a dispatcher is set again.
+      _deviceHitTests.clear();
+      return;
+    }
+    assert(!locked);
+    if (event is PointerAddedEvent || event is PointerRemovedEvent) {
+      return;
+    }
+    RenderView? renderView;
+    for (final RenderView candidate in renderViews) {
+      if (candidate.flutterView.viewId == event.viewId) {
+        renderView = candidate;
+        break;
+      }
+    }
+    if (renderView == null) {
+      if (event is PointerUpEvent ||
+          event is PointerCancelEvent ||
+          event is PointerPanZoomEndEvent) {
+        _deviceHitTests.remove(event.pointer);
+      }
       return;
     }
     // The pointer events received with this source has a global position
     // (see [handlePointerEventForSource]). Transform it to the local
     // coordinate space used by the testing widgets.
-    final RenderView renderView = renderViews.firstWhere(
-      (RenderView r) => r.flutterView.viewId == event.viewId,
-    );
     final PointerEvent localEvent = event.copyWith(
       position: globalToLocal(event.position, renderView),
     );

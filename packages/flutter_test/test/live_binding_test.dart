@@ -529,6 +529,98 @@ void main() {
       await tester.tap(find.text('Target'));
       expect(tapCount, 1);
     });
+
+    testWidgets('routes resampled test pointer events to the framework', (
+      WidgetTester tester,
+    ) async {
+      final dispatcher = _RecordingDispatcher();
+      final HitTestDispatcher? previousDispatcher = binding.deviceEventDispatcher;
+      final Duration previousOffset = binding.samplingOffset;
+      addTearDown(() {
+        binding.deviceEventDispatcher = previousDispatcher;
+        binding.resamplingEnabled = false;
+        binding.samplingOffset = previousOffset;
+      });
+      binding.deviceEventDispatcher = dispatcher;
+      binding.resamplingEnabled = true;
+      // A negative offset delays the resampled events until after the
+      // withPointerEventSource scope of the test events has ended.
+      binding.samplingOffset = const Duration(milliseconds: -200);
+      await tester.pumpWidget(buildTarget());
+      for (var i = 0; i < 5; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+      }
+
+      final Offset position = tester.getCenter(find.text('Target'));
+      final TestGesture gesture = await tester.createGesture(pointer: 28);
+      await gesture.down(position, timeStamp: binding.currentSystemFrameTimeStamp);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await tester.pump();
+      await gesture.up(timeStamp: binding.currentSystemFrameTimeStamp);
+      for (var i = 0; i < 60 && tapCount == 0 && dispatcher.events.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+      }
+
+      expect(tapCount, 1);
+      expect(dispatcher.events, isEmpty);
+    });
+
+    testWidgets('reset clears tracked test pointers and device hit tests', (
+      WidgetTester tester,
+    ) async {
+      final dispatcher = _RecordingDispatcher();
+      final HitTestDispatcher? previousDispatcher = binding.deviceEventDispatcher;
+      addTearDown(() => binding.deviceEventDispatcher = previousDispatcher);
+      binding.deviceEventDispatcher = dispatcher;
+      await tester.pumpWidget(buildTarget());
+
+      final Offset position = tester.getCenter(find.text('Target'));
+      await tester.startGesture(position, pointer: 29);
+      binding.handlePointerEvent(PointerDownEvent(pointer: 30, position: position));
+      // Calling reset directly clears the hit tests of GestureBinding without
+      // calling postTest.
+      binding.reset();
+
+      binding.handlePointerEvent(PointerUpEvent(pointer: 30, position: position));
+      binding.handlePointerEvent(PointerDownEvent(pointer: 29, position: position));
+      binding.cancelPointer(29);
+      await tester.pump();
+
+      expect(dispatcher.events.map((PointerEvent e) => (e.runtimeType, e.pointer)), <(Type, int)>[
+        (PointerDownEvent, 30),
+        (PointerDownEvent, 29),
+        (PointerCancelEvent, 29),
+      ]);
+    });
+
+    testWidgets('duplicate and synchronous cancels do not cancel a device pointer', (
+      WidgetTester tester,
+    ) async {
+      final dispatcher = _RecordingDispatcher();
+      final HitTestDispatcher? previousDispatcher = binding.deviceEventDispatcher;
+      addTearDown(() => binding.deviceEventDispatcher = previousDispatcher);
+      binding.deviceEventDispatcher = dispatcher;
+      await tester.pumpWidget(buildTarget());
+
+      final Offset position = tester.getCenter(find.text('Target'));
+      await tester.startGesture(position, pointer: 31);
+      binding.handlePointerEvent(PointerDownEvent(pointer: 31, position: position));
+      // Two synchronous cancels queue two cancel events before they are
+      // handled.
+      binding.cancelPointer(31);
+      binding.cancelPointer(31);
+
+      final TestGesture gesture = await tester.startGesture(position, pointer: 32);
+      binding.handlePointerEvent(PointerDownEvent(pointer: 32, position: position));
+      binding.cancelPointer(32);
+      await gesture.cancel();
+      await tester.pump();
+
+      expect(dispatcher.events, hasLength(2));
+      expect(dispatcher.events.every((PointerEvent e) => e is PointerDownEvent), isTrue);
+    });
   });
 
   testWidgets('resetLayers resets configuration and replaces root layer', (
