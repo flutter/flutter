@@ -13,6 +13,7 @@ import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/template.dart';
 import '../base/version.dart';
+import '../build_info.dart';
 import '../context/tool_context.dart';
 import '../darwin/darwin.dart';
 import '../features.dart';
@@ -406,6 +407,9 @@ class SwiftPackageManager {
       // Don't copy the example directory as this can cause rsync to fail or be slow due to
       // copying build directories and symlinks
       '--exclude=/example/',
+      // Don't copy the plugin's own build directory: when the tool runs from the plugin root,
+      // the destination is inside it and each copy would end up nested in the next one.
+      '--exclude=/${getBuildDirectory(config, fileSystem)}/',
       sourcePath,
       destinationPath,
     ]);
