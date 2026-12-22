@@ -595,7 +595,8 @@ class Border extends BoxBorder {
 
   /// Linearly interpolate between two borders.
   ///
-  /// If a border is null, it is treated as having four [BorderSide.none]
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either border is null, it is treated as having four [BorderSide.none]
   /// borders.
   ///
   /// {@macro dart.ui.shadow.lerp}
@@ -975,7 +976,8 @@ class BorderDirectional extends BoxBorder {
 
   /// Linearly interpolate between two borders.
   ///
-  /// If a border is null, it is treated as having four [BorderSide.none]
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either border is null, it is treated as having four [BorderSide.none]
   /// borders.
   ///
   /// {@macro dart.ui.shadow.lerp}

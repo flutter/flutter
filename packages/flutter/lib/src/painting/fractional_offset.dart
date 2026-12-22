@@ -163,7 +163,8 @@ class FractionalOffset extends Alignment {
 
   /// Linearly interpolate between two [FractionalOffset]s.
   ///
-  /// If either is null, this function interpolates from [FractionalOffset.center].
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either is null, this function interpolates from [FractionalOffset.center].
   ///
   /// {@macro dart.ui.shadow.lerp}
   static FractionalOffset? lerp(FractionalOffset? a, FractionalOffset? b, double t) {

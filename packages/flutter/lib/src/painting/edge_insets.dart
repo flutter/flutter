@@ -692,7 +692,8 @@ class EdgeInsets extends EdgeInsetsGeometry {
 
   /// Linearly interpolate between two [EdgeInsets].
   ///
-  /// If either is null, this function interpolates from [EdgeInsets.zero].
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either is null, this function interpolates from [EdgeInsets.zero].
   ///
   /// {@macro dart.ui.shadow.lerp}
   static EdgeInsets? lerp(EdgeInsets? a, EdgeInsets? b, double t) {
@@ -927,7 +928,9 @@ class EdgeInsetsDirectional extends EdgeInsetsGeometry {
 
   /// Linearly interpolate between two [EdgeInsetsDirectional].
   ///
-  /// If either is null, this function interpolates from [EdgeInsetsDirectional.zero].
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either is null, this function interpolates from
+  /// [EdgeInsetsDirectional.zero].
   ///
   /// To interpolate between two [EdgeInsetsGeometry] objects of arbitrary type
   /// (either [EdgeInsets] or [EdgeInsetsDirectional]), consider the

@@ -112,9 +112,10 @@ class BoxShadow extends ui.Shadow {
 
   /// Linearly interpolate between two box shadows.
   ///
-  /// If either box shadow is null, this function linearly interpolates from
-  /// a box shadow that matches the other box shadow in color but has a zero
-  /// offset and a zero blurRadius.
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either box shadow is null, this function linearly interpolates from a box
+  /// shadow that matches the other box shadow in color but has a zero offset
+  /// and a zero blurRadius.
   ///
   /// {@macro dart.ui.shadow.lerp}
   static BoxShadow? lerp(BoxShadow? a, BoxShadow? b, double t) {

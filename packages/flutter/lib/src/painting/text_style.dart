@@ -1135,6 +1135,8 @@ class TextStyle with Diagnosticable {
   /// [inherit] value and a lerpable field is missing from both [TextStyle]s,
   /// as that could result in jumpy transitions.
   ///
+  /// If both `a` and `b` are null, this function returns null.
+  ///
   /// {@macro dart.ui.shadow.lerp}
   ///
   /// If [foreground] is specified on either of `a` or `b`, both will be treated

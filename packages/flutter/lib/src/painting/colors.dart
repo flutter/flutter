@@ -176,7 +176,8 @@ class HSVColor {
   /// more pleasing effect than [Color.lerp] (which interpolates the red, green,
   /// and blue channels separately).
   ///
-  /// If either color is null, this function linearly interpolates from a
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either color is null, this function linearly interpolates from a
   /// transparent instance of the other color. This is usually preferable to
   /// interpolating from [Colors.transparent] (`const Color(0x00000000)`) since
   /// that will interpolate from a transparent red and cycle through the hues to
@@ -349,7 +350,8 @@ class HSLColor {
   /// a more pleasing effect than [Color.lerp] (which interpolates the red,
   /// green, and blue channels separately).
   ///
-  /// If either color is null, this function linearly interpolates from a
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either color is null, this function linearly interpolates from a
   /// transparent instance of the other color. This is usually preferable to
   /// interpolating from [Colors.transparent] (`const Color(0x00000000)`) since
   /// that will interpolate from a transparent red and cycle through the hues to
