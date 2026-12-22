@@ -41,9 +41,9 @@ bool ExternalSemaphoreVK::IsValid() const {
   return !!semaphore_;
 }
 
-fml::UniqueFD ExternalSemaphoreVK::CreateFD() const {
+std::optional<fml::UniqueFD> ExternalSemaphoreVK::ExportFD() const {
   if (!IsValid()) {
-    return {};
+    return std::nullopt;
   }
   vk::SemaphoreGetFdInfoKHR info;
   info.semaphore = semaphore_->Get();
@@ -53,9 +53,13 @@ fml::UniqueFD ExternalSemaphoreVK::CreateFD() const {
   if (result != vk::Result::eSuccess) {
     VALIDATION_LOG << "Could not export external fence FD: "
                    << vk::to_string(result);
-    return {};
+    return std::nullopt;
   }
   return fml::UniqueFD{fd};
+}
+
+fml::UniqueFD ExternalSemaphoreVK::CreateFD() const {
+  return ExportFD().value_or(fml::UniqueFD{});
 }
 
 const vk::Semaphore& ExternalSemaphoreVK::GetHandle() const {

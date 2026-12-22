@@ -210,6 +210,44 @@ class SurfaceTransactionRouter final
   ///
   bool ArmDirectDrainNotificationIfNeeded();
 
+  //----------------------------------------------------------------------------
+  /// @brief      Records whether Java's PlatformViewsController2 has pending
+  ///             overlay work (deferred reparent or visibility re-sync) that
+  ///             must run inside commitActiveFrame(). While true, the view
+  ///             embedder keeps routing frames through |Route::kPlatform| so
+  ///             pending overlay state is never stranded on |Route::kDirect|.
+  ///
+  /// @note       Thread safe.
+  ///
+  void SetHasPendingOverlaySync(bool pending);
+
+  //----------------------------------------------------------------------------
+  /// @brief      Whether Java has pending overlay reparent or visibility sync.
+  ///
+  /// @note       Thread safe.
+  ///
+  bool HasPendingOverlaySync() const;
+
+  //----------------------------------------------------------------------------
+  /// @brief      Records that the root swapchain was resized on the raster
+  ///             thread (e.g. via PlatformViewAndroid::NotifyChanged), which
+  ///             can happen before the UI thread updates layer_tree.frame_size.
+  ///             The next frame submission consumes this flag and routes via
+  ///             |Route::kPlatform| so the resized AHB buffer synchronizes
+  ///             with ViewRootImpl BLAST sync.
+  ///
+  /// @note       Thread safe.
+  ///
+  void OnSurfaceResized();
+
+  //----------------------------------------------------------------------------
+  /// @brief      Consumes and returns whether a root swapchain resize was
+  ///             recorded since the previous submission.
+  ///
+  /// @note       Thread safe.
+  ///
+  bool ConsumeSurfaceResized();
+
  private:
   // Raster thread only.
   Route frame_route_ = Route::kDirect;
@@ -217,6 +255,8 @@ class SurfaceTransactionRouter final
   std::atomic<int32_t> uncommitted_platform_frames_{0};
   std::atomic<int32_t> uncommitted_direct_frames_{0};
   std::atomic<bool> notify_on_direct_drain_{false};
+  std::atomic<bool> has_pending_overlay_sync_{false};
+  std::atomic<bool> surface_resized_{false};
   const DirectFramesDrainedCallback on_direct_frames_drained_;
 
   FML_DISALLOW_COPY_AND_ASSIGN(SurfaceTransactionRouter);

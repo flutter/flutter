@@ -126,4 +126,20 @@ bool SurfaceTransactionRouter::ArmDirectDrainNotificationIfNeeded() {
   return true;
 }
 
+void SurfaceTransactionRouter::SetHasPendingOverlaySync(bool pending) {
+  has_pending_overlay_sync_.store(pending, std::memory_order_release);
+}
+
+bool SurfaceTransactionRouter::HasPendingOverlaySync() const {
+  return has_pending_overlay_sync_.load(std::memory_order_acquire);
+}
+
+void SurfaceTransactionRouter::OnSurfaceResized() {
+  surface_resized_.store(true, std::memory_order_release);
+}
+
+bool SurfaceTransactionRouter::ConsumeSurfaceResized() {
+  return surface_resized_.exchange(false, std::memory_order_acq_rel);
+}
+
 }  // namespace flutter

@@ -51,7 +51,6 @@ import io.flutter.plugin.editing.TextInputPlugin;
 import io.flutter.view.AccessibilityBridge;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 
 /**
@@ -82,16 +81,69 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
   private final SparseArray<FlutterMutatorView> platformViewParent;
   private final MotionEventTracker motionEventTracker;
 
+  private static final class PublishedTransaction {
+    final SurfaceControl.Transaction transaction;
+    long cancelHandle;
+
+    PublishedTransaction(@NonNull SurfaceControl.Transaction transaction, long cancelHandle) {
+      this.transaction = transaction;
+      this.cancelHandle = cancelHandle;
+    }
+  }
+
+  private static final class PendingSurfaceClip {
+    final SurfaceView surfaceView;
+    SurfaceHolder.Callback callback;
+    float opacity;
+    final Rect crop;
+    boolean removed = false;
+
+    PendingSurfaceClip(@NonNull SurfaceView surfaceView, float opacity, @NonNull Rect crop) {
+      this.surfaceView = surfaceView;
+      this.opacity = opacity;
+      this.crop = new Rect(crop);
+    }
+
+    void removeCallback() {
+      if (!removed && callback != null) {
+        removed = true;
+        surfaceView.getHolder().removeCallback(callback);
+      }
+    }
+  }
+
+  private static final class PendingRasterFrame {
+    final long frameId;
+    final ArrayList<PublishedTransaction> transactions;
+
+    PendingRasterFrame(long frameId, ArrayList<PublishedTransaction> transactions) {
+      this.frameId = frameId;
+      this.transactions = transactions;
+    }
+  }
+
+  private static final long UNTRACKED_FRAME_ID = 0L;
+  private static final long STALE_FRAME_ID = -1L;
+
   // Guarded by transactionLock: the raster thread appends to pendingRasterTransactions during a
-  // frame and seals the frame's batch into pendingRasterFrames; the platform thread pops one
-  // batch per swapTransactions() call.
-  private final ArrayList<SurfaceControl.Transaction> pendingRasterTransactions;
-  private final ArrayDeque<ArrayList<SurfaceControl.Transaction>> pendingRasterFrames =
-      new ArrayDeque<>();
+  // frame and seals the frame's batch into pendingRasterFrames with a monotonic frameId; the
+  // platform thread pairs onBeginFrame() / swapTransactions() with that frameId, and
+  // dropTransactions() advances minValidRasterFrameId (and invalidates any in-progress unsealed
+  // frame) so pre-detach tasks cannot mutate a newly attached view or steal its batch.
+  private final ArrayList<PublishedTransaction> pendingRasterTransactions;
+  private final ArrayDeque<PendingRasterFrame> pendingRasterFrames = new ArrayDeque<>();
+  private long nextRasterFrameId = 1L;
+  private long minValidRasterFrameId = 1L;
+  private boolean detachedFromView = false;
+  private boolean droppedFrameWhileDetached = false;
+  private boolean pendingFrameStarted = false;
+  private boolean pendingFrameInvalidated = false;
   private final Object transactionLock = new Object();
 
   // Platform-thread only: populated by swapTransactions(), drained by onEndFrame().
-  private final ArrayList<SurfaceControl.Transaction> activeRasterTransactions;
+  private final ArrayList<PublishedTransaction> activeRasterTransactions;
+  // Platform-thread only: frameId accepted by the most recent onBeginFrame().
+  private long activeFrameId = UNTRACKED_FRAME_ID;
 
   // Platform-thread only. Clips and overlay visibility share one transaction per frame.
   private SurfaceControl.Transaction pendingPlatformTransaction;
@@ -104,8 +156,9 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
 
   private static final class QueuedFrame {
     final ArrayList<Runnable> viewOps = new ArrayList<>();
+    @Nullable Runnable resizeOp;
     @Nullable SurfaceControl.Transaction platformTransaction;
-    final ArrayList<SurfaceControl.Transaction> rasterTransactions = new ArrayList<>();
+    final ArrayList<PublishedTransaction> rasterTransactions = new ArrayList<>();
     int frameCount = 0;
   }
 
@@ -113,6 +166,7 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
   // traversal has drawn the already-staged frame (at most one frame consumed per VSync) or while
   // prior direct-routed swapchain transactions are still uncommitted in SurfaceFlinger.
   private final ArrayList<Runnable> pendingViewOps = new ArrayList<>();
+  @Nullable private Runnable pendingResizeOp;
   @Nullable private QueuedFrame queuedFrame;
   private boolean frameStagedForTraversal = false;
   private boolean choreographerCallbackFired = false;
@@ -144,8 +198,11 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
   private boolean overlaySurfaceNeedsReparent = false;
   private boolean overlaySurfaceNeedsVisibilitySync = false;
   @Nullable private Boolean overlaySurfaceVisible = null;
+  // Platform-thread only: tracks whether native has been notified of pending overlay work so
+  // steady-state frames avoid redundant JNI calls.
+  private boolean lastReportedPendingOverlaySync = false;
 
-  private final HashSet<Integer> viewsWithPendingSurfaceCallback = new HashSet<>();
+  private final SparseArray<PendingSurfaceClip> pendingSurfaceClips = new SparseArray<>();
 
   public PlatformViewsController2() {
     accessibilityEventsDelegate = new AccessibilityEventsDelegate();
@@ -163,6 +220,7 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
   /** Whether the SurfaceControl swapchain mode is enabled. */
   public void setFlutterJNI(FlutterJNI flutterJNI) {
     this.flutterJNI = flutterJNI;
+    this.lastReportedPendingOverlaySync = false;
   }
 
   @Override
@@ -305,17 +363,31 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
    */
   public void attachToView(@NonNull FlutterView newFlutterView) {
     flutterView = newFlutterView;
+    boolean scheduleFrame = false;
+    synchronized (transactionLock) {
+      if (detachedFromView) {
+        // Any frame still mid-submission from the detached interval cannot target this newly
+        // attached view; invalidate it and schedule a replacement frame if any frame was dropped
+        // while detached so static UIs render cleanly on newFlutterView.
+        if (pendingFrameStarted || !pendingRasterTransactions.isEmpty()) {
+          pendingFrameInvalidated = true;
+        }
+        scheduleFrame = droppedFrameWhileDetached || pendingFrameInvalidated;
+        droppedFrameWhileDetached = false;
+        detachedFromView = false;
+      }
+    }
     // If an overlay SurfaceControl already exists (e.g. created on the raster thread before view
     // attachment, or carried across a view swap), mark it for reparenting to the new view's root
     // SurfaceControl and schedule a frame so static UIs flush the reparent promptly.
-    boolean scheduleOverlayReparentFrame = false;
     synchronized (overlayLock) {
       if (overlaySurfaceControl != null) {
         overlaySurfaceNeedsReparent = true;
-        scheduleOverlayReparentFrame = true;
+        scheduleFrame = true;
       }
     }
-    if (scheduleOverlayReparentFrame && flutterJNI != null && flutterJNI.isAttached()) {
+    syncPendingOverlayState();
+    if (scheduleFrame && flutterJNI != null && flutterJNI.isAttached()) {
       flutterJNI.scheduleFrame();
     }
     // Add wrapper for platform views that are composed at the view hierarchy level.
@@ -339,8 +411,13 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
    */
   public void detachFromView() {
     // Remove wrapper for platform views that are composed at the view hierarchy level.
+    // Hide retained wrappers before removing them so a rejected/dropped hide frame cannot leave
+    // an offstage platform view stuck visible when attachToView() re-adds the wrapper to the next
+    // FlutterView; any view still composited will be set back to VISIBLE by
+    // applyDisplayPlatformView().
     for (int index = 0; index < platformViewParent.size(); index++) {
       final FlutterMutatorView view = platformViewParent.valueAt(index);
+      view.setVisibility(View.GONE);
       flutterView.removeView(view);
     }
 
@@ -404,6 +481,9 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
    * PlatformViewsController} detaches from JNI.
    */
   public void onDetachedFromJNI() {
+    if (Build.VERSION.SDK_INT >= API_LEVELS.API_34) {
+      dropTransactions();
+    }
     disposeAllViews();
   }
 
@@ -540,6 +620,9 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
     if (platformViewParent.get(viewId) != null) {
       return true;
     }
+    if (flutterView == null) {
+      return false;
+    }
     final View embeddedView = platformView.getView();
     if (embeddedView == null) {
       throw new IllegalStateException(
@@ -550,14 +633,22 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
           "The Android view returned from PlatformView#getView() was already added to a parent"
               + " view.");
     }
+    final Context viewContext = context != null ? context : flutterView.getContext();
+    if (viewContext == null) {
+      return false;
+    }
     final FlutterMutatorView parentView =
         new FlutterMutatorView(
-            context, context.getResources().getDisplayMetrics().density, androidTouchProcessor);
+            viewContext,
+            viewContext.getResources().getDisplayMetrics().density,
+            androidTouchProcessor);
 
     parentView.setOnDescendantFocusChangeListener(
         (view, hasFocus) -> {
           if (hasFocus) {
-            platformViewsChannel.invokeViewFocused(viewId);
+            if (platformViewsChannel != null) {
+              platformViewsChannel.invokeViewFocused(viewId);
+            }
           } else if (textInputPlugin != null) {
             textInputPlugin.clearPlatformViewClient(viewId);
           }
@@ -580,7 +671,8 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
   }
 
   public void attachToFlutterRenderer(@NonNull FlutterRenderer flutterRenderer) {
-    androidTouchProcessor = new AndroidTouchProcessor(flutterRenderer, /*trackMotionEvents=*/ true);
+    androidTouchProcessor =
+        new AndroidTouchProcessor(flutterRenderer, /* trackMotionEvents= */ true);
   }
 
   /**
@@ -628,7 +720,7 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
       int viewWidth,
       int viewHeight,
       @NonNull FlutterMutatorsStack mutatorsStack) {
-    if (!initializePlatformViewIfNeeded(viewId)) {
+    if (flutterView == null || !initializePlatformViewIfNeeded(viewId)) {
       return;
     }
 
@@ -702,16 +794,29 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
     float opacity = mutatorsStack.getFinalOpacity();
     SurfaceControl sc = surfaceView.getSurfaceControl();
     if (sc == null) {
-      if (viewsWithPendingSurfaceCallback.contains(viewId)) {
-        return;
+      final PendingSurfaceClip existing = pendingSurfaceClips.get(viewId);
+      if (existing != null) {
+        if (existing.surfaceView == surfaceView) {
+          existing.opacity = opacity;
+          existing.crop.set(screenRect);
+          return;
+        }
+        existing.removeCallback();
+        pendingSurfaceClips.remove(viewId);
       }
-      viewsWithPendingSurfaceCallback.add(viewId);
-      SurfaceHolder.Callback cb =
-          createSurfaceClipCallback(surfaceView, opacity, screenRect, viewId);
+      final PendingSurfaceClip pending = new PendingSurfaceClip(surfaceView, opacity, screenRect);
+      final SurfaceHolder.Callback cb = createSurfaceClipCallback(pending, viewId);
+      pending.callback = cb;
+      pendingSurfaceClips.put(viewId, pending);
       surfaceView.getHolder().addCallback(cb);
       return;
     }
     if (!sc.isValid()) {
+      final PendingSurfaceClip existing = pendingSurfaceClips.get(viewId);
+      if (existing != null && existing.surfaceView == surfaceView) {
+        existing.opacity = opacity;
+        existing.crop.set(screenRect);
+      }
       Log.i(
           TAG,
           "Skipping applying clip to SurfaceView: "
@@ -719,38 +824,41 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
               + " because it has an invalid SurfaceControl.");
       return;
     }
+    final PendingSurfaceClip existing = pendingSurfaceClips.get(viewId);
+    if (existing != null) {
+      existing.removeCallback();
+      pendingSurfaceClips.remove(viewId);
+    }
     SurfaceControl.Transaction tx =
         platformTransaction().setAlpha(sc, opacity).setCrop(sc, screenRect);
   }
 
   @RequiresApi(API_LEVELS.API_34)
   private SurfaceHolder.Callback createSurfaceClipCallback(
-      @NonNull final SurfaceView surfaceView,
-      final float opacity,
-      @NonNull final Rect screenRect,
-      final int viewId) {
+      @NonNull final PendingSurfaceClip pending, final int viewId) {
+    final SurfaceView surfaceView = pending.surfaceView;
     return new SurfaceHolder.Callback() {
       @Override
       public void surfaceCreated(@NonNull SurfaceHolder holder) {
-        if (platformViews.get(viewId) == null) {
-          viewsWithPendingSurfaceCallback.remove(viewId);
-          surfaceView.getHolder().removeCallback(this);
+        final PlatformView platformView = platformViews.get(viewId);
+        if (pendingSurfaceClips.get(viewId) != pending
+            || platformView == null
+            || platformView.getView() != surfaceView) {
+          pending.removeCallback();
           return;
         }
         SurfaceControl surfaceControl = surfaceView.getSurfaceControl();
         if (surfaceControl != null && surfaceControl.isValid()) {
-          SurfaceControl.Transaction tx =
-              newTransaction()
-                  .setAlpha(surfaceControl, opacity)
-                  .setCrop(surfaceControl, screenRect);
-          final AttachedSurfaceControl rootSurfaceControl =
-              flutterView == null ? null : flutterView.getRootSurfaceControl();
-          if (rootSurfaceControl != null) {
-            flutterView.invalidate();
-            rootSurfaceControl.applyTransactionOnDraw(tx);
-          } else {
-            tx.apply();
-            tx.close();
+          try (SurfaceControl.Transaction tx = newTransaction()) {
+            tx.setAlpha(surfaceControl, pending.opacity).setCrop(surfaceControl, pending.crop);
+            final AttachedSurfaceControl rootSurfaceControl =
+                flutterView == null ? null : flutterView.getRootSurfaceControl();
+            if (rootSurfaceControl != null) {
+              flutterView.invalidate();
+              rootSurfaceControl.applyTransactionOnDraw(tx);
+            } else {
+              tx.apply();
+            }
           }
         } else {
           Log.i(
@@ -762,11 +870,11 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
         // The clip transaction above is applied immediately, but the captured opacity and bounds
         // may already be stale by the time surfaceCreated fires. Schedule a frame so the next
         // pass refreshes them if needed (see https://github.com/flutter/flutter/issues/175546).
-        if (flutterJNI != null) {
+        if (flutterJNI != null && flutterJNI.isAttached()) {
           flutterJNI.scheduleFrame();
         }
-        viewsWithPendingSurfaceCallback.remove(viewId);
-        surfaceView.getHolder().removeCallback(this);
+        pendingSurfaceClips.remove(viewId);
+        pending.removeCallback();
       }
 
       @Override
@@ -775,8 +883,10 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
 
       @Override
       public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
-        viewsWithPendingSurfaceCallback.remove(viewId);
-        surfaceView.getHolder().removeCallback(this);
+        if (pendingSurfaceClips.get(viewId) == pending) {
+          pendingSurfaceClips.remove(viewId);
+        }
+        pending.removeCallback();
       }
     };
   }
@@ -797,12 +907,34 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
   }
 
   private void applyHidePlatformView(int viewId) {
-    if (!initializePlatformViewIfNeeded(viewId)) {
+    final FlutterMutatorView parentView = platformViewParent.get(viewId);
+    if (parentView == null) {
       return;
     }
-
-    final FlutterMutatorView parentView = platformViewParent.get(viewId);
     parentView.setVisibility(View.GONE);
+  }
+
+  /**
+   * If this controller is currently inside a deferred frame (between {@link #onBeginFrame} and
+   * {@link #swapTransactions()} while waiting for a prior Choreographer traversal or direct-routed
+   * SurfaceControl commits), records {@code op} so only the latest surface-view resize executes on
+   * replay atomically with the frame's other View mutations and transaction.
+   *
+   * <p>When invoked outside a frame (for example, an out-of-frame initial resize callback), returns
+   * {@code false} so the caller executes {@code op} immediately rather than stranding it.
+   *
+   * @return {@code true} if {@code op} was enqueued, or {@code false} if the caller should execute
+   *     it immediately.
+   */
+  @UiThread
+  @RequiresApi(API_LEVELS.API_34)
+  public boolean deferResizeOperationIfNeeded(@NonNull Runnable op) {
+    flushCompletedTraversalIfNeeded();
+    if (frameInProgress && isDeferringFrame()) {
+      pendingResizeOp = op;
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -817,11 +949,24 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
   @UiThread
   @RequiresApi(API_LEVELS.API_34)
   public void onBeginFrame() {
-    onBeginFrame(/* waitForDirectCommit= */ false);
+    onBeginFrame(/* waitForDirectCommit= */ false, UNTRACKED_FRAME_ID);
+  }
+
+  @VisibleForTesting
+  @UiThread
+  @RequiresApi(API_LEVELS.API_34)
+  public void onBeginFrame(boolean waitForDirectCommit) {
+    onBeginFrame(waitForDirectCommit, UNTRACKED_FRAME_ID);
   }
 
   /**
    * Starts the platform-thread half of a frame.
+   *
+   * <p>When {@code frameId} is non-zero and was sealed before the most recent {@link
+   * #dropTransactions()} (for example, a stale platform task posted before detach that runs after
+   * an immediate re-attach), this method accounts for the dropped frame once and returns {@code
+   * false} so the caller skips stale View mutations and {@link #swapTransactions()}/{@link
+   * #onEndFrame()}.
    *
    * <p>When {@code waitForDirectCommit} is {@code true}, direct-routed swapchain transactions are
    * still uncommitted in SurfaceFlinger; all View mutations and the frame's transaction are
@@ -831,8 +976,19 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
    */
   @UiThread
   @RequiresApi(API_LEVELS.API_34)
-  public void onBeginFrame(boolean waitForDirectCommit) {
+  public boolean onBeginFrame(boolean waitForDirectCommit, long frameId) {
     flushCompletedTraversalIfNeeded();
+    if (frameId != UNTRACKED_FRAME_ID) {
+      final boolean stale;
+      synchronized (transactionLock) {
+        stale = frameId < minValidRasterFrameId;
+      }
+      if (stale) {
+        notifyEndFrameTransactionCommitted(1);
+        return false;
+      }
+    }
+    activeFrameId = frameId;
     if (waitForDirectCommit) {
       if (flutterView != null && flutterView.getRootSurfaceControl() != null) {
         waitingForDirectCommit = true;
@@ -843,6 +999,7 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
       onDirectTransactionsCommitted();
     }
     frameInProgress = true;
+    return true;
   }
 
   /**
@@ -874,6 +1031,10 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
       }
       queuedFrame.viewOps.addAll(pendingViewOps);
       pendingViewOps.clear();
+      if (pendingResizeOp != null) {
+        queuedFrame.resizeOp = pendingResizeOp;
+        pendingResizeOp = null;
+      }
       if (activePlatformTransaction != null) {
         if (queuedFrame.platformTransaction == null) {
           queuedFrame.platformTransaction = activePlatformTransaction;
@@ -898,6 +1059,9 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
   private void commitActiveFrame(int committedFrameCount) {
     final SurfaceControl.Transaction platformTx = activePlatformTransaction;
     activePlatformTransaction = null;
+    final ArrayList<PublishedTransaction> rasterTransactionsToCommit =
+        new ArrayList<>(activeRasterTransactions);
+    activeRasterTransactions.clear();
 
     // Use a fresh destination so cleanup cannot close a raster input still in native use.
     // Bypass newTransaction(), which tests may override to return an existing input.
@@ -906,10 +1070,9 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
       tx = tx.merge(platformTx);
       platformTx.close();
     }
-    for (SurfaceControl.Transaction rasterTx : activeRasterTransactions) {
-      tx = tx.merge(rasterTx);
+    for (PublishedTransaction published : rasterTransactionsToCommit) {
+      tx = tx.merge(published.transaction);
     }
-    activeRasterTransactions.clear();
 
     // The view or its window may detach before this posted frame runs.
     final AttachedSurfaceControl rootSurfaceControl =
@@ -922,9 +1085,14 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
           }
         }
       }
-      // Release the unapplied transaction and its owned fence FDs. Nothing will ever commit, so
-      // report the frame(s) as done right away or the engine would keep routing frames here.
+      // Report pending overlay work before releasing uncommitted platform frame counts so the
+      // raster thread cannot transition to Route::kDirect and strand the pending sync.
+      syncPendingOverlayState();
+      // Release the unapplied transaction and its owned fence FDs, and retire native completion
+      // handles whose OnComplete callbacks will never fire. Nothing will ever commit, so report
+      // the frame(s) as done right away or the engine would keep routing frames here.
       tx.close();
+      cancelRasterTransactionHandles(rasterTransactionsToCommit);
       notifyEndFrameTransactionCommitted(committedFrameCount);
       return;
     }
@@ -938,6 +1106,7 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
         }
       }
     }
+    syncPendingOverlayState();
 
     flutterView.invalidate();
     // ViewRootImpl merges tx into its pending draw transaction, and merging carries the listener
@@ -976,6 +1145,62 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
       return;
     }
     flutterJNI.onEndFrameTransactionCommitted(count);
+  }
+
+  /**
+   * Synchronizes whether any overlay reparent or visibility re-sync is pending to native so {@code
+   * SurfaceTransactionRouter} keeps routing frames through the platform thread until the pending
+   * overlay work lands in {@link #commitActiveFrame(int)} or the overlay is destroyed.
+   *
+   * <p>Must never be called while holding {@link #overlayLock}.
+   */
+  @UiThread
+  private void syncPendingOverlayState() {
+    final boolean pending;
+    synchronized (overlayLock) {
+      pending =
+          overlaySurfaceControl != null
+              && (overlaySurfaceNeedsReparent || overlaySurfaceNeedsVisibilitySync);
+    }
+    if (flutterJNI == null || pending == lastReportedPendingOverlaySync) {
+      return;
+    }
+    lastReportedPendingOverlaySync = pending;
+    flutterJNI.setHasPendingOverlaySync(pending);
+  }
+
+  /**
+   * Retires native completion handles for published raster transactions whose merged container has
+   * already been closed without being applied.
+   */
+  private void cancelRasterTransactionHandles(@NonNull List<PublishedTransaction> transactions) {
+    for (PublishedTransaction published : transactions) {
+      final long handle = published.cancelHandle;
+      published.cancelHandle = 0L;
+      if (handle != 0L && flutterJNI != null) {
+        flutterJNI.cancelUnappliedTransaction(handle);
+      }
+    }
+  }
+
+  /**
+   * Discards published raster transactions that will never be applied: merges them into a fresh
+   * temporary transaction and closes that temporary transaction (releasing buffer refs and acquire
+   * fence FDs without calling {@code close()} on the raster inputs themselves), then retires their
+   * native completion handles.
+   */
+  @RequiresApi(API_LEVELS.API_34)
+  private void discardRasterTransactions(@NonNull List<PublishedTransaction> transactions) {
+    if (transactions.isEmpty()) {
+      return;
+    }
+    try (SurfaceControl.Transaction discardTx = new SurfaceControl.Transaction()) {
+      for (PublishedTransaction published : transactions) {
+        discardTx.merge(published.transaction);
+      }
+    }
+    cancelRasterTransactionHandles(transactions);
+    transactions.clear();
   }
 
   @UiThread
@@ -1026,7 +1251,7 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
 
     final SurfaceControl.Transaction savedPendingPlatformTx = pendingPlatformTransaction;
     final SurfaceControl.Transaction savedActivePlatformTx = activePlatformTransaction;
-    final ArrayList<SurfaceControl.Transaction> savedActiveRasterTxs =
+    final ArrayList<PublishedTransaction> savedActiveRasterTxs =
         activeRasterTransactions.isEmpty() ? null : new ArrayList<>(activeRasterTransactions);
     final boolean previousFrameInProgress = frameInProgress;
     pendingPlatformTransaction = next.platformTransaction;
@@ -1034,6 +1259,9 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
     activeRasterTransactions.clear();
     frameInProgress = true;
     try {
+      if (next.resizeOp != null) {
+        next.resizeOp.run();
+      }
       for (Runnable op : next.viewOps) {
         op.run();
       }
@@ -1043,6 +1271,7 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
       // on exception).
       frameInProgress = previousFrameInProgress;
       activeRasterTransactions.addAll(next.rasterTransactions);
+      next.rasterTransactions.clear();
       commitActiveFrame(next.frameCount);
     } finally {
       if (pendingPlatformTransaction != null) {
@@ -1053,7 +1282,12 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
         activePlatformTransaction.close();
       }
       activePlatformTransaction = savedActivePlatformTx;
-      activeRasterTransactions.clear();
+      if (!next.rasterTransactions.isEmpty()) {
+        discardRasterTransactions(next.rasterTransactions);
+      }
+      if (!activeRasterTransactions.isEmpty()) {
+        discardRasterTransactions(activeRasterTransactions);
+      }
       if (savedActiveRasterTxs != null) {
         activeRasterTransactions.addAll(savedActiveRasterTxs);
       }
@@ -1065,15 +1299,27 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
   @RequiresApi(API_LEVELS.API_34)
   public void swapTransactions() {
     flushCompletedTraversalIfNeeded();
-    // Do not close discarded raster inputs; native producers may still use them.
-    activeRasterTransactions.clear();
+    discardRasterTransactions(activeRasterTransactions);
+    final ArrayList<PublishedTransaction> staleTransactions = new ArrayList<>();
     synchronized (transactionLock) {
-      final ArrayList<SurfaceControl.Transaction> frameTransactions =
-          pendingRasterFrames.pollFirst();
-      if (frameTransactions != null) {
-        activeRasterTransactions.addAll(frameTransactions);
+      if (activeFrameId == UNTRACKED_FRAME_ID) {
+        final PendingRasterFrame frameBatch = pendingRasterFrames.pollFirst();
+        if (frameBatch != null) {
+          activeRasterTransactions.addAll(frameBatch.transactions);
+        }
+      } else {
+        while (!pendingRasterFrames.isEmpty()
+            && pendingRasterFrames.peekFirst().frameId < activeFrameId) {
+          staleTransactions.addAll(pendingRasterFrames.pollFirst().transactions);
+        }
+        if (!pendingRasterFrames.isEmpty()
+            && pendingRasterFrames.peekFirst().frameId == activeFrameId) {
+          activeRasterTransactions.addAll(pendingRasterFrames.pollFirst().transactions);
+        }
       }
     }
+    discardRasterTransactions(staleTransactions);
+    activeFrameId = UNTRACKED_FRAME_ID;
 
     if (activePlatformTransaction != null) {
       // Discard a platform transaction whose onEndFrame() never ran.
@@ -1083,6 +1329,7 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
           overlaySurfaceNeedsVisibilitySync = true;
         }
       }
+      syncPendingOverlayState();
     }
     activePlatformTransaction = pendingPlatformTransaction;
     pendingPlatformTransaction = null;
@@ -1095,8 +1342,9 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
    *
    * <p>Platform transactions are closed here: they only touch SurfaceControls that this detach
    * invalidates, including the overlay that {@link #destroyOverlaySurface()} just released, and
-   * nothing outside the platform thread references them. Raster transactions are dropped without
-   * closing them, because their native producers may still be writing into them.
+   * nothing outside the platform thread references them. Published raster transactions are merged
+   * into a temporary transaction that is closed (never closing the raster inputs directly) and
+   * their native completion handles are retired so native swapchain state cannot leak.
    */
   @UiThread
   @RequiresApi(API_LEVELS.API_34)
@@ -1105,26 +1353,48 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
     choreographerCallbackFired = false;
     waitingForDirectCommit = false;
     frameInProgress = false;
+    activeFrameId = UNTRACKED_FRAME_ID;
     pendingViewOps.clear();
+    pendingResizeOp = null;
     Choreographer.getInstance().removeFrameCallback(traversalFrameCallback);
     if (mainHandler != null) {
       mainHandler.removeCallbacks(traversalCompleteRunnable);
     }
     int droppedQueuedFrames = 0;
+    final ArrayList<PublishedTransaction> rasterTransactionsToDiscard = new ArrayList<>();
     if (queuedFrame != null) {
       droppedQueuedFrames = queuedFrame.frameCount;
       if (queuedFrame.platformTransaction != null) {
         queuedFrame.platformTransaction.close();
       }
+      rasterTransactionsToDiscard.addAll(queuedFrame.rasterTransactions);
+      queuedFrame.rasterTransactions.clear();
       queuedFrame = null;
     }
+    rasterTransactionsToDiscard.addAll(activeRasterTransactions);
     activeRasterTransactions.clear();
     synchronized (transactionLock) {
-      // If platform tasks posted before detach run swapTransactions() after an immediate
-      // re-attach seals new frames, batches can shift by one until those stale tasks drain.
+      // Advance the minimum valid frameId so any platform task sealed before this drop is rejected
+      // on entry to onBeginFrame(), even if the controller immediately re-attaches and seals new
+      // frames before that stale task runs. Also invalidate any raster frame currently
+      // mid-submission so its remaining publications are discarded and its seal returns
+      // STALE_FRAME_ID instead of landing on a new attachment.
+      minValidRasterFrameId = nextRasterFrameId;
+      if (!detachedFromView) {
+        detachedFromView = true;
+        droppedFrameWhileDetached = false;
+      }
+      if (pendingFrameStarted || !pendingRasterTransactions.isEmpty()) {
+        pendingFrameInvalidated = true;
+      }
+      for (PendingRasterFrame frameBatch : pendingRasterFrames) {
+        rasterTransactionsToDiscard.addAll(frameBatch.transactions);
+      }
       pendingRasterFrames.clear();
+      rasterTransactionsToDiscard.addAll(pendingRasterTransactions);
       pendingRasterTransactions.clear();
     }
+    discardRasterTransactions(rasterTransactionsToDiscard);
 
     if (activePlatformTransaction != null) {
       activePlatformTransaction.close();
@@ -1189,6 +1459,13 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
   // Called from the raster thread through FlutterJNI.
   @RequiresApi(API_LEVELS.API_34)
   public SurfaceControl.Transaction createUnpublishedTransaction() {
+    synchronized (transactionLock) {
+      pendingFrameStarted = true;
+      if (detachedFromView) {
+        pendingFrameInvalidated = true;
+        droppedFrameWhileDetached = true;
+      }
+    }
     return newTransaction();
   }
 
@@ -1202,11 +1479,37 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
   // Called from the raster thread through FlutterJNI.
   @RequiresApi(API_LEVELS.API_34)
   public void publishTransaction(SurfaceControl.Transaction tx) {
+    publishTransaction(tx, /* cancelHandle= */ 0L);
+  }
+
+  // Called from the raster thread through FlutterJNI.
+  @RequiresApi(API_LEVELS.API_34)
+  public void publishTransaction(SurfaceControl.Transaction tx, long cancelHandle) {
     if (tx == null) {
+      if (cancelHandle != 0L && flutterJNI != null) {
+        flutterJNI.cancelUnappliedTransaction(cancelHandle);
+      }
       return;
     }
+    final PublishedTransaction published = new PublishedTransaction(tx, cancelHandle);
+    final boolean discardImmediately;
     synchronized (transactionLock) {
-      pendingRasterTransactions.add(tx);
+      if (detachedFromView || pendingFrameInvalidated) {
+        pendingFrameInvalidated = true;
+        if (detachedFromView) {
+          droppedFrameWhileDetached = true;
+        }
+        discardImmediately = true;
+      } else {
+        discardImmediately = false;
+        pendingFrameStarted = true;
+        pendingRasterTransactions.add(published);
+      }
+    }
+    if (discardImmediately) {
+      final ArrayList<PublishedTransaction> single = new ArrayList<>(1);
+      single.add(published);
+      discardRasterTransactions(single);
     }
   }
 
@@ -1220,11 +1523,51 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
    */
   // Called from the raster thread through FlutterJNI.
   @RequiresApi(API_LEVELS.API_34)
-  public void sealFrameTransactions() {
+  public long sealFrameTransactions() {
+    final ArrayList<PublishedTransaction> toDiscard;
+    final long frameId;
     synchronized (transactionLock) {
-      pendingRasterFrames.addLast(new ArrayList<>(pendingRasterTransactions));
+      pendingFrameStarted = false;
+      if (pendingFrameInvalidated || detachedFromView) {
+        if (detachedFromView) {
+          droppedFrameWhileDetached = true;
+        }
+        pendingFrameInvalidated = false;
+        toDiscard = new ArrayList<>(pendingRasterTransactions);
+        pendingRasterTransactions.clear();
+        frameId = STALE_FRAME_ID;
+      } else {
+        toDiscard = null;
+        frameId = nextRasterFrameId++;
+        pendingRasterFrames.addLast(
+            new PendingRasterFrame(frameId, new ArrayList<>(pendingRasterTransactions)));
+        pendingRasterTransactions.clear();
+      }
+    }
+    if (toDiscard != null && !toDiscard.isEmpty()) {
+      discardRasterTransactions(toDiscard);
+    }
+    return frameId;
+  }
+
+  /**
+   * Discards and retires any unsealed transactions published during a raster frame that failed to
+   * submit cleanly, so they cannot leak into a subsequent frame's batch.
+   */
+  // Called from the raster thread through FlutterJNI.
+  @RequiresApi(API_LEVELS.API_34)
+  public void discardPendingTransactions() {
+    final ArrayList<PublishedTransaction> toDiscard;
+    synchronized (transactionLock) {
+      pendingFrameStarted = false;
+      pendingFrameInvalidated = false;
+      if (pendingRasterTransactions.isEmpty()) {
+        return;
+      }
+      toDiscard = new ArrayList<>(pendingRasterTransactions);
       pendingRasterTransactions.clear();
     }
+    discardRasterTransactions(toDiscard);
   }
 
   /** Allocates a transaction so tests can spy on the instance retained by the controller. */
@@ -1272,6 +1615,7 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
       overlaySurfaceNeedsVisibilitySync = false;
       overlaySurfaceVisible = null;
     }
+    syncPendingOverlayState();
     if (surfaceToRelease != null) {
       surfaceToRelease.release();
     }
@@ -1318,10 +1662,10 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
       if (overlaySurfaceControl == null) {
         return;
       }
+      SurfaceControl.Transaction tx = platformTransaction();
       overlaySurfaceVisible = Boolean.TRUE;
       overlaySurfaceNeedsVisibilitySync = false;
-      SurfaceControl.Transaction tx = platformTransaction();
-      tx.setVisibility(overlaySurfaceControl, /*visible=*/ true);
+      tx.setVisibility(overlaySurfaceControl, /* visible= */ true);
     }
   }
 
@@ -1361,10 +1705,10 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
       if (overlaySurfaceControl == null) {
         return;
       }
+      SurfaceControl.Transaction tx = platformTransaction();
       overlaySurfaceVisible = Boolean.FALSE;
       overlaySurfaceNeedsVisibilitySync = false;
-      SurfaceControl.Transaction tx = platformTransaction();
-      tx.setVisibility(overlaySurfaceControl, /*visible=*/ false);
+      tx.setVisibility(overlaySurfaceControl, /* visible= */ false);
     }
   }
 
@@ -1387,7 +1731,11 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
 
         @Override
         public void dispose(int viewId) {
-          viewsWithPendingSurfaceCallback.remove(viewId);
+          final PendingSurfaceClip pendingClip = pendingSurfaceClips.get(viewId);
+          if (pendingClip != null) {
+            pendingSurfaceClips.remove(viewId);
+            pendingClip.removeCallback();
+          }
           final PlatformView platformView = platformViews.get(viewId);
           if (platformView == null) {
             Log.e(TAG, "Disposing unknown platform view with id: " + viewId);

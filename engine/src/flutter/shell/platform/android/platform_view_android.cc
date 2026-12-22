@@ -220,10 +220,17 @@ void PlatformViewAndroid::NotifyCreated(
   // rasterizer on the raster task runner before destroying `platform_view_`.
   PlatformView::NotifyCreatedDeferred(
       [this, generation, native_window = std::move(native_window),
-       jni_facade = jni_facade_]() mutable -> std::unique_ptr<Surface> {
+       jni_facade = jni_facade_,
+       last_surface_size =
+           last_surface_size_]() mutable -> std::unique_ptr<Surface> {
         if (surface_generation_->load() != generation) {
           return nullptr;
         }
+        const DlISize window_size =
+            native_window ? native_window->GetSize() : DlISize();
+        *last_surface_size = window_size.IsEmpty()
+                                 ? std::nullopt
+                                 : std::optional<DlISize>(window_size);
         if (android_surface_) {
           android_surface_->SetNativeWindow(std::move(native_window),
                                             jni_facade);
@@ -244,9 +251,22 @@ void PlatformViewAndroid::NotifySurfaceWindowChanged(
     fml::TaskRunner::RunNowOrPostTask(
         task_runners_.GetRasterTaskRunner(),
         [&latch, surface = android_surface_.get(),
-         native_window = std::move(native_window), jni_facade = jni_facade_]() {
+         native_window = std::move(native_window), jni_facade = jni_facade_,
+         transaction_router = transaction_router_,
+         last_surface_size = last_surface_size_]() {
+          const DlISize window_size =
+              native_window ? native_window->GetSize() : DlISize();
+          const bool size_changed = last_surface_size->has_value() &&
+                                    !window_size.IsEmpty() &&
+                                    **last_surface_size != window_size;
+          *last_surface_size = window_size.IsEmpty()
+                                   ? std::nullopt
+                                   : std::optional<DlISize>(window_size);
           surface->TeardownOnScreenContext();
           surface->SetNativeWindow(native_window, jni_facade);
+          if (size_changed && transaction_router) {
+            transaction_router->OnSurfaceResized();
+          }
           latch.Signal();
         });
     latch.Wait();
@@ -263,7 +283,9 @@ void PlatformViewAndroid::NotifyDestroyed() {
     fml::AutoResetWaitableEvent latch;
     fml::TaskRunner::RunNowOrPostTask(
         task_runners_.GetRasterTaskRunner(),
-        [&latch, surface = android_surface_.get()]() {
+        [&latch, surface = android_surface_.get(),
+         last_surface_size = last_surface_size_]() {
+          *last_surface_size = std::nullopt;
           surface->TeardownOnScreenContext();
           latch.Signal();
         });
@@ -286,11 +308,21 @@ void PlatformViewAndroid::NotifyChanged(const DlISize& size) {
   // the shared generation, which keeps `surface` from being used after that.
   task_runners_.GetRasterTaskRunner()->PostTask(
       [surface = android_surface_.get(),
-       surface_generation = surface_generation_, generation, size]() {
+       surface_generation = surface_generation_,
+       transaction_router = transaction_router_,
+       last_surface_size = last_surface_size_, generation, size]() {
         if (surface_generation->load() != generation) {
           return;
         }
         surface->OnScreenSurfaceResize(size);
+        const bool size_changed =
+            last_surface_size->has_value() && **last_surface_size != size;
+        if (!size.IsEmpty()) {
+          *last_surface_size = size;
+        }
+        if (size_changed && transaction_router) {
+          transaction_router->OnSurfaceResized();
+        }
       });
 }
 
@@ -628,6 +660,10 @@ bool PlatformViewAndroid::IsSurfaceControlEnabled() const {
 
 void PlatformViewAndroid::OnPlatformFramesCommitted(int32_t count) {
   transaction_router_->OnPlatformFramesCommitted(count);
+}
+
+void PlatformViewAndroid::SetHasPendingOverlaySync(bool pending) {
+  transaction_router_->SetHasPendingOverlaySync(pending);
 }
 
 void PlatformViewAndroid::SetupImpellerContext() {

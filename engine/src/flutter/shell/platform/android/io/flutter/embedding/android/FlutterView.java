@@ -195,11 +195,13 @@ public class FlutterView extends FrameLayout
           if (renderSurface != null) {
             View flutterEngineView = ((View) renderSurface);
             ViewGroup.LayoutParams surfaceParams = flutterEngineView.getLayoutParams();
-            if (flutterEngineView.getHeight() != height) {
+            if (flutterEngineView.getHeight() != height
+                || (surfaceParams.height >= 0 && surfaceParams.height != height)) {
               changed = true;
               surfaceParams.height = height;
             }
-            if (flutterEngineView.getWidth() != width) {
+            if (flutterEngineView.getWidth() != width
+                || (surfaceParams.width >= 0 && surfaceParams.width != width)) {
               changed = true;
               surfaceParams.width = width;
             }

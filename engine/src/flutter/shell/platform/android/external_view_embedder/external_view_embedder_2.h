@@ -162,10 +162,26 @@ class AndroidExternalViewEmbedder2 final : public ExternalViewEmbedder {
 
   // The size of the root canvas on the last submitted frame, used to detect
   // surface resizes that require ViewRootImpl BLAST synchronization.
-  // Accessed on the raster thread in |SubmitFlutterView|, and reset in
-  // |DestroySurfaces| after the rasterizer teardown latch before any new
-  // surface begins submitting frames.
+  // Written on the raster thread in |SubmitFlutterView|, and reset in
+  // |DestroySurfaces| (called from |Shell::OnPlatformViewDestroyed| on the
+  // platform thread after the |Rasterizer::Teardown| latch completes, so no
+  // |SubmitFlutterView| can race it).
   std::optional<DlISize> last_submitted_frame_size_;
+
+  // A content-size resize recorded in |PrepareFlutterView| to be delivered
+  // inside the matching frame's platform task (between |onBeginFrame2| and
+  // |swapTransaction|) so View layout changes stay gated behind the direct
+  // commit drain barrier and synchronized with the resized buffer.
+  // Accessed only on the raster thread.
+  std::optional<DlISize> pending_surface_resize_;
+
+  // Whether |PrepareFlutterView| has ever observed a non-empty frame size.
+  // Distinguishes initial launch (0x0 -> first non-empty size, which posts
+  // MaybeResizeSurfaceView asynchronously so launch stays on Route::kDirect)
+  // from a later collapse-and-restore (non-empty -> 0x0 -> non-empty, which
+  // must stay synchronized via |pending_surface_resize_|).
+  // Accessed only on the raster thread.
+  bool has_prepared_non_empty_frame_ = false;
 
   // Destroys the surfaces created from the surface factory.
   // This method schedules a task on the platform thread, and waits for

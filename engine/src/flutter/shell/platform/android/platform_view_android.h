@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -149,6 +150,19 @@ class PlatformViewAndroid final : public PlatformView {
   ///
   void OnPlatformFramesCommitted(int32_t count);
 
+  //----------------------------------------------------------------------------
+  /// @brief      Called from Java (on the platform thread) to inform
+  ///             |SurfaceTransactionRouter| whether PlatformViewsController2
+  ///             still has pending overlay reparent or visibility sync work
+  ///             that must run in commitActiveFrame().
+  ///
+  void SetHasPendingOverlaySync(bool pending);
+
+  const std::shared_ptr<SurfaceTransactionRouter>&
+  GetTransactionRouterForTesting() const {
+    return transaction_router_;
+  }
+
   // |PlatformView|
   void SetupImpellerContext() override;
 
@@ -170,6 +184,12 @@ class PlatformViewAndroid final : public PlatformView {
   // outlive this object.
   const std::shared_ptr<std::atomic<uint64_t>> surface_generation_ =
       std::make_shared<std::atomic<uint64_t>>(0);
+  // Last non-empty surface size observed on the raster thread for the current
+  // surface generation. Used so NotifyChanged only signals OnSurfaceResized()
+  // when dimensions actually change (Android delivers an initial
+  // surfaceChanged immediately after every surfaceCreated at the same size).
+  const std::shared_ptr<std::optional<DlISize>> last_surface_size_ =
+      std::make_shared<std::optional<DlISize>>();
   bool android_meets_hcpp_criteria_ = false;
 
   // |PlatformView|

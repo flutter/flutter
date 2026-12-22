@@ -81,11 +81,10 @@ impeller::CreateTransactionCB AndroidSurfaceVKImpeller::MakeCreateTransactionCB(
   return [jni_facade = std::move(jni_facade),
           router = std::move(transaction_router)]() {
     FML_CHECK(jni_facade) << "JNI was nullptr";
-    // The embedder latches the route for the whole frame submission; see
-    // |SurfaceTransactionRouter|. Without a router every frame goes through
-    // the platform thread.
-    if (router &&
-        router->GetFrameRoute() == SurfaceTransactionRouter::Route::kDirect) {
+    auto make_tracked_direct_transaction = [&router]() {
+      if (!router) {
+        return impeller::android::SurfaceTransaction();
+      }
       struct DirectFrameCommitToken {
         std::weak_ptr<SurfaceTransactionRouter> router;
         std::atomic<bool> committed{false};
@@ -110,13 +109,26 @@ impeller::CreateTransactionCB AndroidSurfaceVKImpeller::MakeCreateTransactionCB(
       token->router = router;
       return impeller::android::SurfaceTransaction(
           [token = std::move(token)]() { token->Commit(); });
+    };
+
+    // The embedder latches the route for the whole frame submission; see
+    // |SurfaceTransactionRouter|. Without a router every frame goes through
+    // the platform thread.
+    if (router &&
+        router->GetFrameRoute() == SurfaceTransactionRouter::Route::kDirect) {
+      return make_tracked_direct_transaction();
     }
-    std::function<void()> publish_callback;
+    std::function<bool(uint64_t)> publish_callback;
     ASurfaceTransaction* tx = jni_facade->createTransaction(publish_callback);
     if (tx == nullptr) {
-      // Pre-existing error fallback when Java cannot allocate a transaction
-      // (e.g. detached): apply an untracked native transaction directly.
-      return impeller::android::SurfaceTransaction();
+      if (router) {
+        // On Route::kPlatform, do not fall back to a direct transaction:
+        // direct transactions use a different apply token and could overtake
+        // an earlier uncommitted platform frame or split a root/overlay pair.
+        // Return an invalid transaction so Present() fails cleanly.
+        return impeller::android::SurfaceTransaction(nullptr, nullptr);
+      }
+      return make_tracked_direct_transaction();
     }
     return impeller::android::SurfaceTransaction(tx,
                                                  std::move(publish_callback));
