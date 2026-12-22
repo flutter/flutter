@@ -33,6 +33,13 @@ GN's builder really uploaded for the same commit:
     archive what it exports, which DLLs it imports and how its bytes are
     spread over its sections on either side. The whole lists are kept as
     files.
+  * Where both archives hold a binary's PDB, the two links are then held
+    against each other piece by piece. A PDB says what its link was made
+    of, and llvm-pdbutil lists it: the object files, the pieces of them the
+    image is laid out of -- each with a checksum of its bytes -- and the
+    names of addresses. The report says how much of each section is the
+    same pieces on both sides, and of the code that is not, which object
+    files and which names it belongs to. The list in full is kept, zipped.
   * The build directory is removed again.
 
 Nothing here decides anything: the script is a test step that reports, and
@@ -40,6 +47,7 @@ its exit status is 0 whatever it found, as windows_probe.py's is.
 """
 
 import argparse
+import collections
 import json
 import os
 import re
@@ -107,6 +115,40 @@ LISTINGS = (
     ('links', ['--coff-exports', '--coff-imports', '--coff-debug-directory']),
     ('sections', ['--sections']),
 )
+
+# What a binary's PDB is called in an archive, after the binary's own name.
+PDB = '.pdb'
+
+# llvm-pdbutil's listing of a PDB, which says what a link was made of: the
+# object files it took (modules), the pieces of them the image is laid out
+# of -- each with its section, its size and a checksum of its bytes as the
+# object file has them (section contributions) -- and the names the linker
+# has for addresses (public symbols). The seconds one listing gets; and the
+# lines of one: a part begins with its title over a rule.
+PDB_OPTIONS = ['dump', '--modules', '--section-contribs', '--publics']
+PDB_LIMIT_SECS = 300
+PDB_RULE = re.compile(r'^=+$')
+PDB_MODULE = re.compile(r'^Mod (\d+) \| `(.*)`:$')
+PDB_OBJECT = re.compile(r'^Obj: `(.*)`:$')
+PDB_PIECE = re.compile(
+    r'^SC\[(.*)\]\s*\| mod = (\d+), (\d+):(\d+), size = (\d+), data crc = (\d+),'
+)
+PDB_NAME = re.compile(r'^\d+ \| S_PUB32 \[size = \d+\] `(.*)`$')
+PDB_ADDRESS = re.compile(r'^flags = .*, addr = (\d+):(\d+)$')
+
+# A section's name has eight characters at most. After a name of eight the
+# listing prints on into what follows it in the section's header -- its
+# size, as characters -- so no more than eight are read.
+SECTION_NAME = 8
+
+# The section of an image's code, whose pieces the report goes into; how
+# many object files or names a line about them lists, how much of a path
+# and of a name it shows; and how many lines the list in full has at most.
+CODE = '.text'
+PIECES_SHOWN = 5
+OBJECT_PARTS = 4
+NAME_LENGTH = 100
+PIECES_KEPT = 200000
 
 
 class TrialError(Exception):
@@ -196,10 +238,10 @@ def listing_text(listing):
   )
 
 
-def shown(names):
-  """The first NAMES_SHOWN of `names`, and how many more there are."""
-  more = len(names) - NAMES_SHOWN
-  return ', '.join(names[:NAMES_SHOWN]) + (', and %d more' % more if more > 0 else '')
+def shown(names, limit=NAMES_SHOWN):
+  """The first `limit` of `names`, and how many more there are."""
+  more = len(names) - limit
+  return ', '.join(names[:limit]) + (', and %d more' % more if more > 0 else '')
 
 
 def order_line(of_gn, of_bazel):
@@ -295,6 +337,204 @@ def binary_lines(label, of_gn, of_bazel):
   return lines
 
 
+def pdb_listing(lines):
+  """What llvm-pdbutil's listing of a PDB says the link was made of.
+
+  (modules, pieces, names). The modules are the object files by their
+  numbers: a file's own path, or a library's member as `member of library`.
+  The pieces are what the image is laid out of, in the listing's order:
+  (section, size, checksum, module's number, address) each. The names are
+  the linker's for an address; of several for one, the first in the
+  alphabet. An address is a section's number and an offset into it.
+  """
+  modules, pieces, names = {}, [], {}
+  title = previous = module = name = None
+  for line in lines:
+    line = line.strip()
+    if PDB_RULE.match(line):
+      title = previous
+    elif title == 'Modules':
+      found = PDB_MODULE.match(line)
+      if found:
+        module = int(found.group(1))
+        modules[module] = found.group(2)
+      elif module is not None:
+        found = PDB_OBJECT.match(line)
+        if found and found.group(1) not in ('', modules[module]):
+          modules[module] += ' of ' + found.group(1)
+    elif title == 'Section Contributions':
+      found = PDB_PIECE.match(line)
+      if found:
+        section, number, where, offset, size, checksum = found.groups()
+        pieces.append((
+            section[:SECTION_NAME], int(size), int(checksum), int(number),
+            (int(where), int(offset))
+        ))
+    elif title == 'Public Symbols':
+      found = PDB_NAME.match(line)
+      address = PDB_ADDRESS.match(line) if name is not None else None
+      if address:
+        where = (int(address.group(1)), int(address.group(2)))
+        names[where] = min(name, names.get(where, name))
+      name = found.group(1) if found else None
+    previous = line
+  return modules, pieces, names
+
+
+def object_words(name):
+  """An object file's name for a line of the report: the end of its path, and of its library's."""
+  return ' of '.join(
+      '/'.join(part.replace('\\', '/').split('/')[-OBJECT_PARTS:]) for part in name.split(' of ')
+  )
+
+
+def largest(sizes):
+  """The keys of `sizes` from the largest to the smallest; equal ones in their own order."""
+  return sorted(sizes, key=lambda key: (-sizes[key], key))
+
+
+def section_totals(pieces):
+  """Each section's [pieces, bytes] by its name, in the order `pieces` first name them."""
+  totals = {}
+  for piece in pieces:
+    total = totals.setdefault(piece[0], [0, 0])
+    total[0] += 1
+    total[1] += piece[1]
+  return totals
+
+
+def pieces_left(pieces, common):
+  """Those of `pieces` the other side has not: what is beyond `common`'s count of a kind."""
+  matched = collections.Counter(common)
+  left = []
+  for piece in pieces:
+    if matched[piece[:3]] > 0:
+      matched[piece[:3]] -= 1
+    else:
+      left.append(piece)
+  return left
+
+
+def by_name(pieces, names):
+  """The bytes of `pieces` by the name of each one's address; and [pieces, bytes] without one."""
+  sizes, nameless = {}, [0, 0]
+  for piece in pieces:
+    name = names.get(piece[4])
+    if name is None:
+      nameless[0] += 1
+      nameless[1] += piece[1]
+    else:
+      sizes[name] = sizes.get(name, 0) + piece[1]
+  return sizes, nameless
+
+
+def object_line(whose, pieces, modules):
+  """The line about the code only one side has: how much, and in which object files most."""
+  sizes = {}
+  for piece in pieces:
+    sizes[piece[3]] = sizes.get(piece[3], 0) + piece[1]
+  most = [
+      '%s (%d)' % (object_words(modules.get(number, 'object file %d' % number)), sizes[number])
+      for number in largest(sizes)
+  ]
+  return 'code only %s has: %d piece(s), %d bytes, of %d object file(s)%s' % (
+      whose, len(pieces), sum(sizes.values()
+                             ), len(sizes), ': ' + shown(most, PIECES_SHOWN) if most else ''
+  )
+
+
+def code_lines(of_gn, of_bazel, left):
+  """What the report says of the code that is not the same pieces on both sides.
+
+  Each side's own pieces: how many, and of which object files; then by
+  name: the names whose code is another on the two sides, with the bytes
+  of each, the names only one side has code for, and the code without one.
+  """
+  code = [[piece for piece in pieces if piece[0] == CODE] for pieces in left]
+  if not code[0] and not code[1]:
+    return ["the code is GN's, piece for piece"]
+  lines = [
+      object_line("GN's", code[0], of_gn[0]),
+      object_line("Bazel's", code[1], of_bazel[0]),
+  ]
+  (theirs,
+   their_nameless), (ours,
+                     our_nameless) = (by_name(code[0], of_gn[2]), by_name(code[1], of_bazel[2]))
+  changes = {name: abs(ours[name] - theirs[name]) for name in theirs if name in ours}
+  if changes:
+    pairs = [
+        '%s (%d, %d)' % (windows_probe.bounded(name, NAME_LENGTH), theirs[name], ours[name])
+        for name in largest(changes)
+    ]
+    lines.append(
+        "%d name(s) have other code on the two sides, %+d bytes in Bazel's (GN, Bazel): %s" % (
+            len(changes), sum(ours[name] - theirs[name] for name in changes
+                             ), shown(pairs, PIECES_SHOWN)
+        )
+    )
+  for whose, sizes, others in (("GN's", theirs, ours), ("Bazel's", ours, theirs)):
+    only = {name: size for name, size in sizes.items() if name not in others}
+    if only:
+      pairs = [
+          '%s (%d)' % (windows_probe.bounded(name, NAME_LENGTH), only[name])
+          for name in largest(only)
+      ]
+      lines.append(
+          '%d name(s) have code only in %s, %d bytes: %s' %
+          (len(only), whose, sum(only.values()), shown(pairs, PIECES_SHOWN))
+      )
+  lines.append(
+      "code without a name: GN's %d piece(s), %d bytes; Bazel's %d, %d" %
+      tuple(their_nameless + our_nameless)
+  )
+  return lines
+
+
+def pieces_text(sides, left):
+  """The pieces only one side has, a line each, as a file keeps them: PIECES_KEPT at most.
+
+  Every section's, each side's by section, object file and name: whose,
+  the section, the size, the checksum, the object file, the name.
+  """
+  rows = []
+  for whose, (modules, _, names), pieces in zip(('gn', 'bazel'), sides, left):
+    rows += sorted((
+        section, modules.get(number, 'object file %d' % number), names.get(address, '-'), size,
+        checksum, whose
+    ) for section, size, checksum, number, address in pieces)
+  lines = [
+      '%-5s %-8s %9d %08x %s | %s\n' % (whose, section, size, checksum, module, name)
+      for section, module, name, size, checksum, whose in rows[:PIECES_KEPT]
+  ]
+  if len(rows) > PIECES_KEPT:
+    lines.append('and %d more\n' % (len(rows) - PIECES_KEPT))
+  return ''.join(lines)
+
+
+def piece_differences(of_gn, of_bazel):
+  """How Bazel's link differs from GN's, piece by piece: the report's lines, and the list in full.
+
+  Each side is a PDB's listing (pdb_listing). A piece is the same on both
+  sides when its section, its size and the checksum of its bytes are,
+  wherever either link has put it. The lines say, section by section, how
+  many pieces and bytes each side has and how many of them are the same;
+  then what code_lines says of the code that is not.
+  """
+  kinds = [collections.Counter(piece[:3] for piece in side[1]) for side in (of_gn, of_bazel)]
+  common = kinds[0] & kinds[1]
+  left = [pieces_left(side[1], common) for side in (of_gn, of_bazel)]
+  totals = [section_totals(side[1]) for side in (of_gn, of_bazel)
+           ] + [section_totals(common.elements())]
+  lines = []
+  for section in list(totals[0]) + [name for name in totals[1] if name not in totals[0]]:
+    counts = [tuple(total.get(section, (0, 0))) for total in totals]
+    lines.append(
+        '%s: GN %d piece(s), %d bytes; Bazel %d, %d; the same on both sides %d, %d' %
+        ((section,) + counts[0] + counts[1] + counts[2])
+    )
+  return lines + code_lines(of_gn, of_bazel, left), pieces_text((of_gn, of_bazel), left)
+
+
 class Trial:
   """One build's trial: the probe's report and clock, and the build."""
 
@@ -308,6 +548,10 @@ class Trial:
         probe.engine_src, 'flutter', 'buildtools', windows_probe.PREBUILT_HOST, 'clang', 'bin',
         'llvm-readobj' + windows_probe.EXE
     )
+    self.pdbutil = os.path.join(os.path.dirname(self.readobj), 'llvm-pdbutil' + windows_probe.EXE)
+    # (archive, binary, GN's archive, Bazel's) where both archives hold the
+    # binary's PDB: compare finds them, compare_pieces reads them.
+    self.with_pdbs = []
 
   def say(self, text):
     self.probe.say(text)
@@ -410,6 +654,7 @@ class Trial:
     for line in listing_differences(of_gn, listing):
       self.say('archive: %s: %s' % (name, line))
     names_of_gn = {entry[0] for entry in of_gn}
+    names = {entry[0] for entry in listing}
     for entry in listing:
       if entry[0] in names_of_gn and BINARY.search(entry[0]):
         facts = [
@@ -419,6 +664,8 @@ class Trial:
         if None not in facts:
           for line in binary_lines('%s in %s' % (entry[0], name), facts[0], facts[1]):
             self.say(line)
+        if entry[0] + PDB in names_of_gn and entry[0] + PDB in names:
+          self.with_pdbs.append((name, entry[0], theirs, ours))
 
   def binary_facts(self, archive, path, name, whose):
     """What llvm-readobj says of the entry `name` of the archive at `path`.
@@ -452,6 +699,66 @@ class Trial:
       windows_probe.remove_tree(directory)
     return windows_probe.link_facts(texts[0]) + (windows_probe.section_sizes(texts[1]), size)
 
+  def compare_pieces(self):
+    """Each binary whose PDB both archives hold: its link held against GN's, piece by piece."""
+    if not self.with_pdbs:
+      self.say("no binary has its PDB in Bazel's archive and in GN's")
+    for archive, name, theirs, ours in self.with_pdbs:
+      self.pieces(archive, name, theirs, ours)
+
+  def pieces(self, archive, name, theirs, ours):
+    """Says how the link of the binary `name` differs from GN's, by the two archives' PDBs."""
+    label = '%s in %s' % (name, archive)
+    tag = re.sub('[^A-Za-z0-9_.-]', '_', '%s_%s' % (archive, name))
+    sides = []
+    for whose, path in (('gn', theirs), ('bazel', ours)):
+      listing = self.read_pdb('%s (%s)' % (label, whose), '%s_%s' % (tag, whose), path, name + PDB)
+      if listing is None:
+        self.say('pieces: %s (%s): its PDB is not read' % (label, whose))
+        return
+      sides.append(listing)
+    lines, text = piece_differences(sides[0], sides[1])
+    for line in lines:
+      self.say('pieces: %s: %s' % (label, line))
+    path = os.path.join(self.kept, 'pieces_%s.txt' % tag)
+    with open(path, 'w', encoding='utf-8', errors='replace', newline='\n') as stream:
+      stream.write(text)
+    self.probe.archive('pieces_' + tag, [path])
+
+  def read_pdb(self, label, tag, path, entry):
+    """The PDB `entry` of the archive at `path`, as pdb_listing reads the tool's listing of it.
+
+    Says how much the listing holds; None when there is no listing, or one
+    that names no piece.
+    """
+    directory = tempfile.mkdtemp(prefix='pdb', dir=self.kept)
+    try:
+      with zipfile.ZipFile(path) as stream:
+        extracted = stream.extract(entry, directory)
+      # The listing is large, and not kept: what is read from it is.
+      verdict, output = self.probe.run(
+          'pieces_' + tag, [self.pdbutil] + PDB_OPTIONS + [extracted],
+          PDB_LIMIT_SECS,
+          show=0,
+          big=True
+      )
+      if verdict != 'exit 0':
+        return None
+      with open(output, encoding='utf-8', errors='replace') as stream:
+        listing = pdb_listing(stream)
+    except (OSError, zipfile.BadZipFile, KeyError) as error:
+      self.say('pieces: %s: not unpacked: %s' % (tag, windows_probe.bounded(str(error))))
+      return None
+    finally:
+      windows_probe.remove_tree(directory)
+    if not listing[1]:
+      return None
+    self.say(
+        'pieces: %s: %d object file(s), %d piece(s), %d name(s)' %
+        (label, len(listing[0]), len(listing[1]), len(listing[2]))
+    )
+    return listing
+
   def remove_directory(self):
     """Removes the build directory, and says whether it is gone."""
     windows_probe.remove_tree(self.out)
@@ -477,6 +784,7 @@ def trial(probe, builder_file, name):
     verdict = run.run_build()
     probe.say('the build: %s%s' % (verdict, windows_probe.status_note(verdict)))
     probe.stage('archives', run.compare)
+    probe.stage('pieces', run.compare_pieces)
   finally:
     run.remove_directory()
 

@@ -87,6 +87,117 @@ SECTIONS = """Sections [
 ]
 """
 
+# llvm-pdbutil's listing of a PDB (`dump --modules --section-contribs
+# --publics`), as the tool wrote it for a program of two object files, one of
+# them a library's member -- but for the blanks it ends some lines with, and
+# with a directory, the size and the checksum of the member's code, and more
+# names and pieces for a test to fill in. The parts' indentation is the
+# tool's: the first module's lines have two blanks more than the others'.
+PDB_LISTING = r"""
+
+                          Modules
+============================================================
+  Mod 0000 | `%(directory)s\a.obj`:
+  SC[.text]  | mod = 0, 0001:0000, size = 28, data crc = 105814599, reloc crc = 0
+          IMAGE_SCN_CNT_CODE | IMAGE_SCN_ALIGN_16BYTES | IMAGE_SCN_MEM_EXECUTE |
+          IMAGE_SCN_MEM_READ
+  Obj: `%(directory)s\a.obj`:
+  debug stream: 11, # files: 1, has ec info: false
+  pdb file ni: 0 ``, src file ni: 0 ``
+Mod 0001 | `lib_b.obj`:
+SC[.text]  | mod = 1, 0001:0032, size = %(size)d, data crc = %(checksum)d, reloc crc = 0
+        IMAGE_SCN_CNT_CODE | IMAGE_SCN_ALIGN_16BYTES | IMAGE_SCN_MEM_EXECUTE |
+        IMAGE_SCN_MEM_READ
+Obj: `%(directory)s\b.lib`:
+debug stream: 12, # files: 1, has ec info: false
+pdb file ni: 0 ``, src file ni: 0 ``
+Mod 0002 | `* Linker *`:
+SC[???]  | mod = 65535, 65535:0000, size = -1, data crc = 0, reloc crc = 0
+        none
+Obj: ``:
+debug stream: 13, # files: 0, has ec info: false
+pdb file ni: 1 `%(directory)s\a2.pdb`, src file ni: 0 ``
+
+                       Public Symbols
+============================================================
+  Records
+      44 | S_PUB32 [size = 20] `table`
+           flags = none, addr = 0003:0000
+      24 | S_PUB32 [size = 20] `main`
+           flags = function, addr = 0001:0000
+       0 | S_PUB32 [size = 24] `helper`
+           flags = function, addr = 0001:0032
+%(names)s
+                   Section Contributions
+============================================================
+  SC[.text]   | mod = 0, 0001:0000, size = 28, data crc = 105814599, reloc crc = 0
+                IMAGE_SCN_CNT_CODE | IMAGE_SCN_ALIGN_16BYTES | IMAGE_SCN_MEM_EXECUTE |
+                IMAGE_SCN_MEM_READ
+  SC[.text]   | mod = 1, 0001:0032, size = %(size)d, data crc = %(checksum)d, reloc crc = 0
+                IMAGE_SCN_CNT_CODE | IMAGE_SCN_ALIGN_16BYTES | IMAGE_SCN_MEM_EXECUTE |
+                IMAGE_SCN_MEM_READ
+  SC[.rdata]  | mod = 2, 0002:0000, size = 28, data crc = 0, reloc crc = 0
+                IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ
+  SC[.rdata]  | mod = 2, 0002:0028, size = 146, data crc = 0, reloc crc = 0
+                IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ
+  SC[.rdata]  | mod = 0, 0002:0176, size = 8, data crc = 264583633, reloc crc = 0
+                IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_ALIGN_4BYTES | IMAGE_SCN_MEM_READ
+  SC[.rdata]  | mod = 1, 0002:0184, size = 8, data crc = 448359300, reloc crc = 0
+                IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_ALIGN_4BYTES | IMAGE_SCN_MEM_READ
+  SC[.data]   | mod = 0, 0003:0000, size = 0, data crc = 0, reloc crc = 0
+                IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_ALIGN_4BYTES | IMAGE_SCN_MEM_READ |
+                IMAGE_SCN_MEM_WRITE
+  SC[.data]   | mod = 1, 0003:0000, size = 16, data crc = 1136566202, reloc crc = 0
+                IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_ALIGN_8BYTES | IMAGE_SCN_MEM_READ |
+                IMAGE_SCN_MEM_WRITE
+  SC[.data]   | mod = 0, 0003:0016, size = 0, data crc = 4294967295, reloc crc = 0
+                IMAGE_SCN_CNT_UNINITIALIZED_DATA | IMAGE_SCN_ALIGN_4BYTES | IMAGE_SCN_MEM_READ |
+                IMAGE_SCN_MEM_WRITE
+  SC[.data]   | mod = 1, 0003:0016, size = 0, data crc = 4294967295, reloc crc = 0
+                IMAGE_SCN_CNT_UNINITIALIZED_DATA | IMAGE_SCN_ALIGN_4BYTES | IMAGE_SCN_MEM_READ |
+                IMAGE_SCN_MEM_WRITE
+  SC[.pdata]  | mod = 0, 0004:0000, size = 12, data crc = 722740324, reloc crc = 0
+                IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_ALIGN_4BYTES | IMAGE_SCN_MEM_READ
+  SC[.pdata]  | mod = 1, 0004:0012, size = 12, data crc = 4185285206, reloc crc = 0
+                IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_ALIGN_4BYTES | IMAGE_SCN_MEM_READ
+%(pieces)s"""
+
+# The member's code in the listing above, as the tool wrote it.
+HELPER = (32, 3547907462)
+
+
+def pdb_text(directory='C:\\b\\out', code=HELPER, names=(), pieces=()):
+  """PDB_LISTING for a link in `directory`, with the member's code of a (size, checksum).
+
+  `names` are further (name, section's number, offset) and `pieces`
+  further (section, module's number, section's number, offset, size,
+  checksum), each written as the tool writes one.
+  """
+  return PDB_LISTING % {
+      'directory':
+          directory,
+      'size':
+          code[0],
+      'checksum':
+          code[1],
+      'names':
+          ''.join(
+              '      60 | S_PUB32 [size = 24] `%s`\n           flags = function, addr = %04d:%04d\n'
+              % name for name in names
+          ),
+      'pieces':
+          ''.join(
+              '  SC[%s]   | mod = %d, %04d:%04d, size = %d, data crc = %d, reloc crc = 0\n'
+              '                IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_READ\n' % piece
+              for piece in pieces
+          ),
+  }
+
+
+def pdb_listing(**changes):
+  """What windows_trial reads from pdb_text(**changes)."""
+  return windows_trial.pdb_listing(pdb_text(**changes).splitlines(keepends=True))
+
 
 def archive(path, entries):
   """Writes an archive at `path`: (name, bytes, mode) entries in order; the path."""
@@ -391,7 +502,213 @@ class BinaryLinesTest(unittest.TestCase):
     self.assertNotIn('name for name', ''.join(lines))
 
 
-class TrialTest(TrialTestCase):  # pylint: disable=too-many-instance-attributes
+class PdbListingTest(unittest.TestCase):
+  """A PDB's listing, read."""
+
+  def test_the_object_files_the_pieces_and_the_names(self):
+    modules, pieces, names = pdb_listing()
+    self.assertEqual(
+        modules, {0: 'C:\\b\\out\\a.obj', 1: 'lib_b.obj of C:\\b\\out\\b.lib', 2: '* Linker *'}
+    )
+    # The pieces are those of their own part: a module's lines in the
+    # first part name a piece too, and the linker's module one of no size.
+    self.assertEqual(len(pieces), 12)
+    self.assertEqual(
+        pieces[:3], [
+            ('.text', 28, 105814599, 0, (1, 0)),
+            ('.text', 32, 3547907462, 1, (1, 32)),
+            ('.rdata', 28, 0, 2, (2, 0)),
+        ]
+    )
+    self.assertEqual(pieces[-1], ('.pdata', 12, 4185285206, 1, (4, 12)))
+    self.assertEqual(names, {(3, 0): 'table', (1, 0): 'main', (1, 32): 'helper'})
+
+  def test_the_tools_blanks_and_line_ends_change_nothing(self):
+    text = pdb_text().replace('\n', ' \r\n')
+    self.assertEqual(windows_trial.pdb_listing(text.splitlines(keepends=True)), pdb_listing())
+
+  def test_of_several_names_of_an_address_the_first_in_the_alphabet(self):
+    for more in ([('alias', 1, 32)], [('zebra', 1, 32), ('alias', 1, 32)]):
+      with self.subTest(more=more):
+        self.assertEqual(pdb_listing(names=more)[2][(1, 32)], 'alias')
+    self.assertEqual(pdb_listing(names=[('zebra', 1, 32)])[2][(1, 32)], 'helper')
+
+  def test_a_section_name_of_eight_characters_ends_there(self):
+    # The tool prints on into the header's next field after such a name.
+    pieces = pdb_listing(pieces=[('malloc_h{\x01', 0, 5, 0, 379, 7)])[1]
+    self.assertEqual(pieces[-1], ('malloc_h', 379, 7, 0, (5, 0)))
+
+  def test_what_is_no_listing_holds_nothing(self):
+    self.assertEqual(windows_trial.pdb_listing(['error: no such file\n']), ({}, [], {}))
+    self.assertEqual(windows_trial.pdb_listing([]), ({}, [], {}))
+
+  def test_an_object_files_words(self):
+    for name, words in (
+        ('C:\\b\\s\\w\\out\\obj\\flutter\\fml\\fml.file.obj', 'obj/flutter/fml/fml.file.obj'),
+        ('a.obj', 'a.obj'),
+        ('_objs/fml/file.obj of C:\\x\\bazel-out\\k\\bin\\engine\\src\\flutter\\fml\\fml.lib',
+         '_objs/fml/file.obj of src/flutter/fml/fml.lib'),
+        ('* Linker *', '* Linker *'),
+    ):
+      with self.subTest(name=name):
+        self.assertEqual(windows_trial.object_words(name), words)
+
+
+class PieceDifferencesTest(unittest.TestCase):
+  """Two links, held against each other piece by piece."""
+
+  SAME = [
+      '.text: GN 2 piece(s), 60 bytes; Bazel 2, 60; the same on both sides 2, 60',
+      '.rdata: GN 4 piece(s), 190 bytes; Bazel 4, 190; the same on both sides 4, 190',
+      '.data: GN 4 piece(s), 16 bytes; Bazel 4, 16; the same on both sides 4, 16',
+      '.pdata: GN 2 piece(s), 24 bytes; Bazel 2, 24; the same on both sides 2, 24',
+  ]
+  NAMELESS = "code without a name: GN's 0 piece(s), 0 bytes; Bazel's 0, 0"
+
+  def test_the_same_link_differs_in_nothing(self):
+    lines, text = windows_trial.piece_differences(pdb_listing(), pdb_listing())
+    self.assertEqual(lines, self.SAME + ["the code is GN's, piece for piece"])
+    self.assertEqual(text, '')
+
+  def test_a_pieces_place_and_its_files_name_are_nothing(self):
+    modules, pieces, names = pdb_listing(directory='D:\\w\\bazel-out\\bin')
+    moved = [piece[:4] + ((9, 4096 * index),) for index, piece in enumerate(reversed(pieces))]
+    lines, text = windows_trial.piece_differences(pdb_listing(), (modules, moved, names))
+    self.assertEqual(lines[-1], "the code is GN's, piece for piece")
+    # The sections come in the order their pieces do, the first side's first.
+    self.assertEqual(sorted(lines[:-1]), sorted(self.SAME))
+    self.assertEqual(text, '')
+
+  def test_a_name_with_other_code(self):
+    lines, text = windows_trial.piece_differences(pdb_listing(), pdb_listing(code=(48, 99)))
+    self.assertEqual(
+        lines, [
+            '.text: GN 2 piece(s), 60 bytes; Bazel 2, 76; the same on both sides 1, 28',
+        ] + self.SAME[1:] + [
+            "code only GN's has: 1 piece(s), 32 bytes, of 1 object file(s): "
+            'lib_b.obj of C:/b/out/b.lib (32)',
+            "code only Bazel's has: 1 piece(s), 48 bytes, of 1 object file(s): "
+            'lib_b.obj of C:/b/out/b.lib (48)',
+            "1 name(s) have other code on the two sides, +16 bytes in Bazel's (GN, Bazel): "
+            'helper (32, 48)',
+            self.NAMELESS,
+        ]
+    )
+    self.assertEqual(
+        text, 'gn    .text           32 %08x lib_b.obj of C:\\b\\out\\b.lib | helper\n'
+        'bazel .text           48 00000063 lib_b.obj of C:\\b\\out\\b.lib | helper\n' % HELPER[1]
+    )
+
+  def test_the_same_size_and_other_bytes_is_other_code(self):
+    lines, _ = windows_trial.piece_differences(pdb_listing(), pdb_listing(code=(32, 99)))
+    self.assertEqual(
+        lines[0], '.text: GN 2 piece(s), 60 bytes; Bazel 2, 60; the same on both sides 1, 28'
+    )
+    self.assertIn(
+        "1 name(s) have other code on the two sides, +0 bytes in Bazel's (GN, Bazel): "
+        'helper (32, 32)', lines
+    )
+
+  def test_the_names_with_other_code_by_how_much_it_differs(self):
+    # The larger difference first, whichever side has more; the sum is Bazel's less GN's.
+    name = [('second', 1, 64)]
+    of_gn = pdb_listing(names=name, pieces=[('.text', 0, 1, 64, 40, 1)])
+    of_bazel = pdb_listing(code=(36, 99), names=name, pieces=[('.text', 0, 1, 64, 8, 2)])
+    lines, _ = windows_trial.piece_differences(of_gn, of_bazel)
+    self.assertIn(
+        "2 name(s) have other code on the two sides, -28 bytes in Bazel's (GN, Bazel): "
+        'second (40, 8), helper (32, 36)', lines
+    )
+
+  def test_code_only_one_side_has_with_a_name_and_without(self):
+    more = pdb_listing(
+        names=[('extra', 1, 80)],
+        pieces=[('.text', 0, 1, 64, 10, 5), ('.text', 1, 1, 80, 7, 6), ('.text', 7, 1, 96, 7, 6)]
+    )
+    for of_gn, of_bazel, lines in (
+        (pdb_listing(), more, [
+            "code only GN's has: 0 piece(s), 0 bytes, of 0 object file(s)",
+            "code only Bazel's has: 3 piece(s), 24 bytes, of 3 object file(s): "
+            'C:/b/out/a.obj (10), lib_b.obj of C:/b/out/b.lib (7), object file 7 (7)',
+            "1 name(s) have code only in Bazel's, 7 bytes: extra (7)",
+            "code without a name: GN's 0 piece(s), 0 bytes; Bazel's 2, 17",
+        ]),
+        (more, pdb_listing(), [
+            "code only GN's has: 3 piece(s), 24 bytes, of 3 object file(s): "
+            'C:/b/out/a.obj (10), lib_b.obj of C:/b/out/b.lib (7), object file 7 (7)',
+            "code only Bazel's has: 0 piece(s), 0 bytes, of 0 object file(s)",
+            "1 name(s) have code only in GN's, 7 bytes: extra (7)",
+            "code without a name: GN's 2 piece(s), 17 bytes; Bazel's 0, 0",
+        ]),
+    ):
+      with self.subTest(lines=lines[0]):
+        found, text = windows_trial.piece_differences(of_gn, of_bazel)
+        self.assertEqual(found[4:], lines)
+        self.assertEqual(len(text.splitlines()), 3)
+
+  def test_of_two_pieces_of_a_kind_the_one_more_is_left(self):
+    twice = pdb_listing(pieces=[('.text', 0, 1, 64, 28, 105814599)])
+    lines, text = windows_trial.piece_differences(pdb_listing(), twice)
+    self.assertEqual(
+        lines[0], '.text: GN 2 piece(s), 60 bytes; Bazel 3, 88; the same on both sides 2, 60'
+    )
+    self.assertIn(
+        "code only Bazel's has: 1 piece(s), 28 bytes, of 1 object file(s): C:/b/out/a.obj (28)",
+        lines
+    )
+    self.assertEqual(text, 'bazel .text           28 %08x C:\\b\\out\\a.obj | -\n' % 105814599)
+
+  def test_another_sections_pieces_are_counted_and_kept_and_no_code(self):
+    other = pdb_listing(pieces=[('.rdata', 1, 2, 192, 40, 8), ('.gfids', 1, 6, 0, 4, 9)])
+    lines, text = windows_trial.piece_differences(pdb_listing(), other)
+    self.assertEqual(
+        lines, [
+            self.SAME[0],
+            '.rdata: GN 4 piece(s), 190 bytes; Bazel 5, 230; the same on both sides 4, 190',
+        ] + self.SAME[2:] + [
+            '.gfids: GN 0 piece(s), 0 bytes; Bazel 1, 4; the same on both sides 0, 0',
+            "the code is GN's, piece for piece",
+        ]
+    )
+    self.assertEqual(
+        text, 'bazel .gfids           4 00000009 lib_b.obj of C:\\b\\out\\b.lib | -\n'
+        'bazel .rdata          40 00000008 lib_b.obj of C:\\b\\out\\b.lib | -\n'
+    )
+
+  def test_a_line_names_the_most_and_the_list_is_cut(self):
+    count = windows_trial.PIECES_SHOWN + 2
+    more = pdb_listing(
+        names=[('name%d' % index, 1, 64 + 16 * index) for index in range(count)],
+        pieces=[
+            ('.text', 10 + index, 1, 64 + 16 * index, 1 + index, index) for index in range(count)
+        ]
+    )
+    with unittest.mock.patch.object(windows_trial, 'PIECES_KEPT', 3):
+      lines, text = windows_trial.piece_differences(pdb_listing(), more)
+    self.assertEqual(
+        lines[5:7], [
+            "code only Bazel's has: 7 piece(s), 28 bytes, of 7 object file(s): "
+            'object file 16 (7), object file 15 (6), object file 14 (5), object file 13 (4), '
+            'object file 12 (3), and 2 more',
+            "7 name(s) have code only in Bazel's, 28 bytes: "
+            'name6 (7), name5 (6), name4 (5), name3 (4), name2 (3), and 2 more',
+        ]
+    )
+    self.assertEqual(len(text.splitlines()), 4)
+    self.assertTrue(text.endswith('\nand 4 more\n'))
+
+  def test_a_long_name_is_cut(self):
+    name = '?' + 'x' * 300
+    more = pdb_listing(names=[(name, 1, 64)], pieces=[('.text', 0, 1, 64, 9, 5)])
+    lines, text = windows_trial.piece_differences(pdb_listing(), more)
+    self.assertIn(
+        "1 name(s) have code only in Bazel's, 9 bytes: %s ... (9)" %
+        name[:windows_trial.NAME_LENGTH], lines
+    )
+    self.assertIn(' | %s\n' % name, text)
+
+
+class TrialRun(TrialTestCase):  # pylint: disable=too-many-instance-attributes
   """The trial from start to end, with the commands it starts recorded and their work done here."""
 
   GN_ARTIFACTS = [('LICENSE', b'licence', 0o666), ('a.dll', b'GN-DLL', 0o666),
@@ -408,6 +725,9 @@ class TrialTest(TrialTestCase):  # pylint: disable=too-many-instance-attributes
     self.description = {'a': 1}
     self.gn_writes = True
     self.fetched = []
+    # What llvm-pdbutil would write of each side's PDB, and how it ends.
+    self.pdbs = {'gn': pdb_text(), 'bazel': pdb_text(code=(48, 99))}
+    self.pdb_verdict = 'exit 0'
     self.luci_realm = self.patched(bazel_ci, 'luci_realm', bazel_ci.TRY_REALM)
     self.end_server = self.patched(bazel_ci, 'end_server', None)
     self.revision = self.patched(windows_trial, 'revision', COMMIT)
@@ -450,10 +770,14 @@ class TrialTest(TrialTestCase):  # pylint: disable=too-many-instance-attributes
       text = LINKS % ('Run', 'C:\\b\\out\\a.dll.pdb' if whose == 'gn' else 'a.dll.pdb')
     elif name.startswith('sections_'):
       text = SECTIONS % ('0x400' if name.endswith('_gn') else '0x200')
+    elif name.startswith('pieces_'):
+      text = self.pdbs['gn' if name.endswith('_gn') else 'bazel']
     with open(output, 'w', encoding='utf-8') as stream:
       stream.write(text)
     if name == 'build':
       return self.build_verdict, output
+    if name.startswith('pieces_'):
+      return self.pdb_verdict, output
     return ('exit 0' if name != 'gn' or self.gn_writes else 'exit 1'), output
 
   def trial(self, budget=3600):
@@ -462,6 +786,10 @@ class TrialTest(TrialTestCase):  # pylint: disable=too-many-instance-attributes
         unittest.mock.patch.object(windows_probe, 'find_ninja', return_value='ninja.exe'):
       probe.stage('trial', windows_trial.trial, probe, BUILDER_FILE, 'ci\\host_debug')
     return probe
+
+
+class TrialTest(TrialRun):
+  """The build, and the archives beside GN's."""
 
   def test_the_builders_own_commands_in_the_builds_own_directory(self):
     self.trial()
@@ -670,6 +998,100 @@ class TrialTest(TrialTestCase):  # pylint: disable=too-many-instance-attributes
     probe.stage('trial', windows_trial.trial, probe, BUILDER_FILE, 'ci\\host_release')
     self.assertIn('EXCEPTION TrialError: ', self.report())
     self.assertIn('has 0 builds named ci\\host_release', self.report())
+
+
+class TrialPiecesTest(TrialRun):
+  """The binaries whose PDB both archives hold."""
+
+  def with_pdbs(self, of_gn=True, of_bazel=True):
+    """Gives the archives of the two sides a PDB beside a.dll."""
+    pdb = [('a.dll.pdb', b'a PDB', 0o666)]
+    # pylint: disable=invalid-name
+    self.GN_ARTIFACTS = TrialRun.GN_ARTIFACTS + (pdb if of_gn else [])
+    self.ARTIFACTS = TrialRun.ARTIFACTS + (pdb if of_bazel else [])
+
+  def pieces_started(self):
+    return [start for start in self.started if start[0].startswith('pieces_')]
+
+  def test_a_binarys_pdbs_are_held_against_each_other(self):
+    self.with_pdbs()
+    probe = self.trial()
+    started = self.pieces_started()
+    self.assertEqual([start[0] for start in started],
+                     ['pieces_artifacts.zip_a.dll_gn', 'pieces_artifacts.zip_a.dll_bazel'])
+    tool = os.path.join(
+        self.engine_src, 'flutter', 'buildtools', windows_probe.PREBUILT_HOST, 'clang', 'bin',
+        'llvm-pdbutil' + windows_probe.EXE
+    )
+    for start in started:
+      self.assertEqual(
+          start[1][:-1], [tool, 'dump', '--modules', '--section-contribs', '--publics']
+      )
+      self.assertEqual(os.path.basename(start[1][-1]), 'a.dll.pdb')
+      self.assertEqual(start[2], windows_trial.PDB_LIMIT_SECS)
+      # A listing is large: it is no file of the logs directory.
+      self.assertEqual(start[3], {'show': 0, 'big': True})
+    report = self.report()
+    for line in (
+        '#### pieces',
+        'pieces: a.dll in artifacts.zip (gn): 3 object file(s), 12 piece(s), 3 name(s)',
+        'pieces: a.dll in artifacts.zip (bazel): 3 object file(s), 12 piece(s), 3 name(s)',
+        'pieces: a.dll in artifacts.zip: .text: GN 2 piece(s), 60 bytes; Bazel 2, 76; '
+        'the same on both sides 1, 28',
+        'pieces: a.dll in artifacts.zip: .pdata: GN 2 piece(s), 24 bytes; Bazel 2, 24; '
+        'the same on both sides 2, 24',
+        "pieces: a.dll in artifacts.zip: code only Bazel's has: 1 piece(s), 48 bytes, "
+        'of 1 object file(s): lib_b.obj of C:/b/out/b.lib (48)',
+        'pieces: a.dll in artifacts.zip: 1 name(s) have other code on the two sides, '
+        "+16 bytes in Bazel's (GN, Bazel): helper (32, 48)",
+        'out/ci/host_debug is removed again',
+    ):
+      self.assertIn(line + '\n', report)
+    # The list in full is a file of the logs directory, zipped.
+    kept = os.path.join(self.logs, 'windows_trial_pieces_artifacts.zip_a.dll.zip')
+    with zipfile.ZipFile(kept) as stream:
+      self.assertEqual(stream.namelist(), ['pieces_artifacts.zip_a.dll.txt'])
+      lines = stream.read('pieces_artifacts.zip_a.dll.txt').decode('utf-8').splitlines()
+    self.assertEqual([line.split()[0] for line in lines], ['gn', 'bazel'])
+    # The PDBs that were unpacked for the tool are gone again.
+    self.assertEqual([
+        name for name in os.listdir(os.path.join(probe.scratch, 'kept')) if name.startswith('pdb')
+    ], [])
+
+  def test_a_pdb_only_one_archive_has_is_not_read(self):
+    for of_gn, of_bazel in ((True, False), (False, True), (False, False)):
+      with self.subTest(of_gn=of_gn, of_bazel=of_bazel):
+        self.started.clear()
+        self.with_pdbs(of_gn, of_bazel)
+        self.trial()
+        self.assertEqual(self.pieces_started(), [])
+        self.assertIn("no binary has its PDB in Bazel's archive and in GN's\n", self.report())
+
+  def test_a_listing_that_fails_is_said_and_the_other_not_started(self):
+    self.with_pdbs()
+    self.pdb_verdict = 'exit 1'
+    self.trial()
+    self.assertEqual([start[0] for start in self.pieces_started()],
+                     ['pieces_artifacts.zip_a.dll_gn'])
+    report = self.report()
+    self.assertIn('pieces: a.dll in artifacts.zip (gn): its PDB is not read\n', report)
+    self.assertNotIn('the same on both sides', report)
+    self.assertIn('out/ci/host_debug is removed again\n', report)
+
+  def test_a_listing_that_names_no_piece_is_not_read(self):
+    self.with_pdbs()
+    self.pdbs['bazel'] = 'llvm-pdbutil: another format\n'
+    self.trial()
+    self.assertEqual(len(self.pieces_started()), 2)
+    report = self.report()
+    self.assertIn('pieces: a.dll in artifacts.zip (bazel): its PDB is not read\n', report)
+    self.assertNotIn('the same on both sides', report)
+
+  def test_off_a_presubmit_no_pdb_is_read(self):
+    self.with_pdbs()
+    self.luci_realm.return_value = 'flutter:prod'
+    self.trial()
+    self.assertEqual(self.pieces_started(), [])
 
 
 class MainTest(TrialTestCase):

@@ -470,10 +470,11 @@ checkout_script_test(
 
 # windows_trial.py's unit tests (ci.md, "Windows: a probe, and a port's
 # first step"): the build it reads from a builder file, the flags it gives
-# tools/gn, an archive held against GN's entry by entry, and the trial from
-# start to end with its commands recorded. Not on a Windows host yet: there
-# the file runs on trial first, as the tests of build_defs/dist that are new
-# with it do (windows_probe.py's TRIAL_TESTS).
+# tools/gn, an archive held against GN's entry by entry, a PDB's listing
+# read and two of them held against each other, and the trial from start to
+# end with its commands recorded. Not on a Windows host yet: there the file
+# runs on trial (windows_probe.py's TRIAL_TESTS). It passed there, and has
+# new cases since, the PDBs': a case is new to that machine like a file.
 checkout_script_test(
     name = "windows_trial_test",
     srcs = [
