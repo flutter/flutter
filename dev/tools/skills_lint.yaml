@@ -6,5 +6,6 @@ skills_lint:
     check-relative-paths: error
     check-absolute-paths: error
     check-trailing-whitespace: error
+    frontmatter-inline-comment: error
   directories:
     - path: "../../.agents/skills"

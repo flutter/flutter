@@ -10,6 +10,9 @@
 #import <Metal/Metal.h>
 
 #include "flutter/shell/platform/common/engine_switches.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+
+FLUTTER_ASSERT_ARC
 
 static NSString* const kICUBundlePath = @"icudtl.dat";
 

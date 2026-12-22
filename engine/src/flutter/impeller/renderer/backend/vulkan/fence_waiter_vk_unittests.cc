@@ -183,5 +183,87 @@ TEST(FenceWaiterVKTest, InProgressFencesStillWaitIfTerminated) {
   thread.join();
 }
 
+TEST(FenceWaiterVKTest, WaitErrorTerminatesAndRunsPendingCallbacks) {
+  auto const context =
+      MockVulkanContextBuilder()
+          .SetWaitForFencesCallback(
+              [](VkDevice, uint32_t, const VkFence*, VkBool32,
+                 uint64_t) -> VkResult { return VK_ERROR_DEVICE_LOST; })
+          .Build();
+  auto const device = context->GetDevice();
+  auto const waiter = context->GetFenceWaiter();
+
+  auto signal = fml::ManualResetWaitableEvent();
+  auto fence = device.createFenceUnique({}).value;
+  EXPECT_TRUE(waiter
+                  ->AddFence(std::move(fence), default_submit_callback,
+                             [&signal]() { signal.Signal(); })
+                  .ok());
+
+  // When vkWaitForFences fails, FenceWaiterVK tears down and drains remaining
+  // callbacks so callers waiting on completion events do not deadlock.
+  signal.Wait();
+
+  auto fence2 = device.createFenceUnique({}).value;
+  EXPECT_EQ(
+      waiter->AddFence(std::move(fence2), default_submit_callback, []() {})
+          .code(),
+      absl::StatusCode::kCancelled);
+
+  waiter->Terminate();
+}
+
+TEST(FenceWaiterVKTest, WaitErrorDuringTerminateRunsPendingCallbacks) {
+  std::atomic<bool> fail_next_wait{false};
+  fml::ManualResetWaitableEvent in_first_wait;
+  fml::ManualResetWaitableEvent release_first_wait;
+  auto const context =
+      MockVulkanContextBuilder()
+          .SetWaitForFencesCallback([&](VkDevice, uint32_t, const VkFence*,
+                                        VkBool32, uint64_t) -> VkResult {
+            if (!fail_next_wait.load()) {
+              in_first_wait.Signal();
+              release_first_wait.Wait();
+              return VK_TIMEOUT;
+            }
+            return VK_ERROR_DEVICE_LOST;
+          })
+          .Build();
+  auto const device = context->GetDevice();
+  auto const waiter = context->GetFenceWaiter();
+
+  auto signal = fml::ManualResetWaitableEvent();
+  auto fence = device.createFenceUnique({}).value;
+  MockFence::SetStatus(fence, vk::Result::eNotReady);
+  EXPECT_TRUE(waiter
+                  ->AddFence(std::move(fence), default_submit_callback,
+                             [&signal]() { signal.Signal(); })
+                  .ok());
+
+  in_first_wait.Wait();
+  fail_next_wait.store(true);
+
+  std::thread terminate_thread([&]() { waiter->Terminate(); });
+  // Wait until Terminate() has set terminate_ before releasing the first wait,
+  // so Main() enters WaitUntilEmpty() and hits VK_ERROR_DEVICE_LOST there.
+  while (true) {
+    auto probe = device.createFenceUnique({}).value;
+    auto status = waiter->AddFence(
+        std::move(probe),
+        [](vk::Fence) { return absl::InternalError("not terminated yet"); },
+        []() {});
+    if (status.code() == absl::StatusCode::kCancelled) {
+      break;
+    }
+    std::this_thread::yield();
+  }
+  release_first_wait.Signal();
+
+  // WaitUntilEmpty() must drain remaining entries when Wait() fails so callers
+  // waiting on completion events do not deadlock.
+  signal.Wait();
+  terminate_thread.join();
+}
+
 }  // namespace testing
 }  // namespace impeller

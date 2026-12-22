@@ -26,20 +26,23 @@ Future<void> testMain() async {
     EngineFlutterDisplay.instance.debugOverrideDevicePixelRatio(1.0);
   });
 
+  EngineFlutterView registerTestView(ui.Rect rect) {
+    final DomElement host = createHostElement(rect);
+    final view = EngineFlutterView(EnginePlatformDispatcher.instance, host);
+    EnginePlatformDispatcher.instance.viewManager.registerView(view);
+    addTearDown(() {
+      EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view.viewId);
+      host.remove();
+    });
+    return view;
+  }
+
   test('can render into multiple views', () async {
     const rect = ui.Rect.fromLTRB(0, 0, 180, 120);
 
-    final DomElement host1 = createHostElement(rect);
-    final view1 = EngineFlutterView(EnginePlatformDispatcher.instance, host1);
-    EnginePlatformDispatcher.instance.viewManager.registerView(view1);
-
-    final DomElement host2 = createHostElement(rect);
-    final view2 = EngineFlutterView(EnginePlatformDispatcher.instance, host2);
-    EnginePlatformDispatcher.instance.viewManager.registerView(view2);
-
-    final DomElement host3 = createHostElement(rect);
-    final view3 = EngineFlutterView(EnginePlatformDispatcher.instance, host3);
-    EnginePlatformDispatcher.instance.viewManager.registerView(view3);
+    final EngineFlutterView view1 = registerTestView(rect);
+    final EngineFlutterView view2 = registerTestView(rect);
+    final EngineFlutterView view3 = registerTestView(rect);
 
     await Future.wait([
       renderer.renderScene(paintRect(rect, red), view1, size: view1.physicalSize),
@@ -51,11 +54,62 @@ Future<void> testMain() async {
       'ui_multiview_rects.png',
       region: ui.Rect.fromLTRB(0, 0, rect.width, rect.height * 3),
     );
+  });
 
-    EnginePlatformDispatcher.instance.viewManager.dispose();
-    host1.remove();
-    host2.remove();
-    host3.remove();
+  group('dumpDebugInfo', () {
+    test('dumps sequential scene payloads and skips unrendered views', () async {
+      final dumps = <(String, Map<String, dynamic>)>[];
+      debugDownloadDebugInfoOverride = (String filePrefix, Map<String, dynamic> json) {
+        dumps.add((filePrefix, json));
+      };
+      addTearDown(() => debugDownloadDebugInfoOverride = null);
+
+      const rect = ui.Rect.fromLTRB(0, 0, 100, 100);
+      final EngineFlutterView renderedView1 = registerTestView(rect);
+      // Registered but never rendered; its ViewRasterizer.dumpDebugInfo() returns null.
+      registerTestView(rect);
+      final EngineFlutterView renderedView2 = registerTestView(rect);
+
+      // Before rendering any scenes, no flutter-scene* entries are emitted.
+      renderer.dumpDebugInfo();
+      if (renderer.rendererTag == 'skwasm') {
+        expect(dumps.map((entry) => entry.$1), <String>['live_object_counts']);
+      } else {
+        expect(dumps, isEmpty);
+      }
+      dumps.clear();
+
+      final ui.Scene scene1 = paintRect(rect, red);
+      addTearDown(scene1.dispose);
+      final ui.Scene scene2 = paintRect(rect, blue);
+      addTearDown(scene2.dispose);
+
+      await Future.wait(<Future<void>>[
+        renderer.renderScene(scene1, renderedView1, size: renderedView1.physicalSize),
+        renderer.renderScene(scene2, renderedView2, size: renderedView2.physicalSize),
+      ]);
+
+      renderer.dumpDebugInfo();
+
+      final List<(String, Map<String, dynamic>)> sceneDumps;
+      if (renderer.rendererTag == 'skwasm') {
+        expect(dumps, isNotEmpty);
+        expect(dumps.first.$1, 'live_object_counts');
+        final Map<String, dynamic> counts = dumps.first.$2;
+        expect(counts, isNotEmpty);
+        expect(counts.values, everyElement(isA<int>()));
+        sceneDumps = dumps.sublist(1);
+      } else {
+        expect(renderer.rendererTag, 'canvaskit');
+        sceneDumps = dumps;
+      }
+
+      expect(sceneDumps.map((entry) => entry.$1), <String>['flutter-scene0', 'flutter-scene1']);
+      for (final (_, Map<String, dynamic> sceneJson) in sceneDumps) {
+        expect(sceneJson['type'], 'root');
+        expect(sceneJson['children'], isNotEmpty);
+      }
+    });
   });
 }
 

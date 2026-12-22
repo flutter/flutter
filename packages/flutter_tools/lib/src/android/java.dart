@@ -290,3 +290,36 @@ String _formatJavaVersionWarning(String javaVersionRaw) {
       'https://github.com/flutter/flutter/issues/ '
       'and if one does not exist file a new issue.';
 }
+
+/// Locates and caches the host [Java] installation, if installed.
+abstract interface class JavaLocator {
+  /// Creates a locator backed by a lazy [locate] callback (memoized on first read).
+  factory JavaLocator(Java? Function() locate) = _LazyJavaLocator;
+
+  /// Creates a locator returning a fixed [java] value.
+  const factory JavaLocator.fixed(Java? java) = _FixedJavaLocator;
+
+  /// The discovered [Java] installation, or `null` if none is installed.
+  Java? get java;
+}
+
+final class _LazyJavaLocator implements JavaLocator {
+  _LazyJavaLocator(this._locate);
+
+  final Java? Function() _locate;
+
+  @override
+  late final Java? java = _locate();
+}
+
+final class _FixedJavaLocator implements JavaLocator {
+  const _FixedJavaLocator(this.java);
+
+  @override
+  final Java? java;
+}
+
+/// Provides access to [JavaLocator] from a composable context.
+abstract interface class JavaLocatorProvider {
+  JavaLocator get javaLocator;
+}

@@ -155,6 +155,10 @@ class PlatformViewIOS final : public PlatformView {
   // used on the raster thread we need to protect it with a mutex.
   std::mutex ios_surface_mutex_;
   std::unique_ptr<IOSSurface> ios_surface_;
+  // The embedder returned by `CreateExternalViewEmbedder`.
+  // `CreateRenderingSurface` passes it the pixel format of the Flutter view's
+  // surface. Guarded by `ios_surface_mutex_`.
+  std::weak_ptr<IOSExternalViewEmbedder> external_view_embedder_;
   std::shared_ptr<IOSContext> ios_context_;
   __weak FlutterPlatformViewsController* platform_views_controller_;
   std::unique_ptr<AccessibilityBridge> accessibility_bridge_;

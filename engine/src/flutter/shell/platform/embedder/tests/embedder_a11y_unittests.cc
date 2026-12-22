@@ -166,13 +166,21 @@ TEST_F(EmbedderA11yTest, A11yTreeIsConsistentUsingV3Callbacks) {
           ASSERT_EQ(std::strncmp(kTooltip, node->tooltip, sizeof(kTooltip) - 1),
                     0);
           ASSERT_EQ(node->heading_level, 0);
+          ASSERT_NE(node->flags2, nullptr);
+          ASSERT_EQ(node->flags2->struct_size, sizeof(FlutterSemanticsFlags));
 
           if (node->id == 128) {
             ASSERT_EQ(0x3f3, node->platform_view_id);
+            ASSERT_STREQ(node->min_value, "minimum");
+            ASSERT_STREQ(node->max_value, "maximum");
           } else {
             ASSERT_NE(kFlutterSemanticsNodeIdBatchEnd, node->id);
             ASSERT_EQ(0, node->platform_view_id);
+            ASSERT_STREQ(node->min_value, "");
+            ASSERT_STREQ(node->max_value, "");
           }
+          // The nodes have no locale.
+          ASSERT_STREQ(node->locale, "");
         }
 
         semantics_update_latch.Signal();
@@ -286,6 +294,17 @@ TEST_F(EmbedderA11yTest, A11yStringAttributes) {
           ASSERT_EQ(std::string(node->identifier), "identifier");
         }
 
+        // Verify locale
+        {
+          ASSERT_STREQ(node->locale, "fr-CA");
+        }
+
+        // Verify range values
+        {
+          ASSERT_STREQ(node->min_value, "-10");
+          ASSERT_STREQ(node->max_value, "100");
+        }
+
         // Verify label
         {
           ASSERT_EQ(std::string(node->label), "What is the meaning of life?");
@@ -302,6 +321,9 @@ TEST_F(EmbedderA11yTest, A11yStringAttributes) {
           ASSERT_EQ(node->label_attributes[1]->end, size_t(1));
           ASSERT_EQ(node->label_attributes[1]->type,
                     FlutterStringAttributeType::kSpellOut);
+          ASSERT_NE(node->label_attributes[1]->spell_out, nullptr);
+          ASSERT_EQ(node->label_attributes[1]->spell_out->struct_size,
+                    sizeof(FlutterSpellOutStringAttribute));
         }
 
         // Verify hint
@@ -346,11 +368,17 @@ TEST_F(EmbedderA11yTest, A11yStringAttributes) {
           ASSERT_EQ(node->increased_value_attributes[0]->end, size_t(1));
           ASSERT_EQ(node->increased_value_attributes[0]->type,
                     FlutterStringAttributeType::kSpellOut);
+          ASSERT_NE(node->increased_value_attributes[0]->spell_out, nullptr);
+          ASSERT_EQ(node->increased_value_attributes[0]->spell_out->struct_size,
+                    sizeof(FlutterSpellOutStringAttribute));
 
           ASSERT_EQ(node->increased_value_attributes[1]->start, size_t(1));
           ASSERT_EQ(node->increased_value_attributes[1]->end, size_t(2));
           ASSERT_EQ(node->increased_value_attributes[1]->type,
                     FlutterStringAttributeType::kSpellOut);
+          ASSERT_NE(node->increased_value_attributes[1]->spell_out, nullptr);
+          ASSERT_EQ(node->increased_value_attributes[1]->spell_out->struct_size,
+                    sizeof(FlutterSpellOutStringAttribute));
         }
 
         // Verify decreased value

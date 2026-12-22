@@ -5,8 +5,13 @@
 #include "gtest/gtest.h"
 #include "impeller/compiler/shader_bundle.h"
 
+#include <filesystem>
+
+#include "flutter/fml/file.h"
+#include "flutter/fml/mapping.h"
 #include "flutter/testing/testing.h"
 #include "impeller/compiler/source_options.h"
+#include "impeller/compiler/switches.h"
 #include "impeller/compiler/types.h"
 #include "impeller/core/shader_types.h"
 #include "impeller/shader_bundle/shader_bundle_flatbuffers.h"
@@ -142,7 +147,7 @@ TEST(ShaderBundleTest, GenerateShaderBundleFlatbufferProducesCorrectResult) {
   options.source_language = SourceLanguage::kGLSL;
 
   std::optional<fb::shaderbundle::ShaderBundleT> bundle =
-      GenerateShaderBundleFlatbuffer(config, options);
+      GenerateShaderBundleFlatbuffer(config, options, ShaderBundlePlatforms());
   ASSERT_TRUE(bundle.has_value());
 
   // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
@@ -236,7 +241,8 @@ TEST(ShaderBundleTest,
 
   std::set<std::string> dependencies;
   std::optional<fb::shaderbundle::ShaderBundleT> bundle =
-      GenerateShaderBundleFlatbuffer(config, options, &dependencies);
+      GenerateShaderBundleFlatbuffer(config, options, ShaderBundlePlatforms(),
+                                     &dependencies);
   ASSERT_TRUE(bundle.has_value());
 
   // Every primary source file referenced by the bundle config should
@@ -265,8 +271,8 @@ TEST(ShaderBundleTest,
   options.source_language = SourceLanguage::kGLSL;
 
   std::optional<fb::shaderbundle::ShaderBundleT> bundle =
-      GenerateShaderBundleFlatbuffer(config, options, /*out_dependencies=*/
-                                     nullptr);
+      GenerateShaderBundleFlatbuffer(config, options, ShaderBundlePlatforms(),
+                                     /*out_dependencies=*/nullptr);
   ASSERT_TRUE(bundle.has_value());
 }
 
@@ -344,7 +350,7 @@ TEST(ShaderBundleTest, InjectsTargetDefinesDuringCompilation) {
   options.source_language = SourceLanguage::kGLSL;
 
   std::optional<fb::shaderbundle::ShaderBundleT> bundle =
-      GenerateShaderBundleFlatbuffer(config, options);
+      GenerateShaderBundleFlatbuffer(config, options, ShaderBundlePlatforms());
   EXPECT_FALSE(bundle.has_value());
 }
 
@@ -356,7 +362,8 @@ static std::optional<fb::shaderbundle::ShaderBundleT> GenerateComputeBundle(
   SourceOptions options;
   options.target_platform = TargetPlatform::kRuntimeStageMetal;
   options.source_language = SourceLanguage::kGLSL;
-  return GenerateShaderBundleFlatbuffer(config, options);
+  return GenerateShaderBundleFlatbuffer(config, options,
+                                        ShaderBundlePlatforms());
 }
 
 TEST(ShaderBundleTest, GenerateShaderBundleFlatbufferReflectsComputeShader) {
@@ -491,13 +498,101 @@ TEST(ShaderBundleTest, RenderShadersCarryNoComputeMetadata) {
   options.source_language = SourceLanguage::kGLSL;
 
   std::optional<fb::shaderbundle::ShaderBundleT> bundle =
-      GenerateShaderBundleFlatbuffer(config, options);
+      GenerateShaderBundleFlatbuffer(config, options, ShaderBundlePlatforms());
   ASSERT_TRUE(bundle.has_value());
   // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
   for (const auto& shader : bundle->shaders) {
     EXPECT_EQ(shader->vulkan->workgroup_size, nullptr);
     EXPECT_TRUE(shader->vulkan->storage_buffers.empty());
   }
+}
+
+TEST(ShaderBundleTest, GenerateShaderBundleEscapesSpacesInDepfile) {
+  fml::ScopedTemporaryDirectory temp_dir;
+  fml::UniqueFD spaced_fd = fml::OpenDirectory(temp_dir.fd(), "with space",
+                                               /*create_if_necessary=*/true,
+                                               fml::FilePermission::kReadWrite);
+  ASSERT_TRUE(spaced_fd.is_valid());
+  auto fixture =
+      flutter::testing::OpenFixtureAsMapping("flutter_gpu_unlit.frag");
+  ASSERT_TRUE(fixture);
+  ASSERT_TRUE(fml::WriteAtomically(spaced_fd, "unlit.frag", *fixture));
+
+  const std::filesystem::path root(temp_dir.path());
+  // generic_string() uses forward slashes so the JSON stays valid on Windows.
+  const std::string shader_path =
+      (root / "with space" / "unlit.frag").generic_string();
+
+  Switches switches;
+  switches.working_directory = std::make_shared<fml::UniqueFD>(
+      fml::OpenDirectory(temp_dir.path().c_str(), /*create_if_necessary=*/false,
+                         fml::FilePermission::kReadWrite));
+  switches.shader_bundle =
+      R"({"UnlitFragment": {"type": "fragment", "file": ")" + shader_path +
+      R"("}})";
+  switches.sl_file_name = root / "out bundle.shaderbundle";
+  switches.depfile_path = "out.d";
+
+  ASSERT_TRUE(GenerateShaderBundle(switches));
+
+  auto depfile =
+      fml::FileMapping::CreateReadOnly(*switches.working_directory, "out.d");
+  ASSERT_TRUE(depfile);
+  const std::string contents(
+      reinterpret_cast<const char*>(depfile->GetMapping()), depfile->GetSize());
+
+  EXPECT_NE(contents.find("out\\ bundle.shaderbundle: "), std::string::npos)
+      << contents;
+  EXPECT_NE(contents.find("with\\ space/unlit.frag"), std::string::npos)
+      << contents;
+  EXPECT_EQ(contents.find("with space"), std::string::npos) << contents;
+}
+
+TEST(ShaderBundleTest, OmitsBackendsThatWereNotRequested) {
+  std::string fixtures_path = flutter::testing::GetFixturesPath();
+  std::string config = "{\"UnlitVertex\": {\"type\": \"vertex\", \"file\": \"" +
+                       fixtures_path + "/flutter_gpu_unlit.vert\"}}";
+
+  SourceOptions options;
+  options.target_platform = TargetPlatform::kRuntimeStageMetal;
+  options.source_language = SourceLanguage::kGLSL;
+
+  std::optional<fb::shaderbundle::ShaderBundleT> bundle =
+      GenerateShaderBundleFlatbuffer(
+          config, options,
+          {TargetPlatform::kMetalIOS, TargetPlatform::kVulkan});
+  ASSERT_TRUE(bundle.has_value());
+
+  // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+  const auto* vertex = FindByName(bundle->shaders, "UnlitVertex");
+  ASSERT_NE(vertex, nullptr);
+
+  EXPECT_NE(vertex->metal_ios, nullptr);
+  EXPECT_NE(vertex->vulkan, nullptr);
+  EXPECT_EQ(vertex->metal_desktop, nullptr);
+  EXPECT_EQ(vertex->opengl_es, nullptr);
+  EXPECT_EQ(vertex->opengl_desktop, nullptr);
+
+  // The requested backends carry the same reflection they would in a full
+  // bundle.
+  EXPECT_STREQ(vertex->metal_ios->entrypoint.c_str(),
+               "flutter_gpu_unlit_vertex_main");
+  EXPECT_EQ(vertex->vulkan->stage, fb::shaderbundle::ShaderStage::kVertex);
+}
+
+TEST(ShaderBundleTest, FailsWhenATargetHasNoPlaceInTheBundle) {
+  std::string fixtures_path = flutter::testing::GetFixturesPath();
+  std::string config = "{\"UnlitVertex\": {\"type\": \"vertex\", \"file\": \"" +
+                       fixtures_path + "/flutter_gpu_unlit.vert\"}}";
+
+  SourceOptions options;
+  options.target_platform = TargetPlatform::kRuntimeStageMetal;
+  options.source_language = SourceLanguage::kGLSL;
+
+  // Runtime stages and SkSL have no field on the bundled `Shader` table.
+  EXPECT_FALSE(GenerateShaderBundleFlatbuffer(
+                   config, options, {TargetPlatform::kRuntimeStageVulkan})
+                   .has_value());
 }
 
 }  // namespace testing

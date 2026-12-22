@@ -153,11 +153,15 @@ void main() {
     // place.
     expect(
       tester.getTopLeft(flying(tester, find.text('Page 1')).first),
-      const Offset(342.547737105096302912, 13.5),
+      offsetMoreOrLessEquals(const Offset(342.547737105096302912, 13.5), epsilon: 0.01),
     );
     expect(
       tester.getTopLeft(flying(tester, find.text('Page 1')).last),
-      const Offset(342.547737105096302912, 13.5),
+      offsetMoreOrLessEquals(const Offset(342.547737105096302912, 13.5), epsilon: 0.01),
+    );
+    expect(
+      tester.getTopLeft(flying(tester, find.text('Page 1')).last),
+      tester.getTopLeft(flying(tester, find.text('Page 1')).first),
     );
   });
 
@@ -170,11 +174,15 @@ void main() {
     // Same as LTR but more to the right now.
     expect(
       tester.getTopLeft(flying(tester, find.text('Page 1')).first),
-      const Offset(357.912261979376353338, 13.5),
+      offsetMoreOrLessEquals(const Offset(357.912261979376353338, 13.5), epsilon: 0.01),
     );
     expect(
       tester.getTopLeft(flying(tester, find.text('Page 1')).last),
-      const Offset(357.912261979376353338, 13.5),
+      offsetMoreOrLessEquals(const Offset(357.912261979376353338, 13.5), epsilon: 0.01),
+    );
+    expect(
+      tester.getTopLeft(flying(tester, find.text('Page 1')).last),
+      tester.getTopLeft(flying(tester, find.text('Page 1')).first),
     );
   });
 
@@ -395,16 +403,19 @@ void main() {
     // Be mid-transition.
     await tester.pump(const Duration(milliseconds: 50));
 
-    void checkColorAndPositionAt50ms() {
+    (Offset, Offset) checkColorAndPositionAt50ms() {
       // The transition's stack is ordered. The bottom middle is inserted first.
       final RenderParagraph bottomMiddle = tester.renderObject(
         flying(tester, find.text('Page 1')).first,
       );
       expect(bottomMiddle.text.style!.color, isSameColorAs(const Color(0xff000306)));
 
+      final Offset bottomMiddleTopLeft = tester.getTopLeft(
+        flying(tester, find.text('Page 1')).first,
+      );
       expect(
-        tester.getTopLeft(flying(tester, find.text('Page 1')).first),
-        const Offset(342.547737105096302912, 13.5),
+        bottomMiddleTopLeft,
+        offsetMoreOrLessEquals(const Offset(342.547737105096302912, 13.5), epsilon: 0.01),
       );
 
       // The top back label is styled exactly the same way. But the opacity tweens
@@ -413,13 +424,17 @@ void main() {
         flying(tester, find.text('Page 1')).last,
       );
       expect(topBackLabel.text.style!.color, isSameColorAs(const Color(0xff000306)));
-      expect(
-        tester.getTopLeft(flying(tester, find.text('Page 1')).last),
-        const Offset(342.547737105096302912, 13.5),
+      final Offset topBackLabelTopLeft = tester.getTopLeft(
+        flying(tester, find.text('Page 1')).last,
       );
+      expect(
+        topBackLabelTopLeft,
+        offsetMoreOrLessEquals(const Offset(342.547737105096302912, 13.5), epsilon: 0.01),
+      );
+      return (bottomMiddleTopLeft, topBackLabelTopLeft);
     }
 
-    checkColorAndPositionAt50ms();
+    final (Offset, Offset) positionsOnTheWayIn = checkColorAndPositionAt50ms();
 
     // Advance more.
     await tester.pump(const Duration(milliseconds: 100));
@@ -430,7 +445,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     // Check that everything's the same as on the way in.
-    checkColorAndPositionAt50ms();
+    expect(checkColorAndPositionAt50ms(), positionsOnTheWayIn);
   });
 
   testWidgets('Popping mid-transition is symmetrical RTL', (WidgetTester tester) async {
@@ -439,15 +454,18 @@ void main() {
     // Be mid-transition.
     await tester.pump(const Duration(milliseconds: 50));
 
-    void checkColorAndPositionAt50ms() {
+    (Offset, Offset) checkColorAndPositionAt50ms() {
       // The transition's stack is ordered. The bottom middle is inserted first.
       final RenderParagraph bottomMiddle = tester.renderObject(
         flying(tester, find.text('Page 1')).first,
       );
       expect(bottomMiddle.text.style!.color, isSameColorAs(const Color(0xff000306)));
+      final Offset bottomMiddleTopLeft = tester.getTopLeft(
+        flying(tester, find.text('Page 1')).first,
+      );
       expect(
-        tester.getTopLeft(flying(tester, find.text('Page 1')).first),
-        const Offset(357.912261979376353338, 13.5),
+        bottomMiddleTopLeft,
+        offsetMoreOrLessEquals(const Offset(357.912261979376353338, 13.5), epsilon: 0.01),
       );
 
       // The top back label is styled exactly the same way. But the opacity tweens
@@ -456,13 +474,17 @@ void main() {
         flying(tester, find.text('Page 1')).last,
       );
       expect(topBackLabel.text.style!.color, isSameColorAs(const Color(0xff000306)));
-      expect(
-        tester.getTopLeft(flying(tester, find.text('Page 1')).last),
-        const Offset(357.912261979376353338, 13.5),
+      final Offset topBackLabelTopLeft = tester.getTopLeft(
+        flying(tester, find.text('Page 1')).last,
       );
+      expect(
+        topBackLabelTopLeft,
+        offsetMoreOrLessEquals(const Offset(357.912261979376353338, 13.5), epsilon: 0.01),
+      );
+      return (bottomMiddleTopLeft, topBackLabelTopLeft);
     }
 
-    checkColorAndPositionAt50ms();
+    final (Offset, Offset) positionsOnTheWayIn = checkColorAndPositionAt50ms();
 
     // Advance more.
     await tester.pump(const Duration(milliseconds: 100));
@@ -473,7 +495,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     // Check that everything's the same as on the way in.
-    checkColorAndPositionAt50ms();
+    expect(checkColorAndPositionAt50ms(), positionsOnTheWayIn);
   });
 
   testWidgets('There should be no global keys in the hero flight', (WidgetTester tester) async {
@@ -1444,7 +1466,7 @@ void main() {
     checkOpacity(tester, flying(tester, find.text('Page 2')), 0.0);
     expect(
       tester.getTopLeft(flying(tester, find.text('Page 2'))),
-      const Offset(739.940336465835571289, 13.5),
+      offsetMoreOrLessEquals(const Offset(739.940336465835571289, 13.5), epsilon: 0.01),
     );
 
     await tester.pump(const Duration(milliseconds: 150));
@@ -1452,7 +1474,7 @@ void main() {
     checkOpacity(tester, flying(tester, find.text('Page 2')), 0.29867843724787235);
     expect(
       tester.getTopLeft(flying(tester, find.text('Page 2'))),
-      const Offset(504.880443334579467773, 13.5),
+      offsetMoreOrLessEquals(const Offset(504.880443334579467773, 13.5), epsilon: 0.01),
     );
   });
 
@@ -1489,7 +1511,7 @@ void main() {
     checkOpacity(tester, flying(tester, find.text('Page 2')), 0.0);
     expect(
       tester.getTopRight(flying(tester, find.text('Page 2'))),
-      const Offset(60.0596635341644287109, 13.5),
+      offsetMoreOrLessEquals(const Offset(60.0596635341644287109, 13.5), epsilon: 0.01),
     );
 
     await tester.pump(const Duration(milliseconds: 150));
@@ -1497,7 +1519,7 @@ void main() {
     checkOpacity(tester, flying(tester, find.text('Page 2')), 0.29867843724787235);
     expect(
       tester.getTopRight(flying(tester, find.text('Page 2'))),
-      const Offset(295.119556665420532227, 13.5),
+      offsetMoreOrLessEquals(const Offset(295.119556665420532227, 13.5), epsilon: 0.01),
     );
   });
 
@@ -1753,7 +1775,7 @@ void main() {
     // Page 2, which is the middle of the top route, start to fly back to the right.
     expect(
       tester.getTopLeft(flying(tester, find.text('Page 2'))),
-      const Offset(353.810205429792404175, 13.5),
+      offsetMoreOrLessEquals(const Offset(353.810205429792404175, 13.5), epsilon: 0.01),
     );
 
     // Page 1 is in transition in 2 places. Once as the top back label and once
@@ -1768,12 +1790,12 @@ void main() {
     // Transition continues.
     expect(
       tester.getTopLeft(flying(tester, find.text('Page 2'))),
-      const Offset(655.435583114624023438, 13.5),
+      offsetMoreOrLessEquals(const Offset(655.435583114624023438, 13.5), epsilon: 0.01),
     );
     await tester.pump(const Duration(milliseconds: 50));
     expect(
       tester.getTopLeft(flying(tester, find.text('Page 2'))),
-      const Offset(721.4629859924316, 13.5),
+      offsetMoreOrLessEquals(const Offset(721.4629859924316, 13.5), epsilon: 0.01),
     );
 
     await tester.pump(const Duration(milliseconds: 500));
@@ -1817,23 +1839,21 @@ void main() {
     await tester.pump();
 
     // Page 2, which is the middle of the top route, start to fly back to the right.
+    final Offset letOffTopLeft = tester.getTopLeft(flying(tester, find.text('Page 2')));
     expect(
-      tester.getTopLeft(flying(tester, find.text('Page 2'))),
-      const Offset(353.810205429792404175, 13.5),
+      letOffTopLeft,
+      offsetMoreOrLessEquals(const Offset(353.810205429792404175, 13.5), epsilon: 0.01),
     );
 
     await gesture.up();
     await tester.pump();
 
     // Transition continues from the point we let off.
-    expect(
-      tester.getTopLeft(flying(tester, find.text('Page 2'))),
-      const Offset(353.810205429792404175, 13.5),
-    );
+    expect(tester.getTopLeft(flying(tester, find.text('Page 2'))), letOffTopLeft);
     await tester.pump(const Duration(milliseconds: 50));
     expect(
       tester.getTopLeft(flying(tester, find.text('Page 2'))),
-      const Offset(351.52365279197693, 13.5),
+      offsetMoreOrLessEquals(const Offset(351.52365279197693, 13.5), epsilon: 0.01),
     );
 
     // Finish the snap back animation.

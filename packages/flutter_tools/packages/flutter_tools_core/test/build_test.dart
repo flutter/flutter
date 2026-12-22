@@ -181,6 +181,35 @@ void main() {
       expect(parsed.outputDir, '{OUTPUT_DIR}/linux');
     });
 
+    test('supports platform-agnostic target with null targetPlatform', () {
+      final target = ExtensionBuildTarget(
+        description: 'A platform-agnostic build target.',
+        name: 'custom-agnostic-build',
+        outputDir: '{OUTPUT_DIR}/agnostic',
+      );
+      expect(target.targetPlatform, isNull);
+
+      final Map<String, Object?> map = target.toMap();
+      expect(map.containsKey(ExtensionBuildTarget.targetPlatformKey), isFalse);
+
+      final parsed = ExtensionBuildTarget.fromJson(map);
+      expect(parsed, equals(target));
+      expect(parsed.targetPlatform, isNull);
+      expect(parsed.hashCode, equals(target.hashCode));
+    });
+
+    test('fromJson throws FormatException when targetPlatform is empty string', () {
+      expect(
+        () => ExtensionBuildTarget.fromJson(const <String, Object?>{
+          'description': 'A custom build target.',
+          'name': 'custom-build',
+          'outputDir': '{OUTPUT_DIR}/custom',
+          'targetPlatform': '',
+        }),
+        throwsFormatException,
+      );
+    });
+
     test('fromJson throws FormatException on missing required fields or malformed fields', () {
       final validRequired = <String, Object?>{
         'description': 'A custom Linux build target.',
@@ -372,6 +401,7 @@ void main() {
         name: 'custom-linux-assemble-only-debug',
         targetPlatform: 'linux-x64',
         dependencies: const <String>[BuiltInTargets.copyAssets],
+        depfiles: const <String>['custom_linux.d'],
         inputs: <ExtensionSource>[
           ExtensionSource.pattern('{PROJECT_DIR}/pubspec.yaml'),
           const ExtensionSource.artifact(BuiltInArtifacts.icuData),
@@ -387,11 +417,13 @@ void main() {
         map[ExtensionAssembleTarget.dependenciesKey],
         equals(<String>[BuiltInTargets.copyAssets]),
       );
+      expect(map[ExtensionAssembleTarget.depfilesKey], equals(<String>['custom_linux.d']));
 
       final parsed = ExtensionAssembleTarget.fromJson(map);
       expect(parsed, equals(target));
       expect(parsed.hashCode, equals(target.hashCode));
       expect(parsed.toString(), contains('custom-linux-assemble-only-debug'));
+      expect(parsed.toString(), contains('depfiles: [custom_linux.d]'));
     });
 
     test('deserializes with defaults when optional fields are missing', () {
@@ -404,8 +436,10 @@ void main() {
       expect(parsed.targetPlatform, 'linux-x64');
       expect(parsed.description, 'A custom Linux assemble target.');
       expect(parsed.dependencies, isEmpty);
+      expect(parsed.depfiles, isEmpty);
       expect(parsed.inputs, isEmpty);
       expect(parsed.outputs, isEmpty);
+      expect(parsed.toMap().containsKey(ExtensionAssembleTarget.depfilesKey), isFalse);
     });
 
     test('fromJson throws FormatException on missing required fields or malformed fields', () {
@@ -447,6 +481,48 @@ void main() {
         () => ExtensionAssembleTarget.fromJson(<String, Object?>{
           ...validRequired,
           'dependencies': 'invalid',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionAssembleTarget.fromJson(<String, Object?>{
+          ...validRequired,
+          'depfiles': const <Object?>[123],
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionAssembleTarget.fromJson(<String, Object?>{
+          ...validRequired,
+          'depfiles': 'invalid',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionAssembleTarget.fromJson(<String, Object?>{
+          ...validRequired,
+          'depfiles': const <Object?>[''],
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionAssembleTarget.fromJson(<String, Object?>{
+          ...validRequired,
+          'depfiles': const <Object?>['../escape.d'],
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionAssembleTarget.fromJson(<String, Object?>{
+          ...validRequired,
+          'depfiles': const <Object?>['/abs/file.d'],
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionAssembleTarget.fromJson(<String, Object?>{
+          ...validRequired,
+          'depfiles': const <Object?>[r'sub\file.d'],
         }),
         throwsFormatException,
       );
@@ -499,13 +575,31 @@ void main() {
       expect(ExtensionAssembleTarget.listFromJson('invalid'), isEmpty);
     });
 
+    test('isValidDepfileName and constructor assert validate depfile names', () {
+      expect(ExtensionAssembleTarget.isValidDepfileName('custom_linux.d'), isTrue);
+      expect(ExtensionAssembleTarget.isValidDepfileName(''), isFalse);
+      expect(ExtensionAssembleTarget.isValidDepfileName('.'), isFalse);
+      expect(ExtensionAssembleTarget.isValidDepfileName('..'), isFalse);
+      expect(ExtensionAssembleTarget.isValidDepfileName('sub/file.d'), isFalse);
+      expect(ExtensionAssembleTarget.isValidDepfileName(r'sub\file.d'), isFalse);
+      expect(
+        () => ExtensionAssembleTarget(
+          description: 'Target 1',
+          name: 'target-1',
+          targetPlatform: 'linux-x64',
+          depfiles: const <String>['../escape.d'],
+        ),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+
     test('equality and hashCode distinguish different targets', () {
-      const target1 = ExtensionAssembleTarget(
+      final target1 = ExtensionAssembleTarget(
         description: 'Target 1',
         name: 'target-1',
         targetPlatform: 'linux-x64',
       );
-      const target2 = ExtensionAssembleTarget(
+      final target2 = ExtensionAssembleTarget(
         description: 'Target 2',
         name: 'target-2',
         targetPlatform: 'linux-x64',
@@ -517,83 +611,204 @@ void main() {
   });
 
   group('ExtensionBuildResult', () {
-    test('serializes and deserializes successful result without errorMessage', () {
-      final result = ExtensionBuildResult(
-        success: true,
-        executableUri: Uri.file('/path/to/bundle/app'),
-      );
+    test('serializes and deserializes with default and custom fields', () {
+      final result = ExtensionBuildResult(executableUri: Uri.file('/path/to/bundle/app'));
 
       final Map<String, Object?> map = result.toMap();
-      expect(map[ExtensionBuildResult.successKey], isTrue);
-      expect(map.containsKey(ExtensionBuildResult.errorMessageKey), isFalse);
       expect(map[ExtensionBuildResult.executableUriKey], 'file:///path/to/bundle/app');
 
       final parsed = ExtensionBuildResult.fromJson(map);
       expect(parsed, equals(result));
       expect(parsed.hashCode, equals(result.hashCode));
-      expect(parsed.toString(), contains('success: true'));
       expect(parsed.toString(), contains('file:///path/to/bundle/app'));
+
+      const defaultResult = ExtensionBuildResult();
+      expect(defaultResult.executableUri, isNull);
+      expect(ExtensionBuildResult.fromJson(const <String, Object?>{}), equals(defaultResult));
+
+      // Bundle directory executable URIs (such as macOS/iOS .app bundles) are accepted by isValidArtifactUri.
+      final bundleExecutableResult = ExtensionBuildResult.fromJson(const <String, Object?>{
+        'executableUri': 'file:///path/to/MyApp.app/',
+      });
+      expect(bundleExecutableResult.executableUri, Uri.parse('file:///path/to/MyApp.app/'));
     });
 
-    test('serializes and deserializes failed result with errorMessage', () {
-      const result = ExtensionBuildResult(success: false, errorMessage: 'Compilation failed.');
-
-      final Map<String, Object?> map = result.toMap();
-      expect(map[ExtensionBuildResult.successKey], isFalse);
-      expect(map[ExtensionBuildResult.errorMessageKey], 'Compilation failed.');
-      expect(map.containsKey(ExtensionBuildResult.executableUriKey), isFalse);
-
-      final parsed = ExtensionBuildResult.fromJson(map);
-      expect(parsed, equals(result));
-      expect(parsed.hashCode, equals(result.hashCode));
-      expect(parsed.toString(), contains('Compilation failed.'));
-    });
-
-    test('fromJson validates executableUri is an absolute file URI', () {
-      expect(
-        () => ExtensionBuildResult.fromJson(const <String, Object?>{
-          'success': true,
-          'executableUri': 'relative/path/app',
-        }),
-        throwsA(isA<FormatException>()),
-      );
-      expect(
-        () => ExtensionBuildResult.fromJson(const <String, Object?>{
-          'success': true,
-          'executableUri': 'https://example.com/app',
-        }),
-        throwsA(isA<FormatException>()),
-      );
-      expect(
-        () => ExtensionBuildResult.fromJson(const <String, Object?>{
-          'success': true,
-          'executableUri': 123,
-        }),
-        throwsA(isA<FormatException>()),
-      );
+    test('fromJson validates executableUri', () {
+      final invalidCases = <Map<String, Object?>>[
+        const <String, Object?>{'executableUri': 'relative/path/app'},
+        const <String, Object?>{'executableUri': 'https://example.com/app'},
+        const <String, Object?>{'executableUri': 'file:///'},
+        const <String, Object?>{'executableUri': 'file:///C:/'},
+        const <String, Object?>{'executableUri': 123},
+      ];
+      for (final json in invalidCases) {
+        expect(
+          () => ExtensionBuildResult.fromJson(json),
+          throwsFormatException,
+          reason: 'Expected FormatException for $json',
+        );
+      }
     });
 
     test('equality and hashCode distinguish different results', () {
-      const result1 = ExtensionBuildResult(success: true);
-      const result2 = ExtensionBuildResult(success: false, errorMessage: 'Failed');
+      const result1 = ExtensionBuildResult();
+      final result2 = ExtensionBuildResult(executableUri: Uri.file('/path/to/app'));
 
       expect(result1, isNot(equals(result2)));
       expect(result1.hashCode, isNot(equals(result2.hashCode)));
     });
+  });
 
-    test('fromJson throws FormatException when fields have invalid types', () {
-      expect(
-        () => ExtensionBuildResult.fromJson(const <String, Object?>{
-          ExtensionBuildResult.successKey: 'yes',
-        }),
-        throwsFormatException,
+  group('ExtensionBuildContext and ExtensionAssembleContext', () {
+    test('ExtensionBuildContext serializes, deserializes, and checks equality', () {
+      final context = ExtensionBuildContext(
+        buildMode: .release,
+        flutterRoot: Uri.parse('file:///flutter/'),
+        mainPath: '/project/lib/main.dart',
+        outputDir: Uri.parse('file:///project/build/custom/'),
+        projectRoot: Uri.parse('file:///project/'),
+        resolvedArtifacts: const <String, String>{'icuData': '/flutter/icudtl.dat'},
+        trackWidgetCreation: false,
+        treeShakeIcons: true,
+        buildName: '1.2.3',
+        buildNumber: '45',
+        codeSizeDirectory: Uri.parse('file:///project/build/code_size/'),
+        configuration: const <String, Object?>{'enable-custom': true, 'sdk-path': '/opt/sdk'},
+        dartDefines: const <String, String>{'API_URL': 'https://example.com'},
+        dartObfuscation: true,
+        extraFrontEndOptions: const <String>['--enable-experiment=test'],
+        extraGenSnapshotOptions: const <String>['--deterministic'],
+        flavor: 'prod',
+        splitDebugInfo: Uri.parse('file:///project/build/symbols/'),
+        targetDeviceId: 'device-123',
+        targetPlatform: 'linux-arm64',
       );
-      expect(
-        () => ExtensionBuildResult.fromJson(const <String, Object?>{
-          ExtensionBuildResult.errorMessageKey: 404,
-        }),
-        throwsFormatException,
-      );
+
+      final Map<String, Object?> map = context.toMap();
+      final parsed = ExtensionBuildContext.fromJson(map);
+      expect(parsed, equals(context));
+      expect(parsed.hashCode, equals(context.hashCode));
+      expect(parsed.toString(), contains('ExtensionBuildContext('));
+    });
+
+    test(
+      'ExtensionBuildContext.fromJson validates directory URIs, configuration, and required bools',
+      () {
+        const validBaseMap = <String, Object?>{
+          'buildMode': 'debug',
+          'dartObfuscation': false,
+          'flutterRoot': 'file:///flutter/',
+          'mainPath': '/project/lib/main.dart',
+          'outputDir': 'file:///project/build/',
+          'projectRoot': 'file:///project/',
+          'resolvedArtifacts': <String, Object?>{},
+          'trackWidgetCreation': true,
+          'treeShakeIcons': false,
+        };
+        final invalidOverrides = <Map<String, Object?>>[
+          const <String, Object?>{'projectRoot': '/project'},
+          const <String, Object?>{'projectRoot': 'file:///project'},
+          const <String, Object?>{'projectRoot': 'file:///project/?q=1'},
+          const <String, Object?>{'projectRoot': 'file:///project/#frag'},
+          const <String, Object?>{'outputDir': 'http://example.com/out/'},
+          const <String, Object?>{'flutterRoot': '/flutter'},
+          const <String, Object?>{'codeSizeDirectory': 'http://example.com/size/'},
+          const <String, Object?>{'codeSizeDirectory': 'file:///project/size_no_slash'},
+          const <String, Object?>{'splitDebugInfo': 'file:///project/symbols_no_slash'},
+          const <String, Object?>{'splitDebugInfo': 'relative/symbols/'},
+          const <String, Object?>{'configuration': 'not-a-map'},
+          const <String, Object?>{
+            'configuration': <String, Object?>{'unset': null},
+          },
+          const <String, Object?>{
+            'configuration': <String, Object?>{'count': 42},
+          },
+          const <String, Object?>{'trackWidgetCreation': null},
+          const <String, Object?>{'treeShakeIcons': null},
+          const <String, Object?>{'dartObfuscation': 'not-a-bool'},
+        ];
+        for (final override in invalidOverrides) {
+          expect(
+            () => ExtensionBuildContext.fromJson(<String, Object?>{...validBaseMap, ...override}),
+            throwsFormatException,
+            reason: 'Expected FormatException for override: $override',
+          );
+        }
+        final parsedWithoutObfuscation = ExtensionBuildContext.fromJson(
+          <String, Object?>{...validBaseMap}..remove('dartObfuscation'),
+        );
+        expect(parsedWithoutObfuscation.dartObfuscation, isFalse);
+      },
+    );
+
+    test(
+      'ExtensionAssembleContext is standalone, serializes all 21 fields, and checks equality',
+      () {
+        final context = ExtensionAssembleContext(
+          buildDir: Uri.parse('file:///project/.dart_tool/flutter_build/1234/'),
+          buildMode: .debug,
+          flutterRoot: Uri.parse('file:///flutter/'),
+          mainPath: '/project/lib/main.dart',
+          outputDir: Uri.parse('file:///project/build/'),
+          projectRoot: Uri.parse('file:///project/'),
+          resolvedArtifacts: const <String, String>{'icuData': '/flutter/icudtl.dat'},
+          trackWidgetCreation: true,
+          treeShakeIcons: false,
+          buildName: '1.2.3',
+          buildNumber: '45',
+          codeSizeDirectory: Uri.parse('file:///project/build/code_size/'),
+          configuration: const <String, Object?>{'enable-custom': false, 'custom-opt': 'val'},
+          dartDefines: const <String, String>{'FOO': 'bar'},
+          dartObfuscation: true,
+          extraDefines: const <String, String>{'CustomDefine': '42'},
+          extraFrontEndOptions: const <String>['--enable-experiment=test'],
+          extraGenSnapshotOptions: const <String>['--deterministic'],
+          flavor: 'dev',
+          splitDebugInfo: Uri.parse('file:///project/build/symbols/'),
+          targetPlatform: 'linux-x64',
+        );
+
+        final Map<String, Object?> map = context.toMap();
+        expect(context, isNot(isA<ExtensionBuildContext>()));
+        expect(map.containsKey('targetDeviceId'), isFalse);
+
+        final parsed = ExtensionAssembleContext.fromJson(map);
+        expect(parsed, equals(context));
+        expect(parsed.hashCode, equals(context.hashCode));
+        expect(parsed.toString(), contains('ExtensionAssembleContext('));
+        expect(parsed.extraDefines, equals(const <String, String>{'CustomDefine': '42'}));
+      },
+    );
+
+    test('ExtensionAssembleContext.fromJson validates buildDir and extraDefines', () {
+      const validBaseMap = <String, Object?>{
+        'buildDir': 'file:///project/.dart_tool/flutter_build/1234/',
+        'buildMode': 'debug',
+        'dartObfuscation': false,
+        'flutterRoot': 'file:///flutter/',
+        'mainPath': '/project/lib/main.dart',
+        'outputDir': 'file:///project/build/',
+        'projectRoot': 'file:///project/',
+        'resolvedArtifacts': <String, Object?>{},
+        'trackWidgetCreation': true,
+        'treeShakeIcons': false,
+      };
+      final invalidOverrides = <Map<String, Object?>>[
+        const <String, Object?>{'buildDir': null},
+        const <String, Object?>{'buildDir': 'relative/build/'},
+        const <String, Object?>{'buildDir': '/abs/without/scheme/'},
+        const <String, Object?>{'buildDir': 'file:///project/build?q=1'},
+        const <String, Object?>{
+          'extraDefines': <String, Object?>{'bad': 123},
+        },
+      ];
+      for (final override in invalidOverrides) {
+        expect(
+          () => ExtensionAssembleContext.fromJson(<String, Object?>{...validBaseMap, ...override}),
+          throwsFormatException,
+          reason: 'Expected FormatException for override: $override',
+        );
+      }
     });
   });
 }

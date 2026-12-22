@@ -15,16 +15,14 @@ import '../../../base/logger.dart';
 import '../../../base/platform.dart';
 import '../../../build_info.dart';
 import '../../../cache.dart';
-import '../../../context/tool_context.dart';
-import '../../../features.dart' show featureFlags;
+import '../../../features.dart';
 import '../../../native_assets.dart';
 import '../../../project.dart';
-import '../../../windows/visual_studio.dart';
 import '../dart_hook_result.dart';
 import '../native_assets.dart';
 
 const _fileScheme = 'file';
-const _nativeAssetsJsonFileName = 'native_assets.json';
+const _nativeAssetsJsonFileName = 'flutter_test_native_assets.json';
 const _pubspecYamlFileName = 'pubspec.yaml';
 
 /// Builds native assets for `flutter test` targets on the host platform.
@@ -32,19 +30,20 @@ class TestCompilerNativeAssetsBuilderImpl implements TestCompilerNativeAssetsBui
   const TestCompilerNativeAssetsBuilderImpl();
 
   @override
-  Future<Uri?> build(BuildInfo buildInfo, {required ToolContext toolContext}) async =>
-      (await buildWithHookResult(buildInfo, toolContext: toolContext)).nativeAssetsManifest;
+  Future<Uri?> build(
+    BuildInfo buildInfo, {
+    required TestCompilerNativeAssetsContext context,
+  }) async => (await buildWithHookResult(buildInfo, context: context)).nativeAssetsManifest;
 
   @override
   Future<TestCompilerNativeAssetsBuildResult> buildWithHookResult(
     BuildInfo buildInfo, {
-    required ToolContext toolContext,
-  }) => testCompilerBuildNativeAssets(buildInfo, toolContext: toolContext);
+    required TestCompilerNativeAssetsContext context,
+  }) => testCompilerBuildNativeAssets(buildInfo, context: context);
 
   @override
-  String windowsBuildDirectory(FlutterProject project, {required ToolContext toolContext}) {
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
-    final String buildDir = getBuildDirectory(config, fs);
+  String windowsBuildDirectory(FlutterProject project, {required Config config}) {
+    final String buildDir = getBuildDirectory(config, project.directory.fileSystem);
     return project.directory.uri.resolve('$buildDir/native_assets/windows/').toFilePath();
   }
 }
@@ -53,15 +52,16 @@ class TestCompilerNativeAssetsBuilderImpl implements TestCompilerNativeAssetsBui
 ///
 /// Resolves the target package name for the current project and executes build
 /// and install hooks for the host test platform ([TargetPlatform.tester]),
-/// writing the generated manifest to `build/native_assets/<os>/native_assets.json`.
+/// writing the generated manifest to
+/// `build/native_assets/flutter_test_native_assets.json`.
 ///
 /// Returns the [TestCompilerNativeAssetsBuildResult] containing the [Uri] to the
-/// generated `native_assets.json` file and hook output, or `null` fields if
-/// native assets are disabled, unsupported on the host OS, or no package can
-/// be resolved.
+/// generated `flutter_test_native_assets.json` file and hook output, or `null`
+/// fields if native assets are disabled, unsupported on the host OS, or no
+/// package can be resolved.
 Future<TestCompilerNativeAssetsBuildResult> testCompilerBuildNativeAssets(
   BuildInfo buildInfo, {
-  required ToolContext toolContext,
+  required TestCompilerNativeAssetsContext context,
 }) async {
   final BuildInfo(
     :bool buildNativeAssets,
@@ -72,15 +72,16 @@ Future<TestCompilerNativeAssetsBuildResult> testCompilerBuildNativeAssets(
   if (!buildNativeAssets) {
     return (nativeAssetsManifest: null, flutterHookResult: null);
   }
-  final ToolContext(
+  final TestCompilerNativeAssetsContext(
     :Cache cache,
     :Config config,
+    :FeatureFlags featureFlags,
     fs: FileSystem fileSystem,
     :Logger logger,
     :Platform platform,
     :ProcessManager processManager,
     :FlutterProjectFactory projectFactory,
-  ) = toolContext;
+  ) = context;
   final FlutterProject project = projectFactory.fromDirectory(fileSystem.currentDirectory);
   final Uri projectUri = project.directory.uri;
   final String? runPackageName = findRunPackageName(
@@ -124,13 +125,14 @@ Future<TestCompilerNativeAssetsBuildResult> testCompilerBuildNativeAssets(
   }
 
   // Only `flutter test` uses the
-  // `build/native_assets/<os>/native_assets.json` file which uses absolute
-  // paths to the shared libraries.
+  // `build/native_assets/flutter_test_native_assets.json` file which uses
+  // absolute paths to the shared libraries.
   final OS targetOS = getNativeOSFromTargetPlatform(TargetPlatform.tester);
   final String buildDir = getBuildDirectory(config, fileSystem);
   final String osName = targetOS.name;
-  final Uri buildUri = projectUri.resolve('$buildDir/native_assets/$osName/');
-  final Uri nativeAssetsFileUri = buildUri.resolve(_nativeAssetsJsonFileName);
+  final Uri nativeAssetsDirUri = projectUri.resolve('$buildDir/native_assets/');
+  final Uri buildUri = nativeAssetsDirUri.resolve('$osName/');
+  final Uri nativeAssetsFileUri = nativeAssetsDirUri.resolve(_nativeAssetsJsonFileName);
 
   final environmentDefines = <String, String>{kBuildMode: mode.cliName};
 
@@ -149,7 +151,7 @@ Future<TestCompilerNativeAssetsBuildResult> testCompilerBuildNativeAssets(
     ),
     buildDataAssets: true,
     recordedUsesFile: null,
-    visualStudio: platform.isWindows ? VisualStudio(toolContext: toolContext) : null,
+    visualStudio: platform.isWindows ? context.visualStudio : null,
   );
 
   // Then "install" the code assets so they can be used at runtime.

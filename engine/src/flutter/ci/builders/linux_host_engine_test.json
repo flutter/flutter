@@ -66,6 +66,7 @@
                 "--prebuilt-dart-sdk",
                 "--build-embedder-examples",
                 "--thin-lto",
+                "--use-glfw-swiftshader",
                 "--rbe"
             ],
             "name": "ci/host_profile_test",
@@ -80,6 +81,17 @@
                 ]
             },
              "tests": [
+                {
+                    "language": "python3",
+                    "name": "Impeller tests for host_profile",
+                    "script": "flutter/testing/run_tests.py",
+                    "parameters": [
+                        "--variant",
+                        "ci/host_profile_test",
+                        "--type",
+                        "impeller"
+                    ]
+                },
                 {
                     "language": "python3",
                     "name": "Host Tests for host_profile",
@@ -102,7 +114,7 @@
             "dependencies": [
                 {
                     "dependency": "goldctl",
-                    "version": "git_revision:720a542f6fe4f92922c3b8f0fdcc4d2ac6bb83cd"
+                    "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"
                 }
             ],
             "gclient_variables": {
@@ -117,6 +129,7 @@
                 "--prebuilt-dart-sdk",
                 "--build-embedder-examples",
                 "--thin-lto",
+                "--use-glfw-swiftshader",
                 "--rbe"
             ],
             "name": "ci/host_release_test",
@@ -141,6 +154,17 @@
                 ]
             },
             "tests": [
+                {
+                    "language": "python3",
+                    "name": "Impeller tests for host_release",
+                    "script": "flutter/testing/run_tests.py",
+                    "parameters": [
+                        "--variant",
+                        "ci/host_release_test",
+                        "--type",
+                        "impeller"
+                    ]
+                },
                 {
                     "language": "python3",
                     "name": "Host Tests for host_release",

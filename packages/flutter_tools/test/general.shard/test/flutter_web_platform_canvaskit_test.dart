@@ -9,7 +9,6 @@ import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/flutter_web_platform.dart';
 import 'package:flutter_tools/src/web/chrome.dart';
@@ -18,13 +17,14 @@ import 'package:flutter_tools/src/web/memory_fs.dart';
 import 'package:shelf/shelf.dart' as shelf;
 
 import '../../src/common.dart';
-import '../../src/context.dart';
+import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+import '../../src/test_runner_contexts.dart';
 
 void main() {
   for (final style in <FileSystemStyle>[FileSystemStyle.posix, FileSystemStyle.windows]) {
     final styleName = style == FileSystemStyle.windows ? 'Windows' : 'POSIX';
-    testUsingContext('serves local CanvasKit assets with $styleName paths', () async {
+    test('serves local CanvasKit assets with $styleName paths', () async {
       final FileSystem fileSystem = MemoryFileSystem.test(style: style);
       final logger = BufferLogger.test();
       final platform = FakePlatform(
@@ -41,7 +41,7 @@ void main() {
         platform: platform,
         processManager: processManager,
         operatingSystemUtils: FakeOperatingSystemUtils(),
-        browserFinder: (Platform platform, FileSystem fileSystem) => 'chrome',
+        browserFinder: (_, _, _) => 'chrome',
         logger: logger,
       );
       final FlutterWebPlatform webPlatform = await FlutterWebPlatform.start(
@@ -54,21 +54,22 @@ void main() {
           treeShakeIcons: false,
         ),
         chromiumLauncher: chromiumLauncher,
+        context: TestFlutterWebPlatformContext(
+          toolContext: FakeToolContext(
+            artifacts: artifacts,
+            fs: fileSystem,
+            logger: logger,
+            processManager: processManager,
+          ),
+        ),
         crossOriginIsolation: false,
         flutterProject: FlutterProject.fromDirectoryTest(projectDirectory),
         flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
-        toolContext: FakeToolContext(
-          artifacts: artifacts,
-          fs: fileSystem,
-          logger: logger,
-          processManager: processManager,
-        ),
         useWasm: false,
         webMemoryFS: WebMemoryFS(),
         webRenderer: WebRendererMode.canvaskit,
         serverFactory: () async => server,
         testPackageUri: Uri.parse('test'),
-        templateRenderer: const MustacheTemplateRenderer(),
       );
       try {
         for (final relativePath in <String>[
@@ -118,6 +119,7 @@ void main() {
           'canvaskit/',
           'canvaskit/chromium',
           'canvaskit/missing.js',
+          'canvaskit//canvaskit.js',
           'canvaskit-other/canvaskit.js',
           'canvaskit/../canvaskit.js',
           'canvaskit/%2e%2e/canvaskit.js',

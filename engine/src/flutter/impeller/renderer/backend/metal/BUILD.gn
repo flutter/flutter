@@ -60,6 +60,7 @@ impeller_component("metal") {
     "../../:renderer",
     "//flutter/fml",
     "//third_party/abseil-cpp/absl/container:flat_hash_map",
+    "//third_party/abseil-cpp/absl/container:node_hash_map",
   ]
 
   frameworks = [
@@ -74,6 +75,7 @@ impeller_component("metal_unittests") {
   sources = [
     "allocator_mtl_unittests.mm",
     "context_mtl_unittests.mm",
+    "pass_bindings_cache_mtl_unittests.mm",
     "pending_image_upload_schedule_tracker_unittests.cc",
     "swapchain_transients_mtl_unittests.mm",
     "texture_mtl_unittests.mm",

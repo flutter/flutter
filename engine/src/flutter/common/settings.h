@@ -88,6 +88,8 @@ using MappingCallback = std::function<std::unique_ptr<fml::Mapping>(void)>;
 using Mappings = std::vector<std::unique_ptr<const fml::Mapping>>;
 using MappingsCallback = std::function<Mappings(void)>;
 
+using FrameBuiltCallback =
+    std::function<void(fml::TimePoint build_start, fml::TimePoint build_end)>;
 using FrameRasterizedCallback = std::function<void(const FrameTiming&)>;
 
 class DartIsolate;
@@ -136,6 +138,12 @@ struct Settings {
   // Path to a library containing compiled Dart code usable for launching
   // the VM service isolate.
   std::vector<std::string> vmservice_snapshot_library_path;
+
+  // Callbacks returning mappings for the VM service isolate snapshot data and
+  // instructions (used in AOT mode and checked before
+  // `vmservice_snapshot_library_path`).
+  MappingCallback vmservice_snapshot_data;
+  MappingCallback vmservice_snapshot_instr;
 
   std::string application_kernel_asset;       // deprecated
   std::string application_kernel_list_asset;  // deprecated
@@ -341,6 +349,12 @@ struct Settings {
   fml::UniqueFD::element_type assets_dir =
       fml::UniqueFD::traits_type::InvalidValue();
   std::string assets_path;
+
+  // Callback invoked synchronously on the UI thread with the frame's build
+  // start and end timestamps (FrameTiming::kBuildStart /
+  // FrameTiming::kBuildFinish) once a built frame is committed to the pipeline.
+  // Not called for frames that reuse the last layer trees or fail to commit.
+  FrameBuiltCallback frame_built_callback;
 
   // Callback to handle the timings of a rasterized frame. This is called as
   // soon as a frame is rasterized.

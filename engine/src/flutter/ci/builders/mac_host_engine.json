@@ -17,7 +17,7 @@
         {
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -46,6 +46,11 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_debug_framework",
@@ -60,7 +65,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90
@@ -81,7 +86,7 @@
             ],
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -111,6 +116,11 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_debug",
@@ -125,7 +135,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90
@@ -133,7 +143,7 @@
         {
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -161,6 +171,11 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_debug_gen_snapshot",
@@ -175,7 +190,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90
@@ -194,7 +209,7 @@
             ],
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -221,6 +236,11 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_profile",
@@ -234,7 +254,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90
@@ -242,7 +262,7 @@
         {
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -269,6 +289,11 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_profile_framework",
@@ -282,7 +307,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90
@@ -290,7 +315,7 @@
         {
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -317,6 +342,11 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_profile_gen_snapshot",
@@ -330,7 +360,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90
@@ -350,7 +380,7 @@
             ],
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -379,6 +409,11 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_release",
@@ -393,7 +428,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90
@@ -401,7 +436,7 @@
         {
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -429,6 +464,11 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_release_framework",
@@ -443,7 +483,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90
@@ -451,7 +491,7 @@
         {
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -479,6 +519,11 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_release_gen_snapshot",
@@ -493,7 +538,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90
@@ -514,7 +559,7 @@
             ],
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -545,6 +590,11 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_debug_arm64",
@@ -560,7 +610,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90
@@ -568,7 +618,7 @@
         {
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -598,6 +648,11 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_debug_framework_arm64",
@@ -613,7 +668,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90
@@ -621,7 +676,7 @@
         {
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -650,6 +705,11 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_debug_gen_snapshot_arm64",
@@ -665,7 +725,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90
@@ -684,7 +744,7 @@
             ],
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -713,6 +773,11 @@
                 ]
             },
            "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_profile_arm64",
@@ -728,7 +793,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90
@@ -736,7 +801,7 @@
         {
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -765,6 +830,11 @@
                 ]
             },
            "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_profile_framework_arm64",
@@ -780,7 +850,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90
@@ -788,7 +858,7 @@
         {
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -817,6 +887,11 @@
                 ]
             },
            "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_profile_gen_snapshot_arm64",
@@ -832,7 +907,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90
@@ -852,7 +927,7 @@
             ],
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -883,6 +958,11 @@
                 ]
             },
            "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_release_arm64",
@@ -899,7 +979,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90
@@ -907,7 +987,7 @@
         {
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -937,6 +1017,11 @@
                 ]
             },
            "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_release_framework_arm64",
@@ -953,7 +1038,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90
@@ -961,7 +1046,7 @@
         {
             "drone_dimensions": [
                 "device_type=none",
-                "os=Mac-15.7|Mac-26.6",
+                "os=Mac-26.6",
                 "cpu=arm64"
             ],
             "gclient_variables": {
@@ -991,6 +1076,11 @@
                 ]
             },
            "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-26",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_release_gen_snapshot_arm64",
@@ -1007,7 +1097,7 @@
             },
             "properties": {
                 "$flutter/osx_sdk": {
-                    "sdk_version": "17c52"
+                    "sdk_version": "27b52"
                 }
             },
             "timeout": 90

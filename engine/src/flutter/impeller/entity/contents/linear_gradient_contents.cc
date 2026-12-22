@@ -219,7 +219,8 @@ bool LinearGradientContents::Render(const ContentContext& renderer,
     return RenderSSBO(renderer, entity, pass);
   }
   if (colors_.size() <= kMaxUniformGradientStops &&
-      stops_.size() <= kMaxUniformGradientStops) {
+      stops_.size() <= kMaxUniformGradientStops &&
+      !renderer.GetDeviceCapabilities().NeedsTextureGradients()) {
     return RenderUniform(renderer, entity, pass);
   }
   return RenderTexture(renderer, entity, pass);

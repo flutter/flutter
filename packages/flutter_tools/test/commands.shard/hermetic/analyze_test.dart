@@ -15,6 +15,7 @@ import 'package:flutter_tools/src/commands/analyze_base.dart';
 import 'package:flutter_tools/src/project_validator.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeProcess;
 import '../../src/test_flutter_command_runner.dart';
@@ -24,7 +25,7 @@ const _kFlutterRoot = '/data/flutter';
 const SIGABRT = -6;
 
 void main() {
-  testWithoutContext('analyze generate correct errors message', () async {
+  test('analyze generate correct errors message', () async {
     expect(
       AnalyzeBase.generateErrorsMessage(issueCount: 0, seconds: '0.1'),
       'No issues found! (ran in 0.1s)',
@@ -41,7 +42,7 @@ void main() {
     late Platform platform;
     late BufferLogger logger;
     late FakeProcessManager processManager;
-    late FakeToolContext toolContext;
+    late TestAnalyzeCommandContext commandContext;
     late AnalyzeCommand command;
     late CommandRunner<void> runner;
 
@@ -56,7 +57,7 @@ void main() {
       processManager = FakeProcessManager.empty();
       // Setup repo roots
       const homePath = '/home/user/flutter';
-      toolContext = FakeToolContext(
+      commandContext = TestAnalyzeCommandContext(
         artifacts: Artifacts.test(),
         cache: FakeCache(fileSystem: fileSystem, flutterRoot: homePath),
         fs: fileSystem,
@@ -67,7 +68,7 @@ void main() {
       command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[],
         suppressAnalytics: true,
-        toolContext: toolContext,
+        context: commandContext,
       );
       runner = createTestCommandRunner(command);
 
@@ -76,7 +77,7 @@ void main() {
       }
     });
 
-    testWithoutContext('SIGABRT throws Exception', () async {
+    test('SIGABRT throws Exception', () async {
       const stderr = 'Something bad happened!';
       processManager.addCommands(<FakeCommand>[
         const FakeCommand(
@@ -88,6 +89,7 @@ void main() {
             'Artifact.engineDartSdkPath',
             '--disable-server-feature-completion',
             '--disable-server-feature-search',
+            '--client-id=flutter-analyze',
             '--no-with-fine-dependencies',
             '--suppress-analytics',
           ],
@@ -107,7 +109,7 @@ void main() {
       );
     });
 
-    testWithoutContext('Analysis server premature exit with 255 throws ToolExit', () async {
+    test('Analysis server premature exit with 255 throws ToolExit', () async {
       const stderr = 'Fatal error in analyzer';
       processManager.addCommands(<FakeCommand>[
         const FakeCommand(
@@ -118,6 +120,7 @@ void main() {
             'Artifact.engineDartSdkPath',
             '--disable-server-feature-completion',
             '--disable-server-feature-search',
+            '--client-id=flutter-analyze',
             '--no-with-fine-dependencies',
             '--suppress-analytics',
           ],
@@ -139,7 +142,7 @@ void main() {
       );
     });
 
-    testWithoutContext('--flutter-repo analyzes everything in the flutterRoot', () async {
+    test('--flutter-repo analyzes everything in the flutterRoot', () async {
       final process = MockLspServerProcess();
       processManager.addCommands(<FakeCommand>[
         FakeCommand(
@@ -151,6 +154,7 @@ void main() {
             'Artifact.engineDartSdkPath',
             '--disable-server-feature-completion',
             '--disable-server-feature-search',
+            '--client-id=flutter-analyze',
             '--no-with-fine-dependencies',
             '--suppress-analytics',
           ],
@@ -172,7 +176,7 @@ void main() {
       );
     });
 
-    testWithoutContext('only the latest diagnostics published for a file are reported', () async {
+    test('only the latest diagnostics published for a file are reported', () async {
       final process = MockLspServerProcess();
       processManager.addCommands(<FakeCommand>[
         FakeCommand(
@@ -183,6 +187,7 @@ void main() {
             'Artifact.engineDartSdkPath',
             '--disable-server-feature-completion',
             '--disable-server-feature-search',
+            '--client-id=flutter-analyze',
             '--no-with-fine-dependencies',
             '--suppress-analytics',
           ],
@@ -205,7 +210,7 @@ void main() {
       );
     });
 
-    testWithoutContext('--no-plugins passes --no-plugins to language-server', () async {
+    test('--no-plugins passes --no-plugins to language-server', () async {
       processManager.addCommands(<FakeCommand>[
         const FakeCommand(
           command: <String>[
@@ -215,6 +220,7 @@ void main() {
             'Artifact.engineDartSdkPath',
             '--disable-server-feature-completion',
             '--disable-server-feature-search',
+            '--client-id=flutter-analyze',
             '--no-with-fine-dependencies',
             '--no-plugins',
             '--suppress-analytics',
@@ -226,7 +232,7 @@ void main() {
       await expectLater(runner.run(<String>['analyze', '--no-plugins']), throwsA(isA<ToolExit>()));
     });
 
-    testWithoutContext('--benchmark passes --no-plugins to language-server by default', () async {
+    test('--benchmark passes --no-plugins to language-server by default', () async {
       processManager.addCommands(<FakeCommand>[
         const FakeCommand(
           command: <String>[
@@ -236,6 +242,7 @@ void main() {
             'Artifact.engineDartSdkPath',
             '--disable-server-feature-completion',
             '--disable-server-feature-search',
+            '--client-id=flutter-analyze',
             '--no-with-fine-dependencies',
             '--no-plugins',
             '--suppress-analytics',
@@ -247,7 +254,7 @@ void main() {
       await expectLater(runner.run(<String>['analyze', '--benchmark']), throwsA(isA<ToolExit>()));
     });
 
-    testWithoutContext('--benchmark with --plugins enables plugins', () async {
+    test('--benchmark with --plugins enables plugins', () async {
       processManager.addCommands(<FakeCommand>[
         const FakeCommand(
           command: <String>[
@@ -257,7 +264,9 @@ void main() {
             'Artifact.engineDartSdkPath',
             '--disable-server-feature-completion',
             '--disable-server-feature-search',
+            '--client-id=flutter-analyze',
             '--no-with-fine-dependencies',
+            '--plugins',
             '--suppress-analytics',
           ],
           exitCode: 255,
@@ -269,9 +278,137 @@ void main() {
         throwsA(isA<ToolExit>()),
       );
     });
+
+    Future<void> expectServerArgs({
+      required List<String> analyzeArgs,
+      required List<String> expectedServerFlags,
+      bool isRunningOnBot = false,
+    }) async {
+      final localProcessManager = FakeProcessManager.list(<FakeCommand>[
+        FakeCommand(
+          command: <String>[
+            'Artifact.engineDartSdkPath/bin/dart',
+            'language-server',
+            '--dart-sdk',
+            'Artifact.engineDartSdkPath',
+            '--disable-server-feature-completion',
+            '--disable-server-feature-search',
+            '--client-id=flutter-analyze',
+            '--no-with-fine-dependencies',
+            ...expectedServerFlags,
+            '--suppress-analytics',
+          ],
+          exitCode: 255,
+          stderr: 'error',
+        ),
+      ]);
+      final localCommand = AnalyzeCommand(
+        allProjectValidators: <ProjectValidator>[],
+        suppressAnalytics: true,
+        context: TestAnalyzeCommandContext(
+          artifacts: Artifacts.test(),
+          botDetector: FakeBotDetector(isRunningOnBot),
+          cache: FakeCache(fileSystem: fileSystem, flutterRoot: '/home/user/flutter'),
+          fs: fileSystem,
+          logger: logger,
+          platform: platform,
+          processManager: localProcessManager,
+        ),
+      );
+      final CommandRunner<void> localRunner = createTestCommandRunner(localCommand);
+      await expectLater(
+        localRunner.run(<String>['analyze', ...analyzeArgs]),
+        throwsA(isA<ToolExit>()),
+      );
+      expect(localProcessManager, hasNoRemainingExpectations);
+    }
+
+    test('--plugins passes --plugins to language-server', () async {
+      await expectServerArgs(
+        analyzeArgs: <String>['--plugins'],
+        expectedServerFlags: <String>['--plugins'],
+      );
+    });
+
+    test('plugin trust flags pass expected flags to language-server', () async {
+      await expectServerArgs(
+        analyzeArgs: <String>['--trust-plugins'],
+        expectedServerFlags: <String>['--trust-plugins'],
+      );
+      await expectServerArgs(
+        analyzeArgs: <String>['--always-trust-plugins'],
+        expectedServerFlags: <String>['--always-trust-plugins'],
+      );
+      await expectServerArgs(
+        analyzeArgs: <String>['--never-trust-plugins'],
+        expectedServerFlags: <String>['--never-trust-plugins'],
+      );
+    });
+
+    test('plugin trust flags are mutually exclusive', () async {
+      for (final args in const <List<String>>[
+        <String>['--trust-plugins', '--always-trust-plugins'],
+        <String>['--trust-plugins', '--never-trust-plugins'],
+        <String>['--always-trust-plugins', '--never-trust-plugins'],
+        <String>['--trust-plugins', '--always-trust-plugins', '--never-trust-plugins'],
+      ]) {
+        await expectLater(
+          runner.run(<String>['analyze', ...args]),
+          throwsToolExit(
+            message:
+                'Cannot specify more than one of "--trust-plugins", '
+                '"--always-trust-plugins", and "--never-trust-plugins".',
+          ),
+        );
+      }
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test('plugin trust flags are not negatable', () async {
+      for (final flag in const <String>[
+        '--no-trust-plugins',
+        '--no-always-trust-plugins',
+        '--no-never-trust-plugins',
+      ]) {
+        await expectLater(runner.run(<String>['analyze', flag]), throwsA(isA<UsageException>()));
+      }
+    });
+
+    test('enables plugins by default when running on a bot', () async {
+      await expectServerArgs(
+        analyzeArgs: const <String>[],
+        expectedServerFlags: <String>['--plugins'],
+        isRunningOnBot: true,
+      );
+      await expectServerArgs(
+        analyzeArgs: <String>['--no-plugins'],
+        expectedServerFlags: <String>['--no-plugins'],
+        isRunningOnBot: true,
+      );
+      await expectServerArgs(
+        analyzeArgs: <String>['--benchmark'],
+        expectedServerFlags: <String>['--no-plugins'],
+        isRunningOnBot: true,
+      );
+      await expectServerArgs(
+        analyzeArgs: <String>['--never-trust-plugins'],
+        expectedServerFlags: <String>['--never-trust-plugins'],
+        isRunningOnBot: true,
+      );
+      await expectServerArgs(
+        analyzeArgs: <String>['--trust-plugins'],
+        expectedServerFlags: <String>['--plugins', '--trust-plugins'],
+        isRunningOnBot: true,
+      );
+      await expectServerArgs(
+        analyzeArgs: <String>['--always-trust-plugins'],
+        expectedServerFlags: <String>['--plugins', '--always-trust-plugins'],
+        isRunningOnBot: true,
+      );
+    });
   });
 
-  testWithoutContext('analyze inRepo', () {
+  test('analyze inRepo', () {
     final FileSystem fileSystem = MemoryFileSystem.test();
     fileSystem.directory(_kFlutterRoot).createSync(recursive: true);
     final Directory tempDir = fileSystem.systemTempDirectory.createTempSync(

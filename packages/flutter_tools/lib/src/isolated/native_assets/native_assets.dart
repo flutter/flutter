@@ -12,6 +12,7 @@ import 'package:logging/logging.dart' as logging;
 import 'package:package_config/package_config_types.dart';
 import 'package:process/process.dart';
 
+import '../../android/android_sdk.dart' show AndroidSdkLocator;
 import '../../base/common.dart';
 import '../../base/error_handling_io.dart';
 import '../../base/file_system.dart';
@@ -20,7 +21,6 @@ import '../../base/platform.dart';
 import '../../base/process.dart';
 import '../../build_info.dart';
 import '../../build_system/exceptions.dart';
-import '../../context/android_context.dart' show AndroidSdkProvider;
 import '../../features.dart' show FeatureFlags;
 import '../../windows/visual_studio.dart';
 import 'android/native_assets.dart';
@@ -90,7 +90,7 @@ Future<DartHooksResult> runFlutterSpecificHooks({
   required BuildCodeAssetsOptions? buildCodeAssets,
   required bool buildDataAssets,
   required File? recordedUsesFile,
-  AndroidSdkProvider? androidSdkProvider,
+  AndroidSdkLocator? androidSdkLocator,
   VisualStudio? visualStudio,
 }) async {
   if (!await _hookRunRequired(buildRunner, featureFlags: featureFlags, logger: logger)) {
@@ -100,7 +100,7 @@ Future<DartHooksResult> runFlutterSpecificHooks({
   final buildStart = DateTime.now();
 
   final (:SerializedBuildResults results, buildResult: _) = await runFlutterSpecificBuildHooks(
-    androidSdkProvider: androidSdkProvider,
+    androidSdkLocator: androidSdkLocator,
     environmentDefines: environmentDefines,
     buildRunner: buildRunner,
     targetPlatform: targetPlatform,
@@ -121,7 +121,7 @@ Future<DartHooksResult> runFlutterSpecificHooks({
   final DartHooksResult linkResult;
   if (linkingEnabled) {
     linkResult = await runFlutterSpecificLinkHooks(
-      androidSdkProvider: androidSdkProvider,
+      androidSdkLocator: androidSdkLocator,
       environmentDefines: environmentDefines,
       buildRunner: buildRunner,
       targetPlatform: targetPlatform,
@@ -165,7 +165,7 @@ Future<DartHooksResult> runFlutterSpecificHooks({
 /// collected during the build stage.
 Future<({SerializedBuildResults results, DartHooksResult buildResult})>
 runFlutterSpecificBuildHooks({
-  required AndroidSdkProvider? androidSdkProvider,
+  required AndroidSdkLocator? androidSdkLocator,
   required Map<String, String> environmentDefines,
   required FlutterNativeAssetsBuildRunner buildRunner,
   required TargetPlatform targetPlatform,
@@ -188,7 +188,7 @@ runFlutterSpecificBuildHooks({
     buildMode: BuildMode buildMode,
     linkingEnabled: bool linkingEnabled,
   ) = await _setupHooks(
-    androidSdkProvider: androidSdkProvider,
+    androidSdkLocator: androidSdkLocator,
     environmentDefines: environmentDefines,
     buildRunner: buildRunner,
     targetPlatform: targetPlatform,
@@ -198,6 +198,13 @@ runFlutterSpecificBuildHooks({
     buildDataAssets: buildDataAssets,
     visualStudio: visualStudio,
   );
+
+  if (targets.every((AssetBuildTarget target) => target.extensions.isEmpty)) {
+    logger.printTrace(
+      'No supported asset types for ${targetPlatform.getName()}. Skipping build hooks.',
+    );
+    return (results: const <String, Map<String, Object?>>{}, buildResult: DartHooksResult.empty());
+  }
 
   final String targetString = targets
       .map((AssetBuildTarget target) => target.targetString)
@@ -241,7 +248,7 @@ runFlutterSpecificBuildHooks({
 }
 
 List<AssetBuildTarget> _getTargets({
-  required AndroidSdkProvider? androidSdkProvider,
+  required AndroidSdkLocator? androidSdkLocator,
   required Map<String, String> environmentDefines,
   required TargetPlatform targetPlatform,
   required FileSystem fileSystem,
@@ -262,7 +269,7 @@ List<AssetBuildTarget> _getTargets({
   );
 
   return AssetBuildTarget.targetsFor(
-    androidSdkProvider: androidSdkProvider,
+    androidSdkLocator: androidSdkLocator,
     targetPlatform: targetPlatform,
     buildMode: buildMode,
     environmentDefines: environmentDefines,
@@ -274,7 +281,7 @@ List<AssetBuildTarget> _getTargets({
 }
 
 Future<({List<AssetBuildTarget> targets, BuildMode buildMode, bool linkingEnabled})> _setupHooks({
-  required AndroidSdkProvider? androidSdkProvider,
+  required AndroidSdkLocator? androidSdkLocator,
   required Map<String, String> environmentDefines,
   required FlutterNativeAssetsBuildRunner buildRunner,
   required TargetPlatform targetPlatform,
@@ -285,7 +292,7 @@ Future<({List<AssetBuildTarget> targets, BuildMode buildMode, bool linkingEnable
   required VisualStudio? visualStudio,
 }) async {
   final List<AssetBuildTarget> targets = _getTargets(
-    androidSdkProvider: androidSdkProvider,
+    androidSdkLocator: androidSdkLocator,
     environmentDefines: environmentDefines,
     targetPlatform: targetPlatform,
     fileSystem: fileSystem,
@@ -322,7 +329,7 @@ Future<({List<AssetBuildTarget> targets, BuildMode buildMode, bool linkingEnable
 /// The returned dependencies only include those collected during the link stage.
 /// The returned assets only include those produced during the link stage.
 Future<DartHooksResult> runFlutterSpecificLinkHooks({
-  required AndroidSdkProvider? androidSdkProvider,
+  required AndroidSdkLocator? androidSdkLocator,
   required Map<String, String> environmentDefines,
   required FlutterNativeAssetsBuildRunner buildRunner,
   required TargetPlatform targetPlatform,
@@ -345,7 +352,7 @@ Future<DartHooksResult> runFlutterSpecificLinkHooks({
     buildMode: BuildMode buildMode,
     linkingEnabled: bool linkingEnabled,
   ) = await _setupHooks(
-    androidSdkProvider: androidSdkProvider,
+    androidSdkLocator: androidSdkLocator,
     environmentDefines: environmentDefines,
     buildRunner: buildRunner,
     targetPlatform: targetPlatform,
@@ -425,7 +432,7 @@ DartHooksResult combineBuildAndLinkResults({
   required DartHooksResult linkResult,
 }) {
   final List<AssetBuildTarget> targets = _getTargets(
-    androidSdkProvider: null,
+    androidSdkLocator: null,
     environmentDefines: environmentDefines,
     targetPlatform: targetPlatform,
     fileSystem: fileSystem,
@@ -537,6 +544,13 @@ Future<List<File>> installCodeAssets({
   required Uri nativeAssetsFileUri,
   required Uri targetUri,
 }) async {
+  assert(
+    !fileSystem.path.isWithin(
+      fileSystem.path.fromUri(targetUri),
+      fileSystem.path.fromUri(nativeAssetsFileUri),
+    ),
+    'nativeAssetsFileUri ($nativeAssetsFileUri) must be outside targetUri ($targetUri).',
+  );
   final OS targetOS = getNativeOSFromTargetPlatform(targetPlatform);
   final flutterTester = targetPlatform == TargetPlatform.tester;
   final BuildMode buildMode = _getBuildMode(environmentDefines, flutterTester);
@@ -558,8 +572,8 @@ Future<List<File>> installCodeAssets({
     assetTargetLocations,
     codesignIdentity,
     flutterTester,
+    iosDeploymentVersion: targetOS == OS.iOS ? iosDeploymentVersion(environmentDefines) : null,
     logger: logger,
-    nativeAssetsFileUri: nativeAssetsFileUri,
     processManager: processManager,
   );
   final manifest = NativeAssetsManifest.fromTargetLocations(assetTargetLocations);
@@ -830,8 +844,8 @@ Future<List<File>> _copyNativeCodeAssetsForOS(
   Map<FlutterCodeAsset, FlutterCodeAssetTargetLocation> assetTargetLocations,
   String? codesignIdentity,
   bool flutterTester, {
+  AppleVersion? iosDeploymentVersion,
   required Logger logger,
-  required Uri nativeAssetsFileUri,
   required ProcessManager processManager,
 }) async {
   // We only have to copy code assets that are bundled within the app.
@@ -848,13 +862,7 @@ Future<List<File>> _copyNativeCodeAssetsForOS(
   if (!targetDir.existsSync()) {
     targetDir.createSync(recursive: true);
   }
-  final String nativeAssetsFilePath = fileSystem.file(nativeAssetsFileUri).path;
   for (final FileSystemEntity entity in await targetDir.list(followLinks: false).toList()) {
-    if (entity is File && fileSystem.path.equals(entity.path, nativeAssetsFilePath)) {
-      // _writeNativeAssetsJson immediately truncates and overwrites this
-      // manifest file in place, so avoid unlinking it unnecessarily.
-      continue;
-    }
     ErrorHandlingFileSystem.deleteIfExists(entity, recursive: true);
   }
 
@@ -883,6 +891,7 @@ Future<List<File>> _copyNativeCodeAssetsForOS(
           codesignIdentity,
           buildMode,
           fileSystem,
+          logger: logger,
           processUtils: processUtils,
         );
       } else {
@@ -903,6 +912,7 @@ Future<List<File>> _copyNativeCodeAssetsForOS(
         codesignIdentity,
         buildMode,
         fileSystem,
+        deploymentVersion: iosDeploymentVersion,
         logger: logger,
         processUtils: processUtils,
       );
