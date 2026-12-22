@@ -6235,15 +6235,6 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
       if (!rectChanged && !transformChanged && !visibilityChanged) {
         return;
       }
-      // A node whose transform changes needs a new semantics node, but the
-      // geometry of its children stays the same, because they are positioned
-      // relative to this node. The exception are explicit children in sibling
-      // merge groups, which use this node's transform.
-      markNeedsBuild();
-      if (rectChanged || visibilityChanged || (transformChanged && siblingMergeGroups.isNotEmpty)) {
-        _updateChildGeometry();
-      }
-      return;
     }
     markNeedsBuild();
     _updateChildGeometry();

@@ -233,6 +233,76 @@ void main() {
 
     expect(second.debugSemantics!.transform, Matrix4.translationValues(0.0, 70.0, 0.0));
   });
+
+  test('semantics transform updates when only the device pixel ratio changes', () {
+    final RenderView renderView = TestRenderingFlutterBinding.instance.renderView;
+    final child = RenderTestLayoutSemanticsBoundary()..isSemanticBoundary = true;
+
+    TestRenderingFlutterBinding.instance.pipelineOwner.ensureSemantics();
+    layout(child, phase: EnginePhase.flushSemantics);
+
+    final ViewConfiguration oldConfiguration = renderView.configuration;
+    addTearDown(() => renderView.configuration = oldConfiguration);
+    void setDevicePixelRatio(double devicePixelRatio) {
+      renderView.configuration = ViewConfiguration(
+        logicalConstraints: oldConfiguration.logicalConstraints,
+        physicalConstraints: oldConfiguration.logicalConstraints * devicePixelRatio,
+        devicePixelRatio: devicePixelRatio,
+      );
+      pumpFrame(phase: EnginePhase.flushSemantics);
+    }
+
+    // The scale from the logical pixels of the child to physical pixels.
+    double scale() => child.debugSemantics!.transform?.getMaxScaleOnAxis() ?? 1.0;
+
+    setDevicePixelRatio(2.0);
+    final Size logicalSize = renderView.size;
+    expect(scale(), 2.0);
+
+    setDevicePixelRatio(3.0);
+    expect(renderView.size, logicalSize);
+    expect(scale(), 3.0);
+  });
+
+  test('semantics clip of an overflowing child updates when its parent moves', () {
+    final spacer = RenderTestLayoutSemanticsBoundary()..targetSize = const Size(100.0, 120.0);
+    final overflowing = RenderTestLayoutSemanticsBoundary()
+      ..targetSize = const Size(100.0, 150.0)
+      ..isSemanticBoundary = true;
+    final moving = RenderConstrainedBox(
+      additionalConstraints: const BoxConstraints.tightFor(width: 100.0, height: 50.0),
+      child: RenderSemanticsAnnotations(
+        container: true,
+        explicitChildNodes: true,
+        properties: const SemanticsProperties(label: 'moving'),
+        textDirection: TextDirection.ltr,
+        child: RenderConstrainedOverflowBox(
+          alignment: Alignment.topLeft,
+          textDirection: TextDirection.ltr,
+          minHeight: 0.0,
+          maxHeight: 150.0,
+          child: overflowing,
+        ),
+      ),
+    );
+    final column = RenderTestColumnParent(children: <RenderBox>[spacer, moving]);
+
+    TestRenderingFlutterBinding.instance.pipelineOwner.ensureSemantics();
+    layout(
+      RenderClipRect(child: column),
+      constraints: BoxConstraints.tight(const Size(100.0, 200.0)),
+      phase: EnginePhase.flushSemantics,
+    );
+    // The child starts at 120 and is cut off at 200.
+    expect(overflowing.debugSemantics!.rect, const Rect.fromLTWH(0.0, 0.0, 100.0, 80.0));
+
+    // The parent keeps its size and is never clipped, but its child now fits.
+    spacer.targetSize = const Size(100.0, 20.0);
+    spacer.markNeedsLayout();
+    pumpFrame(phase: EnginePhase.flushSemantics);
+
+    expect(overflowing.debugSemantics!.rect, const Rect.fromLTWH(0.0, 0.0, 100.0, 150.0));
+  });
 }
 
 class RenderTestTransformParent extends RenderBox with RenderObjectWithChildMixin<RenderBox> {
