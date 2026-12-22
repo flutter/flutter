@@ -69,7 +69,12 @@ et test //flutter/impeller:impeller_unittests -- --gtest_filter="EntityTest.*"
     final plan = BuildPlan.fromArgResults(argResults!, environment, builds: builds);
     final (:List<String> patterns, :List<String> testArgs) = splitPatternsAndTestArgs(argResults!);
 
-    if (!await ensureBuildDir(environment, plan.build, enableRbe: plan.useRbe)) {
+    if (!await ensureBuildDir(
+      environment,
+      plan.build,
+      useSiso: plan.useSiso,
+      enableRbe: plan.useRbe,
+    )) {
       return 1;
     }
 
@@ -105,6 +110,7 @@ et test //flutter/impeller:impeller_unittests -- --gtest_filter="EntityTest.*"
       plan.build,
       concurrency: plan.concurrency ?? 0,
       targets: testTargets.map((target) => target.label).toList(),
+      useSiso: plan.useSiso,
       enableRbe: plan.useRbe,
       rbeConfig: plan.toRbeConfig(),
     );
