@@ -20,7 +20,7 @@ passed to the test executable.
 
 ```shell
 ./bin/et test //flutter/impeller:impeller_unittests \
-  -- --gtest_filter='SizeTest.SizeIsEmpty'
+  -- --gtest_filter='SizeTest.SizeIsEmpty' --gtest_fail_if_no_test_selected
 ```
 
 Many tests are parameterized by backend, e.g.
@@ -29,8 +29,11 @@ them: `--gtest_filter='*AiksTest.CanRenderLinearGradientClamp/*'`.
 
 #### List unit-tests
 
+`et test` hides stdout when a command exits 0, so build first with `et build`
+and run the executable directly:
+
 ```shell
-./bin/et test //flutter/impeller:impeller_unittests -- --gtest_list_tests
+../out/<config>/impeller_unittests --gtest_list_tests
 ```
 
 ### Golden testing
@@ -52,8 +55,7 @@ This example assumes macOS with an arm64 processor.
 ./bin/et build -c host_debug_unopt_arm64 \
   //flutter/impeller/golden_tests:impeller_golden_tests
 mkdir -p ~/Desktop/impeller_unit_tests
-pushd $PWD
-cd ../out/host_debug_unopt_arm64
+pushd ../out/host_debug_unopt_arm64
 ./impeller_golden_tests \
   --working_dir=~/Desktop/impeller_unit_tests \
   --gtest_filter="Play/AiksTest.CanPerformSkew/Metal"
@@ -67,8 +69,7 @@ Locally, nothing is compared against Skia Gold; that only happens on CI.
 #### List golden tests
 
 ```shell
-pushd $PWD
-cd ../out/host_debug_unopt_arm64
+pushd ../out/host_debug_unopt_arm64
 ./impeller_golden_tests --working_dir=. --gtest_list_tests
 popd
 ```

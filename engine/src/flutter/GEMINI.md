@@ -19,8 +19,8 @@ https://github.com/flutter/flutter.
 ## Building and testing
 
 Prefer `./bin/et` over calling `gn`, `ninja`, or `./testing/run_tests.py`
-directly. `./bin/et help <command>` describes a command; add `--verbose` to see
-hidden flags.
+directly. `./bin/et help <command>` describes a command, and
+`./bin/et --verbose help <command>` also shows hidden flags.
 
 ### Rules
 
@@ -30,9 +30,9 @@ hidden flags.
   executable run without `--gtest_filter`, or any `et test` pattern that uses
   `/...` or `:all`. Filter to the tests the change affects. When finished, you
   may suggest the full run and give the exact command, but don't run it.
-- A `--gtest_filter` that matches nothing still exits 0 and prints
-  `[  PASSED  ] 0 tests.`. Check that the number of tests that passed is
-  greater than 0.
+- A `--gtest_filter` that matches nothing still exits 0, and `et test` hides
+  stdout on passing runs. Pass `--gtest_fail_if_no_test_selected` alongside
+  `--gtest_filter` so an empty match fails instead of silently succeeding.
 - Never run `et cleanup` unless asked. It deletes whole `../out/<config>`
   directories.
 - Builds and tests can take minutes. Run them in the background.
@@ -66,10 +66,11 @@ the parent directory.
 # `et test` rebuilds, then runs the executable. Arguments after `--` are
 # passed to the test executable.
 ./bin/et test //flutter/impeller:impeller_unittests \
-  -- --gtest_filter='EntityTest.*'
+  -- --gtest_filter='EntityTest.*' --gtest_fail_if_no_test_selected
 
-# List test names to build a filter:
-./bin/et test //flutter/impeller:impeller_unittests -- --gtest_list_tests
+# List test names to build a filter (`et test` hides stdout on exit 0, so run
+# the built binary directly):
+../out/<config>/impeller_unittests --gtest_list_tests
 ```
 
 Quote filters in single quotes. Parameterized test names have a prefix and a
