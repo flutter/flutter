@@ -101,6 +101,11 @@ void testMain() {
 
       test('becomes resumed when the page becomes visible', () {
         state.addListener(listener);
+        final view = EngineFlutterView(
+          EnginePlatformDispatcher.instance,
+          createDomHTMLDivElement(),
+        );
+        viewManager.registerView(view);
 
         objectConstructor.defineProperty(
           domDocument,
