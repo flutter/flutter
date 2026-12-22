@@ -1371,7 +1371,11 @@ class FakeCache extends Fake implements Cache {
   void releaseLock() {}
 
   @override
-  Future<void> updateAll(Set<DevelopmentArtifact> requiredArtifacts, {bool offline = false}) async {
+  Future<void> updateAll(
+    Set<DevelopmentArtifact> requiredArtifacts, {
+    bool offline = false,
+    bool force = false,
+  }) async {
     _logger.startProgress('Downloading package Foo').stop();
   }
 

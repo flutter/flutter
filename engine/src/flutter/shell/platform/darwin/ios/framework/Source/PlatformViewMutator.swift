@@ -5,7 +5,7 @@
 import UIKit
 
 /// Applies the frames, transforms, clips, opacity, and backdrop filters described by
-/// `FlutterPlatformViewLayer`s to the views of platform views.
+/// `PlatformViewLayer`s to the views of platform views.
 ///
 /// `PlatformViewsController` uses this class to apply layers to platform views in `present(_:)`.
 ///
@@ -41,7 +41,7 @@ final class PlatformViewMutator {
   ///
   /// It divides by `devicePixelRatio` to convert the layer from physical pixels to points.
   func apply(
-    _ layer: FlutterPlatformViewLayer,
+    _ layer: PlatformViewLayer,
     to platformView: PlatformViewInfo,
     flutterView: UIView?,
     devicePixelRatio: CGFloat
@@ -83,7 +83,7 @@ final class PlatformViewMutator {
     let frame = CGRect(
       x: -clipView.frame.origin.x, y: -clipView.frame.origin.y,
       width: flutterView.bounds.width, height: flutterView.bounds.height)
-    let maskView = maskViewPool.getMaskView(withFrame: frame, devicePixelRatio: devicePixelRatio)
+    let maskView = maskViewPool.dequeueMaskView(frame: frame, devicePixelRatio: devicePixelRatio)
     clipView.mask = maskView
     return maskView
   }
@@ -99,7 +99,7 @@ final class PlatformViewMutator {
   /// This method divides by `devicePixelRatio` to convert the transforms and the backdrop filter
   /// rect from physical pixels to points.
   private func applyMutations(
-    _ mutations: [FlutterPlatformViewMutationInfo],
+    _ mutations: [PlatformViewMutationInfo],
     to embeddedView: UIView,
     flutterView: UIView,
     devicePixelRatio: CGFloat
@@ -122,7 +122,7 @@ final class PlatformViewMutator {
 
     if let mask = clipView.mask {
       if let maskView = mask as? ClippingMaskView {
-        maskViewPool.insertView(toPoolIfNeeded: maskView)
+        maskViewPool.recycle(maskView)
       } else {
         assertionFailure("Platform view masks must be clipping mask views.")
       }
@@ -206,8 +206,6 @@ final class PlatformViewMutator {
             isRoundedSuperellipse: mutation.type == .backdropClipRoundedSuperellipse))
       case .backdropClipPath:
         // TODO(https://github.com/flutter/flutter/issues/179127)
-        break
-      @unknown default:
         break
       }
     }

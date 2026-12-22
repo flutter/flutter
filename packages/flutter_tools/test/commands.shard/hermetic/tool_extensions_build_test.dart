@@ -22,6 +22,7 @@ import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
+import 'package:flutter_tools/src/experimental/project_extension_finder.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
@@ -31,6 +32,7 @@ import '../../src/common.dart';
 import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+import '../../src/package_config.dart';
 import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -1823,6 +1825,69 @@ void main() {
         );
       },
     );
+
+    test('ExtensionBuildManager.build() and assemble() refresh cached targets when connectionGeneration advances', () async {
+      final logger = BufferLogger.test();
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+      final Directory projectDir = fs.directory('/workspace/app')..createSync(recursive: true);
+      fs.currentDirectory = projectDir;
+      projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: app
+dev_dependencies:
+  late_build_ext:
+    path: ../late_build_ext
+''');
+      fs.directory('/workspace/late_build_ext/extension/flutter_tools').childFile('extension.dart')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('Future<void> main(List<String> args, Object? message) async {}');
+
+      final manager = ExtensionManager(
+        extensionFinder: ProjectExtensionFinder(fileSystem: fs, logger: logger),
+        featureFlags: featureFlags,
+        toolContext: FakeToolContext(logger: logger),
+        uriSpawner:
+            (
+              Uri entrypointUri, {
+              required Logger logger,
+              required Uri packageConfigUri,
+              String? extensionName,
+            }) => ExtensionConnection.spawn(
+              _succeedingBuildExtensionEntryPoint,
+              extensionName: extensionName,
+              logger: logger,
+            ),
+      );
+      addTearDown(manager.dispose);
+      final buildManager = ExtensionBuildManager(
+        extensionManager: manager,
+        featureFlags: featureFlags,
+        logger: logger,
+      );
+
+      // Prime empty caches at generation 0 before package_config.json exists.
+      expect(await buildManager.getBuildTargets(), isEmpty);
+      expect(await buildManager.getAssembleTargets(), isEmpty);
+
+      // After pub get writes package_config.json, build() and assemble() must detect the
+      // incremented connectionGeneration and reload targets instead of serving stale empty caches.
+      writePackageConfigFiles(
+        directory: projectDir,
+        mainLibName: 'app',
+        packages: const <String, String>{'late_build_ext': '../late_build_ext'},
+        devDependencies: const <String>['late_build_ext'],
+      );
+
+      final ExtensionBuildResult buildResult = await buildManager.build(
+        context: _testBuildContext(projectRoot: Uri.directory('/workspace/app')),
+        targetName: 'custom-hermetic-build',
+      );
+      expect(buildResult, const ExtensionBuildResult());
+
+      await buildManager.assemble(
+        context: _testAssembleContext(projectRoot: Uri.directory('/workspace/app')),
+        targetName: 'custom-hermetic-assemble-only',
+      );
+    });
 
     test('AssembleCommand resolves custom extension artifacts and stampUri inputs for reachable assemble targets', () async {
       final logger = BufferLogger.test();

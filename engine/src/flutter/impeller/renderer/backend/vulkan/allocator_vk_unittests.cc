@@ -3,6 +3,9 @@
 // found in the LICENSE file.
 
 #include <algorithm>
+#include <atomic>
+#include <thread>
+#include <vector>
 
 #include "flutter/testing/testing.h"  // IWYU pragma: keep
 #include "gtest/gtest.h"
@@ -15,6 +18,7 @@
 #include "impeller/renderer/backend/vulkan/device_buffer_vk.h"
 #include "impeller/renderer/backend/vulkan/shared_object_vk.h"
 #include "impeller/renderer/backend/vulkan/test/mock_vulkan.h"
+#include "impeller/renderer/backend/vulkan/texture_vk.h"
 #include "impeller/renderer/command_buffer.h"
 #include "impeller/renderer/render_pass.h"
 #include "impeller/renderer/render_target.h"
@@ -97,23 +101,285 @@ TEST(AllocatorVKTest, MemoryTypeSelectionTwoHeap) {
   EXPECT_EQ(AllocatorVK::FindMemoryTypeIndex(4, properties), -1);
 }
 
-TEST(AllocatorVKTest, ImageResourceKeepsVulkanDeviceAlive) {
+TEST(AllocatorVKTest, ShutdownReleasesDeviceAndInvalidatesResources) {
   std::shared_ptr<Texture> texture;
+  std::shared_ptr<DeviceBuffer> buffer;
   std::weak_ptr<Allocator> weak_allocator;
+  std::weak_ptr<DeviceHolderVK> weak_device_holder;
+  std::shared_ptr<std::vector<std::string>> called;
   {
     auto const context = MockVulkanContextBuilder().Build();
+    ASSERT_TRUE(context);
+    called = GetMockVulkanFunctions(context->GetDevice());
     weak_allocator = context->GetResourceAllocator();
+    weak_device_holder = context->GetDeviceHolder();
     auto allocator = context->GetResourceAllocator();
+
+    texture = allocator->CreateTexture(TextureDescriptor{
+        .storage_mode = StorageMode::kDevicePrivate,
+        .format = PixelFormat::kR8G8B8A8UNormInt,
+        .size = {64, 64},
+        .usage = TextureUsage::kRenderTarget | TextureUsage::kShaderRead,
+    });
+    ASSERT_TRUE(texture);
+
+    buffer = allocator->CreateBuffer(DeviceBufferDescriptor{
+        .storage_mode = StorageMode::kHostVisible,
+        .size = 64,
+    });
+    ASSERT_TRUE(buffer);
+    EXPECT_NE(buffer->OnGetContents(), nullptr);
+    uint8_t init_byte = 7;
+    EXPECT_TRUE(buffer->CopyHostBuffer(&init_byte, Range{0, 1}));
+
+    {
+      RenderTarget render_target;
+      ColorAttachment color0;
+      color0.texture = texture;
+      render_target.SetColorAttachment(color0, 0);
+
+      auto cmd_buffer = context->CreateCommandBuffer();
+      ASSERT_TRUE(cmd_buffer);
+      auto render_pass = cmd_buffer->CreateRenderPass(render_target);
+      ASSERT_TRUE(render_pass);
+      render_pass->EncodeCommands();
+    }
+
+    context->Shutdown();
+  }
+
+  // ~ContextVK() must invalidate all tracked textures and buffers so that
+  // surviving handles do not keep AllocatorVK or DeviceHolderVK alive.
+  EXPECT_TRUE(weak_allocator.expired());
+  EXPECT_TRUE(weak_device_holder.expired());
+
+  auto destroy_fb =
+      std::find(called->begin(), called->end(), "vkDestroyFramebuffer");
+  auto destroy_rp =
+      std::find(called->begin(), called->end(), "vkDestroyRenderPass");
+  auto destroy_image_view =
+      std::find(called->begin(), called->end(), "vkDestroyImageView");
+  auto destroy_image =
+      std::find(called->begin(), called->end(), "vkDestroyImage");
+  auto destroy_buffer =
+      std::find(called->begin(), called->end(), "vkDestroyBuffer");
+  auto destroy_device =
+      std::find(called->begin(), called->end(), "vkDestroyDevice");
+  EXPECT_NE(destroy_fb, called->end());
+  EXPECT_NE(destroy_rp, called->end());
+  EXPECT_NE(destroy_image_view, called->end());
+  EXPECT_NE(destroy_image, called->end());
+  EXPECT_NE(destroy_buffer, called->end());
+  EXPECT_NE(destroy_device, called->end());
+  EXPECT_LT(destroy_fb, destroy_device);
+  EXPECT_LT(destroy_rp, destroy_device);
+  EXPECT_LT(destroy_image_view, destroy_device);
+  EXPECT_LT(destroy_image, destroy_device);
+  EXPECT_LT(destroy_buffer, destroy_device);
+  EXPECT_EQ(std::find(destroy_device, called->end(), "vkDestroyFramebuffer"),
+            called->end());
+  EXPECT_EQ(std::find(destroy_device, called->end(), "vkDestroyRenderPass"),
+            called->end());
+  EXPECT_EQ(std::find(destroy_device, called->end(), "vkDestroyImageView"),
+            called->end());
+  EXPECT_EQ(std::find(destroy_device, called->end(), "vkDestroyImage"),
+            called->end());
+  EXPECT_EQ(std::find(destroy_device, called->end(), "vkDestroyBuffer"),
+            called->end());
+
+  // Post-shutdown access on invalidated handles must degrade to safe no-ops.
+  EXPECT_FALSE(texture->IsValid());
+  const auto& texture_vk = TextureVK::Cast(*texture);
+  EXPECT_EQ(texture_vk.GetImage(), vk::Image{});
+  EXPECT_EQ(texture_vk.GetImageView(), vk::ImageView{});
+  EXPECT_EQ(texture_vk.GetRenderTargetView(), vk::ImageView{});
+
+  const auto& buffer_vk = DeviceBufferVK::Cast(*buffer);
+  EXPECT_EQ(buffer_vk.GetBuffer(), vk::Buffer{});
+  EXPECT_EQ(buffer->OnGetContents(), nullptr);
+  uint8_t byte = 42;
+  EXPECT_FALSE(buffer->CopyHostBuffer(&byte, Range{0, 1}));
+  buffer->Flush();
+  buffer->Invalidate();
+
+  const size_t calls_before_reset = called->size();
+  texture.reset();
+  buffer.reset();
+  EXPECT_EQ(called->size(), calls_before_reset);
+}
+
+TEST(AllocatorVKTest, DestroyingContextWithoutShutdownInvalidatesResources) {
+  std::shared_ptr<Texture> texture;
+  std::shared_ptr<DeviceBuffer> buffer;
+  std::weak_ptr<Allocator> weak_allocator;
+  std::weak_ptr<DeviceHolderVK> weak_device_holder;
+  std::shared_ptr<std::vector<std::string>> called;
+  {
+    auto const context = MockVulkanContextBuilder().Build();
+    ASSERT_TRUE(context);
+    called = GetMockVulkanFunctions(context->GetDevice());
+    weak_allocator = context->GetResourceAllocator();
+    weak_device_holder = context->GetDeviceHolder();
+
+    texture = context->GetResourceAllocator()->CreateTexture(TextureDescriptor{
+        .storage_mode = StorageMode::kDevicePrivate,
+        .format = PixelFormat::kR8G8B8A8UNormInt,
+        .size = {1, 1},
+    });
+    buffer =
+        context->GetResourceAllocator()->CreateBuffer(DeviceBufferDescriptor{
+            .storage_mode = StorageMode::kDevicePrivate,
+            .size = 64,
+        });
+    ASSERT_TRUE(texture);
+    ASSERT_TRUE(buffer);
+    // Intentionally omit context->Shutdown().
+  }
+
+  EXPECT_TRUE(weak_allocator.expired());
+  EXPECT_TRUE(weak_device_holder.expired());
+
+  auto destroy_image =
+      std::find(called->begin(), called->end(), "vkDestroyImage");
+  auto destroy_buffer =
+      std::find(called->begin(), called->end(), "vkDestroyBuffer");
+  auto destroy_device =
+      std::find(called->begin(), called->end(), "vkDestroyDevice");
+  EXPECT_NE(destroy_image, called->end());
+  EXPECT_NE(destroy_buffer, called->end());
+  EXPECT_NE(destroy_device, called->end());
+  EXPECT_LT(destroy_image, destroy_device);
+  EXPECT_LT(destroy_buffer, destroy_device);
+
+  texture.reset();
+  buffer.reset();
+}
+
+TEST(AllocatorVKTest, PostShutdownAllocatorReturnsNull) {
+  std::shared_ptr<Allocator> allocator;
+  {
+    auto const context = MockVulkanContextBuilder().Build();
+    ASSERT_TRUE(context);
+    allocator = context->GetResourceAllocator();
+    context->Shutdown();
+  }
+
+  EXPECT_EQ(allocator->CreateTexture(TextureDescriptor{
+                .storage_mode = StorageMode::kDevicePrivate,
+                .format = PixelFormat::kR8G8B8A8UNormInt,
+                .size = {1, 1},
+            }),
+            nullptr);
+  EXPECT_EQ(allocator->CreateBuffer(DeviceBufferDescriptor{
+                .storage_mode = StorageMode::kDevicePrivate,
+                .size = 64,
+            }),
+            nullptr);
+  EXPECT_EQ(allocator->DebugGetHeapUsage().GetByteSize(), 0u);
+}
+
+TEST(AllocatorVKTest, ExternalAllocatorSurvivingContextWithoutShutdown) {
+  std::shared_ptr<Allocator> allocator;
+  std::shared_ptr<Texture> texture;
+  std::shared_ptr<DeviceBuffer> buffer;
+  std::weak_ptr<DeviceHolderVK> weak_device_holder;
+  std::shared_ptr<std::vector<std::string>> called;
+  {
+    auto const context = MockVulkanContextBuilder().Build();
+    ASSERT_TRUE(context);
+    called = GetMockVulkanFunctions(context->GetDevice());
+    weak_device_holder = context->GetDeviceHolder();
+    allocator = context->GetResourceAllocator();
 
     texture = allocator->CreateTexture(TextureDescriptor{
         .storage_mode = StorageMode::kDevicePrivate,
         .format = PixelFormat::kR8G8B8A8UNormInt,
         .size = {1, 1},
     });
-    context->Shutdown();
+    buffer = allocator->CreateBuffer(DeviceBufferDescriptor{
+        .storage_mode = StorageMode::kDevicePrivate,
+        .size = 64,
+    });
+    ASSERT_TRUE(texture);
+    ASSERT_TRUE(buffer);
+    // Intentionally omit context->Shutdown() while holding |allocator|.
   }
 
-  ASSERT_TRUE(weak_allocator.lock());
+  EXPECT_TRUE(weak_device_holder.expired());
+  EXPECT_FALSE(texture->IsValid());
+  auto destroy_device =
+      std::find(called->begin(), called->end(), "vkDestroyDevice");
+  EXPECT_NE(destroy_device, called->end());
+  EXPECT_EQ(std::find(destroy_device, called->end(), "vkDestroyImage"),
+            called->end());
+  EXPECT_EQ(std::find(destroy_device, called->end(), "vkDestroyBuffer"),
+            called->end());
+
+  EXPECT_EQ(allocator->CreateTexture(TextureDescriptor{
+                .storage_mode = StorageMode::kDevicePrivate,
+                .format = PixelFormat::kR8G8B8A8UNormInt,
+                .size = {1, 1},
+            }),
+            nullptr);
+  EXPECT_EQ(allocator->CreateBuffer(DeviceBufferDescriptor{
+                .storage_mode = StorageMode::kDevicePrivate,
+                .size = 64,
+            }),
+            nullptr);
+  EXPECT_EQ(allocator->DebugGetHeapUsage().GetByteSize(), 0u);
+
+  const size_t calls_before_reset = called->size();
+  texture.reset();
+  buffer.reset();
+  allocator.reset();
+  EXPECT_EQ(called->size(), calls_before_reset);
+}
+
+TEST(AllocatorVKTest, DoubleShutdownIsSafe) {
+  auto const context = MockVulkanContextBuilder().Build();
+  ASSERT_TRUE(context);
+  auto texture =
+      context->GetResourceAllocator()->CreateTexture(TextureDescriptor{
+          .storage_mode = StorageMode::kDevicePrivate,
+          .format = PixelFormat::kR8G8B8A8UNormInt,
+          .size = {1, 1},
+      });
+  ASSERT_TRUE(texture);
+  context->Shutdown();
+  context->Shutdown();
+}
+
+TEST(AllocatorVKTest, ShutdownWithPinnedContextKeepsResourcesValid) {
+  auto context = MockVulkanContextBuilder().Build();
+  ASSERT_TRUE(context);
+  auto texture =
+      context->GetResourceAllocator()->CreateTexture(TextureDescriptor{
+          .storage_mode = StorageMode::kDevicePrivate,
+          .format = PixelFormat::kR8G8B8A8UNormInt,
+          .size = {1, 1},
+      });
+  auto buffer =
+      context->GetResourceAllocator()->CreateBuffer(DeviceBufferDescriptor{
+          .storage_mode = StorageMode::kHostVisible,
+          .size = 64,
+      });
+  ASSERT_TRUE(texture);
+  ASSERT_TRUE(buffer);
+
+  // Calling Shutdown() while a strong ContextVK reference (such as an
+  // in-flight ImageDecoderImpeller task) is still alive must not unmap host
+  // buffers or invalidate VMA handles prematurely.
+  context->Shutdown();
+  EXPECT_TRUE(texture->IsValid());
+  EXPECT_NE(buffer->OnGetContents(), nullptr);
+  uint8_t byte = 9;
+  EXPECT_TRUE(buffer->CopyHostBuffer(&byte, Range{0, 1}));
+
+  // Once the last ContextVK reference drops, ~ContextVK() sweeps everything.
+  context.reset();
+  EXPECT_FALSE(texture->IsValid());
+  EXPECT_EQ(buffer->OnGetContents(), nullptr);
+  EXPECT_FALSE(buffer->CopyHostBuffer(&byte, Range{0, 1}));
 }
 
 TEST(AllocatorVKTest, RetriesUncompressedOnCompressionExhausted) {
@@ -212,20 +478,9 @@ TEST(AllocatorVKTest,
     context->Shutdown();
   }
 
-  // Verify that |texture| is still keeping the VkDevice and cached frame data
-  // alive before it is reset.
-  EXPECT_EQ(std::find(called->begin(), called->end(), "vkDestroyDevice"),
-            called->end());
-  EXPECT_EQ(std::find(called->begin(), called->end(), "vkDestroyFramebuffer"),
-            called->end());
-  EXPECT_EQ(std::find(called->begin(), called->end(), "vkDestroyRenderPass"),
-            called->end());
-
-  // |texture| holds the last reference to the backing DeviceHolderVK via its
-  // ImageResource. Destroying it must clear cached frame_data_ before
-  // ImageResource drops DeviceHolderVK and destroys the VkDevice.
-  texture.reset();
-
+  // ~ContextVK() sweeps tracked textures and clears their cached frame_data_
+  // before the VkDevice is destroyed, so dropping |texture| afterward is a
+  // safe no-op.
   auto destroy_fb =
       std::find(called->begin(), called->end(), "vkDestroyFramebuffer");
   auto destroy_rp =
@@ -237,6 +492,10 @@ TEST(AllocatorVKTest,
   EXPECT_NE(destroy_device, called->end());
   EXPECT_LT(destroy_fb, destroy_device);
   EXPECT_LT(destroy_rp, destroy_device);
+
+  const size_t calls_before_reset = called->size();
+  texture.reset();
+  EXPECT_EQ(called->size(), calls_before_reset);
 }
 
 TEST(AllocatorVKTest, SharedObjectReleasesHandleAfterDeviceIsDestroyed) {
@@ -267,6 +526,75 @@ TEST(AllocatorVKTest, SharedObjectReleasesHandleAfterDeviceIsDestroyed) {
   shared_framebuffer.reset();
   EXPECT_EQ(std::find(called->begin(), called->end(), "vkDestroyFramebuffer"),
             called->end());
+}
+
+TEST(AllocatorVKTest,
+     ConcurrentAllocationsAndDestructionsDuringAllocatorInvalidate) {
+  auto context = MockVulkanContextBuilder().Build();
+  ASSERT_TRUE(context);
+  auto allocator = context->GetResourceAllocator();
+  ASSERT_TRUE(allocator);
+  std::weak_ptr<DeviceHolderVK> device_holder_weak = context->GetDeviceHolder();
+
+  std::atomic<bool> stop{false};
+  std::atomic<int> ready_workers{0};
+  std::vector<std::thread> workers;
+  constexpr int kWorkerCount = 4;
+  workers.reserve(kWorkerCount);
+  for (int i = 0; i < kWorkerCount; ++i) {
+    workers.emplace_back([allocator, &stop, &ready_workers]() {
+      TextureDescriptor tex_desc;
+      tex_desc.format = PixelFormat::kR8G8B8A8UNormInt;
+      tex_desc.size = {16, 16};
+      tex_desc.usage = TextureUsage::kShaderRead;
+      tex_desc.storage_mode = StorageMode::kDevicePrivate;
+
+      DeviceBufferDescriptor buf_desc;
+      buf_desc.size = 256;
+      buf_desc.storage_mode = StorageMode::kHostVisible;
+
+      bool signaled_ready = false;
+      while (!stop.load(std::memory_order_relaxed)) {
+        auto texture = allocator->CreateTexture(tex_desc);
+        auto buffer = allocator->CreateBuffer(buf_desc);
+        if (buffer) {
+          buffer->OnGetContents();
+        }
+        if (!signaled_ready) {
+          signaled_ready = true;
+          ready_workers.fetch_add(1, std::memory_order_release);
+        }
+        // Explicitly release some resources before shutdown and let others
+        // race with AllocatorVK::Invalidate().
+        texture.reset();
+        buffer.reset();
+      }
+    });
+  }
+
+  // Wait until every worker has completed at least one allocation before
+  // invalidating the allocator concurrently.
+  while (ready_workers.load(std::memory_order_acquire) < kWorkerCount) {
+    std::this_thread::yield();
+  }
+  static_cast<AllocatorVK*>(allocator.get())->Invalidate();
+  stop.store(true, std::memory_order_relaxed);
+  for (auto& worker : workers) {
+    worker.join();
+  }
+
+  // Tear down the mock Vulkan context on the main thread so thread-local
+  // MockVulkanState is cleaned up on the thread that created it.
+  context->Shutdown();
+  context.reset();
+
+  EXPECT_TRUE(device_holder_weak.expired());
+  TextureDescriptor post_desc;
+  post_desc.format = PixelFormat::kR8G8B8A8UNormInt;
+  post_desc.size = {16, 16};
+  post_desc.usage = TextureUsage::kShaderRead;
+  post_desc.storage_mode = StorageMode::kDevicePrivate;
+  EXPECT_EQ(allocator->CreateTexture(post_desc), nullptr);
 }
 
 }  // namespace testing
