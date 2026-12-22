@@ -45,6 +45,7 @@ HostBuffer::HostBuffer(
     FML_CHECK(device_buffer) << "Failed to allocate device buffer.";
     device_buffers_[i].push_back(device_buffer);
   }
+  UpdateCurrentBufferCache();
 }
 
 HostBuffer::~HostBuffer() {
@@ -117,6 +118,7 @@ bool HostBuffer::MaybeCreateNewBuffer() {
     device_buffers_[frame_index_].push_back(std::move(buffer));
   }
   offset_ = 0;
+  UpdateCurrentBufferCache();
   return true;
 }
 
@@ -158,14 +160,14 @@ HostBuffer::EmplaceInternal(size_t length,
     offset_ += padding;
   }
 
-  const std::shared_ptr<DeviceBuffer>& current_buffer = GetCurrentBuffer();
-  auto contents = current_buffer->OnGetContents();
-  cb(contents + offset_);
+  cb(current_contents_ + offset_);
   Range output_range(offset_, length);
-  current_buffer->Flush(output_range);
+  if (current_needs_flush_) {
+    current_buffer_ptr_->Flush(output_range);
+  }
 
   offset_ += length;
-  return std::make_tuple(output_range, nullptr, current_buffer.get());
+  return std::make_tuple(output_range, nullptr, current_buffer_ptr_);
 }
 
 std::tuple<Range, std::shared_ptr<DeviceBuffer>, DeviceBuffer*>
@@ -198,15 +200,15 @@ HostBuffer::EmplaceInternal(const void* buffer, size_t length) {
   }
   old_length = GetLength();
 
-  const std::shared_ptr<DeviceBuffer>& current_buffer = GetCurrentBuffer();
-  auto contents = current_buffer->OnGetContents();
   if (buffer) {
-    ::memmove(contents + old_length, buffer, length);
-    current_buffer->Flush(Range{old_length, length});
+    ::memmove(current_contents_ + old_length, buffer, length);
+    if (current_needs_flush_) {
+      current_buffer_ptr_->Flush(Range{old_length, length});
+    }
   }
   offset_ += length;
   return std::make_tuple(Range{old_length, length}, nullptr,
-                         current_buffer.get());
+                         current_buffer_ptr_);
 }
 
 std::tuple<Range, std::shared_ptr<DeviceBuffer>, DeviceBuffer*>
@@ -231,6 +233,12 @@ const std::shared_ptr<DeviceBuffer>& HostBuffer::GetCurrentBuffer() const {
   return device_buffers_[frame_index_][current_buffer_];
 }
 
+void HostBuffer::UpdateCurrentBufferCache() {
+  current_buffer_ptr_ = GetCurrentBuffer().get();
+  current_contents_ = current_buffer_ptr_->OnGetContents();
+  current_needs_flush_ = current_buffer_ptr_->NeedsFlush();
+}
+
 void HostBuffer::Reset() {
   // When resetting the host buffer state at the end of the frame, check if
   // there are any unused buffers and remove them.
@@ -247,36 +255,35 @@ void HostBuffer::Reset() {
   current_buffer_ = 0u;
   frame_index_ = (frame_index_ + 1) % kHostBufferArenaSize;
 
-  if (!submission_tracker_) {
-    return;
-  }
-  uint64_t completed = submission_tracker_->CompletedThrough();
+  if (submission_tracker_) {
+    uint64_t completed = submission_tracker_->CompletedThrough();
 
-  // Release retired buffers the GPU has completed with.
-  std::erase_if(retired_buffers_, [completed](const auto& retired) {
-    return retired.first <= completed;
-  });
+    // Release retired buffers the GPU has completed with.
+    std::erase_if(retired_buffers_, [completed](const auto& retired) {
+      return retired.first <= completed;
+    });
 
-  if (entry_stamps_[frame_index_] <= completed) {
-    return;
+    if (entry_stamps_[frame_index_] > completed) {
+      // The GPU may still be reading the next entry's buffers. Retire them and
+      // start the entry over with a fresh allocation, since reusing them would
+      // race the reads of an incomplete earlier frame.
+      DeviceBufferDescriptor desc;
+      desc.size = kAllocatorBlockSize;
+      desc.storage_mode = StorageMode::kHostVisible;
+      std::shared_ptr<DeviceBuffer> buffer = allocator_->CreateBuffer(desc);
+      if (buffer) {
+        retired_buffers_.emplace_back(entry_stamps_[frame_index_],
+                                      std::move(device_buffers_[frame_index_]));
+        device_buffers_[frame_index_].clear();
+        device_buffers_[frame_index_].push_back(std::move(buffer));
+        entry_stamps_[frame_index_] = 0;
+      } else {
+        VALIDATION_LOG << "Failed to replace an in-flight host buffer entry.";
+      }
+    }
   }
 
-  // The GPU may still be reading the next entry's buffers. Retire them and
-  // start the entry over with a fresh allocation, since reusing them would
-  // race the reads of an incomplete earlier frame.
-  DeviceBufferDescriptor desc;
-  desc.size = kAllocatorBlockSize;
-  desc.storage_mode = StorageMode::kHostVisible;
-  std::shared_ptr<DeviceBuffer> buffer = allocator_->CreateBuffer(desc);
-  if (!buffer) {
-    VALIDATION_LOG << "Failed to replace an in-flight host buffer entry.";
-    return;
-  }
-  retired_buffers_.emplace_back(entry_stamps_[frame_index_],
-                                std::move(device_buffers_[frame_index_]));
-  device_buffers_[frame_index_].clear();
-  device_buffers_[frame_index_].push_back(std::move(buffer));
-  entry_stamps_[frame_index_] = 0;
+  UpdateCurrentBufferCache();
 }
 
 size_t HostBuffer::GetMinimumUniformAlignment() const {

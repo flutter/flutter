@@ -50,6 +50,9 @@ class DeviceBufferMTL final
   // |DeviceBuffer|
   void Flush(std::optional<Range> range) const override;
 
+  // |DeviceBuffer|
+  bool NeedsFlush() const override;
+
   DeviceBufferMTL(const DeviceBufferMTL&) = delete;
 
   DeviceBufferMTL& operator=(const DeviceBufferMTL&) = delete;

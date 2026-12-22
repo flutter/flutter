@@ -165,6 +165,8 @@ class HostBuffer {
 
   const std::shared_ptr<DeviceBuffer>& GetCurrentBuffer() const;
 
+  void UpdateCurrentBufferCache();
+
   [[nodiscard]] BufferView Emplace(const void* buffer, size_t length);
 
   explicit HostBuffer(
@@ -193,6 +195,9 @@ class HostBuffer {
   size_t offset_ = 0u;
   size_t frame_index_ = 0u;
   size_t minimum_uniform_alignment_ = 0u;
+  DeviceBuffer* current_buffer_ptr_ = nullptr;
+  uint8_t* current_contents_ = nullptr;
+  bool current_needs_flush_ = true;
 };
 
 }  // namespace impeller

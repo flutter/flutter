@@ -92,6 +92,9 @@ class DeviceBufferVK final : public DeviceBuffer,
   void Flush(std::optional<Range> range) const override;
 
   // |DeviceBuffer|
+  bool NeedsFlush() const override { return !is_host_coherent_; }
+
+  // |DeviceBuffer|
   void Invalidate(std::optional<Range> range) const override;
 
   DeviceBufferVK(const DeviceBufferVK&) = delete;

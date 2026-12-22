@@ -68,6 +68,14 @@ void DeviceBufferMTL::Flush(std::optional<Range> range) const {
 #endif
 }
 
+bool DeviceBufferMTL::NeedsFlush() const {
+#if !FML_OS_IOS
+  return storage_mode_ == MTLStorageModeManaged;
+#else
+  return false;
+#endif
+}
+
 bool DeviceBufferMTL::SetLabel(std::string_view label) {
 #ifdef IMPELLER_DEBUG
   if (label.empty()) {

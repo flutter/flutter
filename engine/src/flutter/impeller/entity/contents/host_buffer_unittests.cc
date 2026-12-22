@@ -12,6 +12,7 @@
 #include "impeller/core/host_buffer.h"
 #include "impeller/core/idle_waiter.h"
 #include "impeller/entity/entity_playground.h"
+#include "impeller/renderer/testing/mocks.h"
 
 namespace impeller {
 namespace testing {
@@ -286,6 +287,142 @@ TEST_P(HostBufferTest, EmplaceWithFailingAllocationDoesntCrash) {
   EXPECT_EQ(view.GetBuffer(), nullptr);
   EXPECT_EQ(view.GetRange().offset, 0u);
   EXPECT_EQ(view.GetRange().length, 0u);
+}
+
+namespace {
+
+class MockFlushableDeviceBuffer : public MockDeviceBuffer {
+ public:
+  explicit MockFlushableDeviceBuffer(const DeviceBufferDescriptor& desc)
+      : MockDeviceBuffer(desc), storage_(desc.size, 0u) {}
+
+  MOCK_METHOD(void, Flush, (std::optional<Range> range), (const, override));
+  MOCK_METHOD(bool, NeedsFlush, (), (const, override));
+
+  std::vector<uint8_t> storage_;
+};
+
+}  // namespace
+
+TEST(HostBufferCachingTest, CachesContentsAndSkipsFlushWhenCoherent) {
+  auto allocator = std::make_shared<::testing::NiceMock<MockAllocator>>();
+  std::vector<std::shared_ptr<MockFlushableDeviceBuffer>> created_buffers;
+
+  // Expect OnGetContents and NeedsFlush only once when frame 0's buffer
+  // becomes active during construction, and zero Flush calls across all
+  // emplacements.
+  EXPECT_CALL(*allocator, OnCreateBuffer(::testing::_))
+      .WillOnce([&](const DeviceBufferDescriptor& desc) {
+        auto buffer =
+            std::make_shared<::testing::StrictMock<MockFlushableDeviceBuffer>>(
+                desc);
+        EXPECT_CALL(*buffer, OnGetContents())
+            .Times(1)
+            .WillOnce(::testing::Return(buffer->storage_.data()));
+        EXPECT_CALL(*buffer, NeedsFlush())
+            .Times(1)
+            .WillOnce(::testing::Return(false));
+        EXPECT_CALL(*buffer, Flush(::testing::_)).Times(0);
+        created_buffers.push_back(buffer);
+        return buffer;
+      })
+      .WillRepeatedly([&](const DeviceBufferDescriptor& desc) {
+        auto buffer =
+            std::make_shared<::testing::StrictMock<MockFlushableDeviceBuffer>>(
+                desc);
+        created_buffers.push_back(buffer);
+        return buffer;
+      });
+
+  auto host_buffer = HostBuffer::Create(allocator, nullptr, 16);
+  ASSERT_EQ(created_buffers.size(), kHostBufferArenaSize);
+  auto& frame0_buf = created_buffers[0];
+
+  const uint32_t value = 0x12345678u;
+  for (int i = 0; i < 8; i++) {
+    auto view = host_buffer->Emplace(value);
+    ASSERT_TRUE(view);
+    EXPECT_EQ(view.GetBuffer(), frame0_buf.get());
+  }
+  auto cb_view =
+      host_buffer->Emplace(16u, 16u, [](uint8_t* ptr) { ptr[0] = 0xAB; });
+  ASSERT_TRUE(cb_view);
+  EXPECT_EQ(cb_view.GetBuffer(), frame0_buf.get());
+  EXPECT_EQ(frame0_buf->storage_[cb_view.GetRange().offset], 0xABu);
+
+  // Overflow into a second block and verify the cache updates once for the new
+  // buffer without flushing.
+  EXPECT_CALL(*allocator, OnCreateBuffer(::testing::_))
+      .WillOnce([&](const DeviceBufferDescriptor& desc) {
+        auto buffer =
+            std::make_shared<::testing::StrictMock<MockFlushableDeviceBuffer>>(
+                desc);
+        EXPECT_CALL(*buffer, OnGetContents())
+            .Times(1)
+            .WillOnce(::testing::Return(buffer->storage_.data()));
+        EXPECT_CALL(*buffer, NeedsFlush())
+            .Times(1)
+            .WillOnce(::testing::Return(false));
+        EXPECT_CALL(*buffer, Flush(::testing::_)).Times(0);
+        created_buffers.push_back(buffer);
+        return buffer;
+      });
+  auto overflow_view =
+      host_buffer->Emplace(1024000u, 16u, [](uint8_t* ptr) { ptr[0] = 0xCD; });
+  ASSERT_TRUE(overflow_view);
+  ASSERT_EQ(created_buffers.size(), kHostBufferArenaSize + 1u);
+  auto& overflow_buf = created_buffers.back();
+  EXPECT_EQ(overflow_view.GetBuffer(), overflow_buf.get());
+  EXPECT_EQ(overflow_buf->storage_[0], 0xCDu);
+
+  // Reset to frame 1 and verify the cache switches to frame 1's buffer.
+  auto& frame1_buf = created_buffers[1];
+  EXPECT_CALL(*frame1_buf, OnGetContents())
+      .Times(1)
+      .WillOnce(::testing::Return(frame1_buf->storage_.data()));
+  EXPECT_CALL(*frame1_buf, NeedsFlush())
+      .Times(1)
+      .WillOnce(::testing::Return(false));
+  EXPECT_CALL(*frame1_buf, Flush(::testing::_)).Times(0);
+
+  host_buffer->Reset();
+  auto frame1_view = host_buffer->Emplace(value);
+  EXPECT_EQ(frame1_view.GetBuffer(), frame1_buf.get());
+}
+
+TEST(HostBufferCachingTest, FlushesOnEmplaceWhenNotCoherent) {
+  auto allocator = std::make_shared<::testing::NiceMock<MockAllocator>>();
+  std::vector<std::shared_ptr<MockFlushableDeviceBuffer>> created_buffers;
+
+  EXPECT_CALL(*allocator, OnCreateBuffer(::testing::_))
+      .WillOnce([&](const DeviceBufferDescriptor& desc) {
+        auto buffer =
+            std::make_shared<::testing::StrictMock<MockFlushableDeviceBuffer>>(
+                desc);
+        EXPECT_CALL(*buffer, OnGetContents())
+            .Times(1)
+            .WillOnce(::testing::Return(buffer->storage_.data()));
+        EXPECT_CALL(*buffer, NeedsFlush())
+            .Times(1)
+            .WillOnce(::testing::Return(true));
+        EXPECT_CALL(*buffer, Flush(::testing::_)).Times(3);
+        created_buffers.push_back(buffer);
+        return buffer;
+      })
+      .WillRepeatedly([&](const DeviceBufferDescriptor& desc) {
+        auto buffer =
+            std::make_shared<::testing::StrictMock<MockFlushableDeviceBuffer>>(
+                desc);
+        created_buffers.push_back(buffer);
+        return buffer;
+      });
+
+  auto host_buffer = HostBuffer::Create(allocator, nullptr, 16);
+  const uint32_t value = 0xDEADBEEFu;
+  ASSERT_TRUE(host_buffer->Emplace(value));
+  ASSERT_TRUE(host_buffer->Emplace(value));
+  ASSERT_TRUE(
+      host_buffer->Emplace(16u, 16u, [](uint8_t* ptr) { ptr[0] = 0x42; }));
 }
 
 }  // namespace  testing

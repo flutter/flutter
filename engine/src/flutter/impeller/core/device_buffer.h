@@ -43,6 +43,11 @@ class DeviceBuffer : public std::enable_shared_from_this<DeviceBuffer> {
   /// If the range is not provided, the entire buffer is flushed.
   virtual void Flush(std::optional<Range> range = std::nullopt) const;
 
+  /// Returns whether [Flush] performs any work after writing to the pointer
+  /// returned by [OnGetContents]. Backends with coherent host memory return
+  /// false so callers such as [HostBuffer] can skip per-upload [Flush] calls.
+  virtual bool NeedsFlush() const { return true; }
+
   virtual void Invalidate(std::optional<Range> range = std::nullopt) const;
 
  protected:
