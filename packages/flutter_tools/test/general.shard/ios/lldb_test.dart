@@ -215,10 +215,12 @@ void main() {
       deviceSupport: createDeviceSupport(),
     );
     expect(success, isTrue);
+    final int deviceSelectIndex = sentLines.indexOf('device select $_deviceId');
     final int createTargetIndex = sentLines.indexOf('script lldb.debugger.CreateTarget("")');
     final int attachIndex = sentLines.indexOf('device process attach --pid $_appProcessId');
-    expect(createTargetIndex, greaterThan(sentLines.indexOf('device select $_deviceId')));
-    expect(createTargetIndex, lessThan(attachIndex));
+    expect(deviceSelectIndex, greaterThanOrEqualTo(0));
+    expect(createTargetIndex, greaterThan(deviceSelectIndex));
+    expect(attachIndex, greaterThan(createTargetIndex));
   });
 
   test('attachAndStart returns true on success for profile mode', () async {
