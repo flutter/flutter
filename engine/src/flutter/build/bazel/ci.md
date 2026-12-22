@@ -808,7 +808,10 @@ is the one test program that GN's builder runs and the step does not: the
 Windows shell's suite (`flutter_windows_unittests`), the shell's sources
 over the accessibility bridge and over ANGLE linked statically, with the
 suite's Dart fixtures (its first two trials, the eighth and the ninth, are
-below). The accessibility tree under the bridge is
+below); and beside it the six tests of the toolchain's link-time
+optimization (`toolchains/tests:windows_lto_test`, `docs/toolchains.md`),
+which read command lines and build nothing, and which no Windows machine
+has analysed yet. The accessibility tree under the bridge is
 Chromium's `ui/accessibility`, trimmed, and on Windows it is written
 against ATL, whose headers and library are the Visual Studio package's
 (`/winsysroot` finds both). Eight headers that these sources include are in
@@ -1104,6 +1107,23 @@ is cut off leaves the compiles the workers finished in their cache, and the
 next presubmit's starts with those -- the directory is removed again, and
 the exit status is 0 whatever was found. A Windows bot's install asks for
 no convenience links, as the builder's other Bazel steps do.
+
+A second trial follows the first, of CI's release build:
+`windows_trial.py --build "ci\host_release" --budget 1500`. The build's own
+flags ask for ThinLTO (`--thin-lto`). A presubmit builds it without: the
+recipe puts `--no-lto` after the flags of every engine build of a presubmit
+that lack it, and GN's archive of a presubmit is built so. The trial does
+there what the recipe does -- `tools/gn` then finds the build by its own
+flags and turns its link-time optimization off (`bazel_ci.match_build`) --
+so what it builds is what the builder would build in that presubmit, and
+what it is held against is GN's `windows-x64-release/windows-x64-flutter.zip`
+of the same commit. It is the first build of the release runtime mode (the
+precompiled runtime, its `gen_snapshot`) that a Windows machine makes under
+Bazel. Its time is shorter than the first trial's: the probe and the two
+trials stand before the builder's own tests, which need the rest of the
+builder's time. The profile build is not tried yet: its archive ships
+`libvmservice_snapshot.dll`, which `shell/vmservice` does not build for
+Windows so far.
 
 Where both archives hold a binary's PDB -- the Windows shell's DLL ships
 with its own -- the trial's last stage, `pieces`, holds the two links

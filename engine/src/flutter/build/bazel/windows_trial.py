@@ -15,7 +15,10 @@ GN's builder really uploaded for the same commit:
 
   * It reads the build from its builder file, by name, and gives its flags
     the form a Bazel build's have there: `--rbe` becomes `--no-rbe --bazel
-    --bazel-rbe`.
+    --bazel-rbe`. In a presubmit it puts `--no-lto` after flags that lack
+    it, as the recipe does for every engine build of a presubmit: GN's
+    archives of a presubmit are built so, whatever the build's own flags
+    say of link-time optimization.
   * `tools/gn <flags>` writes the build directory -- the build's own, which
     a machine that does not run that build has not got -- and `ninja -C
     <directory> <the build's targets>` runs the build and lays its files
@@ -210,6 +213,19 @@ def bazel_flags(flags):
   remote = '--rbe' in flags
   written = ['--no-rbe' if flag == '--rbe' else flag for flag in flags]
   return written + ['--bazel'] + (['--bazel-rbe'] if remote else [])
+
+
+def presubmit_flags(flags):
+  """A build's flags as the recipe hands them to tools/gn in a presubmit.
+
+  Every engine build of a presubmit has the recipe's `no_lto` property, and
+  the recipe then puts `--no-lto` after flags that lack it. The archives
+  GN's builders upload in a presubmit are built so, and a Bazel build of
+  the builder would be: tools/gn finds the build by its own flags and turns
+  its link-time optimization off (bazel_ci.match_build).
+  """
+  flags = list(flags)
+  return flags if bazel_ci.NO_LTO_FLAG in flags else flags + [bazel_ci.NO_LTO_FLAG]
 
 
 def failure_lines(path):
@@ -557,8 +573,20 @@ class Trial:
     self.probe.say(text)
 
   def write_directory(self):
-    """tools/gn with the build's flags as a Bazel build's; whether it wrote the two files."""
+    """tools/gn with the build's flags as a Bazel build's; whether it wrote the two files.
+
+    In a presubmit the flags are the ones the recipe passes there
+    (presubmit_flags).
+    """
     flags = bazel_flags(self.build['flags'])
+    if bazel_ci.luci_realm() == bazel_ci.TRY_REALM:
+      as_built = presubmit_flags(flags)
+      if as_built != flags:
+        self.say(
+            "a presubmit: %s after the build's own flags, as the recipe has it" %
+            bazel_ci.NO_LTO_FLAG
+        )
+      flags = as_built
     self.say('the flags: ' + ' '.join(flags))
     script = os.path.join(self.probe.engine_src, 'flutter', 'tools', 'gn')
     verdict, _ = self.probe.run(
@@ -789,8 +817,8 @@ def trial(probe, builder_file, name):
     run.remove_directory()
 
 
-def main(argv):
-  """Runs the trial; the exit status is 0 whatever it found."""
+def argument_parser():
+  """The script's arguments, as a step of a builder file writes them."""
   parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
   parser.add_argument('--build', required=True, help="The build's name in its builder file.")
   parser.add_argument(
@@ -802,7 +830,12 @@ def main(argv):
       default=os.path.normpath(os.path.join(SCRIPT_DIR, '..', '..', '..')),
       help="The checkout's engine/src; this script's own by default."
   )
-  arguments = parser.parse_args(argv[1:])
+  return parser
+
+
+def main(argv):
+  """Runs the trial; the exit status is 0 whatever it found."""
+  arguments = argument_parser().parse_args(argv[1:])
   logs_dir = os.environ.get('FLUTTER_LOGS_DIR') or tempfile.mkdtemp(prefix='windows_trial_logs')
   os.makedirs(logs_dir, exist_ok=True)
   probe = windows_probe.Probe(

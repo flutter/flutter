@@ -1932,7 +1932,17 @@ STEP_LINES = 45
 # ANGLE on SwiftShader through EGL, with the Khronos loader (vulkan-1.dll)
 # and the driver found beside the binary, and the driver linked whole into
 # a test. The unit tests keep the builder file's labels off this list.
-TRIAL_LABELS = ('//engine/src/flutter/shell/platform/windows:flutter_windows_unittests',)
+#
+# With the suite, the tests of the toolchain's link-time optimization
+# (toolchains/tests' windows_lto_test: which builds of a Windows target
+# compile with -flto=thin, that a target can be built without, and that the
+# Khronos loader's library is). They read command lines and build nothing;
+# no Windows machine has analysed them yet.
+_LTO_TEST = '//engine/src/flutter/build/bazel/toolchains/tests:windows_lto_test_'
+TRIAL_LABELS = ('//engine/src/flutter/shell/platform/windows:flutter_windows_unittests',) + tuple(
+    _LTO_TEST + kind
+    for kind in ('with_thin_lto', 'opted_out', 'loader', 'full_lto', 'no_lto', 'unoptimized')
+)
 
 # The trial's own options, which its command has after the step's: none
 # now. One trial had a toolchain here: the compiler under its GNU name,

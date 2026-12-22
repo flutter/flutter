@@ -52,6 +52,19 @@
             "test_timeout_secs": 2700
         },
         {
+            "name": "windows_bazel_trial_release",
+            "language": "python3",
+            "script": "flutter/build/bazel/windows_trial.py",
+            "parameters": [
+                "--build",
+                "ci\\host_release",
+                "--budget",
+                "1500"
+            ],
+            "max_attempts": 1,
+            "test_timeout_secs": 1800
+        },
+        {
             "language": "python3",
             "name": "test: Host Tests for host_debug_unopt",
             "script": "flutter/testing/run_tests.py",

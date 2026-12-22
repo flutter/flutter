@@ -55,7 +55,46 @@ HOST_DEBUG = {
     }],
 }
 
+# CI's release build: with link-time optimization by its own flags (tools/gn
+# has it on in an optimized build), in its thin form.
+HOST_RELEASE = {
+    'name':
+        'ci\\host_release',
+    'gn': ['--target-dir', 'ci/host_release', '--runtime-mode', 'release', '--thin-lto', '--rbe'],
+    'ninja': {
+        'config': 'ci/host_release',
+        'targets': ['windows', 'gen_snapshot', 'flutter/build/archives:windows_flutter'],
+    },
+    'archives': [{
+        'name':
+            'ci/host_release',
+        'type':
+            'gcs',
+        'base_path':
+            'out/ci/host_release/zip_archives/',
+        'include_paths': [
+            'out/ci/host_release/zip_archives/windows-x64-release/windows-x64-flutter.zip',
+        ],
+    }],
+}
+
+# The builder file whose steps run the trial, and the script as a step
+# names it.
+STEPS_FILE = 'flutter/ci/builders/standalone/windows_unopt.json'
+TRIAL_SCRIPT = 'flutter/build/bazel/windows_trial.py'
+
 COMMIT = '0123456789abcdef0123456789abcdef01234567'
+
+
+def checked_in_engine_src():
+  """The engine/src this module is in when the builder files are beside it, else None."""
+  # build/bazel/ -> build/ -> flutter/ -> engine/src.
+  this = os.path.abspath(__file__)
+  engine_src = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(this))))
+  if os.path.isfile(os.path.join(engine_src, *BUILDER_FILE.split('/'))):
+    return engine_src
+  return None
+
 
 # llvm-readobj's two listings of a DLL, as windows_probe reads them: what it
 # exports and imports and the PDB it names; its sections.
@@ -296,10 +335,8 @@ class BuilderBuildTest(TrialTestCase):
       windows_trial.builder_build(self.engine_src, 'flutter/ci/builders/none.json', 'x')
 
   def test_the_checked_in_build_uploads_seven_archives(self):
-    # build/bazel/ -> build/ -> flutter/ -> engine/src.
-    this = os.path.abspath(__file__)
-    engine_src = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(this))))
-    if not os.path.isfile(os.path.join(engine_src, *BUILDER_FILE.split('/'))):
+    engine_src = checked_in_engine_src()
+    if engine_src is None:
       self.skipTest('no builder files beside the module')
     build = windows_trial.builder_build(engine_src, BUILDER_FILE, 'ci\\host_debug')
     self.assertEqual(build['directory'], 'ci/host_debug')
@@ -307,6 +344,54 @@ class BuilderBuildTest(TrialTestCase):
     self.assertEqual(len(build['uploads']), 7)
     for local, remote in build['uploads']:
       self.assertEqual(local, 'out/ci/host_debug/zip_archives/' + remote)
+
+  def test_the_checked_in_release_build_is_a_presubmits_without_lto(self):
+    engine_src = checked_in_engine_src()
+    if engine_src is None:
+      self.skipTest('no builder files beside the module')
+    build = windows_trial.builder_build(engine_src, BUILDER_FILE, 'ci\\host_release')
+    self.assertEqual(build['directory'], 'ci/host_release')
+    self.assertEqual(
+        build['targets'], ['windows', 'gen_snapshot', 'flutter/build/archives:windows_flutter']
+    )
+    self.assertEqual(
+        build['uploads'], [(
+            'out/ci/host_release/zip_archives/windows-x64-release/windows-x64-flutter.zip',
+            'windows-x64-release/windows-x64-flutter.zip'
+        )]
+    )
+    # What tools/gn --bazel makes of the flags, from the table beside this
+    # module: the build's own are a build with link-time optimization, a
+    # presubmit's the same build with it turned off.
+    builds = bazel_ci.load_builds(engine_src, 'windows')
+    flags = windows_trial.bazel_flags(build['flags'])
+    own = bazel_ci.match_build(builds, flags)
+    self.assertEqual((own['name'], own['options']), ('ci\\host_release', []))
+    presubmit = bazel_ci.match_build(builds, windows_trial.presubmit_flags(flags))
+    self.assertEqual((presubmit['name'], presubmit['config'], presubmit['options']),
+                     ('ci\\host_release', own['config'], [bazel_ci.LTO_OFF_OPTION]))
+
+  def test_the_trial_steps_name_builds_and_end_in_their_time(self):
+    engine_src = checked_in_engine_src()
+    if engine_src is None:
+      self.skipTest('no builder files beside the module')
+    with open(os.path.join(engine_src, *STEPS_FILE.split('/')), encoding='utf-8') as stream:
+      steps = [test for test in json.load(stream)['tests'] if test.get('script') == TRIAL_SCRIPT]
+    tried = []
+    for step in steps:
+      arguments = windows_trial.argument_parser().parse_args(step['parameters'])
+      build = windows_trial.builder_build(engine_src, arguments.builder_file, arguments.build)
+      self.assertTrue(build['targets'], step['name'])
+      self.assertTrue(build['uploads'], step['name'])
+      tried.append(build['directory'])
+      # The script ends by itself before the recipe would end the step: a
+      # step the recipe ends has failed, and the build with it.
+      self.assertLess(
+          arguments.budget + windows_trial.WATCHDOG_GRACE_SECS, step['test_timeout_secs'],
+          step['name']
+      )
+      self.assertEqual(step['max_attempts'], 1, step['name'])
+    self.assertEqual(tried, ['ci/host_debug', 'ci/host_release'])
 
 
 class BazelFlagsTest(unittest.TestCase):
@@ -328,6 +413,25 @@ class BazelFlagsTest(unittest.TestCase):
     self.assertEqual(flags, ['--target-dir', 'ci/x', '--no-rbe', '--bazel'])
     self.assertIs(bazel_ci.rbe_flag(flags), False)
     self.assertEqual(windows_trial.bazel_flags(['--unoptimized']), ['--unoptimized', '--bazel'])
+
+
+class PresubmitFlagsTest(unittest.TestCase):
+
+  def test_no_lto_follows_flags_that_lack_it(self):
+    flags = windows_trial.bazel_flags(HOST_RELEASE['gn'])
+    self.assertEqual(
+        windows_trial.presubmit_flags(flags), [
+            '--target-dir', 'ci/host_release', '--runtime-mode', 'release', '--thin-lto',
+            '--no-rbe', '--bazel', '--bazel-rbe', '--no-lto'
+        ]
+    )
+    # The list it was given is as it was.
+    self.assertNotIn('--no-lto', flags)
+
+  def test_flags_that_have_it_stay_as_they_are(self):
+    flags = windows_trial.bazel_flags(HOST_DEBUG['gn'])
+    self.assertEqual(windows_trial.presubmit_flags(flags), flags)
+    self.assertEqual(windows_trial.presubmit_flags(flags).count('--no-lto'), 1)
 
 
 class ListingTest(TrialTestCase):
@@ -780,11 +884,11 @@ class TrialRun(TrialTestCase):  # pylint: disable=too-many-instance-attributes
       return self.pdb_verdict, output
     return ('exit 0' if name != 'gn' or self.gn_writes else 'exit 1'), output
 
-  def trial(self, budget=3600):
+  def trial(self, budget=3600, name='ci\\host_debug'):
     probe = self.probe(budget)
     with unittest.mock.patch.object(probe, 'run', side_effect=self.run_command), \
         unittest.mock.patch.object(windows_probe, 'find_ninja', return_value='ninja.exe'):
-      probe.stage('trial', windows_trial.trial, probe, BUILDER_FILE, 'ci\\host_debug')
+      probe.stage('trial', windows_trial.trial, probe, BUILDER_FILE, name)
     return probe
 
 
@@ -811,6 +915,31 @@ class TrialTest(TrialRun):
     self.assertGreater(build[2], 3600 - windows_trial.RESERVE_SECS - 60)
     # The server of the build is shut down by the directory's description.
     self.end_server.assert_called_once_with({'a': 1, 'options': [windows_trial.KEEP_GOING]})
+
+  def test_a_presubmit_builds_without_lto_as_the_recipe_does(self):
+    self.builder_file([HOST_DEBUG, HOST_RELEASE])
+    self.out = os.path.join(self.engine_src, 'out', 'ci', 'host_release')
+    command = [sys.executable, os.path.join(self.engine_src, 'flutter', 'tools', 'gn')]
+    own = windows_trial.bazel_flags(HOST_RELEASE['gn'])
+    said = "a presubmit: --no-lto after the build's own flags, as the recipe has it\n"
+    self.trial(name='ci\\host_release')
+    self.assertEqual(self.started[0][1], command + own + ['--no-lto'])
+    self.assertEqual(self.started[1][1][:3], ['ninja.exe', '-C', 'out/ci/host_release'])
+    self.assertIn(said, self.report())
+    self.assertIn('the flags: ' + ' '.join(own) + ' --no-lto\n', self.report())
+    # Off a presubmit the build is the builder file's own.
+    for realm in ('flutter:prod', None):
+      with self.subTest(realm=realm):
+        self.luci_realm.return_value = realm
+        self.started.clear()
+        self.trial(name='ci\\host_release')
+        self.assertEqual(self.started[0][1], command + own)
+        self.assertIn('the flags: ' + ' '.join(own) + '\n', self.report())
+
+  def test_a_build_with_no_lto_among_its_flags_gets_no_second(self):
+    self.trial()
+    self.assertEqual(self.started[0][1].count('--no-lto'), 1)
+    self.assertNotIn('a presubmit: --no-lto', self.report())
 
   def test_the_archives_beside_gns(self):
     self.trial()
