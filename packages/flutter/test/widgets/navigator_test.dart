@@ -4008,6 +4008,51 @@ void main() {
       );
       expect(error.toString(), isNot(contains('Navigator.removeRoute()')));
     });
+
+    testWidgets('does not blame a removeRoute that did nothing after the pages were emptied', (
+      WidgetTester tester,
+    ) async {
+      final navigatorKey = GlobalKey<NavigatorState>();
+      // An empty Navigator.pages also reports its own error, so collect them all.
+      final errors = <FlutterErrorDetails>[];
+      final FlutterExceptionHandler? originalOnError = FlutterError.onError;
+      FlutterError.onError = errors.add;
+      addTearDown(() => FlutterError.onError = originalOnError);
+      Widget buildNavigator(List<Page<void>> pages) {
+        return TestDependencies(
+          child: Navigator(
+            key: navigatorKey,
+            pages: pages,
+            onDidRemovePage: (Page<Object?> page) {},
+          ),
+        );
+      }
+
+      await tester.pumpWidget(
+        buildNavigator(const <Page<void>>[
+          TestPage<void>(key: ValueKey<String>('page'), child: Text('page')),
+        ]),
+      );
+      final ModalRoute<dynamic> route = ModalRoute.of(tester.element(find.text('page')))!;
+      await tester.pumpWidget(buildNavigator(const <Page<void>>[]));
+      await tester.pump(const Duration(milliseconds: 50));
+      // This does nothing, because the route is already being removed.
+      removeRouteFromNamedHelper(navigatorKey.currentState!, route);
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(buildNavigator(const <Page<void>>[]));
+
+      final FlutterError error = errors
+          .map((FlutterErrorDetails details) => details.exception)
+          .whereType<FlutterError>()
+          .lastWhere(
+            (FlutterError error) =>
+                error.diagnostics.first.toString() == 'The Navigator has no routes to display.',
+          );
+      expect(error.toString(), isNot(contains('Navigator.removeRoute()')));
+      expect(error.toString(), isNot(contains('Navigator.pop()')));
+      expect(error.toString(), contains('Navigator.pages'));
+      expect(error.diagnostics.whereType<DiagnosticsStackTrace>(), isEmpty);
+    });
   });
 
   group('Page api', () {

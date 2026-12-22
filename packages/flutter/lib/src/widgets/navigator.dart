@@ -5695,8 +5695,8 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
       // Popping the last route is allowed as long as a new route is added
       // before the next build, so only record it here. [build] reports it if
       // the navigator is still empty by then.
-      if (!_history.any(_RouteEntry.willBePresentPredicate)) {
-        _debugLastRouteRemovedDescription = debugRouteDescription ?? entry.route.toString();
+      if (debugRouteDescription != null && !_history.any(_RouteEntry.willBePresentPredicate)) {
+        _debugLastRouteRemovedDescription = debugRouteDescription;
         _debugLastRouteRemovedMethod = 'Navigator.pop()';
         _debugLastRouteRemovedStack = StackTrace.current;
       }
@@ -5706,15 +5706,19 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     _afterNavigation(entry.route);
   }
 
-  /// Describes the route of `entry` if removing it would leave this navigator
-  /// with no routes, and returns null otherwise.
+  /// Describes the route of `entry` if it is the only route that will be
+  /// present in this navigator, and returns null otherwise.
+  ///
+  /// Returns null if `entry` is already being removed, so that a call that
+  /// does nothing is not reported as the one that removed the last route.
   ///
   /// This must be called before [_flushHistoryUpdates], which can dispose the
   /// route synchronously. Calling [Route.toString] after that is not safe.
   ///
   /// Only used in debug mode.
   String? _debugDescribeRouteIfLast(_RouteEntry entry) {
-    final bool isLast = !_history.any((_RouteEntry e) => e != entry && e.willBePresent);
+    final bool isLast =
+        entry.willBePresent && !_history.any((_RouteEntry e) => e != entry && e.willBePresent);
     return isLast ? entry.route.toString() : null;
   }
 
@@ -5791,11 +5795,11 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     entry.complete(result, isReplaced: false, imperativeRemoval: true);
     _flushHistoryUpdates(rearrangeOverlay: false);
     assert(() {
-      // If the last route has already been popped and is still animating out,
-      // this call did nothing, so keep reporting the call to [pop].
-      if (_debugLastRouteRemovedStack == null &&
-          !_history.any(_RouteEntry.willBePresentPredicate)) {
-        _debugLastRouteRemovedDescription = debugRouteDescription ?? entry.route.toString();
+      // If the route was already being removed, for example because it was
+      // popped and is still animating out, this call did nothing, and
+      // debugRouteDescription is null.
+      if (debugRouteDescription != null && !_history.any(_RouteEntry.willBePresentPredicate)) {
+        _debugLastRouteRemovedDescription = debugRouteDescription;
         _debugLastRouteRemovedMethod = 'Navigator.removeRoute()';
         _debugLastRouteRemovedStack = StackTrace.current;
       }
