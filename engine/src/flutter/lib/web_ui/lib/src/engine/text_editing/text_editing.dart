@@ -1829,10 +1829,8 @@ abstract class DefaultTextEditingStrategy
     _pendingBlurConnectionCloseTimer?.cancel();
     _pendingBlurConnectionCloseTimer = null;
 
-    // Preserve the internal scroll position only when the element is connected
-    // and ready to be saved, because a detached or unplaced element would
-    // overwrite the saved offset with 0 or a clamped value.
-    if (canPreserveScrollTop && geometry != null && lastEditingState != null) {
+    // Preserve the internal scroll position.
+    if (geometry != null && lastEditingState != null && (activeDomElement.isConnected ?? false)) {
       final key = '${geometry!.hashCode}_${lastEditingState!.text.hashCode}';
       _preservedScrollTops[key] = activeDomElement.scrollTop;
     }
@@ -2089,34 +2087,14 @@ abstract class DefaultTextEditingStrategy
     moveFocusToActiveDomElement();
 
     // Restore the internal scroll position.
-    restorePreservedScrollTop();
+    _restorePreservedScrollTop();
   }
 
-  /// Whether [disable] may save `activeDomElement.scrollTop`.
-  @protected
-  bool get canPreserveScrollTop => activeDomElement.isConnected ?? false;
-
-  /// Restores any saved internal scroll offset once the editing element is
-  /// connected to the DOM.
-  ///
-  /// Returns `true` when the lookup ran (even if no saved offset matched), or
-  /// `false` if the element was not ready to restore.
-  @protected
-  bool restorePreservedScrollTop() {
-    final DomHTMLElement? element = domElement;
-    if (!isEnabled ||
-        element == null ||
-        geometry == null ||
-        lastEditingState == null ||
-        !(element.isConnected ?? false)) {
-      return false;
+  void _restorePreservedScrollTop() {
+    if (geometry != null && lastEditingState != null && (activeDomElement.isConnected ?? false)) {
+      final key = '${geometry!.hashCode}_${lastEditingState!.text.hashCode}';
+      activeDomElement.scrollTop = _preservedScrollTops.remove(key) ?? 0.0;
     }
-    final key = '${geometry!.hashCode}_${lastEditingState!.text.hashCode}';
-    final double? savedScrollTop = _preservedScrollTops.remove(key);
-    if (savedScrollTop != null) {
-      element.scrollTop = savedScrollTop;
-    }
-    return true;
   }
 
   /// Prevent default behavior for mouse down, up and move.
@@ -2211,24 +2189,8 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   bool _canPosition = true;
 
   bool _needsFocusAfterUnfocusedMount = false;
-  bool _needsScrollTopRestore = false;
 
   _PendingIosTouchAction? get _pendingAction => owner._iosTouchGesture?.pendingAction;
-
-  @override
-  bool get canPreserveScrollTop => super.canPreserveScrollTop && !_needsScrollTopRestore;
-
-  @override
-  bool restorePreservedScrollTop() {
-    if (!_canPosition || !_needsScrollTopRestore) {
-      return false;
-    }
-    if (!super.restorePreservedScrollTop()) {
-      return false;
-    }
-    _needsScrollTopRestore = false;
-    return true;
-  }
 
   @override
   bool get shouldDeferEditingElementMount =>
@@ -2322,12 +2284,14 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     }
     if (disposition == _IosTouchDisposition.cancel) {
       _needsFocusAfterUnfocusedMount = true;
+      _restorePreservedScrollTop();
       return;
     }
     if (lastEditingState != null && lastEditingState!.isValid) {
       lastEditingState!.applyToDomElement(element);
     }
     focusDomElement(element);
+    _restorePreservedScrollTop();
   }
 
   @override
@@ -2338,7 +2302,6 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   }) {
     _cancelPendingOperation();
     _needsFocusAfterUnfocusedMount = false;
-    _needsScrollTopRestore = true;
     final _IosTouchGesture? gesture = _eligibleDeferredGesture(inputConfig.viewId);
     super.initializeTextEditing(inputConfig, onChange: onChange, onAction: onAction);
     if (gesture != null) {
@@ -2466,7 +2429,6 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     _cancelPendingOperation();
     _needsFocusAfterUnfocusedMount = false;
     super.disable();
-    _needsScrollTopRestore = false;
     _positionInputElementTimer?.cancel();
     _positionInputElementTimer = null;
   }
@@ -2522,7 +2484,6 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     moveFocusToActiveDomElement();
     geometry?.applyToDomElement(activeDomElement);
     scrollIntoViewIfEmbedded();
-    restorePreservedScrollTop();
   }
 }
 

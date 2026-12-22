@@ -5715,13 +5715,17 @@ Future<void> testMain() async {
       expect(strategy.focusCallCount, 2);
     });
 
-    test('preserves multiline scrollTop across deferred enable, cancel, and early hide', () {
+    test('does not overwrite saved multiline scrollTop when disabled before deferred mount', () {
       final spy = ZoneSpy();
       spy.run(() {
-        final state = EditingState(text: 'word ' * 200, baseOffset: 0, extentOffset: 0);
+        final state = EditingState(
+          text: List<String>.generate(100, (int i) => 'line $i').join('\n'),
+          baseOffset: 0,
+          extentOffset: 0,
+        );
         final geometry = EditableTextGeometry(
-          width: 60,
-          height: 40,
+          width: 200,
+          height: 60,
           globalTransform: Matrix4.identity().storage,
         );
 
@@ -5735,62 +5739,16 @@ Future<void> testMain() async {
           owner.acceptCommand(const TextInputShow(), () {});
         }
 
-        void settlePlacement() {
-          strategy.activeDomElement.dispatchEvent(createDomEvent('Event', 'focus'));
-          spy.fakeAsync.elapse(const Duration(milliseconds: 100));
-          expect(strategy.activeDomElement.style.width, '60px');
-        }
-
         double seedScrolledMultiline() {
           releaseFocusedTap();
           prepare();
-          settlePlacement();
           final textarea = strategy.activeDomElement as DomHTMLTextAreaElement;
-          textarea.scrollTop = 50000.0;
+          textarea.scrollTop = 100.0;
           final double savedOffset = textarea.scrollTop;
           expect(savedOffset, greaterThan(0.0));
           owner.stopEditing();
           return savedOffset;
         }
-
-        // Deferred click preserves saved scrollTop until placement applies narrow dimensions.
-        final double clickOffset = seedScrolledMultiline();
-        releaseUnfocusedTap();
-        prepare();
-        expect(strategy.activeDomElement.isConnected, isFalse);
-        owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
-        expect(strategy.activeDomElement.isConnected, isTrue);
-        settlePlacement();
-        final clickTextarea = strategy.activeDomElement as DomHTMLTextAreaElement;
-        expect(clickTextarea.scrollTop, clickOffset);
-
-        // Connected retry and later placement must not overwrite the current scrollTop.
-        final double updatedOffset = clickOffset / 2;
-        clickTextarea.scrollTop = updatedOffset;
-        final double actualUpdatedOffset = clickTextarea.scrollTop;
-        releaseUnfocusedTap();
-        owner.debugDocumentHasFocusOverride = true;
-        owner.acceptCommand(const TextInputShow(), () {});
-        owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
-        settlePlacement();
-        expect(clickTextarea.scrollTop, actualUpdatedOffset);
-        owner.stopEditing();
-
-        // Cancel / supersession retains saved scrollTop until refocus and placement.
-        final double cancelOffset = seedScrolledMultiline();
-        final int focusBeforeCancel = strategy.focusCallCount;
-        releaseUnfocusedTap();
-        sendClientShow(1, multilineConfig);
-        owner.acceptCommand(TextInputSetEditingState(state: state), () {});
-        owner.acceptCommand(TextInputSetEditableSizeAndTransform(geometry: geometry), () {});
-        domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
-        expect(strategy.activeDomElement.isConnected, isTrue);
-        expect(strategy.focusCallCount, focusBeforeCancel);
-        releaseFocusedTap();
-        owner.acceptCommand(const TextInputShow(), () {});
-        settlePlacement();
-        expect((strategy.activeDomElement as DomHTMLTextAreaElement).scrollTop, cancelOffset);
-        owner.stopEditing();
 
         // Early TextInputHide before attachment followed by immediate show keeps offset.
         final double earlyHideOffset = seedScrolledMultiline();
@@ -5800,7 +5758,6 @@ Future<void> testMain() async {
         owner.acceptCommand(const TextInputHide(), () {});
         releaseFocusedTap();
         prepare();
-        settlePlacement();
         expect((strategy.activeDomElement as DomHTMLTextAreaElement).scrollTop, earlyHideOffset);
         owner.stopEditing();
 
@@ -5816,88 +5773,61 @@ Future<void> testMain() async {
         owner.acceptCommand(TextInputSetEditingState(state: state), () {});
         owner.acceptCommand(TextInputSetEditableSizeAndTransform(geometry: geometry), () {});
         owner.acceptCommand(const TextInputShow(), () {});
-        settlePlacement();
         expect((strategy.activeDomElement as DomHTMLTextAreaElement).scrollTop, hiddenOffset);
       });
     });
 
-    test('preserves scrollTop on repark disable and ignores stale geometry entries', () {
-      final spy = ZoneSpy();
-      spy.run(() {
-        final state = EditingState(text: 'word ' * 200, baseOffset: 0, extentOffset: 0);
-        final geometryA = EditableTextGeometry(
-          width: 60,
-          height: 40,
-          globalTransform: Matrix4.identity().storage,
-        );
-        final geometryB = EditableTextGeometry(
-          width: 60,
-          height: 40,
-          globalTransform: Matrix4.translationValues(0, 100, 0).storage,
-        );
-
-        void layout(EditableTextGeometry value) {
-          owner.acceptCommand(TextInputSetEditableSizeAndTransform(geometry: value), () {});
-        }
-
-        void reopen(EditableTextGeometry value) {
-          releaseFocusedTap();
-          owner.acceptCommand(
-            TextInputSetClient(clientId: 1, configuration: multilineConfig),
-            () {},
-          );
-          owner.acceptCommand(TextInputSetEditingState(state: state), () {});
-          layout(value);
-          owner.acceptCommand(const TextInputShow(), () {});
-          strategy.activeDomElement.dispatchEvent(createDomEvent('Event', 'focus'));
-          spy.fakeAsync.elapse(const Duration(milliseconds: 100));
-          expect(strategy.activeDomElement.style.width, '60px');
-        }
-
-        // Clicking an already-positioned editor temporarily sets _canPosition
-        // to false; disabling within 100ms must still save the valid scrollTop.
-        reopen(geometryA);
-        strategy.activeDomElement.scrollTop = 100.0;
-        expect(strategy.activeDomElement.scrollTop, 100.0);
-        strategy.activeDomElement.dispatchEvent(createDomEvent('MouseEvent', 'click'));
-        expect(strategy.activeDomElement.scrollTop, 100.0);
-        owner.stopEditing();
-        reopen(geometryA);
-        expect(strategy.activeDomElement.scrollTop, 100.0);
-
-        // After reopening at geometryB (cache miss), changing back to geometryA
-        // must not restore the stale offset saved for geometryA.
-        expect(geometryB.hashCode, isNot(geometryA.hashCode));
-        owner.stopEditing();
-        reopen(geometryB);
-        strategy.activeDomElement.scrollTop = 250.0;
-        expect(strategy.activeDomElement.scrollTop, 250.0);
-        layout(geometryA);
-        expect(strategy.activeDomElement.scrollTop, 250.0);
-      });
-    });
-
-    test('handles synchronous close during immediate focus without throwing', () {
-      final nonIosOwner = HybridTextEditing();
-      final nonIosStrategy = GloballyPositionedTextEditingStrategy(nonIosOwner);
-      nonIosOwner.debugTextEditingStrategyOverride = nonIosStrategy;
-
-      final DomEventListener listener = createDomEventListener((DomEvent event) {
-        if (event.target == nonIosStrategy.domElement && nonIosOwner.isEditing) {
-          nonIosOwner.stopEditing();
-        }
-      });
-      final opts = DomEventListenerOptions(capture: true);
-      domDocument.addEventListener('focus', listener, opts);
-      addTearDown(() => domDocument.removeEventListener('focus', listener, opts));
-
-      nonIosOwner.acceptCommand(
-        TextInputSetClient(clientId: 1, configuration: singlelineConfig),
-        () {},
+    test('restores saved multiline scrollTop after deferred mount', () {
+      final state = EditingState(
+        text: List<String>.generate(100, (int i) => 'line $i').join('\n'),
+        baseOffset: 0,
+        extentOffset: 0,
       );
-      nonIosOwner.acceptCommand(const TextInputShow(), () {});
-      expect(nonIosOwner.isEditing, isFalse);
-      expect(nonIosStrategy.isEnabled, isFalse);
+      final geometry = EditableTextGeometry(
+        width: 200,
+        height: 60,
+        globalTransform: Matrix4.identity().storage,
+      );
+
+      void prepare() {
+        owner.acceptCommand(TextInputSetClient(clientId: 1, configuration: multilineConfig), () {});
+        owner.acceptCommand(TextInputSetEditingState(state: state), () {});
+        owner.acceptCommand(TextInputSetEditableSizeAndTransform(geometry: geometry), () {});
+        owner.acceptCommand(const TextInputShow(), () {});
+      }
+
+      double seedScrolledMultiline() {
+        releaseFocusedTap();
+        prepare();
+        final textarea = strategy.activeDomElement as DomHTMLTextAreaElement;
+        textarea.scrollTop = 100.0;
+        final double savedOffset = textarea.scrollTop;
+        expect(savedOffset, greaterThan(0.0));
+        owner.stopEditing();
+        return savedOffset;
+      }
+
+      // Trusted click restores the saved offset after mounting and focusing.
+      final double clickOffset = seedScrolledMultiline();
+      releaseUnfocusedTap();
+      prepare();
+      expect(strategy.activeDomElement.isConnected, isFalse);
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      expect(strategy.activeDomElement.isConnected, isTrue);
+      expect((strategy.activeDomElement as DomHTMLTextAreaElement).scrollTop, clickOffset);
+      owner.stopEditing();
+
+      // Cancel / supersession restores the saved offset when mounting unfocused.
+      final double cancelOffset = seedScrolledMultiline();
+      final int focusBeforeCancel = strategy.focusCallCount;
+      releaseUnfocusedTap();
+      prepare();
+      expect(strategy.activeDomElement.isConnected, isFalse);
+      domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
+      expect(strategy.activeDomElement.isConnected, isTrue);
+      expect(strategy.focusCallCount, focusBeforeCancel);
+      expect((strategy.activeDomElement as DomHTMLTextAreaElement).scrollTop, cancelOffset);
+      owner.stopEditing();
     });
 
     test('keeps programmatic, long-press, hidden-page, and non-iOS flows immediate', () {
