@@ -197,17 +197,19 @@ class FailingAllocator : public Allocator {
 
   ~FailingAllocator() = default;
 
+  void SetFailAllocations(bool fail) { fail_allocations_ = fail; }
+
   std::shared_ptr<DeviceBuffer> OnCreateBuffer(
-      const DeviceBufferDescriptor& desc) {
+      const DeviceBufferDescriptor& desc) override {
     // Magic number used in test below to trigger failure.
-    if (desc.size == kMagicFailingAllocation) {
+    if (fail_allocations_ || desc.size == kMagicFailingAllocation) {
       return nullptr;
     }
     return delegate_->CreateBuffer(desc);
   }
 
   std::shared_ptr<Texture> OnCreateTexture(const TextureDescriptor& desc,
-                                           bool threadsafe) {
+                                           bool threadsafe) override {
     return delegate_->CreateTexture(desc);
   }
 
@@ -217,6 +219,7 @@ class FailingAllocator : public Allocator {
 
  private:
   std::shared_ptr<Allocator> delegate_;
+  bool fail_allocations_ = false;
 };
 
 TEST(GpuSubmissionTrackerTest, WatermarkHandlesOutOfOrderCompletion) {
@@ -286,6 +289,44 @@ TEST_P(HostBufferTest, EmplaceWithFailingAllocationDoesntCrash) {
   EXPECT_EQ(view.GetBuffer(), nullptr);
   EXPECT_EQ(view.GetRange().offset, 0u);
   EXPECT_EQ(view.GetRange().length, 0u);
+}
+
+TEST_P(HostBufferTest, MaybeCreateNewBufferFailurePreservesValidBufferIndex) {
+  ScopedValidationDisable disable;
+  std::shared_ptr<FailingAllocator> allocator =
+      std::make_shared<FailingAllocator>(GetContext()->GetResourceAllocator());
+  auto buffer =
+      HostBuffer::Create(allocator, GetContext()->GetIdleWaiter(), 256);
+
+  // Fill most of the first block so a second large allocation triggers
+  // MaybeCreateNewBuffer while leaving room for a small allocation.
+  auto first_view = buffer->Emplace(nullptr, 1020000, 0);
+  ASSERT_TRUE(first_view);
+  EXPECT_EQ(buffer->GetStateForTest().current_buffer, 0u);
+  EXPECT_EQ(buffer->GetStateForTest().total_buffer_count, 1u);
+
+  allocator->SetFailAllocations(true);
+  auto failed_view = buffer->Emplace(nullptr, 1020000, 0);
+  EXPECT_EQ(failed_view.GetBuffer(), nullptr);
+  EXPECT_EQ(buffer->GetStateForTest().current_buffer, 0u);
+  EXPECT_EQ(buffer->GetStateForTest().total_buffer_count, 1u);
+
+  // A subsequent allocation that fits in the existing block must still use the
+  // valid buffer index without accessing out of bounds.
+  auto small_view = buffer->Emplace(nullptr, 16, 0);
+  ASSERT_TRUE(small_view);
+  EXPECT_EQ(small_view.GetBuffer(), first_view.GetBuffer());
+  EXPECT_EQ(small_view.GetRange(), Range(1020000, 16));
+
+  // Once allocations succeed again, growing into the next block must land on
+  // the newly pushed buffer rather than skipping past it.
+  allocator->SetFailAllocations(false);
+  auto recovered_view = buffer->Emplace(nullptr, 1020000, 0);
+  ASSERT_TRUE(recovered_view);
+  EXPECT_NE(recovered_view.GetBuffer(), first_view.GetBuffer());
+  EXPECT_EQ(recovered_view.GetRange(), Range(0, 1020000));
+  EXPECT_EQ(buffer->GetStateForTest().current_buffer, 1u);
+  EXPECT_EQ(buffer->GetStateForTest().total_buffer_count, 2u);
 }
 
 }  // namespace  testing
