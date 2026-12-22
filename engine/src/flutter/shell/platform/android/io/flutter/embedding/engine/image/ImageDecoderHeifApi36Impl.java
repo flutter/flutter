@@ -48,6 +48,10 @@ class ImageDecoderHeifApi36Impl extends ImageDecoderDefaultImpl {
     BitmapFactory.Options decodeOptions = new BitmapFactory.Options();
     decodeOptions.inPreferredConfig = Bitmap.Config.ARGB_8888;
     Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, decodeOptions);
+    if (bitmap == null) {
+      // BitmapFactory returns null, rather than throwing, when it can't decode the image.
+      return null;
+    }
     if (metadata.rotation != 0) {
       Matrix matrix = new Matrix();
       matrix.postRotate(metadata.rotation);
