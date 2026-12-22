@@ -270,6 +270,8 @@ enum WidgetState with WidgetStatesConstraint {
   /// See https://material.io/design/interaction/states.html#usage.
   error;
 
+  // When adding enum values here, also add them as `static const` values in WidgetStatesConstraint.
+
   /// {@template flutter.widgets.WidgetState.any}
   /// To prevent a situation where each [WidgetStatesConstraint]
   /// isn't satisfied by the given set of states, consider adding
