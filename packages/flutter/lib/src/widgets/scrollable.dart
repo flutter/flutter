@@ -1338,7 +1338,7 @@ class _ScrollableSelectionContainerDelegate extends MultiSelectableSelectionCont
       if (localPosition.dy < 0 || localPosition.dx < 0) {
         return box.localToGlobal(_kBeforeContentOrigin);
       }
-      if (localPosition.dy > box.size.height || localPosition.dx > box.size.width) {
+      if (localPosition.dy >= box.size.height || localPosition.dx >= box.size.width) {
         return Offset.infinite;
       }
     }

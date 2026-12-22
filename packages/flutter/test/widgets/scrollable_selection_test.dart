@@ -2037,16 +2037,18 @@ void main() {
       );
     }
 
-    // A vertical list whose first child is a 100 tall horizontal list of 100 wide
-    // 'H n' items, followed by sixty 20 tall 'V n' rows. When [horizontalWidth] is
-    // given, the horizontal list is that wide and left aligned.
+    // A vertical list whose first child is a [horizontalHeight] tall horizontal
+    // list of 100 wide 'H n' items, followed by sixty 20 tall 'V n' rows. When
+    // [horizontalWidth] is given, the horizontal list is that wide and left
+    // aligned.
     Widget nestedListViews({
       required ScrollController verticalController,
       required ScrollController horizontalController,
+      double horizontalHeight = 100,
       double? horizontalWidth,
     }) {
       Widget horizontalList = SizedBox(
-        height: 100,
+        height: horizontalHeight,
         width: horizontalWidth,
         child: ListView.builder(
           scrollDirection: Axis.horizontal,
@@ -2280,6 +2282,65 @@ void main() {
         );
         expect(paragraphOf(tester, 'V 0').selections, isEmpty);
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'selection started on the bottom edge of a vertical list does not auto scroll a taller child horizontal list',
+      (WidgetTester tester) async {
+        final outerController = ScrollController();
+        addTearDown(outerController.dispose);
+        final verticalController = ScrollController();
+        addTearDown(verticalController.dispose);
+        final horizontalController = ScrollController();
+        addTearDown(horizontalController.dispose);
+        await pumpNestedScrollableFixture(
+          tester,
+          outerController: outerController,
+          nested: nestedListViews(
+            verticalController: verticalController,
+            horizontalController: horizontalController,
+            // Taller than the 300 tall vertical list (y 200..500) so the child
+            // horizontal list spans y 200..600 (clipped by the parent viewport).
+            horizontalHeight: 400,
+          ),
+        );
+
+        final below0TopEdge = Offset(
+          insideText(tester, 'Below 0').dx,
+          tester.getBottomLeft(find.byKey(nestedScrollableKey)).dy,
+        );
+        expect(below0TopEdge.dy, 500.0);
+
+        final TestGesture gesture = await tester.startGesture(
+          below0TopEdge,
+          kind: ui.PointerDeviceKind.mouse,
+        );
+        addTearDown(gesture.removePointer);
+        await tester.pump();
+        // Drag up across the parent vertical list so it receives the start edge
+        // at y = 500, then drag back down below the parent (y = 550).
+        await gesture.moveTo(insideText(tester, 'Above 8'));
+        await tester.pumpAndSettle();
+        await gesture.moveTo(Offset(insideText(tester, 'Below 2').dx, 550));
+        await tester.pumpAndSettle();
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(outerController.offset, 0.0);
+        expect(verticalController.offset, 0.0);
+        expect(horizontalController.offset, 0.0);
+        expect(paragraphOf(tester, 'Above 8').selections, isEmpty);
+        expect(paragraphOf(tester, 'Below 0').selections, <TextSelection>[
+          const TextSelection(baseOffset: 2, extentOffset: 7),
+        ]);
+        expect(paragraphOf(tester, 'Below 1').selections, <TextSelection>[
+          const TextSelection(baseOffset: 0, extentOffset: 7),
+        ]);
+        expect(paragraphOf(tester, 'Below 2').selections, <TextSelection>[
+          const TextSelection(baseOffset: 0, extentOffset: 2),
+        ]);
       },
     );
 
