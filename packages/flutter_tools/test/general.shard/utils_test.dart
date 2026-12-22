@@ -157,6 +157,12 @@ baz=qux
       expect(interpolateString(r'\${host}${host}', <String, String>{'host': 'pi'}), r'\${host}pi');
     });
 
+    test('only an odd number of backslashes escapes a placeholder', () {
+      const values = <String, String>{'host': 'pi'};
+      expect(interpolateString(r'\\${host}', values), r'\\pi');
+      expect(interpolateString(r'\\\${host}', values), r'\\\${host}');
+    });
+
     test('preserves escaped placeholders even when the key is missing', () {
       expect(interpolateString(r'echo \${HOME}:${HOME}', <String, String>{}), r'echo \${HOME}:');
     });

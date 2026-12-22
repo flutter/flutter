@@ -446,8 +446,8 @@ bool _isWhitespace(_AnsiRun run) {
       rune == 0xFEFF;
 }
 
-// Match placeholders such as ${host} unless the dollar sign follows a backslash.
-final _interpolationRegex = RegExp(r'(?<!\\)\$\{([^}]*)\}');
+// Match placeholders such as ${host} and capture the variable name.
+final _interpolationRegex = RegExp(r'\$\{([^}]*)\}');
 
 /// Given a string that possibly contains string interpolation sequences
 /// (so for example, something like `ping -n 1 ${host}`), replace all those
@@ -456,7 +456,8 @@ final _interpolationRegex = RegExp(r'(?<!\\)\$\{([^}]*)\}');
 /// If the value could not be found inside [replacementValues], an empty
 /// string will be substituted instead.
 ///
-/// An escaped placeholder such as `\${host}` is left unchanged, including the backslash.
+/// An odd number of backslashes before the dollar sign escapes the placeholder.
+/// Backslashes are preserved, so `\${host}` stays literal and `\\${host}` expands the variable.
 ///
 /// Example:
 /// ```dart
@@ -468,11 +469,14 @@ final _interpolationRegex = RegExp(r'(?<!\\)\$\{([^}]*)\}');
 /// ```
 String interpolateString(String toInterpolate, Map<String, String> replacementValues) {
   return toInterpolate.replaceAllMapped(_interpolationRegex, (Match match) {
-    /// The name of the variable to be inserted into the string.
-    /// Example: If the source string is 'ping -n 1 ${host}',
-    ///   `name` would be 'host'
-    final String name = match.group(1)!;
-    return replacementValues.containsKey(name) ? replacementValues[name]! : '';
+    var backslashes = 0;
+    for (int i = match.start - 1; i >= 0 && toInterpolate[i] == r'\'; i--) {
+      backslashes++;
+    }
+    if (backslashes.isOdd) {
+      return match[0]!;
+    }
+    return replacementValues[match[1]!] ?? '';
   });
 }
 
