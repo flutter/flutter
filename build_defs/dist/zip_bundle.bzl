@@ -187,8 +187,20 @@ def _zip_bundle_impl(ctx):
     # (framework.bzl's, with a relative target), which is the symlink GN's
     # archive stores -- and makes a framework bundle's own links again in a
     # directory it resolved (assemble_directory.py's relink_frameworks).
+    #
+    # zip.py's own arguments go to zip_bundle.py in a params file, a word a
+    # line, when they make too long a line for a command (Bazel draws the
+    # line, --min_param_file_size: 32,768 characters on every host). An
+    # archive names each of its files twice (`-i <source> <name>`), the
+    # Dart SDK's more than 800 of them, and Windows starts no command of
+    # more than 32,767 characters: the first build of that archive on a
+    # Windows host failed so. GN's build runs an action from a response
+    # file there for the same reason. A shorter line stays a line.
+    script_args = ctx.actions.args()
+    script_args.add_all([ctx.file._wrapper, ctx.file._script])
     args = ctx.actions.args()
-    args.add_all([ctx.file._wrapper, ctx.file._script])
+    args.use_param_file("@%s")
+    args.set_param_file_format("multiline")
     args.add("-o", output)
     inputs = []
     entries = []
@@ -273,7 +285,7 @@ def _zip_bundle_impl(ctx):
 
     ctx.actions.run(
         executable = ctx.executable._python,
-        arguments = [args],
+        arguments = [script_args, args],
         inputs = depset(
             inputs + [ctx.file._wrapper, ctx.file._modes, ctx.file._relink, ctx.file._script],
             transitive = [ctx.attr._python_runtime[DefaultInfo].files],

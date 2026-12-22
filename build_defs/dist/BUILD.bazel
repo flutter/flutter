@@ -13,6 +13,7 @@
 # create_xcframework.py action).
 
 load("//build_defs/testing:checkout_script_test.bzl", "checkout_script_test")
+load(":install_test.bzl", "install_test_suite")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -32,7 +33,61 @@ exports_files([
     # The mode a file ships with, for zip_bundle.py and universal.py, and
     # the pass an install makes over what it laid.
     "modes.py",
+    # What a Windows host's install runs where the others run a shell
+    # script (install.bzl).
+    "install_files.py",
 ])
+
+# A Windows host's install: the manifest and the batch file the rule
+# writes for it.
+install_test_suite(name = "install_test")
+
+# The unit tests of three programs whose subject is how a host treats a
+# file -- a read-only one, a mode, a line end. Not on a Windows host yet:
+# there the three files run on trial first (the builder's probe step runs
+# them and reports, engine/src/flutter/build/bazel/windows_probe.py).
+_NOT_ON_WINDOWS_YET = select({
+    "@platforms//os:windows": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+
+# install_files.py: the install's files laid, replaced and given their
+# modes as the shell script lays them.
+checkout_script_test(
+    name = "install_files_test",
+    srcs = [
+        "install_files.py",
+        "install_files_test.py",
+        "modes.py",
+    ],
+    script = "install_files_test.py",
+    target_compatible_with = _NOT_ON_WINDOWS_YET,
+)
+
+# modes.py: what is a program, the mode a file ships with on each host,
+# and the pass over an install's files.
+checkout_script_test(
+    name = "modes_test",
+    srcs = [
+        "modes.py",
+        "modes_test.py",
+    ],
+    script = "modes_test.py",
+    target_compatible_with = _NOT_ON_WINDOWS_YET,
+)
+
+# zip_bundle.py: the arguments of a params file in their place.
+checkout_script_test(
+    name = "zip_bundle_test",
+    srcs = [
+        "assemble_directory.py",
+        "modes.py",
+        "zip_bundle.py",
+        "zip_bundle_test.py",
+    ],
+    script = "zip_bundle_test.py",
+    target_compatible_with = _NOT_ON_WINDOWS_YET,
+)
 
 # archive_checksum.py's unit tests: the file is the tool's encoding of the
 # URL and the archive's SHA-256, byte for byte.

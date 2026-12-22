@@ -3,6 +3,7 @@
 # Copyright 2013 The Flutter Authors. All rights reserved.
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
+
 """The mode a file of the build ships with (zip_bundle.py, universal.py, install.bzl).
 
 GN's archives and build directories carry each file's own mode: build/zip.py
@@ -26,6 +27,12 @@ and its execute bit is kept (GN's archives keep it too: the fonts and icons
 that are executable in the Dart SDK). A file that is executable and not
 writable is an action's output, whose mode says nothing: it is 0755 if it is
 a program, 0644 if not.
+
+On a Windows host a file has no such mode. GN's archives of a Windows build
+carry what Python reads there instead: 0666, and 0777 for a file whose name
+Windows runs (.exe, .bat, .cmd, .com) -- os.stat makes the execute bits up
+from the name. shipped_mode() gives the same there, whether or not the file
+is read-only, which every output of an action is.
 
 Run as a script, it gives the files an install laid out those modes:
 
@@ -97,9 +104,15 @@ def is_program(path):
     return _is_mach_o_program(head)
 
 
-def shipped_mode(path):
-  """The mode the file ships with: 0o755 or 0o644 (see the module's docstring)."""
+def shipped_mode(path, windows=None):
+  """The mode the file ships with: 0o755 or 0o644 (see the module's docstring).
+
+  On a Windows host (`windows`: this host by default) 0o777 or 0o666, by the
+  execute bits Python reads there, which say what the file's name is.
+  """
   mode = stat.S_IMODE(os.stat(path).st_mode)
+  if os.name == 'nt' if windows is None else windows:
+    return 0o777 if mode & 0o111 else 0o666
   if not mode & 0o111:
     return 0o644
   if mode & 0o222:

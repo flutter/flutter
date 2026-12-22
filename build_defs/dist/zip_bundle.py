@@ -3,6 +3,7 @@
 # Copyright 2013 The Flutter Authors. All rights reserved.
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
+
 """Runs build/zip.py over the files a Bazel zip_bundle's entries name (zip_bundle.bzl).
 
 zip.py stores a symlink as a symlink entry (a macOS framework's), and every
@@ -28,7 +29,12 @@ is 0555 whatever it holds, a file fetched from CIPD 0600 or 0700. Each
 regular file is stored with the mode it ships with instead (modes.py: 0755
 for a program, 0644 for the rest), which is the mode GN's archive has.
 
-Usage: zip_bundle.py <zip.py> -o <output> -i <source> <destination>...
+zip.py's arguments come in a params file, a word a line (`@<file>`), when
+Bazel finds them too long for a command line: an archive of some hundreds
+of entries makes a longer one than a Windows host starts.
+
+Usage: zip_bundle.py <zip.py> @<params file>
+       zip_bundle.py <zip.py> -o <output> -i <source> <destination>...
 """
 
 import os
@@ -62,9 +68,26 @@ def _store_shipped_modes():
   zipfile.ZipInfo.from_file = classmethod(shipped)
 
 
+def expanded(arguments):
+  """The arguments, with the lines of each `@<file>` among them in its place.
+
+  A params file has one argument a line, as Bazel writes it for the rule
+  (its `multiline` format: nothing is quoted, so a line is the argument as
+  it is, spaces and all).
+  """
+  out = []
+  for argument in arguments:
+    if argument.startswith('@'):
+      with open(argument[1:], encoding='utf-8') as params:
+        out.extend(line.rstrip('\n') for line in params)
+    else:
+      out.append(argument)
+  return out
+
+
 def main(argv):
   script = argv[1]
-  args = argv[2:]
+  args = expanded(argv[2:])
   with tempfile.TemporaryDirectory() as resolved_trees:
     for i, arg in enumerate(args):
       if arg == '-i' and i + 2 < len(args):

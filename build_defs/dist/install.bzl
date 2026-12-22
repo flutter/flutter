@@ -39,11 +39,18 @@ program, 0644 for the rest (modes.py, run over the copies at the end of the
 script). The copies themselves would be 0555 one and all, as every output of
 a Bazel action is, and the recipe's generators zip the Apple frameworks from
 this directory, modes included: a framework's headers went out executable.
+
+On a Windows host the install is a batch file instead (Windows starts no
+shell script): one command, which starts the checkout's Python with
+install_files.py and a manifest of the same entries. The program does what
+the script does, step for step, and the batch file names its three files by
+its own place (`%~dp0`), so it runs from any directory.
 """
 
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load("//build_defs/config:checkout_view.bzl", "ENGINE_SRC", "build_directory_attrs", "build_directory_variant")
 load("//build_defs/gn:build_directory.bzl", "binary_entries", "build_directory_aspect", "collected_build_directory_entries")
+load("//build_defs/testing:batch_launcher.bzl", "batch_path")
 load(":zip_bundle.bzl", "ZipTreeInfo")
 
 def install_entries(ctx, contents, files, trees, archives):
@@ -97,8 +104,69 @@ def install_entries(ctx, contents, files, trees, archives):
         unique.append((file, path))
     return unique
 
+def install_manifest(name, manifest, default, staging, kinds, symlink_targets = None):
+    """The manifest of a Windows host's install, which install_files.py reads.
+
+    Args:
+      name: the install's name, for the program's messages.
+      manifest: the manifest's own runfiles path; the program finds the
+        runfiles tree by it.
+      default: the directory the install lays its files into unless it is
+        given another, relative to the checkout.
+      staging: the directory of the runfiles tree that holds each entry
+        under its index.
+      kinds: the entries in order, each a (kind, path) pair: `file`,
+        `directory` or `symlink`, and the path under the build directory.
+      symlink_targets: the runfiles path of the file with the symlink
+        entries' targets, when there is one.
+
+    Returns:
+      the file's content: JSON.
+    """
+    content = {
+        "name": name,
+        "manifest": manifest,
+        "default": default,
+        "staging": staging,
+        "entries": [[kind, path] for kind, path in kinds],
+    }
+    if symlink_targets:
+        content["symlink_targets"] = symlink_targets
+    return json.encode_indent(content, indent = "  ") + "\n"
+
+def install_batch_file(executable, workspace, python, program, manifest):
+    """The batch file that is a Windows host's install.
+
+    One command and its exit code: the interpreter, the program and the
+    manifest, each by its path in the batch file's own runfiles tree
+    (`%~dp0` is the directory of the batch file, with its last backslash),
+    then the arguments `bazel run` hands on.
+
+    Args:
+      executable: the batch file's name.
+      workspace: the workspace's name, the directory of the runfiles tree
+        that the paths are relative to.
+      python: the interpreter's runfiles path.
+      program: install_files.py's runfiles path.
+      manifest: the manifest's runfiles path.
+
+    Returns:
+      the file's content, with the line ends cmd.exe expects.
+    """
+    words = []
+    for path in [python, program, manifest]:
+        word = executable + ".runfiles\\" + workspace + "\\" + batch_path(path)
+        if "\"" in word or "%" in word:
+            fail("a word of a Windows install's batch file can hold neither a quote nor a percent sign: %r" % word)
+        words.append("\"%~dp0" + word + "\"")
+    return "@echo off\r\n%s -B %s %s %%*\r\nexit /b %%ERRORLEVEL%%\r\n" % (words[0], words[1], words[2])
+
 def _install_impl(ctx):
     unique = install_entries(ctx, ctx.attr.contents, ctx.attr.files, ctx.attr.trees, ctx.attr.archives)
+    staging = ctx.label.name + ".files"
+    targets_file = "%s/symlink_targets" % staging
+    if ctx.attr.windows_host:
+        return _windows_install(ctx, unique, staging, targets_file)
 
     lines = [
         "#!/bin/sh",
@@ -133,8 +201,6 @@ def _install_impl(ctx):
     # destination path, because a directory artifact's destination may
     # hold other entries' files (sky_engine's gen/dart-pkg), and runfiles
     # entries under a symlinked directory are dropped as obscured.
-    staging = ctx.label.name + ".files"
-    targets_file = "%s/symlink_targets" % staging
     for index, (file, path) in enumerate(unique):
         source = "%s/%d" % (staging, index)
         if file.is_directory:
@@ -170,18 +236,85 @@ def _install_impl(ctx):
     lines.append('echo "%d files into $dest"' % len(unique))
     script = ctx.actions.declare_file(ctx.label.name + ".sh")
     ctx.actions.write(script, "\n".join(lines) + "\n", is_executable = True)
+    return [DefaultInfo(
+        executable = script,
+        runfiles = ctx.runfiles(
+            files = [ctx.file._modes, ctx.executable._python],
+            transitive_files = ctx.attr._python_runtime[DefaultInfo].files,
+            symlinks = _staged(ctx, unique, staging, targets_file),
+        ),
+    )]
 
-    # The symlink outputs stay out of the runfiles. The runfiles manifest's
-    # writer reads such an output's target from the file system when it
-    # writes the manifest, before any action has run, so a symlink output
-    # that is not on disk yet -- a disk-cache hit in a fresh output base,
-    # which a build without the bytes (--remote_download_toplevel, the
-    # default) leaves unmaterialized -- fails the install with
-    # FileNotFoundException (the Mac's host_debug_unopt_arm64 install,
-    # 11-04: FlutterMacOS.framework/Versions/Current). Instead a spawn that
-    # takes the symlinks as inputs -- a spawn's inputs are fetched -- reads
-    # their targets into a file, by the entries' indices, which the
-    # runfiles carry as a plain file and the script reads back.
+def _windows_install(ctx, unique, staging, targets_file):
+    """A Windows host's install: the batch file, the manifest and the runfiles they name.
+
+    Args:
+      ctx: the rule context.
+      unique: the install's (file, path) pairs.
+      staging: the staging directory's runfiles path.
+      targets_file: the runfiles path of the symlink entries' targets file.
+
+    Returns:
+      the rule's providers.
+    """
+    executable = ctx.actions.declare_file(ctx.label.name + ".bat")
+    manifest = ctx.actions.declare_file(ctx.label.name + ".install.json")
+    kinds = [
+        ("directory" if file.is_directory else "symlink" if file.is_symlink else "file", path)
+        for file, path in unique
+    ]
+    ctx.actions.write(manifest, install_manifest(
+        name = ctx.label.name,
+        manifest = manifest.short_path,
+        default = "%s/out/%s" % (ENGINE_SRC, ctx.attr.directory or build_directory_variant(ctx)),
+        staging = staging,
+        kinds = kinds,
+        symlink_targets = targets_file if [kind for kind, _ in kinds if kind == "symlink"] else None,
+    ))
+    ctx.actions.write(
+        executable,
+        install_batch_file(
+            executable = executable.basename,
+            workspace = ctx.workspace_name,
+            python = ctx.executable._python.short_path,
+            program = ctx.file._installer.short_path,
+            manifest = manifest.short_path,
+        ),
+        is_executable = True,
+    )
+    return [DefaultInfo(
+        executable = executable,
+        runfiles = ctx.runfiles(
+            files = [ctx.file._installer, ctx.file._modes, ctx.executable._python, manifest],
+            transitive_files = ctx.attr._python_runtime[DefaultInfo].files,
+            symlinks = _staged(ctx, unique, staging, targets_file),
+        ),
+    )]
+
+def _staged(ctx, unique, staging, targets_file):
+    """The runfiles symlinks of an install: each entry under its index in the staging directory.
+
+    The symlink outputs stay out of the runfiles. The runfiles manifest's
+    writer reads such an output's target from the file system when it
+    writes the manifest, before any action has run, so a symlink output
+    that is not on disk yet -- a disk-cache hit in a fresh output base,
+    which a build without the bytes (--remote_download_toplevel, the
+    default) leaves unmaterialized -- fails the install with
+    FileNotFoundException (the Mac's host_debug_unopt_arm64 install,
+    11-04: FlutterMacOS.framework/Versions/Current). Instead a spawn that
+    takes the symlinks as inputs -- a spawn's inputs are fetched -- reads
+    their targets into a file, by the entries' indices, which the
+    runfiles carry as a plain file and the install reads back.
+
+    Args:
+      ctx: the rule context.
+      unique: the install's (file, path) pairs.
+      staging: the staging directory's runfiles path.
+      targets_file: the runfiles path of the symlink entries' targets file.
+
+    Returns:
+      the runfiles symlinks: runfiles path to file.
+    """
     symlinks = [(index, file) for index, (file, _) in enumerate(unique) if file.is_symlink]
     runfiles_symlinks = {"%s/%d" % (staging, index): file for index, (file, _) in enumerate(unique) if not file.is_symlink}
     if symlinks:
@@ -200,14 +333,7 @@ def _install_impl(ctx):
             progress_message = "Reading the symlink outputs of %{label}",
         )
         runfiles_symlinks[targets_file] = targets
-    return [DefaultInfo(
-        executable = script,
-        runfiles = ctx.runfiles(
-            files = [ctx.file._modes, ctx.executable._python],
-            transitive_files = ctx.attr._python_runtime[DefaultInfo].files,
-            symlinks = runfiles_symlinks,
-        ),
-    )]
+    return runfiles_symlinks
 
 # The attributes naming an install's files, shared with local_engine.bzl.
 INSTALL_CONTENT_ATTRS = {
@@ -251,6 +377,15 @@ _install = rule(
         "optimized": attr.bool(
             doc = "Whether this is an optimized build; GN's name carries _unopt otherwise.",
         ),
+        "windows_host": attr.bool(
+            doc = "Whether the install runs on a Windows host: it is then a batch file that starts " +
+                  "install_files.py, not a shell script (the macro sets it from the host).",
+        ),
+        "_installer": attr.label(
+            default = "//build_defs/dist:install_files.py",
+            allow_single_file = True,
+            doc = "What a Windows host's install runs in the script's place.",
+        ),
         "_modes": attr.label(
             default = "//build_defs/dist:modes.py",
             allow_single_file = True,
@@ -280,6 +415,13 @@ def install(name, contents = [], files = {}, trees = [], archives = [], director
         configuration's variant name.
       **kwargs: the rule's other arguments (visibility, tags).
     """
+
+    # The form of the install is the host's, whatever the build's target: a
+    # Windows machine's Android build is installed by a batch file too.
+    windows_host = kwargs.pop("windows_host", select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": True,
+        "//conditions:default": False,
+    }))
     _install(
         name = name,
         contents = contents,
@@ -287,5 +429,6 @@ def install(name, contents = [], files = {}, trees = [], archives = [], director
         trees = trees,
         archives = archives,
         directory = directory,
+        windows_host = windows_host,
         **(build_directory_attrs() | kwargs)
     )
