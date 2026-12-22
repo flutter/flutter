@@ -17,7 +17,6 @@ import 'base/file_system.dart';
 import 'base/logger.dart';
 import 'base/os.dart';
 import 'base/platform.dart';
-import 'context/tool_context.dart';
 import 'convert.dart';
 import 'darwin/darwin.dart';
 
@@ -910,15 +909,12 @@ String getWebBuildDirectory({required Config config, required FileSystem fileSys
 /// different flavors can coexist on disk without overwriting each other.
 String getLinuxBuildDirectory(
   TargetPlatform? targetPlatform, {
-  required ToolContext toolContext,
+  required Config config,
+  required FileSystem fileSystem,
+  required OperatingSystemUtils operatingSystemUtils,
+  required Platform platform,
   String? flavor,
 }) {
-  final ToolContext(
-    :Config config,
-    fs: FileSystem fileSystem,
-    os: OperatingSystemUtils operatingSystemUtils,
-    :Platform platform,
-  ) = toolContext;
   final CpuArch cpuArch =
       targetPlatform?.cpuArch ??
       getCurrentHostPlatform(
@@ -1004,6 +1000,20 @@ const kFileSystemRoots = 'FileSystemRoots';
 /// This is expected to be a space-delimited list of architectures. If not
 /// provided, defaults to arm64.
 const kIosArchs = 'IosArchs';
+
+/// The iOS deployment target used for native asset hooks and framework metadata.
+///
+/// Passed from Xcode's IPHONEOS_DEPLOYMENT_TARGET build setting. May include
+/// minor and patch versions. If absent, uses the native-assets default.
+const kIosDeploymentTarget = 'IosDeploymentTarget';
+
+/// The macOS deployment target used for native asset hooks.
+///
+/// Passed from the app target's setting when the Flutter tool forwarded it as
+/// FLUTTER_MACOS_DEPLOYMENT_TARGET, otherwise from the build phase's
+/// MACOSX_DEPLOYMENT_TARGET. May include minor and patch versions. If absent,
+/// uses the native-assets default.
+const kMacOSDeploymentTarget = 'MacOSDeploymentTarget';
 
 /// The define to control what macOS architectures are built for.
 ///

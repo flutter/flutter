@@ -26,13 +26,13 @@ import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' show FakeConfig;
 
 void main() {
-  testWithoutContext('AndroidDevice stores the requested id', () {
+  test('AndroidDevice stores the requested id', () {
     final AndroidDevice device = setUpAndroidDevice();
 
     expect(device.id, '1234');
   });
 
-  testWithoutContext('parseAdbDeviceProperties parses adb shell output', () {
+  test('parseAdbDeviceProperties parses adb shell output', () {
     final Map<String, String> properties = parseAdbDeviceProperties(kAdbShellGetprop);
 
     expect(properties, isNotNull);
@@ -41,7 +41,7 @@ void main() {
     expect(properties['ro.build.version.sdk'], '23');
   });
 
-  testWithoutContext('adb exiting with heap corruption is only allowed on windows', () async {
+  test('adb exiting with heap corruption is only allowed on windows', () async {
     final commands = <FakeCommand>[
       const FakeCommand(
         command: <String>['adb', '-s', '1234', 'shell', 'getprop'],
@@ -72,7 +72,7 @@ void main() {
     expect(await macOsDevice.isLocalEmulator, false);
   });
 
-  testWithoutContext('AndroidDevice can detect TargetPlatform from property '
+  test('AndroidDevice can detect TargetPlatform from property '
       'abi and abiList', () async {
     // The format is [ABI, ABI list]: expected target platform.
     final values = <List<String>, TargetPlatform>{
@@ -99,7 +99,7 @@ void main() {
     }
   });
 
-  testWithoutContext('AndroidDevice supports profile/release mode on arm and x64 targets '
+  test('AndroidDevice supports profile/release mode on arm and x64 targets '
       'abi and abiList', () async {
     // The format is [ABI, ABI list]: expected release mode support.
     final values = <List<String>, bool>{
@@ -130,7 +130,7 @@ void main() {
     }
   });
 
-  testWithoutContext('AndroidDevice can detect local emulator for known types', () async {
+  test('AndroidDevice can detect local emulator for known types', () async {
     for (final String hardware in kKnownHardware.keys) {
       final AndroidDevice device = setUpAndroidDevice(
         processManager: FakeProcessManager.list(<FakeCommand>[
@@ -147,7 +147,7 @@ void main() {
     }
   });
 
-  testWithoutContext('AndroidDevice can detect unknown hardware', () async {
+  test('AndroidDevice can detect unknown hardware', () async {
     final AndroidDevice device = setUpAndroidDevice(
       processManager: FakeProcessManager.list(<FakeCommand>[
         const FakeCommand(
@@ -162,7 +162,7 @@ void main() {
     expect(await device.isLocalEmulator, false);
   });
 
-  testWithoutContext('AndroidDevice can detect unknown emulator', () async {
+  test('AndroidDevice can detect unknown emulator', () async {
     final AndroidDevice device = setUpAndroidDevice(
       processManager: FakeProcessManager.list(<FakeCommand>[
         const FakeCommand(
@@ -177,7 +177,7 @@ void main() {
     expect(await device.isLocalEmulator, true);
   });
 
-  testWithoutContext('isSupported is false for x86 devices', () async {
+  test('isSupported is false for x86 devices', () async {
     final processManager = FakeProcessManager.list(<FakeCommand>[
       const FakeCommand(
         command: <String>['adb', '-s', '1234', 'shell', 'getprop'],
@@ -188,7 +188,7 @@ void main() {
     expect(await device.isSupported(), false);
   });
 
-  testWithoutContext('isSupportedForProject is true on module project', () async {
+  test('isSupportedForProject is true on module project', () async {
     final FileSystem fileSystem = MemoryFileSystem.test();
     fileSystem.file('pubspec.yaml')
       ..createSync()
@@ -208,7 +208,7 @@ flutter:
     expect(device.isSupportedForProject(flutterProject), true);
   });
 
-  testWithoutContext('isSupportedForProject is true with editable host app', () async {
+  test('isSupportedForProject is true with editable host app', () async {
     final FileSystem fileSystem = MemoryFileSystem.test();
     fileSystem.file('pubspec.yaml').createSync();
     fileSystem.directory('android').createSync();
@@ -223,7 +223,7 @@ flutter:
     expect(device.isSupportedForProject(flutterProject), true);
   });
 
-  testWithoutContext('isSupportedForProject is false with no host app and no module', () async {
+  test('isSupportedForProject is false with no host app and no module', () async {
     final FileSystem fileSystem = MemoryFileSystem.test();
     fileSystem.file('pubspec.yaml').createSync();
     final FlutterProject flutterProject = FlutterProjectFactory(
@@ -237,7 +237,7 @@ flutter:
     expect(device.isSupportedForProject(flutterProject), false);
   });
 
-  testWithoutContext('AndroidDevice returns correct ID for responsive emulator', () async {
+  test('AndroidDevice returns correct ID for responsive emulator', () async {
     final AndroidDevice device = setUpAndroidDevice(
       processManager: FakeProcessManager.list(<FakeCommand>[
         const FakeCommand(
@@ -253,7 +253,7 @@ flutter:
     expect(await device.emulatorId, equals('dummyEmulatorId'));
   });
 
-  testWithoutContext('AndroidDevice does not create socket for non-emulator devices', () async {
+  test('AndroidDevice does not create socket for non-emulator devices', () async {
     var socketWasCreated = false;
 
     // Still use an emulator-looking ID so we can be sure the failure is due
@@ -277,7 +277,7 @@ flutter:
     expect(socketWasCreated, isFalse);
   });
 
-  testWithoutContext('AndroidDevice does not create socket for emulators with no port', () async {
+  test('AndroidDevice does not create socket for emulators with no port', () async {
     var socketWasCreated = false;
     final AndroidDevice device = setUpAndroidDevice(
       processManager: FakeProcessManager.list(<FakeCommand>[
@@ -296,7 +296,7 @@ flutter:
     expect(socketWasCreated, isFalse);
   });
 
-  testWithoutContext('AndroidDevice.emulatorId is null for connection error', () async {
+  test('AndroidDevice.emulatorId is null for connection error', () async {
     final AndroidDevice device = setUpAndroidDevice(
       processManager: FakeProcessManager.list(<FakeCommand>[
         const FakeCommand(
@@ -310,7 +310,7 @@ flutter:
     expect(await device.emulatorId, isNull);
   });
 
-  testWithoutContext('AndroidDevice.emulatorId is null for unresponsive device', () async {
+  test('AndroidDevice.emulatorId is null for unresponsive device', () async {
     final AndroidDevice device = setUpAndroidDevice(
       processManager: FakeProcessManager.list(<FakeCommand>[
         const FakeCommand(
@@ -325,7 +325,7 @@ flutter:
     expect(await device.emulatorId, isNull);
   });
 
-  testWithoutContext('AndroidDevice.emulatorId is null on early disconnect', () async {
+  test('AndroidDevice.emulatorId is null on early disconnect', () async {
     final AndroidDevice device = setUpAndroidDevice(
       processManager: FakeProcessManager.list(<FakeCommand>[
         const FakeCommand(
@@ -340,28 +340,25 @@ flutter:
     expect(await device.emulatorId, isNull);
   });
 
-  testWithoutContext(
-    'AndroidConsole handles socket.done completing with a SocketException',
-    () async {
-      final doneCompleter = Completer<void>();
-      final socket = FakeWorkingAndroidConsoleSocket('dummyEmulatorId', done: doneCompleter.future);
-      final console = AndroidConsole(socket);
-      await console.connect();
+  test('AndroidConsole handles socket.done completing with a SocketException', () async {
+    final doneCompleter = Completer<void>();
+    final socket = FakeWorkingAndroidConsoleSocket('dummyEmulatorId', done: doneCompleter.future);
+    final console = AndroidConsole(socket);
+    await console.connect();
 
-      doneCompleter.completeError(
-        const SocketException(
-          'Error event raised in event handler : error condition has been reset',
-          port: 0,
-        ),
-      );
-      await pumpEventQueue();
+    doneCompleter.completeError(
+      const SocketException(
+        'Error event raised in event handler : error condition has been reset',
+        port: 0,
+      ),
+    );
+    await pumpEventQueue();
 
-      expect(await console.getAvdName(), equals('dummyEmulatorId'));
-      console.destroy();
-    },
-  );
+    expect(await console.getAvdName(), equals('dummyEmulatorId'));
+    console.destroy();
+  });
 
-  testWithoutContext('AndroidDevice clearLogs does not crash', () async {
+  test('AndroidDevice clearLogs does not crash', () async {
     final AndroidDevice device = setUpAndroidDevice(
       processManager: FakeProcessManager.list(<FakeCommand>[
         const FakeCommand(command: <String>['adb', '-s', '1234', 'logcat', '-c'], exitCode: 1),
@@ -370,74 +367,57 @@ flutter:
     device.clearLogs();
   });
 
-  testWithoutContext(
-    'AndroidDevice lastLogcatTimestamp returns null if shell command failed',
-    () async {
-      final AndroidDevice device = setUpAndroidDevice(
-        processManager: FakeProcessManager.list(<FakeCommand>[
-          const FakeCommand(
-            command: <String>[
-              'adb',
-              '-s',
-              '1234',
-              'shell',
-              '-x',
-              'logcat',
-              '-v',
-              'time',
-              '-t',
-              '1',
-            ],
-            exitCode: 1,
-          ),
-        ]),
-      );
+  test('AndroidDevice lastLogcatTimestamp returns null if shell command failed', () async {
+    final AndroidDevice device = setUpAndroidDevice(
+      processManager: FakeProcessManager.list(<FakeCommand>[
+        const FakeCommand(
+          command: <String>['adb', '-s', '1234', 'shell', '-x', 'logcat', '-v', 'time', '-t', '1'],
+          exitCode: 1,
+        ),
+      ]),
+    );
 
-      expect(await device.lastLogcatTimestamp(), isNull);
-    },
-  );
+    expect(await device.lastLogcatTimestamp(), isNull);
+  });
 
-  testWithoutContext(
-    'AndroidDevice AdbLogReaders for past+future and future logs are not the same',
-    () async {
-      final AndroidDevice device = setUpAndroidDevice(
-        processManager: FakeProcessManager.list(<FakeCommand>[
-          const FakeCommand(
-            command: <String>['adb', '-s', '1234', 'shell', 'getprop'],
-            stdout: '[ro.build.version.sdk]: [23]',
-            exitCode: 1,
-          ),
-          const FakeCommand(
-            command: <String>[
-              'adb',
-              '-s',
-              '1234',
-              'shell',
-              '-x',
-              'logcat',
-              '-v',
-              'time',
-              '-s',
-              'flutter',
-            ],
-          ),
-          const FakeCommand(
-            command: <String>['adb', '-s', '1234', 'shell', '-x', 'logcat', '-v', 'time'],
-          ),
-        ]),
-      );
+  test('AndroidDevice AdbLogReaders for past+future and future logs are not the same', () async {
+    final AndroidDevice device = setUpAndroidDevice(
+      processManager: FakeProcessManager.list(<FakeCommand>[
+        const FakeCommand(
+          command: <String>['adb', '-s', '1234', 'shell', 'getprop'],
+          stdout: '[ro.build.version.sdk]: [23]',
+          exitCode: 1,
+        ),
+        const FakeCommand(
+          command: <String>[
+            'adb',
+            '-s',
+            '1234',
+            'shell',
+            '-x',
+            'logcat',
+            '-v',
+            'time',
+            '-s',
+            'flutter',
+          ],
+        ),
+        const FakeCommand(
+          command: <String>['adb', '-s', '1234', 'shell', '-x', 'logcat', '-v', 'time'],
+        ),
+      ]),
+    );
 
-      final DeviceLogReader pastLogReader = await device.getLogReader(includePastLogs: true);
-      final DeviceLogReader defaultLogReader = await device.getLogReader();
-      expect(pastLogReader, isNot(equals(defaultLogReader)));
+    final DeviceLogReader pastLogReader = await device.getLogReader(includePastLogs: true);
+    final DeviceLogReader defaultLogReader = await device.getLogReader();
+    expect(pastLogReader, isNot(equals(defaultLogReader)));
 
-      // Getting again is cached.
-      expect(pastLogReader, equals(await device.getLogReader(includePastLogs: true)));
-      expect(defaultLogReader, equals(await device.getLogReader()));
-    },
-  );
+    // Getting again is cached.
+    expect(pastLogReader, equals(await device.getLogReader(includePastLogs: true)));
+    expect(defaultLogReader, equals(await device.getLogReader()));
+  });
 
-  testWithoutContext('Can parse adb shell dumpsys info', () {
+  test('Can parse adb shell dumpsys info', () {
     const exampleOutput = r'''
 Applications Memory Usage (in Kilobytes):
 Uptime: 441088659 Realtime: 521464097
@@ -522,13 +502,87 @@ Uptime: 441088659 Realtime: 521464097
     expect(json, containsPair('platform', 'Android'));
   });
 
-  testWithoutContext('AndroidDevice stopApp does nothing if app is not passed', () async {
+  // Regression test for https://github.com/flutter/flutter/issues/196292.
+  test('Can parse adb shell dumpsys info with Pss and Rss columns', () {
+    const exampleOutput = r'''
+Applications Memory Usage (in Kilobytes):
+Uptime: 531675142 Realtime: 626068851
+
+** MEMINFO in pid 24205 [com.example.official_demo] **
+                   Pss  Private  Private  SwapPss      Rss     Heap     Heap     Heap
+                 Total    Dirty    Clean    Dirty    Total     Size    Alloc     Free
+                ------   ------   ------   ------   ------   ------   ------   ------
+  Native Heap    22669    22644        4       23    24300    35148    19447    12320
+  Dalvik Heap     3038     1292       68       11     8300    27038     2462    24576
+ Dalvik Other     1292     1272        0        0     2052
+        Stack     1224     1224        0        0     1232
+       Ashmem       20        0        0        0     1664
+      Gfx dev      556      556        0        0      560
+    Other dev       25        0       24        0      812
+     .so mmap     4176      636       64        9    61020
+    .jar mmap      988        0        0        0    49988
+    .apk mmap    11417    11344        0        0    13248
+    .ttf mmap    11085        0    10808        0    12684
+    .dex mmap        9        0        0        0     1388
+    .oat mmap      222        0        0        0    14880
+    .art mmap     1121      480        8       58    16884
+   Other mmap     4843        4     4828        0     5756
+   EGL mtrack    60138    60138        0        0    60138
+    GL mtrack      768      768        0        0      768
+        Memfd        4        4        0        0        4
+      Unknown     5596     5500       88        3     6488
+        TOTAL   129295   105862    15892      104   282166    62186    21909    36896
+
+ App Summary
+                       Pss(KB)                        Rss(KB)
+                        ------                         ------
+           Java Heap:     1780                          25184
+         Native Heap:    22644                          24300
+                Code:    22868                         153224
+               Stack:     1224                           1232
+            Graphics:    61462                          61466
+       Private Other:    11776
+              System:     7541
+             Unknown:                                   16760
+
+           TOTAL PSS:   129295            TOTAL RSS:   282166       TOTAL SWAP PSS:      104
+
+ Objects
+               Views:        6         ViewRootImpl:        1
+         AppContexts:        6           Activities:        1
+              Assets:       33        AssetManagers:        0
+       Local Binders:       31        Proxy Binders:       93
+       Parcel memory:       11         Parcel count:       42
+    Death Recipients:        2             WebViews:        0
+
+ SQL
+         MEMORY_USED:        0
+  PAGECACHE_OVERFLOW:        0          MALLOC_SIZE:        0
+''';
+
+    final AndroidMemoryInfo result = parseMeminfoDump(exampleOutput);
+
+    // Only the Pss values are used; the Rss column is ignored.
+    expect(result.realTime, 626068851);
+    expect(result.javaHeap, 1780);
+    expect(result.nativeHeap, 22644);
+    expect(result.code, 22868);
+    expect(result.stack, 1224);
+    expect(result.graphics, 61462);
+    expect(result.privateOther, 11776);
+    expect(result.system, 7541);
+
+    // Matches the TOTAL PSS reported by dumpsys.
+    expect(result.toJson(), containsPair('Total', 129295));
+  });
+
+  test('AndroidDevice stopApp does nothing if app is not passed', () async {
     final AndroidDevice device = setUpAndroidDevice();
 
     expect(await device.stopApp(null), isFalse);
   });
 
-  testWithoutContext(
+  test(
     'AdbLogReader.provideVmService catches any RPCError due to VM service disconnection by text',
     () async {
       final logger = BufferLogger.test();
@@ -548,7 +602,7 @@ Uptime: 441088659 Realtime: 521464097
     },
   );
 
-  testWithoutContext(
+  test(
     'AdbLogReader.provideVmService catches any RPCError due to VM service disconnection by code',
     () async {
       final logger = BufferLogger.test();
@@ -568,7 +622,7 @@ Uptime: 441088659 Realtime: 521464097
     },
   );
 
-  testWithoutContext('AdbLogReader filters logs by default (adbLogFiltering = true)', () async {
+  test('AdbLogReader filters logs by default (adbLogFiltering = true)', () async {
     final logger = BufferLogger.test();
     final logReader = AdbLogReader.test(
       FakeProcess(
@@ -590,7 +644,7 @@ Uptime: 441088659 Realtime: 521464097
     expect(receivedLines, contains('I/flutter( 123): allowed log'));
   });
 
-  testWithoutContext('AdbLogReader does not filter logs if adbLogFiltering = false', () async {
+  test('AdbLogReader does not filter logs if adbLogFiltering = false', () async {
     final logger = BufferLogger.test();
     final logReader = AdbLogReader.test(
       FakeProcess(

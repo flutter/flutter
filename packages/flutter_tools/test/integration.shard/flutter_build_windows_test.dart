@@ -15,6 +15,7 @@ import 'test_utils.dart';
 void main() {
   late Directory tempDir;
   late Directory projectRoot;
+  late Directory profileDir;
   late Directory releaseDir;
   late File exeFile;
 
@@ -45,6 +46,9 @@ void main() {
         arch = 'x64';
       }
 
+      profileDir = fileSystem.directory(
+        fileSystem.path.join(projectRoot.path, 'build', 'windows', arch, 'runner', 'Profile'),
+      );
       releaseDir = fileSystem.directory(
         fileSystem.path.join(projectRoot.path, 'build', 'windows', arch, 'runner', 'Release'),
       );
@@ -56,7 +60,23 @@ void main() {
       tryToDelete(tempDir);
     });
 
-    testWithoutContext('flutter build windows creates exe', () {
+    test('flutter build windows --profile bundles libvmservice_snapshot.dll', () {
+      final ProcessResult result = processManager.runSync(<String>[
+        flutterBin,
+        ...getLocalEngineArguments(),
+        'build',
+        'windows',
+        '--profile',
+        '--no-pub',
+      ], workingDirectory: projectRoot.path);
+      expect(result, const ProcessResultMatcher());
+
+      expect(profileDir, exists);
+      expect(profileDir.childFile('hello.exe'), exists);
+      expect(profileDir.childDirectory('data').childFile('libvmservice_snapshot.dll'), exists);
+    });
+
+    test('flutter build windows creates exe', () {
       final ProcessResult result = processManager.runSync(<String>[
         flutterBin,
         ...getLocalEngineArguments(),
@@ -68,6 +88,10 @@ void main() {
 
       expect(releaseDir, exists);
       expect(exeFile, exists);
+      expect(
+        releaseDir.childDirectory('data').childFile('libvmservice_snapshot.dll'),
+        isNot(exists),
+      );
 
       // Default exe has build name 1.0.0 and build number 1.
       final String fileVersion = _getFileVersion(exeFile);
@@ -77,7 +101,7 @@ void main() {
       expect(productVersion, equals('1.0.0+1'));
     });
 
-    testWithoutContext('flutter build windows sets build name', () {
+    test('flutter build windows sets build name', () {
       final ProcessResult result = processManager.runSync(<String>[
         flutterBin,
         ...getLocalEngineArguments(),
@@ -96,7 +120,7 @@ void main() {
       expect(productVersion, equals('1.2.3'));
     });
 
-    testWithoutContext('flutter build windows sets build name and build number', () {
+    test('flutter build windows sets build name and build number', () {
       final ProcessResult result = processManager.runSync(<String>[
         flutterBin,
         ...getLocalEngineArguments(),
@@ -122,13 +146,10 @@ void main() {
 String _getFileVersion(File file) {
   // FileVersionInfo's FileVersion property excludes the private part,
   // so this recreates the file version using the individual parts.
-  final ProcessResult result = Process.runSync(
-    'powershell.exe -command " '
-    '\$v = [System.Diagnostics.FileVersionInfo]::GetVersionInfo(\\"${file.path}\\"); '
-    r'Write-Output \"$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart).$($v.FilePrivatePart)\" '
-    '"',
-    <String>[],
-  );
+  final script =
+      '\$v = [System.Diagnostics.FileVersionInfo]::GetVersionInfo("${file.path}"); '
+      r'Write-Output "$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart).$($v.FilePrivatePart)"';
+  final ProcessResult result = Process.runSync('powershell.exe', <String>['-command', script]);
 
   expect(result, const ProcessResultMatcher());
 
@@ -138,10 +159,10 @@ String _getFileVersion(File file) {
 }
 
 String _getProductVersion(File file) {
-  final ProcessResult result = Process.runSync(
-    'powershell.exe -command "[System.Diagnostics.FileVersionInfo]::GetVersionInfo(\\"${file.path}\\").ProductVersion"',
-    <String>[],
-  );
+  final ProcessResult result = Process.runSync('powershell.exe', <String>[
+    '-command',
+    '[System.Diagnostics.FileVersionInfo]::GetVersionInfo("${file.path}").ProductVersion',
+  ]);
 
   expect(result, const ProcessResultMatcher());
 
