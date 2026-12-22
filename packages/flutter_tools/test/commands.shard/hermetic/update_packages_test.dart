@@ -5,8 +5,10 @@
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/update_packages.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
@@ -16,6 +18,7 @@ import 'package:pubspec_parse/pubspec_parse.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_http_client.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -280,22 +283,20 @@ void main() {
       hookUserDefinesIntegrationTest.childFile('pubspec.yaml')
         ..createSync(recursive: true)
         ..writeAsStringSync(kNonWorkspacePubspecYaml);
-      Cache.flutterRoot = flutterSdk.absolute.path;
       pub = _FakePub(flutterTools: flutterTools);
       processManager = FakeProcessManager.empty();
       toolContext = FakeToolContext(
-        cache: Cache.test(processManager: processManager),
+        cache: Cache.test(rootOverride: flutterSdk, processManager: processManager),
         fs: fileSystem,
         logger: logger,
         processManager: processManager,
       );
     });
 
-    testWithoutContext('updates packages - only runs pub get', () async {
+    test('updates packages - only runs pub get', () async {
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
         httpClientFactory: FakeHttpClient.any,
-        pub: pub,
         verboseHelp: false,
       );
       await createTestCommandRunner(command).run(<String>['update-packages']);
@@ -303,9 +304,32 @@ void main() {
         pub.pubspecs[flutterSdk.absolute.path]!.first.dependencies,
         Pubspec.parse(kFlutterWorkspacePubspecYaml).dependencies,
       );
+      expect(pub.recordedPubGets, hasLength(3));
+      expect(pub.recordedPubGets.map((r) => r.offline), everyElement(isFalse));
+      expect(pub.recordedPubGets[0].enforceLockfile, isTrue);
+      expect(pub.recordedPubGets[1].enforceLockfile, isFalse);
+      expect(pub.recordedPubGets[2].enforceLockfile, isFalse);
     });
 
-    testWithoutContext('--force-upgrade updates packages', () async {
+    test('updates packages --offline passes offline flag to pub get', () async {
+      final command = UpdatePackagesCommand(
+        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
+        httpClientFactory: FakeHttpClient.any,
+        verboseHelp: false,
+      );
+      await createTestCommandRunner(command).run(<String>['update-packages', '--offline']);
+      expect(
+        pub.pubspecs[flutterSdk.absolute.path]!.first.dependencies,
+        Pubspec.parse(kFlutterWorkspacePubspecYaml).dependencies,
+      );
+      expect(pub.recordedPubGets, hasLength(3));
+      expect(pub.recordedPubGets.map((r) => r.offline), everyElement(isTrue));
+      expect(pub.recordedPubGets[0].enforceLockfile, isTrue);
+      expect(pub.recordedPubGets[1].enforceLockfile, isFalse);
+      expect(pub.recordedPubGets[2].enforceLockfile, isFalse);
+    });
+
+    test('--force-upgrade updates packages', () async {
       expect(
         Pubspec.parse(kFlutterToolsPubspecYaml).dependencies['test_api'],
         HostedDependency(version: VersionConstraint.parse('0.7.4')),
@@ -317,9 +341,8 @@ void main() {
       );
 
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
         httpClientFactory: FakeHttpClient.any,
-        pub: pub,
         verboseHelp: false,
       );
       await createTestCommandRunner(command).run(<String>['update-packages', '--force-upgrade']);
@@ -347,11 +370,10 @@ void main() {
       );
     });
 
-    testWithoutContext('--cherry-pick-package', () async {
+    test('--cherry-pick-package', () async {
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
         httpClientFactory: FakeHttpClient.any,
-        pub: pub,
         verboseHelp: false,
       );
       await createTestCommandRunner(command)
@@ -366,11 +388,10 @@ void main() {
       );
     });
 
-    testWithoutContext('--cherry-pick-package with caret', () async {
+    test('--cherry-pick-package with caret', () async {
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
         httpClientFactory: FakeHttpClient.any,
-        pub: pub,
         verboseHelp: false,
       );
       await createTestCommandRunner(command)
@@ -385,11 +406,10 @@ void main() {
       );
     });
 
-    testWithoutContext('--cherry-pick-package multiple', () async {
+    test('--cherry-pick-package multiple', () async {
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
         httpClientFactory: FakeHttpClient.any,
-        pub: pub,
         verboseHelp: false,
       );
       await createTestCommandRunner(command)
@@ -405,17 +425,16 @@ void main() {
       );
     });
 
-    testWithoutContext('--force-upgrade', () async {
+    test('--force-upgrade', () async {
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
         httpClientFactory: FakeHttpClient.any,
-        pub: pub,
         verboseHelp: false,
       );
       await createTestCommandRunner(command).run(<String>['update-packages', '--force-upgrade']);
     });
 
-    testWithoutContext(
+    test(
       '--force-upgrade succeeds when flutter_tools has workspace subpackages and path dependencies',
       () async {
         const subpackagePubspecYaml = r'''
@@ -515,9 +534,8 @@ dependencies:
             .writeAsStringSync(flutterToolsWithWorkspacePubspecYaml);
 
         final command = UpdatePackagesCommand(
-          toolContext: toolContext,
+          context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
           httpClientFactory: FakeHttpClient.any,
-          pub: pub,
           verboseHelp: false,
         );
         await createTestCommandRunner(command)
@@ -561,6 +579,23 @@ dependencies:
   });
 }
 
+class _TestUpdatePackagesCommandContext extends TestFlutterCommandContext
+    implements UpdatePackagesCommandContext {
+  _TestUpdatePackagesCommandContext({required this.pub, required super.toolContext});
+
+  @override
+  BotDetector get botDetector => toolContext.botDetector;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  final Pub pub;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+}
+
 class _FakePub extends Fake implements Pub {
   _FakePub({required this.flutterTools});
 
@@ -574,8 +609,9 @@ class _FakePub extends Fake implements Pub {
     FlutterProject? project,
     required PubContext context,
     required String command,
-    bool touchesPackageConfig = false,
     PubOutputMode outputMode = PubOutputMode.all,
+    bool suppressAnalytics = true,
+    bool touchesPackageConfig = false,
   }) async {
     if (project == null) {
       throw ArgumentError('project must not be null');
@@ -592,6 +628,9 @@ class _FakePub extends Fake implements Pub {
     (pubspecs[project.directory.path] ??= <Pubspec>[]).add(pubspec);
   }
 
+  final recordedPubGets =
+      <({PubContext context, FlutterProject project, bool enforceLockfile, bool offline})>[];
+
   @override
   Future<void> get({
     required PubContext context,
@@ -604,6 +643,12 @@ class _FakePub extends Fake implements Pub {
     bool enforceLockfile = false,
     PubOutputMode outputMode = PubOutputMode.all,
   }) async {
+    recordedPubGets.add((
+      context: context,
+      project: project,
+      enforceLockfile: enforceLockfile,
+      offline: offline,
+    ));
     (pubspecs[project.directory.path] ??= <Pubspec>[]).add(
       Pubspec.parse(project.pubspecFile.readAsStringSync()),
     );

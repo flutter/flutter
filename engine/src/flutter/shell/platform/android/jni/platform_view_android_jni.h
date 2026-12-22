@@ -252,10 +252,24 @@ class PlatformViewAndroidJNI {
   virtual ASurfaceTransaction* createTransaction(
       std::function<void()>& out_publish_callback) = 0;
 
+  //----------------------------------------------------------------------------
+  /// @brief      Seals the transactions published during the current raster
+  ///             frame into a batch for the next `swapTransaction()` call.
+  ///
+  /// @note       Must be called from the raster thread.
+  ///
+  virtual void sealFrameTransactions() = 0;
+
   virtual void swapTransaction() = 0;
 
+  //----------------------------------------------------------------------------
+  /// @brief      Creates the HCPP overlay surface with the requested buffer
+  ///             size in physical pixels.
+  ///
+  /// @note       May be called from the raster thread or the platform thread.
+  ///
   virtual std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata>
-  createOverlaySurface2() = 0;
+  createOverlaySurface2(int32_t width, int32_t height) = 0;
 
   virtual void destroyOverlaySurface2() = 0;
 

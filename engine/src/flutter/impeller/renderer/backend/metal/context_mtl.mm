@@ -5,6 +5,8 @@
 #include "impeller/renderer/backend/metal/context_mtl.h"
 #include <Metal/Metal.h>
 
+#include <array>
+#include <limits>
 #include <memory>
 
 #include "flutter/fml/concurrent_message_loop.h"
@@ -69,6 +71,25 @@ static bool DeviceSupportsTextureCompressionAstcHdr(id<MTLDevice> device) {
   return [device supportsFamily:MTLGPUFamilyApple6];
 }
 
+static ComputeLimits InferMetalComputeLimits(id<MTLDevice> device) {
+  const MTLSize size = device.maxThreadsPerThreadgroup;
+  return ComputeLimits{
+      // The limit on the total number of threads in a threadgroup equals the
+      // x limit on every Metal GPU family (1024, or 512 before A11). A
+      // pipeline can lower it further, which pipeline creation checks.
+      .max_workgroup_invocations = static_cast<uint32_t>(size.width),
+      .max_workgroup_size = {static_cast<uint32_t>(size.width),
+                             static_cast<uint32_t>(size.height),
+                             static_cast<uint32_t>(size.depth)},
+      // Metal does not limit the threadgroup count of a dispatch beyond the
+      // 32-bit grid coordinates a shader sees.
+      .max_workgroup_count = {std::numeric_limits<uint32_t>::max(),
+                              std::numeric_limits<uint32_t>::max(),
+                              std::numeric_limits<uint32_t>::max()},
+      .max_shared_memory_size = device.maxThreadgroupMemoryLength,
+  };
+}
+
 static std::unique_ptr<Capabilities> InferMetalCapabilities(
     id<MTLDevice> device,
     PixelFormat color_format) {
@@ -104,6 +125,10 @@ static std::unique_ptr<Capabilities> InferMetalCapabilities(
       .SetSupportsTextureCompression(
           CompressedTextureFamily::kASTCHDR,
           DeviceSupportsTextureCompressionAstcHdr(device))
+      // R16Float and RG16Float are sampleable and filterable on every Metal
+      // GPU family.
+      .SetSupportsFloat16Formats(true)
+      .SetComputeLimits(InferMetalComputeLimits(device))
 #if FML_OS_IOS && !TARGET_OS_SIMULATOR
       .SetMinimumUniformAlignment(16)
 #else
@@ -171,10 +196,8 @@ ContextMTL::ContextMTL(
     }
   }
 
-  device_capabilities_ =
-      InferMetalCapabilities(device_, pixel_format_override.has_value()
-                                          ? pixel_format_override.value()
-                                          : PixelFormat::kB8G8R8A8UNormInt);
+  UpdateOffscreenLayerPixelFormat(
+      pixel_format_override.value_or(PixelFormat::kB8G8R8A8UNormInt));
   command_queue_ip_ = std::make_shared<CommandQueue>();
 #ifdef IMPELLER_DEBUG
   gpu_tracer_ = std::make_shared<GPUTracerMTL>();
@@ -410,17 +433,28 @@ id<MTLDevice> ContextMTL::GetMTLDevice() const {
 }
 
 const std::shared_ptr<const Capabilities>& ContextMTL::GetCapabilities() const {
-  return device_capabilities_;
+  return *current_capabilities_.load(std::memory_order_acquire);
 }
 
 void ContextMTL::SetCapabilities(
     const std::shared_ptr<const Capabilities>& capabilities) {
-  device_capabilities_ = capabilities;
+  FML_DCHECK(capabilities);
+  Lock lock(capabilities_mutex_);
+  // Unlike `UpdateOffscreenLayerPixelFormat`, this may replace (and free) an
+  // existing entry, which is why it's restricted to tests.
+  auto& slot = capabilities_by_format_[capabilities->GetDefaultColorFormat()];
+  slot = capabilities;
+  current_capabilities_.store(&slot, std::memory_order_release);
 }
 
 // |Context|
 bool ContextMTL::UpdateOffscreenLayerPixelFormat(PixelFormat format) {
-  device_capabilities_ = InferMetalCapabilities(device_, format);
+  Lock lock(capabilities_mutex_);
+  auto& slot = capabilities_by_format_[format];
+  if (!slot) {
+    slot = InferMetalCapabilities(device_, format);
+  }
+  current_capabilities_.store(&slot, std::memory_order_release);
   return true;
 }
 

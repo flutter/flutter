@@ -137,6 +137,7 @@ class CopyArtifactsStep implements PipelineStep {
       await copyWasmLibrary('skwasm', skwasmSourceDirectory, 'canvaskit');
       await copyWasmLibrary('skwasm_heavy', skwasmHeavySourceDirectory, 'canvaskit');
       await copyWasmLibrary('wimp', skwasmSourceDirectory, 'canvaskit');
+      await copyWasmLibrary('wimp_heavy', skwasmHeavySourceDirectory, 'canvaskit');
     }
     print('Copied artifacts: ${copied.join(', ')}');
   }
@@ -144,7 +145,7 @@ class CopyArtifactsStep implements PipelineStep {
   Future<void> copyTestFonts() async {
     const testFonts = <String, String>{
       'Ahem': 'ahem.ttf',
-      'Roboto': 'Roboto-Regular.ttf',
+      'Roboto': 'Roboto-VariableFont_wdth,wght.ttf',
       'RobotoVariable': 'RobotoSlab-VariableFont_wght.ttf',
       'Noto Naskh Arabic UI': 'NotoNaskhArabic-Regular.ttf',
       'Noto Color Emoji': 'NotoColorEmoji.ttf',
@@ -165,7 +166,12 @@ class CopyArtifactsStep implements PipelineStep {
       fontManifest.add(<String, dynamic>{
         'family': family,
         'fonts': <dynamic>[
-          <String, String>{'asset': 'fonts/$fontFile'},
+          <String, String>{
+            'asset': 'fonts/$fontFile',
+            // Expose the variable weight range for browser FontFace descriptors
+            // (WebFontCollection); EngineFontCollection reads `fvar` directly.
+            if (family == 'Roboto') 'weight': '100 900',
+          },
         ],
       });
 

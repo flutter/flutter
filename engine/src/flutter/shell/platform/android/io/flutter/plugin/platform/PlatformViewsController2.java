@@ -12,8 +12,12 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Message;
 import android.util.SparseArray;
 import android.view.AttachedSurfaceControl;
+import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.MotionEvent.PointerCoords;
@@ -44,6 +48,7 @@ import io.flutter.embedding.engine.systemchannels.PlatformViewTouch;
 import io.flutter.embedding.engine.systemchannels.PlatformViewsChannel2;
 import io.flutter.plugin.editing.TextInputPlugin;
 import io.flutter.view.AccessibilityBridge;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -76,8 +81,12 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
   private final SparseArray<FlutterMutatorView> platformViewParent;
   private final MotionEventTracker motionEventTracker;
 
-  // Guarded by transactionLock: the raster thread appends; the platform thread drains.
+  // Guarded by transactionLock: the raster thread appends to pendingRasterTransactions during a
+  // frame and seals the frame's batch into pendingRasterFrames; the platform thread pops one
+  // batch per swapTransactions() call.
   private final ArrayList<SurfaceControl.Transaction> pendingRasterTransactions;
+  private final ArrayDeque<ArrayList<SurfaceControl.Transaction>> pendingRasterFrames =
+      new ArrayDeque<>();
   private final Object transactionLock = new Object();
 
   // Platform-thread only: populated by swapTransactions(), drained by onEndFrame().
@@ -87,8 +96,47 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
   private SurfaceControl.Transaction pendingPlatformTransaction;
   private SurfaceControl.Transaction activePlatformTransaction;
 
-  private Surface overlayerSurface = null;
-  private SurfaceControl overlaySurfaceControl = null;
+  private static final class QueuedFrame {
+    final ArrayList<Runnable> viewOps = new ArrayList<>();
+    @Nullable SurfaceControl.Transaction platformTransaction;
+    final ArrayList<SurfaceControl.Transaction> rasterTransactions = new ArrayList<>();
+  }
+
+  // Platform-thread only: defers a second frame that arrives before the current Choreographer
+  // traversal has drawn the already-staged frame, so at most one frame is consumed per VSync.
+  private final ArrayList<Runnable> pendingViewOps = new ArrayList<>();
+  @Nullable private QueuedFrame queuedFrame;
+  private boolean frameStagedForTraversal = false;
+  private boolean choreographerCallbackFired = false;
+  @Nullable private Handler mainHandler;
+  private final Runnable traversalCompleteRunnable =
+      () -> {
+        if (Build.VERSION.SDK_INT >= API_LEVELS.API_34) {
+          onTraversalComplete();
+        }
+      };
+  private final Choreographer.FrameCallback traversalFrameCallback =
+      frameTimeNanos -> {
+        choreographerCallbackFired = true;
+        if (mainHandler == null) {
+          mainHandler = new Handler(Looper.getMainLooper());
+        }
+        Message msg = Message.obtain(mainHandler, traversalCompleteRunnable);
+        msg.setAsynchronous(true);
+        mainHandler.sendMessageAtFrontOfQueue(msg);
+      };
+
+  // Guarded by overlayLock: createOverlaySurface() may be called from the raster thread while
+  // show/hide/destroyOverlaySurface(), commitActiveFrame(), and view attachment run on the UI
+  // thread.
+  // Lock order: SurfacePool::mutex_ -> overlayLock. Never call into the engine (FlutterJNI) or
+  // block on the raster thread while holding overlayLock.
+  private final Object overlayLock = new Object();
+  @Nullable private Surface overlayerSurface = null;
+  @Nullable private SurfaceControl overlaySurfaceControl = null;
+  private boolean overlaySurfaceNeedsReparent = false;
+  private boolean overlaySurfaceNeedsVisibilitySync = false;
+  @Nullable private Boolean overlaySurfaceVisible = null;
 
   private final HashSet<Integer> viewsWithPendingSurfaceCallback = new HashSet<>();
 
@@ -250,6 +298,19 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
    */
   public void attachToView(@NonNull FlutterView newFlutterView) {
     flutterView = newFlutterView;
+    // If an overlay SurfaceControl already exists (e.g. created on the raster thread before view
+    // attachment, or carried across a view swap), mark it for reparenting to the new view's root
+    // SurfaceControl and schedule a frame so static UIs flush the reparent promptly.
+    boolean scheduleOverlayReparentFrame = false;
+    synchronized (overlayLock) {
+      if (overlaySurfaceControl != null) {
+        overlaySurfaceNeedsReparent = true;
+        scheduleOverlayReparentFrame = true;
+      }
+    }
+    if (scheduleOverlayReparentFrame && flutterJNI != null && flutterJNI.isAttached()) {
+      flutterJNI.scheduleFrame();
+    }
     // Add wrapper for platform views that are composed at the view hierarchy level.
     for (int index = 0; index < platformViewParent.size(); index++) {
       final FlutterMutatorView view = platformViewParent.valueAt(index);
@@ -538,6 +599,27 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
       int viewWidth,
       int viewHeight,
       @NonNull FlutterMutatorsStack mutatorsStack) {
+    flushCompletedTraversalIfNeeded();
+    if (frameStagedForTraversal) {
+      pendingViewOps.add(
+          () ->
+              applyDisplayPlatformView(
+                  viewId, x, y, width, height, viewWidth, viewHeight, mutatorsStack));
+      return;
+    }
+    applyDisplayPlatformView(viewId, x, y, width, height, viewWidth, viewHeight, mutatorsStack);
+  }
+
+  @RequiresApi(API_LEVELS.API_34)
+  private void applyDisplayPlatformView(
+      int viewId,
+      int x,
+      int y,
+      int width,
+      int height,
+      int viewWidth,
+      int viewHeight,
+      @NonNull FlutterMutatorsStack mutatorsStack) {
     if (!initializePlatformViewIfNeeded(viewId)) {
       return;
     }
@@ -677,6 +759,17 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
   }
 
   public void hidePlatformView(int viewId) {
+    if (Build.VERSION.SDK_INT >= API_LEVELS.API_34) {
+      flushCompletedTraversalIfNeeded();
+    }
+    if (frameStagedForTraversal) {
+      pendingViewOps.add(() -> applyHidePlatformView(viewId));
+      return;
+    }
+    applyHidePlatformView(viewId);
+  }
+
+  private void applyHidePlatformView(int viewId) {
     if (!initializePlatformViewIfNeeded(viewId)) {
       return;
     }
@@ -688,6 +781,34 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
   @UiThread
   @RequiresApi(API_LEVELS.API_34)
   public void onEndFrame() {
+    flushCompletedTraversalIfNeeded();
+    if (frameStagedForTraversal) {
+      if (queuedFrame == null) {
+        queuedFrame = new QueuedFrame();
+      }
+      queuedFrame.viewOps.addAll(pendingViewOps);
+      pendingViewOps.clear();
+      if (activePlatformTransaction != null) {
+        if (queuedFrame.platformTransaction == null) {
+          queuedFrame.platformTransaction = activePlatformTransaction;
+        } else {
+          queuedFrame.platformTransaction =
+              queuedFrame.platformTransaction.merge(activePlatformTransaction);
+          activePlatformTransaction.close();
+        }
+        activePlatformTransaction = null;
+      }
+      queuedFrame.rasterTransactions.addAll(activeRasterTransactions);
+      activeRasterTransactions.clear();
+      return;
+    }
+
+    commitActiveFrame();
+  }
+
+  @UiThread
+  @RequiresApi(API_LEVELS.API_34)
+  private void commitActiveFrame() {
     final SurfaceControl.Transaction platformTx = activePlatformTransaction;
     activePlatformTransaction = null;
 
@@ -707,28 +828,109 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
     final AttachedSurfaceControl rootSurfaceControl =
         flutterView == null ? null : flutterView.getRootSurfaceControl();
     if (rootSurfaceControl == null) {
+      if (platformTx != null) {
+        synchronized (overlayLock) {
+          if (overlaySurfaceControl != null && overlaySurfaceVisible != null) {
+            overlaySurfaceNeedsVisibilitySync = true;
+          }
+        }
+      }
       // Release the unapplied transaction and its owned fence FDs.
       tx.close();
       return;
     }
 
+    synchronized (overlayLock) {
+      if (overlaySurfaceControl != null) {
+        tx = reparentOverlaySurfaceIfNeeded(tx, rootSurfaceControl);
+        if (overlaySurfaceNeedsVisibilitySync && overlaySurfaceVisible != null) {
+          tx.setVisibility(overlaySurfaceControl, overlaySurfaceVisible);
+          overlaySurfaceNeedsVisibilitySync = false;
+        }
+      }
+    }
+
     flutterView.invalidate();
     rootSurfaceControl.applyTransactionOnDraw(tx);
+    // Defer the next frame until this Choreographer traversal finishes so its View mutations do
+    // not overwrite this frame's layout before draw. If the traversal skips drawing (e.g. a
+    // pre-draw listener cancels draw), the next commit merges into ViewRootImpl's still-pending
+    // transaction (falling back to mailbox replacement).
+    if (shouldDeferUntilNextTraversal()) {
+      frameStagedForTraversal = true;
+      choreographerCallbackFired = false;
+      Choreographer.getInstance().postFrameCallback(traversalFrameCallback);
+    }
+  }
+
+  @VisibleForTesting
+  boolean shouldDeferUntilNextTraversal() {
+    return flutterView != null && flutterView.isAttachedToWindow();
+  }
+
+  /**
+   * Flushes a completed Choreographer traversal if the native ALooper callback for the next frame
+   * runs inside {@code MessageQueue.nativePollOnce()} before the Java handler message posted by
+   * {@link #traversalFrameCallback} is dispatched.
+   */
+  @UiThread
+  @RequiresApi(API_LEVELS.API_34)
+  private void flushCompletedTraversalIfNeeded() {
+    if (frameStagedForTraversal && choreographerCallbackFired) {
+      onTraversalComplete();
+    }
+  }
+
+  @UiThread
+  @RequiresApi(API_LEVELS.API_34)
+  private void onTraversalComplete() {
+    frameStagedForTraversal = false;
+    choreographerCallbackFired = false;
+    if (mainHandler != null) {
+      mainHandler.removeCallbacks(traversalCompleteRunnable);
+    }
+    if (queuedFrame == null) {
+      return;
+    }
+    final QueuedFrame next = queuedFrame;
+    queuedFrame = null;
+
+    final SurfaceControl.Transaction savedPendingPlatformTx = pendingPlatformTransaction;
+    pendingPlatformTransaction = next.platformTransaction;
+
+    for (Runnable op : next.viewOps) {
+      op.run();
+    }
+
+    activePlatformTransaction = pendingPlatformTransaction;
+    pendingPlatformTransaction = savedPendingPlatformTx;
+    activeRasterTransactions.addAll(next.rasterTransactions);
+
+    commitActiveFrame();
   }
 
   @UiThread
   @RequiresApi(API_LEVELS.API_34)
   public void swapTransactions() {
+    flushCompletedTraversalIfNeeded();
     // Do not close discarded raster inputs; native producers may still use them.
     activeRasterTransactions.clear();
     synchronized (transactionLock) {
-      activeRasterTransactions.addAll(pendingRasterTransactions);
-      pendingRasterTransactions.clear();
+      final ArrayList<SurfaceControl.Transaction> frameTransactions =
+          pendingRasterFrames.pollFirst();
+      if (frameTransactions != null) {
+        activeRasterTransactions.addAll(frameTransactions);
+      }
     }
 
     if (activePlatformTransaction != null) {
       // Discard a platform transaction whose onEndFrame() never ran.
       activePlatformTransaction.close();
+      synchronized (overlayLock) {
+        if (overlaySurfaceControl != null && overlaySurfaceVisible != null) {
+          overlaySurfaceNeedsVisibilitySync = true;
+        }
+      }
     }
     activePlatformTransaction = pendingPlatformTransaction;
     pendingPlatformTransaction = null;
@@ -745,8 +947,24 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
   @UiThread
   @RequiresApi(API_LEVELS.API_34)
   private void dropTransactions() {
+    frameStagedForTraversal = false;
+    choreographerCallbackFired = false;
+    pendingViewOps.clear();
+    Choreographer.getInstance().removeFrameCallback(traversalFrameCallback);
+    if (mainHandler != null) {
+      mainHandler.removeCallbacks(traversalCompleteRunnable);
+    }
+    if (queuedFrame != null) {
+      if (queuedFrame.platformTransaction != null) {
+        queuedFrame.platformTransaction.close();
+      }
+      queuedFrame = null;
+    }
     activeRasterTransactions.clear();
     synchronized (transactionLock) {
+      // If platform tasks posted before detach run swapTransactions() after an immediate
+      // re-attach seals new frames, batches can shift by one until those stale tasks drain.
+      pendingRasterFrames.clear();
       pendingRasterTransactions.clear();
     }
 
@@ -805,6 +1023,23 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
     }
   }
 
+  /**
+   * Seals the transactions published through {@link #publishTransaction} during the current raster
+   * frame into a single batch for the next {@link #swapTransactions()} call.
+   *
+   * <p>The raster thread may begin or complete the next frame before the platform thread runs the
+   * task posted by {@code SubmitFlutterView}. Queuing one batch per raster frame keeps {@link
+   * #swapTransactions()} from draining transactions that belong to a later frame.
+   */
+  // Called from the raster thread through FlutterJNI.
+  @RequiresApi(API_LEVELS.API_34)
+  public void sealFrameTransactions() {
+    synchronized (transactionLock) {
+      pendingRasterFrames.addLast(new ArrayList<>(pendingRasterTransactions));
+      pendingRasterTransactions.clear();
+    }
+  }
+
   /** Allocates a transaction so tests can spy on the instance retained by the controller. */
   @VisibleForTesting
   @RequiresApi(API_LEVELS.API_34)
@@ -812,51 +1047,136 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
     return new SurfaceControl.Transaction();
   }
 
+  // Called from the raster thread (or UI thread) through FlutterJNI.
   @RequiresApi(API_LEVELS.API_34)
-  public FlutterOverlaySurface createOverlaySurface() {
-    if (overlayerSurface == null) {
-      final SurfaceControl.Builder surfaceControlBuilder = new SurfaceControl.Builder();
-      surfaceControlBuilder.setBufferSize(flutterView.getWidth(), flutterView.getHeight());
-      surfaceControlBuilder.setFormat(PixelFormat.RGBA_8888);
-      surfaceControlBuilder.setName("Flutter Overlay Surface");
-      surfaceControlBuilder.setOpaque(false);
-      surfaceControlBuilder.setHidden(false);
-      final SurfaceControl surfaceControl = surfaceControlBuilder.build();
-      final SurfaceControl.Transaction tx =
-          flutterView.getRootSurfaceControl().buildReparentTransaction(surfaceControl);
-      tx.setLayer(surfaceControl, 1000);
-      tx.apply();
-      overlayerSurface = new Surface(surfaceControl);
-      overlaySurfaceControl = surfaceControl;
-    }
+  public FlutterOverlaySurface createOverlaySurface(int width, int height) {
+    synchronized (overlayLock) {
+      if (overlayerSurface == null) {
+        final SurfaceControl.Builder surfaceControlBuilder = new SurfaceControl.Builder();
+        surfaceControlBuilder.setBufferSize(Math.max(1, width), Math.max(1, height));
+        surfaceControlBuilder.setFormat(PixelFormat.RGBA_8888);
+        surfaceControlBuilder.setName("Flutter Overlay Surface");
+        surfaceControlBuilder.setOpaque(false);
+        surfaceControlBuilder.setHidden(false);
+        final SurfaceControl surfaceControl = surfaceControlBuilder.build();
+        try {
+          overlayerSurface = new Surface(surfaceControl);
+        } catch (RuntimeException | Error e) {
+          surfaceControl.release();
+          throw e;
+        }
+        overlaySurfaceControl = surfaceControl;
+        overlaySurfaceNeedsReparent = true;
+      }
 
-    return new FlutterOverlaySurface(0, overlayerSurface);
+      return new FlutterOverlaySurface(0, overlayerSurface);
+    }
   }
 
   public void destroyOverlaySurface() {
-    if (overlayerSurface != null) {
-      overlayerSurface.release();
+    final Surface surfaceToRelease;
+    final SurfaceControl surfaceControlToRelease;
+    synchronized (overlayLock) {
+      surfaceToRelease = overlayerSurface;
+      surfaceControlToRelease = overlaySurfaceControl;
       overlayerSurface = null;
       overlaySurfaceControl = null;
+      overlaySurfaceNeedsReparent = false;
+      overlaySurfaceNeedsVisibilitySync = false;
+      overlaySurfaceVisible = null;
     }
+    if (surfaceToRelease != null) {
+      surfaceToRelease.release();
+    }
+    if (surfaceControlToRelease != null && Build.VERSION.SDK_INT >= API_LEVELS.API_34) {
+      releaseOverlaySurfaceControl(surfaceControlToRelease);
+    }
+  }
+
+  @RequiresApi(API_LEVELS.API_34)
+  private void releaseOverlaySurfaceControl(@NonNull SurfaceControl surfaceControl) {
+    final AttachedSurfaceControl rootSurfaceControl =
+        flutterView == null ? null : flutterView.getRootSurfaceControl();
+    if (rootSurfaceControl != null) {
+      // Enqueue the unparent on ViewRootImpl's pending draw transaction so it stays ordered after
+      // any not-yet-drawn reparent submitted via applyTransactionOnDraw().
+      try (SurfaceControl.Transaction drawTx = new SurfaceControl.Transaction()) {
+        if (rootSurfaceControl.applyTransactionOnDraw(drawTx.reparent(surfaceControl, null))) {
+          flutterView.invalidate();
+        }
+      }
+    }
+    // Also apply an immediate unparent so an already-parented overlay is detached promptly even
+    // when no further draw traversal runs (e.g. while stopped or detaching).
+    try (SurfaceControl.Transaction immediateTx = new SurfaceControl.Transaction()) {
+      immediateTx.reparent(surfaceControl, null).apply();
+    }
+    surfaceControl.release();
   }
 
   @RequiresApi(API_LEVELS.API_34)
   public void showOverlaySurface() {
-    if (overlaySurfaceControl == null) {
+    flushCompletedTraversalIfNeeded();
+    if (frameStagedForTraversal) {
+      pendingViewOps.add(this::applyShowOverlaySurface);
       return;
     }
-    SurfaceControl.Transaction tx = platformTransaction();
-    tx.setVisibility(overlaySurfaceControl, /*visible=*/ true);
+    applyShowOverlaySurface();
+  }
+
+  @RequiresApi(API_LEVELS.API_34)
+  private void applyShowOverlaySurface() {
+    synchronized (overlayLock) {
+      if (overlaySurfaceControl == null) {
+        return;
+      }
+      overlaySurfaceVisible = Boolean.TRUE;
+      overlaySurfaceNeedsVisibilitySync = false;
+      SurfaceControl.Transaction tx = platformTransaction();
+      tx.setVisibility(overlaySurfaceControl, /*visible=*/ true);
+    }
+  }
+
+  // Must be called while holding overlayLock.
+  @RequiresApi(API_LEVELS.API_34)
+  @NonNull
+  private SurfaceControl.Transaction reparentOverlaySurfaceIfNeeded(
+      @NonNull SurfaceControl.Transaction tx, @NonNull AttachedSurfaceControl rootSurfaceControl) {
+    if (!overlaySurfaceNeedsReparent || overlaySurfaceControl == null) {
+      return tx;
+    }
+    try (SurfaceControl.Transaction reparentTx =
+        rootSurfaceControl.buildReparentTransaction(overlaySurfaceControl)) {
+      if (reparentTx != null) {
+        reparentTx.setLayer(overlaySurfaceControl, 1000);
+        tx = tx.merge(reparentTx);
+        overlaySurfaceNeedsReparent = false;
+      }
+    }
+    return tx;
   }
 
   @RequiresApi(API_LEVELS.API_34)
   public void hideOverlaySurface() {
-    if (overlaySurfaceControl == null) {
+    flushCompletedTraversalIfNeeded();
+    if (frameStagedForTraversal) {
+      pendingViewOps.add(this::applyHideOverlaySurface);
       return;
     }
-    SurfaceControl.Transaction tx = platformTransaction();
-    tx.setVisibility(overlaySurfaceControl, /*visible=*/ false);
+    applyHideOverlaySurface();
+  }
+
+  @RequiresApi(API_LEVELS.API_34)
+  private void applyHideOverlaySurface() {
+    synchronized (overlayLock) {
+      if (overlaySurfaceControl == null) {
+        return;
+      }
+      overlaySurfaceVisible = Boolean.FALSE;
+      overlaySurfaceNeedsVisibilitySync = false;
+      SurfaceControl.Transaction tx = platformTransaction();
+      tx.setVisibility(overlaySurfaceControl, /*visible=*/ false);
+    }
   }
 
   public boolean isHcppEnabled() {

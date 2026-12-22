@@ -8,6 +8,7 @@ import 'dart:ui_web' as ui_web;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/src/painting/_network_image_web.dart' hide NetworkImage;
 import 'package:flutter/src/painting/_web_image_info_web.dart';
 import 'package:flutter/src/web.dart' as web_shim;
@@ -391,6 +392,222 @@ void runTests() {
     // The test passes if there are no crashes.
   });
 
+  // The tests below check that a cached animated NetworkImage only decodes
+  // frames while something is listening to it.
+  void setUpHttpRequest() {
+    httpRequestFactory = () {
+      final testHttpRequest = TestHttpRequest()
+        ..status = 200
+        ..mockEvent = MockEvent('load', web.Event('load'))
+        ..response = Uint8List.fromList(kTransparentImage).buffer;
+      return testHttpRequest.getMock() as web_shim.XMLHttpRequest;
+    };
+  }
+
+  Future<void> pumpFor(WidgetTester tester, int count) async {
+    for (var i = 0; i < count; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  testWidgets('Cached animated NetworkImage stops decoding frames when no widget shows it', (
+    WidgetTester tester,
+  ) async {
+    addTearDown(imageCache.clear);
+    setUpHttpRequest();
+    final codec = _LoopingCodec();
+    _TestBinding.instance.overrideCodec = codec;
+    final provider = NetworkImage(_uniqueUrl(tester.testDescription));
+
+    // Shown: the animation runs.
+    await tester.pumpWidget(Image(image: provider));
+    await tester.pump();
+    await pumpFor(tester, 10);
+    expect(codec.framesDecoded, greaterThan(2));
+
+    // Unmounted: still cached, but no widget shows it.
+    await tester.pumpWidget(const SizedBox());
+    final ImageCacheStatus status = imageCache.statusForKey(provider);
+    expect(status.keepAlive, isTrue);
+    expect(status.live, isFalse);
+
+    // Let an in-flight decode finish.
+    await pumpFor(tester, 3);
+    final int snapshot = codec.framesDecoded;
+
+    // Paused: no new frames and no scheduled frame callbacks.
+    await pumpFor(tester, 10);
+    expect(codec.framesDecoded, snapshot);
+    expect(SchedulerBinding.instance.transientCallbackCount, 0);
+
+    // Shown again: the animation resumes.
+    await tester.pumpWidget(Image(image: provider));
+    await pumpFor(tester, 5);
+    expect(codec.framesDecoded, greaterThan(snapshot));
+  });
+
+  testWidgets(
+    'A listener re-attached to a paused cached NetworkImage receives exactly one synchronous frame',
+    (WidgetTester tester) async {
+      addTearDown(imageCache.clear);
+      setUpHttpRequest();
+      final codec = _LoopingCodec();
+      _TestBinding.instance.overrideCodec = codec;
+      final provider = NetworkImage(_uniqueUrl(tester.testDescription));
+
+      final ImageStream stream = provider.resolve(ImageConfiguration.empty);
+      var receivedFirstImage = false;
+      final listenerA = ImageStreamListener((ImageInfo info, bool _) {
+        receivedFirstImage = true;
+        info.dispose();
+      });
+      stream.addListener(listenerA);
+      await tester.pump();
+      await pumpFor(tester, 2);
+      expect(receivedFirstImage, isTrue);
+
+      // No listeners: the animation pauses.
+      stream.removeListener(listenerA);
+      await pumpFor(tester, 3);
+
+      // A new listener gets the current frame once, not a second copy
+      // replayed by the inner completer.
+      final synchronousCalls = <bool>[];
+      final listenerB = ImageStreamListener((ImageInfo info, bool synchronousCall) {
+        synchronousCalls.add(synchronousCall);
+        info.dispose();
+      });
+      stream.addListener(listenerB);
+      expect(synchronousCalls, <bool>[true]);
+
+      // The animation has resumed.
+      await pumpFor(tester, 3);
+      expect(synchronousCalls.length, greaterThan(1));
+      stream.removeListener(listenerB);
+      imageCache.clear();
+      SchedulerBinding.instance.scheduleFrame();
+      await tester.pump();
+    },
+  );
+
+  testWidgets('Evicting a paused cached animated NetworkImage disposes its codec', (
+    WidgetTester tester,
+  ) async {
+    addTearDown(imageCache.clear);
+    setUpHttpRequest();
+    final codec = _LoopingCodec();
+    _TestBinding.instance.overrideCodec = codec;
+    final provider = NetworkImage(_uniqueUrl(tester.testDescription));
+
+    await tester.pumpWidget(Image(image: provider));
+    await tester.pump();
+    await pumpFor(tester, 3);
+    expect(codec.framesDecoded, greaterThan(0));
+
+    // Paused in the cache: the codec stays alive.
+    await tester.pumpWidget(const SizedBox());
+    await pumpFor(tester, 3);
+    expect(codec.disposed, isFalse);
+
+    // Evicted: the codec is disposed. The cache releases its handle after the
+    // next frame.
+    expect(imageCache.evict(provider), isTrue);
+    SchedulerBinding.instance.scheduleFrame();
+    await tester.pump();
+    expect(codec.disposed, isTrue);
+    expect(imageCache.statusForKey(provider).untracked, isTrue);
+  });
+
+  testWidgets(
+    'Re-attaching a listener with onError after a decode error does not report an unhandled error',
+    (WidgetTester tester) async {
+      setUpHttpRequest();
+      _TestBinding.instance.overrideCodec = _LoopingCodec(
+        onFrame: (int frameNumber) {
+          if (frameNumber == 0) {
+            throw StateError('decode failed');
+          }
+          return Completer<void>().future;
+        },
+      );
+      final provider = NetworkImage(_uniqueUrl(tester.testDescription));
+      // Bypass the ImageCache, whose pending listener would stay attached
+      // until the first frame.
+      final ImageStreamCompleter completer = provider.loadImage(
+        provider,
+        _TestBinding.instance.instantiateImageCodecWithSize,
+      );
+      ImageStreamCompleterHandle? handle = completer.keepAlive();
+      addTearDown(() => handle?.dispose());
+
+      final errorsA = <Object>[];
+      final listenerA = ImageStreamListener(
+        (ImageInfo info, bool _) => info.dispose(),
+        onError: (Object e, _) => errorsA.add(e),
+      );
+      completer.addListener(listenerA);
+      await tester.pump();
+      expect(errorsA, <Matcher>[isStateError]);
+      expect(tester.takeException(), isNull);
+
+      completer.removeListener(listenerA);
+
+      // Re-subscribing replays the already forwarded error, which must not be
+      // reported again as unhandled. listenerB still gets it once.
+      final errorsB = <Object>[];
+      final listenerB = ImageStreamListener(
+        (ImageInfo info, bool _) => info.dispose(),
+        onError: (Object e, _) => errorsB.add(e),
+      );
+      completer.addListener(listenerB);
+      expect(errorsB, <Matcher>[isStateError]);
+      expect(tester.takeException(), isNull);
+
+      completer.removeListener(listenerB);
+      handle.dispose();
+      handle = null;
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'Resuming Image without errorBuilder after a paused decode error reports the error once',
+    (WidgetTester tester) async {
+      addTearDown(imageCache.clear);
+      setUpHttpRequest();
+      final frame0 = Completer<void>();
+      final frame1 = Completer<void>();
+      final codec = _LoopingCodec(
+        onFrame: (int frameNumber) => switch (frameNumber) {
+          0 => frame0.future,
+          1 => frame1.future,
+          _ => Completer<void>().future,
+        },
+      );
+      _TestBinding.instance.overrideCodec = codec;
+      final provider = NetworkImage(_uniqueUrl(tester.testDescription));
+
+      await tester.pumpWidget(TickerMode(enabled: true, child: Image(image: provider)));
+      await tester.pump();
+      frame0.complete();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(codec.framesDecoded, 2);
+
+      // Paused: an in-flight decode fails, but nothing is reported yet.
+      await tester.pumpWidget(TickerMode(enabled: false, child: Image(image: provider)));
+      frame1.completeError(StateError('decode failed'));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      // Resumed: the error is reported exactly once.
+      await tester.pumpWidget(TickerMode(enabled: true, child: Image(image: provider)));
+      expect(tester.takeException(), isStateError);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('decode failed'), findsOneWidget);
+    },
+  );
+
   testWidgets('Can handle gestures when using a Platform View', (WidgetTester tester) async {
     final testImg = TestImgElement();
     // Give the test img naturalHeight and naturalWidth so it can be hit by a
@@ -465,6 +682,188 @@ void runTests() {
     final imgElement = imgElementPlatformView.htmlElement as web.HTMLImageElement;
     expect(imgElement.style.pointerEvents, 'none');
   });
+
+  testWidgets('WebImageInfo clears htmlImage.src only when all clones are disposed', (
+    WidgetTester tester,
+  ) async {
+    final String url = _uniqueUrl(tester.testDescription);
+    final testImg = TestImgElement()..src = url;
+    final info1 = WebImageInfo(testImg.getMock() as web_shim.HTMLImageElement, debugLabel: 'test');
+    final WebImageInfo info2 = info1.clone();
+    final WebImageInfo info3 = info2.clone();
+
+    expect(info1.isCloneOf(info2), isTrue);
+    expect(info2.isCloneOf(info3), isTrue);
+    expect(testImg.src, url);
+
+    info1.dispose();
+    expect(testImg.src, url);
+
+    info2.dispose();
+    expect(testImg.src, url);
+
+    info3.dispose();
+    expect(testImg.src, isEmpty);
+  });
+
+  testWidgets('ImgElementPlatformView updates <img> src and clears it on dispose', (
+    WidgetTester tester,
+  ) async {
+    final String url1 = _uniqueUrl('${tester.testDescription}_1');
+    final String url2 = _uniqueUrl('${tester.testDescription}_2');
+    final testImg1 = TestImgElement()..src = url1;
+    final testImg2 = TestImgElement()..src = url2;
+
+    final streamCompleter = _TestImageStreamCompleter();
+    final imageProvider = _TestImageProvider(streamCompleter: streamCompleter);
+
+    await tester.pumpWidget(Image(image: imageProvider, gaplessPlayback: true));
+    streamCompleter.setData(
+      imageInfo: WebImageInfo(testImg1.getMock() as web_shim.HTMLImageElement),
+    );
+    await tester.pumpAndSettle();
+
+    final FakePlatformView imgElementPlatformView = fakePlatformViewRegistry.views.single;
+    final imgElement = imgElementPlatformView.htmlElement as web.HTMLImageElement;
+    expect(imgElement.src, url1);
+
+    // Updating the image while mounted updates the existing <img> element's src.
+    streamCompleter.setData(
+      imageInfo: WebImageInfo(testImg2.getMock() as web_shim.HTMLImageElement),
+    );
+    await tester.pumpAndSettle();
+    expect(imgElement.src, url2);
+
+    // Unmounting the Image clears the platform view <img> element's src attribute.
+    await tester.pumpWidget(const SizedBox());
+    expect(imgElement.getAttribute('src'), isEmpty);
+    expect(imgElement.src, isNot(contains('frame_')));
+  });
+
+  testWidgets('ImgElementPlatformView clears <img> src when updated to null', (
+    WidgetTester tester,
+  ) async {
+    final String url = _uniqueUrl(tester.testDescription);
+    await tester.pumpWidget(ImgElementPlatformView(url));
+    await tester.pumpAndSettle();
+
+    final FakePlatformView imgElementPlatformView = fakePlatformViewRegistry.views.single;
+    final imgElement = imgElementPlatformView.htmlElement as web.HTMLImageElement;
+    expect(imgElement.src, url);
+
+    await tester.pumpWidget(ImgElementPlatformView(null));
+    await tester.pumpAndSettle();
+    expect(imgElement.getAttribute('src'), isEmpty);
+  });
+
+  testWidgets('Image clears <img> src when unmounted and restores it when remounted', (
+    WidgetTester tester,
+  ) async {
+    final String url = _uniqueUrl(tester.testDescription);
+    final testImg = TestImgElement()..src = url;
+
+    final streamCompleter = _TestImageStreamCompleter();
+    final imageProvider = _TestImageProvider(streamCompleter: streamCompleter);
+
+    await tester.pumpWidget(Image(image: imageProvider));
+    streamCompleter.setData(
+      imageInfo: WebImageInfo(testImg.getMock() as web_shim.HTMLImageElement),
+    );
+    await tester.pumpAndSettle();
+
+    final FakePlatformView firstPlatformView = fakePlatformViewRegistry.views.single;
+    final firstImgElement = firstPlatformView.htmlElement as web.HTMLImageElement;
+    expect(firstImgElement.src, url);
+
+    // Unmount the image: the platform view's <img> src is cleared.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    expect(firstImgElement.getAttribute('src'), isEmpty);
+    expect(fakePlatformViewRegistry.views, isEmpty);
+
+    // Remount the image: a new platform view <img> is created with src restored.
+    await tester.pumpWidget(Image(image: imageProvider));
+    await tester.pumpAndSettle();
+    final FakePlatformView remountedPlatformView = fakePlatformViewRegistry.views.single;
+    final remountedImgElement = remountedPlatformView.htmlElement as web.HTMLImageElement;
+    expect(remountedImgElement.src, url);
+  });
+
+  testWidgets(
+    'Image mounted with one src, unmounted, updated to a new src, and remounted uses the new src',
+    (WidgetTester tester) async {
+      final String url1 = _uniqueUrl('${tester.testDescription}_1');
+      final String url2 = _uniqueUrl('${tester.testDescription}_2');
+      final testImg1 = TestImgElement()..src = url1;
+      final testImg2 = TestImgElement()..src = url2;
+
+      final streamCompleter = _TestImageStreamCompleter();
+      final imageProvider = _TestImageProvider(streamCompleter: streamCompleter);
+
+      await tester.pumpWidget(Image(image: imageProvider));
+      streamCompleter.setData(
+        imageInfo: WebImageInfo(testImg1.getMock() as web_shim.HTMLImageElement),
+      );
+      await tester.pumpAndSettle();
+
+      final FakePlatformView firstPlatformView = fakePlatformViewRegistry.views.single;
+      final firstImgElement = firstPlatformView.htmlElement as web.HTMLImageElement;
+      expect(firstImgElement.src, url1);
+
+      // Unmount the image.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      expect(firstImgElement.getAttribute('src'), isEmpty);
+
+      // Update the image source while unmounted.
+      streamCompleter.setData(
+        imageInfo: WebImageInfo(testImg2.getMock() as web_shim.HTMLImageElement),
+      );
+
+      // Remount the image: the new platform view <img> should have the new src.
+      await tester.pumpWidget(Image(image: imageProvider));
+      await tester.pumpAndSettle();
+      final FakePlatformView remountedPlatformView = fakePlatformViewRegistry.views.single;
+      final remountedImgElement = remountedPlatformView.htmlElement as web.HTMLImageElement;
+      expect(remountedImgElement.src, url2);
+    },
+  );
+
+  testWidgets(
+    'NetworkImage with WebHtmlElementStrategy.prefer clears both off-DOM and platform view <img> src when unmounted and evicted',
+    (WidgetTester tester) async {
+      final testImg = TestImgElement()
+        ..naturalWidth = 100
+        ..naturalHeight = 100;
+
+      imgElementFactory = () {
+        return testImg.getMock() as web_shim.HTMLImageElement;
+      };
+
+      final String url = _uniqueUrl(tester.testDescription);
+      await tester.pumpWidget(
+        Image.network(url, webHtmlElementStrategy: WebHtmlElementStrategy.prefer),
+      );
+      await tester.runAsync(() async {
+        testImg.decodeSuccess();
+        await Future<void>.delayed(Duration.zero);
+      });
+      await tester.pumpAndSettle();
+
+      expect(testImg.src, url);
+      final FakePlatformView imgElementPlatformView = fakePlatformViewRegistry.views.single;
+      final imgElement = imgElementPlatformView.htmlElement as web.HTMLImageElement;
+      expect(imgElement.src, url);
+
+      // Evict from cache and unmount the widget.
+      imageCache.clear();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+
+      expect(testImg.src, isEmpty);
+      expect(imgElement.getAttribute('src'), isEmpty);
+    },
+  );
 
   group('RenderWebImage', () {
     testWidgets('BoxFit.contain centers and sizes the image correctly', (
@@ -754,18 +1153,47 @@ class _TwoFrameCodec implements ui.Codec {
   Future<ui.FrameInfo> getNextFrame() async {
     _frameNumber += 1;
     await onFrame(_frameNumber);
-    return _TestFrameInfo(testImage);
+    return _TestFrameInfo(testImage.clone());
   }
 
   @override
   void dispose() {}
 }
 
-class _TestFrameInfo implements ui.FrameInfo {
-  _TestFrameInfo(this.image);
+class _LoopingCodec implements ui.Codec {
+  _LoopingCodec({this.onFrame});
+
+  final _OnFrameCallback? onFrame;
+  int framesDecoded = 0;
+  bool disposed = false;
 
   @override
-  final Duration duration = Duration.zero;
+  int get frameCount => 2;
+
+  @override
+  int get repetitionCount => -1;
+
+  @override
+  Future<ui.FrameInfo> getNextFrame() async {
+    final int frameNumber = framesDecoded;
+    framesDecoded += 1;
+    if (onFrame != null) {
+      await onFrame!(frameNumber);
+    }
+    return _TestFrameInfo(testImage.clone(), duration: const Duration(milliseconds: 100));
+  }
+
+  @override
+  void dispose() {
+    disposed = true;
+  }
+}
+
+class _TestFrameInfo implements ui.FrameInfo {
+  _TestFrameInfo(this.image, {this.duration = Duration.zero});
+
+  @override
+  final Duration duration;
 
   @override
   final ui.Image image;

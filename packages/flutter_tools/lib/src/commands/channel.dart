@@ -6,7 +6,6 @@ import '../base/common.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../git.dart';
 import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart';
@@ -14,9 +13,12 @@ import '../version.dart';
 
 import 'upgrade.dart' show precacheArtifacts;
 
-class ChannelCommand extends FlutterCommand {
-  ChannelCommand({required ToolContext super.toolContext, super.verboseHelp = false})
-    : _toolContext = toolContext {
+/// Dependencies required by [ChannelCommand].
+abstract interface class ChannelCommandContext
+    implements FlutterCommandContext, GitProvider, ProcessUtilsProvider {}
+
+class ChannelCommand extends FlutterCommand<ChannelCommandContext> {
+  ChannelCommand({required super.context, super.verboseHelp = false}) {
     argParser.addFlag(
       'all',
       abbr: 'a',
@@ -37,11 +39,6 @@ class ChannelCommand extends FlutterCommand {
       negatable: false,
     );
   }
-
-  final ToolContext _toolContext;
-
-  @override
-  ToolContext get toolContext => _toolContext;
 
   @override
   String get name => 'channel';
@@ -86,9 +83,12 @@ class ChannelCommand extends FlutterCommand {
   }
 
   Future<void> _listChannels({required bool showAll, required bool verbose}) async {
-    final FlutterVersion flutterVersion = _toolContext.flutterVersion;
-    final Logger logger = _toolContext.logger;
-    final Git git = _toolContext.git;
+    final ChannelCommandContext(
+      :Cache cache,
+      :FlutterVersion flutterVersion,
+      :Git git,
+      :Logger logger,
+    ) = context;
 
     // Beware: currentBranch could contain PII. See getBranchName().
     final String currentChannel = flutterVersion.channel; // limited to known branch names
@@ -105,7 +105,7 @@ class ChannelCommand extends FlutterCommand {
     logger.printStatus('Flutter channels:');
     final int result = await git.stream(
       <String>['branch', '-r'],
-      workingDirectory: Cache.flutterRoot,
+      workingDirectory: cache.flutterRoot,
       mapFunction: (String line) {
         rawOutput.add(line);
         return null;
@@ -171,9 +171,12 @@ class ChannelCommand extends FlutterCommand {
   }
 
   Future<void> _switchChannel(String branchName) async {
-    final Logger logger = _toolContext.logger;
-    final Git git = _toolContext.git;
-    final Cache cache = _toolContext.cache;
+    final ChannelCommandContext(
+      :Cache cache,
+      :FlutterVersion flutterVersion,
+      :Git git,
+      :Logger logger,
+    ) = context;
 
     logger.printStatus("Switching to flutter channel '$branchName'...");
     if (kObsoleteBranches.containsKey(branchName)) {
@@ -186,14 +189,17 @@ class ChannelCommand extends FlutterCommand {
         'This is not an official channel. For a list of available channels, try "flutter channel".',
       );
     }
-    await _checkout(branchName, git: git, cache: cache, force: boolArg('force'));
+    await _checkout(
+      branchName,
+      git: git,
+      cache: cache,
+      flutterVersion: flutterVersion,
+      force: boolArg('force'),
+    );
     if (boolArg('cache-artifacts')) {
       await precacheArtifacts(
-        workingDirectory: Cache.flutterRoot,
-        logger: logger,
-        processUtils: _toolContext.processUtils,
-        fileSystem: _toolContext.fs,
-        platform: _toolContext.platform,
+        toolContext: context.toolContext,
+        workingDirectory: cache.flutterRoot,
       );
     }
     logger.printStatus("Successfully switched to flutter channel '$branchName'.");
@@ -204,26 +210,28 @@ class ChannelCommand extends FlutterCommand {
 
   static Future<void> upgradeChannel(
     FlutterVersion currentVersion, {
-    required Logger logger,
+    required Cache cache,
     required Git git,
-    Cache? cache,
+    required Logger logger,
   }) async {
     final String channel = currentVersion.channel;
     if (kObsoleteBranches.containsKey(channel)) {
       final String alternative = kObsoleteBranches[channel]!;
       logger.printStatus("Transitioning from '$channel' to '$alternative'...");
-      return _checkout(alternative, git: git, cache: cache);
+      return _checkout(alternative, git: git, cache: cache, flutterVersion: currentVersion);
     }
   }
 
   static Future<void> _checkout(
     String branchName, {
+    required Cache cache,
+    required FlutterVersion flutterVersion,
     required Git git,
-    Cache? cache,
     bool force = false,
   }) async {
+    final String flutterRoot = cache.flutterRoot;
     // Get latest refs from upstream.
-    RunResult runResult = await git.run(<String>['fetch'], workingDirectory: Cache.flutterRoot);
+    RunResult runResult = await git.run(<String>['fetch'], workingDirectory: flutterRoot);
 
     if (runResult.processResult.exitCode == 0) {
       runResult = await git.run(<String>[
@@ -231,7 +239,7 @@ class ChannelCommand extends FlutterCommand {
         '--verify',
         '--quiet',
         'refs/heads/$branchName',
-      ], workingDirectory: Cache.flutterRoot);
+      ], workingDirectory: flutterRoot);
       if (runResult.processResult.exitCode == 0) {
         // branch already exists, try just switching to it
         runResult = await git.run(<String>[
@@ -239,7 +247,7 @@ class ChannelCommand extends FlutterCommand {
           if (force) '-f',
           branchName,
           '--',
-        ], workingDirectory: Cache.flutterRoot);
+        ], workingDirectory: flutterRoot);
       } else {
         // branch does not exist, we have to create it
         runResult = await git.run(<String>[
@@ -249,7 +257,7 @@ class ChannelCommand extends FlutterCommand {
           '-b',
           branchName,
           'origin/$branchName',
-        ], workingDirectory: Cache.flutterRoot);
+        ], workingDirectory: flutterRoot);
       }
     }
     if (runResult.processResult.exitCode != 0) {
@@ -258,6 +266,10 @@ class ChannelCommand extends FlutterCommand {
         exitCode: runResult.processResult.exitCode,
       );
     } else {
+      // Delete the cached version file so subsequent tool invocations regenerate
+      // it with the new channel, even when the target branch points at the same
+      // commit as the previous branch.
+      flutterVersion.deleteVersionFile();
       // Remove the version check stamp, since it could contain out-of-date
       // information that pertains to the previous channel.
       await FlutterVersion.resetFlutterVersionFreshnessCheck(cache);

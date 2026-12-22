@@ -17,6 +17,7 @@
 #include "flutter/shell/platform/embedder/embedder.h"
 
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/common/framework/Source/FlutterBinaryMessengerRelay.h"
 #import "flutter/shell/platform/darwin/macos/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterAppDelegate.h"
@@ -36,6 +37,8 @@
 
 #import <CoreVideo/CoreVideo.h>
 #import <IOSurface/IOSurface.h>
+
+FLUTTER_ASSERT_ARC
 
 @class FlutterEngineRegistrar;
 
@@ -311,8 +314,6 @@ constexpr char kTextPlainFormat[] = "text/plain";
 - (instancetype)initWithPlugin:(nonnull NSString*)pluginKey
                  flutterEngine:(nonnull FlutterEngine*)flutterEngine;
 
-- (nullable NSView*)viewForIdentifier:(FlutterViewIdentifier)viewIdentifier;
-
 /**
  * The value published by this plugin, or NSNull if nothing has been published.
  *
@@ -339,6 +340,10 @@ constexpr char kTextPlainFormat[] = "text/plain";
 }
 
 #pragma mark - FlutterPluginRegistrar
+
+- (int64_t)engineIdentifier {
+  return _flutterEngine.engineIdentifier;
+}
 
 - (id<FlutterBinaryMessenger>)messenger {
   return _flutterEngine.binaryMessenger;
@@ -658,6 +663,7 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
   }
   if (request->state == kFocused) {
     [controller.flutterView.window makeFirstResponder:controller.flutterView];
+    [controller.flutterView.window makeKeyWindow];
   }
 }
 
@@ -738,7 +744,7 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
     [FlutterLogger logDirect:[NSString stringWithUTF8String:log.c_str()]];
   };
 
-  flutterArguments.engine_id = reinterpret_cast<int64_t>((__bridge void*)self);
+  flutterArguments.engine_id = self.engineIdentifier;
   BOOL enableWideGamut = _project.enableWideGamut;
   if (std::find(switches.begin(), switches.end(), "--enable-impeller=false") != switches.end()) {
     enableWideGamut = NO;
@@ -1382,6 +1388,10 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
   _engine = nullptr;
 }
 
+- (int64_t)engineIdentifier {
+  return reinterpret_cast<int64_t>((__bridge void*)self);
+}
+
 + (FlutterEngine*)engineForIdentifier:(int64_t)identifier {
   NSAssert([[NSThread currentThread] isMainThread], @"Must be called on the main thread.");
   return (__bridge FlutterEngine*)reinterpret_cast<void*>(identifier);
@@ -1407,6 +1417,7 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
   __weak FlutterEngine* weakSelf = self;
   [_accessibilityChannel setMessageHandler:^(id message, FlutterReply reply) {
     [weakSelf handleAccessibilityEvent:message];
+    reply(nil);
   }];
 }
 - (void)setUpNotificationCenterListeners {
@@ -1766,9 +1777,13 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
                                           binaryMessageHandler:
                                               (nullable FlutterBinaryMessageHandler)handler {
   _currentMessengerConnection += 1;
-  _messengerHandlers[channel] =
-      [[FlutterEngineHandlerInfo alloc] initWithConnection:@(_currentMessengerConnection)
-                                                   handler:[handler copy]];
+  if (handler) {
+    _messengerHandlers[channel] =
+        [[FlutterEngineHandlerInfo alloc] initWithConnection:@(_currentMessengerConnection)
+                                                     handler:[handler copy]];
+  } else {
+    [_messengerHandlers removeObjectForKey:channel];
+  }
   return _currentMessengerConnection;
 }
 

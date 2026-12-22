@@ -4,6 +4,8 @@
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
@@ -13,7 +15,9 @@ import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/ios_workflow.dart';
 import 'package:flutter_tools/src/macos/macos_ipad_device.dart';
+import 'package:flutter_tools/src/mdns_discovery.dart';
 import 'package:test/fake.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
@@ -25,32 +29,20 @@ void main() {
       MacOSDesignedForIPadDevices.allowDiscovery = false;
     });
 
-    testWithoutContext('does not support non-macOS platforms', () async {
+    test('does not support non-macOS platforms', () async {
       MacOSDesignedForIPadDevices.allowDiscovery = true;
       final discoverer = MacOSDesignedForIPadDevices(
-        iosWorkflow: FakeIOSWorkflow(canListDevices: true),
-        toolContext: FakeToolContext(
-          fs: MemoryFileSystem.test(),
-          logger: BufferLogger.test(),
-          os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
+        context: _TestMacOSDesignedForIPadDevicesContext(
           platform: FakePlatform(operatingSystem: 'windows'),
-          processManager: FakeProcessManager.any(),
         ),
       );
 
       expect(discoverer.supportsPlatform, isFalse);
     });
 
-    testWithoutContext('discovery not allowed', () async {
+    test('discovery not allowed', () async {
       final discoverer = MacOSDesignedForIPadDevices(
-        iosWorkflow: FakeIOSWorkflow(canListDevices: true),
-        toolContext: FakeToolContext(
-          fs: MemoryFileSystem.test(),
-          logger: BufferLogger.test(),
-          os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
-          platform: FakePlatform(operatingSystem: 'macos'),
-          processManager: FakeProcessManager.any(),
-        ),
+        context: _TestMacOSDesignedForIPadDevicesContext(),
       );
       expect(discoverer.supportsPlatform, isTrue);
 
@@ -58,16 +50,20 @@ void main() {
       expect(devices, isEmpty);
     });
 
-    testWithoutContext('no device on x86', () async {
+    test('discovery not allowed does not query iosWorkflow.canListDevices', () async {
+      final discoverer = MacOSDesignedForIPadDevices(
+        context: _TestMacOSDesignedForIPadDevicesContext(iosWorkflow: _UnusedIOSWorkflow()),
+      );
+
+      expect(discoverer.canListAnything, isFalse);
+      expect(await discoverer.devices(), isEmpty);
+    });
+
+    test('no device on x86', () async {
       MacOSDesignedForIPadDevices.allowDiscovery = true;
       final discoverer = MacOSDesignedForIPadDevices(
-        iosWorkflow: FakeIOSWorkflow(canListDevices: true),
-        toolContext: FakeToolContext(
-          fs: MemoryFileSystem.test(),
-          logger: BufferLogger.test(),
+        context: _TestMacOSDesignedForIPadDevicesContext(
           os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_x64),
-          platform: FakePlatform(operatingSystem: 'macos'),
-          processManager: FakeProcessManager.any(),
         ),
       );
       expect(discoverer.supportsPlatform, isTrue);
@@ -76,16 +72,11 @@ void main() {
       expect(devices, isEmpty);
     });
 
-    testWithoutContext('no device on when iOS development off', () async {
+    test('no device on when iOS development off', () async {
       MacOSDesignedForIPadDevices.allowDiscovery = true;
       final discoverer = MacOSDesignedForIPadDevices(
-        iosWorkflow: FakeIOSWorkflow(canListDevices: false),
-        toolContext: FakeToolContext(
-          fs: MemoryFileSystem.test(),
-          logger: BufferLogger.test(),
-          os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
-          platform: FakePlatform(operatingSystem: 'macos'),
-          processManager: FakeProcessManager.any(),
+        context: _TestMacOSDesignedForIPadDevicesContext(
+          iosWorkflow: FakeIOSWorkflow(canListDevices: false),
         ),
       );
       expect(discoverer.supportsPlatform, isTrue);
@@ -94,17 +85,10 @@ void main() {
       expect(devices, isEmpty);
     });
 
-    testWithoutContext('device discovery on arm', () async {
+    test('device discovery on arm', () async {
       MacOSDesignedForIPadDevices.allowDiscovery = true;
       final discoverer = MacOSDesignedForIPadDevices(
-        iosWorkflow: FakeIOSWorkflow(canListDevices: true),
-        toolContext: FakeToolContext(
-          fs: MemoryFileSystem.test(),
-          logger: BufferLogger.test(),
-          os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
-          platform: FakePlatform(operatingSystem: 'macos'),
-          processManager: FakeProcessManager.any(),
-        ),
+        context: _TestMacOSDesignedForIPadDevicesContext(),
       );
       expect(discoverer.supportsPlatform, isTrue);
 
@@ -121,15 +105,8 @@ void main() {
     });
   });
 
-  testWithoutContext('MacOSDesignedForIPadDevice properties', () async {
-    final device = MacOSDesignedForIPadDevice(
-      toolContext: FakeToolContext(
-        fs: MemoryFileSystem.test(),
-        logger: BufferLogger.test(),
-        os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
-        processManager: FakeProcessManager.any(),
-      ),
-    );
+  test('MacOSDesignedForIPadDevice properties', () async {
+    final device = MacOSDesignedForIPadDevice(context: _TestMacOSDesignedForIPadDevicesContext());
     expect(device.id, 'mac-designed-for-ipad');
     expect(await device.isLocalEmulator, isFalse);
     expect(device.name, 'Mac Designed for iPad');
@@ -161,12 +138,52 @@ void main() {
   });
 }
 
+class _TestMacOSDesignedForIPadDevicesContext implements MacOSDesignedForIPadDevicesContext {
+  _TestMacOSDesignedForIPadDevicesContext({
+    IOSWorkflow? iosWorkflow,
+    OperatingSystemUtils? os,
+    Platform? platform,
+  }) : iosWorkflow = iosWorkflow ?? FakeIOSWorkflow(canListDevices: true),
+       os = os ?? FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
+       platform = platform ?? FakePlatform(operatingSystem: 'macos');
+
+  @override
+  BotDetector get botDetector => const FakeBotDetector(false);
+
+  @override
+  final FileSystem fs = MemoryFileSystem.test();
+
+  @override
+  final IOSWorkflow iosWorkflow;
+
+  @override
+  final Logger logger = BufferLogger.test();
+
+  @override
+  late final MDnsVmServiceDiscovery mdnsVmServiceDiscovery = MDnsVmServiceDiscovery(
+    analytics: const NoOpAnalytics(),
+    logger: logger,
+    platform: platform,
+  );
+
+  @override
+  final OperatingSystemUtils os;
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessManager processManager = FakeProcessManager.any();
+}
+
 class FakeIOSWorkflow extends Fake implements IOSWorkflow {
   FakeIOSWorkflow({required this.canListDevices});
 
   @override
   final bool canListDevices;
 }
+
+class _UnusedIOSWorkflow extends Fake implements IOSWorkflow {}
 
 class FakeApplicationPackage extends Fake implements ApplicationPackage {}
 

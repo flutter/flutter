@@ -17,6 +17,8 @@ import '../base/logger.dart';
 import '../base/process.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
+import '../build_system/build_system.dart';
+import '../build_system/build_targets.dart';
 import '../bundle_builder.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
@@ -25,11 +27,32 @@ import '../device_port_forwarder.dart';
 import '../features.dart';
 import '../project.dart';
 import '../protocol_discovery.dart';
+import '../reporting/analytics_provider.dart';
 import '../version.dart';
 import '../vmservice.dart';
 import 'custom_device_config.dart';
 import 'custom_device_workflow.dart';
 import 'custom_devices_config.dart';
+
+/// Dependencies required by [CustomDevice].
+abstract interface class CustomDeviceContext
+    implements
+        AnalyticsProvider,
+        ArtifactsProvider,
+        BuildSystemProvider,
+        BuildTargetsProvider,
+        ConfigProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FlutterVersionProvider,
+        LoggerProvider,
+        ProcessManagerProvider,
+        ProcessUtilsProvider,
+        ToolContextProvider {}
+
+/// Dependencies required by [CustomDevices].
+abstract interface class CustomDevicesContext
+    implements CustomDeviceContext, CustomDevicesConfigProvider {}
 
 /// Replace all occurrences of `${someName}` with the value found for that
 /// name inside replacementValues or additionalReplacementValues.
@@ -409,14 +432,14 @@ class CustomDeviceAppSession {
     return result;
   }
 
-  void dispose() {
+  Future<void> dispose() async {
     if (_process != null) {
       _maybeUnforwardPort();
       _processManager.killPid(_process!.pid);
       _process = null;
     }
 
-    unawaited(logReader.dispose());
+    await logReader.dispose();
   }
 }
 
@@ -424,17 +447,18 @@ class CustomDeviceAppSession {
 /// The exact actions are defined by the contents of the [CustomDeviceConfig]
 /// used to construct it.
 class CustomDevice extends Device {
-  CustomDevice({required this._config, required ToolContext super.toolContext})
+  CustomDevice({required this._config, required this._context})
     : _globalLogReader = CustomDeviceLogReader(_config.label),
       super(
         _config.id,
         category: Category.mobile,
         ephemeral: true,
-        logger: toolContext.logger,
+        logger: _context.logger,
         platformType: PlatformType.custom,
       );
 
   final CustomDeviceConfig _config;
+  final CustomDeviceContext _context;
   final _sessions = <ApplicationPackage, CustomDeviceAppSession>{};
   final CustomDeviceLogReader _globalLogReader;
   Process? _globalLogReaderProcess;
@@ -446,7 +470,7 @@ class CustomDevice extends Device {
     if (!_config.usesPortForwarding) {
       return const NoOpDevicePortForwarder();
     }
-    final ToolContext(:Logger logger, :ProcessManager processManager) = toolContext;
+    final CustomDeviceContext(:Logger logger, :ProcessManager processManager) = _context;
     return CustomDevicePortForwarder(
       deviceName: _config.label,
       forwardPortCommand: _config.forwardPortCommand!,
@@ -458,7 +482,7 @@ class CustomDevice extends Device {
 
   CustomDeviceAppSession _getOrCreateAppSession(ApplicationPackage app) {
     return _sessions.putIfAbsent(app, () {
-      final ToolContext(:Logger logger, :ProcessManager processManager) = toolContext;
+      final CustomDeviceContext(:Logger logger, :ProcessManager processManager) = _context;
 
       /// create a new session and add its logging to the global log reader.
       /// (needed bc it's possible the infra requests a global log in [getLogReader]
@@ -493,7 +517,7 @@ class CustomDevice extends Device {
     Map<String, String> replacementValues = const <String, String>{},
   }) async {
     final List<String> interpolated = interpolateCommand(_config.pingCommand, replacementValues);
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = toolContext;
+    final CustomDeviceContext(:Logger logger, :ProcessUtils processUtils) = _context;
 
     final RunResult result;
     try {
@@ -541,7 +565,7 @@ class CustomDevice extends Device {
       <String, String>{'appName': appName, 'localPath': localPath},
       additionalReplacementValues: additionalReplacementValues,
     );
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = toolContext;
+    final CustomDeviceContext(:Logger logger, :ProcessUtils processUtils) = _context;
 
     try {
       await processUtils.run(interpolated, throwOnError: true, timeout: timeout);
@@ -568,7 +592,7 @@ class CustomDevice extends Device {
     final List<String> interpolated = interpolateCommand(_config.uninstallCommand, <String, String>{
       'appName': appName,
     }, additionalReplacementValues: additionalReplacementValues);
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = toolContext;
+    final CustomDeviceContext(:Logger logger, :ProcessUtils processUtils) = _context;
 
     try {
       await processUtils.run(interpolated, throwOnError: true, timeout: timeout);
@@ -597,7 +621,7 @@ class CustomDevice extends Device {
       'localPath': localPath,
       'appName': appName,
     }, additionalReplacementValues: additionalReplacementValues);
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = toolContext;
+    final CustomDeviceContext(:Logger logger, :ProcessUtils processUtils) = _context;
 
     try {
       await processUtils.run(interpolated, throwOnError: true, timeout: timeout);
@@ -614,9 +638,10 @@ class CustomDevice extends Device {
 
   @override
   Future<void> dispose() async {
-    _sessions
-      ..forEach((_, CustomDeviceAppSession session) => session.dispose())
-      ..clear();
+    await Future.wait(<Future<void>>[
+      for (final CustomDeviceAppSession session in _sessions.values) session.dispose(),
+    ]);
+    _sessions.clear();
     _globalLogReaderProcess?.kill();
     _globalLogReaderProcess = null;
   }
@@ -635,7 +660,7 @@ class CustomDevice extends Device {
 
     if (_config.supportsReadingLogs && _globalLogReaderProcess == null) {
       // launch the readLogs command
-      _globalLogReaderProcess = await toolContext.processUtils.start(_config.readLogsCommand!);
+      _globalLogReaderProcess = await _context.processUtils.start(_config.readLogsCommand!);
       _globalLogReader.listenToProcessOutput(_globalLogReaderProcess!);
     }
 
@@ -649,7 +674,7 @@ class CustomDevice extends Device {
       return false;
     }
 
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
+    final CustomDeviceContext(:Config config, :FileSystem fs) = _context;
     final bool result = await tryInstall(
       localPath: getAssetBuildDirectory(config, fs),
       appName: appName,
@@ -685,7 +710,7 @@ class CustomDevice extends Device {
       <String, String>{},
     );
 
-    final RunResult result = await toolContext.processUtils.run(interpolated, throwOnError: true);
+    final RunResult result = await _context.processUtils.run(interpolated, throwOnError: true);
     await outputFile.writeAsBytes(base64Decode(result.stdout));
   }
 
@@ -723,12 +748,12 @@ class CustomDevice extends Device {
     BundleBuilder? bundleBuilder,
   }) async {
     final TargetPlatform platform = await targetPlatform;
-    final ToolContext(
+    final CustomDeviceContext(
       :Artifacts artifacts,
       :Config config,
       :FlutterVersion flutterVersion,
       :FileSystem fs,
-    ) = toolContext;
+    ) = _context;
 
     final additionalReplacementValues = <String, String>{
       'buildMode': debuggingOptions.buildInfo.modeName,
@@ -739,14 +764,19 @@ class CustomDevice extends Device {
     if (!prebuiltApplication) {
       final String assetBundleDir = getAssetBuildDirectory(config, fs);
 
-      bundleBuilder ??= BundleBuilder();
+      bundleBuilder ??= BundleBuilder(
+        analytics: _context.analytics,
+        buildSystem: _context.buildSystem,
+        buildTargets: _context.buildTargets,
+        featureFlags: _context.featureFlags,
+        toolContext: _context.toolContext,
+      );
 
       // this just builds the asset bundle, it's the same as `flutter build bundle`
       await bundleBuilder.build(
         platform: platform,
         buildInfo: debuggingOptions.buildInfo,
         mainPath: mainPath,
-        depfilePath: fs.path.join(getBuildDirectory(config, fs), 'snapshot_blob.bin.d'),
         assetDirPath: assetBundleDir,
       );
 
@@ -811,15 +841,17 @@ class CustomDevice extends Device {
   }
 }
 
-/// A [PollingDeviceDiscovery] that'll try to ping all enabled devices in the argument
-/// [CustomDevicesConfig] and report the ones that were actually reachable.
+/// A [PollingDeviceDiscovery] that'll try to ping all enabled devices in the
+/// [ToolContext.customDevicesConfig] and report the ones that were actually
+/// reachable.
 class CustomDevices extends PollingDeviceDiscovery {
   /// Create a custom device discovery that pings all enabled devices in the
-  /// given [CustomDevicesConfig].
-  CustomDevices({required FeatureFlags featureFlags, required ToolContext super.toolContext})
-    : _customDeviceWorkflow = CustomDeviceWorkflow(featureFlags: featureFlags),
+  /// given [ToolContext.customDevicesConfig].
+  CustomDevices({required this._context})
+    : _customDeviceWorkflow = CustomDeviceWorkflow(featureFlags: _context.featureFlags),
       super('custom devices');
 
+  final CustomDevicesContext _context;
   final CustomDeviceWorkflow _customDeviceWorkflow;
 
   @override
@@ -829,10 +861,10 @@ class CustomDevices extends PollingDeviceDiscovery {
   bool get canListAnything => _customDeviceWorkflow.canListDevices;
 
   List<CustomDevice> get _enabledCustomDevices {
-    return toolContext.customDevicesConfig
+    return _context.customDevicesConfig
         .tryGetDevices()
         .where((CustomDeviceConfig element) => element.enabled)
-        .map((CustomDeviceConfig config) => CustomDevice(config: config, toolContext: toolContext))
+        .map((CustomDeviceConfig config) => CustomDevice(config: config, context: _context))
         .toList();
   }
 
