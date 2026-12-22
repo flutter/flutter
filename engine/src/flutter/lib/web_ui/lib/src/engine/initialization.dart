@@ -156,6 +156,15 @@ Future<void> initializeEngineServices({
     Profiler.ensureInitialized();
   }
 
+  assert(() {
+    if (assetManager == null && _assetManager != null && configuration.assetBase != null) {
+      domWindow.console.warn(
+        'An AssetManager was already initialized before `initializeEngineServices`, '
+        'so `configuration.assetBase` (${configuration.assetBase}) will be ignored.',
+      );
+    }
+    return true;
+  }());
   assetManager ??= _assetManager ?? ui_web.AssetManager(assetBase: configuration.assetBase);
   setAssetManager(assetManager);
 
