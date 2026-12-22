@@ -1177,6 +1177,148 @@ void main() {
     expect(tester.getTopLeft(find.text('1')), const Offset(0.0, 50.0));
   });
 
+  // Regression tests for https://github.com/flutter/flutter/issues/177453.
+  group('showOnScreen in a pinned child of SliverMainAxisGroup', () {
+    const Key headerKey = ValueKey<String>('header');
+    const Key itemKey = ValueKey<String>('item');
+    const header = PinnedHeaderSliver(child: SizedBox.square(key: headerKey, dimension: 50));
+    const item = SliverToBoxAdapter(child: SizedBox.square(key: itemKey, dimension: 50));
+    const filler = SliverToBoxAdapter(child: SizedBox.square(dimension: 900));
+
+    Future<void> showOnScreen(WidgetTester tester, Key key) async {
+      tester.renderObject(find.byKey(key, skipOffstage: false)).showOnScreen();
+      await tester.pumpAndSettle();
+    }
+
+    for (final Axis axis in Axis.values) {
+      for (final reverse in <bool>[false, true]) {
+        testWidgets('does not scroll when it is visible, $axis, reverse: $reverse', (
+          WidgetTester tester,
+        ) async {
+          final controller = ScrollController();
+          addTearDown(controller.dispose);
+          await tester.pumpWidget(
+            _buildSliverMainAxisGroup(
+              controller: controller,
+              scrollDirection: axis,
+              reverse: reverse,
+              slivers: const <Widget>[header, filler],
+              otherSlivers: const <Widget>[filler],
+            ),
+          );
+          controller.jumpTo(500);
+          await tester.pump();
+          await showOnScreen(tester, headerKey);
+          expect(controller.offset, 500);
+        });
+      }
+    }
+
+    testWidgets('reveals it when the end of the group pushed it out', (WidgetTester tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _buildSliverMainAxisGroup(
+          controller: controller,
+          precedingSlivers: const <Widget>[
+            PinnedHeaderSliver(child: SizedBox(height: 30)),
+            SliverToBoxAdapter(child: SizedBox(height: 70)),
+          ],
+          slivers: const <Widget>[
+            header,
+            PinnedHeaderSliver(child: SizedBox(height: 20)),
+            filler,
+          ],
+          otherSlivers: const <Widget>[filler, filler],
+        ),
+      );
+      // The group ends at 1070, and starts to push the 70 pixels of pinned
+      // children below the outer 30 pixels header at 970.
+      for (final offset in <double>[970, 990, 1050, 1070, 1500]) {
+        controller.jumpTo(offset);
+        await tester.pump();
+        await showOnScreen(tester, headerKey);
+        expect(controller.offset, 970, reason: 'from $offset');
+        expect(tester.getTopLeft(find.byKey(headerKey)).dy, 30, reason: 'from $offset');
+      }
+    });
+
+    testWidgets('works in nested groups', (WidgetTester tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _buildSliverMainAxisGroup(
+          controller: controller,
+          slivers: const <Widget>[
+            PinnedHeaderSliver(child: SizedBox(height: 30)),
+            SliverMainAxisGroup(slivers: <Widget>[header, filler]),
+            filler,
+          ],
+          otherSlivers: const <Widget>[filler],
+        ),
+      );
+      controller.jumpTo(500);
+      await tester.pump();
+      await showOnScreen(tester, headerKey);
+      expect(controller.offset, 500);
+
+      // The inner group ends at 980.
+      controller.jumpTo(1400);
+      await tester.pump();
+      await showOnScreen(tester, headerKey);
+      expect(controller.offset, 900);
+      expect(tester.getTopLeft(find.byKey(headerKey)).dy, 30);
+    });
+
+    testWidgets('works before the center sliver', (WidgetTester tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      const Key center = ValueKey<String>('center');
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: CustomScrollView(
+            controller: controller,
+            center: center,
+            slivers: const <Widget>[
+              filler,
+              SliverMainAxisGroup(slivers: <Widget>[filler, header]),
+              SliverToBoxAdapter(key: center, child: SizedBox(height: 900)),
+            ],
+          ),
+        ),
+      );
+      // The viewport is 600 pixels tall. The header is pinned to its bottom.
+      controller.jumpTo(-1200);
+      await tester.pump();
+      expect(tester.getBottomLeft(find.byKey(headerKey)).dy, 600);
+      await showOnScreen(tester, headerKey);
+      expect(controller.offset, -1200);
+
+      controller.jumpTo(-1530);
+      await tester.pump();
+      await showOnScreen(tester, headerKey);
+      expect(controller.offset, -1500);
+      expect(tester.getBottomLeft(find.byKey(headerKey)).dy, 600);
+    });
+
+    testWidgets('still scrolls to reveal a child that is not pinned', (WidgetTester tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _buildSliverMainAxisGroup(
+          controller: controller,
+          slivers: const <Widget>[header, item, filler],
+          otherSlivers: const <Widget>[filler],
+        ),
+      );
+      controller.jumpTo(500);
+      await tester.pump();
+      await showOnScreen(tester, itemKey);
+      expect(controller.offset, 0);
+      expect(tester.getTopLeft(find.byKey(itemKey)).dy, 50);
+    });
+  });
+
   // Regression test for https://github.com/flutter/flutter/issues/173274
   testWidgets(
     'In multiple SliverMainAxisGroups, children after a PinnedHeaderSliver do not overscroll.',

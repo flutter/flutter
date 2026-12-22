@@ -1113,16 +1113,35 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
     RenderBox? pivot;
     var onlySlivers =
         target is RenderSliver; // ... between viewport and `target` (`target` included).
+    // Set if `target` is in a sliver that is only pinned within its parent
+    // sliver, such as a pinned header in a SliverMainAxisGroup:
+    //  - `nestedPinnedOffset` is the scroll offset of `target` within the pinned
+    //    sliver, and
+    //  - `nestedPinnedEnd` is the scroll offset at which the end of the parent
+    //    sliver starts to push the pinned sliver out of the viewport.
+    double? nestedPinnedOffset;
+    double? nestedPinnedEnd;
     while (child.parent != this) {
       final RenderObject parent = child.parent!;
       if (child is RenderBox) {
         pivot = child;
       }
       if (parent is RenderSliver) {
+        if (nestedPinnedEnd == null &&
+            child is RenderSliver &&
+            child.geometry!.maxScrollObstructionExtent > 0 &&
+            parent.geometry!.maxScrollObstructionExtent == 0) {
+          nestedPinnedOffset = leadingScrollOffset;
+          nestedPinnedEnd = parent.geometry!.scrollExtent - _pinnedExtentStartingAt(child, parent);
+        } else if (nestedPinnedEnd != null) {
+          nestedPinnedEnd += parent.childScrollOffset(child)!;
+        }
         leadingScrollOffset += parent.childScrollOffset(child)!;
       } else {
         onlySlivers = false;
         leadingScrollOffset = 0.0;
+        nestedPinnedOffset = null;
+        nestedPinnedEnd = null;
       }
       child = parent;
     }
@@ -1187,7 +1206,7 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
     final sliver = child as RenderSliver;
 
     // The scroll offset of `rect` within `child`.
-    leadingScrollOffset += switch (applyGrowthDirectionToAxisDirection(
+    final double rectOffset = switch (applyGrowthDirectionToAxisDirection(
       axisDirection,
       growthDirection,
     )) {
@@ -1196,6 +1215,7 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
       AxisDirection.right => rectLocal.left,
       AxisDirection.down => rectLocal.top,
     };
+    leadingScrollOffset += rectOffset;
 
     // So far leadingScrollOffset is the scroll offset of `rect` in the `child`
     // sliver's sliver coordinate system. The sign of this value indicates
@@ -1205,6 +1225,11 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
     // of the viewport (i.e. its pinned to the leading edge).
     final bool isPinned =
         sliver.geometry!.maxScrollObstructionExtent > 0 && leadingScrollOffset >= 0;
+    // The same applies to a sliver that is pinned within its parent sliver, until
+    // the end of the parent pushes `rect` past the leading edge.
+    final double? pinnedEnd = nestedPinnedEnd != null && nestedPinnedOffset! + rectOffset >= 0
+        ? scrollOffsetOf(sliver, nestedPinnedEnd + rectOffset)
+        : null;
 
     // The scroll offset in the viewport to `rect`.
     leadingScrollOffset = scrollOffsetOf(sliver, leadingScrollOffset);
@@ -1220,16 +1245,32 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
       Axis.horizontal => size.width - extentOfPinnedSlivers - rectLocal.width,
       Axis.vertical => size.height - extentOfPinnedSlivers - rectLocal.height,
     };
+    final double mainAxisExtent = switch (axis) {
+      Axis.horizontal => size.width,
+      Axis.vertical => size.height,
+    };
     final double targetOffset;
     switch (sliver.constraints.growthDirection) {
       case GrowthDirection.forward:
         leadingScrollOffset -= extentOfPinnedSlivers;
-        targetOffset = isPinned && alignment <= 0
-            ? math.max(offset.pixels, leadingScrollOffset)
-            : leadingScrollOffset - mainAxisExtentDifference * alignment;
+        if (isPinned && alignment <= 0) {
+          targetOffset = math.max(offset.pixels, leadingScrollOffset);
+        } else if (pinnedEnd != null && alignment <= 0) {
+          targetOffset = math.max(
+            math.min(offset.pixels, pinnedEnd - extentOfPinnedSlivers),
+            leadingScrollOffset,
+          );
+        } else {
+          targetOffset = leadingScrollOffset - mainAxisExtentDifference * alignment;
+        }
       case GrowthDirection.reverse:
         if (isPinned && alignment >= 1) {
           targetOffset = math.min(offset.pixels, leadingScrollOffset);
+        } else if (pinnedEnd != null && alignment >= 1) {
+          targetOffset = math.min(
+            math.max(offset.pixels, pinnedEnd - mainAxisExtent + extentOfPinnedSlivers),
+            leadingScrollOffset,
+          );
         } else {
           // If child's growth direction is reverse, when viewport.offset is
           // `leadingScrollOffset`, it is positioned just outside of the leading
@@ -1252,6 +1293,21 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
     };
 
     return RevealedOffset(offset: targetOffset, rect: targetRect);
+  }
+
+  // The total extent of the pinned slivers in `parent`, from `child` to the end of
+  // `parent`. These slivers are pushed out of the viewport together.
+  double _pinnedExtentStartingAt(RenderSliver child, RenderSliver parent) {
+    final forward = child.constraints.growthDirection == GrowthDirection.forward;
+    var pinnedExtent = 0.0;
+    var foundChild = false;
+    parent.visitChildren((RenderObject sibling) {
+      foundChild = foundChild || sibling == child;
+      if (sibling == child || foundChild == forward) {
+        pinnedExtent += (sibling as RenderSliver).geometry!.maxScrollObstructionExtent;
+      }
+    });
+    return pinnedExtent;
   }
 
   /// The offset at which the given `child` should be painted.
