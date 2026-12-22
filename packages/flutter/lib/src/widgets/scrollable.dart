@@ -1198,9 +1198,12 @@ class _ScrollableSelectionContainerDelegate extends MultiSelectableSelectionCont
   Offset? _currentDragStartRelatedToOrigin;
   Offset? _currentDragEndRelatedToOrigin;
 
-  // Whether the drag locations above were inferred rather than reported by the
-  // pointer. See SelectionEdgeUpdateEvent.synthesized.
+  /// Whether [_currentDragStartRelatedToOrigin] was inferred rather than
+  /// reported by the pointer. See [SelectionEdgeUpdateEvent.synthesized].
   bool _currentDragStartSynthesized = false;
+
+  /// Whether [_currentDragEndRelatedToOrigin] was inferred rather than
+  /// reported by the pointer. See [SelectionEdgeUpdateEvent.synthesized].
   bool _currentDragEndSynthesized = false;
 
   // The scrollable only auto scrolls if the selection starts in the scrollable.
@@ -1287,9 +1290,12 @@ class _ScrollableSelectionContainerDelegate extends MultiSelectableSelectionCont
           !event.synthesized && _globalPositionInScrollable(event.globalPosition);
     }
     final Offset deltaToOrigin = _getDeltaToScrollOrigin(state);
-    final Offset? inferredPosition = _inferPositionOutsideScrollable(event.globalPosition);
+    final box = state.context.findRenderObject()! as RenderBox;
+    final Offset localPosition = box.globalToLocal(event.globalPosition);
+    final Offset? inferredPosition = _inferPositionOutsideScrollable(box, localPosition);
     final Offset positionRelatedToOrigin =
-        inferredPosition ?? _positionRelatedToOrigin(event.globalPosition);
+        inferredPosition ??
+        box.localToGlobal(localPosition.translate(deltaToOrigin.dx, deltaToOrigin.dy));
     final Offset position = positionRelatedToOrigin.translate(-deltaToOrigin.dx, -deltaToOrigin.dy);
     // The children must not mistake a position this scrollable made up, or one
     // that an ancestor made up, for the location of the pointer.
@@ -1335,9 +1341,9 @@ class _ScrollableSelectionContainerDelegate extends MultiSelectableSelectionCont
     return result;
   }
 
-  // Returns the position that stands in for `globalPosition` if the selection
-  // starts outside of this scrollable and `globalPosition` is outside of it as
-  // well, or null if `globalPosition` is to be used as is.
+  // Returns the position that stands in for `localPosition` if the selection
+  // starts outside of this scrollable and `localPosition` is outside of it as
+  // well, or null if `localPosition` is to be used as is.
   //
   // Selecting across the boundary of a scrollable that the selection did not
   // start in acts as selecting the entire content of the scrollable. This
@@ -1350,12 +1356,10 @@ class _ScrollableSelectionContainerDelegate extends MultiSelectableSelectionCont
   // the selection started inside of it. See
   // https://github.com/flutter/flutter/issues/181169 and
   // https://github.com/flutter/flutter/issues/199152.
-  Offset? _inferPositionOutsideScrollable(Offset globalPosition) {
+  Offset? _inferPositionOutsideScrollable(RenderBox box, Offset localPosition) {
     if (_selectionStartsInScrollable) {
       return null;
     }
-    final box = state.context.findRenderObject()! as RenderBox;
-    final Offset localPosition = box.globalToLocal(globalPosition);
     if (localPosition.dy < 0 || localPosition.dx < 0) {
       return box.localToGlobal(Offset.zero);
     }
@@ -1363,13 +1367,6 @@ class _ScrollableSelectionContainerDelegate extends MultiSelectableSelectionCont
       return Offset.infinite;
     }
     return null;
-  }
-
-  Offset _positionRelatedToOrigin(Offset globalPosition) {
-    final box = state.context.findRenderObject()! as RenderBox;
-    final Offset localPosition = box.globalToLocal(globalPosition);
-    final Offset deltaToOrigin = _getDeltaToScrollOrigin(state);
-    return box.localToGlobal(localPosition.translate(deltaToOrigin.dx, deltaToOrigin.dy));
   }
 
   /// Infers the [_currentDragStartRelatedToOrigin] and
