@@ -38,9 +38,8 @@ SurfaceVK::SurfaceVK(const RenderTarget& target,
 SurfaceVK::~SurfaceVK() = default;
 
 bool SurfaceVK::Present() const {
-  bool result = swap_callback_ ? swap_callback_() : false;
-  frame_scope_.End();
-  return result;
+  auto frame_scope = std::move(frame_scope_);
+  return swap_callback_ ? swap_callback_() : false;
 }
 
 }  // namespace impeller
