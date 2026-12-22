@@ -25,7 +25,6 @@ import '../base/utils.dart';
 import '../build_info.dart';
 import '../cache.dart';
 import '../compile.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../dart/language_version.dart';
 import '../dart/package_map.dart';
@@ -67,17 +66,17 @@ class WebFlutterDevice extends FlutterDevice {
   WebFlutterDevice(
     super.device, {
     required super.buildInfo,
+    required FlutterDeviceFactoryContext super.context,
     required super.developmentShaderCompiler,
     required this._flutterProject,
     required super.generator,
     required super.targetPlatform,
     required this._templateRenderer,
-    required this._toolContext,
     this._platformArgs = const <String, Object?>{},
     this._urlTunneller,
     super.userIdentifier,
     this._webConfig = const WebDebugConfig(),
-  }) : super(toolContext: _toolContext);
+  });
 
   static const _kNoLaunchChromeArg = 'no-launch-chrome';
   static const _kUriArg = 'uri';
@@ -103,14 +102,18 @@ class WebFlutterDevice extends FlutterDevice {
   final FlutterProject _flutterProject;
   final Map<String, Object?> _platformArgs;
   final TemplateRenderer _templateRenderer;
-  final ToolContext _toolContext;
   final UrlTunneller? _urlTunneller;
   final WebDebugConfig _webConfig;
+
+  @override
+  @protected
+  FlutterDeviceFactoryContext get context => super.context as FlutterDeviceFactoryContext;
 
   late final Analytics _analytics;
   late final Uri _launchUrl;
   WipConnection? _wipConnection;
   Future<ConnectionResult?>? _connectDebug;
+  Completer<void>? _attachingCompleter;
   Directory? _generatedEntrypointDirectory;
   StreamSubscription<vmservice.Event>? _serviceSub;
   StreamSubscription<vmservice.Event>? _resumeSub;
@@ -118,8 +121,8 @@ class WebFlutterDevice extends FlutterDevice {
   var _resetCompilerOnNextUpdate = false;
   var _disposed = false;
 
-  FileSystem get _fs => _toolContext.fs;
-  Logger get _logger => _toolContext.logger;
+  FileSystem get _fs => context.fs;
+  Logger get _logger => context.logger;
 
   ChromiumLauncher? get _chromiumLauncher {
     final Device? targetDevice = device;
@@ -263,7 +266,7 @@ class WebFlutterDevice extends FlutterDevice {
       onConnected(DebugConnectionInfo());
       return;
     }
-    final ToolContext(:FlutterVersion flutterVersion, :Logger logger) = _toolContext;
+    final FlutterDeviceFactoryContext(:FlutterVersion flutterVersion, :Logger logger) = context;
     final DebuggingOptions debuggingOptions = hotRunner.debuggingOptions;
     assert(_connectDebug != null);
     unawaited(
@@ -271,74 +274,76 @@ class WebFlutterDevice extends FlutterDevice {
         if (_disposed || connectionResult == null) {
           return;
         }
-        final DebugConnection debugConnection = connectionResult.debugConnection!;
-        unawaited(
-          debugConnection.onDone.whenComplete(() {
-            if (!_disposed) {
-              onDisconnected();
-            }
-          }),
-        );
-
-        final Uri websocketUri = Uri.parse(debugConnection.uri);
-        final service = FlutterVmService(
-          connectionResult.vmService,
-          wsAddress: websocketUri,
-          httpAddress: _httpUriFromWebsocketUri(websocketUri),
-        );
-        final Device targetDevice = device!;
-
-        // Start echoing and bind the VM Service to WebDeviceLogReader before
-        // subscribing to Service and Isolate streams to preserve the expected
-        // streamListen order (Stdout, Stderr, Service, Isolate, Extension).
-        final setupSteps = <Future<void> Function()>[
-          if (debuggingOptions.startPaused && debuggingOptions.debuggingEnabled)
-            () async {
-              try {
-                final vmservice.Response result = await service.service.setFlag(
-                  _kPauseIsolatesOnStartFlag,
-                  'true',
-                );
-                if (result is! vmservice.Success) {
-                  logger.printError('setFlag failure: $result');
-                }
-              } on Exception catch (e) {
-                logger.printError(
-                  'Failed to set $_kPauseIsolatesOnStartFlag=true, proceeding. '
-                  'Error: $e',
-                );
-              }
-            },
-          () => startEchoingDeviceLog(debuggingOptions),
-          () async {
-            final DeviceLogReader logReader = await targetDevice.getLogReader(app: package);
-            await logReader.provideVmService(service);
-          },
-          () async {
-            _serviceSub = service.service.onServiceEvent.listen(_onServiceEvent);
-          },
-          for (final streamId in <String>[
-            vmservice.EventStreams.kService,
-            vmservice.EventStreams.kIsolate,
-          ])
-            () async {
-              try {
-                await service.service.streamListen(streamId);
-              } on vmservice.RPCError {
-                // Safe to ignore if already subscribed.
-              }
-            },
-          () => setUpVmService(
-            reloadSources: reloadSources,
-            device: targetDevice,
-            flutterProject: _flutterProject,
-            flutterVersion: flutterVersion,
-            printStructuredErrorLogMethod: hotRunner.printStructuredErrorLog,
-            vmService: service.service,
-          ),
-        ];
-
+        final attaching = Completer<void>();
+        _attachingCompleter = attaching;
         try {
+          final DebugConnection debugConnection = connectionResult.debugConnection!;
+          unawaited(
+            debugConnection.onDone.whenComplete(() {
+              if (!_disposed) {
+                onDisconnected();
+              }
+            }),
+          );
+
+          final Uri websocketUri = Uri.parse(debugConnection.uri);
+          final service = FlutterVmService(
+            connectionResult.vmService,
+            wsAddress: websocketUri,
+            httpAddress: _httpUriFromWebsocketUri(websocketUri),
+          );
+          final Device targetDevice = device!;
+
+          // Start echoing and bind the VM Service to WebDeviceLogReader before
+          // subscribing to Service and Isolate streams to preserve the expected
+          // streamListen order (Stdout, Stderr, Service, Isolate, Extension).
+          final setupSteps = <Future<void> Function()>[
+            if (debuggingOptions.startPaused && debuggingOptions.debuggingEnabled)
+              () async {
+                try {
+                  final vmservice.Response result = await service.service.setFlag(
+                    _kPauseIsolatesOnStartFlag,
+                    'true',
+                  );
+                  if (result is! vmservice.Success) {
+                    logger.printError('setFlag failure: $result');
+                  }
+                } on Exception catch (e) {
+                  logger.printError(
+                    'Failed to set $_kPauseIsolatesOnStartFlag=true, proceeding. '
+                    'Error: $e',
+                  );
+                }
+              },
+            () => startEchoingDeviceLog(debuggingOptions),
+            () async {
+              final DeviceLogReader logReader = await targetDevice.getLogReader(app: package);
+              await logReader.provideVmService(service);
+            },
+            () async {
+              _serviceSub = service.service.onServiceEvent.listen(_onServiceEvent);
+            },
+            for (final streamId in <String>[
+              vmservice.EventStreams.kService,
+              vmservice.EventStreams.kIsolate,
+            ])
+              () async {
+                try {
+                  await service.service.streamListen(streamId);
+                } on vmservice.RPCError {
+                  // Safe to ignore if already subscribed.
+                }
+              },
+            () => setUpVmService(
+              reloadSources: reloadSources,
+              device: targetDevice,
+              flutterProject: _flutterProject,
+              flutterVersion: flutterVersion,
+              printStructuredErrorLogMethod: hotRunner.printStructuredErrorLog,
+              vmService: service.service,
+            ),
+          ];
+
           for (final step in setupSteps) {
             if (_disposed) {
               return;
@@ -348,37 +353,41 @@ class WebFlutterDevice extends FlutterDevice {
           if (_disposed) {
             return;
           }
+
+          vmService = service;
+          if (targetDevice is WebDevice && debugConnection.devToolsUri != null) {
+            targetDevice.devToolsUri = Uri.parse(debugConnection.devToolsUri!);
+          }
+
+          if (!debuggingOptions.startPaused) {
+            connectionResult.appConnection!.runMain();
+          } else {
+            _resumeSub = service.service.onDebugEvent.listen((vmservice.Event event) {
+              if (event.kind == vmservice.EventKind.kResume) {
+                connectionResult.appConnection!.runMain();
+                unawaited(_resumeSub?.cancel());
+                _resumeSub = null;
+              }
+            });
+          }
+
+          logger.printStatus('Debug service listening on $websocketUri');
+          onConnected(
+            DebugConnectionInfo(
+              wsUri: websocketUri,
+              devToolsUri: debugConnection.devToolsUri?.toUri(),
+              dtdUri: debugConnection.dtdUri?.toUri(),
+            ),
+          );
         } finally {
           if (_disposed) {
             await _cancelSubscriptions();
           }
+          if (identical(_attachingCompleter, attaching)) {
+            _attachingCompleter = null;
+            attaching.complete();
+          }
         }
-
-        vmService = service;
-        if (targetDevice is WebDevice && debugConnection.devToolsUri != null) {
-          targetDevice.devToolsUri = Uri.parse(debugConnection.devToolsUri!);
-        }
-
-        if (!debuggingOptions.startPaused) {
-          connectionResult.appConnection!.runMain();
-        } else {
-          _resumeSub = service.service.onDebugEvent.listen((vmservice.Event event) {
-            if (event.kind == vmservice.EventKind.kResume) {
-              connectionResult.appConnection!.runMain();
-              unawaited(_resumeSub?.cancel());
-              _resumeSub = null;
-            }
-          });
-        }
-
-        logger.printStatus('Debug service listening on $websocketUri');
-        onConnected(
-          DebugConnectionInfo(
-            wsUri: websocketUri,
-            devToolsUri: debugConnection.devToolsUri?.toUri(),
-            dtdUri: debugConnection.dtdUri?.toUri(),
-          ),
-        );
       }),
     );
   }
@@ -476,6 +485,9 @@ class WebFlutterDevice extends FlutterDevice {
       }
       return true;
     }
+    if (_attachingCompleter case final attaching?) {
+      await attaching.future;
+    }
     final FlutterVmService? service = vmService;
     if (service == null) {
       return false;
@@ -505,6 +517,9 @@ class WebFlutterDevice extends FlutterDevice {
     String entryPath, {
     bool? pause = false,
   }) async {
+    if (_attachingCompleter case final attaching?) {
+      await attaching.future;
+    }
     final FlutterVmService? service = vmService;
     if (service == null) {
       return null;
@@ -560,6 +575,8 @@ class WebFlutterDevice extends FlutterDevice {
   @override
   Future<void> dispose() async {
     _disposed = true;
+    _attachingCompleter?.complete();
+    _attachingCompleter = null;
     final Future<void>? wipClose = _wipConnection?.close();
     _wipConnection = null;
     final Directory? entrypointDirectory = _generatedEntrypointDirectory;
@@ -598,7 +615,7 @@ class WebFlutterDevice extends FlutterDevice {
     required ApplicationPackageFactory applicationPackageFactory,
     required String target,
   }) async {
-    final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
+    final FlutterDeviceFactoryContext(:FileSystem fs, :Logger logger) = context;
     package = await applicationPackageFactory.getPackageForPlatform(
       TargetPlatform.web_javascript,
       buildInfo: buildInfo,
@@ -642,7 +659,7 @@ class WebFlutterDevice extends FlutterDevice {
       useLocalCanvasKit: buildInfo.useLocalCanvasKit,
       rootDirectory: _fs.directory(runner.projectRootPath),
       useDwdsWebSocketConnection: useDwdsWebSocketConnection,
-      toolContext: _toolContext,
+      context: context,
       webConfig: _webConfig,
     );
     Uri url = await devFS!.create();
@@ -696,7 +713,7 @@ class WebFlutterDevice extends FlutterDevice {
     if (existingDirectory != null) {
       return existingDirectory.childFile(_kWebEntrypointFileName).absolute.uri;
     }
-    final ToolContext(:Cache cache, :FileSystem fs, :Logger logger) = _toolContext;
+    final FlutterDeviceFactoryContext(:Cache cache, :FileSystem fs, :Logger logger) = context;
     final Directory entrypointDirectory = fs.systemTempDirectory.createTempSync('flutter_tools.');
     _generatedEntrypointDirectory = entrypointDirectory;
     final File result = entrypointDirectory.childFile(_kWebEntrypointFileName);
@@ -745,13 +762,7 @@ class WebFlutterDevice extends FlutterDevice {
             renderer: _webConfig.renderer,
             deprecatedJsInterop: buildInfo.deprecatedJsInterop,
           );
-    final webBuilder = WebBuilder(
-      analytics: runner.analytics,
-      buildSystem: runner.buildSystem,
-      buildTargets: runner.buildTargets,
-      featureFlags: runner.featureFlags,
-      toolContext: _toolContext,
-    );
+    final webBuilder = WebBuilder(context: runner.webCompileContext);
     await webBuilder.buildWeb(
       _flutterProject,
       runner.target,

@@ -6,6 +6,11 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 
+/// The maximum number of leading bytes inspected by [detectImageType] to
+/// identify an image's MIME type (`isAvif` scans for a 4-byte `'ftyp'` marker
+/// starting within the first 16 bytes, requiring at most 19 bytes).
+const int kImageHeaderSniffLength = 19;
+
 /// Detects the image file format and returns the corresponding "Content-Type"
 /// value (a.k.a. MIME type).
 ///

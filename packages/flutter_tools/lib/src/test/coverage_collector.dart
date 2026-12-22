@@ -11,17 +11,25 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
-import '../context/tool_context.dart';
 import '../vmservice.dart';
 import 'test_device.dart';
 import 'test_time_recorder.dart';
 import 'watcher.dart';
 
+/// Dependencies required by [CoverageCollector].
+abstract interface class CoverageCollectorContext
+    implements
+        FileSystemProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        PlatformProvider,
+        ProcessUtilsProvider {}
+
 /// A class that collects code coverage data during test runs.
 class CoverageCollector extends TestWatcher {
   CoverageCollector({
+    required this._context,
     required this.packagesPath,
-    required this._toolContext,
     this.branchCoverage = false,
     this.libraryNames,
     this.resolver,
@@ -29,7 +37,7 @@ class CoverageCollector extends TestWatcher {
     this.verbose = true,
   });
 
-  final ToolContext _toolContext;
+  final CoverageCollectorContext _context;
 
   /// True when log messages should be emitted.
   final bool verbose;
@@ -74,7 +82,7 @@ class CoverageCollector extends TestWatcher {
     if (!verbose) {
       return;
     }
-    final Logger logger = _toolContext.logger;
+    final Logger logger = _context.logger;
     if (error) {
       logger.printError(line);
     } else {
@@ -103,7 +111,7 @@ class CoverageCollector extends TestWatcher {
     // This may not be a safe assumption in non-standard environments, such as
     // when building under build systems such as Bazel. In those cases, this
     // getter should be overridden.
-    final FileSystem fs = _toolContext.fs;
+    final FileSystem fs = _context.fs;
     return fs.directory(fs.file(packagesPath).dirname).dirname;
   }
 
@@ -217,7 +225,7 @@ class CoverageCollector extends TestWatcher {
     if (formatter == null) {
       final coverage.Resolver usedResolver =
           resolver ?? this.resolver ?? await CoverageCollector.getResolver(packagesPath);
-      final String packagePath = _toolContext.fs.currentDirectory.path;
+      final String packagePath = _context.fs.currentDirectory.path;
       // find paths for libraryNames so we can include them to report
       final List<String>? libraryPaths = libraryNames
           ?.map((String e) => usedResolver.resolve('package:$e'))
@@ -245,12 +253,12 @@ class CoverageCollector extends TestWatcher {
       return false;
     }
 
-    final ToolContext(
+    final CoverageCollectorContext(
       :FileSystem fs,
       :OperatingSystemUtils os,
       :Platform platform,
       :ProcessUtils processUtils,
-    ) = _toolContext;
+    ) = _context;
     final File coverageFile = fs.file(coveragePath)
       ..createSync(recursive: true)
       ..writeAsStringSync(coverageData, flush: true);

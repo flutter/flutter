@@ -240,7 +240,9 @@ static void update_semantics_cb(FlView* self,
     return;
   }
 
-  fl_view_accessible_handle_update_semantics(self->view_accessible, update);
+  fl_view_accessible_handle_update_semantics(
+      self->view_accessible, update,
+      gtk_widget_get_scale_factor(GTK_WIDGET(self)));
 }
 
 // Invoked by the engine right before the engine is restarted.
@@ -272,7 +274,7 @@ static FlPluginRegistrar* fl_view_get_registrar_for_plugin(
     const gchar* name) {
   FlView* self = FL_VIEW(registry);
 
-  return fl_plugin_registrar_new(self,
+  return fl_plugin_registrar_new(self->engine, self,
                                  fl_engine_get_binary_messenger(self->engine),
                                  fl_engine_get_texture_registrar(self->engine));
 }

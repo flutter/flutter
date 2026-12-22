@@ -5,9 +5,6 @@
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../features.dart';
-import '../isolated/build_targets.dart';
 import '../runner/flutter_command.dart';
 import '../web/compile.dart';
 import '../web/content_hash.dart';
@@ -16,13 +13,12 @@ import '../web/web_options.dart';
 import '../web_template.dart';
 import 'build.dart';
 
-class BuildWebCommand extends BuildSubCommand {
-  BuildWebCommand({
-    required this.buildSystem,
-    required this.featureFlags,
-    required super.toolContext,
-    required super.verboseHelp,
-  }) : super(logger: toolContext.logger, outputPreferences: toolContext.outputPreferences) {
+/// Dependencies required by [BuildWebCommand].
+abstract interface class BuildWebCommandContext
+    implements PubAndToolingCommandContext, WebCompileContext {}
+
+class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
+  BuildWebCommand({required super.context, required super.verboseHelp}) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),
@@ -30,9 +26,6 @@ class BuildWebCommand extends BuildSubCommand {
       WebOptionsBundle(),
     ]);
   }
-
-  final BuildSystem buildSystem;
-  final FeatureFlags featureFlags;
 
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async => const <DevelopmentArtifact>{
@@ -43,14 +36,14 @@ class BuildWebCommand extends BuildSubCommand {
   final name = 'web';
 
   @override
-  bool get hidden => !featureFlags.isWebEnabled;
+  bool get hidden => !context.featureFlags.isWebEnabled;
 
   @override
   final description = 'Build a web application bundle.';
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    if (!featureFlags.isWebEnabled) {
+    if (!context.featureFlags.isWebEnabled) {
       throwToolExit(
         '"build web" is not currently supported. To enable, run "flutter config --enable-web".',
       );
@@ -180,7 +173,7 @@ class BuildWebCommand extends BuildSubCommand {
         'To configure this project for the web, run flutter create . --platforms web',
       );
     }
-    final File indexHtmlFile = toolContext.fs.file(project.web.indexFile.path);
+    final File indexHtmlFile = context.fs.file(project.web.indexFile.path);
     if (indexHtmlFile.existsSync()) {
       final String indexHtmlContent = indexHtmlFile.readAsStringSync();
       if (!indexHtmlContent.contains(kBaseHrefPlaceholder) && baseHref != null) {
@@ -201,13 +194,7 @@ class BuildWebCommand extends BuildSubCommand {
 
     final Map<String, String> webDefines = extractWebDefines();
 
-    final webBuilder = WebBuilder(
-      analytics: analytics,
-      buildSystem: buildSystem,
-      buildTargets: const BuildTargetsImpl(),
-      featureFlags: featureFlags,
-      toolContext: toolContext,
-    );
+    final webBuilder = WebBuilder(context: context);
     await webBuilder.buildWeb(
       project,
       targetFile,

@@ -128,6 +128,17 @@ class MockDevice final {
     return queue_submit_callback_;
   }
 
+  using WaitForFencesCallback =
+      std::function<std::remove_pointer_t<PFN_vkWaitForFences>>;
+
+  void SetWaitForFencesCallback(WaitForFencesCallback callback) {
+    wait_for_fences_callback_ = std::move(callback);
+  }
+
+  const WaitForFencesCallback& GetWaitForFencesCallback() const {
+    return wait_for_fences_callback_;
+  }
+
   // Get the MockDevice wrapped by a VkDevice handle and check that the
   // VkDevice has not been destroyed.
   static MockDevice* Unwrap(VkDevice vk_device) {
@@ -216,6 +227,7 @@ class MockDevice final {
   GetPipelineCacheDataCallback get_pipeline_cache_data_callback_;
   DeviceWaitIdleCallback device_wait_idle_callback_;
   QueueSubmitCallback queue_submit_callback_;
+  WaitForFencesCallback wait_for_fences_callback_;
 };
 
 std::weak_ptr<MockDevice>* MockPhysicalDevice::CreateDevice() {
@@ -494,6 +506,8 @@ VkResult vkCreateDevice(VkPhysicalDevice physicalDevice,
         GetMockVulkanState().device_wait_idle_callback);
     mock_device->SetQueueSubmitCallback(
         GetMockVulkanState().queue_submit_callback);
+    mock_device->SetWaitForFencesCallback(
+        GetMockVulkanState().wait_for_fences_callback);
   }
   return VK_SUCCESS;
 }
@@ -619,6 +633,19 @@ VkResult vkAllocateMemory(VkDevice device,
   return VK_SUCCESS;
 }
 
+VkResult vkMapMemory(VkDevice device,
+                     VkDeviceMemory memory,
+                     VkDeviceSize offset,
+                     VkDeviceSize size,
+                     VkMemoryMapFlags flags,
+                     void** ppData) {
+  alignas(16) static uint8_t mapped_memory[65536];
+  *ppData = mapped_memory;
+  return VK_SUCCESS;
+}
+
+void vkUnmapMemory(VkDevice device, VkDeviceMemory memory) {}
+
 VkResult vkBindImageMemory(VkDevice device,
                            VkImage image,
                            VkDeviceMemory memory,
@@ -649,6 +676,13 @@ VkResult vkCreateBuffer(VkDevice device,
                         VkBuffer* pBuffer) {
   *pBuffer = reinterpret_cast<VkBuffer>(0xDEADDEAD);
   return VK_SUCCESS;
+}
+
+void vkDestroyBuffer(VkDevice device,
+                     VkBuffer buffer,
+                     const VkAllocationCallbacks* pAllocator) {
+  MockDevice* mock_device = MockDevice::Unwrap(device);
+  mock_device->AddCalledFunction("vkDestroyBuffer");
 }
 
 void vkGetBufferMemoryRequirements2KHR(
@@ -903,9 +937,9 @@ VkResult vkWaitForFences(VkDevice device,
                          const VkFence* pFences,
                          VkBool32 waitAll,
                          uint64_t timeout) {
-  if (g_mock_vulkan_state && GetMockVulkanState().wait_for_fences_callback) {
-    return GetMockVulkanState().wait_for_fences_callback(
-        device, fenceCount, pFences, waitAll, timeout);
+  MockDevice* mock_device = MockDevice::Unwrap(device);
+  if (const auto& callback = mock_device->GetWaitForFencesCallback()) {
+    return callback(device, fenceCount, pFences, waitAll, timeout);
   }
   return VK_SUCCESS;
 }
@@ -1203,6 +1237,8 @@ VkResult vkCreateFramebuffer(VkDevice device,
                              VkFramebuffer* pFramebuffer) {
   static std::atomic_uint64_t next_handle = 0x1000;
   *pFramebuffer = reinterpret_cast<VkFramebuffer>(next_handle.fetch_add(1));
+  MockDevice* mock_device = MockDevice::Unwrap(device);
+  mock_device->AddCalledFunction("vkCreateFramebuffer");
   return VK_SUCCESS;
 }
 
@@ -1366,6 +1402,10 @@ PFN_vkVoidFunction GetMockVulkanProcAddress(VkInstance instance,
         vkGetImageMemoryRequirements2KHR);
   } else if (strcmp("vkAllocateMemory", pName) == 0) {
     return reinterpret_cast<PFN_vkVoidFunction>(vkAllocateMemory);
+  } else if (strcmp("vkMapMemory", pName) == 0) {
+    return reinterpret_cast<PFN_vkVoidFunction>(vkMapMemory);
+  } else if (strcmp("vkUnmapMemory", pName) == 0) {
+    return reinterpret_cast<PFN_vkVoidFunction>(vkUnmapMemory);
   } else if (strcmp("vkBindImageMemory", pName) == 0) {
     return reinterpret_cast<PFN_vkVoidFunction>(vkBindImageMemory);
   } else if (strcmp("vkCreateImageView", pName) == 0) {
@@ -1374,6 +1414,8 @@ PFN_vkVoidFunction GetMockVulkanProcAddress(VkInstance instance,
     return reinterpret_cast<PFN_vkVoidFunction>(vkDestroyImageView);
   } else if (strcmp("vkCreateBuffer", pName) == 0) {
     return reinterpret_cast<PFN_vkVoidFunction>(vkCreateBuffer);
+  } else if (strcmp("vkDestroyBuffer", pName) == 0) {
+    return reinterpret_cast<PFN_vkVoidFunction>(vkDestroyBuffer);
   } else if (strcmp("vkGetBufferMemoryRequirements2KHR", pName) == 0 ||
              strcmp("vkGetBufferMemoryRequirements2", pName) == 0) {
     return reinterpret_cast<PFN_vkVoidFunction>(
