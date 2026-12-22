@@ -137,6 +137,7 @@ class ShellTest : public FixtureTest {
 
   static bool IsAnimatorRunning(Shell* shell);
 
+#if !FLUTTER_RELEASE
   enum ServiceProtocolEnum {
     kGetSkSLs,
     kEstimateRasterCacheMemory,
@@ -153,6 +154,7 @@ class ShellTest : public FixtureTest {
       const fml::RefPtr<fml::TaskRunner>& task_runner,
       const ServiceProtocol::Handler::ServiceProtocolMap& params,
       rapidjson::Document* response);
+#endif  // !FLUTTER_RELEASE
 
   std::shared_ptr<txt::FontCollection> GetFontCollection(Shell* shell);
 
@@ -167,9 +169,11 @@ class ShellTest : public FixtureTest {
                                      int64_t view_id,
                                      const flutter::LayerTree& tree);
 
+#if !FLUTTER_RELEASE
   static rapidjson::Value MakePipelineUsageJson(
       const impeller::PipelineLibrary& pipeline_library,
       rapidjson::Document::AllocatorType& allocator);
+#endif  // !FLUTTER_RELEASE
 
  private:
   ThreadHost thread_host_;

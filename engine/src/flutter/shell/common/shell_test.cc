@@ -314,6 +314,7 @@ void ShellTest::StorePersistentCache(PersistentCache* cache,
   cache->store(key, value);
 }
 
+#if !FLUTTER_RELEASE
 rapidjson::Value ShellTest::MakePipelineUsageJson(
     const impeller::PipelineLibrary& pipeline_library,
     rapidjson::Document::AllocatorType& allocator) {
@@ -347,6 +348,7 @@ void ShellTest::OnServiceProtocol(
       });
   finished.get_future().wait();
 }
+#endif  // !FLUTTER_RELEASE
 
 std::shared_ptr<txt::FontCollection> ShellTest::GetFontCollection(
     Shell* shell) {

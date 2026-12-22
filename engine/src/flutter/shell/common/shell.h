@@ -114,7 +114,9 @@ class Shell final : public PlatformView::Delegate,
                     public Animator::Delegate,
                     public Engine::Delegate,
                     public Rasterizer::Delegate,
+#if !FLUTTER_RELEASE
                     public ServiceProtocol::Handler,
+#endif  // !FLUTTER_RELEASE
                     public ResourceCacheLimitItem {
  public:
   template <class T>
@@ -467,9 +469,11 @@ class Shell final : public PlatformView::Delegate,
   InferVmInitDataFromSettings(Settings& settings);
 
  private:
+#if !FLUTTER_RELEASE
   using ServiceProtocolHandler =
       std::function<bool(const ServiceProtocol::Handler::ServiceProtocolMap&,
                          rapidjson::Document*)>;
+#endif  // !FLUTTER_RELEASE
 
   /// A collection of message channels (by name) that have sent at least one
   /// message from a non-platform thread. Used to prevent printing the error
@@ -510,14 +514,18 @@ class Shell final : public PlatformView::Delegate,
   std::promise<fml::WeakPtr<ShellIOManager>> weak_io_manager_promise_;
   std::shared_ptr<fml::BasicTaskRunner> shutdown_safe_io_task_runner_;
 
+#if !FLUTTER_RELEASE
   std::unordered_map<std::string_view,  // method
                      std::pair<fml::RefPtr<fml::TaskRunner>,
                                ServiceProtocolHandler>  // task-runner/function
                                                         // pair
                      >
       service_protocol_handlers_;
+#endif  // !FLUTTER_RELEASE
   bool is_set_up_ = false;
+#if !FLUTTER_RELEASE
   bool is_added_to_service_protocol_ = false;
+#endif  // !FLUTTER_RELEASE
   uint64_t next_pointer_flow_id_ = 0;
 
   bool first_frame_rasterized_ = false;
@@ -793,6 +801,7 @@ class Shell final : public PlatformView::Delegate,
   bool ShouldDiscardLayerTree(int64_t view_id,
                               const flutter::LayerTree& tree) override;
 
+#if !FLUTTER_RELEASE
   // |ServiceProtocol::Handler|
   fml::RefPtr<fml::TaskRunner> GetServiceProtocolHandlerTaskRunner(
       std::string_view method) const override;
@@ -870,6 +879,7 @@ class Shell final : public PlatformView::Delegate,
   static rapidjson::Value MakePipelineUsageJson(
       const impeller::PipelineLibrary& pipeline_library,
       rapidjson::Document::AllocatorType& allocator);
+#endif  // !FLUTTER_RELEASE
 
   // Send a system font change notification.
   void SendFontChangeNotification();

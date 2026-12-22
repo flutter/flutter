@@ -565,6 +565,7 @@ Shell::Shell(
             std::make_unique<fml::TaskRunnerAffineWeakPtrFactory<Shell>>(this);
       }));
 
+#if !FLUTTER_RELEASE
   // Install service protocol handlers.
 
   service_protocol_handlers_[ServiceProtocol::kScreenshotExtensionName] = {
@@ -611,6 +612,7 @@ Shell::Shell(
       {task_runners_.GetIOTaskRunner(),
        std::bind(&Shell::OnServiceProtocolGetPipelineUsage, this,
                  std::placeholders::_1, std::placeholders::_2)};
+#endif  // !FLUTTER_RELEASE
 }
 
 Shell::~Shell() {
@@ -619,7 +621,9 @@ Shell::~Shell() {
       task_runners_.GetIOTaskRunner());
 #endif  //  !SLIMPELLER
 
+#if !FLUTTER_RELEASE
   vm_->GetServiceProtocol()->RemoveHandler(this);
+#endif  // !FLUTTER_RELEASE
 
   fml::AutoResetWaitableEvent platiso_latch, ui_latch, gpu_latch,
       platform_latch, io_latch;
@@ -1755,6 +1759,7 @@ void Shell::OnPreEngineRestart() {
 
 // |Engine::Delegate|
 void Shell::OnRootIsolateCreated() {
+#if !FLUTTER_RELEASE
   if (is_added_to_service_protocol_) {
     return;
   }
@@ -1768,13 +1773,19 @@ void Shell::OnRootIsolateCreated() {
         }
       });
   is_added_to_service_protocol_ = true;
+#endif  // !FLUTTER_RELEASE
 }
 
 // |Engine::Delegate|
 void Shell::UpdateIsolateDescription(const std::string isolate_name,
                                      int64_t isolate_port) {
+#if !FLUTTER_RELEASE
   Handler::Description description(isolate_port, isolate_name);
   vm_->GetServiceProtocol()->SetHandlerDescription(this, description);
+#else   // !FLUTTER_RELEASE
+  (void)isolate_name;
+  (void)isolate_port;
+#endif  // !FLUTTER_RELEASE
 }
 
 void Shell::SetNeedsReportTimings(bool value) {
@@ -1984,6 +1995,7 @@ bool Shell::ShouldDiscardLayerTree(int64_t view_id,
       Size(tree.frame_size().width, tree.frame_size().height));
 }
 
+#if !FLUTTER_RELEASE
 // |ServiceProtocol::Handler|
 fml::RefPtr<fml::TaskRunner> Shell::GetServiceProtocolHandlerTaskRunner(
     std::string_view method) const {
@@ -2192,6 +2204,7 @@ bool Shell::OnServiceProtocolGetDisplayRefreshRate(
                       response->GetAllocator());
   return true;
 }
+#endif  // !FLUTTER_RELEASE
 
 double Shell::GetMainDisplayRefreshRate() {
   return display_manager_->GetMainDisplayRefreshRate();
@@ -2212,6 +2225,7 @@ void Shell::RegisterImageDecoder(ImageGeneratorFactory factory,
       });
 }
 
+#if !FLUTTER_RELEASE
 bool Shell::OnServiceProtocolGetSkSLs(
     const ServiceProtocol::Handler::ServiceProtocolMap& params,
     rapidjson::Document* response) {
@@ -2367,6 +2381,7 @@ bool Shell::OnServiceProtocolGetPipelineUsage(
   response->AddMember("pipelines", pipelines, response->GetAllocator());
   return true;
 }
+#endif  // !FLUTTER_RELEASE
 
 void Shell::SendFontChangeNotification() {
   // After system fonts are reloaded, we send a system channel message
@@ -2389,6 +2404,7 @@ void Shell::SendFontChangeNotification() {
   OnPlatformViewDispatchPlatformMessage(std::move(fontsChangeMessage));
 }
 
+#if !FLUTTER_RELEASE
 bool Shell::OnServiceProtocolReloadAssetFonts(
     const ServiceProtocol::Handler::ServiceProtocolMap& params,
     rapidjson::Document* response) {
@@ -2413,6 +2429,7 @@ bool Shell::OnServiceProtocolReloadAssetFonts(
 
   return true;
 }
+#endif  // !FLUTTER_RELEASE
 
 void Shell::OnPlatformViewAddView(int64_t view_id,
                                   const ViewportMetrics& viewport_metrics,
