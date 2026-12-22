@@ -7,10 +7,6 @@ import UIKit
 
 @testable import InternalFlutterSwift
 
-// The Swift names of the types under test that are still implemented in Objective-C.
-private typealias PlatformViewLayer = FlutterPlatformViewLayer
-private typealias PlatformViewMutationInfo = FlutterPlatformViewMutationInfo
-
 /// A platform view that returns a plain view.
 private final class FakePlatformView: NSObject, FlutterPlatformView {
   private let embeddedView = UIView()
@@ -39,7 +35,7 @@ private enum Mutation {
   }
 
   static func transform(_ transform: CATransform3D) -> PlatformViewMutationInfo {
-    .mutation(with: transform)
+    .mutation(withTransform: transform)
   }
 
   static func backdropFilter(_ rect: CGRect, blurSigmaX: Double, blurSigmaY: Double)

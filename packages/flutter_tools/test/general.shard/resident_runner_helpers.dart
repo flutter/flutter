@@ -163,9 +163,6 @@ class TestFlutterDeviceFactoryContext extends TestFlutterDeviceContext
 
   @override
   Cache get cache => _toolContext.cache;
-
-  @override
-  ToolContext get toolContext => _toolContext;
 }
 
 HotRunner createHotRunner(
