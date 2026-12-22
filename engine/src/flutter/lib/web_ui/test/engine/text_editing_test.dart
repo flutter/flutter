@@ -5105,12 +5105,12 @@ Future<void> testMain() async {
       );
     }
 
-    void releaseUnfocusedTap({int viewId = kImplicitViewId, int pointerId = 1}) {
+    void releaseUnfocusedTap({int viewId = kImplicitViewId}) {
       owner.debugDocumentHasFocusOverride = false;
       owner.recordIosTouchRelease(viewId: viewId);
     }
 
-    void releaseFocusedTap({int viewId = kImplicitViewId, int pointerId = 1}) {
+    void releaseFocusedTap({int viewId = kImplicitViewId}) {
       owner.debugDocumentHasFocusOverride = true;
       owner.recordIosTouchRelease(viewId: viewId);
     }
@@ -5263,7 +5263,7 @@ Future<void> testMain() async {
       expect(dormantForms, isNotEmpty);
 
       // Re-enter the same group on an unfocused page.
-      releaseUnfocusedTap(pointerId: 2);
+      releaseUnfocusedTap();
       sendClientShow(2, autofillGroupConfig(focusedHint: 'password'));
 
       final DomHTMLElement nextElement = strategy.activeDomElement;
@@ -5285,7 +5285,7 @@ Future<void> testMain() async {
 
       // Release happens while unfocused; window focus arrives before Flutter
       // requests focus and before click.
-      releaseUnfocusedTap(pointerId: 2);
+      releaseUnfocusedTap();
       owner.debugDocumentHasFocusOverride = true;
       owner.acceptCommand(const TextInputShow(), () {});
       expect(strategy.focusCallCount, 2);
@@ -5304,7 +5304,7 @@ Future<void> testMain() async {
         spy.fakeAsync.elapse(const Duration(milliseconds: 100));
         final int baselineFocusCalls = strategy.focusCallCount;
 
-        releaseUnfocusedTap(pointerId: 2);
+        releaseUnfocusedTap();
         owner.debugDocumentHasFocusOverride = true;
         owner.acceptCommand(const TextInputShow(), () {});
         expect(strategy.focusCallCount, baselineFocusCalls + 1);
@@ -5323,7 +5323,7 @@ Future<void> testMain() async {
         spy.fakeAsync.elapse(const Duration(milliseconds: 100));
         final int baselineFocusCalls = strategy.focusCallCount;
 
-        releaseUnfocusedTap(pointerId: 2);
+        releaseUnfocusedTap();
         owner.acceptCommand(
           TextInputSetEditableSizeAndTransform(
             geometry: EditableTextGeometry(
@@ -5348,7 +5348,7 @@ Future<void> testMain() async {
       expect(defaultTextEditingRoot.querySelectorAll('form'), hasLength(1));
       expect(strategy.focusCallCount, 1);
 
-      releaseFocusedTap(pointerId: 2);
+      releaseFocusedTap();
       sendClientShow(2, autofillGroupConfig(focusedHint: 'password'));
       expect(strategy.activeDomElement.isConnected, isTrue);
       expect(strategy.focusCallCount, 2);
@@ -5393,7 +5393,7 @@ Future<void> testMain() async {
       // Early close must not resurrect client 1 when the fallback timer fires.
       final spy = ZoneSpy();
       spy.run(() {
-        releaseUnfocusedTap(pointerId: 2);
+        releaseUnfocusedTap();
         sendClientShow(2, singlelineConfig);
         final DomHTMLElement timedOutElement = strategy.activeDomElement;
         expect(timedOutElement.isConnected, isFalse);
@@ -5405,7 +5405,7 @@ Future<void> testMain() async {
 
       // Client switch within the same unfocused release cancels client 3 while
       // still deferring client 4 until click.
-      releaseUnfocusedTap(pointerId: 3);
+      releaseUnfocusedTap();
       sendClientShow(3, singlelineConfig);
       final DomHTMLElement thirdElement = strategy.activeDomElement;
       sendClientShow(4, singlelineConfig);
@@ -5420,7 +5420,7 @@ Future<void> testMain() async {
     });
 
     test('flushes deferred mount without focus on superseding pointerdown and keydown', () {
-      releaseUnfocusedTap(pointerId: 2);
+      releaseUnfocusedTap();
       sendClientShow(2, singlelineConfig);
       final DomHTMLElement second = strategy.activeDomElement;
       domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
@@ -5430,7 +5430,7 @@ Future<void> testMain() async {
       expect(strategy.focusCallCount, 0);
       owner.stopEditing();
 
-      releaseUnfocusedTap(pointerId: 3);
+      releaseUnfocusedTap();
       sendClientShow(3, singlelineConfig);
       final DomHTMLElement third = strategy.activeDomElement;
       domDocument.dispatchEvent(createDomKeyboardEvent('keydown', <String, Object>{'keyCode': 65}));
@@ -5450,7 +5450,7 @@ Future<void> testMain() async {
       expect(strategy.focusCallCount, 0);
 
       // Same-client show on a focused page recovers focus immediately.
-      releaseFocusedTap(pointerId: 2);
+      releaseFocusedTap();
       owner.acceptCommand(const TextInputShow(), () {});
       expect(strategy.focusCallCount, 1);
 
@@ -5462,12 +5462,12 @@ Future<void> testMain() async {
       // After another unfocused supersession, same-client show on an unfocused
       // release focuses immediately and arms the click retry.
       owner.stopEditing();
-      releaseUnfocusedTap(pointerId: 3);
+      releaseUnfocusedTap();
       sendClientShow(1, singlelineConfig);
       domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
       expect(strategy.focusCallCount, 1);
 
-      releaseUnfocusedTap(pointerId: 4);
+      releaseUnfocusedTap();
       owner.acceptCommand(const TextInputShow(), () {});
       expect(strategy.focusCallCount, 2);
       owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
@@ -5497,7 +5497,7 @@ Future<void> testMain() async {
 
       // Pagehide during a connected-editor retry drops only the retry and
       // keeps the live editor open.
-      releaseUnfocusedTap(pointerId: 2);
+      releaseUnfocusedTap();
       owner.debugDocumentHasFocusOverride = true;
       owner.acceptCommand(const TextInputShow(), () {});
       expect(strategy.focusCallCount, 2);
@@ -5525,7 +5525,7 @@ Future<void> testMain() async {
       // the dead view's editing state.
       sendClientShow(2, singlelineConfig);
       expect(strategy.focusCallCount, 1);
-      releaseUnfocusedTap(pointerId: 2);
+      releaseUnfocusedTap();
       owner.debugDocumentHasFocusOverride = true;
       owner.acceptCommand(const TextInputShow(), () {});
       expect(strategy.focusCallCount, 2);
@@ -5563,7 +5563,7 @@ Future<void> testMain() async {
       expect(strategy.focusCallCount, 0);
 
       // A subsequent focused same-client show recovers focus in the new view.
-      releaseFocusedTap(viewId: secondView.viewId, pointerId: 2);
+      releaseFocusedTap(viewId: secondView.viewId);
       owner.acceptCommand(const TextInputShow(), () {});
       expect(strategy.focusCallCount, 1);
     });
@@ -5599,7 +5599,7 @@ Future<void> testMain() async {
       expect(strategy.focusCallCount, 1);
 
       // Hidden visibilitychange during a connected-editor retry drops only the retry.
-      releaseUnfocusedTap(pointerId: 2);
+      releaseUnfocusedTap();
       owner.debugDocumentHasFocusOverride = true;
       owner.acceptCommand(const TextInputShow(), () {});
       expect(strategy.focusCallCount, 2);
@@ -5640,7 +5640,7 @@ Future<void> testMain() async {
 
       // Click completion after visibility flips hidden follows the same policy.
       owner.stopEditing();
-      releaseUnfocusedTap(pointerId: 2);
+      releaseUnfocusedTap();
       sendClientShow(2, singlelineConfig);
       final DomHTMLElement second = strategy.activeDomElement;
       strategy.debugDocumentVisibilityStateOverride = 'hidden';
@@ -5657,7 +5657,7 @@ Future<void> testMain() async {
       expect(strategy.focusCallCount, 2);
 
       // Hidden completion on a connected retry drops only the retry.
-      releaseUnfocusedTap(pointerId: 3);
+      releaseUnfocusedTap();
       owner.debugDocumentHasFocusOverride = true;
       owner.acceptCommand(const TextInputShow(), () {});
       expect(strategy.focusCallCount, 3);
@@ -5702,7 +5702,7 @@ Future<void> testMain() async {
       expect(strategy.focusCallCount, 1);
 
       // View migration while hidden on a connected retry drops only the retry.
-      releaseUnfocusedTap(pointerId: 2, viewId: secondView.viewId);
+      releaseUnfocusedTap(viewId: secondView.viewId);
       owner.debugDocumentHasFocusOverride = true;
       owner.acceptCommand(const TextInputShow(), () {});
       expect(strategy.focusCallCount, 2);
@@ -5755,7 +5755,7 @@ Future<void> testMain() async {
 
         // Deferred click preserves saved scrollTop until placement applies narrow dimensions.
         final double clickOffset = seedScrolledMultiline();
-        releaseUnfocusedTap(pointerId: 2);
+        releaseUnfocusedTap();
         prepare();
         expect(strategy.activeDomElement.isConnected, isFalse);
         owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
@@ -5768,7 +5768,7 @@ Future<void> testMain() async {
         final double updatedOffset = clickOffset / 2;
         clickTextarea.scrollTop = updatedOffset;
         final double actualUpdatedOffset = clickTextarea.scrollTop;
-        releaseUnfocusedTap(pointerId: 3);
+        releaseUnfocusedTap();
         owner.debugDocumentHasFocusOverride = true;
         owner.acceptCommand(const TextInputShow(), () {});
         owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
@@ -5779,14 +5779,14 @@ Future<void> testMain() async {
         // Cancel / supersession retains saved scrollTop until refocus and placement.
         final double cancelOffset = seedScrolledMultiline();
         final int focusBeforeCancel = strategy.focusCallCount;
-        releaseUnfocusedTap(pointerId: 4);
+        releaseUnfocusedTap();
         sendClientShow(1, multilineConfig);
         owner.acceptCommand(TextInputSetEditingState(state: state), () {});
         owner.acceptCommand(TextInputSetEditableSizeAndTransform(geometry: geometry), () {});
         domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
         expect(strategy.activeDomElement.isConnected, isTrue);
         expect(strategy.focusCallCount, focusBeforeCancel);
-        releaseFocusedTap(pointerId: 5);
+        releaseFocusedTap();
         owner.acceptCommand(const TextInputShow(), () {});
         settlePlacement();
         expect((strategy.activeDomElement as DomHTMLTextAreaElement).scrollTop, cancelOffset);
@@ -5794,11 +5794,11 @@ Future<void> testMain() async {
 
         // Early TextInputHide before attachment followed by immediate show keeps offset.
         final double earlyHideOffset = seedScrolledMultiline();
-        releaseUnfocusedTap(pointerId: 6);
+        releaseUnfocusedTap();
         prepare();
         expect(strategy.activeDomElement.isConnected, isFalse);
         owner.acceptCommand(const TextInputHide(), () {});
-        releaseFocusedTap(pointerId: 7);
+        releaseFocusedTap();
         prepare();
         settlePlacement();
         expect((strategy.activeDomElement as DomHTMLTextAreaElement).scrollTop, earlyHideOffset);
@@ -5806,7 +5806,7 @@ Future<void> testMain() async {
 
         // Hidden timeout before attachment followed by immediate show keeps offset.
         final double hiddenOffset = seedScrolledMultiline();
-        releaseUnfocusedTap(pointerId: 8);
+        releaseUnfocusedTap();
         prepare();
         expect(strategy.activeDomElement.isConnected, isFalse);
         strategy.debugDocumentVisibilityStateOverride = 'hidden';
@@ -5840,8 +5840,8 @@ Future<void> testMain() async {
           owner.acceptCommand(TextInputSetEditableSizeAndTransform(geometry: value), () {});
         }
 
-        void reopen(EditableTextGeometry value, int pointerId) {
-          releaseFocusedTap(pointerId: pointerId);
+        void reopen(EditableTextGeometry value) {
+          releaseFocusedTap();
           owner.acceptCommand(
             TextInputSetClient(clientId: 1, configuration: multilineConfig),
             () {},
@@ -5856,20 +5856,20 @@ Future<void> testMain() async {
 
         // Clicking an already-positioned editor temporarily sets _canPosition
         // to false; disabling within 100ms must still save the valid scrollTop.
-        reopen(geometryA, 1);
+        reopen(geometryA);
         strategy.activeDomElement.scrollTop = 100.0;
         expect(strategy.activeDomElement.scrollTop, 100.0);
         strategy.activeDomElement.dispatchEvent(createDomEvent('MouseEvent', 'click'));
         expect(strategy.activeDomElement.scrollTop, 100.0);
         owner.stopEditing();
-        reopen(geometryA, 2);
+        reopen(geometryA);
         expect(strategy.activeDomElement.scrollTop, 100.0);
 
         // After reopening at geometryB (cache miss), changing back to geometryA
         // must not restore the stale offset saved for geometryA.
         expect(geometryB.hashCode, isNot(geometryA.hashCode));
         owner.stopEditing();
-        reopen(geometryB, 3);
+        reopen(geometryB);
         strategy.activeDomElement.scrollTop = 250.0;
         expect(strategy.activeDomElement.scrollTop, 250.0);
         layout(geometryA);
@@ -5935,7 +5935,7 @@ Future<void> testMain() async {
 
       // Hidden document skips deferral.
       strategy.debugDocumentVisibilityStateOverride = 'hidden';
-      releaseUnfocusedTap(pointerId: 2);
+      releaseUnfocusedTap();
       sendClientShow(3, singlelineConfig);
       expect(strategy.activeDomElement.isConnected, isTrue);
       expect(strategy.focusCallCount, 3);

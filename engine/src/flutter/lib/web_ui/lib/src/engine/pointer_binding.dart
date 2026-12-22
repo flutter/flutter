@@ -1134,20 +1134,11 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
   static ({int viewId, int pointerId})? _iosTouchCandidate;
   DomEventListener? _iosClickListener;
 
-  void _clearIosTouchCandidate({int? viewId, int? pointerId}) {
-    final ({int viewId, int pointerId})? candidate = _iosTouchCandidate;
-    if (candidate == null) {
-      return;
-    }
-    if ((viewId == null || candidate.viewId == viewId) &&
-        (pointerId == null || candidate.pointerId == pointerId)) {
-      _iosTouchCandidate = null;
-    }
-  }
-
   @override
   void dispose() {
-    _clearIosTouchCandidate(viewId: _view.viewId);
+    if (_iosTouchCandidate?.viewId == _view.viewId) {
+      _iosTouchCandidate = null;
+    }
     if (_iosClickListener != null) {
       _viewTarget.removeEventListener('click', _iosClickListener, _captureOptions);
       _iosClickListener = null;
@@ -1180,7 +1171,9 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
       final int device = _getPointerId(event);
       _sanitizers.remove(device);
       _downTouchDevices.remove(device);
-      _clearIosTouchCandidate(viewId: _view.viewId, pointerId: device);
+      if (_iosTouchCandidate == (viewId: _view.viewId, pointerId: device)) {
+        _iosTouchCandidate = null;
+      }
     }
   }
 
@@ -1494,7 +1487,9 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
     final Duration timeStamp = _BaseAdapter._eventTimeStampToDuration(event.timeStamp!);
     for (final device in stale) {
       _sanitizers.remove(device);
-      _clearIosTouchCandidate(viewId: _view.viewId, pointerId: device);
+      if (_iosTouchCandidate == (viewId: _view.viewId, pointerId: device)) {
+        _iosTouchCandidate = null;
+      }
       // `convert` defaults `change` to `PointerChange.cancel`. It also replaces
       // a cancel's coordinates with the pointer's last known location, so no
       // position is supplied here.
