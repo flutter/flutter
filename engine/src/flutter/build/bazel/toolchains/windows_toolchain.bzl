@@ -30,6 +30,19 @@ Compilation modes, as for the other toolchains (cc_toolchain_config.bzl):
   -c fastbuild  like dbg without the compiles' debug information (no GN
                 equivalent)
 
+Link-time optimization is ThinLTO or nothing, as in GN
+(//build/config/compiler:win_thin_lto): an optimized build with both of
+the build's settings on -- `lto` and `thin_lto`, GN's enable_lto and
+use_thin_lto, which tools/gn sets by --lto and --thin-lto -- compiles with
+-flto=thin, and the link has no flag for it: clang-cl writes bitcode
+objects and lld-link runs the ThinLTO backend when it meets them. It is a
+feature of its own, `win_thin_lto`, so that a target can be built without
+it (`features = ["-win_thin_lto"]`), as GN removes the config from a
+target (BUILDCONFIG.gn: the Vulkan loader's library). The name is GN's and
+not Bazel's `thin_lto`: under a feature of that name Bazel plans the
+backend's work as actions of its own (and asks the toolchain for an
+`lto-backend` action); GN's build leaves all of it to the linker.
+
 Every target of a Windows toolchain is incompatible off Windows
 (target_compatible_with), as the macOS toolchains' are off macOS.
 
@@ -67,6 +80,7 @@ load(
     "env_entry",
     "env_set",
     "feature",
+    "feature_set",
     "flag_group",
     "flag_set",
     "tool",
@@ -91,6 +105,9 @@ _CXX_COMPILE_ACTIONS = [
 ]
 
 _COMPILE_ACTIONS = _C_COMPILE_ACTIONS + _CXX_COMPILE_ACTIONS
+
+# //build/config/compiler:win_thin_lto's cflags.
+_THIN_LTO_COMPILE_FLAGS = ["-flto=thin"]
 
 _DYNAMIC_LIBRARY_LINK_ACTIONS = [
     ACTION_NAMES.cpp_link_dynamic_library,
@@ -376,6 +393,19 @@ def _impl(ctx):
         _flag_feature("dbg", _COMPILE_ACTIONS, _DBG_COMPILE_FLAGS + _defines(_DBG_DEFINES), enabled = False),
         _flag_feature("fastbuild", _COMPILE_ACTIONS, _FASTBUILD_COMPILE_FLAGS + _defines(_DBG_DEFINES), enabled = False),
         _flag_feature("opt", _COMPILE_ACTIONS, _OPT_COMPILE_FLAGS + _defines(_OPT_DEFINES), enabled = False),
+        # GN's win_thin_lto, which BUILDCONFIG.gn lists right after the
+        # optimization's config for every target of a build that is not
+        # unoptimized: -flto=thin on the compiles under enable_lto and
+        # use_thin_lto, and nothing on the link (the file's comment). Under
+        # the opt mode alone, as tools/gn turns LTO off in an unoptimized
+        # build; without `thin_lto` nothing, as full LTO is nothing on
+        # Windows.
+        feature(
+            name = "win_thin_lto",
+            enabled = ctx.attr.lto and ctx.attr.thin_lto,
+            requires = [feature_set(features = ["opt"])],
+            flag_sets = [_flags(_COMPILE_ACTIONS, _THIN_LTO_COMPILE_FLAGS)],
+        ),
         _flag_feature("flutter_c_flags", _C_COMPILE_ACTIONS, _C_FLAGS),
         _flag_feature("flutter_cxx_flags", _CXX_COMPILE_ACTIONS, _CXX_FLAGS),
         feature(
@@ -707,6 +737,16 @@ flutter_windows_cc_toolchain_config = rule(
             allow_single_file = True,
             doc = "A file in clang's builtin include directory (lib/clang/<version>/include); the directory is a builtin include directory.",
         ),
+        "lto": attr.bool(
+            default = False,
+            doc = "Whether the build has link-time optimization on (GN's enable_lto). On Windows it is ThinLTO or " +
+                  "nothing: see `thin_lto`.",
+        ),
+        "thin_lto": attr.bool(
+            default = False,
+            doc = "Whether the build's LTO is ThinLTO (GN's use_thin_lto): with `lto`, an optimized build compiles " +
+                  "with -flto=thin (the `win_thin_lto` feature); nothing without `lto`.",
+        ),
     },
     provides = [CcToolchainConfigInfo],
 )
@@ -802,11 +842,19 @@ def windows_clang_toolchain(name, exec_cpu, target_cpu, clang, package = "@win_t
         clang_cl = clang_cl,
         lld_link = lld_link,
         llvm_lib = llvm_lib,
+        lto = select({
+            "//engine/src/flutter/build/bazel:lto_enabled": True,
+            "//conditions:default": False,
+        }),
         resource_include_marker = clang + "//:resource_include_marker",
         sysroot_marker = package + "//:BUILD.bazel",
         target_compatible_with = _WINDOWS,
         target_cpu = target.legacy_cpu,
         target_system_name = target.triple,
+        thin_lto = select({
+            "//engine/src/flutter/build/bazel:thin_lto_enabled": True,
+            "//conditions:default": False,
+        }),
         toolchain_identifier = name,
     )
     cc_toolchain(

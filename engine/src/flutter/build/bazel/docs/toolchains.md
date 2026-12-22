@@ -632,6 +632,30 @@ librarian is `llvm-lib` where GN runs `lld-link /lib`: lld-link becomes
 the librarian only when `/lib` is its first argument, and an action's
 arguments are all in the response file.
 
+Link-time optimization on Windows is ThinLTO or nothing, as in GN:
+`//build/config/compiler:win_thin_lto` is a default config of an optimized
+Windows build (BUILDCONFIG.gn: `is_win && !is_debug`) whose one flag,
+`-flto=thin` on the compiles, is there when `tools/gn` set both
+`enable_lto` and `use_thin_lto` -- CI's profile and release builds, whose
+flags have `--thin-lto`; the recipe turns LTO off in a presubmit -- and the
+link has no flag for it: lld-link meets bitcode objects and does the rest.
+The toolchain has the config as the feature `win_thin_lto`: on in `-c opt`
+with the build's two settings (`build/bazel:lto` and `:thin_lto`), off in
+every other build. It is a feature, and not flags of the mode, so that a
+target can be built without, as GN's config is one a target can remove:
+`features = ["-win_thin_lto"]`. GN has one such target, the Khronos Vulkan
+loader's DLL: BUILDCONFIG.gn's `shared_library` template takes the config
+off it by label, because lld-link can hang while it writes the PDB of the
+loader's ThinLTO build. The converter reads the label there and writes the
+feature off into the loader's build file (`tools/gn_to_bazel`'s
+`buildconfig.dart`), and does the same for a target whose own block removes
+the config. The feature has a name of its own because `thin_lto` is a name
+the C++ rules read: with a feature of that name on they plan the LTO
+backend as separate actions, for which this toolchain has no tools.
+`toolchains/tests:windows_lto_test` reads the command lines: a small
+program's in each kind of build, a library's with the feature off, and
+those of the loader's own library.
+
 A compile's response file is the one place where the compiler's name
 matters. Bazel writes it by GCC's rules whatever the compiler is -- a
 space, a quote or a backslash inside an argument stands behind a backslash

@@ -11,6 +11,7 @@ load("//build_defs/cc:objc_library.bzl", "flutter_objc_library")
 load("//build_defs/cc:objc_library_test.bzl", "objc_library_test_suite")
 load("//build_defs/cc:swift_library.bzl", "flutter_swift_library")
 load(":compile_flags_test.bzl", "compile_flags_test_suite")
+load(":windows_lto_test.bzl", "windows_lto_test_suite")
 
 cc_test(
     name = "cc_toolchain_smoke_test",
@@ -63,6 +64,47 @@ cc_test(
     local_defines = FLUTTER_LOCAL_DEFINES,
     target_compatible_with = ["@platforms//os:windows"],
     deps = ["@googletest//:gtest_main"],
+)
+
+# The Windows toolchain's link-time optimization (windows_toolchain.bzl's
+# `win_thin_lto`, GN's config of the name), read in the command lines of a
+# small program's compiles and link under the build's two LTO settings, and
+# of a library that turns the feature off as GN's Vulkan loader does. The
+# two are read, not built: their arguments are on the command lines, where
+# an analysis test finds them, and not in the response files every other
+# Windows target's are in (windows_toolchain.bzl says why those). The
+# loader's own library is read too: the build file tools/gn_to_bazel writes
+# for it has the feature off, as GN's BUILDCONFIG.gn has the config.
+cc_binary(
+    name = "windows_lto_program",
+    srcs = [
+        "smoke_c_source.c",
+        "windows_lto_program.cc",
+    ],
+    features = [
+        "-compiler_param_file",
+        "-linker_param_file",
+    ],
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
+cc_library(
+    name = "windows_without_thin_lto",
+    srcs = ["smoke_c_source.c"],
+    features = [
+        "-compiler_param_file",
+        "-win_thin_lto",
+    ],
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
+windows_lto_test_suite(
+    name = "windows_lto_test",
+    loader = "@vulkan-loader//:libvulkan",
+    opted_out = ":windows_without_thin_lto",
+    program = ":windows_lto_program",
 )
 
 # A compile whose arguments only a response file read by GNU's rules
