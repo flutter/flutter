@@ -1710,16 +1710,10 @@ abstract class DefaultTextEditingStrategy
     // editing element is part of a live form, keep that form. Otherwise
     // [disable] would remove the element from the form instead of letting the
     // form go dormant, and the next connection could not reuse it.
-    final originalConfig = config;
     if (isEnabled && config.autofillGroup != null) {
       final EngineAutofillForm? activeGroup = inputConfiguration.autofillGroup;
       if (activeGroup != null && shouldPreserveAutofillGroup(config)) {
         config = config.copyWith(autofillGroup: activeGroup);
-        if (activeGroup.formElement == null &&
-            identical(owner.configuration, originalConfig) &&
-            activeGroup.viewId == originalConfig.viewId) {
-          owner.configuration = config;
-        }
       }
     }
 

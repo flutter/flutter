@@ -5254,47 +5254,6 @@ Future<void> testMain() async {
       );
     });
 
-    test('keeps autofill siblings after updateConfig and hidden recovery', () {
-      final spy = PlatformMessagesSpy()..setUp();
-      addTearDown(spy.tearDown);
-
-      final zoneSpy = ZoneSpy();
-      zoneSpy.run(() {
-        releaseUnfocusedTap();
-        sendClientShow(1, autofillGroupConfig());
-        owner.configuration = InputConfiguration.fromFrameworkMessage(
-          createFlutterConfig(
-            'emailAddress',
-            autofillHint: 'username',
-            inputAction: 'TextInputAction.next',
-          ),
-        );
-        owner.acceptCommand(const TextInputUpdateConfig(), () {});
-        expect(defaultTextEditingRoot.querySelectorAll('form'), isEmpty);
-        expect(strategy.activeDomElement.isConnected, isFalse);
-        expect(strategy.activeDomElement.getAttribute('enterkeyhint'), 'next');
-
-        strategy.debugDocumentVisibilityStateOverride = 'hidden';
-        zoneSpy.fakeAsync.elapse(const Duration(milliseconds: 550));
-        expect(owner.isEditing, isFalse);
-        expect(defaultTextEditingRoot.querySelectorAll('form'), isEmpty);
-        expect(strategy.focusCallCount, 0);
-        expect(connectionClosedMessages(spy), hasLength(1));
-      });
-
-      strategy.debugDocumentVisibilityStateOverride = 'visible';
-      owner.acceptCommand(const TextInputShow(), () {});
-      final List<DomElement> forms = defaultTextEditingRoot.querySelectorAll('form').toList();
-      expect(forms, hasLength(1));
-      expect(forms.single.contains(strategy.activeDomElement), isTrue);
-      expect(strategy.activeDomElement.getAttribute('enterkeyhint'), 'next');
-      expect(strategy.inputConfiguration.autofillGroup!.elements.keys, <String>[
-        'username',
-        'password',
-      ]);
-      expect(strategy.focusCallCount, 1);
-    });
-
     test('defers dormant autofill form replacement until trusted click', () {
       // Create and park a dormant form on a focused page.
       releaseFocusedTap();
