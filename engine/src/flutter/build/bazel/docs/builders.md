@@ -280,6 +280,7 @@ et build --backend bazel --config host_debug_unopt //flutter/fml:fml_unittests /
 et build --backend bazel --config host_debug_unopt        # everything: the local engine, its directory printed
 et test --backend bazel --config host_debug_unopt //flutter/fml:fml_unittests
 et test --backend bazel --config ci/host_debug_test       # the builder's own suite (its run_tests.py steps)
+et test --backend bazel --config host_debug_unopt //flutter/fml:fml_unittests -- --gtest_filter='MessageLoop.*'  # every test gets --test_arg=<each>
 et query targets --backend bazel //flutter/fml/...        # the rules under fml, as GN labels
 et query targets --backend bazel --testonly //flutter/... # the tests
 et lint --backend bazel --config host_debug_unopt         # clang-tidy over the build's compile_commands.json
@@ -306,7 +307,9 @@ the recipes read. `et run` builds the host's engine and, for another
 platform, the target's -- a developer's build through its `local_engine`
 manifest, a CI build through its install into its build directory -- and
 hands both directories to `flutter run --local-engine[-host]`. `et test` with no patterns runs the build's `<name>_tests` suite, and
-errors when the build has no `run_tests.py` step. `et query targets` is
+errors when the build has no `run_tests.py` step; the arguments after `--`
+go to every test that is run, each as a `--test_arg` of Bazel's, as under GN
+they go to every test executable. `et query targets` is
 `bazel query 'kind(rule, <patterns>)'` (`tests(<patterns>)` with
 `--testonly`), printed as GN labels; it needs no build directory and no
 configuration, since the targets are the same under every one, and leaves

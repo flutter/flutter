@@ -77,7 +77,7 @@ et test //flutter/impeller:impeller_unittests -- --gtest_filter="EntityTest.*"
     }
 
     if (plan.backend == BuildBackend.bazel) {
-      return _runBazel(plan, argResults!.rest);
+      return _runBazel(plan, patterns, testArgs);
     }
 
     if (!await ensureBuildDir(environment, plan.build, enableRbe: plan.useRbe)) {
@@ -137,8 +137,10 @@ et test //flutter/impeller:impeller_unittests -- --gtest_filter="EntityTest.*"
 
   /// `bazel test --config=<name>` of the patterns' Bazel counterparts (Bazel
   /// picks the tests among them itself), or of the build's own test suite --
-  /// what its `run_tests.py` steps run -- when no pattern is given.
-  Future<int> _runBazel(BuildPlan plan, List<String> patterns) async {
+  /// what its `run_tests.py` steps run -- when no pattern is given. Each of
+  /// [testArgs], the arguments after `--`, goes to every test that is run, as
+  /// a `--test_arg` of its own.
+  Future<int> _runBazel(BuildPlan plan, List<String> patterns, List<String> testArgs) async {
     final bazel = Bazel(environment, _configs);
     final String? config = bazel.configFor(plan.build);
     if (config == null) {
@@ -158,6 +160,11 @@ et test //flutter/impeller:impeller_unittests -- --gtest_filter="EntityTest.*"
       }
       targets.add(suite);
     }
-    return bazel.run(<String>['test', '--config=$config', ...targets]);
+    return bazel.run(<String>[
+      'test',
+      '--config=$config',
+      for (final String arg in testArgs) '--test_arg=$arg',
+      ...targets,
+    ]);
   }
 }

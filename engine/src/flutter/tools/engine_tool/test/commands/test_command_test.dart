@@ -411,6 +411,66 @@ void main() {
       ]);
     });
 
+    test('hands each argument after -- to every test as a --test_arg', () async {
+      final testEnv = TestEnvironment.withTestEngine();
+      addTearDown(testEnv.cleanup);
+
+      final runner = ToolCommandRunner(environment: testEnv.environment, configs: linuxConfigs());
+      final int result = await runner.run([
+        'test',
+        '--config',
+        'host_debug',
+        '--backend',
+        'bazel',
+        '//flutter/fml:fml_unittests',
+        '--',
+        '--gtest_filter=MessageLoop.*',
+        '--',
+        '//not/a:pattern',
+      ]);
+
+      printOnFailure(testEnv.testLogs.map((r) => r.message).join('\n'));
+      expect(result, equals(0));
+      expect(testEnv.processHistory.single.command, <String>[
+        'bazelisk',
+        'test',
+        '--config=host_debug',
+        '--test_arg=--gtest_filter=MessageLoop.*',
+        '--test_arg=--',
+        '--test_arg=//not/a:pattern',
+        '//engine/src/flutter/fml:fml_unittests',
+      ]);
+    });
+
+    test("the build's own suite takes the arguments after -- too", () async {
+      final testEnv = TestEnvironment.withTestEngine();
+      addTearDown(testEnv.cleanup);
+
+      final runner = ToolCommandRunner(
+        environment: testEnv.environment,
+        configs: linuxConfigs(withTests: true),
+      );
+      final int result = await runner.run([
+        'test',
+        '--config',
+        'host_debug',
+        '--backend',
+        'bazel',
+        '--',
+        '--gtest_repeat=2',
+      ]);
+
+      printOnFailure(testEnv.testLogs.map((r) => r.message).join('\n'));
+      expect(result, equals(0));
+      expect(testEnv.processHistory.single.command, <String>[
+        'bazelisk',
+        'test',
+        '--config=host_debug',
+        '--test_arg=--gtest_repeat=2',
+        '//engine/src/flutter/ci/builders:host_debug_tests',
+      ]);
+    });
+
     test("with no patterns runs the build's own suite, if it has test steps", () async {
       final testEnv = TestEnvironment.withTestEngine();
       addTearDown(testEnv.cleanup);
