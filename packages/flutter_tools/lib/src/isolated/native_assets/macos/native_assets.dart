@@ -168,7 +168,8 @@ Future<List<File>> copyNativeCodeAssetsMacOS(
   return installedFiles;
 }
 
-/// Copies native assets for flutter tester.
+/// Copies native assets for flutter tester into [stagingUri], ready to be moved
+/// to [targetUri].
 ///
 /// For `flutter run -release` a multi-architecture solution is needed. So,
 /// `lipo` is used to combine all target architectures into a single file.
@@ -197,6 +198,7 @@ Future<List<File>> copyNativeCodeAssetsMacOS(
 ///
 /// Code signing is also done here.
 Future<List<File>> copyNativeCodeAssetsMacOSFlutterTester(
+  Uri stagingUri,
   Uri targetUri,
   Map<Uri, List<FlutterCodeAsset>> assetTargetLocations,
   String? codesignIdentity,
@@ -217,15 +219,10 @@ Future<List<File>> copyNativeCodeAssetsMacOSFlutterTester(
       for (final FlutterCodeAsset source in assetMapping.value)
         fileSystem.file(source.codeAsset.file),
     ];
-    final Uri assetTargetUri = targetUri.resolveUri(target);
-    final File dylibFile = fileSystem.file(assetTargetUri);
-    final Directory targetParent = dylibFile.parent;
-    if (!targetParent.existsSync()) {
-      await targetParent.create(recursive: true);
-    }
+    final File dylibFile = fileSystem.file(stagingUri.resolveUri(target));
     await lipoDylibs(dylibFile, sources, processUtils: processUtils);
     installedFiles.add(dylibFile);
-    final String newInstallName = dylibFile.path;
+    final String newInstallName = fileSystem.file(targetUri.resolveUri(target)).path;
     final Set<String> oldInstallNames = await getInstallNamesDylib(
       dylibFile,
       processUtils: processUtils,
@@ -241,12 +238,13 @@ Future<List<File>> copyNativeCodeAssetsMacOSFlutterTester(
     ));
   }
 
+  // Through a symlink, a file replaced under a running tester would load as
+  // a second copy unless its install name is the path it is loaded from.
+  final String targetPath = fileSystem.path.normalize(fileSystem.path.fromUri(targetUri));
+  final canonical = fileSystem.directory(targetPath).resolveSymbolicLinksSync() == targetPath;
+
   for (final (:File dylibFile, :String newInstallName, :String assetId, :String oldInstallName)
       in dylibs) {
-    // Through a symlink, a file replaced under a running tester would load as
-    // a second copy unless its install name is the path it is loaded from.
-    final Directory directory = dylibFile.parent;
-    final canonical = directory.resolveSymbolicLinksSync() == directory.path;
     final bool installNameSet = await setInstallNamesDylib(
       dylibFile,
       newInstallName,
