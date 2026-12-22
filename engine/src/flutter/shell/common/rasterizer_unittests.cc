@@ -1363,6 +1363,87 @@ TEST(RasterizerTest, TeardownClearsRenderContext) {
   EXPECT_FALSE(render_context_is_current);
 }
 
+#if IMPELLER_SUPPORTS_RENDERING
+TEST(RasterizerTest, TeardownClearsImpellerCachesWhileContextIsCurrent) {
+  std::string test_name =
+      ::testing::UnitTest::GetInstance()->current_test_info()->name();
+  ThreadHost thread_host("io.flutter.test." + test_name + ".",
+                         ThreadHost::Type::kPlatform |
+                             ThreadHost::Type::kRaster | ThreadHost::Type::kIo |
+                             ThreadHost::Type::kUi);
+  TaskRunners task_runners("test", thread_host.platform_thread->GetTaskRunner(),
+                           thread_host.raster_thread->GetTaskRunner(),
+                           thread_host.ui_thread->GetTaskRunner(),
+                           thread_host.io_thread->GetTaskRunner());
+
+  NiceMock<MockDelegate> delegate;
+  Settings settings;
+  ON_CALL(delegate, GetSettings()).WillByDefault(ReturnRef(settings));
+  ON_CALL(delegate, GetTaskRunners()).WillByDefault(ReturnRef(task_runners));
+
+  auto rasterizer = std::make_unique<Rasterizer>(delegate);
+  auto surface = std::make_unique<NiceMock<MockSurface>>();
+  auto aiks_context = std::make_shared<NiceMock<MockAiksContext>>();
+
+  EXPECT_CALL(*surface, GetAiksContext()).WillRepeatedly(Return(aiks_context));
+  bool render_context_is_current = false;
+  EXPECT_CALL(*surface, MakeRenderContextCurrent()).WillRepeatedly([&]() {
+    render_context_is_current = true;
+    return std::make_unique<GLContextDefaultResult>(true);
+  });
+  {
+    InSequence sequence;
+    EXPECT_CALL(*aiks_context, ClearCachedTextures()).WillOnce([&]() {
+      EXPECT_TRUE(render_context_is_current);
+    });
+    EXPECT_CALL(*aiks_context, ClearRenderTargetCache()).WillOnce([&]() {
+      EXPECT_TRUE(render_context_is_current);
+    });
+    EXPECT_CALL(*surface, ClearRenderContext()).WillOnce([&]() {
+      render_context_is_current = false;
+      return true;
+    });
+  }
+
+  rasterizer->Setup(std::move(surface));
+  render_context_is_current = false;
+  rasterizer->Teardown();
+  EXPECT_FALSE(render_context_is_current);
+}
+
+TEST(RasterizerTest, TeardownKeepsImpellerCachesWithoutCurrentContext) {
+  std::string test_name =
+      ::testing::UnitTest::GetInstance()->current_test_info()->name();
+  ThreadHost thread_host("io.flutter.test." + test_name + ".",
+                         ThreadHost::Type::kPlatform |
+                             ThreadHost::Type::kRaster | ThreadHost::Type::kIo |
+                             ThreadHost::Type::kUi);
+  TaskRunners task_runners("test", thread_host.platform_thread->GetTaskRunner(),
+                           thread_host.raster_thread->GetTaskRunner(),
+                           thread_host.ui_thread->GetTaskRunner(),
+                           thread_host.io_thread->GetTaskRunner());
+
+  NiceMock<MockDelegate> delegate;
+  Settings settings;
+  ON_CALL(delegate, GetSettings()).WillByDefault(ReturnRef(settings));
+  ON_CALL(delegate, GetTaskRunners()).WillByDefault(ReturnRef(task_runners));
+
+  auto rasterizer = std::make_unique<Rasterizer>(delegate);
+  auto surface = std::make_unique<NiceMock<MockSurface>>();
+  auto aiks_context = std::make_shared<NiceMock<MockAiksContext>>();
+
+  EXPECT_CALL(*surface, GetAiksContext()).WillRepeatedly(Return(aiks_context));
+  EXPECT_CALL(*surface, MakeRenderContextCurrent()).WillRepeatedly([] {
+    return std::make_unique<GLContextDefaultResult>(false);
+  });
+  EXPECT_CALL(*aiks_context, ClearCachedTextures()).Times(0);
+  EXPECT_CALL(*aiks_context, ClearRenderTargetCache()).Times(0);
+
+  rasterizer->Setup(std::move(surface));
+  rasterizer->Teardown();
+}
+#endif  // IMPELLER_SUPPORTS_RENDERING
+
 TEST(RasterizerTest, TeardownNoSurface) {
   std::string test_name =
       ::testing::UnitTest::GetInstance()->current_test_info()->name();

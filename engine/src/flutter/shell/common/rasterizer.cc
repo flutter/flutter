@@ -145,6 +145,13 @@ void Rasterizer::Teardown() {
     auto context_switch = surface_->MakeRenderContextCurrent();
     if (context_switch->GetResult()) {
       compositor_context_->OnGrContextDestroyed();
+#if IMPELLER_SUPPORTS_RENDERING
+      // The surface is destroyed without a current context, which leaves GL
+      // objects undeleted until something renders again.
+      if (auto aiks_context = surface_->GetAiksContext()) {
+        ClearImpellerCaches(*aiks_context);
+      }
+#endif  // IMPELLER_SUPPORTS_RENDERING
 #if !SLIMPELLER
       if (auto* context = surface_->GetContext()) {
         context->purgeUnlockedResources(GrPurgeResourceOptions::kAllResources);
