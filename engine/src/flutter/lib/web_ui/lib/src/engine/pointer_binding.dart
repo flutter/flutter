@@ -1278,8 +1278,9 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
       if (event.pointerType == 'touch') {
         _downTouchDevices.add(device);
       }
-      if (isIosSafari && !EngineSemantics.instance.semanticsEnabled) {
-        if (event.pointerType == 'touch' &&
+      if (isIosSafari) {
+        if (!EngineSemantics.instance.semanticsEnabled &&
+            event.pointerType == 'touch' &&
             event.isPrimary &&
             _downTouchDevices.length == 1 &&
             !_isInsidePlatformView(event.target)) {
@@ -1438,7 +1439,7 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
 
     if (isIosSafari) {
       _iosClickListener = createDomEventListener((DomEvent event) {
-        if (!EngineSemantics.instance.semanticsEnabled && !_isInsidePlatformView(event.target)) {
+        if (!_isInsidePlatformView(event.target)) {
           textEditing.handleIosTouchClick(viewId: _view.viewId, isTrusted: event.isTrusted);
         }
       });

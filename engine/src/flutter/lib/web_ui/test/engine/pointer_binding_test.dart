@@ -3593,6 +3593,25 @@ void testMain() {
         touchEvent('pointerup', pointerId: 12, isPrimary: true),
       );
       expect(textEditing.debugIosTouchGestureViewId, isNull);
+
+      // Enabling semantics mid-tap still lets a subsequent pointerdown clear
+      // the in-flight candidate instead of stranding it.
+      EngineSemantics.instance.semanticsEnabled = false;
+      iosView.dom.rootElement.dispatchEvent(
+        touchEvent('pointerdown', pointerId: 13, isPrimary: true),
+      );
+      EngineSemantics.instance.semanticsEnabled = true;
+      iosView.dom.rootElement.dispatchEvent(
+        touchEvent('pointerdown', pointerId: 14, isPrimary: false),
+      );
+      EngineSemantics.instance.semanticsEnabled = false;
+      iosView.dom.rootElement.dispatchEvent(
+        touchEvent('pointerup', pointerId: 14, isPrimary: false),
+      );
+      iosView.dom.rootElement.dispatchEvent(
+        touchEvent('pointerup', pointerId: 13, isPrimary: true),
+      );
+      expect(textEditing.debugIosTouchGestureViewId, isNull);
     });
 
     test(
