@@ -528,8 +528,13 @@ Objective-C sources go through `flutter_objc_library`
 (`build_defs/cc/objc_library.bzl`: `cc_library` takes none, and Bazel's
 `objc_library` adds mode flags of its own, `-Os` in opt among them), for
 which the toolchain has the `objc-compile`/`objc++-compile` actions on a
-Mac alone. libc++abi leaves out `cxa_thread_atexit.cpp` on Apple
-platforms as GN does.
+Mac alone. Like a `cc_library` the rule has the `compilation_outputs`
+output group, its objects, which is what the lint's compile database asks
+a build for (`compile_commands.py --build`: the compiles, and with them
+the Swift-generated headers those sources include, and no link); the
+rule's test, `objc_library_test` beside the smoke test, holds it to that.
+libc++abi leaves out `cxa_thread_atexit.cpp` on Apple platforms as GN
+does.
 
 ```sh
 bazelisk test //engine/src/flutter/build/bazel/toolchains/tests:macos_cc_toolchain_smoke_test   # on a Mac

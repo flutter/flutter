@@ -9,8 +9,10 @@ GN writes `engine/src/out/<build>/compile_commands.json` on request
 (`--export-compile-commands`; tools/gn passes it for the clang-tidy builder),
 and tools/clang_tidy and clangd read it. Bazel has no such file; its action
 graph has the same information. This tool asks `bazel aquery` for every
-C/C++ compile in the dependency closure of the targets named (the engine by
-default) and writes the file into the build directory `install` lays out,
+compile of a C, C++, Objective-C or Objective-C++ source (the `CppCompile`
+actions, and the `ObjcCompile` ones of a flutter_objc_library on a Mac) in
+the dependency closure of the targets named (the engine by default) and
+writes the file into the build directory `install` lays out,
 in the format clang's tools read: one entry per source with the compiler
 command line as the action runs it, from the execution root, so that the
 paths in it -- external repositories, generated headers under bazel-out --
@@ -172,8 +174,16 @@ class Bazel:
     return result.stdout
 
 
+# The actions that compile a source: a cc_library's (C, C++, assembly), and
+# a flutter_objc_library's (a Mac's and iOS's .m and .mm files, compiled as
+# the language "objc"), which Bazel names apart. Both are the toolchain's
+# clang with the same kinds of argument, and GN's database, which the lint
+# read before, listed both.
+_COMPILES = ('CppCompile', 'ObjcCompile')
+
+
 def _aquery(bazel, targets):
-  query = 'mnemonic("CppCompile", deps(%s))' % ' + '.join(targets)
+  query = 'mnemonic("%s", deps(%s))' % ('|'.join(_COMPILES), ' + '.join(targets))
   return json.loads(bazel.run('aquery', ['--output=jsonproto', query], capture_output=True))
 
 
@@ -219,7 +229,10 @@ def _build(bazel, owners, out_dir):
   stand as GN's other toolchains' did; and the compiles alone
   (--output_groups=compilation_outputs), not the links: a host-only test
   reached by an Android build's graph compiles under it and does not link
-  (-lpthread), and the database has no use for the link.
+  (-lpthread), and the database has no use for the link. The group is the
+  C++ rules' own, and flutter_objc_library has it after them; of a rule
+  without it nothing is built and nothing is said (framework_module_check,
+  whose one source the lint leaves out by its FLUTTER_NOLINT).
   """
   pattern_file = os.path.join(out_dir, 'compile_commands.targets')
   with open(pattern_file, 'w', encoding='utf-8') as patterns:
@@ -425,7 +438,7 @@ def compile_commands(aquery, execution_root, output_base, workspace, own_configu
   other_configurations = {}
   mnemonics = {c['id']: c.get('mnemonic', '') for c in aquery.get('configuration', [])}
   for action in aquery.get('actions', []):
-    if action.get('mnemonic') != 'CppCompile':
+    if action.get('mnemonic') not in _COMPILES:
       continue
     arguments = list(action.get('arguments', []))
     sources = [

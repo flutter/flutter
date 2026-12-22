@@ -295,6 +295,13 @@ the test for real, and so does the command from `engine/src`.
   tools/gn's x64 default -- on a 16-core Mac the host variant's lint is 9:07
   over 1,077 files and the simulator's 2:17 over 491 -- which turned up one
   arm64-only analyzer report in a vendored header, off for its directory.
+  The database lists the Objective-C compiles beside the C++ ones
+  (`flutter_objc_library`'s `ObjcCompile` actions; the build of the
+  database's targets runs them through the rule's `compilation_outputs`
+  group, and so makes the Swift-generated headers they include): 132 such
+  files in the host variant's lint and 94 in the simulator's, without a
+  finding on a Mac, and with them the host variant lints GN's files but
+  one, a tool's `main` that Bazel compiles for the build machine alone.
   On the bots the host drone took 31
   min, its lint 23 of them on the Mac bot's cores, against GN's 25–28 for
   the whole builder with four tester drones; the host variant is now built on

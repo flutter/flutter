@@ -22,6 +22,19 @@ import compile_commands  # pylint: disable=wrong-import-position
 CONFIG = '-Iengine/src/flutter/build/secondary/flutter/third_party/libcxx/config'
 CLANG = 'engine/src/flutter/buildtools/linux-x64/clang/bin/clang++'
 SOURCE = 'engine/src/flutter/shell/platform/linux/fl_view.cc'
+OBJC_SOURCE = 'engine/src/flutter/fml/platform/darwin/paths_darwin.mm'
+
+
+class FakeBazel:
+  """A Bazel whose commands are recorded and answered here."""
+
+  def __init__(self, answers):
+    self.answers = answers
+    self.commands = []
+
+  def run(self, command, arguments, capture_output=False):
+    self.commands.append((command, list(arguments), capture_output))
+    return self.answers.get(command)
 
 
 class StandardLibraryIncludesTest(unittest.TestCase):
@@ -133,6 +146,61 @@ def write(path):
   return path
 
 
+def entries_of(actions):
+  """compile_commands' answer for a query's (mnemonic, target's id, source) actions."""
+  aquery = {
+      'configuration': [{'id': 1, 'mnemonic': 'macos_arm64_debug-opt'}],
+      'targets': [{'id': 7, 'label': '//engine/src/flutter/fml:fml'},
+                  {'id': 8, 'label': '//engine/src/flutter/fml:fml_objc'}],
+      'actions': [{
+          'mnemonic': mnemonic,
+          'configurationId': 1,
+          'targetId': target,
+          'arguments': [CLANG, '-c', source, '-o', 'bazel-out/out.o'],
+      } for mnemonic, target, source in actions],
+  }
+  return compile_commands.compile_commands(
+      aquery, '/exec', '/base', '/checkout', 'macos_arm64_debug-opt'
+  )
+
+
+class CompilesTest(unittest.TestCase):
+  """Which actions of a query are compiles: the C++ rules' and flutter_objc_library's."""
+
+  def test_an_objective_c_compile_is_an_entry_like_a_cc_librarys(self):
+    entries, left_out, owners = entries_of([
+        ('CppCompile', 7, 'engine/src/flutter/fml/file.cc'),
+        ('ObjcCompile', 8, OBJC_SOURCE),
+    ])
+    self.assertEqual(left_out, {})
+    self.assertEqual([entry['file'] for entry in entries],
+                     ['/checkout/engine/src/flutter/fml/file.cc', '/checkout/' + OBJC_SOURCE])
+    self.assertEqual(
+        entries[1]['arguments'], ['/exec/' + CLANG, '-c', OBJC_SOURCE, '-o', 'bazel-out/out.o']
+    )
+    # Its owner is built with the others', for the headers its compile includes.
+    self.assertEqual(owners, ['//engine/src/flutter/fml:fml', '//engine/src/flutter/fml:fml_objc'])
+
+  def test_an_action_of_another_kind_is_none(self):
+    # A query for the compiles alone returns no other; one that does is not
+    # taken for a compile by its arguments.
+    entries, left_out, owners = entries_of([
+        ('CppLink', 7, 'engine/src/flutter/fml/file.cc'),
+        ('ObjcLink', 8, OBJC_SOURCE),
+        ('Genrule', 7, 'engine/src/flutter/fml/generated.cc'),
+    ])
+    self.assertEqual((entries, left_out, owners), ([], {}, []))
+
+  def test_the_query_asks_for_both_kinds(self):
+    bazel = FakeBazel({'aquery': '{}'})
+    self.assertEqual(
+        compile_commands._aquery(bazel, ['//a:b', '//c:d']),  # pylint: disable=protected-access
+        {},
+    )
+    query = 'mnemonic("CppCompile|ObjcCompile", deps(//a:b + //c:d))'
+    self.assertEqual(bazel.commands, [('aquery', ['--output=jsonproto', query], True)])
+
+
 class CheckoutPathTest(unittest.TestCase):
   """A source as the checkout spells it, whatever the execution root holds."""
 
@@ -201,18 +269,6 @@ package_path: %%workspace%%
 release: release 8.8.1
 workspace: %(workspace)s
 """
-
-
-class FakeBazel:
-  """A Bazel whose commands are recorded and answered here."""
-
-  def __init__(self, answers):
-    self.answers = answers
-    self.commands = []
-
-  def run(self, command, arguments, capture_output=False):
-    self.commands.append((command, list(arguments), capture_output))
-    return self.answers.get(command)
 
 
 class InfoTest(unittest.TestCase):
