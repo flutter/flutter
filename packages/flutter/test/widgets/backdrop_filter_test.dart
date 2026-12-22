@@ -122,4 +122,49 @@ void main() {
     );
     expect(tester.getSize(find.byType(BackdropFilter)), Size.zero);
   });
+
+  // Regression tests for https://github.com/flutter/flutter/issues/199219.
+  group('BackdropFilter.enabled', () {
+    Widget build({required bool enabled}) {
+      return Center(
+        child: ClipRect(
+          child: BackdropFilter(
+            enabled: enabled,
+            filter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+            child: const SizedBox(width: 100, height: 100),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('does not force compositing when false', (WidgetTester tester) async {
+      await tester.pumpWidget(build(enabled: false));
+
+      expect(tester.layers.whereType<ClipRectLayer>(), isEmpty);
+    });
+
+    testWidgets('stops compositing when changed to false', (WidgetTester tester) async {
+      await tester.pumpWidget(build(enabled: true));
+      await tester.pumpWidget(build(enabled: false));
+
+      expect(tester.layers.whereType<ClipRectLayer>(), isEmpty);
+    });
+
+    testWidgets('releases its layer when changed to false', (WidgetTester tester) async {
+      await tester.pumpWidget(build(enabled: true));
+      final BackdropFilterLayer layer = tester.layers.whereType<BackdropFilterLayer>().single;
+
+      await tester.pumpWidget(build(enabled: false));
+
+      expect(layer.debugDisposed, isTrue);
+    });
+
+    testWidgets('composites when changed to true', (WidgetTester tester) async {
+      await tester.pumpWidget(build(enabled: false));
+      await tester.pumpWidget(build(enabled: true));
+
+      expect(tester.layers.whereType<ClipRectLayer>(), hasLength(1));
+      expect(tester.layers.whereType<BackdropFilterLayer>(), hasLength(1));
+    });
+  });
 }
