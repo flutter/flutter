@@ -56,9 +56,40 @@ class WebAssetHashResult {
   final Map<String, String> extraAssets;
 }
 
-/// The short content hash embedded in hashed web output filenames.
+/// The directory under `build/web/` containing content-hashed compiled web
+/// targets (`flutter_build/<target-hash>/...`).
+const String kWebContentHashOutputDir = 'flutter_build';
+
+final RegExp _kContentHashDirSegmentRegex = RegExp(r'^[a-f0-9]{8}$');
+
+/// The short content hash embedded in hashed web output filenames and
+/// target directories.
 String computeShortContentHash(List<int> bytes) =>
     crypto.sha256.convert(bytes).toString().substring(0, 8);
+
+/// Computes a deterministic 8-character lowercase hex content hash covering
+/// all existing [files], sorted by basename.
+///
+/// Each file contributes its basename and full SHA-256 hex digest so that any
+/// change to filenames or file contents (including source maps) produces a new
+/// directory hash. Returns `null` if no files exist.
+String? computeTargetContentHash(Iterable<File> files) {
+  final List<File> sortedFiles = files.where((File f) => f.existsSync()).toList()
+    ..sort((File a, File b) => a.basename.compareTo(b.basename));
+  if (sortedFiles.isEmpty) {
+    return null;
+  }
+  final buffer = StringBuffer();
+  for (final file in sortedFiles) {
+    final fileDigest = crypto.sha256.convert(file.readAsBytesSync()).toString();
+    buffer
+      ..write(file.basename)
+      ..write('\x00')
+      ..write(fileDigest)
+      ..write('\x00');
+  }
+  return computeShortContentHash(utf8.encode(buffer.toString()));
+}
 
 String computeHashedBasename(String oldBasename, String contentHash, FileSystem fileSystem) {
   final String doubleExt = fileSystem.path.extension(oldBasename, 2);
@@ -533,7 +564,12 @@ File? updatePrecacheManifest(
 
     final Uint8List bytes = file.readAsBytesSync();
     final String shortHash = computeShortContentHash(bytes);
-    final bool urlHashed = basename.contains('.$shortHash.') || basename.endsWith('.$shortHash');
+    final bool isInContentHashDir =
+        segments.length >= 3 &&
+        segments.first == kWebContentHashOutputDir &&
+        _kContentHashDirSegmentRegex.hasMatch(segments[1]);
+    final bool urlHashed =
+        isInContentHashDir || basename.contains('.$shortHash.') || basename.endsWith('.$shortHash');
 
     entries.add(<String, Object>{
       'url': posixUrl,

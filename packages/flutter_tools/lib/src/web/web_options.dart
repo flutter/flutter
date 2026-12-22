@@ -81,20 +81,19 @@ abstract final class WebOptions {
   static const webContentHash = FlagOptionDescriptor(
     name: 'web-content-hash',
     help:
-        'Include a content hash in the filenames of compiled web '
-        'entrypoints (for example, "main.dart.<hash>.js") and static '
-        'assets in "assets/", and emit a "precache_manifest.json" file '
-        'so that browsers and custom service workers fetch new versions '
-        'after a deploy instead of serving stale cached files. The web '
-        'server must still serve "index.html" and "flutter_bootstrap.js" '
-        'with revalidation (for example, '
-        '"Cache-Control: no-cache") for a new deploy to be picked up. '
-        'Files under "canvaskit/" are not content-hashed and must not be '
-        'served with "immutable" '
-        'caching. Not supported with deferred imports. Custom "index.html" '
-        'files that reference "main.dart.js" directly, and the deprecated '
-        '"FlutterLoader.loadEntrypoint" JavaScript API, are incompatible '
-        'with this flag.',
+        'Place compiled web outputs in content-hashed directories '
+        '(for example, "flutter_build/<hash>/main.dart.js") and include '
+        'content hashes in the filenames of static assets in "assets/", '
+        'and emit a "precache_manifest.json" file so that browsers and '
+        'custom service workers fetch new versions after a deploy '
+        'instead of serving stale cached files. The web server must '
+        'still serve "index.html" and "flutter_bootstrap.js" with '
+        'revalidation (for example, "Cache-Control: no-cache") for a '
+        'new deploy to be picked up. Files under "canvaskit/" are not '
+        'content-hashed and must not be served with "immutable" caching. '
+        'Custom "index.html" files that reference "main.dart.js" '
+        'directly, and the deprecated "FlutterLoader.loadEntrypoint" '
+        'JavaScript API, are incompatible with this flag.',
   );
 
   static const csp = FlagOptionDescriptor(
