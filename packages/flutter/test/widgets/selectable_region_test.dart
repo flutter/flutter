@@ -4633,6 +4633,66 @@ void main() {
       await gesture.up();
     });
 
+    testWidgets('selection handle hit box absorbs pointers instead of passing them through', (
+      WidgetTester tester,
+    ) async {
+      // The handle's hit box is the interactive area around the teardrop
+      // (at least 48x48 logical pixels). It must absorb pointers rather
+      // than pass them through to the content behind it. When the box is
+      // translucent, a pointer-down on the handle can also hit the content
+      // behind it, and the region's drag-to-select recognizer
+      // (eagerVictoryOnDrag on Android) enters the gesture arena alongside
+      // the handle's pan. That recognizer accepts a drag once horizontal
+      // movement passes hit-slop, while the handle's pan accepts once total
+      // movement passes the larger pan-slop, so a diagonal handle drag
+      // lets the region's recognizer self-declare victory and the selection
+      // freezes.
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          textStyle: _materialDefaultTextStyle,
+          home: SelectableRegion(
+            selectionControls: _testDraggableSelectionControls,
+            child: const Text('How are you?'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('How are you?'), matching: find.byType(RichText)),
+      );
+      final TestGesture gesture = await tester.startGesture(textOffsetToPosition(paragraph, 4));
+      addTearDown(gesture.removePointer);
+      await tester.pump(const Duration(milliseconds: 500));
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(paragraph.selections[0], isNotNull);
+
+      // The handle's own pan detector, identified by its gesture map (the
+      // handle visual may carry its own tap detector, which is unaffected).
+      final Iterable<Element> panDetectors = find
+          .descendant(
+            of: find.byWidgetPredicate(
+              (Widget w) => w.runtimeType.toString() == '_SelectionHandleOverlay',
+            ),
+            matching: find.byType(RawGestureDetector),
+          )
+          .evaluate()
+          .where(
+            (Element e) =>
+                (e.widget as RawGestureDetector).gestures.containsKey(PanGestureRecognizer),
+          );
+      expect(panDetectors, hasLength(2), reason: 'start and end handle');
+      for (final Element e in panDetectors) {
+        expect(
+          (e.widget as RawGestureDetector).behavior,
+          HitTestBehavior.opaque,
+          reason:
+              'the selection handle hit box must absorb pointers instead of '
+              'passing them through to the content behind it',
+        );
+      }
+    });
+
     testWidgets('can select all from toolbar', (WidgetTester tester) async {
       await tester.pumpWidget(
         TestWidgetsApp(
