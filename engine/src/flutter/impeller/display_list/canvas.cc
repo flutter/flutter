@@ -2015,9 +2015,11 @@ void Canvas::SaveLayer(const Paint& paint,
       input_texture = backdrop_data->texture_slot;
     }
 
+    const Rect backdrop_rect = Rect::MakeSize(input_texture->GetSize());
     backdrop_filter_contents =
         WrapInput(renderer_, backdrop_filter,
                   FilterInput::Make(std::move(input_texture)));
+    backdrop_filter_contents->SetContentRect(backdrop_rect);
     backdrop_filter_contents->SetEffectTransform(
         transform_stack_.back().transform.Basis());
     backdrop_filter_contents->SetLocalToPassTransform(

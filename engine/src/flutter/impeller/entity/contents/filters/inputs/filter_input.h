@@ -100,6 +100,11 @@ class FilterInput {
 
   /// @brief  Turns on subpass mode for filter inputs.
   virtual void SetRenderingMode(Entity::RenderingMode rendering_mode);
+
+  /// @brief  Sets the bounds of the full, unclipped content of filter inputs.
+  ///
+  /// @see    `FilterContents::SetContentRect`
+  virtual void SetContentRect(const Rect& content_rect);
 };
 
 }  // namespace impeller

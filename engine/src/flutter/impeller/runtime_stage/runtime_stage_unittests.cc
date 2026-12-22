@@ -539,6 +539,22 @@ TEST_P(RuntimeStageTest, ContentRectVaryingIsFlatWhereSupported) {
               ::testing::HasSubstr("_contentRect [[user(locn1), flat]]"));
 }
 
+TEST_P(RuntimeStageTest, KnowsIfTheContentRectIsUsed) {
+  for (const auto& [name, expected] : {
+           std::make_pair("runtime_stage_filter_content_coord.frag.iplr", true),
+           std::make_pair("runtime_stage_filter_circle.frag.iplr", false),
+       }) {
+    auto stages_result = OpenAssetAsRuntimeStage(name);
+    ABSL_ASSERT_OK(stages_result);
+    for (const auto& [backend, stage] : stages_result.value()) {
+      if (stage && backend != RuntimeStageBackend::kSkSL) {
+        EXPECT_EQ(stage->UsesContentRect(), expected)
+            << name << " " << static_cast<int>(backend);
+      }
+    }
+  }
+}
+
 TEST(ShaderKeyTest, MakeUserScopedNameProducesScopedString) {
   EXPECT_EQ(ShaderKey::MakeUserScopedName(ShaderKey::kScopeRuntimeEffect,
                                           "assets/foo.frag", "main"),

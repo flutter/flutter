@@ -42,6 +42,8 @@ vec2 FlutterFragCoord() {
 ///
 /// When the content is not clipped, or when used outside of
 /// `ImageFilter.shader`, this is equal to `FlutterFragCoord()`.
+///
+/// In a backdrop filter, the content is the whole backdrop.
 vec2 FlutterContentCoord() {
   return _fragCoord - _contentRect.xy;
 }

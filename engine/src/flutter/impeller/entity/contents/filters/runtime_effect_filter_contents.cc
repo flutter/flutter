@@ -33,6 +33,7 @@ void RuntimeEffectFilterContents::SetTextureInputs(
 
 void RuntimeEffectFilterContents::SetContentRect(const Rect& content_rect) {
   content_rect_ = content_rect;
+  FilterContents::SetContentRect(content_rect);
 }
 
 namespace {
@@ -89,14 +90,27 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
   // this branch for the unit test `ComposePaintRuntimeOuter`, but do it for
   // `ComposeBackdropRuntimeOuterBlurInner`.
   if (input_snapshot->ShouldRasterizeForRuntimeEffects()) {
+    // The rasterized texture needs padding around `coverage` to keep
+    // `FlutterFragCoord()` the same wherever the clip is, up to the size of the
+    // whole screen. A shader that uses `FlutterContentCoord()` doesn't need it.
+    const bool needs_padding = !content_rect_.has_value() || !runtime_stage_ ||
+                               !runtime_stage_->UsesContentRect();
+    Rect rasterized_area = coverage;
+    if (!needs_padding) {
+      // The texture starts at the corner of this area, so it has to be at whole
+      // pixels.
+      rasterized_area =
+          Rect::RoundOut(coverage.Intersection(coverage_hint.value_or(coverage))
+                             .value_or(coverage));
+    }
     Vector2 entity_offset =
         Vector2(entity.GetTransform().m[12], entity.GetTransform().m[13]);
     Matrix inverse = input_snapshot->transform.Invert();
     Quad quad = inverse.Transform(Quad{
-        coverage.GetLeftTop(),     //
-        coverage.GetRightTop(),    //
-        coverage.GetLeftBottom(),  //
-        coverage.GetRightBottom()  //
+        rasterized_area.GetLeftTop(),     //
+        rasterized_area.GetRightTop(),    //
+        rasterized_area.GetLeftBottom(),  //
+        rasterized_area.GetRightBottom()  //
     });
     TextureContents texture_contents;
     texture_contents.SetTexture(input_snapshot->texture);
@@ -104,7 +118,7 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
         Rect::MakePointBounds(quad.begin(), quad.end());
     if (bounds.has_value()) {
       texture_contents.SetSourceRect(bounds.value());
-      texture_contents.SetDestinationRect(coverage);
+      texture_contents.SetDestinationRect(rasterized_area);
       texture_contents.SetStencilEnabled(false);
       texture_contents.SetSamplerDescriptor(input_snapshot->sampler_descriptor);
 
@@ -116,8 +130,11 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
                               const Entity& entity, RenderPass& pass) -> bool {
             return texture_contents.Render(renderer, entity, pass);
           },
-          [maybe_input_coverage,
-           entity_offset](const Entity& entity) -> std::optional<Rect> {
+          [maybe_input_coverage, entity_offset, needs_padding,
+           rasterized_area](const Entity& entity) -> std::optional<Rect> {
+            if (!needs_padding) {
+              return rasterized_area;
+            }
             Rect coverage = maybe_input_coverage.value();
             // The LT values come from the offset of the clip rect, that creates
             // the clipping effect on the content that will be rendered from

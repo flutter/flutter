@@ -493,9 +493,17 @@ std::shared_ptr<RuntimeStageData::Shader> Reflector::GenerateRuntimeStageData()
     });
   }
 
-  // We only need to worry about storing vertex attributes.
-  if (entrypoints.front().execution_model == spv::ExecutionModelVertex) {
-    const auto inputs = compiler_->get_shader_resources().stage_inputs;
+  // Store the attributes of a vertex shader, or which of the outputs of the
+  // vertex shader a fragment shader uses.
+  const spv::ExecutionModel stage = entrypoints.front().execution_model;
+  if (stage == spv::ExecutionModelVertex ||
+      stage == spv::ExecutionModelFragment) {
+    const auto resources =
+        stage == spv::ExecutionModelVertex
+            ? compiler_->get_shader_resources()
+            : compiler_->get_shader_resources(
+                  compiler_->get_active_interface_variables());
+    const auto& inputs = resources.stage_inputs;
     auto input_offsets = ComputeOffsets(inputs);
     for (const auto& input : inputs) {
       std::optional<size_t> offset = GetOffset(input.id, input_offsets);

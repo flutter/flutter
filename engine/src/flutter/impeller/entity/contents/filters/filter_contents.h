@@ -197,7 +197,8 @@ class FilterContents : public Contents {
   ///         the content when the content is clipped. This informs filters
   ///         that care about the full extent of the content (for example,
   ///         runtime effect filters exposing `FlutterContentCoord()`) where
-  ///         the content actually is. Filters that don't need this ignore it.
+  ///         the content actually is. Filters that don't need this only pass it
+  ///         on to their inputs.
   virtual void SetContentRect(const Rect& content_rect);
 
  private:

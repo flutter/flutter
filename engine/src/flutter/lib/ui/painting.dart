@@ -4486,6 +4486,14 @@ abstract class ImageFilter {
   ///   frag_color = color * (1.0 - content_uv.y);
   /// }
   /// ```
+  ///
+  /// The content of a backdrop filter is the whole backdrop, for example
+  /// everything on the screen so far. When the shader is composed with a filter
+  /// like [ImageFilter.blur], a shader that uses `FlutterContentCoord()` or
+  /// `FlutterContentSize()` only gets the part of it that is inside of the
+  /// clip. For other shaders, the engine has to add transparent pixels around
+  /// that part, so that `FlutterFragCoord()` is a position on the backdrop. This
+  /// takes more time and memory.
   factory ImageFilter.shader(
     FragmentShader shader, {
     FilterQuality filterQuality = FilterQuality.none,

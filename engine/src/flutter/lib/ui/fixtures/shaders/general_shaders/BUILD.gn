@@ -14,6 +14,8 @@ if (enable_unittests) {
     "double_sampler_swapped.frag",
     "double_sampler.frag",
     "filter_shader_content_coord.frag",
+    "filter_shader_content_coord_size.frag",
+    "filter_shader_frag_coord.frag",
     "filter_shader_fractional_texel.frag",
     "filter_shader.frag",
     "functions.frag",

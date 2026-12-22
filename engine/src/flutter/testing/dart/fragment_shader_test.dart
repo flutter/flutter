@@ -1680,6 +1680,146 @@ void main() async {
       expect(pixel[2], closeTo(90.5, 1)); // FlutterContentCoord().x
       expect(pixel[3], 255);
     });
+
+    // Filters a red backdrop of 200x100 pixels in `clip`, and returns the pixel in the middle of it.
+    // With `isShared`, the same filter is used in a second place, too. Then the engine only renders
+    // it once. `then` is applied to the result of the shader.
+    Future<List<int>> filterBackdrop(
+      String asset,
+      Rect clip, {
+      required bool overBlur,
+      bool isShared = false,
+      ImageFilter? then,
+    }) async {
+      final FragmentProgram program = await FragmentProgram.fromAsset(asset);
+      final FragmentShader shader = program.fragmentShader();
+      final recorder = PictureRecorder();
+      Canvas(recorder).drawColor(const Color(0xFFFF0000), BlendMode.src);
+      ImageFilter filter = ImageFilter.shader(shader);
+      if (overBlur) {
+        filter = ImageFilter.compose(
+          outer: filter,
+          inner: ImageFilter.blur(sigmaX: 3, sigmaY: 3, tileMode: TileMode.mirror),
+        );
+      }
+      if (then != null) {
+        filter = ImageFilter.compose(outer: then, inner: filter);
+      }
+      final builder = SceneBuilder()..addPicture(Offset.zero, recorder.endRecording());
+      for (final place in <Rect>[if (isShared) const Rect.fromLTWH(90, 40, 10, 10), clip]) {
+        builder
+          ..pushClipRect(place)
+          ..pushBackdropFilter(filter, backdropId: isShared ? 1 : null)
+          ..pop()
+          ..pop();
+      }
+      final Scene scene = builder.build();
+      final Image image = await scene.toImage(200, 100);
+      final ByteData data = (await image.toByteData())!;
+      image.dispose();
+      scene.dispose();
+      shader.dispose();
+      final int offset = (clip.center.dy.toInt() * 200 + clip.center.dx.toInt()) * 4;
+      return data.buffer.asUint8List(offset, 4);
+    }
+
+    _runImpellerTest('describe the whole backdrop in a backdrop filter', () async {
+      for (final (bool overBlur, bool isShared) in const <(bool, bool)>[
+        (false, false),
+        (true, false),
+        (true, true),
+      ]) {
+        for (final clip in const <Rect>[
+          Rect.fromLTWH(0, 0, 200, 100),
+          Rect.fromLTWH(0, 0, 40, 20),
+          Rect.fromLTWH(150, 70, 40, 20),
+        ]) {
+          final List<int> pixel = await filterBackdrop(
+            'filter_shader_content_coord.frag.iplr',
+            clip,
+            overBlur: overBlur,
+            isShared: isShared,
+          );
+          final reason = '$clip, over a blur: $overBlur, shared: $isShared';
+          expect(pixel[0], 200, reason: reason); // FlutterContentSize().x
+          expect(pixel[1], 100, reason: reason); // FlutterContentSize().y
+          expect(pixel[2], closeTo(clip.center.dx + 0.5, 1), reason: reason);
+          expect(pixel[3], 255, reason: reason);
+        }
+      }
+    });
+
+    _runImpellerTest('only need the part of a blurred backdrop in the clip', () async {
+      const clip = Rect.fromLTWH(150, 70, 40, 20);
+      final List<int> pixel = await filterBackdrop(
+        'filter_shader_content_coord_size.frag.iplr',
+        clip,
+        overBlur: true,
+      );
+      expect(pixel[0], 40); // The width of the input texture.
+      expect(pixel[1], 20); // The height of the input texture.
+      expect(pixel[2], closeTo(170.5, 1)); // FlutterContentCoord().x
+
+      // It is rendered once for both places, so it needs what is between them, too.
+      final List<int> shared = await filterBackdrop(
+        'filter_shader_content_coord_size.frag.iplr',
+        clip,
+        overBlur: true,
+        isShared: true,
+      );
+      expect(shared[0], 100);
+      expect(shared[1], 50);
+      expect(shared[2], closeTo(170.5, 1));
+    });
+
+    _runImpellerTest('are not needed to find the position on a blurred backdrop', () async {
+      for (final clip in const <Rect>[
+        Rect.fromLTWH(0, 0, 40, 20),
+        Rect.fromLTWH(150, 70, 40, 20),
+      ]) {
+        final List<int> pixel = await filterBackdrop(
+          'filter_shader_frag_coord.frag.iplr',
+          clip,
+          overBlur: true,
+        );
+        expect(pixel[0], closeTo(clip.center.dx + 0.5, 1)); // FlutterFragCoord().x
+        expect(pixel[1], closeTo(clip.center.dy + 0.5, 1)); // FlutterFragCoord().y
+        expect(pixel[2], greaterThanOrEqualTo(200)); // The width of the input texture.
+      }
+    });
+
+    _runImpellerTest('describe the whole backdrop under other filters', () async {
+      const clip = Rect.fromLTWH(150, 70, 40, 20);
+      const invert = ColorFilter.matrix(<double>[
+        -1, 0, 0, 0, 255, //
+        0, -1, 0, 0, 255, //
+        0, 0, -1, 0, 255, //
+        0, 0, 0, 1, 0, //
+      ]);
+      final List<int> inverted = await filterBackdrop(
+        'filter_shader_content_coord.frag.iplr',
+        clip,
+        overBlur: true,
+        then: invert,
+      );
+      expect(inverted[0], 255 - 200);
+      expect(inverted[1], 255 - 100);
+      expect(inverted[2], closeTo(255 - 170.5, 1));
+
+      // This shader swaps red and blue.
+      final FragmentProgram program = await FragmentProgram.fromAsset('filter_shader.frag.iplr');
+      final FragmentShader shader = program.fragmentShader();
+      final List<int> swapped = await filterBackdrop(
+        'filter_shader_content_coord.frag.iplr',
+        clip,
+        overBlur: true,
+        then: ImageFilter.shader(shader),
+      );
+      shader.dispose();
+      expect(swapped[2], 200);
+      expect(swapped[1], 100);
+      expect(swapped[0], closeTo(170.5, 1));
+    });
   });
 
   // For an explaination of the problem see https://github.com/flutter/flutter/issues/163302 .
