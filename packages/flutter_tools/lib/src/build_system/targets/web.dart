@@ -1173,12 +1173,14 @@ class WebReleaseBundle extends Target {
       final hashedBasenames = hash != null
           ? <String>{for (final File f in target.contentHashedBuildFiles(environment)) f.basename}
           : const <String>{};
+      final Directory? targetHashedDir = hash != null && hashedBasenames.isNotEmpty
+          ? (flutterBuildDir.childDirectory(hash)..createSync(recursive: true))
+          : null;
       for (final File inputFile in target.buildFiles(environment)) {
         final String basename = fileSystem.path.basename(inputFile.path);
         final File destinationFile;
-        if (hash != null && hashedBasenames.contains(basename)) {
-          destinationFile = flutterBuildDir.childDirectory(hash).childFile(basename);
-          destinationFile.parent.createSync(recursive: true);
+        if (targetHashedDir != null && hashedBasenames.contains(basename)) {
+          destinationFile = targetHashedDir.childFile(basename);
         } else {
           currentRootBasenames.add(basename);
           destinationFile = outputDir.childFile(basename);
