@@ -20,7 +20,8 @@
 // must match the outputs in:
 // impeller/entity/shaders/runtime_effect.vert
 layout(location = 0) in vec2 _fragCoord;
-// xy: The origin of the full, unclipped content relative to `_fragCoord`.
+// xy: The origin of the full, unclipped content in the coordinate space of the
+// snapshot texture (the same space as _fragCoord).
 // zw: The size of the full, unclipped content.
 layout(location = 1) FLUTTER_RUNTIME_EFFECT_FLAT in vec4 _contentRect;
 
