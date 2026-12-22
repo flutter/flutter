@@ -1502,9 +1502,19 @@ class WindowsHostTest(unittest.TestCase):
     )
     self.assertEqual(build['install'], '//engine/src/flutter/ci/builders:windows_host_debug')
     self.assertEqual(build['options'], [])
-    # Any other host takes its own table.
-    with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
-      self.assertIn(bazel_ci.host_os(), ('linux', 'mac'))
+    # Any other host takes its own table, by Python's name for it. The name
+    # is given here as well as the answer to "is this Windows": a Windows
+    # machine's own is win32 whatever the test says of on_windows, and that
+    # is none of the hosts -- which is the last case's.
+    for platform, host in (('linux', 'linux'), ('darwin', 'mac')):
+      with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False), \
+          unittest.mock.patch.object(bazel_ci.sys, 'platform', platform):
+        self.assertEqual(bazel_ci.host_os(), host)
+    with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False), \
+        unittest.mock.patch.object(bazel_ci.sys, 'platform', 'freebsd14'):
+      with self.assertRaises(bazel_ci.BazelCiError) as raised:
+        bazel_ci.host_os()
+    self.assertIn('this is freebsd14', str(raised.exception))
 
   def test_a_windows_bots_install_ends_with_a_shutdown(self):
     # As its test command does: the task's directory, with Bazel's state in

@@ -201,7 +201,13 @@ class LayTest(InstallFilesTestCase):
     ])
     self.assertEqual(os.readlink(os.path.join(dest, 'Versions', 'Current')), 'A')
     self.assertEqual(os.readlink(os.path.join(dest, 'Flutter')), 'Versions/Current/Flutter')
-    self.assertEqual(self.content(dest, 'Flutter'), b'binary')
+    # Where a link leads is the host's to say. A Windows machine that makes
+    # links laid the two with these texts and did not follow the second to
+    # the file (a CI machine's run of this test). No install there has a
+    # link -- they are an Apple framework's -- so there the texts are all
+    # that is held.
+    if os.name != 'nt':
+      self.assertEqual(self.content(dest, 'Flutter'), b'binary')
 
 
 class ReplaceTest(InstallFilesTestCase):
