@@ -29,6 +29,11 @@ layout(location = 1) FLUTTER_RUNTIME_EFFECT_FLAT in vec4 _contentRect;
 /// When used with `ImageFilter.shader`, this is relative to the origin of the
 /// filter's input texture. When the filtered content is clipped, the input
 /// texture may only contain the visible portion of the content.
+///
+/// See also:
+///
+///  * `FlutterContentCoord()`, which is relative to the full, unclipped
+///    content and remains stable when the content is partially clipped.
 vec2 FlutterFragCoord() {
   return _fragCoord;
 }
