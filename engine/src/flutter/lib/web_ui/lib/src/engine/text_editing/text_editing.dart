@@ -2445,13 +2445,6 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     if (_pendingAction == _PendingIosTouchAction.deferredMount) {
       return;
     }
-    final _IosTouchGesture? gesture = _eligibleDeferredGesture(inputConfiguration.viewId);
-    if (gesture != null && gesture.pendingAction == null) {
-      // Returning from another tab can connect or refocus the editor after
-      // window focus arrives while pointer release was still unfocused. Keep
-      // the immediate call and retry once in the matching trusted click.
-      gesture.pendingAction = _PendingIosTouchAction.retryFocus;
-    }
     focusDomElement(activeDomElement);
   }
 
@@ -2462,9 +2455,15 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
         _pendingAction == _PendingIosTouchAction.deferredMount) {
       return;
     }
-    if (_needsFocusAfterUnfocusedMount ||
-        _eligibleDeferredGesture(inputConfiguration.viewId) != null) {
-      moveFocusToActiveDomElement();
+    final _IosTouchGesture? gesture = _eligibleDeferredGesture(inputConfiguration.viewId);
+    if (gesture != null) {
+      // Returning from another tab can refocus an already-connected editor
+      // after window focus arrives while pointer release was still unfocused.
+      // Keep the immediate call and retry once in the matching trusted click.
+      gesture.pendingAction = _PendingIosTouchAction.retryFocus;
+      focusDomElement(activeDomElement);
+    } else if (_needsFocusAfterUnfocusedMount) {
+      focusDomElement(activeDomElement);
     }
   }
 
@@ -3115,6 +3114,9 @@ class HybridTextEditing {
 
   int? _clientId;
 
+  // Margin above iOS Safari's ~300-350 ms double-tap click delay so a delayed
+  // click still wins, while bounding how long a deferred editor stays detached
+  // when Safari never emits a click.
   static const Duration _iosTouchDeferredCommitTimeout = Duration(milliseconds: 550);
   static final DomEventListenerOptions _captureOptions = DomEventListenerOptions(capture: true);
   _IosTouchGesture? _iosTouchGesture;

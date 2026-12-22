@@ -5355,6 +5355,33 @@ Future<void> testMain() async {
       });
     });
 
+    test('does not arm click focus retry from placement updates without TextInputShow', () {
+      final spy = ZoneSpy();
+      spy.run(() {
+        releaseFocusedTap();
+        sendClientShow(1, singlelineConfig);
+        strategy.activeDomElement.dispatchEvent(createDomEvent('Event', 'focus'));
+        spy.fakeAsync.elapse(const Duration(milliseconds: 100));
+        final int baselineFocusCalls = strategy.focusCallCount;
+
+        releaseUnfocusedTap(pointerId: 2);
+        owner.acceptCommand(
+          TextInputSetEditableSizeAndTransform(
+            geometry: EditableTextGeometry(
+              width: 240,
+              height: 48,
+              globalTransform: Matrix4.identity().storage,
+            ),
+          ),
+          () {},
+        );
+        expect(strategy.focusCallCount, baselineFocusCalls + 1);
+
+        owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+        expect(strategy.focusCallCount, baselineFocusCalls + 1);
+      });
+    });
+
     test('keeps focused-page switches immediate without waiting for click', () {
       releaseFocusedTap();
       sendClientShow(1, autofillGroupConfig());
