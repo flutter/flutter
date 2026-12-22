@@ -596,17 +596,13 @@ abstract class _CachedImageBase {
     assert(debugMaybeDispatchCreated('painting', '_CachedImageBase', this));
   }
 
-  static final List<VoidCallback> _pendingIdleDisposals = <VoidCallback>[];
-  static Zone? _scheduledMicrotaskZone;
-  static bool _postFrameFallbackScheduled = false;
+  static final Map<Zone, List<VoidCallback>> _pendingIdleDisposalsByZone =
+      <Zone, List<VoidCallback>>{};
+  static final Expando<bool> _postFrameFallbackScheduled = Expando<bool>(
+    'ImageCache.postFrameFallbackScheduled',
+  );
 
-  static void _flushPendingIdleDisposals() {
-    _scheduledMicrotaskZone = null;
-    if (_pendingIdleDisposals.isEmpty) {
-      return;
-    }
-    final disposals = List<VoidCallback>.of(_pendingIdleDisposals);
-    _pendingIdleDisposals.clear();
+  static void _runPendingIdleDisposals(List<VoidCallback> disposals) {
     for (final disposeHandle in disposals) {
       try {
         disposeHandle();
@@ -621,6 +617,46 @@ abstract class _CachedImageBase {
         );
       }
     }
+  }
+
+  static void _flushPendingIdleDisposalsForZone(Zone zone) {
+    final List<VoidCallback>? disposals = _pendingIdleDisposalsByZone.remove(zone);
+    if (disposals == null || disposals.isEmpty) {
+      return;
+    }
+    _runPendingIdleDisposals(disposals);
+  }
+
+  static void _flushAllPendingIdleDisposals() {
+    if (_pendingIdleDisposalsByZone.isEmpty) {
+      return;
+    }
+    final List<List<VoidCallback>> batches = _pendingIdleDisposalsByZone.values.toList();
+    _pendingIdleDisposalsByZone.clear();
+    batches.forEach(_runPendingIdleDisposals);
+  }
+
+  static void _schedulePostFrameFallback(SchedulerBinding scheduler) {
+    if (_postFrameFallbackScheduled[scheduler] ?? false) {
+      return;
+    }
+    _postFrameFallbackScheduled[scheduler] = true;
+    scheduler.addPostFrameCallback((_) {
+      _postFrameFallbackScheduled[scheduler] = null;
+      _flushAllPendingIdleDisposals();
+    }, debugLabel: 'CachedImage.disposeHandle');
+  }
+
+  static void _scheduleIdleDisposal(SchedulerBinding scheduler, VoidCallback disposeHandle) {
+    final Zone currentZone = Zone.current;
+    final List<VoidCallback>? existing = _pendingIdleDisposalsByZone[currentZone];
+    if (existing != null) {
+      existing.add(disposeHandle);
+    } else {
+      _pendingIdleDisposalsByZone[currentZone] = <VoidCallback>[disposeHandle];
+      scheduleMicrotask(() => _flushPendingIdleDisposalsForZone(currentZone));
+    }
+    _schedulePostFrameFallback(scheduler);
   }
 
   final ImageStreamCompleter completer;
@@ -645,12 +681,13 @@ abstract class _CachedImageBase {
     // no frame is scheduled (including static foreground screens) or frames are
     // disabled (e.g. while backgrounded, even if a frame was previously
     // scheduled), a post-frame callback would not run for an arbitrarily long
-    // time, so defer via a microtask in the calling zone instead. In that idle
-    // state the subscribe window is the current synchronous turn.
+    // time, so defer via a microtask scoped to the calling zone instead. In
+    // that idle state the subscribe window is the current synchronous turn.
     //
-    // A single post-frame fallback is also registered so handles queued from an
-    // unflushed zone (such as an expired FakeAsync zone in tests) are still
-    // drained on the next frame rather than leaking.
+    // A per-binding post-frame fallback is also registered via a static helper
+    // (avoiding capturing `this`) so handles queued from an unflushed zone
+    // (such as an expired FakeAsync zone in tests) are still drained on the
+    // next frame rather than leaking.
     //
     // Disposals during SchedulerPhase.postFrameCallbacks intentionally remain
     // on the post-frame path so callers such as precacheImage, which remove
@@ -659,19 +696,7 @@ abstract class _CachedImageBase {
     final SchedulerBinding scheduler = SchedulerBinding.instance;
     if (scheduler.schedulerPhase == SchedulerPhase.idle &&
         (!scheduler.hasScheduledFrame || !scheduler.framesEnabled)) {
-      _pendingIdleDisposals.add(disposeHandle);
-      final Zone currentZone = Zone.current;
-      if (_scheduledMicrotaskZone != currentZone) {
-        _scheduledMicrotaskZone = currentZone;
-        scheduleMicrotask(_flushPendingIdleDisposals);
-      }
-      if (!_postFrameFallbackScheduled) {
-        _postFrameFallbackScheduled = true;
-        scheduler.addPostFrameCallback((_) {
-          _postFrameFallbackScheduled = false;
-          _flushPendingIdleDisposals();
-        }, debugLabel: 'CachedImage.disposeHandle');
-      }
+      _scheduleIdleDisposal(scheduler, disposeHandle);
       return;
     }
     scheduler.addPostFrameCallback((_) => disposeHandle(), debugLabel: 'CachedImage.disposeHandle');
