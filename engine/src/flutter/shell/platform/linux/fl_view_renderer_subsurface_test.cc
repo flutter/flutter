@@ -197,6 +197,67 @@ TEST_F(FlViewRendererSubsurfaceTest, ResizeWhilePresentIsBlocked) {
   flutter::testing::fl_mock_wayland_free_surface(parent_surface);
 }
 
+TEST_F(FlViewRendererSubsurfaceTest, PresentAfterDestroyReleasesEGL) {
+  ::testing::NiceMock<flutter::testing::MockEpoxy> epoxy;
+  ::testing::NiceMock<flutter::testing::MockWayland> wayland;
+
+  // Pretend the widget is on Wayland, using the mock Wayland display.
+  GdkDisplay* display =
+      GDK_DISPLAY(g_object_new(gdk_wayland_display_get_type(), nullptr));
+  GdkWindow* window =
+      GDK_WINDOW(g_object_new(gdk_wayland_window_get_type(), nullptr));
+  struct wl_surface* parent_surface =
+      flutter::testing::fl_mock_wayland_get_surface();
+  ON_CALL(gtk, gtk_widget_get_display(::testing::_))
+      .WillByDefault(::testing::Return(display));
+  ON_CALL(gtk, gdk_wayland_display_get_wl_display(display))
+      .WillByDefault(
+          ::testing::Return(flutter::testing::fl_mock_wayland_get_display()));
+  ON_CALL(gtk, gtk_widget_get_window(::testing::_))
+      .WillByDefault(::testing::Return(window));
+  ON_CALL(gtk, gdk_wayland_window_get_wl_surface(window))
+      .WillByDefault(::testing::Return(parent_surface));
+
+  FlViewRendererSubsurface* renderer =
+      fl_view_renderer_subsurface_new(engine, FALSE);
+  constexpr size_t width = 100;
+  constexpr size_t height = 100;
+  gtk_widget_set_size_request(GTK_WIDGET(renderer), width, height);
+  GtkWidget* toplevel = gtk_offscreen_window_new();
+  gtk_container_add(GTK_CONTAINER(toplevel), GTK_WIDGET(renderer));
+  gtk_widget_show_all(toplevel);
+
+  g_autoptr(FlFramebuffer) framebuffer =
+      fl_framebuffer_new(GL_RGB, width, height, FALSE);
+  FlutterBackingStore backing_store = {
+      .type = kFlutterBackingStoreTypeOpenGL,
+      .open_gl = {.framebuffer = {.user_data = framebuffer}}};
+  FlutterLayer layer = {.type = kFlutterLayerContentTypeBackingStore,
+                        .backing_store = &backing_store,
+                        .offset = {0, 0},
+                        .size = {width, height}};
+  const FlutterLayer* layers[1] = {&layer};
+
+  // Present a frame, which creates the EGL context for the subsurface.
+  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), layers, 1);
+
+  // Destroy the window while the raster thread still holds a reference.
+  g_object_ref(renderer);
+  fl_gtk_widget_destroy(toplevel);
+
+  // Present a late frame, which releases the EGL context.
+  epoxy.egl_current_context = EGL_NO_CONTEXT;
+  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), layers, 1);
+  EXPECT_NE(epoxy.egl_current_context, EGL_NO_CONTEXT);
+
+  // Process the notifications of the presented frames.
+  while (g_main_context_iteration(nullptr, FALSE)) {
+  }
+
+  g_object_unref(renderer);
+  flutter::testing::fl_mock_wayland_free_surface(parent_surface);
+}
+
 class FlViewRendererSubsurfaceScalingTest
     : public FlViewRendererSubsurfaceTest {
  protected:

@@ -418,7 +418,7 @@ void main() {
     );
   });
 
-  test('build command gracefully handles no matched targets', () async {
+  test('build command fails without building when no targets match', () async {
     final testEnv = TestEnvironment.withTestEngine(
       abi: Abi.macosArm64,
       cannedProcesses: [
@@ -452,17 +452,91 @@ The input testing/foo:foo matches no targets, configs or files.
     ]);
 
     printOnFailure(testEnv.testLogs.map((r) => r.message).join('\n'));
-    expect(result, equals(0));
+    expect(result, equals(1));
+    expect(
+      testEnv.processHistory,
+      isNot(contains(predicate<ExecutedProcess>((p) => p.command.contains('-C')))),
+      reason: 'ninja must not run, since no targets means "build everything"',
+    );
 
     expect(
       testEnv.testLogs.map((LogRecord r) => r.message).join(),
-      contains('No targets matched the pattern `testing/foo'),
+      contains('No targets matched the pattern `//testing/foo:foo`.'),
+    );
+    expect(
+      testEnv.testLogs,
+      contains(
+        logRecord(
+          stringContainsInOrder(['Nothing was built', '//testing/foo:foo']),
+          level: Logger.errorLevel,
+        ),
+      ),
+    );
+  });
+
+  test('build command fails without building when only some targets match', () async {
+    final testEnv = TestEnvironment.withTestEngine(
+      abi: Abi.macosArm64,
+      cannedProcesses: [
+        CannedProcess(
+          (command) => command.contains('desc') && command.contains('flutter/fml:fml_unittests'),
+          stdout: convert.jsonEncode({
+            '//flutter/fml:fml_unittests': {
+              'outputs': ['//out/host_debug/fml_unittests'],
+              'testonly': true,
+              'type': 'executable',
+            },
+          }),
+        ),
+        CannedProcess(
+          (command) => command.contains('desc'),
+          stdout: 'The input flutter/fml:typo matches no targets, configs or files.',
+          exitCode: 1,
+        ),
+      ],
+    );
+    addTearDown(testEnv.cleanup);
+
+    final builder = TestBuilderConfig();
+    builder.addBuild(
+      name: 'ci/host_debug',
+      targetDir: 'host_debug',
+      dimension: TestDroneDimension.mac,
+    );
+    final runner = ToolCommandRunner(
+      environment: testEnv.environment,
+      configs: {'mac_test_config': builder.buildConfig(path: 'ci/builders/mac_test_config.json')},
+    );
+    final int result = await runner.run([
+      'build',
+      '--config',
+      'ci/host_debug',
+      '//flutter/fml:fml_unittests',
+      '//flutter/fml:typo',
+    ]);
+
+    printOnFailure(testEnv.testLogs.map((r) => r.message).join('\n'));
+    expect(result, equals(1));
+    expect(
+      testEnv.processHistory,
+      isNot(contains(predicate<ExecutedProcess>((p) => p.command.contains('-C')))),
+    );
+    expect(
+      testEnv.testLogs,
+      contains(
+        logRecord(
+          allOf(contains('//flutter/fml:typo'), isNot(contains('//flutter/fml:fml_unittests'))),
+          level: Logger.errorLevel,
+        ),
+      ),
     );
   });
 
   test('build command warns on an unrecognized action', () async {
     final testEnv = TestEnvironment.withTestEngine(
       abi: Abi.macosArm64,
+      // Capture info-level logs, which is where unknown target types are reported.
+      logLevel: Logger.infoLevel,
       cannedProcesses: [
         CannedProcess(
           (command) => command.contains('desc'),
@@ -497,7 +571,7 @@ The input testing/foo:foo matches no targets, configs or files.
     ]);
 
     printOnFailure(testEnv.testLogs.map((r) => r.message).join('\n'));
-    expect(result, equals(0));
+    expect(result, equals(1));
 
     expect(
       testEnv.testLogs,
@@ -508,9 +582,10 @@ The input testing/foo:foo matches no targets, configs or files.
             '//flutter/tools/unrecognized:action',
             'type=unrecognized',
           ]),
-          level: Logger.warningLevel,
+          level: Logger.infoLevel,
         ),
       ),
+      reason: 'Unknown target types are only reported in verbose mode',
     );
 
     expect(
@@ -518,10 +593,11 @@ The input testing/foo:foo matches no targets, configs or files.
       contains(
         logRecord(
           stringContainsInOrder([
-            'One or more targets specified did not match',
+            'Nothing was built',
             '//flutter/tools/unrecognized:action',
+            'not support yet',
           ]),
-          level: Logger.warningLevel,
+          level: Logger.errorLevel,
         ),
       ),
     );
@@ -595,5 +671,27 @@ The input testing/foo:foo matches no targets, configs or files.
       isNot(contains(contains('[ci/'))),
       reason: 'The log should not contain CI-prefixed builds',
     );
+  });
+
+  test('build command rejects a malformed target pattern with a hint', () async {
+    final testEnv = TestEnvironment.withTestEngine(abi: Abi.macosArm64);
+    addTearDown(testEnv.cleanup);
+
+    final builder = TestBuilderConfig();
+    builder.addBuild(name: 'macos/host_debug', dimension: TestDroneDimension.mac);
+    final runner = ToolCommandRunner(
+      environment: testEnv.environment,
+      configs: {'mac_test_config': builder.buildConfig(path: 'ci/builders/mac_test_config.json')},
+    );
+    final int result = await runner.run(['build', '--config', 'host_debug', 'flutter/fml']);
+
+    expect(result, equals(1));
+    expect(testEnv.processHistory, isEmpty, reason: 'gn should not run for invalid input');
+    expect(testEnv.testLogs, [
+      logRecord(
+        allOf(contains('Invalid target pattern "flutter/fml"'), isNot(contains('#0'))),
+        level: Logger.errorLevel,
+      ),
+    ]);
   });
 }

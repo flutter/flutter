@@ -8,8 +8,9 @@ import 'package:meta/meta.dart';
 import 'package:package_config/package_config_types.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
-import '../application_package.dart';
+import '../android/gradle_utils.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart' as io;
 import '../base/io.dart';
@@ -17,6 +18,7 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/signals.dart';
+import '../base/template.dart';
 import '../base/terminal.dart';
 import '../base/time.dart';
 import '../base/user_messages.dart';
@@ -32,10 +34,14 @@ import '../device.dart';
 import '../doctor.dart';
 import '../features.dart';
 import '../flutter_plugins.dart';
+import '../ios/plist_parser.dart';
+import '../macos/cocoapods.dart';
 import '../package_graph.dart';
 import '../pre_run_validator.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import '../reporting/unified_analytics.dart';
+import '../template.dart';
 import '../version.dart';
 import '../web/web_options.dart';
 import 'flutter_command_runner.dart';
@@ -178,43 +184,74 @@ abstract final class FlutterCommandCategory {
   static const tools = 'Tools & Devices';
 }
 
-abstract class FlutterCommand extends Command<void> {
-  FlutterCommand({
-    required this.toolContext,
-    this._applicationPackages,
-    this.verboseHelp = false,
-    this._outputPreferences,
-    DeviceManager? deviceManager,
-    Doctor? doctor,
-  }) : _explicitDeviceManager = deviceManager,
-       _explicitDoctor = doctor;
+/// The base set of services required by every [FlutterCommand].
+abstract interface class FlutterCommandContext
+    implements
+        AnalyticsProvider,
+        CacheProvider,
+        ConfigProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        FlutterProjectFactoryProvider,
+        FlutterVersionProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        OutputPreferencesProvider,
+        PlatformProvider,
+        PreRunValidatorProvider,
+        ProcessInfoProvider,
+        SignalsProvider,
+        StdioProvider,
+        SystemClockProvider,
+        ToolContextProvider,
+        UserMessagesProvider {}
+
+/// Services required by commands using [PubAndToolingCommandMixin].
+abstract interface class PubAndToolingCommandContext
+    implements
+        CocoaPodsProvider,
+        FlutterCommandContext,
+        GradleUtilsProvider,
+        PlistParserProvider,
+        PubProvider,
+        TemplateLocatorProvider,
+        TemplateRendererProvider {}
+
+/// Services required by commands using [DeviceBasedDevelopmentArtifacts].
+abstract interface class DeviceBasedDevelopmentArtifactsContext
+    implements DeviceManagerProvider, FlutterCommandContext {}
+
+/// Services required by commands using [TargetDevicesCommandMixin].
+abstract interface class TargetDevicesCommandContext
+    implements DeviceBasedDevelopmentArtifactsContext, DoctorProvider {}
+
+abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<void> {
+  FlutterCommand({required this.context, this.verboseHelp = false, this._outputPreferences});
 
   /// Whether this command was invoked with verbose help enabled.
   final bool verboseHelp;
 
-  /// The [ToolContext] providing explicit dependency injection for this command.
-  final ToolContext toolContext;
+  /// The typed context providing explicit dependency injection for this command.
+  @protected
+  @visibleForTesting
+  final C context;
 
   final OutputPreferences? _outputPreferences;
-  final DeviceManager? _explicitDeviceManager;
-  final Doctor? _explicitDoctor;
 
-  DeviceManager? get _deviceManager => _explicitDeviceManager ?? runner?.deviceManager;
-  Doctor? get _doctor => _explicitDoctor ?? runner?.doctor;
-
-  SystemClock get _clock => toolContext.systemClock;
-  Logger get _logger => toolContext.logger;
-  Signals get _signals => toolContext.signals;
-  UserMessages get _userMessages => toolContext.userMessages;
-  PreRunValidator get _preRunValidator => toolContext.preRunValidator;
-  OperatingSystemUtils get _os => toolContext.os;
-  Platform get _platform => toolContext.platform;
-  FileSystem get _fs => toolContext.fs;
-  FlutterProjectFactory get _projectFactory => toolContext.projectFactory;
-  Analytics get _analytics => runner?.analytics ?? const NoOpAnalytics();
-  Cache get _cache => toolContext.cache;
-  FlutterVersion get _flutterVersion => toolContext.flutterVersion;
-  FileSystemUtils get _fsUtils => toolContext.fileSystemUtils;
+  SystemClock get _clock => context.systemClock;
+  Logger get _logger => context.logger;
+  Signals get _signals => context.signals;
+  UserMessages get _userMessages => context.userMessages;
+  PreRunValidator get _preRunValidator => context.preRunValidator;
+  OperatingSystemUtils get _os => context.os;
+  Platform get _platform => context.platform;
+  FileSystem get _fs => context.fs;
+  FlutterProjectFactory get _projectFactory => context.projectFactory;
+  Analytics get _analytics => context.analytics;
+  Cache get _cache => context.cache;
+  FlutterVersion get _flutterVersion => context.flutterVersion;
+  FileSystemUtils get _fsUtils => context.fileSystemUtils;
 
   /// The option name for a custom VM Service port.
   static const vmServicePortOption = 'vm-service-port';
@@ -273,7 +310,7 @@ abstract class FlutterCommand extends Command<void> {
   ArgParser? get baseArgParser => _argParser;
 
   int? get _usageLineLength {
-    final OutputPreferences prefs = _outputPreferences ?? toolContext.outputPreferences;
+    final OutputPreferences prefs = _outputPreferences ?? context.outputPreferences;
     return prefs.wrapText ? prefs.wrapColumn : null;
   }
 
@@ -290,7 +327,7 @@ abstract class FlutterCommand extends Command<void> {
 
   bool get deprecated => false;
 
-  ProcessInfo get processInfo => toolContext.processInfo;
+  ProcessInfo get processInfo => context.processInfo;
 
   @override
   bool get hidden => deprecated;
@@ -348,7 +385,7 @@ abstract class FlutterCommand extends Command<void> {
   }
 
   /// Indicates if the current command running has a terminal attached.
-  bool get hasTerminal => toolContext.stdio.hasTerminal;
+  bool get hasTerminal => context.stdio.hasTerminal;
 
   /// Path to the Dart's package config file.
   ///
@@ -562,7 +599,7 @@ abstract class FlutterCommand extends Command<void> {
   /// This is only a default. Gradle injects it when the merged manifest does
   /// not set `io.flutter.embedding.android.EnableHcpp` at all, so an entry in
   /// the manifest wins over it. [explicitEnableHcpp] in turn wins over both.
-  bool get enableHcpp => explicitEnableHcpp ?? runner?.featureFlags.isHcppEnabled ?? false;
+  bool get enableHcpp => explicitEnableHcpp ?? context.featureFlags.isHcppEnabled;
 
   /// Returns an [Event.flutterBuildInfo] event capturing the winning explicit
   /// HCPP intent in precedence order (`--[no-]enable-hcpp` >
@@ -591,7 +628,7 @@ abstract class FlutterCommand extends Command<void> {
         settings: 'manifest',
       );
     }
-    if (runner?.featureFlags.explicitSetting(hcpp) case final bool value?) {
+    if (context.featureFlags.explicitSetting(hcpp) case final bool value?) {
       return Event.flutterBuildInfo(
         label: value ? 'hcpp-enabled' : 'hcpp-disabled',
         buildType: 'android',
@@ -665,7 +702,7 @@ abstract class FlutterCommand extends Command<void> {
       final Directory directory = (customDir != null)
           ? _fs.directory(customDir)
           : _fsUtils.getUniqueDirectory(
-              _fs.directory(getBuildDirectory(toolContext.config, _fs)),
+              _fs.directory(getBuildDirectory(context.config, _fs)),
               'flutter_size',
             );
       directory.createSync(recursive: true);
@@ -823,10 +860,7 @@ abstract class FlutterCommand extends Command<void> {
       );
     }
 
-    final FeatureFlags? flags = runner?.featureFlags;
-    if (flags == null) {
-      return;
-    }
+    final FeatureFlags flags = context.featureFlags;
 
     final String enabledFeatureFlags = flags.allFeatures
         .where((Feature feature) => flags.isEnabled(feature))
@@ -1309,14 +1343,6 @@ abstract class FlutterCommand extends Command<void> {
     return help;
   }
 
-  ApplicationPackageFactory get applicationPackages =>
-      _applicationPackages ?? runner!.applicationPackageFactory;
-  set applicationPackages(ApplicationPackageFactory? value) {
-    _applicationPackages = value;
-  }
-
-  ApplicationPackageFactory? _applicationPackages;
-
   /// Gets the parsed command-line flag named [name] as a `bool`.
   ///
   /// If no flag named [name] was added to the [ArgParser], an [ArgumentError]
@@ -1344,7 +1370,7 @@ abstract class FlutterCommand extends Command<void> {
 ///
 /// Any command registering [CommonOptions.pub] must mix this in; otherwise
 /// `--pub` will be silently ignored.
-mixin PubAndToolingCommandMixin on FlutterCommand {
+mixin PubAndToolingCommandMixin<C extends PubAndToolingCommandContext> on FlutterCommand<C> {
   bool get shouldRunPub => hasOption(CommonOptions.pub) && getValue(CommonOptions.pub);
 
   /// Whether it is safe for this command to use a cached pub invocation.
@@ -1362,7 +1388,7 @@ mixin PubAndToolingCommandMixin on FlutterCommand {
   Future<void> afterCacheUpdateInsideLock(FlutterProject project) async {
     await super.afterCacheUpdateInsideLock(project);
     if (shouldRunPub) {
-      await runner!.pub.get(
+      await context.pub.get(
         context: PubContext.getVerifyContext(name),
         project: project,
         checkUpToDate: cachePubGet,
@@ -1416,36 +1442,35 @@ mixin PubAndToolingCommandMixin on FlutterCommand {
     PackageGraph? packageGraph,
     PackageConfig? packageConfig,
   }) {
-    final FlutterCommandRunner commandRunner = runner!;
     return project.regeneratePlatformSpecificTooling(
-      toolContext: toolContext,
-      analytics: commandRunner.analytics,
-      cocoaPods: commandRunner.cocoaPods,
+      toolContext: context.toolContext,
+      analytics: context.analytics,
+      cocoaPods: context.cocoaPods,
       deprecationBehavior: deprecationBehavior,
-      featureFlags: commandRunner.featureFlags,
-      gradleUtils: commandRunner.gradleUtils,
-      plistParser: commandRunner.plistParser,
+      featureFlags: context.featureFlags,
+      gradleUtils: context.gradleUtils,
+      plistParser: context.plistParser,
       releaseMode: releaseMode,
       pubspecCache: pubspecCache,
       packageGraph: packageGraph,
       packageConfig: packageConfig,
-      templatePathProvider: commandRunner.templatePathProvider,
-      templateRenderer: commandRunner.templateRenderer,
+      templateLocator: context.templateLocator,
+      templateRenderer: context.templateRenderer,
     );
   }
 }
 
 /// A mixin for [FlutterCommand]s that discover target [Device]s.
-mixin TargetDevicesCommandMixin on FlutterCommand {
+mixin TargetDevicesCommandMixin<C extends TargetDevicesCommandContext> on FlutterCommand<C> {
   /// When the command runs and this is true, trigger an async process to
   /// discover devices from discoverers that support wireless devices for an
   /// extended amount of time and refresh the device cache with the results.
   bool get refreshWirelessDevices => false;
 
   late final _targetDevices = TargetDevices(
-    deviceManager: _deviceManager!,
-    doctor: _doctor!,
-    toolContext: toolContext,
+    deviceManager: context.deviceManager,
+    doctor: context.doctor,
+    toolContext: context.toolContext,
     deviceConnectionInterface: deviceConnectionInterface,
   );
 
@@ -1495,7 +1520,7 @@ mixin TargetDevicesCommandMixin on FlutterCommand {
     }
     if (deviceList.length > 1) {
       _logger.printStatus(_userMessages.flutterSpecifyDevice);
-      final List<Device> allDevices = await _deviceManager!.getAllDevices();
+      final List<Device> allDevices = await context.deviceManager.getAllDevices();
       _logger.printStatus('');
       await Device.printDevices(allDevices, _logger);
       return null;
@@ -1506,25 +1531,27 @@ mixin TargetDevicesCommandMixin on FlutterCommand {
 
 /// A mixin which applies an implementation of [requiredArtifacts] that only
 /// downloads artifacts corresponding to potentially connected devices.
-mixin DeviceBasedDevelopmentArtifacts on FlutterCommand {
+mixin DeviceBasedDevelopmentArtifacts<C extends DeviceBasedDevelopmentArtifactsContext>
+    on FlutterCommand<C> {
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async {
     // If there are no devices, use the default configuration.
     // Otherwise, only add development artifacts corresponding to
     // potentially connected devices. We might not be able to determine if a
     // device is connected yet, so include it in case it becomes connected.
-    final List<Device> devices = await _deviceManager!.getDevices(
+    final List<Device> devices = await context.deviceManager.getDevices(
       filter: DeviceDiscoveryFilter(excludeDisconnected: false),
     );
     if (devices.isEmpty) {
       return super.requiredArtifacts;
     }
     final artifacts = <DevelopmentArtifact>{DevelopmentArtifact.universal};
+    final FeatureFlags featureFlags = context.featureFlags;
     for (final device in devices) {
       final TargetPlatform targetPlatform = await device.targetPlatform;
       final DevelopmentArtifact? developmentArtifact = artifactFromTargetPlatform(
         targetPlatform,
-        runner!.featureFlags,
+        featureFlags,
       );
       if (developmentArtifact != null) {
         artifacts.add(developmentArtifact);

@@ -12,6 +12,7 @@
 #include "flutter/fml/logging.h"
 #include "flutter/fml/paths.h"
 #include "flutter/fml/posix_wrappers.h"
+#include "flutter/fml/string_conversion.h"
 #include "flutter/fml/trace_event.h"
 #include "flutter/lib/io/dart_io.h"
 #include "flutter/lib/ui/dart_runtime_hooks.h"
@@ -1004,6 +1005,9 @@ static std::unique_ptr<fml::Mapping> ResolveVMServiceKernel(
       }
     }
   }
+  FML_LOG(ERROR) << "Could not load VM service kernel (" << kKernelFileName
+                 << "). Searched paths: \"" << fml::Join(search_paths, "\", \"")
+                 << "\"";
   return nullptr;
 }
 
@@ -1076,6 +1080,7 @@ Dart_Isolate DartIsolate::DartCreateAndStartServiceIsolate(
 
   if (!config->PrepareIsolate(*service_isolate)) {
     *error = fml::strdup("Could not prepare VM service isolate.");
+    FML_LOG(ERROR) << *error;
     if (!service_isolate->Shutdown()) {
       FML_DLOG(ERROR) << "Could not shutdown VM service isolate.";
     }
