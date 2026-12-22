@@ -42,17 +42,19 @@ exports_files([
 # writes for it.
 install_test_suite(name = "install_test")
 
-# The unit tests of three programs whose subject is how a host treats a
-# file -- a read-only one, a mode, a line end. Not on a Windows host yet:
-# there the three files run on trial first (the builder's probe step runs
-# them and reports, engine/src/flutter/build/bazel/windows_probe.py).
+# The unit tests of two programs whose subject is how a host treats a
+# file -- a mode, a line end -- have cases that no Windows host has run.
+# Not on such a host yet: there the two files run on trial first (the
+# builder's probe step runs them and reports,
+# engine/src/flutter/build/bazel/windows_probe.py).
 _NOT_ON_WINDOWS_YET = select({
     "@platforms//os:windows": ["@platforms//:incompatible"],
     "//conditions:default": [],
 })
 
 # install_files.py: the install's files laid, replaced and given their
-# modes as the shell script lays them.
+# modes as the shell script lays them. On every host: the file passed its
+# trial on a Windows machine.
 checkout_script_test(
     name = "install_files_test",
     srcs = [
@@ -61,7 +63,6 @@ checkout_script_test(
         "modes.py",
     ],
     script = "install_files_test.py",
-    target_compatible_with = _NOT_ON_WINDOWS_YET,
 )
 
 # modes.py: what is a program, the mode a file ships with on each host,

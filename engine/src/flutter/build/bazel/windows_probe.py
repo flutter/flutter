@@ -1806,22 +1806,26 @@ STEP_LINES = 45
 # wrapped build makes: the hosts the port is written on compile it and
 # cannot link it, so a CI machine is the first to build and run it.
 #
-# On trial now, and no tests: the rest of what the build that uploads a
-# debug engine ships. artifacts.zip (the tester, flutter_tester.exe, which
-# no step has linked, beside the files of the step: gen_snapshot, the
-# snapshots, impellerc, the shader library, two DLLs); the Dart SDK's
-# archive (the prebuilt SDK's tree, file by file); the Impeller SDK's
+# On trial now: one suite, the Windows shell's (below). The labels that
+# are no tests have all passed and are the builder's step's: the rest of
+# what the build that uploads a debug engine ships. artifacts.zip (the
+# tester, flutter_tester.exe, beside gen_snapshot, the snapshots,
+# impellerc, the shader library and two DLLs); the Impeller SDK's archive
 # (impeller_sdk.zip: impeller.dll with its import library, and the static
 # library of the same objects, impeller.lib -- one archive of a whole
-# closure, an action no Windows build of the port has run); and the C++
-# client wrapper's sources (flutter-cpp-client-wrapper.zip). And the
-# tester's second program (flutter_tester_opengles.exe, over ANGLE), which
-# GN's group of the two builds beside the first and no archive holds: a
-# build of the archive does not ask for it, so it is a label of its own.
-# Of a label that is no test Bazel says whether it was built; the
-# `artifacts` stage then sets the files beside GN's own, and an archive
-# GN's build has not written beside the names GN's command gives its
-# entries.
+# closure); the C++ client wrapper's sources
+# (flutter-cpp-client-wrapper.zip); and the tester's second program
+# (flutter_tester_opengles.exe, over ANGLE), which GN's group of the two
+# builds beside the first and no archive holds: a build of the archive
+# does not ask for it, so it is a label of its own. Those four passed
+# their trial (21 December 2026). The Dart SDK's archive (the prebuilt
+# SDK's tree, file by file) failed in it: its 847 entries on one command
+# line are more than the 32,767 characters Windows starts a command with.
+# The archive rule hands a long list over in a params file since, and the
+# next two trials built the archive. Of a label that is no test Bazel says
+# whether it was built; the `artifacts` stage then sets the files beside
+# GN's own, and an archive GN's build has not written beside the names
+# GN's command gives its entries.
 #
 # The first three of that kind passed their trial (21 December 2026) and
 # are the builder's step's: the Windows shell's DLL (flutter_windows.dll:
@@ -1836,13 +1840,14 @@ STEP_LINES = 45
 # the build names that one). Each archive had the names of GN's command in
 # its order, and each DLL GN's exports and imported DLLs.
 #
-# With them, for the fourth time, the Windows shell's suite
-# (flutter_windows_unittests): the shell's sources over the accessibility
-# bridge and over ANGLE linked statically, with the suite's Dart fixtures.
-# It passed its second and third trials (21 December 2026) and stays here
-# for one reason: one of its tests fails in some runs of GN's own builder,
-# whatever the change, and whether the suite enters the step with a retry,
-# as it is, or without that test is not decided. The accessibility tree's
+# The suite on trial is the Windows shell's (flutter_windows_unittests):
+# the shell's sources over the accessibility bridge and over ANGLE linked
+# statically, with the suite's Dart fixtures. It passed its second to
+# fifth trials (21 December 2026) and stays here for one reason: one of
+# its tests fails in some runs of GN's own builder, whatever the change --
+# in the suite's sixth trial it failed here too, in both of its runs --
+# and whether the suite enters the step with a retry, as it is, or
+# without that test is not decided. The accessibility tree's
 # own suite (accessibility_unittests) passed the second trial too and is the
 # builder's step's. Both had been built and run on a CI machine in their
 # first trial (20 December 2026), and each failed for something that GN's
@@ -1927,10 +1932,7 @@ STEP_LINES = 45
 # ANGLE on SwiftShader through EGL, with the Khronos loader (vulkan-1.dll)
 # and the driver found beside the binary, and the driver linked whole into
 # a test. The unit tests keep the builder file's labels off this list.
-TRIAL_LABELS = (
-    '//engine/src/flutter/build/archives:dart_sdk_archive',
-    '//engine/src/flutter/shell/platform/windows:flutter_windows_unittests',
-)
+TRIAL_LABELS = ('//engine/src/flutter/shell/platform/windows:flutter_windows_unittests',)
 
 # The trial's own options, which its command has after the step's: none
 # now. One trial had a toolchain here: the compiler under its GNU name,
@@ -2847,13 +2849,17 @@ def converter(probe):
 
 
 # Unit tests on trial on this machine: tests of scripts whose subject is how
-# a host treats a file -- a read-only one, a mode, a line end -- and of the
-# trial script. Their Bazel test targets are incompatible with Windows for
-# now (build_defs/dist/BUILD.bazel); once a machine has run the files here
-# and they pass, the targets join the rules' tests there and this list is
-# empty again. Paths from the checkout's root.
+# a host treats a file -- a mode, a line end -- and of the trial script.
+# Their Bazel test targets are incompatible with Windows for now
+# (build_defs/dist/BUILD.bazel, and this directory's); once a machine has
+# run the files here and they pass, the targets join the rules' tests there
+# and this list is empty again. A file that has passed and gets new cases
+# stays, or comes back, since a case is new to that machine like a file.
+# Four files passed here (21 December 2026). One, of the install's tests,
+# is the rules' tests' now; the other three have cases since: two about the
+# name that gives an archive's entry its mode, the trial script's about the
+# PDBs it reads. Paths from the checkout's root.
 TRIAL_TESTS = (
-    'build_defs/dist/install_files_test.py',
     'build_defs/dist/modes_test.py',
     'build_defs/dist/zip_bundle_test.py',
     'engine/src/flutter/build/bazel/windows_trial_test.py',

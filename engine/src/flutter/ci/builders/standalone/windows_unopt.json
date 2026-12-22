@@ -118,7 +118,8 @@
                 "//engine/src/flutter/build/archives:artifacts",
                 "//engine/src/flutter/impeller/toolkit/interop:sdk",
                 "//engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_archive",
-                "//engine/src/flutter/shell/testing:flutter_tester_opengles"
+                "//engine/src/flutter/shell/testing:flutter_tester_opengles",
+                "//engine/src/flutter/build/archives:dart_sdk_archive"
             ]
         },
         {

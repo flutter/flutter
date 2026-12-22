@@ -735,8 +735,11 @@ accessibility tree's own suite (`accessibility_unittests`): 23 of the 24
 test programs that GN's builder runs. And since their trial the same day,
 the first of what a Windows build ships: the Windows shell's DLL in its
 archive (`build/archives:windows_flutter`), the embedder's in its
-(`embedder-archive`), and the path operations' DLL (`tools/path_ops`): 37
-labels.
+(`embedder-archive`), and the path operations' DLL (`tools/path_ops`). And
+since their trials later that day, the rest of what the build
+that uploads a debug engine ships: `artifacts.zip` with the tester, the
+Impeller SDK's archive, the C++ client wrapper's, the tester's second
+program, and the Dart SDK's archive: 42 labels, 29 of them tests.
 (12-15, as the step began with the first suite and the compiler:
 2,311 actions in seven minutes, all on the bot's own cores. 12-16, with
 nine labels, after the probe had
@@ -793,19 +796,7 @@ analysis failed, or that the platform built for cannot have it). Every suite
 GN's builder there still has ahead of the port links the Dart VM, whose
 archives only a Windows host's wrapped build makes: a Linux host compiles
 such a suite for Windows and cannot link it, so the trial is its first link
-and its first run. On trial now is the rest of what the build that uploads
-a debug engine ships, none of it a test: `artifacts.zip` (with the tester,
-`flutter_tester.exe`, which no step has linked), the Dart SDK's archive
-(the prebuilt SDK's tree), the Impeller SDK's (`impeller_sdk.zip`:
-`impeller.dll` with its import library, and `impeller.lib`, the static
-library of the same closure's objects -- an archive of a whole closure is
-an action no Windows build of the port has run) and the C++ client
-wrapper's sources (`flutter-cpp-client-wrapper.zip`); and the tester's
-second program (`flutter_tester_opengles.exe`, over ANGLE), which GN's
-group of the two builds beside the first and no archive holds -- a build
-of the archive does not ask for it, so it is a label of its own. With
-them, for the
-fourth time,
+and its first run. On trial now
 is the one test program that GN's builder runs and the step does not: the
 Windows shell's suite (`flutter_windows_unittests`), the shell's sources
 over the accessibility bridge and over ANGLE linked statically, with the
@@ -974,6 +965,24 @@ the third attempt; of the builder's last 60 builds on all pull requests
 (18 to 21 December), 7
 were red, each from those tests failing three times.
 
+The eleventh (21 December) took the rest of what the build that uploads a
+debug engine ships, none of it a test: `artifacts.zip` (with the tester,
+`flutter_tester.exe`, which no step had linked), the Impeller SDK's
+archive (`impeller_sdk.zip`: `impeller.dll` with its import library, and
+`impeller.lib`, the static library of the same closure's objects), the C++
+client wrapper's sources (`flutter-cpp-client-wrapper.zip`), the tester's
+second program (`flutter_tester_opengles.exe`, over ANGLE: GN's group of
+the two builds it beside the first and no archive holds it, so it is a
+label of its own) and the Dart SDK's archive (the prebuilt SDK's tree).
+Four were built and moved into the step. The Dart SDK's archive was not:
+its 847 entries on one command line are more than the 32,767 characters
+Windows starts a command with. The archive rule hands its script a long
+list in a params file since (`build_defs/dist/zip_bundle.bzl`), and the
+twelfth and thirteenth trials (the same day) built the archive, with GN's
+847 entries; it moved into the step. In the thirteenth the shell's suite
+failed on trial for the first time, on the flaky test above, in both of
+its runs.
+
 So the probe's last stage but one is the converter on the machine: the
 comparison
 of every checked-in generated file with what this host generates
@@ -1048,11 +1057,15 @@ archive is there, which entries have another mode. The lists in full are
 files of the logs directory (a line of the report is cut).
 
 The last stage, `tests`, runs unit tests on trial (`TRIAL_TESTS`): the
-tests of scripts whose subject is how a host treats a file -- the install's
-Windows program, the modes an archive stores, a params file's line ends --
-and of the trial script below. Their Bazel targets are incompatible with
-Windows until the files have passed here, run by the machine's Python from
-their own directories; then they join the rules' tests on that machine.
+tests of scripts whose subject is how a host treats a file -- the modes an
+archive stores, a params file's line ends -- and of the trial script
+below. Their Bazel targets are incompatible with Windows until the files
+have passed here, run by the machine's Python from their own directories;
+then they join the rules' tests on that machine, as the tests of the
+install's Windows program have. A file with new cases stays for another
+trial, or comes back for one: a case that no Windows machine has run is as
+new to it as a file, and one such case, in a file the rules' tests already
+ran there, once turned the builder red.
 
 **The trial of a build that ships** is the builder's second test, right
 after the probe: `windows_trial.py --build "ci\host_debug"`. Neither of the
@@ -1084,6 +1097,19 @@ is cut off leaves the compiles the workers finished in their cache, and the
 next presubmit's starts with those -- the directory is removed again, and
 the exit status is 0 whatever was found. A Windows bot's install asks for
 no convenience links, as the builder's other Bazel steps do.
+
+Where both archives hold a binary's PDB -- the Windows shell's DLL ships
+with its own -- the trial's last stage, `pieces`, holds the two links
+against each other. A PDB says what its link was made of, and
+`llvm-pdbutil` lists it: the object files, the pieces of them the image is
+laid out of, each with its section, its size and a checksum of its bytes
+as the object file has them, and the names of addresses. A piece is the
+same on both sides when those three are, wherever either link has put it.
+The report says how much of each section is the same pieces, and of the
+code that is not, which object files it comes from and which names it
+has; the list in full is a file, zipped. The stage is there since the
+first trial, whose DLL had GN's exports and imported DLLs name for name
+and 31,744 bytes more code than GN's.
 
 GN's own description of those builds -- `args.gn`, the ninja files, the
 commands of each build's targets and every target's description, for the
