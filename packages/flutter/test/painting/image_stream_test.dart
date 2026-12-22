@@ -768,6 +768,90 @@ void main() {
     expect(mockCodec.disposed, true);
   });
 
+  testWidgets('waiting for app frames does not slow down the animation', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/24804.
+    final mockCodec = MockCodec();
+    mockCodec.frameCount = 2;
+    mockCodec.repetitionCount = -1;
+    final ImageStreamCompleter imageStream = MultiFrameImageStreamCompleter(
+      codec: Future<Codec>.value(mockCodec),
+      scale: 1.0,
+    );
+
+    final emittedAt = <int>[];
+    final listener = ImageStreamListener((ImageInfo image, bool synchronousCall) {
+      emittedAt.add(SchedulerBinding.instance.currentFrameTimeStamp.inMilliseconds);
+      image.dispose();
+    });
+    imageStream.addListener(listener);
+    await tester.idle();
+
+    final frame = FakeFrameInfo(const Duration(milliseconds: 20), image20x10);
+    var decodedFrames = 0;
+    for (var appFrame = 0; appFrame <= 10; appFrame += 1) {
+      if (mockCodec.numFramesAsked > decodedFrames) {
+        mockCodec.completeNextFrame(frame.clone());
+        decodedFrames += 1;
+        await tester.idle();
+      }
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+
+    expect(emittedAt.map((int time) => time - emittedAt.first), <int>[
+      0,
+      32, // Due at 20.
+      48, // Due at 40.
+      64, // Due at 60.
+      80, // Due at 80.
+      112, // Due at 100.
+      128, // Due at 120.
+      144, // Due at 140.
+      160, // Due at 160.
+    ]);
+
+    imageStream.removeListener(listener);
+  });
+
+  testWidgets('animation does not speed up after a pause', (WidgetTester tester) async {
+    final mockCodec = MockCodec();
+    mockCodec.frameCount = 2;
+    mockCodec.repetitionCount = -1;
+    final ImageStreamCompleter imageStream = MultiFrameImageStreamCompleter(
+      codec: Future<Codec>.value(mockCodec),
+      scale: 1.0,
+    );
+
+    var emittedFrames = 0;
+    final listener = ImageStreamListener((ImageInfo image, bool synchronousCall) {
+      emittedFrames += 1;
+      image.dispose();
+    });
+    imageStream.addListener(listener);
+    await tester.idle();
+
+    final frame = FakeFrameInfo(const Duration(milliseconds: 200), image20x10);
+    mockCodec.completeNextFrame(frame.clone());
+    await tester.idle();
+    await tester.pump();
+    expect(emittedFrames, 1);
+
+    mockCodec.completeNextFrame(frame.clone());
+    await tester.idle();
+    await tester.pump(const Duration(seconds: 1));
+    expect(emittedFrames, 2);
+
+    mockCodec.completeNextFrame(frame.clone());
+    await tester.idle();
+    await tester.pump(const Duration(milliseconds: 199));
+    expect(emittedFrames, 2);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(emittedFrames, 3);
+
+    imageStream.removeListener(listener);
+  });
+
   testWidgets('error handlers can intercept errors', (WidgetTester tester) async {
     final mockCodec = MockCodec();
     mockCodec.frameCount = 1;

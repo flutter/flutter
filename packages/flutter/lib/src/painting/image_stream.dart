@@ -961,6 +961,11 @@ class OneFrameImageStreamCompleter extends ImageStreamCompleter {
 /// and notifies the listeners that a new frame is ready on the first app frame
 /// that is scheduled after the image frame duration has passed.
 ///
+/// The duration of an image frame starts when that frame was due, not when an
+/// app frame showed it, so waiting for app frames does not slow the animation
+/// down. An image frame that is late by its own duration or more, for example
+/// after a pause, starts when it is shown instead.
+///
 /// Scheduling new timers only from scheduled app frames, makes sure we pause
 /// the animation when the app is not visible (as new app frames will not be
 /// scheduled).
@@ -973,8 +978,8 @@ class OneFrameImageStreamCompleter extends ImageStreamCompleter {
 ///     | t2   | App frame scheduled                        |                           |
 ///     | t3   | App frame scheduled                        |                           |
 ///     | t4   | Image frame B decoded                      |                           |
-///     | t5   | App frame scheduled                        | t5 - t1 < frameB_duration |
-///     | t6   | App frame scheduled (image frame B posted) | t6 - t1 > frameB_duration |
+///     | t5   | App frame scheduled                        | t5 - t1 < frameA_duration |
+///     | t6   | App frame scheduled (image frame B posted) | t6 - t1 > frameA_duration |
 ///
 class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
   /// Creates a image stream completer.
@@ -1036,8 +1041,8 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
   final double _scale;
   final InformationCollector? _informationCollector;
   ui.FrameInfo? _nextFrame;
-  // When the current was first shown.
-  late Duration _shownTimestamp;
+  // When the duration of the current frame started.
+  late Duration _frameStart;
   // The requested duration for the current frame;
   Duration? _frameDuration;
   // How many frames have been emitted so far.
@@ -1072,8 +1077,10 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
       _emitFrame(
         ImageInfo(image: _nextFrame!.image.clone(), scale: _scale, debugLabel: debugLabel),
       );
-      _shownTimestamp = timestamp;
+      final Duration dueTimestamp = _isFirstFrame() ? timestamp : _frameStart + _frameDuration!;
       _frameDuration = _nextFrame!.duration;
+      // A frame that is shown after its whole duration has passed restarts the timeline.
+      _frameStart = timestamp - dueTimestamp < _frameDuration! ? dueTimestamp : timestamp;
       _nextFrame!.image.dispose();
       _nextFrame = null;
       if (_codec == null) {
@@ -1090,7 +1097,7 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
       _codec = null;
       return;
     }
-    final Duration delay = _frameDuration! - (timestamp - _shownTimestamp);
+    final Duration delay = _frameDuration! - (timestamp - _frameStart);
     _timer = Timer(delay * timeDilation, () {
       _scheduleAppFrame();
     });
@@ -1101,7 +1108,7 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
   }
 
   bool _hasFrameDurationPassed(Duration timestamp) {
-    return timestamp - _shownTimestamp >= _frameDuration!;
+    return timestamp - _frameStart >= _frameDuration!;
   }
 
   Future<void> _decodeNextFrameAndSchedule() async {
