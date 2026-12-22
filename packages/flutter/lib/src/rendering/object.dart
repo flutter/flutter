@@ -6549,6 +6549,19 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     // possible sibling node.
     while (node.parent != null && (mayProduceSiblingNodes || !isEffectiveSemanticsBoundary)) {
       if (node != renderObject && node._semantics.parentDataDirty && !mayProduceSiblingNodes) {
+        // A prior _getNonBlockedChildren() walk may have cached
+        // _blocksPreviousSibling on dirty ancestors (for example, while this
+        // branch is blocked by a later sibling). Clear any cached value up
+        // through dirty non-boundary ancestors so it cannot go stale when this
+        // branch rejoins the semantics tree.
+        RenderObject? ancestor = node;
+        while (ancestor != null &&
+            ancestor._semantics.parentDataDirty &&
+            ancestor._semantics._blocksPreviousSibling != null &&
+            !ancestor._semantics.configProvider.effective.isSemanticBoundary) {
+          ancestor._semantics._blocksPreviousSibling = null;
+          ancestor = ancestor.parent;
+        }
         break;
       }
       node._semantics.parentData = null;
