@@ -227,8 +227,7 @@ void main() {
       const childKey = Key('childKey');
       final MediaQueryData mediaQuery = MediaQueryData.fromView(tester.view).copyWith(
         displayFeatures: <DisplayFeature>[
-          // The fold of a device lying flat: it keeps its bounds, but it is
-          // not in the way.
+          // The fold of a fully open device is inactive.
           const DisplayFeature(
             bounds: Rect.fromLTRB(380, 0, 420, 600),
             type: DisplayFeatureType.fold,

@@ -1355,8 +1355,7 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   [self setViewportMetricsPaddings];
   if (@available(iOS 27.1, *)) {
     // Read here on purpose: UIKit tracks the reserved regions read during layout and lays the view
-    // out again when they change. That is the only signal there is while the device folds, since
-    // its bounds do not change.
+    // out again when they change, even if the bounds of the view stay the same.
     // https://developer.apple.com/documentation/uikit/automatic-observation-tracking
     [self setViewportMetricsDisplayFeatures:[[FlutterDisplayFeatureList alloc]
                                                 initWithView:self.view]];

@@ -1169,9 +1169,8 @@ class _MenuOverlayState extends State<_MenuOverlay>
   static Set<ui.Rect> avoidBounds(List<ui.DisplayFeature> displayFeatures) {
     final bounds = <ui.Rect>{};
     for (final feature in displayFeatures) {
-      if (feature.isActive &&
-          (feature.bounds.shortestSide > 0 ||
-              feature.state == ui.DisplayFeatureState.postureHalfOpened)) {
+      if (feature.bounds.shortestSide > 0 ||
+          feature.state == ui.DisplayFeatureState.postureHalfOpened) {
         bounds.add(feature.bounds);
       }
     }

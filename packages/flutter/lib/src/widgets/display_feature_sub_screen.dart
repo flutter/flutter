@@ -22,8 +22,7 @@ import 'media_query.dart';
 /// A [DisplayFeature] splits the screen into sub-screens when all of these
 /// conditions are met:
 ///
-///   * it is active, see [DisplayFeature.isActive]. The fold of a device that
-///     lies flat is reported, but it does not constrain layout.
+///   * it is active (see [DisplayFeature.isActive]).
 ///   * it obstructs the screen, meaning the area it occupies is not 0 or the
 ///     `state` is [DisplayFeatureState.postureHalfOpened].
 ///   * it is at least as tall as the screen, producing a left and right
@@ -129,9 +128,9 @@ class DisplayFeatureSubScreen extends StatelessWidget {
 
   /// Returns the areas of the screen that are obstructed by display features.
   ///
-  /// A [DisplayFeature] obstructs the screen when it is active and the area it
-  /// occupies is not 0 or the `state` is [DisplayFeatureState.postureHalfOpened].
-  /// Inactive features are skipped, see [DisplayFeature.isActive].
+  /// A [DisplayFeature] obstructs the screen when it is active, and either the
+  /// area it occupies is not 0 or the `state` is
+  /// [DisplayFeatureState.postureHalfOpened].
   static Iterable<Rect> avoidBounds(MediaQueryData mediaQuery) {
     return mediaQuery.displayFeatures
         .where(

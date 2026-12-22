@@ -35,7 +35,7 @@ final class DisplayFeatureList: NSObject {
   @objc let bounds: [Double]
   @objc let types: [Int32]
   @objc let states: [Int32]
-  /// 1 for a feature that constrains layout, 0 for one that is reported but out of the way.
+  /// 1 for an active feature, 0 for an inactive one.
   @objc let active: [Int32]
 
   /// Exposed to Objective-C for the `FlutterViewController` tests.
@@ -63,7 +63,8 @@ final class DisplayFeatureList: NSObject {
   @objc convenience init(view: UIView) {
     self.init(
       divisions: view.reservedRegions(kind: .division, options: .includeInactive).map(Region.init),
-      occlusions: view.reservedRegions(kind: .occlusion).map(Region.init))
+      occlusions: view.reservedRegions(kind: .occlusion, options: .includeInactive).map(
+        Region.init))
   }
 
   /// Maps reserved regions to display features the way the Android embedder maps its folding
@@ -72,12 +73,10 @@ final class DisplayFeatureList: NSObject {
   /// * An active division (the device is partially folded) is a `fold` in `postureHalfOpened`
   ///   with the frame of the region. A fold rather than a hinge, because the inner display is one
   ///   continuous panel.
-  /// * An inactive division (the device is flat) is a `fold` in `postureFlat` with its full frame
-  ///   and `isActive == false`. The crease is still where it is, but it places no constraint on
-  ///   layout; `DisplayFeatureSubScreen` skips inactive features, so a flat device is not split.
-  /// * An active occlusion (a camera in use) is a `cutout` in the `unknown` state, as `dart:ui`
-  ///   requires. An inactive occlusion is not reported: the display under an idle camera is
-  ///   fully usable.
+  /// * An inactive division (the device is fully open) is a `fold` in `postureFlat`.
+  /// * An occlusion (such as a camera) is a `cutout` in the `unknown` state, as `dart:ui` requires.
+  ///
+  /// Inactive regions keep their frame and are reported with `isActive == false`.
   convenience init(divisions: [Region], occlusions: [Region]) {
     var bounds: [Double] = []
     var types: [Int32] = []
@@ -92,7 +91,7 @@ final class DisplayFeatureList: NSObject {
     for region in divisions {
       append(region, .fold, region.isActive ? .postureHalfOpened : .postureFlat)
     }
-    for region in occlusions where region.isActive {
+    for region in occlusions {
       append(region, .cutout, .unknown)
     }
     self.init(bounds: bounds, types: types, states: states, active: active)

@@ -3617,7 +3617,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   [viewController setViewportMetricsDisplayFeatures:[self halfOpenedFold]];
   [viewController updateViewportMetricsIfNeeded];
 
-  // The view moved to the cover display, which has no fold.
+  // The view no longer has any display features.
   [viewController setViewportMetricsDisplayFeatures:[[FlutterDisplayFeatureList alloc] init]];
   [viewController updateViewportMetricsIfNeeded];
 
