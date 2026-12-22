@@ -629,7 +629,8 @@ class _PageBallisticScrollActivity extends BallisticScrollActivity {
     super.simulation,
     super.vsync,
     super.shouldIgnorePointer,
-  ) : _pageExtent = delegate._pageExtent,
+  ) : _physics = delegate.physics,
+      _pageExtent = delegate._pageExtent,
       _initialPageOffset = delegate._initialPageOffset,
       _minPage = delegate._pageExtent == 0.0
           ? null
@@ -638,6 +639,9 @@ class _PageBallisticScrollActivity extends BallisticScrollActivity {
           ? null
           : (delegate.maxScrollExtent - delegate._initialPageOffset) / delegate._pageExtent;
 
+  // The physics that created the simulation. A change of physics replaces the
+  // position, and the new position adopts this activity.
+  final ScrollPhysics _physics;
   final double _pageExtent;
   final double _initialPageOffset;
   final double? _minPage;
@@ -646,7 +650,8 @@ class _PageBallisticScrollActivity extends BallisticScrollActivity {
   @override
   void applyNewDimensions() {
     if (delegate case final _PagePosition position
-        when _pageExtent != 0.0 &&
+        when identical(position.physics, _physics) &&
+            _pageExtent != 0.0 &&
             position._pageExtent != 0.0 &&
             _minPage != null &&
             _maxPage != null) {
@@ -659,14 +664,14 @@ class _PageBallisticScrollActivity extends BallisticScrollActivity {
       if (_isSamePage(_minPage, minPage) && _isSamePage(_maxPage, maxPage)) {
         return;
       }
-      // Shrinking the page extent can scale an active, in-range fling below the
-      // velocity tolerance, making super.applyNewDimensions() call goIdle() and
-      // dispatch ScrollEndNotification during layout.
-      final double velocityTolerance = position.physics.toleranceFor(position).velocity;
+      // Restarting with the velocity converted to a smaller page extent must not
+      // be what ends the scroll, because that dispatches ScrollEndNotification
+      // during layout. The physics decide when a fling ends, so ask them.
+      final ScrollPhysics physics = position.physics;
       if (!position.outOfRange &&
           position._pageExtent < _pageExtent &&
-          super.velocity.abs() >= velocityTolerance &&
-          velocity.abs() < velocityTolerance) {
+          physics.createBallisticSimulation(position, velocity) == null &&
+          physics.createBallisticSimulation(position, super.velocity) != null) {
         return;
       }
     }
@@ -692,7 +697,8 @@ class _PageBallisticScrollActivity extends BallisticScrollActivity {
 
   @override
   double get velocity {
-    if (delegate case final _PagePosition position when _pageExtent != 0.0) {
+    if (delegate case final _PagePosition position
+        when _pageExtent != 0.0 && position._pageExtent != 0.0) {
       return super.velocity * position._pageExtent / _pageExtent;
     }
     return super.velocity;
@@ -727,7 +733,8 @@ class _PageDrivenScrollActivity extends DrivenScrollActivity {
 
   @override
   double get velocity {
-    if (delegate case final _PagePosition position when _pageExtent != 0.0) {
+    if (delegate case final _PagePosition position
+        when _pageExtent != 0.0 && position._pageExtent != 0.0) {
       return super.velocity * position._pageExtent / _pageExtent;
     }
     return super.velocity;
