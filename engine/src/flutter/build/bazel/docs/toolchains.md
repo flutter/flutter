@@ -263,8 +263,8 @@ outside the sandbox and not there without `gclient sync`; the converter's
 actions and sets `FLUTTER_CLANG` to its path.
 `shell/vmservice/BUILD.bazel` is hand-written
 (the VM service isolate's kernel, compiled from the Dart tree's entry point,
-and its AOT snapshot: per Android ABI here; for Linux and as a dylib for the
-Apple platforms besides). Against CI's artifacts
+and its AOT snapshot: per Android ABI here; for Linux, as a dylib for the
+Apple platforms and as a DLL for Windows besides). Against CI's artifacts
 of the base commit: the embedding jar byte-identical (456 classes), the
 arm64 debug and profile `flutter.jar` the same classes and libraries,
 `artifacts.zip`, the poms and javadoc the same modulo dates and hashes, every
@@ -722,6 +722,35 @@ script there. What GN's build and this one leave in each is set
 side by side on a CI machine, the one place that has both, by the probe's
 `resources` stage (`ci.md`): the driver's two resources came out the same,
 byte for byte.
+
+**A snapshot's DLL.** The delay loads are a feature of their own,
+`delay_loads`, as GN has them in a config of their own
+(`//build/config/win:delay_loads`: four DLLs a binary loads at their first
+use). lld-link pulls its delay-load helper in for any `/DELAYLOAD`, the
+helper needs the C runtime and kernel32, and a DLL that links neither has
+to be linked without the flags: GN's target removes the config, a target
+here turns the feature off (`features = ["-delay_loads"]`). There is one, a
+profile build's `libvmservice_snapshot.dll`: the VM service isolate's AOT
+snapshot, which the engine opens beside the executable. GN's
+`flutter_snapshot` template makes it in three steps
+(`build/dart/internal/flutter_snapshot.gni`): gen_snapshot writes the
+snapshot as assembly; clang-cl compiles the assembly by itself, through
+`build/raw_command.py` -- the target's triple, `/c`, the object's name, and
+none of the flags a compile of the build has (the toolchain's own tool for
+an assembly source of an x64 target is Microsoft's assembler); and the
+object alone is linked into the DLL, `/NOENTRY` and with the config
+removed. Here the second step is `aot_assembly_object`
+(`build_defs/dart/flutter_snapshot.bzl`), the same command with the cc
+toolchain's compiler, and the third a `cc_binary` of the object
+(`shell/vmservice`). `toolchains/tests:windows_snapshot_test` reads the
+command lines: the object's and the link's, of the VM service's own targets
+and of a small assembly's, and an ordinary link's, which has the four
+flags. `toolchains/tests:windows_snapshot_library_test` opens the small
+assembly's DLL as the engine opens the VM service's (`fml::NativeLibrary`)
+and reads a word through the name the assembly exports. Linked with the
+delay-load flags after all, that DLL does not link: lld-link is left
+without `RaiseException`, `LoadLibraryExA` and the rest of what the helper
+calls.
 
 **The order of a link.** A library with `alwayslink` (a GN source_set) is
 linked whole (`/WHOLEARCHIVE:`), at the place Bazel gives it: after every

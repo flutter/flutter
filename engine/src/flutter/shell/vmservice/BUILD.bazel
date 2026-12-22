@@ -6,12 +6,12 @@
 # isolate's kernel and snapshot, through the flutter_snapshot template
 # (build/dart/internal/flutter_snapshot.gni) in every shape it has -- an ELF
 # for Android and for Linux, an assembly linked into a dylib for macOS and
-# iOS (Windows' DLL, the same way, is not built yet: below) -- and a name,
-# vmservice_snapshot_dill, that the file defines by two
-# rules under complementary conditions (the frontend server's own compile
-# in the AOT modes, a copy of the snapshot's kernel otherwise), which the
-# converter does not merge. The converter reads the GN file for the labels
-# other files name, and maps what GN lays at the build root
+# iOS, an assembly compiled by itself into the one object of a DLL for
+# Windows -- and a name, vmservice_snapshot_dill, that the file defines by
+# two rules under complementary conditions (the frontend server's own
+# compile in the AOT modes, a copy of the snapshot's kernel otherwise),
+# which the converter does not merge. The converter reads the GN file for
+# the labels other files name, and maps what GN lays at the build root
 # (vmservice_snapshot.dill, libvmservice_snapshot.so, .dylib or .dll) to the
 # files here (tools/gn_to_bazel: bazel_mapping.dart's buildOutputLabels).
 #
@@ -23,7 +23,7 @@
 
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("//build_defs/cc:copts.bzl", "CHROMIUM_CODE_COPTS", "FLUTTER_LOCAL_DEFINES")
-load("//build_defs/dart:flutter_snapshot.bzl", "aot_assembly_snapshot")
+load("//build_defs/dart:flutter_snapshot.bzl", "aot_assembly_object", "aot_assembly_snapshot")
 load("//build_defs/dart:kernel.bzl", "dart_kernel")
 load("//build_defs/dart:snapshot.bzl", "aot_snapshot")
 load("//build_defs/gn:gn_action.bzl", "gn_copy")
@@ -169,9 +169,9 @@ gn_copy(
     target_compatible_with = _LINUX_AOT,
 )
 
-# compiled_action(snapshot_target) under is_ios and is_mac: gen_snapshot
-# --deterministic --snapshot_kind=app-aot-assembly
-# --assembly=$target_gen_dir/{ios,mac}/snapshot_assembly.S.
+# compiled_action(snapshot_target) under is_ios, is_mac and is_win:
+# gen_snapshot --deterministic --snapshot_kind=app-aot-assembly
+# --assembly=$target_gen_dir/{ios,mac,win}/snapshot_assembly.S.
 [
     aot_assembly_snapshot(
         name = "vmservice_snapshot_assembly_" + directory,
@@ -185,6 +185,7 @@ gn_copy(
     for directory, os in [
         ("ios", "@platforms//os:ios"),
         ("mac", "@platforms//os:macos"),
+        ("win", "@platforms//os:windows"),
     ]
 ]
 
@@ -223,19 +224,49 @@ cc_binary(
     ],
 )
 
-# Under is_win the template writes the assembly again
-# (win/snapshot_assembly.S), has clang-cl compile it by itself
-# (build/raw_command.py: --target and /c, nothing else) and links the
-# object alone into $root_out_dir/libvmservice_snapshot.dll (/NOENTRY,
-# without the delay-load flags every other Windows link has), which a
-# profile build's Windows archive ships (build/archives:
-# windows-x64-flutter.zip). No Windows build under Bazel is a profile build
-# yet, and the DLL is not built: the name is here for the archive's entry,
-# and a build that asks for the file is told the platform cannot have it.
-filegroup(
+# action(compile_asm_target) under is_win: the assembly is no source of the
+# library there. build/raw_command.py runs clang-cl over it by itself --
+# `--target=<the triple> /c /Fo$target_gen_dir/vmservice_snapshot.obj` and
+# the assembly, none of a compile's flags -- and the object is the
+# library's one source (flutter_snapshot.bzl).
+_WINDOWS_AOT = select({
+    "@platforms//os:windows": [],
+    "//conditions:default": ["@platforms//:incompatible"],
+}) + _AOT_ONLY
+
+aot_assembly_object(
+    name = "vmservice_snapshot_object",
+    assembly = ":win/snapshot_assembly.S",
+    object = "vmservice_snapshot.obj",
+    target_compatible_with = _WINDOWS_AOT,
+    # The toolchains' tests read its command.
+    visibility = ["//engine/src/flutter/build/bazel/toolchains/tests:__pkg__"],
+)
+
+# shared_library(compile_target) under is_win, output_name
+# "libvmservice_snapshot": $root_out_dir/libvmservice_snapshot.dll, of the
+# object alone, linked /NOENTRY and with //build/config/win:delay_loads off
+# its configs, which is the toolchain's feature of that name here. The DLL
+# holds the snapshot's data and links neither the C runtime nor kernel32,
+# and lld-link pulls the delay-load helper, which needs both, in for any
+# /DELAYLOAD (the template's words). The engine opens it for the service
+# isolate in the profile mode (runtime/dart_snapshot.cc: beside the
+# executable, or in data\), and a profile build's Windows archive ships it
+# (build/archives: windows-x64-flutter.zip). The DLL holds the name of its
+# PDB as GN's link names the file, and no directory, as
+# flutter_shared_library's DLLs do (build_defs/cc/shared_library.bzl says
+# why). The import library and the PDB that GN's link leaves beside it
+# have no reader, and no target of GN's names here.
+cc_binary(
     name = "libvmservice_snapshot.dll",
-    srcs = [],
-    target_compatible_with = ["@platforms//:incompatible"],
+    srcs = [":vmservice_snapshot.obj"],
+    features = ["-delay_loads"],
+    linkopts = [
+        "/NOENTRY",
+        "/PDBALTPATH:libvmservice_snapshot.dll.pdb",
+    ],
+    linkshared = True,
+    target_compatible_with = _WINDOWS_AOT,
     visibility = ["//visibility:public"],
 )
 
@@ -260,6 +291,7 @@ alias(
         "@platforms//os:ios": ":libvmservice_snapshot.dylib",
         "@platforms//os:linux": ":vmservice_snapshot_linux",
         "@platforms//os:macos": ":libvmservice_snapshot.dylib",
+        "@platforms//os:windows": ":libvmservice_snapshot.dll",
         "//conditions:default": ":vmservice_snapshot_none",
     }),
     visibility = ["//visibility:public"],

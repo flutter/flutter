@@ -10,8 +10,10 @@ load("//build_defs/cc:copts.bzl", "FLUTTER_CFLAGS_OBJCC", "FLUTTER_COPTS", "FLUT
 load("//build_defs/cc:objc_library.bzl", "flutter_objc_library")
 load("//build_defs/cc:objc_library_test.bzl", "objc_library_test_suite")
 load("//build_defs/cc:swift_library.bzl", "flutter_swift_library")
+load("//build_defs/dart:flutter_snapshot.bzl", "aot_assembly_object")
 load(":compile_flags_test.bzl", "compile_flags_test_suite")
 load(":windows_lto_test.bzl", "windows_lto_test_suite")
+load(":windows_snapshot_test.bzl", "windows_snapshot_test_suite")
 
 cc_test(
     name = "cc_toolchain_smoke_test",
@@ -105,6 +107,54 @@ windows_lto_test_suite(
     loader = "@vulkan-loader//:libvulkan",
     opted_out = ":windows_without_thin_lto",
     program = ":windows_lto_program",
+)
+
+# A Windows snapshot library (build_defs/dart/flutter_snapshot.bzl). The VM
+# service's is an assembly that gen_snapshot writes, compiled by clang-cl
+# alone and linked alone, /NOENTRY and without the toolchain's `delay_loads`
+# feature. Here the same is made of a small assembly that exports one name:
+# the object's and the link's command lines are read, beside the VM
+# service's own and an ordinary link's (windows_snapshot_test.bzl), and the
+# DLL is built, opened as the engine opens the VM service's and read through
+# the name (windows_snapshot_library_test.cc).
+aot_assembly_object(
+    name = "windows_snapshot_object",
+    assembly = "windows_snapshot_data.S",
+    object = "windows_snapshot_data.obj",
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
+cc_binary(
+    name = "windows_snapshot_library.dll",
+    srcs = [":windows_snapshot_data.obj"],
+    features = ["-delay_loads"],
+    linkopts = [
+        "/NOENTRY",
+        "/PDBALTPATH:windows_snapshot_library.dll.pdb",
+    ],
+    linkshared = True,
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
+cc_test(
+    name = "windows_snapshot_library_test",
+    size = "small",
+    srcs = ["windows_snapshot_library_test.cc"],
+    args = ["$(rootpath :windows_snapshot_library.dll)"],
+    copts = FLUTTER_COPTS,
+    data = [":windows_snapshot_library.dll"],
+    local_defines = FLUTTER_LOCAL_DEFINES,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = ["//engine/src/flutter/fml"],
+)
+
+windows_snapshot_test_suite(
+    name = "windows_snapshot_test",
+    library = ":windows_snapshot_library.dll",
+    object = ":windows_snapshot_object",
+    program = ":windows_lto_program",
+    vmservice_library = "//engine/src/flutter/shell/vmservice:libvmservice_snapshot.dll",
+    vmservice_object = "//engine/src/flutter/shell/vmservice:vmservice_snapshot_object",
 )
 
 # A compile whose arguments only a response file read by GNU's rules

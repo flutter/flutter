@@ -19,6 +19,7 @@ test_suite(
         "//build_defs/cc:shared_library_test",
         "//build_defs/cc:windows_resource_test",
         "//build_defs/dart:dart_test_tags_test",
+        "//build_defs/dart:flutter_snapshot_test",
         "//build_defs/dist:archive_checksum_test",
         "//build_defs/dist:install_files_test",
         "//build_defs/dist:install_test",

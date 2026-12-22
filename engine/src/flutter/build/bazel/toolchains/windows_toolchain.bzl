@@ -205,12 +205,13 @@ _OPT_DEFINES = ["NDEBUG", "NVALGRIND", "DYNAMIC_ANNOTATIONS_ENABLED=0"]
 
 # Flags GN passes to every link of an executable or a DLL, in its order:
 # //build/config/compiler:optimize (an optimized build drops unreferenced
-# code) and :symbols; then BUILDCONFIG.gn's _windows_linker_configs,
-# //build/config/win:default_incremental_linking, :sdk_link,
-# :common_linker_setup, :delay_loads and :console. The mode decides three
-# of them: an unoptimized build links incrementally and without address
-# space layout randomization, an optimized one does neither. Each entry is
-# the flags and the mode they belong to (None: every mode).
+# code) and :symbols; then the first of BUILDCONFIG.gn's
+# _windows_linker_configs, //build/config/win:default_incremental_linking,
+# :sdk_link and :common_linker_setup (:delay_loads and :console, the last
+# two, follow below). The mode decides three of them: an unoptimized build
+# links incrementally and without address space layout randomization, an
+# optimized one does neither. Each entry is the flags and the mode they
+# belong to (None: every mode).
 _OPT = "opt"
 _NOT_OPT = "not opt"
 _LINK_FLAGS = [
@@ -228,14 +229,23 @@ _LINK_FLAGS = [
     ], None),
     (["/DYNAMICBASE:NO"], _NOT_OPT),
     (["/DYNAMICBASE"], _OPT),
-    ([
-        "/DELAYLOAD:dbghelp.dll",
-        "/DELAYLOAD:dwmapi.dll",
-        "/DELAYLOAD:shell32.dll",
-        "/DELAYLOAD:uxtheme.dll",
-        "/SUBSYSTEM:CONSOLE,10.0",
-    ], None),
 ]
+
+# //build/config/win:delay_loads, next on GN's link line: four DLLs a binary
+# loads at their first use. GN has them as a config of their own so that a
+# target which links neither the C runtime nor kernel32 can remove it --
+# lld-link pulls in the delay-load helper, which needs both, for any
+# /DELAYLOAD -- and they are a feature of their own here for the same:
+# `features = ["-delay_loads"]` (the snapshot DLLs, which hold data alone).
+_DELAY_LOAD_FLAGS = [
+    "/DELAYLOAD:dbghelp.dll",
+    "/DELAYLOAD:dwmapi.dll",
+    "/DELAYLOAD:shell32.dll",
+    "/DELAYLOAD:uxtheme.dll",
+]
+
+# //build/config/win:console, the last of them.
+_CONSOLE_FLAGS = ["/SUBSYSTEM:CONSOLE,10.0"]
 
 # //build/config:default_libs, the system libraries of every executable and
 # DLL.
@@ -614,6 +624,11 @@ def _impl(ctx):
         ),
         _flag_feature("flutter_link_libs", _LINK_ACTIONS, _LINK_LIBS),
         feature(name = "flutter_link_flags", enabled = True, flag_sets = _link_flag_sets()),
+
+        # GN's delay_loads and console, in their place after the flags
+        # above: the first a feature a target can turn off.
+        _flag_feature("delay_loads", _LINK_ACTIONS, _DELAY_LOAD_FLAGS),
+        _flag_feature("flutter_console_subsystem", _LINK_ACTIONS, _CONSOLE_FLAGS),
 
         # The path of its PDB that a link writes into an executable: the
         # file's name alone (lld-link's %_PDB%). The linker's default, and

@@ -169,15 +169,14 @@ follow the same rules, `windows_<name>` where another host has the name:
 `ci_windows_host_release` (`--thin-lto`: the two LTO settings, which the
 Windows toolchain reads). Its arm64 builds and the Android builders' host
 tools have no configuration yet, each with its reason in `configs.bazelrc`.
-No builder builds CI's two under Bazel so far, and the profile build's
-archive ships `libvmservice_snapshot.dll`, which `shell/vmservice` does not
-build for Windows yet. The iOS builds have configurations
-too: `--ios` is the device platform (`ios_arm64`), `--simulator` the
-simulator's of `--simulator-cpu` (`ios_sim_x64` unless given,
-`ios_sim_arm64`), each with its mode (`ci_ios_debug`, `ios_debug_sim_arm64`,
-`ios_release`, ...); `--darwin-extension-safe` is taken as given -- no GN
-file reads it, the framework is app-extension-safe in every build -- so the
-`_extension_safe` builds are their counterparts under another name. Their
+No builder builds CI's two under Bazel so far. The iOS builds have
+configurations too: `--ios` is the device platform (`ios_arm64`),
+`--simulator` the simulator's of `--simulator-cpu` (`ios_sim_x64` unless
+given, `ios_sim_arm64`), each with its mode (`ci_ios_debug`,
+`ios_debug_sim_arm64`, `ios_release`, ...); `--darwin-extension-safe` is
+taken as given -- no GN file reads it, the framework is app-extension-safe
+in every build -- so the `_extension_safe` builds are their counterparts
+under another name. Their
 installs lay `generate_snapshot_bins` and the framework, as their ninja
 targets say; the xcframework over the device and simulator builds together,
 the recipe's `create_ios_framework.py` step, is a target of its own under

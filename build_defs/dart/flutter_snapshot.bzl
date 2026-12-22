@@ -11,9 +11,11 @@ product build, `-Ddart.vm.profile=true` in profile) and runs gen_snapshot
 over the kernel: in the JIT modes an application snapshot
 (`--snapshot_kind=app`, the isolate's data and instructions beside the
 kernel, with `--enable_asserts` in an unoptimized debug build), in the AOT
-modes an assembly snapshot for iOS and macOS
+modes an assembly snapshot for iOS, macOS and Windows
 (`--snapshot_kind=app-aot-assembly`, `ios/snapshot_assembly.S`), which it
-links into a dylib named after the target, or an ELF for Android and for
+links into a dylib named after the target -- on Windows into a DLL, of an
+object the compiler makes of the assembly outside the toolchain's own
+compiles (aot_assembly_object, below) -- or an ELF for Android and for
 Linux. It has two users. The iOS scenario app (testing/ios_scenario_app),
 which this macro is for: the JIT files are copied into
 App.framework/flutter_assets, the assembly compiled into App.framework's
@@ -39,9 +41,25 @@ and are not declared.
 gen_snapshot is the wrapped Dart build's host tool for the target
 (dart_wrap:gen_snapshot_host: GN's compiled_action runs the host
 toolchain's gen_snapshot, built to emit the target's snapshots).
+
+On Windows the assembly is not a source of the library, as it is on the
+Apple platforms: GN's toolchain there hands an assembly source to its
+`asm` tool (Microsoft's assembler, for an x64 target), and the template
+has an action of its own run clang-cl over this one (build/raw_command.py)
+-- the target's triple, `/c`, the object's name and the assembly, with none
+of the flags the build's compiles have -- and links the object alone into
+the DLL, `/NOENTRY` and without the delay-load flags of every other Windows
+link (the DLL holds data and links neither the C runtime nor kernel32,
+which lld-link's delay-load helper needs). aot_assembly_object is that
+action, with the cc toolchain's compiler; the DLL is a cc_binary of the
+package that has the snapshot, over the object, with the toolchain's
+`delay_loads` feature off (shell/vmservice).
 """
 
 load("@bazel_skylib//lib:paths.bzl", "paths")
+load("@rules_cc//cc:action_names.bzl", "ACTION_NAMES")
+load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cc_toolchain", "use_cc_toolchain")
+load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("//build_defs/dart:kernel.bzl", "dart_kernel")
 
 _AOT_MODES = [
@@ -135,7 +153,7 @@ def _aot_assembly_snapshot_impl(ctx):
 
 aot_assembly_snapshot = rule(
     implementation = _aot_assembly_snapshot_impl,
-    doc = "flutter_snapshot's AOT half on iOS and macOS: gen_snapshot --snapshot_kind=app-aot-assembly over a kernel.",
+    doc = "flutter_snapshot's AOT half on iOS, macOS and Windows: gen_snapshot --snapshot_kind=app-aot-assembly over a kernel.",
     attrs = {
         "kernel": attr.label(
             allow_single_file = True,
@@ -144,10 +162,75 @@ aot_assembly_snapshot = rule(
         ),
         "assembly": attr.output(
             mandatory = True,
-            doc = "The assembly file (GN's ios/snapshot_assembly.S, mac/snapshot_assembly.S).",
+            doc = "The assembly file (GN's ios/snapshot_assembly.S, mac/snapshot_assembly.S, win/snapshot_assembly.S).",
         ),
         "_gen_snapshot": _gen_snapshot_attr(),
     },
+)
+
+def assembly_object_arguments(triple, assembly, output):
+    """The compiler's arguments for the object of a Windows snapshot's assembly.
+
+    Args:
+      triple: the target's triple (x86_64-pc-windows-msvc).
+      assembly: the assembly file's path.
+      output: the object's path.
+
+    Returns:
+      GN's command after the program's name (flutter_snapshot.gni runs
+      clang-cl through build/raw_command.py): the triple, a compile alone
+      (`/c`), the object's name (`/Fo`) and the assembly. Before them
+      `--driver-mode=cl`, by which the cc toolchain's compiler, a program
+      run under its GNU name, is the clang-cl GN runs by its own
+      (windows_toolchain.bzl). No flag of the build's compiles: the
+      template gives the command none.
+    """
+    return ["--driver-mode=cl", "--target=" + triple, "/c", "/Fo" + output, assembly]
+
+def _aot_assembly_object_impl(ctx):
+    cc_toolchain = find_cc_toolchain(ctx)
+    feature_configuration = cc_common.configure_features(
+        ctx = ctx,
+        cc_toolchain = cc_toolchain,
+        requested_features = ctx.features,
+        unsupported_features = ctx.disabled_features,
+    )
+    ctx.actions.run(
+        mnemonic = "AotAssemblyObject",
+        progress_message = "Compiling the AOT assembly snapshot %{label}",
+        # The compiler alone, not a compile of the toolchain: none of its
+        # flags, no response file, no include scanning.
+        executable = cc_common.get_tool_for_action(
+            feature_configuration = feature_configuration,
+            action_name = ACTION_NAMES.c_compile,
+        ),
+        arguments = assembly_object_arguments(
+            cc_toolchain.target_gnu_system_name,
+            ctx.file.assembly.path,
+            ctx.outputs.object.path,
+        ),
+        inputs = depset([ctx.file.assembly], transitive = [cc_toolchain.all_files]),
+        outputs = [ctx.outputs.object],
+    )
+    return [DefaultInfo(files = depset([ctx.outputs.object]))]
+
+aot_assembly_object = rule(
+    implementation = _aot_assembly_object_impl,
+    doc = "flutter_snapshot's compile of the assembly on Windows: clang-cl by itself over the one file, " +
+          "with the target's triple and no other flag (GN's build/raw_command.py action).",
+    attrs = {
+        "assembly": attr.label(
+            allow_single_file = [".S"],
+            mandatory = True,
+            doc = "The assembly snapshot (aot_assembly_snapshot's file).",
+        ),
+        "object": attr.output(
+            mandatory = True,
+            doc = "The object file (GN's <target>.obj in the package's gen dir), the one input of the DLL's link.",
+        ),
+    },
+    fragments = ["cpp"],
+    toolchains = use_cc_toolchain(),
 )
 
 def flutter_snapshot(name, main_dart, dart_srcs = None, dart_packages = {}, package_config = None, product = False, visibility = None, testonly = None, **kwargs):

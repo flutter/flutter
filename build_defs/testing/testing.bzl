@@ -485,16 +485,17 @@ def flutter_vm_service_files(name, visibility = None, **kwargs):
 
     GN's root group and //flutter:unittests lay vmservice_snapshot.dill in
     the build directory, next to every executable, and in the profile mode
-    libvmservice_snapshot.so (.dylib on a Mac) besides; the engine looks for
-    them next to the running executable (runtime/dart_isolate.cc's
-    ResolveVMServiceKernel in the JIT modes, runtime/dart_snapshot.cc's
-    SearchMapping for the AOT snapshot). Here an executable that starts the
-    service isolate -- runtime_unittests, whose DartIsolateTest starts one,
-    flutter_tester, which serves the VM service unless told not to, and the
-    macOS shell's suite, whose engines the embedder API runs with the
-    service on -- lists this target as `data`: a copy of the mode's files in the
-    executable's package, which is where the binary sits in the runfiles
-    tree, in bazel-bin and for `bazel run`. The debug mode's is the kernel.
+    libvmservice_snapshot.so (.dylib on a Mac, .dll on Windows) besides; the
+    engine looks for them next to the running executable
+    (runtime/dart_isolate.cc's ResolveVMServiceKernel in the JIT modes,
+    runtime/dart_snapshot.cc's SearchMapping for the AOT snapshot). Here an
+    executable that starts the service isolate -- runtime_unittests, whose
+    DartIsolateTest starts one, flutter_tester, which serves the VM service
+    unless told not to, and the macOS shell's suite, whose engines the
+    embedder API runs with the service on -- lists this target as `data`: a
+    copy of the mode's files in the executable's package, which is where the
+    binary sits in the runfiles tree, in bazel-bin and for `bazel run`. The
+    debug mode's is the kernel.
     The profile mode's are the kernel and the library: a host's testers
     are JIT VMs in the profile mode too (they run the tests' kernels) and
     start the service isolate from the kernel, as in debug; the library is
@@ -521,6 +522,7 @@ def flutter_vm_service_files(name, visibility = None, **kwargs):
     libraries = {
         "@platforms//os:linux": "libvmservice_snapshot.so",
         "@platforms//os:macos": "libvmservice_snapshot.dylib",
+        "@platforms//os:windows": "libvmservice_snapshot.dll",
     }
     for os, library in libraries.items():
         copy_file(

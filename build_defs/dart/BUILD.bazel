@@ -15,6 +15,7 @@
 load("@bazel_skylib//rules:common_settings.bzl", "bool_flag", "string_flag")
 load(":dart_test.bzl", "dart_test_runner")
 load(":dart_test_tags_test.bzl", "dart_test_tags_test_suite")
+load(":flutter_snapshot_test.bzl", "flutter_snapshot_test_suite")
 load(":pub.bzl", "pub_package_config")
 
 package(default_visibility = ["//visibility:public"])
@@ -94,3 +95,7 @@ dart_test_runner(
 # remote workers and which may reach the network, for `network` as True,
 # False and a list of files, and for `host` and `unsandboxed`.
 dart_test_tags_test_suite(name = "dart_test_tags_test")
+
+# flutter_snapshot.bzl's unit test: the command that makes an object of a
+# Windows snapshot's assembly, GN's word for word.
+flutter_snapshot_test_suite(name = "flutter_snapshot_test")
