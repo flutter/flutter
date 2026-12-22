@@ -32,8 +32,10 @@ class SnapshotController {
     /// surface, may construct a new AiksContext.
     ///
     /// Constructing an AiksContext issues graphics commands. On backends that
-    /// need a current context (OpenGL ES), make a rendering context current
-    /// before calling this when |GetSurface| is null.
+    /// need a current context (OpenGL ES), a new AiksContext is only
+    /// constructed through a snapshot surface, which makes a context current.
+    /// If there is no onscreen surface and no snapshot surface can be created,
+    /// returns nullptr on those backends.
     virtual std::shared_ptr<impeller::AiksContext> GetAiksContext() const = 0;
     virtual const std::unique_ptr<SnapshotSurfaceProducer>&
     GetSnapshotSurfaceProducer() const = 0;

@@ -184,6 +184,63 @@ TEST_F(FlAccessibleNodeTest, CheckedAndToggledFlags) {
   g_object_unref(state5);
 }
 
+TEST_F(FlAccessibleNodeTest, MixedCheckState) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+  AtkObject* accessible = ATK_OBJECT(node);
+
+  FlutterSemanticsFlags flags = {};
+  flags.is_checked = kFlutterCheckStateFalse;
+  fl_accessible_node_set_flags(node, &flags);
+
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            accessible, ATK_STATE_INDETERMINATE, TRUE));
+  flags.is_checked = kFlutterCheckStateMixed;
+  fl_accessible_node_set_flags(node, &flags);
+  fl_accessible_node_set_flags(node, &flags);
+  AtkStateSet* mixed_state = atk_object_ref_state_set(accessible);
+  EXPECT_TRUE(atk_state_set_contains_state(mixed_state, ATK_STATE_CHECKABLE));
+  EXPECT_TRUE(
+      atk_state_set_contains_state(mixed_state, ATK_STATE_INDETERMINATE));
+  EXPECT_FALSE(atk_state_set_contains_state(mixed_state, ATK_STATE_CHECKED));
+  g_object_unref(mixed_state);
+
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            accessible, ATK_STATE_CHECKED, TRUE));
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            accessible, ATK_STATE_INDETERMINATE, FALSE));
+  flags.is_checked = kFlutterCheckStateTrue;
+  fl_accessible_node_set_flags(node, &flags);
+  AtkStateSet* checked_state = atk_object_ref_state_set(accessible);
+  EXPECT_TRUE(atk_state_set_contains_state(checked_state, ATK_STATE_CHECKED));
+  EXPECT_FALSE(
+      atk_state_set_contains_state(checked_state, ATK_STATE_INDETERMINATE));
+  g_object_unref(checked_state);
+
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            accessible, ATK_STATE_INDETERMINATE, TRUE));
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            accessible, ATK_STATE_CHECKED, FALSE));
+  flags.is_checked = kFlutterCheckStateMixed;
+  fl_accessible_node_set_flags(node, &flags);
+  AtkStateSet* mixed_again_state = atk_object_ref_state_set(accessible);
+  EXPECT_TRUE(
+      atk_state_set_contains_state(mixed_again_state, ATK_STATE_INDETERMINATE));
+  EXPECT_FALSE(
+      atk_state_set_contains_state(mixed_again_state, ATK_STATE_CHECKED));
+  g_object_unref(mixed_again_state);
+
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            accessible, ATK_STATE_INDETERMINATE, FALSE));
+  flags.is_checked = kFlutterCheckStateFalse;
+  fl_accessible_node_set_flags(node, &flags);
+  AtkStateSet* unchecked_state = atk_object_ref_state_set(accessible);
+  EXPECT_FALSE(
+      atk_state_set_contains_state(unchecked_state, ATK_STATE_INDETERMINATE));
+  EXPECT_FALSE(
+      atk_state_set_contains_state(unchecked_state, ATK_STATE_CHECKED));
+  g_object_unref(unchecked_state);
+}
+
 // Checks the Flutter selected flag is mapped to ATK flags.
 TEST_F(FlAccessibleNodeTest, SelectedFlags) {
   g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
@@ -693,6 +750,36 @@ TEST_F(FlAccessibleNodeTest, SetActions) {
 
 // MOCK_ENGINE_PROC is leaky by design
 // NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)
+TEST_F(FlAccessibleNodeTest, GrabFocusAndScrollTo) {
+  StartEngine();
+
+  std::vector<FlutterSemanticsAction> actions;
+  fl_engine_get_embedder_api(engine)->SendSemanticsAction = MOCK_ENGINE_PROC(
+      SendSemanticsAction,
+      ([&actions](auto engine, const FlutterSendSemanticsActionInfo* info) {
+        actions.push_back(info->action);
+        return kSuccess;
+      }));
+
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+
+  // Focus is unsupported, but show on screen is always sent as Flutter
+  // forwards it to a scrollable ancestor.
+  EXPECT_FALSE(atk_component_grab_focus(ATK_COMPONENT(node)));
+  EXPECT_TRUE(
+      atk_component_scroll_to(ATK_COMPONENT(node), ATK_SCROLL_ANYWHERE));
+  EXPECT_EQ(actions, (std::vector<FlutterSemanticsAction>{
+                         kFlutterSemanticsActionShowOnScreen}));
+
+  actions.clear();
+  fl_accessible_node_set_actions(node, kFlutterSemanticsActionFocus, nullptr,
+                                 0);
+  EXPECT_TRUE(atk_component_grab_focus(ATK_COMPONENT(node)));
+  EXPECT_EQ(
+      actions,
+      (std::vector<FlutterSemanticsAction>{kFlutterSemanticsActionFocus}));
+}
+
 TEST_F(FlAccessibleNodeTest, SetCustomActions) {
   StartEngine();
 

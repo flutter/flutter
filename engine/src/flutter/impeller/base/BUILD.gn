@@ -18,6 +18,7 @@ impeller_component("base") {
     "mask.h",
     "promise.cc",
     "promise.h",
+    "resource_tracker.h",
     "strings.cc",
     "strings.h",
     "thread.cc",

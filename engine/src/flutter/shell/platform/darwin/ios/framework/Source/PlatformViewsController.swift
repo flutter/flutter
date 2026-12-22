@@ -223,9 +223,9 @@ final class PlatformViewsController: NSObject {
       return
     }
 
-    let touchInterceptor = FlutterTouchInterceptingView(
+    let touchInterceptor = TouchInterceptingView(
       embeddedView: platformView,
-      platformViewsController: self,
+      touchTargetProvider: { [weak self] in self?.flutterViewController },
       gestureRecognizersBlockingPolicy: gestureBlockingPolicy)
 
     let clippingView = ChildClippingView(frame: .zero)
@@ -314,11 +314,11 @@ final class PlatformViewsController: NSObject {
     gestureRecognizersBlockingPoliciesByType[factoryId] = gestureRecognizersBlockingPolicy
   }
 
-  /// Returns the `FlutterTouchInterceptingView` with the provided view ID.
+  /// Returns the `TouchInterceptingView` with the provided view ID.
   ///
   /// Returns nil if there is no platform view with the provided ID.
   @objc(flutterTouchInterceptingViewForId:)
-  func flutterTouchInterceptingView(forId viewId: Int64) -> FlutterTouchInterceptingView? {
+  func flutterTouchInterceptingView(forId viewId: Int64) -> TouchInterceptingView? {
     platformViews[viewId]?.touchInterceptor
   }
 
@@ -327,7 +327,7 @@ final class PlatformViewsController: NSObject {
   /// Returns nil if there is no platform view with the provided ID.
   @objc(platformViewForId:)
   func platformView(forId viewId: Int64) -> UIView? {
-    flutterTouchInterceptingView(forId: viewId)?.embeddedView()
+    flutterTouchInterceptingView(forId: viewId)?.embeddedView
   }
 
   /// Returns the platform view ID if the platform view (or any of its descendant views) is the
@@ -390,13 +390,13 @@ final class PlatformViewsController: NSObject {
   /// to the view hierarchy. Setting `flutterView` clears the platform views' last composited layers,
   /// so the next frame composites all of them.
   @objc(presentFrame:)
-  func present(_ frame: FlutterPlatformViewFrame) {
+  func present(_ frame: PlatformViewFrame) {
     Tracing.withTrace("PlatformViewsController::PerformSubmit") {
       presentWithoutTracing(frame)
     }
   }
 
-  private func presentWithoutTracing(_ frame: FlutterPlatformViewFrame) {
+  private func presentWithoutTracing(_ frame: PlatformViewFrame) {
     assert(Thread.isMainThread)
 
     let compositionOrder = frame.layers.map(\.viewId)
@@ -406,7 +406,7 @@ final class PlatformViewsController: NSObject {
     // Configure Flutter overlay views.
     var overlayId: Int64 = 0
     for layer in frame.layers {
-      guard let overlay = frame.overlays[NSNumber(value: layer.viewId)] else {
+      guard let overlay = frame.overlays[layer.viewId] else {
         continue
       }
       updateOverlay(
@@ -447,11 +447,11 @@ final class PlatformViewsController: NSObject {
   /// Composites the platform view described by `layer`.
   ///
   /// This method sets the frames of the view's `ChildClippingView` and
-  /// `FlutterTouchInterceptingView`, then applies the layer's mutations.
+  /// `TouchInterceptingView`, then applies the layer's mutations.
   ///
   /// It divides by `devicePixelRatio` to convert the layer from physical pixels to points.
   @objc(compositeLayer:devicePixelRatio:)
-  func compositeLayer(_ layer: FlutterPlatformViewLayer, devicePixelRatio: CGFloat) {
+  func compositeLayer(_ layer: PlatformViewLayer, devicePixelRatio: CGFloat) {
     // The platform view may have been discarded by `reset` while this frame was in flight.
     guard let platformView = platformViews[layer.viewId] else {
       return
@@ -469,7 +469,7 @@ final class PlatformViewsController: NSObject {
   /// This method divides by `devicePixelRatio` to convert the overlay's rect from physical pixels to
   /// points.
   private func updateOverlay(
-    _ overlay: FlutterPlatformViewOverlay, viewId: Int64, overlayId: Int64,
+    _ overlay: PlatformViewOverlay, viewId: Int64, overlayId: Int64,
     devicePixelRatio: CGFloat
   ) {
     let views: OverlayViews
@@ -522,7 +522,7 @@ final class PlatformViewsController: NSObject {
   /// Appends the overlay views and platform views to the Flutter view, and sets their z order based
   /// on the composition order.
   private func bringOverlaysIntoView(
-    _ overlays: [NSNumber: FlutterPlatformViewOverlay], compositionOrder: [Int64]
+    _ overlays: [Int64: PlatformViewOverlay], compositionOrder: [Int64]
   ) {
     guard let flutterView else {
       return
@@ -535,7 +535,7 @@ final class PlatformViewsController: NSObject {
         desiredPlatformSubviews.append(platformViewRoot)
       }
 
-      if let overlay = overlays[NSNumber(value: platformViewId)],
+      if let overlay = overlays[platformViewId],
         let overlayClippingView = overlayViews[overlay.layer]?.clippingView
       {
         desiredPlatformSubviews.append(overlayClippingView)

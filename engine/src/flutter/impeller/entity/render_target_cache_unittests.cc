@@ -269,5 +269,91 @@ TEST_P(RenderTargetCacheTest, RemovedTextureIsNotReused) {
   EXPECT_NE(second.GetRenderTargetTexture(), removed.GetRenderTargetTexture());
 }
 
+TEST_P(RenderTargetCacheTest, DoesNotReuseTextureOfADifferentFormat) {
+  auto render_target_cache = RenderTargetCache(
+      GetContext()->GetResourceAllocator(), /*keep_alive_frame_count=*/4);
+  const PixelFormat default_format =
+      GetContext()->GetCapabilities()->GetDefaultColorFormat();
+  const PixelFormat other_format =
+      default_format == PixelFormat::kR8G8B8A8UNormInt
+          ? PixelFormat::kB8G8R8A8UNormInt
+          : PixelFormat::kR8G8B8A8UNormInt;
+  auto create = [&](std::optional<PixelFormat> format) {
+    return render_target_cache.CreateOffscreen(
+        *GetContext(), {100, 100}, 1, "Offscreen",
+        RenderTarget::kDefaultColorAttachmentConfig,
+        RenderTarget::kDefaultStencilAttachmentConfig, nullptr, nullptr,
+        format);
+  };
+
+  render_target_cache.Start();
+  RenderTarget default_target = create(std::nullopt);
+  render_target_cache.End();
+  ASSERT_TRUE(default_target.IsValid());
+  EXPECT_EQ(default_target.GetRenderTargetPixelFormat(), default_format);
+
+  // A target of another format gets a new texture.
+  render_target_cache.Start();
+  RenderTarget other_target = create(other_format);
+  render_target_cache.End();
+  ASSERT_TRUE(other_target.IsValid());
+  EXPECT_NE(other_target.GetRenderTargetTexture(),
+            default_target.GetRenderTargetTexture());
+  EXPECT_EQ(other_target.GetRenderTargetPixelFormat(), other_format);
+  EXPECT_EQ(render_target_cache.CachedTextureCount(), 2u);
+
+  // Each cached texture is reused for a target of its own format, whether the
+  // default format is requested explicitly or not.
+  render_target_cache.Start();
+  RenderTarget explicit_default_target = create(default_format);
+  RenderTarget other_target_again = create(other_format);
+  render_target_cache.End();
+  EXPECT_EQ(explicit_default_target.GetRenderTargetTexture(),
+            default_target.GetRenderTargetTexture());
+  EXPECT_EQ(other_target_again.GetRenderTargetTexture(),
+            other_target.GetRenderTargetTexture());
+  EXPECT_EQ(render_target_cache.CachedTextureCount(), 2u);
+}
+
+TEST_P(RenderTargetCacheTest, DoesNotReuseMSAATextureOfADifferentFormat) {
+  if (!GetContext()->GetCapabilities()->SupportsOffscreenMSAA()) {
+    GTEST_SKIP() << "Offscreen MSAA is not supported.";
+  }
+  auto render_target_cache = RenderTargetCache(
+      GetContext()->GetResourceAllocator(), /*keep_alive_frame_count=*/4);
+  const PixelFormat default_format =
+      GetContext()->GetCapabilities()->GetDefaultColorFormat();
+  const PixelFormat other_format =
+      default_format == PixelFormat::kR8G8B8A8UNormInt
+          ? PixelFormat::kB8G8R8A8UNormInt
+          : PixelFormat::kR8G8B8A8UNormInt;
+  auto create = [&](std::optional<PixelFormat> format) {
+    return render_target_cache.CreateOffscreenMSAA(
+        *GetContext(), {100, 100}, 1, "Offscreen MSAA",
+        RenderTarget::kDefaultColorAttachmentConfigMSAA,
+        RenderTarget::kDefaultStencilAttachmentConfig, nullptr, nullptr,
+        nullptr, format);
+  };
+
+  render_target_cache.Start();
+  RenderTarget default_target = create(std::nullopt);
+  render_target_cache.End();
+  ASSERT_TRUE(default_target.IsValid());
+
+  render_target_cache.Start();
+  RenderTarget other_target = create(other_format);
+  render_target_cache.End();
+  ASSERT_TRUE(other_target.IsValid());
+  EXPECT_NE(other_target.GetRenderTargetTexture(),
+            default_target.GetRenderTargetTexture());
+  EXPECT_EQ(other_target.GetRenderTargetPixelFormat(), other_format);
+
+  render_target_cache.Start();
+  RenderTarget default_target_again = create(std::nullopt);
+  render_target_cache.End();
+  EXPECT_EQ(default_target_again.GetRenderTargetTexture(),
+            default_target.GetRenderTargetTexture());
+}
+
 }  // namespace testing
 }  // namespace impeller

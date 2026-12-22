@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart' show AiAgent;
 
@@ -54,7 +53,6 @@ import 'src/context/android_context.dart';
 import 'src/context/tool_context.dart';
 import 'src/context/tool_dependencies.dart';
 import 'src/device.dart';
-import 'src/experimental/extension_discovery.dart';
 import 'src/features.dart';
 // Files in `isolated` are intentionally excluded from google3 tooling.
 import 'src/isolated/build_targets.dart';
@@ -63,6 +61,7 @@ import 'src/isolated/native_assets/test/native_assets.dart';
 import 'src/isolated/web_flutter_device.dart';
 import 'src/project.dart';
 import 'src/project_validator.dart';
+import 'src/resident_runner.dart';
 import 'src/runner/flutter_command.dart';
 import 'src/runner/flutter_command_runner.dart';
 import 'src/web/web_debug_config.dart';
@@ -169,7 +168,6 @@ Future<void> main(List<String> args) async {
     await ToolDependencies.bootstrap(
       buildTargets: const BuildTargetsImpl(),
       enablePreRunValidator: true,
-      extensionEntryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
       flutterHookRunner: FlutterHookRunnerNative(),
       logger: logger,
       nativeAssetsBuilder: const TestCompilerNativeAssetsBuilderImpl(),
@@ -184,11 +182,11 @@ Future<void> main(List<String> args) async {
           (
             Device device, {
             required BuildInfo buildInfo,
+            required FlutterDeviceFactoryContext context,
             required DevelopmentShaderCompiler developmentShaderCompiler,
             required FlutterProject flutterProject,
             required ResidentCompiler? generator,
             required TargetPlatform targetPlatform,
-            required ToolContext toolContext,
             Map<String, Object?> platformArgs = const <String, Object?>{},
             UrlTunneller? urlTunneller,
             String? userIdentifier,
@@ -196,12 +194,12 @@ Future<void> main(List<String> args) async {
           }) => WebFlutterDevice(
             device,
             buildInfo: buildInfo,
+            context: context,
             developmentShaderCompiler: developmentShaderCompiler,
             flutterProject: flutterProject,
             generator: generator,
             targetPlatform: targetPlatform,
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
             platformArgs: platformArgs,
             urlTunneller: urlTunneller,
             userIdentifier: userIdentifier,

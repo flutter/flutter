@@ -134,7 +134,10 @@ engine build.
 # Builds the current platform's (host) debug build.
 et build
 
-# Equivalent to the above.
+# Equivalent to the above on an ARM64 (Apple Silicon) macOS host.
+et build --config host_debug_unopt_arm64
+
+# Equivalent to the above on other hosts (e.g. x64 Linux).
 et build --config host_debug
 ```
 
@@ -215,6 +218,17 @@ et test //flutter/impeller:impeller_unittests
 ```
 
 Both `/...` and `:all` are supported as well.
+
+Arguments after `--` are passed to each test executable that is run. For
+example, to run a subset of the tests in a gtest binary:
+
+```sh
+et test //flutter/impeller:impeller_unittests -- --gtest_filter="EntityTest.*"
+```
+
+> [!NOTE]
+> If a pattern matches more than one test target, every test executable
+> receives the same arguments.
 
 > [!NOTE]
 > Support for non-C++ tests is limited. See [running Dart tests](#running-dart-tests).
