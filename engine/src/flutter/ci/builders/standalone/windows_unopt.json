@@ -41,6 +41,17 @@
             "test_timeout_secs": 3300
         },
         {
+            "name": "windows_bazel_trial",
+            "language": "python3",
+            "script": "flutter/build/bazel/windows_trial.py",
+            "parameters": [
+                "--build",
+                "ci\\host_debug"
+            ],
+            "max_attempts": 1,
+            "test_timeout_secs": 2700
+        },
+        {
             "language": "python3",
             "name": "test: Host Tests for host_debug_unopt",
             "script": "flutter/testing/run_tests.py",
@@ -119,17 +130,6 @@
                 "--experimental_convenience_symlinks=ignore",
                 "//build_defs:tests"
             ]
-        },
-        {
-            "name": "windows_bazel_trial",
-            "language": "python3",
-            "script": "flutter/build/bazel/windows_trial.py",
-            "parameters": [
-                "--build",
-                "ci\\host_debug"
-            ],
-            "max_attempts": 1,
-            "test_timeout_secs": 2700
         }
     ]
 }

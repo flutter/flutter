@@ -1054,8 +1054,12 @@ and of the trial script below. Their Bazel targets are incompatible with
 Windows until the files have passed here, run by the machine's Python from
 their own directories; then they join the rules' tests on that machine.
 
-**The trial of a build that ships** is the builder's last test,
-`windows_trial.py --build "ci\host_debug"`. The Windows builds that upload
+**The trial of a build that ships** is the builder's second test, right
+after the probe: `windows_trial.py --build "ci\host_debug"`. Neither of the
+two can fail the build, and the recipe stops at the first test that does;
+so what they report comes before the tests that can -- GN's own, with a
+test of upstream's that fails now and then, and the port's real steps.
+The Windows builds that upload
 an engine are other builders' (`ci/builders/windows_host_engine.json` and
 its neighbours) and GN's: their file wants no tests among them, and they
 are the first stage of a presubmit, which every other build waits for. So
