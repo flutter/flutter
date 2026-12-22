@@ -1035,6 +1035,78 @@ TEST(DisplayListImageFilter, RuntimeEffectGetInputDeviceBounds) {
   EXPECT_EQ(output_bounds, input_bounds);
 }
 
+namespace {
+
+/// A shader that reads its input up to 10 pixels to the sides, and up to 20.5
+/// pixels above and below. By default, the vertical radius isn't known.
+DlRuntimeEffectImageFilter MakeRuntimeEffectWithRadius(
+    DlScalar radius_x = 10.0f,
+    DlScalar radius_y = DlRuntimeEffectImageFilter::kUnknownRadius) {
+  return DlRuntimeEffectImageFilter(
+      nullptr, {nullptr}, std::make_shared<std::vector<uint8_t>>(),
+      DlImageSampling::kLinear, radius_x, radius_y);
+}
+
+}  // namespace
+
+TEST(DisplayListImageFilter, RuntimeEffectRadiusIsUnknownByDefault) {
+  DlRuntimeEffectImageFilter filter(nullptr, {nullptr},
+                                    std::make_shared<std::vector<uint8_t>>());
+
+  EXPECT_EQ(filter.radius_x(), DlRuntimeEffectImageFilter::kUnknownRadius);
+  EXPECT_EQ(filter.radius_y(), DlRuntimeEffectImageFilter::kUnknownRadius);
+}
+
+TEST(DisplayListImageFilter, RuntimeEffectEqualityWithRadius) {
+  const auto filter = MakeRuntimeEffectWithRadius(10.0f, 20.5f);
+
+  EXPECT_EQ(filter, MakeRuntimeEffectWithRadius(10.0f, 20.5f));
+  EXPECT_EQ(filter, *filter.shared());
+  EXPECT_NE(filter, MakeRuntimeEffectWithRadius(11.0f, 20.5f));
+  EXPECT_NE(filter, MakeRuntimeEffectWithRadius(10.0f, 21.0f));
+  EXPECT_NE(filter, MakeRuntimeEffectWithRadius(10.0f));
+}
+
+TEST(DisplayListImageFilter, RuntimeEffectBoundsWithRadius) {
+  const auto filter = MakeRuntimeEffectWithRadius(10.0f, 20.5f);
+  const auto bounds = DlIRect::MakeLTRB(100, 100, 200, 200);
+  // The radius is in physical pixels, whatever the transform is.
+  const auto matrix = DlMatrix::MakeScale({3.0f, 3.0f, 1.0f});
+
+  DlIRect input_bounds;
+  EXPECT_EQ(filter.get_input_device_bounds(bounds, matrix, input_bounds),
+            &input_bounds);
+  EXPECT_EQ(input_bounds, DlIRect::MakeLTRB(90, 79, 210, 221));
+
+  // A changed pixel changes everything that reads it.
+  DlIRect output_bounds;
+  EXPECT_EQ(filter.map_device_bounds(bounds, matrix, output_bounds),
+            &output_bounds);
+  EXPECT_EQ(output_bounds, DlIRect::MakeLTRB(90, 79, 210, 221));
+}
+
+TEST(DisplayListImageFilter, RuntimeEffectBoundsWithOneRadius) {
+  const auto filter = MakeRuntimeEffectWithRadius();
+
+  DlIRect input_bounds;
+  filter.get_input_device_bounds(DlIRect::MakeLTRB(100, 100, 200, 200),
+                                 DlMatrix(), input_bounds);
+
+  EXPECT_EQ(input_bounds, DlIRect::MakeLTRB(90, 100, 210, 200));
+}
+
+TEST(DisplayListImageFilter, ComposedRuntimeEffectBoundsWithRadius) {
+  const auto outer = MakeRuntimeEffectWithRadius(10.0f, 0.0f).shared();
+  const auto inner = MakeRuntimeEffectWithRadius(0.0f, 5.0f).shared();
+  const auto filter = DlImageFilter::MakeCompose(outer, inner);
+
+  DlIRect input_bounds;
+  filter->get_input_device_bounds(DlIRect::MakeLTRB(100, 100, 200, 200),
+                                  DlMatrix(), input_bounds);
+
+  EXPECT_EQ(input_bounds, DlIRect::MakeLTRB(90, 95, 210, 205));
+}
+
 TEST(DisplayListImageFilter, RuntimeEffectModifiesTransparentBlack) {
   DlRuntimeEffectImageFilter filter_a(nullptr, {nullptr},
                                       std::make_shared<std::vector<uint8_t>>());

@@ -495,6 +495,41 @@ TEST_F(BackdropLayerDiffTest, ReadbackOutsideOfPaintArea) {
   EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(60 - 50, 60 - 50, 80, 80));
 }
 
+TEST_F(BackdropLayerDiffTest, ShaderReadsAsFarAsItsRadius) {
+  // A shader that reads up to 10 pixels to the sides, and up to 20 pixels above
+  // and below the pixel that it computes.
+  auto filter = DlImageFilter::MakeRuntimeEffect(
+      nullptr, {nullptr}, std::make_shared<std::vector<uint8_t>>(),
+      DlImageSampling::kLinear, /*radius_x=*/10, /*radius_y=*/20);
+
+  auto clip = std::make_shared<ClipRectLayer>(DlRect::MakeLTRB(40, 40, 60, 60),
+                                              Clip::kHardEdge);
+  clip->Add(
+      std::make_shared<BackdropFilterLayer>(filter, DlBlendMode::kSrcOver));
+
+  MockLayerTree l1(DlISize(100, 100));
+  l1.root()->Add(clip);
+  auto damage = DiffLayerTree(l1, MockLayerTree(DlISize(100, 100)));
+  // What the shader reads has to be there when it is painted.
+  EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(30, 20, 70, 80));
+
+  // Something changes that the shader doesn't read.
+  MockLayerTree l2(DlISize(100, 100));
+  l2.root()->Add(clip);
+  l2.root()->Add(
+      std::make_shared<MockLayer>(DlPath::MakeRectLTRB(70, 0, 80, 9)));
+  damage = DiffLayerTree(l2, l1);
+  EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(70, 0, 80, 9));
+
+  // Something changes that isn't under the shader, but that it reads.
+  MockLayerTree l3(DlISize(100, 100));
+  l3.root()->Add(clip);
+  l3.root()->Add(
+      std::make_shared<MockLayer>(DlPath::MakeRectLTRB(65, 20, 75, 30)));
+  damage = DiffLayerTree(l3, l1);
+  EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(30, 20, 75, 80));
+}
+
 TEST_F(BackdropLayerDiffTest, BackdropLayerInvalidTransform) {
   auto filter = DlImageFilter::MakeBlur(10, 10, DlTileMode::kClamp);
 

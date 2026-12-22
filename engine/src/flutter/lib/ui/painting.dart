@@ -4432,6 +4432,31 @@ abstract class ImageFilter {
   /// The optional [filterQuality] argument sets the quality level used to sample
   /// the filter input. By default, it is set to [FilterQuality.none].
   ///
+  /// The optional [radiusX] and [radiusY] arguments say how far the shader reads:
+  /// it samples the filter input at most [radiusX] pixels to the left or right of
+  /// the pixel that it computes, and at most [radiusY] pixels above or below it.
+  /// These are physical pixels, like the ones that `FlutterFragCoord()` counts. A
+  /// shader that only reads the pixel that it computes has a radius of 0.
+  ///
+  /// Only the author of the shader knows this, and the engine needs it to work out
+  /// which pixels to render:
+  ///
+  ///  * In [ImageFilter.compose], the inner filter can skip what the shader doesn't
+  ///    read. Otherwise it has to render all of its input. For a blur under a
+  ///    shader in a [SceneBuilder.pushBackdropFilter], that is the whole screen,
+  ///    however small the clip is.
+  ///  * Next to the edge of a clip, the shader finds the content beyond that edge.
+  ///    Otherwise it can find transparent pixels there. The filter input can be
+  ///    larger than the clip then, by up to the radius on every side. That is part
+  ///    of what `FlutterFragCoord()` and the size uniform tell the shader.
+  ///  * On platforms that only repaint the part of the screen that has changed, a
+  ///    change next to the shader repaints the shader as well, if it reads that
+  ///    far.
+  ///
+  /// Beyond the radius, the filter input can be transparent. By default, both are
+  /// [double.infinity], which stands for a shader that doesn't say how far it
+  /// reads.
+  ///
   /// When Impeller uses the OpenGL(ES) backend, the y-axis direction is
   /// reversed. Custom fragment shaders must invert the y-axis on
   /// GLES or they will render upside-down.
@@ -4464,7 +4489,11 @@ abstract class ImageFilter {
   factory ImageFilter.shader(
     FragmentShader shader, {
     FilterQuality filterQuality = FilterQuality.none,
+    double radiusX = double.infinity,
+    double radiusY = double.infinity,
   }) {
+    assert(radiusX >= 0.0, 'radiusX must not be negative or NaN.');
+    assert(radiusY >= 0.0, 'radiusY must not be negative or NaN.');
     if (!_impellerEnabled) {
       throw UnsupportedError('ImageFilter.shader only supported with Impeller rendering engine.');
     }
@@ -4483,7 +4512,7 @@ abstract class ImageFilter {
       }
       throw StateError(buffer.toString());
     }
-    return _FragmentShaderImageFilter(shader, filterQuality);
+    return _FragmentShaderImageFilter(shader, filterQuality, radiusX, radiusY);
   }
 
   /// Whether [ImageFilter.shader] is supported on the current backend.
@@ -4679,10 +4708,12 @@ class _ComposeImageFilter implements ImageFilter {
 }
 
 class _FragmentShaderImageFilter implements ImageFilter {
-  _FragmentShaderImageFilter(this.shader, this.filterQuality);
+  _FragmentShaderImageFilter(this.shader, this.filterQuality, this.radiusX, this.radiusY);
 
   final FragmentShader shader;
   final FilterQuality filterQuality;
+  final double radiusX;
+  final double radiusY;
 
   late final _ImageFilter nativeFilter = _ImageFilter.shader(this);
 
@@ -4693,7 +4724,10 @@ class _FragmentShaderImageFilter implements ImageFilter {
   String get debugShortDescription => 'shader';
 
   @override
-  String toString() => 'ImageFilter.shader(Shader#${shader.hashCode}, $filterQuality)';
+  String toString() {
+    final radius = radiusX.isFinite || radiusY.isFinite ? ', $radiusX, $radiusY' : '';
+    return 'ImageFilter.shader(Shader#${shader.hashCode}, $filterQuality$radius)';
+  }
 
   @override
   bool operator ==(Object other) {
@@ -4703,6 +4737,8 @@ class _FragmentShaderImageFilter implements ImageFilter {
     return other is _FragmentShaderImageFilter &&
         other.shader == shader &&
         other.filterQuality == filterQuality &&
+        other.radiusX == radiusX &&
+        other.radiusY == radiusY &&
         _equals(nativeFilter, other.nativeFilter);
   }
 
@@ -4710,7 +4746,7 @@ class _FragmentShaderImageFilter implements ImageFilter {
   external static bool _equals(_ImageFilter a, _ImageFilter b);
 
   @override
-  int get hashCode => Object.hash(shader, filterQuality);
+  int get hashCode => Object.hash(shader, filterQuality, radiusX, radiusY);
 }
 
 /// An [ImageFilter] that is backed by a native DlImageFilter.
@@ -4778,7 +4814,7 @@ base class _ImageFilter extends NativeFieldWrapperClass1 {
 
   _ImageFilter.shader(_FragmentShaderImageFilter filter) : creator = filter {
     _constructor();
-    _initShader(filter.shader, filter.filterQuality.index);
+    _initShader(filter.shader, filter.filterQuality.index, filter.radiusX, filter.radiusY);
   }
 
   @Native<Void Function(Handle)>(symbol: 'ImageFilter::Create')
@@ -4821,8 +4857,15 @@ base class _ImageFilter extends NativeFieldWrapperClass1 {
   )
   external void _initComposed(_ImageFilter outerFilter, _ImageFilter innerFilter);
 
-  @Native<Void Function(Pointer<Void>, Pointer<Void>, Int32)>(symbol: 'ImageFilter::initShader')
-  external void _initShader(FragmentShader shader, int filterQuality);
+  @Native<Void Function(Pointer<Void>, Pointer<Void>, Int32, Double, Double)>(
+    symbol: 'ImageFilter::initShader',
+  )
+  external void _initShader(
+    FragmentShader shader,
+    int filterQuality,
+    double radiusX,
+    double radiusY,
+  );
 
   /// The original Dart object that created the native wrapper, which retains
   /// the values used for the filter.

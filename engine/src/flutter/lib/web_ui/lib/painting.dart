@@ -685,6 +685,10 @@ class ImageFilter {
     FragmentShader shader, {
     // ignore: avoid_unused_constructor_parameters
     FilterQuality filterQuality = FilterQuality.none,
+    // ignore: avoid_unused_constructor_parameters
+    double radiusX = double.infinity,
+    // ignore: avoid_unused_constructor_parameters
+    double radiusY = double.infinity,
   }) {
     throw UnsupportedError('ImageFilter.shader only supported with Impeller rendering engine.');
   }

@@ -5,6 +5,8 @@
 #ifndef FLUTTER_DISPLAY_LIST_EFFECTS_DL_IMAGE_FILTER_H_
 #define FLUTTER_DISPLAY_LIST_EFFECTS_DL_IMAGE_FILTER_H_
 
+#include <limits>
+
 #include "flutter/display_list/dl_attributes.h"
 #include "flutter/display_list/dl_sampling_options.h"
 #include "flutter/display_list/dl_tile_mode.h"
@@ -68,7 +70,9 @@ class DlImageFilter : public DlAttribute<DlImageFilter, DlImageFilterType> {
       sk_sp<DlRuntimeEffect> runtime_effect,
       std::vector<std::shared_ptr<DlColorSource>> samplers,
       std::shared_ptr<std::vector<uint8_t>> uniform_data,
-      DlImageSampling input_sampling = DlImageSampling::kNearestNeighbor);
+      DlImageSampling input_sampling = DlImageSampling::kNearestNeighbor,
+      DlScalar radius_x = std::numeric_limits<DlScalar>::infinity(),
+      DlScalar radius_y = std::numeric_limits<DlScalar>::infinity());
 
   static std::shared_ptr<DlImageFilter> MakeColorFilter(
       const std::shared_ptr<const DlColorFilter>& filter);

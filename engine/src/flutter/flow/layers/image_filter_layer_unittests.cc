@@ -674,6 +674,23 @@ TEST_F(ImageFilterLayerDiffTest, ImageFilterLayer) {
   EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(130, 130, 141, 141));
 }
 
+TEST_F(ImageFilterLayerDiffTest, ShaderRepaintsAsFarAsItsRadius) {
+  // A shader that reads up to 10 pixels to the sides, and up to 20 pixels above
+  // and below the pixel that it computes.
+  auto filter = DlImageFilter::MakeRuntimeEffect(
+      nullptr, {nullptr}, std::make_shared<std::vector<uint8_t>>(),
+      DlImageSampling::kLinear, /*radius_x=*/10, /*radius_y=*/20);
+
+  MockLayerTree l1;
+  auto filter_layer = std::make_shared<ImageFilterLayer>(filter);
+  filter_layer->Add(
+      std::make_shared<MockLayer>(DlPath::MakeRectLTRB(100, 100, 110, 110)));
+  l1.root()->Add(filter_layer);
+
+  auto damage = DiffLayerTree(l1, MockLayerTree());
+  EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(90, 80, 120, 130));
+}
+
 TEST_F(ImageFilterLayerDiffTest, ImageFilterLayerInflatestChildSize) {
   auto dl_blur_filter = DlImageFilter::MakeBlur(10, 10, DlTileMode::kClamp);
 

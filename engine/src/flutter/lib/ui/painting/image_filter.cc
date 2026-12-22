@@ -132,9 +132,12 @@ void ImageFilter::initComposeFilter(ImageFilter* outer, ImageFilter* inner) {
 }
 
 void ImageFilter::initShader(ReusableFragmentShader* shader,
-                             int filterQualityIndex) {
+                             int filterQualityIndex,
+                             double radius_x,
+                             double radius_y) {
   FML_DCHECK(shader);
-  filter_ = shader->as_image_filter(SamplingFromIndex(filterQualityIndex));
+  filter_ = shader->as_image_filter(SamplingFromIndex(filterQualityIndex),
+                                    SafeNarrow(radius_x), SafeNarrow(radius_y));
 }
 
 bool ImageFilter::equals(Dart_Handle a_handle, Dart_Handle b_handle) {

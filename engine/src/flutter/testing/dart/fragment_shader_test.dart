@@ -1660,6 +1660,21 @@ void main() async {
     expect(identical(filter, filter_3), false);
   });
 
+  _runImpellerTest('ImageFilter.shader equality checks consider the radius', () async {
+    final FragmentProgram program = await FragmentProgram.fromAsset('filter_shader.frag.iplr');
+    final FragmentShader shader = program.fragmentShader();
+    final filter = ImageFilter.shader(shader, radiusX: 10, radiusY: 20);
+
+    final same = ImageFilter.shader(shader, radiusX: 10, radiusY: 20);
+    expect(filter, same);
+    expect(filter.hashCode, same.hashCode);
+    expect(filter, isNot(ImageFilter.shader(shader, radiusX: 11, radiusY: 20)));
+    expect(filter, isNot(ImageFilter.shader(shader, radiusX: 10, radiusY: 21)));
+    expect(filter, isNot(ImageFilter.shader(shader)));
+    expect(filter.toString(), contains('10.0, 20.0'));
+    shader.dispose();
+  });
+
   test('FragmentShader The ink_sparkle shader is accepted', () async {
     final FragmentProgram program = await FragmentProgram.fromAsset('ink_sparkle.frag.iplr');
     final FragmentShader shader = program.fragmentShader();
