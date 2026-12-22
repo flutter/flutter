@@ -76,10 +76,9 @@ generated file with what this host generates. A repository made of GN
 files is converted where it is fetched, by the host's Dart over the host's
 paths, and the hosts the converter is written on are not this one.
 
-Last, GN is asked what it would run for the Windows builds that upload an
-engine, which other machines build (OTHER_BUILDER_FILES): tools/gn writes
-each one's build directory, nothing is built, the arguments, the commands
-and the targets' descriptions are kept, and the directory is removed.
+Last, unit tests on trial (TRIAL_TESTS): tests of scripts whose subject is
+how a host treats a file, run here by this machine's Python before their
+test targets join the rules' tests on a Windows machine.
 
 Every stage and every command has a time limit, a watchdog ends the script
 when the stages have not, and the exit status is always 0: a probe that
@@ -482,10 +481,15 @@ def end_process(process):
 
 
 class Probe:  # pylint: disable=too-many-instance-attributes
-  """The report, the clock and the processes of one run."""
+  """The report, the clock and the processes of one run.
 
-  def __init__(self, engine_src, logs_dir, budget):
+  `prefix` is what the names of its files in the logs directory begin with:
+  this script's, or another's that reports the same way (windows_trial.py).
+  """
+
+  def __init__(self, engine_src, logs_dir, budget, prefix=PREFIX):
     self.engine_src = engine_src
+    self.prefix = prefix
     self.repo_root = os.path.normpath(os.path.join(engine_src, '..', '..'))
     self.logs_dir = logs_dir
     self.scratch = tempfile.mkdtemp(prefix='wp')
@@ -499,7 +503,7 @@ class Probe:  # pylint: disable=too-many-instance-attributes
     self.environment = {}
     self.lock = threading.Lock()
     self.report = open(
-        os.path.join(logs_dir, PREFIX + 'report.txt'), 'w', encoding='utf-8', errors='replace'
+        os.path.join(logs_dir, prefix + 'report.txt'), 'w', encoding='utf-8', errors='replace'
     )
 
   def say(self, text=''):
@@ -543,7 +547,7 @@ class Probe:  # pylint: disable=too-many-instance-attributes
     'not started: ...' -- and the output's path.
     """
     directory = self.scratch if big or hide else self.logs_dir
-    path = os.path.join(directory, PREFIX + name + '.txt')
+    path = os.path.join(directory, self.prefix + name + '.txt')
     if self.remaining() <= 0:
       self.say('-- %s: not run, the time is up' % name)
       self.results.append(('  ' + name, 'not run: the time is up', 0))
@@ -624,7 +628,7 @@ class Probe:  # pylint: disable=too-many-instance-attributes
     A file is stored under its own name, or under its path from `root`,
     for files of one name in several directories.
     """
-    target = os.path.join(self.logs_dir, PREFIX + name + '.zip')
+    target = os.path.join(self.logs_dir, self.prefix + name + '.zip')
     paths = [path for path in paths if os.path.isfile(path)]
     if not paths:
       self.say('   %s: not written: none of its files is there' % os.path.basename(target))
@@ -642,6 +646,15 @@ class Probe:  # pylint: disable=too-many-instance-attributes
       )
     except (OSError, zipfile.BadZipFile, ValueError) as error:
       self.say('   %s: not written: %s' % (os.path.basename(target), bounded(str(error))))
+
+  def keep(self, name, text):
+    """Writes `text` as the file `name` of the logs directory, with the prefix: a list in full."""
+    try:
+      with open(os.path.join(self.logs_dir, self.prefix + name), 'w', encoding='utf-8',
+                errors='replace', newline='\n') as stream:
+        stream.write(text)
+    except OSError as error:
+      self.say('   (%s is not kept: %s)' % (name, bounded(str(error))))
 
   def stage(self, name, function, *arguments):
     """Runs a stage; an exception or an exhausted budget is a line of the report."""
@@ -672,7 +685,8 @@ class Probe:  # pylint: disable=too-many-instance-attributes
     try:
       names = sorted(os.listdir(self.logs_dir))
       self.say(
-          'files in the logs directory: ' + ', '.join(n for n in names if n.startswith(PREFIX))
+          'files in the logs directory: ' +
+          ', '.join(n for n in names if n.startswith(self.prefix))
       )
     except OSError:
       pass
@@ -1914,11 +1928,7 @@ STEP_LINES = 45
 # and the driver found beside the binary, and the driver linked whole into
 # a test. The unit tests keep the builder file's labels off this list.
 TRIAL_LABELS = (
-    '//engine/src/flutter/build/archives:artifacts',
     '//engine/src/flutter/build/archives:dart_sdk_archive',
-    '//engine/src/flutter/impeller/toolkit/interop:sdk',
-    '//engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_archive',
-    '//engine/src/flutter/shell/testing:flutter_tester_opengles',
     '//engine/src/flutter/shell/platform/windows:flutter_windows_unittests',
 )
 
@@ -2539,6 +2549,46 @@ def archive_entries(path):
     return None
 
 
+def archive_modes(path):
+  """The mode each entry of an archive is stored with, by name; None without an archive."""
+  try:
+    with zipfile.ZipFile(path) as archive:
+      return {entry.filename: (entry.external_attr >> 16) & 0o7777 for entry in archive.infolist()}
+  except (OSError, zipfile.BadZipFile):
+    return None
+
+
+def mode_counts(modes):
+  """An archive's modes as the report has them: each mode and how many entries have it."""
+  counts = {}
+  for mode in modes.values():
+    counts[mode] = counts.get(mode, 0) + 1
+  return ', '.join('%o (%d)' % (mode, counts[mode]) for mode in sorted(counts)) or 'no entries'
+
+
+def order_difference(of_gn, of_bazel):
+  """Where the names both lists have stop coming in the same order.
+
+  None when they come in the same order; else (the place, counted from 1,
+  Bazel's name there, GN's name there). A name only one list has does not
+  count.
+  """
+  theirs = [name for name in of_gn if name in set(of_bazel)]
+  ours = [name for name in of_bazel if name in set(of_gn)]
+  for place, (one, other) in enumerate(zip(ours, theirs)):
+    if one != other:
+      return place + 1, one, other
+  return None
+
+
+def order_words(of_gn, of_bazel):
+  """What the report says of the order of the names both lists have."""
+  difference = order_difference(of_gn, of_bazel)
+  if difference is None:
+    return "in GN's order"
+  return 'in another order from entry %d on: %s where GN has %s' % difference
+
+
 # A pair of GN's command for an archive: a source, and its name in the
 # archive.
 ARCHIVE_PAIR = re.compile(r' -i (\S+) (\S+)')
@@ -2656,6 +2706,7 @@ def artifact_archives(probe, variant, root):
   archive gives the entries stand for it (archive_command_entries).
   """
   read = {}
+  modes = {}
   places = [(archive, package + '/' + archive) for archive, package in ARTIFACT_ARCHIVES]
   out = os.path.join(probe.engine_src, *('out/' + variant.replace('\\', '/')).split('/'))
   for archive, whose, path in built_copies(probe.engine_src, variant, root, places):
@@ -2679,7 +2730,40 @@ def artifact_archives(probe, variant, root):
         )
     )
     read.setdefault(archive, {})[whose] = [('entries', [entry[0] for entry in entries])]
+    modes.setdefault(archive, {})[whose] = archive_modes(path) or {}
+    probe.say('artifacts: %s: modes: %s' % (name, mode_counts(modes[archive][whose])))
   held_against_gn(probe, read, lambda kinds: "GN's %d entries, name for name" % len(kinds[0][1]))
+  archive_orders_and_modes(probe, read, modes)
+
+
+def archive_orders_and_modes(probe, read, modes):
+  """Says of each archive Bazel built whether its entries come in GN's order and have GN's modes.
+
+  `read` has the names by archive and by whose copy it is (GN's copy, or
+  the names of GN's command), `modes` each built copy's modes by name. The
+  lists in full are kept as files: a line of the report is cut.
+  """
+  for archive, copies in read.items():
+    file = archive.split('/')[-1]
+    for whose, kinds in copies.items():
+      probe.keep('entries_%s_%s.txt' % (file, whose), ''.join(name + '\n' for name in kinds[0][1]))
+      if whose == 'gn' or 'gn' not in copies:
+        continue
+      name = '%s (%s)' % (file, whose)
+      probe.say('artifacts: %s: %s' % (name, order_words(copies['gn'][0][1], kinds[0][1])))
+      of_gn = modes.get(archive, {}).get('gn')
+      ours = modes.get(archive, {}).get(whose, {})
+      if of_gn is None:
+        continue
+      other = sorted(entry for entry in ours if entry in of_gn and ours[entry] != of_gn[entry])
+      if other:
+        listed = ', '.join('%s (%o, %o)' % (e, of_gn[e], ours[e]) for e in other[:ARTIFACT_NAMES])
+        probe.say(
+            'artifacts: %s: %d entries have another mode (GN, Bazel): %s' %
+            (name, len(other), bounded(listed, 600))
+        )
+      else:
+        probe.say("artifacts: %s: the modes are GN's" % name)
 
 
 def artifacts(probe, variant):
@@ -2762,146 +2846,41 @@ def converter(probe):
     probe.run('converter_' + name, command, limit, cwd=directory, env=environment, show=show)
 
 
-# The builder files of the Windows builds that upload an engine. This
-# machine builds none of them; GN can say what each would run, without a
-# build. A build counts when its name is a host's (ci\host_...): the
-# Android builds need what this builder's checkout leaves out.
-OTHER_BUILDER_FILES = (
-    'flutter/ci/builders/windows_host_engine.json',
-    'flutter/ci/builders/windows_arm_host_engine.json',
+# Unit tests on trial on this machine: tests of scripts whose subject is how
+# a host treats a file -- a read-only one, a mode, a line end -- and of the
+# trial script. Their Bazel test targets are incompatible with Windows for
+# now (build_defs/dist/BUILD.bazel); once a machine has run the files here
+# and they pass, the targets join the rules' tests there and this list is
+# empty again. Paths from the checkout's root.
+TRIAL_TESTS = (
+    'build_defs/dist/install_files_test.py',
+    'build_defs/dist/modes_test.py',
+    'build_defs/dist/zip_bundle_test.py',
+    'engine/src/flutter/build/bazel/windows_trial_test.py',
 )
 
-# The name of a host's build, and a build directory's path under out/ as
-# such a build's flags name it.
-HOST_BUILD = re.compile(r'^ci[\\/]host_[a-z0-9_]+$')
-TARGET_DIRECTORY = re.compile(r'^[A-Za-z0-9_]+(/[A-Za-z0-9_]+)*$')
-
-# Seconds for tools/gn to write a build directory, and for the stage's
-# builds together: no build is begun after them.
-GN_GEN_LIMIT_SECS = 420
-GN_BUILDS_LIMIT_SECS = 12 * 60
+# Seconds for one file of tests.
+TRIAL_TEST_LIMIT_SECS = 180
 
 
-def other_builds(engine_src, files=OTHER_BUILDER_FILES):
-  """The host builds of the builder files: (name, directory under out/, GN's flags, targets) each.
-
-  In the files' order. The directory is the one the flags name
-  (`--target-dir`). A build is left out when its name is not a host
-  build's, when its flags name no directory or one that is no plain path,
-  or ask for a Bazel build directory (`--bazel`); so is a file that cannot
-  be read.
-  """
-  found = []
-  for file in files:
-    try:
-      with open(os.path.join(engine_src, *file.split('/')), encoding='utf-8') as stream:
-        builds = json.load(stream)['builds']
-    except (OSError, ValueError, KeyError, TypeError):
+def tests_on_trial(probe):
+  """Runs each file of TRIAL_TESTS with this Python, from its own directory; says how it ended."""
+  if not TRIAL_TESTS:
+    probe.say('no unit tests are on trial')
+  for file in TRIAL_TESTS:
+    path = os.path.join(probe.repo_root, *file.split('/'))
+    if not os.path.isfile(path):
+      probe.say('test on trial: %s: not there' % file)
       continue
-    for build in builds if isinstance(builds, list) else []:
-      if not isinstance(build, dict):
-        continue
-      name, flags = build.get('name'), build.get('gn')
-      if not isinstance(name, str) or not HOST_BUILD.match(name) or not isinstance(flags, list):
-        continue
-      flags = [str(flag) for flag in flags]
-      where = flags.index('--target-dir') + 1 if '--target-dir' in flags else len(flags)
-      if '--bazel' in flags or where >= len(flags) or not TARGET_DIRECTORY.match(flags[where]):
-        continue
-      ninja = build.get('ninja')
-      targets = ninja.get('targets') if isinstance(ninja, dict) else None
-      targets = [str(target) for target in targets] if isinstance(targets, list) else []
-      found.append((name, flags[where], flags, targets))
-  return found
-
-
-def record_gn_build(probe, directory, flags, targets):
-  """Has tools/gn write a build directory and keeps what GN says of the build.
-
-  `directory` is the build directory's path under out/. Kept under the
-  directory's last name: the arguments and the ninja files, the values of
-  GN's arguments, the commands of the build's own targets -- and of the
-  default target where ninja does not list them -- and GN's description
-  of every target. Nothing is built.
-  """
-  flutter = os.path.join(probe.engine_src, 'flutter')
-  gn_exe = os.path.join(flutter, 'third_party', 'gn', 'gn' + EXE)
-  ninja_exe = find_ninja(probe.engine_src) or 'ninja'
-  out = 'out/' + directory
-  tag = directory.split('/')[-1]
-  verdict, _ = probe.run(
-      'gn_gen_' + tag, [sys.executable, os.path.join(flutter, 'tools', 'gn')] + flags,
-      GN_GEN_LIMIT_SECS,
-      cwd=probe.engine_src,
-      show=4
-  )
-  if verdict != 'exit 0':
-    return
-  written = os.path.join(probe.engine_src, *out.split('/'))
-  probe.archive(
-      'gn_files_' + tag,
-      [os.path.join(written, name) for name in ('args.gn', 'build.ninja', 'toolchain.ninja')]
-  )
-  big = []
-  _, path = probe.run(
-      'gn_args_' + tag, [gn_exe, 'args', out, '--list', '--short'],
-      180,
-      cwd=probe.engine_src,
-      show=0,
-      big=True
-  )
-  big.append(path)
-  commands = [ninja_exe, '-C', out, '-t', 'commands']
-  verdict, path = probe.run(
-      'ninja_commands_' + tag, commands + targets, 300, cwd=probe.engine_src, show=0, big=True
-  )
-  big.append(path)
-  if verdict != 'exit 0' and targets:
-    # A target ninja does not know ends the listing with nothing: the
-    # commands of the default target then, which builds more.
-    _, path = probe.run(
-        'ninja_commands_all_' + tag, commands, 300, cwd=probe.engine_src, show=0, big=True
+    name = 'test_' + os.path.splitext(os.path.basename(path))[0]
+    verdict, _ = probe.run(
+        name, [sys.executable, '-B', path],
+        TRIAL_TEST_LIMIT_SECS,
+        cwd=os.path.dirname(path),
+        show=12
     )
-    big.append(path)
-  probe.archive('gn_commands_' + tag, big)
-  _, path = probe.run(
-      'gn_desc_' + tag, [gn_exe, 'desc', out, '//*', '--format=json', '--all-toolchains'],
-      420,
-      cwd=probe.engine_src,
-      show=0,
-      big=True
-  )
-  probe.archive('gn_desc_' + tag, [path])
-
-
-def gn_builds(probe):
-  """What GN would run for the Windows host builds that this machine does not build.
-
-  For each host build of OTHER_BUILDER_FILES, tools/gn writes the build
-  directory from the build's own flags, as the recipe runs it, and the
-  report keeps of it what the `gn` stage keeps of the machine's own build
-  (record_gn_build). The directory is removed again. A directory that is
-  there already is somebody's build: it is left alone, and nothing is
-  asked about it. The builds have GN_BUILDS_LIMIT_SECS together: one that
-  would begin after them is not asked about.
-  """
-  builds = other_builds(probe.engine_src)
-  probe.say('%d host build(s) in %s' % (len(builds), ', '.join(OTHER_BUILDER_FILES)))
-  started = time.time()
-  for name, directory, flags, targets in builds:
-    written = os.path.join(probe.engine_src, 'out', *directory.split('/'))
-    if time.time() - started > GN_BUILDS_LIMIT_SECS:
-      probe.say('%s: not asked about: the stage has had its time' % name)
-      continue
-    if os.path.lexists(written):
-      probe.say('%s: %s is there already: left alone' % (name, written))
-      continue
-    try:
-      record_gn_build(probe, directory, flags, targets)
-    finally:
-      remove_tree(written)
-      state = 'is still there' if os.path.lexists(written) else 'is removed again'
-      probe.say('%s: %s %s' % (name, written, state))
+    passed = 'passed' if verdict == 'exit 0' else 'DID NOT PASS (%s)' % verdict
+    probe.say('test on trial: %s: %s' % (file, passed))
 
 
 def writable_then_retry(function, path, _):
@@ -2963,7 +2942,7 @@ def main(argv):
       ('resources', dll_resources, (probe, arguments.variant)),
       ('artifacts', artifacts, (probe, arguments.variant)),
       ('converter', converter, (probe,)),
-      ('gn_builds', gn_builds, (probe,)),
+      ('tests', tests_on_trial, (probe,)),
   )
   for name, function, parameters in stages:
     if name in skipped:

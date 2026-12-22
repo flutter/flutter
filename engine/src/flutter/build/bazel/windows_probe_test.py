@@ -2413,213 +2413,174 @@ class ConverterStageTest(ProbeTestCase):
     self.assertNotIn('EXCEPTION', report)
 
 
-class GnBuildsTest(ProbeTestCase):
-  """What GN would run for the builds of other builder files, without a build."""
+def lay_archive_with_modes(path, entries):
+  """An archive at `path` with `entries`, (name, bytes, mode) in that order; the path."""
+  os.makedirs(os.path.dirname(path), exist_ok=True)
+  with zipfile.ZipFile(path, 'w') as archive:
+    for name, data, mode in entries:
+      info = zipfile.ZipInfo(name)
+      info.external_attr = (0o100000 | mode) << 16
+      archive.writestr(info, data)
+  return path
 
-  FILE = 'flutter/ci/builders/windows_host_engine.json'
-  DEBUG = ['--target-dir', 'ci/host_debug', '--runtime-mode', 'debug', '--no-lto', '--rbe']
 
-  def lay_builds(self, builds, file=None):
-    """A builder file of the temporary checkout with `builds`."""
-    path = os.path.join(self.engine_src, *(file or self.FILE).split('/'))
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, 'w', encoding='utf-8') as stream:
-      json.dump({'builds': builds}, stream)
+class ArchiveOrderAndModesTest(ArtifactsTestCase):
+  """An archive's entries beside GN's: their order, and the modes they are stored with."""
 
-  def stage(self, written=True, verdicts=None):
-    """Runs the stage; tools/gn writes its directory (unless told not to). The starts."""
+  LICENSE = 'LICENSE.font_subset.md'
+  PROGRAM = 'font-subset.exe'
+
+  def test_where_two_orders_part(self):
+    self.assertIsNone(windows_probe.order_difference(['a', 'b', 'c'], ['a', 'b', 'c']))
+    self.assertEqual(
+        windows_probe.order_difference(['a', 'b', 'c'], ['a', 'c', 'b']), (2, 'c', 'b')
+    )
+    # A name only one of the lists has does not count.
+    self.assertIsNone(windows_probe.order_difference(['a', 'x', 'b'], ['a', 'b', 'y']))
+    self.assertIsNone(windows_probe.order_difference([], ['a']))
+    self.assertEqual(windows_probe.order_words(['a', 'b'], ['a', 'b']), "in GN's order")
+    self.assertEqual(
+        windows_probe.order_words(['a', 'b'], ['b', 'a']),
+        'in another order from entry 1 on: b where GN has a'
+    )
+
+  def test_the_modes_an_archive_stores(self):
+    archive = lay_archive_with_modes(
+        os.path.join(self.directory, 'a.zip'), [(self.LICENSE, b'license', 0o666),
+                                                (self.PROGRAM, b'MZ', 0o777),
+                                                ('a.dll', b'MZ', 0o666)]
+    )
+    modes = windows_probe.archive_modes(archive)
+    self.assertEqual(modes, {self.LICENSE: 0o666, self.PROGRAM: 0o777, 'a.dll': 0o666})
+    self.assertEqual(windows_probe.mode_counts(modes), '666 (2), 777 (1)')
+    self.assertEqual(windows_probe.mode_counts({}), 'no entries')
+    self.assertIsNone(windows_probe.archive_modes(os.path.join(self.directory, 'none.zip')))
+    self.assertIsNone(windows_probe.archive_modes(lay_file(os.path.join(self.directory, 'b'))))
+
+  def test_another_order_and_other_modes_are_said(self):
+    lay_archive_with_modes(
+        self.gn_archive, [(self.LICENSE, b'license', 0o666), (self.PROGRAM, b'x' * 40, 0o777)]
+    )
+    lay_archive_with_modes(
+        self.built_archive('x64_windows-dbg'), [(self.PROGRAM, b'y', 0o755),
+                                                (self.LICENSE, b'license', 0o644)]
+    )
+    self.assertEqual(self.stage({}), [])
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    for line in (
+        'artifacts: font-subset.zip (gn): modes: 666 (1), 777 (1)',
+        'artifacts: font-subset.zip (x64_windows-dbg): modes: 644 (1), 755 (1)',
+        "artifacts: font-subset.zip (x64_windows-dbg): GN's 2 entries, name for name",
+        'artifacts: font-subset.zip (x64_windows-dbg): in another order from entry 1 on: '
+        'font-subset.exe where GN has LICENSE.font_subset.md',
+        'artifacts: font-subset.zip (x64_windows-dbg): 2 entries have another mode (GN, Bazel): '
+        'LICENSE.font_subset.md (666, 644), font-subset.exe (777, 755)',
+    ):
+      self.assertIn(line + '\n', report)
+    # The lists in full are files of the logs directory, a name a line.
+    kept = {
+        'gn': [self.LICENSE, self.PROGRAM],
+        'x64_windows-dbg': [self.PROGRAM, self.LICENSE],
+    }
+    for whose, names in kept.items():
+      name = windows_probe.PREFIX + 'entries_font-subset.zip_%s.txt' % whose
+      with open(os.path.join(self.logs, name), encoding='utf-8') as stream:
+        self.assertEqual(stream.read().splitlines(), names)
+
+  def test_gn_s_order_and_modes_are_said(self):
+    entries = [(self.LICENSE, b'license', 0o666), (self.PROGRAM, b'x' * 40, 0o777)]
+    lay_archive_with_modes(self.gn_archive, entries)
+    lay_archive_with_modes(self.built_archive('x64_windows-dbg'), entries)
+    self.assertEqual(self.stage({}), [])
+    report = self.report()
+    self.assertIn("artifacts: font-subset.zip (x64_windows-dbg): in GN's order\n", report)
+    self.assertIn("artifacts: font-subset.zip (x64_windows-dbg): the modes are GN's\n", report)
+    self.assertNotIn('another', report)
+
+  def test_gn_s_command_has_an_order_and_no_modes(self):
+    # GN has not built the archive: the names of its command have an order
+    # to hold Bazel's against, and no modes.
+    self.lay_commands(
+        (self.ARCHIVE, [('gen/' + self.LICENSE, self.LICENSE), (self.PROGRAM, self.PROGRAM)])
+    )
+    lay_archive_with_modes(
+        self.built_archive('x64_windows-dbg'), [(self.PROGRAM, b'y', 0o755),
+                                                (self.LICENSE, b'license', 0o644)]
+    )
+    self.assertEqual(self.stage({}), [])
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn(
+        'artifacts: font-subset.zip (x64_windows-dbg): in another order from entry 1 on: '
+        'font-subset.exe where GN has LICENSE.font_subset.md\n', report
+    )
+    self.assertIn('artifacts: font-subset.zip (x64_windows-dbg): modes: 644 (1), 755 (1)\n', report)
+    self.assertNotIn('another mode', report)
+    self.assertNotIn("the modes are GN's", report)
+
+  def test_a_list_is_kept_under_the_reports_prefix(self):
+    probe = self.probe()
+    probe.keep('entries_a.zip_gn.txt', 'a\nb\n')
+    with open(os.path.join(self.logs, windows_probe.PREFIX + 'entries_a.zip_gn.txt'), 'rb') as kept:
+      self.assertEqual(kept.read(), b'a\nb\n')
+    # A file that cannot be written is a line of the report.
+    probe.keep(os.path.join('no', 'such', 'directory.txt'), 'a')
+    self.assertIn('is not kept: ', self.report())
+
+
+class TestsOnTrialTest(ProbeTestCase):
+  """Unit tests run by the machine's Python before their targets are the rules' tests there."""
+
+  def stage(self, files, verdicts):
+    """Runs the stage over `files`, its commands recorded; they end as `verdicts` say, by name."""
     probe = self.probe()
     starts = []
 
     def run(name, command, limit, **options):
       starts.append((name, command, limit, options))
-      if name.startswith('gn_gen_') and written:
-        directory = command[command.index('--target-dir') + 1]
-        for file in ('args.gn', 'build.ninja', 'toolchain.ninja', 'flutter_engine.sln'):
-          lay_file(os.path.join(self.engine_src, 'out', *directory.split('/'), file))
-      output = os.path.join(probe.scratch, windows_probe.PREFIX + name + '.txt')
-      with open(output, 'w', encoding='utf-8') as stream:
-        stream.write('output of %s\n' % name)
-      return (verdicts or {}).get(name, 'exit 0'), output
+      return verdicts.get(name, 'exit 0'), os.path.join(self.logs, name)
 
-    with unittest.mock.patch.object(probe, 'run', side_effect=run):
-      probe.stage('gn_builds', windows_probe.gn_builds, probe)
+    with unittest.mock.patch.object(probe, 'run', side_effect=run), \
+         unittest.mock.patch.object(windows_probe, 'TRIAL_TESTS', files):
+      probe.stage('tests', windows_probe.tests_on_trial, probe)
     return starts
 
-  def test_the_host_builds_of_a_builder_file(self):
-    # A host build with its directory, flags and targets; not an Android
-    # build, a build without flags, one whose flags name no directory or
-    # one outside out/, or one that asks for a Bazel build directory.
-    self.lay_builds([
-        {
-            'name': 'ci\\host_debug', 'gn': self.DEBUG, 'ninja': {
-                'config': 'ci/host_debug',
-                'targets': ['flutter/build/archives:artifacts', 'flutter/tools/font_subset']
-            }
-        },
-        {'name': 'ci\\android_profile', 'gn': ['--target-dir', 'ci/android_profile', '--android']},
-        {
-            'name': 'ci\\host_release',
-            'gn': ['--runtime-mode', 'release', '--target-dir', 'ci/host_release'], 'ninja': {}
-        },
-        {'name': 'ci\\host_profile'},
-        {'name': 'ci\\host_a', 'gn': ['--runtime-mode', 'debug']},
-        {'name': 'ci\\host_b', 'gn': ['--target-dir', '../elsewhere']},
-        {'name': 'ci\\host_c', 'gn': ['--runtime-mode', 'debug', '--target-dir']},
-        {'name': 'ci\\host_d', 'gn': ['--target-dir', 'ci/host_d', '--bazel']},
+  def test_each_file_is_run_from_its_own_directory(self):
+    root = os.path.normpath(os.path.join(self.engine_src, '..', '..'))
+    passing = lay_file(os.path.join(root, 'build_defs', 'dist', 'a_test.py'))
+    failing = lay_file(os.path.join(root, 'engine', 'b_test.py'))
+    files = ('build_defs/dist/a_test.py', 'engine/b_test.py', 'build_defs/none_test.py')
+    starts = self.stage(files, {'test_b_test': 'exit 1'})
+    self.assertEqual([(start[0], start[1], start[2], start[3]['cwd']) for start in starts], [
+        (
+            'test_a_test', [sys.executable, '-B', passing
+                           ], windows_probe.TRIAL_TEST_LIMIT_SECS, os.path.dirname(passing)
+        ),
+        (
+            'test_b_test', [sys.executable, '-B', failing
+                           ], windows_probe.TRIAL_TEST_LIMIT_SECS, os.path.dirname(failing)
+        ),
     ])
-    self.assertEqual(
-        windows_probe.other_builds(self.engine_src, (self.FILE, 'flutter/ci/builders/none.json')), [
-            (
-                'ci\\host_debug', 'ci/host_debug', self.DEBUG,
-                ['flutter/build/archives:artifacts', 'flutter/tools/font_subset']
-            ),
-            (
-                'ci\\host_release', 'ci/host_release',
-                ['--runtime-mode', 'release', '--target-dir', 'ci/host_release'], []
-            ),
-        ]
-    )
-
-  def test_a_builder_file_that_says_something_else(self):
-    path = os.path.join(self.engine_src, *self.FILE.split('/'))
-    os.makedirs(os.path.dirname(path))
-    for text in ('', '[]', '{"builds": 3}', '{"tests": []}', 'not JSON'):
-      with open(path, 'w', encoding='utf-8') as stream:
-        stream.write(text)
-      self.assertEqual(windows_probe.other_builds(self.engine_src), [])
-
-  def test_the_builder_files_of_this_checkout(self):
-    # Whatever the files hold: each build found has a plain directory under
-    # out/, and the flags that name it.
-    engine_src = os.path.normpath(os.path.join(os.path.dirname(SCRIPT), '..', '..', '..'))
-    for _, directory, flags, _ in windows_probe.other_builds(engine_src):
-      self.assertRegex(directory, '^[A-Za-z0-9_/]+$')
-      self.assertEqual(flags[flags.index('--target-dir') + 1], directory)
-
-  def test_each_build_is_recorded_and_its_directory_removed(self):
-    self.lay_builds([{
-        'name': 'ci\\host_debug', 'gn': self.DEBUG,
-        'ninja': {'targets': ['flutter/tools/font_subset']}
-    }])
-    starts = self.stage()
-    out = os.path.join(self.engine_src, 'out', 'ci', 'host_debug')
-    self.assertEqual([start[0] for start in starts], [
-        'gn_gen_host_debug', 'gn_args_host_debug', 'ninja_commands_host_debug', 'gn_desc_host_debug'
-    ])
-    # tools/gn with the build's own flags, from engine/src, as the recipe runs it.
-    self.assertEqual(
-        starts[0][1],
-        [sys.executable, os.path.join(self.engine_src, 'flutter', 'tools', 'gn')] + self.DEBUG
-    )
-    self.assertEqual(starts[0][3]['cwd'], self.engine_src)
-    self.assertEqual(starts[1][1][1:], ['args', 'out/ci/host_debug', '--list', '--short'])
-    # The commands of the build's own targets.
-    self.assertEqual(
-        starts[2][1][1:],
-        ['-C', 'out/ci/host_debug', '-t', 'commands', 'flutter/tools/font_subset']
-    )
-    self.assertEqual(
-        starts[3][1][1:], ['desc', 'out/ci/host_debug', '//*', '--format=json', '--all-toolchains']
-    )
-    # What is kept: the three files GN wrote, the two outputs, the description.
-    kept = {}
-    for name in ('gn_files_host_debug', 'gn_commands_host_debug', 'gn_desc_host_debug'):
-      with zipfile.ZipFile(os.path.join(self.logs, windows_probe.PREFIX + name + '.zip')) as files:
-        kept[name] = sorted(files.namelist())
-    self.assertEqual(kept['gn_files_host_debug'], ['args.gn', 'build.ninja', 'toolchain.ninja'])
-    self.assertEqual(
-        kept['gn_commands_host_debug'], [
-            windows_probe.PREFIX + 'gn_args_host_debug.txt',
-            windows_probe.PREFIX + 'ninja_commands_host_debug.txt'
-        ]
-    )
-    self.assertEqual(kept['gn_desc_host_debug'], [windows_probe.PREFIX + 'gn_desc_host_debug.txt'])
-    # The directory GN wrote is gone again.
-    self.assertFalse(os.path.lexists(out))
     report = self.report()
     self.assertNotIn('EXCEPTION', report)
-    self.assertIn('1 host build(s) in ', report)
-    self.assertIn('ci\\host_debug: %s is removed again\n' % out, report)
+    self.assertIn('test on trial: build_defs/dist/a_test.py: passed\n', report)
+    self.assertIn('test on trial: engine/b_test.py: DID NOT PASS (exit 1)\n', report)
+    self.assertIn('test on trial: build_defs/none_test.py: not there\n', report)
 
-  def test_a_directory_that_is_there_is_left_alone(self):
-    # Somebody's build: nothing is asked of GN, and nothing is removed.
-    self.lay_builds([{'name': 'ci\\host_debug', 'gn': self.DEBUG}])
-    out = os.path.join(self.engine_src, 'out', 'ci', 'host_debug')
-    kept = lay_file(os.path.join(out, 'flutter_windows.dll'))
-    self.assertEqual(self.stage(), [])
-    self.assertTrue(os.path.isfile(kept))
-    report = self.report()
-    self.assertIn('ci\\host_debug: %s is there already: left alone\n' % out, report)
-    self.assertNotIn('removed again', report)
+  def test_an_empty_list_is_said(self):
+    self.assertEqual(self.stage((), {}), [])
+    self.assertIn('no unit tests are on trial\n', self.report())
 
-  def test_a_build_gn_cannot_write(self):
-    # tools/gn fails: nothing else is asked, what it left is removed, and
-    # the next build is tried.
-    self.lay_builds([
-        {'name': 'ci\\host_debug', 'gn': self.DEBUG},
-        {
-            'name': 'ci\\host_release',
-            'gn': ['--target-dir', 'ci/host_release', '--runtime-mode', 'release']
-        },
-    ])
-    starts = self.stage(verdicts={'gn_gen_host_debug': 'exit 1'})
-    self.assertEqual([start[0] for start in starts], [
-        'gn_gen_host_debug', 'gn_gen_host_release', 'gn_args_host_release',
-        'ninja_commands_host_release', 'gn_desc_host_release'
-    ])
-    self.assertFalse(os.path.lexists(os.path.join(self.engine_src, 'out', 'ci', 'host_debug')))
-    self.assertFalse(os.path.lexists(os.path.join(self.engine_src, 'out', 'ci', 'host_release')))
-    self.assertFalse(
-        os.path.exists(os.path.join(self.logs, windows_probe.PREFIX + 'gn_files_host_debug.zip'))
-    )
-    self.assertNotIn('EXCEPTION', self.report())
-
-  def test_a_target_ninja_does_not_list(self):
-    # ninja ends the listing of a target it does not know with nothing:
-    # the commands of the default target are listed then, and kept too. A
-    # build without targets of its own has asked for those already.
-    self.lay_builds([
-        {'name': 'ci\\host_debug', 'gn': self.DEBUG, 'ninja': {'targets': ['windows']}},
-        {'name': 'ci\\host_release', 'gn': ['--target-dir', 'ci/host_release']},
-    ])
-    failed = {'ninja_commands_host_debug': 'exit 1', 'ninja_commands_host_release': 'exit 1'}
-    starts = self.stage(verdicts=failed)
-    self.assertEqual([start[0] for start in starts], [
-        'gn_gen_host_debug', 'gn_args_host_debug', 'ninja_commands_host_debug',
-        'ninja_commands_all_host_debug', 'gn_desc_host_debug', 'gn_gen_host_release',
-        'gn_args_host_release', 'ninja_commands_host_release', 'gn_desc_host_release'
-    ])
-    self.assertEqual(starts[2][1][1:], ['-C', 'out/ci/host_debug', '-t', 'commands', 'windows'])
-    self.assertEqual(starts[3][1][1:], ['-C', 'out/ci/host_debug', '-t', 'commands'])
-    self.assertEqual(starts[7][1][1:], ['-C', 'out/ci/host_release', '-t', 'commands'])
-    name = windows_probe.PREFIX + 'gn_commands_host_debug.zip'
-    with zipfile.ZipFile(os.path.join(self.logs, name)) as files:
-      self.assertEqual(
-          sorted(files.namelist()), [
-              windows_probe.PREFIX + 'gn_args_host_debug.txt',
-              windows_probe.PREFIX + 'ninja_commands_all_host_debug.txt',
-              windows_probe.PREFIX + 'ninja_commands_host_debug.txt'
-          ]
-      )
-    self.assertNotIn('EXCEPTION', self.report())
-
-  def test_no_builder_file(self):
-    self.assertEqual(self.stage(), [])
-    report = self.report()
-    self.assertNotIn('EXCEPTION', report)
-    self.assertIn('0 host build(s) in ', report)
-
-  def test_a_build_after_the_stage_s_time(self):
-    # The builds have a time together; one that would begin after it is
-    # named and not asked about.
-    self.lay_builds([{'name': 'ci\\host_debug', 'gn': self.DEBUG}])
-    with unittest.mock.patch.object(windows_probe, 'GN_BUILDS_LIMIT_SECS', -1):
-      self.assertEqual(self.stage(), [])
-    report = self.report()
-    self.assertNotIn('EXCEPTION', report)
-    self.assertIn('ci\\host_debug: not asked about: the stage has had its time\n', report)
-    self.assertFalse(os.path.lexists(os.path.join(self.engine_src, 'out')))
+  def test_the_files_on_trial_are_files_of_the_checkout(self):
+    # build/bazel/ -> build/ -> flutter/ -> engine/src -> engine -> the root.
+    root = os.path.abspath(__file__)
+    for _ in range(6):
+      root = os.path.dirname(root)
+    if not os.path.isdir(os.path.join(root, 'build_defs', 'dist')):
+      self.skipTest('no checkout around the module')
+    for file in windows_probe.TRIAL_TESTS:
+      self.assertTrue(os.path.isfile(os.path.join(root, *file.split('/'))), file)
 
 
 class ScriptTest(ProbeTestCase):
@@ -2644,7 +2605,7 @@ class ScriptTest(ProbeTestCase):
   def test_every_stage_left_out(self):
     status, output = self.script([
         '--engine-src', self.engine_src, '--skip',
-        'machine,tools,gn,bazel,steps,resources,artifacts,converter,gn_builds'
+        'machine,tools,gn,bazel,steps,resources,artifacts,converter,tests'
     ])
     self.assertEqual(status, 0, output)
     self.assertIn('#### summary', output)
@@ -2653,12 +2614,12 @@ class ScriptTest(ProbeTestCase):
     self.assertNotIn('\n-- ', output)
 
   def test_the_stages_in_their_order(self):
-    names = ['machine', 'tools', 'gn', 'bazel', 'steps', 'resources', 'converter', 'gn_builds']
+    names = ['machine', 'tools', 'gn', 'bazel', 'steps', 'resources', 'converter', 'tests']
     status, output = self.script(['--engine-src', self.engine_src, '--skip', ','.join(names)])
     self.assertEqual(status, 0, output)
     # The resources' stage reads what the steps' stage built; the
-    # converter's is the longest of the three; GN's other builds, which
-    # nothing waits for, are the last.
+    # converter's is the longest of the three; the unit tests on trial,
+    # which nothing waits for, are the last.
     left_out = [
         line[len('#### '):].partition(':')[0]
         for line in output.splitlines()
@@ -2704,9 +2665,10 @@ class ScriptTest(ProbeTestCase):
     )
     self.assertIn('#### converter', output)
     self.assertIn('-- converter_check: not started', output)
-    # And GN's other builds, of which a checkout without builder files has none.
-    self.assertIn('#### gn_builds', output)
-    self.assertIn('0 host build(s) in ', output)
+    # And the unit tests on trial, whose files such a checkout has not.
+    self.assertIn('#### tests', output)
+    for file in windows_probe.TRIAL_TESTS:
+      self.assertIn('test on trial: %s: not there\n' % file, self.report())
 
   def test_an_argument_it_does_not_know(self):
     status, _ = self.script(['--no-such-argument'])

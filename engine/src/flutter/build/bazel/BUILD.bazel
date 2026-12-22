@@ -467,3 +467,25 @@ checkout_script_test(
     data = ["//engine/src/flutter/ci/builders:json"],
     script = "windows_probe_test.py",
 )
+
+# windows_trial.py's unit tests (ci.md, "Windows: a probe, and a port's
+# first step"): the build it reads from a builder file, the flags it gives
+# tools/gn, an archive held against GN's entry by entry, and the trial from
+# start to end with its commands recorded. Not on a Windows host yet: there
+# the file runs on trial first, as the tests of build_defs/dist that are new
+# with it do (windows_probe.py's TRIAL_TESTS).
+checkout_script_test(
+    name = "windows_trial_test",
+    srcs = [
+        "bazel_ci.py",
+        "windows_probe.py",
+        "windows_trial.py",
+        "windows_trial_test.py",
+    ],
+    data = ["//engine/src/flutter/ci/builders:json"],
+    script = "windows_trial_test.py",
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)

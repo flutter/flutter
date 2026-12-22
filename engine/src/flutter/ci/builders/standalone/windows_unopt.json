@@ -103,7 +103,11 @@
                 "//engine/src/flutter/third_party/accessibility:accessibility_unittests",
                 "//engine/src/flutter/build/archives:windows_flutter",
                 "//engine/src/flutter/shell/platform/embedder:embedder-archive",
-                "//engine/src/flutter/tools/path_ops:path_ops"
+                "//engine/src/flutter/tools/path_ops:path_ops",
+                "//engine/src/flutter/build/archives:artifacts",
+                "//engine/src/flutter/impeller/toolkit/interop:sdk",
+                "//engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_archive",
+                "//engine/src/flutter/shell/testing:flutter_tester_opengles"
             ]
         },
         {
@@ -115,6 +119,17 @@
                 "--experimental_convenience_symlinks=ignore",
                 "//build_defs:tests"
             ]
+        },
+        {
+            "name": "windows_bazel_trial",
+            "language": "python3",
+            "script": "flutter/build/bazel/windows_trial.py",
+            "parameters": [
+                "--build",
+                "ci\\host_debug"
+            ],
+            "max_attempts": 1,
+            "test_timeout_secs": 2700
         }
     ]
 }
