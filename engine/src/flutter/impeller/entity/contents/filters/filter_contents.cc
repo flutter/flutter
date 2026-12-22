@@ -258,11 +258,14 @@ std::optional<Snapshot> FilterContents::RenderToSnapshot(
   // Resolve the render instruction (entity) from the filter and render it to a
   // snapshot.
   if (std::optional<Entity> result =
-          GetEntity(renderer, entity, options.coverage_limit);
+          GetEntity(renderer, entity,
+                    options.read_area.has_value() ? options.read_area
+                                                  : options.coverage_limit);
       result.has_value()) {
     return result->GetContents()->RenderToSnapshot(
         renderer, result.value(),
         {.coverage_limit = options.coverage_limit,
+         .read_area = options.read_area,
          .sampler_descriptor = std::nullopt,
          .msaa_enabled = true,
          .mip_count = options.mip_count,

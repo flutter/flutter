@@ -22,10 +22,12 @@ std::optional<Snapshot> FilterContentsFilterInput::GetSnapshot(
     const ContentContext& renderer,
     const Entity& entity,
     std::optional<Rect> coverage_limit,
-    int32_t mip_count) const {
+    int32_t mip_count,
+    std::optional<Rect> read_area) const {
   if (!snapshot_.has_value()) {
     snapshot_ = filter_->RenderToSnapshot(renderer, entity,
                                           {.coverage_limit = coverage_limit,
+                                           .read_area = read_area,
                                            .sampler_descriptor = std::nullopt,
                                            .msaa_enabled = true,
                                            .mip_count = mip_count,

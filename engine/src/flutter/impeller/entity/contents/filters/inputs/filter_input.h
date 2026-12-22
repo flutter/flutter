@@ -64,6 +64,10 @@ class FilterInput {
   /// input that needs to be rendered. This can be used as an optimization.
   /// @param[in] mip_count The number of mip levels to generate for the snapshot
   /// texture. Defaults to 1 (no mips).
+  /// @param[in] read_area An optional rectangle that contains everything that
+  /// is going to be read from the snapshot. The rest can stay transparent.
+  /// Unlike `coverage_limit`, it doesn't change the size of a texture that is
+  /// rendered for the snapshot.
   ///
   /// @return A `Snapshot` containing the rendered texture and its transform, or
   /// `std::nullopt` if the input cannot be rendered or results in an empty
@@ -73,7 +77,8 @@ class FilterInput {
       const ContentContext& renderer,
       const Entity& entity,
       std::optional<Rect> coverage_limit = std::nullopt,
-      int32_t mip_count = 1) const = 0;
+      int32_t mip_count = 1,
+      std::optional<Rect> read_area = std::nullopt) const = 0;
 
   std::optional<Rect> GetLocalCoverage(const Entity& entity) const;
 

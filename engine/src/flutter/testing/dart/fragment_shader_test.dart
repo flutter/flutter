@@ -1677,42 +1677,132 @@ void main() async {
 
   _runImpellerTest('ImageFilter.shader finds what is beyond a clip within its radius', () async {
     final FragmentShader shader = await _offsetShader(const Offset(10, 0));
-    final Picture picture = _paintTwoHalves();
+    final Picture picture = _paintRedAndBlue();
     final builder = SceneBuilder()
       ..pushClipRect(const Rect.fromLTRB(0, 0, 50, 100))
       ..pushImageFilter(ImageFilter.shader(shader, radiusX: 10, radiusY: 0))
       ..addPicture(Offset.zero, picture);
     final Uint8List pixels = await _renderScene(builder);
 
-    expect(_colorAt(pixels, 35, 50), _red);
+    expect(_colorAt(pixels, 35, 50), _isCloseTo(_red));
     // This one reads the pixel at 55, which is beyond the clip.
-    expect(_colorAt(pixels, 45, 50), _blue);
+    expect(_colorAt(pixels, 45, 50), _isCloseTo(_blue));
     // Nothing is painted beyond the clip.
     expect(_colorAt(pixels, 55, 50), const Color(0x00000000));
     shader.dispose();
   });
 
-  _runImpellerTest('ImageFilter.shader finds the blur beyond a clip within its radius', () async {
-    final FragmentShader shader = await _offsetShader(const Offset(20, 0));
-    final builder = SceneBuilder()
-      ..addPicture(Offset.zero, _paintTwoHalves())
-      ..pushClipRect(const Rect.fromLTRB(10, 20, 45, 80))
-      ..pushBackdropFilter(
+  _runImpellerTest('ImageFilter.shader finds what another filter renders beyond a clip', () async {
+    const green = Color(0xFF00FF00);
+    const yellow = Color(0xFFFFFF00);
+    const cyan = Color(0xFF00FFFF);
+    final FragmentShader outer = await _offsetShader(const Offset(20, 0));
+    final FragmentShader inner = await _offsetShader(Offset.zero);
+    // A filter, and what it makes of red and blue.
+    final filters = <(ImageFilter, Color, Color)>[
+      (ImageFilter.blur(sigmaX: 1, sigmaY: 1), _red, _blue),
+      (const ColorFilter.mode(green, BlendMode.plus), yellow, cyan),
+      (const ColorFilter.mode(green, BlendMode.difference), yellow, cyan),
+      (const ColorFilter.matrix(_addGreen), yellow, cyan),
+      (ImageFilter.shader(inner, radiusX: 0, radiusY: 0), _red, _blue),
+      (
         ImageFilter.compose(
-          outer: ImageFilter.shader(shader, radiusX: 20, radiusY: 0),
-          inner: ImageFilter.blur(sigmaX: 2, sigmaY: 2),
+          outer: const ColorFilter.mode(green, BlendMode.plus),
+          inner: ImageFilter.blur(sigmaX: 1, sigmaY: 1),
         ),
-      );
-    final Uint8List pixels = await _renderScene(builder);
+        yellow,
+        cyan,
+      ),
+    ];
 
-    // Both read pixels that are far enough away from the edge between the two
-    // colors for the blur not to mix them.
-    expect(_colorAt(pixels, 15, 50), _red);
-    // This one reads the pixel at 60, which is beyond the clip.
-    expect(_colorAt(pixels, 40, 50), _blue);
-    // Beyond the clip, everything is as it was.
-    expect(_colorAt(pixels, 47, 50), _red);
+    for (final (ImageFilter innerFilter, Color red, Color blue) in filters) {
+      final filter = ImageFilter.compose(
+        outer: ImageFilter.shader(outer, radiusX: 20, radiusY: 0),
+        inner: innerFilter,
+      );
+      // Everything in the clip is red, and blue starts beyond it.
+      const clip = Rect.fromLTRB(25, 20, 55, 80);
+      final Picture page = _paintRedAndBlue(edge: 60);
+      final scenes = <String, SceneBuilder>{
+        'backdrop': SceneBuilder()
+          ..addPicture(Offset.zero, page)
+          ..pushClipRect(clip)
+          ..pushBackdropFilter(filter),
+        'shared backdrop': SceneBuilder()
+          ..addPicture(Offset.zero, page)
+          ..pushClipRect(clip.translate(0, -10))
+          ..pushBackdropFilter(filter, backdropId: 1)
+          ..pop()
+          ..pop()
+          ..pushClipRect(clip)
+          ..pushBackdropFilter(filter, backdropId: 1),
+        'layer': SceneBuilder()
+          ..pushClipRect(clip)
+          ..pushImageFilter(filter)
+          ..addPicture(Offset.zero, page),
+        'draw call': SceneBuilder()
+          ..pushClipRect(clip)
+          ..addPicture(Offset.zero, _paintRedAndBlue(edge: 60, imageFilter: filter)),
+      };
+      for (final MapEntry(key: String name, value: SceneBuilder builder) in scenes.entries) {
+        final Uint8List pixels = await _renderScene(builder);
+        final reason = '$name with $innerFilter';
+
+        // These read the pixels at 50 and 70.
+        expect(_colorAt(pixels, 30, 50), _isCloseTo(red), reason: reason);
+        expect(_colorAt(pixels, 50, 50), _isCloseTo(blue), reason: reason);
+      }
+    }
+    outer.dispose();
+    inner.dispose();
+  });
+
+  _runImpellerTest('the size that ImageFilter.shader sees does not depend on the clip', () async {
+    final FragmentProgram program = await FragmentProgram.fromAsset('filter_shader_size.frag.iplr');
+    final FragmentShader shader = program.fragmentShader();
+    Future<Color> sizeAt(Offset position) async {
+      final builder = SceneBuilder()
+        ..pushClipRect(position & const Size(20, 20))
+        ..pushBackdropFilter(
+          ImageFilter.compose(
+            outer: ImageFilter.shader(shader, radiusX: 5, radiusY: 5),
+            inner: ImageFilter.blur(sigmaX: 2, sigmaY: 2),
+          ),
+        );
+      return _colorAt(
+        await _renderScene(builder),
+        position.dx.toInt() + 10,
+        position.dy.toInt() + 10,
+      );
+    }
+
+    final Color size = await sizeAt(const Offset(20, 20));
+    expect(size.a, 1.0);
+    expect(await sizeAt(const Offset(23, 41)), size);
+    expect(await sizeAt(const Offset(60, 50)), size);
     shader.dispose();
+  });
+
+  _runImpellerTest('the radius of ImageFilter.shader does not change the picture', () async {
+    final FragmentShader outer = await _offsetShader(const Offset(-7, 0));
+    final FragmentShader inner = await _offsetShader(const Offset(0, 13));
+    Future<Uint8List> render(ImageFilter outer, ImageFilter inner) {
+      final builder = SceneBuilder()
+        ..addPicture(Offset.zero, _paintCheckerboard())
+        ..pushClipRect(const Rect.fromLTRB(30, 20, 70, 60))
+        ..pushBackdropFilter(ImageFilter.compose(outer: outer, inner: inner));
+      return _renderScene(builder);
+    }
+
+    final Uint8List expected = await render(ImageFilter.shader(outer), ImageFilter.shader(inner));
+    final Uint8List pixels = await render(
+      ImageFilter.shader(outer, radiusX: 7, radiusY: 0),
+      ImageFilter.shader(inner, radiusX: 0, radiusY: 13),
+    );
+
+    expect(pixels, expected);
+    outer.dispose();
+    inner.dispose();
   });
 
   test('FragmentShader The ink_sparkle shader is accepted', () async {
@@ -1761,12 +1851,41 @@ Future<FragmentShader> _offsetShader(Offset offset) async {
     ..setFloat(3, offset.dy);
 }
 
-/// Red on the left, and blue on the right.
-Picture _paintTwoHalves() {
+const _addGreen = <double>[
+  1, 0, 0, 0, 0, //
+  0, 1, 0, 0, 255, //
+  0, 0, 1, 0, 0, //
+  0, 0, 0, 1, 0, //
+];
+
+/// Red to the left of [edge], and blue to the right of it.
+Picture _paintRedAndBlue({double edge = 50, ImageFilter? imageFilter}) {
   final recorder = PictureRecorder();
-  Canvas(recorder)
-    ..drawRect(const Rect.fromLTRB(0, 0, 50, 100), Paint()..color = _red)
-    ..drawRect(const Rect.fromLTRB(50, 0, 100, 100), Paint()..color = _blue);
+  final double stop = edge / _sceneSize;
+  final paint = Paint()
+    ..shader = Gradient.linear(
+      Offset.zero,
+      Offset(_sceneSize.toDouble(), 0),
+      const <Color>[_red, _red, _blue, _blue],
+      <double>[0, stop, stop, 1],
+    )
+    ..imageFilter = imageFilter;
+  Canvas(recorder).drawRect(Offset.zero & Size.square(_sceneSize.toDouble()), paint);
+  return recorder.endRecording();
+}
+
+/// Fields of five pixels, every one in another color.
+Picture _paintCheckerboard() {
+  final recorder = PictureRecorder();
+  final canvas = Canvas(recorder);
+  for (var y = 0; y < 20; y++) {
+    for (var x = 0; x < 20; x++) {
+      canvas.drawRect(
+        Rect.fromLTWH(x * 5, y * 5, 5, 5),
+        Paint()..color = Color.fromARGB(255, x * 12, y * 12, (x + y).isEven ? 255 : 0),
+      );
+    }
+  }
   return recorder.endRecording();
 }
 
@@ -1778,6 +1897,16 @@ Future<Uint8List> _renderScene(SceneBuilder builder) async {
   image.dispose();
   return bytes.buffer.asUint8List();
 }
+
+/// Matches a color with a tolerance for the rounding of gradients.
+Matcher _isCloseTo(Color expected) => predicate<Color>(
+  (Color actual) =>
+      (actual.a - expected.a).abs() < 0.02 &&
+      (actual.r - expected.r).abs() < 0.02 &&
+      (actual.g - expected.g).abs() < 0.02 &&
+      (actual.b - expected.b).abs() < 0.02,
+  'is close to $expected',
+);
 
 Color _colorAt(Uint8List pixels, int x, int y) {
   final int offset = (y * _sceneSize + x) * 4;

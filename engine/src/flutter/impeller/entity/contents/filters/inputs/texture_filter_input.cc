@@ -21,7 +21,8 @@ std::optional<Snapshot> TextureFilterInput::GetSnapshot(
     const ContentContext& renderer,
     const Entity& entity,
     std::optional<Rect> coverage_limit,
-    int32_t mip_count) const {
+    int32_t mip_count,
+    std::optional<Rect> read_area) const {
   auto snapshot =
       Snapshot{.texture = texture_, .transform = GetTransform(entity)};
   if (texture_->GetMipCount() > 1) {

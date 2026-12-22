@@ -18,6 +18,26 @@
 
 namespace impeller {
 
+namespace {
+
+/// Returns an entity like `entity` for an input of which only `read_area` is
+/// needed.
+///
+/// Some filters limit what they render to the coverage hint of the entity's
+/// contents. These are the contents of the outermost filter, so without this,
+/// what the shader reads beyond the hint would be missing.
+Entity MakeInputEntity(const Entity& entity, const Rect& read_area) {
+  std::shared_ptr<Contents> contents = AnonymousContents::Make(
+      [](const ContentContext&, const Entity&, RenderPass&) { return true; },
+      [read_area](const Entity&) { return read_area; });
+  contents->SetCoverageHint(read_area);
+  Entity input_entity = entity.Clone();
+  input_entity.SetContents(std::move(contents));
+  return input_entity;
+}
+
+}  // namespace
+
 void RuntimeEffectFilterContents::SetRuntimeStage(
     std::shared_ptr<RuntimeStage> runtime_stage) {
   runtime_stage_ = std::move(runtime_stage);
@@ -61,8 +81,21 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
     return std::nullopt;
   }
 
-  std::optional<Snapshot> input_snapshot =
-      inputs[0]->GetSnapshot("RuntimeEffectContents", renderer, entity);
+  // The shader reads what is needed of its output, and as far around that as
+  // the radius says. No more than that has to be rendered for it.
+  std::optional<Rect> whole_input_coverage = inputs[0]->GetCoverage(entity);
+  std::optional<Rect> read_area;
+  if (coverage_hint.has_value() && whole_input_coverage.has_value() &&
+      HasRadius()) {
+    read_area = coverage_hint->Expand(radius_x_, radius_y_)
+                    .Intersection(whole_input_coverage.value());
+  }
+
+  std::optional<Snapshot> input_snapshot = inputs[0]->GetSnapshot(
+      "RuntimeEffectContents", renderer,
+      read_area.has_value() ? MakeInputEntity(entity, read_area.value())
+                            : entity.Clone(),
+      /*coverage_limit=*/std::nullopt, /*mip_count=*/1, read_area);
   if (!input_snapshot.has_value()) {
     return std::nullopt;
   }
@@ -101,6 +134,12 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
         rasterized_area.GetLeftBottom(),  //
         rasterized_area.GetRightBottom()  //
     });
+    // The shader sees the size of the texture. It must not depend on how much
+    // of the input was rendered for this place, so take the whole input.
+    const Rect texture_coverage =
+        read_area.has_value()
+            ? whole_input_coverage.value_or(maybe_input_coverage.value())
+            : maybe_input_coverage.value();
     TextureContents texture_contents;
     texture_contents.SetTexture(input_snapshot->texture);
     std::optional<Rect> bounds =
@@ -119,9 +158,8 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
                               const Entity& entity, RenderPass& pass) -> bool {
             return texture_contents.Render(renderer, entity, pass);
           },
-          [maybe_input_coverage,
+          [texture_coverage,
            entity_offset](const Entity& entity) -> std::optional<Rect> {
-            Rect coverage = maybe_input_coverage.value();
             // The LT values come from the offset of the clip rect, that creates
             // the clipping effect on the content that will be rendered from
             // the fragment shader.  The RB values define the region we'll be
@@ -135,7 +173,8 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
             // magic width/height values sent to the fragment shader don't take
             // the rasterized image's size into account.
             return Rect::MakeLTRB(entity_offset.x, entity_offset.y,
-                                  coverage.GetRight(), coverage.GetBottom());
+                                  texture_coverage.GetRight(),
+                                  texture_coverage.GetBottom());
           });
 
       Entity entity;

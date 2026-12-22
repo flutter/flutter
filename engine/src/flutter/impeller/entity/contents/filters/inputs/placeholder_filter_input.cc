@@ -18,7 +18,8 @@ std::optional<Snapshot> PlaceholderFilterInput::GetSnapshot(
     const ContentContext& renderer,
     const Entity& entity,
     std::optional<Rect> coverage_limit,
-    int32_t mip_count) const {
+    int32_t mip_count,
+    std::optional<Rect> read_area) const {
   return std::nullopt;
 }
 

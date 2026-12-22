@@ -82,10 +82,23 @@ std::optional<Snapshot> Contents::RenderToSnapshot(
   }
 
   ISize subpass_size = ISize::Ceil(coverage->GetSize());
+  std::optional<IRect32> scissor;
+  if (options.read_area.has_value()) {
+    scissor =
+        IRect32::RoundOut(options.read_area->Shift(-coverage->GetOrigin()))
+            .Intersection(IRect32::MakeSize(subpass_size))
+            .value_or(IRect32());
+  }
   absl::StatusOr<RenderTarget> render_target = renderer.MakeSubpass(
       options.label, subpass_size, command_buffer,
-      [&contents = *this, &entity, &coverage](const ContentContext& renderer,
-                                              RenderPass& pass) -> bool {
+      [&contents = *this, &entity, &coverage, &scissor](
+          const ContentContext& renderer, RenderPass& pass) -> bool {
+        if (scissor.has_value()) {
+          if (scissor->IsEmpty()) {
+            return true;
+          }
+          pass.SetScissor(scissor.value());
+        }
         Entity sub_entity;
         sub_entity.SetBlendMode(BlendMode::kSrcOver);
         sub_entity.SetTransform(

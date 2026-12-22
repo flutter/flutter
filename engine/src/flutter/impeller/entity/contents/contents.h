@@ -84,6 +84,11 @@ class Contents {
 
   struct SnapshotOptions {
     std::optional<Rect> coverage_limit = std::nullopt;
+    /// The area of the snapshot that is going to be read, when that is known.
+    /// Whatever lies outside of it can stay transparent. Unlike
+    /// `coverage_limit`, this doesn't make the texture any smaller. That
+    /// matters to runtime effects, which see where they are in the texture.
+    std::optional<Rect> read_area = std::nullopt;
     std::optional<SamplerDescriptor> sampler_descriptor = std::nullopt;
     bool msaa_enabled = true;
     int32_t mip_count = 1;

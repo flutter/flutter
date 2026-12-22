@@ -15,6 +15,7 @@ if (enable_unittests) {
     "double_sampler.frag",
     "filter_shader_fractional_texel.frag",
     "filter_shader_offset.frag",
+    "filter_shader_size.frag",
     "filter_shader.frag",
     "functions.frag",
     "missing_size.frag",

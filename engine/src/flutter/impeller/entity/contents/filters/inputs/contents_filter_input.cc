@@ -20,7 +20,8 @@ std::optional<Snapshot> ContentsFilterInput::GetSnapshot(
     const ContentContext& renderer,
     const Entity& entity,
     std::optional<Rect> coverage_limit,
-    int32_t mip_count) const {
+    int32_t mip_count,
+    std::optional<Rect> read_area) const {
   if (!coverage_limit.has_value() && entity.GetContents()) {
     coverage_limit = entity.GetContents()->GetCoverageHint();
   }
@@ -30,6 +31,7 @@ std::optional<Snapshot> ContentsFilterInput::GetSnapshot(
                                     entity,    // entity
                                     {
                                         .coverage_limit = coverage_limit,    //
+                                        .read_area = read_area,              //
                                         .sampler_descriptor = std::nullopt,  //
                                         .msaa_enabled = msaa_enabled_,       //
                                         .mip_count = mip_count,              //
