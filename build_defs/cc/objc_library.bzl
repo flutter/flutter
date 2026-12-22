@@ -16,6 +16,9 @@ toolchain's flags, then the target's `copts`, which carry the Objective-C
 flags GN's `cflags_objc`/`cflags_objcc` hold (ARC among them:
 copts.bzl's MACOS_CFLAGS_OBJC). Its archive links like a cc_library's, and
 `alwayslink` makes it a GN source_set's objects (-force_load on a Mac).
+Like a cc_library it has the `compilation_outputs` output group, its
+objects: what a build asks for that wants a target's compiles and nothing
+after them (the lint's database, tools/gn_to_bazel/tool/compile_commands.py).
 
 The converter emits one beside a `cc_library` whose GN target has
 Objective-C sources (`<name>_objc`, the same headers and deps, the target's
@@ -105,9 +108,14 @@ def _flutter_objc_library_impl(ctx):
         alwayslink = ctx.attr.alwayslink,
         disallow_dynamic_library = True,
     )
+    objects = depset(compilation_outputs.objects + compilation_outputs.pic_objects)
     return [
-        DefaultInfo(files = depset(compilation_outputs.objects + compilation_outputs.pic_objects)),
+        DefaultInfo(files = objects),
         CcInfo(compilation_context = compilation_context, linking_context = linking_context),
+        # cc_library's group of the name. Without it a build of
+        # --output_groups=compilation_outputs builds nothing of the target,
+        # and says nothing.
+        OutputGroupInfo(compilation_outputs = objects),
     ]
 
 flutter_objc_library = rule(

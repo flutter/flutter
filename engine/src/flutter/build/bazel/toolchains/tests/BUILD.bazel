@@ -8,6 +8,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//build_defs/cc:copts.bzl", "FLUTTER_CFLAGS_OBJCC", "FLUTTER_COPTS", "FLUTTER_LOCAL_DEFINES", "MACOS_CFLAGS_OBJCC")
 load("//build_defs/cc:objc_library.bzl", "flutter_objc_library")
+load("//build_defs/cc:objc_library_test.bzl", "objc_library_test_suite")
 load("//build_defs/cc:swift_library.bzl", "flutter_swift_library")
 load(":compile_flags_test.bzl", "compile_flags_test_suite")
 
@@ -118,6 +119,13 @@ flutter_objc_library(
     local_defines = FLUTTER_LOCAL_DEFINES,
     target_compatible_with = ["@platforms//os:macos"],
     deps = ["//engine/src:include_root"],
+)
+
+# The rule's own test, on the library above: its objects are what a build of
+# the compiles alone is given (build_defs/cc/objc_library_test.bzl).
+objc_library_test_suite(
+    name = "objc_library_test",
+    subject = ":macos_objc_smoke",
 )
 
 cc_test(
