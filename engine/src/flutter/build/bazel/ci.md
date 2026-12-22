@@ -1041,21 +1041,51 @@ entries stand for GN's copy: the build directory's `toolchain.ninja` has
 the command of every archive, built or not (`build/zip.py -o <archive>`
 and `-i <source> <name>` for each entry), and a source that is a directory
 stands for the files under it, so that the Dart SDK's archive is held
-against the prebuilt SDK's tree file by file.
+against the prebuilt SDK's tree file by file. The comparison of names is
+one of sets; the stage then says whether the names both have come in GN's
+order, with which modes each archive stores its entries, and, where GN's
+archive is there, which entries have another mode. The lists in full are
+files of the logs directory (a line of the report is cut).
 
-The last stage, `gn_builds`, asks GN about the builds this machine does not
-make. The Windows builds that upload an engine are other builders'
-(`ci/builders/windows_host_engine.json` and `windows_arm_host_engine.json`:
-debug, profile and release, for x64 and for arm64): optimized, and but for
-the debug ones with ThinLTO, where this machine's build is neither. For
-each of them `tools/gn` writes the build directory from the build's own
-flags, as the recipe would -- nothing is built -- and the report keeps of
-it what the `gn` stage keeps of the machine's own build: `args.gn` and the
-ninja files, the values of GN's arguments, the commands of the build's own
-targets (`ninja -t commands`), and GN's description of every target. The
-directory is removed again; one that is there already is somebody's build
-and is left alone. It is what an optimized Windows build of this port is
-held against before a machine has built one.
+The last stage, `tests`, runs unit tests on trial (`TRIAL_TESTS`): the
+tests of scripts whose subject is how a host treats a file -- the install's
+Windows program, the modes an archive stores, a params file's line ends --
+and of the trial script below. Their Bazel targets are incompatible with
+Windows until the files have passed here, run by the machine's Python from
+their own directories; then they join the rules' tests on that machine.
+
+**The trial of a build that ships** is the builder's last test,
+`windows_trial.py --build "ci\host_debug"`. The Windows builds that upload
+an engine are other builders' (`ci/builders/windows_host_engine.json` and
+its neighbours) and GN's: their file wants no tests among them, and they
+are the first stage of a presubmit, which every other build waits for. So
+the build is tried here, where nothing waits: the script reads it from its
+builder file, gives its flags the form a Bazel build's have (`--rbe` as
+`--no-rbe --bazel --bazel-rbe`), and runs the builder's own sequence in the
+build's own directory, which this machine has not got -- `tools/gn
+<flags>`, then `ninja -C out/ci/host_debug <the build's targets>` (the
+table's `windows` builds; the install there is a batch file that starts
+`build_defs/dist/install_files.py`, since Windows starts no shell script).
+Then each archive the builder uploads is held against GN's own of the same
+commit: the engine's builders have uploaded theirs by then, to the bucket
+the framework's tests take a presubmit's engine from, which anyone can
+read. The report says of each archive whether its entries are GN's and in
+GN's order, which have other sizes, bytes or modes, and of each DLL and
+program in it what it exports and imports and how large its sections are
+on either side; the lists in full are files. The trial gives the build one
+word of its own, `--keep_going`, so that one run names every failure where
+a builder's own build stops at the first, and the report quotes the lines
+of the build's output that name one. The build has a time limit -- one that
+is cut off leaves the compiles the workers finished in their cache, and the
+next presubmit's starts with those -- the directory is removed again, and
+the exit status is 0 whatever was found. A Windows bot's install asks for
+no convenience links, as the builder's other Bazel steps do.
+
+GN's own description of those builds -- `args.gn`, the ninja files, the
+commands of each build's targets and every target's description, for the
+debug, profile and release builds of x64 and arm64 -- was taken once on
+this machine by a stage that has left again (21 December 2026); it is what
+the optimized configuration was first held against, by analysis.
 
 `bazel_ci.py test --rbe` on a Windows host adds the root `.bazelrc`'s
 `--config=rbe_win`: the C++ compiles run on Windows workers of the RBE

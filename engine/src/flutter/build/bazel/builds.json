@@ -1,5 +1,5 @@
 {
-  "_comment": "Generated from ci/builders/{,standalone/}{linux,mac}_*.json by gn_to_bazel; do not edit. The builds as tools/gn --bazel and testing/run_tests.py read them (build/bazel/ci.md).",
+  "_comment": "Generated from ci/builders/{,standalone/}{linux,mac,windows}_*.json by gn_to_bazel; do not edit. The builds as tools/gn --bazel and testing/run_tests.py read them (build/bazel/ci.md).",
   "builds": {
     "linux": [
       {
@@ -4486,6 +4486,719 @@
         ],
         "build_directory": null,
         "config": "host_debug_unopt_arm64",
+        "unsupported": [],
+        "install": null,
+        "ninja_targets": [],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      }
+    ],
+    "windows": [
+      {
+        "file": "windows_android_aot_engine.json",
+        "name": "ci\\android_profile",
+        "gn": [
+          "--target-dir",
+          "ci/android_profile",
+          "--runtime-mode",
+          "profile",
+          "--android",
+          "--rbe"
+        ],
+        "build_directory": "ci/android_profile",
+        "config": null,
+        "unsupported": [
+          "--android (a Windows machine builds its own platform alone under Bazel so far)"
+        ],
+        "install": null,
+        "ninja_targets": [
+          "flutter/build/archives:archive_win_gen_snapshot"
+        ],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "windows_android_aot_engine.json",
+        "name": "ci\\android_profile_arm64",
+        "gn": [
+          "--target-dir",
+          "ci/android_profile_arm64",
+          "--runtime-mode",
+          "profile",
+          "--android",
+          "--android-cpu=arm64",
+          "--rbe"
+        ],
+        "build_directory": "ci/android_profile_arm64",
+        "config": null,
+        "unsupported": [
+          "--android (a Windows machine builds its own platform alone under Bazel so far)"
+        ],
+        "install": null,
+        "ninja_targets": [
+          "flutter/build/archives:archive_win_gen_snapshot"
+        ],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "windows_android_aot_engine.json",
+        "name": "ci\\android_profile_x64",
+        "gn": [
+          "--target-dir",
+          "ci/android_profile_x64",
+          "--runtime-mode",
+          "profile",
+          "--android",
+          "--android-cpu=x64",
+          "--rbe"
+        ],
+        "build_directory": "ci/android_profile_x64",
+        "config": null,
+        "unsupported": [
+          "--android (a Windows machine builds its own platform alone under Bazel so far)"
+        ],
+        "install": null,
+        "ninja_targets": [
+          "flutter/build/archives:archive_win_gen_snapshot"
+        ],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "windows_android_aot_engine.json",
+        "name": "ci\\android_release",
+        "gn": [
+          "--target-dir",
+          "ci/android_release",
+          "--runtime-mode",
+          "release",
+          "--android",
+          "--rbe"
+        ],
+        "build_directory": "ci/android_release",
+        "config": null,
+        "unsupported": [
+          "--android (a Windows machine builds its own platform alone under Bazel so far)"
+        ],
+        "install": null,
+        "ninja_targets": [
+          "flutter/build/archives:archive_win_gen_snapshot"
+        ],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "windows_android_aot_engine.json",
+        "name": "ci\\android_release_arm64",
+        "gn": [
+          "--target-dir",
+          "ci/android_release_arm64",
+          "--runtime-mode",
+          "release",
+          "--android",
+          "--android-cpu=arm64",
+          "--rbe"
+        ],
+        "build_directory": "ci/android_release_arm64",
+        "config": null,
+        "unsupported": [
+          "--android (a Windows machine builds its own platform alone under Bazel so far)"
+        ],
+        "install": null,
+        "ninja_targets": [
+          "flutter/build/archives:archive_win_gen_snapshot"
+        ],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "windows_android_aot_engine.json",
+        "name": "ci\\android_release_x64",
+        "gn": [
+          "--target-dir",
+          "ci/android_release_x64",
+          "--runtime-mode",
+          "release",
+          "--android",
+          "--android-cpu=x64",
+          "--rbe"
+        ],
+        "build_directory": "ci/android_release_x64",
+        "config": null,
+        "unsupported": [
+          "--android (a Windows machine builds its own platform alone under Bazel so far)"
+        ],
+        "install": null,
+        "ninja_targets": [
+          "flutter/build/archives:archive_win_gen_snapshot"
+        ],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "windows_arm_host_engine.json",
+        "name": "ci\\host_debug_arm64",
+        "gn": [
+          "--target-dir",
+          "ci/host_debug_arm64",
+          "--runtime-mode",
+          "debug",
+          "--no-lto",
+          "--windows-cpu",
+          "arm64",
+          "--rbe"
+        ],
+        "build_directory": "ci/host_debug_arm64",
+        "config": null,
+        "unsupported": [
+          "--windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)"
+        ],
+        "install": null,
+        "ninja_targets": [
+          "flutter/build/archives:artifacts",
+          "flutter/build/archives:embedder",
+          "flutter/tools/font_subset",
+          "flutter/build/archives:dart_sdk_archive",
+          "flutter/shell/platform/windows/client_wrapper:client_wrapper_archive",
+          "flutter/build/archives:windows_flutter",
+          "flutter/impeller/toolkit/interop:sdk"
+        ],
+        "ninja_targets_not_built": [
+          "flutter/shell/platform/windows/client_wrapper:client_wrapper_archive"
+        ],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "windows_arm_host_engine.json",
+        "name": "ci\\host_profile_arm64",
+        "gn": [
+          "--target-dir",
+          "ci/host_profile_arm64",
+          "--runtime-mode",
+          "profile",
+          "--thin-lto",
+          "--windows-cpu",
+          "arm64",
+          "--rbe"
+        ],
+        "build_directory": "ci/host_profile_arm64",
+        "config": null,
+        "unsupported": [
+          "--windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)"
+        ],
+        "install": null,
+        "ninja_targets": [
+          "windows",
+          "gen_snapshot",
+          "flutter/build/archives:windows_flutter"
+        ],
+        "ninja_targets_not_built": [
+          "windows"
+        ],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "windows_arm_host_engine.json",
+        "name": "ci\\host_release_arm64",
+        "gn": [
+          "--target-dir",
+          "ci/host_release_arm64",
+          "--runtime-mode",
+          "release",
+          "--thin-lto",
+          "--windows-cpu",
+          "arm64",
+          "--rbe"
+        ],
+        "build_directory": "ci/host_release_arm64",
+        "config": null,
+        "unsupported": [
+          "--windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)"
+        ],
+        "install": null,
+        "ninja_targets": [
+          "windows",
+          "gen_snapshot",
+          "flutter/build/archives:windows_flutter"
+        ],
+        "ninja_targets_not_built": [
+          "windows"
+        ],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "windows_host_engine.json",
+        "name": "ci\\host_debug",
+        "gn": [
+          "--target-dir",
+          "ci/host_debug",
+          "--runtime-mode",
+          "debug",
+          "--no-lto",
+          "--rbe"
+        ],
+        "build_directory": "ci/host_debug",
+        "config": "windows_host_debug",
+        "unsupported": [],
+        "install": "//engine/src/flutter/ci/builders:windows_host_debug",
+        "ninja_targets": [
+          "flutter/build/archives:artifacts",
+          "flutter/build/archives:embedder",
+          "flutter/tools/font_subset",
+          "flutter/build/archives:dart_sdk_archive",
+          "flutter/shell/platform/windows/client_wrapper:client_wrapper_archive",
+          "flutter/build/archives:windows_flutter",
+          "flutter/impeller/toolkit/interop:sdk"
+        ],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "windows_host_engine.json",
+        "name": "ci\\host_profile",
+        "gn": [
+          "--target-dir",
+          "ci/host_profile",
+          "--runtime-mode",
+          "profile",
+          "--thin-lto",
+          "--rbe"
+        ],
+        "build_directory": "ci/host_profile",
+        "config": null,
+        "unsupported": [
+          "--thin-lto (tools/gn turns LTO on unless --no-lto; the Windows toolchain of the Bazel build has none yet)"
+        ],
+        "install": null,
+        "ninja_targets": [
+          "windows",
+          "gen_snapshot",
+          "flutter/build/archives:windows_flutter"
+        ],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "windows_host_engine.json",
+        "name": "ci\\host_release",
+        "gn": [
+          "--target-dir",
+          "ci/host_release",
+          "--runtime-mode",
+          "release",
+          "--thin-lto",
+          "--rbe"
+        ],
+        "build_directory": "ci/host_release",
+        "config": null,
+        "unsupported": [
+          "--thin-lto (tools/gn turns LTO on unless --no-lto; the Windows toolchain of the Bazel build has none yet)"
+        ],
+        "install": null,
+        "ninja_targets": [
+          "windows",
+          "gen_snapshot",
+          "flutter/build/archives:windows_flutter"
+        ],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "windows_host_engine_test.json",
+        "name": "ci\\host_debug_test",
+        "gn": [
+          "--target-dir",
+          "ci/host_debug_test",
+          "--runtime-mode",
+          "debug",
+          "--no-lto",
+          "--rbe"
+        ],
+        "build_directory": "ci/host_debug_test",
+        "config": "windows_host_debug_test",
+        "unsupported": [],
+        "install": "//engine/src/flutter/ci/builders:windows_host_debug_test",
+        "ninja_targets": [
+          "flutter:unittests"
+        ],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {
+            "engine": []
+          },
+          "binaries": [],
+          "scripts": [],
+          "missing": [
+            "the engine type (no list of a Windows host's suites yet)"
+          ]
+        }
+      },
+      {
+        "file": "windows_unopt.json",
+        "name": "ci\\host_debug_unopt",
+        "gn": [
+          "--target-dir",
+          "ci/host_debug_unopt",
+          "--runtime-mode",
+          "debug",
+          "--unoptimized",
+          "--prebuilt-dart-sdk",
+          "--rbe"
+        ],
+        "build_directory": "ci/host_debug_unopt",
+        "config": "windows_host_debug_unopt",
+        "unsupported": [],
+        "install": null,
+        "ninja_targets": [],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": "//engine/src/flutter/ci/builders:windows_host_debug_unopt_tests",
+          "types": {
+            "engine": [],
+            "font-subset": [
+              "//engine/src/flutter/tools/font_subset:font_subset_test"
+            ]
+          },
+          "binaries": [],
+          "scripts": [
+            "//engine/src/flutter:gn_test",
+            "//engine/src/flutter/fml:fml_unittests",
+            "//engine/src/flutter/testing:testing_unittests",
+            "//engine/src/flutter/shell/geometry:geometry_unittests",
+            "//engine/src/flutter/assets:assets_unittests",
+            "//engine/src/flutter/display_list:display_list_unittests",
+            "//engine/src/flutter/display_list:display_list_rendertests",
+            "//engine/src/flutter/tools/font_subset:font_subset_test",
+            "//engine/src/flutter/build/bazel/dart_wrap/tests:dart_vm_smoke_test",
+            "//engine/src/flutter/shell/platform/common:common_cpp_core_unittests",
+            "//engine/src/flutter/flow:flow_unittests",
+            "//engine/src/flutter/shell/platform/common/client_wrapper:client_wrapper_unittests",
+            "//engine/src/flutter/shell/platform/glfw/client_wrapper:client_wrapper_glfw_unittests",
+            "//engine/src/flutter/third_party/tonic/tests:tonic_unittests",
+            "//engine/src/flutter/runtime:no_dart_plugin_registrant_unittests",
+            "//engine/src/flutter/runtime:dart_plugin_registrant_unittests",
+            "//engine/src/flutter/lib/gpu:gpu_unittests",
+            "//engine/src/flutter/shell/platform/embedder:embedder_proctable_unittests",
+            "//engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_windows_unittests",
+            "//engine/src/flutter/shell/gpu:gpu_surface_unittests",
+            "//engine/src/flutter/build/bazel/toolchains/tests:windows_response_file_test",
+            "//engine/src/flutter/build/bazel/gl_wrap/tests:gl_backends_smoke_test",
+            "//engine/src/flutter/build/bazel/gl_wrap/tests:swiftshader_static_smoke_test",
+            "//engine/src/flutter/build/bazel/toolchains/tests:windows_static_handle_test",
+            "//engine/src/flutter/runtime:runtime_unittests",
+            "//engine/src/flutter/lib/ui:ui_unittests",
+            "//engine/src/flutter/shell/platform/embedder:embedder_unittests",
+            "//engine/src/flutter/shell/platform/embedder:embedder_a11y_unittests",
+            "//engine/src/flutter/shell/platform/common:common_cpp_unittests",
+            "//engine/src/flutter/third_party/accessibility:accessibility_unittests",
+            "//build_defs:tests"
+          ],
+          "missing": [
+            "the engine type (no list of a Windows host's suites yet)"
+          ]
+        }
+      },
+      {
+        "file": "local_engine.json",
+        "name": "windows/android_debug_arm64",
+        "gn": [
+          "--runtime-mode",
+          "debug",
+          "--android",
+          "--android-cpu=arm64",
+          "--no-stripped",
+          "--no-lto",
+          "--rbe"
+        ],
+        "build_directory": null,
+        "config": null,
+        "unsupported": [
+          "--android (a Windows machine builds its own platform alone under Bazel so far)"
+        ],
+        "install": null,
+        "ninja_targets": [],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "local_engine.json",
+        "name": "windows/android_profile_arm64",
+        "gn": [
+          "--runtime-mode",
+          "profile",
+          "--android",
+          "--android-cpu=arm64",
+          "--no-stripped",
+          "--no-lto",
+          "--rbe"
+        ],
+        "build_directory": null,
+        "config": null,
+        "unsupported": [
+          "--android (a Windows machine builds its own platform alone under Bazel so far)"
+        ],
+        "install": null,
+        "ninja_targets": [],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "local_engine.json",
+        "name": "windows/android_release_arm64",
+        "gn": [
+          "--runtime-mode",
+          "release",
+          "--android",
+          "--android-cpu=arm64",
+          "--no-stripped",
+          "--no-lto",
+          "--rbe"
+        ],
+        "build_directory": null,
+        "config": null,
+        "unsupported": [
+          "--android (a Windows machine builds its own platform alone under Bazel so far)"
+        ],
+        "install": null,
+        "ninja_targets": [],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "local_engine.json",
+        "name": "windows/host_debug",
+        "gn": [
+          "--runtime-mode",
+          "debug",
+          "--no-stripped",
+          "--no-lto",
+          "--rbe"
+        ],
+        "build_directory": null,
+        "config": "windows_host_debug",
+        "unsupported": [],
+        "install": null,
+        "ninja_targets": [],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "local_engine.json",
+        "name": "windows/host_debug_unopt_arm64",
+        "gn": [
+          "--runtime-mode",
+          "debug",
+          "--unoptimized",
+          "--windows-cpu",
+          "arm64",
+          "--no-stripped",
+          "--no-lto",
+          "--rbe"
+        ],
+        "build_directory": null,
+        "config": null,
+        "unsupported": [
+          "--windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)"
+        ],
+        "install": null,
+        "ninja_targets": [],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "local_engine.json",
+        "name": "windows/host_profile",
+        "gn": [
+          "--runtime-mode",
+          "profile",
+          "--no-stripped",
+          "--no-lto",
+          "--rbe"
+        ],
+        "build_directory": null,
+        "config": "windows_host_profile",
+        "unsupported": [],
+        "install": null,
+        "ninja_targets": [],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "local_engine.json",
+        "name": "windows/host_release",
+        "gn": [
+          "--runtime-mode",
+          "release",
+          "--no-stripped",
+          "--no-lto",
+          "--rbe",
+          "--xcode-symlinks"
+        ],
+        "build_directory": null,
+        "config": "windows_host_release",
+        "unsupported": [],
+        "install": null,
+        "ninja_targets": [],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": null,
+          "types": {},
+          "binaries": [],
+          "scripts": [],
+          "missing": []
+        }
+      },
+      {
+        "file": "local_engine_common.json",
+        "name": "windows/host_debug_unopt",
+        "gn": [
+          "--runtime-mode",
+          "debug",
+          "--unoptimized",
+          "--no-stripped",
+          "--no-lto",
+          "--rbe"
+        ],
+        "build_directory": null,
+        "config": "windows_host_debug_unopt",
         "unsupported": [],
         "install": null,
         "ninja_targets": [],

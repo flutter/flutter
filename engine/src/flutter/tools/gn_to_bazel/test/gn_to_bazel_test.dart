@@ -12943,7 +12943,7 @@ build:mac_host_debug --compilation_mode=opt --//engine/src/flutter/common:runtim
         endsWith('''
 # Not configurations: the builds of these files that are not builds of this
 # scope -- another platform's, or a test-only build with no tools/gn step.
-# Every other build of the Linux and Mac builder files is above.
+# Every other build of the Linux, Mac and Windows builder files is above.
 #   linux_arm_host_engine.json: ci/fuchsia_debug_x64 -- a platform the Bazel build has none for yet (--target-os=fuchsia)
 #   linux_web_engine_test.json: web_tests/test_bundles/fallbacks -- no tools/gn step: not a build
 '''),
@@ -13472,6 +13472,132 @@ test_suite(
       expect(builder, contains('"script": "$bazelCiScript"'));
     });
 
+    test('a BUILD.bazel file names its tests by their rules', () {
+      expect(
+        bazelTestNames('''
+load("//build_defs/testing:testing.bzl", "flutter_cc_test")
+
+cc_test(
+    name = "smoke_test",
+    srcs = ["smoke_test.cc"],
+)
+
+flutter_cc_test(
+    # A comment before the name.
+    name = "fml_unittests",
+)
+
+cc_binary(
+    name = "impellerc",
+)
+
+zip_bundle(
+    name = "artifacts",
+)
+
+test_suite(
+    name = "tests",
+    tests = [":smoke_test"],
+)
+
+install_test_suite(name = "install_test")
+
+checkout_script_test(
+    name = "font_subset_test",
+)
+
+filegroup(
+    name = "not_a_test",
+    srcs = ["x_test.cc"],
+)
+'''),
+        <String>{'smoke_test', 'fml_unittests', 'tests', 'install_test', 'font_subset_test'},
+      );
+      expect(bazelTestNames(''), isEmpty);
+      // The checkout's own: the suite of the rules' tests, which builders'
+      // steps name.
+      final String rules = File(
+        p.join(Directory.current.path, '..', '..', '..', '..', '..', 'build_defs', 'BUILD.bazel'),
+      ).readAsStringSync();
+      expect(bazelTestNames(rules), contains('tests'));
+    });
+
+    test('a step that runs Bazel tests builds what is no test too: its suite has the tests', () {
+      const step =
+          '{"name": "Bazel: tests and builds", "language": "python3", '
+          '"script": "flutter/build/bazel/bazel_ci.py", "parameters": ["test", "--rbe", '
+          '"//build_defs:tests", "//engine/src/flutter/fml:fml_unittests", '
+          '"//engine/src/flutter/build/archives:artifacts", "//engine/src/flutter/tools/path_ops", '
+          '"//engine/src/flutter/testing/smoke_test"], '
+          '"contexts": []}';
+      final List<BuilderBuild> builds = builderBuilds(
+        configs(<String, String>{
+          'windows_unopt.json':
+              '{"builds": [${build(r'ci\\host_debug_unopt', '--target-dir ci/host_debug_unopt --runtime-mode debug --unoptimized --rbe', <String>[], tests: step)}]}',
+        }),
+      );
+      const labels = <String>[
+        '//build_defs:tests',
+        '//engine/src/flutter/fml:fml_unittests',
+        '//engine/src/flutter/build/archives:artifacts',
+        '//engine/src/flutter/tools/path_ops',
+        '//engine/src/flutter/testing/smoke_test',
+      ];
+      expect(builds.single.scriptTests, labels);
+      expect(builds.single.stepLabels, labels);
+      // What each package declares as tests. A label without a name is its
+      // package's target of the directory's name (the last two: a library
+      // and a test); a package that is not listed declares no test.
+      const bazelTests = <String, Set<String>>{
+        '//build_defs': <String>{'tests'},
+        '//engine/src/flutter/fml': <String>{'fml_unittests'},
+        '//engine/src/flutter/build/archives': <String>{'another_test'},
+        '//engine/src/flutter/testing/smoke_test': <String>{'smoke_test'},
+      };
+      const noTargets = <String, Set<String>>{};
+      expect(
+        buildersBuildFile(builds, noTargets, bazelTests: bazelTests),
+        contains(r'''
+# ci\host_debug_unopt's steps that run a script of the checkout, as Bazel tests: //build_defs:tests, //engine/src/flutter/fml:fml_unittests, //engine/src/flutter/testing/smoke_test.
+# Built by a step that runs Bazel tests, and no tests: //engine/src/flutter/build/archives:artifacts, //engine/src/flutter/tools/path_ops.
+test_suite(
+    name = "host_debug_unopt_tests",
+    tags = ["manual"],
+    tests = [
+        "//build_defs:tests",
+        "//engine/src/flutter/fml:fml_unittests",
+        "//engine/src/flutter/testing/smoke_test",
+    ],
+)
+'''),
+      );
+      Map<String, Object?> testsOf(String json) {
+        final builds =
+            (jsonDecode(json) as Map<String, Object?>)['builds']! as Map<String, Object?>;
+        final build = (builds['windows']! as List<Object?>).single! as Map<String, Object?>;
+        return build['tests']! as Map<String, Object?>;
+      }
+
+      final Map<String, Object?> tests = testsOf(
+        buildersJson(builds, noTargets, bazelTests: bazelTests),
+      );
+      expect(tests['scripts'], <String>[labels[0], labels[1], labels[4]]);
+      expect(tests['suite'], '//engine/src/flutter/ci/builders:host_debug_unopt_tests');
+      // Where no package declares a test, the step builds and runs nothing:
+      // no suite.
+      final String nothing = buildersBuildFile(builds, noTargets, bazelTests: noTargets);
+      expect(nothing, contains('# Built by a step that runs Bazel tests, and no tests: '));
+      expect(nothing, contains('# Nothing to run.'));
+      expect(nothing, isNot(contains('test_suite(')));
+      expect(testsOf(buildersJson(builds, noTargets, bazelTests: noTargets))['suite'], isNull);
+      // Without any knowledge of the packages every label is taken for a
+      // test.
+      final String unknowing = buildersBuildFile(builds, noTargets);
+      expect(unknowing, contains('        "//engine/src/flutter/build/archives:artifacts",\n'));
+      expect(unknowing, isNot(contains('Built by a step')));
+      expect(testsOf(buildersJson(builds, noTargets))['scripts'], labels);
+    });
+
     test('the engine type names executables run_tests.py runs', () {
       // One direction: every name of the tables is one the script runs.
       // The next test has the other.
@@ -13986,6 +14112,166 @@ test_suite(
 )
 '''),
       );
+    });
+
+    test('a Windows machine is the third host: its own x64 builds without LTO are configured', () {
+      // The files of ci/builders that a Windows machine builds from: names
+      // with a backslash, the CPU by --windows-cpu, the Android builders'
+      // host tools; and the developer's windows/ builds.
+      final Map<String, BuilderConfig> loaded = configs(<String, String>{
+        'linux_host_engine.json':
+            '{"builds": [${build('ci/host_debug', '--target-dir ci/host_debug --runtime-mode debug --no-lto --rbe', <String>['flutter/build/archives:artifacts'])}]}',
+        'windows_host_engine.json':
+            '''
+{"builds": [
+  ${build(r'ci\\host_debug', '--target-dir ci/host_debug --runtime-mode debug --no-lto --rbe', <String>['flutter/build/archives:artifacts', 'flutter/tools/font_subset'])},
+  ${build(r'ci\\host_release', '--target-dir ci/host_release --runtime-mode release --thin-lto --rbe', <String>['flutter/build/archives:artifacts'])}
+]}''',
+        'windows_arm_host_engine.json':
+            '{"builds": [${build(r'ci\\host_debug_arm64', '--target-dir ci/host_debug_arm64 --runtime-mode debug --no-lto --windows-cpu arm64 --rbe', <String>['flutter/build/archives:artifacts'])}]}',
+        'windows_android_aot_engine.json':
+            '{"builds": [${build(r'ci\\android_release', '--target-dir ci/android_release --runtime-mode release --android --rbe', <String>['flutter/build/archives:archive_win_gen_snapshot'])}]}',
+        'local_engine.json':
+            '''
+{"builds": [
+  ${build('windows/host_debug', '--runtime-mode debug --no-stripped --no-lto --rbe', <String>[])},
+  ${build('windows/host_release', '--runtime-mode release --no-stripped --no-lto --rbe', <String>[])}
+]}''',
+      });
+      expect(BuilderBuild.bareName(r'ci\host_debug'), 'host_debug');
+      expect(BuilderBuild.bareName('windows/host_debug'), 'host_debug');
+      final List<BuilderBuild> builds = builderBuilds(loaded);
+      // A Windows build with a Linux build's name keeps its OS; CI's build
+      // with LTO has the developer's name and other flags, and keeps its ci.
+      expect(builds.map((BuilderBuild b) => '${b.host.name} ${b.name} ${b.configName}'), <String>[
+        'linux ci/host_debug host_debug',
+        r'windows ci\android_release android_release',
+        r'windows ci\host_debug_arm64 host_debug_arm64',
+        r'windows ci\host_debug windows_host_debug',
+        r'windows ci\host_release ci_host_release',
+        'windows windows/host_debug windows_host_debug',
+        'windows windows/host_release host_release',
+      ]);
+      BuilderBuild named(String name) => builds.firstWhere((BuilderBuild b) => b.name == name);
+      // The machine's own x64 build: the Windows platform of the mode.
+      expect(named(r'ci\host_debug').unsupported, isEmpty);
+      expect(named(r'ci\host_debug').bazelFlags, <String>[
+        '--compilation_mode=opt',
+        '--//engine/src/flutter/common:runtime_mode=debug',
+        '--platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64_debug',
+      ]);
+      // --no-stripped is nothing for a Windows target: the developer's build
+      // is CI's.
+      expect(named('windows/host_debug').bazelFlags, named(r'ci\host_debug').bazelFlags);
+      // What has no configuration yet, each with its reason: LTO (its
+      // settings are among the flags all the same), arm64, and another
+      // platform's build on a Windows machine.
+      expect(
+        named(r'ci\host_release').unsupported.single,
+        '--thin-lto (tools/gn turns LTO on unless --no-lto; the Windows toolchain of the Bazel '
+        'build has none yet)',
+      );
+      expect(
+        named(r'ci\host_release').bazelFlags,
+        containsAll(<String>[
+          '--//engine/src/flutter/build/bazel:lto',
+          '--//engine/src/flutter/build/bazel:thin_lto',
+        ]),
+      );
+      expect(named(r'ci\host_debug_arm64').unsupported, <String>[
+        '--windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)',
+      ]);
+      expect(named(r'ci\android_release').unsupported, <String>[
+        '--android (a Windows machine builds its own platform alone under Bazel so far)',
+      ]);
+      expect(named('windows/host_release').unsupported, isEmpty);
+
+      final String bazelrc = configsBazelrc(builds, leftOut: leftOutBuilds(loaded));
+      expect(
+        bazelrc,
+        contains(r'''
+# windows_host_engine.json: ci\host_debug
+#   --target-dir ci/host_debug --runtime-mode debug --no-lto --rbe
+build:windows_host_debug --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=debug --platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64_debug
+'''),
+      );
+      expect(
+        bazelrc,
+        contains(r'''
+# local_engine.json: windows/host_debug
+#   --runtime-mode debug --no-stripped --no-lto --rbe
+# The same configuration as windows_host_engine.json's ci\host_debug, above.
+'''),
+      );
+      expect(
+        bazelrc,
+        contains(r'''
+# windows_arm_host_engine.json: ci\host_debug_arm64
+#   --target-dir ci/host_debug_arm64 --runtime-mode debug --no-lto --windows-cpu arm64 --rbe
+# No configuration: the Bazel build cannot express
+#   --windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)
+'''),
+      );
+      expect(bazelrc, isNot(contains('build:ci_host_release')));
+      expect(bazelrc, isNot(contains('build:android_release')));
+
+      // fileHolds: a file GN reads under is_win exists for the machine's own
+      // builds; they are no Linux builds.
+      expect(fileHolds('is_win', named(r'ci\host_debug')), isTrue);
+      expect(fileHolds('is_linux', named(r'ci\host_debug')), isFalse);
+      expect(fileHolds('is_win', named('ci/host_debug')), isFalse);
+      expect(fileHolds('is_linux', named('ci/host_debug')), isTrue);
+
+      // The install is the machine's alone.
+      final converted = <String, Set<String>>{
+        '//flutter/build/archives': <String>{'artifacts', 'archive_win_gen_snapshot'},
+        '//flutter/tools/font_subset': <String>{'font_subset'},
+      };
+      final String buildFile = buildersBuildFile(builds, converted);
+      expect(
+        buildFile,
+        contains(r'''
+# windows_host_engine.json: ci\host_debug
+#   bazel run --config=windows_host_debug :windows_host_debug
+install(
+    name = "windows_host_debug",
+    testonly = True,
+    contents = [
+        "//engine/src/flutter/build/archives:artifacts",
+        "//engine/src/flutter/tools/font_subset:font_subset",
+    ],
+    directory = "ci/host_debug",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+'''),
+      );
+
+      // The table tools/gn --bazel reads has the machine's builds under
+      // their own key; a build without a configuration is listed with why.
+      final table =
+          (jsonDecode(buildersJson(builds, converted)) as Map<String, Object?>)['builds']!
+              as Map<String, Object?>;
+      expect(table.keys, <String>['linux', 'mac', 'windows']);
+      final List<Map<String, Object?>> windows = (table['windows']! as List<Object?>)
+          .cast<Map<String, Object?>>();
+      expect(windows.map((Map<String, Object?> b) => b['name']), <String>[
+        r'ci\android_release',
+        r'ci\host_debug_arm64',
+        r'ci\host_debug',
+        r'ci\host_release',
+        'windows/host_debug',
+        'windows/host_release',
+      ]);
+      final Map<String, Object?> hostDebug = windows[2];
+      expect(hostDebug['config'], 'windows_host_debug');
+      expect(hostDebug['install'], '//engine/src/flutter/ci/builders:windows_host_debug');
+      expect(hostDebug['build_directory'], 'ci/host_debug');
+      expect(windows[3]['config'], isNull);
+      expect(windows[3]['install'], isNull);
+      expect(table['mac']! as List<Object?>, isEmpty);
     });
   });
 

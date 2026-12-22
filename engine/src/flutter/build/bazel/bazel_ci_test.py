@@ -90,6 +90,21 @@ UNSUPPORTED = {
 }
 BUILDS = [HOST_DEBUG_UNOPT, HOST_DEBUG, HOST_DEBUG_NO_PREBUILT, UNSUPPORTED]
 
+# A Windows machine's build, as the table has windows_host_engine.json's.
+WINDOWS_HOST_DEBUG = {
+    'file': 'windows_host_engine.json',
+    'name': 'ci\\host_debug',
+    'gn': ['--target-dir', 'ci/host_debug', '--runtime-mode', 'debug', '--no-lto', '--rbe'],
+    'build_directory': 'ci/host_debug',
+    'config': 'windows_host_debug',
+    'unsupported': [],
+    'install': '//engine/src/flutter/ci/builders:windows_host_debug',
+    'ninja_targets': ['flutter/build/archives:artifacts', 'flutter/tools/font_subset'],
+    'ninja_targets_not_built': [],
+    'ninja_targets_tested': [],
+    'tests': {'suite': None, 'types': {}, 'binaries': [], 'scripts': [], 'missing': []},
+}
+
 
 class NormalizedFlagsTest(unittest.TestCase):
 
@@ -1470,6 +1485,74 @@ class WindowsHostTest(unittest.TestCase):
     with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
       self.assertEqual(len(commands_of(0, bot)), 1)
 
+  def test_a_windows_hosts_builds_are_the_tables_windows_ones(self):
+    self.assertEqual(bazel_ci.host_os(), 'windows')
+    table = bazel_ci.builds_table(self.engine_src)
+    os.makedirs(os.path.dirname(table))
+    with open(table, 'w', encoding='utf-8') as table_file:
+      json.dump({'builds': {'linux': [HOST_DEBUG], 'mac': [], 'windows': [WINDOWS_HOST_DEBUG]}},
+                table_file)
+    self.assertEqual(bazel_ci.load_builds(self.engine_src), [WINDOWS_HOST_DEBUG])
+    # The recipe's flags for the build: the file's own, with its own after.
+    build = bazel_ci.match_build(
+        bazel_ci.load_builds(self.engine_src), [
+            '--target-dir', 'ci/host_debug', '--runtime-mode', 'debug', '--no-lto', '--no-rbe',
+            '--bazel', '--bazel-rbe', '--gn-args=engine_version="0123"'
+        ]
+    )
+    self.assertEqual(build['install'], '//engine/src/flutter/ci/builders:windows_host_debug')
+    self.assertEqual(build['options'], [])
+    # Any other host takes its own table.
+    with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
+      self.assertIn(bazel_ci.host_os(), ('linux', 'mac'))
+
+  def test_a_windows_bots_install_ends_with_a_shutdown(self):
+    # As its test command does: the task's directory, with Bazel's state in
+    # it, cannot be removed under a server that idles there.
+    shell = self.touch('git', 'bin', 'bash.exe')
+    bot = self.environ(
+        os.path.dirname(shell), LUCI_CONTEXT='luci_context.json', TMPDIR=self.tmp.name
+    )
+    out_dir = os.path.join(self.engine_src, 'out', 'ci', 'host_debug')
+    stamp = os.path.join(out_dir, 'bazel_install.stamp')
+    build = {**WINDOWS_HOST_DEBUG, 'options': []}
+
+    def commands_of(status, environ):
+      results = [unittest.mock.Mock(returncode=status), unittest.mock.Mock(returncode=0)]
+      with unittest.mock.patch.dict(os.environ, environ, clear=True), \
+          unittest.mock.patch.object(bazel_ci.subprocess, 'run', side_effect=results) as run, \
+          contextlib.redirect_stdout(io.StringIO()):
+        bazel_ci.write_build_directory(self.engine_src, build, out_dir, 'bazelisk')
+        self.assertEqual(bazel_ci.run_install(out_dir), status)
+      return run.call_args_list
+
+    for status in (0, 1):
+      install, shutdown = commands_of(status, bot)
+      self.assertIn('--config=windows_host_debug', install.args[0])
+      # No convenience links: junctions there, into what goes with the task.
+      self.assertEqual(
+          install.args[0][-4:], [
+              '--experimental_convenience_symlinks=ignore',
+              '//engine/src/flutter/ci/builders:windows_host_debug', '--', out_dir
+          ]
+      )
+      self.assertEqual(shutdown.args[0][0], 'bazelisk')
+      self.assertEqual(shutdown.args[0][-1], 'shutdown')
+      self.assertEqual(shutdown.kwargs['cwd'], install.kwargs['cwd'])
+      self.assertEqual(shutdown.kwargs['env'], install.kwargs['env'])
+      # The stamp ninja waits for is the install's success alone.
+      self.assertEqual(os.path.exists(stamp), status == 0)
+    # A developer's Windows machine keeps its server; so does any other bot.
+    # Both keep the links, which a developer reads the build through.
+    developer = self.environ(os.path.dirname(shell))
+    own = commands_of(0, developer)
+    self.assertEqual(len(own), 1)
+    self.assertNotIn(bazel_ci.NO_LINKS_OPTION, own[0].args[0])
+    with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
+      other = commands_of(0, bot)
+    self.assertEqual(len(other), 1)
+    self.assertNotIn(bazel_ci.NO_LINKS_OPTION, other[0].args[0])
+
   def test_a_command_line_is_quoted_for_windows(self):
     words = ['C:\\a b\\python3.exe', 'C:\\x\\bazel_ci.py', 'install', 'C:\\out\\ci\\host_debug']
     self.assertEqual(
@@ -1517,7 +1600,7 @@ class WindowsHostTest(unittest.TestCase):
 
 
 class RealTableTest(unittest.TestCase):
-  """The checked-in table: every configured Linux build matches its own flags."""
+  """The checked-in table: every configured Linux and Windows build matches its own flags."""
 
   def test_the_tables_builds_match_their_own_flags(self):
     # build/bazel/ -> build/ -> flutter/ -> engine/src.
@@ -1525,18 +1608,22 @@ class RealTableTest(unittest.TestCase):
     engine_src = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(this))))
     if not os.path.isfile(bazel_ci.builds_table(engine_src)):
       self.skipTest('no builds.json beside the module')
-    builds = bazel_ci.load_builds(engine_src, 'linux')
-    checked = 0
-    for build in builds:
-      if build['config'] is None or build['install'] is None:
-        continue
-      # CI's ci/wasm_release and local_engine.json's linux/wasm_release are
-      # one build under two names: the match is the first of them.
-      matched = bazel_ci.match_build(builds, build['gn'] + ['--bazel'])
-      self.assertEqual((matched['config'], matched['install']), (build['config'], build['install']),
-                       build['name'])
-      checked += 1
-    self.assertGreater(checked, 10)
+    checked = {}
+    for host in ('linux', 'windows'):
+      builds = bazel_ci.load_builds(engine_src, host)
+      checked[host] = 0
+      for build in builds:
+        if build['config'] is None or build['install'] is None:
+          continue
+        # CI's ci/wasm_release and local_engine.json's linux/wasm_release are
+        # one build under two names: the match is the first of them.
+        matched = bazel_ci.match_build(builds, build['gn'] + ['--bazel'])
+        self.assertEqual((matched['config'], matched['install']),
+                         (build['config'], build['install']), build['name'])
+        checked[host] += 1
+    self.assertGreater(checked['linux'], 10)
+    # A Windows machine's: the build that uploads a debug engine, at least.
+    self.assertGreater(checked['windows'], 0)
 
   def test_every_bazel_build_says_where_it_runs(self):
     # ... and with what the recipe appends to an official build's flags,

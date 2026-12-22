@@ -103,19 +103,25 @@ class BazelCiError(Exception):
 
 
 def host_os():
-  """The host as the builder files' table keys it: `linux` or `mac`."""
+  """The host as the builder files' table keys it: `linux`, `mac` or `windows`."""
+  if on_windows():
+    return 'windows'
   if sys.platform == 'darwin':
     return 'mac'
   if sys.platform.startswith('linux'):
     return 'linux'
-  raise BazelCiError(f'tools/gn --bazel runs on Linux and macOS hosts; this is {sys.platform}')
+  raise BazelCiError(
+      f'tools/gn --bazel runs on Linux, macOS and Windows hosts; this is {sys.platform}'
+  )
 
 
 def on_windows():
   """Whether this host is Windows.
 
-  No builder file's build is Bazel's there yet (host_os); the tests of no
-  build directory run there (test_labels), with what windows_settings adds.
+  Its builds are the table's `windows` ones (host_os). Its Bazel commands
+  get what windows_settings adds, and on a bot each ends with the server's
+  shutdown (end_server): a build directory's install, and the tests of one
+  or of none (test_labels).
   """
   return sys.platform.startswith('win')
 
@@ -737,10 +743,21 @@ def described_command(description, command, arguments):
           list(arguments))
 
 
+# A Windows bot's install makes none of Bazel's convenience links. There
+# `bazel-bin` and its siblings are junctions, into an output root that goes
+# with the task, in a checkout that the bot's next task gets; the builder's
+# test steps on that host carry the same word among their parameters.
+NO_LINKS_OPTION = '--experimental_convenience_symlinks=ignore'
+
+
 def install_command(description):
-  """`bazelisk run --config=<name> <options> <install> -- <dir>` of a description."""
+  """`bazelisk run --config=<name> <options> <install> -- <dir>` of a description.
+
+  On a Windows bot without the convenience links (NO_LINKS_OPTION).
+  """
+  links = [NO_LINKS_OPTION] if on_windows() and on_bot() else []
   return described_command(
-      description, 'run', [description['install'], '--', description['out_dir']]
+      description, 'run', links + [description['install'], '--', description['out_dir']]
   )
 
 
@@ -843,6 +860,9 @@ def run_install(out_dir):
   (close_fds), so the server never holds ninja's pipe. (A shell loop over
   `exec N>&-` did the same on a host whose /bin/sh is bash; the bots' is
   dash, which has no descriptors above 9: "exec: 10: not found".)
+
+  On a Windows bot the server is shut down after the install, whatever its
+  status, as after a test command there (end_server).
   """
   description = read_build_directory(out_dir)
   if description is None:
@@ -854,15 +874,18 @@ def run_install(out_dir):
   command = install_command(description)
   print(command_line(command), flush=True)
   write_wrap_rbe_env(startup=description['startup_options'])
-  if not ensure_bazel(description):
-    return 1
-  result = subprocess.run(
-      command,
-      cwd=description['repo_root'],
-      env=command_environment(description),
-      close_fds=True,
-      check=False,
-  )
+  try:
+    if not ensure_bazel(description):
+      return 1
+    result = subprocess.run(
+        command,
+        cwd=description['repo_root'],
+        env=command_environment(description),
+        close_fds=True,
+        check=False,
+    )
+  finally:
+    end_server(description)
   if result.returncode == 0:
     with open(os.path.join(out_dir, STAMP), 'w', encoding='utf-8'):
       pass

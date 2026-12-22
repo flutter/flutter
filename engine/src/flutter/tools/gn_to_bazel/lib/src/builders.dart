@@ -2,10 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// The Linux and Mac builds of `ci/builders/*.json` -- the Linux x64 host's
-/// own, the web's, the Linux arm64 cross builds', Android's, and the Mac's
-/// (its host builds for either CPU and its `--mac` builds) -- as Bazel
-/// configurations and install targets.
+/// The Linux, Mac and Windows builds of `ci/builders/*.json` -- the Linux
+/// x64 host's own, the web's, the Linux arm64 cross builds', Android's, the
+/// Mac's (its host builds for either CPU and its `--mac` builds) and a
+/// Windows x64 host's own -- as Bazel configurations and install targets.
 ///
 /// Each builder file describes builds: a `tools/gn` flag list, the ninja
 /// targets to build, the archives to upload, the tests to run. The Bazel
@@ -30,6 +30,13 @@
 /// flags, ninja targets and tests are the same (the web's `wasm_release`,
 /// the developer's Android builds) and keeps its OS otherwise:
 /// `mac_host_debug`, the configuration, the install and the suite alike.
+///
+/// A Windows machine's builds (the `windows_*.json` files and
+/// local_engine.json's `windows/` builds) are the Windows platform of
+/// `--windows-cpu`, x64 unless given, and are named the same way:
+/// `windows_host_debug`. So far the Bazel build has that machine's own x64
+/// builds without LTO; its arm64 builds, its builds with LTO and the
+/// Android builders' host tools are listed without a configuration.
 library;
 
 import 'dart:convert';
@@ -184,6 +191,15 @@ const Map<String, String> macosPlatforms = <String, String>{
 /// tools/gn's `--mac-cpu` default.
 const String defaultMacCpu = 'x64';
 
+/// The Windows platforms by tools/gn's `--windows-cpu` (build/bazel/toolchains:
+/// the Windows toolchain): a Windows host's own builds. arm64 has none yet.
+const Map<String, String> windowsPlatforms = <String, String>{
+  'x64': '//engine/src/flutter/build/bazel/toolchains:windows_x64',
+};
+
+/// tools/gn's `--windows-cpu` default.
+const String defaultWindowsCpu = 'x64';
+
 /// The iOS platforms (build/bazel/toolchains: the iOS toolchains):
 /// a device's, and the simulator's by tools/gn's
 /// `--simulator-cpu` (x64 unless given).
@@ -329,6 +345,8 @@ const Map<String, GnFlag> gnFlags = <String, GnFlag>{
   // (to_gn_wasm_args), which the wasm platform's flags carry.
   '--web': GnFlag(GnFlagEffect.platform, bazelFlag: '--platforms=$wasmPlatform'),
   '--windows': GnFlag(GnFlagEffect.otherPlatform),
+  // The CPU of a Windows host's own build (tools/gn's get_target_cpu).
+  '--windows-cpu': GnFlag(GnFlagEffect.target, takesValue: true),
   '--target-os': GnFlag(GnFlagEffect.target, takesValue: true),
   '--linux-cpu': GnFlag(GnFlagEffect.target, takesValue: true),
   // The embedder API's library for the target too (embedder.gni's
@@ -457,6 +475,28 @@ List<String>? bazelCiTestLabels(String script, List<String> parameters) {
   return labels.isEmpty ? null : labels;
 }
 
+/// A call of a rule or a macro in a BUILD.bazel file with the name it gives
+/// its target: the first attribute, as buildifier writes it, after any
+/// comment.
+final RegExp _namedCall = RegExp(
+  r'^([A-Za-z_][A-Za-z_0-9]*)\(\s*(?:#[^\n]*\n\s*)*name = "([^"]+)"',
+  multiLine: true,
+);
+
+/// The names of the tests a BUILD.bazel file declares, by its text: the
+/// targets of what is named as a test rule has to be (`cc_test`,
+/// `flutter_cc_test`, `checkout_script_test`) and the suites (`test_suite`,
+/// and a macro `*_test_suite`, whose name is its suite's). A step that is a
+/// run of Bazel tests names what it only builds beside them
+/// ([BuilderBuild.stepLabels]), and this is how the two are told apart.
+Set<String> bazelTestNames(String buildFile) => <String>{
+  for (final RegExpMatch match in _namedCall.allMatches(buildFile))
+    if (match.group(1) == 'test_suite' ||
+        match.group(1)!.endsWith('_test') ||
+        match.group(1)!.endsWith('_test_suite'))
+      match.group(2)!,
+};
+
 /// The parameter of a test step that asks for the iOS embedder API. With
 /// it `testing/run_tests.py --type objc` and
 /// `testing/ios_scenario_app/run_ios_tests.sh` run another scheme of their
@@ -566,8 +606,8 @@ const Set<String> _otherPlatformOsFlags = <String>{'--fuchsia', '--ios', '--wind
 
 /// The host a builder file's builds run on: `linux_*.json` and
 /// local_engine.json's `linux/` builds on Linux, `mac_*.json` and `macos/`
-/// on a Mac.
-enum BuilderHost { linux, mac }
+/// on a Mac, `windows_*.json` and `windows/` on a Windows machine.
+enum BuilderHost { linux, mac, windows }
 
 /// One build of a builder file, read for Bazel.
 final class BuilderBuild {
@@ -587,16 +627,19 @@ final class BuilderBuild {
     required this.embedderApiTypes,
     required this.binaryTests,
     required this.scriptTests,
+    required this.stepLabels,
     required this.embedderApiTests,
     required this.otherTests,
   }) : configName = bareName(name);
 
   /// Reads [build] of the builder file [file] (`linux_host_engine.json`,
-  /// `mac_host_engine.json`; local_engine.json's builds say their host by
-  /// their `linux/` or `macos/` prefix).
+  /// `mac_host_engine.json`, `windows_host_engine.json`; local_engine.json's
+  /// builds say their host by their `linux/`, `macos/` or `windows/` prefix).
   factory BuilderBuild.of(String file, Build build) {
     final BuilderHost host = file.startsWith('mac_') || build.name.startsWith('macos/')
         ? BuilderHost.mac
+        : file.startsWith('windows_') || build.name.startsWith('windows/')
+        ? BuilderHost.windows
         : BuilderHost.linux;
     final flags = <String>[];
     final settings = <String>[];
@@ -613,6 +656,7 @@ final class BuilderBuild {
     String? linuxCpu;
     String? androidCpu;
     String? macCpu;
+    String? windowsCpu;
     var simulator = false;
     String? simulatorCpu;
     var validationLayers = false;
@@ -658,6 +702,8 @@ final class BuilderBuild {
               targetOs = 'mac';
             case '--mac-cpu':
               macCpu = value;
+            case '--windows-cpu':
+              windowsCpu = value;
             case '--ios':
               targetOs = 'ios';
             case '--simulator':
@@ -725,8 +771,9 @@ final class BuilderBuild {
     // default is arm) a platform the Bazel build has not got yet, which
     // costs the build its configuration; --mac --mac-cpu=<cpu>, and a Mac's
     // host build (its CPU is --mac-cpu too, x64 unless given, whatever the
-    // Mac), is the macOS platform of that CPU; any other OS, or Linux CPU,
-    // is out of scope.
+    // Mac), is the macOS platform of that CPU; a Windows machine's host
+    // build is the Windows platform of --windows-cpu (x64 unless given;
+    // arm64 has none yet); any other OS, or Linux CPU, is out of scope.
     if (targetOs == 'android') {
       final String cpu = androidCpu ?? defaultAndroidCpu;
       final String? androidPlatform = androidPlatforms[cpu];
@@ -748,6 +795,17 @@ final class BuilderBuild {
         unsupported.add(
           '--mac-cpu=$cpu (the Bazel build has macOS ${macosPlatforms.keys.join(' and ')} '
           'platforms only)',
+        );
+      }
+    } else if (targetOs == null && platform == null && host == BuilderHost.windows) {
+      final String cpu = windowsCpu ?? defaultWindowsCpu;
+      final String? windowsPlatform = windowsPlatforms[cpu];
+      if (windowsPlatform != null) {
+        platform = '--platforms=$windowsPlatform';
+      } else {
+        unsupported.add(
+          '--windows-cpu=$cpu (the Bazel build has a Windows ${windowsPlatforms.keys.join(' and ')} '
+          'platform only)',
         );
       }
     } else if (targetOs == 'ios') {
@@ -784,10 +842,30 @@ final class BuilderBuild {
     // builders) also passes the flag under which its shared libraries'
     // links keep the object LTO compiles ([appleLtoObjectFlag]).
     final wasm = platform == '--platforms=$wasmPlatform';
+    // A Windows target: the Windows toolchain has no LTO yet (GN's is
+    // ThinLTO, under --thin-lto), so a build with it has no configuration
+    // rather than one that would quietly build without -- its flags are
+    // still the build's own, settings and all, which keeps it apart from
+    // the developer's build of the name without LTO; and a Windows machine
+    // builds for no other platform yet (the Android builders' host
+    // gen_snapshot).
+    final bool windows = windowsPlatforms.values.any((String p) => platform == '--platforms=$p');
+    if (host == BuilderHost.windows && !windows && platform != null) {
+      unsupported.add(
+        "${targetOs == 'android' ? '--android' : platform} (a Windows machine builds its own "
+        'platform alone under Bazel so far)',
+      );
+    }
     if (!unoptimized && lto && !wasm) {
       settings.add('--$ltoSetting');
       if (thinLto) {
         settings.add('--$thinLtoSetting');
+      }
+      if (windows) {
+        unsupported.add(
+          '${thinLto ? '--thin-lto' : 'LTO'} (tools/gn turns LTO on unless --no-lto; the Windows '
+          'toolchain of the Bazel build has none yet)',
+        );
       }
       final bool apple =
           macosPlatforms.values.any((String p) => platform == '--platforms=$p') ||
@@ -805,9 +883,11 @@ final class BuilderBuild {
     // writes lib.stripped/ beside it). The Linux and Android toolchains strip
     // what they ship (executables always, shared libraries under the
     // setting); the wasm toolchain strips nothing, so for the web the flag
-    // is nothing either way.
+    // is nothing either way; nor is it anything for a Windows target, whose
+    // toolchain GN's stripped_symbols does not reach (it is read in
+    // //build/toolchain/gcc_toolchain.gni alone).
     stripped ??= targetOs != 'android';
-    if (!stripped && !wasm) {
+    if (!stripped && !wasm && !windows) {
       settings.add('--$strippedSetting=false');
     }
     flags.add(unoptimized ? '--compilation_mode=dbg' : '--compilation_mode=opt');
@@ -834,6 +914,7 @@ final class BuilderBuild {
     final embedderApiTypes = <String>[];
     final binaryTests = <String>[];
     final scriptTests = <String>[];
+    final stepLabels = <String>[];
     final embedderApiTests = <String>[];
     final otherTests = <String>[];
     final String? outPrefix = buildDirectory == null ? null : 'out/$buildDirectory/';
@@ -885,6 +966,9 @@ final class BuilderBuild {
           if (!scriptTests.contains(label)) {
             scriptTests.add(label);
           }
+          if (!stepLabels.contains(label)) {
+            stepLabels.add(label);
+          }
         }
         continue;
       }
@@ -921,6 +1005,7 @@ final class BuilderBuild {
       embedderApiTypes: embedderApiTypes,
       binaryTests: binaryTests,
       scriptTests: scriptTests,
+      stepLabels: stepLabels,
       embedderApiTests: embedderApiTests,
       otherTests: otherTests,
     );
@@ -977,8 +1062,18 @@ final class BuilderBuild {
   final List<String> binaryTests;
 
   /// The Bazel tests of its steps that run a script of the checkout
-  /// ([checkoutScriptTests]), by label.
+  /// ([checkoutScriptTests]), by label, and the labels of its steps that
+  /// are a run of Bazel tests themselves ([stepLabels]).
   final List<String> scriptTests;
+
+  /// The labels among [scriptTests] that a step names which is itself a run
+  /// of Bazel tests (`bazel_ci.py test <labels>`, [bazelCiTestLabels]).
+  /// `bazel test` builds a label that is no test, and such a step names
+  /// what it only builds beside its tests (the Windows port's step: the
+  /// archives and DLLs a Windows build ships). A test_suite takes tests
+  /// alone, so of these labels the suite has the tests, and the generated
+  /// files name the rest beside it ([bazelTestNames]).
+  final List<String> stepLabels;
 
   /// Its steps that ask for the iOS embedder API ([embedderApiFlag]) where
   /// no Bazel test runs with it -- a script, or a run_tests.py type, that
@@ -1002,20 +1097,24 @@ final class BuilderBuild {
   /// with a Linux build's bare name keeps its OS, `mac_host_debug`, unless
   /// the two are the same build (flags, ninja targets and tests alike:
   /// `wasm_release` from either host; a developer's build of everything
-  /// with no tests, on its flags alone). [builderBuilds] decides that once
-  /// every build is read.
+  /// with no tests, on its flags alone); a Windows build with a Linux or a
+  /// Mac build's name keeps its OS the same way, `windows_host_debug`.
+  /// [builderBuilds] decides that once every build is read.
   String configName;
 
-  /// [name] without its `ci/`, `linux/` or `macos/` prefix, `/` as `_`.
+  /// [name] without its `ci/` (a Windows builder file's `ci\`), `linux/`,
+  /// `macos/` or `windows/` prefix, `/` and `\` as `_`.
   static String bareName(String name) {
-    final String bare = name.startsWith('ci/')
+    final String bare = name.startsWith('ci/') || name.startsWith(r'ci\')
         ? name.substring(3)
         : name.startsWith('linux/')
         ? name.substring(6)
         : name.startsWith('macos/')
         ? name.substring(6)
+        : name.startsWith('windows/')
+        ? name.substring(8)
         : name;
-    return bare.replaceAll('/', '_');
+    return bare.replaceAll('/', '_').replaceAll(r'\', '_');
   }
 
   /// What makes two builds of one name one build: their Bazel flags, their
@@ -1096,6 +1195,22 @@ List<BuilderBuild> builderBuilds(Map<String, BuilderConfig> configs) {
       build.configName = 'mac_${build.configName}';
     }
   }
+  // A Windows build likewise, with the name of a Linux or a Mac build as
+  // those now stand.
+  final otherNames = <String, List<BuilderBuild>>{};
+  for (final build in builds) {
+    if (build.host != BuilderHost.windows) {
+      otherNames.putIfAbsent(build.configName, () => <BuilderBuild>[]).add(build);
+    }
+  }
+  for (final build in builds) {
+    final List<BuilderBuild>? others = otherNames[build.configName];
+    if (build.host == BuilderHost.windows &&
+        others != null &&
+        !others.any((BuilderBuild o) => build._sameBuildAs(o))) {
+      build.configName = 'windows_${build.configName}';
+    }
+  }
   // A CI build with the developer's name and other flags keeps its `ci/`.
   final developers = <String, BuilderBuild>{
     for (final build in builds)
@@ -1103,7 +1218,7 @@ List<BuilderBuild> builderBuilds(Map<String, BuilderConfig> configs) {
   };
   for (final build in builds) {
     final BuilderBuild? developer = developers[build.configName];
-    if (build.name.startsWith('ci/') &&
+    if ((build.name.startsWith('ci/') || build.name.startsWith(r'ci\')) &&
         developer != null &&
         developer.bazelFlags.join(' ') != build.bazelFlags.join(' ')) {
       build.configName = 'ci_${build.configName}';
@@ -1156,8 +1271,11 @@ Map<String, BuilderConfig> withStandaloneBuilds(
 /// The builds of [host]'s builder files, by file name and build order, then
 /// the developer's files' builds of that host.
 List<Build> _buildsOf(Map<String, BuilderConfig> configs, BuilderHost host) {
-  final prefix = host == BuilderHost.linux ? 'linux_' : 'mac_';
-  final developer = host == BuilderHost.linux ? 'linux/' : 'macos/';
+  final (String prefix, String developer) = switch (host) {
+    BuilderHost.linux => ('linux_', 'linux/'),
+    BuilderHost.mac => ('mac_', 'macos/'),
+    BuilderHost.windows => ('windows_', 'windows/'),
+  };
   // The Bazel variants of builder files (*_bazel.json: the same builds with
   // `--bazel`, for CI without a recipe change) mirror builds listed here
   // already; they are checked against them instead (bazelVariantErrors).
@@ -1321,7 +1439,7 @@ String _fileOf(Map<String, BuilderConfig> configs, Build build) {
 /// A build of the builder files that [builderBuilds] leaves out, and why.
 typedef LeftOutBuild = ({String file, String name, String reason});
 
-/// The builds of the Linux and Mac builder files that are not builds of this
+/// The builds of the Linux, Mac and Windows builder files that are not builds of this
 /// scope: those of another platform (Fuchsia's: `--fuchsia`; iOS's: `--ios`)
 /// and those with no `tools/gn` step (the web test bundles, which test
 /// another build's artifacts). Listed at the end of the generated bazelrc,
@@ -1358,12 +1476,13 @@ String configsBazelrc(List<BuilderBuild> builds, {List<LeftOutBuild> leftOut = c
     ..writeln('# found in the LICENSE file.')
     ..writeln()
     ..writeln(
-      '# Generated from ci/builders/{,standalone/}{linux,mac}_*.json by gn_to_bazel; do not edit.',
+      '# Generated from ci/builders/{,standalone/}{linux,mac,windows}_*.json by gn_to_bazel; do not edit.',
     )
     ..writeln('#')
-    ..writeln("# Each Linux and Mac build of the builder files -- the Linux x64 host's own,")
-    ..writeln("# the web's, the Linux arm64 cross builds', Android's, the Mac's for either")
-    ..writeln('# CPU -- as a Bazel configuration: `bazel build --config=<name> ...` sets')
+    ..writeln('# Each Linux, Mac and Windows build of the builder files -- the Linux x64')
+    ..writeln("# host's own, the web's, the Linux arm64 cross builds', Android's, the Mac's")
+    ..writeln("# for either CPU, a Windows x64 host's own -- as a Bazel configuration:")
+    ..writeln('# `bazel build --config=<name> ...` sets')
     ..writeln("# what the build's tools/gn flags set, as far as the Bazel build has settings")
     ..writeln('# for them (gnFlags in tools/gn_to_bazel/lib/src/builders.dart says what each')
     ..writeln('# flag amounts to; --web is the wasm platform, --target-os=linux')
@@ -1372,7 +1491,8 @@ String configsBazelrc(List<BuilderBuild> builds, {List<LeftOutBuild> leftOut = c
     ..writeln("# x64 unless given, as tools/gn's target CPU on a Mac is: a Mac's host_debug")
     ..writeln("# is an x64 build on an arm64 bot). A Mac build with a Linux build's name")
     ..writeln('# is the same configuration when it is the same build and mac_<name>')
-    ..writeln('# otherwise. A build with a flag the Bazel build cannot express yet is')
+    ..writeln("# otherwise; a Windows build with another host's name is windows_<name>.")
+    ..writeln('# A build with a flag the Bazel build cannot express yet is')
     ..writeln('# listed with the reason and gets no configuration; the install target of')
     ..writeln('# each build is in BUILD.bazel beside this file.');
   // A name may be two builds' (CI's ci/host_debug and the developer's
@@ -1410,7 +1530,7 @@ String configsBazelrc(List<BuilderBuild> builds, {List<LeftOutBuild> leftOut = c
       ..writeln()
       ..writeln('# Not configurations: the builds of these files that are not builds of this')
       ..writeln("# scope -- another platform's, or a test-only build with no tools/gn step.")
-      ..writeln('# Every other build of the Linux and Mac builder files is above.');
+      ..writeln('# Every other build of the Linux, Mac and Windows builder files is above.');
     for (final build in leftOut) {
       out.writeln('#   ${build.file}: ${build.name} -- ${build.reason}');
     }
@@ -1418,14 +1538,20 @@ String configsBazelrc(List<BuilderBuild> builds, {List<LeftOutBuild> leftOut = c
   return out.toString();
 }
 
+/// The setting that holds on [host] and on no other machine
+/// (build/bazel/BUILD.bazel's host_os_is_*): what a builder's install is
+/// compatible with.
+String _hostSetting(BuilderHost host) => switch (host) {
+  BuilderHost.linux => '//engine/src/flutter/build/bazel:host_os_is_linux',
+  BuilderHost.mac => '//engine/src/flutter/build/bazel:host_os_is_mac',
+  BuilderHost.windows => '//engine/src/flutter/build/bazel:host_os_is_win',
+};
+
 /// An install of everything (build_defs/dist/everything.bzl) for [build], a
 /// CI build that names no ninja target, into its directory, compatible with
 /// its host alone as every builder's install is.
 void _everythingInstallInto(StringBuffer out, BuilderBuild build) {
-  final String hostSetting = switch (build.host) {
-    BuilderHost.linux => '//engine/src/flutter/build/bazel:host_os_is_linux',
-    BuilderHost.mac => '//engine/src/flutter/build/bazel:host_os_is_mac',
-  };
+  final String hostSetting = _hostSetting(build.host);
   out
     ..writeln('install(')
     ..writeln('    name = "${build.configName}",')
@@ -1498,19 +1624,23 @@ void _everythingInstallInto(StringBuffer out, BuilderBuild build) {
 /// the test executables a step runs from the build directory (`binaries`;
 /// under `run_tests.py --type binaries`, the test executables among the
 /// build's ninja targets), and the steps that run a script of the checkout
-/// (`scripts`, [checkoutScriptTests]); `missing` names what has no Bazel
-/// test yet.
+/// (`scripts`, [checkoutScriptTests], with the tests a step names that is a
+/// run of Bazel tests itself); `built` are the labels of such a step that
+/// are no tests ([_stepBuilds]), which are in no suite; `missing` names
+/// what has no Bazel test yet.
 ({
   Map<String, List<String>> types,
   Map<String, List<String>> embedderApiTypes,
   List<String> binaries,
   List<String> scripts,
+  List<String> built,
   List<String> missing,
 })
 _testSuites(
   BuilderBuild build,
   Map<String, Set<String>> convertedTests, {
   required Map<String, String?> packageConditions,
+  required Map<String, Set<String>>? bazelTests,
 }) {
   final binaries = <String>[];
   final missing = <String>[];
@@ -1547,7 +1677,11 @@ _testSuites(
       continue;
     }
     final labels = <String>[];
-    if (type == 'engine') {
+    if (type == 'engine' && build.host == BuilderHost.windows) {
+      // run_tests.py runs another list on a Windows host, which has no
+      // counterpart here yet.
+      missing.add("the engine type (no list of a Windows host's suites yet)");
+    } else if (type == 'engine') {
       for (final String name
           in build.host == BuilderHost.mac ? runTestsEngineSuitesMac : runTestsEngineSuites) {
         final String? label = _ninjaTargetLabel(name, convertedTests, build, packageConditions);
@@ -1575,13 +1709,43 @@ _testSuites(
   for (final String name in build.embedderApiTests) {
     missing.add('$name ($embedderApiFlag)');
   }
+  final List<String> built = _stepBuilds(build, bazelTests);
   return (
     types: types,
     embedderApiTypes: embedderApiTypes,
     binaries: binaries,
-    scripts: build.scriptTests,
+    scripts: <String>[
+      for (final String label in build.scriptTests)
+        if (!built.contains(label)) label,
+    ],
+    built: built,
     missing: missing,
   );
+}
+
+/// The labels of [build]'s steps that are a run of Bazel tests
+/// ([BuilderBuild.stepLabels]) which are no tests: what such a step builds
+/// and does not run. [bazelTests] has each Bazel package those steps name
+/// (`//engine/src/flutter/fml`) with the names of its tests
+/// ([bazelTestNames]); a package it has not declares none. Null is no
+/// knowledge of the packages: every label is then taken for a test.
+List<String> _stepBuilds(BuilderBuild build, Map<String, Set<String>>? bazelTests) {
+  if (bazelTests == null) {
+    return const <String>[];
+  }
+  bool isTest(String label) {
+    final int colon = label.indexOf(':');
+    final String package = colon < 0 ? label : label.substring(0, colon);
+    final String name = colon < 0
+        ? label.substring(label.lastIndexOf('/') + 1)
+        : label.substring(colon + 1);
+    return bazelTests[package]?.contains(name) ?? false;
+  }
+
+  return <String>[
+    for (final String label in build.stepLabels)
+      if (!isTest(label)) label,
+  ];
 }
 
 /// The generated BUILD file: an `install` per build over the Bazel
@@ -1589,12 +1753,16 @@ _testSuites(
 /// tests over the suites that stand for its run_tests.py types.
 /// [convertedTargets] maps each converted GN package
 /// (`//flutter/build/archives`) to its targets' names, [convertedTests] to
-/// the names of those that are tests.
+/// the names of those that are tests. [bazelTests] maps each Bazel package
+/// that a step names which is a run of Bazel tests itself to the names of
+/// its tests ([_stepBuilds]; null: every label of such a step is taken for
+/// a test).
 String buildersBuildFile(
   List<BuilderBuild> builds,
   Map<String, Set<String>> convertedTargets, {
   Map<String, Set<String>> convertedTests = const <String, Set<String>>{},
   Map<String, String?> packageConditions = const <String, String?>{},
+  Map<String, Set<String>>? bazelTests,
 }) {
   final out = StringBuffer()
     ..writeln('# Copyright 2013 The Flutter Authors. All rights reserved.')
@@ -1602,13 +1770,14 @@ String buildersBuildFile(
     ..writeln('# found in the LICENSE file.')
     ..writeln()
     ..writeln(
-      '# Generated from ci/builders/{,standalone/}{linux,mac}_*.json by gn_to_bazel; do not edit.',
+      '# Generated from ci/builders/{,standalone/}{linux,mac,windows}_*.json by gn_to_bazel; do not edit.',
     )
     ..writeln('#')
-    ..writeln('# An install target per Linux and Mac build of the builder files (the Linux')
-    ..writeln("# x64 host's own, the web's, the Linux arm64 cross builds', Android's, the")
-    ..writeln("# Mac's for either CPU; a Mac build with a Linux build's name is mac_<name>")
-    ..writeln('# unless it is the same build), over the Bazel')
+    ..writeln('# An install target per Linux, Mac and Windows build of the builder files')
+    ..writeln("# (the Linux x64 host's own, the web's, the Linux arm64 cross builds',")
+    ..writeln("# Android's, the Mac's for either CPU, a Windows x64 host's own; a Mac build")
+    ..writeln("# with a Linux build's name is mac_<name> unless it is the same build, a")
+    ..writeln("# Windows build with another host's name windows_<name>), over the Bazel")
     ..writeln('# counterparts of its ninja targets: `bazel run --config=<name> :<name>` builds')
     ..writeln("# what the build builds and lays it into GN's build directory for it")
     ..writeln('# (--target-dir, or the directory tools/gn names for the flags), as the')
@@ -1618,7 +1787,9 @@ String buildersBuildFile(
     ..writeln('# one; a test executable among the targets is not installed, since `bazel')
     ..writeln("# test` runs tests from their own place. A Mac build's install and suite are")
     ..writeln('# compatible with macOS alone, as their contents are: a wildcard build on')
-    ..writeln('# Linux skips them. A build with tests has a <name>_tests')
+    ..writeln("# Linux skips them; a Windows build's with a Windows host alone, where the")
+    ..writeln('# install is a batch file (build_defs/dist/install.bzl). A build with tests')
+    ..writeln('# has a <name>_tests')
     ..writeln('# suite over the Bazel suites that stand for its run_tests.py types')
     ..writeln('# (runTestsTypeSuites, runTestsEngineSuites and runTestsEngineSuitesMac in')
     ..writeln('# builders.dart): `bazel test')
@@ -1680,7 +1851,14 @@ String buildersBuildFile(
           installs[build.configName] = (build, 'everything');
           _everythingInstallInto(out, build);
         }
-        _testSuiteInto(out, build, convertedTests, suites, packageConditions: packageConditions);
+        _testSuiteInto(
+          out,
+          build,
+          convertedTests,
+          suites,
+          packageConditions: packageConditions,
+          bazelTests: bazelTests,
+        );
         continue;
       }
       // GN's default target: the whole build, which the flutter tool reads
@@ -1691,7 +1869,14 @@ String buildersBuildFile(
         "#   ninja's default target, everything: "
         'bazel build --config=${build.configName} //engine/src/flutter:local_engine',
       );
-      _testSuiteInto(out, build, convertedTests, suites, packageConditions: packageConditions);
+      _testSuiteInto(
+        out,
+        build,
+        convertedTests,
+        suites,
+        packageConditions: packageConditions,
+        bazelTests: bazelTests,
+      );
       continue;
     }
     if (build.unsupported.isEmpty) {
@@ -1708,7 +1893,14 @@ String buildersBuildFile(
     }
     if (resolved.isEmpty) {
       out.writeln('# Nothing to install.');
-      _testSuiteInto(out, build, convertedTests, suites, packageConditions: packageConditions);
+      _testSuiteInto(
+        out,
+        build,
+        convertedTests,
+        suites,
+        packageConditions: packageConditions,
+        bazelTests: bazelTests,
+      );
       continue;
     }
     resolved.sort(compareBuildifierStrings);
@@ -1722,7 +1914,14 @@ String buildersBuildFile(
         );
       }
       out.writeln("# The same install as ${earlier.$1.file}'s ${earlier.$1.name}, above.");
-      _testSuiteInto(out, build, convertedTests, suites, packageConditions: packageConditions);
+      _testSuiteInto(
+        out,
+        build,
+        convertedTests,
+        suites,
+        packageConditions: packageConditions,
+        bazelTests: bazelTests,
+      );
       continue;
     }
     installs[build.configName] = (build, install);
@@ -1747,18 +1946,22 @@ String buildersBuildFile(
     // A builder's install is its host's: a Linux builder's on a Linux
     // machine, a Mac's on a Mac (its Android builds included, whose target
     // platform is Android), so that `ci/builders:all` analyzes on either
-    // host, skipping the other's.
-    final String hostSetting = switch (build.host) {
-      BuilderHost.linux => '//engine/src/flutter/build/bazel:host_os_is_linux',
-      BuilderHost.mac => '//engine/src/flutter/build/bazel:host_os_is_mac',
-    };
+    // host, skipping the others'.
+    final String hostSetting = _hostSetting(build.host);
     out
       ..writeln('    target_compatible_with = select({')
       ..writeln('        "$hostSetting": [],')
       ..writeln('        "//conditions:default": ["@platforms//:incompatible"],')
       ..writeln('    }),')
       ..writeln(')');
-    _testSuiteInto(out, build, convertedTests, suites, packageConditions: packageConditions);
+    _testSuiteInto(
+      out,
+      build,
+      convertedTests,
+      suites,
+      packageConditions: packageConditions,
+      bazelTests: bazelTests,
+    );
   }
   return out.toString();
 }
@@ -1781,8 +1984,11 @@ String buildersJson(
   Map<String, Set<String>> convertedTargets, {
   Map<String, Set<String>> convertedTests = const <String, Set<String>>{},
   Map<String, String?> packageConditions = const <String, String?>{},
+  Map<String, Set<String>>? bazelTests,
 }) {
-  final hosts = <String, List<Map<String, Object?>>>{'linux': [], 'mac': []};
+  final hosts = <String, List<Map<String, Object?>>>{
+    for (final BuilderHost host in BuilderHost.values) host.name: [],
+  };
   for (final build in builds) {
     final (
       resolved: List<String> resolved,
@@ -1799,11 +2005,13 @@ String buildersJson(
       embedderApiTypes: Map<String, List<String>> embedderApiTypes,
       binaries: List<String> binaries,
       scripts: List<String> scripts,
+      built: List<String> _,
       missing: List<String> missingTests,
     ) = _testSuites(
       build,
       convertedTests,
       packageConditions: packageConditions,
+      bazelTests: bazelTests,
     );
     final bool configured = build.unsupported.isEmpty;
     final bool installed =
@@ -1837,7 +2045,7 @@ String buildersJson(
     });
   }
   const encoder = JsonEncoder.withIndent('  ');
-  return '${encoder.convert(<String, Object?>{'_comment': 'Generated from ci/builders/{,standalone/}{linux,mac}_*.json by gn_to_bazel; do not edit. '
+  return '${encoder.convert(<String, Object?>{'_comment': 'Generated from ci/builders/{,standalone/}{linux,mac,windows}_*.json by gn_to_bazel; do not edit. '
       'The builds as tools/gn --bazel and testing/run_tests.py read them (build/bazel/ci.md).', 'builds': hosts})}\n';
 }
 
@@ -1850,6 +2058,7 @@ void _testSuiteInto(
   Map<String, Set<String>> convertedTests,
   Map<String, (BuilderBuild, String)> written, {
   Map<String, String?> packageConditions = const <String, String?>{},
+  Map<String, Set<String>>? bazelTests,
 }) {
   if (build.testTypes.isEmpty &&
       build.embedderApiTypes.isEmpty &&
@@ -1864,11 +2073,13 @@ void _testSuiteInto(
     embedderApiTypes: Map<String, List<String>> embedderApiTypes,
     binaries: List<String> binaries,
     scripts: List<String> scripts,
+    built: List<String> built,
     missing: List<String> missing,
   ) = _testSuites(
     build,
     convertedTests,
     packageConditions: packageConditions,
+    bazelTests: bazelTests,
   );
   final suites = <String>[];
   for (final label in <String>[
@@ -1900,11 +2111,14 @@ void _testSuiteInto(
   if (missing.isNotEmpty) {
     out.writeln('# Not run, no Bazel test yet: ${missing.join(', ')}.');
   }
-  if (build.scriptTests.isNotEmpty) {
+  if (scripts.isNotEmpty) {
     out.writeln(
       "# ${build.name}'s steps that run a script of the checkout, as Bazel tests: "
-      '${build.scriptTests.join(', ')}.',
+      '${scripts.join(', ')}.',
     );
+  }
+  if (built.isNotEmpty) {
+    out.writeln('# Built by a step that runs Bazel tests, and no tests: ${built.join(', ')}.');
   }
   if (build.otherTests.isNotEmpty) {
     out.writeln('# Other steps, scripts of the checkout: ${build.otherTests.join('; ')}.');
@@ -2014,6 +2228,7 @@ bool fileHolds(String? condition, BuilderBuild build) {
       platform == '--platforms=$iosDevicePlatform' ||
       iosSimulatorPlatforms.values.any((String p) => platform == '--platforms=$p');
   final wasm = platform == '--platforms=$wasmPlatform';
+  final bool windows = windowsPlatforms.values.any((String p) => platform == '--platforms=$p');
   return condition
       .split('||')
       .any(
@@ -2023,7 +2238,8 @@ bool fileHolds(String? condition, BuilderBuild build) {
           'is_mac' => mac,
           'is_ios' => ios,
           'is_apple' => mac || ios,
-          'is_linux' => !android && !wasm && !mac && !ios,
+          'is_win' => windows,
+          'is_linux' => !android && !wasm && !mac && !ios && !windows,
           _ => true,
         },
       );

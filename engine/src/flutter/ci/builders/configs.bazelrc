@@ -2,11 +2,12 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-# Generated from ci/builders/{,standalone/}{linux,mac}_*.json by gn_to_bazel; do not edit.
+# Generated from ci/builders/{,standalone/}{linux,mac,windows}_*.json by gn_to_bazel; do not edit.
 #
-# Each Linux and Mac build of the builder files -- the Linux x64 host's own,
-# the web's, the Linux arm64 cross builds', Android's, the Mac's for either
-# CPU -- as a Bazel configuration: `bazel build --config=<name> ...` sets
+# Each Linux, Mac and Windows build of the builder files -- the Linux x64
+# host's own, the web's, the Linux arm64 cross builds', Android's, the Mac's
+# for either CPU, a Windows x64 host's own -- as a Bazel configuration:
+# `bazel build --config=<name> ...` sets
 # what the build's tools/gn flags set, as far as the Bazel build has settings
 # for them (gnFlags in tools/gn_to_bazel/lib/src/builders.dart says what each
 # flag amounts to; --web is the wasm platform, --target-os=linux
@@ -15,7 +16,8 @@
 # x64 unless given, as tools/gn's target CPU on a Mac is: a Mac's host_debug
 # is an x64 build on an arm64 bot). A Mac build with a Linux build's name
 # is the same configuration when it is the same build and mac_<name>
-# otherwise. A build with a flag the Bazel build cannot express yet is
+# otherwise; a Windows build with another host's name is windows_<name>.
+# A build with a flag the Bazel build cannot express yet is
 # listed with the reason and gets no configuration; the install target of
 # each build is in BUILD.bazel beside this file.
 
@@ -527,9 +529,112 @@ build:ios_debug_sim_unopt_arm64 --compilation_mode=dbg --//engine/src/flutter/co
 #   --runtime-mode debug --unopt --mac-cpu arm64 --xcode-symlinks --rbe
 # The same configuration as mac_host_debug_unopt_arm64.json's ci/host_debug_unopt_arm64, above.
 
+# windows_android_aot_engine.json: ci\android_profile
+#   --target-dir ci/android_profile --runtime-mode profile --android --rbe
+# No configuration: the Bazel build cannot express
+#   --android (a Windows machine builds its own platform alone under Bazel so far)
+
+# windows_android_aot_engine.json: ci\android_profile_arm64
+#   --target-dir ci/android_profile_arm64 --runtime-mode profile --android --android-cpu=arm64 --rbe
+# No configuration: the Bazel build cannot express
+#   --android (a Windows machine builds its own platform alone under Bazel so far)
+
+# windows_android_aot_engine.json: ci\android_profile_x64
+#   --target-dir ci/android_profile_x64 --runtime-mode profile --android --android-cpu=x64 --rbe
+# No configuration: the Bazel build cannot express
+#   --android (a Windows machine builds its own platform alone under Bazel so far)
+
+# windows_android_aot_engine.json: ci\android_release
+#   --target-dir ci/android_release --runtime-mode release --android --rbe
+# No configuration: the Bazel build cannot express
+#   --android (a Windows machine builds its own platform alone under Bazel so far)
+
+# windows_android_aot_engine.json: ci\android_release_arm64
+#   --target-dir ci/android_release_arm64 --runtime-mode release --android --android-cpu=arm64 --rbe
+# No configuration: the Bazel build cannot express
+#   --android (a Windows machine builds its own platform alone under Bazel so far)
+
+# windows_android_aot_engine.json: ci\android_release_x64
+#   --target-dir ci/android_release_x64 --runtime-mode release --android --android-cpu=x64 --rbe
+# No configuration: the Bazel build cannot express
+#   --android (a Windows machine builds its own platform alone under Bazel so far)
+
+# windows_arm_host_engine.json: ci\host_debug_arm64
+#   --target-dir ci/host_debug_arm64 --runtime-mode debug --no-lto --windows-cpu arm64 --rbe
+# No configuration: the Bazel build cannot express
+#   --windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)
+
+# windows_arm_host_engine.json: ci\host_profile_arm64
+#   --target-dir ci/host_profile_arm64 --runtime-mode profile --thin-lto --windows-cpu arm64 --rbe
+# No configuration: the Bazel build cannot express
+#   --windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)
+
+# windows_arm_host_engine.json: ci\host_release_arm64
+#   --target-dir ci/host_release_arm64 --runtime-mode release --thin-lto --windows-cpu arm64 --rbe
+# No configuration: the Bazel build cannot express
+#   --windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)
+
+# windows_host_engine.json: ci\host_debug
+#   --target-dir ci/host_debug --runtime-mode debug --no-lto --rbe
+build:windows_host_debug --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=debug --platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64_debug
+
+# windows_host_engine.json: ci\host_profile
+#   --target-dir ci/host_profile --runtime-mode profile --thin-lto --rbe
+# No configuration: the Bazel build cannot express
+#   --thin-lto (tools/gn turns LTO on unless --no-lto; the Windows toolchain of the Bazel build has none yet)
+
+# windows_host_engine.json: ci\host_release
+#   --target-dir ci/host_release --runtime-mode release --thin-lto --rbe
+# No configuration: the Bazel build cannot express
+#   --thin-lto (tools/gn turns LTO on unless --no-lto; the Windows toolchain of the Bazel build has none yet)
+
+# windows_host_engine_test.json: ci\host_debug_test
+#   --target-dir ci/host_debug_test --runtime-mode debug --no-lto --rbe
+build:windows_host_debug_test --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=debug --platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64_debug
+
+# windows_unopt.json: ci\host_debug_unopt
+#   --target-dir ci/host_debug_unopt --runtime-mode debug --unoptimized --prebuilt-dart-sdk --rbe
+build:windows_host_debug_unopt --compilation_mode=dbg --//engine/src/flutter/common:runtime_mode=debug --platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64_debug
+
+# local_engine.json: windows/android_debug_arm64
+#   --runtime-mode debug --android --android-cpu=arm64 --no-stripped --no-lto --rbe
+# No configuration: the Bazel build cannot express
+#   --android (a Windows machine builds its own platform alone under Bazel so far)
+
+# local_engine.json: windows/android_profile_arm64
+#   --runtime-mode profile --android --android-cpu=arm64 --no-stripped --no-lto --rbe
+# No configuration: the Bazel build cannot express
+#   --android (a Windows machine builds its own platform alone under Bazel so far)
+
+# local_engine.json: windows/android_release_arm64
+#   --runtime-mode release --android --android-cpu=arm64 --no-stripped --no-lto --rbe
+# No configuration: the Bazel build cannot express
+#   --android (a Windows machine builds its own platform alone under Bazel so far)
+
+# local_engine.json: windows/host_debug
+#   --runtime-mode debug --no-stripped --no-lto --rbe
+# The same configuration as windows_host_engine.json's ci\host_debug, above.
+
+# local_engine.json: windows/host_debug_unopt_arm64
+#   --runtime-mode debug --unoptimized --windows-cpu arm64 --no-stripped --no-lto --rbe
+# No configuration: the Bazel build cannot express
+#   --windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)
+
+# local_engine.json: windows/host_profile
+#   --runtime-mode profile --no-stripped --no-lto --rbe
+build:windows_host_profile --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64_profile
+
+# local_engine.json: windows/host_release
+#   --runtime-mode release --no-stripped --no-lto --rbe --xcode-symlinks
+build:windows_host_release --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64_release
+
+# local_engine_common.json: windows/host_debug_unopt
+#   --runtime-mode debug --unoptimized --no-stripped --no-lto --rbe
+# The same configuration as windows_unopt.json's ci\host_debug_unopt, above.
+
 # Not configurations: the builds of these files that are not builds of this
 # scope -- another platform's, or a test-only build with no tools/gn step.
-# Every other build of the Linux and Mac builder files is above.
+# Every other build of the Linux, Mac and Windows builder files is above.
 #   linux_fuchsia.json: ci/fuchsia_profile_arm64 -- a platform the Bazel build has none for yet (--fuchsia)
 #   linux_fuchsia.json: ci/fuchsia_release_arm64 -- a platform the Bazel build has none for yet (--fuchsia)
 #   linux_fuchsia.json: ci/fuchsia_debug_arm64 -- a platform the Bazel build has none for yet (--fuchsia)

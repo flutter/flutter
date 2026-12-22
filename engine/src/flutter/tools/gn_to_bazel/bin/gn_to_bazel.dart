@@ -150,6 +150,10 @@ Future<int> run(List<String> arguments) async {
   // the builders name (handWrittenNinjaTargets).
   final convertedTargets = <String, Set<String>>{};
   final convertedTests = <String, Set<String>>{};
+  // The text of each BUILD.bazel file this run converts, by the file's
+  // path: what a package declares, for the builder files' steps that name
+  // Bazel labels (_builderOutputs).
+  final emitted = <String, String>{};
   // The condition a file is read under (the manifest's), by package: a
   // target of such a file exists in the builds the condition holds for.
   final packageConditions = <String, String?>{};
@@ -245,6 +249,7 @@ Future<int> run(List<String> arguments) async {
       } else {
         outputPath = p.join(outDir, _repositoryPackage(gnPackage, layout), 'BUILD.bazel');
       }
+      emitted[p.normalize(p.absolute(outputPath))] = output;
       if (check) {
         final existing = File(outputPath);
         if (!existing.existsSync() || readText(existing.path) != output) {
@@ -278,13 +283,14 @@ Future<int> run(List<String> arguments) async {
       stderr.writeln('error: $message');
       failures++;
     }
-    // The builder files' Linux and Mac builds (the hosts' own, the web's, the
+    // The builder files' Linux, Mac and Windows builds (the hosts' own, the web's, the
     // cross builds') as configurations and install targets (lib/src/builders.dart).
     failures += await _builderOutputs(
       root,
       convertedTargets,
       convertedTests,
       packageConditions,
+      emitted: emitted,
       buildifier: buildifier,
       check: check,
     );
@@ -316,6 +322,7 @@ Future<int> _builderOutputs(
   Map<String, Set<String>> convertedTargets,
   Map<String, Set<String>> convertedTests,
   Map<String, String?> packageConditions, {
+  required Map<String, String> emitted,
   required String? buildifier,
   required bool check,
 }) async {
@@ -356,11 +363,30 @@ Future<int> _builderOutputs(
     stderr.writeln('error: ${e.message}');
     return 1;
   }
+  // What each Bazel package declares as tests that a step names which is a
+  // run of Bazel tests itself (`bazel_ci.py test <labels>`): such a step
+  // builds what is no test too, and a suite takes tests alone. By the
+  // package's BUILD.bazel: the text this run wrote for a converted package,
+  // the checkout's file for a hand-written one.
+  final String repository = p.normalize(p.absolute(p.join(root, '..', '..')));
+  final bazelTests = <String, Set<String>>{};
+  for (final build in builds) {
+    for (final String label in build.stepLabels) {
+      final String package = label.split(':').first;
+      if (bazelTests.containsKey(package)) {
+        continue;
+      }
+      final String path = p.join(repository, package.substring(2), 'BUILD.bazel');
+      final String? text = emitted[path] ?? (File(path).existsSync() ? readText(path) : null);
+      bazelTests[package] = text == null ? <String>{} : bazelTestNames(text);
+    }
+  }
   String buildFile = buildersBuildFile(
     builds,
     convertedTargets,
     convertedTests: convertedTests,
     packageConditions: packageConditions,
+    bazelTests: bazelTests,
   );
   if (buildifier != null) {
     buildFile = await _format(buildifier, buildFile);
@@ -375,6 +401,7 @@ Future<int> _builderOutputs(
       convertedTargets,
       convertedTests: convertedTests,
       packageConditions: packageConditions,
+      bazelTests: bazelTests,
     ),
   };
   var failures = 0;
@@ -383,7 +410,7 @@ Future<int> _builderOutputs(
     if (check) {
       if (!file.existsSync() || readText(file.path) != output.value) {
         stderr.writeln(
-          '${output.key} is out of date with respect to flutter/ci/builders/{,standalone/}{linux,mac}_*.json; '
+          '${output.key} is out of date with respect to flutter/ci/builders/{,standalone/}{linux,mac,windows}_*.json; '
           'rerun tools/gn_to_bazel',
         );
         stderr.writeln(_difference(file, output.value));
@@ -392,9 +419,10 @@ Future<int> _builderOutputs(
     } else {
       file.writeAsStringSync(output.value);
       stdout.writeln(
-        'flutter/ci/builders/{,standalone/}{linux,mac}_*.json -> ${output.key} (${builds.length} builds, '
-        '${builds.where((BuilderBuild b) => b.host == BuilderHost.linux).length} Linux and '
-        '${builds.where((BuilderBuild b) => b.host == BuilderHost.mac).length} Mac, '
+        'flutter/ci/builders/{,standalone/}{linux,mac,windows}_*.json -> ${output.key} (${builds.length} builds, '
+        '${builds.where((BuilderBuild b) => b.host == BuilderHost.linux).length} Linux, '
+        '${builds.where((BuilderBuild b) => b.host == BuilderHost.mac).length} Mac and '
+        '${builds.where((BuilderBuild b) => b.host == BuilderHost.windows).length} Windows, '
         '${builds.where((BuilderBuild b) => b.unsupported.isEmpty).length} with a configuration)',
       );
     }

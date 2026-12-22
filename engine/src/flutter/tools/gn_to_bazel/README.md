@@ -52,12 +52,12 @@ packages' `tests`, GN's `foreach` over it being what keeps those files
 hand-written) against the GN assignment, and fails on a test the two do not
 both name -- the one way a test added to GN's list could go missing here.
 A run over the manifest also reads the builder files
-(`ci/builders/{linux,mac}_*.json` and `standalone/*.json`, and
-`local_engine.json`'s and `local_engine_common.json`'s `linux/` and
-`macos/` builds, the developer's, through `package:engine_build_configs`) and
-generates, beside them, `configs.bazelrc` -- a `--config=<build>` per Linux
-and Mac build, the x64 host's own, the web's, the arm64 cross builds',
-Android's and the Mac's for either CPU
+(`ci/builders/{linux,mac,windows}_*.json` and `standalone/*.json`, and
+`local_engine.json`'s and `local_engine_common.json`'s `linux/`, `macos/` and
+`windows/` builds, the developer's, through `package:engine_build_configs`) and
+generates, beside them, `configs.bazelrc` -- a `--config=<build>` per Linux,
+Mac and Windows build, the x64 host's own, the web's, the arm64 cross builds',
+Android's, the Mac's for either CPU and a Windows x64 host's own
 (`--web` is the wasm platform, `--target-os=linux --linux-cpu=arm64` the arm64
 one, `--android --android-cpu=<cpu>` the Android ones, `--mac-cpu` the
 macOS one and `--ios`/`--simulator` the iOS ones),
@@ -70,7 +70,14 @@ ninja targets, into GN's `--target-dir` or the directory `tools/gn` names
 for the flags, and a `<build>_tests` suite over the Bazel suites that
 stand for its `run_tests.py` types (`runTestsTypeSuites`;
 `runTestsEngineSuites` is the `engine` type's executables by name, resolved
-among the converted tests); both files are covered by `--check`. The same
+among the converted tests). A test step that is a run of Bazel tests itself
+(`bazel_ci.py test <labels>`) gives the suite its labels that are tests:
+`bazel test` builds a label that is no test, such a step names what it only
+builds beside its tests, and a `test_suite` takes tests alone, so the rest
+are named in a comment beside the suite. Which label is a test is read from
+the `BUILD.bazel` file of the label's package (`bazelTestNames`: the targets
+of rules named `*_test`, and the suites). Both files are covered by
+`--check`. The same
 run reads `lib/web_ui/test/felt_config.yaml`, the web engine's test
 configuration (`lib/src/felt_config.dart`, which parses it as felt's own
 `dev/felt_config.dart` does and rejects a dangling reference by name), and

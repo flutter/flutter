@@ -2,12 +2,13 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-# Generated from ci/builders/{,standalone/}{linux,mac}_*.json by gn_to_bazel; do not edit.
+# Generated from ci/builders/{,standalone/}{linux,mac,windows}_*.json by gn_to_bazel; do not edit.
 #
-# An install target per Linux and Mac build of the builder files (the Linux
-# x64 host's own, the web's, the Linux arm64 cross builds', Android's, the
-# Mac's for either CPU; a Mac build with a Linux build's name is mac_<name>
-# unless it is the same build), over the Bazel
+# An install target per Linux, Mac and Windows build of the builder files
+# (the Linux x64 host's own, the web's, the Linux arm64 cross builds',
+# Android's, the Mac's for either CPU, a Windows x64 host's own; a Mac build
+# with a Linux build's name is mac_<name> unless it is the same build, a
+# Windows build with another host's name windows_<name>), over the Bazel
 # counterparts of its ninja targets: `bazel run --config=<name> :<name>` builds
 # what the build builds and lays it into GN's build directory for it
 # (--target-dir, or the directory tools/gn names for the flags), as the
@@ -17,7 +18,9 @@
 # one; a test executable among the targets is not installed, since `bazel
 # test` runs tests from their own place. A Mac build's install and suite are
 # compatible with macOS alone, as their contents are: a wildcard build on
-# Linux skips them. A build with tests has a <name>_tests
+# Linux skips them; a Windows build's with a Windows host alone, where the
+# install is a batch file (build_defs/dist/install.bzl). A build with tests
+# has a <name>_tests
 # suite over the Bazel suites that stand for its run_tests.py types
 # (runTestsTypeSuites, runTestsEngineSuites and runTestsEngineSuitesMac in
 # builders.dart): `bazel test
@@ -2125,3 +2128,289 @@ test_suite(
 
 # local_engine_common.json: macos/host_debug_unopt_arm64
 #   ninja's default target, everything: bazel build --config=host_debug_unopt_arm64 //engine/src/flutter:local_engine
+
+# windows_android_aot_engine.json: ci\android_profile
+#   no configuration (configs.bazelrc); the flags would be:
+#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --platforms=//engine/src/flutter/build/bazel/toolchains:android_arm_profile --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
+install(
+    name = "windows_android_profile",
+    testonly = True,
+    contents = ["//engine/src/flutter/build/archives:archive_win_gen_snapshot"],
+    directory = "ci/android_profile",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# windows_android_aot_engine.json: ci\android_profile_arm64
+#   no configuration (configs.bazelrc); the flags would be:
+#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --platforms=//engine/src/flutter/build/bazel/toolchains:android_arm64_profile --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
+install(
+    name = "windows_android_profile_arm64",
+    testonly = True,
+    contents = ["//engine/src/flutter/build/archives:archive_win_gen_snapshot"],
+    directory = "ci/android_profile_arm64",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# windows_android_aot_engine.json: ci\android_profile_x64
+#   no configuration (configs.bazelrc); the flags would be:
+#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --platforms=//engine/src/flutter/build/bazel/toolchains:android_x64_profile --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
+install(
+    name = "windows_android_profile_x64",
+    testonly = True,
+    contents = ["//engine/src/flutter/build/archives:archive_win_gen_snapshot"],
+    directory = "ci/android_profile_x64",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# windows_android_aot_engine.json: ci\android_release
+#   no configuration (configs.bazelrc); the flags would be:
+#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:android_arm_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
+install(
+    name = "windows_android_release",
+    testonly = True,
+    contents = ["//engine/src/flutter/build/archives:archive_win_gen_snapshot"],
+    directory = "ci/android_release",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# windows_android_aot_engine.json: ci\android_release_arm64
+#   no configuration (configs.bazelrc); the flags would be:
+#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:android_arm64_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
+install(
+    name = "windows_android_release_arm64",
+    testonly = True,
+    contents = ["//engine/src/flutter/build/archives:archive_win_gen_snapshot"],
+    directory = "ci/android_release_arm64",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# windows_android_aot_engine.json: ci\android_release_x64
+#   no configuration (configs.bazelrc); the flags would be:
+#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:android_x64_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
+install(
+    name = "windows_android_release_x64",
+    testonly = True,
+    contents = ["//engine/src/flutter/build/archives:archive_win_gen_snapshot"],
+    directory = "ci/android_release_x64",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# windows_arm_host_engine.json: ci\host_debug_arm64
+#   no configuration (configs.bazelrc); the flags would be:
+#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=debug
+# Not built, no Bazel counterpart yet: flutter/shell/platform/windows/client_wrapper:client_wrapper_archive.
+install(
+    name = "host_debug_arm64",
+    testonly = True,
+    contents = [
+        "//engine/src/flutter/build/archives:artifacts",
+        "//engine/src/flutter/build/archives:dart_sdk_archive",
+        "//engine/src/flutter/build/archives:embedder",
+        "//engine/src/flutter/build/archives:windows_flutter",
+        "//engine/src/flutter/impeller/toolkit/interop:sdk",
+        "//engine/src/flutter/tools/font_subset:font_subset",
+    ],
+    directory = "ci/host_debug_arm64",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# windows_arm_host_engine.json: ci\host_profile_arm64
+#   no configuration (configs.bazelrc); the flags would be:
+#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:thin_lto
+# Not built, no Bazel counterpart yet: windows.
+install(
+    name = "windows_host_profile_arm64",
+    testonly = True,
+    contents = [
+        "//engine/src/flutter/build/archives:windows_flutter",
+        "//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot",
+    ],
+    directory = "ci/host_profile_arm64",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# windows_arm_host_engine.json: ci\host_release_arm64
+#   no configuration (configs.bazelrc); the flags would be:
+#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:thin_lto
+# Not built, no Bazel counterpart yet: windows.
+install(
+    name = "windows_host_release_arm64",
+    testonly = True,
+    contents = [
+        "//engine/src/flutter/build/archives:windows_flutter",
+        "//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot",
+    ],
+    directory = "ci/host_release_arm64",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# windows_host_engine.json: ci\host_debug
+#   bazel run --config=windows_host_debug :windows_host_debug
+install(
+    name = "windows_host_debug",
+    testonly = True,
+    contents = [
+        "//engine/src/flutter/build/archives:artifacts",
+        "//engine/src/flutter/build/archives:dart_sdk_archive",
+        "//engine/src/flutter/build/archives:embedder",
+        "//engine/src/flutter/build/archives:windows_flutter",
+        "//engine/src/flutter/impeller/toolkit/interop:sdk",
+        "//engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_archive",
+        "//engine/src/flutter/tools/font_subset:font_subset",
+    ],
+    directory = "ci/host_debug",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# windows_host_engine.json: ci\host_profile
+#   no configuration (configs.bazelrc); the flags would be:
+#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64_profile --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:thin_lto
+install(
+    name = "ci_windows_host_profile",
+    testonly = True,
+    contents = [
+        "//engine/src/flutter/build/archives:windows_flutter",
+        "//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot",
+        "//engine/src/flutter/shell/platform/windows:windows",
+    ],
+    directory = "ci/host_profile",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# windows_host_engine.json: ci\host_release
+#   no configuration (configs.bazelrc); the flags would be:
+#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:thin_lto
+install(
+    name = "ci_windows_host_release",
+    testonly = True,
+    contents = [
+        "//engine/src/flutter/build/archives:windows_flutter",
+        "//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot",
+        "//engine/src/flutter/shell/platform/windows:windows",
+    ],
+    directory = "ci/host_release",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# windows_host_engine_test.json: ci\host_debug_test
+#   bazel run --config=windows_host_debug_test :windows_host_debug_test
+install(
+    name = "windows_host_debug_test",
+    testonly = True,
+    contents = ["//engine/src/flutter:unittests"],
+    directory = "ci/host_debug_test",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# ci\host_debug_test's tests: run_tests.py --type engine.
+# Not run, no Bazel test yet: the engine type (no list of a Windows host's suites yet).
+# Nothing to run.
+
+# windows_unopt.json: ci\host_debug_unopt
+#   ninja's default target, everything: bazel build --config=windows_host_debug_unopt //engine/src/flutter:local_engine
+
+# ci\host_debug_unopt's tests: run_tests.py --type engine,font-subset.
+# Not run, no Bazel test yet: the engine type (no list of a Windows host's suites yet).
+# ci\host_debug_unopt's steps that run a script of the checkout, as Bazel tests: //engine/src/flutter:gn_test, //engine/src/flutter/fml:fml_unittests, //engine/src/flutter/testing:testing_unittests, //engine/src/flutter/shell/geometry:geometry_unittests, //engine/src/flutter/assets:assets_unittests, //engine/src/flutter/display_list:display_list_unittests, //engine/src/flutter/display_list:display_list_rendertests, //engine/src/flutter/tools/font_subset:font_subset_test, //engine/src/flutter/build/bazel/dart_wrap/tests:dart_vm_smoke_test, //engine/src/flutter/shell/platform/common:common_cpp_core_unittests, //engine/src/flutter/flow:flow_unittests, //engine/src/flutter/shell/platform/common/client_wrapper:client_wrapper_unittests, //engine/src/flutter/shell/platform/glfw/client_wrapper:client_wrapper_glfw_unittests, //engine/src/flutter/third_party/tonic/tests:tonic_unittests, //engine/src/flutter/runtime:no_dart_plugin_registrant_unittests, //engine/src/flutter/runtime:dart_plugin_registrant_unittests, //engine/src/flutter/lib/gpu:gpu_unittests, //engine/src/flutter/shell/platform/embedder:embedder_proctable_unittests, //engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_windows_unittests, //engine/src/flutter/shell/gpu:gpu_surface_unittests, //engine/src/flutter/build/bazel/toolchains/tests:windows_response_file_test, //engine/src/flutter/build/bazel/gl_wrap/tests:gl_backends_smoke_test, //engine/src/flutter/build/bazel/gl_wrap/tests:swiftshader_static_smoke_test, //engine/src/flutter/build/bazel/toolchains/tests:windows_static_handle_test, //engine/src/flutter/runtime:runtime_unittests, //engine/src/flutter/lib/ui:ui_unittests, //engine/src/flutter/shell/platform/embedder:embedder_unittests, //engine/src/flutter/shell/platform/embedder:embedder_a11y_unittests, //engine/src/flutter/shell/platform/common:common_cpp_unittests, //engine/src/flutter/third_party/accessibility:accessibility_unittests, //build_defs:tests.
+# Built by a step that runs Bazel tests, and no tests: //engine/src/flutter/tools/font_subset:font_subset, //engine/src/flutter/impeller/compiler:impellerc, //engine/src/flutter/impeller/tessellator:tessellator_shared, //engine/src/flutter/txt:txt_unittests_binary, //engine/src/flutter/lib/snapshot:snapshot, //engine/src/flutter/build/archives:windows_flutter, //engine/src/flutter/shell/platform/embedder:embedder-archive, //engine/src/flutter/tools/path_ops:path_ops, //engine/src/flutter/build/archives:artifacts, //engine/src/flutter/impeller/toolkit/interop:sdk, //engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_archive, //engine/src/flutter/shell/testing:flutter_tester_opengles.
+# Other steps, scripts of the checkout: windows_bazel_probe; windows_bazel_trial.
+test_suite(
+    name = "windows_host_debug_unopt_tests",
+    tags = ["manual"],
+    tests = [
+        "//build_defs:tests",
+        "//engine/src/flutter:gn_test",
+        "//engine/src/flutter/assets:assets_unittests",
+        "//engine/src/flutter/build/bazel/dart_wrap/tests:dart_vm_smoke_test",
+        "//engine/src/flutter/build/bazel/gl_wrap/tests:gl_backends_smoke_test",
+        "//engine/src/flutter/build/bazel/gl_wrap/tests:swiftshader_static_smoke_test",
+        "//engine/src/flutter/build/bazel/toolchains/tests:windows_response_file_test",
+        "//engine/src/flutter/build/bazel/toolchains/tests:windows_static_handle_test",
+        "//engine/src/flutter/display_list:display_list_rendertests",
+        "//engine/src/flutter/display_list:display_list_unittests",
+        "//engine/src/flutter/flow:flow_unittests",
+        "//engine/src/flutter/fml:fml_unittests",
+        "//engine/src/flutter/lib/gpu:gpu_unittests",
+        "//engine/src/flutter/lib/ui:ui_unittests",
+        "//engine/src/flutter/runtime:dart_plugin_registrant_unittests",
+        "//engine/src/flutter/runtime:no_dart_plugin_registrant_unittests",
+        "//engine/src/flutter/runtime:runtime_unittests",
+        "//engine/src/flutter/shell/geometry:geometry_unittests",
+        "//engine/src/flutter/shell/gpu:gpu_surface_unittests",
+        "//engine/src/flutter/shell/platform/common:common_cpp_core_unittests",
+        "//engine/src/flutter/shell/platform/common:common_cpp_unittests",
+        "//engine/src/flutter/shell/platform/common/client_wrapper:client_wrapper_unittests",
+        "//engine/src/flutter/shell/platform/embedder:embedder_a11y_unittests",
+        "//engine/src/flutter/shell/platform/embedder:embedder_proctable_unittests",
+        "//engine/src/flutter/shell/platform/embedder:embedder_unittests",
+        "//engine/src/flutter/shell/platform/glfw/client_wrapper:client_wrapper_glfw_unittests",
+        "//engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_windows_unittests",
+        "//engine/src/flutter/testing:testing_unittests",
+        "//engine/src/flutter/third_party/accessibility:accessibility_unittests",
+        "//engine/src/flutter/third_party/tonic/tests:tonic_unittests",
+        "//engine/src/flutter/tools/font_subset:font_subset_test",
+    ],
+)
+
+# local_engine.json: windows/android_debug_arm64
+#   ninja's default target, everything: bazel build --config=android_debug_arm64 //engine/src/flutter:local_engine
+
+# local_engine.json: windows/android_profile_arm64
+#   ninja's default target, everything: bazel build --config=android_profile_arm64 //engine/src/flutter:local_engine
+
+# local_engine.json: windows/android_release_arm64
+#   ninja's default target, everything: bazel build --config=android_release_arm64 //engine/src/flutter:local_engine
+
+# local_engine.json: windows/host_debug
+#   ninja's default target, everything: bazel build --config=windows_host_debug //engine/src/flutter:local_engine
+
+# local_engine.json: windows/host_debug_unopt_arm64
+#   ninja's default target, everything: bazel build --config=windows_host_debug_unopt_arm64 //engine/src/flutter:local_engine
+
+# local_engine.json: windows/host_profile
+#   ninja's default target, everything: bazel build --config=windows_host_profile //engine/src/flutter:local_engine
+
+# local_engine.json: windows/host_release
+#   ninja's default target, everything: bazel build --config=windows_host_release //engine/src/flutter:local_engine
+
+# local_engine_common.json: windows/host_debug_unopt
+#   ninja's default target, everything: bazel build --config=windows_host_debug_unopt //engine/src/flutter:local_engine
