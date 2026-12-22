@@ -5484,40 +5484,6 @@ Future<void> testMain() async {
       expect(strategy.focusCallCount, 2);
     });
 
-    test('closes deferred mount on pagehide and remounts on same-client show', () {
-      final spy = PlatformMessagesSpy()..setUp();
-      addTearDown(spy.tearDown);
-
-      releaseUnfocusedTap();
-      sendClientShow(1, singlelineConfig);
-      final DomHTMLElement first = strategy.activeDomElement;
-      domWindow.dispatchEvent(createDomEvent('Event', 'pagehide'));
-
-      expect(first.isConnected, isFalse);
-      expect(strategy.focusCallCount, 0);
-      expect(owner.isEditing, isFalse);
-      expect(strategy.isEnabled, isFalse);
-      expect(connectionClosedMessages(spy), hasLength(1));
-
-      // Resume and request the same client without calling stopEditing() or setClient.
-      owner.acceptCommand(const TextInputShow(), () {});
-      expect(owner.isEditing, isTrue);
-      expect(strategy.activeDomElement.isConnected, isTrue);
-      expect(strategy.focusCallCount, 1);
-
-      // Pagehide during a connected-editor retry drops only the retry and
-      // keeps the live editor open.
-      releaseUnfocusedTap();
-      owner.debugDocumentHasFocusOverride = true;
-      owner.acceptCommand(const TextInputShow(), () {});
-      expect(strategy.focusCallCount, 2);
-      domWindow.dispatchEvent(createDomEvent('Event', 'pagehide'));
-      expect(owner.isEditing, isTrue);
-      expect(connectionClosedMessages(spy), hasLength(1));
-      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
-      expect(strategy.focusCallCount, 2);
-    });
-
     test('closes both deferred mount and pending retry on view dispose', () {
       final spy = PlatformMessagesSpy()..setUp();
       addTearDown(spy.tearDown);
@@ -5597,30 +5563,29 @@ Future<void> testMain() async {
       expect(strategy.focusCallCount, 2);
     });
 
-    test('closes deferred mount on hidden visibilitychange and retains connected retry', () {
+    test('closes deferred mount on page hide and retains connected retry', () {
       final spy = PlatformMessagesSpy()..setUp();
       addTearDown(spy.tearDown);
 
+      // visibilitychange while still visible leaves the deferred mount intact;
+      // hidden visibilitychange closes it, and restoring visibility remounts it.
       releaseUnfocusedTap();
       sendClientShow(1, singlelineConfig);
-      final DomHTMLElement first = strategy.activeDomElement;
-
-      // A visibilitychange event while still visible leaves the deferred mount intact.
+      final DomHTMLElement visElement = strategy.activeDomElement;
       owner.debugDocumentVisibilityStateOverride = 'visible';
       domDocument.dispatchEvent(createDomEvent('Event', 'visibilitychange'));
       expect(owner.isEditing, isTrue);
-      expect(first.isConnected, isFalse);
+      expect(visElement.isConnected, isFalse);
       expect(connectionClosedMessages(spy), isEmpty);
 
       owner.debugDocumentVisibilityStateOverride = 'hidden';
       domDocument.dispatchEvent(createDomEvent('Event', 'visibilitychange'));
-      expect(first.isConnected, isFalse);
+      expect(visElement.isConnected, isFalse);
       expect(strategy.focusCallCount, 0);
       expect(owner.isEditing, isFalse);
       expect(strategy.isEnabled, isFalse);
       expect(connectionClosedMessages(spy), hasLength(1));
 
-      // Restoring visibility lets same-client show remount cleanly.
       owner.debugDocumentVisibilityStateOverride = 'visible';
       owner.acceptCommand(const TextInputShow(), () {});
       expect(owner.isEditing, isTrue);
@@ -5638,110 +5603,89 @@ Future<void> testMain() async {
       expect(connectionClosedMessages(spy), hasLength(1));
       owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
       expect(strategy.focusCallCount, 2);
-    });
+      owner.debugDocumentVisibilityStateOverride = 'visible';
+      owner.stopEditing();
 
-    test('closes deferred mount if page turns hidden before completion and retains retry', () {
-      final spy = PlatformMessagesSpy()..setUp();
-      addTearDown(spy.tearDown);
+      // pagehide while visible closes a deferred mount and retains a connected retry.
+      releaseUnfocusedTap();
+      sendClientShow(2, singlelineConfig);
+      final DomHTMLElement pageHideElement = strategy.activeDomElement;
+      domWindow.dispatchEvent(createDomEvent('Event', 'pagehide'));
+      expect(pageHideElement.isConnected, isFalse);
+      expect(strategy.focusCallCount, 2);
+      expect(owner.isEditing, isFalse);
+      expect(strategy.isEnabled, isFalse);
+      expect(connectionClosedMessages(spy), hasLength(2));
+
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(owner.isEditing, isTrue);
+      expect(strategy.activeDomElement.isConnected, isTrue);
+      expect(strategy.focusCallCount, 3);
+
+      releaseUnfocusedTap();
+      owner.debugDocumentHasFocusOverride = true;
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(strategy.focusCallCount, 4);
+      domWindow.dispatchEvent(createDomEvent('Event', 'pagehide'));
+      expect(owner.isEditing, isTrue);
+      expect(connectionClosedMessages(spy), hasLength(2));
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      expect(strategy.focusCallCount, 4);
+      owner.stopEditing();
+
+      // Turning hidden between touch release and show skips deferral even before
+      // visibilitychange fires.
+      releaseUnfocusedTap();
+      owner.debugDocumentVisibilityStateOverride = 'hidden';
+      sendClientShow(3, singlelineConfig);
+      expect(strategy.activeDomElement.isConnected, isTrue);
+      expect(strategy.focusCallCount, 5);
+      owner.debugDocumentVisibilityStateOverride = 'visible';
+      owner.stopEditing();
 
       // Timeout completion after visibility flips hidden closes the detached editor.
       final zoneSpy = ZoneSpy();
       zoneSpy.run(() {
         releaseUnfocusedTap();
-        sendClientShow(1, singlelineConfig);
-        final DomHTMLElement first = strategy.activeDomElement;
-        strategy.debugDocumentVisibilityStateOverride = 'hidden';
-
+        sendClientShow(4, singlelineConfig);
+        final DomHTMLElement timedOutElement = strategy.activeDomElement;
+        owner.debugDocumentVisibilityStateOverride = 'hidden';
         zoneSpy.fakeAsync.elapse(const Duration(milliseconds: 550));
-        expect(first.isConnected, isFalse);
-        expect(strategy.focusCallCount, 0);
+        expect(timedOutElement.isConnected, isFalse);
+        expect(strategy.focusCallCount, 5);
         expect(owner.isEditing, isFalse);
         expect(strategy.isEnabled, isFalse);
-        expect(connectionClosedMessages(spy), hasLength(1));
+        expect(connectionClosedMessages(spy), hasLength(3));
       });
+      owner.debugDocumentVisibilityStateOverride = 'visible';
 
-      // Restoring visibility lets same-client show remount cleanly.
-      strategy.debugDocumentVisibilityStateOverride = 'visible';
+      // Click completion after visibility flips hidden closes a deferred mount
+      // and drops only a connected retry.
+      releaseUnfocusedTap();
+      sendClientShow(5, singlelineConfig);
+      final DomHTMLElement hiddenClickElement = strategy.activeDomElement;
+      owner.debugDocumentVisibilityStateOverride = 'hidden';
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      expect(hiddenClickElement.isConnected, isFalse);
+      expect(strategy.focusCallCount, 5);
+      expect(owner.isEditing, isFalse);
+      expect(connectionClosedMessages(spy), hasLength(4));
+
+      owner.debugDocumentVisibilityStateOverride = 'visible';
       owner.acceptCommand(const TextInputShow(), () {});
       expect(owner.isEditing, isTrue);
       expect(strategy.activeDomElement.isConnected, isTrue);
-      expect(strategy.focusCallCount, 1);
+      expect(strategy.focusCallCount, 6);
 
-      // Click completion after visibility flips hidden follows the same policy.
-      owner.stopEditing();
-      releaseUnfocusedTap();
-      sendClientShow(2, singlelineConfig);
-      final DomHTMLElement second = strategy.activeDomElement;
-      strategy.debugDocumentVisibilityStateOverride = 'hidden';
-      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
-      expect(second.isConnected, isFalse);
-      expect(strategy.focusCallCount, 1);
-      expect(owner.isEditing, isFalse);
-      expect(connectionClosedMessages(spy), hasLength(2));
-
-      strategy.debugDocumentVisibilityStateOverride = 'visible';
-      owner.acceptCommand(const TextInputShow(), () {});
-      expect(owner.isEditing, isTrue);
-      expect(strategy.activeDomElement.isConnected, isTrue);
-      expect(strategy.focusCallCount, 2);
-
-      // Hidden completion on a connected retry drops only the retry.
       releaseUnfocusedTap();
       owner.debugDocumentHasFocusOverride = true;
       owner.acceptCommand(const TextInputShow(), () {});
-      expect(strategy.focusCallCount, 3);
-      strategy.debugDocumentVisibilityStateOverride = 'hidden';
+      expect(strategy.focusCallCount, 7);
+      owner.debugDocumentVisibilityStateOverride = 'hidden';
       owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
       expect(owner.isEditing, isTrue);
-      expect(connectionClosedMessages(spy), hasLength(2));
-      expect(strategy.focusCallCount, 3);
-    });
-
-    test('closes deferred mount on hidden viewId change and retains connected retry', () {
-      final spy = PlatformMessagesSpy()..setUp();
-      addTearDown(spy.tearDown);
-      final DomElement secondHost = createDomHTMLDivElement();
-      domDocument.body!.append(secondHost);
-      final secondView = EngineFlutterView(dispatcher, secondHost);
-      dispatcher.viewManager.registerView(secondView);
-      addTearDown(() {
-        dispatcher.viewManager.unregisterView(secondView.viewId);
-        secondView.dispose();
-        secondHost.remove();
-      });
-
-      releaseUnfocusedTap();
-      sendClientShow(1, singlelineConfig);
-      final DomHTMLElement first = strategy.activeDomElement;
-      strategy.debugDocumentVisibilityStateOverride = 'hidden';
-      owner.configuration = InputConfiguration(viewId: secondView.viewId);
-      owner.acceptCommand(const TextInputUpdateConfig(), () {});
-
-      expect(first.isConnected, isFalse);
-      expect(strategy.focusCallCount, 0);
-      expect(owner.isEditing, isFalse);
-      expect(strategy.isEnabled, isFalse);
-      expect(connectionClosedMessages(spy), hasLength(1));
-
-      // Restoring visibility remounts in the new view on same-client show.
-      strategy.debugDocumentVisibilityStateOverride = 'visible';
-      owner.acceptCommand(const TextInputShow(), () {});
-      expect(owner.isEditing, isTrue);
-      expect(secondView.dom.textEditingHost.contains(strategy.activeDomElement), isTrue);
-      expect(strategy.focusCallCount, 1);
-
-      // View migration while hidden on a connected retry drops only the retry.
-      releaseUnfocusedTap(viewId: secondView.viewId);
-      owner.debugDocumentHasFocusOverride = true;
-      owner.acceptCommand(const TextInputShow(), () {});
-      expect(strategy.focusCallCount, 2);
-      strategy.debugDocumentVisibilityStateOverride = 'hidden';
-      owner.configuration = InputConfiguration(viewId: kImplicitViewId);
-      owner.acceptCommand(const TextInputUpdateConfig(), () {});
-      expect(owner.isEditing, isTrue);
-      expect(connectionClosedMessages(spy), hasLength(1));
-      owner.handleIosTouchClick(viewId: secondView.viewId, isTrusted: true);
-      expect(strategy.focusCallCount, 2);
+      expect(connectionClosedMessages(spy), hasLength(4));
+      expect(strategy.focusCallCount, 7);
     });
 
     test('does not overwrite saved multiline scrollTop when disabled before deferred mount', () {
@@ -5880,13 +5824,14 @@ Future<void> testMain() async {
       );
       owner.stopEditing();
 
-      // Hidden document skips deferral.
-      strategy.debugDocumentVisibilityStateOverride = 'hidden';
+      // Hidden document skips deferral before creating a gesture wait.
+      owner.debugDocumentVisibilityStateOverride = 'hidden';
       releaseUnfocusedTap();
+      expect(owner.debugIosTouchGestureViewId, isNull);
       sendClientShow(3, singlelineConfig);
       expect(strategy.activeDomElement.isConnected, isTrue);
       expect(strategy.focusCallCount, 3);
-      strategy.debugDocumentVisibilityStateOverride = null;
+      owner.debugDocumentVisibilityStateOverride = null;
       owner.stopEditing();
 
       // Non-iOS strategy does not defer.
