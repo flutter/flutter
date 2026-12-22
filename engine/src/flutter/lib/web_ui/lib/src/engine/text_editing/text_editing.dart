@@ -2188,8 +2188,6 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   ///   positioning the input field.
   bool _canPosition = true;
 
-  bool _needsFocusAfterUnfocusedMount = false;
-
   _PendingIosTouchAction? get _pendingAction => owner._iosTouchGesture?.pendingAction;
 
   @override
@@ -2251,7 +2249,6 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   /// calls, including click-time retries on already-focused elements.
   @protected
   void focusDomElement(DomHTMLElement element) {
-    _needsFocusAfterUnfocusedMount = false;
     element.focusWithoutScroll();
   }
 
@@ -2265,9 +2262,9 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
       return;
     }
     final isDeferredMount = action == _PendingIosTouchAction.deferredMount;
-    if (disposition == _IosTouchDisposition.pageExit || _documentVisibilityState == 'hidden') {
-      // Keep connected editors alive on page hide; close only an unmounted
-      // deferred connection so it cannot stay enabled while detached.
+    if (disposition == _IosTouchDisposition.cancel || _documentVisibilityState == 'hidden') {
+      // Keep connected editors alive on cancel or page hide; close only an
+      // unmounted deferred connection so it cannot stay enabled while detached.
       if (isDeferredMount) {
         owner.sendTextConnectionClosedToFrameworkIfAny();
       }
@@ -2280,11 +2277,6 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
       return;
     }
     if (!_mountPendingElement(element)) {
-      return;
-    }
-    if (disposition == _IosTouchDisposition.cancel) {
-      _needsFocusAfterUnfocusedMount = true;
-      _restorePreservedScrollTop();
       return;
     }
     if (lastEditingState != null && lastEditingState!.isValid) {
@@ -2301,7 +2293,6 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     required OnActionCallback onAction,
   }) {
     _cancelPendingOperation();
-    _needsFocusAfterUnfocusedMount = false;
     final _IosTouchGesture? gesture = _eligibleDeferredGesture(inputConfig.viewId);
     super.initializeTextEditing(inputConfig, onChange: onChange, onAction: onAction);
     if (gesture != null) {
@@ -2419,15 +2410,12 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
       // Keep the immediate call and retry once in the matching trusted click.
       gesture.pendingAction = _PendingIosTouchAction.retryFocus;
       focusDomElement(activeDomElement);
-    } else if (_needsFocusAfterUnfocusedMount) {
-      focusDomElement(activeDomElement);
     }
   }
 
   @override
   void disable() {
     _cancelPendingOperation();
-    _needsFocusAfterUnfocusedMount = false;
     super.disable();
     _positionInputElementTimer?.cancel();
     _positionInputElementTimer = null;
@@ -3022,7 +3010,7 @@ final HybridTextEditing textEditing = HybridTextEditing();
 /// See: https://github.com/flutter/flutter/blob/bf9f3a3dcfea3022f9cf2dfc3ab10b120b48b19d/packages/flutter/lib/src/services/text_input.dart#L1277
 final dormantForms = <String, EngineAutofillForm>{};
 
-enum _IosTouchDisposition { click, timeout, cancel, pageExit, dispose }
+enum _IosTouchDisposition { click, timeout, cancel, dispose }
 
 enum _PendingIosTouchAction { deferredMount, retryFocus }
 
@@ -3076,7 +3064,7 @@ class HybridTextEditing {
   _IosTouchGesture? _iosTouchGesture;
   late final DomEventListener _iosPageExitListener = createDomEventListener((DomEvent event) {
     if (event.type == 'pagehide' || _documentVisibilityState == 'hidden') {
-      _finishIosTouchGesture(_IosTouchDisposition.pageExit);
+      _finishIosTouchGesture(_IosTouchDisposition.cancel);
     }
   });
   late final DomEventListener _iosCancelListener = createDomEventListener((DomEvent _) {
@@ -3165,14 +3153,12 @@ class HybridTextEditing {
   void _attachIosGestureAbortListeners() {
     domDocument.addEventListener('visibilitychange', _iosPageExitListener);
     domWindow.addEventListener('pagehide', _iosPageExitListener);
-    domDocument.addEventListener('keydown', _iosCancelListener, _captureOptions);
     domDocument.addEventListener('pointerdown', _iosCancelListener, _captureOptions);
   }
 
   void _detachIosGestureAbortListeners() {
     domDocument.removeEventListener('visibilitychange', _iosPageExitListener);
     domWindow.removeEventListener('pagehide', _iosPageExitListener);
-    domDocument.removeEventListener('keydown', _iosCancelListener, _captureOptions);
     domDocument.removeEventListener('pointerdown', _iosCancelListener, _captureOptions);
   }
 

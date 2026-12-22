@@ -5419,59 +5419,69 @@ Future<void> testMain() async {
       expect(strategy.focusCallCount, 1);
     });
 
-    test('flushes deferred mount without focus on superseding pointerdown and keydown', () {
-      releaseUnfocusedTap();
-      sendClientShow(2, singlelineConfig);
-      final DomHTMLElement second = strategy.activeDomElement;
-      domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
-      expect(second.isConnected, isTrue);
-      expect(strategy.focusCallCount, 0);
-      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
-      expect(strategy.focusCallCount, 0);
-      owner.stopEditing();
+    test('closes deferred mount on pointerdown and leaves keydown pending', () {
+      final spy = PlatformMessagesSpy()..setUp();
+      addTearDown(spy.tearDown);
 
+      // Superseding pointerdown closes an unmounted standalone connection.
+      releaseUnfocusedTap();
+      sendClientShow(1, singlelineConfig);
+      final DomHTMLElement standalone = strategy.activeDomElement;
+      expect(standalone.isConnected, isFalse);
+      domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
+      expect(standalone.isConnected, isFalse);
+      expect(defaultTextEditingRoot.querySelectorAll('input, textarea, form'), isEmpty);
+      expect(strategy.focusCallCount, 0);
+      expect(owner.isEditing, isFalse);
+      expect(strategy.isEnabled, isFalse);
+      expect(connectionClosedMessages(spy), hasLength(1));
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      expect(standalone.isConnected, isFalse);
+      expect(strategy.focusCallCount, 0);
+
+      // Superseding pointerdown during a deferred autofill mount closes the
+      // connection and leaves no editing element or form in the DOM.
+      releaseUnfocusedTap();
+      sendClientShow(2, autofillGroupConfig());
+      final DomHTMLElement autofillElement = strategy.activeDomElement;
+      expect(autofillElement.isConnected, isFalse);
+      expect(defaultTextEditingRoot.querySelectorAll('form'), isEmpty);
+      domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
+      expect(autofillElement.isConnected, isFalse);
+      expect(defaultTextEditingRoot.querySelectorAll('form'), isEmpty);
+      expect(defaultTextEditingRoot.querySelectorAll('input, textarea'), isEmpty);
+      expect(strategy.focusCallCount, 0);
+      expect(owner.isEditing, isFalse);
+      expect(strategy.isEnabled, isFalse);
+      expect(connectionClosedMessages(spy), hasLength(2));
+
+      // Hardware-keyboard keydown leaves the deferred mount pending until
+      // trusted click mounts and focuses it.
       releaseUnfocusedTap();
       sendClientShow(3, singlelineConfig);
-      final DomHTMLElement third = strategy.activeDomElement;
+      final DomHTMLElement keydownElement = strategy.activeDomElement;
       domDocument.dispatchEvent(createDomKeyboardEvent('keydown', <String, Object>{'keyCode': 65}));
-      expect(third.isConnected, isTrue);
+      expect(keydownElement.isConnected, isFalse);
+      expect(owner.isEditing, isTrue);
       expect(strategy.focusCallCount, 0);
-    });
-
-    test('recovers via same-client TextInputShow after supersession and cancel', () {
-      releaseUnfocusedTap();
-      sendClientShow(1, singlelineConfig);
-      final DomHTMLElement element = strategy.activeDomElement;
-      expect(element.isConnected, isFalse);
-      expect(strategy.focusCallCount, 0);
-
-      domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
-      expect(element.isConnected, isTrue);
-      expect(strategy.focusCallCount, 0);
-
-      // Same-client show on a focused page recovers focus immediately.
-      releaseFocusedTap();
-      owner.acceptCommand(const TextInputShow(), () {});
+      expect(connectionClosedMessages(spy), hasLength(2));
+      owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
+      expect(keydownElement.isConnected, isTrue);
       expect(strategy.focusCallCount, 1);
 
-      // Repeated show without recovery needed or an eligible unfocused gesture
-      // does not spuriously refocus.
-      owner.acceptCommand(const TextInputShow(), () {});
-      expect(strategy.focusCallCount, 1);
-
-      // After another unfocused supersession, same-client show on an unfocused
-      // release focuses immediately and arms the click retry.
-      owner.stopEditing();
+      // Superseding pointerdown during a connected-editor retry drops only the
+      // retry and keeps the editor open; repeated focused show does not refocus.
       releaseUnfocusedTap();
-      sendClientShow(1, singlelineConfig);
-      domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
-      expect(strategy.focusCallCount, 1);
-
-      releaseUnfocusedTap();
+      owner.debugDocumentHasFocusOverride = true;
       owner.acceptCommand(const TextInputShow(), () {});
       expect(strategy.focusCallCount, 2);
+      domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
+      expect(owner.isEditing, isTrue);
+      expect(connectionClosedMessages(spy), hasLength(2));
       owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
-      expect(strategy.focusCallCount, 3);
+      expect(strategy.focusCallCount, 2);
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(strategy.focusCallCount, 2);
     });
 
     test('closes deferred mount on pagehide and remounts on same-client show', () {
@@ -5537,7 +5547,9 @@ Future<void> testMain() async {
       expect(strategy.focusCallCount, 2);
     });
 
-    test('cancels pending click wait and mounts in new view on viewId change', () {
+    test('closes deferred mount on viewId change and retains connected retry', () {
+      final spy = PlatformMessagesSpy()..setUp();
+      addTearDown(spy.tearDown);
       final DomElement secondHost = createDomHTMLDivElement();
       domDocument.body!.append(secondHost);
       final secondView = EngineFlutterView(dispatcher, secondHost);
@@ -5556,16 +5568,33 @@ Future<void> testMain() async {
       owner.configuration = InputConfiguration(viewId: secondView.viewId);
       owner.acceptCommand(const TextInputUpdateConfig(), () {});
 
-      expect(secondView.dom.textEditingHost.contains(element), isTrue);
+      expect(element.isConnected, isFalse);
+      expect(secondView.dom.textEditingHost.contains(element), isFalse);
+      expect(owner.isEditing, isFalse);
+      expect(strategy.isEnabled, isFalse);
       expect(strategy.focusCallCount, 0);
+      expect(connectionClosedMessages(spy), hasLength(1));
 
       owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
       expect(strategy.focusCallCount, 0);
 
-      // A subsequent focused same-client show recovers focus in the new view.
+      // A subsequent focused same-client show mounts and focuses in the new view.
       releaseFocusedTap(viewId: secondView.viewId);
       owner.acceptCommand(const TextInputShow(), () {});
+      expect(secondView.dom.textEditingHost.contains(strategy.activeDomElement), isTrue);
       expect(strategy.focusCallCount, 1);
+
+      // View migration during a connected-editor retry drops only the retry.
+      releaseUnfocusedTap(viewId: secondView.viewId);
+      owner.debugDocumentHasFocusOverride = true;
+      owner.acceptCommand(const TextInputShow(), () {});
+      expect(strategy.focusCallCount, 2);
+      owner.configuration = InputConfiguration(viewId: kImplicitViewId);
+      owner.acceptCommand(const TextInputUpdateConfig(), () {});
+      expect(owner.isEditing, isTrue);
+      expect(connectionClosedMessages(spy), hasLength(1));
+      owner.handleIosTouchClick(viewId: secondView.viewId, isTrusted: true);
+      expect(strategy.focusCallCount, 2);
     });
 
     test('closes deferred mount on hidden visibilitychange and retains connected retry', () {
@@ -5815,18 +5844,6 @@ Future<void> testMain() async {
       owner.handleIosTouchClick(viewId: kImplicitViewId, isTrusted: true);
       expect(strategy.activeDomElement.isConnected, isTrue);
       expect((strategy.activeDomElement as DomHTMLTextAreaElement).scrollTop, clickOffset);
-      owner.stopEditing();
-
-      // Cancel / supersession restores the saved offset when mounting unfocused.
-      final double cancelOffset = seedScrolledMultiline();
-      final int focusBeforeCancel = strategy.focusCallCount;
-      releaseUnfocusedTap();
-      prepare();
-      expect(strategy.activeDomElement.isConnected, isFalse);
-      domDocument.dispatchEvent(createDomPointerEvent('pointerdown'));
-      expect(strategy.activeDomElement.isConnected, isTrue);
-      expect(strategy.focusCallCount, focusBeforeCancel);
-      expect((strategy.activeDomElement as DomHTMLTextAreaElement).scrollTop, cancelOffset);
       owner.stopEditing();
     });
 
