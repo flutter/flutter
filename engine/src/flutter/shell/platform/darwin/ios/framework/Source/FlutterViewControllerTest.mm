@@ -1666,7 +1666,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
       [[FlutterViewController alloc] initWithEngine:self.mockEngine nibName:nil bundle:nil];
   [viewController loadView];
   XCTAssertTrue(viewController.scrollView.scrollsToTop);
-  XCTAssertEqual(viewController.scrollView.delegate, viewController);
+  XCTAssertEqual(viewController.scrollView.delegate, (id<UIScrollViewDelegate>)viewController);
 }
 
 #pragma mark - Platform Brightness
