@@ -463,6 +463,8 @@ The input testing/foo:foo matches no targets, configs or files.
   test('build command warns on an unrecognized action', () async {
     final testEnv = TestEnvironment.withTestEngine(
       abi: Abi.macosArm64,
+      // Capture info-level logs, which is where unknown target types are reported.
+      logLevel: Logger.infoLevel,
       cannedProcesses: [
         CannedProcess(
           (command) => command.contains('desc'),
@@ -508,9 +510,10 @@ The input testing/foo:foo matches no targets, configs or files.
             '//flutter/tools/unrecognized:action',
             'type=unrecognized',
           ]),
-          level: Logger.warningLevel,
+          level: Logger.infoLevel,
         ),
       ),
+      reason: 'Unknown target types are only reported in verbose mode',
     );
 
     expect(

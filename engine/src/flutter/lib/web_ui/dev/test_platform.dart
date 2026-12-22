@@ -1185,7 +1185,7 @@ class BrowserManager {
             await File(mapPath).readAsString(),
             mapUrl: p.toUri(mapPath),
             packageMap: packageMap,
-            sdkRoot: p.toUri(sdkDir),
+            sdkRoot: p.toUri(sdkDir!),
           );
 
           controller!.channel('test.browser.mapper').sink.add(mapper.serialize());
