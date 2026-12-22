@@ -4,6 +4,7 @@
 
 import 'dart:io' as io;
 
+import 'package:collection/collection.dart';
 import 'package:engine_build_configs/engine_build_configs.dart';
 import 'package:path/path.dart' as p;
 
@@ -73,6 +74,80 @@ String mangleConfigName(Environment env, String name) {
 ///   web_tests/artifacts -> web_tests/artifacts
 String demangleConfigName(Environment env, String name) {
   return _doNotMangle(env, name) ? name : '${_osPrefix(env)}$name';
+}
+
+const String _targetPatternHelp =
+    'Target patterns are GN labels relative to the engine "src" directory, for example:\n'
+    '  //flutter/fml:fml_unittests  (a single target)\n'
+    '  //flutter/fml:all            (all targets in //flutter/fml)\n'
+    '  //flutter/fml/...            (all targets in //flutter/fml and its subdirectories)';
+
+/// Parses each of [patterns] (command-line arguments) as a [TargetPattern].
+///
+/// If any pattern is malformed, logs an error that explains the expected
+/// format, including a suggested correction when one can be inferred, and
+/// returns `null`.
+List<TargetPattern>? parseTargetPatterns(Environment environment, Iterable<String> patterns) {
+  final result = <TargetPattern>[];
+  for (final pattern in patterns) {
+    try {
+      result.add(TargetPattern.parse(pattern));
+    } on FormatException catch (e) {
+      final String? suggestion = suggestTargetPattern(environment, pattern);
+      environment.logger.error(
+        'Invalid target pattern "$pattern": ${e.message}\n'
+        '${suggestion != null ? 'Did you mean "$suggestion"?\n' : ''}'
+        '\n'
+        '$_targetPatternHelp',
+      );
+      return null;
+    }
+  }
+  return result;
+}
+
+/// Suggests a valid target pattern for a malformed [pattern], or `null`.
+///
+/// Handles the common mistake of passing a file system path instead of a GN
+/// label, i.e. a path relative to the engine's `src` or `src/flutter`
+/// directory (`flutter/fml`, `fml:fml_unittests`), or an absolute path within
+/// the engine's `src` directory.
+String? suggestTargetPattern(Environment environment, String pattern) {
+  if (pattern.startsWith('//')) {
+    return null;
+  }
+
+  final int colon = pattern.indexOf(':');
+  String package = colon == -1 ? pattern : pattern.substring(0, colon);
+  final String target = colon == -1 ? '' : pattern.substring(colon);
+  final bool recursive = package == '...' || package.endsWith('/...');
+  if (recursive) {
+    package = package.substring(0, package.length - 3);
+  }
+
+  final String srcPath = environment.engine.srcDir.path;
+  if (p.isAbsolute(package)) {
+    if (!p.isWithin(srcPath, package)) {
+      return null;
+    }
+    package = p.relative(package, from: srcPath);
+  } else {
+    final String? found = <String>[p.normalize(package), p.normalize(p.join('flutter', package))]
+        .where((String c) => c != '.' && !c.startsWith('..'))
+        .firstWhereOrNull((String c) => io.Directory(p.join(srcPath, c)).existsSync());
+    if (found == null) {
+      return null;
+    }
+    package = found;
+  }
+
+  final suggestion = '//${p.split(package).join('/')}${recursive ? '/...' : ''}$target';
+  try {
+    TargetPattern.parse(suggestion);
+  } on FormatException {
+    return null;
+  }
+  return suggestion;
 }
 
 /// Build the build target in the environment.

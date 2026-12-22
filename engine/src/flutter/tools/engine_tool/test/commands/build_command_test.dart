@@ -599,4 +599,26 @@ The input testing/foo:foo matches no targets, configs or files.
       reason: 'The log should not contain CI-prefixed builds',
     );
   });
+
+  test('build command rejects a malformed target pattern with a hint', () async {
+    final testEnv = TestEnvironment.withTestEngine(abi: Abi.macosArm64);
+    addTearDown(testEnv.cleanup);
+
+    final builder = TestBuilderConfig();
+    builder.addBuild(name: 'macos/host_debug', dimension: TestDroneDimension.mac);
+    final runner = ToolCommandRunner(
+      environment: testEnv.environment,
+      configs: {'mac_test_config': builder.buildConfig(path: 'ci/builders/mac_test_config.json')},
+    );
+    final int result = await runner.run(['build', '--config', 'host_debug', 'flutter/fml']);
+
+    expect(result, equals(1));
+    expect(testEnv.processHistory, isEmpty, reason: 'gn should not run for invalid input');
+    expect(testEnv.testLogs, [
+      logRecord(
+        allOf(contains('Invalid target pattern "flutter/fml"'), isNot(contains('#0'))),
+        level: Logger.errorLevel,
+      ),
+    ]);
+  });
 }

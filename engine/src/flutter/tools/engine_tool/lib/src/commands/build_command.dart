@@ -41,7 +41,11 @@ et build //flutter/fml:fml_benchmarks  # Build a specific target in `//flutter/f
     final plan = BuildPlan.fromArgResults(argResults!, environment, builds: builds);
 
     final List<String> commandLineTargets = argResults!.rest;
-    if (commandLineTargets.isNotEmpty &&
+    final List<TargetPattern>? patterns = parseTargetPatterns(environment, commandLineTargets);
+    if (patterns == null) {
+      return 1;
+    }
+    if (patterns.isNotEmpty &&
         !await ensureBuildDir(environment, plan.build, enableRbe: plan.useRbe)) {
       return 1;
     }
@@ -50,8 +54,7 @@ et build //flutter/fml:fml_benchmarks  # Build a specific target in `//flutter/f
     // TODO(matanlurey): Can be optimized in cases where wildcards are not used.
     final gn = Gn.fromEnvironment(environment);
     final allTargets = <Label>{};
-    for (final pattern in commandLineTargets) {
-      final TargetPattern target = TargetPattern.parse(pattern);
+    for (final TargetPattern target in patterns) {
       final List<BuildTarget> targets = await gn.desc('out/${plan.build.ninja.config}', target);
       allTargets.addAll(targets.map((target) => target.label));
     }
