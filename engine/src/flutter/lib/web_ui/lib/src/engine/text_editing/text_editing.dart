@@ -3108,9 +3108,8 @@ class HybridTextEditing {
 
   int? _clientId;
 
-  // Margin above iOS Safari's ~300-350 ms double-tap click delay so a delayed
-  // click still wins, while bounding how long a deferred editor stays detached
-  // when Safari never emits a click.
+  // Bounds how long a deferred editor stays detached when Safari never
+  // dispatches a `click`.
   static const Duration _iosTouchDeferredCommitTimeout = Duration(milliseconds: 550);
   static final DomEventListenerOptions _captureOptions = DomEventListenerOptions(capture: true);
   _IosTouchGesture? _iosTouchGesture;
