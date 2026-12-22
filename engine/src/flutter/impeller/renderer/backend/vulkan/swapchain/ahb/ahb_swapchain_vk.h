@@ -28,6 +28,20 @@ FML_TEST_CLASS(AndroidAHBSwapchainTest,
                AHBSwapchainResizeReleasesOldTexturesWithPendingCallback);
 FML_TEST_CLASS(AndroidAHBSwapchainTest,
                AHBSwapchainFailedApplyRemovesInFlightTexture);
+FML_TEST_CLASS(AndroidAHBSwapchainTest,
+               AHBSwapchainCanceledBorrowedPresentsRecycleTextureAndDoNotWedge);
+FML_TEST_CLASS(
+    AndroidAHBSwapchainTest,
+    AHBSwapchainCanceledBorrowedPresentImportsDuplicatedCloexecFence);
+FML_TEST_CLASS(
+    AndroidAHBSwapchainTest,
+    AHBSwapchainTeardownClosesDuplicatedFenceFDAndRetiresPendingHandle);
+FML_TEST_CLASS(
+    AndroidAHBSwapchainTest,
+    AHBSwapchainPresentFailsWithoutApplyingOrPublishingWhenFenceExportFails);
+FML_TEST_CLASS(
+    AndroidAHBSwapchainTest,
+    AHBSwapchainPublishFailureDecrementsOutstandingOnceAndRecyclesTexture);
 }  // namespace android::testing
 
 using CreateTransactionCB = std::function<android::SurfaceTransaction()>;
@@ -89,6 +103,21 @@ class AHBSwapchainVK final : public SwapchainVK {
                   AHBSwapchainResizeReleasesOldTexturesWithPendingCallback);
   FML_FRIEND_TEST(android::testing::AndroidAHBSwapchainTest,
                   AHBSwapchainFailedApplyRemovesInFlightTexture);
+  FML_FRIEND_TEST(
+      android::testing::AndroidAHBSwapchainTest,
+      AHBSwapchainCanceledBorrowedPresentsRecycleTextureAndDoNotWedge);
+  FML_FRIEND_TEST(
+      android::testing::AndroidAHBSwapchainTest,
+      AHBSwapchainCanceledBorrowedPresentImportsDuplicatedCloexecFence);
+  FML_FRIEND_TEST(
+      android::testing::AndroidAHBSwapchainTest,
+      AHBSwapchainTeardownClosesDuplicatedFenceFDAndRetiresPendingHandle);
+  FML_FRIEND_TEST(
+      android::testing::AndroidAHBSwapchainTest,
+      AHBSwapchainPresentFailsWithoutApplyingOrPublishingWhenFenceExportFails);
+  FML_FRIEND_TEST(
+      android::testing::AndroidAHBSwapchainTest,
+      AHBSwapchainPublishFailureDecrementsOutstandingOnceAndRecyclesTexture);
 
   std::weak_ptr<Context> context_;
   std::shared_ptr<android::SurfaceControl> surface_control_;

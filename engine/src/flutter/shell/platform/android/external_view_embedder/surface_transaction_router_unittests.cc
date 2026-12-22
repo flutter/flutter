@@ -248,9 +248,28 @@ TEST(SurfaceTransactionRouter,
   EXPECT_EQ(platform_notifications, 1);
 }
 
+TEST(SurfaceTransactionRouter, TracksPendingOverlaySyncAndSurfaceResize) {
+  SurfaceTransactionRouter router;
+
+  EXPECT_FALSE(router.HasPendingOverlaySync());
+  router.SetHasPendingOverlaySync(true);
+  EXPECT_TRUE(router.HasPendingOverlaySync());
+  router.SetHasPendingOverlaySync(false);
+  EXPECT_FALSE(router.HasPendingOverlaySync());
+
+  EXPECT_FALSE(router.ConsumeSurfaceResized());
+  router.OnSurfaceResized();
+  EXPECT_TRUE(router.ConsumeSurfaceResized());
+  // Consuming resets the one-shot surface-resized flag.
+  EXPECT_FALSE(router.ConsumeSurfaceResized());
+}
+
 TEST(SurfaceTransactionRouter, ConcurrentArmAndDirectCommitNeverLosesWakeup) {
   constexpr int kRounds = 2000;
   std::atomic<bool> notified{false};
+  std::atomic<bool> stop{false};
+  fml::AutoResetWaitableEvent start_commit;
+  fml::AutoResetWaitableEvent commit_done;
   fml::AutoResetWaitableEvent drain_event;
   auto router = std::make_shared<SurfaceTransactionRouter>(
       [&](const std::weak_ptr<SurfaceTransactionRouter>&) {
@@ -258,25 +277,41 @@ TEST(SurfaceTransactionRouter, ConcurrentArmAndDirectCommitNeverLosesWakeup) {
         drain_event.Signal();
       });
 
+  std::thread binder_thread([&]() {
+    while (true) {
+      start_commit.Wait();
+      if (stop.load(std::memory_order_acquire)) {
+        return;
+      }
+      router->OnDirectFrameCommitted();
+      commit_done.Signal();
+    }
+  });
+  fml::ScopedCleanupClosure join_worker([&]() {
+    stop.store(true, std::memory_order_release);
+    start_commit.Signal();
+    if (binder_thread.joinable()) {
+      binder_thread.join();
+    }
+  });
+
   for (int i = 0; i < kRounds; ++i) {
     notified.store(false, std::memory_order_relaxed);
     router->OnDirectFrameSubmitted();
-
-    fml::AutoResetWaitableEvent start_commit;
-    std::thread binder_thread([&]() {
-      start_commit.Wait();
-      router->OnDirectFrameCommitted();
-    });
 
     start_commit.Signal();
     const bool must_wait = router->ArmDirectDrainNotificationIfNeeded();
     if (must_wait) {
       const bool timed_out =
           drain_event.WaitWithTimeout(fml::TimeDelta::FromSeconds(5));
-      ASSERT_FALSE(timed_out) << "Lost wakeup on round " << i;
+      EXPECT_FALSE(timed_out) << "Lost wakeup on round " << i;
+      if (timed_out) {
+        commit_done.Wait();
+        break;
+      }
       EXPECT_TRUE(notified.load(std::memory_order_acquire));
     }
-    binder_thread.join();
+    commit_done.Wait();
     // Drain any signal fired if commit won the race after Arm returned false.
     drain_event.Reset();
     EXPECT_FALSE(router->HasUncommittedDirectFrames());

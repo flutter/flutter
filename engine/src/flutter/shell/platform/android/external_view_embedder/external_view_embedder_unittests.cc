@@ -1780,8 +1780,8 @@ TEST(AndroidExternalViewEmbedder2,
   {
     ::testing::InSequence sequence;
 
-    EXPECT_CALL(*jni_mock, sealFrameTransactions());
-    EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+    EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+    EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
     EXPECT_CALL(*jni_mock, onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50,
                                                   mutators));
     EXPECT_CALL(*jni_mock, swapTransaction());
@@ -1886,8 +1886,8 @@ TEST(AndroidExternalViewEmbedder2, FrameSizeChangeDoesNotDestroySurfaces) {
   auto canvas1 = embedder->CompositeEmbeddedView(view_id);
   canvas1->DrawRect(DlRect::MakeXYWH(0, 0, 50, 50), rect_paint);
 
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock,
               onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50, mutators));
   EXPECT_CALL(*jni_mock, swapTransaction());
@@ -1916,8 +1916,8 @@ TEST(AndroidExternalViewEmbedder2, FrameSizeChangeDoesNotDestroySurfaces) {
   auto canvas2 = embedder->CompositeEmbeddedView(view_id);
   canvas2->DrawRect(DlRect::MakeXYWH(0, 0, 100, 100), rect_paint);
 
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(2));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 2)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock, onDisplayPlatformView2(view_id, 0, 0, 100, 100, 100,
                                                 100, mutators));
   EXPECT_CALL(*jni_mock, swapTransaction());
@@ -2015,8 +2015,8 @@ TEST(AndroidExternalViewEmbedder2, ResizeDoesNotBlockRasterOnPlatformThread) {
   auto canvas = embedder->CompositeEmbeddedView(view_id);
   canvas->DrawRect(DlRect::MakeXYWH(0, 0, 50, 50), rect_paint);
 
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock,
               onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50, mutators));
   EXPECT_CALL(*jni_mock, swapTransaction());
@@ -2043,12 +2043,24 @@ TEST(AndroidExternalViewEmbedder2, ResizeDoesNotBlockRasterOnPlatformThread) {
   });
   platform_occupied.Wait();
 
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(2));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 2)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(200, 200));
+  EXPECT_CALL(*jni_mock, hideOverlaySurface2());
+  EXPECT_CALL(*jni_mock, hidePlatformView2(view_id));
+  EXPECT_CALL(*jni_mock, swapTransaction());
+  EXPECT_CALL(*jni_mock, onEndFrame2());
 
   // The resize must complete without the platform thread running anything.
   fml::AutoResetWaitableEvent resize_done;
   task_runners.GetRasterTaskRunner()->PostTask([&]() {
     embedder->PrepareFlutterView(frame_size2, 1.0);
+    auto resized_frame = std::make_unique<SurfaceFrame>(
+        SkSurfaces::Null(200, 200), framebuffer_info,
+        [](const SurfaceFrame&, DlCanvas*) { return true; },
+        [](const SurfaceFrame&) { return true; }, frame_size2);
+    embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
+                                std::move(resized_frame));
     resize_done.Signal();
   });
   const bool timed_out =
@@ -2139,8 +2151,8 @@ TEST(AndroidExternalViewEmbedder2,
       view_id,
       std::make_unique<EmbeddedViewParams>(matrix, DlSize(50, 50), mutators));
   embedder->CompositeEmbeddedView(view_id);
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock,
               onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50, mutators));
   EXPECT_CALL(*jni_mock, swapTransaction());
@@ -2165,12 +2177,19 @@ TEST(AndroidExternalViewEmbedder2,
   });
   platform_occupied.Wait();
 
+  int64_t next_frame_id = 2;
   EXPECT_CALL(*jni_mock, sealFrameTransactions())
       .Times(2)
-      .WillRepeatedly([&]() { events.push_back("seal"); });
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false))
+      .WillRepeatedly([&]() -> int64_t {
+        events.push_back("seal");
+        return next_frame_id++;
+      });
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, _))
       .Times(2)
-      .WillRepeatedly([&](bool) { events.push_back("begin"); });
+      .WillRepeatedly([&](bool, int64_t) {
+        events.push_back("begin");
+        return true;
+      });
   EXPECT_CALL(*jni_mock,
               onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50, mutators))
       .WillOnce([&](int32_t, int32_t, int32_t, int32_t, int32_t, int32_t,
@@ -2334,8 +2353,8 @@ void DestroyEmbedderBeforePlatformTaskOfLastFrame(
                 0, fml::MakeRefCounted<AndroidNativeWindow>(
                        nullptr, /*is_fake_window=*/true)))));
   }
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
   if (first_frame_has_overlay_content) {
     EXPECT_CALL(*jni_mock, showOverlaySurface2());
   }
@@ -2376,12 +2395,12 @@ void DestroyEmbedderBeforePlatformTaskOfLastFrame(
                   0, fml::MakeRefCounted<AndroidNativeWindow>(
                          nullptr, /*is_fake_window=*/true)))));
     }
-    EXPECT_CALL(*jni_mock, sealFrameTransactions());
+    EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(2));
     // The embedder is torn down and destroyed.
     EXPECT_CALL(*jni_mock, destroyOverlaySurface2());
     // The platform task of the last frame runs. It must neither show nor hide
     // the overlay layer, since tearing down the embedder already destroyed it.
-    EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+    EXPECT_CALL(*jni_mock, onBeginFrame2(false, 2)).WillOnce(Return(true));
     EXPECT_CALL(*jni_mock, showOverlaySurface2()).Times(0);
     EXPECT_CALL(*jni_mock, hideOverlaySurface2()).Times(0);
     if (last_frame_has_platform_view) {
@@ -2497,8 +2516,8 @@ TEST(AndroidExternalViewEmbedder2,
   };
 
   // Frame 1: Displays a platform view.
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock,
               onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50, mutators));
   EXPECT_CALL(*jni_mock, swapTransaction());
@@ -2523,8 +2542,8 @@ TEST(AndroidExternalViewEmbedder2,
   // Frame 2: No platform layers, but views_visible_last_frame_ still forces
   // platform routing to issue hidePlatformView2 and swap the hide
   // transaction.
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(2));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 2)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock, hidePlatformView2(view_id));
   EXPECT_CALL(*jni_mock, swapTransaction());
   EXPECT_CALL(*jni_mock, onEndFrame2());
@@ -2537,8 +2556,8 @@ TEST(AndroidExternalViewEmbedder2,
   // but Frame 2 has not been committed yet, so this frame must stay on the
   // platform route: a direct raster-thread ASurfaceTransaction_apply could
   // otherwise overtake Frame 2's applyTransactionOnDraw.
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(3));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 3)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock, swapTransaction());
   EXPECT_CALL(*jni_mock, onEndFrame2());
   embedder->PrepareFlutterView(frame_size, 1.0);
@@ -2554,7 +2573,7 @@ TEST(AndroidExternalViewEmbedder2,
   // bypassed entirely: no seal, no platform task, and the swapchain observes
   // the direct route.
   EXPECT_CALL(*jni_mock, sealFrameTransactions()).Times(0);
-  EXPECT_CALL(*jni_mock, onBeginFrame2(_)).Times(0);
+  EXPECT_CALL(*jni_mock, onBeginFrame2(_, _)).Times(0);
   EXPECT_CALL(*jni_mock, swapTransaction()).Times(0);
   EXPECT_CALL(*jni_mock, onEndFrame2()).Times(0);
   embedder->PrepareFlutterView(frame_size, 1.0);
@@ -2568,8 +2587,8 @@ TEST(AndroidExternalViewEmbedder2,
   // with ViewRootImpl via applyTransactionOnDraw.
   const DlISize resized_frame_size(200, 200);
   EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(200, 200)).Times(AnyNumber());
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(4));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 4)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock, swapTransaction());
   EXPECT_CALL(*jni_mock, onEndFrame2());
   embedder->PrepareFlutterView(resized_frame_size, 1.0);
@@ -2591,8 +2610,12 @@ TEST(AndroidExternalViewEmbedder2,
   // behind unblock_platform, so the frame is uncommitted.
   const DlISize resized_again_frame_size(300, 300);
   EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(300, 300)).Times(AnyNumber());
-  EXPECT_CALL(*jni_mock, sealFrameTransactions()).Times(2);
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false)).Times(2);
+  EXPECT_CALL(*jni_mock, sealFrameTransactions())
+      .Times(2)
+      .WillRepeatedly(Return(5));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 5))
+      .Times(2)
+      .WillRepeatedly(Return(true));
   EXPECT_CALL(*jni_mock, swapTransaction()).Times(2);
   EXPECT_CALL(*jni_mock, onEndFrame2()).Times(2);
   embedder->PrepareFlutterView(resized_again_frame_size, 1.0);
@@ -2619,7 +2642,7 @@ TEST(AndroidExternalViewEmbedder2,
 
   // Frame 8: Back to the direct route.
   EXPECT_CALL(*jni_mock, sealFrameTransactions()).Times(0);
-  EXPECT_CALL(*jni_mock, onBeginFrame2(_)).Times(0);
+  EXPECT_CALL(*jni_mock, onBeginFrame2(_, _)).Times(0);
   EXPECT_CALL(*jni_mock, swapTransaction()).Times(0);
   EXPECT_CALL(*jni_mock, onEndFrame2()).Times(0);
   embedder->PrepareFlutterView(resized_again_frame_size, 1.0);
@@ -2682,9 +2705,23 @@ TEST(AndroidExternalViewEmbedder2,
     PostTaskSync(task_runners.GetPlatformTaskRunner(), []() {});
   };
 
-  // The first frame has nothing to synchronize with the View hierarchy.
+  // Frame 1 transitions from initial 0x0 to (100,100) with no prior buffer on
+  // screen, so it delivers MaybeResizeSurfaceView asynchronously and takes
+  // Route::kDirect immediately (continuously animating launches must not start
+  // trapped on Route::kPlatform).
   EXPECT_CALL(*jni_mock, sealFrameTransactions()).Times(0);
-  EXPECT_CALL(*jni_mock, onBeginFrame2(_)).Times(0);
+  EXPECT_CALL(*jni_mock, onBeginFrame2(_, _)).Times(0);
+  EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(100, 100));
+  EXPECT_CALL(*jni_mock, swapTransaction()).Times(0);
+  EXPECT_CALL(*jni_mock, onEndFrame2()).Times(0);
+  submit_frame(DlISize(100, 100));
+  EXPECT_EQ(observed_route.load(), Route::kDirect);
+  EXPECT_FALSE(router->HasUncommittedPlatformFrames());
+
+  // Frame 2 keeps the same size with no platform views -> steady-state kDirect.
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).Times(0);
+  EXPECT_CALL(*jni_mock, onBeginFrame2(_, _)).Times(0);
+  EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(_, _)).Times(0);
   EXPECT_CALL(*jni_mock, swapTransaction()).Times(0);
   EXPECT_CALL(*jni_mock, onEndFrame2()).Times(0);
   submit_frame(DlISize(100, 100));
@@ -2692,8 +2729,9 @@ TEST(AndroidExternalViewEmbedder2,
   EXPECT_FALSE(router->HasUncommittedPlatformFrames());
 
   // A resize goes through the platform thread.
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
+  EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(200, 200));
   EXPECT_CALL(*jni_mock, swapTransaction());
   EXPECT_CALL(*jni_mock, onEndFrame2());
   submit_frame(DlISize(200, 200));
@@ -2702,8 +2740,9 @@ TEST(AndroidExternalViewEmbedder2,
 
   // The platform task ran, but Java has not reported the commit, so the next
   // frame cannot take the direct route even though it changes nothing.
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(2));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 2)).WillOnce(Return(true));
+  EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(_, _)).Times(0);
   EXPECT_CALL(*jni_mock, swapTransaction());
   EXPECT_CALL(*jni_mock, onEndFrame2());
   submit_frame(DlISize(200, 200));
@@ -2719,14 +2758,28 @@ TEST(AndroidExternalViewEmbedder2,
   router->OnPlatformFramesCommitted(2);
   EXPECT_FALSE(router->HasUncommittedPlatformFrames());
 
-  // After Teardown, last_submitted_frame_size_ is cleared so the first frame of
-  // the new surface is not treated as an in-place resize and takes kDirect.
+  // After Teardown, recreating at the same size has no pending resize and
+  // takes kDirect immediately.
   EXPECT_CALL(*jni_mock, sealFrameTransactions()).Times(0);
-  EXPECT_CALL(*jni_mock, onBeginFrame2(_)).Times(0);
+  EXPECT_CALL(*jni_mock, onBeginFrame2(_, _)).Times(0);
+  EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(_, _)).Times(0);
   EXPECT_CALL(*jni_mock, swapTransaction()).Times(0);
   EXPECT_CALL(*jni_mock, onEndFrame2()).Times(0);
-  submit_frame(DlISize(300, 300));
+  submit_frame(DlISize(200, 200));
   EXPECT_EQ(observed_route.load(), Route::kDirect);
+
+  // After Teardown, recreating at a different size requires
+  // MaybeResizeSurfaceView(300, 300), so it must route via kPlatform to keep
+  // layout and buffer synchronized.
+  embedder->Teardown();
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(3));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 3)).WillOnce(Return(true));
+  EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(300, 300));
+  EXPECT_CALL(*jni_mock, swapTransaction());
+  EXPECT_CALL(*jni_mock, onEndFrame2());
+  submit_frame(DlISize(300, 300));
+  EXPECT_EQ(observed_route.load(), Route::kPlatform);
+  router->OnPlatformFramesCommitted(1);
 
   embedder->Teardown();
   embedder.reset();
@@ -2784,8 +2837,12 @@ TEST(AndroidExternalViewEmbedder2,
       .WillRepeatedly(Return(
           ByMove(std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
               0, window))));
-  EXPECT_CALL(*jni_mock, sealFrameTransactions()).Times(AtLeast(1));
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false)).Times(AtLeast(1));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions())
+      .Times(AtLeast(1))
+      .WillRepeatedly(Return(1));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1))
+      .Times(AtLeast(1))
+      .WillRepeatedly(Return(true));
   EXPECT_CALL(*jni_mock, showOverlaySurface2()).Times(AtLeast(1));
   EXPECT_CALL(*jni_mock, onDisplayPlatformView2(_, _, _, _, _, _, _, _))
       .Times(AtLeast(1));
@@ -2910,8 +2967,8 @@ TEST(AndroidExternalViewEmbedder2,
   // Frame 1: Platform view with overlay content, but overlay AcquireFrame
   // fails. Root frame still submits on kPlatform, seals, and posts the platform
   // task.
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock, showOverlaySurface2()).Times(0);
   EXPECT_CALL(*jni_mock,
               onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50, mutators));
@@ -2934,8 +2991,8 @@ TEST(AndroidExternalViewEmbedder2,
   router->OnPlatformFramesCommitted(1);
 
   // Frame 2: Platform view removed -> hides platform view on kPlatform.
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(2));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 2)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock, hidePlatformView2(view_id));
   EXPECT_CALL(*jni_mock, swapTransaction());
   EXPECT_CALL(*jni_mock, onEndFrame2());
@@ -2951,7 +3008,7 @@ TEST(AndroidExternalViewEmbedder2,
 
   // Frame 3: Recovers cleanly to kDirect.
   EXPECT_CALL(*jni_mock, sealFrameTransactions()).Times(0);
-  EXPECT_CALL(*jni_mock, onBeginFrame2(_)).Times(0);
+  EXPECT_CALL(*jni_mock, onBeginFrame2(_, _)).Times(0);
   EXPECT_CALL(*jni_mock, swapTransaction()).Times(0);
   EXPECT_CALL(*jni_mock, onEndFrame2()).Times(0);
   embedder->PrepareFlutterView(frame_size, 1.0);
@@ -2998,7 +3055,6 @@ TEST(AndroidExternalViewEmbedder2,
           ByMove(std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
               0, window))));
   EXPECT_CALL(*jni_mock, destroyOverlaySurface2()).Times(AnyNumber());
-  EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(_, _)).Times(AnyNumber());
 
   // Wire the production platform-thread drain callback used by
   // PlatformViewAndroid.
@@ -3031,21 +3087,26 @@ TEST(AndroidExternalViewEmbedder2,
         size);
   };
 
-  // Frame 1: Direct frame whose ASurfaceTransaction_OnCommit has not fired yet.
+  // Frame 1: Initial 0x0 -> 100x100 launch takes kDirect (posting
+  // MaybeResizeSurfaceView asynchronously) and leaves a direct frame
+  // uncommitted.
+  EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(100, 100));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).Times(0);
   embedder->PrepareFlutterView(frame_size, 1.0);
   PostTaskSync(task_runners.GetRasterTaskRunner(), [&]() {
     embedder->SubmitFlutterView(
         kImplicitViewId, nullptr, nullptr,
         make_frame(frame_size, /*record_direct_submit=*/true));
   });
+  PostTaskSync(task_runners.GetPlatformTaskRunner(), []() {});
   EXPECT_TRUE(router->HasUncommittedDirectFrames());
 
   // Frame 2: Platform view appears while Frame 1 is still uncommitted ->
   // platform task must pass wait_for_direct_commit=true to onBeginFrame2().
   {
     ::testing::InSequence sequence;
-    EXPECT_CALL(*jni_mock, sealFrameTransactions());
-    EXPECT_CALL(*jni_mock, onBeginFrame2(true));
+    EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+    EXPECT_CALL(*jni_mock, onBeginFrame2(true, 1)).WillOnce(Return(true));
     EXPECT_CALL(*jni_mock, onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50,
                                                   mutators));
     EXPECT_CALL(*jni_mock, swapTransaction());
@@ -3071,8 +3132,8 @@ TEST(AndroidExternalViewEmbedder2,
   router->OnPlatformFramesCommitted(1);
 
   // Frame 3: Hide platform view -> commit -> back to kDirect.
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(2));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 2)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock, hidePlatformView2(view_id));
   EXPECT_CALL(*jni_mock, swapTransaction());
   EXPECT_CALL(*jni_mock, onEndFrame2());
@@ -3086,8 +3147,9 @@ TEST(AndroidExternalViewEmbedder2,
   router->OnPlatformFramesCommitted(1);
 
   // Frame 4: Direct frame (still uncommitted), followed by a pure-Flutter
-  // resize frame (Branch 1, !FrameHasPlatformLayers()) -> must also pass
-  // wait_for_direct_commit=true and wake Java once Frame 4 commits.
+  // resize frame (Branch 1, !FrameHasPlatformLayers()) -> must deliver
+  // MaybeResizeSurfaceView strictly inside onBeginFrame2(true)..swapTransaction
+  // so layout and buffer both stay held until Frame 4 commits.
   embedder->PrepareFlutterView(frame_size, 1.0);
   PostTaskSync(task_runners.GetRasterTaskRunner(), [&]() {
     embedder->SubmitFlutterView(
@@ -3097,10 +3159,14 @@ TEST(AndroidExternalViewEmbedder2,
   EXPECT_TRUE(router->HasUncommittedDirectFrames());
 
   const DlISize resized_size(200, 200);
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(true));
-  EXPECT_CALL(*jni_mock, swapTransaction());
-  EXPECT_CALL(*jni_mock, onEndFrame2());
+  {
+    ::testing::InSequence sequence;
+    EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(3));
+    EXPECT_CALL(*jni_mock, onBeginFrame2(true, 3)).WillOnce(Return(true));
+    EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(200, 200));
+    EXPECT_CALL(*jni_mock, swapTransaction());
+    EXPECT_CALL(*jni_mock, onEndFrame2());
+  }
   embedder->PrepareFlutterView(resized_size, 1.0);
   PostTaskSync(task_runners.GetRasterTaskRunner(), [&]() {
     embedder->SubmitFlutterView(
@@ -3113,6 +3179,100 @@ TEST(AndroidExternalViewEmbedder2,
   router->OnDirectFrameCommitted();
   PostTaskSync(task_runners.GetPlatformTaskRunner(), []() {});
   router->OnPlatformFramesCommitted(1);
+
+  embedder->Teardown();
+  embedder.reset();
+}
+
+TEST(AndroidExternalViewEmbedder2,
+     PendingOverlaySyncAndSurfaceResizeForcePlatformRouteOnNoPVFrames) {
+  auto jni_mock = std::make_shared<JNIMock>();
+  auto android_context =
+      std::make_shared<AndroidContext>(AndroidRenderingAPI::kSoftware);
+  ThreadHost thread_host("io.flutter.test." + GetCurrentTestName() + ".",
+                         ThreadHost::Type::kPlatform | ThreadHost::Type::kIo |
+                             ThreadHost::Type::kUi | ThreadHost::Type::kRaster);
+  TaskRunners task_runners("test", thread_host.platform_thread->GetTaskRunner(),
+                           thread_host.raster_thread->GetTaskRunner(),
+                           thread_host.ui_thread->GetTaskRunner(),
+                           thread_host.io_thread->GetTaskRunner());
+  auto surface_factory = std::make_shared<TestAndroidSurfaceFactory>([]() {
+    auto android_surface = std::make_unique<AndroidSurfaceMock>();
+    EXPECT_CALL(*android_surface, IsValid()).WillRepeatedly(Return(true));
+    return android_surface;
+  });
+
+  auto router = std::make_shared<SurfaceTransactionRouter>();
+  auto embedder = std::make_unique<AndroidExternalViewEmbedder2>(
+      *android_context, jni_mock, surface_factory, router, task_runners);
+
+  const DlISize frame_size(100, 100);
+  std::atomic<Route> observed_route{Route::kDirect};
+  SurfaceFrame::FramebufferInfo framebuffer_info;
+  auto submit_no_pv_frame = [&]() {
+    embedder->PrepareFlutterView(frame_size, 1.0);
+    PostTaskSync(task_runners.GetRasterTaskRunner(), [&]() {
+      embedder->SubmitFlutterView(
+          kImplicitViewId, nullptr, nullptr,
+          std::make_unique<SurfaceFrame>(
+              SkSurfaces::Null(100, 100), framebuffer_info,
+              [](const SurfaceFrame&, DlCanvas*) { return true; },
+              [&](const SurfaceFrame&) {
+                observed_route.store(router->GetFrameRoute());
+                return true;
+              },
+              frame_size));
+    });
+    PostTaskSync(task_runners.GetPlatformTaskRunner(), []() {});
+  };
+
+  // Frame 1 establishes initial frame_size_ on kDirect immediately (no platform
+  // route trap on launch).
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).Times(0);
+  EXPECT_CALL(*jni_mock, onBeginFrame2(_, _)).Times(0);
+  EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(100, 100));
+  submit_no_pv_frame();
+  EXPECT_EQ(observed_route.load(), Route::kDirect);
+
+  // Steady-state Frame 2 stays on kDirect.
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).Times(0);
+  EXPECT_CALL(*jni_mock, onBeginFrame2(_, _)).Times(0);
+  submit_no_pv_frame();
+  EXPECT_EQ(observed_route.load(), Route::kDirect);
+
+  // Pending overlay sync (e.g. a dropped hideOverlaySurface when root was null)
+  // must keep no-PV frames on kPlatform until cleared.
+  router->SetHasPendingOverlaySync(true);
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
+  EXPECT_CALL(*jni_mock, swapTransaction());
+  EXPECT_CALL(*jni_mock, onEndFrame2());
+  submit_no_pv_frame();
+  EXPECT_EQ(observed_route.load(), Route::kPlatform);
+  router->SetHasPendingOverlaySync(false);
+  router->OnPlatformFramesCommitted(1);
+
+  // Once pending overlay sync is cleared and committed, kDirect resumes.
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).Times(0);
+  submit_no_pv_frame();
+  EXPECT_EQ(observed_route.load(), Route::kDirect);
+
+  // Root swapchain resize on the raster thread before layer_tree.frame_size()
+  // updates must force the next same-size frame onto kPlatform.
+  router->OnSurfaceResized();
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(2));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 2)).WillOnce(Return(true));
+  EXPECT_CALL(*jni_mock, swapTransaction());
+  EXPECT_CALL(*jni_mock, onEndFrame2());
+  submit_no_pv_frame();
+  EXPECT_EQ(observed_route.load(), Route::kPlatform);
+  router->OnPlatformFramesCommitted(1);
+
+  // Surface-resized flag is one-shot, so the following frame returns to
+  // kDirect.
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).Times(0);
+  submit_no_pv_frame();
+  EXPECT_EQ(observed_route.load(), Route::kDirect);
 
   embedder->Teardown();
   embedder.reset();
@@ -3202,8 +3362,8 @@ TEST(AndroidExternalViewEmbedder2,
   EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(100, 100));
   {
     ::testing::InSequence sequence;
-    EXPECT_CALL(*jni_mock, sealFrameTransactions());
-    EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+    EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+    EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
     EXPECT_CALL(*jni_mock, showOverlaySurface2());
     EXPECT_CALL(*jni_mock, onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50,
                                                   mutators));
@@ -3281,8 +3441,8 @@ TEST(AndroidExternalViewEmbedder2,
   MutatorsStack mutators;
 
   EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(100, 100));
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock,
               onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50, mutators));
   EXPECT_CALL(*jni_mock, swapTransaction());
@@ -3393,12 +3553,12 @@ TEST(AndroidExternalViewEmbedder2,
             ByMove(std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
                 0, fml::MakeRefCounted<AndroidNativeWindow>(
                        nullptr, /*is_fake_window=*/true)))));
-    EXPECT_CALL(*jni_mock, sealFrameTransactions());
+    EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
     // Teardown runs inline on the platform thread before Frame 1's platform
     // task drains.
     EXPECT_CALL(*jni_mock, destroyOverlaySurface2());
     // Stale Frame 1 platform task runs: must NOT call showOverlaySurface2().
-    EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+    EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
     EXPECT_CALL(*jni_mock, showOverlaySurface2()).Times(0);
     EXPECT_CALL(*jni_mock, hideOverlaySurface2()).Times(0);
     EXPECT_CALL(*jni_mock, onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50,
@@ -3422,8 +3582,8 @@ TEST(AndroidExternalViewEmbedder2,
             ByMove(std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
                 1, fml::MakeRefCounted<AndroidNativeWindow>(
                        nullptr, /*is_fake_window=*/true)))));
-    EXPECT_CALL(*jni_mock, sealFrameTransactions());
-    EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+    EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+    EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
     EXPECT_CALL(*jni_mock, showOverlaySurface2()).Times(1);
     EXPECT_CALL(*jni_mock, onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50,
                                                   mutators));
@@ -3489,8 +3649,8 @@ TEST(AndroidExternalViewEmbedder2, LazyOverlayCreationOnLaterFrame) {
   EXPECT_CALL(*jni_mock, createOverlaySurface2(_, _)).Times(0);
   EXPECT_CALL(*jni_mock, showOverlaySurface2()).Times(0);
   EXPECT_CALL(*jni_mock, hideOverlaySurface2()).Times(0);
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock,
               onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50, mutators));
   EXPECT_CALL(*jni_mock, swapTransaction());
@@ -3517,8 +3677,8 @@ TEST(AndroidExternalViewEmbedder2, LazyOverlayCreationOnLaterFrame) {
             ByMove(std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
                 0, fml::MakeRefCounted<AndroidNativeWindow>(
                        nullptr, /*is_fake_window=*/true)))));
-    EXPECT_CALL(*jni_mock, sealFrameTransactions());
-    EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+    EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+    EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
     EXPECT_CALL(*jni_mock, showOverlaySurface2()).Times(1);
     EXPECT_CALL(*jni_mock, onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50,
                                                   mutators));
@@ -3623,8 +3783,8 @@ TEST(AndroidExternalViewEmbedder2,
           ByMove(std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata>())));
   EXPECT_CALL(*jni_mock, showOverlaySurface2()).Times(0);
   EXPECT_CALL(*jni_mock, hideOverlaySurface2()).Times(0);
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock,
               onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50, mutators));
   EXPECT_CALL(*jni_mock, swapTransaction());
@@ -3641,8 +3801,8 @@ TEST(AndroidExternalViewEmbedder2,
                      nullptr, /*is_fake_window=*/true)))));
   EXPECT_CALL(*jni_mock, showOverlaySurface2()).Times(0);
   EXPECT_CALL(*jni_mock, hideOverlaySurface2()).Times(0);
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(2));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 2)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock,
               onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50, mutators));
   EXPECT_CALL(*jni_mock, swapTransaction());
@@ -3653,8 +3813,8 @@ TEST(AndroidExternalViewEmbedder2,
   // Frame 3: Reuses cached layer and AcquireFrame succeeds -> shows overlay.
   EXPECT_CALL(*jni_mock, createOverlaySurface2(_, _)).Times(0);
   EXPECT_CALL(*jni_mock, showOverlaySurface2()).Times(1);
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(3));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 3)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock,
               onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50, mutators));
   EXPECT_CALL(*jni_mock, swapTransaction());
@@ -3715,8 +3875,8 @@ TEST(AndroidExternalViewEmbedder2,
                      nullptr, /*is_fake_window=*/true)))));
   EXPECT_CALL(*jni_mock, showOverlaySurface2()).Times(0);
   EXPECT_CALL(*jni_mock, hideOverlaySurface2()).Times(0);
-  EXPECT_CALL(*jni_mock, sealFrameTransactions());
-  EXPECT_CALL(*jni_mock, onBeginFrame2(false));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
   EXPECT_CALL(*jni_mock,
               onDisplayPlatformView2(view_id, 0, 0, 50, 50, 50, 50, mutators));
   EXPECT_CALL(*jni_mock, swapTransaction());
@@ -3741,6 +3901,255 @@ TEST(AndroidExternalViewEmbedder2,
   EXPECT_CALL(*jni_mock, destroyOverlaySurface2()).Times(1);
   PostTaskSync(task_runners.GetPlatformTaskRunner(),
                [&]() { embedder->Teardown(); });
+  embedder.reset();
+}
+
+TEST(AndroidExternalViewEmbedder2,
+     FailedSubmitOnPlatformRouteDiscardsPendingTransactionsAndSkipsMutations) {
+  auto jni_mock = std::make_shared<JNIMock>();
+  auto android_context =
+      std::make_shared<AndroidContext>(AndroidRenderingAPI::kSoftware);
+  ThreadHost thread_host("io.flutter.test." + GetCurrentTestName() + ".",
+                         ThreadHost::Type::kPlatform | ThreadHost::Type::kIo |
+                             ThreadHost::Type::kUi | ThreadHost::Type::kRaster);
+  TaskRunners task_runners("test", thread_host.platform_thread->GetTaskRunner(),
+                           thread_host.raster_thread->GetTaskRunner(),
+                           thread_host.ui_thread->GetTaskRunner(),
+                           thread_host.io_thread->GetTaskRunner());
+
+  const DlISize frame_size(100, 100);
+  auto surface_factory =
+      std::make_shared<TestAndroidSurfaceFactory>([frame_size]() {
+        auto surface = std::make_unique<SurfaceMock>();
+        EXPECT_CALL(*surface, AcquireFrame(frame_size))
+            .WillRepeatedly([frame_size]() {
+              return std::make_unique<SurfaceFrame>(
+                  SkSurfaces::Null(100, 100), SurfaceFrame::FramebufferInfo{},
+                  [](const SurfaceFrame&, DlCanvas*) { return true; },
+                  [](const SurfaceFrame&) { return true; }, frame_size);
+            });
+        auto android_surface = std::make_unique<AndroidSurfaceMock>();
+        EXPECT_CALL(*android_surface, IsValid()).WillRepeatedly(Return(true));
+        EXPECT_CALL(*android_surface, SetNativeWindow(_, _))
+            .WillRepeatedly(Return(true));
+        EXPECT_CALL(*android_surface, CreateGPUSurface(_))
+            .WillOnce(Return(ByMove(std::move(surface))));
+        EXPECT_CALL(*android_surface, OnScreenSurfaceResize(frame_size))
+            .WillOnce(Return(true));
+        return android_surface;
+      });
+
+  auto router = std::make_shared<SurfaceTransactionRouter>();
+  auto embedder = std::make_unique<AndroidExternalViewEmbedder2>(
+      *android_context, jni_mock, surface_factory, router, task_runners);
+
+  const int64_t view_id = 42;
+  const MutatorsStack mutators;
+
+  // Frame 1: Overlay submits successfully, but root Submit() fails (e.g.
+  // createTransaction returned nullptr on Route::kPlatform). Must discard the
+  // orphaned overlay transaction and skip sealing / mutating Views.
+  EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(100, 100));
+  EXPECT_CALL(*jni_mock, createOverlaySurface2(100, 100))
+      .WillOnce(Return(
+          ByMove(std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
+              0, fml::MakeRefCounted<AndroidNativeWindow>(
+                     nullptr, /*is_fake_window=*/true)))));
+  EXPECT_CALL(*jni_mock, discardPendingTransactions()).Times(1);
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).Times(0);
+  EXPECT_CALL(*jni_mock, onBeginFrame2(_, _)).Times(0);
+  EXPECT_CALL(*jni_mock, onDisplayPlatformView2(_, _, _, _, _, _, _, _))
+      .Times(0);
+  EXPECT_CALL(*jni_mock, swapTransaction()).Times(0);
+  EXPECT_CALL(*jni_mock, onEndFrame2()).Times(0);
+
+  PostTaskSync(task_runners.GetRasterTaskRunner(), [&]() {
+    embedder->PrepareFlutterView(frame_size, 1.0);
+    embedder->PrerollCompositeEmbeddedView(
+        view_id, std::make_unique<EmbeddedViewParams>(
+                     DlMatrix(), DlSize(50, 50), mutators));
+    embedder->CompositeEmbeddedView(view_id)->DrawRect(
+        DlRect::MakeXYWH(0, 0, 50, 50), DlPaint());
+    auto failing_root = std::make_unique<SurfaceFrame>(
+        SkSurfaces::Null(100, 100), SurfaceFrame::FramebufferInfo{},
+        [](const SurfaceFrame&, DlCanvas*) { return false; },
+        [](const SurfaceFrame&) { return false; }, frame_size);
+    embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
+                                std::move(failing_root));
+  });
+  PostTaskSync(task_runners.GetPlatformTaskRunner(), []() {});
+  EXPECT_FALSE(router->HasUncommittedPlatformFrames());
+
+  // Frame 2: No-PV resize fails Submit() -> discards pending frame state and
+  // preserves resize flag so retry Frame 3 still routes via kPlatform and
+  // delivers the resize.
+  const DlISize resized_size(200, 200);
+  EXPECT_CALL(*jni_mock, discardPendingTransactions()).Times(1);
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).Times(0);
+  EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(_, _)).Times(0);
+  PostTaskSync(task_runners.GetRasterTaskRunner(), [&]() {
+    embedder->PrepareFlutterView(resized_size, 1.0);
+    auto failing_resize = std::make_unique<SurfaceFrame>(
+        SkSurfaces::Null(200, 200), SurfaceFrame::FramebufferInfo{},
+        [](const SurfaceFrame&, DlCanvas*) { return false; },
+        [](const SurfaceFrame&) { return false; }, resized_size);
+    embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
+                                std::move(failing_resize));
+  });
+  PostTaskSync(task_runners.GetPlatformTaskRunner(), []() {});
+
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
+  EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(200, 200));
+  EXPECT_CALL(*jni_mock, swapTransaction());
+  EXPECT_CALL(*jni_mock, onEndFrame2());
+  PostTaskSync(task_runners.GetRasterTaskRunner(), [&]() {
+    embedder->PrepareFlutterView(resized_size, 1.0);
+    auto retry_resize = std::make_unique<SurfaceFrame>(
+        SkSurfaces::Null(200, 200), SurfaceFrame::FramebufferInfo{},
+        [](const SurfaceFrame&, DlCanvas*) { return true; },
+        [](const SurfaceFrame&) { return true; }, resized_size);
+    embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
+                                std::move(retry_resize));
+  });
+  PostTaskSync(task_runners.GetPlatformTaskRunner(), []() {});
+  router->OnPlatformFramesCommitted(1);
+
+  EXPECT_CALL(*jni_mock, destroyOverlaySurface2()).Times(1);
+  PostTaskSync(task_runners.GetPlatformTaskRunner(),
+               [&]() { embedder->Teardown(); });
+  embedder.reset();
+}
+
+TEST(AndroidExternalViewEmbedder2,
+     StaleOnBeginFrame2RejectionSkipsViewMutationsAndSwap) {
+  auto jni_mock = std::make_shared<JNIMock>();
+  auto android_context =
+      std::make_shared<AndroidContext>(AndroidRenderingAPI::kSoftware);
+  ThreadHost thread_host("io.flutter.test." + GetCurrentTestName() + ".",
+                         ThreadHost::Type::kPlatform | ThreadHost::Type::kIo |
+                             ThreadHost::Type::kUi | ThreadHost::Type::kRaster);
+  TaskRunners task_runners("test", thread_host.platform_thread->GetTaskRunner(),
+                           thread_host.raster_thread->GetTaskRunner(),
+                           thread_host.ui_thread->GetTaskRunner(),
+                           thread_host.io_thread->GetTaskRunner());
+  auto surface_factory = std::make_shared<TestAndroidSurfaceFactory>([]() {
+    auto android_surface = std::make_unique<AndroidSurfaceMock>();
+    EXPECT_CALL(*android_surface, IsValid()).WillRepeatedly(Return(true));
+    return android_surface;
+  });
+
+  auto router = std::make_shared<SurfaceTransactionRouter>();
+  auto embedder = std::make_unique<AndroidExternalViewEmbedder2>(
+      *android_context, jni_mock, surface_factory, router, task_runners);
+
+  const DlISize frame_size(100, 100);
+  const int64_t view_id = 42;
+  const MutatorsStack mutators;
+
+  EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(100, 100));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(7));
+  EXPECT_CALL(*jni_mock, onBeginFrame2(false, 7)).WillOnce(Return(false));
+  EXPECT_CALL(*jni_mock, onDisplayPlatformView2(_, _, _, _, _, _, _, _))
+      .Times(0);
+  EXPECT_CALL(*jni_mock, swapTransaction()).Times(0);
+  EXPECT_CALL(*jni_mock, onEndFrame2()).Times(0);
+
+  PostTaskSync(task_runners.GetRasterTaskRunner(), [&]() {
+    embedder->PrepareFlutterView(frame_size, 1.0);
+    embedder->PrerollCompositeEmbeddedView(
+        view_id, std::make_unique<EmbeddedViewParams>(
+                     DlMatrix(), DlSize(50, 50), mutators));
+    embedder->CompositeEmbeddedView(view_id);
+    auto frame = std::make_unique<SurfaceFrame>(
+        SkSurfaces::Null(100, 100), SurfaceFrame::FramebufferInfo{},
+        [](const SurfaceFrame&, DlCanvas*) { return true; },
+        [](const SurfaceFrame&) { return true; }, frame_size);
+    embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
+                                std::move(frame));
+  });
+  PostTaskSync(task_runners.GetPlatformTaskRunner(), []() {});
+
+  embedder->Teardown();
+  embedder.reset();
+}
+
+TEST(AndroidExternalViewEmbedder2,
+     CollapseToEmptyAndRestoreSynchronizesResizeWithoutStaleZeroResize) {
+  auto jni_mock = std::make_shared<JNIMock>();
+  auto android_context =
+      std::make_shared<AndroidContext>(AndroidRenderingAPI::kSoftware);
+  ThreadHost thread_host("io.flutter.test." + GetCurrentTestName() + ".",
+                         ThreadHost::Type::kPlatform | ThreadHost::Type::kIo |
+                             ThreadHost::Type::kUi | ThreadHost::Type::kRaster);
+  TaskRunners task_runners("test", thread_host.platform_thread->GetTaskRunner(),
+                           thread_host.raster_thread->GetTaskRunner(),
+                           thread_host.ui_thread->GetTaskRunner(),
+                           thread_host.io_thread->GetTaskRunner());
+  auto surface_factory = std::make_shared<TestAndroidSurfaceFactory>([]() {
+    auto android_surface = std::make_unique<AndroidSurfaceMock>();
+    EXPECT_CALL(*android_surface, IsValid()).WillRepeatedly(Return(true));
+    return android_surface;
+  });
+
+  auto router = std::make_shared<SurfaceTransactionRouter>();
+  auto embedder = std::make_unique<AndroidExternalViewEmbedder2>(
+      *android_context, jni_mock, surface_factory, router, task_runners);
+
+  std::atomic<Route> observed_route{Route::kDirect};
+  auto make_frame = [&](DlISize size) {
+    return std::make_unique<SurfaceFrame>(
+        SkSurfaces::Null(size.width, size.height),
+        SurfaceFrame::FramebufferInfo{},
+        [](const SurfaceFrame&, DlCanvas*) { return true; },
+        [&](const SurfaceFrame&) {
+          observed_route.store(router->GetFrameRoute());
+          return true;
+        },
+        size);
+  };
+
+  // Frame 1: Initial 0x0 -> 100x100 launch takes kDirect with async resize.
+  EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(100, 100));
+  EXPECT_CALL(*jni_mock, sealFrameTransactions()).Times(0);
+  PostTaskSync(task_runners.GetRasterTaskRunner(), [&]() {
+    embedder->PrepareFlutterView(DlISize(100, 100), 1.0);
+    embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
+                                make_frame(DlISize(100, 100)));
+  });
+  PostTaskSync(task_runners.GetPlatformTaskRunner(), []() {});
+  EXPECT_EQ(observed_route.load(), Route::kDirect);
+
+  // Frame 2: View transiently collapses to 0x0 and AcquireFrame fails so
+  // SubmitFlutterView never runs.
+  PostTaskSync(task_runners.GetRasterTaskRunner(), [&]() {
+    embedder->PrepareFlutterView(DlISize(0, 0), 1.0);
+    embedder->CancelFrame();
+  });
+
+  // Frame 3: View restores to 200x200. Must NOT treat this as initial launch
+  // (no async resize outside onBeginFrame2, no stale 0x0 resize); must route
+  // via kPlatform and deliver MaybeResizeSurfaceView(200, 200) strictly inside
+  // onBeginFrame2..swapTransaction.
+  EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(0, 0)).Times(0);
+  {
+    ::testing::InSequence sequence;
+    EXPECT_CALL(*jni_mock, sealFrameTransactions()).WillOnce(Return(1));
+    EXPECT_CALL(*jni_mock, onBeginFrame2(false, 1)).WillOnce(Return(true));
+    EXPECT_CALL(*jni_mock, MaybeResizeSurfaceView(200, 200));
+    EXPECT_CALL(*jni_mock, swapTransaction());
+    EXPECT_CALL(*jni_mock, onEndFrame2());
+  }
+  PostTaskSync(task_runners.GetRasterTaskRunner(), [&]() {
+    embedder->PrepareFlutterView(DlISize(200, 200), 1.0);
+    embedder->SubmitFlutterView(kImplicitViewId, nullptr, nullptr,
+                                make_frame(DlISize(200, 200)));
+  });
+  PostTaskSync(task_runners.GetPlatformTaskRunner(), []() {});
+  EXPECT_EQ(observed_route.load(), Route::kPlatform);
+  router->OnPlatformFramesCommitted(1);
+
+  embedder->Teardown();
   embedder.reset();
 }
 }  // namespace testing

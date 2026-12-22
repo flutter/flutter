@@ -246,11 +246,16 @@ TEST(AndroidSurfaceVKImpellerTest,
   router->SetFrameRoute(Route::kPlatform);
 
   bool published = false;
+  uint64_t cancel_handle = 0;
   auto* borrowed_tx = reinterpret_cast<ASurfaceTransaction*>(0x2);
   EXPECT_CALL(*jni_mock, createTransaction(_))
-      .WillOnce(DoAll(SetArgReferee<0>(std::function<void()>(
-                          [&published]() { published = true; })),
-                      Return(borrowed_tx)));
+      .WillOnce(DoAll(
+          SetArgReferee<0>(std::function<bool(uint64_t)>([&](uint64_t handle) {
+            published = true;
+            cancel_handle = handle;
+            return true;
+          })),
+          Return(borrowed_tx)));
 
   auto cb = AndroidSurfaceVKImpeller::MakeCreateTransactionCB(jni_mock, router);
   impeller::android::SurfaceTransaction tx = cb();
@@ -259,13 +264,17 @@ TEST(AndroidSurfaceVKImpellerTest,
   EXPECT_FALSE(published);
   EXPECT_FALSE(router->HasUncommittedDirectFrames());
 
-  EXPECT_TRUE(tx.Apply());
+  bool canceled = false;
+  EXPECT_TRUE(tx.Apply(nullptr, [&canceled]() { canceled = true; }));
   EXPECT_TRUE(published);
+  EXPECT_NE(cancel_handle, 0u);
   // Java owns applying and deleting borrowed transactions.
   EXPECT_EQ(fake_txs.apply_count(), 0);
   EXPECT_EQ(fake_txs.delete_count(), 0);
   EXPECT_EQ(fake_txs.pending_commit_count(), 0u);
   EXPECT_FALSE(router->HasUncommittedDirectFrames());
+  impeller::android::SurfaceTransaction::CancelUnapplied(cancel_handle);
+  EXPECT_TRUE(canceled);
 }
 
 TEST(AndroidSurfaceVKImpellerTest, NullRouterFallsBackToPlatformRoute) {
@@ -273,11 +282,16 @@ TEST(AndroidSurfaceVKImpellerTest, NullRouterFallsBackToPlatformRoute) {
   auto jni_mock = std::make_shared<JNIMock>();
 
   bool published = false;
+  uint64_t cancel_handle = 0;
   auto* borrowed_tx = reinterpret_cast<ASurfaceTransaction*>(0x3);
   EXPECT_CALL(*jni_mock, createTransaction(_))
-      .WillOnce(DoAll(SetArgReferee<0>(std::function<void()>(
-                          [&published]() { published = true; })),
-                      Return(borrowed_tx)));
+      .WillOnce(DoAll(
+          SetArgReferee<0>(std::function<bool(uint64_t)>([&](uint64_t handle) {
+            published = true;
+            cancel_handle = handle;
+            return true;
+          })),
+          Return(borrowed_tx)));
 
   auto cb =
       AndroidSurfaceVKImpeller::MakeCreateTransactionCB(jni_mock, nullptr);
@@ -287,26 +301,39 @@ TEST(AndroidSurfaceVKImpellerTest, NullRouterFallsBackToPlatformRoute) {
 
   EXPECT_TRUE(tx.Apply());
   EXPECT_TRUE(published);
+  EXPECT_NE(cancel_handle, 0u);
   EXPECT_EQ(fake_txs.apply_count(), 0);
+  impeller::android::SurfaceTransaction::CancelUnapplied(cancel_handle);
 }
 
 TEST(AndroidSurfaceVKImpellerTest,
-     PlatformRouteFallsBackToOwnedTransactionWhenJNIReturnsNull) {
+     PlatformRouteReturnsInvalidTransactionWhenJNIReturnsNull) {
   ScopedFakeSurfaceTransactions fake_txs;
   auto jni_mock = std::make_shared<JNIMock>();
   auto router = std::make_shared<SurfaceTransactionRouter>();
+
+  // Platform frame A is pending; Frame B routes via kPlatform because A is
+  // uncommitted. If Java returns null for B's transaction,
+  // MakeCreateTransactionCB must return an invalid transaction instead of
+  // applying B directly on a different apply token (which could let A overtake
+  // B).
+  router->OnPlatformFrameSubmitted();
   router->SetFrameRoute(Route::kPlatform);
 
   EXPECT_CALL(*jni_mock, createTransaction(_)).WillOnce(Return(nullptr));
 
   auto cb = AndroidSurfaceVKImpeller::MakeCreateTransactionCB(jni_mock, router);
   impeller::android::SurfaceTransaction tx = cb();
-  ASSERT_TRUE(tx.IsValid());
-  EXPECT_EQ(fake_txs.create_count(), 1);
+  EXPECT_FALSE(tx.IsValid());
+  EXPECT_FALSE(tx.Apply());
+  EXPECT_EQ(fake_txs.create_count(), 0);
+  EXPECT_EQ(fake_txs.apply_count(), 0);
+  EXPECT_FALSE(router->HasUncommittedDirectFrames());
 
-  EXPECT_TRUE(tx.Apply());
-  EXPECT_EQ(fake_txs.apply_count(), 1);
-  EXPECT_EQ(fake_txs.delete_count(), 1);
+  // Draining Frame A leaves no stray direct count.
+  router->OnPlatformFramesCommitted(1);
+  EXPECT_FALSE(router->HasUncommittedPlatformFrames());
+  EXPECT_FALSE(router->HasUncommittedDirectFrames());
 }
 
 }  // namespace testing
