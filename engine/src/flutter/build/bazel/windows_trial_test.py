@@ -371,6 +371,33 @@ class BuilderBuildTest(TrialTestCase):
     self.assertEqual((presubmit['name'], presubmit['config'], presubmit['options']),
                      ('ci\\host_release', own['config'], [bazel_ci.LTO_OFF_OPTION]))
 
+  def test_the_checked_in_profile_build_is_a_presubmits_too(self):
+    engine_src = checked_in_engine_src()
+    if engine_src is None:
+      self.skipTest('no builder files beside the module')
+    build = windows_trial.builder_build(engine_src, BUILDER_FILE, 'ci\\host_profile')
+    self.assertEqual(build['directory'], 'ci/host_profile')
+    self.assertEqual(
+        build['targets'], ['windows', 'gen_snapshot', 'flutter/build/archives:windows_flutter']
+    )
+    # The archive that has the VM service's snapshot library beside the
+    # release build's entries.
+    self.assertEqual(
+        build['uploads'], [(
+            'out/ci/host_profile/zip_archives/windows-x64-profile/windows-x64-flutter.zip',
+            'windows-x64-profile/windows-x64-flutter.zip'
+        )]
+    )
+    # tools/gn --bazel finds the build by its own flags, and a presubmit's
+    # is the same build without link-time optimization.
+    builds = bazel_ci.load_builds(engine_src, 'windows')
+    flags = windows_trial.bazel_flags(build['flags'])
+    own = bazel_ci.match_build(builds, flags)
+    self.assertEqual((own['name'], own['options']), ('ci\\host_profile', []))
+    presubmit = bazel_ci.match_build(builds, windows_trial.presubmit_flags(flags))
+    self.assertEqual((presubmit['name'], presubmit['config'], presubmit['options']),
+                     ('ci\\host_profile', own['config'], [bazel_ci.LTO_OFF_OPTION]))
+
   def test_the_trial_steps_name_builds_and_end_in_their_time(self):
     engine_src = checked_in_engine_src()
     if engine_src is None:
@@ -391,7 +418,7 @@ class BuilderBuildTest(TrialTestCase):
           step['name']
       )
       self.assertEqual(step['max_attempts'], 1, step['name'])
-    self.assertEqual(tried, ['ci/host_debug', 'ci/host_release'])
+    self.assertEqual(tried, ['ci/host_debug', 'ci/host_release', 'ci/host_profile'])
 
 
 class BazelFlagsTest(unittest.TestCase):

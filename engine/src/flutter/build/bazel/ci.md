@@ -746,7 +746,10 @@ archive (`build/archives:windows_flutter`), the embedder's in its
 since their trials later that day, the rest of what the build
 that uploads a debug engine ships: `artifacts.zip` with the tester, the
 Impeller SDK's archive, the C++ client wrapper's, the tester's second
-program, and the Dart SDK's archive: 42 labels, 29 of them tests.
+program, and the Dart SDK's archive. And, since their trial of 22 December,
+the six tests of the toolchain's link-time optimization, which read command
+lines, under their suite's label (`toolchains/tests:windows_lto_test`): 43
+labels, 35 tests.
 (12-15, as the step began with the first suite and the compiler:
 2,311 actions in seven minutes, all on the bot's own cores. 12-16, with
 nine labels, after the probe had
@@ -808,10 +811,13 @@ is the one test program that GN's builder runs and the step does not: the
 Windows shell's suite (`flutter_windows_unittests`), the shell's sources
 over the accessibility bridge and over ANGLE linked statically, with the
 suite's Dart fixtures (its first two trials, the eighth and the ninth, are
-below); and beside it the six tests of the toolchain's link-time
-optimization (`toolchains/tests:windows_lto_test`, `docs/toolchains.md`),
-which read command lines and build nothing, and which no Windows machine
-has analysed yet. The accessibility tree under the bridge is
+below); and beside it the tests of a Windows snapshot library
+(`toolchains/tests:windows_snapshot_test` and
+`windows_snapshot_library_test`, `docs/toolchains.md`): five that read
+command lines and build nothing, and one that builds a DLL the way the VM
+service's snapshot library is built, opens it and reads it -- an object
+and a link of a kind no Windows machine has made under Bazel yet. The
+accessibility tree under the bridge is
 Chromium's `ui/accessibility`, trimmed, and on Windows it is written
 against ATL, whose headers and library are the Visual Studio package's
 (`/winsysroot` finds both). Eight headers that these sources include are in
@@ -1072,13 +1078,15 @@ archive stores, a params file's line ends -- and of the trial script
 below. Their Bazel targets are incompatible with Windows until the files
 have passed here, run by the machine's Python from their own directories;
 then they join the rules' tests on that machine, as the tests of the
-install's Windows program have. A file with new cases stays for another
+install's Windows program have, and after them (22 December) those of the
+two scripts about files. A file with new cases stays for another
 trial, or comes back for one: a case that no Windows machine has run is as
 new to it as a file, and one such case, in a file the rules' tests already
 ran there, once turned the builder red.
 
 **The trial of a build that ships** is the builder's second test, right
-after the probe: `windows_trial.py --build "ci\host_debug"`. Neither of the
+after the probe: `windows_trial.py --build "ci\host_debug" --budget 1500`.
+Neither of the
 two can fail the build, and the recipe stops at the first test that does;
 so what they report comes before the tests that can -- GN's own, with a
 test of upstream's that fails now and then, and the port's real steps.
@@ -1109,7 +1117,7 @@ the exit status is 0 whatever was found. A Windows bot's install asks for
 no convenience links, as the builder's other Bazel steps do.
 
 A second trial follows the first, of CI's release build:
-`windows_trial.py --build "ci\host_release" --budget 1500`. The build's own
+`windows_trial.py --build "ci\host_release" --budget 1200`. The build's own
 flags ask for ThinLTO (`--thin-lto`). A presubmit builds it without: the
 recipe puts `--no-lto` after the flags of every engine build of a presubmit
 that lack it, and GN's archive of a presubmit is built so. The trial does
@@ -1119,11 +1127,23 @@ so what it builds is what the builder would build in that presubmit, and
 what it is held against is GN's `windows-x64-release/windows-x64-flutter.zip`
 of the same commit. It is the first build of the release runtime mode (the
 precompiled runtime, its `gen_snapshot`) that a Windows machine makes under
-Bazel. Its time is shorter than the first trial's: the probe and the two
-trials stand before the builder's own tests, which need the rest of the
-builder's time. The profile build is not tried yet: its archive ships
-`libvmservice_snapshot.dll`, which `shell/vmservice` does not build for
-Windows so far.
+Bazel. It built there the first time it was tried (22 December), in
+eleven minutes with nothing of it in the workers' cache. The archive has
+GN's ten entries, in GN's order and with GN's modes, seven of them the same
+bytes; the Windows shell's DLL has GN's 165 exports and 26 imported DLLs
+name for name and is 26,624 bytes larger than GN's, `gen_snapshot.exe` GN's
+nine imported DLLs and is 512 bytes smaller.
+
+A third trial follows, of CI's profile build: `windows_trial.py --build
+"ci\host_profile" --budget 1500`, built as a presubmit builds it, like the
+release build. Its archive has the release build's entries and one more,
+`libvmservice_snapshot.dll`: the VM service isolate's AOT snapshot, which
+the build's own `gen_snapshot.exe` writes as assembly, so that no other
+host has made the file (`docs/toolchains.md`, "A snapshot's DLL"). No
+Windows machine has built it under Bazel yet. A trial's time is its step's
+word, 25, 20 and 25 minutes at most, and each step's own limit is five
+minutes more: the probe and the trials stand before the builder's own
+tests, which need the rest of the builder's time.
 
 Where both archives hold a binary's PDB -- the Windows shell's DLL ships
 with its own -- the trial's last stage, `pieces`, holds the two links

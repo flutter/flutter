@@ -46,10 +46,12 @@
             "script": "flutter/build/bazel/windows_trial.py",
             "parameters": [
                 "--build",
-                "ci\\host_debug"
+                "ci\\host_debug",
+                "--budget",
+                "1500"
             ],
             "max_attempts": 1,
-            "test_timeout_secs": 2700
+            "test_timeout_secs": 1800
         },
         {
             "name": "windows_bazel_trial_release",
@@ -58,6 +60,19 @@
             "parameters": [
                 "--build",
                 "ci\\host_release",
+                "--budget",
+                "1200"
+            ],
+            "max_attempts": 1,
+            "test_timeout_secs": 1500
+        },
+        {
+            "name": "windows_bazel_trial_profile",
+            "language": "python3",
+            "script": "flutter/build/bazel/windows_trial.py",
+            "parameters": [
+                "--build",
+                "ci\\host_profile",
                 "--budget",
                 "1500"
             ],
@@ -125,6 +140,7 @@
                 "//engine/src/flutter/shell/platform/embedder:embedder_a11y_unittests",
                 "//engine/src/flutter/shell/platform/common:common_cpp_unittests",
                 "//engine/src/flutter/third_party/accessibility:accessibility_unittests",
+                "//engine/src/flutter/build/bazel/toolchains/tests:windows_lto_test",
                 "//engine/src/flutter/build/archives:windows_flutter",
                 "//engine/src/flutter/shell/platform/embedder:embedder-archive",
                 "//engine/src/flutter/tools/path_ops:path_ops",

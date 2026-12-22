@@ -4982,6 +4982,7 @@
             "//engine/src/flutter/shell/platform/embedder:embedder_a11y_unittests",
             "//engine/src/flutter/shell/platform/common:common_cpp_unittests",
             "//engine/src/flutter/third_party/accessibility:accessibility_unittests",
+            "//engine/src/flutter/build/bazel/toolchains/tests:windows_lto_test",
             "//build_defs:tests"
           ],
           "missing": [

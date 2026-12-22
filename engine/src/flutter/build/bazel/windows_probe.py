@@ -1933,16 +1933,24 @@ STEP_LINES = 45
 # and the driver found beside the binary, and the driver linked whole into
 # a test. The unit tests keep the builder file's labels off this list.
 #
-# With the suite, the tests of the toolchain's link-time optimization
-# (toolchains/tests' windows_lto_test: which builds of a Windows target
-# compile with -flto=thin, that a target can be built without, and that the
-# Khronos loader's library is). They read command lines and build nothing;
-# no Windows machine has analysed them yet.
-_LTO_TEST = '//engine/src/flutter/build/bazel/toolchains/tests:windows_lto_test_'
+# The six tests of the toolchain's link-time optimization (toolchains/tests'
+# windows_lto_test) were on trial beside the suite (22 December 2026),
+# passed, and are the step's, under the one label of their suite.
+#
+# With the suite now, the tests of a Windows snapshot library
+# (toolchains/tests' windows_snapshot_test and windows_snapshot_library_test;
+# docs/toolchains.md). Five read command lines: the object the compiler
+# makes of an assembly by itself and the DLL's link without the delay-load
+# flags, of the VM service's own targets and of a small assembly's, and an
+# ordinary link's. The sixth builds the small assembly's DLL, opens it as
+# the engine opens the VM service's and reads a word through the name the
+# assembly exports. No Windows machine has made such an object or linked
+# such a DLL under Bazel yet.
+_TESTS = '//engine/src/flutter/build/bazel/toolchains/tests:'
 TRIAL_LABELS = ('//engine/src/flutter/shell/platform/windows:flutter_windows_unittests',) + tuple(
-    _LTO_TEST + kind
-    for kind in ('with_thin_lto', 'opted_out', 'loader', 'full_lto', 'no_lto', 'unoptimized')
-)
+    _TESTS + 'windows_snapshot_test_' + kind
+    for kind in ('object', 'ordinary_link', 'library', 'vmservice_object', 'vmservice_library')
+) + (_TESTS + 'windows_snapshot_library_test',)
 
 # The trial's own options, which its command has after the step's: none
 # now. One trial had a toolchain here: the compiler under its GNU name,
@@ -2859,21 +2867,18 @@ def converter(probe):
 
 
 # Unit tests on trial on this machine: tests of scripts whose subject is how
-# a host treats a file -- a mode, a line end -- and of the trial script.
-# Their Bazel test targets are incompatible with Windows for now
-# (build_defs/dist/BUILD.bazel, and this directory's); once a machine has
-# run the files here and they pass, the targets join the rules' tests there
-# and this list is empty again. A file that has passed and gets new cases
-# stays, or comes back, since a case is new to that machine like a file.
-# Four files passed here (21 December 2026). One, of the install's tests,
-# is the rules' tests' now; the other three have cases since: two about the
-# name that gives an archive's entry its mode, the trial script's about the
-# PDBs it reads. Paths from the checkout's root.
-TRIAL_TESTS = (
-    'build_defs/dist/modes_test.py',
-    'build_defs/dist/zip_bundle_test.py',
-    'engine/src/flutter/build/bazel/windows_trial_test.py',
-)
+# a host treats a file -- a mode, a line end -- and of the trial script. A
+# file's Bazel test target is incompatible with Windows (this directory's
+# BUILD file) until a machine has run the file here and it passed; then the
+# target joins the rules' tests there and the file leaves this list. A file
+# that has passed and gets new cases stays, or comes back, since a case is
+# new to that machine like a file. Four files passed here (21 December
+# 2026): the install's tests joined the rules' tests then; the two about the
+# modes an archive stores and a params file's lines passed again with the
+# cases they had got since (22 December) and have joined them too. The
+# trial script's has new cases once more, the profile build's. Paths from
+# the checkout's root.
+TRIAL_TESTS = ('engine/src/flutter/build/bazel/windows_trial_test.py',)
 
 # Seconds for one file of tests.
 TRIAL_TEST_LIMIT_SECS = 180

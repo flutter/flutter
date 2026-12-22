@@ -42,16 +42,6 @@ exports_files([
 # writes for it.
 install_test_suite(name = "install_test")
 
-# The unit tests of two programs whose subject is how a host treats a
-# file -- a mode, a line end -- have cases that no Windows host has run.
-# Not on such a host yet: there the two files run on trial first (the
-# builder's probe step runs them and reports,
-# engine/src/flutter/build/bazel/windows_probe.py).
-_NOT_ON_WINDOWS_YET = select({
-    "@platforms//os:windows": ["@platforms//:incompatible"],
-    "//conditions:default": [],
-})
-
 # install_files.py: the install's files laid, replaced and given their
 # modes as the shell script lays them. On every host: the file passed its
 # trial on a Windows machine.
@@ -66,7 +56,9 @@ checkout_script_test(
 )
 
 # modes.py: what is a program, the mode a file ships with on each host,
-# and the pass over an install's files.
+# and the pass over an install's files. On every host: the file passed its
+# trials on a Windows machine, as the next did (the builder's probe step
+# ran them there, engine/src/flutter/build/bazel/windows_probe.py).
 checkout_script_test(
     name = "modes_test",
     srcs = [
@@ -74,7 +66,6 @@ checkout_script_test(
         "modes_test.py",
     ],
     script = "modes_test.py",
-    target_compatible_with = _NOT_ON_WINDOWS_YET,
 )
 
 # zip_bundle.py: the arguments of a params file in their place.
@@ -87,7 +78,6 @@ checkout_script_test(
         "zip_bundle_test.py",
     ],
     script = "zip_bundle_test.py",
-    target_compatible_with = _NOT_ON_WINDOWS_YET,
 )
 
 # archive_checksum.py's unit tests: the file is the tool's encoding of the
