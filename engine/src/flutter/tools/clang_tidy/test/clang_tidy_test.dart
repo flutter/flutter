@@ -343,6 +343,81 @@ void main() {
     expect(fixture.errBuffer.toString(), contains('names a file of'));
   });
 
+  // A database of one compile command, for [file] (relative to
+  // [directory], or absolute), in a temporary directory of its own.
+  io.File databaseOf(String directory, String file) {
+    final io.Directory tmp = io.Directory.systemTemp.createTempSync('clang_tidy_database');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    return io.File(path.join(tmp.path, 'compile_commands.json'))..writeAsStringSync(
+      jsonEncode(<Object?>[
+        <String, Object?>{
+          'directory': directory,
+          'command': '/usr/bin/clang/bin/clang++ -c $file',
+          'file': file,
+        },
+      ]),
+    );
+  }
+
+  // A lint of the files that match a name no file has: nothing to lint,
+  // whatever the database.
+  const nothing = LintRegex(r'/no file of the repository has this name\.cc$');
+
+  test(
+    'a lint of some files fails when no compile command names a file of the repository',
+    () async {
+      // The database of another tree again. A lint of some files finds none
+      // of them in it either, and would pass as "no changed files".
+      final io.Directory elsewhere = io.Directory.systemTemp.createTempSync('clang_tidy_elsewhere');
+      addTearDown(() => elsewhere.deleteSync(recursive: true));
+      final fixture = Fixture.fromOptions(
+        Options(buildCommandsPath: databaseOf(elsewhere.path, 'elsewhere.cc'), lintTarget: nothing),
+      );
+      final int result = await fixture.tool.run();
+      expect(result, equals(1));
+      expect(fixture.errBuffer.toString(), contains('names a file of'));
+    },
+  );
+
+  test(
+    'a lint of some files fails when the compile commands name third_party files alone',
+    () async {
+      // What a database is left with when the repository's own files are
+      // spelled otherwise: the files under third_party, which no lint takes.
+      final String repository = Options(
+        buildCommandsPath: io.File('unused'),
+        lintTarget: nothing,
+      ).repoPath.path;
+      final fixture = Fixture.fromOptions(
+        Options(
+          buildCommandsPath: databaseOf(repository, 'third_party/elsewhere/elsewhere.cc'),
+          lintTarget: nothing,
+        ),
+      );
+      final int result = await fixture.tool.run();
+      expect(result, equals(1));
+      expect(fixture.errBuffer.toString(), contains('names a file of'));
+    },
+  );
+
+  test(
+    "a lint of some files passes with nothing to lint when the database is the repository's",
+    () async {
+      // A database that names a file of the repository, and a lint that asks
+      // for other files: nothing to lint, as when a change touches no source.
+      final String repository = Options(
+        buildCommandsPath: io.File('unused'),
+        lintTarget: nothing,
+      ).repoPath.path;
+      final fixture = Fixture.fromOptions(
+        Options(buildCommandsPath: databaseOf(repository, 'fml/elsewhere.cc'), lintTarget: nothing),
+      );
+      final int result = await fixture.tool.run();
+      expect(result, equals(0));
+      expect(fixture.errBuffer.toString(), isEmpty);
+    },
+  );
+
   test('lintAll=true checks all files', () async {
     final fixture = Fixture.fromOptions(
       Options(buildCommandsPath: io.File(buildCommands), lintTarget: const LintAll()),
