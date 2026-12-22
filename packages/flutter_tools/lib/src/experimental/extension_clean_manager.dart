@@ -33,7 +33,11 @@ class ExtensionCleanManager {
     }
 
     try {
-      await _extensionManager.ensureInitialized();
+      await _extensionManager.ensureInitialized(
+        includeWorkspaceMembers: true,
+        requiredServices: const <String>{CleanService.serviceNamespace},
+        startDir: project.directory,
+      );
     } on Object catch (e) {
       _logger.printWarning('Failed to initialize extension manager for clean: $e');
       return;
@@ -65,6 +69,10 @@ class ExtensionCleanManager {
               // https://github.com/flutter/flutter/issues/193955.
               timeout: null,
             );
+          } on ToolExtensionException catch (e) {
+            _logger.printError(
+              'Failed to clean extension artifacts for "${connection.extensionName}": ${e.message}',
+            );
           } on Object catch (e) {
             _logger.printError(
               'Failed to clean extension artifacts for "${connection.extensionName}": $e',
@@ -76,4 +84,9 @@ class ExtensionCleanManager {
       status.stop();
     }
   }
+}
+
+/// Provides access to [ExtensionCleanManager].
+abstract interface class ExtensionCleanManagerProvider {
+  ExtensionCleanManager get extensionCleanManager;
 }

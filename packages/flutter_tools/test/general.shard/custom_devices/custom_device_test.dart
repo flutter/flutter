@@ -8,27 +8,32 @@ import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/bundle.dart';
 import 'package:flutter_tools/src/bundle_builder.dart';
 import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/custom_devices/custom_device.dart';
 import 'package:flutter_tools/src/custom_devices/custom_device_config.dart';
 import 'package:flutter_tools/src/custom_devices/custom_devices_config.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/linux/application_package.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:meta/meta.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
-import '../../src/context.dart';
+import '../../src/fake_process_manager.dart' hide FakeProcess;
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 import '../../src/test_build_system.dart';
@@ -54,35 +59,32 @@ FlutterProject _setUpFlutterProject(Directory directory) {
 }
 
 void main() {
-  testWithoutContext(
-    'replacing string interpolation occurrences in custom device commands',
-    () async {
-      expect(
-        interpolateCommand(
-          <String>['scp', r'${localPath}', r'/tmp/${appName}', 'pi@raspberrypi'],
-          <String, String>{'localPath': 'build/flutter_assets', 'appName': 'hello_world'},
-        ),
-        <String>['scp', 'build/flutter_assets', '/tmp/hello_world', 'pi@raspberrypi'],
-      );
+  test('replacing string interpolation occurrences in custom device commands', () async {
+    expect(
+      interpolateCommand(
+        <String>['scp', r'${localPath}', r'/tmp/${appName}', 'pi@raspberrypi'],
+        <String, String>{'localPath': 'build/flutter_assets', 'appName': 'hello_world'},
+      ),
+      <String>['scp', 'build/flutter_assets', '/tmp/hello_world', 'pi@raspberrypi'],
+    );
 
-      expect(
-        interpolateCommand(
-          <String>[r'${test1}', r' ${test2}', r'${test3}'],
-          <String, String>{'test1': '_test1', 'test2': '_test2'},
-        ),
-        <String>['_test1', ' _test2', r''],
-      );
+    expect(
+      interpolateCommand(
+        <String>[r'${test1}', r' ${test2}', r'${test3}'],
+        <String, String>{'test1': '_test1', 'test2': '_test2'},
+      ),
+      <String>['_test1', ' _test2', r''],
+    );
 
-      expect(
-        interpolateCommand(
-          <String>[r'${test1}', r' ${test2}', r'${test3}'],
-          <String, String>{'test1': '_test1', 'test2': '_test2'},
-          additionalReplacementValues: <String, String>{'test2': '_nottest2', 'test3': '_test3'},
-        ),
-        <String>['_test1', ' _test2', r'_test3'],
-      );
-    },
-  );
+    expect(
+      interpolateCommand(
+        <String>[r'${test1}', r' ${test2}', r'${test3}'],
+        <String, String>{'test1': '_test1', 'test2': '_test2'},
+        additionalReplacementValues: <String, String>{'test2': '_nottest2', 'test3': '_test3'},
+      ),
+      <String>['_test1', ' _test2', r'_test3'],
+    );
+  });
 
   final testConfig = CustomDeviceConfig(
     id: 'testid',
@@ -108,17 +110,8 @@ void main() {
     explicitForwardPortSuccessRegex: true,
   );
 
-  testWithoutContext('CustomDevice defaults', () async {
-    final device = CustomDevice(
-      config: testConfig,
-      analytics: const NoOpAnalytics(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const NoOpBuildTargets(),
-      toolContext: FakeToolContext(
-        processManager: FakeProcessManager.any(),
-        logger: BufferLogger.test(),
-      ),
-    );
+  test('CustomDevice defaults', () async {
+    final device = CustomDevice(config: testConfig, context: _TestCustomDevicesContext());
 
     final linuxApp = PrebuiltLinuxApp(executable: 'foo');
 
@@ -141,67 +134,28 @@ void main() {
     expect(device.supportsRuntimeMode(BuildMode.jitRelease), false);
   });
 
-  testWithoutContext(
-    'CustomDevice: no devices listed if only disabled devices configured',
-    () async {
-      final fs = MemoryFileSystem.test();
-      final Directory dir = fs.directory('custom_devices_config_dir');
+  test('CustomDevice: no devices listed if only disabled devices configured', () async {
+    final fs = MemoryFileSystem.test();
+    final Directory dir = fs.directory('custom_devices_config_dir');
 
-      _writeCustomDevicesConfigFile(dir, <CustomDeviceConfig>[disabledTestConfig]);
+    _writeCustomDevicesConfigFile(dir, <CustomDeviceConfig>[disabledTestConfig]);
 
-      expect(
-        await CustomDevices(
-          featureFlags: TestFeatureFlags(areCustomDevicesEnabled: true),
-          analytics: const NoOpAnalytics(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          buildTargets: const NoOpBuildTargets(),
-          toolContext: FakeToolContext(
+    expect(
+      await CustomDevices(
+        context: _TestCustomDevicesContext(
+          customDevicesConfig: CustomDevicesConfig.test(
+            fileSystem: fs,
+            directory: dir,
             logger: BufferLogger.test(),
-            processManager: FakeProcessManager.any(),
-            customDevicesConfig: CustomDevicesConfig.test(
-              fileSystem: fs,
-              directory: dir,
-              logger: BufferLogger.test(),
-              cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: '/flutter'),
-            ),
+            cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: '/flutter'),
           ),
-        ).devices(),
-        <Device>[],
-      );
-    },
-  );
+        ),
+      ).devices(),
+      <Device>[],
+    );
+  });
 
-  testWithoutContext(
-    'CustomDevice: no devices listed if custom devices feature flag disabled',
-    () async {
-      final fs = MemoryFileSystem.test();
-      final Directory dir = fs.directory('custom_devices_config_dir');
-
-      _writeCustomDevicesConfigFile(dir, <CustomDeviceConfig>[testConfig]);
-
-      expect(
-        await CustomDevices(
-          featureFlags: TestFeatureFlags(),
-          analytics: const NoOpAnalytics(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          buildTargets: const NoOpBuildTargets(),
-          toolContext: FakeToolContext(
-            logger: BufferLogger.test(),
-            processManager: FakeProcessManager.any(),
-            customDevicesConfig: CustomDevicesConfig.test(
-              fileSystem: fs,
-              directory: dir,
-              logger: BufferLogger.test(),
-              cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: '/flutter'),
-            ),
-          ),
-        ).devices(),
-        <Device>[],
-      );
-    },
-  );
-
-  testWithoutContext('CustomDevices.devices', () async {
+  test('CustomDevice: no devices listed if custom devices feature flag disabled', () async {
     final fs = MemoryFileSystem.test();
     final Directory dir = fs.directory('custom_devices_config_dir');
 
@@ -209,12 +163,29 @@ void main() {
 
     expect(
       await CustomDevices(
-        featureFlags: TestFeatureFlags(areCustomDevicesEnabled: true),
-        analytics: const NoOpAnalytics(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const NoOpBuildTargets(),
-        toolContext: FakeToolContext(
-          logger: BufferLogger.test(),
+        context: _TestCustomDevicesContext(
+          featureFlags: TestFeatureFlags(),
+          customDevicesConfig: CustomDevicesConfig.test(
+            fileSystem: fs,
+            directory: dir,
+            logger: BufferLogger.test(),
+            cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: '/flutter'),
+          ),
+        ),
+      ).devices(),
+      <Device>[],
+    );
+  });
+
+  test('CustomDevices.devices', () async {
+    final fs = MemoryFileSystem.test();
+    final Directory dir = fs.directory('custom_devices_config_dir');
+
+    _writeCustomDevicesConfigFile(dir, <CustomDeviceConfig>[testConfig]);
+
+    expect(
+      await CustomDevices(
+        context: _TestCustomDevicesContext(
           processManager: FakeProcessManager.list(<FakeCommand>[
             FakeCommand(command: testConfig.pingCommand, stdout: testConfigPingSuccessOutput),
           ]),
@@ -230,7 +201,7 @@ void main() {
     );
   });
 
-  testWithoutContext(
+  test(
     'CustomDevices.discoverDevices successfully discovers devices and executes ping command',
     () async {
       final fs = MemoryFileSystem.test();
@@ -241,12 +212,7 @@ void main() {
       var pingCommandWasExecuted = false;
 
       final discovery = CustomDevices(
-        featureFlags: TestFeatureFlags(areCustomDevicesEnabled: true),
-        analytics: const NoOpAnalytics(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const NoOpBuildTargets(),
-        toolContext: FakeToolContext(
-          logger: BufferLogger.test(),
+        context: _TestCustomDevicesContext(
           processManager: FakeProcessManager.list(<FakeCommand>[
             FakeCommand(
               command: testConfig.pingCommand,
@@ -270,54 +236,41 @@ void main() {
     },
   );
 
-  testWithoutContext(
-    "CustomDevices.discoverDevices doesn't report device when ping command fails",
-    () async {
-      final fs = MemoryFileSystem.test();
-      final Directory dir = fs.directory('custom_devices_config_dir');
-
-      _writeCustomDevicesConfigFile(dir, <CustomDeviceConfig>[testConfig]);
-
-      final discovery = CustomDevices(
-        featureFlags: TestFeatureFlags(areCustomDevicesEnabled: true),
-        analytics: const NoOpAnalytics(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const NoOpBuildTargets(),
-        toolContext: FakeToolContext(
-          logger: BufferLogger.test(),
-          processManager: FakeProcessManager.list(<FakeCommand>[
-            FakeCommand(
-              command: testConfig.pingCommand,
-              stdout: testConfigPingSuccessOutput,
-              exitCode: 1,
-            ),
-          ]),
-          customDevicesConfig: CustomDevicesConfig.test(
-            fileSystem: fs,
-            directory: dir,
-            logger: BufferLogger.test(),
-            cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: '/flutter'),
-          ),
-        ),
-      );
-
-      expect(await discovery.discoverDevices(), hasLength(0));
-    },
-  );
-
-  testWithoutContext("CustomDevices.discoverDevices doesn't report device when ping command output doesn't match ping success regex", () async {
+  test("CustomDevices.discoverDevices doesn't report device when ping command fails", () async {
     final fs = MemoryFileSystem.test();
     final Directory dir = fs.directory('custom_devices_config_dir');
 
     _writeCustomDevicesConfigFile(dir, <CustomDeviceConfig>[testConfig]);
 
     final discovery = CustomDevices(
-      featureFlags: TestFeatureFlags(areCustomDevicesEnabled: true),
-      analytics: const NoOpAnalytics(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const NoOpBuildTargets(),
-      toolContext: FakeToolContext(
-        logger: BufferLogger.test(),
+      context: _TestCustomDevicesContext(
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          FakeCommand(
+            command: testConfig.pingCommand,
+            stdout: testConfigPingSuccessOutput,
+            exitCode: 1,
+          ),
+        ]),
+        customDevicesConfig: CustomDevicesConfig.test(
+          fileSystem: fs,
+          directory: dir,
+          logger: BufferLogger.test(),
+          cache: Cache.test(processManager: FakeProcessManager.any(), flutterRoot: '/flutter'),
+        ),
+      ),
+    );
+
+    expect(await discovery.discoverDevices(), hasLength(0));
+  });
+
+  test("CustomDevices.discoverDevices doesn't report device when ping command output doesn't match ping success regex", () async {
+    final fs = MemoryFileSystem.test();
+    final Directory dir = fs.directory('custom_devices_config_dir');
+
+    _writeCustomDevicesConfigFile(dir, <CustomDeviceConfig>[testConfig]);
+
+    final discovery = CustomDevices(
+      context: _TestCustomDevicesContext(
         processManager: FakeProcessManager.list(<FakeCommand>[
           FakeCommand(command: testConfig.pingCommand),
         ]),
@@ -333,7 +286,7 @@ void main() {
     expect(await discovery.discoverDevices(), hasLength(0));
   });
 
-  testWithoutContext("CustomDevices.discoverDevices doesn't report device and does not throw when ping command times out", () async {
+  test("CustomDevices.discoverDevices doesn't report device and does not throw when ping command times out", () async {
     final fs = MemoryFileSystem.test();
     final Directory dir = fs.directory('custom_devices_config_dir');
 
@@ -341,11 +294,7 @@ void main() {
 
     final logger = BufferLogger.test();
     final discovery = CustomDevices(
-      featureFlags: TestFeatureFlags(areCustomDevicesEnabled: true),
-      analytics: const NoOpAnalytics(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const NoOpBuildTargets(),
-      toolContext: FakeToolContext(
+      context: _TestCustomDevicesContext(
         logger: logger,
         processManager: FakeProcessManager.list(<FakeCommand>[
           FakeCommand(
@@ -369,35 +318,30 @@ void main() {
     );
   });
 
-  testWithoutContext(
-    'CustomDevice.tryPing returns false and logs trace when ping command times out',
-    () async {
-      final logger = BufferLogger.test();
-      final device = CustomDevice(
-        config: testConfig,
-        analytics: const NoOpAnalytics(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const NoOpBuildTargets(),
-        toolContext: FakeToolContext(
-          logger: logger,
-          processManager: FakeProcessManager.list(<FakeCommand>[
-            FakeCommand(
-              command: testConfig.pingCommand,
-              exception: const ProcessException('testping', <String>[], 'Process timed out'),
-            ),
-          ]),
-        ),
-      );
+  test('CustomDevice.tryPing returns false and logs trace when ping command times out', () async {
+    final logger = BufferLogger.test();
+    final device = CustomDevice(
+      config: testConfig,
+      context: _TestCustomDevicesContext(
+        featureFlags: TestFeatureFlags(),
+        logger: logger,
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          FakeCommand(
+            command: testConfig.pingCommand,
+            exception: const ProcessException('testping', <String>[], 'Process timed out'),
+          ),
+        ]),
+      ),
+    );
 
-      expect(await device.tryPing(), isFalse);
-      expect(
-        logger.traceText,
-        contains('Error pinging custom device testid: ProcessException: Process timed out'),
-      );
-    },
-  );
+    expect(await device.tryPing(), isFalse);
+    expect(
+      logger.traceText,
+      contains('Error pinging custom device testid: ProcessException: Process timed out'),
+    );
+  });
 
-  testWithoutContext('CustomDevice.isSupportedForProject is true with editable host app', () async {
+  test('CustomDevice.isSupportedForProject is true with editable host app', () async {
     final fileSystem = MemoryFileSystem.test();
     fileSystem.file('pubspec.yaml').createSync();
     writePackageConfigFiles(directory: fileSystem.currentDirectory, mainLibName: 'my_app');
@@ -407,28 +351,18 @@ void main() {
     expect(
       CustomDevice(
         config: testConfig,
-        analytics: const NoOpAnalytics(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const NoOpBuildTargets(),
-        toolContext: FakeToolContext(
-          logger: BufferLogger.test(),
-          processManager: FakeProcessManager.any(),
-        ),
+        context: _TestCustomDevicesContext(featureFlags: TestFeatureFlags()),
       ).isSupportedForProject(flutterProject),
       true,
     );
   });
 
-  testWithoutContext('CustomDevice.install invokes uninstall and install command', () async {
+  test('CustomDevice.install invokes uninstall and install command', () async {
     var bothCommandsWereExecuted = false;
 
     final device = CustomDevice(
       config: testConfig,
-      analytics: const NoOpAnalytics(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const NoOpBuildTargets(),
-      toolContext: FakeToolContext(
-        logger: BufferLogger.test(),
+      context: _TestCustomDevicesContext(
         processManager: FakeProcessManager.list(<FakeCommand>[
           FakeCommand(command: testConfig.uninstallCommand),
           FakeCommand(
@@ -443,38 +377,35 @@ void main() {
     expect(bothCommandsWereExecuted, true);
   });
 
-  testWithoutContext(
-    'CustomDevicePortForwarder will run and terminate forwardPort command',
-    () async {
-      final forwardPortCommandCompleter = Completer<void>();
+  test('CustomDevicePortForwarder will run and terminate forwardPort command', () async {
+    final forwardPortCommandCompleter = Completer<void>();
 
-      final forwarder = CustomDevicePortForwarder(
-        deviceName: 'testdevicename',
-        forwardPortCommand: testConfig.forwardPortCommand!,
-        forwardPortSuccessRegex: testConfig.forwardPortSuccessRegex!,
-        logger: BufferLogger.test(),
-        processManager: FakeProcessManager.list(<FakeCommand>[
-          FakeCommand(
-            command: testConfig.forwardPortCommand!,
-            stdout: testConfigForwardPortSuccessOutput,
-            completer: forwardPortCommandCompleter,
-          ),
-        ]),
-      );
+    final forwarder = CustomDevicePortForwarder(
+      deviceName: 'testdevicename',
+      forwardPortCommand: testConfig.forwardPortCommand!,
+      forwardPortSuccessRegex: testConfig.forwardPortSuccessRegex!,
+      logger: BufferLogger.test(),
+      processManager: FakeProcessManager.list(<FakeCommand>[
+        FakeCommand(
+          command: testConfig.forwardPortCommand!,
+          stdout: testConfigForwardPortSuccessOutput,
+          completer: forwardPortCommandCompleter,
+        ),
+      ]),
+    );
 
-      // this should start the command
-      expect(await forwarder.forward(12345), 12345);
-      expect(forwardPortCommandCompleter.isCompleted, false);
+    // this should start the command
+    expect(await forwarder.forward(12345), 12345);
+    expect(forwardPortCommandCompleter.isCompleted, false);
 
-      // this should terminate it
-      await forwarder.dispose();
+    // this should terminate it
+    await forwarder.dispose();
 
-      // the termination should have completed our completer
-      expect(forwardPortCommandCompleter.isCompleted, true);
-    },
-  );
+    // the termination should have completed our completer
+    expect(forwardPortCommandCompleter.isCompleted, true);
+  });
 
-  testWithoutContext(
+  test(
     'CustomDevice forwards VM Service port correctly when port forwarding is configured',
     () async {
       final runDebugCompleter = Completer<void>();
@@ -497,10 +428,10 @@ void main() {
         name: 'testname',
         device: CustomDevice(
           config: testConfig,
-          analytics: const NoOpAnalytics(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          buildTargets: const NoOpBuildTargets(),
-          toolContext: FakeToolContext(logger: BufferLogger.test(), processManager: processManager),
+          context: _TestCustomDevicesContext(
+            featureFlags: TestFeatureFlags(),
+            processManager: processManager,
+          ),
         ),
         appPackage: PrebuiltLinuxApp(executable: 'testexecutable'),
         logger: BufferLogger.test(),
@@ -522,7 +453,7 @@ void main() {
     },
   );
 
-  testWithoutContext('CustomDeviceAppSession forwards VM Service port correctly when port forwarding is not configured', () async {
+  test('CustomDeviceAppSession forwards VM Service port correctly when port forwarding is not configured', () async {
     final runDebugCompleter = Completer<void>();
 
     final processManager = FakeProcessManager.list(<FakeCommand>[
@@ -537,10 +468,7 @@ void main() {
       name: 'testname',
       device: CustomDevice(
         config: testConfigNonForwarding,
-        analytics: const NoOpAnalytics(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const NoOpBuildTargets(),
-        toolContext: FakeToolContext(logger: BufferLogger.test(), processManager: processManager),
+        context: _TestCustomDevicesContext(processManager: processManager),
       ),
       appPackage: PrebuiltLinuxApp(executable: 'testexecutable'),
       logger: BufferLogger.test(),
@@ -559,7 +487,7 @@ void main() {
     expect(runDebugCompleter.isCompleted, true);
   });
 
-  testWithoutContext('custom device end-to-end test', () async {
+  test('custom device end-to-end test', () async {
     final runDebugCompleter = Completer<void>();
     final forwardPortCompleter = Completer<void>();
 
@@ -591,14 +519,9 @@ void main() {
 
     // finally start actually testing things
     final customDevices = CustomDevices(
-      featureFlags: TestFeatureFlags(areCustomDevicesEnabled: true),
-      analytics: const NoOpAnalytics(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const NoOpBuildTargets(),
-      toolContext: FakeToolContext(
+      context: _TestCustomDevicesContext(
         fs: fs,
         processManager: processManager,
-        logger: BufferLogger.test(),
         customDevicesConfig: CustomDevicesConfig.test(
           fileSystem: fs,
           directory: configFileDir,
@@ -633,7 +556,7 @@ void main() {
     expect(forwardPortCompleter.isCompleted, true);
   });
 
-  testWithoutContext('custom device command string interpolation end-to-end test', () async {
+  test('custom device command string interpolation end-to-end test', () async {
     final runDebugCompleter = Completer<void>();
 
     final CustomDeviceConfig config = testConfig.copyWith(
@@ -698,13 +621,9 @@ void main() {
     // finally start actually testing things
     final device = CustomDevice(
       config: config,
-      analytics: const NoOpAnalytics(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const NoOpBuildTargets(),
-      toolContext: FakeToolContext(
+      context: _TestCustomDevicesContext(
         artifacts: artifacts,
         flutterVersion: flutterVersion,
-        logger: BufferLogger.test(),
         processManager: processManager,
       ),
     );
@@ -720,7 +639,7 @@ void main() {
     expect(runDebugCompleter.isCompleted, true);
   });
 
-  testWithoutContext('CustomDevice screenshotting', () async {
+  test('CustomDevice screenshotting', () async {
     var screenshotCommandWasExecuted = false;
 
     final processManager = FakeProcessManager.list(<FakeCommand>[
@@ -735,10 +654,7 @@ void main() {
 
     final device = CustomDevice(
       config: testConfig,
-      analytics: const NoOpAnalytics(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const NoOpBuildTargets(),
-      toolContext: FakeToolContext(logger: BufferLogger.test(), processManager: processManager),
+      context: _TestCustomDevicesContext(processManager: processManager),
     );
 
     expect(device.supportsScreenshot, true);
@@ -748,7 +664,7 @@ void main() {
     expect(screenshotFile, exists);
   });
 
-  testWithoutContext('CustomDevice without screenshotting support', () async {
+  test('CustomDevice without screenshotting support', () async {
     var screenshotCommandWasExecuted = false;
 
     final processManager = FakeProcessManager.list(<FakeCommand>[
@@ -763,10 +679,7 @@ void main() {
 
     final device = CustomDevice(
       config: testConfig.copyWith(explicitScreenshotCommand: true),
-      analytics: const NoOpAnalytics(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const NoOpBuildTargets(),
-      toolContext: FakeToolContext(logger: BufferLogger.test(), processManager: processManager),
+      context: _TestCustomDevicesContext(processManager: processManager),
     );
 
     expect(device.supportsScreenshot, false);
@@ -778,60 +691,121 @@ void main() {
     expect(screenshotFile.existsSync(), false);
   });
 
-  testWithoutContext('CustomDevice returns correct target platform', () async {
+  test('CustomDevice returns correct target platform', () async {
     final device = CustomDevice(
       config: testConfig.copyWith(platform: TargetPlatform.linux_x64),
-      analytics: const NoOpAnalytics(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const NoOpBuildTargets(),
-      toolContext: FakeToolContext(
-        logger: BufferLogger.test(),
-        processManager: FakeProcessManager.empty(),
-      ),
+      context: _TestCustomDevicesContext(processManager: FakeProcessManager.empty()),
     );
 
     expect(await device.targetPlatform, TargetPlatform.linux_x64);
   });
 
-  testWithoutContext(
-    'CustomDeviceLogReader cancels subscriptions before closing logLines stream',
-    () async {
-      final logReader = CustomDeviceLogReader('testname');
+  test('CustomDeviceLogReader cancels subscriptions before closing logLines stream', () async {
+    final logReader = CustomDeviceLogReader('testname');
 
-      final lines = Iterable<List<int>>.generate(5, (int _) => utf8.encode('test'));
+    final lines = Iterable<List<int>>.generate(5, (int _) => utf8.encode('test'));
 
-      logReader.listenToProcessOutput(
-        FakeProcess(
-          exitCode: Future<int>.value(0),
-          stdout: Stream<List<int>>.fromIterable(lines),
-          stderr: Stream<List<int>>.fromIterable(lines),
-        ),
-      );
+    logReader.listenToProcessOutput(
+      FakeProcess(
+        exitCode: Future<int>.value(0),
+        stdout: Stream<List<int>>.fromIterable(lines),
+        stderr: Stream<List<int>>.fromIterable(lines),
+      ),
+    );
 
-      final subscriptions = <MyFakeStreamSubscription<String>>[];
-      var logLinesStreamDone = false;
-      logReader.logLines.listen(
-        (_) {},
-        onDone: () {
-          expect(subscriptions, everyElement((MyFakeStreamSubscription<String> s) => s.canceled));
-          logLinesStreamDone = true;
-        },
-      );
+    final subscriptions = <MyFakeStreamSubscription<String>>[];
+    var logLinesStreamDone = false;
+    logReader.logLines.listen(
+      (_) {},
+      onDone: () {
+        expect(subscriptions, everyElement((MyFakeStreamSubscription<String> s) => s.canceled));
+        logLinesStreamDone = true;
+      },
+    );
 
-      logReader.subscriptions.replaceRange(
-        0,
-        logReader.subscriptions.length,
-        logReader.subscriptions.map(
-          (StreamSubscription<String> e) => MyFakeStreamSubscription<String>(e),
-        ),
-      );
+    logReader.subscriptions.replaceRange(
+      0,
+      logReader.subscriptions.length,
+      logReader.subscriptions.map(
+        (StreamSubscription<String> e) => MyFakeStreamSubscription<String>(e),
+      ),
+    );
 
-      subscriptions.addAll(logReader.subscriptions.cast());
+    subscriptions.addAll(logReader.subscriptions.cast());
 
-      await logReader.dispose();
+    await logReader.dispose();
 
-      expect(logLinesStreamDone, true);
-    },
+    expect(logLinesStreamDone, true);
+  });
+}
+
+class _TestCustomDevicesContext implements CustomDevicesContext {
+  _TestCustomDevicesContext({
+    Artifacts? artifacts,
+    this._customDevicesConfig,
+    FeatureFlags? featureFlags,
+    FlutterVersion? flutterVersion,
+    FileSystem? fs,
+    Logger? logger,
+    ProcessManager? processManager,
+  }) : artifacts = artifacts ?? Artifacts.test(),
+       featureFlags = featureFlags ?? TestFeatureFlags(areCustomDevicesEnabled: true),
+       flutterVersion = flutterVersion ?? FakeFlutterVersion(),
+       fs = fs ?? MemoryFileSystem.test(),
+       logger = logger ?? BufferLogger.test(),
+       processManager = processManager ?? FakeProcessManager.any();
+
+  final CustomDevicesConfig? _customDevicesConfig;
+
+  @override
+  Analytics get analytics => const NoOpAnalytics();
+
+  @override
+  final Artifacts artifacts;
+
+  @override
+  final BuildSystem buildSystem = TestBuildSystem.all(BuildResult(success: true));
+
+  @override
+  BuildTargets get buildTargets => const NoOpBuildTargets();
+
+  @override
+  final Config config = FakeConfig();
+
+  @override
+  late final CustomDevicesConfig customDevicesConfig =
+      _customDevicesConfig ?? toolContext.customDevicesConfig;
+
+  @override
+  final FeatureFlags featureFlags;
+
+  @override
+  final FlutterVersion flutterVersion;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: processManager,
+    logger: logger,
+  );
+
+  @override
+  late final ToolContext toolContext = FakeToolContext(
+    artifacts: artifacts,
+    config: config,
+    customDevicesConfig: _customDevicesConfig,
+    flutterVersion: flutterVersion,
+    fs: fs,
+    logger: logger,
+    processManager: processManager,
   );
 }
 

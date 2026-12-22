@@ -10,14 +10,11 @@ import '../../base/file_system.dart';
 import '../../base/io.dart';
 import '../../build_info.dart';
 import '../../compile.dart';
-import '../../context_runner.dart' show GlobalToolContext;
 import '../../dart/package_map.dart';
 import '../../darwin/darwin.dart';
 import '../../devfs.dart';
-import '../../globals.dart' as globals show projectFactory;
 import '../../isolated/native_assets/dart_hook_result.dart';
 import '../../project.dart';
-import '../../windows/visual_studio.dart';
 import '../build_system.dart';
 import '../depfile.dart';
 import '../exceptions.dart';
@@ -40,6 +37,7 @@ class CopyFlutterBundle extends Target {
   List<Source> get inputs => const <Source>[
     Source.artifact(Artifact.vmSnapshotData, mode: BuildMode.debug),
     Source.artifact(Artifact.isolateSnapshotData, mode: BuildMode.debug),
+    Source.artifact(Artifact.vmserviceKernelDill, mode: BuildMode.debug),
     Source.pattern('{BUILD_DIR}/app.dill'),
     Source.pattern('{BUILD_DIR}/${LinkHooks.resultFilename}'),
     ...IconTreeShaker.inputs,
@@ -51,6 +49,7 @@ class CopyFlutterBundle extends Target {
     Source.pattern('{OUTPUT_DIR}/vm_snapshot_data'),
     Source.pattern('{OUTPUT_DIR}/isolate_snapshot_data'),
     Source.pattern('{OUTPUT_DIR}/kernel_blob.bin'),
+    Source.pattern('{OUTPUT_DIR}/vmservice_snapshot.dill'),
     Source.pattern('{BUILD_DIR}/${LinkHooks.resultFilename}'),
   ];
 
@@ -78,6 +77,10 @@ class CopyFlutterBundle extends Target {
         Artifact.isolateSnapshotData,
         mode: BuildMode.debug,
       );
+      final String vmserviceDill = environment.artifacts.getArtifactPath(
+        Artifact.vmserviceKernelDill,
+        mode: BuildMode.debug,
+      );
       environment.buildDir
           .childFile('app.dill')
           .copySync(environment.outputDir.childFile('kernel_blob.bin').path);
@@ -87,6 +90,9 @@ class CopyFlutterBundle extends Target {
       environment.fileSystem
           .file(isolateSnapshotData)
           .copySync(environment.outputDir.childFile('isolate_snapshot_data').path);
+      environment.fileSystem
+          .file(vmserviceDill)
+          .copySync(environment.outputDir.childFile('vmservice_snapshot.dill').path);
     }
     final DartHooksResult dartHookResult = await LinkHooks.loadHookResult(environment);
     final Depfile assetDepfile = await copyAssets(
@@ -329,8 +335,7 @@ class KernelSnapshot extends Target {
     );
 
     if (darwinPlatform != null) {
-      // TODO(bkonyi): Inject FlutterProjectFactory through Environment.
-      final FlutterProject flutterProject = globals.projectFactory.fromDirectory(
+      final FlutterProject flutterProject = environment.projectFactory.fromDirectory(
         environment.projectDir,
       );
       final XcodeBasedProject xcodeProject = darwinPlatform.xcodeProject(flutterProject);
@@ -356,25 +361,29 @@ class KernelSnapshot extends Target {
   }
 }
 
-/// Supports compiling a dart kernel file to a native AOT binary.
-abstract class AotSnapshotBase extends Target {
-  const AotSnapshotBase();
+/// Supports compiling a dart kernel file to an ELF binary.
+abstract class AotElfBase extends Target {
+  const AotElfBase();
 
   @override
   String get analyticsName => 'android_aot';
 
-  TargetPlatform get targetPlatform;
-
   @override
   Future<void> build(Environment environment) async {
+    final snapshotter = AOTSnapshotter(
+      fileSystem: environment.fileSystem,
+      logger: environment.logger,
+      processManager: environment.processManager,
+      artifacts: environment.artifacts,
+    );
     final String outputPath = environment.buildDir.path;
     final String? buildModeEnvironment = environment.defines[kBuildMode];
     if (buildModeEnvironment == null) {
-      throw MissingDefineException(kBuildMode, 'aot_snapshot');
+      throw MissingDefineException(kBuildMode, 'aot_elf');
     }
     final String? targetPlatformEnvironment = environment.defines[kTargetPlatform];
     if (targetPlatformEnvironment == null) {
-      throw MissingDefineException(kTargetPlatform, 'aot_snapshot');
+      throw MissingDefineException(kTargetPlatform, 'aot_elf');
     }
     final List<String> extraGenSnapshotOptions = decodeCommaSeparated(
       environment.defines,
@@ -382,18 +391,6 @@ abstract class AotSnapshotBase extends Target {
     );
     final buildMode = BuildMode.fromCliName(buildModeEnvironment);
     final targetPlatform = TargetPlatform.fromName(targetPlatformEnvironment);
-    // TODO(team-windows): Support PE/COFF AOT snapshots for Windows Arm64.
-    // See: https://github.com/flutter/flutter/issues/190897
-    final String? windowsLinkerPath = targetPlatform == TargetPlatform.windows_x64
-        ? VisualStudio(toolContext: const GlobalToolContext()).linkPath
-        : null;
-    final snapshotter = AOTSnapshotter(
-      fileSystem: environment.fileSystem,
-      logger: environment.logger,
-      processManager: environment.processManager,
-      artifacts: environment.artifacts,
-      windowsLinkerPath: windowsLinkerPath,
-    );
     final String? splitDebugInfo = environment.defines[kSplitDebugInfo];
     final dartObfuscation = environment.defines[kDartObfuscation] == 'true';
     final String? codeSizeDirectory = environment.defines[kCodeSizeDirectory];
@@ -424,21 +421,12 @@ abstract class AotSnapshotBase extends Target {
   }
 }
 
-List<Source> _aotOutputsForTarget(TargetPlatform targetPlatform) {
-  return <Source>[
-    const Source.pattern('{BUILD_DIR}/app.so'),
-    if (targetPlatform == TargetPlatform.windows_x64) ...const <Source>[
-      Source.pattern('{BUILD_DIR}/app.o'),
-    ],
-  ];
-}
-
-/// Generate a native AOT binary from a dart kernel file in profile mode.
-class AotSnapshotProfile extends AotSnapshotBase {
-  const AotSnapshotProfile(this.targetPlatform);
+/// Generate an ELF binary from a dart kernel file in profile mode.
+class AotElfProfile extends AotElfBase {
+  const AotElfProfile(this.targetPlatform);
 
   @override
-  String get name => 'aot_snapshot_profile';
+  String get name => 'aot_elf_profile';
 
   @override
   List<Source> get inputs => <Source>[
@@ -452,21 +440,20 @@ class AotSnapshotProfile extends AotSnapshotBase {
   ];
 
   @override
-  List<Source> get outputs => _aotOutputsForTarget(targetPlatform);
+  List<Source> get outputs => const <Source>[Source.pattern('{BUILD_DIR}/app.so')];
 
   @override
   List<Target> get dependencies => const <Target>[KernelSnapshot()];
 
-  @override
   final TargetPlatform targetPlatform;
 }
 
-/// Generate a native AOT binary from a dart kernel file in release mode.
-class AotSnapshotRelease extends AotSnapshotBase {
-  const AotSnapshotRelease(this.targetPlatform);
+/// Generate an ELF binary from a dart kernel file in release mode.
+class AotElfRelease extends AotElfBase {
+  const AotElfRelease(this.targetPlatform);
 
   @override
-  String get name => 'aot_snapshot_release';
+  String get name => 'aot_elf_release';
 
   @override
   List<Source> get inputs => <Source>[
@@ -480,12 +467,11 @@ class AotSnapshotRelease extends AotSnapshotBase {
   ];
 
   @override
-  List<Source> get outputs => _aotOutputsForTarget(targetPlatform);
+  List<Source> get outputs => const <Source>[Source.pattern('{BUILD_DIR}/app.so')];
 
   @override
   List<Target> get dependencies => const <Target>[KernelSnapshot()];
 
-  @override
   final TargetPlatform targetPlatform;
 }
 

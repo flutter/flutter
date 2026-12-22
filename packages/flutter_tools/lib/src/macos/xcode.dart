@@ -148,19 +148,29 @@ class Xcode {
   }
 
   bool? _isSimctlInstalled;
+  Future<bool>? _isSimctlInstalledFuture;
+
+  List<String> _simctlInstalledCommand() => <String>[
+    ...xcrunCommand(),
+    'simctl',
+    'list',
+    'devices',
+    'booted',
+  ];
 
   /// Verifies that simctl is installed by trying to run it.
   bool get isSimctlInstalled {
     // This command will error if additional components need to be installed in
     // xcode 9.2 and above.
-    _isSimctlInstalled ??= _toolContext.processUtils.exitsHappySync(<String>[
-      ...xcrunCommand(),
-      'simctl',
-      'list',
-      'devices',
-      'booted',
-    ]);
+    _isSimctlInstalled ??= _toolContext.processUtils.exitsHappySync(_simctlInstalledCommand());
     return _isSimctlInstalled ?? false;
+  }
+
+  /// Asynchronously verifies that `simctl` is installed by trying to run it
+  /// without blocking the Dart isolate.
+  Future<bool> isSimctlInstalledAsync() async {
+    return _isSimctlInstalled ??= await (_isSimctlInstalledFuture ??= _toolContext.processUtils
+        .exitsHappy(_simctlInstalledCommand()));
   }
 
   bool? _isDevicectlInstalled;
@@ -227,15 +237,34 @@ class Xcode {
     ], throwOnError: true);
   }
 
-  Future<String> sdkLocation(EnvironmentType environmentType) async {
+  /// Returns the path to [sdk], as printed by `xcrun --sdk <sdk> --show-sdk-path`.
+  Future<String> sdkLocation(XcodeSdk sdk) async {
     final RunResult runResult = await _toolContext.processUtils.run(<String>[
       ...xcrunCommand(),
       '--sdk',
-      getSDKNameForIOSEnvironmentType(environmentType),
+      sdk.platformName,
       '--show-sdk-path',
     ]);
     if (runResult.exitCode != 0) {
       throwToolExit('Could not find SDK location: ${runResult.stderr}');
+    }
+    return runResult.stdout.trim();
+  }
+
+  /// Returns the version of the SDK identified by [sdk].
+  ///
+  /// [sdk] is passed to `xcrun --sdk` and may be either a canonical SDK name
+  /// (for example 'iphoneos', 'iphonesimulator', or 'macosx') or the absolute
+  /// path to an SDK root, such as Xcode's `SDKROOT` build setting.
+  Future<String> sdkVersion(String sdk) async {
+    final RunResult runResult = await _toolContext.processUtils.run(<String>[
+      ...xcrunCommand(),
+      '--sdk',
+      sdk,
+      '--show-sdk-version',
+    ]);
+    if (runResult.exitCode != 0) {
+      throwToolExit('Could not find SDK version: ${runResult.stderr}');
     }
     return runResult.stdout.trim();
   }
@@ -294,4 +323,9 @@ EnvironmentType environmentTypeFromSdkroot(String sdkroot, FileSystem fileSystem
     "Flutter only supports building the iOS Runner for iOS; check the target's Base SDK "
     '(SDKROOT) and Supported Destinations in Xcode.',
   );
+}
+
+/// Provides access to [Xcode].
+abstract interface class XcodeProvider {
+  Xcode get xcode;
 }

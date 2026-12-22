@@ -12,7 +12,6 @@ import 'package:process/process.dart';
 
 import '../base/bot_detector.dart';
 import '../base/common.dart';
-import '../base/context.dart';
 import '../base/file_system.dart';
 import '../base/io.dart' as io;
 import '../base/io.dart';
@@ -22,13 +21,11 @@ import '../base/process.dart';
 import '../cache.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
+import '../features.dart';
 import '../git.dart';
 import '../project.dart';
 import '../version.dart';
 import 'package_map.dart';
-
-/// The [Pub] instance.
-Pub get pub => context.get<Pub>()!;
 
 /// The console environment key used by the pub tool.
 const _kPubEnvironmentKey = 'PUB_ENVIRONMENT';
@@ -110,7 +107,7 @@ enum PubOutputMode {
 /// A handle for interacting with the pub tool.
 abstract class Pub {
   /// Create a default [Pub] instance.
-  factory Pub({required ToolContext toolContext, Stdio? stdio}) {
+  factory Pub({required FeatureFlags featureFlags, required ToolContext toolContext}) {
     final ToolContext(
       :BotDetector botDetector,
       :Cache cache,
@@ -119,21 +116,12 @@ abstract class Pub {
       :Platform platform,
       :ProcessManager processManager,
     ) = toolContext;
-    if (stdio != null) {
-      return _DefaultPub.test(
-        botDetector: botDetector,
-        fileSystem: fileSystem,
-        flutterRoot: cache.flutterRoot,
-        logger: logger,
-        platform: platform,
-        processManager: processManager,
-        stdio: stdio,
-      );
-    }
     return _DefaultPub(
       botDetector: botDetector,
+      cache: cache,
       fileSystem: fileSystem,
       flutterRoot: cache.flutterRoot,
+      isOmitLegacyVersionFileEnabled: () => featureFlags.isOmitLegacyVersionFileEnabled,
       logger: logger,
       platform: platform,
       processManager: processManager,
@@ -150,7 +138,29 @@ abstract class Pub {
     required Platform platform,
     required ProcessManager processManager,
     required Stdio stdio,
-  }) = _DefaultPub.test;
+    Cache? cache,
+    bool Function()? isOmitLegacyVersionFileEnabled,
+  }) {
+    return _DefaultPub.test(
+      botDetector: botDetector,
+      cache:
+          cache ??
+          Cache.test(
+            fileSystem: fileSystem,
+            logger: logger,
+            platform: platform,
+            processManager: processManager,
+          ),
+      fileSystem: fileSystem,
+      flutterRoot: flutterRoot,
+      isOmitLegacyVersionFileEnabled:
+          isOmitLegacyVersionFileEnabled ?? () => omitLegacyVersionFile.master.enabledByDefault,
+      logger: logger,
+      platform: platform,
+      processManager: processManager,
+      stdio: stdio,
+    );
+  }
 
   /// Runs `pub get` for [project].
   ///
@@ -211,12 +221,19 @@ abstract class Pub {
   ///
   /// [touchesPackageConfig] should be true if this is a command expected to
   /// create a new `.dart_tool/package_config.json` file.
+  ///
+  /// When [suppressAnalytics] is true (the default), `--suppress-analytics` is
+  /// passed to `dart pub` so commands already tracked by the Flutter tool are
+  /// not double-counted. Pass `false` for commands where `dart pub` should
+  /// report analytics on its own (subject to `DASH__SUPPRESS_ANALYTICS`
+  /// propagated by `ErrorHandlingProcessManager`).
   Future<void> interactively(
     List<String> arguments, {
     required String command,
     required PubContext context,
     PubOutputMode outputMode = PubOutputMode.all,
     FlutterProject? project,
+    bool suppressAnalytics = true,
     bool touchesPackageConfig = false,
   });
 }
@@ -224,8 +241,10 @@ abstract class Pub {
 class _DefaultPub implements Pub {
   _DefaultPub({
     required this._botDetector,
+    required this._cache,
     required this._fileSystem,
     required this._flutterRoot,
+    required this._isOmitLegacyVersionFileEnabled,
     required Logger logger,
     required Platform platform,
     required ProcessManager processManager,
@@ -240,8 +259,10 @@ class _DefaultPub implements Pub {
   @visibleForTesting
   _DefaultPub.test({
     required this._botDetector,
+    required this._cache,
     required this._fileSystem,
     required this._flutterRoot,
+    required this._isOmitLegacyVersionFileEnabled,
     required Logger logger,
     required Platform platform,
     required ProcessManager processManager,
@@ -258,6 +279,8 @@ class _DefaultPub implements Pub {
   final ProcessUtils _processUtils;
   final Platform _platform;
   final BotDetector _botDetector;
+  final Cache _cache;
+  final bool Function() _isOmitLegacyVersionFileEnabled;
   final ProcessManager _processManager;
   final Stdio? _stdio;
   final String _flutterRoot;
@@ -325,9 +348,12 @@ class _DefaultPub implements Pub {
     if (packageConfigFile.existsSync()) {
       final File lastVersion = packageConfigFile.parent.childFile('version');
       final versionFromFile = FlutterVersion(
+        cache: _cache,
         flutterRoot: _flutterRoot,
         fs: _fileSystem,
         git: _git,
+        isOmitLegacyVersionFileEnabled: _isOmitLegacyVersionFileEnabled,
+        logger: _logger,
         platform: _platform,
       );
 
@@ -389,12 +415,12 @@ class _DefaultPub implements Pub {
     String? flutterRootOverride,
   ) async {
     final pubCommand = <String>[
-      ..._pubCommand,
+      ..._pubCommand(),
       '--directory',
       _fileSystem.path.relative(directory),
       'check-resolution-up-to-date',
     ];
-    final Map<String, String> pubEnvironment = await _createPubEnvironment(
+    final Map<String, String> pubEnvironment = _createPubEnvironment(
       context: context,
       flutterRootOverride: flutterRootOverride,
     );
@@ -427,11 +453,12 @@ class _DefaultPub implements Pub {
     required String directory,
     String failureMessage = 'pub failed',
     String? flutterRootOverride,
+    bool suppressAnalytics = true,
   }) async {
     int exitCode;
 
-    final pubCommand = <String>[..._pubCommand, ...arguments];
-    final Map<String, String> pubEnvironment = await _createPubEnvironment(
+    final pubCommand = <String>[..._pubCommand(suppressAnalytics: suppressAnalytics), ...arguments];
+    final Map<String, String> pubEnvironment = _createPubEnvironment(
       context: context,
       flutterRootOverride: flutterRootOverride,
       summaryOnly: outputMode == PubOutputMode.summaryOnly,
@@ -565,7 +592,7 @@ class _DefaultPub implements Pub {
     String failureMessage = 'pub failed',
     String? flutterRootOverride,
   }) async {
-    final bool showTraceForErrors = await _botDetector.isRunningOnBot;
+    final bool showTraceForErrors = _botDetector.isRunningOnBot;
 
     var lastPubMessage = 'no message';
     String? filterWrapper(String line) {
@@ -579,11 +606,11 @@ class _DefaultPub implements Pub {
     if (showTraceForErrors) {
       arguments.insert(0, '--trace');
     }
-    final Map<String, String> pubEnvironment = await _createPubEnvironment(
+    final Map<String, String> pubEnvironment = _createPubEnvironment(
       context: context,
       flutterRootOverride: flutterRootOverride,
     );
-    final pubCommand = <String>[..._pubCommand, ...arguments];
+    final pubCommand = <String>[..._pubCommand(), ...arguments];
     final int code = await _processUtils.stream(
       pubCommand,
       workingDirectory: directory,
@@ -609,6 +636,7 @@ class _DefaultPub implements Pub {
     bool generateSyntheticPackage = false,
     PubOutputMode outputMode = PubOutputMode.all,
     FlutterProject? project,
+    bool suppressAnalytics = true,
     bool touchesPackageConfig = false,
   }) async {
     await _runWithStdioInherited(
@@ -617,14 +645,22 @@ class _DefaultPub implements Pub {
       directory: _fileSystem.currentDirectory.path,
       context: context,
       outputMode: outputMode,
+      suppressAnalytics: suppressAnalytics,
     );
     if (touchesPackageConfig && project != null) {
       await _updateVersionAndPackageConfig(project);
     }
   }
 
-  /// The command used for running pub.
-  late final List<String> _pubCommand = _computePubCommand();
+  /// The base command used for running pub without analytics flags.
+  late final List<String> _pubCommandBase = _computePubCommand();
+
+  /// Returns the command prefix used for running pub, passing
+  /// `--suppress-analytics` when [suppressAnalytics] is true.
+  List<String> _pubCommand({bool suppressAnalytics = true}) => <String>[
+    ..._pubCommandBase,
+    if (suppressAnalytics) '--suppress-analytics',
+  ];
 
   List<String> _computePubCommand() {
     // TODO(zanderso): refactor to use artifacts.
@@ -643,7 +679,7 @@ class _DefaultPub implements Pub {
         'permissions for the current user.',
       );
     }
-    return <String>[sdkPath, 'pub', '--suppress-analytics'];
+    return <String>[sdkPath, 'pub'];
   }
 
   // Returns the environment value that should be used when running pub.
@@ -652,13 +688,13 @@ class _DefaultPub implements Pub {
   //
   // [context] provides extra information to package server requests to
   // understand usage.
-  Future<String> _getPubEnvironmentValue(PubContext pubContext) async {
+  String _getPubEnvironmentValue(PubContext pubContext) {
     // DO NOT update this function without contacting kevmoo.
     // We have server-side tooling that assumes the values are consistent.
     final String? existing = _platform.environment[_kPubEnvironmentKey];
     final values = <String>[
       if (existing != null && existing.isNotEmpty) existing,
-      if (await _botDetector.isRunningOnBot) 'flutter_bot',
+      if (_botDetector.isRunningOnBot) 'flutter_bot',
       'flutter_cli',
       ...pubContext._values,
     ];
@@ -702,7 +738,7 @@ class _DefaultPub implements Pub {
           .toList();
       if (cacheFiles.isNotEmpty) {
         _processManager.runSync(<String>[
-          ..._pubCommand,
+          ..._pubCommand(),
           'cache',
           'preload',
           ...cacheFiles,
@@ -716,14 +752,14 @@ class _DefaultPub implements Pub {
   ///
   /// [context] provides extra information to package server requests to
   /// understand usage.
-  Future<Map<String, String>> _createPubEnvironment({
+  Map<String, String> _createPubEnvironment({
     required PubContext context,
     String? flutterRootOverride,
     bool? summaryOnly = false,
-  }) async {
+  }) {
     final environment = <String, String>{
       'FLUTTER_ROOT': flutterRootOverride ?? _flutterRoot,
-      _kPubEnvironmentKey: await _getPubEnvironmentValue(context),
+      _kPubEnvironmentKey: _getPubEnvironmentValue(context),
       if (summaryOnly ?? false) 'PUB_SUMMARY_ONLY': '1',
     };
     final String? pubCache = _getPubCacheIfAvailable();
@@ -749,9 +785,12 @@ class _DefaultPub implements Pub {
       _fileSystem.path.join(packageConfig.parent.path, 'version'),
     );
     final versionFromFile = FlutterVersion(
+      cache: _cache,
       flutterRoot: _flutterRoot,
       fs: _fileSystem,
       git: _git,
+      isOmitLegacyVersionFileEnabled: _isOmitLegacyVersionFileEnabled,
+      logger: _logger,
       platform: _platform,
     );
     lastVersion.writeAsStringSync(versionFromFile.frameworkVersion);
@@ -765,4 +804,9 @@ class _DefaultPub implements Pub {
       }
     }
   }
+}
+
+/// Provides access to [Pub].
+abstract interface class PubProvider {
+  Pub get pub;
 }

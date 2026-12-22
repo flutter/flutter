@@ -316,122 +316,62 @@ void main() {
       });
     });
 
-    group('stringSet', () {
-      test('extracts unmodifiable set of unique strings', () {
-        const json = <String, Object?>{
-          fieldKey: <Object?>['a', 'b', 'a'],
-        };
-        final Set<String> result = json.stringSet(fieldKey);
-        expect(result, const <String>{'a', 'b'});
-        expect(() => result.add('c'), throwsUnsupportedError);
-      });
-
-      test('preserves whitespace and empty elements when rejectEmpty is false', () {
-        const json = <String, Object?>{
-          fieldKey: <Object?>[' a ', ''],
-        };
-        expect(json.stringSet(fieldKey), const <String>{' a ', ''});
-      });
-
-      test('returns empty set or defaultValue when key is missing or null', () {
-        const emptyJson = <String, Object?>{};
-        expect(emptyJson.stringSet(fieldKey), isEmpty);
+    group('nullableDirectoryUri', () {
+      test('extracts valid URI, returns null when absent, and rejects invalid', () {
+        expect(const <String, Object?>{}.nullableDirectoryUri(fieldKey), isNull);
+        expect(const <String, Object?>{fieldKey: null}.nullableDirectoryUri(fieldKey), isNull);
         expect(
-          emptyJson.stringSet(fieldKey, defaultValue: const <String>{'fallback'}),
-          const <String>{'fallback'},
+          const <String, Object?>{fieldKey: 'file:///path/to/dir/'}.nullableDirectoryUri(fieldKey),
+          Uri.parse('file:///path/to/dir/'),
         );
-
-        const nullJson = <String, Object?>{fieldKey: null};
-        expect(nullJson.stringSet(fieldKey), isEmpty);
-        expect(nullJson.stringSet(fieldKey, defaultValue: const <String>{'linux'}), const <String>{
-          'linux',
-        });
-      });
-
-      test('throws FormatException when value is not an Iterable', () {
-        const json = <String, Object?>{fieldKey: 'not-a-list'};
         expect(
-          () => json.stringSet(fieldKey),
-          throwsA(
-            isA<FormatException>().having(
-              (FormatException e) => e.message,
-              'message',
-              contains('Invalid "$fieldKey": expected Iterable<String>, got String.'),
-            ),
+          () => const <String, Object?>{
+            fieldKey: 'file:///path/no_slash',
+            secretKey: secretValue,
+          }.nullableDirectoryUri(fieldKey),
+          throwsFormatExceptionWith(
+            'Invalid "$fieldKey": expected trailing-slash-terminated absolute file: URI.',
           ),
         );
       });
+    });
 
-      test('throws FormatException when an element is not a String', () {
-        const json = <String, Object?>{
-          fieldKey: <Object?>['valid', 42],
-        };
+    group('fileUri', () {
+      test('extracts valid absolute file and Windows UNC URIs', () {
         expect(
-          () => json.stringSet(fieldKey),
-          throwsA(
-            isA<FormatException>().having(
-              (FormatException e) => e.message,
-              'message',
-              contains('Invalid "$fieldKey" element: expected String, got int.'),
-            ),
-          ),
+          const <String, Object?>{fieldKey: 'file:///path/to/file.png'}.fileUri(fieldKey),
+          Uri.parse('file:///path/to/file.png'),
+        );
+        expect(
+          const <String, Object?>{fieldKey: 'file://server/share/file.png'}.fileUri(fieldKey),
+          Uri.parse('file://server/share/file.png'),
         );
       });
 
-      test('trims elements and deduplicates when trim is true', () {
-        const json = <String, Object?>{
-          fieldKey: <Object?>[' a ', 'a', 'b\t', ''],
-        };
-        expect(json.stringSet(fieldKey, trim: true), const <String>{'a', 'b', ''});
-      });
-
-      test('preserves whitespace when rejectEmpty is true and trim is false', () {
-        const json = <String, Object?>{
-          fieldKey: <Object?>['  padded  ', '   '],
-        };
-        expect(json.stringSet(fieldKey, rejectEmpty: true), const <String>{'  padded  ', '   '});
-      });
-
-      test('throws FormatException on empty element when rejectEmpty is true', () {
-        const json = <String, Object?>{
-          fieldKey: <Object?>['valid', ''],
-        };
+      test('throws FormatException when key is missing, null, or not a String', () {
+        expect(() => const <String, Object?>{}.fileUri(fieldKey), throwsFormatException);
         expect(
-          () => json.stringSet(fieldKey, rejectEmpty: true),
-          throwsA(
-            isA<FormatException>().having(
-              (FormatException e) => e.message,
-              'message',
-              contains('Invalid "$fieldKey" element: expected non-empty String, got "".'),
-            ),
-          ),
+          () => const <String, Object?>{fieldKey: null}.fileUri(fieldKey),
+          throwsFormatException,
+        );
+        expect(
+          () => const <String, Object?>{fieldKey: 42, secretKey: secretValue}.fileUri(fieldKey),
+          throwsFormatExceptionWith('Invalid "$fieldKey": expected String, got int.'),
         );
       });
 
-      test('trims elements when rejectEmpty and trim are true', () {
-        const json = <String, Object?>{
-          fieldKey: <Object?>['  diagnostics  ', 'diagnostics', 'b\t'],
-        };
-        expect(json.stringSet(fieldKey, rejectEmpty: true, trim: true), const <String>{
-          'diagnostics',
-          'b',
-        });
-      });
-
-      test('throws FormatException on empty or whitespace-only element when rejectEmpty and trim are true', () {
-        for (final invalid in const <String>['', '   ', '\t\n']) {
-          final json = <String, Object?>{
-            fieldKey: <Object?>['valid', invalid],
-          };
+      test('throws FormatException for invalid file URIs without leaking map contents', () {
+        const invalidUris = <String>[
+          'relative/file.png',
+          'file:///path/to/dir/',
+          'http://example.com/file.png',
+          'file:///path/to/file.png?query=1',
+          'file:///path/to/file.png#frag',
+        ];
+        for (final invalidUri in invalidUris) {
           expect(
-            () => json.stringSet(fieldKey, rejectEmpty: true, trim: true),
-            throwsA(
-              isA<FormatException>().having(
-                (FormatException e) => e.message,
-                'message',
-                contains('Invalid "$fieldKey" element: expected non-empty String, got "$invalid".'),
-              ),
-            ),
+            () => <String, Object?>{fieldKey: invalidUri, secretKey: secretValue}.fileUri(fieldKey),
+            throwsFormatExceptionWith('Invalid "$fieldKey": expected absolute file: URI.'),
           );
         }
       });
@@ -448,6 +388,78 @@ void main() {
       expect(decoded.stringIterable('tags'), const <String>['one', 'two']);
       expect(decoded.stringMap('defines'), const <String, String>{'FOO': 'bar'});
       expect(decoded.directoryUri('dir'), Uri.parse('file:///path/to/dir/'));
+    });
+
+    group('artifactUri and nullableArtifactUri', () {
+      const invalidArtifactUris = <String>[
+        'file:///',
+        'file:///C:/',
+        'file:///C:',
+        'file:///c:/',
+        'http://example.com/app.pkg',
+        'relative/app.pkg',
+        'file:///path/to/app.pkg?query=1',
+        'file:///path/to/app.pkg#frag',
+      ];
+
+      test('extracts non-root absolute file and directory URIs', () {
+        const fileJson = <String, Object?>{fieldKey: 'file:///path/to/app.pkg'};
+        const dirJson = <String, Object?>{fieldKey: 'file:///path/to/bundle/'};
+        expect(fileJson.artifactUri(fieldKey), Uri.parse('file:///path/to/app.pkg'));
+        expect(dirJson.artifactUri(fieldKey), Uri.parse('file:///path/to/bundle/'));
+        expect(fileJson.nullableArtifactUri(fieldKey), Uri.parse('file:///path/to/app.pkg'));
+        expect(dirJson.nullableArtifactUri(fieldKey), Uri.parse('file:///path/to/bundle/'));
+      });
+
+      test('handles missing and null values', () {
+        const emptyJson = <String, Object?>{};
+        const nullJson = <String, Object?>{fieldKey: null};
+        expect(() => emptyJson.artifactUri(fieldKey), throwsFormatException);
+        expect(() => nullJson.artifactUri(fieldKey), throwsFormatException);
+        expect(emptyJson.nullableArtifactUri(fieldKey), isNull);
+        expect(nullJson.nullableArtifactUri(fieldKey), isNull);
+      });
+
+      test('rejects non-String and invalid URIs without leaking map contents', () {
+        const wrongTypeJson = <String, Object?>{fieldKey: 42, secretKey: secretValue};
+        expect(
+          () => wrongTypeJson.artifactUri(fieldKey),
+          throwsFormatExceptionWith('Invalid "$fieldKey": expected String, got int.'),
+        );
+        expect(
+          () => wrongTypeJson.nullableArtifactUri(fieldKey),
+          throwsFormatExceptionWith('Invalid "$fieldKey": expected String?, got int.'),
+        );
+
+        for (final invalid in invalidArtifactUris) {
+          final json = <String, Object?>{fieldKey: invalid, secretKey: secretValue};
+          expect(
+            () => json.artifactUri(fieldKey),
+            throwsFormatExceptionWith(
+              'Invalid "$fieldKey": must be a non-root absolute "file:" URI.',
+            ),
+          );
+          expect(
+            () => json.nullableArtifactUri(fieldKey),
+            throwsFormatExceptionWith(
+              'Invalid "$fieldKey": must be a non-root absolute "file:" URI.',
+            ),
+          );
+          expect(Uri.parse(invalid).isValidArtifactUri, isFalse, reason: invalid);
+        }
+      });
+
+      test('isValidArtifactUri accepts non-root file, directory, and UNC URIs', () {
+        for (final valid in const <String>[
+          'file:///path/to/app.pkg',
+          'file:///path/to/bundle/',
+          'file:///C:/app',
+          'file:///C:/app/',
+          'file://server/share/app.pkg',
+        ]) {
+          expect(Uri.parse(valid).isValidArtifactUri, isTrue, reason: valid);
+        }
+      });
     });
   });
 }
