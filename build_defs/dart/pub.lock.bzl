@@ -2475,7 +2475,6 @@ PUB_WORKSPACE = {
             "flutter_template_images",
             "flutter_tools_core",
             "flutter_tools_extension",
-            "flutter_tools_extension_linux_prototype",
             "frontend_server_client",
             "glob",
             "graphs",
@@ -2541,6 +2540,7 @@ PUB_WORKSPACE = {
         dev_deps = [
             "checked_yaml",
             "file_testing",
+            "flutter_tools_extension_linux_prototype",
             "json_annotation",
             "node_preamble",
             "test",
@@ -2565,17 +2565,6 @@ PUB_WORKSPACE = {
             "stream_channel",
         ],
         dev_deps = [],
-    ),
-    "flutter_tools_extension_linux_prototype": struct(
-        path = "packages/flutter_tools/packages/flutter_tools_extension_linux_prototype",
-        deps = [
-            "flutter_tools_core",
-            "flutter_tools_extension",
-            "meta",
-        ],
-        dev_deps = [
-            "test",
-        ],
     ),
     "flutter_view": struct(
         path = "examples/flutter_view",
@@ -3183,17 +3172,18 @@ PUB_LOCKS = {
     "engine/src/flutter/lib/web_ui": struct(
         hosted = {
             "_fe_analyzer_shared": struct(
-                version = "91.0.0",
-                sha256 = "c209688d9f5a5f26b2fb47a188131a6fb9e876ae9e47af3737c0b4f58a93470d",
-                url = "https://pub.dev/api/archives/_fe_analyzer_shared-91.0.0.tar.gz",
+                version = "112.0.0",
+                sha256 = "382eb47d696a0c17fe583f2542aa5492e0d52573c817d9e3ad626a02844e5a4e",
+                url = "https://pub.dev/api/archives/_fe_analyzer_shared-112.0.0.tar.gz",
                 deps = [
                     "meta",
+                    "yaml",
                 ],
             ),
             "analyzer": struct(
-                version = "8.4.1",
-                sha256 = "f51c8499b35f9b26820cfe914828a6a98a94efd5cc78b37bb7d03debae3a1d08",
-                url = "https://pub.dev/api/archives/analyzer-8.4.1.tar.gz",
+                version = "14.8.0",
+                sha256 = "6efeb296e805e7e4b67d1685193ffb6a34eb39486b16bdfc8e38b31e59ccb946",
+                url = "https://pub.dev/api/archives/analyzer-14.8.0.tar.gz",
                 deps = [
                     "_fe_analyzer_shared",
                     "collection",
@@ -3262,6 +3252,12 @@ PUB_LOCKS = {
                     "path",
                 ],
             ),
+            "clock": struct(
+                version = "1.1.3",
+                sha256 = "e51d50bca3217c9a9fa2b41a30e4a38971133f5f9ec7a3d57bae095007f1d28e",
+                url = "https://pub.dev/api/archives/clock-1.1.3.tar.gz",
+                deps = [],
+            ),
             "collection": struct(
                 version = "1.19.1",
                 sha256 = "2f5709ae4d3d59dd8f7cd309b4e023046b57d8a6c82130785d2b0e5868084e76",
@@ -3309,6 +3305,15 @@ PUB_LOCKS = {
                 url = "https://pub.dev/api/archives/csslib-1.0.2.tar.gz",
                 deps = [
                     "source_span",
+                ],
+            ),
+            "fake_async": struct(
+                version = "1.3.3",
+                sha256 = "5368f224a74523e8d2e7399ea1638b37aecfca824a3cc4dfdf77bf1fa905ac44",
+                url = "https://pub.dev/api/archives/fake_async-1.3.3.tar.gz",
+                deps = [
+                    "clock",
+                    "collection",
                 ],
             ),
             "ffi": struct(
@@ -3407,12 +3412,6 @@ PUB_LOCKS = {
                     "string_scanner",
                 ],
             ),
-            "js": struct(
-                version = "0.7.2",
-                sha256 = "53385261521cc4a0c4658fd0ad07a7d14591cf8fc33abbceae306ddb974888dc",
-                url = "https://pub.dev/api/archives/js-0.7.2.tar.gz",
-                deps = [],
-            ),
             "logging": struct(
                 version = "1.3.0",
                 sha256 = "c8245ada5f1717ed44271ed1c26b8ce85ca3228fd2ffdb75468ab01979309d61",
@@ -3441,12 +3440,6 @@ PUB_LOCKS = {
                 version = "2.1.0",
                 sha256 = "bd47de35f07e27267e69c8c8b22edf9473bfee170a60d60fcc93730c5144b7f6",
                 url = "https://pub.dev/api/archives/mime-2.1.0.tar.gz",
-                deps = [],
-            ),
-            "node_preamble": struct(
-                version = "2.0.2",
-                sha256 = "6e7eac89047ab8a8d26cf16127b5ed26de65209847630400f9aefd7cd5c730db",
-                url = "https://pub.dev/api/archives/node_preamble-2.0.2.tar.gz",
                 deps = [],
             ),
             "package_config": struct(
@@ -3530,14 +3523,6 @@ PUB_LOCKS = {
                 url = "https://pub.dev/api/archives/pub_semver-2.2.1.tar.gz",
                 deps = [
                     "collection",
-                ],
-            ),
-            "quiver": struct(
-                version = "3.2.2",
-                sha256 = "ea0b925899e64ecdfbf9c7becb60d5b50e706ade44a85b2363be2a22d88117d2",
-                url = "https://pub.dev/api/archives/quiver-3.2.2.tar.gz",
-                deps = [
-                    "matcher",
                 ],
             ),
             "shelf": struct(
@@ -3650,9 +3635,9 @@ PUB_LOCKS = {
                 deps = [],
             ),
             "test": struct(
-                version = "1.26.3",
-                sha256 = "75906bf273541b676716d1ca7627a17e4c4070a3a16272b7a3dc7da3b9f3f6b7",
-                url = "https://pub.dev/api/archives/test-1.26.3.tar.gz",
+                version = "1.34.0",
+                sha256 = "832518d26b7dd905f033a88a98b27d1dcdccbe033cb67503a4f6b944ca4f042c",
+                url = "https://pub.dev/api/archives/test-1.34.0.tar.gz",
                 deps = [
                     "analyzer",
                     "async",
@@ -3661,9 +3646,7 @@ PUB_LOCKS = {
                     "coverage",
                     "http_multi_server",
                     "io",
-                    "js",
                     "matcher",
-                    "node_preamble",
                     "package_config",
                     "path",
                     "pool",
@@ -3683,9 +3666,9 @@ PUB_LOCKS = {
                 ],
             ),
             "test_api": struct(
-                version = "0.7.7",
-                sha256 = "ab2726c1a94d3176a45960b6234466ec367179b87dd74f1611adb1f3b5fb9d55",
-                url = "https://pub.dev/api/archives/test_api-0.7.7.tar.gz",
+                version = "0.7.16",
+                sha256 = "66fba8bafcac29831bcc317f93836447cdf6dc24da57d773d0be5665f5d8d544",
+                url = "https://pub.dev/api/archives/test_api-0.7.16.tar.gz",
                 deps = [
                     "async",
                     "boolean_selector",
@@ -3699,9 +3682,9 @@ PUB_LOCKS = {
                 ],
             ),
             "test_core": struct(
-                version = "0.6.12",
-                sha256 = "0cc24b5ff94b38d2ae73e1eb43cc302b77964fbf67abad1e296025b78deb53d0",
-                url = "https://pub.dev/api/archives/test_core-0.6.12.tar.gz",
+                version = "0.6.22",
+                sha256 = "90e3f37f3a08b6932e6029425fd0216a25ca971d599723d4d00b58708c0486f6",
+                url = "https://pub.dev/api/archives/test_core-0.6.22.tar.gz",
                 deps = [
                     "analyzer",
                     "args",
@@ -3716,6 +3699,7 @@ PUB_LOCKS = {
                     "package_config",
                     "path",
                     "pool",
+                    "pub_semver",
                     "source_map_stack_trace",
                     "source_maps",
                     "source_span",
@@ -3866,8 +3850,10 @@ PUB_LOCKS = {
                     "archive",
                     "args",
                     "async",
+                    "clock",
                     "convert",
                     "crypto",
+                    "fake_async",
                     "html",
                     "http",
                     "http_multi_server",
@@ -3875,7 +3861,6 @@ PUB_LOCKS = {
                     "package_config",
                     "path",
                     "pool",
-                    "quiver",
                     "shelf",
                     "shelf_static",
                     "shelf_web_socket",

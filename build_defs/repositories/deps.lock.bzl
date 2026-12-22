@@ -55,7 +55,7 @@ VARS = {
     "flutter_git": "https://flutter.googlesource.com",
     "fuchsia_gn_sdk_version": "GcUNx47ME_hDGYMcKBwUwoj4OMon0nhdNpx8JBNHsrkC",
     "fuchsia_sdk_path": "",
-    "fuchsia_test_scripts_version": "VSdB2lKVQDZs8J83hu5O-yclLPNyegf_0XRqGughft0C",
+    "fuchsia_test_scripts_version": "51x0F9np911PTAFBMbPcx-CxlO_10YjMgSLjx7NfO_4C",
     "gcloud_version": "version:3@591.0.0.chromium.4",
     "llvm_git": "https://llvm.googlesource.com",
     "ocmock_rev": "c4ec0e3a7a9f56cfdbd0aa01f4f97bb4b75c5ef8",
@@ -64,7 +64,7 @@ VARS = {
     "run_fuchsia_emu": False,
     "setup_githooks": True,
     "skia_git": "https://skia.googlesource.com",
-    "skia_revision": "8b3528812cca44f39c504b14b1d842aa3386311b",
+    "skia_revision": "8342ba44df8b858578d8d14e170addb2deb2fcf9",
     "upstream_VulkanMemoryAllocator": "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git",
     "upstream_abseil-cpp": "https://github.com/abseil/abseil-cpp.git",
     "upstream_angle": "https://github.com/google/angle.git",
@@ -382,7 +382,7 @@ GIT_DEPS = {
     },
     "engine/src/flutter/third_party/skia": {
         "url": "https://skia.googlesource.com/skia.git",
-        "revision": "8b3528812cca44f39c504b14b1d842aa3386311b",
+        "revision": "8342ba44df8b858578d8d14e170addb2deb2fcf9",
     },
     "engine/src/flutter/third_party/sqlite": {
         "url": "https://flutter.googlesource.com/third_party/sqlite",
@@ -773,7 +773,7 @@ CIPD_DEPS = {
         "packages": [
             {
                 "package": "chromium/fuchsia/test-scripts",
-                "version": "VSdB2lKVQDZs8J83hu5O-yclLPNyegf_0XRqGughft0C",
+                "version": "51x0F9np911PTAFBMbPcx-CxlO_10YjMgSLjx7NfO_4C",
             },
         ],
         "condition": "download_fuchsia_deps",
@@ -782,7 +782,7 @@ CIPD_DEPS = {
         "packages": [
             {
                 "package": "fuchsia/sdk/core/linux-amd64",
-                "version": "N8iudmG4L7O-C5RrDBW5rvFYeRXfB27L5ZvIw3v3niUC",
+                "version": "mKwpGN325jlzCRIL_gw_dId23KWlSZPPxnVC21IxvTIC",
             },
         ],
         "condition": "download_fuchsia_deps and not download_fuchsia_sdk",
@@ -806,7 +806,7 @@ CIPD_DEPS = {
 # an anonymous caller; a download of it goes unverified.
 CIPD_SHA256 = {
     "chromium/fuchsia/gn-sdk@GcUNx47ME_hDGYMcKBwUwoj4OMon0nhdNpx8JBNHsrkC": "19c50dc78ecc13f84319831c281c14c288f838ca27d2785d369c7c241347b2b9",
-    "chromium/fuchsia/test-scripts@VSdB2lKVQDZs8J83hu5O-yclLPNyegf_0XRqGughft0C": "552741da529540366cf09f3786ee4efb27252cf3727a07ffd1746a1ae8217edd",
+    "chromium/fuchsia/test-scripts@51x0F9np911PTAFBMbPcx-CxlO_10YjMgSLjx7NfO_4C": "e75c7417d9e9f75d4f4c014131b3dcc7e0b194eff5d188cc8122e3c7b35f3bfe",
     "dart/dart-sdk/linux-amd64@git_revision:4d34453639d9ea3cd049abcfd320555579727a14": "99835489b1f421922cbf4c7eadb31dc8b186735486190f87b639ac83deea45c0",
     "dart/dart-sdk/linux-arm64@git_revision:4d34453639d9ea3cd049abcfd320555579727a14": "4076a30049ea74f134a6224b97de3072810c7fdc2ab9b2c63446c845694e6dd8",
     "dart/dart-sdk/mac-amd64@git_revision:4d34453639d9ea3cd049abcfd320555579727a14": "2219e643b7fdb3ded5da2a8e2ad4cbce79c6f42f48519a8447bb743383283f2d",
@@ -838,7 +838,7 @@ CIPD_SHA256 = {
     "flutter/tools/esbuild/mac-arm64@0.19.5": "38097ca7917d2283472c196b5990a49efbbeb2a27edc93060f69a4bf25a58b26",
     "flutter/tools/esbuild/windows-amd64@0.19.5": "302f87a5cde99ae40a9f68d8fff69028af34071142401ff7c74bc59c6bddf067",
     "flutter_internal/rbe/reclient_cfgs@Vk7WiSKwQdBHbCrZ9PtRl3po2WpRFQZSag9M6-sxF_0C": "564ed68922b041d0476c2ad9f4fb51977a68d96a511506526a0f4cebeb3117fd",
-    "fuchsia/sdk/core/linux-amd64@N8iudmG4L7O-C5RrDBW5rvFYeRXfB27L5ZvIw3v3niUC": "37c8ae7661b82fb3be0b946b0c15b9aef1587915df076ecbe59bc8c37bf79e25",
+    "fuchsia/sdk/core/linux-amd64@mKwpGN325jlzCRIL_gw_dId23KWlSZPPxnVC21IxvTIC": "98ac2918ddf6e6397309120bfe0c3f748776dca5a54993cfc67542db5231bd32",
     "fuchsia/third_party/clang/linux-amd64@git_revision:07d67299a15ce03b053736e2d31a668ee0576987": "6b657ccd9ca05c6b9e4458181ec71f1dbaf7122a5e6df7aaaec381a31ab34bd3",
     "fuchsia/third_party/clang/linux-arm64@git_revision:07d67299a15ce03b053736e2d31a668ee0576987": "d9184447ddffff3697036c312e6faf884f27ccb6889475737ee3e6d1e7603861",
     "fuchsia/third_party/clang/mac-amd64@git_revision:07d67299a15ce03b053736e2d31a668ee0576987": "b59fccc120d7f6c7306085fec4868044f5a3551105775f215e8875597d9f82f8",
