@@ -36,6 +36,38 @@ config("harfbuzz_flags") {
   }
 }
 
+# Attached only to harfbuzz_sources; harfbuzz_subset stays untrimmed for
+# font_subset. Keeps AAT, UCD unassigned entries, HB_NO_STYLE (needed for AAT
+# trak+STAT), HB_NO_LAYOUT_FEATURE_PARAMS (strict sanitize), and HB_NO_HINTING
+# (HarfBuzz 13.2.1 Device::get_y_delta fallthrough, fixed in 15.2.0 / #6694).
+config("harfbuzz_runtime_flags") {
+  defines = [
+    "HB_DISABLE_DEPRECATED",
+    "HB_NO_BASE",
+    "HB_NO_BUFFER_MESSAGE",
+    "HB_NO_BUFFER_SERIALIZE",
+    "HB_NO_BUFFER_VERIFY",
+    "HB_NO_CFF",
+    "HB_NO_COLOR",
+    "HB_NO_DRAW",
+    "HB_NO_FACE_COLLECT_UNICODES",
+    "HB_NO_LAYOUT_COLLECT_GLYPHS",
+    "HB_NO_LAYOUT_RARELY_USED",
+    "HB_NO_LAYOUT_UNUSED",
+    "HB_NO_MATH",
+    "HB_NO_META",
+    "HB_NO_METRICS",
+    "HB_NO_NAME",
+    "HB_NO_OPEN",
+    "HB_NO_OT_FONT_GLYPH_NAMES",
+    "HB_NO_VAR_COMPOSITES",
+    "HB_NO_VERTICAL",
+  ]
+  if (!is_debug) {
+    defines += [ "HB_NO_GETENV" ]
+  }
+}
+
 source_set("harfbuzz_sources") {
   sources = [
     "src/OT/Var/VARC/VARC.cc",
@@ -95,7 +127,10 @@ source_set("harfbuzz_sources") {
     "src/hb-unicode.cc",
   ]
 
-  configs += [ ":harfbuzz_flags" ]
+  configs += [
+    ":harfbuzz_flags",
+    ":harfbuzz_runtime_flags",
+  ]
 
   public_configs = [ ":harfbuzz_config" ]
 
