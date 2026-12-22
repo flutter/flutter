@@ -1707,8 +1707,15 @@ void main() {
       expect(parentData.colSpan, equals(2));
       expect(parentData.rowSpan, equals(3));
 
-      // The placeholders that the span covers have no span of their own.
-      final RenderBox placeholder = table.row(1).first;
+      // The placeholders that the span covers are not in any row or column.
+      expect(table.row(0), <RenderBox>[cell]);
+      expect(table.row(1), isEmpty);
+      expect(table.column(1), isEmpty);
+
+      // They have no span of their own.
+      final RenderBox placeholder = tester
+          .renderObjectList<RenderBox>(find.byWidget(TableCell.none))
+          .first;
       final placeholderParentData = placeholder.parentData! as TableCellParentData;
       expect(placeholderParentData.colSpan, equals(0));
       expect(placeholderParentData.rowSpan, equals(0));
@@ -2709,6 +2716,52 @@ void main() {
         handle.dispose();
       });
 
+      testWidgets('have semantics that are inside of their row', (WidgetTester tester) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Table(
+                defaultColumnWidth: const FixedColumnWidth(100.0),
+                children: const <TableRow>[
+                  TableRow(
+                    children: <Widget>[
+                      TableCell(rowSpan: 2, child: SizedBox(height: 100.0, child: Text('Span'))),
+                      SizedBox(height: 50.0, child: Text('A')),
+                    ],
+                  ),
+                  TableRow(
+                    children: <Widget>[
+                      TableCell.none,
+                      SizedBox(height: 50.0, child: Text('B')),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        // The first row reaches down to the end of the span, because some
+        // platforms clip a node to the bounds of its parent.
+        final SemanticsNode span = tester.getSemantics(find.text('Span'));
+        expect(span.parent!.role, SemanticsRole.row);
+        expect(span.parent!.rect, const Rect.fromLTRB(0.0, 0.0, 200.0, 100.0));
+        expect(rectInTable(span), const Rect.fromLTRB(0.0, 0.0, 100.0, 100.0));
+
+        // The other cell in that row is still only one row tall.
+        final SemanticsNode cellA = tester.getSemantics(find.text('A')).parent!;
+        expect(cellA.role, SemanticsRole.cell);
+        expect(cellA.rect, const Rect.fromLTRB(100.0, 0.0, 200.0, 50.0));
+
+        final SemanticsNode cellB = tester.getSemantics(find.text('B')).parent!;
+        expect(cellB.parent!.rect, const Rect.fromLTRB(0.0, 50.0, 200.0, 100.0));
+
+        handle.dispose();
+      });
+
       testWidgets('have their semantics in the row they start in when they overlap in RTL', (
         WidgetTester tester,
       ) async {
@@ -2747,6 +2800,54 @@ void main() {
         expect(rectInTable(span1), const Rect.fromLTRB(0.0, 0.0, 100.0, 50.0));
         expect(span2.parent!.indexInParent, 1);
         expect(rectInTable(span2), const Rect.fromLTRB(0.0, 50.0, 200.0, 100.0));
+
+        handle.dispose();
+      });
+
+      testWidgets('have their semantics in the row they start in when they overlap at one place', (
+        WidgetTester tester,
+      ) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.rtl,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Table(
+                defaultColumnWidth: const FixedColumnWidth(100.0),
+                children: const <TableRow>[
+                  TableRow(
+                    children: <Widget>[
+                      SizedBox(height: 50.0, child: Text('Cell')),
+                      TableCell(
+                        rowSpan: 2,
+                        verticalAlignment: TableCellVerticalAlignment.bottom,
+                        child: SizedBox(height: 50.0, child: Text('Span 1')),
+                      ),
+                    ],
+                  ),
+                  TableRow(
+                    children: <Widget>[
+                      TableCell(colSpan: 2, child: SizedBox(height: 50.0, child: Text('Span 2'))),
+                      TableCell.none,
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        // Span 1 is aligned to the bottom of the second row, so both spans have
+        // their top left corner at the same place.
+        final SemanticsNode span1 = tester.getSemantics(find.text('Span 1'));
+        final SemanticsNode span2 = tester.getSemantics(find.text('Span 2'));
+        expect(rectInTable(span1), const Rect.fromLTRB(0.0, 50.0, 100.0, 100.0));
+        expect(rectInTable(span2), const Rect.fromLTRB(0.0, 50.0, 200.0, 100.0));
+        expect(span1.parent!.role, SemanticsRole.row);
+        expect(span1.parent!.indexInParent, 0);
+        expect(span2.parent!.role, SemanticsRole.row);
+        expect(span2.parent!.indexInParent, 1);
 
         handle.dispose();
       });

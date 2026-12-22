@@ -736,6 +736,11 @@ class RenderTable extends RenderBox {
 
     final List<_Span> spans = _cachedSpannedCells?.spans ?? const <_Span>[];
 
+    Rect rectOfSpan(_Span span) {
+      final RenderBox cell = _children[span.x + span.y * _columns]!;
+      return (cell.parentData! as TableCellParentData).offset & cell.size;
+    }
+
     // Every child is looked up in the table by where it is, so a child that
     // moved to another cell is found there.
     for (final child in children) {
@@ -746,26 +751,33 @@ class RenderTable extends RenderBox {
       // the cell starts, for example when the cell is aligned to the bottom.
       // It still belongs to the row and column that the cell starts in.
       //
-      // Spans can overlap, so a child that starts where a span starts belongs
-      // to that span, even if it is also inside an earlier span.
-      _Span? enclosingSpan;
+      // Spans can overlap, so several of them can cover the place where the
+      // child starts. The child belongs to the one whose cell it fits in. If it
+      // fits in more than one, the smallest is the closest match, because the
+      // semantics of a TableCell are as large as the cell. If it fits in none,
+      // a span that starts there comes first.
+      _Span? owner;
+      double ownerArea = double.infinity;
       for (final span in spans) {
         final int leftColumn = _leftColumnOf(span);
-        if (y == span.y && x == leftColumn) {
-          enclosingSpan = null;
-          break;
+        if (y < span.y ||
+            y >= span.y + span.rowSpan ||
+            x < leftColumn ||
+            x >= leftColumn + span.colSpan) {
+          continue;
         }
-        if (enclosingSpan == null &&
-            y >= span.y &&
-            y < span.y + span.rowSpan &&
-            x >= leftColumn &&
-            x < leftColumn + span.colSpan) {
-          enclosingSpan = span;
+        final Rect cellRect = rectOfSpan(span).inflate(precisionErrorTolerance);
+        final fits = cellRect.expandToInclude(rect) == cellRect;
+        final double area = fits ? cellRect.width * cellRect.height : double.infinity;
+        final bool startsHere = y == span.y && x == leftColumn;
+        if (owner == null || area < ownerArea || (startsHere && ownerArea == double.infinity)) {
+          owner = span;
+          ownerArea = area;
         }
       }
-      if (enclosingSpan != null) {
-        y = enclosingSpan.y;
-        x = _leftColumnOf(enclosingSpan);
+      if (owner != null) {
+        y = owner.y;
+        x = _leftColumnOf(owner);
       }
       if (y != -1 && x != -1) {
         rawCells[y][x].add(child);
@@ -774,20 +786,18 @@ class RenderTable extends RenderBox {
 
     for (var y = 0; y < _rows; y++) {
       Rect rowBox = getRowBox(y);
-      // A row has no height of its own when all of its cells that are not
-      // empty span several rows, because they add their height to the last row
-      // that they cover. The row still holds these cells, so it reaches down
-      // to the bottom of the tallest of them.
-      if (rowBox.height == 0) {
-        for (final span in spans) {
-          if (span.y == y) {
-            rowBox = Rect.fromLTRB(
-              rowBox.left,
-              rowBox.top,
-              rowBox.right,
-              math.max(rowBox.bottom, _rowTops[span.y + span.rowSpan]),
-            );
-          }
+      final double singleRowHeight = rowBox.height;
+      // A row holds the cells that start in it, so it reaches down to the
+      // bottom of the last row that they cover. Some platforms clip a node to
+      // the bounds of its parent, which would cut these cells off otherwise.
+      for (final span in spans) {
+        if (span.y == y) {
+          rowBox = Rect.fromLTRB(
+            rowBox.left,
+            rowBox.top,
+            rowBox.right,
+            math.max(rowBox.bottom, _rowTops[span.y + span.rowSpan]),
+          );
         }
       }
       // Skip row if it's empty
@@ -862,7 +872,14 @@ class RenderTable extends RenderBox {
               config: SemanticsConfiguration()..role = SemanticsRole.cell,
               childrenInInversePaintOrder: rawChildrens,
             )
-            ..rect = Rect.fromLTWH(cellLeft, rowBox.top, cellWidth, rowBox.height);
+            ..rect = Rect.fromLTWH(
+              cellLeft,
+              rowBox.top,
+              cellWidth,
+              // A row without a height of its own only holds cells that span
+              // several rows.
+              singleRowHeight > 0.0 ? singleRowHeight : rowBox.height,
+            );
         }
 
         cell.indexInParent = x;
@@ -1190,6 +1207,10 @@ class RenderTable extends RenderBox {
   /// Returns the list of [RenderBox] objects that are on the given
   /// row, in column order, starting with the first column.
   ///
+  /// Hidden placeholder cells, whose [TableCellParentData.colSpan] and
+  /// [TableCellParentData.rowSpan] are 0, are left out, because they are not
+  /// laid out.
+  ///
   /// This is a lazily-evaluated iterable.
   // The following uses sync* because it is public API documented to return a
   // lazy iterable.
@@ -1198,7 +1219,7 @@ class RenderTable extends RenderBox {
     final int end = (y + 1) * columns;
     for (var xy = start; xy < end; xy += 1) {
       final RenderBox? child = _children[xy];
-      if (child != null) {
+      if (child != null && (child.parentData! as TableCellParentData)._isVisible) {
         yield child;
       }
     }
