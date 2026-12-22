@@ -815,11 +815,15 @@ abstract class _AnimatedScrollViewState<T extends _AnimatedScrollView> extends S
     // with the corresponding builders.
     final int visibleItemsCount = _visibleItemsCount;
     for (int index = visibleItemsCount - 1; index >= 0; index--) {
-      final int itemIndex = _sliverAnimatedMultiBoxKey.currentState!._indexToItemIndex(index);
-      if (itemIndex.isEven) {
+      // The live entries always alternate between items and separators. The
+      // underlying entries might not, because the last remaining item animates
+      // out without a separator.
+      if (index.isEven) {
         _sliverAnimatedMultiBoxKey.currentState!.removeItem(index, builder, duration: duration);
       } else {
-        // The index of the separator's corresponding item
+        // The index of the separator's corresponding item, counting the items
+        // that are still animating out.
+        final int itemIndex = _sliverAnimatedMultiBoxKey.currentState!._indexToItemIndex(index);
         final int separatorIndex = itemIndex ~/ 2;
         _sliverAnimatedMultiBoxKey.currentState!.removeItem(
           index,
