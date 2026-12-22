@@ -104,7 +104,10 @@ upstream BUILD files enable warnings GN never does, so they cannot be made
 fatal. And the toolchain passes the `includes` of `cc_library` rules with
 `-I` instead of Bazel's default `-isystem`, since clang does not report
 warnings in headers found through `-isystem`: with the default, `-Werror`
-would silently stop covering the engine's own headers.
+would silently stop covering the engine's own headers. Two kinds of
+directory are passed with `-isystem` all the same, for the reason given
+below: the sysroot directories that GN's `pkg_config()` passes that way, and
+libc++'s own.
 
 The toolchain's header trees -- the sysroot's `usr/include`, libc++'s
 `include`, clang's builtin headers under `lib/clang/<version>/include` --
@@ -121,6 +124,48 @@ a change inside a directory may go unnoticed), and
 relative, through `%workspace%`), since Bazel's undeclared-inclusion check
 can no longer match their headers file by file. The trees change only with
 a `DEPS`/`sysroots.json` roll, which re-fetches the repository.
+
+The directories ask one more thing of every compile. Bazel reads a compile's
+dependency file for the headers the compiler used and records them among the
+compile's inputs. A header *inside* a directory input does not survive that
+record: after a server start the compile fails the action cache's check, and
+its result is fetched from the disk cache again (a build of the engine with
+nothing to do, in a new server, took 64 to 69 s that way on Linux and more
+than ten minutes on a Mac; it takes half a minute on either now). So no
+compile names such a header in its dependency file:
+
+- The file is written with `-MMD`, GN's flag on each of these platforms,
+  where Bazel's legacy feature has `-MD`: headers found through system
+  directories are left out. The sysroot's default directories and clang's
+  own are system directories by nature.
+- libc++'s and libc++abi's include directories are passed with `-isystem`,
+  where GN has `-I`: the one flag of a compile that differs from GN's on
+  purpose. clang then reports no warnings inside libc++'s headers, and
+  searches the two after every `-I` directory -- which for libc++'s own is
+  GN's order too. The engine's libc++ configuration directory stays `-I`
+  and so stays ahead of them. The database that clang-tidy and clangd read
+  names the two with `-I` again (`compile_commands.py`): the lint reads
+  the code as GN's commands had it.
+- The sysroot directories that pkg-config names for GTK are passed with
+  `-isystem`, as GN passes them. The sysroot repository's
+  `gtk3_include_dirs` enables Bazel's feature `external_include_paths` for
+  itself; a library of another repository then hands its `includes` on as
+  external include paths, and the toolchain passes those with `-isystem`.
+
+What a dependency file does not name, Bazel does not learn from it. That is
+sound because every such header is among the toolchain's files, which are
+inputs of every compile whatever the file says, and **a directory may be
+passed with `-isystem` only if that holds for it**. It also means that
+Bazel's check of undeclared inclusions no longer sees a system header, as
+ninja never did: that a compile reads the pinned sysroot and not the host's
+is what `--sysroot`, the smoke test and `check_hermeticity` below stand for.
+
+```
+bazelisk test //engine/src/flutter/build/bazel/toolchains/tests:compile_flags_test
+```
+
+reads these flags in the command lines of the smoke tests' compiles, without
+building anything.
 
 ```
 bazelisk test //engine/src/flutter/build/bazel/toolchains/tests:cc_toolchain_smoke_test

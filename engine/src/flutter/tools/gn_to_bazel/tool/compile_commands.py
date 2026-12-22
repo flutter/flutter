@@ -367,26 +367,31 @@ def _hoisted(arguments):
 # (spelled through the output base, _lasting_path) or its bazel-out twin.
 _EXTERNAL_ROOT = re.compile(r'(^|/)external/[^/]+$')
 
-# An include directory inside a sysroot repository (the Linux sysroot's
-# /usr/include/gtk-3.0 and the like; its bazel-out twin too).
-_SYSROOT_INCLUDE = re.compile(r'(^|/)external/[^/]*sysroot[^/]*/')
+# The C++ standard library's own include directories, libc++'s and
+# libc++abi's, spelled from the execution root or through the output base.
+# The repository's name ends with the tree's (`+synced_deps+libcxx`).
+_STANDARD_LIBRARY_INCLUDE = re.compile(r'(^|/)external/([^/]*[+~])?(libcxx|libcxxabi)/include$')
 
 
-def _system_includes(arguments):
-  """`arguments` with the sysroot's include directories as `-isystem`, as GN's commands have them.
+def _standard_library_includes(arguments):
+  """`arguments` with libc++'s and libc++abi's directories as `-I`, as GN's commands have them.
 
-    The toolchain writes every `includes` as `-I` (the engine's own have to
-    keep their order ahead of the system's), the sysroot repository's
-    among them; GN's commands name the same directories, pkg-config's
-    under `--sysroot`, with `-isystem`. clang-tidy keeps quiet about a
-    system header's macro expanded in the engine's code (g_clear_object's
-    `_pp`, cppcoreguidelines-pro-type-member-init) and says so of a `-I`
-    directory's; the lint reads them as GN's did.
+    The toolchains pass the two with `-isystem`, and for Bazel's sake
+    alone (cc_toolchain_config.bzl: a header found in them must not be
+    written to a compile's dependency file). GN's commands name them
+    with `-I`. clang-tidy and clangd read this database and no dependency
+    file, and what they say of the engine's code was settled with
+    libc++'s headers read the way GN's builds read them: as headers like
+    any other, whose macros and inlined functions are the code's own.
+    The toolchains write the flag and its directory as one argument.
     """
-  return [
-      '-isystem' + a[2:] if a.startswith('-I') and _SYSROOT_INCLUDE.search(a[2:]) else a
-      for a in arguments
-  ]
+  result = []
+  for argument in arguments:
+    directory = argument[len('-isystem'):] if argument.startswith('-isystem') else ''
+    if _STANDARD_LIBRARY_INCLUDE.search(directory):
+      argument = '-I' + directory
+    result.append(argument)
+  return result
 
 
 def compile_commands(aquery, execution_root, output_base, own_configuration):
@@ -432,7 +437,11 @@ def compile_commands(aquery, execution_root, output_base, own_configuration):
       continue
     arguments[0] = compiler
     arguments[1:] = [_lasting_argument(a, execution_root, output_base) for a in arguments[1:]]
-    arguments = _system_includes(_hoisted(arguments))
+    # The sysroot's pkg-config directories are -isystem in the command
+    # itself, as in GN's (the toolchain's include_paths feature): clang-tidy
+    # keeps quiet about a system header's macro expanded in the engine's
+    # code (g_clear_object's `_pp`, cppcoreguidelines-pro-type-member-init).
+    arguments = _standard_library_includes(_hoisted(arguments))
     best[source] = (
         rank,
         {

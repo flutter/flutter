@@ -35,6 +35,8 @@ test_suite(
         "//engine/src/flutter/build/bazel:bazel_ci_test",
         "//engine/src/flutter/build/bazel:windows_probe_test",
         "//engine/src/flutter/build/bazel:windows_trial_test",
+        "//engine/src/flutter/build/bazel/toolchains/tests:compile_flags_test",
         "//engine/src/flutter/testing:gtest_parallel_run_test",
+        "//engine/src/flutter/tools/gn_to_bazel:compile_commands_test",
     ],
 )

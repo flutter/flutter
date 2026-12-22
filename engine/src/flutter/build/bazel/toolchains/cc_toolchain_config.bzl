@@ -247,23 +247,53 @@ _LINUX_C_FLAGS = [
     "-fno-cxx-modules",
 ]
 
-# The C++ standard library's include directories, one file of each, in GN's
-# search order: libc++abi's (//flutter/third_party/libcxxabi:libcxxabi_config's
-# include_dirs), then the engine's libc++ configuration directory
+# The C++ standard library's include directories, one file of each; the
+# rule takes each file's directory. GN passes them all with -I: libc++abi's
+# (//flutter/third_party/libcxxabi:libcxxabi_config's include_dirs) and the
+# engine's libc++ configuration directory
 # (//flutter/third_party/libcxx:libcxx_config's include_dirs: __config_site,
 # which libc++'s <__config> includes, and the <format> and <version> that ban
 # std::format -- they must be found before libc++'s own, which they
-# #include_next), then libc++'s and libc++abi's again (the compiler config's
-# `-nostdinc++ -I...` cflags_cc, which GN's tool emits after {{include_dirs}}).
-# The toolchains pass this list as cxx_include_markers; the rule turns each
-# file's directory into -I, in order. 10-30: the configuration directory had
-# come last, which was no matter while it held __config_site alone, and left
-# std::format in the Apple binaries once the ban headers arrived
-# (check_forbidden_native_symbols found it).
+# #include_next) among a target's include_dirs, then libc++'s and
+# libc++abi's (the compiler config's `-nostdinc++ -I...` cflags_cc, which
+# GN's tool emits after {{include_dirs}}).
+#
+# Here the configuration directory is -I (CXX_INCLUDE_MARKERS) and the two
+# trees are -isystem (CXX_SYSTEM_INCLUDE_MARKERS): the one place where a
+# compile's flag differs from GN's on purpose. The reason is how the trees
+# reach a compile. libc++'s include directory is one directory among the
+# toolchain's files, and a header that the compiler writes to the
+# dependency file from inside such a directory makes Bazel fetch the
+# compile's result from the disk cache again after a server start, where
+# it should find it up to date. A header found through -isystem is not
+# written there (-MMD: the dependency_file feature below). The compiler
+# searches every -I directory before the first -isystem one, so the
+# configuration directory still comes before libc++'s own (when it came
+# after, std::format stayed in the Apple binaries;
+# check_forbidden_native_symbols found it), and libc++'s comes after a
+# target's directories, as in GN. What is given up: clang reports no
+# warnings inside headers found through -isystem.
 CXX_INCLUDE_MARKERS = [
-    "@libcxxabi//:include/cxxabi.h",
     "//engine/src/flutter/build/secondary/flutter/third_party/libcxx:config/__config_site",
+]
+
+CXX_SYSTEM_INCLUDE_MARKERS = [
+    "@libcxxabi//:include/cxxabi.h",
     "@libcxx//:include/__config",
+]
+
+# The actions that write a dependency file: those of Bazel's legacy
+# dependency_file feature, which the rule's own replaces.
+_DEPENDENCY_FILE_ACTION_NAMES = [
+    ACTION_NAMES.assemble,
+    ACTION_NAMES.c_compile,
+    ACTION_NAMES.cpp_compile,
+    ACTION_NAMES.cpp_header_parsing,
+    ACTION_NAMES.cpp_module_compile,
+    ACTION_NAMES.clif_match,
+    ACTION_NAMES.objc_compile,
+    ACTION_NAMES.objcpp_compile,
+    ACTION_NAMES.preprocess_assemble,
 ]
 
 # C++-only flags (//build/config/compiler:cxx_version_default,
@@ -609,9 +639,13 @@ def _android_link_libs(ctx, begin, end):
     ]
 
 def _impl(ctx):
-    cxx_include_flags = []
-    for header in ctx.files.cxx_include_markers:
-        cxx_include_flags.append("-I" + header.dirname)
+    cxx_include_flags = [
+        "-I" + header.dirname
+        for header in ctx.files.cxx_include_markers
+    ] + [
+        "-isystem" + header.dirname
+        for header in ctx.files.cxx_system_include_markers
+    ]
 
     android = ctx.attr.os == "android"
     ios = ctx.attr.os == "ios"
@@ -700,6 +734,32 @@ def _impl(ctx):
         ]
 
     features = [
+        # Replaces Bazel's legacy feature of this name, which a toolchain
+        # gets only when it defines none: -MMD, GN's flag
+        # (build/toolchain/gcc_toolchain.gni, build/toolchain/mac), where
+        # Bazel's is -MD. With -MMD the dependency file names no header
+        # found through a system directory: the sysroot's, clang's own, and
+        # the -isystem ones (libc++'s above; external_include_paths below).
+        # Bazel then does not record those headers as inputs it discovered,
+        # and need not: every one of them is among the toolchain's files,
+        # which are inputs of every compile whatever the dependency file
+        # says. A directory must not be given with -isystem unless that
+        # holds for it.
+        feature(
+            name = "dependency_file",
+            enabled = True,
+            flag_sets = [
+                flag_set(
+                    actions = _DEPENDENCY_FILE_ACTION_NAMES,
+                    flag_groups = [
+                        flag_group(
+                            flags = ["-MMD", "-MF", "%{dependency_file}"],
+                            expand_if_available = "dependency_file",
+                        ),
+                    ],
+                ),
+            ],
+        ),
         # Compile.
         _flag_feature(
             "flutter_compile_flags",
@@ -887,6 +947,15 @@ def _impl(ctx):
         # warnings in headers found through -isystem, so with Bazel's default
         # -Werror would stop covering engine headers (all reached through
         # -I engine/src) and third-party headers alike.
+        #
+        # The directories GN does pass with -isystem (pkg-config's, under
+        # the sysroot: build/config/linux/pkg_config.gni) arrive as
+        # external_include_paths. That is what a library of another
+        # repository gives its dependents in place of its `includes` when
+        # the feature of that name, below, is enabled for it: the sysroot
+        # repository's gtk3_include_dirs. With them come that repository's
+        # root and its bazel-out counterparts, from which nothing is
+        # included.
         feature(
             name = "include_paths",
             enabled = True,
@@ -907,6 +976,11 @@ def _impl(ctx):
                             iterate_over = "system_include_paths",
                         ),
                         flag_group(
+                            flags = ["-isystem%{external_include_paths}"],
+                            iterate_over = "external_include_paths",
+                            expand_if_available = "external_include_paths",
+                        ),
+                        flag_group(
                             flags = ["-F%{framework_include_paths}"],
                             iterate_over = "framework_include_paths",
                         ),
@@ -914,10 +988,14 @@ def _impl(ctx):
                 ),
             ],
         ),
+        # A name for a library to enable and nothing more: Bazel's own
+        # rules read it (see include_paths above), and Bazel 8 has no
+        # legacy feature of the name to add.
+        feature(name = "external_include_paths"),
     ]
 
     # Which tool runs which action. Bazel supplies the mechanical flags (-c,
-    # -o, -MD, -D, -I, @params, rcsD, ...) through its legacy features, which
+    # -o, -D, @params, rcsD, ...) through its legacy features, which
     # are added automatically because `no_legacy_features` is not set. The
     # link-side ones are only activated by `implies`, so each action config
     # implies what Bazel's own action config for that action would.
@@ -1090,7 +1168,7 @@ def _impl(ctx):
         # relative to this package.
         cxx_builtin_include_directories = builtin_include_directories + [
             "%workspace%/" + marker.dirname
-            for marker in ctx.files.cxx_include_markers
+            for marker in ctx.files.cxx_include_markers + ctx.files.cxx_system_include_markers
         ] + resource_include_directories,
     )
 
@@ -1145,7 +1223,13 @@ flutter_cc_toolchain_config = rule(
         "cxx_include_markers": attr.label_list(
             mandatory = True,
             allow_files = True,
-            doc = "One file per C++ standard library include directory (-nostdinc++ replacements), in search order; their directories are added with -I.",
+            doc = "One file per C++ standard library include directory (-nostdinc++ replacements) that is added with -I, in search order.",
+        ),
+        "cxx_system_include_markers": attr.label_list(
+            mandatory = True,
+            allow_files = True,
+            doc = "One file per C++ standard library include directory that is added with -isystem, in search order: " +
+                  "the trees that are among the toolchain's files whole. The compiler searches them after cxx_include_markers'.",
         ),
         "resource_include_marker": attr.label(
             mandatory = True,

@@ -10,6 +10,8 @@
 # Bazel configuration a builder file's build corresponds to and for the Bazel
 # spelling of GN labels (tools/engine_tool/lib/src/bazel.dart).
 
+load("//build_defs/testing:checkout_script_test.bzl", "checkout_script_test")
+
 package(default_visibility = ["//visibility:public"])
 
 # The library and the in-tree package it imports.
@@ -18,4 +20,23 @@ filegroup(
     srcs = glob(["lib/**/*.dart"]) + [
         "//engine/src/flutter/tools/pkg/engine_build_configs:dart_sources",
     ],
+)
+
+# tool/compile_commands.py's unit tests: the arguments of the database that
+# the lint and clangd read. In the checkout, since the script imports the
+# build directory's description from build/bazel. A Linux or a Mac host's:
+# those are the hosts whose builds are linted.
+checkout_script_test(
+    name = "compile_commands_test",
+    srcs = [
+        "tool/compile_command_diff.py",
+        "tool/compile_commands.py",
+        "tool/compile_commands_test.py",
+    ],
+    in_checkout = True,
+    script = "tool/compile_commands_test.py",
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
 )

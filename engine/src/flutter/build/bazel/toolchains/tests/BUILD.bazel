@@ -9,6 +9,7 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//build_defs/cc:copts.bzl", "FLUTTER_CFLAGS_OBJCC", "FLUTTER_COPTS", "FLUTTER_LOCAL_DEFINES", "MACOS_CFLAGS_OBJCC")
 load("//build_defs/cc:objc_library.bzl", "flutter_objc_library")
 load("//build_defs/cc:swift_library.bzl", "flutter_swift_library")
+load(":compile_flags_test.bzl", "compile_flags_test_suite")
 
 cc_test(
     name = "cc_toolchain_smoke_test",
@@ -26,6 +27,23 @@ cc_test(
     # Android build's compile_commands.json, and so out of its clang-tidy.
     target_compatible_with = ["@platforms//os:linux"],
     deps = ["@googletest//:gtest_main"],
+)
+
+# What the toolchains' configuration says of every compile, read in the
+# command lines of the smoke tests' own compiles, which nothing builds for
+# it (compile_flags_test.bzl): the dependency file without system headers,
+# and which include directories are system directories -- libc++'s two
+# trees, and on Linux the sysroot's directories that pkg-config names for
+# the library below.
+compile_flags_test_suite(name = "compile_flags_test")
+
+# A compile with GN's pkg_config("gtk") among its configs, as the Linux
+# embedding's are: the subject of the suite's test of those directories.
+cc_library(
+    name = "pkg_config_include_subject",
+    srcs = ["smoke_c_source.c"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = ["//engine/src/flutter/shell/platform/linux/config:gtk"],
 )
 
 # The Windows toolchain's test (windows_toolchain.bzl): the compiler against

@@ -34,14 +34,26 @@ filegroup(
 
 # The include directories `pkg-config --cflags gtk+-3.0` reports against this
 # sysroot (build/config/linux/pkg-config.py, which GN's pkg_config() template
-# runs: //flutter/shell/platform/linux/config), as `includes` -- Bazel puts
-# them on the compiles of whatever depends on this library with -isystem,
-# which is how GN's template passes a sysroot's. The headers themselves are
-# the toolchain's inputs (:headers). The two directories under the multiarch
-# library directory are found through a file each holds rather than named,
-# so that the arm64 sysroot reads the same file.
+# runs: //flutter/shell/platform/linux/config), as `includes`. GN's template
+# passes a sysroot's directories with -isystem, and so do the compiles of
+# whatever depends on this library. The engine's toolchains pass `includes`
+# with -I, as GN passes include_dirs; but a library of another repository
+# for which the feature external_include_paths is enabled hands its
+# directories on as external ones, and those the toolchains pass with
+# -isystem (build/bazel/toolchains/cc_toolchain_config.bzl: include_paths).
+#
+# That is more than a spelling. The headers are the toolchain's inputs
+# (:headers, usr/include as one directory), and a header found through -I
+# inside such a directory is written to the compile's dependency file,
+# after which Bazel fetches the compile's result from the disk cache again
+# after a server start (the dependency_file feature of that file).
+#
+# The two directories under the multiarch library directory are found
+# through a file each holds rather than named, so that the arm64 sysroot
+# reads the same file.
 cc_library(
     name = "gtk3_include_dirs",
+    features = ["external_include_paths"],
     includes = [
         "usr/include/at-spi-2.0",
         "usr/include/at-spi2-atk/2.0",
