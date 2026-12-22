@@ -65,6 +65,15 @@ filegroup(
     srcs = glob(["bin/resources/devtools/**"]),
 )
 
+# The revision the SDK was built at. The flutter tool compiles a tool
+# extension with the SDK and keeps the kernel under that revision
+# (extension_kernel_compiler.dart), read from a test's
+# FLUTTER_ROOT/bin/cache/dart-sdk as well.
+filegroup(
+    name = "revision_file",
+    srcs = ["revision"],
+)
+
 # The VM's platform kernel, which the frontend server compiles a VM program
 # against (--target=vm; build_defs/dart/dart_test.bzl).
 filegroup(

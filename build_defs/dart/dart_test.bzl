@@ -353,7 +353,8 @@ SDK_FACSIMILE_ATTRS = {
               "touches the workspace's lock when it resolves a member), copied over their runfiles " +
               "symlinks when the test starts so that the sources stay as they are -- a file, or a whole " +
               "directory (an Xcode project the tool migrates), its links followed -- which also " +
-              "serves a script that resolves its own symlink to find FLUTTER_ROOT (xcode_backend.sh).",
+              "serves a script that resolves its own symlink to find FLUTTER_ROOT (xcode_backend.sh), " +
+              "and a package the tool wants in one place with its links resolved (an extension's).",
     ),
     "host_tools": attr.bool(
         default = False,

@@ -96,13 +96,16 @@ filegroup(
 )
 
 # What the tests read of the SDK's cache under FLUTTER_ROOT: the Dart SDK
-# (cache_test reads DevTools' version from its resources) and the engine
-# stamp the tool's bootstrap writes (version_test) -- the fixed-word set
-# here, where no engine artifact is laid (bin/internal/BUILD.bazel); the
-# facsimiles with the engine's directories take the versioned set below.
+# (cache_test reads DevTools' version from its resources; the tool keeps a
+# tool extension's compiled kernel under the SDK's revision:
+# tool_extensions_test) and the engine stamp the tool's bootstrap writes
+# (version_test) -- the fixed-word set here, where no engine artifact is
+# laid (bin/internal/BUILD.bazel); the facsimiles with the engine's
+# directories take the versioned set below.
 _CACHE = {
     HOST_DART_SDK + "//:dart": "dart-sdk",
     HOST_DART_SDK + "//:devtools": "dart-sdk",
+    HOST_DART_SDK + "//:revision_file": "dart-sdk",
 }
 
 _CACHE_FILES = {
@@ -845,8 +848,16 @@ dart_package_tests(
         ["test/integration.shard/**/*_test.dart"],
         exclude = _INTEGRATION_EXCLUDED + _INTEGRATION_DESKTOP + _INTEGRATION_ANDROID + _INTEGRATION_APPLE,
     ),
-    # pub touches the workspace's lock when it resolves a member.
-    writable = ["pubspec.lock"] + _APPLE_SCRIPTS,
+    # pub touches the workspace's lock when it resolves a member. The tool
+    # takes a package's extension only when its entry point lies under the
+    # package's root with the links of both resolved
+    # (project_extension_finder.dart), and a runfiles tree is links into the
+    # checkout: tool_extensions_test gets the prototype extension's package
+    # as real files.
+    writable = [
+        "packages/flutter_tools/packages/flutter_tools_extension_linux_prototype",
+        "pubspec.lock",
+    ] + _APPLE_SCRIPTS,
 )
 
 # What `flutter build linux` runs, from the build (//build_defs/desktop:build_tools.bzl):
