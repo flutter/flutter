@@ -28,6 +28,8 @@ FML_TEST_CLASS(AndroidAHBSwapchainTest,
                AHBSwapchainResizeReleasesOldTexturesWithPendingCallback);
 FML_TEST_CLASS(AndroidAHBSwapchainTest,
                AHBSwapchainFailedApplyRemovesInFlightTexture);
+FML_TEST_CLASS(AndroidAHBSwapchainTest,
+               AHBSwapchainTeardownWaitsForInFlightBinderCallback);
 }  // namespace android::testing
 
 using CreateTransactionCB = std::function<android::SurfaceTransaction()>;
@@ -89,6 +91,8 @@ class AHBSwapchainVK final : public SwapchainVK {
                   AHBSwapchainResizeReleasesOldTexturesWithPendingCallback);
   FML_FRIEND_TEST(android::testing::AndroidAHBSwapchainTest,
                   AHBSwapchainFailedApplyRemovesInFlightTexture);
+  FML_FRIEND_TEST(android::testing::AndroidAHBSwapchainTest,
+                  AHBSwapchainTeardownWaitsForInFlightBinderCallback);
 
   std::weak_ptr<Context> context_;
   std::shared_ptr<android::SurfaceControl> surface_control_;

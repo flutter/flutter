@@ -5,9 +5,13 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
+#include <functional>
+#include <thread>
 #include <vector>
 
 #include "fml/synchronization/count_down_latch.h"
+#include "fml/synchronization/waitable_event.h"
 #include "gtest/gtest.h"
 
 #include "impeller/renderer/backend/vulkan/android/android_test_utils.h"
@@ -80,10 +84,16 @@ class ScopedFakeSurfaceTransactions {
       }
     };
     table_.ASurfaceTransactionStats_getPreviousReleaseFenceFd.proc =
-        [](auto*, auto*) -> int { return -1; };
+        [](auto*, auto*) -> int {
+      if (instance_->get_fence_hook_) {
+        return instance_->get_fence_hook_();
+      }
+      return -1;
+    };
   }
 
   ~ScopedFakeSurfaceTransactions() {
+    get_fence_hook_ = nullptr;
     // The callbacks own their context, so invoke any that are still pending.
     CompletePendingTransactions();
     table_.ASurfaceTransaction_create.proc = create_;
@@ -101,6 +111,10 @@ class ScopedFakeSurfaceTransactions {
       const ScopedFakeSurfaceTransactions&) = delete;
 
   bool HasPendingTransactions() const { return !pending_.empty(); }
+
+  void SetGetPreviousReleaseFenceHook(std::function<int()> hook) {
+    get_fence_hook_ = std::move(hook);
+  }
 
   void CompletePendingTransactions() {
     std::vector<TransactionCallback> pending;
@@ -124,6 +138,7 @@ class ScopedFakeSurfaceTransactions {
   decltype(&ASurfaceTransaction_apply) apply_;
   decltype(&ASurfaceTransactionStats_getPreviousReleaseFenceFd) get_fence_;
   const bool complete_on_apply_;
+  std::function<int()> get_fence_hook_;
   std::vector<TransactionCallback> pending_;
 };
 
@@ -504,6 +519,98 @@ TEST(AndroidAHBSwapchainTest, AHBSwapchainFailedApplyRemovesInFlightTexture) {
   EXPECT_TRUE(weak_texture.expired());
 
   ahb_swapchain.reset();
+  context->Shutdown();
+}
+
+TEST(AndroidAHBSwapchainTest,
+     AHBSwapchainTeardownWaitsForInFlightBinderCallback) {
+  ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/false);
+
+  std::atomic<bool> saw_swapchain_wait_idle = false;
+  std::thread::id wait_idle_thread_id;
+  auto context = MockVulkanContextBuilder()
+                     .SetDeviceExtensions(kAndroidDeviceExtensions)
+                     .SetDeviceWaitIdleCallback([&](VkDevice) -> VkResult {
+                       if (!saw_swapchain_wait_idle.exchange(
+                               true, std::memory_order_acq_rel)) {
+                         wait_idle_thread_id = std::this_thread::get_id();
+                       }
+                       return VK_SUCCESS;
+                     })
+                     .Build();
+
+  auto ahb_swapchain = std::shared_ptr<AHBSwapchainVK>(new AHBSwapchainVK(
+      context, std::make_shared<FakeSurfaceControl>(), {}, {100, 100}, false));
+  std::weak_ptr<AHBSwapchainImplVK> weak_impl = ahb_swapchain->impl_;
+
+  // Present and complete a first frame so `currently_displayed_texture_` is
+  // populated and the second callback exercises displacement and `pool_->Push`
+  // while teardown waits.
+  auto weak_first_texture = AcquireAndPresentFrame(context, ahb_swapchain);
+  ASSERT_TRUE(transactions.HasPendingTransactions());
+  transactions.CompletePendingTransactions();
+
+  auto weak_second_texture = AcquireAndPresentFrame(context, ahb_swapchain);
+  ASSERT_TRUE(transactions.HasPendingTransactions());
+  ASSERT_FALSE(weak_impl.expired());
+  ASSERT_FALSE(weak_first_texture.expired());
+  ASSERT_FALSE(weak_second_texture.expired());
+
+  fml::AutoResetWaitableEvent binder_in_callback;
+  fml::AutoResetWaitableEvent allow_binder_finish;
+
+  transactions.SetGetPreviousReleaseFenceHook([&]() {
+    binder_in_callback.Signal();
+    allow_binder_finish.Wait();
+    return -1;
+  });
+
+  std::thread binder_thread(
+      [&]() { transactions.CompletePendingTransactions(); });
+
+  binder_in_callback.Wait();
+
+  // Tear down the swapchain while the binder thread is paused inside the
+  // completion callback. Teardown must wait for the in-flight callback to exit
+  // so AHBSwapchainImplVK and its Vulkan texture wrappers are destroyed on the
+  // raster thread before ahb_swapchain.reset() returns.
+  fml::AutoResetWaitableEvent teardown_started;
+  fml::AutoResetWaitableEvent teardown_finished;
+  std::thread::id raster_thread_id;
+  bool impl_expired_on_teardown = false;
+  bool first_texture_expired_on_teardown = false;
+  bool second_texture_expired_on_teardown = false;
+
+  std::thread raster_thread([&]() {
+    raster_thread_id = std::this_thread::get_id();
+    teardown_started.Signal();
+    ahb_swapchain.reset();
+    impl_expired_on_teardown = weak_impl.expired();
+    first_texture_expired_on_teardown = weak_first_texture.expired();
+    second_texture_expired_on_teardown = weak_second_texture.expired();
+    teardown_finished.Signal();
+  });
+
+  teardown_started.Wait();
+  // Give raster_thread time to run past reset() if synchronization regresses;
+  // this cannot flake on passing code because allow_binder_finish is still
+  // unsignaled.
+  EXPECT_TRUE(
+      teardown_finished.WaitWithTimeout(fml::TimeDelta::FromMilliseconds(50)));
+
+  allow_binder_finish.Signal();
+  binder_thread.join();
+  raster_thread.join();
+
+  EXPECT_TRUE(saw_swapchain_wait_idle.load(std::memory_order_acquire));
+  EXPECT_EQ(wait_idle_thread_id, raster_thread_id);
+  EXPECT_TRUE(impl_expired_on_teardown);
+  EXPECT_TRUE(first_texture_expired_on_teardown);
+  EXPECT_TRUE(second_texture_expired_on_teardown);
+  EXPECT_TRUE(weak_impl.expired());
+  EXPECT_TRUE(weak_first_texture.expired());
+  EXPECT_TRUE(weak_second_texture.expired());
+
   context->Shutdown();
 }
 

@@ -66,7 +66,9 @@ AHBSwapchainImplVK::AHBSwapchainImplVK(
     const CreateTransactionCB& cb,
     const ISize& size,
     bool enable_msaa)
-    : surface_control_(std::move(surface_control)), cb_(cb) {
+    : surface_control_(std::move(surface_control)),
+      callback_state_(std::make_shared<TransactionCallbackState>(this)),
+      cb_(cb) {
   desc_ = android::HardwareBufferDescriptor::MakeForSwapchainImage(size);
   pool_ = std::make_shared<AHBTexturePoolVK>(context, desc_);
   if (!pool_->IsValid()) {
@@ -84,6 +86,10 @@ AHBSwapchainImplVK::AHBSwapchainImplVK(
 }
 
 AHBSwapchainImplVK::~AHBSwapchainImplVK() {
+  if (callback_state_) {
+    Lock lock(callback_state_->mutex);
+    callback_state_->swapchain = nullptr;
+  }
   // Ensure that the Vulkan device is idle before member destructors destroy
   // objects that the device may have been using.
   WaitIdle();
@@ -223,21 +229,21 @@ bool AHBSwapchainImplVK::Present(
     Lock lock(currently_displayed_texture_mutex_);
     in_flight_textures_.push_back(texture);
   }
-  // Only capture a weak reference to `AHBTextureSourceVK` (the transaction
-  // already retains the underlying AHardwareBuffer via `SetContents`) so
-  // pending or dropped transaction callbacks do not keep Vulkan resources alive
-  // past swapchain teardown. A narrow pre-existing race remains if the binder
-  // thread promotes `weak` right before `AHBSwapchainVK` drops its last
-  // reference to `this`.
+  // Capture only `callback_state_` and a weak reference to
+  // `AHBTextureSourceVK` (the transaction already retains the underlying
+  // AHardwareBuffer via `SetContents`) so the binder callback never owns
+  // `AHBSwapchainImplVK` or keeps Vulkan resources alive past swapchain
+  // teardown.
   const bool applied =
-      transaction.Apply([present_id, weak = weak_from_this(),
+      transaction.Apply([present_id, callback_state = callback_state_,
                          weak_texture = std::weak_ptr<AHBTextureSourceVK>(
                              texture)](ASurfaceTransactionStats* stats) {
-        auto thiz = weak.lock();
-        if (!thiz) {
+        Lock lock(callback_state->mutex);
+        if (!callback_state->swapchain) {
           return;
         }
-        thiz->OnTextureUpdatedOnSurfaceControl(weak_texture, stats, present_id);
+        callback_state->swapchain->OnTextureUpdatedOnSurfaceControl(
+            weak_texture, stats, present_id);
       });
   if (!applied) {
     Lock lock(currently_displayed_texture_mutex_);

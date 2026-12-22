@@ -293,11 +293,8 @@ AHBTextureSourceVK::AHBTextureSourceVK(
 
 // |TextureSourceVK|
 AHBTextureSourceVK::~AHBTextureSourceVK() {
-  // If a binder-thread ASurfaceTransaction completion callback promotes its
-  // weak reference to AHBSwapchainImplVK right before swapchain teardown,
-  // AHBTextureSourceVK can still be destroyed after ContextVK and VkDevice
-  // have been destroyed. If the VkDevice is gone, do not call APIs to delete
-  // Vulkan objects.
+  // If the VkDevice has already been destroyed before this texture source is
+  // released, do not call Vulkan APIs to delete child objects.
   if (auto device = device_holder_.lock(); !device) {
     image_view_.release();
     image_.release();

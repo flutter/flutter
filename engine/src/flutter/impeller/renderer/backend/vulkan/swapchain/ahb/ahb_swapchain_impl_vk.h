@@ -131,10 +131,24 @@ class AHBSwapchainImplVK final
  private:
   using AutoSemaSignaler = std::shared_ptr<fml::ScopedCleanupClosure>;
 
+  // Shared between `AHBSwapchainImplVK` and pending SurfaceFlinger transaction
+  // callbacks. Callbacks hold `mutex` for the duration of
+  // `OnTextureUpdatedOnSurfaceControl`, and `~AHBSwapchainImplVK()` acquires
+  // `mutex` to detach and wait for any in-flight callback to finish before
+  // `WaitIdle()` and member destruction.
+  struct TransactionCallbackState {
+    explicit TransactionCallbackState(AHBSwapchainImplVK* impl)
+        : swapchain(impl) {}
+
+    Mutex mutex;
+    AHBSwapchainImplVK* swapchain IPLR_GUARDED_BY(mutex) = nullptr;
+  };
+
   std::weak_ptr<android::SurfaceControl> surface_control_;
   android::HardwareBufferDescriptor desc_;
   std::shared_ptr<AHBTexturePoolVK> pool_;
   std::shared_ptr<SwapchainTransientsVK> transients_;
+  std::shared_ptr<TransactionCallbackState> callback_state_;
 
   // Guards `currently_displayed_texture_`, `last_completed_present_id_`, and
   // `in_flight_textures_`.
