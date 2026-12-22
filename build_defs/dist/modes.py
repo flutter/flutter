@@ -32,7 +32,9 @@ On a Windows host a file has no such mode. GN's archives of a Windows build
 carry what Python reads there instead: 0666, and 0777 for a file whose name
 Windows runs (.exe, .bat, .cmd, .com) -- os.stat makes the execute bits up
 from the name. shipped_mode() gives the same there, whether or not the file
-is read-only, which every output of an action is.
+is read-only, which every output of an action is, and by the name the file
+ships under: GN's file has that name, and the build's may have another (the
+Dart build's `gen_snapshot`, which the archives hold as `gen_snapshot.exe`).
 
 Run as a script, it gives the files an install laid out those modes:
 
@@ -56,6 +58,10 @@ _UNIVERSAL_64 = b'\xca\xfe\xba\xbf'
 # What of an ELF or Mach-O file is a program: an executable, a shared
 # library, a bundle -- not an object file, a core or a dSYM's DWARF file.
 _ELF_TYPES = (2, 3)  # ET_EXEC, ET_DYN
+
+# The ends of the names Windows runs: Python's os.stat gives a file of such
+# a name its execute bits there, in whatever case the name is written.
+_WINDOWS_RUNS = ('.exe', '.bat', '.cmd', '.com')
 _MACH_O_TYPES = (2, 6, 8)  # MH_EXECUTE, MH_DYLIB, MH_BUNDLE
 
 
@@ -104,15 +110,16 @@ def is_program(path):
     return _is_mach_o_program(head)
 
 
-def shipped_mode(path, windows=None):
+def shipped_mode(path, windows=None, name=None):
   """The mode the file ships with: 0o755 or 0o644 (see the module's docstring).
 
   On a Windows host (`windows`: this host by default) 0o777 or 0o666, by the
-  execute bits Python reads there, which say what the file's name is.
+  name the file ships under (`name`: the file's own by default): what the
+  execute bits Python reads there of a file of that name would say.
   """
-  mode = stat.S_IMODE(os.stat(path).st_mode)
   if os.name == 'nt' if windows is None else windows:
-    return 0o777 if mode & 0o111 else 0o666
+    return 0o777 if (name or path).lower().endswith(_WINDOWS_RUNS) else 0o666
+  mode = stat.S_IMODE(os.stat(path).st_mode)
   if not mode & 0o111:
     return 0o644
   if mode & 0o222:

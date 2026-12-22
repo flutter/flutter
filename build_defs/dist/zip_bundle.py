@@ -51,18 +51,21 @@ import assemble_directory  # pylint: disable=wrong-import-position
 import modes  # pylint: disable=wrong-import-position
 
 
-def _store_shipped_modes():
+def _store_shipped_modes(windows=None):
   """Has zipfile record a regular file's shipped mode in place of its own.
 
   ZipFile.write, which zip.py calls for every file, builds the entry with
   ZipInfo.from_file: the file's st_mode in the upper half of external_attr.
+  The shipped mode is asked for under the entry's name, which on a Windows
+  host (`windows`: this host by default) is what decides it (modes.py).
   """
   from_file = zipfile.ZipInfo.from_file.__func__
 
   def shipped(cls, filename, arcname=None, **kwargs):
     info = from_file(cls, filename, arcname, **kwargs)
     if not info.is_dir():
-      info.external_attr = (stat.S_IFREG | modes.shipped_mode(filename)) << 16
+      mode = modes.shipped_mode(filename, windows=windows, name=arcname)
+      info.external_attr = (stat.S_IFREG | mode) << 16
     return info
 
   zipfile.ZipInfo.from_file = classmethod(shipped)

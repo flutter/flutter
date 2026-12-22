@@ -4,11 +4,12 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-"""Tests of zip_bundle.py: the arguments it hands build/zip.py."""
+"""Tests of zip_bundle.py: the arguments it hands build/zip.py, the modes it has zipfile store."""
 
 import os
 import tempfile
 import unittest
+import zipfile
 
 import zip_bundle
 
@@ -81,6 +82,44 @@ class ExpandedTest(unittest.TestCase):
     self.assertEqual(expanded[:5], lines[:5])
     self.assertEqual(expanded[-3:], lines[-3:])
     self.assertTrue(all(one == other for one, other in zip(expanded, lines)))
+
+
+class StoredModeTest(unittest.TestCase):
+  """The mode zipfile stores for an entry once zip_bundle.py has had its say."""
+
+  def stored(self, file_name, entry_name, windows, mode=0o555):
+    """The mode of the entry `entry_name` made of a file `file_name` of `mode`."""
+    directory = tempfile.TemporaryDirectory()
+    self.addCleanup(directory.cleanup)
+    path = os.path.join(directory.name, file_name)
+    with open(path, 'wb') as file:
+      file.write(b'text')
+    os.chmod(path, mode)
+    original = zipfile.ZipInfo.__dict__['from_file']
+    try:
+      zip_bundle._store_shipped_modes(windows=windows)  # pylint: disable=protected-access
+      info = zipfile.ZipInfo.from_file(path, entry_name)
+    finally:
+      zipfile.ZipInfo.from_file = original
+    self.assertEqual(info.filename, entry_name)
+    return (info.external_attr >> 16) & 0o777
+
+  def test_on_a_windows_host_the_entrys_name_decides(self):
+    # The Dart build's gen_snapshot, which the archives hold under the name
+    # Windows runs: GN's archives store 0777 for it.
+    self.assertEqual(self.stored('gen_snapshot', 'gen_snapshot.exe', True), 0o777)
+    self.assertEqual(
+        self.stored('gen_snapshot', 'dart-sdk/bin/utils/gen_snapshot.exe', True), 0o777
+    )
+    # And not the file's: no entry of that name, no 0777.
+    self.assertEqual(self.stored('tool.exe', 'data/tool', True), 0o666)
+    self.assertEqual(self.stored('icudtl.dat', 'icudtl.dat', True), 0o666)
+    self.assertEqual(self.stored('flutter_windows.dll', 'flutter_windows.dll', True), 0o666)
+
+  def test_on_any_other_host_the_file_decides(self):
+    # A file without an execute bit ships as 0644 under any name.
+    self.assertEqual(self.stored('note', 'note.exe', False, mode=0o444), 0o644)
+    self.assertEqual(self.stored('note.exe', 'note', False, mode=0o444), 0o644)
 
 
 if __name__ == '__main__':

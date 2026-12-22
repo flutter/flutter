@@ -149,6 +149,28 @@ class WindowsShippedModeTest(ModesTestCase):
     self.assertEqual(modes.shipped_mode(self.file('a.exe', mode=0o777), windows=True), 0o777)
     self.assertEqual(modes.shipped_mode(self.file('a.h', mode=0o666), windows=True), 0o666)
 
+  def test_the_name_decides_not_another_hosts_mode_bits(self):
+    self.assertEqual(modes.shipped_mode(self.file('README', mode=0o755), windows=True), 0o666)
+    self.assertEqual(modes.shipped_mode(self.file('b.exe', mode=0o644), windows=True), 0o777)
+    self.assertEqual(modes.shipped_mode(self.file('RUN.BAT', mode=0o644), windows=True), 0o777)
+    # The end of the name, and the whole of it.
+    self.assertEqual(modes.shipped_mode(self.file('a.exe.manifest'), windows=True), 0o666)
+    self.assertEqual(modes.shipped_mode(self.file('exe'), windows=True), 0o666)
+
+  def test_the_name_it_ships_under_is_the_name(self):
+    # The Dart build's file, which the archives hold as gen_snapshot.exe.
+    built = self.file('gen_snapshot', mode=0o555)
+    self.assertEqual(modes.shipped_mode(built, windows=True, name='gen_snapshot.exe'), 0o777)
+    self.assertEqual(modes.shipped_mode(built, windows=True, name='bin/Gen_Snapshot.EXE'), 0o777)
+    self.assertEqual(modes.shipped_mode(built, windows=True), 0o666)
+    # The other way round: a name Windows runs, shipped under one it does not.
+    tool = self.file('tool.exe', mode=0o555)
+    self.assertEqual(modes.shipped_mode(tool, windows=True, name='data/tool'), 0o666)
+    # No other host asks the name.
+    self.assertEqual(
+        modes.shipped_mode(self.file('note', mode=0o444), windows=False, name='note.exe'), 0o644
+    )
+
   @unittest.skipUnless(os.name == 'nt', 'what Python reads of a file on a Windows host')
   def test_this_host_is_asked_by_default(self):
     self.assertEqual(modes.shipped_mode(self.file('gen_snapshot.exe', mode=0o555)), 0o777)
