@@ -769,10 +769,12 @@ public class FlutterJNI {
             (width, height) -> {
               nativeImageHeaderCallback(imageGeneratorAddress, width, height);
             });
+      } catch (OutOfMemoryError e) {
+        // Don't log the stack trace. Building it allocates memory, so it could throw again.
+        Log.e(TAG, "Failed to decode image: out of memory");
       } catch (Throwable t) {
         // Native code aborts the process if anything is thrown from this method. Catch everything,
-        // including OutOfMemoryError from very large images, so that native code sees a null bitmap
-        // and reports a decoding error to Dart instead.
+        // so that native code sees a null bitmap and reports a decoding error to Dart instead.
         Log.e(TAG, "Failed to decode image", t);
       }
     }

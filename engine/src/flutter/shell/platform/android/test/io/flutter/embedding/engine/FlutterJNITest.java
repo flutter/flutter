@@ -47,6 +47,7 @@ import io.flutter.plugin.localization.LocalizationPlugin;
 import io.flutter.plugin.platform.PlatformViewsController;
 import io.flutter.plugin.platform.PlatformViewsController2;
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.After;
@@ -55,6 +56,7 @@ import org.junit.runner.RunWith;
 import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowLog;
 import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(AndroidJUnit4.class)
@@ -889,6 +891,10 @@ public class FlutterJNITest {
   @Test
   public void decodeImage_returnsNullOnOutOfMemoryError() {
     assertDecodeImageReturnsNullWhenThrowing(new OutOfMemoryError("image too large"));
+
+    // Building a stack trace could run out of memory again.
+    List<ShadowLog.LogItem> logs = ShadowLog.getLogsForTag("FlutterJNI");
+    assertNull(logs.get(logs.size() - 1).throwable);
   }
 
   private static void assertDecodeImageReturnsNullWhenThrowing(Throwable throwable) {
