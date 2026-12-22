@@ -85,17 +85,6 @@ GPUTracerVK::FrameScope::FrameScope(FrameScope&& other) noexcept
   other.active_ = false;
 }
 
-GPUTracerVK::FrameScope& GPUTracerVK::FrameScope::operator=(
-    FrameScope&& other) noexcept {
-  if (this != &other) {
-    End();
-    tracer_ = std::move(other.tracer_);
-    active_ = other.active_;
-    other.active_ = false;
-  }
-  return *this;
-}
-
 void GPUTracerVK::FrameScope::End() {
   if (!active_) {
     return;

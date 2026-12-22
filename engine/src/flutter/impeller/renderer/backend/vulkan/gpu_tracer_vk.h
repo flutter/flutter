@@ -42,7 +42,7 @@ class GPUTracerVK : public std::enable_shared_from_this<GPUTracerVK> {
     ~FrameScope();
 
     FrameScope(FrameScope&& other) noexcept;
-    FrameScope& operator=(FrameScope&& other) noexcept;
+    FrameScope& operator=(FrameScope&&) = delete;
 
     FrameScope(const FrameScope&) = delete;
     FrameScope& operator=(const FrameScope&) = delete;
