@@ -14,7 +14,7 @@ DeviceBufferVK::BufferResource::~BufferResource() {
     auto lock = tracker->LockShared();
     if (!tracker->IsShutdown()) {
       tracker->Unregister(this);
-      info = {};
+      mapped_data.store(nullptr, std::memory_order_release);
       buffer.reset();
     }
   }
@@ -22,7 +22,7 @@ DeviceBufferVK::BufferResource::~BufferResource() {
 
 void DeviceBufferVK::BufferResource::Invalidate(void* ptr) {
   auto* self = static_cast<BufferResource*>(ptr);
-  self->info = {};
+  self->mapped_data.store(nullptr, std::memory_order_release);
   self->buffer.reset();
 }
 
@@ -37,9 +37,9 @@ DeviceBufferVK::DeviceBufferVK(DeviceBufferDescriptor desc,
       tracker_(tracker),
       resource_(ContextVK::Cast(*context_.lock().get()).GetResourceManager(),
                 BufferResource{
-                    std::move(buffer),  //
-                    info,               //
-                    std::move(tracker)  //
+                    std::move(buffer),                        //
+                    static_cast<uint8_t*>(info.pMappedData),  //
+                    std::move(tracker)                        //
                 }),
       is_host_coherent_(is_host_coherent) {
   if (tracker_) {
@@ -52,11 +52,7 @@ DeviceBufferVK::DeviceBufferVK(DeviceBufferDescriptor desc,
 DeviceBufferVK::~DeviceBufferVK() = default;
 
 uint8_t* DeviceBufferVK::OnGetContents() const {
-  auto lock = LockIfValid();
-  if (!lock) {
-    return nullptr;
-  }
-  return static_cast<uint8_t*>(resource_->info.pMappedData);
+  return resource_->mapped_data.load(std::memory_order_acquire);
 }
 
 std::optional<std::shared_lock<std::shared_mutex>> DeviceBufferVK::LockIfValid()
@@ -76,7 +72,7 @@ bool DeviceBufferVK::OnCopyHostBuffer(const uint8_t* source,
   if (!lock) {
     return false;
   }
-  uint8_t* dest = static_cast<uint8_t*>(resource_->info.pMappedData);
+  uint8_t* dest = resource_->mapped_data.load(std::memory_order_acquire);
 
   if (!dest) {
     return false;
