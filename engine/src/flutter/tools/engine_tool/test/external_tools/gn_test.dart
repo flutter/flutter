@@ -2,9 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:io' as io;
+
 import 'package:engine_tool/src/gn.dart';
 import 'package:engine_tool/src/label.dart';
 import 'package:engine_tool/src/logger.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../src/utils.dart';
@@ -39,6 +42,66 @@ void main() {
         ),
       ),
     );
+  });
+
+  group('gn.desc when no targets match', () {
+    late TestEnvironment testEnv;
+
+    setUp(() {
+      testEnv = TestEnvironment.withTestEngine(
+        cannedProcesses: [
+          CannedProcess(
+            (List<String> command) => command.contains('desc'),
+            exitCode: 1,
+            stdout: 'The input foo:bar matches no targets, configs or files.',
+          ),
+        ],
+      );
+      io.Directory(p.join(testEnv.environment.engine.flutterDir.path, 'fml'))
+          .createSync(recursive: true);
+    });
+
+    tearDown(() {
+      testEnv.cleanup();
+    });
+
+    Future<String> warningFor(String pattern) async {
+      final gn = Gn.fromEnvironment(testEnv.environment);
+      expect(await gn.desc('out/Release', TargetPattern.parse(pattern)), isEmpty);
+      final List<String> warnings = [
+        for (final r in testEnv.testLogs)
+          if (r.level == Logger.warningLevel) r.message.trim(),
+      ];
+      expect(warnings, hasLength(1));
+      return warnings.single;
+    }
+
+    test('suggests the //flutter/ prefix when that directory exists', () async {
+      expect(
+        await warningFor('//fml:fml_unittests'),
+        'No targets matched the pattern `//fml:fml_unittests`. '
+        'Did you mean `//flutter/fml:fml_unittests`?',
+      );
+    });
+
+    test('suggests the //flutter/ prefix for a recursive pattern', () async {
+      expect(
+        await warningFor('//fml/...'),
+        'No targets matched the pattern `//fml/...`. Did you mean `//flutter/fml/...`?',
+      );
+    });
+
+    test('suggests listing the package for an unknown target', () async {
+      expect(
+        await warningFor('//flutter/fml:nope'),
+        'No targets matched the pattern `//flutter/fml:nope`. '
+        'To list the targets in `//flutter/fml`, run `et query targets //flutter/fml:all`.',
+      );
+    });
+
+    test('does not suggest a prefix when the directory does not exist', () async {
+      expect(await warningFor('//nope/...'), 'No targets matched the pattern `//nope/...`.');
+    });
   });
 
   test('gn.desc handles unparseable stdout', () async {

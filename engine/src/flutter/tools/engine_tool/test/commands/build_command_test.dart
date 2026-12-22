@@ -456,7 +456,7 @@ The input testing/foo:foo matches no targets, configs or files.
 
     expect(
       testEnv.testLogs.map((LogRecord r) => r.message).join(),
-      contains('No targets matched the pattern `testing/foo'),
+      contains('No targets matched the pattern `//testing/foo:foo`.'),
     );
   });
 
