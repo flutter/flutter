@@ -125,6 +125,12 @@ BlurInfo CalculateBlurInfo(const Entity& entity,
   };
 }
 
+/// Whether the blur is so small that the filter returns its input as it is.
+bool IsWithoutBlur(const BlurInfo& blur_info) {
+  return blur_info.scaled_sigma.x < kEhCloseEnough &&
+         blur_info.scaled_sigma.y < kEhCloseEnough;
+}
+
 /// Perform FilterInput::GetSnapshot with safety checks.
 std::optional<Snapshot> GetSnapshot(const std::shared_ptr<FilterInput>& input,
                                     const ContentContext& renderer,
@@ -333,6 +339,30 @@ std::optional<Rect> CalculateNeededRegion(
   return Rect::MakeLTRB(x->start, y->start, x->end, y->end);
 }
 
+/// Calculates the scale of the down-sampling pass.
+Scalar CalculateDownsampleScalar(Vector2 scaled_sigma) {
+  return std::min(GaussianBlurFilterContents::CalculateScale(scaled_sigma.x),
+                  GaussianBlurFilterContents::CalculateScale(scaled_sigma.y));
+}
+
+/// Calculates the padding for a blur of a whole input of `size`, so that the
+/// padded size can be divided by the down-sample divisor.
+Vector2 CalculateDivisiblePadding(Size size,
+                                  Vector2 padding,
+                                  Scalar downsample_scalar) {
+  Size padded_size = Rect::MakeSize(size).Expand(padding).GetSize();
+  Vector2 divisible_size(
+      CeilToDivisible(padded_size.width, 1.0 / downsample_scalar),
+      CeilToDivisible(padded_size.height, 1.0 / downsample_scalar));
+  // Only make the padding divisible if we already have padding.  If we don't
+  // have padding adding more can add artifacts to hard blur edges.
+  return Vector2(
+      padding.x > 0 ? padding.x + (divisible_size.x - padded_size.width) / 2.0
+                    : 0.f,
+      padding.y > 0 ? padding.y + (divisible_size.y - padded_size.height) / 2.0
+                    : 0.f);
+}
+
 /// Calculates info required for the down-sampling pass.
 DownsamplePassArgs CalculateDownsamplePassArgs(
     Vector2 scaled_sigma,
@@ -342,9 +372,7 @@ DownsamplePassArgs CalculateDownsamplePassArgs(
     const std::optional<Quad>& source_bounds,
     const std::shared_ptr<FilterInput>& input,
     const Entity& snapshot_entity) {
-  Scalar desired_scalar =
-      std::min(GaussianBlurFilterContents::CalculateScale(scaled_sigma.x),
-               GaussianBlurFilterContents::CalculateScale(scaled_sigma.y));
+  Scalar desired_scalar = CalculateDownsampleScalar(scaled_sigma);
 
   // TODO(jonahwilliams): If desired_scalar is 1.0 and we fully acquired the
   // gutter from the expanded_coverage_hint, we can skip the downsample pass.
@@ -397,21 +425,8 @@ DownsamplePassArgs CalculateDownsamplePassArgs(
     Vector2 downsampled_size = source_rect_padded.GetSize() * downsample_scalar;
     ISize subpass_size =
         ISize(ceil(downsampled_size.x), ceil(downsampled_size.y));
-    Vector2 divisible_size(CeilToDivisible(source_rect_padded.GetSize().width,
-                                           1.0 / downsample_scalar.x),
-                           CeilToDivisible(source_rect_padded.GetSize().height,
-                                           1.0 / downsample_scalar.y));
-    // Only make the padding divisible if we already have padding.  If we don't
-    // have padding adding more can add artifacts to hard blur edges.
-    Vector2 divisible_padding(
-        padding.x > 0
-            ? padding.x +
-                  (divisible_size.x - source_rect_padded.GetSize().width) / 2.0
-            : 0.f,
-        padding.y > 0
-            ? padding.y +
-                  (divisible_size.y - source_rect_padded.GetSize().height) / 2.0
-            : 0.f);
+    Vector2 divisible_padding = CalculateDivisiblePadding(
+        source_rect.GetSize(), padding, desired_scalar);
     source_rect_padded = source_rect.Expand(divisible_padding);
 
     Vector2 effective_scalar =
@@ -843,6 +858,23 @@ std::optional<Rect> GaussianBlurFilterContents::GetFilterCoverage(
       Point(blur_info.local_padding.x, blur_info.local_padding.y));
 }
 
+std::optional<Rect> GaussianBlurFilterContents::GetFilterCoverageToRasterize(
+    const FilterInput::Vector& inputs,
+    const Entity& entity,
+    const Matrix& effect_transform) const {
+  BlurInfo blur_info = CalculateBlurInfo(entity, effect_transform, sigma_);
+  if (inputs.empty() || IsWithoutBlur(blur_info)) {
+    return std::nullopt;
+  }
+  std::optional<Rect> input_coverage = inputs[0]->GetCoverage(entity);
+  if (!input_coverage.has_value()) {
+    return std::nullopt;
+  }
+  return input_coverage->Expand(CalculateDivisiblePadding(
+      input_coverage->GetSize(), blur_info.padding,
+      CalculateDownsampleScalar(blur_info.scaled_sigma)));
+}
+
 std::optional<Entity> GaussianBlurFilterContents::RenderFilter(
     const FilterInput::Vector& inputs,
     const ContentContext& renderer,
@@ -892,8 +924,7 @@ std::optional<Entity> GaussianBlurFilterContents::RenderFilter(
     source_bounds = bounds_->GetTransformedPoints(transform);
   }
 
-  if (blur_info.scaled_sigma.x < kEhCloseEnough &&
-      blur_info.scaled_sigma.y < kEhCloseEnough) {
+  if (IsWithoutBlur(blur_info)) {
     Entity result =
         Entity::FromSnapshot(input_snapshot.value(),
                              entity.GetBlendMode());  // No blur to render.

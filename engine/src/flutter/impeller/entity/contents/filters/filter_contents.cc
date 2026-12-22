@@ -227,6 +227,22 @@ std::optional<Rect> FilterContents::GetSourceCoverage(
   return inputs_coverage;
 }
 
+std::optional<Rect> FilterContents::GetCoverageToRasterize(
+    const Entity& entity) const {
+  Entity entity_with_local_transform = entity.Clone();
+  entity_with_local_transform.SetTransform(GetTransform(entity.GetTransform()));
+
+  return GetFilterCoverageToRasterize(inputs_, entity_with_local_transform,
+                                      effect_transform_);
+}
+
+std::optional<Rect> FilterContents::GetFilterCoverageToRasterize(
+    const FilterInput::Vector& inputs,
+    const Entity& entity,
+    const Matrix& effect_transform) const {
+  return std::nullopt;
+}
+
 std::optional<Entity> FilterContents::GetEntity(
     const ContentContext& renderer,
     const Entity& entity,

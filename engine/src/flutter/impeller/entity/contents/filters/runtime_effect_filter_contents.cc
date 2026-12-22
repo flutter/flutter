@@ -43,13 +43,25 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
     return std::nullopt;
   }
 
-  std::optional<Snapshot> input_snapshot =
-      inputs[0]->GetSnapshot("RuntimeEffectContents", renderer, entity);
+  // If the input has to be rasterized again below, only `coverage` is kept of
+  // it. So the input doesn't have to render anything else, for example a blur
+  // of the whole screen.
+  std::optional<Rect> maybe_input_coverage =
+      inputs[0]->GetCoverageToRasterize(entity);
+  std::optional<Rect> coverage_limit;
+  if (maybe_input_coverage.has_value()) {
+    coverage_limit = coverage;
+  }
+
+  std::optional<Snapshot> input_snapshot = inputs[0]->GetSnapshot(
+      "RuntimeEffectContents", renderer, entity, coverage_limit);
   if (!input_snapshot.has_value()) {
     return std::nullopt;
   }
 
-  std::optional<Rect> maybe_input_coverage = input_snapshot->GetCoverage();
+  if (!maybe_input_coverage.has_value()) {
+    maybe_input_coverage = input_snapshot->GetCoverage();
+  }
   if (!maybe_input_coverage.has_value()) {
     return std::nullopt;
   }

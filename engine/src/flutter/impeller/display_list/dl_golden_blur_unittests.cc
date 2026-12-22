@@ -5,7 +5,10 @@
 #include "impeller/display_list/dl_golden_unittests.h"
 
 #include "flutter/display_list/dl_builder.h"
+#include "flutter/display_list/effects/dl_image_filter.h"
 #include "flutter/display_list/effects/dl_mask_filter.h"
+#include "flutter/display_list/effects/dl_runtime_effect.h"
+#include "flutter/impeller/display_list/dl_runtime_effect_impeller.h"
 #include "flutter/impeller/display_list/testing/render_text_in_canvas.h"
 #include "flutter/impeller/display_list/testing/rmse.h"
 #include "flutter/impeller/geometry/round_rect.h"
@@ -156,36 +159,48 @@ TEST_P(DlGoldenTest, ShimmerTest) {
   EXPECT_TRUE(average_rmse >= 0.0) << "average_rmse: " << average_rmse;
 }
 
+namespace {
+
+constexpr DlRect kScreen = DlRect::MakeLTRB(0, 0, 1024, 768);
+
+/// Filters the backdrop in `filtered`, and only shows what is in `shown`.
+sk_sp<DisplayList> DrawFilteredBackdrop(const sk_sp<DlImage>& image,
+                                        const impeller::Point& content_scale,
+                                        const DlImageFilter* filter,
+                                        const DlRect& filtered,
+                                        const DlRect& shown) {
+  DisplayListBuilder builder;
+  builder.Scale(content_scale.x, content_scale.y);
+  builder.DrawImageRect(image, kScreen, DlImageSampling::kLinear);
+  // Vertical edges, to notice when the backdrop gets displaced.
+  for (int i = 0; i < 11; i++) {
+    builder.DrawRect(DlRect::MakeXYWH(i * 100, 0, 30, kScreen.GetHeight()),
+                     DlPaint(DlColor::kWhite()));
+  }
+
+  builder.Save();
+  builder.ClipRect(filtered);
+  builder.SaveLayer(std::nullopt, /*paint=*/nullptr, filter);
+  builder.Restore();
+  builder.Restore();
+
+  builder.ClipRect(shown, DlClipOp::kDifference);
+  builder.DrawColor(DlColor::kBlack(), DlBlendMode::kSrc);
+  return builder.Build();
+}
+
+}  // namespace
+
 // The blur of a backdrop must look like a part of the blurred screen wherever
 // its clip is, no matter if the clip touches the edges of the screen or not.
 TEST_P(DlGoldenTest, BackdropBlurDoesNotDependOnClip) {
-  impeller::Point content_scale = GetContentScale();
   sk_sp<DlImage> image = CreateDlImageForFixture("boston.jpg");
-  const DlRect screen = DlRect::MakeLTRB(0, 0, 1024, 768);
-
-  // Blurs the backdrop in `blurred`, and only shows what is in `shown`.
   auto make_screenshot = [&](const DlRect& blurred, const DlRect& shown,
                              const DlSize& sigma) {
-    DisplayListBuilder builder;
-    builder.Scale(content_scale.x, content_scale.y);
-    builder.DrawImageRect(image, screen, DlImageSampling::kLinear);
-    // Vertical edges, to notice when the backdrop gets displaced.
-    for (int i = 0; i < 11; i++) {
-      builder.DrawRect(DlRect::MakeXYWH(i * 100, 0, 30, screen.GetHeight()),
-                       DlPaint(DlColor::kWhite()));
-    }
-
-    builder.Save();
-    builder.ClipRect(blurred);
     auto blur =
         DlImageFilter::MakeBlur(sigma.width, sigma.height, DlTileMode::kMirror);
-    builder.SaveLayer(std::nullopt, /*paint=*/nullptr, blur.get());
-    builder.Restore();
-    builder.Restore();
-
-    builder.ClipRect(shown, DlClipOp::kDifference);
-    builder.DrawColor(DlColor::kBlack(), DlBlendMode::kSrc);
-    return MakeScreenshot(builder.Build());
+    return MakeScreenshot(DrawFilteredBackdrop(image, GetContentScale(),
+                                               blur.get(), blurred, shown));
   };
 
   for (const DlSize& sigma :
@@ -201,7 +216,7 @@ TEST_P(DlGoldenTest, BackdropBlurDoesNotDependOnClip) {
              DlRect::MakeLTRB(199, 149, 977, 721),
          }) {
       std::unique_ptr<impeller::testing::Screenshot> expected =
-          make_screenshot(screen, clip, sigma);
+          make_screenshot(kScreen, clip, sigma);
       std::unique_ptr<impeller::testing::Screenshot> actual =
           make_screenshot(clip, clip, sigma);
       if (!expected || !actual) {
@@ -209,6 +224,54 @@ TEST_P(DlGoldenTest, BackdropBlurDoesNotDependOnClip) {
       }
       // It's below 0.1 on Metal and OpenGL ES, mostly 0. SwiftShader rounds the
       // texture coordinates, which changes some pixels by one or two levels.
+      EXPECT_LT(RMSE(expected.get(), actual.get()), 0.5)
+          << "sigma: " << sigma << " clip: " << clip;
+    }
+  }
+}
+
+// Under a shader, only the part of the blur that is in the clip gets rendered,
+// too. The shader still has to find it at the same place.
+TEST_P(DlGoldenTest, BackdropBlurUnderShaderDoesNotDependOnClip) {
+  absl::StatusOr<impeller::RuntimeStage::Map> stages =
+      OpenAssetAsRuntimeStage("runtime_stage_filter_circle.frag.iplr");
+  ASSERT_TRUE(stages.ok());
+  sk_sp<DlRuntimeEffect> effect =
+      DlRuntimeEffectImpeller::Make(stages.value()[GetRuntimeStageBackend()]);
+  sk_sp<DlImage> image = CreateDlImageForFixture("boston.jpg");
+
+  // The shader draws a circle in the middle of `shown`, and what is under it
+  // everywhere else.
+  auto make_screenshot = [&](const DlRect& filtered, const DlRect& shown,
+                             DlScalar sigma) {
+    struct FragUniforms {
+      impeller::Vector2 size;
+      impeller::Vector2 origin;
+    } frag_uniforms = {.origin = shown.GetCenter() * GetContentScale()};
+    auto uniform_data =
+        std::make_shared<std::vector<uint8_t>>(sizeof(FragUniforms));
+    memcpy(uniform_data->data(), &frag_uniforms, sizeof(FragUniforms));
+    auto filter = DlImageFilter::MakeCompose(
+        /*outer=*/DlImageFilter::MakeRuntimeEffect(effect, {nullptr},
+                                                   uniform_data),
+        /*inner=*/DlImageFilter::MakeBlur(sigma, sigma, DlTileMode::kMirror));
+    return MakeScreenshot(DrawFilteredBackdrop(image, GetContentScale(),
+                                               filter.get(), filtered, shown));
+  };
+
+  for (DlScalar sigma : {5.0f, 30.0f}) {
+    for (const DlRect& clip : {
+             DlRect::MakeLTRB(403, 255, 603, 405),
+             DlRect::MakeLTRB(0, 0, 1024, 200),
+             DlRect::MakeLTRB(600, 400, 1024, 768),
+         }) {
+      std::unique_ptr<impeller::testing::Screenshot> expected =
+          make_screenshot(kScreen, clip, sigma);
+      std::unique_ptr<impeller::testing::Screenshot> actual =
+          make_screenshot(clip, clip, sigma);
+      if (!expected || !actual) {
+        GTEST_SKIP() << "making screenshots not supported.";
+      }
       EXPECT_LT(RMSE(expected.get(), actual.get()), 0.5)
           << "sigma: " << sigma << " clip: " << clip;
     }

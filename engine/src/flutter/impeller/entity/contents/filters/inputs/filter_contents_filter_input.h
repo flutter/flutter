@@ -29,6 +29,10 @@ class FilterContentsFilterInput final : public FilterInput {
       const Rect& output_limit) const override;
 
   // |FilterInput|
+  std::optional<Rect> GetCoverageToRasterize(
+      const Entity& entity) const override;
+
+  // |FilterInput|
   Matrix GetLocalTransform(const Entity& entity) const override;
 
   // |FilterInput|

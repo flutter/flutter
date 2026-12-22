@@ -82,6 +82,17 @@ class FilterInput {
   virtual std::optional<Rect> GetSourceCoverage(const Matrix& effect_transform,
                                                 const Rect& output_limit) const;
 
+  /// @brief  If a runtime effect can't read the snapshot of this input as it
+  ///         is, the coverage that this snapshot has without a coverage limit.
+  ///
+  ///         Such a snapshot gets rasterized again, and only the part of it
+  ///         that is needed is kept. This tells it before the snapshot is made,
+  ///         so that the rest doesn't have to be rendered.
+  ///
+  /// @see    `Snapshot::needs_rasterization_for_runtime_effects`
+  virtual std::optional<Rect> GetCoverageToRasterize(
+      const Entity& entity) const;
+
   /// @brief  Get the local transform of this filter input. This transform is
   ///         relative to the `Entity` transform space.
   virtual Matrix GetLocalTransform(const Entity& entity) const;

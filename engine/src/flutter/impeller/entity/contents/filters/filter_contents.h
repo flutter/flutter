@@ -177,6 +177,12 @@ class FilterContents : public Contents {
   std::optional<Rect> GetSourceCoverage(const Matrix& effect_transform,
                                         const Rect& output_limit) const;
 
+  /// @brief  If a runtime effect can't read the snapshot of this filter as it
+  ///         is, the coverage that this snapshot has without a coverage limit.
+  ///
+  /// @see    `FilterInput::GetCoverageToRasterize`
+  std::optional<Rect> GetCoverageToRasterize(const Entity& entity) const;
+
   virtual Matrix GetLocalTransform(const Matrix& parent_transform) const;
 
   Matrix GetTransform(const Matrix& parent_transform) const;
@@ -205,6 +211,14 @@ class FilterContents : public Contents {
   virtual std::optional<Rect> GetFilterSourceCoverage(
       const Matrix& effect_transform,
       const Rect& output_limit) const = 0;
+
+  /// @brief  Internal utility method for |GetCoverageToRasterize|. Filters that
+  ///         set `Snapshot::needs_rasterization_for_runtime_effects` override
+  ///         it.
+  virtual std::optional<Rect> GetFilterCoverageToRasterize(
+      const FilterInput::Vector& inputs,
+      const Entity& entity,
+      const Matrix& effect_transform) const;
 
   /// Applies the specific filter logic to the given inputs and returns an
   /// Entity representing the filtered result.
