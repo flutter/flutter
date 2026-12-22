@@ -14,6 +14,7 @@ import '../features.dart';
 import '../template.dart' show kAllCreatePlatforms;
 import 'extension_discovery.dart';
 import 'extension_manager.dart';
+import 'project_extension_finder.dart';
 
 /// Manages querying platform templates from extension isolates.
 ///
@@ -27,18 +28,16 @@ base class ExtensionTemplateManager {
     required this._extensionManager,
     required this._featureFlags,
     required this._fileSystem,
-    required this._flutterRoot,
     required this._logger,
   });
 
   final ExtensionManager _extensionManager;
   final FeatureFlags _featureFlags;
   final FileSystem _fileSystem;
-  final String _flutterRoot;
   final Logger _logger;
 
   Map<ExtensionTemplateType, Set<String>>? _cachedPlatforms;
-  Future<void>? _loadFuture;
+  int _cachedGeneration = -1;
   final _platformOwners = <String, ExtensionConnection>{};
 
   /// Cached custom platform identifiers for [templateType].
@@ -48,18 +47,27 @@ base class ExtensionTemplateManager {
   /// Retrieves custom platform identifiers for [templateType] by routing
   /// `template.getSupportedPlatforms` to active tool extensions.
   ///
-  /// Results are cached after the first call.
+  /// Results are cached after the first call and refreshed if additional
+  /// extension connections are registered.
   Future<Set<String>> getSupportedPlatforms(ExtensionTemplateType templateType) async {
     if (!_featureFlags.isToolExtensionsEnabled) {
       return const <String>{};
     }
-    await (_loadFuture ??= _loadSupportedPlatforms());
+    await _ensureSupportedPlatformsLoaded();
     return cachedPlatforms(templateType);
   }
 
-  Future<void> _loadSupportedPlatforms() async {
-    await _extensionManager.ensureInitialized();
+  Future<void> _ensureSupportedPlatformsLoaded() async {
+    await _extensionManager.ensureInitialized(
+      requiredServices: const <String>{TemplateService.serviceNamespace},
+    );
+    if (_cachedPlatforms == null || _cachedGeneration != _extensionManager.connectionGeneration) {
+      await _loadSupportedPlatforms();
+    }
+  }
 
+  Future<void> _loadSupportedPlatforms() async {
+    final int generation = _extensionManager.connectionGeneration;
     final connections = <ExtensionConnection>[
       for (final ExtensionConnection connection in _extensionManager.connections)
         if (connection.capabilities.services.contains(TemplateService.serviceNamespace)) connection,
@@ -88,6 +96,7 @@ base class ExtensionTemplateManager {
       }),
     );
 
+    _platformOwners.clear();
     for (final (ExtensionConnection connection, Object? rpcResult) in results.nonNulls) {
       _collectSupportedPlatforms(
         connection: connection,
@@ -100,6 +109,7 @@ base class ExtensionTemplateManager {
       for (final MapEntry(:key, :value) in platformsByType.entries)
         key: Set<String>.unmodifiable(value),
     };
+    _cachedGeneration = generation;
   }
 
   void _collectSupportedPlatforms({
@@ -185,7 +195,7 @@ base class ExtensionTemplateManager {
     if (!_featureFlags.isToolExtensionsEnabled) {
       return null;
     }
-    await (_loadFuture ??= _loadSupportedPlatforms());
+    await _ensureSupportedPlatformsLoaded();
 
     final ExtensionConnection? owner = _platformOwners[platform];
     if (owner == null || !cachedPlatforms(templateType).contains(platform)) {
@@ -250,34 +260,28 @@ base class ExtensionTemplateManager {
 
   /// Resolves a [template]'s `package:` URI to a local directory.
   ///
-  /// Currently only supports `package:flutter_tools/` and
-  /// `package:flutter_tools_extension_linux_prototype/` URIs, resolving them
-  /// relative to the Flutter SDK root.
+  /// Supports discovered project extension package URIs.
   Directory resolveTemplateDirectory(ExtensionPlatformTemplate template) {
     final List<String> segments = template.templateUri.pathSegments;
     final String packageName = segments.first;
-    // TODO(bkonyi): Resolve package URIs generically using package config or discovered paths.
-    final String packageLibPath = switch (packageName) {
-      'flutter_tools' => _fileSystem.path.join(_flutterRoot, 'packages', 'flutter_tools', 'lib'),
-      'flutter_tools_extension_linux_prototype' => _fileSystem.path.join(
-        _flutterRoot,
-        'packages',
-        'flutter_tools',
-        'packages',
-        'flutter_tools_extension_linux_prototype',
-        'lib',
-      ),
-      _ => throw ArgumentError.value(
+    final DiscoveredProjectExtension? extension = _extensionManager.discoveredExtension(
+      packageName,
+    );
+    if (extension == null) {
+      throw ArgumentError.value(
         template.templateUri,
         'template',
         'Unsupported template package: "$packageName".',
-      ),
-    };
+      );
+    }
+    final String normalizedLibPath = _fileSystem.path.normalize(
+      _fileSystem.directory(extension.packageUri).absolute.path,
+    );
     final String resolvedPath = _fileSystem.path.normalize(
-      _fileSystem.path.joinAll(<String>[packageLibPath, ...segments.skip(1)]),
+      _fileSystem.path.joinAll(<String>[normalizedLibPath, ...segments.skip(1)]),
     );
     // Defense in depth; ExtensionPlatformTemplate already rejects traversal segments.
-    if (!_fileSystem.path.isWithin(packageLibPath, resolvedPath)) {
+    if (!_fileSystem.path.isWithin(normalizedLibPath, resolvedPath)) {
       throw ArgumentError.value(
         template.templateUri,
         'template',

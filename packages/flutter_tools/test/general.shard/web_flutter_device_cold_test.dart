@@ -12,17 +12,15 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/targets/web.dart';
 import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/device.dart';
-import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/isolated/web_flutter_device.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_cold.dart';
 import 'package:flutter_tools/src/web/compiler_config.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../src/common.dart';
-import '../src/fakes.dart' show TestFeatureFlags;
 import '../src/test_build_system.dart';
+import 'resident_runner_helpers.dart' show TestResidentRunnerContext;
 import 'web_flutter_device_test_helpers.dart';
 
 void main() {
@@ -58,17 +56,15 @@ void main() {
     );
     final runner = ColdRunner(
       <FlutterDevice>[harness.webDevice],
-      analytics: const NoOpAnalytics(),
-      applicationPackageFactory: harness.packageFactory,
-      assetBundleFactory: harness.assetBundleFactory,
-      buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
+      context: TestResidentRunnerContext(
+        applicationPackageFactory: harness.packageFactory,
+        assetBundleFactory: harness.assetBundleFactory,
+        buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
+        toolContext: harness.toolContext,
+      ),
       debuggingOptions: options,
-      featureFlags: TestFeatureFlags(),
       stayResident: stayResident,
       target: fileSystem.path.join('lib', 'main.dart'),
-      toolContext: harness.toolContext,
-      xcode: null,
     );
     return (runner, harness.webDevice);
   }

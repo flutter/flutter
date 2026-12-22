@@ -170,7 +170,8 @@ class ExtensionArtifactManager {
   /// [ArtifactService.listRequiredArtifacts] exits via [ToolExit] (using the
   /// extension's clean message for [ToolExtensionException]); when
   /// [extensionName] is `null` (such as during aggregate `flutter precache`),
-  /// the error is logged as a warning and remaining extensions continue.
+  /// workspace member extensions are included during discovery, the error is
+  /// logged as a warning, and remaining extensions continue.
   /// Artifacts whose [ArtifactDependency.name] satisfies [isBuiltInArtifactName]
   /// log a warning and are skipped.
   ///
@@ -188,7 +189,10 @@ class ExtensionArtifactManager {
     final ToolContext(:Logger logger, :OperatingSystemUtils os) = _toolContext;
 
     try {
-      await _extensionManager.ensureInitialized();
+      await _extensionManager.ensureInitialized(
+        includeWorkspaceMembers: extensionName == null,
+        requiredServices: const <String>{ArtifactService.serviceNamespace},
+      );
     } on Object catch (e) {
       logger.printTrace('Failed to initialize extension manager for artifacts: $e');
       return const <String, ResolvedExtensionArtifact>{};
