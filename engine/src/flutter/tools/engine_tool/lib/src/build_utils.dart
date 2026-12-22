@@ -4,7 +4,9 @@
 
 import 'dart:io' as io;
 
+import 'package:collection/collection.dart';
 import 'package:engine_build_configs/engine_build_configs.dart';
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
 import 'environment.dart';
@@ -73,6 +75,96 @@ String mangleConfigName(Environment env, String name) {
 ///   web_tests/artifacts -> web_tests/artifacts
 String demangleConfigName(Environment env, String name) {
   return _doNotMangle(env, name) ? name : '${_osPrefix(env)}$name';
+}
+
+const String _targetPatternHelp =
+    'Target patterns are GN labels relative to the engine "src" directory, for example:\n'
+    '  //flutter/fml:fml_unittests  (a single target)\n'
+    '  //flutter/fml:all            (all targets in //flutter/fml)\n'
+    '  //flutter/fml/...            (all targets in //flutter/fml and its subdirectories)';
+
+/// Parses each of [patterns] (command-line arguments) as a [TargetPattern].
+///
+/// If any pattern is malformed, logs an error that explains the expected
+/// format, including a suggested correction when one can be inferred, and
+/// returns `null`.
+List<TargetPattern>? parseTargetPatterns(Environment environment, Iterable<String> patterns) {
+  final result = <TargetPattern>[];
+  for (final pattern in patterns) {
+    try {
+      result.add(TargetPattern.parse(pattern));
+    } on FormatException catch (e) {
+      final String? suggestion = suggestTargetPattern(environment, pattern);
+      environment.logger.error(
+        'Invalid target pattern "$pattern": ${e.message}\n'
+        '${suggestion != null ? 'Did you mean "$suggestion"?\n' : ''}'
+        '\n'
+        '$_targetPatternHelp',
+      );
+      return null;
+    }
+  }
+  return result;
+}
+
+/// Suggests a valid target pattern for a malformed [pattern], or `null`.
+///
+/// Handles the common mistake of passing a file system path instead of a GN
+/// label, i.e. a path relative to the engine's `src` or `src/flutter`
+/// directory (`flutter/fml`, `fml:fml_unittests`), or an absolute path within
+/// the engine's `src` directory.
+String? suggestTargetPattern(Environment environment, String pattern) {
+  if (pattern.startsWith('//')) {
+    return null;
+  }
+
+  final (package: String dir, :String target, :bool recursive) = splitPathPattern(pattern);
+  final String srcPath = environment.engine.srcDir.path;
+  final String package;
+  if (p.isAbsolute(dir)) {
+    final String normalized = p.normalize(dir);
+    if (!p.isWithin(srcPath, normalized) || !io.Directory(normalized).existsSync()) {
+      return null;
+    }
+    package = p.relative(normalized, from: srcPath);
+  } else {
+    final String? found = <String>[p.normalize(dir), p.normalize(p.join('flutter', dir))]
+        .where((String c) => c != '.' && !c.startsWith('..'))
+        .firstWhereOrNull((String c) => io.Directory(p.join(srcPath, c)).existsSync());
+    if (found == null) {
+      return null;
+    }
+    package = found;
+  }
+
+  final suggestion = '//${p.split(package).join('/')}${recursive ? '/...' : ''}$target';
+  try {
+    TargetPattern.parse(suggestion);
+  } on FormatException {
+    return null;
+  }
+  return suggestion;
+}
+
+/// Splits [pattern], a target pattern written as a file system path, into its
+/// directory, its `:target` suffix (or `''`), and whether it ends in `...`.
+///
+/// A Windows drive prefix (e.g. `C:\`) is not mistaken for the `:` that
+/// separates the target name, and both `/...` and `\...` are recognized.
+@visibleForTesting
+({String package, String target, bool recursive}) splitPathPattern(
+  String pattern, {
+  p.Context? context,
+}) {
+  context ??= p.context;
+  final int colon = pattern.indexOf(':', context.rootPrefix(pattern).length);
+  String package = colon == -1 ? pattern : pattern.substring(0, colon);
+  final String target = colon == -1 ? '' : pattern.substring(colon);
+  final bool recursive = package == '...' || package.endsWith('/...') || package.endsWith(r'\...');
+  if (recursive) {
+    package = package.substring(0, package.length - 3);
+  }
+  return (package: package, target: target, recursive: recursive);
 }
 
 /// Build the build target in the environment.

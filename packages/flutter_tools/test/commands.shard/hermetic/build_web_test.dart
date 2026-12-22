@@ -1305,7 +1305,6 @@ class TestWebBuildCommand extends FlutterCommand<BuildWebCommandContext> {
   }) : this._(
          context: TestBuildCommandContext(
            buildSystem: buildSystem,
-           buildTargets: FakeBuildTargets(),
            featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
            toolContext:
                toolContext ??

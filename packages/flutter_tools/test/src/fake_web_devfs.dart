@@ -22,48 +22,50 @@ import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/isolated/devfs_web.dart';
+import 'package:flutter_tools/src/isolated/web_asset_server.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/web/chrome.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/devfs_config.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
 import 'package:package_config/package_config.dart';
-import 'package:process/process.dart';
 import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
+import 'fake_process_manager.dart';
+import 'fakes.dart';
+
 class _TestWebDevFSContext implements WebDevFSContext {
-  _TestWebDevFSContext(this.toolContext);
+  _TestWebDevFSContext(this._toolContext);
+
+  final ToolContext _toolContext;
 
   @override
-  final ToolContext toolContext;
+  Artifacts get artifacts => _toolContext.artifacts;
 
   @override
-  Artifacts get artifacts => toolContext.artifacts;
+  Cache get cache => _toolContext.cache;
 
   @override
-  Cache get cache => toolContext.cache;
+  Config get config => _toolContext.config;
 
   @override
-  Config get config => toolContext.config;
+  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
 
   @override
-  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+  FileSystem get fs => _toolContext.fs;
 
   @override
-  FileSystem get fs => toolContext.fs;
+  Logger get logger => _toolContext.logger;
 
   @override
-  Logger get logger => toolContext.logger;
+  OperatingSystemUtils get os => _toolContext.os;
 
   @override
-  OperatingSystemUtils get os => toolContext.os;
+  Platform get platform => _toolContext.platform;
 
   @override
-  Platform get platform => toolContext.platform;
-
-  @override
-  ProcessManager get processManager => toolContext.processManager;
+  ProcessManager get processManager => _toolContext.processManager;
 }
 
 /// Helper function to create a [WebDevFS] with sensible defaults.
@@ -212,3 +214,45 @@ class FakeDebugConnection extends Fake implements DebugConnection {
 
 /// A fake [vm_service.VmService] for testing.
 class FakeVmService extends Fake implements vm_service.VmService {}
+
+/// Shared strict test context for [WebAssetServer].
+class TestWebAssetServerContext implements WebAssetServerContext {
+  TestWebAssetServerContext({
+    required this.fs,
+    this._artifacts,
+    this._cache,
+    this._config,
+    this._flutterVersion,
+    this._logger,
+    this._platform,
+  });
+
+  final Artifacts? _artifacts;
+  final Cache? _cache;
+  final Config? _config;
+  final FlutterVersion? _flutterVersion;
+  final Logger? _logger;
+  final Platform? _platform;
+
+  @override
+  late final Artifacts artifacts = _artifacts ?? Artifacts.test();
+
+  @override
+  late final Cache cache =
+      _cache ?? Cache.test(fileSystem: fs, processManager: FakeProcessManager.any());
+
+  @override
+  late final Config config = _config ?? Config.test();
+
+  @override
+  late final FlutterVersion flutterVersion = _flutterVersion ?? FakeFlutterVersion();
+
+  @override
+  final FileSystem fs;
+
+  @override
+  late final Logger logger = _logger ?? BufferLogger.test();
+
+  @override
+  late final Platform platform = _platform ?? FakePlatform();
+}

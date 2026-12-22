@@ -1171,6 +1171,7 @@ class FakeCache extends Fake implements Cache {
   Future<void> updateAll(
     Set<DevelopmentArtifact> requiredArtifacts, {
     bool offline = false,
+    bool force = false,
   }) async {}
 
   @override
@@ -1323,7 +1324,11 @@ class FakeExtensionManager extends Fake implements ExtensionManager {
   void enableMachineMode() {}
 
   @override
-  Future<void> ensureInitialized() async {}
+  Future<void> ensureInitialized({
+    bool includeWorkspaceMembers = false,
+    Set<String>? requiredServices,
+    Directory? startDir,
+  }) async {}
 
   @override
   List<ConfigurationExtension> get configurationExtensions => const <ConfigurationExtension>[];

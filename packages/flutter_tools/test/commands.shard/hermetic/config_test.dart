@@ -264,7 +264,19 @@ void main() {
 
       await commandRunner.run(<String>['config', '--no-enable-swift-package-manager']);
 
-      expect(testLogger.warningText, contains(kSwiftPackageManagerDisabledWarning));
+      // This is intentionally the only test that checks the literal text of
+      // kSwiftPackageManagerDisabledWarning, so the user-facing wording (e.g.
+      // the CocoaPods support timeline) is covered. Other tests should
+      // reference kSwiftPackageManagerDisabledWarning instead of duplicating it.
+      expect(
+        testLogger.warningText,
+        contains(
+          'Enabling Swift Package Manager will be required in a future version of Flutter. '
+          'Flutter plans to end active CocoaPods support in Q1 2028. '
+          'However, CocoaPods is already read-only and in maintenance mode, '
+          'and might stop working with a future Xcode release before then.',
+        ),
+      );
     });
 
     test('displays which config settings are available on stable', () async {
@@ -558,7 +570,11 @@ class FakeExtensionManager extends Fake implements ExtensionManager {
   void enableMachineMode() {}
 
   @override
-  Future<void> ensureInitialized() async {}
+  Future<void> ensureInitialized({
+    bool includeWorkspaceMembers = false,
+    Set<String>? requiredServices,
+    Directory? startDir,
+  }) async {}
 }
 
 final class FakeConfigurationExtension extends ConfigurationExtension {

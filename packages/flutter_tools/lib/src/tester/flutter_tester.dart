@@ -8,6 +8,7 @@ import 'package:process/process.dart';
 
 import '../application_package.dart';
 import '../artifacts.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -37,6 +38,7 @@ abstract interface class FlutterTesterDeviceContext
         ArtifactsProvider,
         BuildSystemProvider,
         BuildTargetsProvider,
+        ConfigProvider,
         FeatureFlagsProvider,
         FileSystemProvider,
         FlutterProjectFactoryProvider,
@@ -45,6 +47,7 @@ abstract interface class FlutterTesterDeviceContext
         NativeAssetsBuilderProvider,
         PlatformProvider,
         ProcessManagerProvider,
+        // TODO(chingjun): Remove once BundleBuilder no longer requires ToolContext.
         ToolContextProvider {}
 
 class FlutterTesterApp extends ApplicationPackage {
@@ -136,6 +139,7 @@ class FlutterTesterDevice extends Device {
   }) async {
     final FlutterTesterDeviceContext(
       :Artifacts artifacts,
+      :Config config,
       :FileSystem fs,
       :FlutterProjectFactory projectFactory,
       :Logger logger,
@@ -196,7 +200,7 @@ class FlutterTesterDevice extends Device {
           'FLUTTER_TEST': 'true',
           if (platform.isWindows && nativeAssetsBuilder != null)
             'PATH':
-                '${nativeAssetsBuilder.windowsBuildDirectory(project, toolContext: _context.toolContext)};${platform.environment['PATH']}',
+                '${nativeAssetsBuilder.windowsBuildDirectory(project, config: config)};${platform.environment['PATH']}',
         },
       );
       if (!debuggingOptions.debuggingEnabled) {

@@ -40,17 +40,17 @@ import 'compile.dart';
 import 'devfs.dart';
 import 'device.dart';
 import 'experimental/extension_device_manager.dart';
-import 'features.dart' show FeatureFlags, FeatureFlagsProvider;
+import 'features.dart' show FeatureFlags;
 import 'hook_runner.dart' show FlutterHookRunner;
 import 'ios/application_package.dart';
 import 'ios/devices.dart';
 import 'macos/xcode.dart';
 import 'project.dart';
-import 'reporting/analytics_provider.dart';
 import 'run_cold.dart';
 import 'run_hot.dart';
 import 'version.dart';
 import 'vmservice.dart';
+import 'web/compile.dart';
 import 'windows/visual_studio.dart';
 
 const kNoClientConnectedMessage = 'Recompile complete. No client connected.';
@@ -72,26 +72,13 @@ abstract interface class FlutterDeviceFactoryContext
 /// Dependencies required by [ResidentRunner].
 abstract interface class ResidentRunnerContext
     implements
-        AnalyticsProvider,
         ApplicationPackageFactoryProvider,
-        ArtifactsProvider,
         AssetBundleFactoryProvider,
-        BuildSystemProvider,
-        BuildTargetsProvider,
-        CacheProvider,
-        ConfigProvider,
-        FeatureFlagsProvider,
-        FileSystemProvider,
-        FlutterProjectFactoryProvider,
-        FlutterVersionProvider,
-        LoggerProvider,
         OperatingSystemUtilsProvider,
         OutputPreferencesProvider,
-        PlatformProvider,
-        ProcessManagerProvider,
         SystemClockProvider,
-        TerminalProvider,
         VisualStudioProvider,
+        WebCompileContext,
         XcodeProvider {}
 
 class FlutterDevice {
@@ -1266,6 +1253,7 @@ abstract class ResidentRunner extends ResidentHandlers {
   BuildTargets get buildTargets => context.buildTargets;
   BuildSystem get buildSystem => context.buildSystem;
   FeatureFlags get featureFlags => context.featureFlags;
+  WebCompileContext get webCompileContext => context;
   @protected
   Xcode get xcode => context.xcode;
 

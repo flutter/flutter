@@ -254,6 +254,9 @@ class _TestFlutterTesterDeviceContext implements FlutterTesterDeviceContext {
   BuildTargets get buildTargets => const BuildTargetsImpl();
 
   @override
+  final Config config = Config.test();
+
+  @override
   final FeatureFlags featureFlags = TestFeatureFlags();
 
   @override
@@ -278,14 +281,14 @@ class _TestFlutterTesterDeviceContext implements FlutterTesterDeviceContext {
   late final FlutterProjectFactory projectFactory = FlutterProjectFactory(
     fileSystem: fs,
     logger: logger,
-    config: Config.test(),
+    config: config,
   );
 
   @override
   late final ToolContext toolContext = FakeToolContext(
     artifacts: artifacts,
-    cache: Cache.test(processManager: processManager),
-    config: Config.test(),
+    cache: Cache.test(fileSystem: fs, processManager: processManager),
+    config: config,
     flutterVersion: flutterVersion,
     fs: fs,
     logger: logger,
