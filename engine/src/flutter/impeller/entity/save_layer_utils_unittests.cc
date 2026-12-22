@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <limits>
+
 #include "flutter/testing/testing.h"
 #include "impeller/entity/contents/filters/filter_contents.h"
 #include "impeller/entity/save_layer_utils.h"
@@ -293,6 +295,32 @@ TEST(SaveLayerUtilsTest,
 
   ASSERT_TRUE(coverage.has_value());
   EXPECT_EQ(coverage.value(), Rect::MakeLTRB(0, 0, 50, 50));
+}
+
+TEST(SaveLayerUtilsTest, RuntimeEffectNeedsContentWithinItsRadius) {
+  auto compute_coverage = [](Scalar radius_x, Scalar radius_y) {
+    return ComputeSaveLayerCoverage(
+        /*content_coverage=*/Rect::MakeLTRB(0, 0, 1000, 1000),  //
+        /*effect_transform=*/{},                                //
+        /*coverage_limit=*/Rect::MakeLTRB(100, 100, 200, 200),  //
+        /*image_filter=*/
+        FilterContents::MakeRuntimeEffect(FilterInput::Make(Rect()),
+                                          /*runtime_stage=*/nullptr,
+                                          /*uniforms=*/nullptr,
+                                          /*texture_inputs=*/{},  //
+                                          radius_x, radius_y));
+  };
+  const Scalar unknown = std::numeric_limits<Scalar>::infinity();
+
+  EXPECT_EQ(compute_coverage(10, 20), Rect::MakeLTRB(90, 80, 210, 220));
+  // The layer stays on the same pixel grid.
+  EXPECT_EQ(compute_coverage(9.2, 19.5), Rect::MakeLTRB(90, 80, 210, 220));
+  // The radius goes past the edge of the content.
+  EXPECT_EQ(compute_coverage(110, 0), Rect::MakeLTRB(0, 100, 310, 200));
+  EXPECT_EQ(compute_coverage(0, 0), Rect::MakeLTRB(100, 100, 200, 200));
+  EXPECT_EQ(compute_coverage(unknown, 20), Rect::MakeLTRB(100, 80, 200, 220));
+  EXPECT_EQ(compute_coverage(unknown, unknown),
+            Rect::MakeLTRB(100, 100, 200, 200));
 }
 
 TEST(SaveLayerUtilsTest, RoundUpCoverageWhenCloseToCoverageLimit) {

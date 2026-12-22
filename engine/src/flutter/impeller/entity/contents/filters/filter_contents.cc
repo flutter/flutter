@@ -108,12 +108,15 @@ std::shared_ptr<FilterContents> FilterContents::MakeRuntimeEffect(
     FilterInput::Ref input,
     std::shared_ptr<RuntimeStage> runtime_stage,
     std::shared_ptr<std::vector<uint8_t>> uniforms,
-    std::vector<RuntimeEffectContents::TextureInput> texture_inputs) {
+    std::vector<RuntimeEffectContents::TextureInput> texture_inputs,
+    Scalar radius_x,
+    Scalar radius_y) {
   auto filter = std::make_shared<impeller::RuntimeEffectFilterContents>();
   filter->SetInputs({std::move(input)});
   filter->SetRuntimeStage(std::move(runtime_stage));
   filter->SetUniforms(std::move(uniforms));
   filter->SetTextureInputs(std::move(texture_inputs));
+  filter->SetRadius(radius_x, radius_y);
   return filter;
 }
 

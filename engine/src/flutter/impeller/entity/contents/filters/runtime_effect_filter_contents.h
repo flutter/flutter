@@ -5,6 +5,8 @@
 #ifndef FLUTTER_IMPELLER_ENTITY_CONTENTS_FILTERS_RUNTIME_EFFECT_FILTER_CONTENTS_H_
 #define FLUTTER_IMPELLER_ENTITY_CONTENTS_FILTERS_RUNTIME_EFFECT_FILTER_CONTENTS_H_
 
+#include <limits>
+
 #include "impeller/entity/contents/filters/filter_contents.h"
 
 namespace impeller {
@@ -23,10 +25,26 @@ class RuntimeEffectFilterContents final : public FilterContents {
   void SetTextureInputs(
       std::vector<RuntimeEffectContents::TextureInput> texture_inputs);
 
+  /// Set how far away from the pixel that it computes the shader reads its
+  /// input at most, in pixels. It is infinite along an axis where that isn't
+  /// known.
+  void SetRadius(Scalar radius_x, Scalar radius_y);
+
  private:
   std::shared_ptr<RuntimeStage> runtime_stage_;
   std::shared_ptr<std::vector<uint8_t>> uniforms_;
   std::vector<RuntimeEffectContents::TextureInput> texture_inputs_;
+  Scalar radius_x_ = std::numeric_limits<Scalar>::infinity();
+  Scalar radius_y_ = std::numeric_limits<Scalar>::infinity();
+
+  /// Whether it is known how far the shader reads, along one axis at least.
+  bool HasRadius() const;
+
+  /// The area, and what is around it within the radius.
+  ///
+  /// Along an axis where the radius isn't known, it assumes that the shader
+  /// only reads the pixel that it computes.
+  Rect ExpandByRadius(const Rect& area) const;
 
   // |FilterContents|
   std::optional<Entity> RenderFilter(

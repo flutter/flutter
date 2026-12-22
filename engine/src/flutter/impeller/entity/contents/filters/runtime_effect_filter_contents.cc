@@ -4,6 +4,8 @@
 
 #include "impeller/entity/contents/filters/runtime_effect_filter_contents.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <optional>
 
@@ -29,6 +31,22 @@ void RuntimeEffectFilterContents::SetUniforms(
 void RuntimeEffectFilterContents::SetTextureInputs(
     std::vector<RuntimeEffectContents::TextureInput> texture_inputs) {
   texture_inputs_ = std::move(texture_inputs);
+}
+
+void RuntimeEffectFilterContents::SetRadius(Scalar radius_x, Scalar radius_y) {
+  // Whole pixels, so that a texture that is made larger by the radius stays on
+  // the same pixel grid.
+  radius_x_ = std::ceil(std::max(radius_x, 0.0f));
+  radius_y_ = std::ceil(std::max(radius_y, 0.0f));
+}
+
+bool RuntimeEffectFilterContents::HasRadius() const {
+  return std::isfinite(radius_x_) || std::isfinite(radius_y_);
+}
+
+Rect RuntimeEffectFilterContents::ExpandByRadius(const Rect& area) const {
+  return area.Expand(std::isfinite(radius_x_) ? radius_x_ : 0.0f,
+                     std::isfinite(radius_y_) ? radius_y_ : 0.0f);
 }
 
 // |FilterContents|
@@ -71,11 +89,17 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
     Vector2 entity_offset =
         Vector2(entity.GetTransform().m[12], entity.GetTransform().m[13]);
     Matrix inverse = input_snapshot->transform.Invert();
+    // The shader may read beyond its coverage, as far as the radius says.
+    const Rect rasterized_area =
+        HasRadius() ? ExpandByRadius(coverage)
+                          .Intersection(maybe_input_coverage.value())
+                          .value_or(coverage)
+                    : coverage;
     Quad quad = inverse.Transform(Quad{
-        coverage.GetLeftTop(),     //
-        coverage.GetRightTop(),    //
-        coverage.GetLeftBottom(),  //
-        coverage.GetRightBottom()  //
+        rasterized_area.GetLeftTop(),     //
+        rasterized_area.GetRightTop(),    //
+        rasterized_area.GetLeftBottom(),  //
+        rasterized_area.GetRightBottom()  //
     });
     TextureContents texture_contents;
     texture_contents.SetTexture(input_snapshot->texture);
@@ -83,7 +107,7 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
         Rect::MakePointBounds(quad.begin(), quad.end());
     if (bounds.has_value()) {
       texture_contents.SetSourceRect(bounds.value());
-      texture_contents.SetDestinationRect(coverage);
+      texture_contents.SetDestinationRect(rasterized_area);
       texture_contents.SetStencilEnabled(false);
       texture_contents.SetSamplerDescriptor(input_snapshot->sampler_descriptor);
 
@@ -183,7 +207,7 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
 std::optional<Rect> RuntimeEffectFilterContents::GetFilterSourceCoverage(
     const Matrix& effect_transform,
     const Rect& output_limit) const {
-  return output_limit;
+  return ExpandByRadius(output_limit);
 }
 
 }  // namespace impeller

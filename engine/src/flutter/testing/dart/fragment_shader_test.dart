@@ -1675,6 +1675,46 @@ void main() async {
     shader.dispose();
   });
 
+  _runImpellerTest('ImageFilter.shader finds what is beyond a clip within its radius', () async {
+    final FragmentShader shader = await _offsetShader(const Offset(10, 0));
+    final Picture picture = _paintTwoHalves();
+    final builder = SceneBuilder()
+      ..pushClipRect(const Rect.fromLTRB(0, 0, 50, 100))
+      ..pushImageFilter(ImageFilter.shader(shader, radiusX: 10, radiusY: 0))
+      ..addPicture(Offset.zero, picture);
+    final Uint8List pixels = await _renderScene(builder);
+
+    expect(_colorAt(pixels, 35, 50), _red);
+    // This one reads the pixel at 55, which is beyond the clip.
+    expect(_colorAt(pixels, 45, 50), _blue);
+    // Nothing is painted beyond the clip.
+    expect(_colorAt(pixels, 55, 50), const Color(0x00000000));
+    shader.dispose();
+  });
+
+  _runImpellerTest('ImageFilter.shader finds the blur beyond a clip within its radius', () async {
+    final FragmentShader shader = await _offsetShader(const Offset(20, 0));
+    final builder = SceneBuilder()
+      ..addPicture(Offset.zero, _paintTwoHalves())
+      ..pushClipRect(const Rect.fromLTRB(10, 20, 45, 80))
+      ..pushBackdropFilter(
+        ImageFilter.compose(
+          outer: ImageFilter.shader(shader, radiusX: 20, radiusY: 0),
+          inner: ImageFilter.blur(sigmaX: 2, sigmaY: 2),
+        ),
+      );
+    final Uint8List pixels = await _renderScene(builder);
+
+    // Both read pixels that are far enough away from the edge between the two
+    // colors for the blur not to mix them.
+    expect(_colorAt(pixels, 15, 50), _red);
+    // This one reads the pixel at 60, which is beyond the clip.
+    expect(_colorAt(pixels, 40, 50), _blue);
+    // Beyond the clip, everything is as it was.
+    expect(_colorAt(pixels, 47, 50), _red);
+    shader.dispose();
+  });
+
   test('FragmentShader The ink_sparkle shader is accepted', () async {
     final FragmentProgram program = await FragmentProgram.fromAsset('ink_sparkle.frag.iplr');
     final FragmentShader shader = program.fragmentShader();
@@ -1706,6 +1746,43 @@ void main() async {
 ////////////////////////////////////////////////////////////////////////////////
 // Helper Functions ////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////
+
+const Color _red = Color(0xFFFF0000);
+const Color _blue = Color(0xFF0000FF);
+
+/// The width and height of the scenes for `ImageFilter.shader`.
+const int _sceneSize = 100;
+
+/// A shader that reads the pixel of its input that is [offset] pixels away.
+Future<FragmentShader> _offsetShader(Offset offset) async {
+  final FragmentProgram program = await FragmentProgram.fromAsset('filter_shader_offset.frag.iplr');
+  return program.fragmentShader()
+    ..setFloat(2, offset.dx)
+    ..setFloat(3, offset.dy);
+}
+
+/// Red on the left, and blue on the right.
+Picture _paintTwoHalves() {
+  final recorder = PictureRecorder();
+  Canvas(recorder)
+    ..drawRect(const Rect.fromLTRB(0, 0, 50, 100), Paint()..color = _red)
+    ..drawRect(const Rect.fromLTRB(50, 0, 100, 100), Paint()..color = _blue);
+  return recorder.endRecording();
+}
+
+Future<Uint8List> _renderScene(SceneBuilder builder) async {
+  final Scene scene = builder.build();
+  final Image image = await scene.toImage(_sceneSize, _sceneSize);
+  scene.dispose();
+  final ByteData bytes = (await image.toByteData())!;
+  image.dispose();
+  return bytes.buffer.asUint8List();
+}
+
+Color _colorAt(Uint8List pixels, int x, int y) {
+  final int offset = (y * _sceneSize + x) * 4;
+  return Color.fromARGB(pixels[offset + 3], pixels[offset], pixels[offset + 1], pixels[offset + 2]);
+}
 
 void _runImpellerTest(String name, Future<void> Function() callback, {Object? skip}) {
   test(name, () async {

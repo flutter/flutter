@@ -5,6 +5,7 @@
 #ifndef FLUTTER_IMPELLER_ENTITY_CONTENTS_FILTERS_FILTER_CONTENTS_H_
 #define FLUTTER_IMPELLER_ENTITY_CONTENTS_FILTERS_FILTER_CONTENTS_H_
 
+#include <limits>
 #include <memory>
 #include <optional>
 #include <variant>
@@ -79,7 +80,9 @@ class FilterContents : public Contents {
       FilterInput::Ref input,
       std::shared_ptr<RuntimeStage> runtime_stage,
       std::shared_ptr<std::vector<uint8_t>> uniforms,
-      std::vector<RuntimeEffectContents::TextureInput> texture_inputs);
+      std::vector<RuntimeEffectContents::TextureInput> texture_inputs,
+      Scalar radius_x = std::numeric_limits<Scalar>::infinity(),
+      Scalar radius_y = std::numeric_limits<Scalar>::infinity());
 
   FilterContents();
 
