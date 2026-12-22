@@ -7,6 +7,7 @@ import 'dart:convert' show jsonDecode;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:leak_tracker/leak_tracker.dart';
 
 import 'text_input_utils.dart';
 
@@ -822,6 +823,63 @@ void main() {
 
       expect(client.latestMethodCall, 'onFocusReceived');
     });
+
+    // Regression test for https://github.com/flutter/flutter/issues/199175.
+    test(
+      'does not keep the client alive after its connection is closed',
+      () async {
+        // The client is created in a separate function so that no local variable
+        // of this test keeps it alive.
+        WeakReference<TextInputClient> attachAndClose() {
+          final client = FakeTextInputClient(TextEditingValue.empty);
+          TextInput.attach(client, const TextInputConfiguration()).close();
+          return WeakReference<TextInputClient>(client);
+        }
+
+        final WeakReference<TextInputClient> client = attachAndClose();
+        // One garbage collection is not guaranteed to collect the client.
+        for (var i = 0; i < 10 && client.target != null; i += 1) {
+          await forceGC(fullGcCycles: 3);
+        }
+
+        expect(client.target, isNull);
+      },
+      skip: kIsWeb, // [intended] forceGC does not work on the web.
+    );
+
+    test(
+      'onFocusReceived reaches a live client after its closed connection is collected',
+      () async {
+        final client = FakeTextInputClient(TextEditingValue.empty);
+        WeakReference<TextInputConnection> attachAndClose() {
+          final TextInputConnection connection = TextInput.attach(
+            client,
+            const TextInputConfiguration(),
+          );
+          connection.close();
+          return WeakReference<TextInputConnection>(connection);
+        }
+
+        final WeakReference<TextInputConnection> connection = attachAndClose();
+        for (var i = 0; i < 10 && connection.target != null; i += 1) {
+          await forceGC(fullGcCycles: 3);
+        }
+        expect(connection.target, isNull);
+
+        final ByteData? messageBytes = const JSONMessageCodec().encodeMessage(<String, dynamic>{
+          'args': <dynamic>[1],
+          'method': 'TextInputClient.onFocusReceived',
+        });
+        await binding.defaultBinaryMessenger.handlePlatformMessage(
+          'flutter/textinput',
+          messageBytes,
+          (ByteData? _) {},
+        );
+
+        expect(client.latestMethodCall, 'onFocusReceived');
+      },
+      skip: kIsWeb, // [intended] forceGC does not work on the web.
+    );
 
     test('TextInputClient onFocusReceived method is called even if already connected', () async {
       final client = FakeTextInputClient(const TextEditingValue(text: 'test3'));

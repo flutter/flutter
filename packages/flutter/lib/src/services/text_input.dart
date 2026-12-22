@@ -2125,7 +2125,8 @@ class TextInput {
     assert(_debugEnsureInputActionWorksOnPlatform(configuration.inputAction));
     _currentConnection = connection;
     _currentConfiguration = configuration;
-    _lastConnection = connection;
+    _lastClient = WeakReference<TextInputClient>(connection._client);
+    _lastClientId = connection._id;
     _setClient(connection._client, configuration);
   }
 
@@ -2155,7 +2156,15 @@ class TextInput {
 
   TextInputConnection? _currentConnection;
   late TextInputConfiguration _currentConfiguration;
-  TextInputConnection? _lastConnection;
+
+  // The client of the most recent connection, which may already be closed.
+  //
+  // This is a weak reference because the platform can ask a client to take focus
+  // back after its connection has closed, but that must not keep the client
+  // alive. The reference is to the client rather than to its connection, because
+  // clients usually drop a connection once it's closed.
+  WeakReference<TextInputClient>? _lastClient;
+  int? _lastClientId;
 
   final Map<String, ScribbleClient> _scribbleClients = <String, ScribbleClient>{};
   bool _scribbleInProgress = false;
@@ -2223,8 +2232,8 @@ class TextInput {
       case 'TextInputClient.onFocusReceived':
         final args = methodCall.arguments as List<dynamic>;
         final clientId = args[0] as int;
-        if (_lastConnection != null && _lastConnection!._id == clientId) {
-          return _lastConnection!._client.onFocusReceived();
+        if (_lastClientId == clientId) {
+          return _lastClient?.target?.onFocusReceived() ?? false;
         }
         return false;
     }
