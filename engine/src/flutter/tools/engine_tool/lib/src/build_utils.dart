@@ -6,6 +6,7 @@ import 'dart:io' as io;
 
 import 'package:collection/collection.dart';
 import 'package:engine_build_configs/engine_build_configs.dart';
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
 import 'environment.dart';
@@ -117,22 +118,17 @@ String? suggestTargetPattern(Environment environment, String pattern) {
     return null;
   }
 
-  final int colon = pattern.indexOf(':');
-  String package = colon == -1 ? pattern : pattern.substring(0, colon);
-  final String target = colon == -1 ? '' : pattern.substring(colon);
-  final bool recursive = package == '...' || package.endsWith('/...');
-  if (recursive) {
-    package = package.substring(0, package.length - 3);
-  }
-
+  final (package: String dir, :String target, :bool recursive) = splitPathPattern(pattern);
   final String srcPath = environment.engine.srcDir.path;
-  if (p.isAbsolute(package)) {
-    if (!p.isWithin(srcPath, package)) {
+  final String package;
+  if (p.isAbsolute(dir)) {
+    final String normalized = p.normalize(dir);
+    if (!p.isWithin(srcPath, normalized) || !io.Directory(normalized).existsSync()) {
       return null;
     }
-    package = p.relative(package, from: srcPath);
+    package = p.relative(normalized, from: srcPath);
   } else {
-    final String? found = <String>[p.normalize(package), p.normalize(p.join('flutter', package))]
+    final String? found = <String>[p.normalize(dir), p.normalize(p.join('flutter', dir))]
         .where((String c) => c != '.' && !c.startsWith('..'))
         .firstWhereOrNull((String c) => io.Directory(p.join(srcPath, c)).existsSync());
     if (found == null) {
@@ -148,6 +144,27 @@ String? suggestTargetPattern(Environment environment, String pattern) {
     return null;
   }
   return suggestion;
+}
+
+/// Splits [pattern], a target pattern written as a file system path, into its
+/// directory, its `:target` suffix (or `''`), and whether it ends in `...`.
+///
+/// A Windows drive prefix (e.g. `C:\`) is not mistaken for the `:` that
+/// separates the target name, and both `/...` and `\...` are recognized.
+@visibleForTesting
+({String package, String target, bool recursive}) splitPathPattern(
+  String pattern, {
+  p.Context? context,
+}) {
+  context ??= p.context;
+  final int colon = pattern.indexOf(':', context.rootPrefix(pattern).length);
+  String package = colon == -1 ? pattern : pattern.substring(0, colon);
+  final String target = colon == -1 ? '' : pattern.substring(colon);
+  final bool recursive = package == '...' || package.endsWith('/...') || package.endsWith(r'\...');
+  if (recursive) {
+    package = package.substring(0, package.length - 3);
+  }
+  return (package: package, target: target, recursive: recursive);
 }
 
 /// Build the build target in the environment.

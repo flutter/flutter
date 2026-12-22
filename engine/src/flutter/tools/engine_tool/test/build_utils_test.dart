@@ -61,6 +61,55 @@ void main() {
       expect(suggest('does/not/exist'), isNull);
       expect(suggest('../../outside'), isNull);
       expect(suggest(p.join(io.Directory.systemTemp.path, 'elsewhere')), isNull);
+      final String srcPath = testEnv.environment.engine.srcDir.path;
+      expect(suggest('${p.join(srcPath, 'flutter', 'fmll')}:fml_unittests'), isNull);
+    });
+  });
+
+  group('splitPathPattern', () {
+    test('splits POSIX paths', () {
+      expect(splitPathPattern('fml', context: p.posix), (
+        package: 'fml',
+        target: '',
+        recursive: false,
+      ));
+      expect(splitPathPattern('/src/flutter/fml:fml_unittests', context: p.posix), (
+        package: '/src/flutter/fml',
+        target: ':fml_unittests',
+        recursive: false,
+      ));
+      expect(splitPathPattern('fml/...', context: p.posix), (
+        package: 'fml/',
+        target: '',
+        recursive: true,
+      ));
+      expect(splitPathPattern('...', context: p.posix), (package: '', target: '', recursive: true));
+    });
+
+    test('does not split on a Windows drive letter', () {
+      expect(splitPathPattern(r'C:\src\flutter\fml', context: p.windows), (
+        package: r'C:\src\flutter\fml',
+        target: '',
+        recursive: false,
+      ));
+      expect(splitPathPattern(r'C:\src\flutter\fml:fml_unittests', context: p.windows), (
+        package: r'C:\src\flutter\fml',
+        target: ':fml_unittests',
+        recursive: false,
+      ));
+    });
+
+    test('recognizes backslash-separated recursive patterns', () {
+      expect(splitPathPattern(r'C:\src\flutter\fml\...', context: p.windows), (
+        package: r'C:\src\flutter\fml\',
+        target: '',
+        recursive: true,
+      ));
+      expect(splitPathPattern(r'fml\...', context: p.windows), (
+        package: r'fml\',
+        target: '',
+        recursive: true,
+      ));
     });
   });
 
