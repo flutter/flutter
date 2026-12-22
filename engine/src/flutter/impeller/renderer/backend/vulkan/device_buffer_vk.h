@@ -5,6 +5,7 @@
 #ifndef FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_DEVICE_BUFFER_VK_H_
 #define FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_DEVICE_BUFFER_VK_H_
 
+#include <atomic>
 #include <memory>
 #include <optional>
 
@@ -40,23 +41,28 @@ class DeviceBufferVK final : public DeviceBuffer,
   struct BufferResource {
     std::shared_ptr<ResourceTracker> tracker;
     UniqueBufferVMA buffer;
-    VmaAllocationInfo info = {};
+    /// Non-owning pointer to memory persistently mapped by `buffer`'s VMA
+    /// allocation, or null if the buffer is not host-visible or has been
+    /// invalidated. Cleared to null before `buffer` is destroyed in
+    /// `Invalidate()` or `~BufferResource()`. Callers that dereference this
+    /// pointer must keep `ContextVK` alive for the duration of the access so
+    /// context teardown cannot unmap it underneath them.
+    std::atomic<uint8_t*> mapped_data{nullptr};
 
     BufferResource() = default;
 
     BufferResource(UniqueBufferVMA p_buffer,
-                   VmaAllocationInfo p_info,
+                   uint8_t* p_mapped_data,
                    std::shared_ptr<ResourceTracker> p_tracker)
         : tracker(std::move(p_tracker)),
           buffer(std::move(p_buffer)),
-          info(p_info) {}
+          mapped_data(p_mapped_data) {}
 
     BufferResource(BufferResource&& o) noexcept
         : tracker(std::move(o.tracker)),
           buffer(std::move(o.buffer)),
-          info(o.info) {
-      o.info = {};
-    }
+          mapped_data(
+              o.mapped_data.exchange(nullptr, std::memory_order_relaxed)) {}
 
     ~BufferResource();
 
