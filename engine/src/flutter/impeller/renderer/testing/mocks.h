@@ -250,6 +250,11 @@ class MockImpellerContext : public Context {
               (),
               (const, override));
 
+  MOCK_METHOD(std::shared_ptr<CompletionFence>,
+              CreateCompletionFence,
+              (),
+              (const, override));
+
   MOCK_METHOD(void,
               TrackPendingImageUpload,
               (const std::shared_ptr<CommandBufferSchedulingReceipt>& receipt),
@@ -320,6 +325,7 @@ class MockCapabilities : public Capabilities {
   MOCK_METHOD(uint32_t, GetMaxSamplerAnisotropy, (), (const override));
   MOCK_METHOD(size_t, GetMinimumUniformAlignment, (), (const override));
   MOCK_METHOD(bool, NeedsPartitionedHostBuffer, (), (const, override));
+  MOCK_METHOD(bool, NeedsTextureGradients, (), (const, override));
   MOCK_METHOD(ComputeLimits, GetComputeLimits, (), (const, override));
 };
 

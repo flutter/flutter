@@ -509,7 +509,7 @@ generated_file("macos_framework_without_entitlement_config") {
 shared_library("_generate_symlinks_and_verify_framework_module") {
   framework_search_path = rebase_path("$root_out_dir")
   visibility = [ ":*" ]
-  cflags_objc = [ "-F$framework_search_path" ]
+  cflags_objc = flutter_cflags_objc + [ "-F$framework_search_path" ]
 
   ldflags = [
     "-F$framework_search_path",

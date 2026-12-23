@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:meta/meta.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../android/android_builder.dart';
@@ -14,27 +13,24 @@ import '../android/gradle_utils.dart';
 import '../base/deferred_component.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
-import '../base/template.dart';
+import '../base/process.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../context/android_context.dart';
-import '../context/tool_context.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
-import '../template.dart';
 import 'build.dart';
 
-class BuildAppBundleCommand extends BuildSubCommand {
-  BuildAppBundleCommand({
-    required this._androidBuilder,
-    required this._androidContext,
-    required this._buildSystem,
-    required this._templatePathProvider,
-    required this._templateRenderer,
-    required super.toolContext,
-    super.verboseHelp = false,
-  }) : super(logger: toolContext.logger) {
+/// Dependencies required by [BuildAppBundleCommand].
+abstract interface class BuildAppBundleCommandContext
+    implements
+        AndroidBuilderProvider,
+        AndroidSdkLocatorProvider,
+        ProcessManagerProvider,
+        PubAndToolingCommandContext,
+        TerminalProvider {}
+
+class BuildAppBundleCommand extends BuildSubCommand<BuildAppBundleCommandContext> {
+  BuildAppBundleCommand({required super.context, super.verboseHelp = false}) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),
@@ -70,28 +66,6 @@ class BuildAppBundleCommand extends BuildSubCommand {
         'and advanced users with custom deferred components implementations should disable '
         'setup verification. This flag has no effect on non-deferred components apps.',
   );
-
-  final AndroidBuilder _androidBuilder;
-  final AndroidContext _androidContext;
-  final BuildSystem _buildSystem;
-  final TemplatePathProvider _templatePathProvider;
-  final TemplateRenderer _templateRenderer;
-
-  /// The [AndroidBuilder] used to build the app bundle.
-  @visibleForTesting
-  AndroidBuilder get androidBuilder => _androidBuilder;
-
-  /// The [AndroidContext] containing Android-specific toolchain dependencies.
-  @visibleForTesting
-  AndroidContext get androidContext => _androidContext;
-
-  /// The [AndroidSdk] instance, if available.
-  @visibleForTesting
-  AndroidSdk? get androidSdk => _androidContext.androidSdk;
-
-  /// The [BuildSystem] used for building the project.
-  @visibleForTesting
-  BuildSystem get buildSystem => _buildSystem;
 
   @override
   final name = 'appbundle';
@@ -144,8 +118,8 @@ class BuildAppBundleCommand extends BuildSubCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(:Logger logger, :Terminal terminal) = toolContext;
-    if (_androidContext.androidSdk == null) {
+    final BuildAppBundleCommandContext(:Logger logger, :Terminal terminal) = context;
+    if (context.androidSdkLocator.androidSdk == null) {
       exitWithNoSdkMessage(analytics: analytics, logger: logger);
     }
     final androidBuildInfo = AndroidBuildInfo(
@@ -168,9 +142,9 @@ class BuildAppBundleCommand extends BuildSubCommand {
         !getValue(CommonOptions.debugMode)) {
       final validator = DeferredComponentsPrebuildValidator(
         project.directory,
-        templatePathProvider: _templatePathProvider,
-        templateRenderer: _templateRenderer,
-        toolContext: toolContext,
+        templateLocator: context.templateLocator,
+        templateRenderer: context.templateRenderer,
+        toolContext: context.toolContext,
         title: 'Deferred components prebuild validation',
         outputDir: project.buildDirectory.childDirectory(
           DeferredComponentsValidator.kDeferredComponentsTempDirectory,
@@ -199,7 +173,7 @@ class BuildAppBundleCommand extends BuildSubCommand {
 
     validateBuild(androidBuildInfo);
     terminal.usesTerminalUi = true;
-    await _androidBuilder.buildAab(
+    await context.androidBuilder.buildAab(
       project: project,
       target: targetFile,
       androidBuildInfo: androidBuildInfo,

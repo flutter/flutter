@@ -276,7 +276,7 @@ class SkwasmCanvas implements BackendCanvas {
   @override
   void drawImageNine(
     BackendImage image,
-    ui.Rect center,
+    Int32List center,
     ui.Rect dst,
     BackendPaint paint,
     ui.FilterQuality filterQuality,
@@ -284,7 +284,7 @@ class SkwasmCanvas implements BackendCanvas {
     final ImageHandle imageHandle = _getImageHandle(image);
     final PaintHandle paintHandle = (paint as SkwasmPaint).handle;
     withStackScope((StackScope scope) {
-      final Pointer<Int32> centerRect = scope.convertIRectToNative(center);
+      final Pointer<Int32> centerRect = scope.convertInt32ListToNative(center);
       final Pointer<Float> destRect = scope.convertRectToNative(dst);
       canvasDrawImageNine(
         _handle,

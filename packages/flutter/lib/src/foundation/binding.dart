@@ -52,7 +52,7 @@ typedef ServiceExtensionCallback = Future<Map<String, dynamic>> Function(
 
 /// Base class for mixins that provide singleton services.
 ///
-/// The Flutter engine ([dart:ui]) exposes some low-level services,
+/// The Flutter engine (dart:[ui]) exposes some low-level services,
 /// but these are typically not suitable for direct use, for example
 /// because they only provide a single callback which an application
 /// may wish to multiplex to allow multiple listeners.
@@ -64,7 +64,7 @@ typedef ServiceExtensionCallback = Future<Map<String, dynamic>> Function(
 /// ## Implementing a binding mixin
 ///
 /// A library would typically create a new binding mixin to expose a
-/// feature in [dart:ui]. This is rare in general, but it is something
+/// feature in dart:[ui]. This is rare in general, but it is something
 /// that an alternative framework would do, e.g. if a framework were
 /// to replace the [widgets] library with an alternative API but still
 /// wished to leverage the [services] and [foundation] libraries.
@@ -88,7 +88,7 @@ typedef ServiceExtensionCallback = Future<Map<String, dynamic>> Function(
 /// better. Prefer having APIs that takes objects rather than having
 /// them refer to global singletons. Bindings are best limited to
 /// exposing features that literally only exist once, for example, the
-/// APIs in [dart:ui].
+/// APIs in dart:[ui].
 ///
 /// {@tool snippet}
 ///

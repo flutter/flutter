@@ -33,7 +33,7 @@ void main() {
   test('No checks passes', () async {
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
+      templateLocator: const TemplateLocator(flutterRoot: '/flutter_root'),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
       exitOnFail: false,
@@ -47,7 +47,7 @@ void main() {
   test('clearTempDir passes', () async {
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
+      templateLocator: const TemplateLocator(flutterRoot: '/flutter_root'),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
       exitOnFail: false,
@@ -87,7 +87,7 @@ void main() {
 
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
+      templateLocator: const TemplateLocator(flutterRoot: '/flutter_root'),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
       exitOnFail: false,
@@ -160,7 +160,7 @@ void main() {
 
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
+      templateLocator: const TemplateLocator(flutterRoot: '/flutter_root'),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
       exitOnFail: false,
@@ -218,7 +218,7 @@ void main() {
 
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
+      templateLocator: const TemplateLocator(flutterRoot: '/flutter_root'),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
       exitOnFail: false,
@@ -255,7 +255,7 @@ void main() {
   test('androidStringMapping creates new file', () async {
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
+      templateLocator: const TemplateLocator(flutterRoot: '/flutter_root'),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
       exitOnFail: false,
@@ -349,7 +349,7 @@ void main() {
   test('androidStringMapping modifies strings file', () async {
     final validator = DeferredComponentsPrebuildValidator(
       projectDir,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: '/flutter_root'),
+      templateLocator: const TemplateLocator(flutterRoot: '/flutter_root'),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(fs: fileSystem, logger: logger, platform: platform),
       exitOnFail: false,

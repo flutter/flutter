@@ -9,16 +9,21 @@ import static junit.framework.TestCase.*;
 import static org.mockito.Mockito.*;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.Matrix;
+import android.graphics.Paint;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.FrameLayout;
+import androidx.annotation.Nullable;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import io.flutter.embedding.android.AndroidTouchProcessor;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
@@ -268,6 +273,226 @@ public class FlutterMutatorViewTest {
     view.onTouchEvent(moveEvent);
     assertEquals(moveEvent, lastRequestedEvent[0]);
     assertFalse(view.getFlutterWonGesture());
+  }
+
+  @Test
+  public void opacityUpdatesAlphaWithoutChangingLayerType() {
+    final List<Float> alphaCalls = new ArrayList<>();
+    final List<Integer> layerTypeCalls = new ArrayList<>();
+    final FlutterMutatorView view = newRecordingView(alphaCalls, layerTypeCalls);
+
+    assertEquals(1.0f, view.getAlpha());
+    assertEquals(View.LAYER_TYPE_NONE, view.getLayerType());
+
+    // Initial opaque display does not call setAlpha or setLayerType.
+    view.readyToDisplay(stackWithOpacity(1.0f), 0, 0, 100, 100);
+    view.draw(new Canvas());
+    assertEquals(1.0f, view.getAlpha());
+    assertEquals(View.LAYER_TYPE_NONE, view.getLayerType());
+    assertTrue(alphaCalls.isEmpty());
+    assertTrue(layerTypeCalls.isEmpty());
+
+    // Translucent opacity updates View alpha in readyToDisplay, not draw, without changing layer
+    // type.
+    view.readyToDisplay(stackWithOpacity(0.5f), 0, 0, 100, 100);
+    assertEquals(0.5f, view.getAlpha());
+    assertEquals(View.LAYER_TYPE_NONE, view.getLayerType());
+    assertEquals(1, alphaCalls.size());
+    assertEquals(0.5f, alphaCalls.get(0));
+    assertTrue(layerTypeCalls.isEmpty());
+    view.draw(new Canvas());
+    assertEquals(1, alphaCalls.size());
+    assertTrue(layerTypeCalls.isEmpty());
+
+    // Repeating the same translucent opacity does not trigger redundant setAlpha calls.
+    view.readyToDisplay(stackWithOpacity(0.5f), 0, 0, 100, 100);
+    assertEquals(0.5f, view.getAlpha());
+    assertEquals(1, alphaCalls.size());
+
+    // Changing to another translucent opacity updates View alpha.
+    view.readyToDisplay(stackWithOpacity(0.25f), 0, 0, 100, 100);
+    assertEquals(0.25f, view.getAlpha());
+    assertEquals(2, alphaCalls.size());
+    assertEquals(0.25f, alphaCalls.get(1));
+
+    // Returning to full opacity restores alpha to 1.0f while remaining at LAYER_TYPE_NONE.
+    view.readyToDisplay(stackWithOpacity(1.0f), 0, 0, 100, 100);
+    assertEquals(1.0f, view.getAlpha());
+    assertEquals(View.LAYER_TYPE_NONE, view.getLayerType());
+    assertEquals(3, alphaCalls.size());
+    assertEquals(1.0f, alphaCalls.get(2));
+    view.draw(new Canvas());
+    assertEquals(3, alphaCalls.size());
+    assertTrue(layerTypeCalls.isEmpty());
+
+    // Staying at full opacity does not call setAlpha again.
+    view.readyToDisplay(stackWithOpacity(1.0f), 0, 0, 100, 100);
+    assertEquals(1.0f, view.getAlpha());
+    assertEquals(3, alphaCalls.size());
+
+    // Subsequent fade-out and restore cycle works cleanly.
+    view.readyToDisplay(stackWithOpacity(0.5f), 0, 0, 100, 100);
+    assertEquals(0.5f, view.getAlpha());
+    assertEquals(4, alphaCalls.size());
+    assertEquals(0.5f, alphaCalls.get(3));
+
+    view.readyToDisplay(stackWithOpacity(1.0f), 0, 0, 100, 100);
+    assertEquals(1.0f, view.getAlpha());
+    assertEquals(5, alphaCalls.size());
+    assertEquals(1.0f, alphaCalls.get(4));
+    assertEquals(View.LAYER_TYPE_NONE, view.getLayerType());
+    assertTrue(layerTypeCalls.isEmpty());
+  }
+
+  @Test
+  public void opacityZeroAndOutOfRangeValuesAreClamped() {
+    final List<Float> alphaCalls = new ArrayList<>();
+    final List<Integer> layerTypeCalls = new ArrayList<>();
+    final FlutterMutatorView view = newRecordingView(alphaCalls, layerTypeCalls);
+
+    view.readyToDisplay(stackWithOpacity(0.0f), 0, 0, 100, 100);
+    assertEquals(0.0f, view.getAlpha());
+    assertEquals(1, alphaCalls.size());
+    assertEquals(0.0f, alphaCalls.get(0));
+
+    // Negative opacity clamps to 0.0f (no redundant call).
+    view.readyToDisplay(stackWithOpacity(-0.5f), 0, 0, 100, 100);
+    assertEquals(0.0f, view.getAlpha());
+    assertEquals(1, alphaCalls.size());
+
+    // Opacity > 1.0 clamps to 1.0f.
+    view.readyToDisplay(stackWithOpacity(1.5f), 0, 0, 100, 100);
+    assertEquals(1.0f, view.getAlpha());
+    assertEquals(2, alphaCalls.size());
+    assertEquals(1.0f, alphaCalls.get(1));
+
+    // Positive infinity clamps to 1.0f (no redundant call).
+    view.readyToDisplay(stackWithOpacity(Float.POSITIVE_INFINITY), 0, 0, 100, 100);
+    assertEquals(1.0f, view.getAlpha());
+    assertEquals(2, alphaCalls.size());
+
+    // Negative zero normalizes to +0.0f.
+    view.readyToDisplay(stackWithOpacity(-0.0f), 0, 0, 100, 100);
+    assertEquals(0.0f, view.getAlpha());
+    assertEquals(3, alphaCalls.size());
+    assertEquals(0.0f, alphaCalls.get(2));
+
+    // Reset to 1.0f before verifying NaN transitions to 0.0f.
+    view.readyToDisplay(stackWithOpacity(1.0f), 0, 0, 100, 100);
+    assertEquals(1.0f, view.getAlpha());
+    assertEquals(4, alphaCalls.size());
+
+    // NaN clamps to 0.0f and does not repeatedly call setAlpha on subsequent frames.
+    view.readyToDisplay(stackWithOpacity(Float.NaN), 0, 0, 100, 100);
+    assertEquals(0.0f, view.getAlpha());
+    assertEquals(5, alphaCalls.size());
+    assertEquals(0.0f, alphaCalls.get(4));
+
+    view.readyToDisplay(stackWithOpacity(Float.NaN), 0, 0, 100, 100);
+    assertEquals(0.0f, view.getAlpha());
+    assertEquals(5, alphaCalls.size());
+
+    // Negative infinity clamps to 0.0f (no redundant call).
+    view.readyToDisplay(stackWithOpacity(Float.NEGATIVE_INFINITY), 0, 0, 100, 100);
+    assertEquals(0.0f, view.getAlpha());
+    assertEquals(5, alphaCalls.size());
+
+    assertEquals(View.LAYER_TYPE_NONE, view.getLayerType());
+    assertTrue(layerTypeCalls.isEmpty());
+  }
+
+  @Test
+  public void externalAlphaChangeIsReconciledOnNextFrame() {
+    final FlutterMutatorView view = new FlutterMutatorView(ctx);
+
+    view.readyToDisplay(stackWithOpacity(0.5f), 0, 0, 100, 100);
+    assertEquals(0.5f, view.getAlpha());
+
+    // Simulate external alpha change.
+    view.setAlpha(1.0f);
+    assertEquals(1.0f, view.getAlpha());
+
+    // Next frame at the same opacity restores 0.5f.
+    view.readyToDisplay(stackWithOpacity(0.5f), 0, 0, 100, 100);
+    assertEquals(0.5f, view.getAlpha());
+    assertEquals(View.LAYER_TYPE_NONE, view.getLayerType());
+  }
+
+  @Test
+  public void readyToDisplay_doesNotApplyOpacityWhenDisabled() {
+    final List<Float> alphaCalls = new ArrayList<>();
+    final List<Integer> layerTypeCalls = new ArrayList<>();
+    final FlutterMutatorView view = newRecordingView(alphaCalls, layerTypeCalls);
+    // Arbitrary non-zero layout bounds to confirm layout parameters still update.
+    final int left = 4;
+    final int top = 8;
+    final int width = 100;
+    final int height = 120;
+    final float defaultOpaqueAlpha = 1.0f;
+    final float translucentAlpha = 0.3f;
+    final float ignoredAlpha = 0.8f;
+
+    view.readyToDisplay(
+        stackWithOpacity(translucentAlpha), left, top, width, height, /*applyOpacity=*/ false);
+    view.draw(new Canvas());
+    assertEquals(defaultOpaqueAlpha, view.getAlpha());
+    assertTrue(alphaCalls.isEmpty());
+    assertTrue(layerTypeCalls.isEmpty());
+    assertEquals(View.LAYER_TYPE_NONE, view.getLayerType());
+    assertFalse(view.willNotDraw());
+    final FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) view.getLayoutParams();
+    assertEquals(left, params.leftMargin);
+    assertEquals(top, params.topMargin);
+    assertEquals(width, params.width);
+    assertEquals(height, params.height);
+
+    // Zero alpha is also skipped when applyOpacity is false.
+    view.readyToDisplay(stackWithOpacity(0.0f), left, top, width, height, /*applyOpacity=*/ false);
+    view.draw(new Canvas());
+    assertEquals(defaultOpaqueAlpha, view.getAlpha());
+    assertTrue(alphaCalls.isEmpty());
+    assertTrue(layerTypeCalls.isEmpty());
+
+    // Enabling applyOpacity applies the stack opacity without touching layer type.
+    view.readyToDisplay(
+        stackWithOpacity(translucentAlpha), left, top, width, height, /*applyOpacity=*/ true);
+    assertEquals(translucentAlpha, view.getAlpha());
+    assertEquals(1, alphaCalls.size());
+    assertEquals(translucentAlpha, alphaCalls.get(0));
+    assertTrue(layerTypeCalls.isEmpty());
+
+    // Disabling applyOpacity again leaves the existing alpha unchanged.
+    view.readyToDisplay(
+        stackWithOpacity(ignoredAlpha), left, top, width, height, /*applyOpacity=*/ false);
+    assertEquals(translucentAlpha, view.getAlpha());
+    assertEquals(1, alphaCalls.size());
+    assertTrue(layerTypeCalls.isEmpty());
+    assertEquals(View.LAYER_TYPE_NONE, view.getLayerType());
+  }
+
+  private FlutterMutatorView newRecordingView(
+      List<Float> alphaCalls, List<Integer> layerTypeCalls) {
+    return new FlutterMutatorView(ctx) {
+      @Override
+      public void setAlpha(float alpha) {
+        alphaCalls.add(alpha);
+        super.setAlpha(alpha);
+      }
+
+      @Override
+      public void setLayerType(int layerType, @Nullable Paint paint) {
+        layerTypeCalls.add(layerType);
+        super.setLayerType(layerType, paint);
+      }
+    };
+  }
+
+  private static FlutterMutatorsStack stackWithOpacity(float opacity) {
+    final FlutterMutatorsStack stack = new FlutterMutatorsStack();
+    if (opacity != 1.0f) {
+      stack.pushOpacity(opacity);
+    }
+    return stack;
   }
 
   @Implements(ViewGroup.class)

@@ -56,7 +56,7 @@ class BuildHooks extends Target {
       :SerializedBuildResults results,
       :DartHooksResult buildResult,
     ) = await runFlutterSpecificBuildHooks(
-      androidSdkProvider: environment,
+      androidSdkLocator: environment,
       environmentDefines: environment.defines,
       buildRunner: buildRunner,
       targetPlatform: targetPlatform,
@@ -239,7 +239,7 @@ class LinkHooks extends Target {
     final DartHooksResult linkResult;
     if (linkingEnabled) {
       linkResult = await runFlutterSpecificLinkHooks(
-        androidSdkProvider: environment,
+        androidSdkLocator: environment,
         environmentDefines: environment.defines,
         buildRunner: buildRunner,
         targetPlatform: targetPlatform,

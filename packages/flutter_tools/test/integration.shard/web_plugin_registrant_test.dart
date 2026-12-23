@@ -64,7 +64,7 @@ void main() {
 
     // Ensure the contents match what we expect for a non-empty plugin registrant.
     final String contents = registrant.readAsStringSync();
-    expect(contents, contains('// @dart = 2.13'));
+    expect(contents, contains('// @dart = 3.0'));
     expect(
       contents,
       contains("import 'package:shared_preferences_web/shared_preferences_web.dart';"),
@@ -107,7 +107,7 @@ void main() {
 
     // Ensure the contents match what we expect for a non-empty plugin registrant.
     final String contents = registrant.readAsStringSync();
-    expect(contents, contains('// @dart = 2.13'));
+    expect(contents, contains('// @dart = 3.0'));
     expect(
       contents,
       contains("import 'package:shared_preferences_web/shared_preferences_web.dart';"),

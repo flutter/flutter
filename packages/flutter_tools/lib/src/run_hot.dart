@@ -8,6 +8,7 @@ import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:pool/pool.dart';
 import 'package:unified_analytics/unified_analytics.dart';
+import 'package:uuid/uuid.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import 'asset.dart';
@@ -69,16 +70,9 @@ class DeviceReloadReport {
 class HotRunner extends ResidentRunner {
   HotRunner(
     super.flutterDevices, {
-    required super.analytics,
-    required super.applicationPackageFactory,
-    required super.assetBundleFactory,
-    required super.buildSystem,
-    required super.buildTargets,
+    required super.context,
     required super.debuggingOptions,
-    required super.featureFlags,
     required super.target,
-    required super.toolContext,
-    required super.xcode,
     this.applicationBinary,
     this.benchmarkMode = false,
     super.dartBuilder,
@@ -98,9 +92,9 @@ class HotRunner extends ResidentRunner {
        projectFileInvalidator =
            projectFileInvalidator ??
            ProjectFileInvalidator(
-             fileSystem: toolContext.fs,
-             platform: toolContext.platform,
-             logger: toolContext.logger,
+             fileSystem: context.fs,
+             platform: context.platform,
+             logger: context.logger,
            );
 
   final StopwatchFactory _stopwatchFactory;
@@ -278,7 +272,7 @@ class HotRunner extends ResidentRunner {
     bool needsFullRestart = true,
   }) async {
     if (_anyDeferredDevice) {
-      throw StateError(
+      throwToolExit(
         'Attaching to a device with a deferred service protocol connection is not yet supported.',
       );
     }
@@ -301,92 +295,96 @@ class HotRunner extends ResidentRunner {
       device!.developmentShaderCompiler.configureCompiler(device.targetPlatform);
     }
     try {
-      final List<Uri?> baseUris = await _initDevFS();
-      if (connectionInfoCompleter != null) {
-        final FlutterVmService vmService = flutterDevices.first.vmService!;
-        final DartDevelopmentService dds = flutterDevices.first.device!.dds;
-        // Only handle one debugger connection.
-        connectionInfoCompleter.complete(
-          DebugConnectionInfo(
-            httpUri: vmService.httpAddress,
-            wsUri: vmService.wsAddress,
-            baseUri: baseUris.first.toString(),
-            devToolsUri: dds.devToolsUri,
-            dtdUri: dds.dtdUri,
-          ),
-        );
+      try {
+        final List<Uri?> baseUris = await _initDevFS();
+        if (connectionInfoCompleter != null) {
+          final FlutterVmService vmService = flutterDevices.first.vmService!;
+          final DartDevelopmentService dds = flutterDevices.first.device!.dds;
+          // Only handle one debugger connection.
+          connectionInfoCompleter.complete(
+            DebugConnectionInfo(
+              httpUri: vmService.httpAddress,
+              wsUri: vmService.wsAddress,
+              baseUri: baseUris.first.toString(),
+              devToolsUri: dds.devToolsUri,
+              dtdUri: dds.dtdUri,
+            ),
+          );
+        }
+      } on DevFSException catch (error) {
+        logger.printError('Error initializing DevFS: $error');
+        return 3;
       }
-    } on DevFSException catch (error) {
-      logger.printError('Error initializing DevFS: $error');
-      return 3;
-    }
 
-    await _calculateTargetPlatform();
+      await _calculateTargetPlatform();
 
-    final initialUpdateDevFSsTimer = Stopwatch()..start();
-    final UpdateFSReport devfsResult = await _updateDevFS(
-      fullRestart: needsFullRestart,
-      targetPlatforms: _targetPlatforms,
-    );
+      final initialUpdateDevFSsTimer = Stopwatch()..start();
+      final UpdateFSReport devfsResult = await _updateDevFS(
+        fullRestart: needsFullRestart,
+        targetPlatforms: _targetPlatforms,
+      );
 
-    _addBenchmarkData(
-      'hotReloadInitialDevFSSyncMilliseconds',
-      initialUpdateDevFSsTimer.elapsed.inMilliseconds,
-    );
-    if (!devfsResult.success) {
-      return 3;
-    }
-
-    for (final FlutterDevice? device in flutterDevices) {
-      // VM must have accepted the kernel binary, there will be no reload
-      // report, so we let incremental compiler know that source code was accepted.
-      if (device!.generator != null) {
-        device.generator!.accept();
+      _addBenchmarkData(
+        'hotReloadInitialDevFSSyncMilliseconds',
+        initialUpdateDevFSsTimer.elapsed.inMilliseconds,
+      );
+      if (!devfsResult.success) {
+        return 3;
       }
-      final List<FlutterView> views = await device.vmService!.getFlutterViews();
-      for (final view in views) {
-        logger.printTrace('Connected to $view.');
+
+      for (final FlutterDevice? device in flutterDevices) {
+        // VM must have accepted the kernel binary, there will be no reload
+        // report, so we let incremental compiler know that source code was accepted.
+        if (device!.generator != null) {
+          device.generator!.accept();
+        }
+        final List<FlutterView> views = await device.vmService!.getFlutterViews();
+        for (final view in views) {
+          logger.printTrace('Connected to $view.');
+        }
       }
-    }
 
-    appStartedCompleter?.complete();
+      appStartedCompleter?.complete();
 
-    if (benchmarkMode) {
-      // Wait multiple seconds for the isolate to have fully started.
-      await Future<void>.delayed(const Duration(seconds: 10));
-      // We are running in benchmark mode.
-      logger.printStatus('Running in benchmark mode.');
-      // Measure time to perform a hot restart.
-      logger.printStatus('Benchmarking hot restart');
-      await restart(fullRestart: true);
-      // Wait multiple seconds to stabilize benchmark on slower device lab hardware.
-      // Hot restart finishes when the new isolate is started, not when the new isolate
-      // is ready. This process can actually take multiple seconds.
-      await Future<void>.delayed(const Duration(seconds: 10));
+      if (benchmarkMode) {
+        // Wait multiple seconds for the isolate to have fully started.
+        await Future<void>.delayed(const Duration(seconds: 10));
+        // We are running in benchmark mode.
+        logger.printStatus('Running in benchmark mode.');
+        // Measure time to perform a hot restart.
+        logger.printStatus('Benchmarking hot restart');
+        await restart(fullRestart: true);
+        // Wait multiple seconds to stabilize benchmark on slower device lab hardware.
+        // Hot restart finishes when the new isolate is started, not when the new isolate
+        // is ready. This process can actually take multiple seconds.
+        await Future<void>.delayed(const Duration(seconds: 10));
 
-      logger.printStatus('Benchmarking hot reload');
-      // Measure time to perform a hot reload.
-      await restart();
+        logger.printStatus('Benchmarking hot reload');
+        // Measure time to perform a hot reload.
+        await restart();
+        if (stayResident) {
+          await waitForAppToFinish();
+        } else {
+          logger.printStatus('Benchmark completed. Exiting application.');
+          await _cleanupDevFS();
+          await stopEchoingDeviceLog();
+          await exitApp();
+        }
+        final File benchmarkOutput = fileSystem.file('hot_benchmark.json');
+        benchmarkOutput.writeAsStringSync(toPrettyJson(benchmarkData));
+        return 0;
+      }
+      writeVmServiceFile();
+
+      var result = 0;
       if (stayResident) {
-        await waitForAppToFinish();
-      } else {
-        logger.printStatus('Benchmark completed. Exiting application.');
-        await _cleanupDevFS();
-        await stopEchoingDeviceLog();
-        await exitApp();
+        result = await waitForAppToFinish();
       }
-      final File benchmarkOutput = fileSystem.file('hot_benchmark.json');
-      benchmarkOutput.writeAsStringSync(toPrettyJson(benchmarkData));
-      return 0;
+      await cleanupAtFinish();
+      return result;
+    } finally {
+      await _cleanupDevFS();
     }
-    writeVmServiceFile();
-
-    var result = 0;
-    if (stayResident) {
-      result = await waitForAppToFinish();
-    }
-    await cleanupAtFinish();
-    return result;
   }
 
   @override
@@ -446,7 +444,7 @@ class HotRunner extends ResidentRunner {
                 // should only be displayed once.
                 suppressErrors: applicationBinary == null,
                 checkDartPluginRegistry: true,
-                dartPluginRegistrant: toolContext.projectFactory
+                dartPluginRegistrant: context.projectFactory
                     .fromDirectory(fileSystem.currentDirectory)
                     .dartPluginRegistrant,
                 outputPath: dillOutputPath,
@@ -566,7 +564,8 @@ class HotRunner extends ResidentRunner {
   }
 
   Future<List<Uri?>> _initDevFS() async {
-    final String fsName = fileSystem.path.basename(projectRootPath);
+    // Concurrent run and attach sessions can use the same VM and project.
+    final fsName = 'flutter-${const Uuid().v4()}';
     return <Uri?>[
       for (final FlutterDevice? device in flutterDevices)
         await device!.setupDevFS(fsName, fileSystem.directory(projectRootPath)),
@@ -1123,7 +1122,7 @@ class HotRunner extends ResidentRunner {
           ),
         );
       }
-      return OperationResult(1, 'DevFS synchronization failed');
+      return OperationResult(1, 'DevFS synchronization failed', updateFSReport: updatedDevFS);
     }
 
     final extraTimings = <OperationResultExtraTiming>[];

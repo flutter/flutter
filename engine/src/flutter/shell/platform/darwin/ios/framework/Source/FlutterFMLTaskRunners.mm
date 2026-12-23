@@ -7,7 +7,10 @@
 #include <memory>
 
 #include "flutter/common/task_runners.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner+FML.h"
+
+FLUTTER_ASSERT_ARC
 
 @interface FlutterFMLTaskRunners () {
   std::unique_ptr<flutter::TaskRunners> _taskRunners;

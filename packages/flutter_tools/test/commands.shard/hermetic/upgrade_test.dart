@@ -14,9 +14,11 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/upgrade.dart';
+import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/version.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -47,9 +49,13 @@ void main() {
       processManager: processManager,
       systemClock: SystemClock.fixed(DateTime.utc(2026)),
     );
+    final featureFlags = TestFeatureFlags();
     final command = UpgradeCommand(
-      featureFlags: TestFeatureFlags(),
-      toolContext: toolContext,
+      context: TestUpgradeCommandContext(
+        featureFlags: featureFlags,
+        pub: Pub(featureFlags: featureFlags, toolContext: toolContext),
+        toolContext: toolContext,
+      ),
       verboseHelp: false,
     );
     return createTestCommandRunner(command, null, toolContext);

@@ -30,10 +30,6 @@ object DependencyVersionChecker {
 
     @VisibleForTesting internal const val MIN_SDK_NAME: String = "minimum Android SDK"
 
-    // The task prefix for assemble builds.
-    @VisibleForTesting
-    internal const val ASSEMBLE_PREFIX = "assemble"
-
     // The task postfix to use when checking the minimum SDK version for each flavor.
     internal const val MIN_SDK_CHECK_TASK_POSTFIX = "MinSdkCheck"
 
@@ -163,18 +159,9 @@ object DependencyVersionChecker {
                     }
                 }
 
-            project.afterEvaluate {
-                // Make assemble task depend on minSdkCheckTask for this variant.
-                project.tasks
-                    .named(generateAssembleTaskName(it))
-                    .configure {
-                        dependsOn(minSdkCheckTask)
-                    }
-            }
+            it.lifecycleTasks.registerPreBuild(minSdkCheckTask)
         }
     }
-
-    private fun generateAssembleTaskName(it: Variant) = "$ASSEMBLE_PREFIX${FlutterPluginUtils.capitalize(it.name)}"
 
     private fun generateMinSdkCheckTaskName(it: Variant) = "${FlutterPluginUtils.capitalize(it.name)}$MIN_SDK_CHECK_TASK_POSTFIX"
 

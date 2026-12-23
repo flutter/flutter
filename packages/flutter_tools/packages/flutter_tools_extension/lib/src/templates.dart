@@ -151,6 +151,9 @@ abstract base class TemplateService extends ToolExtensionService {
   ) {
     try {
       final String platform = params.requiredField<String>(platformParam);
+      if (platform.isEmpty) {
+        throw const FormatException('Invalid "$platformParam": must not be empty.');
+      }
       final String rawType = params.requiredField<String>(templateTypeParam);
       final ExtensionTemplateType templateType =
           ExtensionTemplateType.tryFromName(rawType) ??

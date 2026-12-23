@@ -13,6 +13,8 @@
 #include "flutter/display_list/utils/dl_matrix_clip_tracker.h"
 #include "flutter/fml/platform/darwin/cf_utils.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewCornerRadii.h"
 
 FLUTTER_ASSERT_ARC
 

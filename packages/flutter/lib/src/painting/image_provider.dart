@@ -1613,7 +1613,7 @@ enum WebHtmlElementStrategy {
 /// The image will be cached regardless of cache headers from the server.
 ///
 /// Typically this class resolves to an image stream that ultimately produces
-/// [dart:ui.Image]s. On the Web platform, the [webHtmlElementStrategy]
+/// [ui.Image]s. On the Web platform, the [webHtmlElementStrategy]
 /// parameter can be used to make the image stream ultimately produce an
 /// [WebImageInfo] instead, which makes [Image.network] display the image as an
 /// HTML element in a platform view. The feature is by default turned off

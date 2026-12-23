@@ -139,6 +139,7 @@ Future<void> testMain() async {
       canvas.drawCircle(const ui.Offset(4, 4), 4, redPaint);
       canvas.drawImage(image, ui.Offset.zero, ui.Paint());
       canvas.drawImageRect(image, const ui.Rect.fromLTRB(0, 0, 4, 4), bounds, ui.Paint());
+      canvas.drawImageNine(image, const ui.Rect.fromLTRB(0.6, 0.6, 3.4, 3.4), bounds, ui.Paint());
       canvas.restore();
       canvas.restore();
       canvas.restoreToCount(1);

@@ -22,6 +22,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../general.shard/ios/xcresult_test_data.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_build_command.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -143,6 +144,7 @@ void main() {
     final XcodeProjectInterpreter interpreter =
         xcodeProjectInterpreter ?? FakeXcodeProjectInterpreterWithBuildSettings();
     return createFakeBuildCommand(
+      analytics: fakeAnalytics,
       androidSdk: FakeAndroidSdk(),
       artifacts: FakeArtifacts(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
@@ -203,8 +205,6 @@ void main() {
         'Runner.xcworkspace',
         '-scheme',
         'Runner',
-        '-sdk',
-        'iphoneos',
         '-destination',
         'generic/platform=iOS',
         '-resultBundlePath',
@@ -283,10 +283,12 @@ void main() {
     fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
 
     final bool supported = BuildIOSArchiveCommand(
-      appleContext: FakeAppleContext(),
-      buildSystem: FakeBuildSystem(),
-      templateRenderer: FakeTemplateRenderer(),
-      toolContext: FakeToolContext(logger: BufferLogger.test()),
+      context: TestBuildCommandContext(
+        appleContext: FakeAppleContext(),
+        buildSystem: FakeBuildSystem(),
+        templateRenderer: FakeTemplateRenderer(),
+        toolContext: FakeToolContext(logger: BufferLogger.test()),
+      ),
       verboseHelp: false,
     ).supported;
     expect(
@@ -779,8 +781,6 @@ void main() {
           'Runner.xcworkspace',
           '-scheme',
           'Runner',
-          '-sdk',
-          'iphoneos',
           '-destination',
           'generic/platform=iOS',
           'CODE_SIGNING_ALLOWED=NO',

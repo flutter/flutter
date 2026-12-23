@@ -362,7 +362,10 @@ class PlatformViewEmbedder {
     // Publish platform-view parameters and DOM order after rasterization.
     Set<int>? invalidViewIds;
     for (final int viewId in _compositionOrder) {
-      if (!PlatformViewManager.instance.knowsViewId(viewId)) {
+      // A view that was cleared while this frame was being rendered is kept
+      // until its removal runs, so the frame still shows it.
+      if (!PlatformViewManager.instance.knowsViewId(viewId) &&
+          !PlatformViewManager.instance.isPendingRemoval(viewId)) {
         (invalidViewIds ??= <int>{}).add(viewId);
         disposeView(viewId);
         continue;

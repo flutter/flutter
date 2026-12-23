@@ -19,6 +19,7 @@ import 'package:flutter_tools/src/template.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -165,13 +166,11 @@ void main() {
 
     CreateCommand createCreateCommand({FeatureFlags? featureFlags, Pub? pub}) {
       return CreateCommand(
-        androidContext: FakeAndroidContext(),
-        appleContext: FakeAppleContext(),
-        featureFlags: featureFlags ?? TestFeatureFlags(isNativeAssetsEnabled: true),
-        pub: pub ?? const ThrowingPub(),
-        templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: TestCreateCommandContext(
+          featureFlags: featureFlags ?? TestFeatureFlags(isNativeAssetsEnabled: true),
+          pub: pub ?? const ThrowingPub(),
+          templateLocator: TemplateLocator(flutterRoot: cache.flutterRoot),
+          templateRenderer: const MustacheTemplateRenderer(),
           fs: fs,
           logger: logger,
           platform: platform,

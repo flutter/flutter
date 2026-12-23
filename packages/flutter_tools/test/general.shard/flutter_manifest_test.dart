@@ -498,6 +498,7 @@ flutter:
     expect(flutterManifest.isPlugin, false);
     expect(flutterManifest.androidPackage, null);
     expect(flutterManifest.usesAndroidX, false);
+    expect(flutterManifest.iosEphemeralModule, isNull);
   });
 
   test('FlutterManifest allows a module declaration', () {
@@ -517,6 +518,61 @@ flutter:
     expect(flutterManifest.isModule, true);
     expect(flutterManifest.androidPackage, 'com.example');
     expect(flutterManifest.usesAndroidX, true);
+    expect(flutterManifest.iosEphemeralModule, isNull);
+  });
+
+  test('FlutterManifest parses iosEphemeral true in module declaration', () {
+    const manifest = '''
+name: test
+flutter:
+  module:
+    androidPackage: com.example
+    iosEphemeral: true
+''';
+
+    final FlutterManifest flutterManifest = FlutterManifest.createFromString(
+      manifest,
+      logger: logger,
+    )!;
+
+    expect(flutterManifest.isModule, isTrue);
+    expect(flutterManifest.iosEphemeralModule, isTrue);
+  });
+
+  test('FlutterManifest parses iosEphemeral false in module declaration', () {
+    const manifest = '''
+name: test
+flutter:
+  module:
+    androidPackage: com.example
+    iosEphemeral: false
+''';
+
+    final FlutterManifest flutterManifest = FlutterManifest.createFromString(
+      manifest,
+      logger: logger,
+    )!;
+
+    expect(flutterManifest.isModule, isTrue);
+    expect(flutterManifest.iosEphemeralModule, isFalse);
+  });
+
+  test('FlutterManifest rejects non-boolean iosEphemeral in module declaration', () {
+    const manifest = '''
+name: test
+flutter:
+  module:
+    androidPackage: com.example
+    iosEphemeral: 'false'
+''';
+
+    final FlutterManifest? flutterManifest = FlutterManifest.createFromString(
+      manifest,
+      logger: logger,
+    );
+
+    expect(flutterManifest, isNull);
+    expect(logger.errorText, contains('The "iosEphemeral" section must be a boolean if set.'));
   });
 
   test('FlutterManifest allows a legacy plugin declaration', () {

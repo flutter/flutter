@@ -716,6 +716,101 @@ void testMain() {
       expect(strategy.lastEditingState, isNull);
     });
 
+    // Regression test for https://github.com/flutter/flutter/issues/197796.
+    test('Reports the composing range of an IME composition', () {
+      testTextEditing.acceptCommand(
+        TextInputSetClient(clientId: 123, configuration: singlelineConfig),
+        () {},
+      );
+      testTextEditing.acceptCommand(const TextInputShow(), () {});
+      try {
+        createTextFieldSemantics(value: '', isFocused: true);
+        final input = strategy.domElement! as DomHTMLInputElement;
+
+        const composingText = 'にほん';
+        input.dispatchEvent(
+          createDomCompositionEvent('compositionupdate', <Object?, Object?>{'data': composingText}),
+        );
+        input.value = composingText;
+        input.dispatchEvent(createDomEvent('Event', 'input'));
+
+        expect(strategy.lastEditingState?.composingBaseOffset, 0);
+        expect(strategy.lastEditingState?.composingExtentOffset, composingText.length);
+      } finally {
+        testTextEditing.acceptCommand(const TextInputClearClient(), () {});
+      }
+    });
+
+    test('Keeps the composing range across a semantics update of the same field', () {
+      testTextEditing.acceptCommand(
+        TextInputSetClient(clientId: 123, configuration: singlelineConfig),
+        () {},
+      );
+      testTextEditing.acceptCommand(const TextInputShow(), () {});
+      try {
+        createTextFieldSemantics(value: '', isFocused: true);
+        final input = strategy.domElement! as DomHTMLInputElement;
+        input.dispatchEvent(createDomCompositionEvent('compositionstart'));
+        input.dispatchEvent(
+          createDomCompositionEvent('compositionupdate', <Object?, Object?>{'data': 'にほ'}),
+        );
+        input.value = 'にほ';
+        input.dispatchEvent(createDomEvent('Event', 'input'));
+
+        // The framework sends the edit back as a semantics update of the same
+        // focused field, which activates it again.
+        createTextFieldSemantics(
+          value: 'にほ',
+          isFocused: true,
+          textSelectionBase: 2,
+          textSelectionExtent: 2,
+        );
+
+        // The IME moves the caret inside the composition.
+        input.dispatchEvent(
+          createDomCompositionEvent('compositionupdate', <Object?, Object?>{'data': 'にほ'}),
+        );
+        input.setSelectionRange(1, 1);
+        input.dispatchEvent(createDomEvent('Event', 'input'));
+
+        expect(strategy.lastEditingState?.extentOffset, 1);
+        expect(strategy.lastEditingState?.composingBaseOffset, 0);
+        expect(strategy.lastEditingState?.composingExtentOffset, 2);
+      } finally {
+        testTextEditing.acceptCommand(const TextInputClearClient(), () {});
+      }
+    });
+
+    test('Tracks composition only on the element being edited', () {
+      strategy.enable(singlelineConfig, onChange: (_, _) {}, onAction: (_) {});
+      try {
+        final tester = SemanticsTester(owner());
+        createTwoFieldSemantics(tester, focusFieldId: 1);
+        final DomElement first = tester.getTextField(1).editableElement;
+        first.dispatchEvent(
+          createDomCompositionEvent('compositionupdate', <Object?, Object?>{'data': 'に'}),
+        );
+        expect(strategy.composingText, 'に');
+
+        // Moving focus to the other field drops the unfinished composition and
+        // stops listening to the first field.
+        createTwoFieldSemantics(tester, focusFieldId: 2);
+        expect(strategy.composingText, isNull);
+        first.dispatchEvent(
+          createDomCompositionEvent('compositionupdate', <Object?, Object?>{'data': 'にほ'}),
+        );
+        expect(strategy.composingText, isNull);
+
+        final DomElement second = tester.getTextField(2).editableElement;
+        second.dispatchEvent(
+          createDomCompositionEvent('compositionupdate', <Object?, Object?>{'data': 'ほん'}),
+        );
+        expect(strategy.composingText, 'ほん');
+      } finally {
+        strategy.disable();
+      }
+    });
+
     test('Restores the style into a re-created field while the connection is open', () {
       testTextEditing.acceptCommand(
         TextInputSetClient(clientId: 123, configuration: singlelineConfig),

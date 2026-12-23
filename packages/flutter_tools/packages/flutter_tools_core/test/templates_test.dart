@@ -47,6 +47,10 @@ void main() {
         'package://host/my_ext/templates',
         'package:my_ext//templates',
         'package:my_ext/../templates',
+        'package:my_ext/..%2F..%2Foutside',
+        'package:my_ext/..%5C..%5Coutside',
+        'package:my_ext/templates/%2E%2E%2F%2E%2E%2Foutside',
+        'package:my_ext/a/..%2fb',
         'package:my_ext/templates?foo=bar',
         'package:my_ext/templates#frag',
       ];

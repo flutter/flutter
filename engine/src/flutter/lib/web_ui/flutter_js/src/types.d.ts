@@ -37,6 +37,8 @@ export interface BrowserEnvironment {
   browserEngine: BrowserEngine;
   hasImageCodecs: boolean;
   hasChromiumBreakIterators: boolean;
+  hasTextCluster: boolean;
+  hasShapedText: boolean;
   supportsDart2Wasm: boolean;
   crossOriginIsolated: boolean;
   webGLVersion: number;

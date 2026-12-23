@@ -960,4 +960,203 @@ void testMain() {
     release();
     await frame1Done;
   });
+
+  group('PlatformViewManager.clearPlatformView', () {
+    const viewType = 'forTest';
+    const viewId = 6;
+
+    late PlatformViewManager contentManager;
+    late DomElement content;
+    late DomElement host;
+
+    setUp(() {
+      contentManager = PlatformViewManager();
+      contentManager.registerFactory(viewType, (int id) => createDomHTMLDivElement());
+      content = contentManager.renderContent(viewType, viewId, null);
+      host = createDomHTMLDivElement()..append(content);
+    });
+
+    Future<void> renderFrame(EngineFlutterView view) {
+      final ui.Scene scene = ui.SceneBuilder().build();
+      addTearDown(scene.dispose);
+      return renderer.renderScene(scene, view, size: view.physicalSize);
+    }
+
+    test('removes the content right away when no frames are pending', () {
+      contentManager.clearPlatformView(viewId);
+
+      expect(contentManager.knowsViewId(viewId), isFalse);
+      expect(content.parentNode, isNull);
+    });
+
+    test('waits for the frame being rendered', () async {
+      final EngineFlutterView view = EnginePlatformDispatcher.instance.implicitView!;
+      final HoldingRasterizer rasterizer = createAndInstallHoldingRasterizer(view);
+      final (scene: _, done: Future<void> frame1Done, release: void Function() releaseFrame1) =
+          await renderHeldFrame(rasterizer, view);
+
+      contentManager.clearPlatformView(viewId);
+
+      expect(contentManager.knowsViewId(viewId), isFalse);
+      expect(contentManager.isPendingRemoval(viewId), isTrue);
+      expect(contentManager.getSlottedContent(viewId), content);
+      expect(content.parentNode, host);
+
+      releaseFrame1();
+      await frame1Done;
+      await Future<void>.delayed(Duration.zero);
+      expect(content.parentNode, isNull);
+      expect(contentManager.isPendingRemoval(viewId), isFalse);
+      expect(contentManager.getSlottedContent(viewId), isNull);
+    });
+
+    test('waits for the queued frame', () async {
+      final EngineFlutterView view = EnginePlatformDispatcher.instance.implicitView!;
+      final HoldingRasterizer rasterizer = createAndInstallHoldingRasterizer(view);
+      final (scene: _, done: Future<void> frame1Done, release: void Function() releaseFrame1) =
+          await renderHeldFrame(rasterizer, view);
+      final Future<void> frame2Done = renderFrame(view);
+
+      contentManager.clearPlatformView(viewId);
+
+      // Hold the queued frame too.
+      final holdFrame2 = Completer<void>();
+      releaseFrame1();
+      rasterizer.rasterizeCompleter = holdFrame2;
+      await frame1Done;
+      await Future<void>.delayed(Duration.zero);
+      expect(content.parentNode, host);
+
+      holdFrame2.complete();
+      await frame2Done;
+      await Future<void>.delayed(Duration.zero);
+      expect(content.parentNode, isNull);
+    });
+
+    test('waits for the frame that replaced the queued frame', () async {
+      final EngineFlutterView view = EnginePlatformDispatcher.instance.implicitView!;
+      final HoldingRasterizer rasterizer = createAndInstallHoldingRasterizer(view);
+      final (scene: _, done: Future<void> frame1Done, release: void Function() releaseFrame1) =
+          await renderHeldFrame(rasterizer, view);
+      final Future<void> frame2Done = renderFrame(view);
+
+      contentManager.clearPlatformView(viewId);
+
+      // Frame 3 replaces the queued frame 2, which completes without being
+      // rendered.
+      final Future<void> frame3Done = renderFrame(view);
+      await frame2Done;
+      await Future<void>.delayed(Duration.zero);
+      expect(content.parentNode, host);
+
+      final holdFrame3 = Completer<void>();
+      releaseFrame1();
+      rasterizer.rasterizeCompleter = holdFrame3;
+      await frame1Done;
+      await Future<void>.delayed(Duration.zero);
+      expect(content.parentNode, host);
+
+      holdFrame3.complete();
+      await frame3Done;
+      await Future<void>.delayed(Duration.zero);
+      expect(content.parentNode, isNull);
+    });
+
+    test('removes the content when the pending frame fails to render', () async {
+      final EngineFlutterView view = EnginePlatformDispatcher.instance.implicitView!;
+      final HoldingRasterizer rasterizer = createAndInstallHoldingRasterizer(view);
+      final started = Completer<void>();
+      final hold = Completer<void>();
+      rasterizer.rasterizeStarted = started;
+      rasterizer.rasterizeCompleter = hold;
+      final Future<void> frameDone = renderFrame(view);
+      await started.future;
+
+      contentManager.clearPlatformView(viewId);
+      expect(content.parentNode, host);
+
+      rasterizer.rasterizeStarted = null;
+      rasterizer.rasterizeCompleter = null;
+      hold.completeError(Exception('Rendering failed'));
+      await expectLater(frameDone, throwsException);
+      await Future<void>.delayed(Duration.zero);
+      expect(content.parentNode, isNull);
+    });
+
+    test('does not wait for frames requested after the view is cleared', () async {
+      final EngineFlutterView view = EnginePlatformDispatcher.instance.implicitView!;
+      final HoldingRasterizer rasterizer = createAndInstallHoldingRasterizer(view);
+      final (scene: _, done: Future<void> frame1Done, release: void Function() releaseFrame1) =
+          await renderHeldFrame(rasterizer, view);
+
+      contentManager.clearPlatformView(viewId);
+
+      // Keep rendering, like during an animation. The content is removed once
+      // the frame that was pending when it was cleared is committed.
+      final Future<void> frame2Done = renderFrame(view);
+      final holdFrame2 = Completer<void>();
+      releaseFrame1();
+      rasterizer.rasterizeCompleter = holdFrame2;
+      await frame1Done;
+      await Future<void>.delayed(Duration.zero);
+      expect(renderer.hasPendingRenders, isTrue);
+      expect(content.parentNode, isNull);
+
+      holdFrame2.complete();
+      await frame2Done;
+    });
+
+    test('debugClear removes the content right away when frames are pending', () async {
+      final EngineFlutterView view = EnginePlatformDispatcher.instance.implicitView!;
+      final HoldingRasterizer rasterizer = createAndInstallHoldingRasterizer(view);
+      final (scene: _, done: Future<void> frame1Done, release: void Function() releaseFrame1) =
+          await renderHeldFrame(rasterizer, view);
+
+      contentManager.debugClear();
+
+      expect(content.parentNode, isNull);
+
+      releaseFrame1();
+      await frame1Done;
+    });
+
+    test('debugClear removes content that is waiting to be removed', () async {
+      final EngineFlutterView view = EnginePlatformDispatcher.instance.implicitView!;
+      final HoldingRasterizer rasterizer = createAndInstallHoldingRasterizer(view);
+      final (scene: _, done: Future<void> frame1Done, release: void Function() releaseFrame1) =
+          await renderHeldFrame(rasterizer, view);
+
+      contentManager.clearPlatformView(viewId);
+      expect(content.parentNode, host);
+
+      contentManager.debugClear();
+
+      expect(content.parentNode, isNull);
+      expect(contentManager.isPendingRemoval(viewId), isFalse);
+
+      releaseFrame1();
+      await frame1Done;
+    });
+
+    test('recreating a view removes the content waiting to be removed', () async {
+      final EngineFlutterView view = EnginePlatformDispatcher.instance.implicitView!;
+      final HoldingRasterizer rasterizer = createAndInstallHoldingRasterizer(view);
+      final (scene: _, done: Future<void> frame1Done, release: void Function() releaseFrame1) =
+          await renderHeldFrame(rasterizer, view);
+
+      contentManager.clearPlatformView(viewId);
+      final DomElement newContent = contentManager.renderContent(viewType, viewId, null);
+      host.append(newContent);
+
+      expect(content.parentNode, isNull);
+      expect(contentManager.isPendingRemoval(viewId), isFalse);
+      expect(contentManager.getSlottedContent(viewId), newContent);
+
+      releaseFrame1();
+      await frame1Done;
+      await Future<void>.delayed(Duration.zero);
+      expect(newContent.parentNode, host);
+      expect(contentManager.knowsViewId(viewId), isTrue);
+    });
+  });
 }

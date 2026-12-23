@@ -39,20 +39,20 @@ ToolExtensionException? tryParseToolExtensionRpcError({
 /// Validation helpers for file system [Uri]s exchanged over the tool
 /// extension protocol.
 extension ExtensionUriValidation on Uri {
+  bool get _isAbsoluteFileUri => isScheme('file') && hasAbsolutePath && !hasQuery && !hasFragment;
+
   /// Whether this URI is an absolute `file:` directory URI ending with a
   /// trailing slash (`/`).
-  bool get isValidDirectoryUri =>
-      isScheme('file') && hasAbsolutePath && !hasQuery && !hasFragment && path.endsWith('/');
+  bool get isValidDirectoryUri => _isAbsoluteFileUri && path.endsWith('/');
 
   /// Whether this URI is an absolute `file:` URI that does not end with a
   /// trailing slash (`/`).
-  bool get isValidFileUri =>
-      isScheme('file') && hasAbsolutePath && !hasQuery && !hasFragment && !path.endsWith('/');
+  bool get isValidFileUri => _isAbsoluteFileUri && !path.endsWith('/');
 
   /// Whether this URI is an absolute `file:` URI pointing to a non-root file or
   /// bundle directory, with no query or fragment components.
   bool get isValidArtifactUri {
-    if (!isValidFileUri && !isValidDirectoryUri) {
+    if (!_isAbsoluteFileUri) {
       return false;
     }
     final nonEmptySegments = <String>[
@@ -124,32 +124,6 @@ extension ExtensionJsonParsing on Map<String, Object?> {
     };
   }
 
-  /// Extracts an optional set of unique [String]s from a JSON list at [key],
-  /// returning [defaultValue] if the key is missing or `null`, or throwing
-  /// a [FormatException] if the value is not an [Iterable], contains
-  /// non-[String] elements, or contains empty elements when [rejectEmpty] is
-  /// `true`.
-  ///
-  /// If [trim] is `true`, leading and trailing whitespace is stripped from each
-  /// string before checking [rejectEmpty].
-  Set<String> stringSet(
-    String key, {
-    Set<String> defaultValue = const <String>{},
-    bool rejectEmpty = false,
-    bool trim = false,
-  }) {
-    final Iterable<String> items = stringIterable(key, defaultValue: defaultValue);
-    final result = <String>{};
-    for (final item in items) {
-      final String value = trim ? item.trim() : item;
-      if (rejectEmpty && value.isEmpty) {
-        throw FormatException('Invalid "$key" element: expected non-empty String, got "$item".');
-      }
-      result.add(value);
-    }
-    return Set<String>.unmodifiable(result);
-  }
-
   /// Extracts a required map of [String] keys to [String] values from this
   /// JSON map.
   ///
@@ -172,13 +146,15 @@ extension ExtensionJsonParsing on Map<String, Object?> {
   /// Extracts a trailing-slash-terminated absolute `file:` directory [Uri] from
   /// this JSON map, throwing a [FormatException] if the key is missing, not a
   /// [String], or not a valid directory URI.
-  Uri directoryUri(String key) {
-    final String rawUri = requiredField<String>(key);
-    final Uri? uri = Uri.tryParse(rawUri);
-    if (uri != null && uri.isValidDirectoryUri) {
-      return uri;
-    }
-    throw FormatException('Invalid "$key": expected trailing-slash-terminated absolute file: URI.');
+  Uri directoryUri(String key) => _parseDirectoryUri(requiredField<String>(key), key);
+
+  /// Extracts an optional trailing-slash-terminated absolute `file:` directory
+  /// [Uri] from this JSON map, returning `null` if the key is missing or
+  /// `null`, or throwing a [FormatException] if a non-null value is not a
+  /// [String] or not a valid directory URI.
+  Uri? nullableDirectoryUri(String key) {
+    final String? rawUri = nullableField<String>(key);
+    return rawUri == null ? null : _parseDirectoryUri(rawUri, key);
   }
 
   /// Extracts a required non-root absolute `file:` artifact [Uri] (file or
@@ -194,6 +170,26 @@ extension ExtensionJsonParsing on Map<String, Object?> {
     final String? rawUri = nullableField<String>(key);
     return rawUri == null ? null : _parseArtifactUri(rawUri, key);
   }
+
+  /// Extracts a non-directory absolute `file:` [Uri] from this JSON map,
+  /// throwing a [FormatException] if the key is missing, not a [String], or not
+  /// a valid file URI.
+  Uri fileUri(String key) {
+    final String rawUri = requiredField<String>(key);
+    final Uri? uri = Uri.tryParse(rawUri);
+    if (uri != null && uri.isValidFileUri) {
+      return uri;
+    }
+    throw FormatException('Invalid "$key": expected absolute file: URI.');
+  }
+}
+
+Uri _parseDirectoryUri(String rawUri, String key) {
+  final Uri? uri = Uri.tryParse(rawUri);
+  if (uri != null && uri.isValidDirectoryUri) {
+    return uri;
+  }
+  throw FormatException('Invalid "$key": expected trailing-slash-terminated absolute file: URI.');
 }
 
 Uri _parseArtifactUri(String rawUri, String key) {

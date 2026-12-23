@@ -156,6 +156,11 @@ class StandardCapabilities final : public Capabilities {
   }
 
   // |Capabilities|
+  bool NeedsTextureGradients() const override {
+    return needs_texture_gradients_;
+  }
+
+  // |Capabilities|
   ComputeLimits GetComputeLimits() const override { return compute_limits_; }
 
  private:
@@ -178,6 +183,7 @@ class StandardCapabilities final : public Capabilities {
                        uint32_t max_sampler_anisotropy,
                        size_t minimum_uniform_alignment,
                        bool needs_partitioned_host_buffer,
+                       bool needs_texture_gradients,
                        bool supports_texture_compression_bc,
                        bool supports_texture_compression_etc2,
                        bool supports_texture_compression_astc,
@@ -197,6 +203,7 @@ class StandardCapabilities final : public Capabilities {
         supports_triangle_fan_(supports_triangle_fan),
         supports_extended_range_formats_(supports_extended_range_formats),
         needs_partitioned_host_buffer_(needs_partitioned_host_buffer),
+        needs_texture_gradients_(needs_texture_gradients),
         default_color_format_(default_color_format),
         default_stencil_format_(default_stencil_format),
         default_depth_stencil_format_(default_depth_stencil_format),
@@ -227,6 +234,7 @@ class StandardCapabilities final : public Capabilities {
   bool supports_triangle_fan_ = false;
   bool supports_extended_range_formats_ = false;
   bool needs_partitioned_host_buffer_ = false;
+  bool needs_texture_gradients_ = false;
   PixelFormat default_color_format_ = PixelFormat::kUnknown;
   PixelFormat default_stencil_format_ = PixelFormat::kUnknown;
   PixelFormat default_depth_stencil_format_ = PixelFormat::kUnknown;
@@ -386,6 +394,11 @@ CapabilitiesBuilder& CapabilitiesBuilder::SetNeedsPartitionedHostBuffer(
   return *this;
 }
 
+CapabilitiesBuilder& CapabilitiesBuilder::SetNeedsTextureGradients(bool value) {
+  needs_texture_gradients_ = value;
+  return *this;
+}
+
 CapabilitiesBuilder& CapabilitiesBuilder::SetComputeLimits(
     const ComputeLimits& value) {
   compute_limits_ = value;
@@ -414,6 +427,7 @@ std::unique_ptr<Capabilities> CapabilitiesBuilder::Build() {
       max_sampler_anisotropy_,                                             //
       minimum_uniform_alignment_,                                          //
       needs_partitioned_host_buffer_,                                      //
+      needs_texture_gradients_,                                            //
       supports_texture_compression_bc_,                                    //
       supports_texture_compression_etc2_,                                  //
       supports_texture_compression_astc_,                                  //

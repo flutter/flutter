@@ -80,7 +80,6 @@ final class ExtensionPlatformTemplate {
   }
 
   /// JSON map key for [templateUri].
-  @visibleForTesting
   static const String templateUriKey = 'templateUri';
 
   static bool _isValidTemplateUri(Uri uri) =>
@@ -90,7 +89,14 @@ final class ExtensionPlatformTemplate {
       !uri.hasFragment &&
       !uri.path.startsWith('/') &&
       uri.pathSegments.length >= 2 &&
-      uri.pathSegments.every((String segment) => segment.isNotEmpty);
+      uri.pathSegments.every(
+        (String segment) =>
+            segment.isNotEmpty &&
+            segment != '.' &&
+            segment != '..' &&
+            !segment.contains('/') &&
+            !segment.contains(r'\'),
+      );
 
   /// `package:` URI pointing to the Mustache template directory to render.
   final Uri templateUri;

@@ -1394,7 +1394,7 @@ TEST(AXTreeTest, GetBoundsWithContainerId) {
   tree_update.nodes[3].relative_bounds.bounds = gfx::RectF(20, 30, 50, 5);
 
   AXTree tree(tree_update);
-  EXPECT_EQ("(120, 80) size (50 x 5)", GetBoundsAsString(tree, 3));
+  EXPECT_EQ("(20, 30) size (50 x 5)", GetBoundsAsString(tree, 3));
   EXPECT_EQ("(20, 30) size (50 x 5)", GetBoundsAsString(tree, 4));
 }
 
@@ -1417,7 +1417,7 @@ TEST(AXTreeTest, GetBoundsWithScrolling) {
   tree_update.nodes[2].relative_bounds.bounds = gfx::RectF(20, 30, 50, 5);
 
   AXTree tree(tree_update);
-  EXPECT_EQ("(115, 70) size (50 x 5)", GetBoundsAsString(tree, 3));
+  EXPECT_EQ("(15, 20) size (50 x 5)", GetBoundsAsString(tree, 3));
 }
 
 // When a node has zero size, we try to get the bounds from an ancestor.
@@ -1448,7 +1448,7 @@ TEST(AXTreeTest, GetBoundsOfNodeWithZeroSize) {
 
   AXTree tree(tree_update);
   EXPECT_EQ("(100, 100) size (300 x 200)", GetBoundsAsString(tree, 3));
-  EXPECT_EQ("(120, 120) size (280 x 180)", GetBoundsAsString(tree, 4));
+  EXPECT_EQ("(100, 100) size (300 x 200)", GetBoundsAsString(tree, 4));
   EXPECT_EQ("(120, 120) size (280 x 180)", GetBoundsAsString(tree, 5));
 }
 
@@ -1587,6 +1587,111 @@ TEST(AXTreeTest, GetBoundsUpdatesOffscreen) {
   EXPECT_FALSE(IsNodeOffscreen(tree, 3));
   EXPECT_TRUE(IsNodeOffscreen(tree, 4));
   EXPECT_TRUE(IsNodeOffscreen(tree, 5));
+}
+
+TEST(AXTreeTest, GetBoundsClipsToNonZeroOriginAndSubPixelContainer) {
+  AXTreeUpdate tree_update;
+  tree_update.root_id = 1;
+  tree_update.nodes.resize(12);
+
+  // Empty root does not clip children.
+  tree_update.nodes[0].id = 1;
+  tree_update.nodes[0].relative_bounds.bounds = gfx::RectF();
+  tree_update.nodes[0].AddBoolAttribute(
+      ax::mojom::BoolAttribute::kClipsChildren, true);
+  tree_update.nodes[0].child_ids = {2, 6, 8, 10};
+
+  // Non-zero-origin container: [10, 100] to [110, 200].
+  tree_update.nodes[1].id = 2;
+  tree_update.nodes[1].relative_bounds.bounds = gfx::RectF(10, 100, 100, 100);
+  tree_update.nodes[1].AddBoolAttribute(
+      ax::mojom::BoolAttribute::kClipsChildren, true);
+  tree_update.nodes[1].child_ids = {3, 4, 5, 12};
+
+  // Offscreen left/top of non-zero-origin container.
+  tree_update.nodes[2].id = 3;
+  tree_update.nodes[2].relative_bounds.offset_container_id = 2;
+  tree_update.nodes[2].relative_bounds.bounds = gfx::RectF(0, 50, 5, 20);
+
+  // Offscreen right/bottom of non-zero-origin container.
+  tree_update.nodes[3].id = 4;
+  tree_update.nodes[3].relative_bounds.offset_container_id = 2;
+  tree_update.nodes[3].relative_bounds.bounds = gfx::RectF(120, 250, 30, 40);
+
+  // Partially overlapping X [0, 30] -> [10, 30], offscreen below Y [200, 250].
+  tree_update.nodes[4].id = 5;
+  tree_update.nodes[4].relative_bounds.offset_container_id = 2;
+  tree_update.nodes[4].relative_bounds.bounds = gfx::RectF(0, 200, 30, 50);
+
+  // Sub-1px container: [10.25, 20.5] size (0.5 x 0.25).
+  tree_update.nodes[5].id = 6;
+  tree_update.nodes[5].relative_bounds.bounds =
+      gfx::RectF(10.25f, 20.5f, 0.5f, 0.25f);
+  tree_update.nodes[5].AddBoolAttribute(
+      ax::mojom::BoolAttribute::kClipsChildren, true);
+  tree_update.nodes[5].child_ids = {7};
+
+  tree_update.nodes[6].id = 7;
+  tree_update.nodes[6].relative_bounds.offset_container_id = 6;
+  tree_update.nodes[6].relative_bounds.bounds = gfx::RectF(50, 60, 20, 20);
+
+  // Sub-ULP width container where 1000.0f + 1e-5f == 1000.0f in float32.
+  tree_update.nodes[7].id = 8;
+  tree_update.nodes[7].relative_bounds.bounds =
+      gfx::RectF(1000.0f, 0.0f, 1e-5f, 100.0f);
+  tree_update.nodes[7].AddBoolAttribute(
+      ax::mojom::BoolAttribute::kClipsChildren, true);
+  tree_update.nodes[7].child_ids = {9};
+
+  tree_update.nodes[8].id = 9;
+  tree_update.nodes[8].relative_bounds.offset_container_id = 8;
+  tree_update.nodes[8].relative_bounds.bounds = gfx::RectF(2000, 200, 10, 10);
+
+  // Large coordinate container (x >= 2^24 where float32 ULP is 2.0f, so even
+  // LSB right() - 1.0f rounds back to right()).
+  tree_update.nodes[9].id = 10;
+  tree_update.nodes[9].relative_bounds.bounds =
+      gfx::RectF(16777216.0f, 0.0f, 100.0f, 100.0f);
+  tree_update.nodes[9].AddBoolAttribute(
+      ax::mojom::BoolAttribute::kClipsChildren, true);
+  tree_update.nodes[9].child_ids = {11};
+
+  tree_update.nodes[10].id = 11;
+  tree_update.nodes[10].relative_bounds.offset_container_id = 10;
+  tree_update.nodes[10].relative_bounds.bounds =
+      gfx::RectF(16778000.0f, 200.0f, 10.0f, 10.0f);
+
+  // Offscreen left X [0, 5], partially overlapping Y [80, 130] -> [100, 130].
+  tree_update.nodes[11].id = 12;
+  tree_update.nodes[11].relative_bounds.offset_container_id = 2;
+  tree_update.nodes[11].relative_bounds.bounds = gfx::RectF(0, 80, 5, 50);
+
+  AXTree tree(tree_update);
+  auto check = [&](int32_t id, float x, float y, float w, float h,
+                   bool expected_offscreen = true, bool clip_bounds = true) {
+    SCOPED_TRACE(id);
+    bool offscreen = false;
+    gfx::RectF bounds =
+        tree.GetTreeBounds(tree.GetFromId(id), &offscreen, clip_bounds);
+    EXPECT_FLOAT_EQ(bounds.x(), x);
+    EXPECT_FLOAT_EQ(bounds.y(), y);
+    EXPECT_FLOAT_EQ(bounds.width(), w);
+    EXPECT_FLOAT_EQ(bounds.height(), h);
+    EXPECT_EQ(offscreen, expected_offscreen);
+  };
+
+  // Sized child under empty clipping root is neither clipped nor offscreen.
+  check(2, 10.0f, 100.0f, 100.0f, 100.0f, /*expected_offscreen=*/false);
+  check(3, 10.0f, 100.0f, 1.0f, 1.0f);
+  check(3, 0.0f, 50.0f, 5.0f, 20.0f, /*expected_offscreen=*/true,
+        /*clip_bounds=*/false);
+  check(4, 109.0f, 199.0f, 1.0f, 1.0f);
+  check(5, 10.0f, 199.0f, 20.0f, 1.0f);
+  check(7, 10.25f, 20.5f, 0.5f, 0.25f);
+  check(9, 1000.0f, 99.0f, 1e-5f, 1.0f);
+  check(11, 16777316.0f, 99.0f, 1.0f, 1.0f);
+  check(12, 10.0f, 100.0f, 1.0f, 30.0f);
+  EXPECT_EQ(gfx::RectF(), tree.GetTreeBounds(nullptr));
 }
 
 TEST(AXTreeTest, IntReverseRelations) {

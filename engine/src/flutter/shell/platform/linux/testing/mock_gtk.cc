@@ -41,6 +41,8 @@ MockGtk::MockGtk() {
       .WillByDefault(::testing::Return(100));
   ON_CALL(*this, gtk_widget_get_scale_factor(::testing::_))
       .WillByDefault(::testing::Return(1));
+  ON_CALL(*this, gtk_widget_get_toplevel(::testing::_))
+      .WillByDefault(::testing::ReturnArg<0>());
 }
 
 MockGtk::~MockGtk() {
@@ -150,15 +152,19 @@ void gdk_window_set_cursor(GdkWindow* window, GdkCursor* cursor) {
 
 GdkGLContext* gdk_window_create_gl_context(GdkWindow* window, GError** error) {
   check_thread();
-  return nullptr;
+  if (mock == nullptr) {
+    return nullptr;
+  }
+  return mock->gdk_window_create_gl_context(window, error);
 }
 
 void gdk_cairo_set_source_rgba(cairo_t* cr, const GdkRGBA* rgba) {
   check_thread();
 }
 
-void gdk_gl_context_realize(GdkGLContext* context) {
+gboolean gdk_gl_context_realize(GdkGLContext* context, GError** error) {
   check_thread();
+  return TRUE;
 }
 
 void gdk_gl_context_clear_current(GdkGLContext* context) {
@@ -327,7 +333,10 @@ gboolean gtk_widget_translate_coordinates(GtkWidget* src_widget,
 
 GtkWidget* gtk_widget_get_toplevel(GtkWidget* widget) {
   check_thread();
-  return widget;
+  if (mock == nullptr) {
+    return widget;
+  }
+  return mock->gtk_widget_get_toplevel(widget);
 }
 
 GdkWindow* gtk_widget_get_window(GtkWidget* widget) {

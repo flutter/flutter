@@ -288,6 +288,10 @@ final class _ProtocolHardeningService extends ToolExtensionService {
       'callProcessExit': (Map<String, Object?> _) {
         io.exit(42);
       },
+      'returnNonStringKeyMap': (Map<String, Object?> _) => const <Object?, Object?>{
+        1: 'a',
+        null: 'b',
+      },
       'invokeHostRpc': (Map<String, Object?> params) async {
         final method = params['method']! as String;
         final Object? rawParams = params['params'];
@@ -855,15 +859,11 @@ void main() {
       );
     });
 
-    test('ExtensionConnection.spawn completes handshake and matches expectedConfig', () async {
+    test('ExtensionConnection.spawn completes handshake and reports capabilities', () async {
       final logger = BufferLogger.test();
       final ExtensionConnection connection = await ExtensionConnection.spawn(
         _singleServiceEntryPoint,
-        expectedConfig: ExtensionPackageConfig(
-          name: 'test_extension',
-          hostPlatforms: const <String>{'linux', 'macos'},
-          services: const <String>{'test'},
-        ),
+        extensionName: 'test_extension',
         logger: logger,
       );
       addTearDown(connection.dispose);
@@ -871,113 +871,6 @@ void main() {
       expect(connection.extensionName, 'test_extension');
       expect(connection.capabilities.services, const <String>['test']);
       expect(connection.capabilities.supportedPlatforms, const <String>{'linux', 'macos'});
-    });
-
-    test('ExtensionConnection.spawn throws StateError when expectedConfig does not match capabilities', () async {
-      final logger = BufferLogger.test();
-      await expectLater(
-        ExtensionConnection.spawn(
-          _dummyExtensionEntryPoint,
-          expectedConfig: ExtensionPackageConfig(
-            name: 'test_extension',
-            hostPlatforms: const <String>{'linux'},
-            services: const <String>{'diagnostics'},
-          ),
-          logger: logger,
-        ),
-        throwsA(
-          isA<StateError>().having(
-            (StateError e) => e.message,
-            'message',
-            contains(
-              'capabilities mismatch: extension/flutter_tools/config.yaml declares services',
-            ),
-          ),
-        ),
-      );
-
-      await expectLater(
-        ExtensionConnection.spawn(
-          _singleServiceEntryPoint,
-          expectedConfig: ExtensionPackageConfig(
-            name: 'test_extension',
-            hostPlatforms: const <String>{'linux', 'macos'},
-            services: const <String>{'other'},
-          ),
-          logger: logger,
-        ),
-        throwsA(
-          isA<StateError>().having(
-            (StateError e) => e.message,
-            'message',
-            contains(
-              'capabilities mismatch: extension/flutter_tools/config.yaml declares services',
-            ),
-          ),
-        ),
-      );
-
-      await expectLater(
-        ExtensionConnection.spawn(
-          _singleServiceEntryPoint,
-          expectedConfig: ExtensionPackageConfig(
-            name: 'test_extension',
-            hostPlatforms: const <String>{'linux', 'macos'},
-          ),
-          logger: logger,
-        ),
-        throwsA(
-          isA<StateError>().having(
-            (StateError e) => e.message,
-            'message',
-            contains(
-              'capabilities mismatch: extension/flutter_tools/config.yaml declares services',
-            ),
-          ),
-        ),
-      );
-
-      await expectLater(
-        ExtensionConnection.spawn(
-          _singleServiceEntryPoint,
-          expectedConfig: ExtensionPackageConfig(
-            name: 'test_extension',
-            hostPlatforms: const <String>{'linux', 'windows'},
-            services: const <String>{'test'},
-          ),
-          logger: logger,
-        ),
-        throwsA(
-          isA<StateError>().having(
-            (StateError e) => e.message,
-            'message',
-            contains(
-              'capabilities mismatch: extension/flutter_tools/config.yaml declares host_platforms',
-            ),
-          ),
-        ),
-      );
-
-      await expectLater(
-        ExtensionConnection.spawn(
-          _singleServiceEntryPoint,
-          expectedConfig: ExtensionPackageConfig(
-            name: 'test_extension',
-            hostPlatforms: const <String>{'linux'},
-            services: const <String>{'test'},
-          ),
-          logger: logger,
-        ),
-        throwsA(
-          isA<StateError>().having(
-            (StateError e) => e.message,
-            'message',
-            contains(
-              'capabilities mismatch: extension/flutter_tools/config.yaml declares host_platforms',
-            ),
-          ),
-        ),
-      );
     });
 
     test('ToolExtensionService.sendNotification throws StateError before peer attachment', () {
@@ -1302,6 +1195,29 @@ void main() {
           expect(logger.errorText, isEmpty);
         },
       );
+
+      test('rejects non-Map<String, Object?> params with INVALID_PARAMS and survives non-String-key responses', () async {
+        for (final invalidParams in const <Object>[
+          <Object?>[1, 2],
+          <Object?, Object?>{1: 'a'},
+        ]) {
+          await expectLater(
+            connection.sendRequest('hardening.throwUserError', params: invalidParams),
+            throwsA(
+              isA<json_rpc.RpcException>().having(
+                (json_rpc.RpcException e) => e.code,
+                'code',
+                error_code.INVALID_PARAMS,
+              ),
+            ),
+          );
+        }
+
+        final Object? response = await connection.sendRequest('hardening.returnNonStringKeyMap');
+        expect(response, const <Object?, Object?>{1: 'a', null: 'b'});
+        expect(connection.isDisposed, isFalse);
+        expect(logger.errorText, isEmpty);
+      });
     });
 
     test('registerRequestHandler throws StateError after dispose', () async {
@@ -2180,23 +2096,28 @@ dependencies:
       );
 
       // 1. Initial compilation runs `dart compile kernel`.
-      final (:String buildToken, dillUri: Uri firstDillUri) = await compiler.compile(extension);
+      final (:String buildToken, cachedCapabilities: _, dillUri: Uri firstDillUri) = await compiler
+          .compile(extension);
       expect(buildToken, isNotEmpty);
       expect(firstDillUri, fs.file(expectedDillPath).uri);
       expect(fs.file('$expectedDillPath.lock').existsSync(), isTrue);
       expect(fs.file('$expectedDillPath.tmp').existsSync(), isFalse);
 
       // 2. Second compilation hits the cache without invoking `dart compile kernel`.
-      final (buildToken: String cachedToken, dillUri: Uri cachedDillUri) = await compiler.compile(
-        extension,
-      );
+      final (buildToken: String cachedToken, cachedCapabilities: _, dillUri: Uri cachedDillUri) =
+          await compiler.compile(extension);
       expect(cachedToken, buildToken);
       expect(fs.file(cachedDillUri).readAsBytesSync(), const <int>[1, 2, 3]);
 
       // 3. Touching a transitive file listed in extension.dill.d invalidates the cache.
       helperFile.setLastModifiedSync(DateTime.utc(2026, 1, 1, 2));
-      final (buildToken: String recompiledToken, dillUri: Uri recompiledDillUri) = await compiler
-          .compile(extension);
+      final (
+        buildToken: String recompiledToken,
+        cachedCapabilities: _,
+        dillUri: Uri recompiledDillUri,
+      ) = await compiler.compile(
+        extension,
+      );
       expect(recompiledToken, isNot(buildToken));
       expect(fs.file(recompiledDillUri).readAsBytesSync(), const <int>[4, 5, 6]);
 
@@ -2282,11 +2203,14 @@ dependencies:
         const ToolExtensionCapabilities(services: <String>['diagnostics']),
         buildToken: firstCompile.buildToken,
       );
-      expect(compiler.readCachedCapabilities(extension), isNull);
+      final File stampFile = fs.file('$expectedDillPath.stamp');
+      final stampJson = jsonDecode(stampFile.readAsStringSync()) as Map<String, Object?>;
+      expect(stampJson.containsKey('capabilities'), isFalse);
 
       // Next compile at 01:00:10.250Z (truncated to 01:00:10Z) recompiles and self-heals.
       clock.current = DateTime.utc(2026, 1, 1, 1, 0, 10, 250);
       final CompiledExtensionKernel recompiled = await compiler.compile(extension);
+      expect(recompiled.cachedCapabilities, isNull);
       expect(fs.file(recompiled.dillUri).readAsBytesSync(), const <int>[2, 2, 2]);
 
       // Third compile with no further edits reuses the cached .dill.
@@ -2790,10 +2714,10 @@ dev_dependencies:
     test('persists, round-trips, validates malformed stamps, and commits .d -> .dill -> .stamp in order', () async {
       const expectedDillPath =
           '/workspace/app/.dart_tool/flutter_tools/extensions/my_ext/extension.dill';
-      var newDillPresentAndOldStampRejectedBeforeStampCommit = false;
+      List<int>? observedDillBytesBeforeStampCommit;
+      var depExistsBeforeStampCommit = false;
+      String? observedStampBeforeStampCommit;
       var watchRecompileCommitOrder = false;
-      ExtensionKernelCompiler? concurrentReader;
-      DiscoveredProjectExtension? watchedExtension;
       late final MemoryFileSystem delegateFs;
       delegateFs = MemoryFileSystem.test(
         opHandle: (String context, FileSystemOp operation) {
@@ -2803,14 +2727,16 @@ dev_dependencies:
             watchRecompileCommitOrder = false;
             // At the moment the new stamp is being staged (before it is renamed onto `.stamp`),
             // `.d` and `.dill` ([4, 5, 6]) have already been committed into place, while the
-            // previous stamp on disk is rejected by an unlocked reader because inputs changed.
+            // previous stamp remains intact on disk until the rename commits.
             final File activeDill = delegateFs.file(expectedDillPath);
-            final bool newDillCommitted =
-                activeDill.existsSync() && activeDill.readAsBytesSync().first == 4;
-            final oldStampRejected =
-                concurrentReader!.readCachedCapabilities(watchedExtension!) == null;
-            newDillPresentAndOldStampRejectedBeforeStampCommit =
-                newDillCommitted && oldStampRejected;
+            final File activeStamp = delegateFs.file('$expectedDillPath.stamp');
+            observedDillBytesBeforeStampCommit = activeDill.existsSync()
+                ? activeDill.readAsBytesSync()
+                : null;
+            depExistsBeforeStampCommit = delegateFs.file('$expectedDillPath.d').existsSync();
+            observedStampBeforeStampCommit = activeStamp.existsSync()
+                ? activeStamp.readAsStringSync()
+                : null;
           }
         },
       );
@@ -2837,7 +2763,6 @@ dev_dependencies:
 
       final File stampFile = fs.file('$expectedDillPath.stamp');
       final DiscoveredProjectExtension ext = _discoveredExtension(fs);
-      watchedExtension = ext;
 
       final processManager = FakeProcessManager.list(<FakeCommand>[
         _compileKernelCommand(
@@ -2857,10 +2782,31 @@ dev_dependencies:
         ),
       ]);
       final ExtensionKernelCompiler compiler = _createCompiler(fs, processManager: processManager);
-      concurrentReader = _createCompiler(fs);
+      final ExtensionKernelCompiler cacheOnlyCompiler = _createCompiler(fs);
 
-      // 1. Before compile, readCachedCapabilities is null and writeCachedCapabilities is a no-op.
-      expect(compiler.readCachedCapabilities(ext), isNull);
+      Future<void> expectCacheMiss(DiscoveredProjectExtension extension) async {
+        final probeProcessManager = FakeProcessManager.list(<FakeCommand>[
+          _compileKernelCommand(
+            fs,
+            entrypointPath: entrypointFile.path,
+            outputDillPath: expectedDillPath,
+            exitCode: 1,
+            stderr: 'forced cache-miss probe failure',
+          ),
+        ]);
+        final ExtensionKernelCompiler probeCompiler = _createCompiler(
+          fs,
+          processManager: probeProcessManager,
+        );
+        await expectLater(
+          probeCompiler.compile(extension),
+          throwsA(isA<ExtensionCompileException>()),
+        );
+        expect(probeProcessManager, hasNoRemainingExpectations);
+      }
+
+      // 1. Before compile, compile() misses the cache and writeCachedCapabilities is a no-op.
+      await expectCacheMiss(ext);
       await compiler.writeCachedCapabilities(
         ext,
         const ToolExtensionCapabilities(services: <String>['diagnostics']),
@@ -2875,9 +2821,10 @@ dev_dependencies:
       final initialStampJson = jsonDecode(validStampContent) as Map<String, Object?>;
       expect(initialStampJson['compiledAt'], '2026-01-01T01:00:00.000Z');
       expect(initialStampJson['buildToken'], firstBuild.buildToken);
-      expect(compiler.readCachedCapabilities(ext), isNull);
+      expect(firstBuild.cachedCapabilities, isNull);
+      expect((await cacheOnlyCompiler.compile(ext)).cachedCapabilities, isNull);
 
-      // 3. Malformed or incomplete stamp files safely return null from readCachedCapabilities.
+      // 3. Malformed or incomplete stamp files safely invalidate the cache.
       for (final invalidStamp in const <String>[
         '{corrupt json',
         '[1, 2, 3]',
@@ -2885,7 +2832,7 @@ dev_dependencies:
         '{"buildToken": "tok", "compiledAt": "not-a-date", "packageConfigHash": "abc", "sdkRevision": "rev"}',
       ]) {
         stampFile.writeAsStringSync(invalidStamp);
-        expect(compiler.readCachedCapabilities(ext), isNull);
+        await expectCacheMiss(ext);
       }
       stampFile.writeAsStringSync(validStampContent);
 
@@ -2900,50 +2847,56 @@ dev_dependencies:
         expectedCapabilities,
         buildToken: firstBuild.buildToken,
       );
-      final updatedStampJson = jsonDecode(stampFile.readAsStringSync()) as Map<String, Object?>;
+      final String updatedStampContent = stampFile.readAsStringSync();
+      final updatedStampJson = jsonDecode(updatedStampContent) as Map<String, Object?>;
       expect(updatedStampJson['compiledAt'], '2026-01-01T01:00:00.000Z');
-      final ToolExtensionCapabilities? cached = compiler.readCachedCapabilities(ext);
+      final CompiledExtensionKernel reused = await cacheOnlyCompiler.compile(ext);
+      expect(reused.buildToken, firstBuild.buildToken);
+      final ToolExtensionCapabilities? cached = reused.cachedCapabilities;
       expect(cached, isNotNull);
       expect(cached!.extensionName, 'my_ext');
       expect(cached.services, const <String>['diagnostics', 'device']);
       expect(cached.supportedPlatforms, const <String>{'linux'});
 
-      // 5. Freshness check ordering BEFORE compile():
-      // (a) Modifying a .dart source listed in extension.dill.d invalidates readCachedCapabilities immediately.
+      // 5. Freshness check ordering:
+      // (a) Modifying a .dart source listed in extension.dill.d invalidates the cache immediately.
       helperFile.setLastModifiedSync(DateTime.utc(2026, 1, 1, 2));
-      expect(compiler.readCachedCapabilities(ext), isNull);
+      await expectCacheMiss(ext);
       helperFile.setLastModifiedSync(DateTime.utc(2026));
-      expect(compiler.readCachedCapabilities(ext), isNotNull);
+      expect((await cacheOnlyCompiler.compile(ext)).cachedCapabilities, isNotNull);
 
       // (b) Bumping package_config.json mtime without content changes preserves cached capabilities.
       packageConfigFile.setLastModifiedSync(DateTime.utc(2026, 1, 1, 2));
-      expect(compiler.readCachedCapabilities(ext), isNotNull);
+      expect((await cacheOnlyCompiler.compile(ext)).cachedCapabilities, isNotNull);
 
-      // (c) Changing sdkRevision (even with an older mtime, e.g. fvm downgrade) invalidates readCachedCapabilities immediately.
+      // (c) Changing sdkRevision (even with an older mtime, e.g. fvm downgrade) invalidates the cache immediately.
       final File revisionFile = fs.file('/flutter/bin/cache/dart-sdk/revision');
       final String originalRevision = revisionFile.readAsStringSync();
       revisionFile
         ..writeAsStringSync('0000000000000000000000000000000000000000\n')
         ..setLastModifiedSync(DateTime.utc(2025));
-      expect(compiler.readCachedCapabilities(ext), isNull);
+      await expectCacheMiss(ext);
       revisionFile
         ..writeAsStringSync(originalRevision)
         ..setLastModifiedSync(DateTime.utc(2026));
-      expect(compiler.readCachedCapabilities(ext), isNotNull);
+      expect((await cacheOnlyCompiler.compile(ext)).cachedCapabilities, isNotNull);
 
-      // (d) Changing package_config.json bytes (even with older mtime) invalidates readCachedCapabilities immediately
+      // (d) Changing package_config.json bytes (even with older mtime) invalidates the cache immediately
       // and commits `.d` -> `.dill` -> `.stamp` last on compile().
-      watchRecompileCommitOrder = true;
       _writePackageConfig(appDir, const <String, String>{
         'app': '../',
         'my_ext': '/workspace/my_ext',
         'local_dep': '/workspace/local_dep_v2',
       }).setLastModifiedSync(DateTime.utc(2026));
-      expect(compiler.readCachedCapabilities(ext), isNull);
+      await expectCacheMiss(ext);
 
-      await compiler.compile(ext);
-      expect(newDillPresentAndOldStampRejectedBeforeStampCommit, isTrue);
-      expect(compiler.readCachedCapabilities(ext), isNull);
+      watchRecompileCommitOrder = true;
+      final CompiledExtensionKernel secondBuild = await compiler.compile(ext);
+      expect(observedDillBytesBeforeStampCommit, const <int>[4, 5, 6]);
+      expect(depExistsBeforeStampCommit, isTrue);
+      expect(observedStampBeforeStampCommit, updatedStampContent);
+      expect(secondBuild.buildToken, isNot(firstBuild.buildToken));
+      expect(secondBuild.cachedCapabilities, isNull);
       expect(processManager, hasNoRemainingExpectations);
     });
 
@@ -3030,7 +2983,7 @@ dev_dependencies:
         const ToolExtensionCapabilities(services: <String>['config']),
         buildToken: buildFastPath.buildToken,
       );
-      expect(compilerB.readCachedCapabilities(ext), isNull);
+      expect((await compilerB.compile(ext)).cachedCapabilities, isNull);
 
       // Process B's own capabilities write succeeds because its buildToken matches v2.
       await compilerB.writeCachedCapabilities(
@@ -3038,7 +2991,7 @@ dev_dependencies:
         const ToolExtensionCapabilities(services: <String>['diagnostics', 'build']),
         buildToken: buildB.buildToken,
       );
-      expect(compilerB.readCachedCapabilities(ext)?.services, const <String>[
+      expect((await compilerB.compile(ext)).cachedCapabilities?.services, const <String>[
         'diagnostics',
         'build',
       ]);

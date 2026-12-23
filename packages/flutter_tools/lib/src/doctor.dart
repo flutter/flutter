@@ -290,7 +290,10 @@ class Doctor {
   /// objects in [validators].
   Future<List<ValidatorTask>> startValidatorTasks({ExtensionManager? extensionManager}) async {
     if (extensionManager != null) {
-      await extensionManager.ensureInitialized();
+      await extensionManager.ensureInitialized(
+        includeWorkspaceMembers: true,
+        requiredServices: const <String>{DiagnosticsExtension.serviceNamespace},
+      );
     }
     final List<DoctorValidator> validatorList = extensionManager != null
         ? validatorsProviderBuilder(extensionManager: extensionManager).validators
@@ -492,14 +495,6 @@ class Doctor {
             // Only do hanging indent for the first line.
             hangingIndent = 0;
             indent = 6;
-          }
-          if (message.contextUrl != null) {
-            _logger.printStatus(
-              '🔨 ${message.contextUrl}',
-              hangingIndent: hangingIndent,
-              indent: indent,
-              emphasis: true,
-            );
           }
         }
       }
@@ -903,4 +898,9 @@ class DoctorText {
       return 'encountered exception: $error\n\n${trace.toString().trim()}\n';
     }
   }
+}
+
+/// Provides access to [Doctor].
+abstract interface class DoctorProvider {
+  Doctor get doctor;
 }

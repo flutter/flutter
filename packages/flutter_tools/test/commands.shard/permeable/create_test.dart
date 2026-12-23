@@ -36,6 +36,7 @@ import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_project_metadata.dart';
+import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -49,6 +50,7 @@ import 'package:uuid/uuid.dart';
 import 'package:yaml/yaml.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_http_client.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -315,6 +317,44 @@ void main() {
       <String>[
         '.android/app/',
         '.gitignore',
+        'ios/Flutter',
+        'ios/Runner/AppDelegate.swift',
+        'ios/Runner/GeneratedPluginRegistrant.h',
+        '.metadata',
+        'analysis_options.yaml',
+        'lib/main.dart',
+        'pubspec.yaml',
+        'README.md',
+        'test/widget_test.dart',
+      ],
+      unexpectedPaths: <String>['android/', '.ios/'],
+      expectedGitignoreLines: flutterPluginsIgnores,
+    );
+    expect(
+      projectDir.childFile('pubspec.yaml').readAsStringSync(),
+      contains('iosEphemeral: false'),
+    );
+    return _runFlutterTest(projectDir);
+  });
+
+  test('creates a module project correctly when iosEphemeral is not included', () async {
+    // Generate a default module pubspec.yaml, remove iosEphemeral, and recreate
+    // the project from only that pubspec.yaml to simulate an existing module
+    // without iosEphemeral.
+    await _createProject(projectDir, <String>['--template=module', '--no-pub'], <String>[]);
+    final File pubspec = projectDir.childFile('pubspec.yaml');
+    final String pubspecContent = pubspec.readAsStringSync();
+    expect(pubspecContent, contains('iosEphemeral: false'));
+    projectDir.deleteSync(recursive: true);
+    projectDir.createSync(recursive: true);
+    pubspec.writeAsStringSync(_removeIosEphemeralLine(pubspecContent));
+
+    await _createAndAnalyzeProject(
+      projectDir,
+      <String>['--template=module'],
+      <String>[
+        '.android/app/',
+        '.gitignore',
         '.ios/Flutter',
         '.ios/Runner/AppDelegate.h',
         '.ios/Runner/AppDelegate.m',
@@ -327,6 +367,10 @@ void main() {
       ],
       unexpectedPaths: <String>['android/', 'ios/'],
       expectedGitignoreLines: flutterPluginsIgnores,
+    );
+    expect(
+      projectDir.childFile('pubspec.yaml').readAsStringSync(),
+      isNot(contains('iosEphemeral')),
     );
     return _runFlutterTest(projectDir);
   });
@@ -832,6 +876,8 @@ void main() {
         '.metadata',
         '.dart_tool/package_config.json',
         'analysis_options.yaml',
+        'ios/Runner/AppDelegate.swift',
+        'ios/Runner/GeneratedPluginRegistrant.h',
         'lib/main.dart',
         'pubspec.lock',
         'pubspec.yaml',
@@ -840,7 +886,7 @@ void main() {
       ],
       unexpectedPaths: <String>[
         'android/',
-        'ios/',
+        '.ios/',
         '.android/Flutter/src/main/java/io/flutter/facade/FlutterFragment.java',
         '.android/Flutter/src/main/java/io/flutter/facade/Flutter.java',
       ],
@@ -1316,7 +1362,7 @@ void main() {
     );
 
     // Generated Xcode settings
-    final String xcodeConfigPath = localFs.path.join('.ios', 'Flutter', 'Generated.xcconfig');
+    final String xcodeConfigPath = localFs.path.join('ios', 'Flutter', 'Generated.xcconfig');
     expectExists(xcodeConfigPath);
     final File xcodeConfigFile = localFs.file(localFs.path.join(projectDir.path, xcodeConfigPath));
     final String xcodeConfig = xcodeConfigFile.readAsStringSync();
@@ -1330,7 +1376,7 @@ void main() {
 
     // Generated export environment variables script
     final String buildPhaseScriptPath = localFs.path.join(
-      '.ios',
+      'ios',
       'Flutter',
       'flutter_export_environment.sh',
     );
@@ -1347,11 +1393,7 @@ void main() {
     expect(buildPhaseScript, isNot(contains('SYMROOT')));
 
     // App identification
-    final String xcodeProjectPath = localFs.path.join(
-      '.ios',
-      'Runner.xcodeproj',
-      'project.pbxproj',
-    );
+    final String xcodeProjectPath = localFs.path.join('ios', 'Runner.xcodeproj', 'project.pbxproj');
     expectExists(xcodeProjectPath);
     final File xcodeProjectFile = localFs.file(
       localFs.path.join(projectDir.path, xcodeProjectPath),
@@ -1361,13 +1403,13 @@ void main() {
     expect(xcodeProject, contains('LastUpgradeCheck = 1510;'));
     // Xcode workspace shared data
     final Directory workspaceSharedData = localFs.directory(
-      localFs.path.join('.ios', 'Runner.xcworkspace', 'xcshareddata'),
+      localFs.path.join('ios', 'Runner.xcworkspace', 'xcshareddata'),
     );
     expectExists(workspaceSharedData.childFile('WorkspaceSettings.xcsettings').path);
     expectExists(workspaceSharedData.childFile('IDEWorkspaceChecks.plist').path);
     // Xcode project shared data
     final Directory projectSharedData = localFs.directory(
-      localFs.path.join('.ios', 'Runner.xcodeproj', 'project.xcworkspace', 'xcshareddata'),
+      localFs.path.join('ios', 'Runner.xcodeproj', 'project.xcworkspace', 'xcshareddata'),
     );
     expectExists(projectSharedData.childFile('WorkspaceSettings.xcsettings').path);
     expectExists(projectSharedData.childFile('IDEWorkspaceChecks.plist').path);
@@ -1728,7 +1770,7 @@ void main() {
       projectDir.path,
     ]);
 
-    final String plistPath = localFs.path.join('.ios', 'Runner', 'Info.plist');
+    final String plistPath = localFs.path.join('ios', 'Runner', 'Info.plist');
     final File plistFile = localFs.file(localFs.path.join(projectDir.path, plistPath));
     expect(plistFile, exists);
     final bool disabled = _getBooleanValueFromPlist(
@@ -2029,15 +2071,68 @@ void main() {
     ]);
   });
 
-  test('can re-gen module .ios/ folder, reusing custom org', () async {
+  test('can re-gen ephemeral module .ios/ folder, reusing custom org', () async {
     await _createProject(projectDir, <String>[
       '--template=module',
       '--org',
       'com.bar.foo',
     ], <String>[]);
+    final File pubspec = projectDir.childFile('pubspec.yaml');
+    pubspec.writeAsStringSync(_removeIosEphemeralLine(pubspec.readAsStringSync()));
+    projectDir.childDirectory('ios').deleteSync(recursive: true);
+    await _createProject(
+      projectDir,
+      <String>[],
+      <String>['.ios/Flutter'],
+      unexpectedPaths: <String>['ios/', 'android/'],
+    );
     projectDir.childDirectory('.ios').deleteSync(recursive: true);
-    await _createProject(projectDir, <String>[], <String>[]);
+    await _createProject(
+      projectDir,
+      <String>[],
+      <String>['.ios/Flutter'],
+      unexpectedPaths: <String>['ios/', 'android/'],
+    );
     final FlutterProject project = _createToolContext().projectFactory.fromDirectory(projectDir);
+    expect(
+      await project.ios.productBundleIdentifier(BuildInfo.debug),
+      'com.bar.foo.flutterProject',
+    );
+  });
+
+  test('migrates ephemeral module to non-ephemeral module when iosEphemeral is false', () async {
+    await _createProject(projectDir, <String>[
+      '--template=module',
+      '--org',
+      'com.bar.foo',
+    ], <String>[]);
+    final File pubspec = projectDir.childFile('pubspec.yaml');
+    final String originalPubspec = pubspec.readAsStringSync();
+    // Simulate a legacy ephemeral module without iosEphemeral: false.
+    pubspec.writeAsStringSync(_removeIosEphemeralLine(originalPubspec));
+    projectDir.childDirectory('ios').deleteSync(recursive: true);
+    await _createProject(
+      projectDir,
+      <String>[],
+      <String>['.ios/Flutter', '.android/app/'],
+      unexpectedPaths: <String>['ios/', 'android/'],
+    );
+
+    // Migrate to non-ephemeral by setting iosEphemeral: false and re-running create.
+    pubspec.writeAsStringSync(originalPubspec);
+    await _createProject(
+      projectDir,
+      <String>[],
+      <String>[
+        'ios/Flutter',
+        'ios/Runner/AppDelegate.swift',
+        'ios/Runner.xcodeproj/project.pbxproj',
+        '.android/app/',
+      ],
+      unexpectedPaths: <String>['.ios/', 'android/'],
+    );
+    final FlutterProject project = _createToolContext().projectFactory.fromDirectory(projectDir);
+    expect(project.ios.isEphemeralModule, isFalse);
     expect(
       await project.ios.productBundleIdentifier(BuildInfo.debug),
       'com.bar.foo.flutterProject',
@@ -4906,6 +5001,7 @@ Future<void> _createProject(
   List<String> unexpectedPaths = const <String>[],
 }) async {
   final CreateCommand command = createCreateCommand(
+    analytics: analytics,
     featureFlags: featureFlags,
     httpClientFactory: httpClientFactory,
     toolContext: _createToolContext(platform: platform),
@@ -4997,6 +5093,12 @@ Future<void> _runFlutterTest(Directory workingDir, {String? target}) async {
   expect(exec.exitCode, 0);
 }
 
+String _removeIosEphemeralLine(String pubspecContent) {
+  final List<String> lines = LineSplitter.split(pubspecContent).toList();
+  expect(lines.remove('    iosEphemeral: false'), isTrue);
+  return '${lines.join('\n')}\n';
+}
+
 String _getStringValueFromPlist({required File plistFile, String? key}) {
   final List<String> plist = plistFile.readAsLinesSync().map((String line) => line.trim()).toList();
   final int keyIndex = plist.indexOf('<key>$key</key>');
@@ -5013,18 +5115,12 @@ bool _getBooleanValueFromPlist({required File plistFile, String? key}) {
 
 CommandRunner<void> _createCommandRunner(CreateCommand command, {Analytics? analytics}) {
   return TestFlutterCommandRunner(
-    analytics: analytics,
-    androidContext: command.androidContext,
-    cocoaPods: command.appleContext.cocoaPods,
-    featureFlags: command.featureFlags,
-    pub: command.pub,
-    templatePathProvider: command.templatePathProvider,
-    templateRenderer: command.templateRenderer,
-    toolContext: command.toolContext,
+    context: TestFlutterCommandRunnerContext.from(command.context, analytics: analytics),
   )..addCommand(command);
 }
 
 CreateCommand createCreateCommand({
+  Analytics? analytics,
   AndroidContext? androidContext,
   AppleContext? appleContext,
   FeatureFlags? featureFlags,
@@ -5040,32 +5136,35 @@ CreateCommand createCreateCommand({
   final FeatureFlags resolvedFeatureFlags = featureFlags ?? TestFeatureFlags();
   final ToolContext(:Cache cache, :Logger logger, :OperatingSystemUtils os, :Platform platform) =
       resolvedToolContext;
+  final CocoaPods resolvedCocoaPods =
+      appleContext?.cocoaPods ??
+      CocoaPods(
+        analytics: const NoOpAnalytics(),
+        toolContext: resolvedToolContext,
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+      );
+  final GradleUtils resolvedGradleUtils =
+      androidContext?.gradleUtils ??
+      GradleUtils(cache: cache, logger: logger, operatingSystemUtils: os, platform: platform);
+  final PlistParser resolvedPlistParser = appleContext?.plistParser ?? FakePlistParser();
+  final resolvedTemplateLocator = TemplateLocator(flutterRoot: cache.flutterRoot);
+  final TemplateRenderer resolvedTemplateRenderer =
+      templateRenderer ?? const MustacheTemplateRenderer();
+  final Pub resolvedPub =
+      pub ?? Pub(featureFlags: resolvedFeatureFlags, toolContext: resolvedToolContext);
   return CreateCommand(
-    androidContext:
-        androidContext ??
-        FakeAndroidContext(
-          gradleUtils: GradleUtils(
-            cache: cache,
-            logger: logger,
-            operatingSystemUtils: os,
-            platform: platform,
-          ),
-          javaBuilder: () => java,
-        ),
-    appleContext:
-        appleContext ??
-        FakeAppleContext(
-          cocoaPods: CocoaPods(
-            analytics: const NoOpAnalytics(),
-            toolContext: resolvedToolContext,
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          ),
-        ),
-    featureFlags: resolvedFeatureFlags,
-    pub: pub ?? Pub(featureFlags: resolvedFeatureFlags, toolContext: resolvedToolContext),
-    templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
-    templateRenderer: templateRenderer ?? const MustacheTemplateRenderer(),
-    toolContext: resolvedToolContext,
+    context: TestCreateCommandContext(
+      analytics: analytics,
+      cocoaPods: resolvedCocoaPods,
+      featureFlags: resolvedFeatureFlags,
+      gradleUtils: resolvedGradleUtils,
+      java: java ?? androidContext?.java,
+      plistParser: resolvedPlistParser,
+      pub: resolvedPub,
+      templateLocator: resolvedTemplateLocator,
+      templateRenderer: resolvedTemplateRenderer,
+      toolContext: resolvedToolContext,
+    ),
     net: net ?? Net(httpClientFactory: httpClientFactory, logger: logger, platform: platform),
     verboseHelp: verboseHelp,
   );

@@ -283,14 +283,14 @@ class CkCanvas implements BackendCanvas {
   @override
   void drawImageNine(
     BackendImage image,
-    ui.Rect center,
+    Int32List center,
     ui.Rect dst,
     BackendPaint paint,
     ui.FilterQuality filterQuality,
   ) {
     _skCanvas.drawImageNine(
       _getSkImage(image),
-      toSkRect(center),
+      center,
       toSkRect(dst),
       toSkFilterMode(filterQuality),
       (paint as CkPaint).skiaObject,

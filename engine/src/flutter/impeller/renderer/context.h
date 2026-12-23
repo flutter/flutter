@@ -17,6 +17,7 @@
 #include "impeller/core/gpu_submission_tracker.h"
 #include "impeller/renderer/capabilities.h"
 #include "impeller/renderer/command_queue.h"
+#include "impeller/renderer/completion_fence.h"
 #include "impeller/renderer/sampler_library.h"
 
 namespace flutter::testing {
@@ -262,6 +263,16 @@ class Context {
   [[nodiscard]] virtual bool FlushCommandBuffers();
 
   virtual bool AddTrackingFence(const std::shared_ptr<Texture>& texture) const;
+
+  //----------------------------------------------------------------------------
+  /// @brief      Creates a fence after the commands this context has issued
+  ///             on the calling thread, for backends whose command buffer
+  ///             completions fire before the GPU has finished the work.
+  ///
+  /// @return     The fence, or nullptr when completions already wait for the
+  ///             GPU or the backend has no fence to offer.
+  ///
+  virtual std::shared_ptr<CompletionFence> CreateCompletionFence() const;
 
   virtual std::shared_ptr<const IdleWaiter> GetIdleWaiter() const;
 

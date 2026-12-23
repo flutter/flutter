@@ -461,7 +461,7 @@ const _kTextStyleHeightNaNWarning = 'TextStyle.height must not be NaN.';
 ///  * [RichText], the widget for showing a paragraph of mix-style text.
 ///  * [TextSpan], the class that wraps a [TextStyle] for the purposes of
 ///    passing it to a [RichText].
-///  * [TextStyle](https://api.flutter.dev/flutter/dart-ui/TextStyle-class.html), the class in the [dart:ui] library.
+///  * [ui.TextStyle], the class in the dart:[ui] library.
 ///  * Cookbook: [Use a custom font](https://docs.flutter.dev/cookbook/design/fonts)
 ///  * Cookbook: [Use themes to share colors and font styles](https://docs.flutter.dev/cookbook/design/themes)
 @immutable

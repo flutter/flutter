@@ -10,7 +10,6 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_appbundle.dart';
 import 'package:flutter_tools/src/features.dart';
@@ -24,9 +23,9 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/android_common.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
-import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 void main() {
@@ -93,12 +92,13 @@ flutter:
 
   test('has alias aab', () async {
     final command = BuildAppBundleCommand(
-      androidBuilder: FakeAndroidBuilder(),
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestBuildCommandContext(
+        androidBuilder: FakeAndroidBuilder(),
+        androidContext: androidContext,
+        templateLocator: const TemplateLocator(flutterRoot: ''),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: toolContext,
+      ),
     );
     expect(command.aliases, contains('aab'));
   });
@@ -107,12 +107,13 @@ flutter:
     createMinimalProject();
 
     final command = BuildAppBundleCommand(
-      androidBuilder: FakeAndroidBuilder(),
-      androidContext: FakeAndroidContext(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestBuildCommandContext(
+        androidBuilder: FakeAndroidBuilder(),
+        androidContext: FakeAndroidContext(),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: toolContext,
+      ),
     );
 
     expect(
@@ -140,12 +141,14 @@ flutter:
     );
 
     final command = BuildAppBundleCommand(
-      androidBuilder: fakeBuilder,
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestBuildCommandContext(
+        analytics: fakeAnalytics,
+        androidBuilder: fakeBuilder,
+        androidContext: androidContext,
+        templateLocator: const TemplateLocator(flutterRoot: ''),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: toolContext,
+      ),
     );
 
     await createTestCommandRunner(
@@ -163,18 +166,17 @@ flutter:
     createMinimalProject();
 
     final command = BuildAppBundleCommand(
-      androidBuilder: FakeAndroidBuilder(),
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestBuildCommandContext(
+        androidBuilder: FakeAndroidBuilder(),
+        androidContext: androidContext,
+        featureFlags: TestFeatureFlags(isHcppEnabled: true),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: toolContext,
+      ),
     );
 
-    final CommandRunner<void> runner = TestFlutterCommandRunner(
-      featureFlags: TestFeatureFlags(isHcppEnabled: true),
-      toolContext: toolContext,
-    )..addCommand(command);
+    final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['appbundle', '--no-pub']);
     final Event event = await command.unifiedAnalyticsUsageValues('appbundle');
     expect(
@@ -210,12 +212,13 @@ flutter:
     );
 
     final command = BuildAppBundleCommand(
-      androidBuilder: fakeBuilder,
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestBuildCommandContext(
+        androidBuilder: fakeBuilder,
+        androidContext: androidContext,
+        templateLocator: const TemplateLocator(flutterRoot: ''),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: toolContext,
+      ),
     );
 
     await createTestCommandRunner(command).run(const <String>[
@@ -262,12 +265,15 @@ flutter:
       AndroidBuilder? androidBuilder,
     }) async {
       final command = BuildAppBundleCommand(
-        androidBuilder: androidBuilder ?? FakeAndroidBuilder(),
-        androidContext: androidContext,
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestBuildCommandContext(
+          analytics: fakeAnalytics,
+          androidBuilder: androidBuilder ?? FakeAndroidBuilder(),
+          androidContext: androidContext,
+          featureFlags: featureFlags ?? TestFeatureFlags(),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
+          templateRenderer: const MustacheTemplateRenderer(),
+          toolContext: toolContext,
+        ),
       );
       final CommandRunner<void> runner = TestFlutterCommandRunner(
         analytics: fakeAnalytics,

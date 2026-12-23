@@ -205,6 +205,9 @@ class CapabilitiesGLES final
   bool NeedsPartitionedHostBuffer() const override;
 
   // |Capabilities|
+  bool NeedsTextureGradients() const override;
+
+  // |Capabilities|
   ComputeLimits GetComputeLimits() const override;
 
  private:
@@ -218,6 +221,7 @@ class CapabilitiesGLES final
   bool supports_texture_array_ = false;
   bool needs_texture_upload_rebind_ = false;
   bool needs_separate_uniform_buffers_ = false;
+  bool needs_texture_gradients_ = false;
   bool is_angle_ = false;
   bool is_es_ = false;
   bool supports_texture_compression_bc_ = false;

@@ -12,7 +12,6 @@ import com.flutter.gradle.FlutterPluginUtils.addApiDependencies
 import com.flutter.gradle.FlutterPluginUtils.buildModeFor
 import com.flutter.gradle.FlutterPluginUtils.getAndroidExtension
 import com.flutter.gradle.FlutterPluginUtils.getCompileSdkFromProject
-import com.flutter.gradle.FlutterPluginUtils.isBuiltAsApp
 import com.flutter.gradle.FlutterPluginUtils.supportsBuildMode
 import com.flutter.gradle.NativePluginLoaderReflectionBridge
 import org.gradle.api.Project
@@ -88,6 +87,11 @@ class PluginHandler(
         private const val WEBSITE_DEPLOYMENT_ANDROID_BUILD_CONFIG = "https://flutter.dev/to/review-gradle-config"
 
         /**
+         * Where users report Flutter bugs that they cannot fix in their own project.
+         */
+        private const val FLUTTER_NEW_ISSUE_URL = "https://github.com/flutter/flutter/issues/new/choose"
+
+        /**
          * Performs configuration related to the plugin's Gradle [Project], including
          * 1. Adding the plugin itself as a dependency to the main project.
          * 2. Adding the main project's build types to the plugin's build types.
@@ -150,17 +154,13 @@ class PluginHandler(
 
             // Give the plugin project every build type that the app project has, so that the
             // plugin's variants resolve. Build types that the plugin already defines are left
-            // alone.
+            // alone. Plugins are always Android libraries: an app cannot depend on a module
+            // that applies com.android.application.
             val pluginProjectBuildTypes = getAndroidExtension(pluginProject).buildTypes
-            val pluginIsApp = isBuiltAsApp(pluginProject)
             getAndroidExtension(project).buildTypes.forEach { appBuildType ->
                 if (pluginProjectBuildTypes.findByName(appBuildType.name) == null) {
                     pluginProjectBuildTypes.create(appBuildType.name) {
-                        if (pluginIsApp) {
-                            initWith(appBuildType)
-                        } else {
-                            copyLibraryBuildTypeProperties(appBuildType, this)
-                        }
+                        copyLibraryBuildTypeProperties(project, pluginProject, appBuildType, this)
                     }
                 }
             }
@@ -168,9 +168,11 @@ class PluginHandler(
 
         /**
          * Copies the properties of [appBuildType] that a library plugin needs onto
-         * [libraryBuildType].
+         * [libraryBuildType], which belongs to [pluginProject].
          */
         private fun copyLibraryBuildTypeProperties(
+            project: Project,
+            pluginProject: Project,
             appBuildType: DslBuildType,
             libraryBuildType: DslBuildType
         ) {
@@ -179,10 +181,24 @@ class PluginHandler(
             // It also skips isMinifyEnabled, because the app's R8 run already shrinks the
             // plugin code.
             libraryBuildType.matchingFallbacks.addAll(appBuildType.matchingFallbacks)
-            // isDebuggable is not on the LibraryBuildType interface, but library variants
-            // still read it. AGP's build type class implements ApplicationBuildType too.
+            // LibraryBuildType does not expose isDebuggable on its public interface, even though
+            // library variants still read it (for example, to set BuildConfig.DEBUG). Today AGP
+            // backs both library and application build types with the same runtime class, so
+            // libraryBuildType implements ApplicationBuildType.
             if (libraryBuildType is ApplicationBuildType && appBuildType is ApplicationBuildType) {
                 libraryBuildType.isDebuggable = appBuildType.isDebuggable
+            } else if (appBuildType is ApplicationBuildType && appBuildType.isDebuggable) {
+                // Not an app-plugin fallback; plugins are always Android libraries. This guards
+                // against a future AGP release splitting LibraryBuildType's runtime class away
+                // from ApplicationBuildType: android_plugin_example_app_build_test.dart catches
+                // that on the template AGP version, and this warning alerts users on newer AGP
+                // versions instead of silently building the plugin as non-debuggable.
+                project.logger.quiet(
+                    "Warning: The plugin ${pluginProject.name} cannot be made debuggable for the " +
+                        "${libraryBuildType.name} build type with this Android Gradle Plugin version. " +
+                        "The plugin's BuildConfig.DEBUG is false for that build type. " +
+                        "Please file an issue at $FLUTTER_NEW_ISSUE_URL."
+                )
             }
         }
 

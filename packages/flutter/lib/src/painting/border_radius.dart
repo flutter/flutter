@@ -32,7 +32,8 @@ abstract class BorderRadiusGeometry {
   // irrelevant in this case.
   const factory BorderRadiusGeometry.all(Radius radius) = BorderRadius.all;
 
-  /// Creates a [BorderRadius] where all radii are [Radius.circular(radius)].
+  /// Creates a [BorderRadius] where all radii are [Radius.circular] with the given
+  /// radius.
   ///
   /// Consider using the `const` [BorderRadiusGeometry.all] constructor
   /// for better performance.
@@ -355,7 +356,8 @@ class BorderRadius extends BorderRadiusGeometry {
   const BorderRadius.all(Radius radius)
     : this.only(topLeft: radius, topRight: radius, bottomLeft: radius, bottomRight: radius);
 
-  /// Creates a border radius where all radii are [Radius.circular(radius)].
+  /// Creates a border radius where all radii are [Radius.circular] with the given
+  /// radius.
   ///
   /// Consider using the `const` [BorderRadius.all] constructor for better performance.
   BorderRadius.circular(double radius) : this.all(Radius.circular(radius));
@@ -605,7 +607,8 @@ class BorderRadiusDirectional extends BorderRadiusGeometry {
   const BorderRadiusDirectional.all(Radius radius)
     : this.only(topStart: radius, topEnd: radius, bottomStart: radius, bottomEnd: radius);
 
-  /// Creates a border radius where all radii are [Radius.circular(radius)].
+  /// Creates a border radius where all radii are [Radius.circular] with the given
+  /// radius.
   ///
   /// Consider using the `const` [BorderRadiusDirectional.all] constructor
   /// for better performance.

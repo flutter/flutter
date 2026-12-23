@@ -5,6 +5,8 @@
 #include "display_list/dl_sampling_options.h"
 #include "display_list/dl_tile_mode.h"
 #include "display_list/dl_vertices.h"
+#include "display_list/effects/dl_color_filter.h"
+#include "display_list/effects/dl_color_source.h"
 #include "display_list/effects/dl_mask_filter.h"
 #include "flutter/impeller/display_list/aiks_unittests.h"
 
@@ -353,6 +355,54 @@ TEST_P(AiksTest, DrawVerticesImageSourceWithTextureCoordinates) {
       dl_image, flutter::DlTileMode::kRepeat, flutter::DlTileMode::kRepeat);
 
   paint.setColorSource(image_source);
+  builder.DrawVertices(vertices, flutter::DlBlendMode::kSrcOver, paint);
+
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
+// Regression test for https://github.com/flutter/flutter/issues/193893.
+//
+// drawVertices with an image shader used to ignore the paint's color filter.
+//
+// Expected result: a triangle textured with part of kalimba.jpg, with its red
+// and blue channels swapped, so the orange wood looks blue. Orange wood means
+// the color filter was dropped. (This uses kalimba.jpg rather than
+// embarcadero.jpg because embarcadero.jpg is grayscale, which a red/blue swap
+// doesn't change.)
+TEST_P(AiksTest, DrawVerticesImageSourceWithColorFilter) {
+  auto texture = CreateTextureForFixture("kalimba.jpg");
+  auto dl_image = DlImageImpeller::Make(texture);
+  std::vector<DlPoint> positions = {
+      DlPoint(100, 300),
+      DlPoint(200, 100),
+      DlPoint(300, 300),
+  };
+  std::vector<DlPoint> texture_coordinates = {
+      DlPoint(0, 0),
+      DlPoint(100, 200),
+      DlPoint(200, 100),
+  };
+
+  auto vertices = flutter::DlVertices::Make(
+      flutter::DlVertexMode::kTriangles, 3, positions.data(),
+      texture_coordinates.data(), /*colors=*/nullptr);
+
+  flutter::DisplayListBuilder builder;
+  flutter::DlPaint paint;
+
+  auto image_source = flutter::DlColorSource::MakeImage(
+      dl_image, flutter::DlTileMode::kRepeat, flutter::DlTileMode::kRepeat);
+  const float swap_red_and_blue[20] = {
+      0, 0, 1, 0, 0,  //
+      0, 1, 0, 0, 0,  //
+      1, 0, 0, 0, 0,  //
+      0, 0, 0, 1, 0,  //
+  };
+
+  // A triangle with texture coordinates and no vertex colors, filled from the
+  // image shader, with the red/blue swap filter applied.
+  paint.setColorSource(image_source);
+  paint.setColorFilter(flutter::DlColorFilter::MakeMatrix(swap_red_and_blue));
   builder.DrawVertices(vertices, flutter::DlBlendMode::kSrcOver, paint);
 
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));

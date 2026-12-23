@@ -1503,3 +1503,8 @@ class SpinnerStatus extends AnonymousSpinnerStatus {
     _writeToStdOut('\n');
   }
 }
+
+/// Provides access to [Logger].
+abstract interface class LoggerProvider {
+  Logger get logger;
+}
