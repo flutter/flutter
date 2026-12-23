@@ -4957,7 +4957,7 @@ class WidgetsLocalizationUg extends GlobalWidgetsLocalizations {
   /// Create an instance of the translation bundle for Uighur Uyghur.
   ///
   /// For details on the meaning of the arguments, see [GlobalWidgetsLocalizations].
-  const WidgetsLocalizationUg() : super(TextDirection.ltr);
+  const WidgetsLocalizationUg() : super(TextDirection.rtl);
 
   @override
   String get copyButtonLabel => 'كۆچۈرۈش';

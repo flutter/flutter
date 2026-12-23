@@ -8,6 +8,9 @@
 #import <Metal/Metal.h>
 
 #import "flutter/fml/platform/darwin/cf_utils.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+
+FLUTTER_ASSERT_ARC
 
 @interface FlutterSurface () {
   CGSize _size;

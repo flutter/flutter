@@ -35,6 +35,7 @@ namespace impeller::glvk {
   PROC(EGLImageTargetTexture2DOES) \
   PROC(Enable)                     \
   PROC(EnableVertexAttribArray)    \
+  PROC(Finish)                     \
   PROC(Flush)                      \
   PROC(FramebufferTexture2D)       \
   PROC(GenBuffers)                 \

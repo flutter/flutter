@@ -458,6 +458,16 @@ class _OverlayEntryWidgetState extends State<_OverlayEntryWidget> {
 /// that it can resolve direction-sensitive coordinates of any
 /// [Positioned.directional] children.
 ///
+/// The widget an entry builds, or that [OverlayPortal] shows on this overlay,
+/// can be a [Positioned], in which case it is laid out and placed the way a
+/// positioned child of a [Stack] would be. See [Positioned] for the
+/// restrictions that apply. Where such a child leaves an axis unspecified, it
+/// is aligned on that axis as if [Stack.alignment] were
+/// [AlignmentDirectional.topStart] — this is not configurable. Children that
+/// are not positioned normally fill the overlay, as the children of a [Stack]
+/// with [StackFit.expand] do. See [OverlayEntry.canSizeOverlay] and
+/// [alwaysSizeToContent] for when a child sizes the overlay instead.
+///
 /// For widgets drawn in an [OverlayEntry], do not assume that the size of the
 /// [Overlay] is the size returned by [MediaQuery.sizeOf]. Nested overlays can
 /// have different sizes.
@@ -477,6 +487,8 @@ class _OverlayEntryWidgetState extends State<_OverlayEntryWidget> {
 ///  * [MaterialApp], which inserts an [Overlay] widget indirectly via its [Navigator].
 ///  * [CupertinoApp], which inserts an [Overlay] widget indirectly via its [Navigator].
 ///  * [Stack], which allows directly displaying a stack of widgets.
+///  * [Positioned], which the widget an entry builds can be, to position it
+///    within the overlay the same way it positions a child of a [Stack].
 class Overlay extends StatefulWidget {
   /// Creates an overlay.
   ///
@@ -1071,6 +1083,8 @@ mixin _RenderTheaterMixin on RenderBox {
 
   Iterable<RenderBox> _childrenInPaintOrder();
   Iterable<RenderBox> _childrenInHitTestOrder();
+  void _visitOnstageOverlayEntryChildren(ValueChanged<RenderBox> visitor) =>
+      _childrenInPaintOrder().forEach(visitor);
 
   @override
   void setupParentData(RenderBox child) {
@@ -1083,13 +1097,13 @@ mixin _RenderTheaterMixin on RenderBox {
   double? computeDistanceToActualBaseline(TextBaseline baseline) {
     assert(!debugNeedsLayout);
     BaselineOffset baselineOffset = BaselineOffset.noBaseline;
-    for (final RenderBox child in _childrenInPaintOrder()) {
+    _visitOnstageOverlayEntryChildren((RenderBox child) {
       assert(!child.debugNeedsLayout);
       final childParentData = child.parentData! as StackParentData;
       baselineOffset = baselineOffset.minOf(
         BaselineOffset(child.getDistanceToActualBaseline(baseline)) + childParentData.offset.dy,
       );
-    }
+    });
     return baselineOffset.offset;
   }
 
@@ -1395,7 +1409,7 @@ class _RenderTheater extends RenderBox
     final Alignment alignment = theater._resolvedAlignment;
 
     BaselineOffset baselineOffset = BaselineOffset.noBaseline;
-    for (final RenderBox child in _childrenInPaintOrder()) {
+    _visitOnstageOverlayEntryChildren((RenderBox child) {
       baselineOffset = baselineOffset.minOf(
         BaselineOffset(
           _RenderTheaterMixin.baselineForChild(
@@ -1407,7 +1421,7 @@ class _RenderTheater extends RenderBox
           ),
         ),
       );
-    }
+    });
     return baselineOffset.offset;
   }
 
@@ -1417,6 +1431,17 @@ class _RenderTheater extends RenderBox
       return constraints.biggest;
     }
     return _findSizeDeterminingChild().getDryLayout(constraints);
+  }
+
+  // Like intrinsic dimensions, baselines only depend on ordinary entry children.
+  // Portal children are laid out after the theater and its ancestors.
+  @override
+  void _visitOnstageOverlayEntryChildren(ValueChanged<RenderBox> visitor) {
+    RenderBox? child = _firstOnstageChild;
+    while (child != null) {
+      visitor(child);
+      child = (child.parentData! as _TheaterParentData).nextSibling;
+    }
   }
 
   @override
@@ -1704,7 +1729,8 @@ class OverlayPortalController {
   int? _zOrderIndex;
   final String? _debugLabel;
 
-  static int _wallTime = kIsWeb
+  // TODO(kevmoo): Use double.minSafeInteger - 1 when the minimum Dart SDK is 3.15, https://github.com/flutter/flutter/issues/195202.
+  static int _wallTime = kIsWeb && !kIsWasm
       ? -9007199254740992 // -2^53
       : -1 << 63;
 
@@ -1812,6 +1838,9 @@ enum OverlayChildLocation {
 /// overlay child is showing. The overlay child is rendered by the [Overlay]
 /// ancestor, not by the widget itself. This allows the overlay child to float
 /// above other widgets, independent of its position in the widget tree.
+///
+/// The overlay child does not contribute to the target [Overlay]'s intrinsic
+/// dimensions or baseline.
 ///
 /// When [OverlayPortalController.hide] is called, the widget built using
 /// [overlayChildBuilder] will be removed from the widget tree the next time the

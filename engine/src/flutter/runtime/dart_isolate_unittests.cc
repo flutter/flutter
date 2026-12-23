@@ -2,11 +2,20 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <atomic>
+#include <cstdlib>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <string_view>
+
+#include "flutter/fml/closure.h"
 #include "flutter/fml/mapping.h"
 #include "flutter/fml/synchronization/count_down_latch.h"
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/lib/ui/window/platform_message.h"
 #include "flutter/runtime/dart_isolate.h"
+#include "flutter/runtime/dart_service_isolate.h"
 #include "flutter/runtime/dart_vm.h"
 #include "flutter/runtime/dart_vm_lifecycle.h"
 #include "flutter/runtime/isolate_configuration.h"
@@ -14,7 +23,9 @@
 #include "flutter/testing/dart_isolate_runner.h"
 #include "flutter/testing/fixture_test.h"
 #include "flutter/testing/testing.h"
+#include "rapidjson/document.h"
 #include "third_party/dart/runtime/include/dart_api.h"
+#include "third_party/dart/runtime/include/dart_tools_api.h"
 #include "third_party/tonic/converter/dart_converter.h"
 #include "third_party/tonic/scopes/dart_isolate_scope.h"
 
@@ -23,6 +34,32 @@
 
 namespace flutter {
 namespace testing {
+
+namespace {
+
+struct FreeDeleter {
+  void operator()(void* ptr) const { std::free(ptr); }
+};
+
+bool InvokeVmServiceMethod(std::string request, rapidjson::Document* response) {
+  uint8_t* raw_response_json = nullptr;
+  intptr_t response_json_length = 0;
+  char* raw_error = nullptr;
+  const bool ok = Dart_InvokeVMServiceMethod(
+      reinterpret_cast<uint8_t*>(request.data()), request.size(),
+      &raw_response_json, &response_json_length, &raw_error);
+  std::unique_ptr<uint8_t, FreeDeleter> response_json(raw_response_json);
+  std::unique_ptr<char, FreeDeleter> error(raw_error);
+  if (!ok || !response_json) {
+    return false;
+  }
+  response->Parse(reinterpret_cast<const char*>(response_json.get()),
+                  response_json_length);
+  return !response->HasParseError() && response->IsObject() &&
+         response->HasMember("result") && (*response)["result"].IsObject();
+}
+
+}  // namespace
 
 class DartIsolateTest : public FixtureTest {
  public:
@@ -398,12 +435,31 @@ TEST_F(DartIsolateTest, CanReceiveArguments) {
 }
 
 TEST_F(DartIsolateTest, CanCreateServiceIsolate) {
-#if (FLUTTER_RUNTIME_MODE != FLUTTER_RUNTIME_MODE_DEBUG) && \
-    (FLUTTER_RUNTIME_MODE != FLUTTER_RUNTIME_MODE_PROFILE)
-  GTEST_SKIP();
-#endif
+  FLUTTER_GTEST_SKIP_RELEASE();
   ASSERT_FALSE(DartVMRef::IsInstanceRunning());
   fml::AutoResetWaitableEvent service_isolate_latch;
+  struct ServerUriState {
+    fml::AutoResetWaitableEvent latch;
+    std::atomic<bool> armed{false};
+    std::mutex mutex;
+    bool notified = false;
+    std::string uri;
+  };
+  auto state = std::make_shared<ServerUriState>();
+  auto callback_handle = DartServiceIsolate::AddServerStatusCallback(
+      [state](const std::string& uri) {
+        if (!state->armed.load()) {
+          return;
+        }
+        std::scoped_lock lock(state->mutex);
+        if (!state->notified) {
+          state->notified = true;
+          state->uri = uri;
+          state->latch.Signal();
+        }
+      });
+  ASSERT_NE(callback_handle, 0);
+  state->armed.store(true);
   auto settings = CreateSettingsForFixture();
   settings.enable_vm_service = true;
   settings.vm_service_port = 0;
@@ -416,39 +472,87 @@ TEST_F(DartIsolateTest, CanCreateServiceIsolate) {
   ASSERT_TRUE(vm_ref);
   auto vm_data = vm_ref.GetVMData();
   ASSERT_TRUE(vm_data);
-  TaskRunners task_runners(GetCurrentTestName(),    //
-                           GetCurrentTaskRunner(),  //
-                           GetCurrentTaskRunner(),  //
-                           GetCurrentTaskRunner(),  //
-                           GetCurrentTaskRunner()   //
+  auto thread_task_runner = CreateNewThread();
+  TaskRunners task_runners(GetCurrentTestName(),  //
+                           thread_task_runner,    //
+                           thread_task_runner,    //
+                           thread_task_runner,    //
+                           thread_task_runner     //
   );
 
-  auto isolate_configuration =
-      IsolateConfiguration::InferFromSettings(settings);
-
-  UIDartState::Context context(task_runners);
-  context.advisory_script_uri = "main.dart";
-  context.advisory_script_entrypoint = "main";
-  auto weak_isolate = DartIsolate::CreateRunningRootIsolate(
-      vm_data->GetSettings(),              // settings
-      vm_data->GetIsolateSnapshot(),       // isolate snapshot
-      nullptr,                             // platform configuration
-      DartIsolate::Flags{},                // flags
-      nullptr,                             // root_isolate_create_callback
-      settings.isolate_create_callback,    // isolate create callback
-      settings.isolate_shutdown_callback,  // isolate shutdown callback
-      "main",                              // dart entrypoint
-      std::nullopt,                        // dart entrypoint library
-      {},                                  // dart entrypoint arguments
-      std::move(isolate_configuration),    // isolate configuration
-      context                              // engine context
-  );
-
-  auto root_isolate = weak_isolate.lock();
-  ASSERT_TRUE(root_isolate);
-  ASSERT_EQ(root_isolate->GetPhase(), DartIsolate::Phase::Running);
+  auto isolate = RunDartCodeInIsolate(vm_ref, settings, task_runners, "main",
+                                      {}, GetDefaultKernelFilePath());
+  ASSERT_TRUE(isolate);
+  ASSERT_EQ(isolate->get()->GetPhase(), DartIsolate::Phase::Running);
   service_isolate_latch.Wait();
-  ASSERT_TRUE(root_isolate->Shutdown());
+  state->latch.Wait();
+  ASSERT_TRUE(DartServiceIsolate::RemoveServerStatusCallback(callback_handle));
+  {
+    std::scoped_lock lock(state->mutex);
+    ASSERT_EQ(state->uri.rfind("http://127.0.0.1:", 0), 0u);
+  }
+}
+
+TEST_F(DartIsolateTest, ServiceIsolateIsRunnable) {
+  FLUTTER_GTEST_SKIP_RELEASE();
+  ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+  fml::AutoResetWaitableEvent server_ready_latch;
+  std::atomic<bool> armed{false};
+  std::atomic<bool> notified{false};
+  auto callback_handle =
+      DartServiceIsolate::AddServerStatusCallback([&](const std::string& uri) {
+        if (!armed.load() || uri.empty()) {
+          return;
+        }
+        if (!notified.exchange(true)) {
+          server_ready_latch.Signal();
+        }
+      });
+  ASSERT_NE(callback_handle, 0);
+  fml::ScopedCleanupClosure remove_callback([callback_handle]() {
+    EXPECT_TRUE(
+        DartServiceIsolate::RemoveServerStatusCallback(callback_handle));
+  });
+  armed.store(true);
+
+  auto settings = CreateSettingsForFixture();
+  settings.enable_vm_service = true;
+  settings.vm_service_port = 0;
+  settings.vm_service_host = "127.0.0.1";
+  settings.enable_service_port_fallback = true;
+  auto vm_ref = DartVMRef::Create(settings);
+  ASSERT_TRUE(vm_ref);
+  server_ready_latch.Wait();
+
+  rapidjson::Document vm_response;
+  ASSERT_TRUE(InvokeVmServiceMethod(
+      R"({"jsonrpc":"2.0","id":"1","method":"getVM"})", &vm_response));
+  const auto& vm_result = vm_response["result"];
+  ASSERT_TRUE(vm_result.HasMember("systemIsolates") &&
+              vm_result["systemIsolates"].IsArray());
+
+  std::string service_isolate_id;
+  for (const auto& isolate_ref : vm_result["systemIsolates"].GetArray()) {
+    if (isolate_ref.IsObject() && isolate_ref.HasMember("name") &&
+        isolate_ref["name"].IsString() &&
+        std::string_view(isolate_ref["name"].GetString()) ==
+            DART_VM_SERVICE_ISOLATE_NAME) {
+      ASSERT_TRUE(isolate_ref.HasMember("id") && isolate_ref["id"].IsString());
+      service_isolate_id = isolate_ref["id"].GetString();
+      break;
+    }
+  }
+  ASSERT_FALSE(service_isolate_id.empty());
+
+  rapidjson::Document isolate_response;
+  ASSERT_TRUE(InvokeVmServiceMethod(
+      R"({"jsonrpc":"2.0","id":"2","method":"getIsolate","params":{"isolateId":")" +
+          service_isolate_id + R"("}})",
+      &isolate_response));
+  const auto& isolate_result = isolate_response["result"];
+  ASSERT_TRUE(isolate_result.HasMember("runnable") &&
+              isolate_result["runnable"].IsBool());
+  EXPECT_TRUE(isolate_result["runnable"].GetBool());
 }
 
 TEST_F(DartIsolateTest,

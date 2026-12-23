@@ -4,6 +4,7 @@
 
 import 'dart:convert';
 
+import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
@@ -14,8 +15,8 @@ import 'package:flutter_tools/src/doctor.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
-import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 void main() {
@@ -33,24 +34,21 @@ void main() {
         fakeLogger = FakeBufferLogger();
       });
 
-      testWithoutContext(
-        'returns DevicesCommandOutputWithExtendedWirelessDeviceDiscovery on MacOS',
-        () async {
-          final Platform platform = FakePlatform(operatingSystem: 'macos');
-          final devicesCommandOutput = DevicesCommandOutput(
-            platform: platform,
-            logger: fakeLogger,
-            deviceManager: _FakeDeviceManager(),
-          );
+      test('returns DevicesCommandOutputWithExtendedWirelessDeviceDiscovery on MacOS', () async {
+        final Platform platform = FakePlatform(operatingSystem: 'macos');
+        final devicesCommandOutput = DevicesCommandOutput(
+          platform: platform,
+          logger: fakeLogger,
+          deviceManager: _FakeDeviceManager(),
+        );
 
-          expect(
-            devicesCommandOutput is DevicesCommandOutputWithExtendedWirelessDeviceDiscovery,
-            true,
-          );
-        },
-      );
+        expect(
+          devicesCommandOutput is DevicesCommandOutputWithExtendedWirelessDeviceDiscovery,
+          true,
+        );
+      });
 
-      testWithoutContext('returns default when not on MacOS', () async {
+      test('returns default when not on MacOS', () async {
         final Platform platform = FakePlatform();
         final devicesCommandOutput = DevicesCommandOutput(
           platform: platform,
@@ -70,20 +68,24 @@ void main() {
         platform = FakePlatform();
       });
 
-      testWithoutContext('returns 0 when called', () async {
+      test('returns 0 when called', () async {
         final command = DevicesCommand(
-          deviceManager: _FakeDeviceManager(),
-          doctor: _FakeDoctor(),
-          toolContext: FakeToolContext(platform: platform),
+          context: TestDevicesCommandContext(
+            deviceManager: _FakeDeviceManager(),
+            doctor: _FakeDoctor(),
+            platform: platform,
+          ),
         );
         await createTestCommandRunner(command).run(<String>['devices']);
       });
 
-      testWithoutContext('throws ToolExit when Doctor cannot list anything', () async {
+      test('throws ToolExit when Doctor cannot list anything', () async {
         final command = DevicesCommand(
-          deviceManager: _FakeDeviceManager(),
-          doctor: _FakeDoctor(canListAnything: false),
-          toolContext: FakeToolContext(platform: platform),
+          context: TestDevicesCommandContext(
+            deviceManager: _FakeDeviceManager(),
+            doctor: _FakeDoctor(canListAnything: false),
+            platform: platform,
+          ),
         );
         await expectLater(
           () => createTestCommandRunner(command).run(<String>['devices']),
@@ -93,12 +95,15 @@ void main() {
         );
       });
 
-      testWithoutContext('no error when no connected devices', () async {
+      test('no error when no connected devices', () async {
         final logger = BufferLogger.test();
         final command = DevicesCommand(
-          deviceManager: NoDevicesManager(),
-          doctor: _FakeDoctor(),
-          toolContext: FakeToolContext(logger: logger, platform: platform),
+          context: TestDevicesCommandContext(
+            deviceManager: NoDevicesManager(),
+            doctor: _FakeDoctor(),
+            logger: logger,
+            platform: platform,
+          ),
         );
         await createTestCommandRunner(command).run(<String>['devices']);
         expect(
@@ -119,7 +124,7 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
           deviceList = <FakeDeviceJsonData>[fakeDevices[0], fakeDevices[1], fakeDevices[2]];
         });
 
-        testWithoutContext("get devices' platform types", () async {
+        test("get devices' platform types", () async {
           final deviceManager = _FakeDeviceManager(devices: deviceList);
           final List<String> platformTypes = Device.devicesPlatformTypes(
             await deviceManager.getAllDevices(),
@@ -128,12 +133,15 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
         });
 
         group('with --machine flag', () {
-          testWithoutContext('Outputs parsable JSON', () async {
+          test('Outputs parsable JSON', () async {
             final logger = BufferLogger.test();
             final command = DevicesCommand(
-              deviceManager: _FakeDeviceManager(devices: deviceList),
-              doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: logger, platform: platform),
+              context: TestDevicesCommandContext(
+                deviceManager: _FakeDeviceManager(devices: deviceList),
+                doctor: _FakeDoctor(),
+                logger: logger,
+                platform: platform,
+              ),
             );
             await createTestCommandRunner(command).run(<String>['devices', '--machine']);
             expect(json.decode(logger.statusText), <Map<String, Object>>[
@@ -144,12 +152,15 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
           });
 
           group('when deviceConnectionInterface', () {
-            testWithoutContext('filtered to attached', () async {
+            test('filtered to attached', () async {
               final logger = BufferLogger.test();
               final command = DevicesCommand(
-                deviceManager: _FakeDeviceManager(devices: deviceList),
-                doctor: _FakeDoctor(),
-                toolContext: FakeToolContext(logger: logger, platform: platform),
+                context: TestDevicesCommandContext(
+                  deviceManager: _FakeDeviceManager(devices: deviceList),
+                  doctor: _FakeDoctor(),
+                  logger: logger,
+                  platform: platform,
+                ),
               );
               await createTestCommandRunner(command)
                   .run(<String>['devices', '--machine', '--device-connection', 'attached']);
@@ -159,12 +170,15 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
               ]);
             });
 
-            testWithoutContext('filtered to wireless', () async {
+            test('filtered to wireless', () async {
               final logger = BufferLogger.test();
               final command = DevicesCommand(
-                deviceManager: _FakeDeviceManager(devices: deviceList),
-                doctor: _FakeDoctor(),
-                toolContext: FakeToolContext(logger: logger, platform: platform),
+                context: TestDevicesCommandContext(
+                  deviceManager: _FakeDeviceManager(devices: deviceList),
+                  doctor: _FakeDoctor(),
+                  logger: logger,
+                  platform: platform,
+                ),
               );
               await createTestCommandRunner(command)
                   .run(<String>['devices', '--machine', '--device-connection', 'wireless']);
@@ -173,12 +187,15 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
           });
         });
 
-        testWithoutContext('available devices and diagnostics', () async {
+        test('available devices and diagnostics', () async {
           final logger = BufferLogger.test();
           final command = DevicesCommand(
-            deviceManager: _FakeDeviceManager(devices: deviceList),
-            doctor: _FakeDoctor(),
-            toolContext: FakeToolContext(logger: logger, platform: platform),
+            context: TestDevicesCommandContext(
+              deviceManager: _FakeDeviceManager(devices: deviceList),
+              doctor: _FakeDoctor(),
+              logger: logger,
+              platform: platform,
+            ),
           );
           await createTestCommandRunner(command).run(<String>['devices']);
           expect(logger.statusText, '''
@@ -198,12 +215,15 @@ If you expected another device to be detected, please run "flutter doctor" to di
         });
 
         group('when deviceConnectionInterface', () {
-          testWithoutContext('filtered to attached', () async {
+          test('filtered to attached', () async {
             final logger = BufferLogger.test();
             final command = DevicesCommand(
-              deviceManager: _FakeDeviceManager(devices: deviceList),
-              doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: logger, platform: platform),
+              context: TestDevicesCommandContext(
+                deviceManager: _FakeDeviceManager(devices: deviceList),
+                doctor: _FakeDoctor(),
+                logger: logger,
+                platform: platform,
+              ),
             );
             await createTestCommandRunner(command)
                 .run(<String>['devices', '--device-connection', 'attached']);
@@ -220,12 +240,15 @@ If you expected another device to be detected, please run "flutter doctor" to di
 ''');
           });
 
-          testWithoutContext('filtered to wireless', () async {
+          test('filtered to wireless', () async {
             final logger = BufferLogger.test();
             final command = DevicesCommand(
-              deviceManager: _FakeDeviceManager(devices: deviceList),
-              doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: logger, platform: platform),
+              context: TestDevicesCommandContext(
+                deviceManager: _FakeDeviceManager(devices: deviceList),
+                doctor: _FakeDoctor(),
+                logger: logger,
+                platform: platform,
+              ),
             );
             await createTestCommandRunner(command)
                 .run(<String>['devices', '--device-connection', 'wireless']);
@@ -249,12 +272,15 @@ If you expected another device to be detected, please run "flutter doctor" to di
           deviceList = <FakeDeviceJsonData>[fakeDevices[0], fakeDevices[1]];
         });
 
-        testWithoutContext('available devices and diagnostics', () async {
+        test('available devices and diagnostics', () async {
           final logger = BufferLogger.test();
           final command = DevicesCommand(
-            deviceManager: _FakeDeviceManager(devices: deviceList),
-            doctor: _FakeDoctor(),
-            toolContext: FakeToolContext(logger: logger, platform: platform),
+            context: TestDevicesCommandContext(
+              deviceManager: _FakeDeviceManager(devices: deviceList),
+              doctor: _FakeDoctor(),
+              logger: logger,
+              platform: platform,
+            ),
           );
           await createTestCommandRunner(command).run(<String>['devices']);
           expect(logger.statusText, '''
@@ -277,12 +303,15 @@ If you expected another device to be detected, please run "flutter doctor" to di
           deviceList = <FakeDeviceJsonData>[fakeDevices[2]];
         });
 
-        testWithoutContext('available devices and diagnostics', () async {
+        test('available devices and diagnostics', () async {
           final logger = BufferLogger.test();
           final command = DevicesCommand(
-            deviceManager: _FakeDeviceManager(devices: deviceList),
-            doctor: _FakeDoctor(),
-            toolContext: FakeToolContext(logger: logger, platform: platform),
+            context: TestDevicesCommandContext(
+              deviceManager: _FakeDeviceManager(devices: deviceList),
+              doctor: _FakeDoctor(),
+              logger: logger,
+              platform: platform,
+            ),
           );
           await createTestCommandRunner(command).run(<String>['devices']);
           expect(logger.statusText, '''
@@ -304,22 +333,27 @@ If you expected another device to be detected, please run "flutter doctor" to di
         platform = FakePlatform(operatingSystem: 'macos');
       });
 
-      testWithoutContext('returns 0 when called', () async {
+      test('returns 0 when called', () async {
         final command = DevicesCommand(
-          deviceManager: _FakeDeviceManager(),
-          doctor: _FakeDoctor(),
-          toolContext: FakeToolContext(platform: platform),
+          context: TestDevicesCommandContext(
+            deviceManager: _FakeDeviceManager(),
+            doctor: _FakeDoctor(),
+            platform: platform,
+          ),
         );
         await createTestCommandRunner(command).run(<String>['devices']);
       });
 
       group('when no connected devices', () {
-        testWithoutContext('no error', () async {
+        test('no error', () async {
           final logger = BufferLogger.test();
           final command = DevicesCommand(
-            deviceManager: NoDevicesManager(),
-            doctor: _FakeDoctor(),
-            toolContext: FakeToolContext(logger: logger, platform: platform),
+            context: TestDevicesCommandContext(
+              deviceManager: NoDevicesManager(),
+              doctor: _FakeDoctor(),
+              logger: logger,
+              platform: platform,
+            ),
           );
           await createTestCommandRunner(command).run(<String>['devices']);
           expect(
@@ -337,12 +371,15 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
         });
 
         group('when deviceConnectionInterface', () {
-          testWithoutContext('filtered to attached', () async {
+          test('filtered to attached', () async {
             final logger = BufferLogger.test();
             final command = DevicesCommand(
-              deviceManager: NoDevicesManager(),
-              doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: logger, platform: platform),
+              context: TestDevicesCommandContext(
+                deviceManager: NoDevicesManager(),
+                doctor: _FakeDoctor(),
+                logger: logger,
+                platform: platform,
+              ),
             );
             await createTestCommandRunner(command)
                 .run(<String>['devices', '--device-connection', 'attached']);
@@ -355,12 +392,15 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
 ''');
           });
 
-          testWithoutContext('filtered to wireless', () async {
+          test('filtered to wireless', () async {
             final logger = BufferLogger.test();
             final command = DevicesCommand(
-              deviceManager: NoDevicesManager(),
-              doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: logger, platform: platform),
+              context: TestDevicesCommandContext(
+                deviceManager: NoDevicesManager(),
+                doctor: _FakeDoctor(),
+                logger: logger,
+                platform: platform,
+              ),
             );
             await createTestCommandRunner(command)
                 .run(<String>['devices', '--device-connection', 'wireless']);
@@ -388,7 +428,7 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
           ];
         });
 
-        testWithoutContext("get devices' platform types", () async {
+        test("get devices' platform types", () async {
           final deviceManager = _FakeDeviceManager(devices: deviceList);
           final List<String> platformTypes = Device.devicesPlatformTypes(
             await deviceManager.getAllDevices(),
@@ -397,12 +437,15 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
         });
 
         group('with --machine flag', () {
-          testWithoutContext('Outputs parsable JSON', () async {
+          test('Outputs parsable JSON', () async {
             final logger = BufferLogger.test();
             final command = DevicesCommand(
-              deviceManager: _FakeDeviceManager(devices: deviceList),
-              doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: logger, platform: platform),
+              context: TestDevicesCommandContext(
+                deviceManager: _FakeDeviceManager(devices: deviceList),
+                doctor: _FakeDoctor(),
+                logger: logger,
+                platform: platform,
+              ),
             );
             await createTestCommandRunner(command).run(<String>['devices', '--machine']);
             expect(json.decode(logger.statusText), <Map<String, Object>>[
@@ -414,12 +457,15 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
           });
 
           group('when deviceConnectionInterface', () {
-            testWithoutContext('filtered to attached', () async {
+            test('filtered to attached', () async {
               final logger = BufferLogger.test();
               final command = DevicesCommand(
-                deviceManager: _FakeDeviceManager(devices: deviceList),
-                doctor: _FakeDoctor(),
-                toolContext: FakeToolContext(logger: logger, platform: platform),
+                context: TestDevicesCommandContext(
+                  deviceManager: _FakeDeviceManager(devices: deviceList),
+                  doctor: _FakeDoctor(),
+                  logger: logger,
+                  platform: platform,
+                ),
               );
               await createTestCommandRunner(command)
                   .run(<String>['devices', '--machine', '--device-connection', 'attached']);
@@ -429,12 +475,15 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
               ]);
             });
 
-            testWithoutContext('filtered to wireless', () async {
+            test('filtered to wireless', () async {
               final logger = BufferLogger.test();
               final command = DevicesCommand(
-                deviceManager: _FakeDeviceManager(devices: deviceList),
-                doctor: _FakeDoctor(),
-                toolContext: FakeToolContext(logger: logger, platform: platform),
+                context: TestDevicesCommandContext(
+                  deviceManager: _FakeDeviceManager(devices: deviceList),
+                  doctor: _FakeDoctor(),
+                  logger: logger,
+                  platform: platform,
+                ),
               );
               await createTestCommandRunner(command)
                   .run(<String>['devices', '--machine', '--device-connection', 'wireless']);
@@ -446,12 +495,15 @@ If you expected a device to be detected, please run "flutter doctor" to diagnose
           });
         });
 
-        testWithoutContext('available devices and diagnostics', () async {
+        test('available devices and diagnostics', () async {
           final logger = BufferLogger.test();
           final command = DevicesCommand(
-            deviceManager: _FakeDeviceManager(devices: deviceList),
-            doctor: _FakeDoctor(),
-            toolContext: FakeToolContext(logger: logger, platform: platform),
+            context: TestDevicesCommandContext(
+              deviceManager: _FakeDeviceManager(devices: deviceList),
+              doctor: _FakeDoctor(),
+              logger: logger,
+              platform: platform,
+            ),
           );
           await createTestCommandRunner(command).run(<String>['devices']);
           expect(logger.statusText, '''
@@ -489,11 +541,11 @@ Checking for wireless devices...
 ''';
           });
 
-          testWithoutContext('available devices and diagnostics', () async {
+          test('available devices and diagnostics', () async {
             final command = DevicesCommand(
-              deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
-              doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(
+              context: TestDevicesCommandContext(
+                deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
+                doctor: _FakeDoctor(),
                 logger: fakeLogger,
                 platform: platform,
                 terminal: terminal,
@@ -526,11 +578,14 @@ If you expected another device to be detected, please run "flutter doctor" to di
             fakeLogger = FakeBufferLogger(verbose: true);
           });
 
-          testWithoutContext('available devices and diagnostics', () async {
+          test('available devices and diagnostics', () async {
             final command = DevicesCommand(
-              deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
-              doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: fakeLogger, platform: platform),
+              context: TestDevicesCommandContext(
+                deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
+                doctor: _FakeDoctor(),
+                logger: fakeLogger,
+                platform: platform,
+              ),
             );
             await createTestCommandRunner(command).run(<String>['devices']);
 
@@ -557,11 +612,14 @@ If you expected another device to be detected, please run "flutter doctor" to di
 ''');
           });
 
-          testWithoutContext('when deviceConnectionInterface filtered to wireless', () async {
+          test('when deviceConnectionInterface filtered to wireless', () async {
             final command = DevicesCommand(
-              deviceManager: _FakeDeviceManager(devices: deviceList),
-              doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: fakeLogger, platform: platform),
+              context: TestDevicesCommandContext(
+                deviceManager: _FakeDeviceManager(devices: deviceList),
+                doctor: _FakeDoctor(),
+                logger: fakeLogger,
+                platform: platform,
+              ),
             );
             await createTestCommandRunner(command)
                 .run(<String>['devices', '--device-connection', 'wireless']);
@@ -588,12 +646,15 @@ If you expected another device to be detected, please run "flutter doctor" to di
           deviceList = <FakeDeviceJsonData>[fakeDevices[0], fakeDevices[1]];
         });
 
-        testWithoutContext('available devices and diagnostics', () async {
+        test('available devices and diagnostics', () async {
           final logger = BufferLogger.test();
           final command = DevicesCommand(
-            deviceManager: _FakeDeviceManager(devices: deviceList),
-            doctor: _FakeDoctor(),
-            toolContext: FakeToolContext(logger: logger, platform: platform),
+            context: TestDevicesCommandContext(
+              deviceManager: _FakeDeviceManager(devices: deviceList),
+              doctor: _FakeDoctor(),
+              logger: logger,
+              platform: platform,
+            ),
           );
           await createTestCommandRunner(command).run(<String>['devices']);
           expect(logger.statusText, '''
@@ -629,11 +690,11 @@ Checking for wireless devices...
 ''';
           });
 
-          testWithoutContext('available devices and diagnostics', () async {
+          test('available devices and diagnostics', () async {
             final command = DevicesCommand(
-              deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
-              doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(
+              context: TestDevicesCommandContext(
+                deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
+                doctor: _FakeDoctor(),
                 logger: fakeLogger,
                 platform: platform,
                 terminal: terminal,
@@ -664,11 +725,14 @@ If you expected another device to be detected, please run "flutter doctor" to di
             fakeLogger = FakeBufferLogger(verbose: true);
           });
 
-          testWithoutContext('available devices and diagnostics', () async {
+          test('available devices and diagnostics', () async {
             final command = DevicesCommand(
-              deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
-              doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: fakeLogger, platform: platform),
+              context: TestDevicesCommandContext(
+                deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
+                doctor: _FakeDoctor(),
+                logger: fakeLogger,
+                platform: platform,
+              ),
             );
             await createTestCommandRunner(command).run(<String>['devices']);
 
@@ -701,12 +765,15 @@ If you expected another device to be detected, please run "flutter doctor" to di
           deviceList = <FakeDeviceJsonData>[fakeDevices[2], fakeDevices[3]];
         });
 
-        testWithoutContext('available devices and diagnostics', () async {
+        test('available devices and diagnostics', () async {
           final logger = BufferLogger.test();
           final command = DevicesCommand(
-            deviceManager: _FakeDeviceManager(devices: deviceList),
-            doctor: _FakeDoctor(),
-            toolContext: FakeToolContext(logger: logger, platform: platform),
+            context: TestDevicesCommandContext(
+              deviceManager: _FakeDeviceManager(devices: deviceList),
+              doctor: _FakeDoctor(),
+              logger: logger,
+              platform: platform,
+            ),
           );
           await createTestCommandRunner(command).run(<String>['devices']);
           expect(logger.statusText, '''
@@ -736,11 +803,11 @@ No devices found yet. Checking for wireless devices...
 ''';
           });
 
-          testWithoutContext('available devices and diagnostics', () async {
+          test('available devices and diagnostics', () async {
             final command = DevicesCommand(
-              deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
-              doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(
+              context: TestDevicesCommandContext(
+                deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
+                doctor: _FakeDoctor(),
                 logger: fakeLogger,
                 platform: platform,
                 terminal: terminal,
@@ -769,11 +836,14 @@ If you expected another device to be detected, please run "flutter doctor" to di
             fakeLogger = FakeBufferLogger(verbose: true);
           });
 
-          testWithoutContext('available devices and diagnostics', () async {
+          test('available devices and diagnostics', () async {
             final command = DevicesCommand(
-              deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
-              doctor: _FakeDoctor(),
-              toolContext: FakeToolContext(logger: fakeLogger, platform: platform),
+              context: TestDevicesCommandContext(
+                deviceManager: _FakeDeviceManager(devices: deviceList, logger: fakeLogger),
+                doctor: _FakeDoctor(),
+                logger: fakeLogger,
+                platform: platform,
+              ),
             );
             await createTestCommandRunner(command).run(<String>['devices']);
 
@@ -800,7 +870,7 @@ If you expected another device to be detected, please run "flutter doctor" to di
 class _FakeDeviceManager extends DeviceManager {
   _FakeDeviceManager({List<FakeDeviceJsonData>? devices, Logger? logger})
     : fakeDevices = devices ?? <FakeDeviceJsonData>[],
-      super(logger: logger ?? BufferLogger.test());
+      super(logger: logger ?? BufferLogger.test(), fileSystem: MemoryFileSystem.test());
 
   List<FakeDeviceJsonData> fakeDevices = <FakeDeviceJsonData>[];
 
@@ -832,7 +902,7 @@ class _FakeDeviceManager extends DeviceManager {
 }
 
 class NoDevicesManager extends DeviceManager {
-  NoDevicesManager() : super(logger: BufferLogger.test());
+  NoDevicesManager() : super(logger: BufferLogger.test(), fileSystem: MemoryFileSystem.test());
 
   @override
   List<DeviceDiscovery> get deviceDiscoverers => <DeviceDiscovery>[];

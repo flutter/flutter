@@ -309,12 +309,7 @@ action("sky_engine") {
     deps += [ ":copy_sky_engine_authors" ]
   }
 
-  service_isolate_dir = "$dart_src/sdk/lib/_internal/vm/bin/"
   sdk_ext_directory = [ "$root_gen_dir/sky/bindings" ]
-  sdk_ext_files = [
-    "$service_isolate_dir/vmservice_io.dart",
-    "$service_isolate_dir/vmservice_server.dart",
-  ]
 
   outputs = [ stamp_file ]
 
@@ -334,6 +329,5 @@ action("sky_engine") {
         rebase_path(stamp_file, root_build_dir),
         "--package-sources",
       ] + rebase_path(sources, root_build_dir) + [ "--sdk-ext-directories" ] +
-      rebase_path(sdk_ext_directory, root_build_dir) + [ "--sdk-ext-files" ] +
-      rebase_path(sdk_ext_files, root_build_dir) + [ "--sdk-ext-mappings" ]
+      rebase_path(sdk_ext_directory, root_build_dir) + [ "--sdk-ext-mappings" ]
 }

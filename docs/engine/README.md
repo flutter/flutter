@@ -11,6 +11,7 @@ This is an index of team-facing documentation for the [flutter/engine team](http
 - [Flutter engine operation in AOT Mode](./Flutter-engine-operation-in-AOT-Mode.md)
 - [Flutter Test Fonts](https://github.com/flutter/flutter/blob/main/docs/contributing/testing/Flutter-Test-Fonts.md)
 - [Flutter's modes](./Flutter's-modes.md)
+- [Flutter's third-party forks](./Flutter's-third-party-forks.md)
 - [Engine Clang Tidy Linter](./ci/Engine-Clang-Tidy-Linter.md)
 - [Engine disk footprint](./Engine-disk-footprint.md)
 - [Engine-specific Service Protocol extensions](./Engine-specific-Service-Protocol-extensions.md)

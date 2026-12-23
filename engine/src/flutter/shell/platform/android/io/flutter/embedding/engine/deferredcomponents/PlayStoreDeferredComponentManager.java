@@ -40,6 +40,10 @@ import java.util.Queue;
 /**
  * Flutter default implementation of DeferredComponentManager that downloads deferred component from
  * the Google Play store as a dynamic feature module.
+ *
+ * <p>The Flutter embedding does not bundle Play Feature Delivery, so apps that use this class must
+ * add it as a dependency, for example {@code
+ * implementation("com.google.android.play:feature-delivery:2.1.0")}.
  */
 public class PlayStoreDeferredComponentManager implements DeferredComponentManager {
   private static final String TAG = "PlayStoreDeferredComponentManager";

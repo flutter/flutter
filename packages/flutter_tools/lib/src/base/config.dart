@@ -209,3 +209,8 @@ class Config {
     return homeDirFile;
   }
 }
+
+/// Provides access to [Config].
+abstract interface class ConfigProvider {
+  Config get config;
+}

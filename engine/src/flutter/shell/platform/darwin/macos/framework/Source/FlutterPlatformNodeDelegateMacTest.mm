@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 #include "flutter/testing/testing.h"
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterEngine.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/AccessibilityBridgeMac.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterDartProject_Internal.h"
@@ -15,6 +16,8 @@
 #include "flutter/shell/platform/common/accessibility_bridge.h"
 #include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
 #include "flutter/third_party/accessibility/ax/ax_action_data.h"
+
+FLUTTER_ASSERT_ARC
 
 namespace flutter::testing {
 
