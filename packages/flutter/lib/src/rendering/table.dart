@@ -741,6 +741,9 @@ class RenderTable extends RenderBox {
       return (cell.parentData! as TableCellParentData).offset & cell.size;
     }
 
+    // The index in spans of the span that the last child of a span belongs to.
+    var lastOwner = -1;
+
     // Every child is looked up in the table by where it is, so a child that
     // moved to another cell is found there.
     for (final child in children) {
@@ -751,14 +754,19 @@ class RenderTable extends RenderBox {
       // the cell starts, for example when the cell is aligned to the bottom.
       // It still belongs to the row and column that the cell starts in.
       //
-      // Spans can overlap, so several of them can cover the place where the
-      // child starts. The child belongs to the one whose cell it fits in. If it
-      // fits in more than one, the smallest is the closest match, because the
-      // semantics of a TableCell are as large as the cell. If it fits in none,
-      // a span that starts there comes first.
-      _Span? owner;
-      double ownerArea = double.infinity;
-      for (final span in spans) {
+      // Spans can overlap, so the child can fit in the cells of several spans.
+      // Its rect does not tell them apart, because it is clipped to the visible
+      // part of the cell. The order does: both the children and the spans are in
+      // the order of the cells, every TableCell has one node with the role cell,
+      // and a span that this child fits in is visible as well. The child belongs
+      // to the first of these spans that has no node yet. Any other node of a
+      // TableCell comes after the one with the role cell.
+      //
+      // If the child fits in none, a span that starts there comes first.
+      final int firstCandidate = child.role == SemanticsRole.cell ? lastOwner + 1 : lastOwner;
+      int? owner;
+      for (var i = 0; i < spans.length; i++) {
+        final _Span span = spans[i];
         final int leftColumn = _leftColumnOf(span);
         if (y < span.y ||
             y >= span.y + span.rowSpan ||
@@ -767,17 +775,18 @@ class RenderTable extends RenderBox {
           continue;
         }
         final Rect cellRect = rectOfSpan(span).inflate(precisionErrorTolerance);
-        final fits = cellRect.expandToInclude(rect) == cellRect;
-        final double area = fits ? cellRect.width * cellRect.height : double.infinity;
-        final bool startsHere = y == span.y && x == leftColumn;
-        if (owner == null || area < ownerArea || (startsHere && ownerArea == double.infinity)) {
-          owner = span;
-          ownerArea = area;
+        if (i >= firstCandidate && cellRect.expandToInclude(rect) == cellRect) {
+          owner = i;
+          lastOwner = i;
+          break;
+        }
+        if (owner == null || (y == span.y && x == leftColumn)) {
+          owner = i;
         }
       }
       if (owner != null) {
-        y = owner.y;
-        x = _leftColumnOf(owner);
+        y = spans[owner].y;
+        x = _leftColumnOf(spans[owner]);
       }
       if (y != -1 && x != -1) {
         rawCells[y][x].add(child);

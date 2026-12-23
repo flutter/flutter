@@ -2852,6 +2852,88 @@ void main() {
         handle.dispose();
       });
 
+      testWidgets('keep their semantics in their row when an overlapping span is scrolled', (
+        WidgetTester tester,
+      ) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.rtl,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 100.0,
+                child: SingleChildScrollView(
+                  controller: controller,
+                  scrollDirection: Axis.horizontal,
+                  child: Table(
+                    defaultColumnWidth: const FixedColumnWidth(100.0),
+                    children: const <TableRow>[
+                      TableRow(
+                        children: <Widget>[
+                          SizedBox(height: 50.0, child: Text('Cell')),
+                          TableCell(
+                            rowSpan: 2,
+                            verticalAlignment: TableCellVerticalAlignment.bottom,
+                            child: SizedBox(height: 50.0, child: Text('Span 1')),
+                          ),
+                        ],
+                      ),
+                      TableRow(
+                        children: <Widget>[
+                          TableCell(
+                            colSpan: 2,
+                            child: SizedBox(height: 50.0, child: Text('Span 2')),
+                          ),
+                          TableCell.none,
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        void expectSpansInTheirRows() {
+          final SemanticsNode span1 = tester.getSemantics(find.text('Span 1'));
+          final SemanticsNode span2 = tester.getSemantics(find.text('Span 2'));
+          expect(span1.parent!.role, SemanticsRole.row);
+          expect(span1.parent!.indexInParent, 0);
+          expect(span2.parent!.role, SemanticsRole.row);
+          expect(span2.parent!.indexInParent, 1);
+        }
+
+        controller.jumpTo(99.0);
+        await tester.pump();
+        expectSpansInTheirRows();
+        expect(
+          rectInTable(tester.getSemantics(find.text('Span 2'))),
+          const Rect.fromLTRB(1.0, 50.0, 101.0, 100.0),
+        );
+
+        // Only the left column is visible now, so the visible parts of both
+        // spans have the same rect.
+        controller.jumpTo(100.0);
+        await tester.pump();
+        expectSpansInTheirRows();
+        for (final text in <String>['Span 1', 'Span 2']) {
+          expect(
+            rectInTable(tester.getSemantics(find.text(text))),
+            const Rect.fromLTRB(0.0, 50.0, 100.0, 100.0),
+          );
+        }
+
+        controller.jumpTo(99.0);
+        await tester.pump();
+        expectSpansInTheirRows();
+
+        handle.dispose();
+      });
+
       testWidgets('keep their semantics when they start in a column without width', (
         WidgetTester tester,
       ) async {
