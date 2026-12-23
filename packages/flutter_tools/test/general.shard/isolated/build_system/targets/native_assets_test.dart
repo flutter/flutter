@@ -402,6 +402,33 @@ void main() {
     });
   }
 
+  test('createFlutterNativeAssetsBuildRunner finds a symlinked workspace member', () async {
+    final Directory workspace = fileSystem.directory('/workspace');
+    final Directory member = workspace.childDirectory('member')..createSync(recursive: true);
+    workspace.childLink('alias').createSync(member.path);
+    final File packageConfig = writePackageConfigFiles(
+      directory: workspace,
+      mainLibName: 'workspace',
+      packages: <String, String>{'member': 'alias'},
+    );
+    final environment = Environment.test(
+      workspace,
+      artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
+      fileSystem: fileSystem,
+      logger: logger,
+      processManager: processManager,
+      projectDir: member,
+      packageConfigPath: packageConfig.path,
+    );
+
+    final FlutterNativeAssetsBuildRunner runner = await createFlutterNativeAssetsBuildRunner(
+      environment,
+    );
+
+    expect((runner as FlutterNativeAssetsBuildRunnerImpl).runPackageName, 'member');
+  });
+
   test(
     'createFlutterNativeAssetsBuildRunner includes dev dependencies for release test targets',
     () async {

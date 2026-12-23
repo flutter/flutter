@@ -5,7 +5,6 @@
 // Logic for native assets shared between all host OSes.
 
 import 'package:code_assets/code_assets.dart' show OS;
-import 'package:meta/meta.dart';
 import 'package:package_config/package_config_types.dart';
 import 'package:process/process.dart';
 
@@ -21,7 +20,6 @@ import '../../../project.dart';
 import '../dart_hook_result.dart';
 import '../native_assets.dart';
 
-const _fileScheme = 'file';
 const _nativeAssetsJsonFileName = 'flutter_test_native_assets.json';
 const _pubspecYamlFileName = 'pubspec.yaml';
 
@@ -86,9 +84,9 @@ Future<TestCompilerNativeAssetsBuildResult> testCompilerBuildNativeAssets(
   final Uri projectUri = project.directory.uri;
   final String? runPackageName = findRunPackageName(
     fileSystem: project.directory.fileSystem,
-    manifestAppName: project.manifest.appName,
     packageConfig: packageConfig,
     projectUri: projectUri,
+    manifestAppName: project.manifest.appName,
   );
   if (runPackageName == null) {
     logger.printWarning(
@@ -172,63 +170,4 @@ Future<TestCompilerNativeAssetsBuildResult> testCompilerBuildNativeAssets(
     nativeAssetsManifest: nativeAssetsFileUri,
     flutterHookResult: dartHookResult.asFlutterResult,
   );
-}
-
-/// Resolves the target package name for native assets builds using the following
-/// fallback order:
-///
-/// 1. A package in [packageConfig] whose `root` URI directly matches [projectUri].
-/// 2. A package in [packageConfig] whose canonicalized `root` path matches the
-///    canonicalized path of [projectUri] (handling symlinks and trailing slashes).
-/// 3. [manifestAppName] if it is non-empty and exists in [packageConfig].
-/// 4. `null` if no package name can be determined.
-@visibleForTesting
-String? findRunPackageName({
-  required FileSystem fileSystem,
-  required String manifestAppName,
-  required PackageConfig packageConfig,
-  required Uri projectUri,
-}) {
-  // 1. Direct match on package root URI.
-  final Package? directMatch = packageConfig.packages
-      .where((Package p) => p.root == projectUri)
-      .firstOrNull;
-  if (directMatch != null) {
-    return directMatch.name;
-  }
-
-  // 2. Canonicalized path match (handles symlinks, trailing slashes, etc.).
-  if (projectUri.isScheme(_fileScheme) && packageConfig.packages.isNotEmpty) {
-    final String canonicalProjectDir = _canonicalizeUriPath(fileSystem, projectUri);
-    final Package? pathMatch = packageConfig.packages.where((Package p) {
-      if (!p.root.isScheme(_fileScheme)) {
-        return false;
-      }
-      return _canonicalizeUriPath(fileSystem, p.root) == canonicalProjectDir;
-    }).firstOrNull;
-    if (pathMatch != null) {
-      return pathMatch.name;
-    }
-  }
-
-  // 3. Fallback to the project manifest app name if it exists in packageConfig.
-  if (manifestAppName.isNotEmpty && packageConfig[manifestAppName] != null) {
-    return manifestAppName;
-  }
-
-  return null;
-}
-
-String _canonicalizeUriPath(FileSystem fileSystem, Uri uri) {
-  final String path = fileSystem.path.fromUri(uri);
-  final Directory directory = fileSystem.directory(path);
-  var resolvedPath = path;
-  if (directory.existsSync()) {
-    try {
-      resolvedPath = directory.resolveSymbolicLinksSync();
-    } on FileSystemException {
-      // Fall back to the unresolved path if symlink resolution fails.
-    }
-  }
-  return fileSystem.path.canonicalize(resolvedPath);
 }

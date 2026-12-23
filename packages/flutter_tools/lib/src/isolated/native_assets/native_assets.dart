@@ -31,6 +31,8 @@ import 'macos/native_assets_host.dart';
 import 'native_assets_manifest.dart';
 import 'targets.dart';
 
+const _fileScheme = 'file';
+
 /// The serialized results of running build hooks for all packages.
 typedef SerializedBuildResults = Map<String, Map<String, Object?>>;
 
@@ -603,6 +605,61 @@ abstract interface class FlutterNativeAssetsBuildRunner {
   });
 
   Future<void> setCCompilerConfig(CodeAssetTarget target);
+}
+
+/// Resolves the package name for native assets builds.
+///
+/// Prefers an exact root URI match in [packageConfig], then compares
+/// canonicalized paths for symlinked or differently formatted file URIs.
+/// If neither matches, returns [manifestAppName] if provided and present in
+/// [packageConfig], or `null` otherwise.
+String? findRunPackageName({
+  required FileSystem fileSystem,
+  required PackageConfig packageConfig,
+  required Uri projectUri,
+  String? manifestAppName,
+}) {
+  final Package? directMatch = packageConfig.packages
+      .where((Package p) => p.root == projectUri)
+      .firstOrNull;
+  if (directMatch != null) {
+    return directMatch.name;
+  }
+
+  if (projectUri.isScheme(_fileScheme) && packageConfig.packages.isNotEmpty) {
+    final String canonicalProjectDir = _canonicalizeUriPath(fileSystem, projectUri);
+    final Package? pathMatch = packageConfig.packages.where((Package p) {
+      if (!p.root.isScheme(_fileScheme)) {
+        return false;
+      }
+      return _canonicalizeUriPath(fileSystem, p.root) == canonicalProjectDir;
+    }).firstOrNull;
+    if (pathMatch != null) {
+      return pathMatch.name;
+    }
+  }
+
+  if (manifestAppName != null &&
+      manifestAppName.isNotEmpty &&
+      packageConfig[manifestAppName] != null) {
+    return manifestAppName;
+  }
+
+  return null;
+}
+
+String _canonicalizeUriPath(FileSystem fileSystem, Uri uri) {
+  final String path = fileSystem.path.fromUri(uri);
+  final Directory directory = fileSystem.directory(path);
+  var resolvedPath = path;
+  if (directory.existsSync()) {
+    try {
+      resolvedPath = directory.resolveSymbolicLinksSync();
+    } on FileSystemException {
+      // Fall back to the unresolved path if symlink resolution fails.
+    }
+  }
+  return fileSystem.path.canonicalize(resolvedPath);
 }
 
 /// Uses `package:hooks_runner` for its implementation.
