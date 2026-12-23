@@ -102,7 +102,10 @@ from an entry-point file names the file `org-dartlang-root:///...`, where
 GN's names the checkout's absolute path: the VM service's kernel
 (`vmservice_snapshot.dill`) and its AOT snapshots (`libvmservice_snapshot.so`
 in the Android profile jars and the Linux profile bundle,
-`VMService.framework`'s binary) carry the name. The web
+`VMService.framework`'s binary, `libvmservice_snapshot.dll` in the Windows
+profile archive) carry the name. On a Windows bot, where GN's path is the
+longer one, the debug build's kernel is about six kilobytes smaller for it
+and the profile DLL's data a kilobyte and a half. The web
 SDK's wasm modules hold their functions and their data in the order of
 Bazel's link line, as a binary lists its libraries: the same functions at
 other indices and addresses, a few of them inlined or merged otherwise.
