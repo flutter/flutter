@@ -129,6 +129,22 @@ before the name, and a program's PDB is `<name>.pdb` where GN's is
 `<name>.exe.pdb`; the PDB the shell's archive ships has the name its DLL
 asks for under both.
 
+The Windows arm64 host builds' archives were held against GN's the same
+way before their builder file gave those builds to Bazel too: the debug
+build's seven archives, and the one of the profile and of the release
+build, each as a presubmit builds it and with ThinLTO. Every archive has
+GN's entries with GN's modes, and GN's order but for the two whose order
+differs in the x64 build. Each of the debug build's 16 DLLs and programs
+exports and imports what GN's does, name for name, and is for the machine
+GN's is for: arm64, and x64 for the `gen_snapshot.exe` beside the engine's
+DLL, which GN builds with its host toolchain. The shell's DLL is 8 to 10
+kilobytes larger than GN's in 20 to 45 million bytes without ThinLTO, and
+5 to 7 kilobytes larger than GN's postsubmit one with it; that
+`gen_snapshot.exe` is 512 bytes smaller throughout; the profile build's
+snapshot DLL carries the source files' names as the x64 one does, in 1,536
+bytes less. Nothing an arm64 build makes has been started: no presubmit
+builder is an arm64 Windows machine.
+
 The GTK bundle places every header the copy `publish_headers_linux` lays
 into `flutter_linux/` at its build-directory path -- GN's `foreach` over
 `get_target_outputs(":publish_headers_linux")` with `destination =

@@ -1666,22 +1666,35 @@ class RealTableTest(unittest.TestCase):
         self.assertIs(bazel_ci.rbe_flag(flags + ['--no-goma', '--no-rbe']), False, build['name'])
     self.assertGreater(remote, 10)
     self.assertGreater(local, 0)
-    # A Windows machine's: the three x64 host builds, at least.
-    for name in ('ci\\host_debug', 'ci\\host_profile', 'ci\\host_release'):
+    # A Windows machine's: the three x64 host builds and the three for
+    # arm64, at least.
+    for name in ('ci\\host_debug', 'ci\\host_profile', 'ci\\host_release', 'ci\\host_debug_arm64',
+                 'ci\\host_profile_arm64', 'ci\\host_release_arm64'):
       self.assertIn(name, of_windows)
 
-  def test_the_windows_x64_builds_are_found_by_the_recipes_flags(self):
+  def test_the_windows_host_builds_are_found_by_the_recipes_flags(self):
     # The recipe hands tools/gn the file's flags, and in a presubmit
     # --no-lto after those that lack it: the same build either way, a
     # presubmit's with its link-time optimization turned off.
     this = os.path.abspath(__file__)
     engine_src = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(this))))
-    builder_file = os.path.join(engine_src, 'flutter', 'ci', 'builders', 'windows_host_engine.json')
-    if not os.path.isfile(bazel_ci.builds_table(engine_src)) or not os.path.isfile(builder_file):
+    builders = os.path.join(engine_src, 'flutter', 'ci', 'builders')
+    files = [
+        os.path.join(builders, name)
+        for name in ('windows_host_engine.json', 'windows_arm_host_engine.json')
+    ]
+    if not os.path.isfile(bazel_ci.builds_table(engine_src)) or not all(map(os.path.isfile, files)):
       self.skipTest('no builds.json or no builder file beside the module')
-    with open(builder_file, encoding='utf-8') as stream:
-      of_file = {build['name']: build['gn'] for build in json.load(stream)['builds']}
-    self.assertEqual(sorted(of_file), ['ci\\host_debug', 'ci\\host_profile', 'ci\\host_release'])
+    of_file = {}
+    for builder_file in files:
+      with open(builder_file, encoding='utf-8') as stream:
+        of_file.update({build['name']: build['gn'] for build in json.load(stream)['builds']})
+    self.assertEqual(
+        sorted(of_file), [
+            'ci\\host_debug', 'ci\\host_debug_arm64', 'ci\\host_profile', 'ci\\host_profile_arm64',
+            'ci\\host_release', 'ci\\host_release_arm64'
+        ]
+    )
     builds = bazel_ci.load_builds(engine_src, 'windows')
     for name, flags in of_file.items():
       self.assertIn('--bazel', flags, name)
@@ -1695,8 +1708,8 @@ class RealTableTest(unittest.TestCase):
       as_recipe = flags if bazel_ci.NO_LTO_FLAG in flags else flags + [bazel_ci.NO_LTO_FLAG]
       presubmit = bazel_ci.match_build(builds, as_recipe)
       self.assertEqual((presubmit['name'], presubmit['config']), (name, own['config']))
-      # The debug build says --no-lto itself, and the recipe adds no second:
-      # nothing to turn off. The two with ThinLTO have theirs turned off.
+      # A debug build says --no-lto itself, and the recipe adds no second:
+      # nothing to turn off. The four with ThinLTO have theirs turned off.
       expected = [] if bazel_ci.NO_LTO_FLAG in flags else [bazel_ci.LTO_OFF_OPTION]
       self.assertEqual(presubmit['options'], expected, name)
 
@@ -1724,7 +1737,7 @@ class RealTableTest(unittest.TestCase):
         checked[path.name.split('_')[0]] += 1
     self.assertGreater(checked['linux'], 10)
     self.assertGreater(checked['mac'], 10)
-    self.assertGreaterEqual(checked['windows'], 3)
+    self.assertGreaterEqual(checked['windows'], 6)
 
 
 class RootBazelrcTest(unittest.TestCase):

@@ -6,13 +6,14 @@
 
 """A trial of a Windows builder's build under Bazel, beside the archives GN's builder uploaded.
 
-    windows_trial.py --builder-file flutter/ci/builders/windows_arm_host_engine.json \\
-        --build "ci\\host_profile_arm64"
+    windows_trial.py --builder-file flutter/ci/builders/<file>.json --build "<name>"
 
-The Windows builds that ship an engine are GN's (ci/builders/windows_*.json).
-Before one of them is given to Bazel, this script does on a Windows CI
-machine what that builder would then do, and holds the result against what
-GN's builder really uploaded for the same commit:
+A Windows build that ships an engine is GN's until it has been tried here
+(ci/builders/windows_*.json: the host builds have been, the Android
+builds' gen_snapshot has not). Before one of them is given to Bazel, this
+script does on a Windows CI machine what that builder would then do, and
+holds the result against what GN's builder really uploaded for the same
+commit:
 
   * It reads the build from its builder file, by name, and gives its flags
     the form a Bazel build's have there: `--rbe` becomes `--no-rbe --bazel

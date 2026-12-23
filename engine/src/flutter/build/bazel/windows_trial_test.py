@@ -345,17 +345,23 @@ class BuilderBuildTest(TrialTestCase):
     with self.assertRaisesRegex(windows_trial.TrialError, 'is not read'):
       windows_trial.builder_build(self.engine_src, 'flutter/ci/builders/none.json', 'x')
 
-  def test_the_checked_in_x64_builds_are_bazels_and_not_to_be_tried(self):
-    # windows_host_engine.json's three builds are the builders' own under
-    # Bazel: what the bucket holds for them is Bazel's upload, and a trial
-    # beside it would hold a build against itself.
+  def test_the_checked_in_host_builds_are_bazels_not_to_be_tried(self):
+    # The three builds of windows_host_engine.json and the three of
+    # windows_arm_host_engine.json are the builders' own under Bazel: what
+    # the bucket holds for them is Bazel's upload, and a trial beside it
+    # would hold a build against itself.
     engine_src = checked_in_engine_src()
     if engine_src is None:
       self.skipTest('no builder files beside the module')
-    for name in ('ci\\host_debug', 'ci\\host_profile', 'ci\\host_release'):
-      with self.assertRaises(windows_trial.TrialError) as raised:
-        windows_trial.builder_build(engine_src, BUILDER_FILE, name)
-      self.assertEqual(str(raised.exception), '%s is a Bazel build already: nothing to try' % name)
+    x64 = ('ci\\host_debug', 'ci\\host_profile', 'ci\\host_release')
+    arm64 = ('ci\\host_debug_arm64', 'ci\\host_profile_arm64', 'ci\\host_release_arm64')
+    for file, names in ((BUILDER_FILE, x64), (ARM_BUILDER_FILE, arm64)):
+      for name in names:
+        with self.assertRaises(windows_trial.TrialError) as raised:
+          windows_trial.builder_build(engine_src, file, name)
+        self.assertEqual(
+            str(raised.exception), '%s is a Bazel build already: nothing to try' % name
+        )
 
   def test_the_trial_steps_name_builds_and_end_in_their_time(self):
     engine_src = checked_in_engine_src()
@@ -375,11 +381,10 @@ class BuilderBuildTest(TrialTestCase):
           step['name']
       )
       self.assertEqual(step['max_attempts'], 1, step['name'])
-    # The arm64 profile and release builds are on trial with their own
-    # flags, which is with link-time optimization; the three arm64 builds'
-    # trials as a presubmit builds them have passed and left. The x64 host
-    # builds are the builders' own under Bazel and are tried no more.
-    self.assertEqual(tried, [('ci/host_profile_arm64', True), ('ci/host_release_arm64', True)])
+    # No build is on trial now: the x64 and the arm64 host builds are the
+    # builders' own under Bazel, and the next trials come with the next
+    # builds' port.
+    self.assertEqual(tried, [])
 
   def test_tools_gn_finds_each_steps_build_by_the_trials_flags(self):
     # tools/gn --bazel looks a build up in the converter's table by the
@@ -408,23 +413,6 @@ class BuilderBuildTest(TrialTestCase):
         self.assertTrue(
             found['install'].startswith('//engine/src/flutter/ci/builders:'), step['name']
         )
-
-  def test_the_checked_in_arm64_builds_are_gns_and_can_be_tried(self):
-    # windows_arm_host_engine.json's three builds are GN's: the bucket holds
-    # GN's archives of them, which is what a trial is held against.
-    engine_src = checked_in_engine_src()
-    if engine_src is None:
-      self.skipTest('no builder files beside the module')
-    directories = []
-    for name in ('ci\\host_debug_arm64', 'ci\\host_profile_arm64', 'ci\\host_release_arm64'):
-      build = windows_trial.builder_build(engine_src, ARM_BUILDER_FILE, name)
-      self.assertIn('--windows-cpu', build['flags'], name)
-      self.assertTrue(build['targets'], name)
-      self.assertTrue(build['uploads'], name)
-      directories.append(build['directory'])
-    self.assertEqual(
-        directories, ['ci/host_debug_arm64', 'ci/host_profile_arm64', 'ci/host_release_arm64']
-    )
 
 
 class BazelFlagsTest(unittest.TestCase):

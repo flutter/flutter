@@ -1084,24 +1084,27 @@ trial, or comes back for one: a case that no Windows machine has run is as
 new to it as a file, and one such case, in a file the rules' tests already
 ran there, once turned the builder red.
 
-**The three x64 host builds are the builders' own under Bazel**
+**The six host builds are the builders' own under Bazel**
 (`ci/builders/windows_host_engine.json`: `ci\host_debug`, `ci\host_profile`
-and `ci\host_release`). Their file says `--no-rbe --bazel --bazel-rbe` where
-it said `--rbe`, and asks the sync for bazelisk (`download_bazelisk`), as
+and `ci\host_release`; `windows_arm_host_engine.json`: the same three for
+arm64, which an x64 machine builds). Each file says `--no-rbe --bazel
+--bazel-rbe` where it said `--rbe`, and asks the sync for bazelisk
+(`download_bazelisk`), as
 the Linux and Mac builds' files do. The recipe then does what it did under
 GN -- `tools/gn <flags>`, with `--no-lto` after them in a presubmit, `ninja
 -C out/ci/host_debug <the build's targets>`, the uploads -- and `tools/gn`
 finds the build among the table's `windows` builds (the install there is a
 batch file that starts `build_defs/dist/install_files.py`, since Windows
 starts no shell script). What a presubmit's Windows framework, tool and
-plugin tests take from the bucket for these three builds is Bazel's from
-there on. The arm64 builds (`windows_arm_host_engine.json`), the Android
-builders' Windows `gen_snapshot` (`windows_android_aot_engine.json`) and the
-test builders' own builds are GN's. The arm64 builds have a configuration
-and an install here (`ci/builders/configs.bazelrc`: the arm64 Windows
-platform, `docs/toolchains.md`), and are tried one after the other (below).
+plugin tests take from the bucket for the x64 builds is Bazel's from
+there on. No presubmit takes what the arm64 builds upload, and none runs
+it: no test builder of a presubmit is an arm64 Windows machine. What a
+presubmit shows of those three is that they build, and what their archives
+hold beside GN's (below); a program of theirs has not been started. The
+Android builders' Windows `gen_snapshot` (`windows_android_aot_engine.json`)
+and the test builders' own builds are GN's.
 
-**The trial of a build that ships** is how each of the three came there,
+**The trial of a build that ships** is how each of the six came there,
 and how the others will: a test step of `Windows windows_unopt`, right
 after the probe, `windows_trial.py --builder-file <file> --build <name>
 --budget <seconds>`.
@@ -1231,16 +1234,27 @@ exports and no imported DLL, a code section of GN's size and 1,536 bytes
 less data, as the x64 build's has. Those trials have left the builder
 again.
 
-**The same two builds are on trial now with their own flags**
-(`--own-flags`), which is with ThinLTO: the profile build with 35 minutes,
-the release build with 25. Analysed for a Windows machine, each compiles
-3,392 files for arm64 with `-flto=thin` -- all but one assembly -- and its
-tools' 2,115 for x64 with it. The tools' compiles have the command lines
-the x64 builds' had with ThinLTO, and the release build's are the profile
-build's but for 120, so the second trial has less to compile whatever the
-workers' cache still holds. No presubmit runs what an arm64 build makes --
-none of its test builders is an arm64 Windows machine -- so the archives
-held against GN's are all a presubmit shows of it.
+**The same two builds were then tried with their own flags**
+(`--own-flags`), which is with ThinLTO, and each built the first time (23
+December; the profile build in thirteen minutes, ten of them the wrapped
+Dart build's compiles on the workers, the release build in seven). A
+compile then writes bitcode, and the code for arm64 is generated in the
+links -- the part of these builds that only a Windows machine could try:
+the Linux hosts the port is written on compile for arm64 Windows, with
+ThinLTO as without, and have none of the Microsoft libraries a link for
+arm64 needs. The tools' compiles have the command lines the x64 builds'
+had with ThinLTO, which those builds' trials had left in the workers'
+cache the day before: 2,114 of the profile build's actions came from
+there, and its own 3,392 compiles ran. Each archive has GN's entries in
+GN's order with GN's modes; the shell's DLL, for arm64, GN's 165 exports
+and 25 imported DLLs name for name, `gen_snapshot.exe`, for x64, GN's nine
+imported DLLs, the snapshot's DLL GN's two exports. Beside the archives
+GN's builder made of the commit the branch stood on -- a postsubmit's,
+with ThinLTO -- the shell's DLL is 5,120 bytes larger in 21.5 million in
+the profile build and 6,656 in 20.4 million in the release build,
+`gen_snapshot.exe` 512 bytes smaller in both and the snapshot's DLL 1,536,
+each section in GN's place. Those trials left the builder when the builder
+file gave the three builds to Bazel.
 
 The x64 debug build's trial ran in six presubmits
 with one result: GN's entries and modes in every archive, 30 of the 36

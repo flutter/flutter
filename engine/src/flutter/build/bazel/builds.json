@@ -4696,7 +4696,9 @@
           "--no-lto",
           "--windows-cpu",
           "arm64",
-          "--rbe"
+          "--no-rbe",
+          "--bazel",
+          "--bazel-rbe"
         ],
         "build_directory": "ci/host_debug_arm64",
         "config": "host_debug_arm64",
@@ -4732,7 +4734,9 @@
           "--thin-lto",
           "--windows-cpu",
           "arm64",
-          "--rbe"
+          "--no-rbe",
+          "--bazel",
+          "--bazel-rbe"
         ],
         "build_directory": "ci/host_profile_arm64",
         "config": "windows_host_profile_arm64",
@@ -4764,7 +4768,9 @@
           "--thin-lto",
           "--windows-cpu",
           "arm64",
-          "--rbe"
+          "--no-rbe",
+          "--bazel",
+          "--bazel-rbe"
         ],
         "build_directory": "ci/host_release_arm64",
         "config": "windows_host_release_arm64",
