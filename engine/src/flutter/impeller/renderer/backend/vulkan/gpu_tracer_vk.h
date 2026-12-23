@@ -33,6 +33,36 @@ class GPUTracerVK : public std::enable_shared_from_this<GPUTracerVK> {
   ///        GPU.
   std::unique_ptr<GPUProbe> CreateGPUProbe();
 
+  /// @brief Move-only RAII scope that balances [MarkFrameStart] and
+  ///        [MarkFrameEnd]. Calling [End] closes the scope early and is
+  ///        idempotent.
+  class FrameScope {
+   public:
+    FrameScope() = default;
+    ~FrameScope();
+
+    FrameScope(FrameScope&& other) noexcept;
+    FrameScope& operator=(FrameScope&&) = delete;
+
+    FrameScope(const FrameScope&) = delete;
+    FrameScope& operator=(const FrameScope&) = delete;
+
+    /// @brief Close this frame scope if still active.
+    void End();
+
+   private:
+    friend class GPUTracerVK;
+
+    explicit FrameScope(std::weak_ptr<GPUTracerVK> tracer);
+
+    std::weak_ptr<GPUTracerVK> tracer_;
+    bool active_ = false;
+  };
+
+  /// @brief Start a frame workload and return an RAII [FrameScope] that
+  ///        automatically calls [MarkFrameEnd] on [End] or destruction.
+  [[nodiscard]] FrameScope StartFrame();
+
   /// @brief Signal the start of a frame workload.
   ///
   ///        Any cmd buffers that are created after this call and before

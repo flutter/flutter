@@ -73,6 +73,38 @@ bool GPUTracerVK::IsEnabled() const {
   return enabled_;
 }
 
+GPUTracerVK::FrameScope::FrameScope(std::weak_ptr<GPUTracerVK> tracer)
+    : tracer_(std::move(tracer)), active_(true) {}
+
+GPUTracerVK::FrameScope::~FrameScope() {
+  End();
+}
+
+GPUTracerVK::FrameScope::FrameScope(FrameScope&& other) noexcept
+    : tracer_(std::move(other.tracer_)), active_(other.active_) {
+  other.active_ = false;
+}
+
+void GPUTracerVK::FrameScope::End() {
+  if (!active_) {
+    return;
+  }
+  active_ = false;
+  auto tracer = tracer_.lock();
+  tracer_.reset();
+  if (tracer) {
+    tracer->MarkFrameEnd();
+  }
+}
+
+GPUTracerVK::FrameScope GPUTracerVK::StartFrame() {
+  if (!enabled_) {
+    return FrameScope();
+  }
+  MarkFrameStart();
+  return FrameScope(weak_from_this());
+}
+
 void GPUTracerVK::MarkFrameStart() {
   if (!enabled_) {
     return;
