@@ -1010,7 +1010,7 @@ void main() {
       await tester.pumpWidget(
         TestWidgetsApp(
           home: Padding(
-            padding: EdgeInsets.only(top: expanded ? 0 : 100),
+            padding: EdgeInsets.only(top: expanded ? 0.0 : 100.0),
             child: _selectableRegion(
               child: Column(
                 children: <Widget>[const Text('First'), if (expanded) const Text('Second')],
