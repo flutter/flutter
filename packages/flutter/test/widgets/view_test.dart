@@ -713,6 +713,117 @@ void main() {
     },
   );
 
+  testWidgets('Removing a focused widget restores focus to the preceding widget in its scope', (
+    WidgetTester tester,
+  ) async {
+    final scope = FocusScopeNode();
+    final previous = FocusNode();
+    final removed = FocusNode();
+    addTearDown(scope.dispose);
+    addTearDown(previous.dispose);
+    addTearDown(removed.dispose);
+
+    late StateSetter rebuild;
+    var showRemoved = true;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: FocusScope(
+          node: scope,
+          child: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) {
+              rebuild = setState;
+              return Column(
+                children: <Widget>[
+                  Focus(focusNode: previous, child: const SizedBox()),
+                  if (showRemoved) Focus(focusNode: removed, child: const SizedBox()),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    previous.requestFocus();
+    await tester.pump();
+    expect(previous.hasPrimaryFocus, isTrue);
+    removed.requestFocus();
+    await tester.pump();
+    expect(removed.hasPrimaryFocus, isTrue);
+    expect(scope.focusedChild, removed);
+
+    rebuild(() => showRemoved = false);
+    await tester.pumpAndSettle();
+    expect(previous.hasPrimaryFocus, isTrue);
+    expect(scope.focusedChild, previous);
+  });
+
+  for (final traversal in <String>['reading order', 'directional']) {
+    testWidgets('$traversal focus traversal skips a scope removed during the frame', (
+      WidgetTester tester,
+    ) async {
+      final removedScope = FocusScopeNode();
+      final remainingNode = FocusNode();
+      addTearDown(removedScope.dispose);
+      addTearDown(remainingNode.dispose);
+
+      late StateSetter rebuild;
+      late RenderObject removedRenderObject;
+      var showRemovedScope = true;
+      var traversedDuringLayout = false;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) {
+              rebuild = setState;
+              return Column(
+                children: <Widget>[
+                  if (showRemovedScope)
+                    FocusScope(node: removedScope, child: const SizedBox(width: 50, height: 50)),
+                  LayoutBuilder(
+                    builder: (BuildContext context, BoxConstraints constraints) {
+                      if (!showRemovedScope && !traversedDuringLayout) {
+                        traversedDuringLayout = true;
+                        // Layout runs before inactive elements are unmounted.
+                        expect(removedScope.context!.mounted, isTrue);
+                        expect(removedRenderObject.attached, isFalse);
+                        if (traversal == 'reading order') {
+                          tester.platformDispatcher.notifyViewFocusChanged(
+                            ViewFocusEvent(
+                              viewId: tester.view.viewId,
+                              state: ViewFocusState.focused,
+                              direction: ViewFocusDirection.forward,
+                            ),
+                          );
+                        } else {
+                          remainingNode.focusInDirection(TraversalDirection.right);
+                        }
+                      }
+                      return Focus(
+                        focusNode: remainingNode,
+                        child: const SizedBox(width: 50, height: 50),
+                      );
+                    },
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+
+      removedRenderObject = removedScope.context!.findRenderObject()!;
+      rebuild(() => showRemovedScope = false);
+      await tester.pump();
+      await tester.pump();
+
+      expect(traversedDuringLayout, isTrue);
+      expect(tester.takeException(), isNull);
+      expect(remainingNode.hasPrimaryFocus, isTrue);
+    });
+  }
+
   testWidgets('Switching focus between views yields the correct events.', (
     WidgetTester tester,
   ) async {
