@@ -63,13 +63,11 @@ TEST_P(EntityTest, TiledTextureContentsRendersWithCorrectPipeline) {
 // texture's bounds. For a smaller rect inside them, the snapshot must be
 // rendered, so the texture is cropped by the rect instead of stretched over it.
 TEST_P(EntityTest, TiledTextureContentsSnapshotCropsToGeometry) {
-  TextureDescriptor texture_desc;
-  texture_desc.size = {100, 100};
-  texture_desc.type = TextureType::kTexture2D;
-  texture_desc.format = PixelFormat::kR8G8B8A8UNormInt;
-  texture_desc.storage_mode = StorageMode::kDevicePrivate;
-  auto texture =
-      GetContext()->GetResourceAllocator()->CreateTexture(texture_desc);
+  // A texture with contents, so that rendering the snapshot samples an
+  // initialized image. (On Vulkan, an image that was never written is in the
+  // undefined layout and can't be sampled.)
+  auto texture = CreateTextureForFixture("kalimba.jpg");
+  ASSERT_TRUE(texture);
 
   Entity entity;
   entity.SetTransform(Matrix::MakeTranslation({10, 20}) *
@@ -77,7 +75,7 @@ TEST_P(EntityTest, TiledTextureContentsSnapshotCropsToGeometry) {
 
   // The geometry is the texture's bounds: the texture itself is the snapshot,
   // placed by the entity transform.
-  auto full_geom = Geometry::MakeRect(Rect::MakeXYWH(0, 0, 100, 100));
+  auto full_geom = Geometry::MakeRect(Rect::MakeSize(texture->GetSize()));
   TiledTextureContents full_contents(full_geom.get());
   full_contents.SetTexture(texture);
   std::optional<Snapshot> snapshot =
