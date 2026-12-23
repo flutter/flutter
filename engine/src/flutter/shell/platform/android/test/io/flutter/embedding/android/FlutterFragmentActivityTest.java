@@ -467,6 +467,190 @@ public class FlutterFragmentActivityTest {
   @Test
   @Config(minSdk = Build.API_LEVELS.API_34)
   @TargetApi(Build.API_LEVELS.API_34)
+  public void whenUsingCachedEngine_freshEngineDoesNotRestoreStaleSavedBackState() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI firstJni = mock(FlutterJNI.class);
+    when(firstJni.isAttached()).thenReturn(true);
+    FlutterEngine firstEngine = new FlutterEngine(ctx, mockFlutterLoader, firstJni);
+    enginesToDestroy.add(firstEngine);
+    ArgumentCaptor<PlatformMessageHandler> handlerCaptor =
+        ArgumentCaptor.forClass(PlatformMessageHandler.class);
+    verify(firstJni).setPlatformMessageHandler(handlerCaptor.capture());
+    PlatformMessageHandler messageHandler = handlerCaptor.getValue();
+    FlutterEngineCache.getInstance().put("my_cached_engine", firstEngine);
+
+    Intent intent =
+        new FlutterFragmentActivity.CachedEngineIntentBuilder(
+                FlutterFragmentActivityWithLegacyBackStateFragment.class, "my_cached_engine")
+            .build(ctx);
+    ActivityController<FlutterFragmentActivityWithLegacyBackStateFragment> firstController =
+        Robolectric.buildActivity(FlutterFragmentActivityWithLegacyBackStateFragment.class, intent)
+            .setup();
+    Bundle savedState = new Bundle();
+    try {
+      sendFrameworkHandlesBack(messageHandler, true);
+      assertTrue(
+          firstController
+              .get()
+              .retrieveExistingFlutterFragmentIfPossible()
+              .onBackPressedCallback
+              .isEnabled());
+    } finally {
+      firstController.pause().stop().saveInstanceState(savedState).destroy();
+    }
+
+    FlutterJNI freshJni = mock(FlutterJNI.class);
+    when(freshJni.isAttached()).thenReturn(true);
+    FlutterEngine freshEngine = new FlutterEngine(ctx, mockFlutterLoader, freshJni);
+    enginesToDestroy.add(freshEngine);
+    FlutterEngineCache.getInstance().put("my_cached_engine", freshEngine);
+
+    ActivityController<FlutterFragmentActivityWithLegacyBackStateFragment> secondController =
+        Robolectric.buildActivity(FlutterFragmentActivityWithLegacyBackStateFragment.class, intent)
+            .create(savedState)
+            .start()
+            .resume();
+    try {
+      assertFalse(
+          secondController
+              .get()
+              .retrieveExistingFlutterFragmentIfPossible()
+              .onBackPressedCallback
+              .isEnabled());
+    } finally {
+      secondController.pause().stop().destroy();
+    }
+  }
+
+  public static class LegacyBackStateFlutterFragment extends FlutterFragment {
+    @Override
+    public void onSaveInstanceState(Bundle outState) {
+      super.onSaveInstanceState(outState);
+      // Explicitly seed the removed legacy bundle key into the Fragment's own saved state so
+      // restoring into a fresh engine would catch a reintroduced reader in onCreate().
+      outState.putBoolean("enableOnBackInvokedCallbackState", true);
+    }
+  }
+
+  static class FlutterFragmentActivityWithLegacyBackStateFragment extends FlutterFragmentActivity {
+    @NonNull
+    @Override
+    protected FlutterFragment createFlutterFragment() {
+      return new FlutterFragment.CachedEngineFragmentBuilder(
+              LegacyBackStateFlutterFragment.class, getCachedEngineId())
+          .destroyEngineWithFragment(shouldDestroyEngineWithHost())
+          .shouldAutomaticallyHandleOnBackPressed(true)
+          .build();
+    }
+  }
+
+  @Test
+  @Config(minSdk = Build.API_LEVELS.API_34)
+  @TargetApi(Build.API_LEVELS.API_34)
+  public void whenUsingCachedEngine_liveEngineFalseWinsOverStaleSavedTrue() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI mockFlutterJni = mock(FlutterJNI.class);
+    when(mockFlutterJni.isAttached()).thenReturn(true);
+    FlutterEngine cachedEngine = new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni);
+    enginesToDestroy.add(cachedEngine);
+    ArgumentCaptor<PlatformMessageHandler> handlerCaptor =
+        ArgumentCaptor.forClass(PlatformMessageHandler.class);
+    verify(mockFlutterJni).setPlatformMessageHandler(handlerCaptor.capture());
+    PlatformMessageHandler messageHandler = handlerCaptor.getValue();
+    FlutterEngineCache.getInstance().put("my_cached_engine", cachedEngine);
+
+    Intent intent = FlutterFragmentActivity.withCachedEngine("my_cached_engine").build(ctx);
+    ActivityController<FlutterFragmentActivity> firstController =
+        Robolectric.buildActivity(FlutterFragmentActivity.class, intent).setup();
+    Bundle savedState = new Bundle();
+    try {
+      sendFrameworkHandlesBack(messageHandler, true);
+      assertTrue(
+          firstController
+              .get()
+              .retrieveExistingFlutterFragmentIfPossible()
+              .onBackPressedCallback
+              .isEnabled());
+    } finally {
+      firstController.pause().stop().saveInstanceState(savedState).destroy();
+    }
+
+    // Update engine state while detached; recreated host should observe the live engine state
+    // rather than any stale savedInstanceState value.
+    sendFrameworkHandlesBack(messageHandler, false);
+
+    ActivityController<FlutterFragmentActivity> secondController =
+        Robolectric.buildActivity(FlutterFragmentActivity.class, intent)
+            .create(savedState)
+            .start()
+            .resume();
+    try {
+      assertFalse(
+          secondController
+              .get()
+              .retrieveExistingFlutterFragmentIfPossible()
+              .onBackPressedCallback
+              .isEnabled());
+    } finally {
+      secondController.pause().stop().destroy();
+    }
+  }
+
+  @Test
+  @Config(minSdk = Build.API_LEVELS.API_34)
+  @TargetApi(Build.API_LEVELS.API_34)
+  public void whenUsingCachedEngine_liveEngineTrueWinsOverStaleSavedFalse() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI mockFlutterJni = mock(FlutterJNI.class);
+    when(mockFlutterJni.isAttached()).thenReturn(true);
+    FlutterEngine cachedEngine = new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni);
+    enginesToDestroy.add(cachedEngine);
+    ArgumentCaptor<PlatformMessageHandler> handlerCaptor =
+        ArgumentCaptor.forClass(PlatformMessageHandler.class);
+    verify(mockFlutterJni).setPlatformMessageHandler(handlerCaptor.capture());
+    PlatformMessageHandler messageHandler = handlerCaptor.getValue();
+    FlutterEngineCache.getInstance().put("my_cached_engine", cachedEngine);
+
+    Intent intent = FlutterFragmentActivity.withCachedEngine("my_cached_engine").build(ctx);
+    ActivityController<FlutterFragmentActivity> firstController =
+        Robolectric.buildActivity(FlutterFragmentActivity.class, intent).setup();
+    Bundle savedState = new Bundle();
+    try {
+      sendFrameworkHandlesBack(messageHandler, false);
+      assertFalse(
+          firstController
+              .get()
+              .retrieveExistingFlutterFragmentIfPossible()
+              .onBackPressedCallback
+              .isEnabled());
+    } finally {
+      firstController.pause().stop().saveInstanceState(savedState).destroy();
+    }
+
+    // Update engine state while detached; recreated host should observe the live engine state
+    // rather than any stale savedInstanceState value.
+    sendFrameworkHandlesBack(messageHandler, true);
+
+    ActivityController<FlutterFragmentActivity> secondController =
+        Robolectric.buildActivity(FlutterFragmentActivity.class, intent)
+            .create(savedState)
+            .start()
+            .resume();
+    try {
+      assertTrue(
+          secondController
+              .get()
+              .retrieveExistingFlutterFragmentIfPossible()
+              .onBackPressedCallback
+              .isEnabled());
+    } finally {
+      secondController.pause().stop().destroy();
+    }
+  }
+
+  @Test
+  @Config(minSdk = Build.API_LEVELS.API_34)
+  @TargetApi(Build.API_LEVELS.API_34)
   public void onBackPressedCallsGetForwardedToFragment() {
     FlutterFragmentActivityWithProvidedEngine activity =
         spy(Robolectric.buildActivity(FlutterFragmentActivityWithProvidedEngine.class).get());

@@ -161,6 +161,52 @@ public class FlutterActivityTest {
   @Test
   @Config(minSdk = API_LEVELS.API_34)
   @TargetApi(API_LEVELS.API_34)
+  public void whenUsingCachedEngine_freshEngineDoesNotRestoreStaleSavedBackState() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI firstJni = mock(FlutterJNI.class);
+    when(firstJni.isAttached()).thenReturn(true);
+    FlutterEngine firstEngine = new FlutterEngine(ctx, mockFlutterLoader, firstJni);
+    enginesToDestroy.add(firstEngine);
+    ArgumentCaptor<PlatformMessageHandler> handlerCaptor =
+        ArgumentCaptor.forClass(PlatformMessageHandler.class);
+    verify(firstJni).setPlatformMessageHandler(handlerCaptor.capture());
+    PlatformMessageHandler messageHandler = handlerCaptor.getValue();
+    FlutterEngineCache.getInstance().put("my_cached_engine", firstEngine);
+
+    Intent intent = FlutterActivity.withCachedEngine("my_cached_engine").build(ctx);
+    ActivityController<FlutterActivity> firstController =
+        Robolectric.buildActivity(FlutterActivity.class, intent).setup();
+    sendFrameworkHandlesBack(messageHandler, true);
+    assertTrue(firstController.get().hasRegisteredBackCallback);
+
+    Bundle savedState = new Bundle();
+    firstController.pause().stop().saveInstanceState(savedState).destroy();
+    // Explicitly seed the removed legacy bundle key to verify it is ignored even when present.
+    savedState.putBoolean("enableOnBackInvokedCallbackState", true);
+
+    // Simulate process death where a fresh engine (with no PlatformChannel back state yet) is
+    // re-populated under the same cache ID before Activity restoration.
+    FlutterJNI freshJni = mock(FlutterJNI.class);
+    when(freshJni.isAttached()).thenReturn(true);
+    FlutterEngine freshEngine = new FlutterEngine(ctx, mockFlutterLoader, freshJni);
+    enginesToDestroy.add(freshEngine);
+    FlutterEngineCache.getInstance().put("my_cached_engine", freshEngine);
+
+    ActivityController<FlutterActivity> secondController =
+        Robolectric.buildActivity(FlutterActivity.class, intent)
+            .create(savedState)
+            .start()
+            .resume();
+    try {
+      assertFalse(secondController.get().hasRegisteredBackCallback);
+    } finally {
+      secondController.pause().stop().destroy();
+    }
+  }
+
+  @Test
+  @Config(minSdk = API_LEVELS.API_34)
+  @TargetApi(API_LEVELS.API_34)
   public void whenNotUsingCachedEngine_predictiveBackStateIsNotSaved() {
     ActivityScenario<FlutterActivity> flutterActivityScenario =
         ActivityScenario.launch(FlutterActivity.class);
