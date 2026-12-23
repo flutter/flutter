@@ -529,7 +529,7 @@ CMAKE_LINKER:FILEPATH=/usr/bin/ld.ldd
       );
     }
 
-    test('overwrites existing native_assets.json in place without deleting it '
+    test('replaces existing native_assets.json without deleting it '
         'while still deleting stale code assets '
         '(regression test for https://github.com/flutter/flutter/issues/196121)', () async {
       final exceptionHandler = FileExceptionHandler();

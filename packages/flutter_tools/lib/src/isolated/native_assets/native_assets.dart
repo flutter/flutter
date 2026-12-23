@@ -735,7 +735,7 @@ Future<Uri> _writeNativeAssetsJson(
   if (!parentDirectory.existsSync()) {
     await parentDirectory.create(recursive: true);
   }
-  await nativeAssetsFile.writeAsString(nativeAssetsDartContents);
+  ErrorHandlingFileSystem.replaceContentsIfChanged(nativeAssetsFile, nativeAssetsDartContents);
   logger.printTrace('Writing ${nativeAssetsFile.path} done.');
   return nativeAssetsFile.uri;
 }
