@@ -79,6 +79,15 @@ Future<void> testMain() async {
     editingDeltaState = null;
     lastInputAction = null;
     cleanTextEditingStrategy();
+    // Tests in this file drive the global `textEditing` singleton via
+    // `TextInputShow`, which is a no-op while `isEditing` is already true.
+    // Nothing else here resets it: `cleanTextEditingStrategy` only disables the
+    // test-local strategy, and `clearBackUpDomElementIfExists` removes the DOM
+    // element without touching singleton state. Leaving it set makes the next
+    // test's `TextInputShow` silently do nothing.
+    if (textEditing.isEditing) {
+      textEditing.stopEditing();
+    }
     cleanTestFlags();
     clearBackUpDomElementIfExists();
     await waitForTextStrategyStopPropagation();
@@ -102,6 +111,71 @@ Future<void> testMain() async {
 
       expect(element.style.lineHeight, '20px');
     });
+
+    EditableTextStyle styleWithFontSize(
+      double? fontSize, {
+      double? letterSpacing,
+      double? wordSpacing,
+      double? lineHeight,
+    }) => EditableTextStyle(
+      textDirection: ui.TextDirection.ltr,
+      fontSize: fontSize,
+      textAlign: ui.TextAlign.left,
+      fontFamily: 'Arial',
+      fontWeight: 'bold',
+      letterSpacing: letterSpacing,
+      wordSpacing: wordSpacing,
+      lineHeight: lineHeight,
+    );
+
+    test('raises font size below 16px on iOS while preserving other style properties', () {
+      debugEmulateIosSafari = true;
+      final DomHTMLInputElement element = createDomHTMLInputElement();
+
+      styleWithFontSize(
+        14.0,
+        letterSpacing: 1.5,
+        wordSpacing: 2.5,
+        lineHeight: 20.0,
+      ).applyToDomElement(element);
+
+      expect(element.style.fontSize, '16px');
+      expect(element.style.fontFamily, contains('Arial'));
+      expect(element.style.fontWeight, anyOf('bold', '700'));
+      expect(element.style.letterSpacing, '1.5px');
+      expect(element.style.wordSpacing, '2.5px');
+      expect(element.style.lineHeight, '20px');
+    });
+
+    test('raises null font size to 16px on iOS', () {
+      debugEmulateIosSafari = true;
+      final DomHTMLInputElement element = createDomHTMLInputElement();
+
+      styleWithFontSize(null).applyToDomElement(element);
+
+      expect(element.style.fontSize, '16px');
+    });
+
+    test('preserves font size at or above 16px on iOS', () {
+      debugEmulateIosSafari = true;
+      final DomHTMLInputElement element = createDomHTMLInputElement();
+
+      styleWithFontSize(16.0).applyToDomElement(element);
+      expect(element.style.fontSize, '16px');
+
+      styleWithFontSize(24.0).applyToDomElement(element);
+      expect(element.style.fontSize, '24px');
+      expect(element.style.fontFamily, contains('Arial'));
+      expect(element.style.fontWeight, anyOf('bold', '700'));
+    });
+
+    test('keeps font size below 16px off iOS', () {
+      final DomHTMLInputElement element = createDomHTMLInputElement();
+
+      styleWithFontSize(14.0).applyToDomElement(element);
+
+      expect(element.style.fontSize, '14px');
+    }, skip: isIosSafari);
   });
 
   group('$GloballyPositionedTextEditingStrategy', () {
@@ -210,14 +284,43 @@ Future<void> testMain() async {
       expect(defaultTextEditingRoot.querySelectorAll('input'), hasLength(1));
       final DomElement input = defaultTextEditingRoot.querySelector('input')!;
       expect(editingStrategy!.domElement, input);
-      if (ui_web.browser.operatingSystem == ui_web.OperatingSystem.iOs ||
-          ui_web.browser.operatingSystem == ui_web.OperatingSystem.android) {
-        expect(input.getAttribute('enterkeyhint'), 'send');
-      } else {
-        expect(input.getAttribute('enterkeyhint'), null);
-      }
+      expect(input.getAttribute('enterkeyhint'), 'send');
+
+      // Reconfiguring to an unmapped action removes the stale attribute.
+      editingStrategy!.applyConfiguration(
+        InputConfiguration(viewId: kImplicitViewId, inputAction: 'TextInputAction.none'),
+      );
+      expect(input.getAttribute('enterkeyhint'), isNull);
 
       editingStrategy!.disable();
+    });
+
+    test('Sets and clears inputmode regardless of detected operating system', () {
+      for (final os in <ui_web.OperatingSystem>[
+        ui_web.OperatingSystem.linux,
+        ui_web.OperatingSystem.windows,
+        ui_web.OperatingSystem.macOs,
+        ui_web.OperatingSystem.android,
+        ui_web.OperatingSystem.iOs,
+      ]) {
+        ui_web.browser.debugOperatingSystemOverride = os;
+        final config = InputConfiguration(
+          viewId: kImplicitViewId,
+          inputType: EngineInputType.emailAddress,
+          inputAction: 'TextInputAction.next',
+        );
+        editingStrategy!.enable(config, onChange: trackEditingState, onAction: trackInputAction);
+        final DomElement input = editingStrategy!.domElement!;
+        expect(input.getAttribute('inputmode'), 'email', reason: 'os=$os');
+        expect(input.getAttribute('enterkeyhint'), 'next', reason: 'os=$os');
+
+        editingStrategy!.applyConfiguration(InputConfiguration(viewId: kImplicitViewId));
+        expect(input.getAttribute('inputmode'), isNull, reason: 'os=$os');
+        expect(input.getAttribute('enterkeyhint'), 'done', reason: 'os=$os');
+
+        editingStrategy!.disable();
+      }
+      ui_web.browser.debugOperatingSystemOverride = null;
     });
 
     test('Knows to turn autocorrect off', () {
@@ -760,73 +863,211 @@ Future<void> testMain() async {
       spy.tearDown();
     });
 
-    test(
-      'keeps focus within window/iframe when the focus moves within the flutter view in Chrome and Firefox but not Safari',
-      () async {
-        final spy = PlatformMessagesSpy();
-        spy.setUp();
+    // On iOS WebKit, a native caret or selection drag transiently blurs the
+    // hidden input with `relatedTarget == null` and refocuses it a frame later.
+    // The connection close is deferred so that refocus cancels it; otherwise the
+    // keyboard dismisses mid-drag.
+    // Regression test for https://github.com/flutter/flutter/issues/189744
+    test('keeps the text connection open on iOS when the input refocuses after a '
+        'null-relatedTarget blur', () async {
+      final spy = PlatformMessagesSpy();
+      spy.setUp();
 
-        textEditing.configuration = singlelineConfig;
-        editingStrategy!.debugDocumentHasFocusOverride = true;
+      textEditing.configuration = singlelineConfig;
 
-        final showCompleter = Completer<void>();
-        textEditing.acceptCommand(const TextInputShow(), showCompleter.complete);
-        await showCompleter.future;
+      final showCompleter = Completer<void>();
+      textEditing.acceptCommand(const TextInputShow(), showCompleter.complete);
+      await showCompleter.future;
+      expect(textEditing.isEditing, isTrue);
+      expect(domDocument.activeElement, textEditing.strategy.domElement);
 
-        // The "setSizeAndTransform" message has to be here before we call
-        // checkInputEditingState, since on some platforms (e.g. Desktop Safari)
-        // we don't put the input element into the DOM until we get its correct
-        // dimensions from the framework.
-        final MethodCall setSizeAndTransform = configureSetSizeAndTransformMethodCall(
-          150,
-          50,
-          Matrix4.translationValues(10.0, 20.0, 30.0).storage.toList(),
+      final DomHTMLElement input = textEditing.strategy.domElement!;
+      debugEmulateIosSafari = true;
+      textEditing.strategy.debugDocumentHasFocusOverride = true;
+      // Pinned so a browser reporting the page hidden cannot make this pass for
+      // the wrong reason: the refocus is what must skip the close, not the
+      // visibility bail-out.
+      textEditing.strategy.debugDocumentVisibilityStateOverride = 'visible';
+      // Blur the element for real so `document.activeElement` moves, then
+      // invoke the handler directly. Browsers differ on whether a dispatched
+      // blur reaches `handleBlur` at all: `SafariDesktopTextEditingStrategy`
+      // does not subscribe to `blur`. The neighbouring tests in this group
+      // invoke it directly for the same reason. Where the listener does fire,
+      // the extra call just cancels and re-arms the same timer.
+      input.blur();
+      textEditing.strategy.handleBlur(createDomEvent('Event', 'blur'));
+      // The immediate refocus, as WebKit does mid-drag, must skip the close.
+      input.focusWithoutScroll();
+      // Focus is the one condition the deferral reads live, with no debug
+      // override, so assert it took effect before relying on it below.
+      expect(domDocument.activeElement, input);
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(connectionClosedMessages(spy), isEmpty);
+      expect(textEditing.isEditing, isTrue);
+
+      spy.tearDown();
+    });
+
+    // The Done button and tapping away also blur with `relatedTarget == null`,
+    // but do not refocus, so the deferred close must still fire.
+    test('closes the text connection on iOS when the input is not refocused '
+        'after a null-relatedTarget blur', () async {
+      final spy = PlatformMessagesSpy();
+      spy.setUp();
+
+      textEditing.configuration = singlelineConfig;
+
+      final showCompleter = Completer<void>();
+      textEditing.acceptCommand(const TextInputShow(), showCompleter.complete);
+      await showCompleter.future;
+      expect(textEditing.isEditing, isTrue);
+      expect(domDocument.activeElement, textEditing.strategy.domElement);
+
+      final DomHTMLElement input = textEditing.strategy.domElement!;
+      debugEmulateIosSafari = true;
+      textEditing.strategy.debugDocumentHasFocusOverride = true;
+      // Pin visibility as well. The deferred close bails out when the page
+      // reports hidden, and headless browsers disagree about what an offscreen
+      // test page reports, so leaving it unpinned makes the result depend on
+      // the host browser.
+      textEditing.strategy.debugDocumentVisibilityStateOverride = 'visible';
+      // Blur the element for real so `document.activeElement` moves, then
+      // invoke the handler directly. Browsers differ on whether a dispatched
+      // blur reaches `handleBlur` at all: `SafariDesktopTextEditingStrategy`
+      // does not subscribe to `blur`. The neighbouring tests in this group
+      // invoke it directly for the same reason. Where the listener does fire,
+      // the extra call just cancels and re-arms the same timer.
+      input.blur();
+      textEditing.strategy.handleBlur(createDomEvent('Event', 'blur'));
+      // The deferral bails out if the input regained focus, so assert the blur
+      // took effect. A browser that refocuses fails here with a clear message
+      // instead of an empty message list below.
+      expect(domDocument.activeElement, isNot(input));
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(connectionClosedMessages(spy), hasLength(1));
+
+      spy.tearDown();
+    });
+
+    // The deferral is iOS-only: elsewhere a null-relatedTarget blur closes
+    // immediately.
+    test('closes the text connection immediately off iOS on a null-relatedTarget '
+        'blur', () async {
+      final spy = PlatformMessagesSpy();
+      spy.setUp();
+
+      textEditing.configuration = singlelineConfig;
+
+      final showCompleter = Completer<void>();
+      textEditing.acceptCommand(const TextInputShow(), showCompleter.complete);
+      await showCompleter.future;
+      expect(textEditing.isEditing, isTrue);
+      expect(domDocument.activeElement, textEditing.strategy.domElement);
+
+      textEditing.strategy.debugDocumentHasFocusOverride = true;
+      textEditing.strategy.handleBlur(createDomEvent('Event', 'blur'));
+      expect(connectionClosedMessages(spy), hasLength(1));
+
+      spy.tearDown();
+    });
+
+    // If the page is backgrounded (a tab switch) after the deferred close is
+    // scheduled, the connection must stay open, matching the issue 155265 policy.
+    test('keeps the text connection open on iOS when the page hides before the '
+        'deferred close fires', () async {
+      final spy = PlatformMessagesSpy();
+      spy.setUp();
+
+      textEditing.configuration = singlelineConfig;
+
+      final showCompleter = Completer<void>();
+      textEditing.acceptCommand(const TextInputShow(), showCompleter.complete);
+      await showCompleter.future;
+      expect(textEditing.isEditing, isTrue);
+      expect(domDocument.activeElement, textEditing.strategy.domElement);
+
+      final DomHTMLElement input = textEditing.strategy.domElement!;
+      debugEmulateIosSafari = true;
+      textEditing.strategy.debugDocumentHasFocusOverride = true;
+      // Blur without refocusing schedules the deferred close, then the page
+      // is hidden before it fires.
+      // Blur the element for real so `document.activeElement` moves, then
+      // invoke the handler directly. Browsers differ on whether a dispatched
+      // blur reaches `handleBlur` at all: `SafariDesktopTextEditingStrategy`
+      // does not subscribe to `blur`. The neighbouring tests in this group
+      // invoke it directly for the same reason. Where the listener does fire,
+      // the extra call just cancels and re-arms the same timer.
+      input.blur();
+      textEditing.strategy.handleBlur(createDomEvent('Event', 'blur'));
+      textEditing.strategy.debugDocumentVisibilityStateOverride = 'hidden';
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(connectionClosedMessages(spy), isEmpty);
+      expect(textEditing.isEditing, isTrue);
+
+      spy.tearDown();
+    });
+
+    test('keeps focus within window/iframe when the focus moves within the flutter view in Chrome and Firefox but not Safari', () async {
+      final spy = PlatformMessagesSpy();
+      spy.setUp();
+
+      textEditing.configuration = singlelineConfig;
+      editingStrategy!.debugDocumentHasFocusOverride = true;
+
+      final showCompleter = Completer<void>();
+      textEditing.acceptCommand(const TextInputShow(), showCompleter.complete);
+      await showCompleter.future;
+
+      // The "setSizeAndTransform" message has to be here before we call
+      // checkInputEditingState, since on some platforms (e.g. Desktop Safari)
+      // we don't put the input element into the DOM until we get its correct
+      // dimensions from the framework.
+      final MethodCall setSizeAndTransform = configureSetSizeAndTransformMethodCall(
+        150,
+        50,
+        Matrix4.translationValues(10.0, 20.0, 30.0).storage.toList(),
+      );
+      textEditing.channel.handleTextInput(
+        codec.encodeMethodCall(setSizeAndTransform),
+        (ByteData? data) {},
+      );
+
+      expect(textEditing.isEditing, isTrue);
+
+      if (isFirefox || isSafari) {
+        expect(domDocument.activeElement, anyOf(textEditing.strategy.domElement, domDocument.body));
+      } else {
+        expect(domDocument.activeElement, textEditing.strategy.domElement);
+      }
+
+      final EngineFlutterView flutterView = EnginePlatformDispatcher.instance.implicitView!;
+
+      flutterView.dom.rootElement.focusWithoutScroll();
+      expect(spy.messages, isEmpty);
+
+      if (isSafari) {
+        // In Safari the web engine does not respond to blur, so there's no
+        // expectation that the input element keep focus.
+        expect(domDocument.activeElement, flutterView.dom.rootElement);
+      } else if (isFirefox) {
+        // This is a mysterious behavior in Firefox. Even though the engine does
+        // call <input>.focus() the browser doesn't move focus to the target
+        // element. This only happens in the test harness. When testing
+        // manually, Firefox happily moves focus to the input element.
+        //
+        // We've seen cases in LUCI where Firefox behaves like Chrome (sets focus on the input
+        // element). But when running locally, we are seeing the wrong behavior explained in the
+        // comment above. To work around this, the test will accept both behaviors for now.
+        expect(
+          domDocument.activeElement,
+          anyOf(textEditing.strategy.domElement, flutterView.dom.rootElement),
         );
-        textEditing.channel.handleTextInput(
-          codec.encodeMethodCall(setSizeAndTransform),
-          (ByteData? data) {},
-        );
+      } else {
+        expect(domDocument.activeElement, textEditing.strategy.domElement);
+      }
 
-        expect(textEditing.isEditing, isTrue);
-
-        if (isFirefox || isSafari) {
-          expect(
-            domDocument.activeElement,
-            anyOf(textEditing.strategy.domElement, domDocument.body),
-          );
-        } else {
-          expect(domDocument.activeElement, textEditing.strategy.domElement);
-        }
-
-        final EngineFlutterView flutterView = EnginePlatformDispatcher.instance.implicitView!;
-
-        flutterView.dom.rootElement.focusWithoutScroll();
-        expect(spy.messages, isEmpty);
-
-        if (isSafari) {
-          // In Safari the web engine does not respond to blur, so there's no
-          // expectation that the input element keep focus.
-          expect(domDocument.activeElement, flutterView.dom.rootElement);
-        } else if (isFirefox) {
-          // This is a mysterious behavior in Firefox. Even though the engine does
-          // call <input>.focus() the browser doesn't move focus to the target
-          // element. This only happens in the test harness. When testing
-          // manually, Firefox happily moves focus to the input element.
-          //
-          // We've seen cases in LUCI where Firefox behaves like Chrome (sets focus on the input
-          // element). But when running locally, we are seeing the wrong behavior explained in the
-          // comment above. To work around this, the test will accept both behaviors for now.
-          expect(
-            domDocument.activeElement,
-            anyOf(textEditing.strategy.domElement, flutterView.dom.rootElement),
-          );
-        } else {
-          expect(domDocument.activeElement, textEditing.strategy.domElement);
-        }
-
-        spy.tearDown();
-      },
-    );
+      spy.tearDown();
+    });
   });
 
   group('IOSTextEditingStrategy scrollIntoView for embedded scenarios', () {
@@ -1207,50 +1448,40 @@ Future<void> testMain() async {
       expect(spy.messages, isEmpty);
     });
 
-    test(
-      'setClient, setEditingState, setSizeAndTransform, show - input element is put into the DOM Safari Desktop',
-      () async {
-        editingStrategy = SafariDesktopTextEditingStrategy(textEditing!);
-        textEditing!.debugTextEditingStrategyOverride = editingStrategy;
-        final setClient = MethodCall('TextInput.setClient', <dynamic>[
-          123,
-          flutterSinglelineConfig,
-        ]);
-        sendFrameworkMessage(codec.encodeMethodCall(setClient));
+    test('setClient, setEditingState, setSizeAndTransform, show - input element is put into the DOM Safari Desktop', () async {
+      editingStrategy = SafariDesktopTextEditingStrategy(textEditing!);
+      textEditing!.debugTextEditingStrategyOverride = editingStrategy;
+      final setClient = MethodCall('TextInput.setClient', <dynamic>[123, flutterSinglelineConfig]);
+      sendFrameworkMessage(codec.encodeMethodCall(setClient));
 
-        const show = MethodCall('TextInput.show');
-        sendFrameworkMessage(codec.encodeMethodCall(show));
+      const show = MethodCall('TextInput.show');
+      sendFrameworkMessage(codec.encodeMethodCall(show));
 
-        // Editing shouldn't have started yet.
-        expect(domDocument.activeElement, domDocument.body);
+      // Editing shouldn't have started yet.
+      expect(domDocument.activeElement, domDocument.body);
 
-        // The "setSizeAndTransform" message has to be here before we call
-        // checkInputEditingState, since on some platforms (e.g. Desktop Safari)
-        // we don't put the input element into the DOM until we get its correct
-        // dimensions from the framework.
-        final MethodCall setSizeAndTransform = configureSetSizeAndTransformMethodCall(
-          150,
-          50,
-          Matrix4.translationValues(10.0, 20.0, 30.0).storage.toList(),
-        );
-        sendFrameworkMessage(codec.encodeMethodCall(setSizeAndTransform));
+      // The "setSizeAndTransform" message has to be here before we call
+      // checkInputEditingState, since on some platforms (e.g. Desktop Safari)
+      // we don't put the input element into the DOM until we get its correct
+      // dimensions from the framework.
+      final MethodCall setSizeAndTransform = configureSetSizeAndTransformMethodCall(
+        150,
+        50,
+        Matrix4.translationValues(10.0, 20.0, 30.0).storage.toList(),
+      );
+      sendFrameworkMessage(codec.encodeMethodCall(setSizeAndTransform));
 
-        const setEditingState = MethodCall('TextInput.setEditingState', <String, dynamic>{
-          'text': 'abcd',
-          'selectionBase': 2,
-          'selectionExtent': 3,
-          'composingBase': -1,
-          'composingExtent': -1,
-        });
-        sendFrameworkMessage(codec.encodeMethodCall(setEditingState));
+      const setEditingState = MethodCall('TextInput.setEditingState', <String, dynamic>{
+        'text': 'abcd',
+        'selectionBase': 2,
+        'selectionExtent': 3,
+        'composingBase': -1,
+        'composingExtent': -1,
+      });
+      sendFrameworkMessage(codec.encodeMethodCall(setEditingState));
 
-        expect(
-          defaultTextEditingRoot.ownerDocument?.activeElement,
-          textEditing!.strategy.domElement,
-        );
-      },
-      skip: !isSafari,
-    );
+      expect(defaultTextEditingRoot.ownerDocument?.activeElement, textEditing!.strategy.domElement);
+    }, skip: !isSafari);
 
     test('setClient, setEditingState, show, updateConfig, clearClient', () {
       final setClient = MethodCall('TextInput.setClient', <dynamic>[
@@ -1747,8 +1978,7 @@ Future<void> testMain() async {
       expect(
         domDocument.activeElement,
         implicitViewRootElement,
-        reason:
-            'Receiving another client via setClient should stop editing, hence should remove the previous active element.',
+        reason: 'Receiving another client via setClient should stop editing, hence should remove the previous active element.',
       );
 
       // Confirm that [HybridTextEditing] didn't send any messages.
@@ -1805,7 +2035,7 @@ Future<void> testMain() async {
 
     test('singleTextField Autofill: setClient, setEditingState, show, '
         'setSizeAndTransform, setEditingState, clearClient', () async {
-      // Create a configuration with focused element has autofil hint.
+      // Create a configuration with focused element has autofill hint.
       final Map<String, dynamic> flutterSingleAutofillElementConfig = createFlutterConfig(
         'text',
         autofillHint: 'username',
@@ -1858,7 +2088,7 @@ Future<void> testMain() async {
 
     test('singleTextField Autofill setEditableSizeAndTransform preserves'
         'editing state', () async {
-      // Create a configuration with focused element has autofil hint.
+      // Create a configuration with focused element has autofill hint.
       final Map<String, dynamic> flutterSingleAutofillElementConfig = createFlutterConfig(
         'text',
         autofillHint: 'username',
@@ -1981,6 +2211,181 @@ Future<void> testMain() async {
       // Form stays on the DOM until autofill context is finalized.
       expect(defaultTextEditingRoot.querySelectorAll('form'), isNotEmpty);
       expect(dormantForms, hasLength(1));
+    });
+
+    test('TextInput.updateConfig preserves active autofill form', () async {
+      final Map<String, dynamic> initialConfig = createFlutterConfig(
+        'text',
+        autofillHint: 'password',
+        autofillHintsForFields: <String>['username', 'password'],
+        obscureText: true,
+      );
+      final setClient = MethodCall('TextInput.setClient', <dynamic>[123, initialConfig]);
+      sendFrameworkMessage(codec.encodeMethodCall(setClient));
+
+      const setEditingState = MethodCall('TextInput.setEditingState', <String, dynamic>{
+        'text': 'secret',
+        'selectionBase': 6,
+        'selectionExtent': 6,
+        'composingBase': -1,
+        'composingExtent': -1,
+      });
+      sendFrameworkMessage(codec.encodeMethodCall(setEditingState));
+
+      const show = MethodCall('TextInput.show');
+      sendFrameworkMessage(codec.encodeMethodCall(show));
+
+      final MethodCall setSizeAndTransform = configureSetSizeAndTransformMethodCall(
+        150,
+        50,
+        Matrix4.identity().storage.toList(),
+      );
+      sendFrameworkMessage(codec.encodeMethodCall(setSizeAndTransform));
+
+      final DefaultTextEditingStrategy strategy = textEditing!.strategy;
+      expect(strategy.appendedToForm, isTrue);
+
+      final EngineAutofillForm originalAutofillGroup = strategy.inputConfiguration.autofillGroup!;
+      final DomHTMLFormElement originalForm = originalAutofillGroup.formElement!;
+      final DomHTMLElement activeElement = strategy.activeDomElement;
+
+      expect(originalForm.contains(activeElement), isTrue);
+
+      // Simulates toggling obscureText (TextInput.updateConfig only describes
+      // the focused field, omitting 'fields').
+      final Map<String, dynamic> updatedConfig = createFlutterConfig(
+        'text',
+        autofillHint: 'password',
+      );
+      final updateConfig = MethodCall('TextInput.updateConfig', updatedConfig);
+      sendFrameworkMessage(codec.encodeMethodCall(updateConfig));
+
+      final EngineAutofillForm updatedAutofillGroup = strategy.inputConfiguration.autofillGroup!;
+      expect(updatedAutofillGroup, same(originalAutofillGroup));
+      expect(updatedAutofillGroup.formElement, same(originalForm));
+      expect(originalForm.contains(activeElement), isTrue);
+
+      const clearClient = MethodCall('TextInput.clearClient');
+      sendFrameworkMessage(codec.encodeMethodCall(clearClient));
+
+      // The form must go dormant rather than having the DOM element removed.
+      expect(dormantForms, hasLength(1));
+      expect(dormantForms.values.single.formElement, same(originalForm));
+      expect(originalForm.isConnected, isTrue);
+    });
+
+    test(
+      'singleTextField Autofill: TextInput.updateConfig preserves form and allows dormancy',
+      () async {
+        final Map<String, dynamic> initialConfig = createFlutterConfig(
+          'text',
+          autofillHint: 'password',
+          obscureText: true,
+        );
+        final setClient = MethodCall('TextInput.setClient', <dynamic>[123, initialConfig]);
+        sendFrameworkMessage(codec.encodeMethodCall(setClient));
+
+        const setEditingState = MethodCall('TextInput.setEditingState', <String, dynamic>{
+          'text': 'secret',
+          'selectionBase': 6,
+          'selectionExtent': 6,
+          'composingBase': -1,
+          'composingExtent': -1,
+        });
+        sendFrameworkMessage(codec.encodeMethodCall(setEditingState));
+
+        const show = MethodCall('TextInput.show');
+        sendFrameworkMessage(codec.encodeMethodCall(show));
+
+        final MethodCall setSizeAndTransform = configureSetSizeAndTransformMethodCall(
+          150,
+          50,
+          Matrix4.identity().storage.toList(),
+        );
+        sendFrameworkMessage(codec.encodeMethodCall(setSizeAndTransform));
+
+        final DefaultTextEditingStrategy strategy = textEditing!.strategy;
+        expect(strategy.appendedToForm, isTrue);
+
+        final DomHTMLFormElement originalForm = strategy.focusedFormElement!;
+        expect(originalForm.contains(strategy.activeDomElement), isTrue);
+
+        // Toggle obscureText
+        final Map<String, dynamic> updatedConfig = createFlutterConfig(
+          'text',
+          autofillHint: 'password',
+        );
+        final updateConfig = MethodCall('TextInput.updateConfig', updatedConfig);
+        sendFrameworkMessage(codec.encodeMethodCall(updateConfig));
+
+        expect(strategy.focusedFormElement, same(originalForm));
+
+        const clearClient = MethodCall('TextInput.clearClient');
+        sendFrameworkMessage(codec.encodeMethodCall(clearClient));
+
+        expect(dormantForms, hasLength(1));
+        expect(dormantForms.values.single.formElement, same(originalForm));
+        expect(originalForm.isConnected, isTrue);
+      },
+    );
+
+    test('autofill form remains reusable after TextInput.updateConfig', () async {
+      final Map<String, dynamic> initialConfig = createFlutterConfig(
+        'text',
+        autofillHint: 'password',
+        autofillHintsForFields: <String>['username', 'password'],
+        obscureText: true,
+      );
+      final setClient = MethodCall('TextInput.setClient', <dynamic>[123, initialConfig]);
+      sendFrameworkMessage(codec.encodeMethodCall(setClient));
+
+      const show = MethodCall('TextInput.show');
+      sendFrameworkMessage(codec.encodeMethodCall(show));
+
+      final MethodCall setSizeAndTransform = configureSetSizeAndTransformMethodCall(
+        150,
+        50,
+        Matrix4.identity().storage.toList(),
+      );
+      sendFrameworkMessage(codec.encodeMethodCall(setSizeAndTransform));
+
+      final DefaultTextEditingStrategy strategy = textEditing!.strategy;
+      final DomHTMLFormElement form = strategy.focusedFormElement!;
+
+      // Toggle obscureText
+      final Map<String, dynamic> updatedConfig = createFlutterConfig(
+        'text',
+        autofillHint: 'password',
+      );
+      final updateConfig = MethodCall('TextInput.updateConfig', updatedConfig);
+      sendFrameworkMessage(codec.encodeMethodCall(updateConfig));
+
+      // Blur
+      const clearClient = MethodCall('TextInput.clearClient');
+      sendFrameworkMessage(codec.encodeMethodCall(clearClient));
+      expect(dormantForms, hasLength(1));
+
+      // Refocus the same field with its full autofill configuration.
+      final Map<String, dynamic> reconnectConfig = createFlutterConfig(
+        'text',
+        autofillHint: 'password',
+        autofillHintsForFields: <String>['username', 'password'],
+      );
+      final setClientAgain = MethodCall('TextInput.setClient', <dynamic>[124, reconnectConfig]);
+      sendFrameworkMessage(codec.encodeMethodCall(setClientAgain));
+      sendFrameworkMessage(codec.encodeMethodCall(show));
+      sendFrameworkMessage(codec.encodeMethodCall(setSizeAndTransform));
+
+      // The dormant form is revived and reused.
+      expect(dormantForms, hasLength(1));
+      expect(strategy.focusedFormElement, same(form));
+      expect(form.contains(strategy.activeDomElement), isTrue);
+      expect(form.isConnected, isTrue);
+
+      const finishAutofillContext = MethodCall('TextInput.finishAutofillContext', false);
+      sendFrameworkMessage(codec.encodeMethodCall(finishAutofillContext));
+      expect(dormantForms, isEmpty);
+      expect(form.isConnected, isFalse);
     });
 
     test('No capitalization: setClient, setEditingState, show', () {
@@ -2967,6 +3372,36 @@ Future<void> testMain() async {
       hideKeyboard();
     });
 
+    test('sets correct input type on desktop Linux (e.g. Android Desktop site)', () {
+      ui_web.browser.debugOperatingSystemOverride = ui_web.OperatingSystem.linux;
+      ui_web.browser.debugBrowserEngineOverride = ui_web.BrowserEngine.blink;
+
+      textEditing = HybridTextEditing();
+
+      showKeyboard(inputType: 'text');
+      expect(getEditingInputMode(), isNull);
+
+      showKeyboard(inputType: 'number');
+      expect(getEditingInputMode(), 'numeric');
+
+      showKeyboard(inputType: 'number', decimal: true);
+      expect(getEditingInputMode(), 'decimal');
+
+      showKeyboard(inputType: 'phone');
+      expect(getEditingInputMode(), 'tel');
+
+      showKeyboard(inputType: 'emailAddress');
+      expect(getEditingInputMode(), 'email');
+
+      showKeyboard(inputType: 'url');
+      expect(getEditingInputMode(), 'url');
+
+      showKeyboard(inputType: 'none');
+      expect(getEditingInputMode(), 'none');
+
+      hideKeyboard();
+    });
+
     test('sets correct input type for Firefox on Android', () {
       ui_web.browser.debugOperatingSystemOverride = ui_web.OperatingSystem.android;
       ui_web.browser.debugBrowserEngineOverride = ui_web.BrowserEngine.firefox;
@@ -3385,6 +3820,74 @@ Future<void> testMain() async {
     });
   });
 
+  group('placeElement() when placeForm() disables the strategy', () {
+    late HybridTextEditing owner;
+
+    setUp(() {
+      owner = HybridTextEditing();
+    });
+
+    tearDown(clearForms);
+
+    /// A configuration whose autofill group owns the editing element, which is
+    /// what makes `placeElement()` go through `placeForm()`.
+    InputConfiguration autofillGroupConfig() {
+      final List<Map<String, Object?>> fields = createFieldValues(
+        <String>['username', 'password'],
+        <String>['field1', 'field2'],
+      );
+      final focusedAutofillMap = fields.first['autofill']! as Map<String, Object?>;
+      return InputConfiguration(
+        viewId: kImplicitViewId,
+        autofill: AutofillInfo.fromFrameworkMessage(focusedAutofillMap),
+        autofillGroup: EngineAutofillForm.fromFrameworkMessage(
+          kImplicitViewId,
+          focusedAutofillMap,
+          fields,
+        ),
+      );
+    }
+
+    test('$GloballyPositionedTextEditingStrategy places the element on the first enable', () {
+      // initializeTextEditing() places the element before it sets isEnabled, so
+      // the check after placeForm() must let placeElement() reach the focus.
+      final strategy = GlobalStrategyRecordingFocus(owner);
+      owner.debugTextEditingStrategyOverride = strategy;
+      strategy.enable(autofillGroupConfig(), onChange: (_, _) {}, onAction: (_) {});
+
+      expect(strategy.focusedBeforeEnabled, isTrue);
+      strategy.disable();
+    });
+
+    test('$GloballyPositionedTextEditingStrategy does not throw', () {
+      final strategy = GlobalStrategyDisablingInPlaceForm(owner);
+      owner.debugTextEditingStrategyOverride = strategy;
+      strategy.enable(autofillGroupConfig(), onChange: (_, _) {}, onAction: (_) {});
+      expect(strategy.isEnabled, isTrue);
+
+      strategy.disableOnNextPlaceForm = true;
+      expect(strategy.placeElement, returnsNormally);
+
+      // The blur won: the strategy stays disabled and nothing resurrected the
+      // element behind its back.
+      expect(strategy.isEnabled, isFalse);
+      expect(strategy.domElement, isNull);
+    });
+
+    test('$SafariDesktopTextEditingStrategy does not throw', () {
+      final strategy = SafariDesktopStrategyDisablingInPlaceForm(owner);
+      owner.debugTextEditingStrategyOverride = strategy;
+      strategy.enable(autofillGroupConfig(), onChange: (_, _) {}, onAction: (_) {});
+      expect(strategy.isEnabled, isTrue);
+
+      strategy.disableOnNextPlaceForm = true;
+      expect(strategy.placeElement, returnsNormally);
+
+      expect(strategy.isEnabled, isFalse);
+      expect(strategy.domElement, isNull);
+    });
+  });
+
   group('EngineAutofillForm', () {
     test('applies a programmatic change to a non-focused field instead of reverting it', () {
       // A programmatic framework update to a non-focused autofill field must win
@@ -3514,6 +4017,12 @@ Future<void> testMain() async {
 
       // Editing state is applied to the element.
       expect(passwordElement.value, 'Test');
+      // Without semantics, password manager extensions fill these elements,
+      // and some skip elements hidden from assistive technology. Keep them out
+      // of the sequential focus order via tabIndex = -1 so keyboard/IME focus
+      // traversal cannot land on them.
+      expect(passwordElement.getAttribute('aria-hidden'), isNull);
+      expect(passwordElement.tabIndex, -1);
       // When we only set the `value` without changing selection, the browser
       // automatically sets the selection to the end of the value.
       expect(passwordElement.selectionStart, 4);
@@ -4398,9 +4907,12 @@ Future<void> testMain() async {
 
       expect(input.style.color, contains('transparent'));
       if (isSafari) {
-        // macOS 13 returns different values than macOS 12.
+        // macOS 13+ / 26 returns different values than macOS 12.
         expect(input.style.background, anyOf(contains('transparent'), contains('none')));
-        expect(input.style.outline, anyOf(contains('none'), contains('currentcolor')));
+        expect(
+          input.style.outline,
+          anyOf(contains('none'), contains('currentcolor'), contains('medium')),
+        );
         expect(input.style.border, anyOf(contains('none'), contains('medium')));
       } else {
         expect(input.style.background, contains('transparent'));
@@ -4436,6 +4948,111 @@ Future<void> testMain() async {
       expect(allowedScrollbarWidthValues, contains(createMultilineTextArea().style.scrollbarWidth));
     });
   });
+
+  // Covers the non-semantics default text editing path on iOS, both before any
+  // framework style arrives and after `setStyle` (in either order relative to
+  // `show`). See: https://github.com/flutter/flutter/issues/196959
+  group('$IOSTextEditingStrategy iOS minimum font size', () {
+    late HybridTextEditing testTextEditing;
+    late IOSTextEditingStrategy strategy;
+
+    setUp(() {
+      debugEmulateIosSafari = true;
+      testTextEditing = HybridTextEditing();
+      strategy = IOSTextEditingStrategy(testTextEditing);
+      testTextEditing.debugTextEditingStrategyOverride = strategy;
+      testTextEditing.configuration = singlelineConfig;
+    });
+
+    tearDown(() {
+      if (strategy.isEnabled) {
+        strategy.disable();
+      }
+      cleanForms();
+      debugEmulateIosSafari = false;
+    });
+
+    EditableTextStyle styleWithFontSize(double? fontSize) => EditableTextStyle(
+      textDirection: ui.TextDirection.ltr,
+      fontSize: fontSize,
+      textAlign: ui.TextAlign.left,
+      fontFamily: 'Arial',
+      fontWeight: 'normal',
+      letterSpacing: null,
+      wordSpacing: null,
+      lineHeight: null,
+    );
+
+    test('seeds a newly created input with 16px before any style arrives', () {
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.tagName.toLowerCase(), 'input');
+      expect(strategy.activeDomElement.style.fontSize, '16px');
+    });
+
+    test('seeds a newly created textarea with 16px before any style arrives', () {
+      testTextEditing.configuration = multilineConfig;
+      strategy.enable(multilineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.tagName.toLowerCase(), 'textarea');
+      expect(strategy.activeDomElement.style.fontSize, '16px');
+    });
+
+    test('raises a framework font below 16px sent after enable', () {
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      strategy.updateElementStyle(styleWithFontSize(14.0));
+
+      expect(strategy.activeDomElement.style.fontSize, '16px');
+      expect(strategy.activeDomElement.style.fontFamily, contains('Arial'));
+    });
+
+    test('raises a framework font below 16px sent before enable', () {
+      strategy.updateElementStyle(styleWithFontSize(14.0));
+
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.style.fontSize, '16px');
+      expect(strategy.activeDomElement.style.fontFamily, contains('Arial'));
+    });
+
+    test('preserves a framework font above 16px', () {
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      strategy.updateElementStyle(styleWithFontSize(24.0));
+
+      expect(strategy.activeDomElement.style.fontSize, '24px');
+      expect(strategy.activeDomElement.style.fontFamily, contains('Arial'));
+      expect(strategy.activeDomElement.style.fontWeight, 'normal');
+    });
+
+    test('preserves a framework font above 16px sent before enable', () {
+      strategy.updateElementStyle(styleWithFontSize(24.0));
+
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.style.fontSize, '24px');
+      expect(strategy.activeDomElement.style.fontFamily, contains('Arial'));
+      expect(strategy.activeDomElement.style.fontWeight, 'normal');
+    });
+  });
+
+  group('$DefaultTextEditingStrategy non-iOS font size', () {
+    test('does not seed 16px before a framework style arrives', () {
+      final testTextEditing = HybridTextEditing();
+      final strategy = GloballyPositionedTextEditingStrategy(testTextEditing);
+      testTextEditing.debugTextEditingStrategyOverride = strategy;
+      addTearDown(() {
+        if (strategy.isEnabled) {
+          strategy.disable();
+        }
+      });
+
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.style.fontSize, isEmpty);
+    });
+  }, skip: isIosSafari);
 }
 
 DomKeyboardEvent dispatchKeyboardEvent(DomEventTarget target, String type, {required int keyCode}) {
@@ -4484,6 +5101,9 @@ void cleanTextEditingStrategy() {
 void cleanTestFlags() {
   ui_web.browser.debugBrowserEngineOverride = null;
   ui_web.browser.debugOperatingSystemOverride = null;
+  debugEmulateIosSafari = false;
+  textEditing.strategy.debugDocumentHasFocusOverride = null;
+  textEditing.strategy.debugDocumentVisibilityStateOverride = null;
 }
 
 void checkInputEditingState(DomElement? element, String text, int start, int end) {
@@ -4610,6 +5230,50 @@ void clearForms() {
 /// Waits until the text strategy closes and moves the focus accordingly.
 Future<void> waitForTextStrategyStopPropagation() async {
   await Future<void>.delayed(Duration.zero);
+}
+
+/// Simulates `placeForm()` tearing the strategy down before it returns.
+///
+/// Appending a focused element to a detached form fires a synchronous `blur`
+/// with a null `relatedTarget`, which reaches `strategy.disable()` without
+/// yielding to the event loop. `placeElement()` then resumes on a strategy
+/// whose `domElement` is already null.
+mixin _DisableInsidePlaceFormMixin on DefaultTextEditingStrategy {
+  /// Set after `enable()`, so that only the next `placeForm()` disables.
+  bool disableOnNextPlaceForm = false;
+
+  @override
+  void placeForm() {
+    super.placeForm();
+    if (disableOnNextPlaceForm) {
+      disableOnNextPlaceForm = false;
+      disable();
+    }
+  }
+}
+
+class GlobalStrategyRecordingFocus extends GloballyPositionedTextEditingStrategy {
+  GlobalStrategyRecordingFocus(super.owner);
+
+  /// Whether the element got the focus before [isEnabled] was set, which only
+  /// placeElement() does while the strategy initializes.
+  bool focusedBeforeEnabled = false;
+
+  @override
+  void moveFocusToActiveDomElement() {
+    focusedBeforeEnabled |= !isEnabled;
+    super.moveFocusToActiveDomElement();
+  }
+}
+
+class GlobalStrategyDisablingInPlaceForm extends GloballyPositionedTextEditingStrategy
+    with _DisableInsidePlaceFormMixin {
+  GlobalStrategyDisablingInPlaceForm(super.owner);
+}
+
+class SafariDesktopStrategyDisablingInPlaceForm extends SafariDesktopTextEditingStrategy
+    with _DisableInsidePlaceFormMixin {
+  SafariDesktopStrategyDisablingInPlaceForm(super.owner);
 }
 
 class GlobalTextEditingStrategySpy extends GloballyPositionedTextEditingStrategy {

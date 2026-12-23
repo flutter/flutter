@@ -247,9 +247,8 @@ class _DialTimePickerHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     assert(_debugDialTimePickerEntryMode(context));
-    final TimeOfDayFormat timeOfDayFormat = MaterialLocalizations.of(
-      context,
-    ).timeOfDayFormat(alwaysUse24HourFormat: _TimePickerModel.use24HourFormatOf(context));
+    final TimeOfDayFormat timeOfDayFormat = MaterialLocalizations.of(context)
+        .timeOfDayFormat(alwaysUse24HourFormat: _TimePickerModel.use24HourFormatOf(context));
 
     final _TimePickerDefaults defaultTheme = _TimePickerModel.defaultThemeOf(context);
     final Orientation orientation = _TimePickerModel.orientationOf(context);
@@ -1870,9 +1869,8 @@ class _TimePickerInputState extends State<_TimePickerInput> with RestorationMixi
   @override
   Widget build(BuildContext context) {
     assert(debugCheckHasMediaQuery(context));
-    final TimeOfDayFormat timeOfDayFormat = MaterialLocalizations.of(
-      context,
-    ).timeOfDayFormat(alwaysUse24HourFormat: _TimePickerModel.use24HourFormatOf(context));
+    final TimeOfDayFormat timeOfDayFormat = MaterialLocalizations.of(context)
+        .timeOfDayFormat(alwaysUse24HourFormat: _TimePickerModel.use24HourFormatOf(context));
     final use24HourDials = hourFormat(of: timeOfDayFormat) != HourFormat.h;
     final ThemeData theme = Theme.of(context);
     final TimePickerThemeData timePickerTheme = _TimePickerModel.themeOf(context);
@@ -3626,6 +3624,8 @@ bool _debugDialTimePickerEntryMode(BuildContext context) {
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 class _TimePickerDefaultsM3 extends _TimePickerDefaults {

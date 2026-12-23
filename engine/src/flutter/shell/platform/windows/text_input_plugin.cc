@@ -195,6 +195,17 @@ void TextInputPlugin::ComposeChangeHook(const std::u16string& text,
   if (active_model_ == nullptr) {
     return;
   }
+  // The IME can send composition updates while the model is not composing:
+  // the text client may be swapped mid-composition, and the engine's request
+  // to cancel the composition (ImmNotifyIME with CPS_CANCEL) is advisory, so
+  // an IME is free to ignore it. Re-enter composing at the caret; otherwise
+  // AddText and UpdateComposingText below both insert |text|, and the
+  // composing range stays anchored at offset 0, so subsequent updates
+  // overwrite the beginning of the text instead of the composing region.
+  // See https://github.com/flutter/flutter/issues/191196.
+  if (!active_model_->composing()) {
+    active_model_->BeginComposing();
+  }
   std::string text_before_change = active_model_->GetText();
   TextRange composing_before_change = active_model_->composing_range();
   active_model_->AddText(text);
@@ -316,9 +327,6 @@ void TextInputPlugin::HandleMethodCall(
     if (selection_base == -1 && selection_extent == -1) {
       selection_base = selection_extent = 0;
     }
-    active_model_->SetText(text->value.GetString());
-    active_model_->SetSelection(TextRange(selection_base, selection_extent));
-
     base = args.FindMember(kComposingBaseKey);
     extent = args.FindMember(kComposingExtentKey);
     if (base == args.MemberEnd() || base->value.IsNull() ||
@@ -328,15 +336,14 @@ void TextInputPlugin::HandleMethodCall(
       return;
     }
     int composing_base = base->value.GetInt();
-    int composing_extent = base->value.GetInt();
+    int composing_extent = extent->value.GetInt();
     if (composing_base == -1 && composing_extent == -1) {
-      active_model_->EndComposing();
-    } else {
-      int composing_start = std::min(composing_base, composing_extent);
-      int cursor_offset = selection_base - composing_start;
-      active_model_->SetComposingRange(
-          TextRange(composing_base, composing_extent), cursor_offset);
+      composing_base = composing_extent = 0;
     }
+
+    active_model_->SetText(text->value.GetString(),
+                           TextRange(selection_base, selection_extent),
+                           TextRange(composing_base, composing_extent));
   } else if (method.compare(kSetMarkedTextRect) == 0) {
     FlutterWindowsView* view = engine_->view(view_id_);
     if (view == nullptr) {

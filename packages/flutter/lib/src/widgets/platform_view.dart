@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 /// @docImport 'gesture_detector.dart';
+/// @docImport 'view.dart';
 library;
 
 import 'package:flutter/foundation.dart';
@@ -605,7 +606,7 @@ typedef ElementCreatedCallback = void Function(Object element);
 ///
 /// Read more about [FlutterView] on Flutter's API docs:
 ///
-/// * [`View.of`](https://api.flutter.dev/flutter/widgets/View/of.html)
+/// * [View.of]
 /// * [`getHostElement`](https://main-api.flutter.dev/flutter/dart-ui_web/FlutterViewManagerProxy/getHostElement.html)
 ///
 /// ## Pointer events
@@ -955,7 +956,7 @@ abstract class _DarwinViewState<
       final int id = platformViewsRegistry.getNextPlatformViewId();
       final ControllerT controller = await createNewViewController(id);
       if (!mounted) {
-        controller.dispose();
+        await controller.dispose();
         return;
       }
       widget.onPlatformViewCreated?.call(id);
@@ -1187,8 +1188,10 @@ class PlatformViewCreationParams {
 /// See also:
 ///
 ///  * [PlatformViewSurface], a common widget for presenting platform views.
-typedef PlatformViewSurfaceFactory =
-    Widget Function(BuildContext context, PlatformViewController controller);
+typedef PlatformViewSurfaceFactory = Widget Function(
+  BuildContext context,
+  PlatformViewController controller,
+);
 
 /// Constructs a [PlatformViewController].
 ///
@@ -1198,8 +1201,9 @@ typedef PlatformViewSurfaceFactory =
 /// See also:
 ///
 ///  * [PlatformViewLink], which links a platform view with the Flutter framework.
-typedef CreatePlatformViewCallback =
-    PlatformViewController Function(PlatformViewCreationParams params);
+typedef CreatePlatformViewCallback = PlatformViewController Function(
+  PlatformViewCreationParams params,
+);
 
 /// Links a platform view with the Flutter framework.
 ///
@@ -1242,11 +1246,10 @@ class PlatformViewLink extends StatefulWidget {
   ///  * [PlatformViewCreationParams] for how each parameter can be used when implementing `createPlatformView`.
   const PlatformViewLink({
     super.key,
-    required PlatformViewSurfaceFactory surfaceFactory,
-    required CreatePlatformViewCallback onCreatePlatformView,
+    required this._surfaceFactory,
+    required this._onCreatePlatformView,
     required this.viewType,
-  }) : _surfaceFactory = surfaceFactory,
-       _onCreatePlatformView = onCreatePlatformView;
+  });
 
   final PlatformViewSurfaceFactory _surfaceFactory;
   final CreatePlatformViewCallback _onCreatePlatformView;

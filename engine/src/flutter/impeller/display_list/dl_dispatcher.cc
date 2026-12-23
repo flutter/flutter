@@ -14,6 +14,7 @@
 #include "display_list/effects/dl_image_filter.h"
 #include "flutter/fml/logging.h"
 #include "fml/closure.h"
+#include "impeller/base/validation.h"
 #include "impeller/core/formats.h"
 #include "impeller/display_list/aiks_context.h"
 #include "impeller/display_list/canvas.h"
@@ -936,26 +937,32 @@ static bool RequiresReadbackForBlends(
          max_root_blend_mode > Entity::kLastPipelineBlendMode;
 }
 
-CanvasDlDispatcher::CanvasDlDispatcher(ContentContext& renderer,
-                                       RenderTarget& render_target,
-                                       bool is_onscreen,
-                                       bool has_root_backdrop_filter,
-                                       flutter::DlBlendMode max_root_blend_mode,
-                                       IRect32 cull_rect)
-    : DlDispatcherBase(),
-      canvas_(renderer,
-              render_target,
-              is_onscreen,
-              has_root_backdrop_filter ||
-                  RequiresReadbackForBlends(renderer, max_root_blend_mode),
-              cull_rect),
-      renderer_(renderer) {}
+absl::StatusOr<CanvasDlDispatcher> CanvasDlDispatcher::Create(
+    ContentContext& renderer,
+    const RenderTarget& render_target,
+    bool is_onscreen,
+    bool has_root_backdrop_filter,
+    flutter::DlBlendMode max_root_blend_mode,
+    IRect32 cull_rect) {
+  absl::StatusOr<Canvas> canvas = Canvas::Create(
+      renderer, render_target, is_onscreen,
+      has_root_backdrop_filter ||
+          RequiresReadbackForBlends(renderer, max_root_blend_mode),
+      cull_rect);
+  if (!canvas.ok()) {
+    return canvas.status();
+  }
+  return CanvasDlDispatcher(renderer, std::move(*canvas));
+}
+
+CanvasDlDispatcher::CanvasDlDispatcher(ContentContext& renderer, Canvas canvas)
+    : DlDispatcherBase(), canvas_(std::move(canvas)), renderer_(renderer) {}
 
 Canvas& CanvasDlDispatcher::GetCanvas() {
   return canvas_;
 }
 
-const ContentContext& CanvasDlDispatcher::GetContentContext() const {
+ContentContext& CanvasDlDispatcher::GetContentContext() const {
   return renderer_;
 }
 
@@ -993,29 +1000,52 @@ void FirstPassDispatcher::save() {
   cull_rect_state_.push_back(cull_rect_state_.back());
 }
 
+namespace {
+void RecordBackdropData(
+    std::unordered_map<int64_t, BackdropData>* backdrop_data,
+    int64_t backdrop_id,
+    const std::shared_ptr<flutter::DlImageFilter>& shared_backdrop,
+    const Rect& layer_coverage) {
+  auto existing = backdrop_data->find(backdrop_id);
+  if (existing == backdrop_data->end()) {
+    (*backdrop_data)[backdrop_id] =
+        BackdropData{.backdrop_count = 1,
+                     .all_filters_equal = true,
+                     .texture_slot = nullptr,
+                     .shared_filter_snapshot = std::nullopt,
+                     .last_backdrop = shared_backdrop,
+                     .coverage_union = layer_coverage};
+  } else {
+    BackdropData& data = existing->second;
+    data.backdrop_count++;
+    if (data.all_filters_equal) {
+      data.all_filters_equal = (*data.last_backdrop == *shared_backdrop);
+      data.last_backdrop = shared_backdrop;
+    }
+    data.coverage_union = data.coverage_union.Union(layer_coverage);
+  }
+}
+}  // namespace
+
 void FirstPassDispatcher::saveLayer(const DlRect& bounds,
                                     const flutter::SaveLayerOptions options,
                                     const flutter::DlImageFilter* backdrop,
                                     std::optional<int64_t> backdrop_id) {
   save();
 
+  const bool has_layer_bounds =
+      !bounds.IsMaximum() &&
+      (!bounds.IsEmpty() || options.bounds_from_caller());
+
   backdrop_count_ += (backdrop == nullptr ? 0 : 1);
   if (backdrop != nullptr && backdrop_id.has_value()) {
-    std::shared_ptr<flutter::DlImageFilter> shared_backdrop =
-        backdrop->shared();
-    std::unordered_map<int64_t, BackdropData>::iterator existing =
-        backdrop_data_.find(backdrop_id.value());
-    if (existing == backdrop_data_.end()) {
-      backdrop_data_[backdrop_id.value()] =
-          BackdropData{.backdrop_count = 1, .last_backdrop = shared_backdrop};
-    } else {
-      BackdropData& data = existing->second;
-      data.backdrop_count++;
-      if (data.all_filters_equal) {
-        data.all_filters_equal = (*data.last_backdrop == *shared_backdrop);
-        data.last_backdrop = shared_backdrop;
-      }
+    Rect layer_coverage = cull_rect_state_.back();
+    if (has_layer_bounds) {
+      layer_coverage =
+          layer_coverage.IntersectionOrEmpty(bounds.TransformBounds(matrix_));
     }
+    RecordBackdropData(&backdrop_data_, backdrop_id.value(), backdrop->shared(),
+                       layer_coverage);
   }
 
   // This dispatcher does not track enough state to accurately compute
@@ -1023,14 +1053,9 @@ void FirstPassDispatcher::saveLayer(const DlRect& bounds,
   auto global_cull_rect = cull_rect_state_.back();
   if (has_image_filter_ || global_cull_rect.IsMaximum()) {
     cull_rect_state_.back() = Rect::MakeMaximum();
-  } else {
-    auto global_save_bounds = bounds.TransformBounds(matrix_);
-    auto new_cull_rect = global_cull_rect.Intersection(global_save_bounds);
-    if (new_cull_rect.has_value()) {
-      cull_rect_state_.back() = new_cull_rect.value();
-    } else {
-      cull_rect_state_.back() = Rect::MakeLTRB(0, 0, 0, 0);
-    }
+  } else if (has_layer_bounds) {
+    cull_rect_state_.back() =
+        global_cull_rect.IntersectionOrEmpty(bounds.TransformBounds(matrix_));
   }
 }
 
@@ -1038,6 +1063,54 @@ void FirstPassDispatcher::restore() {
   matrix_ = stack_.back();
   stack_.pop_back();
   cull_rect_state_.pop_back();
+}
+
+namespace {
+void Clip(std::vector<Rect>& cull_rect_state,
+          const Matrix& matrix,
+          const DlRect& bounds,
+          flutter::DlClipOp clip_op) {
+  if (clip_op == flutter::DlClipOp::kIntersect) {
+    auto global_rect = bounds.TransformBounds(matrix);
+    cull_rect_state.back() =
+        cull_rect_state.back().IntersectionOrEmpty(global_rect);
+  }
+}
+}  // namespace
+
+// |flutter::DlOpReceiver|
+void FirstPassDispatcher::clipRect(const DlRect& rect,
+                                   flutter::DlClipOp clip_op,
+                                   bool is_aa) {
+  Clip(cull_rect_state_, matrix_, rect, clip_op);
+}
+
+// |flutter::DlOpReceiver|
+void FirstPassDispatcher::clipOval(const DlRect& bounds,
+                                   flutter::DlClipOp clip_op,
+                                   bool is_aa) {
+  Clip(cull_rect_state_, matrix_, bounds, clip_op);
+}
+
+// |flutter::DlOpReceiver|
+void FirstPassDispatcher::clipRoundRect(const DlRoundRect& rrect,
+                                        flutter::DlClipOp clip_op,
+                                        bool is_aa) {
+  Clip(cull_rect_state_, matrix_, rrect.GetBounds(), clip_op);
+}
+
+// |flutter::DlOpReceiver|
+void FirstPassDispatcher::clipPath(const DlPath& path,
+                                   flutter::DlClipOp clip_op,
+                                   bool is_aa) {
+  Clip(cull_rect_state_, matrix_, path.GetBounds(), clip_op);
+}
+
+// |flutter::DlOpReceiver|
+void FirstPassDispatcher::clipRoundSuperellipse(const DlRoundSuperellipse& rse,
+                                                flutter::DlClipOp clip_op,
+                                                bool is_aa) {
+  Clip(cull_rect_state_, matrix_, rse.GetBounds(), clip_op);
 }
 
 void FirstPassDispatcher::translate(DlScalar tx, DlScalar ty) {
@@ -1096,6 +1169,13 @@ void FirstPassDispatcher::drawText(const std::shared_ptr<flutter::DlText>& text,
   GlyphProperties properties;
   auto text_frame = text->GetTextFrame();
   if (text_frame == nullptr) {
+    return;
+  }
+
+  // Text that is rendered as a path doesn't need to be in the glyph atlas.
+  // Adding it anyway can make the atlas fail to grow, which would prevent all
+  // other text in the frame from rendering.
+  if (Canvas::GetTextFramePath(*text_frame, matrix_).has_value()) {
     return;
   }
 
@@ -1228,7 +1308,7 @@ FirstPassDispatcher::TakeBackdropData() {
 std::shared_ptr<Texture> DisplayListToTexture(
     const sk_sp<flutter::DisplayList>& display_list,
     ISize size,
-    AiksContext& context,
+    ContentContext& context,
     bool reset_host_buffer,
     bool generate_mips,
     std::optional<PixelFormat> target_pixel_format) {
@@ -1241,7 +1321,15 @@ std::shared_ptr<Texture> DisplayListToTexture(
   impeller::RenderTargetAllocator render_target_allocator =
       impeller::RenderTargetAllocator(
           context.GetContext()->GetResourceAllocator());
+  // Use the requested format if the caller specified one.
+  // Otherwise, use the offscreen color format in order to match the last
+  // render target drawn to, since snapshots have no render target of their own.
+  const PixelFormat color_format =
+      target_pixel_format.value_or(context.GetOffscreenColorFormat());
   impeller::RenderTarget target;
+  // Check `target_pixel_format` rather than `color_format` in order to keep
+  // MSAA for snapshots without a requested format.
+  // `PixelFormatSupportsMSAA` returns false whenever it's passed a format.
   if (context.GetContext()->GetCapabilities()->SupportsOffscreenMSAA() &&
       PixelFormatSupportsMSAA(target_pixel_format)) {
     target = render_target_allocator.CreateOffscreenMSAA(
@@ -1253,9 +1341,9 @@ std::shared_ptr<Texture> DisplayListToTexture(
             kDefaultColorAttachmentConfigMSAA,  // color_attachment_config
         std::nullopt,                           // stencil_attachment_config
         nullptr,                                // existing_color_msaa_texture
-        nullptr,             // existing_color_resolve_texture
-        nullptr,             // existing_depth_stencil_texture
-        target_pixel_format  // target_format
+        nullptr,      // existing_color_resolve_texture
+        nullptr,      // existing_depth_stencil_texture
+        color_format  // target_format
     );
   } else {
     target = render_target_allocator.CreateOffscreen(
@@ -1268,7 +1356,7 @@ std::shared_ptr<Texture> DisplayListToTexture(
         std::nullopt,                       // stencil_attachment_config
         nullptr,                            // existing_color_texture
         nullptr,                            // existing_depth_stencil_texture
-        target_pixel_format                 // target_format
+        color_format                        // target_format
     );
   }
   if (!target.IsValid()) {
@@ -1276,66 +1364,109 @@ std::shared_ptr<Texture> DisplayListToTexture(
   }
 
   DlIRect cull_rect = DlIRect::MakeWH(size.width, size.height);
-  impeller::FirstPassDispatcher collector(
-      context.GetContentContext(), impeller::Matrix(), Rect::MakeSize(size));
+  impeller::FirstPassDispatcher collector(context, impeller::Matrix(),
+                                          Rect::MakeSize(size));
   display_list->Dispatch(collector, cull_rect);
-  impeller::CanvasDlDispatcher impeller_dispatcher(
-      context.GetContentContext(),               //
-      target,                                    //
-      /*is_onscreen=*/false,                     //
-      display_list->root_has_backdrop_filter(),  //
-      display_list->max_root_blend_mode(),       //
-      impeller::IRect32::MakeSize(size)          //
-  );
-  const auto& [data, count] = collector.TakeBackdropData();
-  impeller_dispatcher.SetBackdropData(data, count);
-  context.GetContentContext().GetTextShadowCache().MarkFrameStart();
-  fml::ScopedCleanupClosure cleanup([&] {
-    if (reset_host_buffer) {
-      context.GetContentContext().GetTransientsDataBuffer().Reset();
-      context.GetContentContext().GetTransientsIndexesBuffer().Reset();
-    }
-    context.GetContentContext().GetTextShadowCache().MarkFrameEnd();
-    context.GetContentContext().GetLazyGlyphAtlas()->ResetTextFrames();
-    context.GetContext()->DisposeThreadLocalCachedResources();
-  });
-
-  display_list->Dispatch(impeller_dispatcher, cull_rect);
-  impeller_dispatcher.FinishRecording();
-
-  return target.GetRenderTargetTexture();
-}
-
-bool RenderToTarget(ContentContext& context,
-                    RenderTarget render_target,
-                    const sk_sp<flutter::DisplayList>& display_list,
-                    Rect cull_rect,
-                    bool reset_host_buffer,
-                    bool is_onscreen) {
-  FirstPassDispatcher collector(context, impeller::Matrix(), cull_rect);
-  display_list->Dispatch(collector, cull_rect);
-
-  impeller::CanvasDlDispatcher impeller_dispatcher(
-      context,                                   //
-      render_target,                             //
-      /*is_onscreen=*/is_onscreen,               //
-      display_list->root_has_backdrop_filter(),  //
-      display_list->max_root_blend_mode(),       //
-      IRect32::RoundOut(cull_rect)               //
-  );
-  const auto& [data, count] = collector.TakeBackdropData();
-  impeller_dispatcher.SetBackdropData(data, count);
   context.GetTextShadowCache().MarkFrameStart();
   fml::ScopedCleanupClosure cleanup([&] {
     if (reset_host_buffer) {
       context.ResetTransientsBuffers();
     }
     context.GetTextShadowCache().MarkFrameEnd();
+    context.GetLazyGlyphAtlas()->ResetTextFrames();
+    context.GetContext()->DisposeThreadLocalCachedResources();
   });
 
-  display_list->Dispatch(impeller_dispatcher, cull_rect);
-  impeller_dispatcher.FinishRecording();
-  context.GetLazyGlyphAtlas()->ResetTextFrames();
+  absl::StatusOr<impeller::CanvasDlDispatcher> impeller_dispatcher =
+      impeller::CanvasDlDispatcher::Create(
+          context,                                   //
+          target,                                    //
+          /*is_onscreen=*/false,                     //
+          display_list->root_has_backdrop_filter(),  //
+          display_list->max_root_blend_mode(),       //
+          impeller::IRect32::MakeSize(size)          //
+      );
+  if (!impeller_dispatcher.ok()) {
+    VALIDATION_LOG << impeller_dispatcher.status().message();
+    return nullptr;
+  }
+  const auto& [data, count] = collector.TakeBackdropData();
+  impeller_dispatcher->SetBackdropData(data, count);
+
+  display_list->Dispatch(*impeller_dispatcher, cull_rect);
+  impeller_dispatcher->FinishRecording();
+
+  return target.GetRenderTargetTexture();
+}
+
+std::shared_ptr<Texture> DisplayListToTexture(
+    const sk_sp<flutter::DisplayList>& display_list,
+    ISize size,
+    AiksContext& context,
+    bool reset_host_buffer,
+    bool generate_mips,
+    std::optional<PixelFormat> target_pixel_format) {
+  return DisplayListToTexture(display_list, size, context.GetContentContext(),
+                              reset_host_buffer, generate_mips,
+                              target_pixel_format);
+}
+
+bool RenderToTarget(ContentContext& context,
+                    const RenderTarget& render_target,
+                    const sk_sp<flutter::DisplayList>& display_list,
+                    Rect cull_rect,
+                    bool reset_host_buffer,
+                    bool is_onscreen) {
+  if (!render_target.IsValid()) {
+    return false;
+  }
+
+  // Set the offscreen color format to the format of `render_target` in order
+  // to create the render targets of save layers/filters with the right format.
+  // 8-bit intermediate render targets clamp wide gamut colors.
+  // To blit the root layer to `render_target` (when it needs readback), both
+  // textures must have the same format.
+  //
+  // We can't do this on OpenGL ES, since it can only resolve multisampled
+  // render targets to the default color format.
+  if (context.GetContext()->GetBackendType() !=
+      Context::BackendType::kOpenGLES) {
+    const PixelFormat format = render_target.GetRenderTargetPixelFormat();
+    if (format != PixelFormat::kUnknown) {
+      context.SetOffscreenColorFormat(format);
+    }
+  }
+
+  FirstPassDispatcher collector(context, impeller::Matrix(), cull_rect);
+  display_list->Dispatch(collector, cull_rect);
+
+  context.GetTextShadowCache().MarkFrameStart();
+  fml::ScopedCleanupClosure cleanup([&] {
+    if (reset_host_buffer) {
+      context.ResetTransientsBuffers();
+    }
+    context.GetTextShadowCache().MarkFrameEnd();
+    context.GetLazyGlyphAtlas()->ResetTextFrames();
+  });
+
+  absl::StatusOr<impeller::CanvasDlDispatcher> impeller_dispatcher =
+      impeller::CanvasDlDispatcher::Create(
+          context,                                   //
+          render_target,                             //
+          /*is_onscreen=*/is_onscreen,               //
+          display_list->root_has_backdrop_filter(),  //
+          display_list->max_root_blend_mode(),       //
+          IRect32::RoundOut(cull_rect)               //
+      );
+  if (!impeller_dispatcher.ok()) {
+    VALIDATION_LOG << impeller_dispatcher.status().message();
+    return false;
+  }
+  const auto& [data, count] = collector.TakeBackdropData();
+  impeller_dispatcher->SetBackdropData(data, count);
+
+  display_list->Dispatch(*impeller_dispatcher, cull_rect);
+  impeller_dispatcher->FinishRecording();
 
   return true;
 }

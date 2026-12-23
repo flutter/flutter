@@ -3,14 +3,20 @@
 // found in the LICENSE file.
 
 import 'package:meta/meta.dart';
+import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:yaml/yaml.dart';
 
 import '../android/gradle_utils.dart' as gradle;
+import '../android/java.dart';
 import '../base/common.dart';
-import '../base/context.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
+import '../base/logger.dart';
 import '../base/net.dart';
+import '../base/platform.dart';
+import '../base/process.dart';
+import '../base/template.dart';
 import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
@@ -22,11 +28,13 @@ import '../darwin/darwin.dart';
 import '../features.dart';
 import '../flutter_manifest.dart';
 import '../flutter_project_metadata.dart';
-import '../globals.dart' as globals;
 import '../ios/code_signing.dart';
+import '../ios/plist_parser.dart';
+import '../macos/cocoapods.dart';
 import '../macos/swift_packages.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
+import '../template.dart';
 import 'create_base.dart';
 
 const kPlatformHelp =
@@ -36,9 +44,24 @@ const kPlatformHelp =
     'When adding platforms to a plugin project, the pubspec.yaml will be updated with the requested platform. '
     'Adding desktop platforms requires the corresponding desktop config setting to be enabled.';
 
-class CreateCommand extends FlutterCommand with CreateBase {
-  CreateCommand({bool verboseHelp = false}) {
-    addPubOptions();
+/// Dependencies required by [CreateCommand].
+abstract interface class CreateCommandContext
+    implements
+        CocoaPodsProvider,
+        FlutterCommandContext,
+        JavaLocatorProvider,
+        PlistParserProvider,
+        ProcessManagerProvider,
+        PubProvider,
+        TemplateLocatorProvider,
+        TemplateRendererProvider,
+        TerminalProvider,
+        gradle.GradleUtilsProvider {}
+
+class CreateCommand extends FlutterCommand<CreateCommandContext>
+    with CreateBase<CreateCommandContext> {
+  CreateCommand({required super.context, this.net, super.verboseHelp = false}) {
+    addPubOptions(parser: argParser);
     argParser.addFlag(
       'with-driver-test',
       help:
@@ -51,8 +74,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
     argParser.addOption(
       'description',
       defaultsTo: 'A new Flutter project.',
-      help:
-          'The description to use for your new Flutter project. This string ends up in the pubspec.yaml file.',
+      help: 'The description to use for your new Flutter project. This string ends up in the pubspec.yaml file.',
     );
     argParser.addOption(
       'org',
@@ -82,8 +104,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
       abbr: 'a',
       defaultsTo: 'kotlin',
       allowed: <String>['java', 'kotlin'],
-      help:
-          'The language to use for Android-specific code, either Kotlin (recommended) or Java (legacy).',
+      help: 'The language to use for Android-specific code, either Kotlin (recommended) or Java (legacy).',
     );
     argParser.addFlag(
       'skip-name-checks',
@@ -107,12 +128,16 @@ class CreateCommand extends FlutterCommand with CreateBase {
       hide: !verboseHelp,
     );
 
-    final Map<String, String> platformsAllowedHelp = {
+    final platformsAllowedHelp = <String, String>{
       for (final String p in kAllCreatePlatforms) p: '',
     };
     platformsAllowedHelp['darwin'] =
         'A shared platform for iOS and macOS. (only supported for plugins)';
-    addPlatformsOptions(customHelp: kPlatformHelp, allowedHelp: platformsAllowedHelp);
+    addPlatformsOptions(
+      parser: argParser,
+      customHelp: kPlatformHelp,
+      allowedHelp: platformsAllowedHelp,
+    );
 
     final List<ParsedFlutterTemplateType> enabledTemplates =
         ParsedFlutterTemplateType.enabledValues(featureFlags);
@@ -122,7 +147,9 @@ class CreateCommand extends FlutterCommand with CreateBase {
       allowed: enabledTemplates.map((ParsedFlutterTemplateType t) => t.cliName),
       help: 'Specify the type of project to create.',
       valueHelp: 'type',
-      allowedHelp: CliEnum.allowedHelp(enabledTemplates),
+      allowedHelp: <String, String>{
+        for (final ParsedFlutterTemplateType t in enabledTemplates) t.cliName: t.helpText,
+      },
     );
     argParser.addOption(
       'sample',
@@ -152,6 +179,17 @@ class CreateCommand extends FlutterCommand with CreateBase {
     );
   }
 
+  final Net? net;
+
+  FeatureFlags get featureFlags => context.featureFlags;
+  Pub get pub => context.pub;
+
+  @override
+  TemplateLocator get templateLocator => context.templateLocator;
+
+  @override
+  TemplateRenderer get templateRenderer => context.templateRenderer;
+
   @override
   final name = 'create';
 
@@ -174,19 +212,13 @@ class CreateCommand extends FlutterCommand with CreateBase {
     createAndroidLanguage: stringArg('android-language'),
   );
 
-  // Lazy-initialize the net utilities with values from the context.
-  late final _net = Net(
-    httpClientFactory: context.get<HttpClientFactory>(),
-    logger: globals.logger,
-    platform: globals.platform,
-  );
-
   /// The hostname for the Flutter docs for the current channel.
   String get _snippetsHost =>
-      globals.flutterVersion.channel == 'stable' ? 'api.flutter.dev' : 'main-api.flutter.dev';
+      context.flutterVersion.channel == 'stable' ? 'api.flutter.dev' : 'main-api.flutter.dev';
+  Net get _netInstance => net ?? Net(logger: context.logger, platform: context.platform);
 
+  /// Fetches the code for a sample from the Flutter docs website.
   Future<String?> _fetchSampleFromServer(String sampleId) async {
-    // Sanity check the sampleId
     if (sampleId.contains(RegExp(r'[^-\w\.]'))) {
       throwToolExit(
         'Sample ID "$sampleId" contains invalid characters. Check the ID in the '
@@ -195,7 +227,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
     }
 
     final snippetsUri = Uri.https(_snippetsHost, 'snippets/$sampleId.dart');
-    final List<int>? data = await _net.fetchUrl(snippetsUri);
+    final List<int>? data = await _netInstance.fetchUrl(snippetsUri);
     if (data == null || data.isEmpty) {
       return null;
     }
@@ -205,7 +237,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
   /// Fetches the samples index file from the Flutter docs website.
   Future<String?> _fetchSamplesIndexFromServer() async {
     final snippetsUri = Uri.https(_snippetsHost, 'snippets/index.json');
-    final List<int>? data = await _net.fetchUrl(snippetsUri, maxAttempts: 2);
+    final List<int>? data = await _netInstance.fetchUrl(snippetsUri, maxAttempts: 2);
     if (data == null || data.isEmpty) {
       return null;
     }
@@ -215,8 +247,10 @@ class CreateCommand extends FlutterCommand with CreateBase {
   /// Fetches the samples index file from the server and writes it to
   /// [outputFilePath].
   Future<void> _writeSamplesJson(String outputFilePath) async {
+    final FileSystem fs = context.fs;
+    final Logger logger = context.logger;
     try {
-      final File outputFile = globals.fs.file(outputFilePath);
+      final File outputFile = fs.file(outputFilePath);
       if (outputFile.existsSync()) {
         throwToolExit('File "$outputFilePath" already exists', exitCode: 1);
       }
@@ -225,22 +259,31 @@ class CreateCommand extends FlutterCommand with CreateBase {
         throwToolExit('Unable to download samples', exitCode: 2);
       } else {
         outputFile.writeAsStringSync(samplesJson);
-        globals.printStatus('Wrote samples JSON to "$outputFilePath"');
+        logger.printStatus('Wrote samples JSON to "$outputFilePath"');
       }
     } on Exception catch (e) {
       throwToolExit('Failed to write samples JSON to "$outputFilePath": $e', exitCode: 2);
     }
   }
 
-  FlutterTemplateType _getProjectType(Directory projectDir) {
-    FlutterTemplateType? template;
-    FlutterTemplateType? detectedProjectType;
+  ParsedFlutterTemplateType _getProjectType(Directory projectDir) {
+    ParsedFlutterTemplateType? template;
+    ParsedFlutterTemplateType? detectedProjectType;
     final bool metadataExists = projectDir.absolute.childFile('.metadata').existsSync();
     final String? templateArgument = stringArg('template');
     if (templateArgument != null) {
       final ParsedFlutterTemplateType? parsedTemplate = ParsedFlutterTemplateType.fromCliName(
         templateArgument,
       );
+      if (parsedTemplate == null) {
+        final Iterable<String> enabledTemplateNames = ParsedFlutterTemplateType.enabledValues(
+          featureFlags,
+        ).map((ParsedFlutterTemplateType t) => t.cliName);
+        throwToolExit(
+          'Expected one of ${enabledTemplateNames.join(', ')} '
+          'for option "--template", but got "$templateArgument"',
+        );
+      }
       switch (parsedTemplate) {
         case RemovedFlutterTemplateType():
           throwToolExit(
@@ -251,8 +294,6 @@ class CreateCommand extends FlutterCommand with CreateBase {
           );
         case FlutterTemplateType():
           template = parsedTemplate;
-        case null:
-          break;
       }
     }
     // If the project directory exists and isn't empty, then try to determine the template
@@ -283,6 +324,16 @@ class CreateCommand extends FlutterCommand with CreateBase {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
+    final FileSystem fs = context.fs;
+    final Logger logger = context.logger;
+    final Platform platform = context.platform;
+    final ProcessManager processManager = context.processManager;
+    final FileSystemUtils fsUtils = context.fileSystemUtils;
+    final Config config = context.config;
+    final AnsiTerminal terminal = context.terminal;
+    final Cache cache = context.cache;
+    final FlutterProjectFactory projectFactory = context.projectFactory;
+
     final String? listSamples = stringArg('list-samples');
     if (listSamples != null) {
       // _writeSamplesJson can potentially be long-lived.
@@ -298,10 +349,11 @@ class CreateCommand extends FlutterCommand with CreateBase {
     String? sampleCode;
     final String? sampleArgument = stringArg('sample');
     final bool emptyArgument = boolArg('empty');
-    final FlutterTemplateType template = _getProjectType(projectDir);
+
+    final ParsedFlutterTemplateType template = _getProjectType(projectDir);
 
     if (template == FlutterTemplateType.pluginFfi) {
-      globals.printWarning(
+      logger.printWarning(
         'The "plugin_ffi" template is deprecated and will be removed in a future '
         'version of Flutter. Use the "package_ffi" template instead. '
         'For more information, see: '
@@ -352,7 +404,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
         exitCode: 2,
       );
     } else if (argResults!.wasParsed('ios-language')) {
-      globals.printWarning(
+      logger.printWarning(
         'The "--ios-language" option is deprecated and no longer has any effect. '
         'Swift is always used for iOS-specific code. '
         'This flag will be removed in a future version of Flutter.',
@@ -365,14 +417,14 @@ class CreateCommand extends FlutterCommand with CreateBase {
     validateProjectDir(overwrite: overwrite);
 
     if (boolArg('with-driver-test')) {
-      globals.printWarning(
+      logger.printWarning(
         'The "--with-driver-test" argument has been deprecated and will no longer add a flutter '
         'driver template. Instead, learn how to use package:integration_test by '
         'visiting https://pub.dev/packages/integration_test .',
       );
     }
 
-    final String dartSdk = globals.cache.dartSdkBuild;
+    final String dartSdk = cache.dartSdkBuild;
     final bool includeIos;
     final bool includeDarwin;
     final bool includeAndroid;
@@ -389,8 +441,9 @@ class CreateCommand extends FlutterCommand with CreateBase {
       includeMacos = false;
       includeWindows = false;
       includeDarwin = false;
-    } else if (template == FlutterTemplateType.package) {
-      // The package template does not supports any platform.
+    } else if (template == FlutterTemplateType.package ||
+        template == FlutterTemplateType.packageFfi) {
+      // The package and package_ffi templates do not support any platform at the root.
       includeIos = false;
       includeAndroid = false;
       includeWeb = false;
@@ -414,7 +467,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
         includeIos = featureFlags.isIOSEnabled && platforms.contains('ios');
         includeMacos = featureFlags.isMacOSEnabled && platforms.contains('macos');
         if (darwinRequested && !darwinSupported) {
-          globals.printWarning(
+          logger.printWarning(
             'Warning: To use the "darwin" platform, you must have both iOS and macOS enabled.\n'
             'Run "flutter config --enable-ios --enable-macos-desktop" and try again.',
           );
@@ -429,14 +482,14 @@ class CreateCommand extends FlutterCommand with CreateBase {
     String? developmentTeam;
     if (includeIos) {
       developmentTeam = await getCodeSigningIdentityDevelopmentTeam(
-        processManager: globals.processManager,
-        platform: globals.platform,
-        logger: globals.logger,
-        config: globals.config,
-        terminal: globals.terminal,
-        fileSystem: globals.fs,
-        fileSystemUtils: globals.fsUtils,
-        plistParser: globals.plistParser,
+        processManager: processManager,
+        platform: platform,
+        logger: logger,
+        config: config,
+        terminal: terminal,
+        fileSystem: fs,
+        fileSystemUtils: fsUtils,
+        plistParser: context.plistParser,
       );
     }
 
@@ -472,10 +525,10 @@ class CreateCommand extends FlutterCommand with CreateBase {
       gradleVersion: gradle.templateDefaultGradleVersion,
     );
 
-    final String relativeDirPath = globals.fs.path.relative(projectDirPath);
+    final String relativeDirPath = fs.path.relative(projectDirPath);
     final bool creatingNewProject = !projectDir.existsSync() || projectDir.listSync().isEmpty;
     if (creatingNewProject) {
-      globals.printStatus('Creating project $relativeDirPath...');
+      logger.printStatus('Creating project $relativeDirPath...');
     } else {
       if (sampleCode != null && !overwrite) {
         throwToolExit(
@@ -483,10 +536,10 @@ class CreateCommand extends FlutterCommand with CreateBase {
           'must specify --overwrite for samples to overwrite.',
         );
       }
-      globals.printStatus('Recreating project $relativeDirPath...');
+      logger.printStatus('Recreating project $relativeDirPath...');
     }
 
-    final Directory relativeDir = globals.fs.directory(projectDirPath);
+    final Directory relativeDir = fs.directory(projectDirPath);
     var generatedFileCount = 0;
     final PubContext pubContext;
     switch (template) {
@@ -499,7 +552,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
           templateContext,
           overwrite: overwrite,
           printStatusWhenWriting: !creatingNewProject,
-          projectType: template,
+          projectType: template as FlutterTemplateType?,
         );
         pubContext = PubContext.create;
       case FlutterTemplateType.module:
@@ -509,11 +562,35 @@ class CreateCommand extends FlutterCommand with CreateBase {
           overwrite: overwrite,
           printStatusWhenWriting: !creatingNewProject,
         );
+        final FlutterProject project = projectFactory.fromDirectory(relativeDir);
+        final bool isEphemeral = project.manifest.iosEphemeralModule ?? true;
+        // When iosEphemeral is false, create a full iOS project instead of an ephemeral one.
+        if (!isEphemeral) {
+          // If .ios project already exists, delete it.
+          if (project.ios.ephemeralModuleDirectory.existsSync()) {
+            project.ios.ephemeralModuleDirectory.deleteSync(recursive: true);
+          }
+          final iosModuleAppContext = <String, Object?>{
+            ...templateContext,
+            'android': false,
+            if (!argResults!.wasParsed('org') && project.manifest.iosBundleIdentifier != null)
+              'iosIdentifier': project.manifest.iosBundleIdentifier,
+          };
+          generatedFileCount += await generateApp(
+            <String>['app'],
+            relativeDir,
+            iosModuleAppContext,
+            overwrite: overwrite,
+            printStatusWhenWriting: !creatingNewProject,
+            projectType: template as FlutterTemplateType?,
+          );
+        }
         pubContext = PubContext.create;
       case FlutterTemplateType.package:
         generatedFileCount += await _generatePackage(
           relativeDir,
           templateContext,
+          platforms: platforms,
           overwrite: overwrite,
           printStatusWhenWriting: !creatingNewProject,
         );
@@ -524,7 +601,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
           templateContext,
           overwrite: overwrite,
           printStatusWhenWriting: !creatingNewProject,
-          projectType: template,
+          projectType: template as FlutterTemplateType,
         );
         pubContext = PubContext.createPlugin;
       case FlutterTemplateType.pluginFfi:
@@ -533,101 +610,114 @@ class CreateCommand extends FlutterCommand with CreateBase {
           templateContext,
           overwrite: overwrite,
           printStatusWhenWriting: !creatingNewProject,
-          projectType: template,
+          projectType: template as FlutterTemplateType,
         );
         pubContext = PubContext.createPlugin;
       case FlutterTemplateType.packageFfi:
         generatedFileCount += await _generateFfiPackage(
           relativeDir,
           templateContext,
+          platforms: platforms,
           overwrite: overwrite,
           printStatusWhenWriting: !creatingNewProject,
-          projectType: template,
+          projectType: template as FlutterTemplateType,
         );
         pubContext = PubContext.createPackage;
+      case RemovedFlutterTemplateType():
+        throwToolExit('Unsupported template type: ${template.cliName}');
     }
 
-    _generatePubspecLock(relativeDir);
+    _generatePubspecLock(relativeDir, flutterRoot: flutterRoot);
 
     if (shouldCallPubGet) {
-      final FlutterProject project = FlutterProject.fromDirectory(relativeDir);
+      projectFactory.invalidate(relativeDir);
+      final FlutterProject project = projectFactory.fromDirectory(relativeDir);
       await pub.get(
         context: pubContext,
         project: project,
         offline: offline,
         outputMode: PubOutputMode.summaryOnly,
       );
-      // Setting `includeIos` etc to false as with FlutterProjectType.package
-      // causes the example sub directory to not get os sub directories.
-      // This will lead to `flutter build ios` to fail in the example.
-      // TODO(dacoharkes): Uncouple the app and parent project platforms. https://github.com/flutter/flutter/issues/133874
-      // Then this if can be removed.
-      if (!generateFfiPackage) {
-        // TODO(matanlurey): https://github.com/flutter/flutter/issues/163774.
-        //
-        // `flutter packages get` inherently is neither a debug or release build,
-        // and since a future build (`flutter build apk`) will regenerate tooling
-        // anyway, we assume this is fine.
-        //
-        // It won't be if they do `flutter build --no-pub`, though.
-        const ignoreReleaseModeSinceItsNotABuildAndHopeItWorks = false;
-        await project.ensureReadyForPlatformSpecificTooling(
-          releaseMode: ignoreReleaseModeSinceItsNotABuildAndHopeItWorks,
-          androidPlatform: includeAndroid,
-          iosPlatform: includeIos || includeDarwin,
-          linuxPlatform: includeLinux,
-          macOSPlatform: includeMacos || includeDarwin,
-          windowsPlatform: includeWindows,
-          webPlatform: includeWeb,
-        );
-      }
+      // TODO(matanlurey): https://github.com/flutter/flutter/issues/163774.
+      //
+      // `flutter packages get` inherently is neither a debug or release build,
+      // and since a future build (`flutter build apk`) will regenerate tooling
+      // anyway, we assume this is fine.
+      //
+      // It won't be if they do `flutter build --no-pub`, though.
+      const ignoreReleaseModeSinceItsNotABuildAndHopeItWorks = false;
+      await project.ensureReadyForPlatformSpecificTooling(
+        toolContext: context.toolContext,
+        releaseMode: ignoreReleaseModeSinceItsNotABuildAndHopeItWorks,
+        analytics: analytics,
+        androidPlatform: includeAndroid,
+        cocoaPods: context.cocoaPods,
+        featureFlags: featureFlags,
+        gradleUtils: context.gradleUtils,
+        iosPlatform: includeIos || includeDarwin,
+        linuxPlatform: includeLinux,
+        macOSPlatform: includeMacos || includeDarwin,
+        plistParser: context.plistParser,
+        templateLocator: templateLocator,
+        templateRenderer: templateRenderer,
+        windowsPlatform: includeWindows,
+        webPlatform: includeWeb,
+      );
     }
     if (sampleCode != null) {
       _applySample(relativeDir, sampleCode);
     }
-    globals.printStatus('Wrote $generatedFileCount files.');
-    globals.printStatus('\nAll done!');
+    logger.printStatus('Wrote $generatedFileCount files.');
+    logger.printStatus('\nAll done!');
     final application =
         '${emptyArgument ? 'empty ' : ''}${sampleCode != null ? 'sample ' : ''}application';
     if (generatePackage) {
-      final String relativeMainPath = globals.fs.path.normalize(
-        globals.fs.path.join(relativeDirPath, 'lib', '${templateContext['projectName']}.dart'),
+      final String relativeMainPath = fs.path.normalize(
+        fs.path.join(relativeDirPath, 'lib', '${templateContext['projectName']}.dart'),
       );
-      globals.printStatus('Your package code is in $relativeMainPath');
+      logger.printStatus('Your package code is in $relativeMainPath');
     } else if (generateModule) {
-      final String relativeMainPath = globals.fs.path.normalize(
-        globals.fs.path.join(relativeDirPath, 'lib', 'main.dart'),
+      final String relativeMainPath = fs.path.normalize(
+        fs.path.join(relativeDirPath, 'lib', 'main.dart'),
       );
-      globals.printStatus('Your module code is in $relativeMainPath.');
+      logger.printStatus('Your module code is in $relativeMainPath.');
     } else if (generateMethodChannelsPlugin || generateFfiPlugin) {
-      final String relativePluginPath = globals.fs.path.normalize(
-        globals.fs.path.relative(projectDirPath),
-      );
+      final String relativePluginPath = fs.path.normalize(fs.path.relative(projectDirPath));
       final List<String> requestedPlatforms = _getUserRequestedPlatforms();
       final String platformsString = requestedPlatforms.join(', ');
-      _printPluginDirectoryLocationMessage(relativePluginPath, projectName, platformsString);
+      _printPluginDirectoryLocationMessage(
+        relativePluginPath,
+        projectName,
+        platformsString,
+        fs: fs,
+        logger: logger,
+      );
       if (!creatingNewProject && requestedPlatforms.isNotEmpty) {
-        _printPluginUpdatePubspecMessage(relativePluginPath, platformsString);
-      } else if (_getSupportedPlatformsInPlugin(projectDir).isEmpty) {
-        _printNoPluginMessage();
+        _printPluginUpdatePubspecMessage(relativePluginPath, platformsString, logger: logger);
+      } else if (_getSupportedPlatformsInPlugin(projectDir, fs: fs, logger: logger).isEmpty) {
+        _printNoPluginMessage(logger: logger);
       }
 
-      final List<String> platformsToWarn = _getPlatformWarningList(requestedPlatforms);
+      final List<String> platformsToWarn = _getPlatformWarningList(
+        requestedPlatforms,
+        featureFlags: featureFlags,
+      );
       if (platformsToWarn.isNotEmpty) {
-        _printWarningDisabledPlatform(platformsToWarn);
+        _printWarningDisabledPlatform(platformsToWarn, logger: logger);
       }
       final template = generateMethodChannelsPlugin ? 'plugin' : 'plugin_ffi';
-      _printPluginAddPlatformMessage(relativePluginPath, template);
+      _printPluginAddPlatformMessage(
+        relativePluginPath,
+        template,
+        logger: logger,
+        usesPigeon: generateMethodChannelsPlugin,
+      );
     } else {
       // Tell the user the next steps.
-      final FlutterProject project = FlutterProject.fromDirectory(
-        globals.fs.directory(projectDirPath),
-      );
+      final FlutterProject project = projectFactory.fromDirectory(fs.directory(projectDirPath));
       final FlutterProject app = project.hasExampleApp ? project.example : project;
-      final String relativeAppPath = globals.fs.path.normalize(
-        globals.fs.path.relative(app.directory.path),
-      );
-      final String relativeAppMain = globals.fs.path.join(relativeAppPath, 'lib', 'main.dart');
+      final String relativeAppPath = fs.path.normalize(fs.path.relative(app.directory.path));
+      final String relativeAppMain = fs.path.join(relativeAppPath, 'lib', 'main.dart');
       final List<String> requestedPlatforms = _getUserRequestedPlatforms();
 
       final String commandsToRun = [
@@ -636,7 +726,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
       ].join('\n');
 
       // Let them know a summary of the state of their tooling.
-      globals.printStatus('''
+      logger.printStatus('''
 You can find general documentation for Flutter at: https://docs.flutter.dev/
 Detailed API documentation is available at: https://api.flutter.dev/
 If you prefer video documentation, consider: https://www.youtube.com/c/flutterdev
@@ -648,22 +738,28 @@ $commandsToRun
 Your $application code is in $relativeAppMain.
 ''');
       // Show warning if any selected platform is not enabled
-      final List<String> platformsToWarn = _getPlatformWarningList(requestedPlatforms);
+      final List<String> platformsToWarn = _getPlatformWarningList(
+        requestedPlatforms,
+        featureFlags: featureFlags,
+      );
       if (platformsToWarn.isNotEmpty) {
-        _printWarningDisabledPlatform(platformsToWarn);
+        _printWarningDisabledPlatform(platformsToWarn, logger: logger);
       }
     }
 
     // Show warning for Java/AGP or Java/Gradle incompatibility if building for
     // Android and Java version has been detected.
-    if (includeAndroid && globals.java?.version != null) {
+    final Java? java = context.javaLocator.java;
+    if (includeAndroid && java != null && java.version != null && template is FlutterTemplateType) {
       _printIncompatibleJavaAgpGradleVersionsWarning(
-        javaVersion: versionToParsableString(globals.java?.version)!,
-        templateGradleVersion: templateContext['gradleVersion']! as String,
+        fs: fs,
+        javaVersion: versionToParsableString(java.version)!,
+        logger: logger,
+        projectDirPath: projectDirPath,
+        projectType: template,
         templateAgpVersion: templateContext['agpVersion']! as String,
         templateAgpVersionForModule: templateContext['agpVersionForModule']! as String,
-        projectType: template,
-        projectDirPath: projectDirPath,
+        templateGradleVersion: templateContext['gradleVersion']! as String,
       );
     }
 
@@ -682,7 +778,7 @@ Your $application code is in $relativeAppMain.
         : 'A new Flutter module project.';
     templateContext['description'] = description;
     generatedCount += await renderTemplate(
-      globals.fs.path.join('module', 'common'),
+      context.fs.path.join('module', 'common'),
       directory,
       templateContext,
       overwrite: overwrite,
@@ -694,6 +790,7 @@ Your $application code is in $relativeAppMain.
   Future<int> _generatePackage(
     Directory directory,
     Map<String, Object?> templateContext, {
+    required List<String> platforms,
     bool overwrite = false,
     bool printStatusWhenWriting = true,
   }) async {
@@ -708,6 +805,24 @@ Your $application code is in $relativeAppMain.
       templateContext,
       overwrite: overwrite,
       printStatusWhenWriting: printStatusWhenWriting,
+    );
+
+    final FlutterProject project = context.projectFactory.fromDirectory(directory);
+
+    final Map<String, Object?> exampleTemplateContext = _createExampleTemplateContext(
+      platforms: platforms,
+      templateContext: templateContext,
+      withPackage: true,
+    );
+
+    generatedCount += await generateApp(
+      <String>['app'],
+      project.example.directory,
+      exampleTemplateContext,
+      overwrite: overwrite,
+      pluginExampleApp: true,
+      printStatusWhenWriting: printStatusWhenWriting,
+      projectType: FlutterTemplateType.package,
     );
     return generatedCount;
   }
@@ -725,9 +840,15 @@ Your $application code is in $relativeAppMain.
         templateContext[platform] = false;
       }
     }
+    templateContext['iosOrMacOS'] =
+        (templateContext['ios'] as bool? ?? false) || (templateContext['macos'] as bool? ?? false);
     final List<String> platformsToAdd = _getSupportedPlatformsFromTemplateContext(templateContext);
 
-    final List<String> existingPlatforms = _getSupportedPlatformsInPlugin(directory);
+    final List<String> existingPlatforms = _getSupportedPlatformsInPlugin(
+      directory,
+      fs: context.fs,
+      logger: context.logger,
+    );
     for (final existingPlatform in existingPlatforms) {
       // re-generate files for existing platforms
       templateContext[existingPlatform] = true;
@@ -770,10 +891,14 @@ Your $application code is in $relativeAppMain.
       templateContext.remove('withSwiftPackageManager');
     }
 
-    final FlutterProject project = FlutterProject.fromDirectory(directory);
+    final FlutterProject project = context.projectFactory.fromDirectory(directory);
     final generateAndroid = templateContext['android'] == true;
     if (generateAndroid) {
-      gradle.updateLocalProperties(project: project, requireAndroidSdk: false);
+      gradle.updateLocalProperties(
+        project: project,
+        requireAndroidSdk: false,
+        cache: context.cache,
+      );
     }
 
     final organization =
@@ -828,7 +953,11 @@ Your $application code is in $relativeAppMain.
     }
     final List<String> platformsToAdd = _getSupportedPlatformsFromTemplateContext(templateContext);
 
-    final List<String> existingPlatforms = _getSupportedPlatformsInPlugin(directory);
+    final List<String> existingPlatforms = _getSupportedPlatformsInPlugin(
+      directory,
+      fs: context.fs,
+      logger: context.logger,
+    );
     for (final existingPlatform in existingPlatforms) {
       // re-generate files for existing platforms
       templateContext[existingPlatform] = true;
@@ -849,10 +978,14 @@ Your $application code is in $relativeAppMain.
       printStatusWhenWriting: printStatusWhenWriting,
     );
 
-    final FlutterProject project = FlutterProject.fromDirectory(directory);
+    final FlutterProject project = context.projectFactory.fromDirectory(directory);
     final generateAndroid = templateContext['android'] == true;
     if (generateAndroid) {
-      gradle.updateLocalProperties(project: project, requireAndroidSdk: false);
+      gradle.updateLocalProperties(
+        project: project,
+        requireAndroidSdk: false,
+        cache: context.cache,
+      );
     }
 
     final projectName = templateContext['projectName'] as String?;
@@ -896,6 +1029,7 @@ Your $application code is in $relativeAppMain.
   Future<int> _generateFfiPackage(
     Directory directory,
     Map<String, Object?> templateContext, {
+    required List<String> platforms,
     bool overwrite = false,
     bool printStatusWhenWriting = true,
     required FlutterTemplateType projectType,
@@ -913,24 +1047,60 @@ Your $application code is in $relativeAppMain.
       printStatusWhenWriting: printStatusWhenWriting,
     );
 
-    final FlutterProject project = FlutterProject.fromDirectory(directory);
+    final FlutterProject project = context.projectFactory.fromDirectory(directory);
 
-    final projectName = templateContext['projectName'] as String?;
-    final exampleProjectName = '${projectName}_example';
-    templateContext['projectName'] = exampleProjectName;
-    templateContext['description'] = 'Demonstrates how to use the $projectName package.';
-    templateContext['pluginProjectName'] = projectName;
+    final Map<String, Object?> exampleTemplateContext = _createExampleTemplateContext(
+      platforms: platforms,
+      templateContext: templateContext,
+      withFfi: true,
+      withFfiPackage: true,
+    );
 
     generatedCount += await generateApp(
       <String>['app'],
       project.example.directory,
-      templateContext,
+      exampleTemplateContext,
       overwrite: overwrite,
       pluginExampleApp: true,
       printStatusWhenWriting: printStatusWhenWriting,
       projectType: projectType,
     );
     return generatedCount;
+  }
+
+  Map<String, Object?> _createExampleTemplateContext({
+    required List<String> platforms,
+    required Map<String, Object?> templateContext,
+    bool withFfi = false,
+    bool withFfiPackage = false,
+    bool withPackage = false,
+  }) {
+    final organization =
+        templateContext['organization']! as String; // Required to make the context.
+    final projectName = templateContext['projectName'] as String?;
+    final exampleProjectName = '${projectName}_example';
+    return <String, Object?>{
+      ...templateContext,
+      'projectName': exampleProjectName,
+      'androidIdentifier': CreateBase.createAndroidIdentifier(organization, exampleProjectName),
+      'iosIdentifier': CreateBase.createUTIIdentifier(organization, exampleProjectName),
+      'macosIdentifier': CreateBase.createUTIIdentifier(organization, exampleProjectName),
+      'windowsIdentifier': CreateBase.createWindowsIdentifier(organization, exampleProjectName),
+      'description': 'Demonstrates how to use the $projectName package.',
+      'pluginProjectName': projectName,
+      'android': featureFlags.isAndroidEnabled && platforms.contains('android'),
+      'ios': featureFlags.isIOSEnabled && platforms.contains('ios'),
+      'web': featureFlags.isWebEnabled && platforms.contains('web'),
+      'linux': featureFlags.isLinuxEnabled && platforms.contains('linux'),
+      'macos': featureFlags.isMacOSEnabled && platforms.contains('macos'),
+      'windows': featureFlags.isWindowsEnabled && platforms.contains('windows'),
+      'darwin':
+          featureFlags.isIOSEnabled && featureFlags.isMacOSEnabled && platforms.contains('darwin'),
+      'withPluginHook': true,
+      if (withPackage) 'withPackage': true,
+      if (withFfi) 'withFfi': true,
+      if (withFfiPackage) 'withFfiPackage': true,
+    };
   }
 
   // Takes an application template and replaces the main.dart with one from the
@@ -1032,12 +1202,16 @@ Your $application code is in $relativeAppMain.
 }
 
 // Determine what platforms are supported based on generated files.
-List<String> _getSupportedPlatformsInPlugin(Directory projectDir) {
-  final String pubspecPath = globals.fs.path.join(projectDir.absolute.path, 'pubspec.yaml');
+List<String> _getSupportedPlatformsInPlugin(
+  Directory projectDir, {
+  required FileSystem fs,
+  required Logger logger,
+}) {
+  final String pubspecPath = fs.path.join(projectDir.absolute.path, 'pubspec.yaml');
   final FlutterManifest? manifest = FlutterManifest.createFromPath(
     pubspecPath,
-    fileSystem: globals.fs,
-    logger: globals.logger,
+    fileSystem: fs,
+    logger: logger,
   );
   final Map<String, Object?>? validSupportedPlatforms = manifest?.validSupportedPlatforms;
   final List<String> platforms = validSupportedPlatforms == null
@@ -1049,16 +1223,13 @@ List<String> _getSupportedPlatformsInPlugin(Directory projectDir) {
 void _printPluginDirectoryLocationMessage(
   String pluginPath,
   String projectName,
-  String platformsString,
-) {
-  final String relativePluginMain = globals.fs.path.join(pluginPath, 'lib', '$projectName.dart');
-  final String relativeExampleMain = globals.fs.path.join(
-    pluginPath,
-    'example',
-    'lib',
-    'main.dart',
-  );
-  globals.printStatus('''
+  String platformsString, {
+  required FileSystem fs,
+  required Logger logger,
+}) {
+  final String relativePluginMain = fs.path.join(pluginPath, 'lib', '$projectName.dart');
+  final String relativeExampleMain = fs.path.join(pluginPath, 'example', 'lib', 'main.dart');
+  logger.printStatus('''
 
 Your plugin code is in $relativePluginMain.
 
@@ -1066,7 +1237,7 @@ Your example app code is in $relativeExampleMain.
 
 ''');
   if (platformsString.isNotEmpty) {
-    globals.printStatus('''
+    logger.printStatus('''
 Host platform code is in the $platformsString directories under $pluginPath.
 To edit platform code in an IDE see https://flutter.dev/to/edit-plugins.
 
@@ -1074,8 +1245,12 @@ To edit platform code in an IDE see https://flutter.dev/to/edit-plugins.
   }
 }
 
-void _printPluginUpdatePubspecMessage(String pluginPath, String platformsString) {
-  globals.printStatus(
+void _printPluginUpdatePubspecMessage(
+  String pluginPath,
+  String platformsString, {
+  required Logger logger,
+}) {
+  logger.printStatus(
     '''
 You need to update $pluginPath/pubspec.yaml to support $platformsString.
 ''',
@@ -1084,22 +1259,31 @@ You need to update $pluginPath/pubspec.yaml to support $platformsString.
   );
 }
 
-void _printNoPluginMessage() {
-  globals.printError('''
+void _printNoPluginMessage({required Logger logger}) {
+  logger.printError('''
 You've created a plugin project that doesn't yet support any platforms.
 ''');
 }
 
-void _printPluginAddPlatformMessage(String pluginPath, String template) {
-  globals.printStatus('''
-To add platforms, run `flutter create -t $template --platforms <platforms> .` under $pluginPath.
+void _printPluginAddPlatformMessage(
+  String pluginPath,
+  String template, {
+  required Logger logger,
+  required bool usesPigeon,
+}) {
+  logger.printStatus('''
+To add platforms, run `flutter create -t $template --platforms <platforms> .` under $pluginPath,
+then update ${usesPigeon ? 'pigeon/messages.dart and ' : ''}pubspec.yaml to include the new platforms.
 For more information, see https://flutter.dev/to/pubspec-plugin-platforms.
 
 ''');
 }
 
 // returns a list disabled, but requested platforms
-List<String> _getPlatformWarningList(List<String> requestedPlatforms) {
+List<String> _getPlatformWarningList(
+  List<String> requestedPlatforms, {
+  required FeatureFlags featureFlags,
+}) {
   final platformsToWarn = <String>[
     if (requestedPlatforms.contains('web') && !featureFlags.isWebEnabled) 'web',
     if (requestedPlatforms.contains('macos') && !featureFlags.isMacOSEnabled) 'macos',
@@ -1114,7 +1298,7 @@ List<String> _getPlatformWarningList(List<String> requestedPlatforms) {
   return platformsToWarn;
 }
 
-void _printWarningDisabledPlatform(List<String> platforms) {
+void _printWarningDisabledPlatform(List<String> platforms, {required Logger logger}) {
   final desktop = <String>[];
   final web = <String>[];
   final darwin = <String>[];
@@ -1134,19 +1318,19 @@ void _printWarningDisabledPlatform(List<String> platforms) {
     final platforms = desktop.length > 1 ? 'platforms' : 'platform';
     final verb = desktop.length > 1 ? 'are' : 'is';
 
-    globals.printStatus('''
+    logger.printStatus('''
 The desktop $platforms: ${desktop.join(', ')} $verb currently not supported on your local environment.
 For more details, see: https://flutter.dev/to/add-desktop-support
 ''');
   }
   if (web.isNotEmpty) {
-    globals.printStatus('''
+    logger.printStatus('''
 The web is currently not supported on your local environment.
 For more details, see: https://flutter.dev/to/add-web-support
 ''');
   }
   if (darwin.isNotEmpty) {
-    globals.printStatus('''
+    logger.printStatus('''
 The darwin platform is currently not supported on your local environment.
 You must have a macOS host with Xcode installed to develop for iOS or macOS.
 ''');
@@ -1160,21 +1344,23 @@ You must have a macOS host with Xcode installed to develop for iOS or macOS.
 // compatible, meaning that the Java version may only conflict with one of the
 // template Gradle or AGP versions.
 void _printIncompatibleJavaAgpGradleVersionsWarning({
+  required FileSystem fs,
   required String javaVersion,
-  required String templateGradleVersion,
+  required Logger logger,
+  required String projectDirPath,
+  required FlutterTemplateType projectType,
   required String templateAgpVersion,
   required String templateAgpVersionForModule,
-  required FlutterTemplateType projectType,
-  required String projectDirPath,
+  required String templateGradleVersion,
 }) {
   // Determine if the Java version specified conflicts with the template Gradle or AGP version.
   final bool javaGradleVersionsCompatible = gradle.validateJavaAndGradle(
-    globals.logger,
+    logger,
     javaVersion: javaVersion,
     gradleVersion: templateGradleVersion,
   );
   bool javaAgpVersionsCompatible = gradle.validateJavaAndAgp(
-    globals.logger,
+    logger,
     javaV: javaVersion,
     agpV: templateAgpVersion,
   );
@@ -1184,7 +1370,7 @@ void _printIncompatibleJavaAgpGradleVersionsWarning({
       Version.parse(templateAgpVersion)! < Version.parse(templateAgpVersionForModule)!) {
     // If a module is being created, make sure to check for Java/AGP compatibility between the highest used version of AGP in the module template.
     javaAgpVersionsCompatible = gradle.validateJavaAndAgp(
-      globals.logger,
+      logger,
       javaV: javaVersion,
       agpV: templateAgpVersionForModule,
     );
@@ -1212,17 +1398,17 @@ void _printIncompatibleJavaAgpGradleVersionsWarning({
 
     // Gradle template version incompatible with Java version.
     final gradle.JavaGradleCompat? validCompatibleGradleVersionRange = gradle
-        .getValidGradleVersionRangeForJavaVersion(globals.logger, javaV: javaVersion);
+        .getValidGradleVersionRangeForJavaVersion(logger, javaV: javaVersion);
     final compatibleGradleVersionMessage = validCompatibleGradleVersionRange == null
         ? ''
         : ' (compatible Gradle version range: ${validCompatibleGradleVersionRange.gradleMin} - ${validCompatibleGradleVersionRange.gradleMax})';
 
-    globals.printWarning('''
+    logger.printWarning('''
 $incompatibleVersionsAndRecommendedOptionMessage
 
 Alternatively, to continue using your configured Java version, update the Gradle
 version specified in the following file to a compatible Gradle version$compatibleGradleVersionMessage:
-${_getGradleWrapperPropertiesFilePath(projectType, projectDirPath)}
+${_getGradleWrapperPropertiesFilePath(projectType, projectDirPath, fs: fs)}
 
 You may also update the Gradle version used by running
 `./gradlew wrapper --gradle-version=<COMPATIBLE_GRADLE_VERSION>`.
@@ -1239,14 +1425,14 @@ used.
 
   // AGP template version incompatible with Java version.
   final gradle.JavaAgpCompat? minimumCompatibleAgpVersion = gradle
-      .getMinimumAgpVersionForJavaVersion(globals.logger, javaV: javaVersion);
+      .getMinimumAgpVersionForJavaVersion(logger, javaV: javaVersion);
   final compatibleAgpVersionMessage = minimumCompatibleAgpVersion == null
       ? ''
       : ' (minimum compatible AGP version: ${minimumCompatibleAgpVersion.agpMin})';
   final gradleBuildFilePaths =
-      '    ${_getBuildGradleConfigurationFilePaths(projectType, projectDirPath)!.join('\n    - ')}';
+      '    ${_getBuildGradleConfigurationFilePaths(projectType, projectDirPath, fs: fs)!.join('\n    - ')}';
 
-  globals.printWarning('''
+  logger.printWarning('''
 $incompatibleVersionsAndRecommendedOptionMessage
 
 Alternatively, to continue using your current Java version, update the AGP
@@ -1295,17 +1481,18 @@ $validJavaRangeMessage. Configure this Java version globally for Flutter by runn
 // generated project type.
 String? _getGradleWrapperPropertiesFilePath(
   FlutterTemplateType projectType,
-  String projectDirPath,
-) {
+  String projectDirPath, {
+  required FileSystem fs,
+}) {
   var gradleWrapperPropertiesFilePath = '';
   switch (projectType) {
     case FlutterTemplateType.app:
-      gradleWrapperPropertiesFilePath = globals.fs.path.join(
+      gradleWrapperPropertiesFilePath = fs.path.join(
         projectDirPath,
         'android/gradle/wrapper/gradle-wrapper.properties',
       );
     case FlutterTemplateType.module:
-      gradleWrapperPropertiesFilePath = globals.fs.path.join(
+      gradleWrapperPropertiesFilePath = fs.path.join(
         projectDirPath,
         '.android/gradle/wrapper/gradle-wrapper.properties',
       );
@@ -1325,27 +1512,26 @@ String? _getGradleWrapperPropertiesFilePath(
 // project type.
 List<String>? _getBuildGradleConfigurationFilePaths(
   FlutterTemplateType projectType,
-  String projectDirPath,
-) {
+  String projectDirPath, {
+  required FileSystem fs,
+}) {
   final buildGradleConfigurationFilePaths = <String>[];
   switch (projectType) {
     case FlutterTemplateType.app:
     case FlutterTemplateType.pluginFfi:
-      buildGradleConfigurationFilePaths.add(
-        globals.fs.path.join(projectDirPath, 'android/build.gradle'),
-      );
+      buildGradleConfigurationFilePaths.add(fs.path.join(projectDirPath, 'android/build.gradle'));
     case FlutterTemplateType.module:
       const moduleBuildGradleFilePath = '.android/build.gradle';
       const moduleAppBuildGradleFlePath = '.android/app/build.gradle';
       const moduleFlutterBuildGradleFilePath = '.android/Flutter/build.gradle';
       buildGradleConfigurationFilePaths.addAll(<String>[
-        globals.fs.path.join(projectDirPath, moduleBuildGradleFilePath),
-        globals.fs.path.join(projectDirPath, moduleAppBuildGradleFlePath),
-        globals.fs.path.join(projectDirPath, moduleFlutterBuildGradleFilePath),
+        fs.path.join(projectDirPath, moduleBuildGradleFilePath),
+        fs.path.join(projectDirPath, moduleAppBuildGradleFlePath),
+        fs.path.join(projectDirPath, moduleFlutterBuildGradleFilePath),
       ]);
     case FlutterTemplateType.plugin:
       buildGradleConfigurationFilePaths.add(
-        globals.fs.path.join(projectDirPath, 'android/app/build.gradle'),
+        fs.path.join(projectDirPath, 'android/app/build.gradle'),
       );
     case FlutterTemplateType.package:
     case FlutterTemplateType.packageFfi:
@@ -1362,16 +1548,15 @@ List<String>? _getBuildGradleConfigurationFilePaths(
 /// This ensures that a breaking change accidentally published to one of these
 /// packages that the Flutter SDK depends on cannot break the `flutter create`
 /// command.
-void _generatePubspecLock(Directory directory) {
+void _generatePubspecLock(Directory directory, {required String flutterRoot}) {
   final FileSystem fs = directory.fileSystem;
-  final String flutterRoot = Cache.flutterRoot!;
   final flutterPubspecLock =
       loadYaml(fs.file(fs.path.join(flutterRoot, 'pubspec.lock')).readAsStringSync()) as YamlMap;
 
   final flutterPackages = flutterPubspecLock['packages'] as YamlMap;
 
   final packages = <String, Object?>{
-    for (final package in gatherSdkPackageDependencies(directory))
+    for (final package in gatherSdkPackageDependencies(directory, flutterRoot: flutterRoot))
       package: flutterPackages[package],
   };
 
@@ -1383,7 +1568,7 @@ void _generatePubspecLock(Directory directory) {
 
 /// Find the package names of external dependencies from the SDK packages that
 /// the package in [directory] depends on.
-List<String> gatherSdkPackageDependencies(Directory directory) {
+List<String> gatherSdkPackageDependencies(Directory directory, {required String flutterRoot}) {
   final sdkPackages = <String>[];
   final FileSystem fs = directory.fileSystem;
   final File pubspecFile = directory.childFile('pubspec.yaml');
@@ -1419,9 +1604,6 @@ List<String> gatherSdkPackageDependencies(Directory directory) {
   }
 
   final result = <String>{};
-  // Initialized by FlutterCommandRunner on startup.
-  // So it is safe to access it here.
-  final String flutterRoot = Cache.flutterRoot!;
   for (final sdkPackage in sdkPackages) {
     final Directory? packageDir = _resolveSdkPackageDir(fs, flutterRoot, sdkPackage);
     if (packageDir == null) {

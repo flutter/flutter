@@ -31,38 +31,34 @@ import 'test_config.dart';
 ///
 /// ```dart
 /// final comparator = TestGoldenComparator(
+///   compilerFactory: ...,
 ///   flutterTesterBinPath: '/path/to/flutter_tester',
+///   fs: ...,
 ///   logger: ...,
-///   fileSystem: ...,
 ///   processManager: ...,
-/// )
+/// );
 ///
 /// final result = await comparator.compare(testUri, bytes, goldenKey);
 /// ```
 final class TestGoldenComparator {
   /// Creates a [TestGoldenComparator] instance.
   TestGoldenComparator({
-    required String flutterTesterBinPath,
-    required TestCompiler Function() compilerFactory,
-    required Logger logger,
-    required FileSystem fileSystem,
-    required ProcessManager processManager,
-    Map<String, String> environment = const <String, String>{},
-  }) : _tempDir = fileSystem.systemTempDirectory.createTempSync('flutter_web_platform.'),
-       _flutterTesterBinPath = flutterTesterBinPath,
-       _compilerFactory = compilerFactory,
-       _logger = logger,
-       _fileSystem = fileSystem,
-       _processManager = processManager,
-       _environment = environment;
+    required this._compilerFactory,
+    required this._flutterTesterBinPath,
+    required this._fs,
+    required this._logger,
+    required this._processManager,
+    this._environment = const <String, String>{},
+  }) {
+    _tempDir = _fs.systemTempDirectory.createTempSync('flutter_web_platform.');
+  }
 
   final String _flutterTesterBinPath;
-  final Directory _tempDir;
+  late final Directory _tempDir;
+  final FileSystem _fs;
   final Logger _logger;
-  final FileSystem _fileSystem;
   final ProcessManager _processManager;
   final Map<String, String> _environment;
-
   final TestCompiler Function() _compilerFactory;
   late final TestCompiler _compiler = _compilerFactory();
 
@@ -86,7 +82,7 @@ final class TestGoldenComparator {
     }
 
     final String bootstrap = TestGoldenComparatorProcess.generateBootstrap(
-      _fileSystem.file(testUri),
+      _fs.file(testUri),
       testUri,
       logger: _logger,
     );
@@ -149,9 +145,9 @@ final class TestGoldenComparator {
     Uri goldenKey,
     bool? updateGoldens,
   ) async {
-    final File imageFile = await (await _tempDir.createTemp(
-      'image',
-    )).childFile('image').writeAsBytes(bytes);
+    final File imageFile = await (await _tempDir.createTemp('image'))
+        .childFile('image')
+        .writeAsBytes(bytes);
     final TestGoldenComparatorProcess? process = await _processForTestFile(testUri);
     if (process == null) {
       return 'process was null';
@@ -313,8 +309,14 @@ class TestGoldenComparatorProcess {
     return streamIterator.current;
   }
 
+  static String _dartStringLiteral(String value) => jsonEncode(value).replaceAll(r'$', r'\$');
+
   static String generateBootstrap(File testFile, Uri testUri, {required Logger logger}) {
     final File? testConfigFile = findTestConfigFile(testFile, logger);
+    final String? testConfigUriLiteral = testConfigFile == null
+        ? null
+        : _dartStringLiteral(testConfigFile.uri.toString());
+    final String testUriLiteral = _dartStringLiteral(testUri.toString());
     // Generate comparator process for the file.
     return '''
 import 'dart:convert'; // flutter_ignore: dart_convert_import
@@ -322,10 +324,10 @@ import 'dart:io'; // flutter_ignore: dart_io_import
 
 import 'package:flutter_test/flutter_test.dart';
 
-${testConfigFile != null ? "import '${Uri.file(testConfigFile.path)}' as test_config;" : ""}
+${testConfigUriLiteral != null ? 'import $testConfigUriLiteral as test_config;' : ''}
 
 void main() async {
-  LocalFileComparator comparator = LocalFileComparator(Uri.parse('$testUri'));
+  LocalFileComparator comparator = LocalFileComparator(Uri.parse($testUriLiteral));
   goldenFileComparator = comparator;
 
   ${testConfigFile != null ? 'test_config.testExecutable(() async {' : ''}

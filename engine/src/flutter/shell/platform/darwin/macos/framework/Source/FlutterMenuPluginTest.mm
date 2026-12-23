@@ -7,6 +7,7 @@
 
 #import "flutter/shell/platform/common/platform_provided_menu.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterChannels.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterPluginMacOS.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterPluginRegistrarMacOS.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterViewController.h"
@@ -19,6 +20,8 @@
 #include "flutter/testing/testing.h"
 #include "gtest/gtest.h"
 
+FLUTTER_ASSERT_ARC
+
 @interface FakePluginRegistrar : NSObject <FlutterPluginRegistrar>
 @property(nonatomic, readonly) id<FlutterPlugin> plugin;
 @property(nonatomic, readonly) FlutterMethodChannel* channel;
@@ -27,6 +30,7 @@
 @implementation FakePluginRegistrar
 
 // Synthesize properties declared in FlutterPluginRegistrar protocol.
+@synthesize engineIdentifier;
 @synthesize messenger;
 @synthesize textures;
 @synthesize view;
@@ -64,6 +68,10 @@
 }
 
 - (NSViewController*)viewController {
+  return nil;
+}
+
+- (nullable NSView*)viewForIdentifier:(FlutterViewIdentifier)viewIdentifier {
   return nil;
 }
 @end

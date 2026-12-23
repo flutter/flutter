@@ -15,6 +15,7 @@ if (is_win) {
 }
 
 import("//build/config/c++/c++.gni")
+import("//build/config/compiler/compiler.gni")
 import("//build/config/profiler.gni")
 import("//build/config/sanitizers/sanitizers.gni")
 import("//build/toolchain/ccache.gni")
@@ -411,6 +412,9 @@ config("compiler") {
       cflags += [ "--target=aarch64-linux-gnu" ]
       ldflags += [ "--target=aarch64-linux-gnu" ]
       cflags += [ "-DBORINGSSL_CLANG_SUPPORTS_DOT_ARCH" ]
+    } else if (current_cpu == "riscv64") {
+      cflags += [ "--target=riscv64-linux-gnu" ]
+      ldflags += [ "--target=riscv64-linux-gnu" ]
     }
   }
 
@@ -487,7 +491,12 @@ config("compiler") {
     configs = [ "//flutter/tools/fuchsia/gn-sdk/src/config:compiler" ]
   }
 
-  asmflags = cflags
+  # Assign compiler flags to asmflags for non-MASM assemblers. Windows x86/x64
+  # uses ml.exe/ml64.exe, which rejects C/C++ compiler flags such as /GS, /FS,
+  # /guard:cf, -m64, and -fcolor-diagnostics (warning A4018).
+  if (!is_win || current_cpu == "arm64") {
+    asmflags = cflags
+  }
 }
 
 # C++ modules (available and enabled by default in C++20 and above) are
@@ -637,9 +646,18 @@ config("runtime_library") {
       "-I" + _libcxxabi_include,
     ]
 
-    # Unwind seemes to be in these libraries in Linux.
-    if (!is_linux) {
-      ldflags += [ "-nostdlib++" ]
+    ldflags += [ "-nostdlib++" ]
+
+    if (is_linux) {
+      # Our custom libcxx doesn't include the unwinder, which is included in
+      # libc++.a. Link the libunwind directly.
+      #
+      # Keep libunwind's symbols out of the dynamic symbol table of shared
+      # libraries we link it into.
+      ldflags += [
+        "--unwindlib=libunwind",
+        "-Wl,--exclude-libs,libunwind.a",
+      ]
     }
   }
 
@@ -1016,6 +1034,7 @@ config("optimize") {
     cflags = [ "/O1" ] + common_optimize_on_cflags + [ "/Oi" ]
   } else if (is_ios) {
     cflags = [ "-Os" ] + common_optimize_on_cflags  # Favor size over speed.
+    swiftflags = [ "-Osize" ]
   } else if (is_android || is_fuchsia) {
     cflags = [ "-Oz" ] + common_optimize_on_cflags  # Favor size over speed.
   } else if (is_wasm) {
@@ -1027,19 +1046,42 @@ config("optimize") {
   } else {
     if (optimize_for_size) {
       cflags = [ "-Os" ] + common_optimize_on_cflags
+      swiftflags = [ "-Osize" ]
     } else {
       cflags = [ "-O2" ] + common_optimize_on_cflags
+      swiftflags = [ "-O" ]
     }
   }
 
   lto_flags = []
   if (enable_lto &&
       (is_linux || is_ios || is_mac || is_android || is_fuchsia || is_wasm)) {
-    lto_flags += [ "-flto" ]
+    if (use_thin_lto) {
+      lto_flags += [ "-flto=thin" ]
+    } else {
+      lto_flags += [ "-flto" ]
+    }
   }
 
   ldflags = common_optimize_on_ldflags + lto_flags
   cflags += lto_flags
+
+  # Windows LTO flags live in the separate "win_thin_lto" config below so that
+  # individual targets can opt out of LTO.
+}
+
+# ThinLTO for Windows. This is a default config for optimized Windows builds
+# (see //build/config/BUILDCONFIG.gn). It is kept separate from "optimize" so
+# that targets can remove it to opt out of LTO.
+#
+# On Windows only ThinLTO is supported. clang-cl emits LLVM bitcode objects
+# and lld-link (see //build/toolchain/win) performs the ThinLTO backend
+# automatically when it sees bitcode inputs, so no LTO specific linker flag is
+# needed.
+config("win_thin_lto") {
+  if (is_win && enable_lto && use_thin_lto) {
+    cflags = [ "-flto=thin" ]
+  }
 }
 
 # Turn off optimizations.
@@ -1070,6 +1112,7 @@ config("no_optimize") {
     ldflags = common_optimize_on_ldflags
   } else {
     cflags = [ "-O0" ]
+    swiftflags = [ "-Onone" ]
   }
 }
 

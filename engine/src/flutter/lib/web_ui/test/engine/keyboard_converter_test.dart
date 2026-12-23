@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:fake_async/fake_async.dart';
 import 'package:meta/meta.dart' show isTest;
-import 'package:quiver/testing/async.dart';
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
@@ -971,8 +971,7 @@ void testMain() {
         expect(
           keyDataList,
           hasLength(2),
-          reason:
-              'No synthetic key up should be generated after debounce delay if no modifier is involved.',
+          reason: 'No synthetic key up should be generated after debounce delay if no modifier is involved.',
         );
 
         keyDataList.clear();

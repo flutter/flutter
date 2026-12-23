@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:ui';
+///
 /// @docImport 'package:flutter/services.dart';
 /// @docImport 'package:flutter/widgets.dart';
 /// @docImport 'package:flutter_driver/driver_extension.dart';
@@ -124,7 +126,8 @@ abstract class FlutterDriver {
   ///
   /// The `dartVmServiceUrl` parameter is the URL to the Dart VM service. If
   /// not specified, the URL specified by the `VM_SERVICE_URL` environment
-  /// variable is used. One or the other must be specified.
+  /// variable is used (or `FLUTTER_WEB_URL` before `VM_SERVICE_URL` when
+  /// `FLUTTER_WEB_TEST` is set). One or the other must be specified.
   ///
   /// The `printCommunication` parameter determines whether the command
   /// communication between the test and the app should be printed to stdout.
@@ -255,7 +258,7 @@ abstract class FlutterDriver {
     await sendCommand(WaitForCondition(const NoTransientCallbacks(), timeout: timeout));
   }
 
-  /// Waits until the next [dart:ui.PlatformDispatcher.onReportTimings] is
+  /// Waits until the next [PlatformDispatcher.onReportTimings] is
   /// called.
   ///
   /// Use this method to wait for the first frame to be rasterized during the
@@ -279,7 +282,7 @@ abstract class FlutterDriver {
   /// Returns the point at the top left of the widget identified by `finder`.
   ///
   /// The offset is expressed in logical pixels and can be translated to
-  /// device pixels via [dart:ui.FlutterView.devicePixelRatio].
+  /// device pixels via [FlutterView.devicePixelRatio].
   Future<DriverOffset> getTopLeft(SerializableFinder finder, {Duration? timeout}) async {
     return _getOffset(finder, OffsetType.topLeft, timeout: timeout);
   }
@@ -287,7 +290,7 @@ abstract class FlutterDriver {
   /// Returns the point at the top right of the widget identified by `finder`.
   ///
   /// The offset is expressed in logical pixels and can be translated to
-  /// device pixels via [dart:ui.FlutterView.devicePixelRatio].
+  /// device pixels via [FlutterView.devicePixelRatio].
   Future<DriverOffset> getTopRight(SerializableFinder finder, {Duration? timeout}) async {
     return _getOffset(finder, OffsetType.topRight, timeout: timeout);
   }
@@ -295,7 +298,7 @@ abstract class FlutterDriver {
   /// Returns the point at the bottom left of the widget identified by `finder`.
   ///
   /// The offset is expressed in logical pixels and can be translated to
-  /// device pixels via [dart:ui.FlutterView.devicePixelRatio].
+  /// device pixels via [FlutterView.devicePixelRatio].
   Future<DriverOffset> getBottomLeft(SerializableFinder finder, {Duration? timeout}) async {
     return _getOffset(finder, OffsetType.bottomLeft, timeout: timeout);
   }
@@ -303,7 +306,7 @@ abstract class FlutterDriver {
   /// Returns the point at the bottom right of the widget identified by `finder`.
   ///
   /// The offset is expressed in logical pixels and can be translated to
-  /// device pixels via [dart:ui.FlutterView.devicePixelRatio].
+  /// device pixels via [FlutterView.devicePixelRatio].
   Future<DriverOffset> getBottomRight(SerializableFinder finder, {Duration? timeout}) async {
     return _getOffset(finder, OffsetType.bottomRight, timeout: timeout);
   }
@@ -311,7 +314,7 @@ abstract class FlutterDriver {
   /// Returns the point at the center of the widget identified by `finder`.
   ///
   /// The offset is expressed in logical pixels and can be translated to
-  /// device pixels via [dart:ui.FlutterView.devicePixelRatio].
+  /// device pixels via [FlutterView.devicePixelRatio].
   Future<DriverOffset> getCenter(SerializableFinder finder, {Duration? timeout}) async {
     return _getOffset(finder, OffsetType.center, timeout: timeout);
   }
@@ -581,9 +584,8 @@ abstract class FlutterDriver {
   /// callback in [enableFlutterDriverExtension] that can successfully handle
   /// these requests.
   Future<String> requestData(String? message, {Duration? timeout}) async {
-    return RequestDataResult.fromJson(
-      await sendCommand(RequestData(message, timeout: timeout)),
-    ).message;
+    return RequestDataResult.fromJson(await sendCommand(RequestData(message, timeout: timeout)))
+        .message;
   }
 
   /// Turns semantics on or off in the Flutter app under test.

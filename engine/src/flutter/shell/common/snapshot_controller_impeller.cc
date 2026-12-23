@@ -63,32 +63,78 @@ std::shared_ptr<impeller::Texture> DoMakeRasterSnapshot(
 
   return impeller::DisplayListToTexture(
       display_list, render_target_size, *context,
-      /*reset_host_buffer=*/false,
-      /*generate_mips=*/true, impeller_pixel_format);
+      /*reset_host_buffer=*/true,
+      /*generate_mips=*/false, impeller_pixel_format);
+}
+
+/// The rendering context state a snapshot needs. |pbuffer_surface| and
+/// |context_result| must be kept alive for the duration of the snapshot to
+/// keep the context current.
+struct SnapshotContext {
+  // Destroyed in reverse order: the context result is released before the
+  // offscreen surface it made current.
+  std::unique_ptr<Surface> pbuffer_surface;
+  std::unique_ptr<GLContextResult> context_result;
+  std::shared_ptr<impeller::AiksContext> aiks_context;
+};
+
+/// Makes a rendering context current and selects the single AiksContext a
+/// snapshot must use.
+///
+/// Constructing an AiksContext issues graphics commands, so on backends that
+/// need a current context (OpenGL ES) the AiksContext is only obtained once a
+/// context is current. If no context can be made current, the returned
+/// |aiks_context| is nullptr and the snapshot must fail.
+SnapshotContext MakeSnapshotContextCurrent(
+    const SnapshotController::Delegate& delegate) {
+  SnapshotContext result;
+  // Prefer reusing the AiksContext of the onscreen surface, if any.
+  Surface* surface = delegate.GetSurface().get();
+  // Otherwise, try to create an offscreen surface. Only backends needing a
+  // current context (OpenGL ES) produce one; others may have a producer
+  // returning nullptr (Android Vulkan).
+  const std::unique_ptr<SnapshotSurfaceProducer>& producer =
+      delegate.GetSnapshotSurfaceProducer();
+  if (!surface && producer) {
+    result.pbuffer_surface = producer->CreateSnapshotSurface();
+    surface = result.pbuffer_surface.get();
+  }
+  if (surface) {
+    // Use the surface's own AiksContext. For an offscreen surface, the
+    // producer made it current before constructing that AiksContext, so asking
+    // the delegate would needlessly construct yet another one.
+    result.context_result = surface->MakeRenderContextCurrent();
+    if (result.context_result && result.context_result->GetResult()) {
+      result.aiks_context = surface->GetAiksContext();
+    }
+    return result;
+  }
+  // No onscreen or offscreen surface. The delegate constructs an AiksContext
+  // directly on backends that have no notion of a current context (Metal,
+  // Vulkan) and returns nullptr on those that do (OpenGL ES), failing the
+  // snapshot.
+  result.aiks_context = delegate.GetAiksContext();
+  return result;
 }
 
 std::shared_ptr<impeller::Texture> DoMakeRasterSnapshot(
-    const sk_sp<DisplayList>& display_list,
+    const SnapshotDelegate::SnapshotDisplayListProvider& provider,
     DlISize size,
     const SnapshotController::Delegate& delegate,
     SnapshotPixelFormat pixel_format) {
-  // Ensure that the current thread has a rendering context. This must be done
-  // before calling GetAiksContext because constructing the AiksContext may
-  // invoke graphics APIs.
-  std::unique_ptr<Surface> pbuffer_surface;
-  std::unique_ptr<GLContextResult> context_result;
-  if (delegate.GetSurface()) {
-    context_result = delegate.GetSurface()->MakeRenderContextCurrent();
-  } else if (delegate.GetSnapshotSurfaceProducer()) {
-    pbuffer_surface =
-        delegate.GetSnapshotSurfaceProducer()->CreateSnapshotSurface();
-    if (pbuffer_surface) {
-      context_result = pbuffer_surface->MakeRenderContextCurrent();
-    }
+  SnapshotContext snapshot_context = MakeSnapshotContextCurrent(delegate);
+  const std::shared_ptr<impeller::AiksContext>& aiks_context =
+      snapshot_context.aiks_context;
+  if (!aiks_context) {
+    return nullptr;
   }
-
-  return DoMakeRasterSnapshot(display_list, size, delegate.GetAiksContext(),
-                              pixel_format);
+  // Produce the display list (for example, flatten a layer tree) only now that
+  // a context is current, and with the AiksContext that renders it.
+  sk_sp<DisplayList> display_list = provider(aiks_context.get());
+  if (!display_list) {
+    return nullptr;
+  }
+  return DoMakeRasterSnapshot(display_list, size, aiks_context, pixel_format);
 }
 
 std::shared_ptr<impeller::Texture> DoMakeRasterSnapshot(
@@ -128,10 +174,11 @@ sk_sp<SkImage> SnapshotControllerImpeller::MakeSkiaSnapshotSync(
 }
 
 void SnapshotControllerImpeller::MakeImpellerSnapshot(
-    sk_sp<DisplayList> display_list,
+    SnapshotDelegate::SnapshotDisplayListProvider provider,
     DlISize picture_size,
     std::function<void(const std::shared_ptr<impeller::Texture>&)> callback,
     SnapshotPixelFormat pixel_format) {
+  FML_DCHECK(provider);
   std::shared_ptr<const fml::SyncSwitch> sync_switch =
       GetDelegate().GetIsGpuDisabledSyncSwitch();
   sync_switch->Execute(
@@ -139,31 +186,40 @@ void SnapshotControllerImpeller::MakeImpellerSnapshot(
           .SetIfTrue([&] {
             std::shared_ptr<impeller::AiksContext> context =
                 GetDelegate().GetAiksContext();
-            if (context) {
-              context->GetContext()->StoreTaskForGPU(
-                  [context, sync_switch, display_list = std::move(display_list),
-                   picture_size, callback, pixel_format] {
-                    callback(DoMakeRasterSnapshot(display_list, picture_size,
-                                                  sync_switch, context,
-                                                  pixel_format));
-                  },
-                  [callback]() { callback(nullptr); });
-            } else {
+            if (!context) {
               callback(nullptr);
+              return;
             }
+            // Only iOS disables the GPU, and Metal has no current context to
+            // make. Produce the display list now so the layer tree (if any)
+            // is not kept alive until the GPU becomes available.
+            sk_sp<DisplayList> display_list = provider(context.get());
+            if (!display_list) {
+              callback(nullptr);
+              return;
+            }
+            context->GetContext()->StoreTaskForGPU(
+                [context, sync_switch, display_list = std::move(display_list),
+                 picture_size, callback, pixel_format] {
+                  callback(DoMakeRasterSnapshot(display_list, picture_size,
+                                                sync_switch, context,
+                                                pixel_format));
+                },
+                [callback]() { callback(nullptr); });
           })
           .SetIfFalse([&] {
-            callback(DoMakeRasterSnapshot(display_list, picture_size,
-                                          GetDelegate(), pixel_format));
+            callback(DoMakeRasterSnapshot(provider, picture_size, GetDelegate(),
+                                          pixel_format));
           }));
 }
 
 std::shared_ptr<impeller::Texture>
 SnapshotControllerImpeller::MakeImpellerSnapshotSync(
-    sk_sp<DisplayList> display_list,
+    SnapshotDelegate::SnapshotDisplayListProvider provider,
     DlISize picture_size,
     SnapshotPixelFormat pixel_format) {
-  return DoMakeRasterSnapshot(display_list, picture_size, GetDelegate(),
+  FML_DCHECK(provider);
+  return DoMakeRasterSnapshot(provider, picture_size, GetDelegate(),
                               pixel_format);
 }
 

@@ -2,11 +2,11 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:convert' show utf8;
 import 'dart:ffi' hide Size;
 import 'dart:io';
 import 'dart:ui' show Display, FlutterView;
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 
@@ -39,6 +39,14 @@ To try experimental windowing APIs:
 
 See: https://github.com/flutter/flutter/issues/30701.
 ''';
+
+FlutterView _flutterViewForId(int viewId) {
+  final FlutterView? view = WidgetsBinding.instance.platformDispatcher.view(id: viewId);
+  if (view == null) {
+    throw StateError('No FlutterView with viewId $viewId was found on the platform dispatcher.');
+  }
+  return view;
+}
 
 /// [WindowingOwner] implementation for macOS.
 ///
@@ -87,6 +95,7 @@ class WindowingOwnerMacOS extends WindowingOwner {
       delegate: delegate,
       size: size,
       title: title,
+      resizable: resizable,
     );
     _activeControllers.add(controller);
     return controller;
@@ -107,6 +116,7 @@ class WindowingOwnerMacOS extends WindowingOwner {
       size: size,
       parent: parent,
       title: title,
+      resizable: resizable,
     );
     _activeControllers.add(controller);
     return controller;
@@ -162,7 +172,7 @@ class WindowingOwnerMacOS extends WindowingOwner {
   /// The window handle is a pointer to the NSWindow instance.
   static Pointer<Void> getWindowHandle(FlutterView view) {
     return _MacOSPlatformInterface.getWindowHandle(
-      PlatformDispatcher.instance.engineId!,
+      WidgetsBinding.instance.platformDispatcher.engineId!,
       view.viewId,
     );
   }
@@ -179,7 +189,19 @@ class WindowingOwnerMacOS extends WindowingOwner {
     bool resizable = false,
     String? title,
   }) {
-    throw UnimplementedError('Satellite windows are not yet implemented on macOS.');
+    final controller = SatelliteWindowControllerMacOS(
+      owner: this,
+      parent: parent,
+      initialAnchorRect: initialAnchorRect,
+      initialPositioner: initialPositioner,
+      delegate: delegate,
+      size: size,
+      constraints: constraints,
+      resizable: resizable,
+      title: title,
+    );
+    _activeControllers.add(controller);
+    return controller;
   }
 }
 
@@ -307,15 +329,12 @@ class TooltipWindowControllerMacOS extends TooltipWindowController with _WindowC
   /// Creates a new tooltip window controller for macOS.
   TooltipWindowControllerMacOS({
     required WindowingOwnerMacOS owner,
-    required TooltipWindowControllerDelegate delegate,
+    required this._delegate,
     required BoxConstraints contentSizeConstraints,
     required BaseWindowController parent,
-    required Rect anchorRect,
-    required WindowPositioner positioner,
-  }) : _anchorRect = anchorRect,
-       _positioner = positioner,
-       _delegate = delegate,
-       _parent = parent,
+    required this._anchorRect,
+    required this._positioner,
+  }) : _parent = parent,
        super.empty() {
     _initController(owner);
 
@@ -328,10 +347,7 @@ class TooltipWindowControllerMacOS extends TooltipWindowController with _WindowC
       parentViewId: parent.rootView.viewId,
     );
 
-    final FlutterView flutterView = WidgetsBinding.instance.platformDispatcher.views.firstWhere(
-      (FlutterView view) => view.viewId == viewId,
-    );
-    rootView = flutterView;
+    rootView = _flutterViewForId(viewId);
   }
 
   @override
@@ -369,7 +385,7 @@ class TooltipWindowControllerMacOS extends TooltipWindowController with _WindowC
     Pointer<_Rect> outputRect,
   ) {
     super._handleOnGetWindowPosition(childSize, parentRect, outputRect);
-    final Pointer<_Rect> result = _allocator<_Rect>();
+    final Pointer<_Rect> result = calloc<_Rect>();
     final Rect targetRect = _positioner.placeWindow(
       childSize: childSize.ref.toSize(),
       anchorRect: _anchorRect.translate(parentRect.ref.left, parentRect.ref.top),
@@ -405,15 +421,12 @@ class PopupWindowControllerMacOS extends PopupWindowController with _WindowContr
   /// Creates a new tooltip window controller for macOS.
   PopupWindowControllerMacOS({
     required WindowingOwnerMacOS owner,
-    required PopupWindowControllerDelegate delegate,
+    required this._delegate,
     required BoxConstraints contentSizeConstraints,
     required BaseWindowController parent,
-    required Rect anchorRect,
-    required WindowPositioner positioner,
-  }) : _anchorRect = anchorRect,
-       _positioner = positioner,
-       _delegate = delegate,
-       _parent = parent,
+    required this._anchorRect,
+    required this._positioner,
+  }) : _parent = parent,
        super.empty() {
     _initController(owner);
 
@@ -426,10 +439,7 @@ class PopupWindowControllerMacOS extends PopupWindowController with _WindowContr
       parentViewId: parent.rootView.viewId,
     );
 
-    final FlutterView flutterView = WidgetsBinding.instance.platformDispatcher.views.firstWhere(
-      (FlutterView view) => view.viewId == viewId,
-    );
-    rootView = flutterView;
+    rootView = _flutterViewForId(viewId);
   }
 
   @override
@@ -472,7 +482,7 @@ class PopupWindowControllerMacOS extends PopupWindowController with _WindowContr
     Pointer<_Rect> outputRect,
   ) {
     super._handleOnGetWindowPosition(childSize, parentRect, outputRect);
-    final Pointer<_Rect> result = _allocator<_Rect>();
+    final Pointer<_Rect> result = calloc<_Rect>();
     final Rect targetRect = _positioner.placeWindow(
       childSize: childSize.ref.toSize(),
       anchorRect: _anchorRect.translate(parentRect.ref.left, parentRect.ref.top),
@@ -501,6 +511,141 @@ class PopupWindowControllerMacOS extends PopupWindowController with _WindowContr
   Rect _anchorRect;
 }
 
+/// MacOS specific implementation of [SatelliteWindowController].
+///
+/// {@macro flutter.widgets.windowing.experimental}
+class SatelliteWindowControllerMacOS extends SatelliteWindowController with _WindowControllerMixin {
+  /// Creates a new satellite window controller for macOS.
+  SatelliteWindowControllerMacOS({
+    required WindowingOwnerMacOS owner,
+    required this._delegate,
+    required BaseWindowController parent,
+    required this._initialAnchorRect,
+    required this._initialPositioner,
+    Size? size,
+    BoxConstraints? constraints,
+    bool resizable = false,
+    String? title,
+  }) : _parent = parent,
+       super.empty() {
+    _initController(owner);
+
+    final int viewId = _MacOSPlatformInterface.createSatelliteWindow(
+      parentViewId: parent.rootView.viewId,
+      size: size,
+      constraints: constraints,
+      resizable: resizable,
+      onShouldClose: _onShouldClose.nativeFunction,
+      onWillClose: _onWillClose.nativeFunction,
+      onNotifyListeners: _onResize.nativeFunction,
+      onGetWindowPosition: _onGetWindowPosition.nativeFunction,
+    );
+    rootView = _flutterViewForId(viewId);
+    if (title != null) {
+      setTitle(title);
+    }
+    _MacOSPlatformInterface.updateWindowPosition(windowHandle);
+  }
+
+  @override
+  void _handleOnResize() {
+    notifyListeners();
+  }
+
+  @override
+  void _handleOnShouldClose() {
+    _delegate.onWindowCloseRequested(this);
+  }
+
+  @override
+  void _handleOnWillClose() {
+    super._handleOnWillClose();
+    notifyListeners();
+    _delegate.onWindowDestroyed();
+  }
+
+  @override
+  void activate() {
+    _ensureNotDestroyed();
+    _MacOSPlatformInterface.activate(windowHandle);
+  }
+
+  @override
+  bool get isActivated => _MacOSPlatformInterface.isActivated(windowHandle);
+
+  @override
+  BaseWindowController get parent => _parent;
+
+  @override
+  void setConstraints(BoxConstraints constraints) {
+    _ensureNotDestroyed();
+    _MacOSPlatformInterface.setWindowConstraints(windowHandle, constraints);
+  }
+
+  @override
+  void setParent(BaseWindowController parent) {
+    _ensureNotDestroyed();
+    _MacOSPlatformInterface.reparent(
+      WidgetsBinding.instance.platformDispatcher.engineId!,
+      windowHandle,
+      parent.rootView.viewId,
+    );
+  }
+
+  @override
+  void setSize(Size size) {
+    _ensureNotDestroyed();
+    _MacOSPlatformInterface.setWindowContentSize(windowHandle, size);
+  }
+
+  @override
+  void setTitle(String title) {
+    _ensureNotDestroyed();
+    _MacOSPlatformInterface.setWindowTitle(windowHandle, title);
+    notifyListeners();
+  }
+
+  @override
+  Pointer<_Rect> _handleOnGetWindowPosition(
+    Pointer<_Size> childSize,
+    Pointer<_Rect> parentRect,
+    Pointer<_Rect> outputRect,
+  ) {
+    super._handleOnGetWindowPosition(childSize, parentRect, outputRect);
+    Rect parent = parentRect.ref.toRect();
+    Rect? anchor = _initialAnchorRect;
+    if (anchor == null) {
+      final Pointer<Void> parentHandle = _MacOSPlatformInterface.getParent(windowHandle);
+      final Rect anchorExpanded = _MacOSPlatformInterface.frameRectAsAnchorRect(parentHandle)
+          .toRect()
+          .translate(parent.left, parent.top);
+      parent = parent.expandToInclude(anchorExpanded);
+      anchor = Rect.fromLTWH(0, 0, parent.width, parent.height);
+    }
+
+    final Pointer<_Rect> result = calloc<_Rect>();
+    final Rect targetRect = _initialPositioner.placeWindow(
+      childSize: childSize.ref.toSize(),
+      anchorRect: anchor.translate(parent.left, parent.top),
+      parentRect: parent,
+      displayRect: outputRect.ref.toRect(),
+    );
+    result.ref.left = targetRect.left;
+    result.ref.top = targetRect.top;
+    result.ref.width = childSize.ref.width;
+    result.ref.height = childSize.ref.height;
+    return result;
+  }
+
+  @override
+  String get title => _MacOSPlatformInterface.getTitle(windowHandle);
+
+  final BaseWindowController _parent;
+  final SatelliteWindowControllerDelegate _delegate;
+  final WindowPositioner _initialPositioner;
+  final Rect? _initialAnchorRect;
+}
+
 /// Implementation of [WindowController] for the macOS platform.
 ///
 /// {@macro flutter.widgets.windowing.experimental}
@@ -513,12 +658,12 @@ class WindowControllerMacOS extends WindowController with _WindowControllerMixin
   /// completes the FlutterView is created and framework is aware of it.
   WindowControllerMacOS({
     required WindowingOwnerMacOS owner,
-    required WindowControllerDelegate delegate,
+    required this._delegate,
     required Size? size,
+    required bool resizable,
     BoxConstraints? constraints,
     String? title,
-  }) : _delegate = delegate,
-       super.empty() {
+  }) : super.empty() {
     _initController(owner);
 
     final int viewId = _MacOSPlatformInterface.createWindow(
@@ -527,11 +672,9 @@ class WindowControllerMacOS extends WindowController with _WindowControllerMixin
       onShouldClose: _onShouldClose.nativeFunction,
       onWillClose: _onWillClose.nativeFunction,
       onNotifyListeners: _onResize.nativeFunction,
+      resizable: resizable,
     );
-    final FlutterView flutterView = WidgetsBinding.instance.platformDispatcher.views.firstWhere(
-      (FlutterView view) => view.viewId == viewId,
-    );
-    rootView = flutterView;
+    rootView = _flutterViewForId(viewId);
     if (title != null) {
       setTitle(title);
     }
@@ -648,13 +791,13 @@ class DialogWindowControllerMacOS extends DialogWindowController with _WindowCon
   /// completes the FlutterView is created and framework is aware of it.
   DialogWindowControllerMacOS({
     required WindowingOwnerMacOS owner,
-    required DialogWindowControllerDelegate delegate,
+    required this._delegate,
     required Size? size,
+    required bool resizable,
     this.parent,
     BoxConstraints? constraints,
     String? title,
-  }) : _delegate = delegate,
-       super.empty() {
+  }) : super.empty() {
     _initController(owner);
 
     final int viewId = _MacOSPlatformInterface.createDialogWindow(
@@ -664,11 +807,9 @@ class DialogWindowControllerMacOS extends DialogWindowController with _WindowCon
       onWillClose: _onWillClose.nativeFunction,
       onNotifyListeners: _onResize.nativeFunction,
       parentViewId: parent?.rootView.viewId,
+      resizable: resizable,
     );
-    final FlutterView flutterView = WidgetsBinding.instance.platformDispatcher.views.firstWhere(
-      (FlutterView view) => view.viewId == viewId,
-    );
-    rootView = flutterView;
+    rootView = _flutterViewForId(viewId);
     if (title != null) {
       setTitle(title);
     }
@@ -761,6 +902,9 @@ final class _WindowCreationRequest extends Struct {
   external bool hasConstraints;
   external _Constraints constraints;
 
+  @Bool()
+  external bool resizable;
+
   @Int64()
   external int parentViewId;
 
@@ -852,12 +996,12 @@ class _MacOSPlatformInterface {
   external static void _setWindowContentSize(Pointer<Void> windowHandle, Pointer<_Size> size);
 
   static void setWindowContentSize(Pointer<Void> windowHandle, Size size) {
-    final Pointer<_Size> ffiSize = _allocator<_Size>();
+    final Pointer<_Size> ffiSize = calloc<_Size>();
     ffiSize.ref
       ..width = size.width
       ..height = size.height;
     _setWindowContentSize(windowHandle, ffiSize);
-    _allocator.free(ffiSize);
+    calloc.free(ffiSize);
   }
 
   @Native<Void Function(Pointer<Void>, Pointer<_Constraints>)>(
@@ -869,7 +1013,7 @@ class _MacOSPlatformInterface {
   );
 
   static void setWindowConstraints(Pointer<Void> windowHandle, BoxConstraints constraints) {
-    final Pointer<_Constraints> ffiConstraints = _allocator<_Constraints>();
+    final Pointer<_Constraints> ffiConstraints = calloc<_Constraints>();
     ffiConstraints.ref
       ..minWidth = constraints.minWidth
       ..minHeight = constraints.minHeight
@@ -877,7 +1021,7 @@ class _MacOSPlatformInterface {
       ..maxHeight = constraints.maxHeight;
 
     _setWindowConstraints(windowHandle, ffiConstraints);
-    _allocator.free(ffiConstraints);
+    calloc.free(ffiConstraints);
   }
 
   @Native<Int64 Function(Int64, Pointer<_WindowCreationRequest>)>(
@@ -892,8 +1036,9 @@ class _MacOSPlatformInterface {
     required Pointer<NativeFunction<Void Function()>> onShouldClose,
     required Pointer<NativeFunction<Void Function()>> onWillClose,
     required Pointer<NativeFunction<Void Function()>> onNotifyListeners,
+    required bool resizable,
   }) {
-    final Pointer<_WindowCreationRequest> request = _allocator<_WindowCreationRequest>()
+    final Pointer<_WindowCreationRequest> request = calloc<_WindowCreationRequest>()
       ..ref.onShouldClose = onShouldClose
       ..ref.onWillClose = onWillClose
       ..ref.onNotifyListeners = onNotifyListeners;
@@ -905,6 +1050,10 @@ class _MacOSPlatformInterface {
         ..contentSize.height = size.height;
     }
 
+    if (size == null) {
+      constraints ??= const BoxConstraints();
+    }
+
     if (constraints != null) {
       request.ref
         ..hasConstraints = true
@@ -913,11 +1062,9 @@ class _MacOSPlatformInterface {
         ..constraints.maxWidth = constraints.maxWidth
         ..constraints.maxHeight = constraints.maxHeight;
     }
-    final int viewId = _createWindow(
-      WidgetsBinding.instance.platformDispatcher.engineId!,
-      request,
-    );
-    _allocator.free(request);
+    request.ref.resizable = resizable;
+    final int viewId = _createWindow(WidgetsBinding.instance.platformDispatcher.engineId!, request);
+    calloc.free(request);
     return viewId;
   }
 
@@ -929,13 +1076,14 @@ class _MacOSPlatformInterface {
   /// Creates a new window and returns the viewId of the created FlutterView.
   static int createDialogWindow({
     required Size? size,
+    required bool resizable,
     BoxConstraints? constraints,
     int? parentViewId,
     required Pointer<NativeFunction<Void Function()>> onShouldClose,
     required Pointer<NativeFunction<Void Function()>> onWillClose,
     required Pointer<NativeFunction<Void Function()>> onNotifyListeners,
   }) {
-    final Pointer<_WindowCreationRequest> request = _allocator<_WindowCreationRequest>()
+    final Pointer<_WindowCreationRequest> request = calloc<_WindowCreationRequest>()
       ..ref.onShouldClose = onShouldClose
       ..ref.onWillClose = onWillClose
       ..ref.onNotifyListeners = onNotifyListeners
@@ -956,6 +1104,12 @@ class _MacOSPlatformInterface {
         ..constraints.maxWidth = constraints.maxWidth
         ..constraints.maxHeight = constraints.maxHeight;
     }
+    request.ref.resizable = resizable;
+
+    if (size == null) {
+      constraints ??= const BoxConstraints();
+    }
+
     try {
       final int viewId = _createDialogWindow(
         WidgetsBinding.instance.platformDispatcher.engineId!,
@@ -963,7 +1117,7 @@ class _MacOSPlatformInterface {
       );
       return viewId;
     } finally {
-      _allocator.free(request);
+      calloc.free(request);
     }
   }
 
@@ -990,7 +1144,7 @@ class _MacOSPlatformInterface {
     >
     onGetWindowPosition,
   }) {
-    final Pointer<_WindowCreationRequest> request = _allocator<_WindowCreationRequest>()
+    final Pointer<_WindowCreationRequest> request = calloc<_WindowCreationRequest>()
       ..ref.onShouldClose = onShouldClose
       ..ref.onWillClose = onWillClose
       ..ref.onNotifyListeners = onNotifyListeners
@@ -1004,8 +1158,11 @@ class _MacOSPlatformInterface {
       ..constraints.maxWidth = constraints.maxWidth
       ..constraints.maxHeight = constraints.maxHeight;
 
-    final int viewId = _createTooltipWindow(PlatformDispatcher.instance.engineId!, request);
-    _allocator.free(request);
+    final int viewId = _createTooltipWindow(
+      WidgetsBinding.instance.platformDispatcher.engineId!,
+      request,
+    );
+    calloc.free(request);
     return viewId;
   }
 
@@ -1032,7 +1189,7 @@ class _MacOSPlatformInterface {
     >
     onGetWindowPosition,
   }) {
-    final Pointer<_WindowCreationRequest> request = _allocator<_WindowCreationRequest>()
+    final Pointer<_WindowCreationRequest> request = calloc<_WindowCreationRequest>()
       ..ref.onShouldClose = onShouldClose
       ..ref.onWillClose = onWillClose
       ..ref.onNotifyListeners = onNotifyListeners
@@ -1046,8 +1203,72 @@ class _MacOSPlatformInterface {
       ..constraints.maxWidth = constraints.maxWidth
       ..constraints.maxHeight = constraints.maxHeight;
 
-    final int viewId = _createPopupWindow(PlatformDispatcher.instance.engineId!, request);
-    _allocator.free(request);
+    final int viewId = _createPopupWindow(
+      WidgetsBinding.instance.platformDispatcher.engineId!,
+      request,
+    );
+    calloc.free(request);
+    return viewId;
+  }
+
+  @Native<Int64 Function(Int64, Pointer<_WindowCreationRequest>)>(
+    symbol: 'InternalFlutter_WindowController_CreateSatelliteWindow',
+  )
+  external static int _createSatelliteWindow(int engineId, Pointer<_WindowCreationRequest> request);
+
+  /// Creates a new window and returns the viewId of the created FlutterView.
+  static int createSatelliteWindow({
+    required int parentViewId,
+    required Size? size,
+    required bool resizable,
+    BoxConstraints? constraints,
+    required Pointer<NativeFunction<Void Function()>> onShouldClose,
+    required Pointer<NativeFunction<Void Function()>> onWillClose,
+    required Pointer<NativeFunction<Void Function()>> onNotifyListeners,
+    required Pointer<
+      NativeFunction<
+        Pointer<_Rect> Function(
+          Pointer<_Size> childSize,
+          Pointer<_Rect> parentRect,
+          Pointer<_Rect> outputRect,
+        )
+      >
+    >
+    onGetWindowPosition,
+  }) {
+    final Pointer<_WindowCreationRequest> request = calloc<_WindowCreationRequest>()
+      ..ref.parentViewId = parentViewId
+      ..ref.onShouldClose = onShouldClose
+      ..ref.onWillClose = onWillClose
+      ..ref.onNotifyListeners = onNotifyListeners
+      ..ref.onGetWindowPosition = onGetWindowPosition;
+
+    if (size != null) {
+      request.ref
+        ..hasSize = true
+        ..contentSize.width = size.width
+        ..contentSize.height = size.height;
+    }
+
+    if (size == null) {
+      constraints ??= const BoxConstraints();
+    }
+
+    if (constraints != null) {
+      request.ref
+        ..hasConstraints = true
+        ..constraints.minWidth = constraints.minWidth
+        ..constraints.minHeight = constraints.minHeight
+        ..constraints.maxWidth = constraints.maxWidth
+        ..constraints.maxHeight = constraints.maxHeight;
+    }
+    request.ref.resizable = resizable;
+
+    final int viewId = _createSatelliteWindow(
+      WidgetsBinding.instance.platformDispatcher.engineId!,
+      request,
+    );
+    calloc.free(request);
     return viewId;
   }
 
@@ -1066,13 +1287,13 @@ class _MacOSPlatformInterface {
     return Size(size.width, size.height);
   }
 
-  @Native<Void Function(Pointer<Void>, Pointer<_Utf8>)>(symbol: 'InternalFlutter_Window_SetTitle')
-  external static void _setWindowTitle(Pointer<Void> windowHandle, Pointer<_Utf8> title);
+  @Native<Void Function(Pointer<Void>, Pointer<Utf8>)>(symbol: 'InternalFlutter_Window_SetTitle')
+  external static void _setWindowTitle(Pointer<Void> windowHandle, Pointer<Utf8> title);
 
   static void setWindowTitle(Pointer<Void> windowHandle, String title) {
-    final Pointer<_Utf8> titlePointer = title.toNativeUtf8();
+    final Pointer<Utf8> titlePointer = title.toNativeUtf8(allocator: calloc);
     _setWindowTitle(windowHandle, titlePointer);
-    _allocator.free(titlePointer);
+    calloc.free(titlePointer);
   }
 
   @Native<Void Function(Pointer<Void>, Bool)>(symbol: 'InternalFlutter_Window_SetMaximized')
@@ -1099,13 +1320,13 @@ class _MacOSPlatformInterface {
   @Native<Void Function(Pointer<Void>)>(symbol: 'InternalFlutter_Window_Activate')
   external static void activate(Pointer<Void> windowHandle);
 
-  @Native<Pointer<_Utf8> Function(Pointer<Void>)>(symbol: 'InternalFlutter_Window_GetTitle')
-  external static Pointer<_Utf8> _getTitle(Pointer<Void> windowHandle);
+  @Native<Pointer<Utf8> Function(Pointer<Void>)>(symbol: 'InternalFlutter_Window_GetTitle')
+  external static Pointer<Utf8> _getTitle(Pointer<Void> windowHandle);
 
   static String getTitle(Pointer<Void> windowHandle) {
-    final Pointer<_Utf8> title = _getTitle(windowHandle);
+    final Pointer<Utf8> title = _getTitle(windowHandle);
     final String result = title.toDartString();
-    _allocator.free(title);
+    calloc.free(title);
     return result;
   }
 
@@ -1115,117 +1336,15 @@ class _MacOSPlatformInterface {
   @Native<Void Function(Pointer<Void>)>(symbol: 'InternalFlutter_Window_UpdatePosition')
   external static void updateWindowPosition(Pointer<Void> windowHandle);
 
+  @Native<Void Function(Int64, Pointer<Void>, Int64)>(symbol: 'InternalFlutter_Window_Reparent')
+  external static void reparent(int engineId, Pointer<Void> windowHandle, int newParentViewId);
+
+  @Native<Pointer<Void> Function(Pointer<Void>)>(symbol: 'InternalFlutter_Window_GetParent')
+  external static Pointer<Void> getParent(Pointer<Void> windowHandle);
+
+  @Native<_Rect Function(Pointer<Void>)>(symbol: 'InternalFlutter_Window_FrameRectAsAnchorRect')
+  external static _Rect frameRectAsAnchorRect(Pointer<Void> windowHandle);
+
   @Native<_Offset Function(Pointer<Void>)>(symbol: 'InternalFlutter_Window_GetOffsetInParent')
   external static _Offset getOffsetInParent(Pointer<Void> windowHandle);
-}
-
-// FFI utilities.
-
-typedef _PosixCallocNative = Pointer<Void> Function(IntPtr num, IntPtr size);
-
-@Native<_PosixCallocNative>(symbol: 'calloc')
-external Pointer<Void> _posixCalloc(int num, int size);
-
-typedef _PosixFreeNative = Void Function(Pointer<NativeType>);
-
-@Native<Void Function(Pointer<NativeType>)>(symbol: 'free')
-external void _posixFree(Pointer<NativeType> ptr);
-
-final Pointer<NativeFunction<_PosixFreeNative>> _posixFreePointer =
-    Native.addressOf<NativeFunction<_PosixFreeNative>>(_posixFree);
-
-const _CallocAllocator _allocator = _CallocAllocator._();
-
-final class _CallocAllocator implements Allocator {
-  const _CallocAllocator._();
-
-  /// Allocates [byteCount] bytes of zero-initialized of memory on the native
-  /// heap.
-  @override
-  Pointer<T> allocate<T extends NativeType>(int byteCount, {int? alignment}) {
-    final Pointer<T> result = _posixCalloc(byteCount, 1).cast();
-
-    if (result.address == 0) {
-      throw ArgumentError('Could not allocate $byteCount bytes.');
-    }
-    return result;
-  }
-
-  /// Releases memory allocated on the native heap.
-  @override
-  void free(Pointer<NativeType> pointer) {
-    _posixFree(pointer);
-  }
-
-  /// Returns a pointer to a native free function.
-  Pointer<NativeFinalizerFunction> get nativeFree => _posixFreePointer;
-}
-
-/// The contents of a native zero-terminated array of UTF-8 code units.
-///
-/// The Utf8 type itself has no functionality, it's only intended to be used
-/// through a `Pointer<Utf8>` representing the entire array. This pointer is
-/// the equivalent of a char pointer (`const char*`) in C code.
-final class _Utf8 extends Opaque {}
-
-/// Extension method for converting a`Pointer<Utf8>` to a [String].
-extension _Utf8Pointer on Pointer<_Utf8> {
-  /// Converts this UTF-8 encoded string to a Dart string.
-  ///
-  /// Decodes the UTF-8 code units of this zero-terminated byte array as
-  /// Unicode code points and creates a Dart string containing those code
-  /// points.
-  ///
-  /// If [length] is provided, zero-termination is ignored and the result can
-  /// contain NUL characters.
-  ///
-  /// If [length] is not provided, the returned string is the string up til
-  /// but not including  the first NUL character.
-  String toDartString({int? length}) {
-    _ensureNotNullptr('toDartString');
-    final Pointer<Uint8> codeUnits = cast<Uint8>();
-    if (length != null) {
-      RangeError.checkNotNegative(length, 'length');
-    } else {
-      length = _length(codeUnits);
-    }
-    return utf8.decode(codeUnits.asTypedList(length));
-  }
-
-  static int _length(Pointer<Uint8> codeUnits) {
-    var length = 0;
-    while (codeUnits[length] != 0) {
-      length++;
-    }
-    return length;
-  }
-
-  void _ensureNotNullptr(String operation) {
-    if (this == nullptr) {
-      throw UnsupportedError("Operation '$operation' not allowed on a 'nullptr'.");
-    }
-  }
-}
-
-/// Extension method for converting a [String] to a `Pointer<Utf8>`.
-extension _StringUtf8Pointer on String {
-  /// Creates a zero-terminated [_Utf8] code-unit array from this String.
-  ///
-  /// If this [String] contains NUL characters, converting it back to a string
-  /// using [_Utf8Pointer.toDartString] will truncate the result if a length is
-  /// not passed.
-  ///
-  /// Unpaired surrogate code points in this [String] will be encoded as
-  /// replacement characters (U+FFFD, encoded as the bytes 0xEF 0xBF 0xBD) in
-  /// the UTF-8 encoded result. See [Utf8Encoder] for details on encoding.
-  ///
-  /// Returns an [allocator]-allocated pointer to the result.
-  Pointer<_Utf8> toNativeUtf8({Allocator allocator = _allocator}) {
-    final Uint8List units = utf8.encode(this);
-    final Pointer<Uint8> result = allocator<Uint8>(units.length + 1);
-    final Uint8List nativeString = result.asTypedList(units.length + 1);
-    nativeString.setAll(0, units);
-    nativeString[units.length] = 0;
-    return result.cast();
-  }
 }

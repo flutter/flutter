@@ -4,7 +4,7 @@
 
 import 'dart:typed_data';
 
-import 'package:quiver/testing/async.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
@@ -497,7 +497,7 @@ void testMain() {
       ]);
       messages.clear();
 
-      // Still too eary to synthesize a keyup event.
+      // Still too early to synthesize a keyup event.
       async.elapse(const Duration(milliseconds: 50));
       expect(messages, isEmpty);
 

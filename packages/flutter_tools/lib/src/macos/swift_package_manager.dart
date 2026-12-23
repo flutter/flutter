@@ -9,10 +9,13 @@ import '../base/config.dart';
 import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
+import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/template.dart';
 import '../base/version.dart';
+import '../context/tool_context.dart';
 import '../darwin/darwin.dart';
+import '../features.dart';
 import '../plugins.dart';
 import '../xcode_project.dart';
 import 'swift_packages.dart';
@@ -30,7 +33,16 @@ const kSwiftPackageCacheDirectoryName = 'SourcePackages';
 const kDisableSwiftPMInstructions =
     'You can also disable Swift Package Manager for the project by following these instructions:\n'
     '  https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-app-developers#how-to-turn-off-swift-package-manager\n'
-    'Disabling Swift Package Manager will not be allowed in a future version of Flutter.\n';
+    '$kSwiftPackageManagerDisabledWarning\n';
+
+const kConvertIOSEphemeralModule =
+    'To convert this project to use a standard iOS project:\n'
+    '  1. In pubspec.yaml, set "iosEphemeral: false" under "flutter: module:"\n'
+    '     (or remove the "module" section entirely if not targeting Android):\n'
+    '       flutter:\n'
+    '         module:\n'
+    '           iosEphemeral: false\n'
+    '  2. Run "flutter create ." in the project root.';
 
 /// Swift Package Manager is a dependency management solution for iOS and macOS
 /// applications.
@@ -41,23 +53,10 @@ const kDisableSwiftPMInstructions =
 ///   * https://developer.apple.com/documentation/packagedescription/package -
 ///     documentation on Swift Package Manager manifest file, Package.swift.
 class SwiftPackageManager {
-  const SwiftPackageManager({
-    required FileSystem fileSystem,
-    required TemplateRenderer templateRenderer,
-    required ProcessUtils processUtils,
-    required Config config,
-    Logger? logger,
-  }) : _fileSystem = fileSystem,
-       _templateRenderer = templateRenderer,
-       _processUtils = processUtils,
-       _config = config,
-       _logger = logger;
+  const SwiftPackageManager({required this._templateRenderer, required this._toolContext});
 
-  final FileSystem _fileSystem;
   final TemplateRenderer _templateRenderer;
-  final ProcessUtils _processUtils;
-  final Config _config;
-  final Logger? _logger;
+  final ToolContext _toolContext;
 
   Future<void> generatePluginsSwiftPackage(
     List<Plugin> plugins,
@@ -65,10 +64,13 @@ class SwiftPackageManager {
     XcodeBasedProject project, {
     bool flutterAsADependency = true,
   }) async {
+    final ToolContext(fs: FileSystem fileSystem, :Logger logger, platform: Platform hostPlatform) =
+        _toolContext;
     final String lockPath = project.ephemeralDirectory.childFile('.swift_pm.lock').path;
-    await _fileSystem.runLocked<void>(
+    await fileSystem.runLocked<void>(
       lockPath: lockPath,
-      logger: _logger,
+      platform: hostPlatform,
+      logger: logger,
       traceMessage:
           'Waiting to be able to obtain lock of Swift Package Manager directory: $lockPath',
       warningMessage:
@@ -78,7 +80,7 @@ class SwiftPackageManager {
         try {
           symlinkDirectory.createSync(recursive: true);
         } on FileSystemException catch (e) {
-          if (!_fileSystem.isDirectorySync(symlinkDirectory.path)) {
+          if (!fileSystem.isDirectorySync(symlinkDirectory.path)) {
             throwToolExit(
               'Failed to create Swift Packages directory at "${symlinkDirectory.path}": $e',
             );
@@ -164,6 +166,7 @@ class SwiftPackageManager {
     required Directory symlinkDirectory,
     required String pathRelativeTo,
   }) {
+    final FileSystem fileSystem = _toolContext.fs;
     final packageDependencies = <SwiftPackagePackageDependency>[];
     final targetDependencies = <SwiftPackageTargetDependency>[];
     final expectedBasenames = <String>{};
@@ -174,12 +177,12 @@ class SwiftPackageManager {
     );
     for (final plugin in plugins) {
       final String? pluginSwiftPackageManifestPath = plugin.pluginSwiftPackageManifestPath(
-        _fileSystem,
+        fileSystem,
         platform.name,
       );
-      String? packagePath = plugin.pluginSwiftPackagePath(_fileSystem, platform.name);
+      String? packagePath = plugin.pluginSwiftPackagePath(fileSystem, platform.name);
       final File? manifest = packagePath != null
-          ? _fileSystem.file(pluginSwiftPackageManifestPath)
+          ? fileSystem.file(pluginSwiftPackageManifestPath)
           : null;
       if (plugin.platforms[platform.name] == null ||
           packagePath == null ||
@@ -188,7 +191,7 @@ class SwiftPackageManager {
         continue;
       }
 
-      final String basename = _fileSystem.directory(plugin.path).basename;
+      final String basename = fileSystem.directory(plugin.path).basename;
 
       final Link pluginSymlink;
       final String linkName;
@@ -214,7 +217,7 @@ class SwiftPackageManager {
       _createPluginSymlink(pluginSymlink: pluginSymlink, packagePath: packagePath);
       expectedBasenames.add(linkName);
 
-      final String packageRelativePath = _fileSystem.path.relative(
+      final String packageRelativePath = fileSystem.path.relative(
         pluginSymlink.path,
         from: pathRelativeTo,
       );
@@ -254,29 +257,27 @@ class SwiftPackageManager {
     required List<Plugin> plugins,
     required FlutterDarwinPlatform platform,
   }) {
-    final Set<Plugin> pluginsToCopy = {};
+    final FileSystem fileSystem = _toolContext.fs;
+    final pluginsToCopy = <Plugin>{};
     for (final plugin in plugins) {
-      if (!plugin.supportSwiftPackageManagerForPlatform(_fileSystem, platform.name)) {
+      if (!plugin.supportSwiftPackageManagerForPlatform(fileSystem, platform.name)) {
         continue;
       }
 
       // The basename cannot be used when it does not match the plugin's name
       // (see https://github.com/flutter/flutter/issues/186881).
-      final String basename = _fileSystem.directory(plugin.path).basename;
+      final String basename = fileSystem.directory(plugin.path).basename;
       if (basename != plugin.name && !basename.startsWith('${plugin.name}-')) {
         pluginsToCopy.add(plugin);
       }
 
       // Plugins that are depended on by other plugins cannot use the basename
       // since their dependency paths are relative using the name of the plugin.
-      final String? manifestPath = plugin.pluginSwiftPackageManifestPath(
-        _fileSystem,
-        platform.name,
-      );
+      final String? manifestPath = plugin.pluginSwiftPackageManifestPath(fileSystem, platform.name);
       if (manifestPath == null) {
         continue;
       }
-      final File manifest = _fileSystem.file(manifestPath);
+      final File manifest = fileSystem.file(manifestPath);
       final String manifestContent = manifest.readAsStringSync();
       final List<Plugin> pluginDependencies = _getPluginDependencies(manifestContent, plugins);
       if (pluginDependencies.isNotEmpty) {
@@ -294,14 +295,15 @@ class SwiftPackageManager {
   /// If creation fails due to sharing violations or locks (e.g., when Xcode is open),
   /// throws a descriptive [ToolExit] advising the user to close Xcode and run "flutter clean --include-xcode-workspace".
   void _createPluginSymlink({required Link pluginSymlink, required String packagePath}) {
-    final FileSystemEntityType type = _fileSystem.typeSync(pluginSymlink.path, followLinks: false);
+    final FileSystem fileSystem = _toolContext.fs;
+    final FileSystemEntityType type = fileSystem.typeSync(pluginSymlink.path, followLinks: false);
     var skipCreation = false;
     if (type == FileSystemEntityType.link) {
       try {
         if (pluginSymlink.targetSync() == packagePath) {
           skipCreation = true;
         }
-      } on FileSystemException catch (_) {
+      } on FileSystemException {
         // If targetSync fails (e.g. broken link), proceed to delete.
       }
     }
@@ -317,7 +319,7 @@ class SwiftPackageManager {
     } on FileSystemException catch (e) {
       if (e.osError?.errorCode == 17) {
         // OS Error: File exists, errno = 17
-        final FileSystemEntityType postCrashType = _fileSystem.typeSync(
+        final FileSystemEntityType postCrashType = fileSystem.typeSync(
           pluginSymlink.path,
           followLinks: false,
         );
@@ -327,7 +329,9 @@ class SwiftPackageManager {
               // Concurrently created by another parallel target build, and points to the correct target.
               return;
             }
-          } on FileSystemException catch (_) {}
+          } on FileSystemException {
+            // If targetSync fails, throw the original error below.
+          }
         }
       }
       throwToolExit(
@@ -381,10 +385,12 @@ class SwiftPackageManager {
     required FlutterDarwinPlatform platform,
     required File manifest,
   }) {
+    final ToolContext(:Config config, fs: FileSystem fileSystem, :ProcessUtils processUtils) =
+        _toolContext;
     final String manifestContent = manifest.readAsStringSync();
-    final Directory destination = _fileSystem.directory(
-      _fileSystem.path.join(
-        platform.buildDirectory(config: _config, fileSystem: _fileSystem),
+    final Directory destination = fileSystem.directory(
+      fileSystem.path.join(
+        platform.buildDirectory(config: config, fileSystem: fileSystem),
         kSwiftPackageCacheDirectoryName,
         basename,
       ),
@@ -392,7 +398,7 @@ class SwiftPackageManager {
     destination.createSync(recursive: true);
     final String sourcePath = plugin.path.endsWith('/') ? plugin.path : '${plugin.path}/';
     final String destinationPath = destination.absolute.path;
-    final RunResult result = _processUtils.runSync([
+    final RunResult result = processUtils.runSync([
       'rsync',
       '-8', // Avoid mangling filenames with encodings that do not match the current locale.
       '-av', // Archive mode and verbose: preserve permissions, ownership, timestamps, etc.
@@ -408,14 +414,14 @@ class SwiftPackageManager {
     }
 
     final String? packagePath = plugin.pluginSwiftPackagePath(
-      _fileSystem,
+      fileSystem,
       platform.name,
       overridePath: destinationPath,
     );
     if (packagePath == null) {
       throwToolExit('Failed to find path to Package.swift for plugin ${plugin.name}');
     }
-    final File copiedManifest = _fileSystem.directory(packagePath).childFile('Package.swift');
+    final File copiedManifest = fileSystem.directory(packagePath).childFile('Package.swift');
     if (!copiedManifest.existsSync()) {
       throwToolExit(
         'Failed to find path to copied Package.swift at ${copiedManifest.path}:\n'
@@ -437,7 +443,7 @@ class SwiftPackageManager {
     return (
       SwiftPackagePackageDependency(
         name: kFlutterGeneratedFrameworkSwiftPackageTargetName,
-        path: _fileSystem.path.relative(
+        path: _toolContext.fs.path.relative(
           project.flutterFrameworkSwiftPackageDirectory.path,
           from: pathRelativeTo,
         ),
@@ -538,7 +544,7 @@ class SwiftPackageManager {
     }
     try {
       for (final FileSystemEntity entity in symlinkDirectory.listSync()) {
-        final String name = _fileSystem.path.basename(entity.path);
+        final String name = _toolContext.fs.path.basename(entity.path);
         if (name == 'FlutterFramework') {
           if (!keepFlutterFramework) {
             ErrorHandlingFileSystem.deleteIfExists(entity, recursive: true);
@@ -553,4 +559,69 @@ class SwiftPackageManager {
       // Ignore errors, as another process might be concurrently modifying the directory.
     }
   }
+
+  static final List<_SwiftPMPluginErrorMatcher> _errorMatchers = <_SwiftPMPluginErrorMatcher>[
+    _SwiftPMPluginErrorMatcher(
+      // A target uses a custom `path` that resolves outside of the directory containing
+      // Package.swift, such as `path: "../Classes"`. SwiftPM requires target sources to be within
+      // the package root. See https://github.com/flutter/flutter/issues/184021.
+      //
+      // Example: target 'plugin_a' in package 'plugin_a' is outside the package root
+      pattern: RegExp(
+        r"target '(?<target>[^']+)' in package '(?<package>[^']+)' is outside the package root",
+      ),
+      // Use package name as the plugin name (target name could be different).
+      pluginName: (RegExpMatch match) => match.namedGroup('package'),
+      message: (String pluginName, RegExpMatch match) =>
+          'Flutter plugin "$pluginName" has an incorrectly configured Package.swift file:\n'
+          '  target "${match.namedGroup('target')}" uses a path outside of the package root.\n\n'
+          "Swift Package Manager requires all of a target's sources and resources to be inside "
+          'the package root (the directory containing Package.swift). Paths such as '
+          '`path: "../Classes"` are not supported.\n'
+          'Please contact the plugin maintainers for assistance. Plugin authors can follow the '
+          'migration guide to move the sources inside the package root:\n'
+          '  https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-plugin-authors',
+    ),
+  ];
+
+  /// Parses a Swift Package Manager error message and returns a guided error
+  /// message if the error matches a known pattern caused by one of [pluginNames].
+  static String? parsePluginError(String? message, {required Iterable<String> pluginNames}) {
+    if (message == null || message.isEmpty) {
+      return null;
+    }
+    final Set<String> pluginNameSet = pluginNames.toSet();
+    for (final _SwiftPMPluginErrorMatcher matcher in _errorMatchers) {
+      for (final RegExpMatch match in matcher.pattern.allMatches(message)) {
+        final String? pluginName = matcher.pluginName(match);
+        if (pluginName != null && pluginNameSet.contains(pluginName)) {
+          // The plugin can't be fixed by the app developer, so always offer disabling Swift
+          // Package Manager as a workaround.
+          return '${matcher.message(pluginName, match)}\n\n$kDisableSwiftPMInstructions';
+        }
+      }
+    }
+    return null;
+  }
+}
+
+class _SwiftPMPluginErrorMatcher {
+  const _SwiftPMPluginErrorMatcher({
+    required this.pattern,
+    required this.pluginName,
+    required this.message,
+  });
+
+  /// The pattern to match against the Swift Package Manager error output.
+  final RegExp pattern;
+
+  /// Extracts the name of the plugin that caused the error from a match of [pattern].
+  final String? Function(RegExpMatch match) pluginName;
+
+  /// Builds the guided error message for the plugin that caused the error.
+  ///
+  /// Receives the plugin name already extracted by the `pluginName` callback (and verified to be
+  /// one of the project's plugins), and the full [RegExpMatch] so the message can include other
+  /// details from the error, such as a target name.
+  final String Function(String pluginName, RegExpMatch match) message;
 }

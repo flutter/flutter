@@ -54,12 +54,11 @@ typedef ViewportBuilder = Widget Function(BuildContext context, ViewportOffset p
 
 /// Signature used by [TwoDimensionalScrollable] to build the viewport through
 /// which the scrollable content is displayed.
-typedef TwoDimensionalViewportBuilder =
-    Widget Function(
-      BuildContext context,
-      ViewportOffset verticalPosition,
-      ViewportOffset horizontalPosition,
-    );
+typedef TwoDimensionalViewportBuilder = Widget Function(
+  BuildContext context,
+  ViewportOffset verticalPosition,
+  ViewportOffset horizontalPosition,
+);
 
 // The return type of _performEnsureVisible.
 //
@@ -67,12 +66,6 @@ typedef TwoDimensionalViewportBuilder =
 // ensureVisible. The returned ScrollableState's context is used to find the
 // next potential ancestor Scrollable.
 typedef _EnsureVisibleResults = (List<Future<void>>, ScrollableState);
-
-// The duration and curve used to animate the scroll offset when an assistive
-// technology performs a scroll action on a [Scrollable]. They are chosen to
-// roughly match the animation the native scroll views use for the same action.
-const Duration _kSemanticScrollDuration = Duration(milliseconds: 300);
-const Curve _kSemanticScrollCurve = Curves.easeInOut;
 
 /// A widget that manages scrolling in one dimension and informs the [Viewport]
 /// through which the content is viewed.
@@ -690,16 +683,18 @@ class ScrollableState extends State<Scrollable>
         widget.scrollBehavior!.shouldNotify(oldWidget.scrollBehavior!)) {
       return true;
     }
-    ScrollPhysics? newPhysics = widget.physics ?? widget.scrollBehavior?.getScrollPhysics(context);
-    ScrollPhysics? oldPhysics =
+
+    final ScrollPhysics? newPhysics =
+        widget.physics ?? widget.scrollBehavior?.getScrollPhysics(context);
+    final ScrollPhysics? oldPhysics =
         oldWidget.physics ?? oldWidget.scrollBehavior?.getScrollPhysics(context);
-    do {
-      if (newPhysics?.runtimeType != oldPhysics?.runtimeType) {
-        return true;
-      }
-      newPhysics = newPhysics?.parent;
-      oldPhysics = oldPhysics?.parent;
-    } while (newPhysics != null || oldPhysics != null);
+
+    if (newPhysics?.runtimeType != oldPhysics?.runtimeType) {
+      return true;
+    }
+    if (newPhysics != null && oldPhysics != null && newPhysics.shouldUpdate(oldPhysics)) {
+      return true;
+    }
 
     return widget.controller?.runtimeType != oldWidget.controller?.runtimeType;
   }
@@ -739,6 +734,7 @@ class ScrollableState extends State<Scrollable>
   @protected
   @override
   void dispose() {
+    _semanticsGestureDelegate.stopReplay();
     if (widget.controller != null) {
       widget.controller!.detach(position);
     } else {
@@ -755,7 +751,12 @@ class ScrollableState extends State<Scrollable>
 
   final GlobalKey _scrollSemanticsKey = GlobalKey();
 
-  late final _semanticsGestureDelegate = _ScrollableSemanticsGestureDelegate(this);
+  late final _ScrollableSemanticsGestureDelegate _semanticsGestureDelegate =
+      _createSemanticsGestureDelegate();
+
+  _ScrollableSemanticsGestureDelegate _createSemanticsGestureDelegate() {
+    return _ScrollableSemanticsGestureDelegate(state: this);
+  }
 
   @override
   @protected
@@ -763,28 +764,6 @@ class ScrollableState extends State<Scrollable>
     if (_gestureDetectorKey.currentState != null) {
       _gestureDetectorKey.currentState!.replaceSemanticsActions(actions);
     }
-  }
-
-  // Scrolls in response to a scroll action performed by an assistive
-  // technology, e.g. the three finger scroll of VoiceOver on iOS.
-  //
-  // The offset is animated instead of applied at once because the native scroll
-  // views animate accessibility scrolls as well. Without the animation the
-  // content appears to teleport, which makes it hard to keep track of where in
-  // the scrollable the user ended up.
-  void _handleSemanticsScroll(DragUpdateDetails details) {
-    final double delta = details.primaryDelta ?? 0.0;
-    if (delta == 0.0 || !position.hasPixels || !position.hasContentDimensions) {
-      return;
-    }
-    // Convert the physical drag direction to the scroll position's axis,
-    // just as ScrollDragController does for pointer-driven scrolling.
-    final double scrollDelta = axisDirectionIsReversed(axisDirection) ? delta : -delta;
-    position.moveTo(
-      position.pixels + scrollDelta,
-      duration: _kSemanticScrollDuration,
-      curve: _kSemanticScrollCurve,
-    );
   }
 
   // GESTURE RECOGNITION AND POINTER IGNORING
@@ -891,6 +870,8 @@ class ScrollableState extends State<Scrollable>
   ScrollHoldController? _hold;
 
   void _handleDragDown(DragDownDetails details) {
+    // A pointer takes over from a semantic scroll that is still animating.
+    _semanticsGestureDelegate.cancelReplay();
     assert(_drag == null);
     assert(_hold == null);
     _hold = position.hold(_disposeHold);
@@ -1059,9 +1040,9 @@ class ScrollableState extends State<Scrollable>
         child: RawGestureDetector(
           key: _gestureDetectorKey,
           gestures: _gestureRecognizers,
-          semantics: _semanticsGestureDelegate,
           behavior: widget.hitTestBehavior,
           excludeFromSemantics: widget.excludeFromSemantics,
+          semantics: _semanticsGestureDelegate,
           child: Semantics(
             explicitChildNodes: !widget.excludeFromSemantics,
             child: IgnorePointer(
@@ -1200,9 +1181,8 @@ class _ScrollableSelectionHandlerState extends State<_ScrollableSelectionHandler
 /// date with the scroll position when it sends the drag update event to a
 /// selectable.
 class _ScrollableSelectionContainerDelegate extends MultiSelectableSelectionContainerDelegate {
-  _ScrollableSelectionContainerDelegate({required this.state, required ScrollPosition position})
-    : _position = position,
-      _autoScroller = EdgeDraggingAutoScroller(
+  _ScrollableSelectionContainerDelegate({required this.state, required this._position})
+    : _autoScroller = EdgeDraggingAutoScroller(
         state,
         velocityScalar: _kDefaultSelectToScrollVelocityScalar,
       ) {
@@ -1330,6 +1310,12 @@ class _ScrollableSelectionContainerDelegate extends MultiSelectableSelectionCont
       return result;
     }
     if (_selectionStartsInScrollable) {
+      // Paged scrollables (like PageView) disallow this; edge scrolling there
+      // flips to an adjacent page instead of revealing more content.
+      if (!(state.resolvedPhysics?.allowSelectionEdgeScrolling ?? true)) {
+        _autoScroller.stopAutoScroll();
+        return result;
+      }
       _autoScroller.startAutoScrollIfNecessary(_dragTargetFromEvent(event));
       if (_autoScroller.scrolling) {
         return SelectionResult.pending;
@@ -1675,43 +1661,14 @@ class _ScrollSemantics extends SingleChildRenderObjectWidget {
   }
 }
 
-// Turns the scroll actions of an assistive technology into an animated scroll
-// of the [Scrollable]'s position.
-//
-// The default semantics delegate of [RawGestureDetector] synthesizes a complete
-// drag gesture for a scroll action, which moves the scroll offset to its
-// destination within a single frame. [Scrollable] animates the offset instead,
-// see [ScrollableState._handleSemanticsScroll].
-class _ScrollableSemanticsGestureDelegate extends SemanticsGestureDelegate {
-  const _ScrollableSemanticsGestureDelegate(this.state);
-
-  final ScrollableState state;
-
-  @override
-  void assignSemantics(RenderSemanticsGestureHandler renderObject) {
-    // Only expose the scroll actions that the installed drag gesture
-    // recognizers would expose, so that scrollables that cannot be dragged
-    // (e.g. because of NeverScrollableScrollPhysics) stay unscrollable for
-    // assistive technologies as well.
-    final Axis? axis = state._gestureRecognizers.isEmpty ? null : state._lastAxisDirection;
-    renderObject
-      ..onTap = null
-      ..onLongPress = null
-      ..onHorizontalDragUpdate = axis == Axis.horizontal ? state._handleSemanticsScroll : null
-      ..onVerticalDragUpdate = axis == Axis.vertical ? state._handleSemanticsScroll : null;
-  }
-}
-
 class _RenderScrollSemantics extends RenderProxyBox {
   _RenderScrollSemantics({
     required ScrollPosition position,
-    required bool allowImplicitScrolling,
+    required this._allowImplicitScrolling,
     required this.axis,
-    required int? semanticChildCount,
+    required this._semanticChildCount,
     RenderBox? child,
   }) : _position = position,
-       _allowImplicitScrolling = allowImplicitScrolling,
-       _semanticChildCount = semanticChildCount,
        super(child) {
     position.addListener(markNeedsSemanticsUpdate);
   }
@@ -1817,6 +1774,146 @@ class _RenderScrollSemantics extends RenderProxyBox {
   void clearSemantics() {
     super.clearSemantics();
     _innerNode = null;
+  }
+}
+
+// The duration and curve of the drag that a semantic scroll action replays.
+const Duration _kSemanticScrollDuration = Duration(milliseconds: 300);
+const Curve _kSemanticScrollCurve = Curves.easeInOut;
+
+// The [SemanticsGestureDelegate] for the [RawGestureDetector] of a
+// [Scrollable].
+//
+// A semantic scroll action is turned into a synthesized drag whose length is
+// a fixed fraction of the viewport. The default delegate of
+// [RawGestureDetector] performs that drag at once, which makes the content
+// jump. This delegate spreads the drag over several frames instead, so the
+// content scrolls as if it were dragged by a pointer.
+//
+// Near the edge of the content the drag overshoots the scroll extents.
+// [ScrollPosition.semanticsScrollInProgress] is set for each step of the drag,
+// so that the position stops at its bounds instead of overscrolling. Drags from
+// pointer gestures are unaffected.
+class _ScrollableSemanticsGestureDelegate extends SemanticsGestureDelegate {
+  _ScrollableSemanticsGestureDelegate({required this.state});
+
+  final ScrollableState state;
+
+  // Drives the current replay, or null if there is none.
+  AnimationController? _controller;
+
+  // Performs the rest of the current replay at once.
+  VoidCallback? _finishReplay;
+
+  // Whether the gesture recognizers of [state] handle drags along `axis`.
+  bool _canDrag(Axis axis) => state._gestureRecognizers.isNotEmpty && state.widget.axis == axis;
+
+  // Whether the drag started by the replay is still active. It ends early if,
+  // for example, [ScrollController.jumpTo] is called.
+  bool get _isDragging => state._drag != null;
+
+  @override
+  void assignSemantics(RenderSemanticsGestureHandler renderObject) {
+    void handleDragUpdate(DragUpdateDetails details) => _performSemanticDrag(renderObject, details);
+    renderObject
+      ..onHorizontalDragUpdate = _canDrag(Axis.horizontal) ? handleDragUpdate : null
+      ..onVerticalDragUpdate = _canDrag(Axis.vertical) ? handleDragUpdate : null;
+  }
+
+  // Stops the current replay, if any, without ending its drag.
+  void stopReplay() {
+    _controller?.dispose();
+    _controller = null;
+    _finishReplay = null;
+  }
+
+  // Stops the current replay, if any, and leaves the position where it is.
+  void cancelReplay() {
+    if (_controller == null) {
+      return;
+    }
+    stopReplay();
+    if (_isDragging) {
+      _runSemanticDragStep(state._handleDragCancel);
+    }
+  }
+
+  // Runs `step` with [ScrollPosition.semanticsScrollInProgress] set.
+  //
+  // The flag is not kept between the steps, because the position can also be
+  // moved by something else while the replay is animating.
+  void _runSemanticDragStep(VoidCallback step) {
+    final ScrollPosition position = state.position;
+    position.semanticsScrollInProgress = true;
+    try {
+      step();
+    } finally {
+      position.semanticsScrollInProgress = false;
+    }
+  }
+
+  // Replays the drag sequence of the default delegate: down, start, updates
+  // that add up to the delta of `details`, and an end without velocity.
+  void _performSemanticDrag(RenderSemanticsGestureHandler renderObject, DragUpdateDetails details) {
+    // Actions can arrive faster than they are animated. Each of them must scroll
+    // by its full distance.
+    _finishReplay?.call();
+
+    final Offset localStart = renderObject.size.center(Offset.zero);
+    final Offset globalStart = renderObject.localToGlobal(localStart);
+    final Offset localEnd = localStart + details.delta;
+    final Offset globalEnd = renderObject.localToGlobal(localEnd);
+
+    _runSemanticDragStep(() {
+      state._handleDragDown(DragDownDetails(localPosition: localStart, globalPosition: globalStart));
+      state._handleDragStart(
+        DragStartDetails(localPosition: localStart, globalPosition: globalStart),
+      );
+    });
+
+    final controller = AnimationController(
+      duration: _kSemanticScrollDuration,
+      debugLabel: '_ScrollableSemanticsGestureDelegate',
+      vsync: state,
+    );
+    var progress = 0.0;
+
+    void dragTo(double newProgress) {
+      if (!_isDragging) {
+        stopReplay();
+        return;
+      }
+      final double step = newProgress - progress;
+      progress = newProgress;
+      _runSemanticDragStep(() {
+        state._handleDragUpdate(
+          DragUpdateDetails(
+            delta: details.delta * step,
+            primaryDelta: details.primaryDelta! * step,
+            localPosition: Offset.lerp(localStart, localEnd, progress),
+            globalPosition: Offset.lerp(globalStart, globalEnd, progress)!,
+          ),
+        );
+      });
+      // Scrolling notifies listeners, which may have stopped this replay.
+      if (progress < 1.0 || _controller != controller) {
+        return;
+      }
+      stopReplay();
+      if (_isDragging) {
+        _runSemanticDragStep(() {
+          state._handleDragEnd(
+            DragEndDetails(primaryVelocity: 0.0, localPosition: localEnd, globalPosition: globalEnd),
+          );
+        });
+      }
+    }
+
+    _controller = controller;
+    _finishReplay = () => dragTo(1.0);
+    controller
+      ..addListener(() => dragTo(_kSemanticScrollCurve.transform(controller.value)))
+      ..forward();
   }
 }
 
@@ -2252,11 +2349,55 @@ class _VerticalOuterDimension extends Scrollable {
   _VerticalOuterDimensionState createState() => _VerticalOuterDimensionState();
 }
 
+// The [_ScrollableSemanticsGestureDelegate] of the vertical dimension of a
+// [TwoDimensionalScrollable].
+//
+// With diagonal dragging, a [PanGestureRecognizer] handles the drags of both
+// axes and the horizontal deltas are forwarded to the horizontal scrollable.
+class _TwoDimensionalScrollableSemanticsGestureDelegate
+    extends _ScrollableSemanticsGestureDelegate {
+  _TwoDimensionalScrollableSemanticsGestureDelegate({
+    required _VerticalOuterDimensionState super.state,
+  });
+
+  @override
+  _VerticalOuterDimensionState get state => super.state as _VerticalOuterDimensionState;
+
+  @override
+  bool _canDrag(Axis axis) {
+    return super._canDrag(axis) || _isDiagonal;
+  }
+
+  bool get _isDiagonal => state._gestureRecognizers.containsKey(PanGestureRecognizer);
+
+  @override
+  bool get _isDragging => super._isDragging || (_isDiagonal && state.horizontalScrollable._drag != null);
+
+  @override
+  void _runSemanticDragStep(VoidCallback step) {
+    final ScrollPosition? horizontalPosition = _isDiagonal
+        ? state.horizontalScrollable.position
+        : null;
+    // Without diagonal dragging, the drag only moves the vertical position.
+    horizontalPosition?.semanticsScrollInProgress = true;
+    try {
+      super._runSemanticDragStep(step);
+    } finally {
+      horizontalPosition?.semanticsScrollInProgress = false;
+    }
+  }
+}
+
 class _VerticalOuterDimensionState extends ScrollableState {
   DiagonalDragBehavior get diagonalDragBehavior =>
       (widget as _VerticalOuterDimension).diagonalDragBehavior;
   ScrollableState get horizontalScrollable =>
       (widget as _VerticalOuterDimension).horizontalKey.currentState!;
+
+  @override
+  _ScrollableSemanticsGestureDelegate _createSemanticsGestureDelegate() {
+    return _TwoDimensionalScrollableSemanticsGestureDelegate(state: this);
+  }
 
   Axis? lockedAxis;
   Offset? lastDragOffset;
@@ -2294,6 +2435,9 @@ class _VerticalOuterDimensionState extends ScrollableState {
 
   @override
   void _handleDragDown(DragDownDetails details) {
+    // Cancel before the horizontal scrollable starts a new hold, because a
+    // diagonal replay also drags the horizontal scrollable.
+    _semanticsGestureDelegate.cancelReplay();
     switch (diagonalDragBehavior) {
       case DiagonalDragBehavior.none:
         break;

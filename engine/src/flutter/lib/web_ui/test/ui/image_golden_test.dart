@@ -15,6 +15,7 @@ import 'package:ui/ui.dart' as ui;
 import 'package:web_engine_tester/golden_tester.dart';
 
 import '../common/fake_asset_manager.dart';
+import '../common/rendering.dart';
 import '../common/test_initialization.dart';
 import 'utils.dart';
 
@@ -118,6 +119,41 @@ Future<void> testMain() async {
         await drawPictureUsingCurrentRenderer(recorder.endRecording());
 
         await matchGoldenFile('${name}_canvas_drawImage.png', region: drawRegion);
+      });
+
+      test('drawImage preserves image when image is disposed before rasterization', () async {
+        final ui.Image image = await generateImage();
+        // Remove from the suite's automatic tearDown disposal list because this
+        // test explicitly exercises manual disposal of [image].
+        images.remove(image);
+
+        // Record drawing operations to the canvas before disposing the image.
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder, drawRegion);
+        canvas.drawImage(image, const ui.Offset(10, 10), ui.Paint());
+        final ui.Picture picture = recorder.endRecording();
+
+        // Dispose the image immediately after recording. The picture tracker
+        // should retain the underlying ImageSource until rasterization/picture disposal.
+        image.dispose();
+
+        // Build and rasterize the scene.
+        final sceneBuilder = ui.SceneBuilder();
+        sceneBuilder.addPicture(ui.Offset.zero, picture);
+        final ui.Scene scene = sceneBuilder.build();
+        await renderScene(scene);
+        await matchGoldenFile('${name}_disposed_before_rasterization.png', region: drawRegion);
+
+        // If the image is backed by an ImageSource (DOM texture), disposing both the
+        // picture and scene drops the final references and closes the underlying source.
+        // Images not backed by ImageSource (e.g. created via toImage or raw pixel buffers)
+        // have null imageSource and are managed purely by the native backend.
+        picture.dispose();
+        scene.dispose();
+        final ImageSource? source = (image as EngineImage).imageSource;
+        if (source != null) {
+          expect(source.debugIsClosed, isTrue);
+        }
       });
 
       test('drawImageRect', () async {
@@ -591,5 +627,68 @@ Future<void> testMain() async {
       'canvas_drawImageRect_downscale_text.png',
       region: const ui.Rect.fromLTWH(0, 0, 100, 100),
     );
+  });
+
+  test('drawImageNine_fractional_center', () async {
+    final ui.Picture sourcePicture = drawPicture((ui.Canvas canvas) {
+      final paint = ui.Paint()..isAntiAlias = false;
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(0, 0, 30, 30),
+        paint..color = const ui.Color(0xFFFF0000),
+      );
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(0, 0, 10, 10),
+        paint..color = const ui.Color(0xFF0000FF),
+      );
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(20, 0, 10, 10),
+        paint..color = const ui.Color(0xFF00FF00),
+      );
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(0, 20, 10, 10),
+        paint..color = const ui.Color(0xFFFFFF00),
+      );
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(20, 20, 10, 10),
+        paint..color = const ui.Color(0xFFFF00FF),
+      );
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(10, 10, 5, 5),
+        paint..color = const ui.Color(0xFF00FFFF),
+      );
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(15, 10, 5, 5),
+        paint..color = const ui.Color(0xFFFFFFFF),
+      );
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(10, 15, 5, 5),
+        paint..color = const ui.Color(0xFF000000),
+      );
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(15, 15, 5, 5),
+        paint..color = const ui.Color(0xFF808080),
+      );
+    });
+    final ui.Image image = await sourcePicture.toImage(30, 30);
+    sourcePicture.dispose();
+
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder, drawRegion);
+    canvas.drawImageNine(
+      image,
+      const ui.Rect.fromLTRB(9.6, 9.6, 20.4, 20.4),
+      drawRegion,
+      ui.Paint()
+        ..filterQuality = ui.FilterQuality.none
+        ..isAntiAlias = false,
+    );
+    final ui.Picture picture = recorder.endRecording();
+    try {
+      await drawPictureUsingCurrentRenderer(picture);
+      await matchGoldenFile('canvas_drawImageNine_fractional_center.png', region: drawRegion);
+    } finally {
+      picture.dispose();
+      image.dispose();
+    }
   });
 }

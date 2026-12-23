@@ -8,6 +8,7 @@ import 'dart:io' as io;
 import 'package:engine_repo_tools/engine_repo_tools.dart';
 import 'package:engine_tool/src/environment.dart';
 import 'package:engine_tool/src/logger.dart';
+import 'package:logging/logging.dart' as log show Level;
 import 'package:path/path.dart' as path;
 import 'package:platform/platform.dart';
 import 'package:process_fakes/process_fakes.dart';
@@ -59,9 +60,10 @@ class TestEnvironment {
     bool verbose = false,
     DateTime Function() now = DateTime.now,
     this.cannedProcesses = const <CannedProcess>[],
+    log.Level logLevel = Logger.statusLevel,
   }) {
     testLogs = <LogRecord>[];
-    logger ??= Logger.test(testLogs.add);
+    logger ??= Logger.test(testLogs.add, level: logLevel);
     environment = Environment(
       abi: abi,
       engine: engine,
@@ -109,13 +111,13 @@ class TestEnvironment {
     List<CannedProcess> cannedProcesses = const <CannedProcess>[],
     bool verbose = false,
     DateTime Function() now = DateTime.now,
+    log.Level logLevel = Logger.statusLevel,
   }) {
     final io.Directory rootDir = io.Directory.systemTemp.createTempSync('et');
     final engine = TestEngine.createTemp(rootDir: rootDir);
     if (withRbe) {
-      io.Directory(
-        path.join(engine.srcDir.path, 'flutter', 'build', 'rbe'),
-      ).createSync(recursive: true);
+      io.Directory(path.join(engine.srcDir.path, 'flutter', 'build', 'rbe'))
+          .createSync(recursive: true);
     }
     // When GN runs, always try to create out/host_debug.
     final cannedGn = CannedProcess((List<String> command) {
@@ -131,6 +133,7 @@ class TestEnvironment {
       cannedProcesses: cannedProcesses + <CannedProcess>[cannedGn],
       verbose: verbose,
       now: now,
+      logLevel: logLevel,
     );
     return testEnvironment;
   }

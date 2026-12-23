@@ -3,8 +3,7 @@
 // found in the LICENSE file.
 
 import 'package:flutter/foundation.dart';
-
-import '../widgets/framework.dart';
+import 'package:flutter/widgets.dart';
 
 /// Indicates the visual level for a piece of content. Equivalent to `UIUserInterfaceLevel`
 /// from `UIKit`.
@@ -41,11 +40,7 @@ enum CupertinoUserInterfaceLevelData {
 class CupertinoUserInterfaceLevel extends InheritedWidget {
   /// Creates a [CupertinoUserInterfaceLevel] to change descendant Cupertino widget's
   /// visual level.
-  const CupertinoUserInterfaceLevel({
-    super.key,
-    required CupertinoUserInterfaceLevelData data,
-    required super.child,
-  }) : _data = data;
+  const CupertinoUserInterfaceLevel({super.key, required this._data, required super.child});
 
   final CupertinoUserInterfaceLevelData _data;
 

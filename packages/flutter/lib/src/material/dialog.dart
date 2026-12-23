@@ -1405,8 +1405,7 @@ class _FullWindowDialogWrapper extends StatelessWidget {
       insetPadding: EdgeInsets.zero,
       shape: const RoundedRectangleBorder(), // No rounded corners.
       alignment: Alignment.topLeft, // Align to top-left so it fills from corner.
-      constraints:
-          const BoxConstraints.expand(), // Remove default constraints so dialog can expand to fill available space.
+      constraints: const BoxConstraints.expand(), // Remove default constraints so dialog can expand to fill available space.
     );
 
     return DialogTheme(
@@ -1937,6 +1936,8 @@ class _DialogDefaultsM2 extends DialogThemeData {
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 class _DialogFullscreenDefaultsM3 extends DialogThemeData {
@@ -1957,6 +1958,8 @@ class _DialogFullscreenDefaultsM3 extends DialogThemeData {
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 class _DialogDefaultsM3 extends DialogThemeData {

@@ -220,9 +220,11 @@ void main() {
 
     var result = false;
     // SynchronousFuture should complete immediately.
-    dispatcher.invokeCallback(SynchronousFuture<bool>(false)).then((bool data) {
-      result = data;
-    });
+    unawaited(
+      dispatcher.invokeCallback(SynchronousFuture<bool>(false)).then((bool data) {
+        result = data;
+      }),
+    );
     expect(result, isTrue);
 
     await tester.pump();
@@ -1104,6 +1106,58 @@ void main() {
     expect(find.text('popped'), findsOneWidget);
   });
 
+  for (final keepRootCallback in <bool>[false, true]) {
+    testWidgets('Grandchild removal preserves an active ancestor callback and allows reuse '
+        '(root: $keepRootCallback)', (WidgetTester tester) async {
+      final dispatcher = RootBackButtonDispatcher();
+      final ChildBackButtonDispatcher child = dispatcher.createChildBackButtonDispatcher();
+      final ChildBackButtonDispatcher grandchild = child.createChildBackButtonDispatcher();
+      final calls = <String>[];
+      Future<bool> record(String name) {
+        calls.add(name);
+        return SynchronousFuture<bool>(false);
+      }
+
+      Future<bool> rootCallback() => record('root');
+      Future<bool> childCallback() => record('child');
+      Future<bool> grandchildCallback() => record('grandchild');
+      void attach() {
+        dispatcher.addCallback(rootCallback);
+        child.addCallback(childCallback);
+        grandchild.addCallback(grandchildCallback);
+        grandchild.takePriority();
+      }
+
+      attach();
+      if (keepRootCallback) {
+        child.removeCallback(childCallback);
+      } else {
+        dispatcher.removeCallback(rootCallback);
+      }
+      grandchild.removeCallback(grandchildCallback);
+      expect(child.hasCallbacks, !keepRootCallback);
+      expect(dispatcher.hasCallbacks, isTrue);
+      await tester.binding.handlePopRoute();
+      expect(calls, <String>[if (keepRootCallback) 'root' else 'child']);
+
+      dispatcher.removeCallback(rootCallback);
+      child.removeCallback(childCallback);
+      expect(child.hasCallbacks, isFalse);
+      expect(dispatcher.hasCallbacks, isFalse);
+      expect(tester.binding.removeObserver(dispatcher), isFalse);
+
+      // The same dispatchers can handle back again after being detached.
+      calls.clear();
+      attach();
+      await tester.binding.handlePopRoute();
+      expect(calls, <String>['grandchild', 'child', 'root']);
+      dispatcher.removeCallback(rootCallback);
+      child.removeCallback(childCallback);
+      grandchild.removeCallback(grandchildCallback);
+      expect(tester.binding.removeObserver(dispatcher), isFalse);
+    });
+  }
+
   testWidgets('BackButtonListener takes priority over root back dispatcher', (
     WidgetTester tester,
   ) async {
@@ -1734,14 +1788,20 @@ Widget buildBoilerPlate(Widget child) {
   return TestWidgetsApp(home: child);
 }
 
-typedef SimpleRouterDelegateBuilder =
-    Widget Function(BuildContext context, RouteInformation? information);
+typedef SimpleRouterDelegateBuilder = Widget Function(
+  BuildContext context,
+  RouteInformation? information,
+);
 typedef SimpleRouterDelegatePopRoute = Future<bool> Function();
 typedef SimpleNavigatorRouterDelegatePopPage<T> = bool Function(Route<T> route, T result);
-typedef RouterReportRouterInformation =
-    void Function(RouteInformation information, RouteInformationReportingType type);
-typedef CustomRouteInformationParserCallback =
-    RouteInformation Function(RouteInformation information, BuildContext context);
+typedef RouterReportRouterInformation = void Function(
+  RouteInformation information,
+  RouteInformationReportingType type,
+);
+typedef CustomRouteInformationParserCallback = RouteInformation Function(
+  RouteInformation information,
+  BuildContext context,
+);
 
 class SimpleRouteInformationParser extends RouteInformationParser<RouteInformation> {
   SimpleRouteInformationParser();
@@ -2005,7 +2065,7 @@ class IntInheritedNotifier extends InheritedNotifier<ValueListenable<int>> {
   }
 }
 
-/// A button widget that calls [setState] on tap, causing a rebuild.
+/// A button widget that calls [State.setState] on tap, causing a rebuild.
 ///
 /// Unlike [TestButton] (which uses a stateless [GestureDetector]), this widget
 /// has internal state that changes on tap. This is needed for tests where the

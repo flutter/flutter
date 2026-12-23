@@ -59,6 +59,46 @@ void main() {
     }
   });
 
+  // dart:ui only passes ParagraphStyle.hyphens through to the text layout. This
+  // checks that it gets there, by comparing layouts that differ only in that
+  // setting, without depending on how wide the hyphen is.
+  test('ParagraphStyle.hyphens is passed to the text layout', () {
+    double longestLine(Hyphens? hyphens) {
+      final builder = ParagraphBuilder(
+        ParagraphStyle(fontFamily: 'FlutterTest', fontSize: 10.0, hyphens: hyphens),
+      );
+      // Narrow enough that the line breaks at the soft hyphen.
+      builder.addText('abc\u00ADde');
+      final Paragraph paragraph = builder.build();
+      paragraph.layout(const ParagraphConstraints(width: 45.0));
+      return paragraph.longestLine;
+    }
+
+    expect(longestLine(Hyphens.manual), greaterThan(longestLine(Hyphens.hidden)));
+    expect(longestLine(null), longestLine(Hyphens.manual));
+  });
+
+  test('ParagraphStyle.hyphenCharacter is passed to the text layout', () {
+    double longestLine(String? hyphenCharacter) {
+      final builder = ParagraphBuilder(
+        ParagraphStyle(fontFamily: 'FlutterTest', fontSize: 10.0, hyphenCharacter: hyphenCharacter),
+      );
+      // Breaks at the soft hyphen into 'abcd' and 'efg'. Every FlutterTest
+      // glyph is 1 em wide, so the first line is the longest.
+      builder.addText('abcd\u00ADefg');
+      final Paragraph paragraph = builder.build();
+      paragraph.layout(const ParagraphConstraints(width: 65.0));
+      return paragraph.longestLine;
+    }
+
+    // 'abcd' plus the default hyphen is 5 glyphs.
+    expect(longestLine(null), 50.0);
+    // 'abcd' plus '--' is 6 glyphs.
+    expect(longestLine('--'), 60.0);
+    // 'abcd' alone is 4 glyphs, since the empty string draws nothing at the break.
+    expect(longestLine(''), 40.0);
+  });
+
   test('predictably lays out a multi-line paragraph', () {
     for (final fontSize in <double>[10.0, 20.0, 30.0, 40.0]) {
       final builder = ParagraphBuilder(
@@ -204,6 +244,22 @@ void main() {
     expect(line.end, 10);
   });
 
+  test('getLineBoundary preserves offsets larger than 16 bits', () {
+    final String firstLine = 'a' * (1 << 16);
+    final builder = ParagraphBuilder(ParagraphStyle())..addText('$firstLine\nbc');
+    final Paragraph paragraph = builder.build();
+    addTearDown(paragraph.dispose);
+    paragraph.layout(const ParagraphConstraints(width: double.infinity));
+
+    // Both offsets need 17 bits. Truncating the packed result to 32 bits
+    // would discard the start offset.
+    final int start = firstLine.length + 1;
+    expect(
+      paragraph.getLineBoundary(TextPosition(offset: start)),
+      TextRange(start: start, end: start + 2),
+    );
+  });
+
   test('getLineMetricsAt', () {
     const fontSize = 10.0;
     final builder = ParagraphBuilder(
@@ -264,6 +320,9 @@ void main() {
     expect(paragraph.getLineMetricsAt(-1), isNull);
     expect(paragraph.getLineMetricsAt(0)?.lineNumber, 0);
     expect(paragraph.getLineMetricsAt(1), isNull);
+
+    // Both halves of the packed result must decode to -1 for TextRange.empty.
+    expect(paragraph.getLineBoundary(const TextPosition(offset: 200)), TextRange.empty);
 
     expect(paragraph.getLineNumberAt(-1), isNull);
     expect(paragraph.getLineNumberAt(0), 0);

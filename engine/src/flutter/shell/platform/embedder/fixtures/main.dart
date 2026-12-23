@@ -200,8 +200,8 @@ Future<void> a11y_main() async {
       controlsNodes: null,
       inputType: SemanticsInputType.none,
       locale: null,
-      minValue: '0',
-      maxValue: '0',
+      minValue: '',
+      maxValue: '',
     )
     ..updateNode(
       id: 84,
@@ -240,8 +240,8 @@ Future<void> a11y_main() async {
       controlsNodes: null,
       inputType: SemanticsInputType.none,
       locale: null,
-      minValue: '0',
-      maxValue: '0',
+      minValue: '',
+      maxValue: '',
     )
     ..updateNode(
       id: 96,
@@ -280,8 +280,8 @@ Future<void> a11y_main() async {
       controlsNodes: null,
       inputType: SemanticsInputType.none,
       locale: null,
-      minValue: '0',
-      maxValue: '0',
+      minValue: '',
+      maxValue: '',
     )
     ..updateNode(
       id: 128,
@@ -320,8 +320,8 @@ Future<void> a11y_main() async {
       controlsNodes: null,
       inputType: SemanticsInputType.none,
       locale: null,
-      minValue: '0',
-      maxValue: '0',
+      minValue: 'minimum',
+      maxValue: 'maximum',
     )
     ..updateCustomAction(id: 21, label: 'Archive', hint: 'archive message');
 
@@ -406,9 +406,9 @@ Future<void> a11y_string_attributes() async {
       additionalActions: Int32List(0),
       controlsNodes: null,
       inputType: SemanticsInputType.none,
-      locale: null,
-      minValue: '0',
-      maxValue: '0',
+      locale: const Locale('fr', 'CA'),
+      minValue: '-10',
+      maxValue: '100',
     );
 
   PlatformDispatcher.instance.setSemanticsTreeEnabled(true);
@@ -429,15 +429,14 @@ void platform_messages_response() {
 @pragma('vm:entry-point')
 // ignore: non_constant_identifier_names
 void platform_messages_no_response() {
-  PlatformDispatcher
-      .instance
-      .onPlatformMessage = (String name, ByteData? data, PlatformMessageResponseCallback? callback) {
-    final Uint8List list = data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-    signalNativeMessage(utf8.decode(list));
-    // This does nothing because no one is listening on the other side. But complete the loop anyway
-    // to make sure all null checking on response handles in the engine is in place.
-    callback!(data);
-  };
+  PlatformDispatcher.instance.onPlatformMessage =
+      (String name, ByteData? data, PlatformMessageResponseCallback? callback) {
+        final Uint8List list = data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+        signalNativeMessage(utf8.decode(list));
+        // This does nothing because no one is listening on the other side. But complete the loop anyway
+        // to make sure all null checking on response handles in the engine is in place.
+        callback!(data);
+      };
   signalNativeTest();
 }
 

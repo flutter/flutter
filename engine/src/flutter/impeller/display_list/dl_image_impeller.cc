@@ -52,12 +52,12 @@ sk_sp<DlImageImpeller> DlImageImpeller::MakeFromYUVTextures(
 }
 
 std::shared_ptr<Texture> DlImageImpeller::GetCachedTexture(
-    const ContentContext& renderer) const {
+    ContentContext& renderer) const {
   auto texture = renderer.GetCachedTexture(this);
   if (texture) {
     return texture;
   }
-  texture = GetImpellerTexture(renderer.GetContext());
+  texture = GetImpellerTexture(renderer);
   renderer.SetCachedTexture(this, texture);
   return texture;
 }
@@ -71,7 +71,12 @@ DlImageImpellerTexture::~DlImageImpellerTexture() = default;
 
 // |DlImage|
 std::shared_ptr<impeller::Texture> DlImageImpellerTexture::GetImpellerTexture(
-    const std::shared_ptr<impeller::Context>& context) const {
+    ContentContext& renderer) const {
+  return texture_;
+}
+
+std::shared_ptr<impeller::Texture> DlImageImpellerTexture::GetResolvedTexture()
+    const {
   return texture_;
 }
 

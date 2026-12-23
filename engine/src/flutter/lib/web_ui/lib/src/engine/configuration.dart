@@ -47,6 +47,7 @@ library configuration;
 import 'dart:js_interop';
 
 import 'package:meta/meta.dart';
+
 import 'dom.dart';
 
 enum CanvasKitVariant {
@@ -106,11 +107,11 @@ void debugOverrideJsConfiguration(JsFlutterConfiguration? newConfig) {
 
 /// Supplies Web Engine configuration properties.
 class FlutterConfiguration {
-  /// Constructs an unitialized configuration object.
+  /// Constructs an uninitialized configuration object.
   @visibleForTesting
   FlutterConfiguration();
 
-  /// Constucts a "tainted by JS globals" configuration object.
+  /// Constructs a "tainted by JS globals" configuration object.
   ///
   /// This configuration style is deprecated. It will warn the user about the
   /// new API (if used)
@@ -140,13 +141,11 @@ class FlutterConfiguration {
   }
 
   FlutterConfiguration withOverrides(JsFlutterConfiguration? overrides) {
-    final newJsConfig =
-        objectConstructor.assign(
-              <String, Object>{}.jsify(),
-              _configuration.jsify(),
-              overrides.jsify(),
-            )
-            as JsFlutterConfiguration;
+    final newJsConfig = objectConstructor.assign(
+      <String, Object>{}.jsify(),
+      _configuration.jsify(),
+      overrides.jsify(),
+    ) as JsFlutterConfiguration;
     final newConfig = FlutterConfiguration();
     newConfig._configuration = newJsConfig;
     return newConfig;
@@ -374,6 +373,22 @@ class FlutterConfiguration {
   bool get debugSkipFontRetryDelay => _configuration?.debugSkipFontRetryDelay ?? false;
 
   bool get forceSingleThreadedSkwasm => _configuration?.forceSingleThreadedSkwasm ?? false;
+
+  /// Overrides which browser engines are allowed to run WebAssembly builds.
+  Map<String, bool>? get wasmAllowList {
+    final JSObject? raw = _configuration?.wasmAllowList;
+    if (raw == null) {
+      return null;
+    }
+    final Object? dartified = raw.dartify();
+    if (dartified is! Map) {
+      return null;
+    }
+    return <String, bool>{
+      for (final MapEntry<Object?, Object?> entry in dartified.entries)
+        if (entry.key is String && entry.value is bool) entry.key! as String: entry.value! as bool,
+    };
+  }
 }
 
 @JS('window.flutterConfiguration')
@@ -396,6 +411,7 @@ extension type JsFlutterConfiguration._(JSObject _) implements JSObject {
     String? fontFallbackBaseUrl,
     bool? debugSkipFontRetryDelay,
     bool? forceSingleThreadedSkwasm,
+    JSObject? wasmAllowList,
   });
 
   external String? get assetBase;
@@ -413,6 +429,7 @@ extension type JsFlutterConfiguration._(JSObject _) implements JSObject {
   external String? get fontFallbackBaseUrl;
   external bool? get debugSkipFontRetryDelay;
   external bool? get forceSingleThreadedSkwasm;
+  external JSObject? get wasmAllowList;
 }
 
 /// A JavaScript entrypoint that allows developer to set rendering backend

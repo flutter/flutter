@@ -20,6 +20,7 @@ import 'box.dart';
 import 'debug.dart';
 import 'layer.dart';
 import 'object.dart';
+import 'proxy_box.dart';
 import 'sliver.dart';
 import 'viewport_offset.dart';
 
@@ -160,17 +161,17 @@ enum CacheExtentStyle {
 enum SliverPaintOrder {
   /// The first sliver paints on top, and the last sliver on bottom.
   ///
-  /// The slivers are painted in the reverse order of [Viewport.slivers]
+  /// The slivers are painted in the reverse order of [Viewport]'s `slivers`
   /// (for example, the reverse order of [ScrollView.buildSlivers]
   /// or [CustomScrollView.slivers]),
-  /// and hit-tested in the same order as [Viewport.slivers].
+  /// and hit-tested in the same order as [Viewport]'s `slivers`.
   ///
   /// This is the default order.
   firstIsTop,
 
   /// The last sliver paints on top, and the first sliver on bottom.
   ///
-  /// The slivers are painted in the same order as [Viewport.slivers]
+  /// The slivers are painted in the same order as [Viewport]'s `slivers`
   /// (for example, the same order as [ScrollView.buildSlivers]
   /// or [CustomScrollView.slivers]),
   /// and hit-tested in the reverse order.
@@ -286,7 +287,20 @@ abstract interface class RenderAbstractViewport extends RenderObject {
   /// See also:
   ///
   ///  * [RenderViewportBase.cacheExtent] for a definition of the cache extent.
+  @Deprecated(
+    'Use kDefaultScrollCacheExtent instead. '
+    'This feature was deprecated after v3.41.0-0.0.pre.',
+  )
   static const double defaultCacheExtent = 250.0;
+
+  /// The default value for the cache extent of the viewport.
+  ///
+  /// This default provides a [ScrollCacheExtent] instance that uses the
+  /// [ScrollCacheExtent.style] of [CacheExtentStyle.viewport] with a value of
+  /// [RenderSemanticsGestureHandler.kScrollFactor].
+  static const ScrollCacheExtent kDefaultScrollCacheExtent = ScrollCacheExtent.viewport(
+    RenderSemanticsGestureHandler.kScrollFactor,
+  );
 }
 
 /// Return value for [RenderAbstractViewport.getOffsetToReveal].
@@ -418,7 +432,7 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
   RenderViewportBase({
     AxisDirection axisDirection = AxisDirection.down,
     required AxisDirection crossAxisDirection,
-    required ViewportOffset offset,
+    required this._offset,
     @Deprecated(
       'Use scrollCacheExtent instead. '
       'This feature was deprecated after v3.41.0-0.0.pre.',
@@ -428,15 +442,14 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
       'Use scrollCacheExtent instead. '
       'This feature was deprecated after v3.41.0-0.0.pre.',
     )
-    CacheExtentStyle cacheExtentStyle = CacheExtentStyle.pixel,
+    CacheExtentStyle? cacheExtentStyle,
     ScrollCacheExtent? scrollCacheExtent,
-    SliverPaintOrder paintOrder = SliverPaintOrder.firstIsTop,
-    Clip clipBehavior = Clip.hardEdge,
+    this._paintOrder = SliverPaintOrder.firstIsTop,
+    this._clipBehavior = Clip.hardEdge,
   }) : assert(axisDirectionToAxis(axisDirection) != axisDirectionToAxis(crossAxisDirection)),
-       assert(cacheExtent != null || cacheExtentStyle == CacheExtentStyle.pixel),
+       assert(cacheExtent != null || cacheExtentStyle == null),
        _axisDirection = axisDirection,
        _crossAxisDirection = crossAxisDirection,
-       _offset = offset,
        _scrollCacheExtent =
            scrollCacheExtent ??
            switch (cacheExtentStyle) {
@@ -444,9 +457,14 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
                cacheExtent ?? RenderAbstractViewport.defaultCacheExtent,
              ),
              CacheExtentStyle.viewport => ScrollCacheExtent.viewport(cacheExtent!),
+             null =>
+               cacheExtent != null
+                   ? ScrollCacheExtent.pixels(cacheExtent)
+                   : RenderAbstractViewport.kDefaultScrollCacheExtent,
            },
-       _paintOrder = paintOrder,
-       _clipBehavior = clipBehavior;
+       _hasSetCacheExtentStyle = cacheExtentStyle != null || scrollCacheExtent != null;
+
+  bool _hasSetCacheExtentStyle;
 
   /// Report the semantics of this node, for example for accessibility purposes.
   ///
@@ -562,14 +580,18 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
       return;
     }
     if (value == null) {
-      _scrollCacheExtent = const ScrollCacheExtent.pixels(
-        RenderAbstractViewport.defaultCacheExtent,
-      );
+      _scrollCacheExtent = RenderAbstractViewport.kDefaultScrollCacheExtent;
     } else {
-      _scrollCacheExtent = switch (_scrollCacheExtent) {
-        _PixelScrollCacheExtent() => ScrollCacheExtent.pixels(value),
-        _ViewportScrollCacheExtent() => ScrollCacheExtent.viewport(value),
-      };
+      if (!_hasSetCacheExtentStyle) {
+        // The scrollCacheExtent was default value, this means developer hasn't set the
+        // cacheExtentStyle yet. Thus default to pixels style.
+        _scrollCacheExtent = ScrollCacheExtent.pixels(value);
+      } else {
+        _scrollCacheExtent = switch (_scrollCacheExtent) {
+          _PixelScrollCacheExtent() => ScrollCacheExtent.pixels(value),
+          _ViewportScrollCacheExtent() => ScrollCacheExtent.viewport(value),
+        };
+      }
     }
     markNeedsLayout();
   }
@@ -595,8 +617,9 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
   ///
   /// The getter can never return null, but the field is nullable
   /// because the setter can be set to null to reset the value to
-  /// [RenderAbstractViewport.defaultCacheExtent] pixels (in which case
-  /// [ScrollCacheExtent.style] must be [CacheExtentStyle.pixel]).
+  /// [RenderAbstractViewport.kDefaultScrollCacheExtent] (in which case
+  /// [ScrollCacheExtent.style] must be [CacheExtentStyle.viewport] and
+  /// [ScrollCacheExtent.value] is [RenderSemanticsGestureHandler.kScrollFactor]).
   ///
   /// See also:
   ///
@@ -605,7 +628,7 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
   ScrollCacheExtent _scrollCacheExtent;
   set scrollCacheExtent(ScrollCacheExtent? value) {
     final ScrollCacheExtent effectiveValue =
-        value ?? const ScrollCacheExtent.pixels(RenderAbstractViewport.defaultCacheExtent);
+        value ?? RenderAbstractViewport.kDefaultScrollCacheExtent;
     if (effectiveValue == _scrollCacheExtent) {
       return;
     }
@@ -637,6 +660,7 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
     if (value == cacheExtentStyle) {
       return;
     }
+    _hasSetCacheExtentStyle = true;
     _scrollCacheExtent = switch (value) {
       CacheExtentStyle.pixel => ScrollCacheExtent.pixels(cacheExtent!),
       CacheExtentStyle.viewport => ScrollCacheExtent.viewport(cacheExtent!),
@@ -1192,31 +1216,32 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
     Rect targetRect = MatrixUtils.transformRect(transform, rect);
     final double extentOfPinnedSlivers = maxScrollObstructionExtentBefore(sliver);
 
-    switch (sliver.constraints.growthDirection) {
-      case GrowthDirection.forward:
-        if (isPinned && alignment <= 0) {
-          return RevealedOffset(offset: double.infinity, rect: targetRect);
-        }
-        leadingScrollOffset -= extentOfPinnedSlivers;
-      case GrowthDirection.reverse:
-        if (isPinned && alignment >= 1) {
-          return RevealedOffset(offset: double.negativeInfinity, rect: targetRect);
-        }
-        // If child's growth direction is reverse, when viewport.offset is
-        // `leadingScrollOffset`, it is positioned just outside of the leading
-        // edge of the viewport.
-        leadingScrollOffset -= switch (axis) {
-          Axis.vertical => targetRect.height,
-          Axis.horizontal => targetRect.width,
-        };
-    }
-
     final double mainAxisExtentDifference = switch (axis) {
       Axis.horizontal => size.width - extentOfPinnedSlivers - rectLocal.width,
       Axis.vertical => size.height - extentOfPinnedSlivers - rectLocal.height,
     };
+    final double targetOffset;
+    switch (sliver.constraints.growthDirection) {
+      case GrowthDirection.forward:
+        leadingScrollOffset -= extentOfPinnedSlivers;
+        targetOffset = isPinned && alignment <= 0
+            ? math.max(offset.pixels, leadingScrollOffset)
+            : leadingScrollOffset - mainAxisExtentDifference * alignment;
+      case GrowthDirection.reverse:
+        if (isPinned && alignment >= 1) {
+          targetOffset = math.min(offset.pixels, leadingScrollOffset);
+        } else {
+          // If child's growth direction is reverse, when viewport.offset is
+          // `leadingScrollOffset`, it is positioned just outside of the leading
+          // edge of the viewport.
+          leadingScrollOffset -= switch (axis) {
+            Axis.vertical => targetRect.height,
+            Axis.horizontal => targetRect.width,
+          };
+          targetOffset = leadingScrollOffset - mainAxisExtentDifference * alignment;
+        }
+    }
 
-    final double targetOffset = leadingScrollOffset - mainAxisExtentDifference * alignment;
     final double offsetDifference = offset.pixels - targetOffset;
 
     targetRect = switch (axisDirection) {

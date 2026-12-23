@@ -5,6 +5,8 @@
 #ifndef FLUTTER_SHELL_PLATFORM_DARWIN_IOS_IOS_SURFACE_METAL_IMPELLER_H_
 #define FLUTTER_SHELL_PLATFORM_DARWIN_IOS_IOS_SURFACE_METAL_IMPELLER_H_
 
+#import <QuartzCore/CAMetalLayer.h>
+
 #include "flutter/fml/macros.h"
 #include "flutter/shell/gpu/gpu_surface_metal_delegate.h"
 #include "flutter/shell/platform/darwin/ios/ios_surface.h"
@@ -32,6 +34,9 @@ class SK_API_AVAILABLE_CA_METAL_LAYER IOSSurfaceMetalImpeller final
   std::shared_ptr<impeller::AiksContext> aiks_context_;
   bool is_valid_ = false;
 
+  // The pixel format of `layer_` as of the last call to `CreateGPUSurface`.
+  MTLPixelFormat pixel_format_ = MTLPixelFormatBGRA8Unorm;
+
   // |IOSSurface|
   bool IsValid() const override;
 
@@ -40,6 +45,9 @@ class SK_API_AVAILABLE_CA_METAL_LAYER IOSSurfaceMetalImpeller final
 
   // |IOSSurface|
   std::unique_ptr<Surface> CreateGPUSurface() override;
+
+  // |IOSSurface|
+  MTLPixelFormat GetPixelFormat() const override;
 
   // |GPUSurfaceMetalDelegate|
   GPUCAMetalLayerHandle GetCAMetalLayer(const DlISize& frame_info) const override

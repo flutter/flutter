@@ -4,7 +4,7 @@
 
 package io.flutter.embedding.engine.loader;
 
-import static android.os.Looper.getMainLooper;
+import static io.flutter.Build.API_LEVELS;
 import static junit.framework.TestCase.assertFalse;
 import static junit.framework.TestCase.assertTrue;
 import static org.junit.Assert.assertEquals;
@@ -19,34 +19,45 @@ import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.robolectric.Shadows.shadowOf;
+import static org.robolectric.shadows.ShadowLooper.shadowMainLooper;
 
 import android.app.ActivityManager;
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import io.flutter.embedding.engine.FlutterJNI;
+import io.flutter.embedding.engine.flags.FlutterEngineFlags;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mockito;
+import org.robolectric.annotation.Config;
 
 @RunWith(AndroidJUnit4.class)
 public class FlutterLoaderTest {
@@ -92,7 +103,7 @@ public class FlutterLoaderTest {
     assertFalse(flutterLoader.initialized());
     flutterLoader.startInitialization(ctx);
     flutterLoader.ensureInitializationComplete(ctx, null);
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
     assertTrue(flutterLoader.initialized());
     verify(mockFlutterJNI, times(1)).loadLibrary(ctx);
     verify(mockFlutterJNI, times(1)).updateRefreshRate();
@@ -111,7 +122,7 @@ public class FlutterLoaderTest {
     try {
       flutterLoader.startInitialization(ctx);
       flutterLoader.ensureInitializationComplete(ctx, null);
-      shadowOf(getMainLooper()).idle();
+      shadowMainLooper().idle();
       fail(); // Should not get here.
     } catch (RuntimeException re) {
       Throwable e = re.getCause();
@@ -138,7 +149,7 @@ public class FlutterLoaderTest {
     try {
       flutterLoader.startInitialization(ctx);
       flutterLoader.ensureInitializationComplete(ctx, null);
-      shadowOf(getMainLooper()).idle();
+      shadowMainLooper().idle();
       fail(); // Should not get here.
     } catch (RuntimeException re) {
       Throwable e = re.getCause();
@@ -156,7 +167,7 @@ public class FlutterLoaderTest {
     assertFalse(flutterLoader.initialized());
     flutterLoader.startInitialization(ctx);
     flutterLoader.ensureInitializationComplete(ctx, null);
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
 
     ActivityManager activityManager =
         (ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
@@ -186,7 +197,7 @@ public class FlutterLoaderTest {
     assertFalse(flutterLoader.initialized());
     flutterLoader.startInitialization(ctx);
     flutterLoader.ensureInitializationComplete(ctx, null);
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
 
     DisplayMetrics displayMetrics = ctx.getResources().getDisplayMetrics();
     int screenWidth = displayMetrics.widthPixels;
@@ -216,7 +227,7 @@ public class FlutterLoaderTest {
     assertFalse(flutterLoader.initialized());
     flutterLoader.startInitialization(ctx);
     flutterLoader.ensureInitializationComplete(ctx, null);
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
 
     final String leakVMArg = "--leak-vm=true";
     ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
@@ -252,7 +263,7 @@ public class FlutterLoaderTest {
     assertFalse(flutterLoader.initialized());
     flutterLoader.startInitialization(ctx);
     flutterLoader.ensureInitializationComplete(ctx, null);
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
 
     final String enableImpellerArg = "--enable-impeller";
     ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
@@ -277,7 +288,7 @@ public class FlutterLoaderTest {
     assertFalse(flutterLoader.initialized());
     flutterLoader.startInitialization(ctx);
     flutterLoader.ensureInitializationComplete(ctx, null);
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
 
     final String enableVulkanValidationArg = "--enable-vulkan-validation";
     ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
@@ -411,9 +422,9 @@ public class FlutterLoaderTest {
     assertFalse(flutterLoader.initialized());
     flutterLoader.startInitialization(ctx, settings);
     flutterLoader.ensureInitializationComplete(ctx, null);
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
 
-    final String hcppArg = "--enable-hcpp-and-surface-control";
+    final String hcppArg = "--enable-hcpp-and-surface-control=true";
     ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
     verify(mockFlutterJNI, times(1))
         .init(
@@ -429,6 +440,91 @@ public class FlutterLoaderTest {
   }
 
   @Test
+  public void itDisablesHcppFromMetaData() {
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
+    Bundle metaData = new Bundle();
+    metaData.putBoolean("io.flutter.embedding.android.EnableHcpp", false);
+    ctx.getApplicationInfo().metaData = metaData;
+
+    FlutterLoader.Settings settings = new FlutterLoader.Settings();
+    assertFalse(flutterLoader.initialized());
+    flutterLoader.startInitialization(ctx, settings);
+    flutterLoader.ensureInitializationComplete(ctx, null);
+    shadowMainLooper().idle();
+
+    ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
+    verify(mockFlutterJNI, times(1))
+        .init(
+            eq(ctx),
+            shellArgsCaptor.capture(),
+            anyString(),
+            anyString(),
+            anyString(),
+            anyLong(),
+            anyInt());
+    List<String> arguments = Arrays.asList(shellArgsCaptor.getValue());
+    assertTrue(arguments.contains("--enable-hcpp-and-surface-control=false"));
+    assertFalse(arguments.contains("--enable-hcpp-and-surface-control=true"));
+  }
+
+  @Test
+  public void ifHcppDisabledViaCommandLineAndEnabledViaManifestThenCommandLineTakesPrecedence() {
+    String expectedHcppArgFromMetadata = "--enable-hcpp-and-surface-control=true";
+    String expectedHcppArgFromCommandLine = "--enable-hcpp-and-surface-control=false";
+
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
+    Bundle metaData = new Bundle();
+    metaData.putBoolean("io.flutter.embedding.android.EnableHcpp", true);
+    ctx.getApplicationInfo().metaData = metaData;
+
+    FlutterLoader.Settings settings = new FlutterLoader.Settings();
+    assertFalse(flutterLoader.initialized());
+    flutterLoader.startInitialization(ctx, settings);
+    flutterLoader.ensureInitializationComplete(ctx, new String[] {expectedHcppArgFromCommandLine});
+    shadowMainLooper().idle();
+
+    ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
+    verify(mockFlutterJNI, times(1))
+        .init(
+            eq(ctx),
+            shellArgsCaptor.capture(),
+            anyString(),
+            anyString(),
+            anyString(),
+            anyLong(),
+            anyInt());
+    List<String> arguments = Arrays.asList(shellArgsCaptor.getValue());
+
+    // The engine uses the last value specified for a switch, so the command line argument must
+    // come after the manifest metadata argument.
+    assertTrue(arguments.contains(expectedHcppArgFromMetadata));
+    assertTrue(arguments.contains(expectedHcppArgFromCommandLine));
+    assertTrue(
+        arguments.indexOf(expectedHcppArgFromMetadata)
+            < arguments.indexOf(expectedHcppArgFromCommandLine));
+  }
+
+  @Test
+  public void itSetsHcppDisabledCommandLineFlagFromManifestMetadataInReleaseMode() {
+    testMultipleFlagsFromManifestMetadata(
+        "[\"--enable-hcpp-and-surface-control=false\"]",
+        new String[] {"--enable-hcpp-and-surface-control=false"},
+        true,
+        true);
+  }
+
+  @Test
+  public void itSetsHcppEnabledCommandLineFlagFromManifestMetadataInReleaseMode() {
+    testMultipleFlagsFromManifestMetadata(
+        "[\"--enable-hcpp-and-surface-control=true\"]",
+        new String[] {"--enable-hcpp-and-surface-control=true"},
+        true,
+        true);
+  }
+
+  @Test
   public void itSetsShaderInitModeFromMetaData() {
     FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
     FlutterLoader flutterLoader = new FlutterLoader(mockFlutterJNI);
@@ -440,7 +536,7 @@ public class FlutterLoaderTest {
     assertFalse(flutterLoader.initialized());
     flutterLoader.startInitialization(ctx, settings);
     flutterLoader.ensureInitializationComplete(ctx, null);
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
 
     final String shaderModeArg = "--impeller-lazy-shader-mode";
     ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
@@ -804,7 +900,7 @@ public class FlutterLoaderTest {
     assertFalse(flutterLoader.initialized());
     flutterLoader.startInitialization(ctx, settings);
     flutterLoader.ensureInitializationComplete(ctx, null);
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
 
     assertTrue(flutterLoader.getSofwareRenderingEnabledViaManifest());
   }
@@ -1029,17 +1125,29 @@ public class FlutterLoaderTest {
   }
 
   @Test
-  public void itSetsMergedPlatformUiThread() {
-    // Test debug mode.
-    testFlagFromMetadataPresent(
-        "io.flutter.embedding.android.MergedPlatformUIThread",
-        defaultFlagTestValue,
-        "--merged-platform-ui-thread");
+  public void itSetsMergedPlatformUiThreadFromMetadata() {
+    for (String value : new String[] {"enabled", "mergeAfterLaunch"}) {
+      // Test debug mode.
+      testFlagFromMetadataPresent(
+          "io.flutter.embedding.android.MergedPlatformUIThread",
+          value,
+          "--merged-platform-ui-thread=" + value);
 
-    // Test release mode.
-    testFlagFromMetadataPresentInReleaseMode(
+      // Test release mode.
+      testFlagFromMetadataPresentInReleaseMode(
+          "io.flutter.embedding.android.MergedPlatformUIThread",
+          value,
+          "--merged-platform-ui-thread=" + value);
+    }
+  }
+
+  @Test
+  public void itDoesNotSetMergedPlatformUiThreadWithoutValueFromMetadata() {
+    // The engine ignores --merged-platform-ui-thread without a value, so the flag must be passed
+    // along with the value specified in the manifest.
+    testFlagFromMetadataNotPresent(
         "io.flutter.embedding.android.MergedPlatformUIThread",
-        defaultFlagTestValue,
+        "mergeAfterLaunch",
         "--merged-platform-ui-thread");
   }
 
@@ -1143,6 +1251,17 @@ public class FlutterLoaderTest {
   }
 
   @Test
+  public void itSetsEnableSDFsFromMetadata() {
+    // Test debug mode.
+    testFlagFromMetadataPresent(
+        "io.flutter.embedding.android.EnableSDFs", defaultFlagTestValue, "--impeller-use-sdfs");
+
+    // Test release mode.
+    testFlagFromMetadataPresentInReleaseMode(
+        "io.flutter.embedding.android.EnableSDFs", defaultFlagTestValue, "--impeller-use-sdfs");
+  }
+
+  @Test
   public void itSetsEnableOpenGLGPUTracingFromMetadata() {
     testFlagFromMetadataPresent(
         "io.flutter.embedding.android.EnableOpenGLGPUTracing",
@@ -1225,7 +1344,7 @@ public class FlutterLoaderTest {
     assertFalse(flutterLoader.initialized());
     flutterLoader.startInitialization(ctx, settings);
     flutterLoader.ensureInitializationComplete(ctx, recognizedArg);
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
 
     ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
     verify(mockFlutterJNI, times(1))
@@ -1264,7 +1383,7 @@ public class FlutterLoaderTest {
     flutterLoader.startInitialization(ctx, settings);
     flutterLoader.ensureInitializationComplete(
         ctx, new String[] {expectedImpellerArgFromCommandLine});
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
 
     ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
     verify(mockFlutterJNI, times(1))
@@ -1322,7 +1441,7 @@ public class FlutterLoaderTest {
     flutterLoader.ensureInitializationComplete(
         ctx,
         new String[] {expectedAotSharedLibraryNameFromCommandLine, "--enable-opengl-gpu-tracing"});
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
 
     ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
     verify(mockFlutterJNI, times(1))
@@ -1357,7 +1476,7 @@ public class FlutterLoaderTest {
     assertFalse(flutterLoader.initialized());
     flutterLoader.startInitialization(ctx, settings);
     flutterLoader.ensureInitializationComplete(ctx, new String[] {expectedArg}, true);
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
 
     ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
     verify(mockFlutterJNI, times(1))
@@ -1394,6 +1513,15 @@ public class FlutterLoaderTest {
   }
 
   @Test
+  public void itSetsMergedPlatformUiThreadCommandLineFlagFromManifestMetadataInReleaseMode() {
+    testMultipleFlagsFromManifestMetadata(
+        "[\"--merged-platform-ui-thread=mergeAfterLaunch\"]",
+        new String[] {"--merged-platform-ui-thread=mergeAfterLaunch"},
+        true,
+        true);
+  }
+
+  @Test
   public void
       itSetsMultipleCommandLineFlagsWithSpecialCharactersFromManifestMetadataInReleaseMode() {
     testMultipleFlagsFromManifestMetadata(
@@ -1424,7 +1552,7 @@ public class FlutterLoaderTest {
     assertFalse(flutterLoader.initialized());
     flutterLoader.startInitialization(ctx, settings);
     flutterLoader.ensureInitializationComplete(ctx, null, false);
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
 
     verify(metadata, never()).getString("io.flutter.app.androidEngineShellArgs");
 
@@ -1465,7 +1593,7 @@ public class FlutterLoaderTest {
     assertFalse(flutterLoader.initialized());
     flutterLoader.startInitialization(ctx, settings);
     flutterLoader.ensureInitializationComplete(ctx, null, true);
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
 
     ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
     verify(mockFlutterJNI, times(1))
@@ -1498,7 +1626,7 @@ public class FlutterLoaderTest {
     assertFalse(flutterLoader.initialized());
     flutterLoader.startInitialization(ctx, settings);
     flutterLoader.ensureInitializationComplete(ctx, null, isReleaseMode);
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
 
     ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
     verify(mockFlutterJNI, times(1))
@@ -1549,6 +1677,496 @@ public class FlutterLoaderTest {
     testFlagFromMetadata(metadataKey, metadataValue, expectedArg, true, false);
   }
 
+  @Test
+  public void addDefaultAotSharedLibraryNameArgs_prioritizesAbiSplitThenBaseThenOtherSplits() {
+    FlutterLoader flutterLoader =
+        createInitializedLoader(
+            "/data/app/old/lib/arm64", null, new String[] {"arm64-v8a", "x86_64"});
+    ApplicationInfo freshInfo = new ApplicationInfo();
+    freshInfo.nativeLibraryDir = "/data/app/new/lib/arm64";
+    freshInfo.splitSourceDirs =
+        new String[] {
+          "/data/app/new/split_ads.apk",
+          "/data/app/new/split_config.en.apk",
+          "/data/app/new/split_config.arm64_v8a.apk"
+        };
+    freshInfo.sourceDir = "/data/app/new/base.apk";
+    List<String> shellArgs = new ArrayList<>();
+
+    flutterLoader.addDefaultAotSharedLibraryNameArgs(
+        freshInfo, /* allowFreshFallbacks= */ true, shellArgs);
+
+    assertEquals(
+        Arrays.asList(
+            "--aot-shared-library-name=libapp.so",
+            "--aot-shared-library-name=/data/app/old/lib/arm64/libapp.so",
+            "--aot-shared-library-name=/data/app/new/lib/arm64/libapp.so",
+            "--aot-shared-library-name=/data/app/new/split_config.arm64_v8a.apk!/lib/arm64-v8a/libapp.so",
+            "--aot-shared-library-name=/data/app/new/base.apk!/lib/arm64-v8a/libapp.so",
+            "--aot-shared-library-name=/data/app/new/split_ads.apk!/lib/arm64-v8a/libapp.so",
+            "--aot-shared-library-name=/data/app/new/split_config.en.apk!/lib/arm64-v8a/libapp.so",
+            "--aot-shared-library-name=/data/app/new/base.apk!/lib/x86_64/libapp.so",
+            "--aot-shared-library-name=/data/app/new/split_ads.apk!/lib/x86_64/libapp.so",
+            "--aot-shared-library-name=/data/app/new/split_config.en.apk!/lib/x86_64/libapp.so",
+            "--aot-shared-library-name=/data/app/new/split_config.arm64_v8a.apk!/lib/x86_64/libapp.so"),
+        shellArgs);
+  }
+
+  @Test
+  public void addDefaultAotSharedLibraryNameArgs_skipsFreshFallbacksWhenVersionSkewDisallows() {
+    FlutterLoader flutterLoader =
+        createInitializedLoader("/data/app/old/lib/arm64", null, new String[] {"arm64-v8a"});
+    ApplicationInfo freshInfo = new ApplicationInfo();
+    freshInfo.nativeLibraryDir = "/data/app/new/lib/arm64";
+    freshInfo.splitSourceDirs = new String[] {"/data/app/new/split_config.arm64_v8a.apk"};
+    freshInfo.sourceDir = "/data/app/new/base.apk";
+    List<String> shellArgs = new ArrayList<>();
+
+    flutterLoader.addDefaultAotSharedLibraryNameArgs(
+        freshInfo, /* allowFreshFallbacks= */ false, shellArgs);
+
+    assertEquals(
+        Arrays.asList(
+            "--aot-shared-library-name=libapp.so",
+            "--aot-shared-library-name=/data/app/old/lib/arm64/libapp.so"),
+        shellArgs);
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_33)
+  public void shouldAllowFreshAotFallbacks_skipsPackageInfoOnApi33AndAbove() throws Exception {
+    Context spyCtx = spy(ctx);
+    PackageManager spyPm = spy(ctx.getPackageManager());
+    ApplicationInfo cachedInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    cachedInfo.nativeLibraryDir = "/data/app/old/lib/arm";
+    ApplicationInfo freshInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    freshInfo.nativeLibraryDir = "/data/app/adjusted/lib/arm";
+    freshInfo.sourceDir = "/data/app/adjusted/base.apk";
+    doReturn(spyCtx).when(spyCtx).getApplicationContext();
+    doReturn(spyPm).when(spyCtx).getPackageManager();
+    doReturn(cachedInfo)
+        .when(spyPm)
+        .getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+
+    // Prevent the background initTask (which runs ResourceExtractor in debug builds) from calling
+    // getPackageInfo while verifying startInitialization.
+    FlutterLoader startOnlyLoader =
+        new FlutterLoader(mock(FlutterJNI.class), mock(ExecutorService.class));
+    startOnlyLoader.startInitialization(spyCtx, new FlutterLoader.Settings());
+    verify(spyPm, times(1)).getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+    verifyNoPackageInfoCalls(spyPm);
+
+    doReturn(cachedInfo, freshInfo)
+        .when(spyPm)
+        .getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    FlutterLoader flutterLoader = spy(new FlutterLoader(mockFlutterJNI));
+    doReturn(true).when(flutterLoader).isAotMode();
+    doReturn(new String[] {"armeabi-v7a"}).when(flutterLoader).getDeviceAbisForProcessBitness();
+    flutterLoader.startInitialization(spyCtx, new FlutterLoader.Settings());
+    flutterLoader.initResultFuture.get();
+    clearInvocations(spyPm);
+    flutterLoader.ensureInitializationComplete(spyCtx, null);
+    shadowMainLooper().idle();
+
+    verify(spyPm, times(1)).getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+    verifyNoPackageInfoCalls(spyPm);
+    List<String> shellArgs = captureAotInitShellArgs(mockFlutterJNI, spyCtx);
+    assertTrue(shellArgs.contains("--aot-shared-library-name=/data/app/old/lib/arm/libapp.so"));
+    assertTrue(
+        shellArgs.contains("--aot-shared-library-name=/data/app/adjusted/lib/arm/libapp.so"));
+    assertTrue(
+        shellArgs.contains(
+            "--aot-shared-library-name=/data/app/adjusted/base.apk!/lib/armeabi-v7a/libapp.so"));
+    assertTrue(flutterLoader.shouldAllowFreshAotFallbacks(null));
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_33)
+  @SuppressWarnings("deprecation")
+  public void getVersionCode_usesPackageInfoFlagsOnApi33() throws Exception {
+    Context mockCtx = mock(Context.class);
+    PackageManager mockPm = mock(PackageManager.class);
+    PackageInfo packageInfo = new PackageInfo();
+    long versionCode = (1L << 32) | 42L;
+    packageInfo.setLongVersionCode(versionCode);
+    when(mockCtx.getPackageManager()).thenReturn(mockPm);
+    when(mockCtx.getPackageName()).thenReturn("com.example.app");
+    when(mockPm.getPackageInfo(eq("com.example.app"), any(PackageManager.PackageInfoFlags.class)))
+        .thenReturn(packageInfo);
+
+    assertEquals(Long.valueOf(versionCode), FlutterLoader.getVersionCode(mockCtx));
+    ArgumentCaptor<PackageManager.PackageInfoFlags> flagsCaptor =
+        ArgumentCaptor.forClass(PackageManager.PackageInfoFlags.class);
+    verify(mockPm, times(1)).getPackageInfo(eq("com.example.app"), flagsCaptor.capture());
+    assertEquals(0L, flagsCaptor.getValue().getValue());
+    verify(mockPm, never()).getPackageInfo(anyString(), anyInt());
+  }
+
+  @SuppressWarnings("deprecation")
+  private static void verifyNoPackageInfoCalls(PackageManager pm) throws Exception {
+    verify(pm, never()).getPackageInfo(anyString(), anyInt());
+    verify(pm, never()).getPackageInfo(anyString(), any(PackageManager.PackageInfoFlags.class));
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_32)
+  @SuppressWarnings("deprecation")
+  public void shouldAllowFreshAotFallbacks_checksVersionCodeBelowApi33() throws Exception {
+    long expectedVersionCode =
+        ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).getLongVersionCode();
+    FlutterLoader flutterLoader =
+        createInitializedLoader("/data/app/old/lib/arm64", null, new String[] {"arm64-v8a"});
+
+    assertTrue(flutterLoader.shouldAllowFreshAotFallbacks(expectedVersionCode));
+    assertFalse(flutterLoader.shouldAllowFreshAotFallbacks(expectedVersionCode + 1));
+    assertFalse(flutterLoader.shouldAllowFreshAotFallbacks(null));
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_32)
+  @SuppressWarnings("deprecation")
+  public void init_bracketsApplicationInfoReadsWithVersionCodeBelowApi33() throws Exception {
+    Context spyCtx = spy(ctx);
+    PackageManager mockPm = mock(PackageManager.class);
+    doReturn(spyCtx).when(spyCtx).getApplicationContext();
+    doReturn(mockPm).when(spyCtx).getPackageManager();
+    doReturn(ctx.getPackageName()).when(spyCtx).getPackageName();
+    when(mockPm.getPackageInfo(ctx.getPackageName(), 0)).thenReturn(null);
+    when(mockPm.getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA))
+        .thenReturn(ctx.getApplicationInfo());
+
+    FlutterLoader startOnlyLoader =
+        new FlutterLoader(mock(FlutterJNI.class), mock(ExecutorService.class));
+    startOnlyLoader.startInitialization(spyCtx, new FlutterLoader.Settings());
+    InOrder startOrder = inOrder(mockPm);
+    startOrder.verify(mockPm, times(1)).getPackageInfo(ctx.getPackageName(), 0);
+    startOrder
+        .verify(mockPm, times(1))
+        .getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+    verify(mockPm, times(1)).getPackageInfo(ctx.getPackageName(), 0);
+    verify(mockPm, times(1)).getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+
+    FlutterLoader nullInfoLoader = new FlutterLoader(mock(FlutterJNI.class));
+    nullInfoLoader.startInitialization(spyCtx, new FlutterLoader.Settings());
+    nullInfoLoader.initResultFuture.get();
+    clearInvocations(mockPm);
+    nullInfoLoader.ensureInitializationComplete(spyCtx, null);
+    shadowMainLooper().idle();
+    InOrder completeOrder = inOrder(mockPm);
+    completeOrder
+        .verify(mockPm, times(1))
+        .getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+    completeOrder.verify(mockPm, times(1)).getPackageInfo(ctx.getPackageName(), 0);
+    verify(mockPm, times(1)).getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+    verify(mockPm, times(1)).getPackageInfo(ctx.getPackageName(), 0);
+    assertFalse(nullInfoLoader.shouldAllowFreshAotFallbacks(1000L));
+    assertFalse(nullInfoLoader.shouldAllowFreshAotFallbacks(null));
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_32)
+  @SuppressWarnings("deprecation")
+  public void getVersionCode_returnsNullAndDoesNotWedgeInitOnException() throws Exception {
+    Context spyCtx = spy(ctx);
+    PackageManager mockPm = mock(PackageManager.class);
+    doReturn(spyCtx).when(spyCtx).getApplicationContext();
+    doReturn(mockPm).when(spyCtx).getPackageManager();
+    doReturn(ctx.getPackageName()).when(spyCtx).getPackageName();
+    when(mockPm.getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA))
+        .thenReturn(ctx.getApplicationInfo());
+
+    when(mockPm.getPackageInfo(ctx.getPackageName(), 0))
+        .thenThrow(new PackageManager.NameNotFoundException("missing"));
+    assertNull(FlutterLoader.getVersionCode(spyCtx));
+
+    Mockito.doThrow(new SecurityException("denied"))
+        .when(mockPm)
+        .getPackageInfo(ctx.getPackageName(), 0);
+    ExecutorService mockExecutor = mock(ExecutorService.class);
+    doReturn(mock(Future.class)).when(mockExecutor).submit(any(Callable.class));
+    FlutterLoader throwingLoader = new FlutterLoader(mock(FlutterJNI.class), mockExecutor);
+    throwingLoader.startInitialization(spyCtx, new FlutterLoader.Settings());
+    assertNotNull(throwingLoader.initResultFuture);
+    assertFalse(throwingLoader.shouldAllowFreshAotFallbacks(1000L));
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_32)
+  @SuppressWarnings("deprecation")
+  public void ensureInitializationComplete_usesFreshGetApplicationInfoNativeLibraryDirBelowApi33()
+      throws Exception {
+    Context spyCtx = spy(ctx);
+    PackageManager spyPm = spy(ctx.getPackageManager());
+    ApplicationInfo cachedInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    cachedInfo.nativeLibraryDir = "/data/app/old/lib/arm";
+    ApplicationInfo freshInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    freshInfo.nativeLibraryDir = "/data/app/adjusted/lib/arm";
+    doReturn(spyCtx).when(spyCtx).getApplicationContext();
+    doReturn(spyPm).when(spyCtx).getPackageManager();
+    doReturn(cachedInfo, freshInfo)
+        .when(spyPm)
+        .getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+
+    FlutterJNI mockJni = mock(FlutterJNI.class);
+    FlutterLoader spyLoader = spy(new FlutterLoader(mockJni));
+    doReturn(true).when(spyLoader).isAotMode();
+    doReturn(new String[] {"armeabi-v7a"}).when(spyLoader).getDeviceAbisForProcessBitness();
+    spyLoader.startInitialization(spyCtx, new FlutterLoader.Settings());
+    spyLoader.ensureInitializationComplete(spyCtx, null);
+    shadowMainLooper().idle();
+
+    List<String> shellArgs = captureAotInitShellArgs(mockJni, spyCtx);
+    assertTrue(shellArgs.contains("--aot-shared-library-name=/data/app/old/lib/arm/libapp.so"));
+    assertTrue(
+        shellArgs.contains("--aot-shared-library-name=/data/app/adjusted/lib/arm/libapp.so"));
+    verify(spyPm, times(2)).getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA);
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_32)
+  @SuppressWarnings("deprecation")
+  public void ensureInitializationComplete_gatesFreshAotFallbacksOnVersionCodeBelowApi33()
+      throws Exception {
+    // Use values outside Java's Long cache (-128..127) so value equality is exercised.
+    List<String> matchingArgs = runAotInitWithVersionChange(1000L, 1000L);
+    assertTrue(matchingArgs.contains("--aot-shared-library-name=libapp.so"));
+    assertTrue(
+        matchingArgs.contains("--aot-shared-library-name=/data/app/old/lib/arm64/libapp.so"));
+    assertTrue(
+        matchingArgs.contains("--aot-shared-library-name=/data/app/new/lib/arm64/libapp.so"));
+    assertTrue(
+        matchingArgs.contains(
+            "--aot-shared-library-name=/data/app/new/split_config.arm64_v8a.apk!/lib/arm64-v8a/libapp.so"));
+    assertTrue(
+        matchingArgs.contains(
+            "--aot-shared-library-name=/data/app/new/base.apk!/lib/arm64-v8a/libapp.so"));
+
+    List<String> mismatchedArgs = runAotInitWithVersionChange(1000L, 1001L);
+    assertTrue(mismatchedArgs.contains("--aot-shared-library-name=libapp.so"));
+    assertTrue(
+        mismatchedArgs.contains("--aot-shared-library-name=/data/app/old/lib/arm64/libapp.so"));
+    assertFalse(
+        mismatchedArgs.contains("--aot-shared-library-name=/data/app/new/lib/arm64/libapp.so"));
+    assertFalse(
+        mismatchedArgs.contains(
+            "--aot-shared-library-name=/data/app/new/split_config.arm64_v8a.apk!/lib/arm64-v8a/libapp.so"));
+    assertFalse(
+        mismatchedArgs.contains(
+            "--aot-shared-library-name=/data/app/new/base.apk!/lib/arm64-v8a/libapp.so"));
+  }
+
+  @SuppressWarnings("deprecation")
+  private List<String> runAotInitWithVersionChange(long initialVersion, long freshVersion)
+      throws Exception {
+    Context mockCtx = spy(ctx);
+    PackageManager mockPm = mock(PackageManager.class);
+    doReturn(mockCtx).when(mockCtx).getApplicationContext();
+    doReturn(mockPm).when(mockCtx).getPackageManager();
+    doReturn(ctx.getPackageName()).when(mockCtx).getPackageName();
+
+    ApplicationInfo oldInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    oldInfo.nativeLibraryDir = "/data/app/old/lib/arm64";
+    oldInfo.sourceDir = "/data/app/old/base.apk";
+    ApplicationInfo newInfo = new ApplicationInfo(ctx.getApplicationInfo());
+    newInfo.nativeLibraryDir = "/data/app/new/lib/arm64";
+    newInfo.splitSourceDirs = new String[] {"/data/app/new/split_config.arm64_v8a.apk"};
+    newInfo.sourceDir = "/data/app/new/base.apk";
+    when(mockPm.getApplicationInfo(ctx.getPackageName(), PackageManager.GET_META_DATA))
+        .thenReturn(oldInfo, newInfo);
+
+    AtomicLong currentVersion = new AtomicLong(initialVersion);
+    when(mockPm.getPackageInfo(ctx.getPackageName(), 0))
+        .thenAnswer(
+            invocation -> {
+              PackageInfo info = new PackageInfo();
+              info.setLongVersionCode(currentVersion.get());
+              return info;
+            });
+
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    FlutterLoader loader = spy(new FlutterLoader(mockFlutterJNI));
+    doReturn(true).when(loader).isAotMode();
+    doReturn(new String[] {"arm64-v8a"}).when(loader).getDeviceAbisForProcessBitness();
+    loader.startInitialization(mockCtx, new FlutterLoader.Settings());
+    loader.initResultFuture.get();
+    currentVersion.set(freshVersion);
+    loader.ensureInitializationComplete(mockCtx, null);
+    shadowMainLooper().idle();
+    return captureAotInitShellArgs(mockFlutterJNI, mockCtx);
+  }
+
+  private static List<String> captureAotInitShellArgs(FlutterJNI mockFlutterJNI, Context context) {
+    ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
+    verify(mockFlutterJNI, times(1))
+        .init(
+            eq(context),
+            shellArgsCaptor.capture(),
+            isNull(),
+            anyString(),
+            anyString(),
+            anyLong(),
+            anyInt());
+    return Arrays.asList(shellArgsCaptor.getValue());
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_28)
+  @SuppressWarnings("deprecation")
+  public void getVersionCode_readsLongVersionCodeOnApi28AndAbove() throws Exception {
+    Context mockCtx = mock(Context.class);
+    PackageManager mockPm = mock(PackageManager.class);
+    PackageInfo packageInfo = new PackageInfo();
+    long versionCode = (1L << 32) | 42L;
+    packageInfo.setLongVersionCode(versionCode);
+    when(mockCtx.getPackageManager()).thenReturn(mockPm);
+    when(mockCtx.getPackageName()).thenReturn("com.example.app");
+    when(mockPm.getPackageInfo("com.example.app", 0)).thenReturn(packageInfo);
+
+    assertEquals(Long.valueOf(versionCode), FlutterLoader.getVersionCode(mockCtx));
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_27)
+  @SuppressWarnings("deprecation")
+  public void getVersionCode_readsLegacyVersionCodeBelowApi28() throws Exception {
+    Context mockCtx = mock(Context.class);
+    PackageManager mockPm = mock(PackageManager.class);
+    PackageInfo packageInfo = new PackageInfo();
+    packageInfo.versionCode = 42;
+    when(mockCtx.getPackageManager()).thenReturn(mockPm);
+    when(mockCtx.getPackageName()).thenReturn("com.example.app");
+    when(mockPm.getPackageInfo("com.example.app", 0)).thenReturn(packageInfo);
+
+    assertEquals(Long.valueOf(42L), FlutterLoader.getVersionCode(mockCtx));
+  }
+
+  @Test
+  public void addDefaultAotSharedLibraryNameArgs_doesNotDuplicateUnchangedNativeLibraryDir() {
+    FlutterLoader flutterLoader =
+        createInitializedLoader("/data/app/same/lib/arm", null, new String[] {"armeabi-v7a"});
+    ApplicationInfo freshInfo = new ApplicationInfo();
+    freshInfo.nativeLibraryDir = "/data/app/same/lib/arm";
+    freshInfo.sourceDir = "/data/app/same/base.apk";
+    List<String> shellArgs = new ArrayList<>();
+
+    flutterLoader.addDefaultAotSharedLibraryNameArgs(
+        freshInfo, /* allowFreshFallbacks= */ true, shellArgs);
+
+    assertEquals(
+        Arrays.asList(
+            "--aot-shared-library-name=libapp.so",
+            "--aot-shared-library-name=/data/app/same/lib/arm/libapp.so",
+            "--aot-shared-library-name=/data/app/same/base.apk!/lib/armeabi-v7a/libapp.so"),
+        shellArgs);
+  }
+
+  @Test
+  public void addDefaultAotSharedLibraryNameArgs_skipsFallbacksForNonPlainLibraryNames() {
+    for (String nonPlainName :
+        new String[] {"../escape/libapp.so", "/custom/libapp.so", "dir/libapp.so", ".", "..", ""}) {
+      FlutterLoader flutterLoader =
+          createInitializedLoader(
+              "/data/app/old/lib/arm64", nonPlainName, new String[] {"arm64-v8a"});
+      ApplicationInfo freshInfo = new ApplicationInfo();
+      freshInfo.nativeLibraryDir = "/data/app/new/lib/arm64";
+      freshInfo.splitSourceDirs = new String[] {"/data/app/new/split.apk"};
+      freshInfo.sourceDir = "/data/app/new/base.apk";
+      List<String> shellArgs = new ArrayList<>();
+
+      flutterLoader.addDefaultAotSharedLibraryNameArgs(
+          freshInfo, /* allowFreshFallbacks= */ true, shellArgs);
+
+      assertEquals(
+          "Unexpected args for " + nonPlainName,
+          Arrays.asList(
+              "--aot-shared-library-name=" + nonPlainName,
+              "--aot-shared-library-name=/data/app/old/lib/arm64/" + nonPlainName),
+          shellArgs);
+    }
+  }
+
+  @Test
+  public void addDefaultAotSharedLibraryNameArgs_usesCustomPlainNameAndOmitsNullCachedDir() {
+    FlutterLoader flutterLoader =
+        createInitializedLoader(null, "libcustom.so", new String[] {"arm64-v8a"});
+    ApplicationInfo freshInfo = new ApplicationInfo();
+    freshInfo.nativeLibraryDir = "/data/app/new/lib/arm64";
+    freshInfo.sourceDir = "/data/app/new/base.apk";
+    List<String> shellArgs = new ArrayList<>();
+    shellArgs.add("--aot-shared-library-name=/override/liboverride.so");
+
+    flutterLoader.addDefaultAotSharedLibraryNameArgs(
+        freshInfo, /* allowFreshFallbacks= */ true, shellArgs);
+
+    assertEquals(
+        Arrays.asList(
+            "--aot-shared-library-name=/override/liboverride.so",
+            "--aot-shared-library-name=libcustom.so",
+            "--aot-shared-library-name=/data/app/new/lib/arm64/libcustom.so",
+            "--aot-shared-library-name=/data/app/new/base.apk!/lib/arm64-v8a/libcustom.so"),
+        shellArgs);
+  }
+
+  @Test
+  public void addDefaultAotSharedLibraryNameArgs_ignoresNullAndEmptyPathsAndAbis() {
+    FlutterLoader flutterLoader =
+        createInitializedLoader(
+            "/data/app/old/lib/arm64", null, new String[] {null, "", "arm64-v8a"});
+    ApplicationInfo freshInfo = new ApplicationInfo();
+    freshInfo.nativeLibraryDir = "";
+    freshInfo.splitSourceDirs = new String[] {null, "", "/data/app/new/split.apk"};
+    freshInfo.sourceDir = "";
+    List<String> shellArgs = new ArrayList<>();
+
+    flutterLoader.addDefaultAotSharedLibraryNameArgs(
+        freshInfo, /* allowFreshFallbacks= */ true, shellArgs);
+
+    assertEquals(
+        Arrays.asList(
+            "--aot-shared-library-name=libapp.so",
+            "--aot-shared-library-name=/data/app/old/lib/arm64/libapp.so",
+            "--aot-shared-library-name=/data/app/new/split.apk!/lib/arm64-v8a/libapp.so"),
+        shellArgs);
+
+    ApplicationInfo emptyInfo = new ApplicationInfo();
+    List<String> emptyArgs = new ArrayList<>();
+    flutterLoader.addDefaultAotSharedLibraryNameArgs(
+        emptyInfo, /* allowFreshFallbacks= */ true, emptyArgs);
+    assertEquals(
+        Arrays.asList(
+            "--aot-shared-library-name=libapp.so",
+            "--aot-shared-library-name=/data/app/old/lib/arm64/libapp.so"),
+        emptyArgs);
+
+    assertNotNull(new FlutterLoader().getDeviceAbisForProcessBitness());
+  }
+
+  private FlutterLoader createInitializedLoader(
+      String cachedNativeLibDir, String aotLibraryName, String[] supportedAbis) {
+    ApplicationInfo appInfo = ctx.getApplicationInfo();
+    String originalNativeLibDir = appInfo.nativeLibraryDir;
+    Bundle originalMetaData = appInfo.metaData;
+    try {
+      appInfo.nativeLibraryDir = cachedNativeLibDir;
+      Bundle metadata = new Bundle();
+      if (aotLibraryName != null) {
+        metadata.putString(FlutterEngineFlags.AOT_SHARED_LIBRARY_NAME.metadataKey, aotLibraryName);
+      }
+      appInfo.metaData = metadata;
+      FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+      FlutterLoader flutterLoader = spy(new FlutterLoader(mockFlutterJNI));
+      doReturn(supportedAbis).when(flutterLoader).getDeviceAbisForProcessBitness();
+      flutterLoader.startInitialization(ctx, new FlutterLoader.Settings());
+      flutterLoader.ensureInitializationComplete(ctx, null);
+      shadowMainLooper().idle();
+      return flutterLoader;
+    } finally {
+      appInfo.nativeLibraryDir = originalNativeLibDir;
+      appInfo.metaData = originalMetaData;
+    }
+  }
+
   // Test that specified shell argument can be set via manifest metadata as expected.
   private void testFlagFromMetadata(
       String metadataKey,
@@ -1580,7 +2198,7 @@ public class FlutterLoaderTest {
     assertFalse(flutterLoader.initialized());
     flutterLoader.startInitialization(ctx, settings);
     flutterLoader.ensureInitializationComplete(ctx, null, isReleaseMode);
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
 
     ArgumentCaptor<String[]> shellArgsCaptor = ArgumentCaptor.forClass(String[].class);
     verify(mockFlutterJNI, times(1))

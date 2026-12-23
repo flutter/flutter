@@ -184,7 +184,7 @@ void main() {
     final offsetLayer = element.renderObject!.debugLayer! as OffsetLayer;
     final ui.Image image = await offsetLayer.toImage(const Rect.fromLTRB(0.0, 0.0, 1.0, 1.0));
     image.dispose();
-  }, skip: isBrowser); // https://github.com/flutter/flutter/issues/49857
+  });
 
   testWidgets('Child shows up in the right spot when opacity is disabled', (
     WidgetTester tester,
@@ -217,5 +217,17 @@ void main() {
 
     await expectLater(find.byKey(key), matchesGoldenFile('opacity_disabled_with_child.png'));
     debugDisableOpacityLayers = false;
+  });
+
+  testWidgets('Opacity does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(child: Opacity(opacity: 0.5, child: Text('X'))),
+      ),
+    );
+    expect(tester.getSize(find.byType(Opacity)), Size.zero);
   });
 }

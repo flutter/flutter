@@ -2,36 +2,88 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
+import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 
+import '../application_package.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
+import '../base/template.dart';
 import '../build_info.dart';
+import '../context/apple_context.dart';
+import '../context/tool_context.dart';
+import '../convert.dart';
 import '../desktop_device.dart';
+import '../devfs.dart';
 import '../device.dart';
+import '../features.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import 'application_package.dart';
 import 'build_macos.dart';
 import 'macos_workflow.dart';
 
-/// A device that represents a desktop MacOS target.
-class MacOSDevice extends DesktopDevice {
-  MacOSDevice({
-    required super.processManager,
-    required super.logger,
-    required super.fileSystem,
-    required super.operatingSystemUtils,
-  }) : _processManager = processManager,
-       _logger = logger,
-       _operatingSystemUtils = operatingSystemUtils,
-       super('macos', platformType: PlatformType.macos, ephemeral: false);
+/// Dependencies required by [MacOSDevice].
+abstract interface class MacOSDeviceContext
+    implements
+        AnalyticsProvider,
+        AppleContextProvider,
+        DesktopDeviceContext,
+        FeatureFlagsProvider,
+        FlutterProjectFactoryProvider,
+        TemplateRendererProvider,
+        // TODO(chingjun): Drop ToolContextProvider once buildMacOS takes a narrow context.
+        ToolContextProvider {}
 
-  final ProcessManager _processManager;
-  final Logger _logger;
-  final OperatingSystemUtils _operatingSystemUtils;
+/// Dependencies required by [MacOSDevices].
+abstract interface class MacOSDevicesContext
+    implements MacOSDeviceContext, MacOSWorkflowProvider, PlatformProvider {}
+
+/// A device that represents a desktop MacOS target.
+class MacOSDevice extends DesktopDevice<MacOSDeviceContext> {
+  MacOSDevice({required super.context})
+    : super('macos', platformType: PlatformType.macos, ephemeral: false);
+
+  /// The process exit code when terminated by `SIGABRT` (`-SIGABRT`).
+  @visibleForTesting
+  static const int kSigabrtExitCode = -6;
+
+  /// The message logged by macOS when an application crashes due to a
+  /// missing privacy usage description in its `Info.plist`.
+  @visibleForTesting
+  static const String kMacOSPrivacyCrashPattern =
+      'This app has crashed because it attempted to access privacy-sensitive '
+      'data without a usage description';
+
+  /// A pattern matching the missing usage description key name in the macOS crash log.
+  static final RegExp _privacyKeyPattern = RegExp(
+    r'must (?:supply|contain) an?\s+([A-Za-z0-9_]+)\s+key',
+  );
+
+  static const _kLogCommand = '/usr/bin/log';
+  static const _kLogShowSubcommand = 'show';
+  static const _kLogLastFlag = '--last';
+  static const _kLogLookbackDuration = '30s';
+  static const _kLogStyleFlag = '--style';
+  static const _kLogStyleNdjson = 'ndjson';
+  static const _kLogPredicateFlag = '--predicate';
+  static const _kLogQueryTimeout = Duration(seconds: 5);
+  static const _kEventMessageKey = 'eventMessage';
+  static const _kProcessIdKey = 'processID';
+
+  @override
+  DevFSWriter? createDevFSWriter(ApplicationPackage? app, String? userIdentifier) {
+    // Sandboxed macOS apps place their DevFS directory inside their App Sandbox
+    // container, which macOS blocks other processes from writing to directly.
+    // Returning null uses the VM service HTTP DevFS writer so the app writes
+    // into its own container.
+    return null;
+  }
 
   @override
   Future<bool> isSupported() async => true;
@@ -46,11 +98,11 @@ class MacOSDevice extends DesktopDevice {
   Future<TargetPlatform> get targetPlatform async => TargetPlatform.darwin;
 
   @override
-  Future<CpuArch> get cpuArch async => CpuArch.fromHostPlatform(_operatingSystemUtils.hostPlatform);
+  Future<CpuArch> get cpuArch async => context.os.hostPlatform.cpuArch;
 
   @override
   Future<String> get targetPlatformDisplayName async {
-    if (_operatingSystemUtils.hostPlatform == HostPlatform.darwin_arm64) {
+    if (context.os.hostPlatform == HostPlatform.darwin_arm64) {
       return 'darwin-arm64';
     }
     return 'darwin-x64';
@@ -67,12 +119,22 @@ class MacOSDevice extends DesktopDevice {
     String? mainPath,
     bool usingCISystem = false,
   }) async {
+    final MacOSDeviceContext(
+      :FileSystem fs,
+      :Logger logger,
+      :FlutterProjectFactory projectFactory,
+    ) = context;
     await buildMacOS(
-      flutterProject: FlutterProject.current(),
+      analytics: context.analytics,
+      appleContext: context.appleContext,
       buildInfo: buildInfo,
+      featureFlags: context.featureFlags,
+      flutterProject: projectFactory.fromDirectory(fs.currentDirectory),
       targetOverride: mainPath,
-      verboseLogging: _logger.isVerbose,
+      templateRenderer: context.templateRenderer,
+      toolContext: context.toolContext,
       usingCISystem: usingCISystem,
+      verboseLogging: logger.isVerbose,
     );
   }
 
@@ -83,51 +145,122 @@ class MacOSDevice extends DesktopDevice {
 
   @override
   void onAttached(covariant MacOSApp package, BuildInfo buildInfo, Process process) {
+    final MacOSDeviceContext(:Logger logger, :ProcessManager processManager) = context;
     // Bring app to foreground. Ideally this would be done post-launch rather
     // than post-attach, since this won't run for release builds, but there's
     // no general-purpose way of knowing when a process is far enough along in
     // the launch process for 'open' to foreground it.
     final String? applicationBundle = package.applicationBundle(buildInfo);
     if (applicationBundle == null) {
-      _logger.printError('Failed to foreground app; application bundle not found');
+      logger.printError('Failed to foreground app; application bundle not found');
       return;
     }
-    _processManager.run(<String>['open', applicationBundle]).then((ProcessResult result) {
+    processManager.run(<String>['open', applicationBundle]).then((ProcessResult result) {
       if (result.exitCode != 0) {
-        _logger.printError('Failed to foreground app; open returned ${result.exitCode}');
+        logger.printError('Failed to foreground app; open returned ${result.exitCode}');
       }
     });
+  }
+
+  @override
+  Future<void> onProcessExited(Process process, int exitCode) async {
+    if (exitCode != kSigabrtExitCode) {
+      return;
+    }
+    final String? crashMessage = await _querySystemLogsForPrivacyCrash(process.pid);
+    if (crashMessage != null) {
+      _printPrivacyDiagnostic(crashMessage);
+    }
+  }
+
+  Future<String?> _querySystemLogsForPrivacyCrash(int pid) async {
+    final ProcessManager processManager = context.processManager;
+    if (!processManager.canRun(_kLogCommand)) {
+      return null;
+    }
+    final ProcessResult result;
+    try {
+      result = await processManager
+          .run(<String>[
+            _kLogCommand,
+            _kLogShowSubcommand,
+            _kLogLastFlag,
+            _kLogLookbackDuration,
+            _kLogStyleFlag,
+            _kLogStyleNdjson,
+            _kLogPredicateFlag,
+            '$_kProcessIdKey == $pid AND $_kEventMessageKey CONTAINS "$kMacOSPrivacyCrashPattern"',
+          ])
+          .timeout(_kLogQueryTimeout);
+    } on ProcessException {
+      return null;
+    } on TimeoutException {
+      return null;
+    }
+    if (result case ProcessResult(exitCode: 0, :final String stdout)) {
+      for (final String line in LineSplitter.split(stdout)) {
+        final Object? decoded;
+        try {
+          decoded = jsonDecode(line);
+        } on FormatException {
+          continue;
+        }
+        if (decoded
+            case <String, Object?>{
+              _kProcessIdKey: final int processId,
+              _kEventMessageKey: final String eventMessage,
+            }
+            when processId == pid && eventMessage.contains(kMacOSPrivacyCrashPattern)) {
+          return eventMessage;
+        }
+      }
+    }
+    return null;
+  }
+
+  void _printPrivacyDiagnostic(String line) {
+    final String? key = _privacyKeyPattern.firstMatch(line)?.group(1);
+    final keyNotice = key != null ? ' (requiring $key)' : '';
+    final keyDetail = key != null
+        ? 'Even if $key is already present in macos/Runner/Info.plist, '
+        : 'Even if the usage description key is already present in '
+              'macos/Runner/Info.plist, ';
+    final String requiredKeyDescription = key ?? 'the required usage description key';
+
+    context.logger.printError('''
+
+════════════════════════════════════════════════════════════════════════════════
+macOS Privacy Permission Crash Detected
+════════════════════════════════════════════════════════════════════════════════
+The application crashed while requesting access to protected resources$keyNotice.
+
+When launched from an IDE (such as VS Code or Android Studio) or custom terminal
+via "flutter run", protected resource requests are made to the parent IDE or
+terminal process rather than the application bundle.
+
+${keyDetail}macOS terminates the process if the parent process lacks the usage
+description.
+
+Workaround:
+1. Ensure $requiredKeyDescription is present in macos/Runner/Info.plist.
+2. Run the project directly from Xcode, or 'flutter run' using the default macOS Terminal app.
+
+See https://github.com/flutter/flutter/issues/70374 for more details.
+════════════════════════════════════════════════════════════════════════════════
+''');
   }
 }
 
 class MacOSDevices extends PollingDeviceDiscovery {
-  MacOSDevices({
-    required Platform platform,
-    required MacOSWorkflow macOSWorkflow,
-    required ProcessManager processManager,
-    required Logger logger,
-    required FileSystem fileSystem,
-    required OperatingSystemUtils operatingSystemUtils,
-  }) : _logger = logger,
-       _platform = platform,
-       _macOSWorkflow = macOSWorkflow,
-       _processManager = processManager,
-       _fileSystem = fileSystem,
-       _operatingSystemUtils = operatingSystemUtils,
-       super('macOS devices');
+  MacOSDevices({required this._context}) : super('macOS devices');
 
-  final MacOSWorkflow _macOSWorkflow;
-  final Platform _platform;
-  final ProcessManager _processManager;
-  final Logger _logger;
-  final FileSystem _fileSystem;
-  final OperatingSystemUtils _operatingSystemUtils;
+  final MacOSDevicesContext _context;
 
   @override
-  bool get supportsPlatform => _platform.isMacOS;
+  bool get supportsPlatform => _context.platform.isMacOS;
 
   @override
-  bool get canListAnything => _macOSWorkflow.canListDevices;
+  bool get canListAnything => _context.macOSWorkflow.canListDevices;
 
   @override
   Future<List<Device>> pollingGetDevices({
@@ -137,14 +270,7 @@ class MacOSDevices extends PollingDeviceDiscovery {
     if (!canListAnything) {
       return const <Device>[];
     }
-    return <Device>[
-      MacOSDevice(
-        processManager: _processManager,
-        logger: _logger,
-        fileSystem: _fileSystem,
-        operatingSystemUtils: _operatingSystemUtils,
-      ),
-    ];
+    return <Device>[MacOSDevice(context: _context)];
   }
 
   @override

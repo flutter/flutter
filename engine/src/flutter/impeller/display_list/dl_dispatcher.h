@@ -18,6 +18,7 @@
 #include "impeller/display_list/paint.h"
 #include "impeller/entity/contents/content_context.h"
 #include "impeller/geometry/rect.h"
+#include "third_party/abseil-cpp/absl/status/statusor.h"
 
 #include "flutter/display_list/image/dl_image.h"
 
@@ -289,7 +290,7 @@ class DlDispatcherBase : public flutter::DlOpReceiver {
 
   virtual Canvas& GetCanvas() = 0;
 
-  virtual const ContentContext& GetContentContext() const = 0;
+  virtual ContentContext& GetContentContext() const = 0;
 
   std::shared_ptr<Texture> GetTexture(const sk_sp<flutter::DlImage>& image);
 
@@ -308,12 +309,15 @@ class DlDispatcherBase : public flutter::DlOpReceiver {
 /// 2-pass rendering procedure.
 class CanvasDlDispatcher : public DlDispatcherBase {
  public:
-  CanvasDlDispatcher(ContentContext& renderer,
-                     RenderTarget& render_target,
-                     bool is_onscreen,
-                     bool has_root_backdrop_filter,
-                     flutter::DlBlendMode max_root_blend_mode,
-                     IRect32 cull_rect);
+  static absl::StatusOr<CanvasDlDispatcher> Create(
+      ContentContext& renderer,
+      const RenderTarget& render_target,
+      bool is_onscreen,
+      bool has_root_backdrop_filter,
+      flutter::DlBlendMode max_root_blend_mode,
+      IRect32 cull_rect);
+
+  CanvasDlDispatcher(CanvasDlDispatcher&&) = default;
 
   ~CanvasDlDispatcher() = default;
 
@@ -346,18 +350,19 @@ class CanvasDlDispatcher : public DlDispatcherBase {
                     flutter::DlBlendMode dl_mode) override;
 
  private:
+  CanvasDlDispatcher(ContentContext& renderer, Canvas canvas);
+
   Canvas canvas_;
-  const ContentContext& renderer_;
+  ContentContext& renderer_;
 
   Canvas& GetCanvas() override;
-  const ContentContext& GetContentContext() const override;
+  ContentContext& GetContentContext() const override;
 };
 
 /// Performs a first pass over the display list to collect information
 /// that will be useful in a second pass by the CanvasDlDispatcher.
 /// This class collects things like text frames and backdrop filters.
 class FirstPassDispatcher : public flutter::IgnoreAttributeDispatchHelper,
-                            public flutter::IgnoreClipDispatchHelper,
                             public flutter::IgnoreDrawDispatchHelper {
  public:
   FirstPassDispatcher(const ContentContext& renderer,
@@ -374,6 +379,31 @@ class FirstPassDispatcher : public flutter::IgnoreAttributeDispatchHelper,
                  std::optional<int64_t> backdrop_id) override;
 
   void restore() override;
+
+  // |flutter::DlOpReceiver|
+  void clipRect(const DlRect& rect,
+                flutter::DlClipOp clip_op,
+                bool is_aa) override;
+
+  // |flutter::DlOpReceiver|
+  void clipOval(const DlRect& bounds,
+                flutter::DlClipOp clip_op,
+                bool is_aa) override;
+
+  // |flutter::DlOpReceiver|
+  void clipRoundRect(const DlRoundRect& rrect,
+                     flutter::DlClipOp clip_op,
+                     bool is_aa) override;
+
+  // |flutter::DlOpReceiver|
+  void clipPath(const DlPath& path,
+                flutter::DlClipOp clip_op,
+                bool is_aa) override;
+
+  // |flutter::DlOpReceiver|
+  void clipRoundSuperellipse(const DlRoundSuperellipse& rse,
+                             flutter::DlClipOp clip_op,
+                             bool is_aa) override;
 
   void translate(DlScalar tx, DlScalar ty) override;
 
@@ -449,6 +479,15 @@ class FirstPassDispatcher : public flutter::IgnoreAttributeDispatchHelper,
 std::shared_ptr<Texture> DisplayListToTexture(
     const sk_sp<flutter::DisplayList>& display_list,
     ISize size,
+    ContentContext& context,
+    bool reset_host_buffer = true,
+    bool generate_mips = false,
+    std::optional<PixelFormat> target_pixel_format = std::nullopt);
+
+/// Render the provided display list to a texture with the given size.
+std::shared_ptr<Texture> DisplayListToTexture(
+    const sk_sp<flutter::DisplayList>& display_list,
+    ISize size,
     AiksContext& context,
     bool reset_host_buffer = true,
     bool generate_mips = false,
@@ -458,8 +497,12 @@ std::shared_ptr<Texture> DisplayListToTexture(
 ///
 /// If [is_onscreen] is true, then the onscreen command buffer will be
 /// submitted via Context::SubmitOnscreen.
+///
+/// Except on OpenGL ES, this sets the offscreen color format of [context] to
+/// the format of [render_target]. See
+/// `ContentContext::SetOffscreenColorFormat`.
 bool RenderToTarget(ContentContext& context,
-                    RenderTarget render_target,
+                    const RenderTarget& render_target,
                     const sk_sp<flutter::DisplayList>& display_list,
                     Rect cull_rect,
                     bool reset_host_buffer,

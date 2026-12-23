@@ -7,7 +7,6 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
-import 'package:process/process.dart';
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test_core/src/platform.dart'; // ignore: implementation_imports
 import 'package:vm_service/vm_service.dart';
@@ -17,16 +16,15 @@ import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/platform.dart';
 import '../base/process.dart';
 import '../build_info.dart';
-import '../cache.dart';
 import '../compile.dart';
 import '../convert.dart';
 import '../dart/language_version.dart';
 import '../device.dart';
-import '../globals.dart' as globals;
-import '../native_assets.dart';
 import '../project.dart';
+import '../version.dart';
 import '../vmservice.dart';
 import 'flutter_tester_device.dart';
 import 'font_config_manager.dart';
@@ -38,6 +36,13 @@ import 'test_golden_comparator.dart';
 import 'test_time_recorder.dart';
 import 'test_wrapper.dart';
 import 'watcher.dart';
+
+/// Dependencies required by [FlutterPlatform].
+abstract interface class FlutterPlatformContext
+    implements
+        FlutterTesterTestDeviceContext,
+        IntegrationTestTestDeviceContext,
+        TestCompilerContext {}
 
 /// The address at which our WebSocket server resides and at which the sky_shell
 /// processes will host the VmService server.
@@ -54,29 +59,26 @@ typedef PlatformPluginRegistration = void Function(FlutterPlatform platform);
 /// (that is, one Dart file with a `*_test.dart` file name and a single `void
 /// main()`), you can set a VM Service port explicitly.
 FlutterPlatform installHook({
-  TestWrapper testWrapper = const TestWrapper(),
-  required String flutterTesterBinPath,
-  required DebuggingOptions debuggingOptions,
   required BuildInfo buildInfo,
-  required FileSystem fileSystem,
-  required Logger logger,
-  required ProcessManager processManager,
-  TestWatcher? watcher,
+  required FlutterPlatformContext context,
+  required DebuggingOptions debuggingOptions,
+  required String flutterTesterBinPath,
   bool enableVmService = false,
-  bool machine = false,
-  String? precompiledDillPath,
-  Map<String, String>? precompiledDillFiles,
-  bool updateGoldens = false,
-  String? testAssetDirectory,
-  InternetAddressType serverType = InternetAddressType.IPv4,
-  Uri? projectRootDirectory,
   FlutterProject? flutterProject,
   String? icudtlPath,
-  PlatformPluginRegistration? platformPluginRegistration,
   Device? integrationTestDevice,
   String? integrationTestUserIdentifier,
+  bool machine = false,
+  PlatformPluginRegistration? platformPluginRegistration,
+  Map<String, String>? precompiledDillFiles,
+  String? precompiledDillPath,
+  Uri? projectRootDirectory,
+  InternetAddressType serverType = .IPv4,
+  String? testAssetDirectory,
   TestTimeRecorder? testTimeRecorder,
-  TestCompilerNativeAssetsBuilder? nativeAssetsBuilder,
+  TestWrapper testWrapper = const TestWrapper(),
+  bool updateGoldens = false,
+  TestWatcher? watcher,
 }) {
   assert(
     enableVmService ||
@@ -89,31 +91,28 @@ FlutterPlatform installHook({
       return platform;
     });
   };
-  final platform = FlutterPlatform(
-    flutterTesterBinPath: flutterTesterBinPath,
+  final platformInstance = FlutterPlatform(
+    buildInfo: buildInfo,
+    context: context,
     debuggingOptions: debuggingOptions,
-    watcher: watcher,
-    machine: machine,
+    flutterTesterBinPath: flutterTesterBinPath,
     enableVmService: enableVmService,
-    host: _kHosts[serverType],
-    precompiledDillPath: precompiledDillPath,
-    precompiledDillFiles: precompiledDillFiles,
-    updateGoldens: updateGoldens,
-    testAssetDirectory: testAssetDirectory,
-    projectRootDirectory: projectRootDirectory,
     flutterProject: flutterProject,
+    host: _kHosts[serverType],
     icudtlPath: icudtlPath,
     integrationTestDevice: integrationTestDevice,
     integrationTestUserIdentifier: integrationTestUserIdentifier,
+    machine: machine,
+    precompiledDillFiles: precompiledDillFiles,
+    precompiledDillPath: precompiledDillPath,
+    projectRootDirectory: projectRootDirectory,
+    testAssetDirectory: testAssetDirectory,
     testTimeRecorder: testTimeRecorder,
-    nativeAssetsBuilder: nativeAssetsBuilder,
-    buildInfo: buildInfo,
-    fileSystem: fileSystem,
-    logger: logger,
-    processManager: processManager,
+    updateGoldens: updateGoldens,
+    watcher: watcher,
   );
-  platformPluginRegistration(platform);
-  return platform;
+  platformPluginRegistration(platformInstance);
+  return platformInstance;
 }
 
 /// Generates the bootstrap entry point script that will be used to launch an
@@ -302,38 +301,44 @@ typedef Finalizer = Future<void> Function();
 /// The flutter test platform used to integrate with package:test.
 class FlutterPlatform extends PlatformPlugin {
   FlutterPlatform({
-    required this.flutterTesterBinPath,
-    required this.debuggingOptions,
     required this.buildInfo,
-    required this.logger,
-    required FileSystem fileSystem,
-    required ProcessManager processManager,
-    this.watcher,
+    required this._context,
+    required this.debuggingOptions,
+    required this.flutterTesterBinPath,
     this.enableVmService,
-    this.machine,
-    this.host,
-    this.precompiledDillPath,
-    this.precompiledDillFiles,
-    this.updateGoldens,
-    this.testAssetDirectory,
-    this.projectRootDirectory,
     this.flutterProject,
+    this.host,
     this.icudtlPath,
     this.integrationTestDevice,
     this.integrationTestUserIdentifier,
+    this.machine,
+    this.precompiledDillFiles,
+    this.precompiledDillPath,
+    this.projectRootDirectory,
+    this.testAssetDirectory,
     this.testTimeRecorder,
-    this.nativeAssetsBuilder,
-    this.shutdownHooks,
+    this.updateGoldens,
+    @visibleForTesting this._vmServiceConnector = connectToVmService,
+    this.watcher,
   }) {
     _testGoldenComparator = TestGoldenComparator(
-      flutterTesterBinPath: flutterTesterBinPath,
       compilerFactory: () =>
-          compiler ?? TestCompiler(buildInfo, flutterProject, testTimeRecorder: testTimeRecorder),
-      fileSystem: fileSystem,
-      logger: logger,
-      processManager: processManager,
+          compiler ??
+          TestCompiler(
+            buildInfo,
+            flutterProject,
+            context: _context,
+            testTimeRecorder: testTimeRecorder,
+          ),
+      flutterTesterBinPath: flutterTesterBinPath,
+      fs: _context.fs,
+      logger: _context.logger,
+      processManager: _context.processManager,
     );
   }
+
+  final FlutterPlatformContext _context;
+  final VMServiceConnector _vmServiceConnector;
 
   final String flutterTesterBinPath;
   final DebuggingOptions debuggingOptions;
@@ -349,10 +354,7 @@ class FlutterPlatform extends PlatformPlugin {
   final FlutterProject? flutterProject;
   final String? icudtlPath;
   final TestTimeRecorder? testTimeRecorder;
-  final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
   final BuildInfo buildInfo;
-  final Logger logger;
-  final ShutdownHooks? shutdownHooks;
 
   /// The device to run the test on for Integration Tests.
   ///
@@ -364,7 +366,11 @@ class FlutterPlatform extends PlatformPlugin {
 
   final String? integrationTestUserIdentifier;
 
-  final _fontConfigManager = FontConfigManager();
+  late final _fontConfigManager = FontConfigManager(
+    cache: _context.cache,
+    fs: _context.fs,
+    logger: _context.logger,
+  );
 
   /// The test compiler produces dill files for each test main.
   ///
@@ -481,19 +487,18 @@ class FlutterPlatform extends PlatformPlugin {
   TestDevice _createTestDevice(int ourTestCount) {
     if (_isIntegrationTest) {
       return IntegrationTestTestDevice(
+        context: _context,
         id: ourTestCount,
-        debuggingOptions: debuggingOptions,
         device: integrationTestDevice!,
+        debuggingOptions: debuggingOptions,
         userIdentifier: integrationTestUserIdentifier,
         compileExpression: _compileExpressionService,
+        vmServiceConnector: _vmServiceConnector,
       );
     }
     return FlutterTesterTestDevice(
       id: ourTestCount,
-      platform: globals.platform,
-      fileSystem: globals.fs,
-      processManager: globals.processManager,
-      logger: globals.logger,
+      context: _context,
       flutterTesterBinPath: flutterTesterBinPath,
       enableVmService: enableVmService!,
       machine: machine,
@@ -504,18 +509,18 @@ class FlutterPlatform extends PlatformPlugin {
       icudtlPath: icudtlPath,
       compileExpression: _compileExpressionService,
       fontConfigManager: _fontConfigManager,
-      nativeAssetsBuilder: nativeAssetsBuilder,
     );
   }
 
   void _handleStartedDevice({required Uri? uri, required int testCount, required String testPath}) {
+    final Logger logger = _context.logger;
     if (uri != null) {
-      globals.printTrace('test $testCount: VM Service uri is available at $uri');
+      logger.printTrace('test $testCount: VM Service uri is available at $uri');
       if (_isIntegrationTest) {
         _listenToVmServiceForGoldens(uri: uri, testPath: testPath);
       }
     } else {
-      globals.printTrace('test $testCount: VM Service uri is not available');
+      logger.printTrace('test $testCount: VM Service uri is not available');
     }
     watcher?.handleStartedDevice(uri);
   }
@@ -524,8 +529,17 @@ class FlutterPlatform extends PlatformPlugin {
   static const _kExtension = 'ext.$_kEventName';
 
   Future<void> _listenToVmServiceForGoldens({required Uri uri, required String testPath}) async {
-    final goldensBaseUri = Uri.file(testPath, windows: globals.platform.isWindows);
-    final FlutterVmService vmService = await connectToVmService(uri, logger: logger);
+    final FlutterPlatformContext(
+      :FlutterVersion flutterVersion,
+      :Logger logger,
+      :Platform platform,
+    ) = _context;
+    final goldensBaseUri = Uri.file(testPath, windows: platform.isWindows);
+    final FlutterVmService vmService = await _vmServiceConnector(
+      uri,
+      flutterVersion: flutterVersion,
+      logger: logger,
+    );
     final IsolateRef testAppIsolate = await vmService.findExtensionIsolate(_kExtension);
     await vmService.service.streamListen(_kEventName);
     vmService.service.onEvent(_kEventName).listen((Event e) async {
@@ -571,10 +585,11 @@ class FlutterPlatform extends PlatformPlugin {
     StreamChannel<dynamic> testHarnessChannel,
     int ourTestCount,
   ) async {
-    globals.printTrace('test $ourTestCount: starting test $testPath');
+    final FlutterPlatformContext(:FileSystem fs, :Logger logger, :ShutdownHooks shutdownHooks) =
+        _context;
+    logger.printTrace('test $ourTestCount: starting test $testPath');
 
-    _AsyncError?
-    outOfBandError; // error that we couldn't send to the harness that we need to send via our future
+    _AsyncError? outOfBandError; // error that we couldn't send to the harness that we need to send via our future
 
     // Will be run in reverse order.
     final finalizers = <Finalizer>[];
@@ -585,18 +600,18 @@ class FlutterPlatform extends PlatformPlugin {
         return;
       }
       ranFinalizers = true;
-      globals.printTrace('test $ourTestCount: cleaning up...');
+      logger.printTrace('test $ourTestCount: cleaning up...');
       for (final Finalizer finalizer in finalizers.reversed) {
         try {
           await finalizer();
         } on Exception catch (error, stack) {
-          globals.printTrace(
+          logger.printTrace(
             'test $ourTestCount: error while cleaning up; ${controllerSinkClosed ? "reporting to console" : "sending to test framework"}',
           );
           if (!controllerSinkClosed) {
             testHarnessChannel.sink.addError(error, stack);
           } else {
-            globals.printError(
+            logger.printError(
               'unhandled error during finalization of test:\n$testPath\n$error\n$stack',
             );
             outOfBandError ??= _AsyncError(error, stack);
@@ -606,7 +621,6 @@ class FlutterPlatform extends PlatformPlugin {
     }
 
     // If the flutter CLI is forcibly terminated, cleanup processes.
-    final ShutdownHooks shutdownHooks = this.shutdownHooks ?? globals.shutdownHooks;
     shutdownHooks.addShutdownHook(finalize);
 
     try {
@@ -625,10 +639,11 @@ class FlutterPlatform extends PlatformPlugin {
           compiler ??= TestCompiler(
             debuggingOptions.buildInfo,
             flutterProject,
+            context: _context,
             precompiledDillPath: precompiledDillPath,
             testTimeRecorder: testTimeRecorder,
           );
-          final Uri uri = globals.fs.file(path).uri;
+          final Uri uri = fs.file(path).uri;
           // Trigger a compilation to initialize the resident compiler.
           unawaited(compiler!.compile(uri));
         }
@@ -652,9 +667,10 @@ class FlutterPlatform extends PlatformPlugin {
           compiler ??= TestCompiler(
             debuggingOptions.buildInfo,
             flutterProject,
+            context: _context,
             testTimeRecorder: testTimeRecorder,
           );
-          switch (await compiler!.compile(globals.fs.file(mainDart).uri)) {
+          switch (await compiler!.compile(fs.file(mainDart).uri)) {
             case TestCompilerComplete(:final String outputPath):
               mainDart = outputPath;
             case TestCompilerFailure(:final String? error):
@@ -669,7 +685,7 @@ class FlutterPlatform extends PlatformPlugin {
         }
       }
 
-      globals.printTrace('test $ourTestCount: starting test device');
+      logger.printTrace('test $ourTestCount: starting test device');
       final TestDevice testDevice = _createTestDevice(ourTestCount);
       final Stopwatch? testTimeRecorderStopwatch = testTimeRecorder?.start(TestTimePhases.Run);
       final remoteChannelCompleter = Completer<StreamChannel<String>>();
@@ -685,7 +701,7 @@ class FlutterPlatform extends PlatformPlugin {
         ),
       );
       finalizers.add(() async {
-        globals.printTrace('test $ourTestCount: ensuring test device is terminated.');
+        logger.printTrace('test $ourTestCount: ensuring test device is terminated.');
         await testDevice.kill();
       });
 
@@ -694,7 +710,7 @@ class FlutterPlatform extends PlatformPlugin {
       // will complete.
       // B. The test device could connect to us, in which case
       // [remoteChannelFuture] will complete.
-      globals.printTrace('test $ourTestCount: awaiting connection to test device');
+      logger.printTrace('test $ourTestCount: awaiting connection to test device');
       await Future.any<void>(<Future<void>>[
         testDevice.finished,
         () async {
@@ -717,17 +733,18 @@ class FlutterPlatform extends PlatformPlugin {
           );
           final remoteChannel = first! as StreamChannel<String>;
 
-          globals.printTrace(
+          logger.printTrace(
             'test $ourTestCount: connected to test device, now awaiting test result',
           );
 
-          await _pipeHarnessToRemote(
+          await pipeHarnessToRemote(
             id: ourTestCount,
             harnessChannel: testHarnessChannel,
             remoteChannel: remoteChannel,
+            logger: logger,
           );
 
-          globals.printTrace('test $ourTestCount: finished');
+          logger.printTrace('test $ourTestCount: finished');
           testTimeRecorder?.stop(TestTimePhases.Run, testTimeRecorderStopwatch!);
           final Stopwatch? watchTestTimeRecorderStopwatch = testTimeRecorder?.start(
             TestTimePhases.WatcherFinishedTest,
@@ -747,13 +764,13 @@ class FlutterPlatform extends PlatformPlugin {
         reportedStackTrace = error.stackTrace;
       }
 
-      globals.printTrace(
+      logger.printTrace(
         'test $ourTestCount: error caught during test; ${controllerSinkClosed ? "reporting to console" : "sending to test framework"}',
       );
       if (!controllerSinkClosed) {
         testHarnessChannel.sink.addError(reportedError, reportedStackTrace);
       } else {
-        globals.printError(
+        logger.printError(
           'unhandled error during test:\n$testPath\n$reportedError\n$reportedStackTrace',
         );
         outOfBandError ??= _AsyncError(reportedError, reportedStackTrace);
@@ -763,53 +780,85 @@ class FlutterPlatform extends PlatformPlugin {
       if (!controllerSinkClosed) {
         // Waiting below with await.
         unawaited(testHarnessChannel.sink.close());
-        globals.printTrace('test $ourTestCount: waiting for controller sink to close');
+        logger.printTrace('test $ourTestCount: waiting for controller sink to close');
         await testHarnessChannel.sink.done;
       }
     }
     assert(controllerSinkClosed);
     if (outOfBandError != null) {
-      globals.printTrace('test $ourTestCount: finished with out-of-band failure');
+      logger.printTrace('test $ourTestCount: finished with out-of-band failure');
     } else {
-      globals.printTrace('test $ourTestCount: finished');
+      logger.printTrace('test $ourTestCount: finished');
     }
     return outOfBandError;
   }
 
+  static const _kListenerBuildDirectoryName = 'test';
+
   String _createListenerDart(List<Finalizer> finalizers, int ourTestCount, String testPath) {
+    final FlutterPlatformContext(:FileSystem fs, :Logger logger) = _context;
+    final Uri testUrl = fs.path.toUri(fs.path.absolute(testPath));
+    // When running integration tests on a target device, the listener path is
+    // supplied as TargetFile to the build system, which includes TargetFile in
+    // the Environment.buildPrefix hash. Use a deterministic path inside the
+    // project's build directory so subsequent test runs reuse the build cache.
+    // Regular flutter_tester unit/widget tests do not use the build system and
+    // must use an isolated temporary directory to avoid file lock collisions
+    // across concurrent or nested test runs.
+    final FlutterProject? project = flutterProject;
+    if (_isIntegrationTest && project != null) {
+      final File listenerFile =
+          project.buildDirectory
+              .childDirectory(_kListenerBuildDirectoryName)
+              .childFile('listener_$ourTestCount.dart')
+            ..createSync(recursive: true)
+            ..writeAsStringSync(_generateTestMain(testUrl: testUrl));
+      finalizers.add(() async {
+        logger.printTrace('test $ourTestCount: deleting test listener file');
+        // TestCompiler copies '<listener>.dill' beside the listener for --start-paused expression compilation.
+        for (final file in <File>[listenerFile, fs.file('${listenerFile.path}.dill')]) {
+          try {
+            if (file.existsSync()) {
+              file.deleteSync();
+            }
+          } on FileSystemException catch (error) {
+            logger.printTrace('test $ourTestCount: failed to delete ${file.path}: $error');
+          }
+        }
+      });
+      return listenerFile.path;
+    }
+
     // Prepare a temporary directory to store the Dart file that will talk to us.
-    final Directory tempDir = globals.fs.systemTempDirectory.createTempSync(
-      'flutter_test_listener.',
-    );
+    final Directory tempDir = fs.systemTempDirectory.createTempSync('flutter_test_listener.');
     finalizers.add(() async {
-      globals.printTrace('test $ourTestCount: deleting temporary directory');
+      logger.printTrace('test $ourTestCount: deleting temporary directory');
       tempDir.deleteSync(recursive: true);
     });
 
     // Prepare the Dart file that will talk to us and start the test.
-    final File listenerFile = globals.fs.file('${tempDir.path}/listener.dart');
+    final File listenerFile = fs.file('${tempDir.path}/listener.dart');
     listenerFile.createSync();
-    listenerFile.writeAsStringSync(
-      _generateTestMain(testUrl: globals.fs.path.toUri(globals.fs.path.absolute(testPath))),
-    );
+    listenerFile.writeAsStringSync(_generateTestMain(testUrl: testUrl));
     return listenerFile.path;
   }
 
   String _generateTestMain({required Uri testUrl}) {
     assert(testUrl.scheme == 'file');
-    final File file = globals.fs.file(testUrl);
+    final FlutterPlatformContext(:FileSystem fs, :Logger logger) = _context;
+    final File file = fs.file(testUrl);
     final PackageConfig packageConfig = debuggingOptions.buildInfo.packageConfig;
 
     final LanguageVersion languageVersion = determineLanguageVersion(
       file,
       packageConfig[flutterProject!.manifest.appName],
-      Cache.flutterRoot!,
+      _context.cache.flutterRoot,
     );
     return generateTestBootstrap(
       testUrl: testUrl,
-      testConfigFile: findTestConfigFile(globals.fs.file(testUrl), globals.logger),
+      testConfigFile: findTestConfigFile(fs.file(testUrl), logger),
       // This MUST be a file URI.
-      packageConfigUri: globals.fs.path.toUri(buildInfo.packageConfigPath),
+      packageConfigUri: fs.path.toUri(buildInfo.packageConfigPath),
       host: host!,
       updateGoldens: updateGoldens!,
       flutterTestDep: packageConfig['flutter_test'] != null,
@@ -853,19 +902,18 @@ class _FlutterPlatformStreamSinkWrapper<S> implements StreamSink<S> {
 
   @override
   Future<dynamic> close() {
-    Future.wait<dynamic>(<Future<dynamic>>[_parent.close(), _shellProcessClosed]).then<void>((
-      List<dynamic> futureResults,
-    ) {
-      assert(futureResults.length == 2);
-      assert(futureResults.first == null);
-      final dynamic lastResult = futureResults.last;
-      if (lastResult is _AsyncError) {
-        _done.completeError(lastResult.error as Object, lastResult.stack);
-      } else {
-        assert(lastResult == null);
-        _done.complete();
-      }
-    }, onError: _done.completeError);
+    Future.wait<dynamic>(<Future<dynamic>>[_parent.close(), _shellProcessClosed])
+        .then<void>((List<dynamic> futureResults) {
+          assert(futureResults.length == 2);
+          assert(futureResults.first == null);
+          final dynamic lastResult = futureResults.last;
+          if (lastResult is _AsyncError) {
+            _done.completeError(lastResult.error as Object, lastResult.stack);
+          } else {
+            assert(lastResult == null);
+            _done.complete();
+          }
+        }, onError: _done.completeError);
     return done;
   }
 
@@ -889,23 +937,33 @@ class _AsyncError {
 ///
 /// The returned future completes when either side is closed, which also
 /// indicates when the tests have finished.
-Future<void> _pipeHarnessToRemote({
+@visibleForTesting
+Future<void> pipeHarnessToRemote({
+  required StreamChannel<Object?> harnessChannel,
   required int id,
-  required StreamChannel<dynamic> harnessChannel,
+  required Logger logger,
   required StreamChannel<String> remoteChannel,
 }) async {
-  globals.printTrace('test $id: Waiting for test harness or tests to finish');
+  logger.printTrace('test $id: Waiting for test harness or tests to finish');
 
   await Future.any<void>(<Future<void>>[
     harnessChannel.stream.map<String>(json.encode).pipe(remoteChannel.sink).then<void>((
       void value,
     ) {
-      globals.printTrace('test $id: Test process is no longer needed by test harness');
+      logger.printTrace('test $id: Test process is no longer needed by test harness');
     }),
-    remoteChannel.stream.map<dynamic>(json.decode).pipe(harnessChannel.sink).then<void>((
-      void value,
-    ) {
-      globals.printTrace('test $id: Test harness is no longer needed by test process');
-    }),
+    remoteChannel.stream
+        .map<Object?>(json.decode)
+        .handleError((Object error) {
+          final formatException = error as FormatException;
+          logger.printWarning(
+            'Received unexpected non-JSON output from test runner: ${formatException.source}',
+          );
+          logger.printTrace('test $id: JSON decoding failed: $formatException');
+        }, test: (error) => error is FormatException)
+        .pipe(harnessChannel.sink)
+        .then<void>((void value) {
+          logger.printTrace('test $id: Test harness is no longer needed by test process');
+        }),
   ]);
 }

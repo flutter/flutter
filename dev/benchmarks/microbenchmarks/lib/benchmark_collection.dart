@@ -15,6 +15,7 @@ import 'foundation/all_elements_bench.dart' as all_elements_bench;
 import 'foundation/change_notifier_bench.dart' as change_notifier_bench;
 import 'foundation/clamp.dart' as clamp;
 import 'foundation/decode_and_parse_asset_manifest.dart' as decode_and_parse_asset_manifest;
+import 'foundation/inherited_model_bench.dart' as inherited_model_bench;
 import 'foundation/observer_list_bench.dart' as observer_list_bench;
 import 'foundation/platform_asset_bundle.dart' as platform_asset_bundle;
 import 'foundation/standard_message_codec_bench.dart' as standard_message_codec_bench;
@@ -33,6 +34,8 @@ import 'stocks/build_bench.dart' as build_bench;
 import 'stocks/build_bench_profiled.dart' as build_bench_profiled;
 import 'stocks/layout_bench.dart' as layout_bench;
 import 'ui/image_bench.dart' as image_bench;
+import 'ui/paragraph_build_bench.dart' as paragraph_build_bench;
+import 'ui/paragraph_get_line_boundary_bench.dart' as paragraph_get_line_boundary_bench;
 
 typedef Benchmark = (String name, Future<void> Function() value);
 
@@ -46,6 +49,7 @@ Future<void> main() async {
   final benchmarks = <Benchmark>[
     ('foundation/change_notifier_bench.dart', change_notifier_bench.execute),
     ('foundation/clamp.dart', clamp.execute),
+    ('foundation/inherited_model_bench.dart', inherited_model_bench.execute),
     ('foundation/platform_asset_bundle.dart', platform_asset_bundle.execute),
     ('foundation/standard_message_codec_bench.dart', standard_message_codec_bench.execute),
     ('foundation/standard_method_codec_bench.dart', standard_method_codec_bench.execute),
@@ -64,6 +68,8 @@ Future<void> main() async {
     ('stocks/build_bench_profiled.dart', build_bench_profiled.execute),
     ('stocks/layout_bench.dart', layout_bench.execute),
     ('ui/image_bench.dart', image_bench.execute),
+    ('ui/paragraph_build_bench.dart', paragraph_build_bench.execute),
+    ('ui/paragraph_get_line_boundary_bench.dart', paragraph_get_line_boundary_bench.execute),
     ('layout/text_intrinsic_bench.dart', text_intrinsic_bench.execute),
     (
       'foundation/all_elements_bench.dart',

@@ -16,6 +16,7 @@
 #include "display_list/effects/dl_color_source.h"
 #include "display_list/effects/dl_image_filter.h"
 #include "display_list/image/dl_image.h"
+#include "flutter/fml/closure.h"
 #include "flutter/fml/logging.h"
 #include "flutter/fml/trace_event.h"
 #include "flutter/impeller/geometry/round_superellipse_param.h"
@@ -34,6 +35,7 @@
 #include "impeller/entity/contents/content_context.h"
 #include "impeller/entity/contents/filters/filter_contents.h"
 #include "impeller/entity/contents/framebuffer_blend_contents.h"
+#include "impeller/entity/contents/gradient_generator.h"
 #include "impeller/entity/contents/shadow_vertices_contents.h"
 #include "impeller/entity/contents/solid_color_contents.h"
 #include "impeller/entity/contents/solid_rrect_blur_contents.h"
@@ -59,6 +61,7 @@
 #include "impeller/entity/save_layer_utils.h"
 #include "impeller/geometry/color.h"
 #include "impeller/geometry/constants.h"
+#include "impeller/geometry/gradient.h"
 #include "impeller/geometry/round_superellipse_param.h"
 #include "impeller/geometry/rounding_radii.h"
 #include "impeller/geometry/rstransform.h"
@@ -163,7 +166,7 @@ static void ApplyFramebufferBlend(Entity& entity) {
 /// @brief Create the subpass restore contents, appling any filters or opacity
 ///        from the provided paint object.
 static std::shared_ptr<Contents> CreateContentsForSubpassTarget(
-    const ContentContext& renderer,
+    ContentContext& renderer,
     const Paint& paint,
     const std::shared_ptr<Texture>& target,
     const Matrix& effect_transform) {
@@ -183,9 +186,9 @@ static const constexpr RenderTarget::AttachmentConfig kDefaultStencilConfig =
         .storage_mode = StorageMode::kDeviceTransient,
         .load_action = LoadAction::kDontCare,
         .store_action = StoreAction::kDontCare,
-    };
+};
 
-static std::unique_ptr<EntityPassTarget> CreateRenderTarget(
+static absl::StatusOr<std::unique_ptr<EntityPassTarget>> CreateRenderTarget(
     ContentContext& renderer,
     ISize size,
     const Color& clear_color) {
@@ -210,7 +213,11 @@ static std::unique_ptr<EntityPassTarget> CreateRenderTarget(
             .load_action = LoadAction::kDontCare,
             .store_action = StoreAction::kMultisampleResolve,
             .clear_color = clear_color},
-        /*stencil_attachment_config=*/kDefaultStencilConfig);
+        /*stencil_attachment_config=*/kDefaultStencilConfig,
+        /*existing_color_msaa_texture=*/nullptr,
+        /*existing_color_resolve_texture=*/nullptr,
+        /*existing_depth_stencil_texture=*/nullptr,
+        /*target_pixel_format=*/renderer.GetOffscreenColorFormat());
   } else {
     target = renderer.GetRenderTargetCache()->CreateOffscreen(
         *context,  // context
@@ -222,9 +229,17 @@ static std::unique_ptr<EntityPassTarget> CreateRenderTarget(
             .load_action = LoadAction::kDontCare,
             .store_action = StoreAction::kDontCare,
             .clear_color = clear_color,
-        },                     // color_attachment_config
-        kDefaultStencilConfig  //
+        },                                  // color_attachment_config
+        kDefaultStencilConfig,              // stencil_attachment_config
+        nullptr,                            // existing_color_texture
+        nullptr,                            // existing_depth_stencil_texture
+        renderer.GetOffscreenColorFormat()  // target_pixel_format
     );
+  }
+
+  if (!target.HasColorAttachment(0u)) {
+    return absl::ResourceExhaustedError(
+        "Failed to allocate offscreen render target.");
   }
 
   return std::make_unique<EntityPassTarget>(
@@ -264,6 +279,87 @@ static std::pair<Rect, Color> ExpandRectToPixelMinimum(const Rect& rect,
     return {Rect(), color};
   }
   return {expanded.value(), color.WithAlpha(color.alpha * alpha_scaling)};
+}
+
+/// @brief  Attempts to create UberSDF GradientParameters from a DlColorSource,
+///         if supported by UberSDF (e.g. for linear and radial gradients).
+///
+/// @return The GradientParameters if the color source is a supported gradient,
+///         otherwise std::nullopt.
+static std::optional<UberSDFParameters::GradientParameters>
+CreateUberSDFGradientParameters(const ContentContext& renderer,
+                                const flutter::DlColorSource& color_source,
+                                const std::optional<Matrix>& shape_transform) {
+  if (!color_source.isGradient()) {
+    // Color source not supported by UberSDF.
+    return std::nullopt;
+  }
+
+  UberSDFParameters::GradientParameters gradient;
+
+  std::vector<Color> colors;
+  std::vector<float> stops;
+
+  // When a shape transform is applied to transform the SDF shape from local
+  // space into canvas space, the gradient parameters must be mapped from
+  // canvas space into local space via the inverse shape transform.
+  Matrix inverted_shape_transform =
+      shape_transform.has_value() ? shape_transform->Invert() : Matrix();
+
+  if (color_source.type() == flutter::DlColorSourceType::kLinearGradient) {
+    const auto* linear = color_source.asLinearGradient();
+    FML_DCHECK(linear);
+    Matrix gradient_transform = inverted_shape_transform * linear->matrix();
+    if (!gradient_transform.IsAffine()) {
+      // Non-affine matrix transformation not supported by UberSDF.
+      return std::nullopt;
+    }
+    Paint::ConvertStops(linear, colors, stops);
+    gradient.type = UberSDFParameters::GradientParameters::Type::kLinear;
+    gradient.start = gradient_transform * linear->start_point();
+    gradient.end = gradient_transform * linear->end_point();
+    gradient.tile_mode = static_cast<Entity::TileMode>(linear->tile_mode());
+  } else if (color_source.type() ==
+             flutter::DlColorSourceType::kRadialGradient) {
+    const auto* radial = color_source.asRadialGradient();
+    FML_DCHECK(radial);
+    Matrix gradient_transform = inverted_shape_transform * radial->matrix();
+    if (!gradient_transform.IsAffine()) {
+      // Non-affine matrix transformation not supported by UberSDF.
+      return std::nullopt;
+    }
+    auto scales = gradient_transform.GetScales2D();
+    if (!scales.has_value() ||
+        !ScalarNearlyEqual(scales->first, scales->second)) {
+      // Non-uniform scaling on a radial gradient creates an ellipse, which is
+      // not supported by UberSDF.
+      return std::nullopt;
+    }
+    Paint::ConvertStops(radial, colors, stops);
+    gradient.type = UberSDFParameters::GradientParameters::Type::kRadial;
+    gradient.start = gradient_transform * radial->center();
+    // For radial gradients, gradient.end.x stores the radius.
+    gradient.end = Point(radial->radius() * scales->first, 0.0f);
+    gradient.tile_mode = static_cast<Entity::TileMode>(radial->tile_mode());
+  } else {
+    // Gradient type not supported by UberSDF.
+    return std::nullopt;
+  }
+
+  if (renderer.GetDeviceCapabilities().SupportsSSBO()) {
+    gradient.colors = std::move(colors);
+    gradient.stops = std::move(stops);
+  } else {
+    GradientData gradient_data = CreateGradientBuffer(colors, stops);
+    std::shared_ptr<Texture> texture =
+        CreateGradientTexture(gradient_data, renderer.GetContext());
+    if (!texture) {
+      return std::nullopt;
+    }
+    gradient.texture = std::move(texture);
+  }
+
+  return gradient;
 }
 
 }  // namespace
@@ -368,6 +464,30 @@ class Canvas::PathBlurShape : public BlurShape {
   std::optional<FillPathFromSourceGeometry> source_geometry_;
 };
 
+absl::StatusOr<Canvas> Canvas::Create(ContentContext& renderer,
+                                      const RenderTarget& render_target,
+                                      bool is_onscreen,
+                                      bool requires_readback,
+                                      std::optional<Rect> cull_rect) {
+  Canvas canvas(renderer, render_target, is_onscreen, requires_readback);
+  canvas.Initialize(cull_rect);
+  absl::Status status = canvas.SetupRenderPass();
+  if (!status.ok()) {
+    return status;
+  }
+  return canvas;
+}
+
+absl::StatusOr<Canvas> Canvas::Create(ContentContext& renderer,
+                                      const RenderTarget& render_target,
+                                      bool is_onscreen,
+                                      bool requires_readback,
+                                      IRect32 cull_rect) {
+  return Create(renderer, render_target, is_onscreen, requires_readback,
+                Rect::MakeLTRB(cull_rect.GetLeft(), cull_rect.GetTop(),
+                               cull_rect.GetRight(), cull_rect.GetBottom()));
+}
+
 Canvas::Canvas(ContentContext& renderer,
                const RenderTarget& render_target,
                bool is_onscreen,
@@ -377,41 +497,7 @@ Canvas::Canvas(ContentContext& renderer,
       is_onscreen_(is_onscreen),
       requires_readback_(requires_readback),
       clip_coverage_stack_(EntityPassClipStack(
-          Rect::MakeSize(render_target.GetRenderTargetSize()))) {
-  Initialize(std::nullopt);
-  SetupRenderPass();
-}
-
-Canvas::Canvas(ContentContext& renderer,
-               const RenderTarget& render_target,
-               bool is_onscreen,
-               bool requires_readback,
-               Rect cull_rect)
-    : renderer_(renderer),
-      render_target_(render_target),
-      is_onscreen_(is_onscreen),
-      requires_readback_(requires_readback),
-      clip_coverage_stack_(EntityPassClipStack(
-          Rect::MakeSize(render_target.GetRenderTargetSize()))) {
-  Initialize(cull_rect);
-  SetupRenderPass();
-}
-
-Canvas::Canvas(ContentContext& renderer,
-               const RenderTarget& render_target,
-               bool is_onscreen,
-               bool requires_readback,
-               IRect32 cull_rect)
-    : renderer_(renderer),
-      render_target_(render_target),
-      is_onscreen_(is_onscreen),
-      requires_readback_(requires_readback),
-      clip_coverage_stack_(EntityPassClipStack(
-          Rect::MakeSize(render_target.GetRenderTargetSize()))) {
-  Initialize(Rect::MakeLTRB(cull_rect.GetLeft(), cull_rect.GetTop(),
-                            cull_rect.GetRight(), cull_rect.GetBottom()));
-  SetupRenderPass();
-}
+          Rect::MakeSize(render_target.GetRenderTargetSize()))) {}
 
 void Canvas::Initialize(std::optional<Rect> cull_rect) {
   initial_cull_rect_ = cull_rect;
@@ -591,7 +677,7 @@ bool Canvas::AttemptColorFilterOptimization(
     auto atlas_contents = std::make_shared<ColorFilterAtlasContents>();
     atlas_contents->SetGeometry(&geometry);
     atlas_contents->SetAlpha(paint.color.alpha);
-    impeller::ColorMatrix color_matrix;
+    impeller::ColorMatrix color_matrix{};
     matrix_filter->get_matrix(color_matrix.array);
     atlas_contents->SetMatrix(color_matrix);
 
@@ -852,7 +938,7 @@ bool Canvas::AttemptDrawLineSDF(const Point& p0,
                                 const Paint& paint,
                                 bool reuse_depth) {
   if (!renderer_.GetContext()->GetFlags().use_sdfs ||
-      !IsCompatibleWithSDFRendering(paint)) {
+      !IsCompatibleWithSDFRendering(paint, GetCurrentTransform())) {
     return false;
   }
   // Draw the line as a filled rectangle with width=line_length and
@@ -991,7 +1077,7 @@ void Canvas::DrawRect(const Rect& rect, const Paint& paint) {
   }
 
   if (renderer_.GetContext()->GetFlags().use_sdfs &&
-      IsCompatibleWithSDFRendering(paint)) {
+      IsCompatibleWithSDFRendering(paint, GetCurrentTransform())) {
     Rect effective_rect = rect;
     Color effective_color = paint.color;
 
@@ -1064,7 +1150,7 @@ void Canvas::DrawOval(const Rect& rect, const Paint& paint) {
   entity.SetBlendMode(paint.blend_mode);
 
   if (renderer_.GetContext()->GetFlags().use_sdfs &&
-      IsCompatibleWithSDFRendering(paint)) {
+      IsCompatibleWithSDFRendering(paint, GetCurrentTransform())) {
     UberSDFParameters params;
 
     if (paint.style == Paint::Style::kStroke) {
@@ -1152,7 +1238,8 @@ void Canvas::DrawRoundRect(const RoundRect& round_rect, const Paint& paint) {
   const RoundingRadii& radii = round_rect.GetRadii();
 
   if (renderer_.GetContext()->GetFlags().use_sdfs &&
-      IsCompatibleWithSDFRendering(paint) && radii.AreAllCornersCircular()) {
+      IsCompatibleWithSDFRendering(paint, GetCurrentTransform()) &&
+      radii.AreAllCornersCircular()) {
     Color effective_color = paint.color;
     Rect bounds = round_rect.GetBounds();
 
@@ -1236,7 +1323,7 @@ void Canvas::DrawRoundSuperellipse(const RoundSuperellipse& round_superellipse,
   entity.SetBlendMode(paint.blend_mode);
 
   if (renderer_.GetContext()->GetFlags().use_sdfs &&
-      IsCompatibleWithSDFRendering(paint)) {
+      IsCompatibleWithSDFRendering(paint, GetCurrentTransform())) {
     // Try to draw using UberSDF.
     auto params = UberSDFParameters::MakeRoundedSuperellipse(
         /*color=*/paint.color, /*round_superellipse=*/round_superellipse,
@@ -1300,7 +1387,7 @@ void Canvas::DrawCircle(const Point& center,
   }
 
   if (renderer_.GetContext()->GetFlags().use_sdfs &&
-      IsCompatibleWithSDFRendering(paint)) {
+      IsCompatibleWithSDFRendering(paint, GetCurrentTransform())) {
     auto params = UberSDFParameters::MakeCircle(
         /*color=*/paint.color, /*center=*/center, /*radius=*/radius,
         /*stroke=*/paint.GetStroke());
@@ -1636,16 +1723,23 @@ void Canvas::DrawAtlas(const std::shared_ptr<AtlasContents>& atlas_contents,
 /// Compositor Functionality
 /////////////////////////////////////////
 
-void Canvas::SetupRenderPass() {
-  renderer_.GetRenderTargetCache()->Start();
+absl::Status Canvas::SetupRenderPass() {
+  if (!render_target_.IsValid()) {
+    return absl::InvalidArgumentError(
+        "Cannot setup root render pass with an invalid render target.");
+  }
+
   ColorAttachment color0 = render_target_.GetColorAttachment(0);
+  renderer_.GetRenderTargetCache()->Start();
+  fml::ScopedCleanupClosure end_cache(
+      [&]() { renderer_.GetRenderTargetCache()->End(); });
 
   auto& stencil_attachment = render_target_.GetStencilAttachment();
   auto& depth_attachment = render_target_.GetDepthAttachment();
   if (!stencil_attachment.has_value() || !depth_attachment.has_value()) {
     // Setup a new root stencil with an optimal configuration if one wasn't
     // provided by the caller.
-    render_target_.SetupDepthStencilAttachments(
+    absl::Status status = render_target_.SetupDepthStencilAttachments(
         *renderer_.GetContext(),
         *renderer_.GetContext()->GetResourceAllocator(),
         color0.texture->GetSize(),
@@ -1653,6 +1747,9 @@ void Canvas::SetupRenderPass() {
             color0.texture->GetTextureDescriptor().sample_count >
                 SampleCount::kCount1,
         "ImpellerOnscreen", kDefaultStencilConfig);
+    if (!status.ok()) {
+      return status;
+    }
   }
 
   // Set up the clear color of the root pass.
@@ -1665,12 +1762,16 @@ void Canvas::SetupRenderPass() {
   // a second save layer with the same dimensions as the onscreen. When
   // rendering is completed, we must blit this saveLayer to the onscreen.
   if (requires_readback_) {
-    auto entity_pass_target =
+    absl::StatusOr<std::unique_ptr<EntityPassTarget>> entity_pass_target =
         CreateRenderTarget(renderer_,                  //
                            color0.texture->GetSize(),  //
                            /*clear_color=*/Color::BlackTransparent());
+    if (!entity_pass_target.ok()) {
+      return absl::ResourceExhaustedError(
+          "Failed to allocate offscreen root render target for readback.");
+    }
     render_passes_.push_back(
-        LazyRenderingConfig(renderer_, std::move(entity_pass_target)));
+        LazyRenderingConfig(renderer_, std::move(*entity_pass_target)));
   } else {
     auto entity_pass_target = std::make_unique<EntityPassTarget>(
         render_target_,                                                    //
@@ -1680,6 +1781,9 @@ void Canvas::SetupRenderPass() {
     render_passes_.push_back(
         LazyRenderingConfig(renderer_, std::move(entity_pass_target)));
   }
+
+  end_cache.Release();
+  return absl::OkStatus();
 }
 
 void Canvas::SkipUntilMatchingRestore(size_t total_content_depth) {
@@ -1707,6 +1811,10 @@ void Canvas::Save(uint32_t total_content_depth) {
 }
 
 std::optional<Rect> Canvas::GetLocalCoverageLimit() const {
+  if (IsSkipping()) {
+    return std::nullopt;
+  }
+
   if (!clip_coverage_stack_.HasCoverage()) {
     // The current clip is empty. This means the pass texture won't be
     // visible, so skip it.
@@ -1730,17 +1838,13 @@ std::optional<Rect> Canvas::GetLocalCoverageLimit() const {
 
   // The maximum coverage of the subpass. Subpasses textures should never
   // extend outside the parent pass texture or the current clip coverage.
-  std::optional<Rect> maybe_coverage_limit =
-      Rect::MakeOriginSize(GetGlobalPassPosition(),
-                           Size(back_texture->GetSize()))
-          .Intersection(current_clip_coverage);
-
-  if (!maybe_coverage_limit.has_value() || maybe_coverage_limit->IsEmpty()) {
-    return std::nullopt;
-  }
-
-  return maybe_coverage_limit->Intersection(
-      Rect::MakeSize(render_target_.GetRenderTargetSize()));
+  //
+  // Do not intersect with the root render target. Inside a subpass, content
+  // outside the root RT can still end up on-screen (e.g. an ancestor image
+  // filter translates it).
+  return Rect::MakeOriginSize(GetGlobalPassPosition(),
+                              Size(back_texture->GetSize()))
+      .Intersection(current_clip_coverage);
 }
 
 void Canvas::SaveLayer(const Paint& paint,
@@ -1815,6 +1919,8 @@ void Canvas::SaveLayer(const Paint& paint,
               subpass_coverage.GetLeftTop().y -
                   std::floor(subpass_coverage.GetLeftTop().y));
   }
+  const Rect adjusted_subpass_coverage =
+      subpass_coverage.Shift(-coverage_origin_adjustment);
   if (subpass_size.IsEmpty()) {
     return SkipUntilMatchingRestore(total_content_depth);
   }
@@ -1830,7 +1936,8 @@ void Canvas::SaveLayer(const Paint& paint,
   std::shared_ptr<FilterContents> backdrop_filter_contents;
   Point local_position = Point(0, 0);
   if (backdrop_filter) {
-    local_position = subpass_coverage.GetOrigin() - GetGlobalPassPosition();
+    local_position =
+        adjusted_subpass_coverage.GetOrigin() - GetGlobalPassPosition();
 
     std::shared_ptr<Texture> input_texture;
 
@@ -1871,7 +1978,7 @@ void Canvas::SaveLayer(const Paint& paint,
       );
       if (!input_texture) {
         // Validation failures are logged in FlipBackdrop.
-        return;
+        return SkipUntilMatchingRestore(total_content_depth);
       }
 
       if (will_cache_backdrop_texture) {
@@ -1886,6 +1993,9 @@ void Canvas::SaveLayer(const Paint& paint,
                   FilterInput::Make(std::move(input_texture)));
     backdrop_filter_contents->SetEffectTransform(
         transform_stack_.back().transform.Basis());
+    backdrop_filter_contents->SetLocalToPassTransform(
+        Matrix::MakeTranslation(Vector3(-GetGlobalPassPosition())) *
+        transform_stack_.back().transform);
     backdrop_filter_contents->SetRenderingMode(
         transform_stack_.back().transform.HasTranslation()
             ? Entity::RenderingMode::kSubpassPrependSnapshotTransform
@@ -1897,9 +2007,12 @@ void Canvas::SaveLayer(const Paint& paint,
       // layer once.
       if (backdrop_data->all_filters_equal &&
           !backdrop_data->shared_filter_snapshot.has_value()) {
-        // TODO(157110): compute minimum input hint.
+        Contents::SnapshotOptions snapshot_options = {
+            .coverage_limit = backdrop_data->coverage_union,
+        };
         backdrop_data->shared_filter_snapshot =
-            backdrop_filter_contents->RenderToSnapshot(renderer_, {}, {});
+            backdrop_filter_contents->RenderToSnapshot(renderer_, {},
+                                                       snapshot_options);
       }
 
       std::optional<Snapshot> maybe_snapshot =
@@ -1922,10 +2035,22 @@ void Canvas::SaveLayer(const Paint& paint,
         backdrop_entity.SetBlendMode(paint.blend_mode);
 
         backdrop_entity.Render(renderer_, GetCurrentRenderPass());
-        Save(0);
+        Save(total_content_depth);
         return;
       }
     }
+  }
+
+  absl::StatusOr<std::unique_ptr<EntityPassTarget>> entity_pass_target =
+      CreateRenderTarget(renderer_,                 //
+                         subpass_size,              //
+                         Color::BlackTransparent()  //
+      );
+  if (!entity_pass_target.ok()) {
+    VALIDATION_LOG << "Failed to allocate render target for SaveLayer of "
+                      "size "
+                   << subpass_size << "; skipping layer.";
+    return SkipUntilMatchingRestore(total_content_depth);
   }
 
   // When applying a save layer, absorb any pending distributed opacity.
@@ -1934,13 +2059,9 @@ void Canvas::SaveLayer(const Paint& paint,
   transform_stack_.back().distributed_opacity = 1.0;
 
   render_passes_.push_back(
-      LazyRenderingConfig(renderer_,                                    //
-                          CreateRenderTarget(renderer_,                 //
-                                             subpass_size,              //
-                                             Color::BlackTransparent()  //
-                                             )));
-  save_layer_state_.push_back(SaveLayerState{
-      paint_copy, subpass_coverage.Shift(-coverage_origin_adjustment)});
+      LazyRenderingConfig(renderer_, std::move(*entity_pass_target)));
+  save_layer_state_.push_back(
+      SaveLayerState{paint_copy, adjusted_subpass_coverage});
 
   CanvasStackEntry entry;
   entry.transform = transform_stack_.back().transform;
@@ -2012,6 +2133,8 @@ bool Canvas::Restore() {
 
     SaveLayerState save_layer_state = save_layer_state_.back();
     save_layer_state_.pop_back();
+    // Must be popped before FlipBackdrop, which replays the parent clips.
+    clip_coverage_stack_.PopSubpass();
     auto global_pass_position = GetGlobalPassPosition();
 
     std::shared_ptr<Contents> contents = CreateContentsForSubpassTarget(
@@ -2062,9 +2185,13 @@ bool Canvas::Restore() {
         // to the render target texture so far need to execute before it's bound
         // for blending (otherwise the blend pass will end up executing before
         // all the previous commands in the active pass).
-        auto input_texture = FlipBackdrop(GetGlobalPassPosition());
+        auto input_texture = FlipBackdrop(GetGlobalPassPosition(),  //
+                                          /*should_remove_texture=*/false,
+                                          /*should_use_onscreen=*/false,
+                                          /*post_depth_increment=*/true);
         if (!input_texture) {
-          return false;
+          transform_stack_.pop_back();
+          return true;
         }
 
         FilterInput::Vector inputs = {
@@ -2083,7 +2210,6 @@ bool Canvas::Restore() {
         renderer_,                                                      //
         *render_passes_.back().GetInlinePassContext()->GetRenderPass()  //
     );
-    clip_coverage_stack_.PopSubpass();
     transform_stack_.pop_back();
 
     // We don't need to restore clips if a saveLayer was performed, as the clip
@@ -2135,8 +2261,7 @@ bool Canvas::AttemptBlurredTextOptimization(
   //              https://github.com/flutter/flutter/issues/133297
   std::shared_ptr<FilterContents> filter =
       paint.mask_blur_descriptor->CreateMaskBlur(
-          FilterInput::Make(text_contents),
-          /*is_solid_color=*/true, GetCurrentTransform());
+          FilterInput::Make(text_contents), GetCurrentTransform());
 
   TextFrameFingerprint fingerprint = ComputeTextFrameFingerprint(*text_frame);
   TextShadowCache::TextShadowCacheKey cache_key(
@@ -2160,20 +2285,32 @@ bool Canvas::AttemptBlurredTextOptimization(
 // fidelity rendering. This is a somewhat arbitrary cutoff
 static constexpr Scalar kMaxTextScale = 250;
 
+std::optional<flutter::DlPath> Canvas::GetTextFramePath(
+    const TextFrame& text_frame,
+    const Matrix& transform) {
+  Scalar max_scale = transform.GetMaxBasisLengthXY();
+  if (max_scale * text_frame.GetRuns()[0].GetFont().GetMetrics().point_size <=
+      kMaxTextScale) {
+    return std::nullopt;
+  }
+  absl::StatusOr<flutter::DlPath> path = text_frame.GetPath();
+  if (!path.ok()) {
+    return std::nullopt;
+  }
+  return std::move(path).value();
+}
+
 void Canvas::DrawTextFrame(const std::shared_ptr<TextFrame>& text_frame,
                            Point position,
                            const Paint& paint) {
-  Scalar max_scale = GetCurrentTransform().GetMaxBasisLengthXY();
-  if (max_scale * text_frame->GetRuns()[0].GetFont().GetMetrics().point_size >
-      kMaxTextScale) {
-    fml::StatusOr<flutter::DlPath> path = text_frame->GetPath();
-    if (path.ok()) {
-      Save(1);
-      Concat(Matrix::MakeTranslation(position));
-      DrawPath(path.value(), paint);
-      Restore();
-      return;
-    }
+  std::optional<flutter::DlPath> path =
+      GetTextFramePath(*text_frame, GetCurrentTransform());
+  if (path.has_value()) {
+    Save(1);
+    Concat(Matrix::MakeTranslation(position));
+    DrawPath(path.value(), paint);
+    Restore();
+    return;
   }
 
   Entity entity;
@@ -2214,22 +2351,32 @@ void Canvas::AddRenderSDFEntityToCurrentPass(
   entity.SetBlendMode(paint.blend_mode);
 
   if (paint.color_source) {
-    // Since we are going to use BlendMode::kSrcIn to implement the color_source
-    // the SDF portion of the blend should just be solid white to get the
-    // correct color from the color_source.
-    params.color = Color::White();
+    params.gradient = CreateUberSDFGradientParameters(
+        renderer_, *paint.color_source, shape_transform);
   }
-  auto geometry = std::make_unique<UberSDFGeometry>(params);
-  auto contents = UberSDFContents::Make(params, std::move(geometry));
-  const Geometry* geom = contents->GetGeometry();
 
-  if (paint.color_source) {
-    // UberSDF doesn't perform things like gradients so we blend the SDF
-    // with the color source.
+  if (!paint.color_source || params.gradient.has_value()) {
+    // No color source (solid paint color), or a supported gradient color
+    // source.
+    auto geometry = std::make_unique<UberSDFGeometry>(params);
+    auto contents = UberSDFContents::Make(params, std::move(geometry));
+    const Geometry* geom = contents->GetGeometry();
+    AddRenderEntityWithFiltersToCurrentPass(entity, geom, paint, reuse_depth,
+                                            /*override_contents=*/
+                                            std::move(contents));
+  } else {
+    // Color source not directly supported by UberSDF (e.g. image, runtime
+    // effect, or an unsupported gradient type). Render a solid white mask with
+    // UberSDF and blend with ColorSourceContents.
+    params.color = Color::White();
+    auto geometry = std::make_unique<UberSDFGeometry>(params);
+    auto uber_sdf_contents = UberSDFContents::Make(params, std::move(geometry));
+    const Geometry* geom = uber_sdf_contents->GetGeometry();
+
     std::shared_ptr<ColorSourceContents> color_source_contents =
         paint.CreateContents(renderer_, geom, shape_transform);
     std::shared_ptr<Contents> final_contents = ColorFilterContents::MakeBlend(
-        BlendMode::kSrcIn, {FilterInput::Make(std::move(contents)),
+        BlendMode::kSrcIn, {FilterInput::Make(std::move(uber_sdf_contents)),
                             FilterInput::Make(color_source_contents)});
 
     Paint new_paint = paint;
@@ -2238,10 +2385,6 @@ void Canvas::AddRenderSDFEntityToCurrentPass(
                                             reuse_depth,
                                             /*override_contents=*/
                                             std::move(final_contents));
-  } else {
-    AddRenderEntityWithFiltersToCurrentPass(entity, geom, paint, reuse_depth,
-                                            /*override_contents=*/
-                                            std::move(contents));
   }
 }
 
@@ -2515,6 +2658,17 @@ std::shared_ptr<Texture> Canvas::FlipBackdrop(Point global_pass_position,
   RenderPass& current_render_pass =
       *render_passes_.back().GetInlinePassContext()->GetRenderPass();
 
+  // If the current pass already contains the backdrop, which only happens when
+  // MSAA is not available, the eager restore below is unnecessary and would
+  // draw the texture into itself, which is undefined behavior.
+  const ColorAttachment color0 =
+      current_render_pass.GetRenderTarget().GetColorAttachment(0);
+  const bool contents_already_present = color0.texture == input_texture;
+  FML_DCHECK(!contents_already_present ||
+             color0.load_action == LoadAction::kLoad)
+      << "A pass writing to the backdrop texture must load it, otherwise the "
+         "backdrop is dropped from the frame.";
+
   // Eagerly restore the BDF contents.
 
   // If the pass context returns a backdrop texture, we need to draw it to the
@@ -2522,20 +2676,22 @@ std::shared_ptr<Texture> Canvas::FlipBackdrop(Point global_pass_position,
   // memory than storing/loading large MSAA textures. Also, it's not possible
   // to blit the non-MSAA resolve texture of the previous pass to MSAA
   // textures (let alone a transient one).
-  Rect size_rect = Rect::MakeSize(input_texture->GetSize());
-  auto msaa_backdrop_contents = TextureContents::MakeRect(size_rect);
-  msaa_backdrop_contents->SetStencilEnabled(false);
-  msaa_backdrop_contents->SetLabel("MSAA backdrop");
-  msaa_backdrop_contents->SetSourceRect(size_rect);
-  msaa_backdrop_contents->SetTexture(input_texture);
+  if (!contents_already_present) {
+    Rect size_rect = Rect::MakeSize(input_texture->GetSize());
+    auto msaa_backdrop_contents = TextureContents::MakeRect(size_rect);
+    msaa_backdrop_contents->SetStencilEnabled(false);
+    msaa_backdrop_contents->SetLabel("MSAA backdrop");
+    msaa_backdrop_contents->SetSourceRect(size_rect);
+    msaa_backdrop_contents->SetTexture(input_texture);
 
-  Entity msaa_backdrop_entity;
-  msaa_backdrop_entity.SetContents(std::move(msaa_backdrop_contents));
-  msaa_backdrop_entity.SetBlendMode(BlendMode::kSrc);
-  msaa_backdrop_entity.SetClipDepth(std::numeric_limits<uint32_t>::max());
-  if (!msaa_backdrop_entity.Render(renderer_, current_render_pass)) {
-    VALIDATION_LOG << "Failed to render MSAA backdrop entity.";
-    return nullptr;
+    Entity msaa_backdrop_entity;
+    msaa_backdrop_entity.SetContents(std::move(msaa_backdrop_contents));
+    msaa_backdrop_entity.SetBlendMode(BlendMode::kSrc);
+    msaa_backdrop_entity.SetClipDepth(std::numeric_limits<uint32_t>::max());
+    if (!msaa_backdrop_entity.Render(renderer_, current_render_pass)) {
+      VALIDATION_LOG << "Failed to render MSAA backdrop entity.";
+      return nullptr;
+    }
   }
 
   // Restore any clips that were recorded before the backdrop filter was
@@ -2663,11 +2819,15 @@ void Canvas::EndReplay() {
   Initialize(initial_cull_rect_);
 }
 
-bool Canvas::IsCompatibleWithSDFRendering(const Paint& paint) {
+bool Canvas::IsCompatibleWithSDFRendering(const Paint& paint,
+                                          const Matrix& transform) {
   if (!paint.anti_alias) {
     return false;
   }
   if (paint.mask_blur_descriptor.has_value()) {
+    return false;
+  }
+  if (transform.HasPerspective()) {
     return false;
   }
   switch (paint.blend_mode) {

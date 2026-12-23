@@ -268,9 +268,8 @@ class NavigationDrawerDestination extends StatelessWidget {
     final NavigationDrawerThemeData navigationDrawerTheme = NavigationDrawerTheme.of(context);
     final NavigationDrawerThemeData defaults = _NavigationDrawerDefaultsM3(context);
 
-    final Animation<double> animation = _NavigationDrawerDestinationInfo.of(
-      context,
-    ).selectedAnimation;
+    final Animation<double> animation = _NavigationDrawerDestinationInfo.of(context)
+        .selectedAnimation;
 
     return _NavigationDestinationBuilder(
       buildIcon: (BuildContext context) {
@@ -721,6 +720,8 @@ class _SelectableAnimatedBuilderState extends State<_SelectableAnimatedBuilder>
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 class _NavigationDrawerDefaultsM3 extends NavigationDrawerThemeData {

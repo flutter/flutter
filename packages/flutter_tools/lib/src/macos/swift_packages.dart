@@ -59,22 +59,15 @@ const _doubleIndent = '$_singleIndent$_singleIndent';
 /// for more information about Swift Packages and Package.swift.
 class SwiftPackage {
   SwiftPackage({
-    required File manifest,
-    required String name,
-    required List<SwiftPackageSupportedPlatform> platforms,
-    required List<SwiftPackageProduct> products,
-    required List<SwiftPackagePackageDependency> dependencies,
-    required List<SwiftPackageTarget> targets,
-    required TemplateRenderer templateRenderer,
-    String? swiftCodeBeforePackageDefinition,
-  }) : _manifest = manifest,
-       _name = name,
-       _platforms = platforms,
-       _products = products,
-       _dependencies = dependencies,
-       _targets = targets,
-       _templateRenderer = templateRenderer,
-       _swiftCodeBeforePackageDefinition = swiftCodeBeforePackageDefinition;
+    required this._manifest,
+    required this._name,
+    required this._platforms,
+    required this._products,
+    required this._dependencies,
+    required this._targets,
+    required this._templateRenderer,
+    this._swiftCodeBeforePackageDefinition,
+  });
 
   /// [File] for Package.swift.
   final File _manifest;
@@ -331,7 +324,8 @@ class SwiftPackagePackageDependency {
     // dependencies: [
     //     .package(name: "image_picker_ios", path: "/path/to/packages/image_picker/image_picker_ios/ios/image_picker_ios"),
     // ],
-    return '.package(name: "$name", path: "$path")';
+    final String posixPath = path.replaceAll(r'\', '/');
+    return '.package(name: "$name", path: "$posixPath")';
   }
 }
 
@@ -342,6 +336,7 @@ class SwiftPackagePackageDependency {
 enum SwiftPackageTargetType {
   target(name: '.target'),
   binaryTarget(name: '.binaryTarget'),
+  remoteBinaryTarget(name: '.binaryTarget'),
   plugin(name: '.plugin'),
   executableTarget(name: '.executableTarget'),
   testTarget(name: '.testTarget');
@@ -386,34 +381,57 @@ ${_singleIndent * 3})''';
 class SwiftPackageTarget {
   SwiftPackageTarget.defaultTarget({required this.name, this.dependencies, this.path})
     : targetType = SwiftPackageTargetType.target,
-      commandCapability = null;
+      commandCapability = null,
+      url = null,
+      checksum = null;
 
   SwiftPackageTarget.binaryTarget({required this.name, required String relativePath})
     : path = relativePath,
       dependencies = null,
       targetType = SwiftPackageTargetType.binaryTarget,
-      commandCapability = null;
+      commandCapability = null,
+      url = null,
+      checksum = null;
+
+  SwiftPackageTarget.remoteBinaryTarget({
+    required this.name,
+    required String zipUrl,
+    required String zipChecksum,
+  }) : path = null,
+       url = zipUrl,
+       checksum = zipChecksum,
+       dependencies = null,
+       targetType = SwiftPackageTargetType.remoteBinaryTarget,
+       commandCapability = null;
 
   SwiftPackageTarget.executableTarget({required this.name, this.dependencies, this.path})
     : targetType = SwiftPackageTargetType.executableTarget,
-      commandCapability = null;
+      commandCapability = null,
+      url = null,
+      checksum = null;
 
   SwiftPackageTarget.pluginTarget({
     required this.name,
     this.path,
     this.dependencies,
     required this.commandCapability,
-  }) : targetType = SwiftPackageTargetType.plugin;
+  }) : targetType = SwiftPackageTargetType.plugin,
+       url = null,
+       checksum = null;
 
   SwiftPackageTarget.testTarget({required this.name, this.dependencies, this.path})
     : targetType = SwiftPackageTargetType.testTarget,
-      commandCapability = null;
+      commandCapability = null,
+      url = null,
+      checksum = null;
 
   final String name;
   final String? path;
   final List<SwiftPackageTargetDependency>? dependencies;
   final SwiftPackageTargetType targetType;
   final SwiftPackageCommandCapability? commandCapability;
+  final String? url;
+  final String? checksum;
 
   String format() {
     // targets: [
@@ -456,6 +474,16 @@ $targetDetailsIndent]''';
     if (path != null) {
       final pathString = 'path: "$path"';
       targetDetails.add(pathString);
+    }
+
+    if (url != null) {
+      final urlString = 'url: "$url"';
+      targetDetails.add(urlString);
+    }
+
+    if (checksum != null) {
+      final checksumString = 'checksum: "$checksum"';
+      targetDetails.add(checksumString);
     }
 
     return '''

@@ -26,10 +26,17 @@ class DlImageImpeller : public flutter::DlImage {
   bool isTextureBacked() const override { return true; }
 
   virtual std::shared_ptr<Texture> GetImpellerTexture(
-      const std::shared_ptr<Context>& context) const = 0;
+      ContentContext& renderer) const = 0;
 
-  std::shared_ptr<Texture> GetCachedTexture(
-      const ContentContext& renderer) const;
+  /// The texture backing this image if it already exists, without rendering
+  /// anything, so it can be called without a renderer and on any thread.
+  /// Null when the image has no texture yet or needs a renderer to produce
+  /// one.
+  virtual std::shared_ptr<Texture> GetResolvedTexture() const {
+    return nullptr;
+  }
+
+  std::shared_ptr<Texture> GetCachedTexture(ContentContext& renderer) const;
 
   static sk_sp<DlImageImpeller> Make(
       std::shared_ptr<Texture> texture,
@@ -51,7 +58,10 @@ class DlImageImpellerTexture final : public DlImageImpeller {
 
   // |DlImageImpeller|
   std::shared_ptr<Texture> GetImpellerTexture(
-      const std::shared_ptr<Context>& context) const override;
+      ContentContext& renderer) const override;
+
+  // |DlImageImpeller|
+  std::shared_ptr<Texture> GetResolvedTexture() const override;
 
   flutter::DlColorSpace GetColorSpace() const override;
   bool isOpaque() const override;

@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:ui';
+///
 /// @docImport 'package:flutter/cupertino.dart';
 /// @docImport 'package:flutter/material.dart';
 ///
@@ -67,8 +69,10 @@ export 'dart:ui' show Locale;
 ///  * [LocaleResolutionCallback], which takes only one default locale (instead of a list)
 ///    and is attempted only after this callback fails or is null. [LocaleListResolutionCallback]
 ///    is recommended over [LocaleResolutionCallback].
-typedef LocaleListResolutionCallback =
-    Locale? Function(List<Locale>? locales, Iterable<Locale> supportedLocales);
+typedef LocaleListResolutionCallback = Locale? Function(
+  List<Locale>? locales,
+  Iterable<Locale> supportedLocales,
+);
 
 /// {@template flutter.widgets.LocaleResolutionCallback}
 /// The signature of [WidgetsApp.localeResolutionCallback].
@@ -96,8 +100,10 @@ typedef LocaleListResolutionCallback =
 ///  * [LocaleListResolutionCallback], which takes a list of preferred locales (instead of one locale).
 ///    Resolutions by [LocaleListResolutionCallback] take precedence over [LocaleResolutionCallback].
 /// {@endtemplate}
-typedef LocaleResolutionCallback =
-    Locale? Function(Locale? locale, Iterable<Locale> supportedLocales);
+typedef LocaleResolutionCallback = Locale? Function(
+  Locale? locale,
+  Iterable<Locale> supportedLocales,
+);
 
 /// The default locale resolution algorithm.
 ///
@@ -604,8 +610,9 @@ class WidgetsApp extends StatefulWidget {
   ///
   /// This object will be used by the underlying [Router].
   ///
-  /// If this is not provided, the widgets app will create a
-  /// [RootBackButtonDispatcher] by default.
+  /// If neither this property nor [RouterConfig.backButtonDispatcher] is
+  /// provided, this widget creates and owns a default [RootBackButtonDispatcher].
+  /// A supplied dispatcher remains owned by its creator.
   ///
   /// See also:
   ///
@@ -623,7 +630,7 @@ class WidgetsApp extends StatefulWidget {
   ///
   /// If this is not provided, the widgets app will create a
   /// [PlatformRouteInformationProvider] with initial route name equal to the
-  /// [dart:ui.PlatformDispatcher.defaultRouteName] by default.
+  /// [PlatformDispatcher.defaultRouteName] by default.
   ///
   /// See also:
   ///
@@ -639,10 +646,14 @@ class WidgetsApp extends StatefulWidget {
   /// [routeInformationParser], [routeInformationProvider], [routerDelegate],
   /// and [backButtonDispatcher], must all be null.
   ///
+  /// If [RouterConfig.backButtonDispatcher] is null, this widget creates and
+  /// owns a [RootBackButtonDispatcher] to handle system back button requests.
+  /// It stops using the default when a dispatcher is supplied. The supplied
+  /// dispatcher remains owned by its creator.
+  ///
   /// See also:
   ///
-  ///  * [Router.withConfig], which receives this object when this
-  ///    widget builds the [Router].
+  ///  * [Router], which is configured by this object.
   /// {@endtemplate}
   final RouterConfig<Object>? routerConfig;
 
@@ -740,7 +751,7 @@ class WidgetsApp extends StatefulWidget {
   /// {@template flutter.widgets.widgetsApp.initialRoute}
   /// The name of the first route to show, if a [Navigator] is built.
   ///
-  /// Defaults to [dart:ui.PlatformDispatcher.defaultRouteName], which may be
+  /// Defaults to [PlatformDispatcher.defaultRouteName], which may be
   /// overridden by the code that launched the application.
   ///
   /// If the route name starts with a slash, then it is treated as a "deep link",
@@ -806,7 +817,8 @@ class WidgetsApp extends StatefulWidget {
   /// [Localizations], consider [onGenerateTitle] instead.
   ///
   /// The [builder] callback is passed two arguments, the [BuildContext] (as
-  /// `context`) and a [Navigator] or [Router] widget (as `child`).
+  /// `context`) and a [FocusScope] widget enclosing the [Navigator] or [Router]
+  /// (as `child`).
   ///
   /// If no routes are provided to the regular [WidgetsApp] constructor using
   /// [home], [routes], [onGenerateRoute], or [onUnknownRoute], the `child` will
@@ -1015,6 +1027,12 @@ class WidgetsApp extends StatefulWidget {
   /// omitted.
   /// {@endtemplate}
   ///
+  /// If the app doesn't set [supportedLocales], [locale],
+  /// [localeResolutionCallback], or [localeListResolutionCallback], its locale
+  /// is always the default `en_US`. In that case text widgets don't pass the
+  /// locale to the text engine, so the platform's default locale is used for
+  /// font fallback. See [Localizations.isDefaultLocale].
+  ///
   /// See also:
   ///
   ///  * [MaterialApp.supportedLocales], which sets the `supportedLocales`
@@ -1035,6 +1053,11 @@ class WidgetsApp extends StatefulWidget {
 
   /// Turns on an overlay that shows the accessibility information
   /// reported by the framework.
+  ///
+  /// See also:
+  ///
+  ///  * [WidgetsBinding.debugShowSemanticsDebuggerOverride], which shows the
+  ///    same overlay in debug mode without a code change.
   final bool showSemanticsDebugger;
 
   /// Turns on an overlay that enables inspecting the widget tree.
@@ -1492,10 +1515,12 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
   }
 
   void _updateRouting({WidgetsApp? oldWidget}) {
-    if (_usesRouterWithDelegates) {
-      assert(!_usesNavigator && !_usesRouterWithConfig);
+    if (_usesRouterWithDelegates || _usesRouterWithConfig) {
+      assert(!_usesNavigator && !(_usesRouterWithDelegates && _usesRouterWithConfig));
       _clearNavigatorResource();
-      if (widget.routeInformationProvider == null && widget.routeInformationParser != null) {
+      if (_usesRouterWithDelegates &&
+          widget.routeInformationProvider == null &&
+          widget.routeInformationParser != null) {
         _defaultRouteInformationProvider ??= PlatformRouteInformationProvider(
           initialRouteInformation: RouteInformation(uri: Uri.parse(_initialRouteName)),
         );
@@ -1503,8 +1528,11 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
         _defaultRouteInformationProvider?.dispose();
         _defaultRouteInformationProvider = null;
       }
-      if (widget.backButtonDispatcher == null) {
+      if (widget.backButtonDispatcher == null &&
+          widget.routerConfig?.backButtonDispatcher == null) {
         _defaultBackButtonDispatcher ??= RootBackButtonDispatcher();
+      } else {
+        _defaultBackButtonDispatcher = null;
       }
     } else if (_usesNavigator) {
       assert(!_usesRouterWithDelegates && !_usesRouterWithConfig);
@@ -1514,8 +1542,8 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
       }
       assert(_navigator != null);
     } else {
-      assert(widget.builder != null || _usesRouterWithConfig);
-      assert(!_usesRouterWithDelegates && !_usesNavigator);
+      assert(widget.builder != null);
+      assert(!_usesRouterWithDelegates && !_usesNavigator && !_usesRouterWithConfig);
       _clearRouterResource();
       _clearNavigatorResource();
     }
@@ -1537,7 +1565,9 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
       widget.routeInformationProvider ?? _defaultRouteInformationProvider;
   PlatformRouteInformationProvider? _defaultRouteInformationProvider;
   BackButtonDispatcher get _effectiveBackButtonDispatcher =>
-      widget.backButtonDispatcher ?? _defaultBackButtonDispatcher!;
+      widget.routerConfig?.backButtonDispatcher ??
+      widget.backButtonDispatcher ??
+      _defaultBackButtonDispatcher!;
   RootBackButtonDispatcher? _defaultBackButtonDispatcher;
 
   // NAVIGATOR
@@ -1672,7 +1702,25 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
     }
   }
 
+  // Whether the app left its locale configuration at the defaults, so the
+  // resolved locale is always the default en_US rather than a locale the app
+  // chose for its content.
+  //
+  // The default supportedLocales of WidgetsApp, MaterialApp, and CupertinoApp
+  // is a const list, so it is canonicalized and can be detected with
+  // identical().
+  bool get _usesDefaultLocale {
+    return widget.locale == null &&
+        widget.localeListResolutionCallback == null &&
+        widget.localeResolutionCallback == null &&
+        identical(widget.supportedLocales, const <Locale>[Locale('en', 'US')]);
+  }
+
   // BUILDER
+
+  // Keeps the app's state when the semantics debugger is toggled through
+  // WidgetsBinding.debugShowSemanticsDebuggerOverride. Only used in debug mode.
+  late final GlobalKey _debugAppKey = GlobalKey(debugLabel: 'WidgetsApp content');
 
   @override
   Widget build(BuildContext context) {
@@ -1687,33 +1735,37 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
       );
     } else if (_usesNavigator) {
       assert(_navigator != null);
-      routing = FocusScope(
-        debugLabel: 'Navigator Scope',
-        autofocus: true,
-        child: Navigator(
-          clipBehavior: Clip.none,
-          restorationScopeId: 'nav',
-          key: _navigator,
-          initialRoute: _initialRouteName,
-          onGenerateRoute: _onGenerateRoute,
-          onGenerateInitialRoutes: widget.onGenerateInitialRoutes == null
-              ? Navigator.defaultGenerateInitialRoutes
-              : (NavigatorState navigator, String initialRouteName) {
-                  return widget.onGenerateInitialRoutes!(initialRouteName);
-                },
-          onUnknownRoute: _onUnknownRoute,
-          observers: widget.navigatorObservers!,
-          routeTraversalEdgeBehavior: kIsWeb
-              ? TraversalEdgeBehavior.leaveFlutterView
-              : TraversalEdgeBehavior.parentScope,
-          reportsRouteUpdateToEngine: true,
-        ),
+      routing = Navigator(
+        clipBehavior: Clip.none,
+        restorationScopeId: 'nav',
+        key: _navigator,
+        initialRoute: _initialRouteName,
+        onGenerateRoute: _onGenerateRoute,
+        onGenerateInitialRoutes: widget.onGenerateInitialRoutes == null
+            ? Navigator.defaultGenerateInitialRoutes
+            : (NavigatorState navigator, String initialRouteName) {
+                return widget.onGenerateInitialRoutes!(initialRouteName);
+              },
+        onUnknownRoute: _onUnknownRoute,
+        observers: widget.navigatorObservers!,
+        routeTraversalEdgeBehavior: kIsWeb
+            ? TraversalEdgeBehavior.leaveFlutterView
+            : TraversalEdgeBehavior.parentScope,
+        reportsRouteUpdateToEngine: true,
       );
     } else if (_usesRouterWithConfig) {
-      routing = Router<Object>.withConfig(
+      final RouterConfig<Object> config = widget.routerConfig!;
+      routing = Router<Object>(
         restorationScopeId: 'router',
-        config: widget.routerConfig!,
+        routeInformationProvider: config.routeInformationProvider,
+        routeInformationParser: config.routeInformationParser,
+        routerDelegate: config.routerDelegate,
+        backButtonDispatcher: _effectiveBackButtonDispatcher,
       );
+    }
+
+    if (routing != null) {
+      routing = FocusScope(debugLabel: 'Navigator Scope', autofocus: true, child: routing);
     }
 
     Widget result;
@@ -1746,6 +1798,24 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
     }
 
     assert(() {
+      if (!widget.showSemanticsDebugger) {
+        final ValueNotifier<bool> showSemanticsDebugger =
+            WidgetsBinding.instance.debugShowSemanticsDebuggerOverrideNotifier;
+        // Not a ValueListenableBuilder<bool>: tests find the widget inspector's
+        // builder below by that type.
+        result = ListenableBuilder(
+          listenable: showSemanticsDebugger,
+          builder: (BuildContext context, Widget? child) {
+            if (showSemanticsDebugger.value) {
+              return SemanticsDebugger(child: child!);
+            }
+            return child!;
+          },
+          // The GlobalKey moves the app, instead of recreating it, when the
+          // semantics debugger is added or removed above it.
+          child: KeyedSubtree(key: _debugAppKey, child: result),
+        );
+      }
       if (!WidgetsBinding.instance.debugExcludeRootWidgetInspector) {
         result = ValueListenableBuilder<bool>(
           valueListenable: WidgetsBinding.instance.debugShowWidgetInspectorOverrideNotifier,
@@ -1792,7 +1862,7 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
         // parameter.
         builder: (BuildContext context) {
           final String title = widget.onGenerateTitle!(context);
-          return Title(title: title, color: widget.color.withOpacity(1.0), child: result);
+          return Title(title: title, color: widget.color.withValues(alpha: 1.0), child: result);
         },
       );
     } else if (widget.title == null && kIsWeb) {
@@ -1801,7 +1871,11 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
       // Refer to https://github.com/flutter/flutter/pull/152003 for more info.
       title = null;
     } else {
-      title = Title(title: widget.title ?? '', color: widget.color.withOpacity(1.0), child: result);
+      title = Title(
+        title: widget.title ?? '',
+        color: widget.color.withValues(alpha: 1.0),
+        child: result,
+      );
     }
 
     return RootRestorationScope(
@@ -1834,6 +1908,7 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
                         builder: (BuildContext context, _) {
                           return Localizations(
                             isApplicationLevel: true,
+                            isDefaultLocale: _usesDefaultLocale,
                             locale: _localizationsResolver.locale,
                             delegates: _localizationsResolver.localizationsDelegates.toList(),
                             child: title ?? result,

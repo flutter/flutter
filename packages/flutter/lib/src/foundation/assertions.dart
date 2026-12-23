@@ -31,8 +31,9 @@ export 'stack_frame.dart' show StackFrame;
 typedef FlutterExceptionHandler = void Function(FlutterErrorDetails details);
 
 /// Signature for [DiagnosticPropertiesBuilder] transformer.
-typedef DiagnosticPropertiesTransformer =
-    Iterable<DiagnosticsNode> Function(Iterable<DiagnosticsNode> properties);
+typedef DiagnosticPropertiesTransformer = Iterable<DiagnosticsNode> Function(
+  Iterable<DiagnosticsNode> properties,
+);
 
 /// Signature for [FlutterErrorDetails.informationCollector] callback
 /// and other callbacks that collect information describing an error.
@@ -490,7 +491,7 @@ class FlutterErrorDetails with Diagnosticable {
   /// A callback which filters the [stack] trace.
   ///
   /// Receives an iterable of strings representing the frames encoded in the way
-  /// that [StackTrace.toString()] provides. Should return an iterable of lines to
+  /// that [StackTrace.toString] provides. Should return an iterable of lines to
   /// output for the stack.
   ///
   /// If this is not provided, then [FlutterError.dumpErrorToConsole] will use
@@ -498,7 +499,7 @@ class FlutterErrorDetails with Diagnosticable {
   ///
   /// If the [FlutterError.defaultStackFilter] behavior is desired, then the
   /// callback should manually call that function. That function expects the
-  /// incoming list to be in the [StackTrace.toString()] format. The output of
+  /// incoming list to be in the [StackTrace.toString] format. The output of
   /// that function, however, does not always follow this format.
   ///
   /// This won't be called if [stack] is null.
@@ -1063,7 +1064,7 @@ class FlutterError extends Error with DiagnosticableTreeMixin implements Asserti
   /// callback.
   ///
   /// This function expects its input to be in the format used by
-  /// [StackTrace.toString()]. The output of this function is similar to that
+  /// [StackTrace.toString]. The output of this function is similar to that
   /// format but the frame numbers will not be consecutive (frames are elided)
   /// and the final line may be prose rather than a stack frame.
   static Iterable<String> defaultStackFilter(Iterable<String> frames) {

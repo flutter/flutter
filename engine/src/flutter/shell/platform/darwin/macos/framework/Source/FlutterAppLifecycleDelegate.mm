@@ -12,6 +12,9 @@
 
 #include "flutter/fml/logging.h"
 #include "flutter/fml/paths.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+
+FLUTTER_ASSERT_ARC
 
 @implementation FlutterAppLifecycleRegistrar
 

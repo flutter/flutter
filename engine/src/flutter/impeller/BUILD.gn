@@ -90,6 +90,7 @@ impeller_component("impeller_unittests") {
       "fixtures",
       "geometry:geometry_unittests",
       "playground",
+      "playground:pipeline_variant_recorder_unittests",
       "renderer:renderer_unittests",
       "typographer:typographer_unittests",
     ]
@@ -105,6 +106,10 @@ impeller_component("impeller_unittests") {
 
   if (impeller_enable_opengles) {
     deps += [ "//flutter/impeller/renderer/backend/gles:gles_unittests" ]
+  }
+
+  if (impeller_enable_vulkan && impeller_enable_opengles) {
+    deps += [ "//flutter/impeller/toolkit/glvk:glvk_unittests" ]
   }
 
   if (glfw_vulkan_library != "") {

@@ -290,9 +290,7 @@ Future<DomImageBitmap> createImageBitmap(
   ({int x, int y, int width, int height})? bounds,
   ImageBitmapOptions? options,
 }) {
-  if (debugThrowOnCreateImageBitmapIfDisabled && !browserSupportsCreateImageBitmap) {
-    throw UnsupportedError('createImageBitmap is not supported in this browser');
-  }
+  checkCreateImageBitmapSupport();
   final JSPromise<JSAny?> jsPromise;
   if (bounds != null) {
     if (options != null) {
@@ -514,6 +512,31 @@ extension type DomNode._(JSObject _) implements DomEventTarget {
   external DomNode? get parentNode;
   external DomNode? get nextSibling;
   external DomNode insertBefore(DomNode newNode, DomNode? referenceNode);
+  external void moveBefore(DomNode movedNode, DomNode? referenceNode);
+
+  /// Inserts [node] before [referenceNode], or last when it is null.
+  ///
+  /// If [node] is already in the document, it is moved with `moveBefore` when
+  /// the browser supports it. Unlike a remove-and-insert, `moveBefore` keeps the
+  /// focus inside [node], so a focused descendant is not blurred.
+  ///
+  /// Without `moveBefore`, the browser drops the focus of a moved descendant
+  /// (Safari does so without firing `blur`), so the focus is restored after the
+  /// move.
+  void insertOrMoveBefore(DomNode node, DomNode? referenceNode) {
+    final bool isMove = node.isConnected == true && isConnected == true;
+    if (isMove && (this as JSObject).has('moveBefore')) {
+      moveBefore(node, referenceNode);
+      return;
+    }
+    final DomElement? focused = isMove ? domDocument.activeElement : null;
+    final bool restoreFocus = focused != null && node.contains(focused);
+    insertBefore(node, referenceNode);
+    if (restoreFocus && domDocument.activeElement != focused) {
+      focused.focusWithoutScroll();
+    }
+  }
+
   void remove() {
     if (parentNode != null) {
       final DomNode parent = parentNode!;
@@ -831,6 +854,8 @@ extension type DomCSSStyleDeclaration._(JSObject _) implements JSObject {
 
   external String getPropertyValue(String property);
 
+  external String getPropertyPriority(String property);
+
   @JS('setProperty')
   external void _setProperty(String propertyName, String value, String priority);
   void setProperty(String propertyName, String value, [String? priority]) {
@@ -1007,11 +1032,17 @@ DomHTMLCanvasElement createDomCanvasElement({int? width, int? height}) {
 extension type WebGLContext._(JSObject _) implements JSObject {
   external int getParameter(int value);
 
+  external int get drawingBufferWidth;
+  external int get drawingBufferHeight;
+
   @JS('SAMPLES')
   external int get samples;
 
   @JS('STENCIL_BITS')
   external int get stencilBits;
+
+  @JS('MAX_TEXTURE_SIZE')
+  external int get maxTextureSize;
 
   external JSAny? getExtension(String name);
 
@@ -1070,9 +1101,9 @@ extension type DomCanvasRenderingContext2D._(JSObject _) implements JSObject {
   external DomCanvasGradient createLinearGradient(num x0, num y0, num x1, num y1);
 
   @JS('createPattern')
-  external DomCanvasPattern? _createPattern(JSAny image, String reptitionType);
-  DomCanvasPattern? createPattern(Object image, String reptitionType) =>
-      _createPattern(image.toJSAnyShallow, reptitionType);
+  external DomCanvasPattern? _createPattern(JSAny image, String repetitionType);
+  DomCanvasPattern? createPattern(Object image, String repetitionType) =>
+      _createPattern(image.toJSAnyShallow, repetitionType);
 
   external DomCanvasGradient createRadialGradient(num x0, num y0, num r0, num x1, num y1, num r1);
 
@@ -1209,6 +1240,16 @@ extension type DomCanvasRenderingContext2D._(JSObject _) implements JSObject {
       return _fillTextCluster(textCluster.toJSAnyDeep, x, y, options.toJSAnyDeep);
     }
   }
+
+  external DomShapedText shapeText(String text);
+
+  @JS('fillGlyphRuns')
+  external void _fillGlyphRuns(JSArray<DomGlyphRun> glyphRuns, double x, double y);
+
+  // TODO(jlavrova): Avoid copying glyphRuns to a JS array on paint,
+  // https://github.com/flutter/flutter/issues/198646.
+  void fillGlyphRuns(List<DomGlyphRun> glyphRuns, double x, double y) =>
+      _fillGlyphRuns(glyphRuns.toJS, x, y);
 }
 
 @JS('ImageBitmapRenderingContext')
@@ -1650,6 +1691,10 @@ extension type DomReadableStream._(JSObject _) implements JSObject {
 
   @JS('tee')
   external JSArray<DomReadableStream> tee();
+
+  @JS('cancel')
+  external JSPromise<JSAny?> _cancel();
+  Future<void> cancel() => _cancel().toDart;
 }
 
 extension type DomStreamReader._(JSObject _) implements JSObject {
@@ -1693,6 +1738,27 @@ extension type DomTextMetrics._(JSObject _) implements JSObject {
   external JSArray<JSAny> _getSelectionRects(int start, int end);
   List<DomRectReadOnly> getSelectionRects(int start, int end) =>
       _getSelectionRects(start, end).toDart.cast<DomRectReadOnly>();
+}
+
+// Result of CanvasRenderingContext2D.shapeText: text is shaped once with the font,
+// direction, and baseline set on the context at the time of the call.
+@JS('ShapedText')
+extension type DomShapedText._(JSObject _) implements JSObject {
+  external double get width;
+
+  // Only available after Chromium CL 8845845.
+  external double? get fontBoundingBoxAscent;
+  external double? get fontBoundingBoxDescent;
+
+  @JS('glyphClusters')
+  external JSArray<DomGlyphRun> _glyphClusters();
+  List<DomGlyphRun> glyphClusters() => _glyphClusters().toDart;
+
+  external DomRectReadOnly actualBoundingBox(int start, int end);
+
+  @JS('selectionRects')
+  external JSArray<DomRectReadOnly> _selectionRects(int start, int end);
+  List<DomRectReadOnly> selectionRects(int start, int end) => _selectionRects(start, end).toDart;
 }
 
 @JS('DOMException')
@@ -1758,8 +1824,11 @@ extension type DomFontFaceSet._(JSObject _) implements DomEventTarget {
   void forEach(DomFontFaceSetForEachCallback callback) => _forEach(callback.toJS);
 }
 
-typedef DomFontFaceSetForEachCallback =
-    void Function(DomFontFace fontFace, DomFontFace fontFaceAgain, DomFontFaceSet set);
+typedef DomFontFaceSetForEachCallback = void Function(
+  DomFontFace fontFace,
+  DomFontFace fontFaceAgain,
+  DomFontFaceSet set,
+);
 
 @JS('VisualViewport')
 extension type DomVisualViewport._(JSObject _) implements DomEventTarget {
@@ -2379,8 +2448,10 @@ extension type DomResizeObserverObserveOptions._(JSObject _) implements JSObject
 }
 
 /// Type of the function used to create a Resize Observer.
-typedef DomResizeObserverCallbackFn =
-    void Function(List<DomResizeObserverEntry> entries, DomResizeObserver observer);
+typedef DomResizeObserverCallbackFn = void Function(
+  List<DomResizeObserverEntry> entries,
+  DomResizeObserver observer,
+);
 
 /// The object passed to the [DomResizeObserverCallbackFn], which allows access to the new dimensions of the observed element.
 ///
@@ -2744,6 +2815,14 @@ bool get browserSupportsCreateImageBitmap =>
     !isChrome110OrOlder &&
     !debugDisableCreateImageBitmapSupport;
 
+/// Throws an [UnsupportedError] if [browserSupportsCreateImageBitmap] is false
+/// and [debugThrowOnCreateImageBitmapIfDisabled] is set.
+void checkCreateImageBitmapSupport() {
+  if (debugThrowOnCreateImageBitmapIfDisabled && !browserSupportsCreateImageBitmap) {
+    throw UnsupportedError('createImageBitmap is not supported in this browser');
+  }
+}
+
 extension JSArrayExtension on JSArray<JSAny?> {
   external void push(JSAny value);
   // TODO(srujzs): Delete this when we add `JSArray.length` in the SDK.
@@ -2756,18 +2835,27 @@ external JSAny? get _textClusterConstructor;
 bool browserSupportsTextCluster = _textClusterConstructor != null;
 
 @JS('TextCluster')
-extension type DomTextCluster._(JSObject _) implements JSObject {
-  @JS('begin')
-  external int? _begin;
-  @JS('start')
-  external int _start;
-  // The proposal had this `begin` then renamed it to `start`. Some versions of Chrome still have
-  // the old name.
-  //
-  // `_begin` can be removed once this feature is launched in a stable Chrome release.
-  int get start => _begin ?? _start;
-
-  external int get end;
+extension type DomTextCluster._(JSObject _) implements DomGlyphRun {
   external double get x;
   external double get y;
+}
+
+@JS('window.ShapedText')
+external JSAny? get _shapedTextConstructor;
+
+@JS('window.GlyphRun')
+external JSAny? get _glyphRunConstructor;
+
+bool browserSupportsShapedText = _shapedTextConstructor != null && _glyphRunConstructor != null;
+
+@JS('GlyphRun')
+extension type DomGlyphRun._(JSObject _) implements JSObject {
+  @JS('start')
+  external int? get _start;
+  @JS('begin')
+  external int? get _begin;
+  // Legacy TextCluster used `begin` before `start`.
+  int get start => _start ?? _begin!;
+
+  external int get end;
 }

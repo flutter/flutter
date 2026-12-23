@@ -2,14 +2,35 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:process/process.dart';
+
+import '../android/android_sdk.dart';
 import '../android/android_workflow.dart';
+import '../android/java.dart';
 import '../base/common.dart';
+import '../base/io.dart';
+import '../base/logger.dart';
+import '../base/platform.dart';
+import '../base/process.dart';
+import '../base/user_messages.dart';
+import '../doctor.dart';
 import '../experimental/extension_manager.dart';
-import '../globals.dart' as globals;
 import '../runner/flutter_command.dart';
 
-class DoctorCommand extends FlutterCommand {
-  DoctorCommand({this.verbose = false, this.extensionManager}) {
+/// Dependencies required by [DoctorCommand].
+abstract interface class DoctorCommandContext
+    implements
+        AndroidSdkLocatorProvider,
+        DoctorProvider,
+        ExtensionManagerProvider,
+        FlutterCommandContext,
+        JavaLocatorProvider,
+        ProcessManagerProvider {}
+
+/// The `flutter doctor` command, which displays diagnostic information about the
+/// installed developer environment and tooling.
+class DoctorCommand extends FlutterCommand<DoctorCommandContext> {
+  DoctorCommand({required super.context, this.verbose = false}) {
     argParser.addFlag(
       'android-licenses',
       negatable: false,
@@ -26,7 +47,6 @@ class DoctorCommand extends FlutterCommand {
   }
 
   final bool verbose;
-  final ExtensionManager? extensionManager;
 
   @override
   final name = 'doctor';
@@ -42,7 +62,7 @@ class DoctorCommand extends FlutterCommand {
     if (argResults?.wasParsed('check-for-remote-artifacts') ?? false) {
       final String engineRevision = stringArg('check-for-remote-artifacts')!;
       if (engineRevision.startsWith(RegExp(r'[a-f0-9]{1,40}'))) {
-        final bool success = await globals.doctor?.checkRemoteArtifacts(engineRevision) ?? false;
+        final bool success = await context.doctor.checkRemoteArtifacts(engineRevision);
         if (success) {
           throwToolExit(
             'Artifacts for engine $engineRevision are missing or are '
@@ -57,14 +77,34 @@ class DoctorCommand extends FlutterCommand {
         );
       }
     }
-    final bool success =
-        await globals.doctor?.diagnose(
-          androidLicenses: boolArg('android-licenses'),
-          verbose: verbose,
-          androidLicenseValidator: androidLicenseValidator,
-          extensionManager: extensionManager,
-        ) ??
-        false;
+    final bool androidLicenses = boolArg('android-licenses');
+    AndroidLicenseValidator? androidLicenseValidator;
+    if (androidLicenses) {
+      final DoctorCommandContext(
+        :AndroidSdkLocator androidSdkLocator,
+        :JavaLocator javaLocator,
+        :Logger logger,
+        :Platform platform,
+        :ProcessManager processManager,
+        :Stdio stdio,
+        :UserMessages userMessages,
+      ) = context;
+      androidLicenseValidator = AndroidLicenseValidator(
+        androidSdk: androidSdkLocator.androidSdk,
+        java: javaLocator.java,
+        logger: logger,
+        platform: platform,
+        processManager: processManager,
+        stdio: stdio,
+        userMessages: userMessages,
+      );
+    }
+    final bool success = await context.doctor.diagnose(
+      androidLicenses: androidLicenses,
+      verbose: verbose,
+      androidLicenseValidator: androidLicenseValidator,
+      extensionManager: context.extensionManager,
+    );
     return FlutterCommandResult(success ? ExitStatus.success : ExitStatus.warning);
   }
 }

@@ -13,11 +13,10 @@ import '../convert.dart';
 
 class PlistParser {
   PlistParser({
-    required FileSystem fileSystem,
+    required this._fileSystem,
     required Logger logger,
     required ProcessManager processManager,
-  }) : _fileSystem = fileSystem,
-       _logger = logger,
+  }) : _logger = logger,
        _processUtils = ProcessUtils(logger: logger, processManager: processManager);
 
   final FileSystem _fileSystem;
@@ -201,4 +200,9 @@ class PlistParser {
     final Map<String, dynamic> parsed = parseFile(plistFilePath);
     return parsed[key] as T?;
   }
+}
+
+/// Provides access to [PlistParser].
+abstract interface class PlistParserProvider {
+  PlistParser get plistParser;
 }

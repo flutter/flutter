@@ -4,6 +4,7 @@
 
 package com.flutter.gradle.plugins
 
+import com.android.build.api.dsl.ApplicationBuildType
 import com.flutter.gradle.CompileSdkVersion
 import com.flutter.gradle.FlutterExtension
 import com.flutter.gradle.FlutterPluginUtils
@@ -11,8 +12,6 @@ import com.flutter.gradle.FlutterPluginUtils.addApiDependencies
 import com.flutter.gradle.FlutterPluginUtils.buildModeFor
 import com.flutter.gradle.FlutterPluginUtils.getAndroidExtension
 import com.flutter.gradle.FlutterPluginUtils.getCompileSdkFromProject
-import com.flutter.gradle.FlutterPluginUtils.getLegacyAndroidExtension
-import com.flutter.gradle.FlutterPluginUtils.isBuiltAsApp
 import com.flutter.gradle.FlutterPluginUtils.supportsBuildMode
 import com.flutter.gradle.NativePluginLoaderReflectionBridge
 import org.gradle.api.Project
@@ -88,6 +87,11 @@ class PluginHandler(
         private const val WEBSITE_DEPLOYMENT_ANDROID_BUILD_CONFIG = "https://flutter.dev/to/review-gradle-config"
 
         /**
+         * Where users report Flutter bugs that they cannot fix in their own project.
+         */
+        private const val FLUTTER_NEW_ISSUE_URL = "https://github.com/flutter/flutter/issues/new/choose"
+
+        /**
          * Performs configuration related to the plugin's Gradle [Project], including
          * 1. Adding the plugin itself as a dependency to the main project.
          * 2. Adding the main project's build types to the plugin's build types.
@@ -132,9 +136,69 @@ class PluginHandler(
                     )
                 }
 
+                copyAppBuildTypesToPlugin(project, pluginProject)
+
                 getAndroidExtension(project).buildTypes.forEach { buildType ->
                     addEmbeddingDependencyToPlugin(project, pluginProject, buildType, engineVersion)
                 }
+            }
+        }
+
+        private fun copyAppBuildTypesToPlugin(
+            project: Project,
+            pluginProject: Project
+        ) {
+            if (!pluginProject.hasProperty("android")) {
+                return
+            }
+
+            // Give the plugin project every build type that the app project has, so that the
+            // plugin's variants resolve. Build types that the plugin already defines are left
+            // alone. Plugins are always Android libraries: an app cannot depend on a module
+            // that applies com.android.application.
+            val pluginProjectBuildTypes = getAndroidExtension(pluginProject).buildTypes
+            getAndroidExtension(project).buildTypes.forEach { appBuildType ->
+                if (pluginProjectBuildTypes.findByName(appBuildType.name) == null) {
+                    pluginProjectBuildTypes.create(appBuildType.name) {
+                        copyLibraryBuildTypeProperties(project, pluginProject, appBuildType, this)
+                    }
+                }
+            }
+        }
+
+        /**
+         * Copies the properties of [appBuildType] that a library plugin needs onto
+         * [libraryBuildType], which belongs to [pluginProject].
+         */
+        private fun copyLibraryBuildTypeProperties(
+            project: Project,
+            pluginProject: Project,
+            appBuildType: DslBuildType,
+            libraryBuildType: DslBuildType
+        ) {
+            // Unlike initWith, this skips app-only properties, such as applicationIdSuffix,
+            // that AGP rejects in a library (https://github.com/flutter/flutter/issues/196412).
+            // It also skips isMinifyEnabled, because the app's R8 run already shrinks the
+            // plugin code.
+            libraryBuildType.matchingFallbacks.addAll(appBuildType.matchingFallbacks)
+            // LibraryBuildType does not expose isDebuggable on its public interface, even though
+            // library variants still read it (for example, to set BuildConfig.DEBUG). Today AGP
+            // backs both library and application build types with the same runtime class, so
+            // libraryBuildType implements ApplicationBuildType.
+            if (libraryBuildType is ApplicationBuildType && appBuildType is ApplicationBuildType) {
+                libraryBuildType.isDebuggable = appBuildType.isDebuggable
+            } else if (appBuildType is ApplicationBuildType && appBuildType.isDebuggable) {
+                // Not an app-plugin fallback; plugins are always Android libraries. This guards
+                // against a future AGP release splitting LibraryBuildType's runtime class away
+                // from ApplicationBuildType: android_plugin_example_app_build_test.dart catches
+                // that on the template AGP version, and this warning alerts users on newer AGP
+                // versions instead of silently building the plugin as non-debuggable.
+                project.logger.quiet(
+                    "Warning: The plugin ${pluginProject.name} cannot be made debuggable for the " +
+                        "${libraryBuildType.name} build type with this Android Gradle Plugin version. " +
+                        "The plugin's BuildConfig.DEBUG is false for that build type. " +
+                        "Please file an issue at $FLUTTER_NEW_ISSUE_URL."
+                )
             }
         }
 
@@ -155,33 +219,6 @@ class PluginHandler(
             }
             if (!pluginProject.hasProperty("android")) {
                 return
-            }
-
-            // Copy build types from the app to the plugin.
-            // This allows to build apps with plugins and custom build types or flavors.
-            // However, only copy if the plugin is also an app project, since library projects
-            // cannot have applicationIdSuffix and other app-specific properties.
-            if (isBuiltAsApp(pluginProject)) {
-                getLegacyAndroidExtension(project).buildTypes.forEach { appBuildType ->
-                    val pluginBuildTypes = getLegacyAndroidExtension(pluginProject).buildTypes
-                    if (pluginBuildTypes.findByName(appBuildType.name) == null) {
-                        pluginBuildTypes.create(appBuildType.name) {
-                            initWith(appBuildType)
-                        }
-                    }
-                }
-            } else {
-                // For library projects, create compatible build types without app-specific properties
-                getLegacyAndroidExtension(project).buildTypes.forEach { appBuildType ->
-                    if (getLegacyAndroidExtension(pluginProject).buildTypes.findByName(appBuildType.name) == null) {
-                        getLegacyAndroidExtension(pluginProject).buildTypes.create(appBuildType.name) {
-                            // Copy library-compatible properties only
-                            isDebuggable = appBuildType.isDebuggable
-                            isMinifyEnabled = appBuildType.isMinifyEnabled
-                            // Note: applicationIdSuffix and other app-specific properties are intentionally not copied
-                        }
-                    }
-                }
             }
 
             // The embedding is API dependency of the plugin, so the AGP is able to desugar
@@ -218,6 +255,9 @@ class PluginHandler(
                 }
             val pluginProject: Project = project.rootProject.findProject(":$pluginName") ?: return
 
+            // Warning: Iterating buildTypes causes the project-level 'implementation' dependency to be added multiple times.
+            // When an app defines 3 build types (debug, profile, release), this registers 3
+            // separate afterEvaluate actions adding the same dependencyProject.
             getAndroidExtension(project).buildTypes.forEach { buildType ->
                 val flutterBuildMode: String = buildModeFor(buildType)
                 if (flutterBuildMode == "release" && (pluginObject["dev_dependency"] as? Boolean == true)) {
@@ -235,7 +275,6 @@ class PluginHandler(
                     val dependencyProject =
                         project.rootProject.findProject(":$pluginDependencyName") ?: return@innerForEach
                     pluginProject.afterEvaluate {
-                        // this.dependencies.add("implementation", dependencyProject)
                         pluginProject.dependencies.add("implementation", dependencyProject)
                     }
                 }

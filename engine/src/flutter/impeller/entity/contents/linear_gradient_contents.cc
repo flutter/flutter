@@ -180,7 +180,7 @@ bool LinearGradientContents::FastLinearGradient(const ContentContext& renderer,
       [this, &renderer, &entity](RenderPass& pass) {
         auto& data_host_buffer = renderer.GetTransientsDataBuffer();
 
-        FS::FragInfo frag_info;
+        FS::FragInfo frag_info{};
         frag_info.alpha =
             GetOpacityFactor() *
             GetGeometry()->ComputeAlphaCoverage(entity.GetTransform());
@@ -219,7 +219,8 @@ bool LinearGradientContents::Render(const ContentContext& renderer,
     return RenderSSBO(renderer, entity, pass);
   }
   if (colors_.size() <= kMaxUniformGradientStops &&
-      stops_.size() <= kMaxUniformGradientStops) {
+      stops_.size() <= kMaxUniformGradientStops &&
+      !renderer.GetDeviceCapabilities().NeedsTextureGradients()) {
     return RenderUniform(renderer, entity, pass);
   }
   return RenderTexture(renderer, entity, pass);

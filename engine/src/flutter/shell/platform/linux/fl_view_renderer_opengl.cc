@@ -4,8 +4,6 @@
 
 #include "flutter/shell/platform/linux/fl_view_renderer_opengl.h"
 
-#include <gdk/gdkwayland.h>
-
 #include "flutter/shell/platform/linux/fl_compositor_opengl.h"
 #include "flutter/shell/platform/linux/fl_engine_private.h"
 #include "flutter/shell/platform/linux/fl_opengl_frame.h"
@@ -93,6 +91,11 @@ static void wait_for_frame(FlViewRendererOpenGL* self,
                            gint scale_factor) {
   gint64 expiry_time = g_get_monotonic_time() + kRenderTimeoutMicroseconds;
   while (true) {
+    // Waiting runs engine tasks, which may have destroyed this widget.
+    if (!gtk_widget_get_realized(GTK_WIDGET(self))) {
+      break;
+    }
+
     size_t width = gdk_window_get_width(window) * scale_factor;
     size_t height = gdk_window_get_height(window) * scale_factor;
     size_t frame_width, frame_height;
@@ -135,16 +138,16 @@ static void fl_view_renderer_opengl_realize(GtkWidget* widget) {
     return;
   }
 
-  // If using Wayland, then EGL is in use and we can access the frame
-  // from the Flutter context using EGLImage. If not (i.e. X11 using GLX)
-  // then we have to copy the texture via the CPU.
-  gboolean shareable =
-      GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(self)));
-  self->frame = fl_opengl_frame_new(shareable);
+  self->frame = fl_opengl_frame_new();
   self->task_runner =
       FL_TASK_RUNNER(g_object_ref(fl_engine_get_task_runner(self->engine)));
   self->compositor =
       fl_compositor_opengl_new(fl_engine_get_opengl_manager(self->engine));
+
+  // Any frames rendered before this point were dropped, as there was nothing
+  // to present them to. Ask for another one so the view isn't left empty until
+  // something else causes Flutter to render.
+  fl_engine_schedule_frame(self->engine);
 }
 
 // Implements GtkWidget::draw.
@@ -159,7 +162,11 @@ static gboolean fl_view_renderer_opengl_draw(GtkWidget* widget, cairo_t* cr) {
     return TRUE;
   }
 
-  GdkWindow* window = gtk_widget_get_window(widget);
+  // Waiting for the frame can destroy this widget and its window, so keep them
+  // alive until drawing is complete.
+  g_autoptr(GtkWidget) widget_ref = GTK_WIDGET(g_object_ref(widget));
+  g_autoptr(GdkWindow) window =
+      GDK_WINDOW(g_object_ref(gtk_widget_get_window(widget)));
   gint scale_factor = gdk_window_get_scale_factor(window);
 
   g_mutex_lock(&self->frame_mutex);
@@ -167,8 +174,21 @@ static gboolean fl_view_renderer_opengl_draw(GtkWidget* widget, cairo_t* cr) {
   // If frame not ready, then wait for it.
   if (!self->sized_to_content) {
     wait_for_frame(self, window, scale_factor);
+    if (!gtk_widget_get_realized(widget)) {
+      g_mutex_unlock(&self->frame_mutex);
+      return FALSE;
+    }
   }
 
+  // The frame is drawn from an OpenGL texture, so make a context current that
+  // can access it. This is deliberately not cleared once the frame is drawn -
+  // GTK makes the context it needs current before using OpenGL but doesn't
+  // check that this succeeded, and then uses whatever context is current. If
+  // that is nothing it dereferences NULL and crashes.
+  //
+  // Leaving this context current gives GTK one to fall back on. It is created
+  // on the same window and shares with the context GTK would have used itself,
+  // so GTK can safely draw with it.
   if (self->render_context != nullptr) {
     gdk_gl_context_make_current(self->render_context);
   }
@@ -179,10 +199,6 @@ static gboolean fl_view_renderer_opengl_draw(GtkWidget* widget, cairo_t* cr) {
     size_t height = gdk_window_get_height(window) * scale_factor;
     result = fl_opengl_frame_draw(self->frame, cr, window, scale_factor, width,
                                   height);
-  }
-
-  if (self->render_context != nullptr) {
-    gdk_gl_context_clear_current();
   }
 
   g_mutex_unlock(&self->frame_mutex);
@@ -219,8 +235,6 @@ static void fl_view_renderer_opengl_dispose(GObject* object) {
 
   g_clear_object(&self->engine);
   g_clear_object(&self->render_context);
-  g_clear_object(&self->task_runner);
-  g_mutex_clear(&self->frame_mutex);
 
   G_OBJECT_CLASS(fl_view_renderer_opengl_parent_class)->dispose(object);
 }
@@ -228,13 +242,15 @@ static void fl_view_renderer_opengl_dispose(GObject* object) {
 static void fl_view_renderer_opengl_finalize(GObject* object) {
   FlViewRendererOpenGL* self = FL_VIEW_RENDERER_OPENGL(object);
 
-  // The compositor is released here rather than in dispose() so it outlives a
-  // forced dispose (e.g. gtk_widget_destroy()) and is only freed once the last
-  // reference is dropped. This keeps it alive for the raster thread, which
+  // These are released here rather than in dispose() so they outlive a forced
+  // dispose (e.g. gtk_widget_destroy()) and are only freed once the last
+  // reference is dropped. This keeps them alive for the raster thread, which
   // holds a strong reference on the view (and thus this renderer) while
   // presenting.
   g_clear_object(&self->compositor);
   g_clear_object(&self->frame);
+  g_clear_object(&self->task_runner);
+  g_mutex_clear(&self->frame_mutex);
 
   G_OBJECT_CLASS(fl_view_renderer_opengl_parent_class)->finalize(object);
 }

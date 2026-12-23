@@ -4,9 +4,10 @@
 
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
-import 'package:quiver/testing/async.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 
@@ -49,6 +50,10 @@ Future<void> testMain() async {
 void runSemanticsTests() {
   setUp(() {
     EngineSemantics.debugResetSemantics();
+  });
+
+  tearDown(() {
+    EnginePlatformDispatcher.instance.onSemanticsActionEvent = null;
   });
 
   group(EngineSemanticsOwner, () {
@@ -940,7 +945,26 @@ class MockSemanticsEnabler implements SemanticsEnabler {
   bool get isWaitingToEnableSemantics => throw UnimplementedError();
 
   @override
-  DomElement get accessibilityPlaceholder => throw UnimplementedError();
+  List<DomElement> get placeholders => throw UnimplementedError();
+
+  @override
+  DomElement? placeholderHostFor(DomElement viewRoot) => throw UnimplementedError();
+
+  @override
+  void removeAllPlaceholders() {}
+
+  @override
+  void retirePlaceholders() {}
+
+  @override
+  void addPlaceholderForView(DomElement viewRoot) {
+    throw UnimplementedError();
+  }
+
+  @override
+  void removePlaceholderForView(DomElement viewRoot) {
+    throw UnimplementedError();
+  }
 
   @override
   void updatePlaceholderLabel(String message) {
@@ -1181,6 +1205,49 @@ label''');
     }
 
     LabelAndValue.supportsAriaDescriptionForTest = originalSupportsAriaDescription;
+    semantics().semanticsEnabled = false;
+  });
+
+  test('DomTextRepresentation keeps its text node while the label is unchanged', () async {
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+
+    final tester = SemanticsTester(owner());
+    void updateButton({required String label, required bool isFocused}) {
+      tester.updateNode(
+        id: 0,
+        label: label,
+        flags: ui.SemanticsFlags(
+          isFocused: isFocused ? ui.Tristate.isTrue : ui.Tristate.isFalse,
+          isEnabled: ui.Tristate.isTrue,
+          isButton: true,
+        ),
+        hasTap: true,
+        rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+      );
+      tester.apply();
+    }
+
+    updateButton(label: 'Hello', isFocused: false);
+    final DomElement element = tester.getSemanticsObject(0).element;
+    expect(
+      tester.getSemanticsObject(0).semanticRole?.labelAndValue?.preferredRepresentation,
+      LabelRepresentation.domText,
+    );
+    final DomNode textNode = element.firstChild!;
+    expect(element.text, 'Hello');
+
+    // A focus change updates the node but not its label, so the text node
+    // must stay in place.
+    updateButton(label: 'Hello', isFocused: true);
+    expect(element.contains(textNode), isTrue);
+    expect(element.text, 'Hello');
+
+    updateButton(label: 'World', isFocused: true);
+    expect(element.contains(textNode), isFalse);
+    expect(element.text, 'World');
+
     semantics().semanticsEnabled = false;
   });
 
@@ -1611,20 +1678,607 @@ void _testContainer() {
       semantics().semanticsEnabled = false;
     });
 
-    test('non-interactive leaf nodes defer to browser hit testing', () async {
+    test('payload-free generic leaf nodes pass pointer events through under defer', () async {
       final builder = ui.SemanticsUpdateBuilder();
-      updateNode(builder);
+      updateNode(
+        builder,
+        childrenInTraversalOrder: Int32List.fromList(<int>[1, 2, 3, 4]),
+        childrenInHitTestOrder: Int32List.fromList(<int>[1, 2, 3, 4]),
+      );
+      // Bare leaf with no payload.
+      updateNode(builder, id: 1);
+      // Whitespace-only label and value produce no rendered DOM content.
+      updateNode(builder, id: 2, label: '   ', value: '\t');
+      // Metadata-only leaf (such as an empty OverlayPortal traversal wrapper).
+      updateNode(
+        builder,
+        id: 3,
+        traversalParent: 1,
+        identifier: 'overlay-wrapper',
+        locale: const ui.Locale('en'),
+      );
+      // Focus-blocked leaf strips its label and is aria-hidden.
+      updateNode(
+        builder,
+        id: 4,
+        label: 'Blocked',
+        flags: const ui.SemanticsFlags(isAccessibilityFocusBlocked: true),
+      );
 
       owner().updateSemantics(builder.build());
 
-      final DomElement element = owner().semanticsHost.querySelector(
+      for (final id in <int>[1, 2, 3, 4]) {
+        final DomElement element = owner().semanticsHost.querySelector(
+          '#$kFlutterSemanticNodePrefix$id',
+        )!;
+        expect(
+          element.style.pointerEvents,
+          'none',
+          reason: 'Payload-free generic leaf #$id should not intercept pointer events',
+        );
+      }
+    });
+
+    test('content generic leaf nodes defer to browser hit testing', () async {
+      final builder = ui.SemanticsUpdateBuilder();
+      updateNode(
+        builder,
+        childrenInTraversalOrder: Int32List.fromList(<int>[1, 2, 3, 4]),
+        childrenInHitTestOrder: Int32List.fromList(<int>[1, 2, 3, 4]),
+      );
+      updateNode(builder, id: 1, label: 'Tooltip');
+      updateNode(builder, id: 2, value: '50%');
+      updateNode(builder, id: 3, tooltip: 'More info');
+      updateNode(builder, id: 4, flags: const ui.SemanticsFlags(isFocused: ui.Tristate.isFalse));
+
+      owner().updateSemantics(builder.build());
+
+      for (final id in <int>[1, 2, 3, 4]) {
+        final DomElement element = owner().semanticsHost.querySelector(
+          '#$kFlutterSemanticNodePrefix$id',
+        )!;
+        expect(
+          element.style.pointerEvents,
+          'auto',
+          reason: 'Generic content leaf #$id should defer to browser z-index hit testing',
+        );
+      }
+    });
+
+    test('generic leaf updates pointer-events when payload or children change', () async {
+      // Starts as a payload-free leaf -> none.
+      {
+        final builder = ui.SemanticsUpdateBuilder();
+        updateNode(builder);
+        owner().updateSemantics(builder.build());
+        final DomElement element = owner().semanticsHost.querySelector(
+          '#${kFlutterSemanticNodePrefix}0',
+        )!;
+        expect(element.style.pointerEvents, 'none');
+      }
+
+      // Gains a label -> auto.
+      {
+        final builder = ui.SemanticsUpdateBuilder();
+        updateNode(builder, label: 'Hello');
+        owner().updateSemantics(builder.build());
+        final DomElement element = owner().semanticsHost.querySelector(
+          '#${kFlutterSemanticNodePrefix}0',
+        )!;
+        expect(element.style.pointerEvents, 'auto');
+      }
+
+      // Gains a child -> none (container).
+      {
+        final builder = ui.SemanticsUpdateBuilder();
+        updateNode(
+          builder,
+          label: 'Hello',
+          childrenInTraversalOrder: Int32List.fromList(<int>[1]),
+          childrenInHitTestOrder: Int32List.fromList(<int>[1]),
+        );
+        updateNode(builder, id: 1, label: 'Child');
+        owner().updateSemantics(builder.build());
+        final DomElement element = owner().semanticsHost.querySelector(
+          '#${kFlutterSemanticNodePrefix}0',
+        )!;
+        expect(element.style.pointerEvents, 'none');
+      }
+
+      // Loses child and label -> none.
+      {
+        final builder = ui.SemanticsUpdateBuilder();
+        updateNode(builder);
+        owner().updateSemantics(builder.build());
+        final DomElement element = owner().semanticsHost.querySelector(
+          '#${kFlutterSemanticNodePrefix}0',
+        )!;
+        expect(element.style.pointerEvents, 'none');
+      }
+    });
+
+    test('empty structural roles pass pointer events through under defer', () async {
+      final structuralCases =
+          <({EngineSemanticsRole expectedKind, ui.SemanticsRole role, ui.SemanticsFlags flags})>[
+            (
+              expectedKind: EngineSemanticsRole.scrollable,
+              role: ui.SemanticsRole.none,
+              flags: const ui.SemanticsFlags(hasImplicitScrolling: true),
+            ),
+            (
+              expectedKind: EngineSemanticsRole.route,
+              role: ui.SemanticsRole.none,
+              flags: const ui.SemanticsFlags(scopesRoute: true),
+            ),
+            (
+              expectedKind: EngineSemanticsRole.header,
+              role: ui.SemanticsRole.none,
+              flags: const ui.SemanticsFlags(isHeader: true),
+            ),
+            (
+              expectedKind: EngineSemanticsRole.dialog,
+              role: ui.SemanticsRole.dialog,
+              flags: ui.SemanticsFlags.none,
+            ),
+            (
+              expectedKind: EngineSemanticsRole.alertDialog,
+              role: ui.SemanticsRole.alertDialog,
+              flags: ui.SemanticsFlags.none,
+            ),
+            (
+              expectedKind: EngineSemanticsRole.radioGroup,
+              role: ui.SemanticsRole.radioGroup,
+              flags: ui.SemanticsFlags.none,
+            ),
+            (
+              expectedKind: EngineSemanticsRole.list,
+              role: ui.SemanticsRole.list,
+              flags: ui.SemanticsFlags.none,
+            ),
+            (
+              expectedKind: EngineSemanticsRole.listBox,
+              role: ui.SemanticsRole.listBox,
+              flags: ui.SemanticsFlags.none,
+            ),
+            (
+              expectedKind: EngineSemanticsRole.tabList,
+              role: ui.SemanticsRole.tabBar,
+              flags: ui.SemanticsFlags.none,
+            ),
+            (
+              expectedKind: EngineSemanticsRole.tabPanel,
+              role: ui.SemanticsRole.tabPanel,
+              flags: ui.SemanticsFlags.none,
+            ),
+            (
+              expectedKind: EngineSemanticsRole.table,
+              role: ui.SemanticsRole.table,
+              flags: ui.SemanticsFlags.none,
+            ),
+            (
+              expectedKind: EngineSemanticsRole.row,
+              role: ui.SemanticsRole.row,
+              flags: ui.SemanticsFlags.none,
+            ),
+            (
+              expectedKind: EngineSemanticsRole.menu,
+              role: ui.SemanticsRole.menu,
+              flags: ui.SemanticsFlags.none,
+            ),
+            (
+              expectedKind: EngineSemanticsRole.menuBar,
+              role: ui.SemanticsRole.menuBar,
+              flags: ui.SemanticsFlags.none,
+            ),
+            (
+              expectedKind: EngineSemanticsRole.complementary,
+              role: ui.SemanticsRole.complementary,
+              flags: ui.SemanticsFlags.none,
+            ),
+            (
+              expectedKind: EngineSemanticsRole.contentInfo,
+              role: ui.SemanticsRole.contentInfo,
+              flags: ui.SemanticsFlags.none,
+            ),
+            (
+              expectedKind: EngineSemanticsRole.main,
+              role: ui.SemanticsRole.main,
+              flags: ui.SemanticsFlags.none,
+            ),
+            (
+              expectedKind: EngineSemanticsRole.navigation,
+              role: ui.SemanticsRole.navigation,
+              flags: ui.SemanticsFlags.none,
+            ),
+            (
+              expectedKind: EngineSemanticsRole.region,
+              role: ui.SemanticsRole.region,
+              flags: ui.SemanticsFlags.none,
+            ),
+            (
+              expectedKind: EngineSemanticsRole.form,
+              role: ui.SemanticsRole.form,
+              flags: ui.SemanticsFlags.none,
+            ),
+          ];
+
+      for (final structuralCase in structuralCases) {
+        final builder = ui.SemanticsUpdateBuilder();
+        updateNode(builder, role: structuralCase.role, flags: structuralCase.flags);
+        owner().updateSemantics(builder.build());
+
+        expect(
+          owner().semanticsTree[0]!.semanticRole!.kind,
+          structuralCase.expectedKind,
+          reason: 'Expected ${structuralCase.expectedKind} role',
+        );
+
+        final DomElement element = owner().semanticsHost.querySelector(
+          '#${kFlutterSemanticNodePrefix}0',
+        )!;
+        expect(
+          element.style.pointerEvents,
+          'none',
+          reason:
+              'Empty structural role ${structuralCase.expectedKind.name} should get pointer-events: none',
+        );
+      }
+
+      // Explicit opaque still overrides an empty structural role.
+      final opaqueBuilder = ui.SemanticsUpdateBuilder();
+      updateNode(
+        opaqueBuilder,
+        role: ui.SemanticsRole.dialog,
+        hitTestBehavior: ui.SemanticsHitTestBehavior.opaque,
+      );
+      owner().updateSemantics(opaqueBuilder.build());
+      expect(owner().semanticsTree[0]!.semanticRole!.kind, EngineSemanticsRole.dialog);
+      final DomElement dialog = owner().semanticsHost.querySelector(
         '#${kFlutterSemanticNodePrefix}0',
       )!;
-      expect(
-        element.style.pointerEvents,
-        'auto',
-        reason: 'Non-interactive leaf nodes should defer to browser z-index hit testing',
+      expect(dialog.style.pointerEvents, 'all');
+    });
+
+    test('labeled or focusable structural leaf roles defer to browser hit testing', () async {
+      final cases =
+          <
+            ({
+              String name,
+              EngineSemanticsRole expectedKind,
+              ui.SemanticsRole role,
+              ui.SemanticsFlags flags,
+              String label,
+              String value,
+            })
+          >[
+            (
+              name: 'labeled tabPanel',
+              expectedKind: EngineSemanticsRole.tabPanel,
+              role: ui.SemanticsRole.tabPanel,
+              flags: ui.SemanticsFlags.none,
+              label: 'Tab content',
+              value: '',
+            ),
+            (
+              name: 'labeled region',
+              expectedKind: EngineSemanticsRole.region,
+              role: ui.SemanticsRole.region,
+              flags: ui.SemanticsFlags.none,
+              label: 'Section',
+              value: '',
+            ),
+            (
+              name: 'labeled list',
+              expectedKind: EngineSemanticsRole.list,
+              role: ui.SemanticsRole.list,
+              flags: ui.SemanticsFlags.none,
+              label: 'No items',
+              value: '',
+            ),
+            (
+              name: 'header with value',
+              expectedKind: EngineSemanticsRole.header,
+              role: ui.SemanticsRole.none,
+              flags: const ui.SemanticsFlags(isHeader: true),
+              label: '',
+              value: 'Banner',
+            ),
+            (
+              name: 'focusable scrollable',
+              expectedKind: EngineSemanticsRole.scrollable,
+              role: ui.SemanticsRole.none,
+              flags: const ui.SemanticsFlags(
+                hasImplicitScrolling: true,
+                isFocused: ui.Tristate.isFalse,
+              ),
+              label: '',
+              value: '',
+            ),
+            (
+              name: 'focusable dialog',
+              expectedKind: EngineSemanticsRole.dialog,
+              role: ui.SemanticsRole.dialog,
+              flags: const ui.SemanticsFlags(isFocused: ui.Tristate.isFalse),
+              label: '',
+              value: '',
+            ),
+          ];
+
+      for (final testCase in cases) {
+        final builder = ui.SemanticsUpdateBuilder();
+        updateNode(
+          builder,
+          role: testCase.role,
+          flags: testCase.flags,
+          label: testCase.label,
+          value: testCase.value,
+        );
+        owner().updateSemantics(builder.build());
+
+        expect(
+          owner().semanticsTree[0]!.semanticRole!.kind,
+          testCase.expectedKind,
+          reason: 'Case ${testCase.name} should resolve to ${testCase.expectedKind}',
+        );
+
+        final DomElement element = owner().semanticsHost.querySelector(
+          '#${kFlutterSemanticNodePrefix}0',
+        )!;
+        expect(
+          element.style.pointerEvents,
+          'auto',
+          reason: 'Structural leaf ${testCase.name} with payload should get pointer-events: auto',
+        );
+      }
+
+      // A labeled structural container with children still passes pointer events through.
+      final containerBuilder = ui.SemanticsUpdateBuilder();
+      updateNode(
+        containerBuilder,
+        role: ui.SemanticsRole.tabPanel,
+        label: 'Tab content',
+        childrenInTraversalOrder: Int32List.fromList(<int>[1]),
+        childrenInHitTestOrder: Int32List.fromList(<int>[1]),
       );
+      updateNode(containerBuilder, id: 1, label: 'Child');
+      owner().updateSemantics(containerBuilder.build());
+      expect(owner().semanticsTree[0]!.semanticRole!.kind, EngineSemanticsRole.tabPanel);
+      final DomElement container = owner().semanticsHost.querySelector(
+        '#${kFlutterSemanticNodePrefix}0',
+      )!;
+      expect(container.style.pointerEvents, 'none');
+    });
+
+    test('non-interactive content leaf roles defer to browser hit testing', () async {
+      final contentCases =
+          <
+            ({
+              String name,
+              EngineSemanticsRole expectedKind,
+              ui.SemanticsRole role,
+              ui.SemanticsFlags flags,
+              int actions,
+              int headingLevel,
+              String label,
+              String value,
+            })
+          >[
+            (
+              name: 'heading',
+              expectedKind: EngineSemanticsRole.heading,
+              role: ui.SemanticsRole.none,
+              flags: ui.SemanticsFlags.none,
+              actions: 0,
+              headingLevel: 2,
+              label: 'Title',
+              value: '',
+            ),
+            (
+              name: 'labeled empty header as heading',
+              expectedKind: EngineSemanticsRole.heading,
+              role: ui.SemanticsRole.none,
+              flags: const ui.SemanticsFlags(isHeader: true),
+              actions: 0,
+              headingLevel: 0,
+              label: 'Banner',
+              value: '',
+            ),
+            (
+              name: 'image',
+              expectedKind: EngineSemanticsRole.image,
+              role: ui.SemanticsRole.none,
+              flags: const ui.SemanticsFlags(isImage: true),
+              actions: 0,
+              headingLevel: 0,
+              label: 'Photo',
+              value: '',
+            ),
+            (
+              name: 'disabled button',
+              expectedKind: EngineSemanticsRole.button,
+              role: ui.SemanticsRole.none,
+              flags: const ui.SemanticsFlags(isButton: true, isEnabled: ui.Tristate.isFalse),
+              actions: ui.SemanticsAction.tap.index,
+              headingLevel: 0,
+              label: 'Disabled',
+              value: '',
+            ),
+            (
+              name: 'disabled checkable',
+              expectedKind: EngineSemanticsRole.checkable,
+              role: ui.SemanticsRole.none,
+              flags: const ui.SemanticsFlags(
+                isChecked: ui.CheckedState.isTrue,
+                isEnabled: ui.Tristate.isFalse,
+              ),
+              actions: ui.SemanticsAction.tap.index,
+              headingLevel: 0,
+              label: 'Disabled checkbox',
+              value: '',
+            ),
+            (
+              name: 'non-tappable link',
+              expectedKind: EngineSemanticsRole.link,
+              role: ui.SemanticsRole.none,
+              flags: const ui.SemanticsFlags(isLink: true),
+              actions: 0,
+              headingLevel: 0,
+              label: 'Docs',
+              value: '',
+            ),
+            (
+              name: 'progressBar',
+              expectedKind: EngineSemanticsRole.progressBar,
+              role: ui.SemanticsRole.progressBar,
+              flags: ui.SemanticsFlags.none,
+              actions: 0,
+              headingLevel: 0,
+              label: '',
+              value: '50%',
+            ),
+            (
+              name: 'loadingSpinner',
+              expectedKind: EngineSemanticsRole.loadingSpinner,
+              role: ui.SemanticsRole.loadingSpinner,
+              flags: ui.SemanticsFlags.none,
+              actions: 0,
+              headingLevel: 0,
+              label: '',
+              value: '',
+            ),
+            (
+              name: 'alert',
+              expectedKind: EngineSemanticsRole.alert,
+              role: ui.SemanticsRole.alert,
+              flags: ui.SemanticsFlags.none,
+              actions: 0,
+              headingLevel: 0,
+              label: 'Error',
+              value: '',
+            ),
+            (
+              name: 'status',
+              expectedKind: EngineSemanticsRole.status,
+              role: ui.SemanticsRole.status,
+              flags: ui.SemanticsFlags.none,
+              actions: 0,
+              headingLevel: 0,
+              label: 'Saved',
+              value: '',
+            ),
+            (
+              name: 'cell',
+              expectedKind: EngineSemanticsRole.cell,
+              role: ui.SemanticsRole.cell,
+              flags: ui.SemanticsFlags.none,
+              actions: 0,
+              headingLevel: 0,
+              label: '42',
+              value: '',
+            ),
+            (
+              name: 'columnHeader',
+              expectedKind: EngineSemanticsRole.columnHeader,
+              role: ui.SemanticsRole.columnHeader,
+              flags: ui.SemanticsFlags.none,
+              actions: 0,
+              headingLevel: 0,
+              label: 'Name',
+              value: '',
+            ),
+            (
+              name: 'listItem',
+              expectedKind: EngineSemanticsRole.listItem,
+              role: ui.SemanticsRole.listItem,
+              flags: ui.SemanticsFlags.none,
+              actions: 0,
+              headingLevel: 0,
+              label: 'Item',
+              value: '',
+            ),
+            (
+              name: 'non-tappable tab',
+              expectedKind: EngineSemanticsRole.tab,
+              role: ui.SemanticsRole.tab,
+              flags: ui.SemanticsFlags.none,
+              actions: 0,
+              headingLevel: 0,
+              label: 'Tab 1',
+              value: '',
+            ),
+            (
+              name: 'non-tappable option',
+              expectedKind: EngineSemanticsRole.option,
+              role: ui.SemanticsRole.option,
+              flags: ui.SemanticsFlags.none,
+              actions: 0,
+              headingLevel: 0,
+              label: 'Option A',
+              value: '',
+            ),
+            (
+              name: 'non-tappable menuItem',
+              expectedKind: EngineSemanticsRole.menuItem,
+              role: ui.SemanticsRole.menuItem,
+              flags: ui.SemanticsFlags.none,
+              actions: 0,
+              headingLevel: 0,
+              label: 'Copy',
+              value: '',
+            ),
+            (
+              name: 'menuItemCheckbox',
+              expectedKind: EngineSemanticsRole.menuItemCheckbox,
+              role: ui.SemanticsRole.menuItemCheckbox,
+              flags: const ui.SemanticsFlags(isChecked: ui.CheckedState.isTrue),
+              actions: 0,
+              headingLevel: 0,
+              label: 'Wrap',
+              value: '',
+            ),
+            (
+              name: 'menuItemRadio',
+              expectedKind: EngineSemanticsRole.menuItemRadio,
+              role: ui.SemanticsRole.menuItemRadio,
+              flags: const ui.SemanticsFlags(
+                isChecked: ui.CheckedState.isTrue,
+                isInMutuallyExclusiveGroup: true,
+              ),
+              actions: 0,
+              headingLevel: 0,
+              label: 'Small',
+              value: '',
+            ),
+          ];
+
+      for (final contentCase in contentCases) {
+        final builder = ui.SemanticsUpdateBuilder();
+        updateNode(
+          builder,
+          role: contentCase.role,
+          flags: contentCase.flags,
+          actions: contentCase.actions,
+          headingLevel: contentCase.headingLevel,
+          label: contentCase.label,
+          value: contentCase.value,
+        );
+        owner().updateSemantics(builder.build());
+
+        expect(
+          owner().semanticsTree[0]!.semanticRole!.kind,
+          contentCase.expectedKind,
+          reason: 'Case ${contentCase.name} should resolve to ${contentCase.expectedKind}',
+        );
+
+        final DomElement element = owner().semanticsHost.querySelector(
+          '#${kFlutterSemanticNodePrefix}0',
+        )!;
+        expect(
+          element.style.pointerEvents,
+          'auto',
+          reason: 'Content leaf role ${contentCase.name} should get pointer-events: auto',
+        );
+      }
     });
 
     test('tappable leaf nodes accept pointer events', () async {
@@ -1801,8 +2455,7 @@ void _testContainer() {
       expect(
         element.style.pointerEvents,
         'none',
-        reason:
-            'Framework declaration (Tier 1) should take precedence over interactive behaviors (Tier 2)',
+        reason: 'Framework declaration (Tier 1) should take precedence over interactive behaviors (Tier 2)',
       );
     });
 
@@ -1850,36 +2503,42 @@ void _testContainer() {
       );
     });
 
-    test('platform view leaf with transparent does not accept pointer events', () async {
-      final builder = ui.SemanticsUpdateBuilder();
-      updateNode(
-        builder,
-        platformViewId: 99,
-        hitTestBehavior: ui.SemanticsHitTestBehavior.transparent,
-        rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
-      );
+    test(
+      'platform view leaf passes pointer events through regardless of hitTestBehavior',
+      () async {
+        for (final ui.SemanticsHitTestBehavior behavior in ui.SemanticsHitTestBehavior.values) {
+          final builder = ui.SemanticsUpdateBuilder();
+          updateNode(
+            builder,
+            platformViewId: 99,
+            hitTestBehavior: behavior,
+            rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+          );
 
-      owner().updateSemantics(builder.build());
+          owner().updateSemantics(builder.build());
 
-      final DomElement element = owner().semanticsHost.querySelector(
-        '#${kFlutterSemanticNodePrefix}0',
-      )!;
-      expect(
-        element.style.pointerEvents,
-        'none',
-        reason:
-            'Platform view semantics nodes should let events pass through to the native element',
-      );
-    });
+          final DomElement element = owner().semanticsHost.querySelector(
+            '#${kFlutterSemanticNodePrefix}0',
+          )!;
+          expect(
+            element.style.pointerEvents,
+            'none',
+            reason:
+                'Platform view semantics nodes under $behavior should let events pass through '
+                'to the native element',
+          );
+        }
+      },
+    );
 
-    test('non-interactive leaf child gets auto while container parent gets none', () async {
+    test('content leaf child gets auto while container parent gets none', () async {
       final builder = ui.SemanticsUpdateBuilder();
       updateNode(
         builder,
         childrenInTraversalOrder: Int32List.fromList(<int>[1]),
         childrenInHitTestOrder: Int32List.fromList(<int>[1]),
       );
-      updateNode(builder, id: 1);
+      updateNode(builder, id: 1, label: 'Content');
 
       owner().updateSemantics(builder.build());
 
@@ -1898,8 +2557,120 @@ void _testContainer() {
       expect(
         child.style.pointerEvents,
         'auto',
-        reason: 'Non-interactive leaf child should defer to browser z-index hit testing',
+        reason: 'Non-interactive content leaf child should defer to browser z-index hit testing',
       );
+    });
+
+    // Regression test for https://github.com/flutter/flutter/issues/197880
+    // and https://github.com/flutter/flutter/issues/193705 while preserving
+    // https://github.com/flutter/flutter/issues/182493.
+    test('payload-free overlay leaf lets hit testing reach underlying controls while content overlay intercepts', () async {
+      final double dpr = EngineFlutterDisplay.instance.devicePixelRatio;
+      final scaleTransform = Float64List.fromList(Matrix4.diagonal3Values(dpr, dpr, 1).storage);
+
+      // 1. Empty OverlayPortal wrapper (id 2, higher z-index) sits above a
+      // button (id 1) and text field (id 3). Because id 2 is payload-free,
+      // hit testing must reach the underlying button and text field input.
+      {
+        final builder = ui.SemanticsUpdateBuilder();
+        updateNode(
+          builder,
+          rect: const ui.Rect.fromLTRB(0, 0, 300, 200),
+          transform: scaleTransform,
+          childrenInTraversalOrder: Int32List.fromList(<int>[1, 3, 2]),
+          childrenInHitTestOrder: Int32List.fromList(<int>[2, 1, 3]),
+        );
+        updateNode(
+          builder,
+          id: 1,
+          flags: const ui.SemanticsFlags(isButton: true, isEnabled: ui.Tristate.isTrue),
+          actions: ui.SemanticsAction.tap.index,
+          label: 'Submit',
+          rect: const ui.Rect.fromLTRB(0, 0, 200, 50),
+        );
+        updateNode(
+          builder,
+          id: 3,
+          flags: const ui.SemanticsFlags(isTextField: true, isEnabled: ui.Tristate.isTrue),
+          rect: const ui.Rect.fromLTRB(0, 60, 200, 110),
+        );
+        updateNode(
+          builder,
+          id: 2,
+          traversalParent: 1,
+          rect: const ui.Rect.fromLTRB(0, 0, 300, 200),
+        );
+        owner().updateSemantics(builder.build());
+
+        final DomElement button = owner().semanticsHost.querySelector(
+          '#${kFlutterSemanticNodePrefix}1',
+        )!;
+        final DomElement overlayWrapper = owner().semanticsHost.querySelector(
+          '#${kFlutterSemanticNodePrefix}2',
+        )!;
+        final DomElement textInput = owner().semanticsHost.querySelector(
+          '#${kFlutterSemanticNodePrefix}3 input',
+        )!;
+
+        expect(overlayWrapper.style.zIndex, '3');
+        expect(overlayWrapper.style.pointerEvents, 'none');
+        expect(domDocument.elementFromPoint(50, 25), button);
+        expect(domDocument.elementFromPoint(50, 85), textInput);
+      }
+
+      // 2. When the overlay displays content (id 4, a non-interactive text
+      // tooltip), the wrapper remains pointer-events: none as a container
+      // while the content leaf gets pointer-events: auto and intercepts hits
+      // inside its own bounds without blocking hits outside its bounds.
+      {
+        final builder = ui.SemanticsUpdateBuilder();
+        updateNode(
+          builder,
+          rect: const ui.Rect.fromLTRB(0, 0, 300, 200),
+          transform: scaleTransform,
+          childrenInTraversalOrder: Int32List.fromList(<int>[1, 3, 2]),
+          childrenInHitTestOrder: Int32List.fromList(<int>[2, 1, 3]),
+        );
+        updateNode(
+          builder,
+          id: 1,
+          flags: const ui.SemanticsFlags(isButton: true, isEnabled: ui.Tristate.isTrue),
+          actions: ui.SemanticsAction.tap.index,
+          label: 'Submit',
+          rect: const ui.Rect.fromLTRB(0, 0, 200, 50),
+        );
+        updateNode(
+          builder,
+          id: 3,
+          flags: const ui.SemanticsFlags(isTextField: true, isEnabled: ui.Tristate.isTrue),
+          rect: const ui.Rect.fromLTRB(0, 60, 200, 110),
+        );
+        updateNode(
+          builder,
+          id: 2,
+          traversalParent: 1,
+          rect: const ui.Rect.fromLTRB(0, 0, 300, 200),
+          childrenInTraversalOrder: Int32List.fromList(<int>[4]),
+          childrenInHitTestOrder: Int32List.fromList(<int>[4]),
+        );
+        updateNode(builder, id: 4, label: 'Tooltip', rect: const ui.Rect.fromLTRB(0, 0, 100, 50));
+        owner().updateSemantics(builder.build());
+
+        final DomElement button = owner().semanticsHost.querySelector(
+          '#${kFlutterSemanticNodePrefix}1',
+        )!;
+        final DomElement overlayWrapper = owner().semanticsHost.querySelector(
+          '#${kFlutterSemanticNodePrefix}2',
+        )!;
+        final DomElement tooltip = owner().semanticsHost.querySelector(
+          '#${kFlutterSemanticNodePrefix}4',
+        )!;
+
+        expect(overlayWrapper.style.pointerEvents, 'none');
+        expect(tooltip.style.pointerEvents, 'auto');
+        expect(domDocument.elementFromPoint(50, 25), tooltip);
+        expect(domDocument.elementFromPoint(150, 25), button);
+      }
     });
   });
 
@@ -2072,6 +2843,105 @@ void _testContainer() {
 
     semantics().semanticsEnabled = false;
   });
+
+  // Regression test for: https://github.com/flutter/flutter/issues/194420
+  test(
+    'removes un-reparented nodes that follow a reparented sibling deep in a detached subtree',
+    () async {
+      semantics()
+        ..debugOverrideTimestampFunction(() => _testTime)
+        ..semanticsEnabled = true;
+
+      // 0 -> 1 -> 2 -> [3 -> 7, 4]
+      {
+        final builder = ui.SemanticsUpdateBuilder();
+        updateNode(
+          builder,
+          childrenInTraversalOrder: Int32List.fromList(<int>[1]),
+          childrenInHitTestOrder: Int32List.fromList(<int>[1]),
+        );
+        updateNode(
+          builder,
+          id: 1,
+          childrenInTraversalOrder: Int32List.fromList(<int>[2]),
+          childrenInHitTestOrder: Int32List.fromList(<int>[2]),
+        );
+        updateNode(
+          builder,
+          id: 2,
+          childrenInTraversalOrder: Int32List.fromList(<int>[3, 4]),
+          childrenInHitTestOrder: Int32List.fromList(<int>[3, 4]),
+        );
+        updateNode(
+          builder,
+          id: 3,
+          childrenInTraversalOrder: Int32List.fromList(<int>[7]),
+          childrenInHitTestOrder: Int32List.fromList(<int>[7]),
+        );
+        updateNode(builder, id: 4);
+        updateNode(builder, id: 7);
+
+        owner().updateSemantics(builder.build());
+        expectSemanticsTree(owner(), '''
+<sem>
+    <sem>
+        <sem>
+            <sem style="z-index: 2">
+                <sem></sem>
+            </sem>
+            <sem style="z-index: 1"></sem>
+        </sem>
+    </sem>
+</sem>''');
+
+        expect(owner().debugSemanticsTree!.keys.toList(), unorderedEquals(<int>[0, 1, 2, 3, 4, 7]));
+      }
+
+      // Replace the chain under the root with new nodes 5 -> 6 and move #3 (with
+      // its child #7) under #6. Nodes #1, #2 and #4 are gone.
+      //
+      // #1 is the detachment root. Two levels below it, #3 is reparented and
+      // must be skipped, but its *later* sibling #4 was not reparented and must
+      // still be removed. Before the fix, skipping #3 ended the walk of #2's
+      // children, so #4 stayed in the node map forever.
+      {
+        final builder = ui.SemanticsUpdateBuilder();
+        updateNode(
+          builder,
+          childrenInTraversalOrder: Int32List.fromList(<int>[5]),
+          childrenInHitTestOrder: Int32List.fromList(<int>[5]),
+        );
+        updateNode(
+          builder,
+          id: 5,
+          childrenInTraversalOrder: Int32List.fromList(<int>[6]),
+          childrenInHitTestOrder: Int32List.fromList(<int>[6]),
+        );
+        updateNode(
+          builder,
+          id: 6,
+          childrenInTraversalOrder: Int32List.fromList(<int>[3]),
+          childrenInHitTestOrder: Int32List.fromList(<int>[3]),
+        );
+
+        owner().updateSemantics(builder.build());
+        expectSemanticsTree(owner(), '''
+<sem>
+    <sem>
+        <sem>
+            <sem>
+                <sem></sem>
+            </sem>
+        </sem>
+    </sem>
+</sem>''');
+
+        expect(owner().debugSemanticsTree!.keys.toList(), unorderedEquals(<int>[0, 3, 5, 6, 7]));
+      }
+
+      semantics().semanticsEnabled = false;
+    },
+  );
 
   test('node updated with role change', () async {
     semantics()
@@ -2430,9 +3300,9 @@ void _testVerticalScrolling() {
     final expectedOffset = Float64List(2);
     expectedOffset[0] = 0.0;
     expectedOffset[1] = 20.0;
-    var message =
-        const StandardMessageCodec().decodeMessage(capturedEvent.arguments! as ByteData)
-            as Float64List;
+    var message = const StandardMessageCodec().decodeMessage(
+      capturedEvent.arguments! as ByteData,
+    ) as Float64List;
     expect(message, expectedOffset);
 
     // Update scrollPosition to scrollTop value.
@@ -2459,9 +3329,9 @@ void _testVerticalScrolling() {
     expect(capturedEvent.arguments, isNotNull);
     expectedOffset[0] = 0.0;
     expectedOffset[1] = 5.0;
-    message =
-        const StandardMessageCodec().decodeMessage(capturedEvent.arguments! as ByteData)
-            as Float64List;
+    message = const StandardMessageCodec().decodeMessage(
+      capturedEvent.arguments! as ByteData,
+    ) as Float64List;
     expect(message, expectedOffset);
   });
 
@@ -2658,9 +3528,9 @@ void _testHorizontalScrolling() {
     final expectedOffset = Float64List(2);
     expectedOffset[0] = 20.0;
     expectedOffset[1] = 0.0;
-    var message =
-        const StandardMessageCodec().decodeMessage(capturedEvent.arguments! as ByteData)
-            as Float64List;
+    var message = const StandardMessageCodec().decodeMessage(
+      capturedEvent.arguments! as ByteData,
+    ) as Float64List;
     expect(message, expectedOffset);
 
     // Update scrollPosition to scrollLeft value.
@@ -2687,9 +3557,9 @@ void _testHorizontalScrolling() {
     expect(capturedEvent.arguments, isNotNull);
     expectedOffset[0] = 5.0;
     expectedOffset[1] = 0.0;
-    message =
-        const StandardMessageCodec().decodeMessage(capturedEvent.arguments! as ByteData)
-            as Float64List;
+    message = const StandardMessageCodec().decodeMessage(
+      capturedEvent.arguments! as ByteData,
+    ) as Float64List;
     expect(message, expectedOffset);
   });
 }
@@ -2861,6 +3731,215 @@ void _testIncrementables() {
     );
   });
 
+  // Regression test for https://github.com/flutter/flutter/issues/195215.
+  // A disabled slider reports value/increasedValue/decreasedValue but no
+  // increase/decrease actions, so the node does not receive the incrementable
+  // role. When the slider is later enabled without changing those values, the
+  // node gains the incrementable role while its value fields are clean. The
+  // newly created role must still populate the input's value and aria-*
+  // attributes on its first update.
+  test('populates input values when the incrementable role is added to a clean node', () async {
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+    addTearDown(() {
+      semantics().semanticsEnabled = false;
+    });
+
+    final tester = SemanticsTester(owner());
+
+    // A disabled slider: value fields are present but there are no
+    // increase/decrease actions, so the node is not incrementable.
+    tester.updateNode(
+      id: 0,
+      flags: const ui.SemanticsFlags(isEnabled: ui.Tristate.isFalse, isSlider: true),
+      value: '50%',
+      increasedValue: '60%',
+      decreasedValue: '40%',
+      transform: Matrix4.identity().toFloat64(),
+      rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+    );
+    tester.apply();
+
+    final SemanticsObject node = owner().debugSemanticsTree![0]!;
+    expect(node.semanticRole?.kind, isNot(EngineSemanticsRole.incrementable));
+    expect(owner().semanticsHost.querySelector('input'), isNull);
+
+    // Enable the slider. Only flags and actions change; the value fields are
+    // identical to the previous update, so they are not marked dirty.
+    tester.updateNode(
+      id: 0,
+      flags: const ui.SemanticsFlags(isEnabled: ui.Tristate.isTrue, isSlider: true),
+      hasIncrease: true,
+      hasDecrease: true,
+      value: '50%',
+      increasedValue: '60%',
+      decreasedValue: '40%',
+      transform: Matrix4.identity().toFloat64(),
+      rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+    );
+    tester.apply();
+
+    expect(node.semanticRole?.kind, EngineSemanticsRole.incrementable);
+    expectSemanticsTree(owner(), '''
+<sem>
+  <input role="slider" aria-valuenow="1" aria-valuetext="50%" aria-valuemax="2" aria-valuemin="0">
+</sem>''');
+
+    final input = owner().semanticsHost.querySelector('input')! as DomHTMLInputElement;
+    expect(input.value, '1');
+    expect(input.getAttribute('aria-valuenow'), '1');
+    expect(input.getAttribute('aria-valuetext'), '50%');
+    expect(input.getAttribute('max'), '2');
+    expect(input.getAttribute('aria-valuemax'), '2');
+    expect(input.getAttribute('min'), '0');
+    expect(input.getAttribute('aria-valuemin'), '0');
+  });
+
+  // A slider that is disabled and then re-enabled with an unchanged value
+  // loses and regains the incrementable role. The newly attached role must
+  // resync the input's range attributes even though the value fields were not
+  // modified between the two updates.
+  test(
+    'resyncs input values when the incrementable role is reattached with clean values',
+    () async {
+      semantics()
+        ..debugOverrideTimestampFunction(() => _testTime)
+        ..semanticsEnabled = true;
+      addTearDown(() {
+        semantics().semanticsEnabled = false;
+      });
+
+      final tester = SemanticsTester(owner());
+
+      // An enabled slider.
+      tester.updateNode(
+        id: 0,
+        flags: const ui.SemanticsFlags(isEnabled: ui.Tristate.isTrue, isSlider: true),
+        hasIncrease: true,
+        hasDecrease: true,
+        value: '50%',
+        increasedValue: '60%',
+        decreasedValue: '40%',
+        transform: Matrix4.identity().toFloat64(),
+        rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+      );
+      tester.apply();
+
+      var input = owner().semanticsHost.querySelector('input')! as DomHTMLInputElement;
+      expect(input.getAttribute('aria-valuetext'), '50%');
+
+      // Disable the slider: the actions are dropped and the node loses the
+      // incrementable role.
+      tester.updateNode(
+        id: 0,
+        flags: const ui.SemanticsFlags(isEnabled: ui.Tristate.isFalse, isSlider: true),
+        value: '50%',
+        increasedValue: '60%',
+        decreasedValue: '40%',
+        transform: Matrix4.identity().toFloat64(),
+        rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+      );
+      tester.apply();
+
+      final SemanticsObject node = owner().debugSemanticsTree![0]!;
+      expect(node.semanticRole?.kind, isNot(EngineSemanticsRole.incrementable));
+      expect(owner().semanticsHost.querySelector('input'), isNull);
+
+      // Re-enable the slider with identical values: the node regains the
+      // incrementable role while its value fields are clean.
+      tester.updateNode(
+        id: 0,
+        flags: const ui.SemanticsFlags(isEnabled: ui.Tristate.isTrue, isSlider: true),
+        hasIncrease: true,
+        hasDecrease: true,
+        value: '50%',
+        increasedValue: '60%',
+        decreasedValue: '40%',
+        transform: Matrix4.identity().toFloat64(),
+        rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+      );
+      tester.apply();
+
+      expect(node.semanticRole?.kind, EngineSemanticsRole.incrementable);
+      expectSemanticsTree(owner(), '''
+<sem>
+  <input role="slider" aria-valuenow="1" aria-valuetext="50%" aria-valuemax="2" aria-valuemin="0">
+</sem>''');
+
+      input = owner().semanticsHost.querySelector('input')! as DomHTMLInputElement;
+      expect(input.value, '1');
+      expect(input.getAttribute('aria-valuenow'), '1');
+      expect(input.getAttribute('aria-valuetext'), '50%');
+      expect(input.getAttribute('max'), '2');
+      expect(input.getAttribute('aria-valuemax'), '2');
+      expect(input.getAttribute('min'), '0');
+      expect(input.getAttribute('aria-valuemin'), '0');
+    },
+  );
+
+  // Same as above, but the role is attached while the engine is in
+  // pointer-events gesture mode. The input stays disabled, but its range
+  // attributes must still be synced so assistive technology can announce the
+  // value once the mode switches back to browser gestures.
+  test(
+    'populates input values when the incrementable role is added in pointer-events mode',
+    () async {
+      semantics()
+        ..debugOverrideTimestampFunction(() => _testTime)
+        ..semanticsEnabled = true;
+      addTearDown(() {
+        semantics().semanticsEnabled = false;
+      });
+
+      final tester = SemanticsTester(owner());
+
+      tester.updateNode(
+        id: 0,
+        flags: const ui.SemanticsFlags(isEnabled: ui.Tristate.isFalse, isSlider: true),
+        value: '50%',
+        increasedValue: '60%',
+        decreasedValue: '40%',
+        transform: Matrix4.identity().toFloat64(),
+        rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+      );
+      tester.apply();
+      expect(owner().semanticsHost.querySelector('input'), isNull);
+
+      semantics().receiveGlobalEvent(createDomEvent('Event', 'pointerdown'));
+      expect(semantics().gestureMode, GestureMode.pointerEvents);
+
+      tester.updateNode(
+        id: 0,
+        flags: const ui.SemanticsFlags(isEnabled: ui.Tristate.isTrue, isSlider: true),
+        hasIncrease: true,
+        hasDecrease: true,
+        value: '50%',
+        increasedValue: '60%',
+        decreasedValue: '40%',
+        transform: Matrix4.identity().toFloat64(),
+        rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+      );
+      tester.apply();
+
+      final SemanticsObject node = owner().debugSemanticsTree![0]!;
+      expect(node.semanticRole?.kind, EngineSemanticsRole.incrementable);
+      expectSemanticsTree(owner(), '''
+<sem>
+  <input role="slider" aria-valuenow="1" aria-valuetext="50%" aria-valuemax="2" aria-valuemin="0">
+</sem>''');
+
+      final input = owner().semanticsHost.querySelector('input')! as DomHTMLInputElement;
+      expect(input.value, '1');
+      expect(input.getAttribute('aria-valuetext'), '50%');
+      expect(
+        input.disabled,
+        isTrue,
+        reason: 'Input must remain disabled while gesture mode is pointer-events.',
+      );
+    },
+  );
+
   test('sends focus events', () async {
     semantics()
       ..debugOverrideTimestampFunction(() => _testTime)
@@ -2917,6 +3996,39 @@ void _testIncrementables() {
 
     semantics().semanticsEnabled = false;
   });
+
+  test('propagates aria-label to inner slider input and cleans up when cleared', () async {
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+    addTearDown(() {
+      semantics().semanticsEnabled = false;
+    });
+
+    void pumpSlider({required String label}) {
+      final tester = SemanticsTester(owner());
+      tester.updateNode(
+        id: 0,
+        label: label,
+        hasIncrease: true,
+        hasDecrease: true,
+        flags: const ui.SemanticsFlags(isEnabled: ui.Tristate.isTrue),
+        value: '50%',
+        increasedValue: '60%',
+        decreasedValue: '40%',
+        transform: Matrix4.identity().toFloat64(),
+        rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+      );
+      tester.apply();
+    }
+
+    pumpSlider(label: 'Volume');
+    final DomElement input = owner().debugSemanticsTree![0]!.element.querySelector('input')!;
+    expect(input.getAttribute('aria-label'), 'Volume');
+
+    pumpSlider(label: '');
+    expect(input.getAttribute('aria-label'), isNull);
+  });
 }
 
 void _testTextField() {
@@ -2947,11 +4059,9 @@ void _testTextField() {
     final textFieldRole = node.semanticRole! as SemanticTextField;
     final inputElement = textFieldRole.editableElement as DomHTMLInputElement;
 
-    // TODO(yjbanov): this used to attempt to test that value="hello" but the
-    //                test was a false positive. We should revise this test and
-    //                make sure it tests the right things:
-    //                https://github.com/flutter/flutter/issues/147200
-    expect(inputElement.value, '');
+    // `outerHTML` does not include the `value` property, so it is checked on
+    // the element directly.
+    expect(inputElement.value, 'hello');
 
     expect(node.semanticRole?.kind, EngineSemanticsRole.textField);
     expect(
@@ -2962,6 +4072,104 @@ void _testTextField() {
 
     semantics().semanticsEnabled = false;
   });
+
+  // Regression test for https://github.com/flutter/flutter/issues/195289
+  test('does not blur a focused text field when a node is inserted above or removed from '
+      'its ancestors', () {
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+
+    _pumpFocusedTextField(withNode3: false);
+
+    final DomElement input = owner().debugSemanticsTree![2]!.element.querySelector('input')!;
+    expect(domDocument.activeElement, input);
+
+    var blurCount = 0;
+    final DomEventListener onBlur = createDomEventListener((DomEvent _) {
+      blurCount += 1;
+    });
+    input.addEventListener('blur', onBlur);
+
+    // Insert node 3 between node 0 and node 1, as the framework does when a
+    // new sibling (e.g. an overlay or a tooltip) appears next to a route.
+    _pumpFocusedTextField(withNode3: true);
+
+    expect(blurCount, 0);
+    expect(domDocument.activeElement, input);
+
+    _pumpFocusedTextField(withNode3: false);
+
+    expect(blurCount, 0);
+    expect(domDocument.activeElement, input);
+
+    input.removeEventListener('blur', onBlur);
+    semantics().semanticsEnabled = false;
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/195289 in
+  // browsers without `moveBefore`, such as Safari.
+  test('keeps the focus of a text field moved without moveBefore', () {
+    final elementPrototype = (globalContext['Element']! as JSObject)['prototype']! as JSObject;
+    final JSAny? moveBefore = elementPrototype['moveBefore'];
+    elementPrototype.delete('moveBefore'.toJS);
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+
+    try {
+      _pumpFocusedTextField(withNode3: false);
+
+      final DomElement input = owner().debugSemanticsTree![2]!.element.querySelector('input')!;
+      expect(domDocument.activeElement, input);
+
+      _pumpFocusedTextField(withNode3: true);
+      expect(domDocument.activeElement, input);
+
+      _pumpFocusedTextField(withNode3: false);
+      expect(domDocument.activeElement, input);
+    } finally {
+      if (moveBefore != null) {
+        elementPrototype['moveBefore'] = moveBefore;
+      }
+      semantics().semanticsEnabled = false;
+    }
+  });
+}
+
+/// Sends 0 > (3 >) 1 > 2, where 2 is a focused text field.
+///
+/// Parents are sent before their children, as the framework does.
+void _pumpFocusedTextField({required bool withNode3}) {
+  final builder = ui.SemanticsUpdateBuilder();
+  void container(int id, int childId) {
+    updateNode(
+      builder,
+      id: id,
+      transform: Matrix4.identity().toFloat64(),
+      rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+      childrenInHitTestOrder: Int32List.fromList(<int>[childId]),
+      childrenInTraversalOrder: Int32List.fromList(<int>[childId]),
+    );
+  }
+
+  container(0, withNode3 ? 3 : 1);
+  if (withNode3) {
+    container(3, 1);
+  }
+  container(1, 2);
+  updateNode(
+    builder,
+    id: 2,
+    flags: const ui.SemanticsFlags(
+      isTextField: true,
+      isFocused: ui.Tristate.isTrue,
+      isEnabled: ui.Tristate.isTrue,
+    ),
+    transform: Matrix4.identity().toFloat64(),
+    rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+  );
+  owner().updateSemantics(builder.build());
 }
 
 void _testCheckables() {
@@ -3119,6 +4327,32 @@ void _testCheckables() {
     owner().updateSemantics(builder.build());
     expectSemanticsTree(owner(), '''
 <sem role="checkbox" flt-tappable aria-checked="false"></sem>
+''');
+
+    semantics().semanticsEnabled = false;
+  });
+
+  test('renders a mixed checkbox', () async {
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+
+    final builder = ui.SemanticsUpdateBuilder();
+    updateNode(
+      builder,
+      actions: 0 | ui.SemanticsAction.tap.index,
+
+      flags: const ui.SemanticsFlags(
+        isChecked: ui.CheckedState.mixed,
+        isEnabled: ui.Tristate.isTrue,
+      ),
+      transform: Matrix4.identity().toFloat64(),
+      rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+    );
+
+    owner().updateSemantics(builder.build());
+    expectSemanticsTree(owner(), '''
+<sem role="checkbox" flt-tappable aria-checked="mixed"></sem>
 ''');
 
     semantics().semanticsEnabled = false;
@@ -3398,6 +4632,70 @@ void _testSelectables() {
     <sem role="tab" aria-selected="false"></sem>
     <sem aria-current="true"></sem>
     <sem aria-current="false"></sem>
+</sem>
+''');
+
+    semantics().semanticsEnabled = false;
+  });
+
+  test('renders listBox and option with aria-selected and omits group on inner generic and scrollable wrappers', () async {
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+
+    final tester = SemanticsTester(owner());
+    tester.updateNode(
+      id: 0,
+      role: ui.SemanticsRole.listBox,
+      rect: const ui.Rect.fromLTRB(0, 0, 100, 60),
+      children: <SemanticsNodeUpdate>[
+        tester.updateNode(
+          id: 1,
+          rect: const ui.Rect.fromLTRB(0, 0, 100, 60),
+          children: <SemanticsNodeUpdate>[
+            tester.updateNode(
+              id: 2,
+              flags: const ui.SemanticsFlags(hasImplicitScrolling: true),
+              actions: ui.SemanticsAction.scrollUp.index | ui.SemanticsAction.scrollDown.index,
+              scrollExtentMax: 100.0,
+              scrollPosition: 0.0,
+              rect: const ui.Rect.fromLTRB(0, 0, 100, 60),
+              children: <SemanticsNodeUpdate>[
+                tester.updateNode(
+                  id: 3,
+                  role: ui.SemanticsRole.option,
+                  label: 'apple',
+                  hasTap: true,
+                  // isButton mirrors material_ui's per-item Semantics(button: true,
+                  // selected: ...); the explicit role must win over the button flag.
+                  flags: const ui.SemanticsFlags(isButton: true, isSelected: ui.Tristate.isTrue),
+                  rect: const ui.Rect.fromLTRB(0, 0, 100, 30),
+                ),
+                tester.updateNode(
+                  id: 4,
+                  role: ui.SemanticsRole.option,
+                  label: 'banana',
+                  hasTap: true,
+                  flags: const ui.SemanticsFlags(isSelected: ui.Tristate.isFalse),
+                  rect: const ui.Rect.fromLTRB(0, 30, 100, 60),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    tester.apply();
+
+    expectSemanticsTree(owner(), '''
+<sem role="listbox">
+    <sem role="none">
+        <sem role="none" style="overflow-y: scroll">
+            <flt-semantics-scroll-overflow></flt-semantics-scroll-overflow>
+            <sem role="option" aria-label="apple" aria-selected="true"></sem>
+            <sem role="option" aria-label="banana" aria-selected="false"></sem>
+        </sem>
+    </sem>
 </sem>
 ''');
 
@@ -4031,12 +5329,7 @@ void _testPlatformView() {
       ..semanticsEnabled = true;
 
     final builder = ui.SemanticsUpdateBuilder();
-    updateNode(
-      builder,
-      platformViewId: 5,
-      rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
-      hitTestBehavior: ui.SemanticsHitTestBehavior.transparent,
-    );
+    updateNode(builder, platformViewId: 5, rect: const ui.Rect.fromLTRB(0, 0, 100, 50));
     owner().updateSemantics(builder.build());
 
     expectSemanticsTree(owner(), '<sem aria-owns="flt-pv-5"></sem>');
@@ -4301,7 +5594,7 @@ void _testRoute() {
 
     owner().updateSemantics(builder.build());
     expectSemanticsTree(owner(), '''
-      <sem aria-label="this is a route label"><sem></sem></sem>
+      <sem role="region" aria-label="this is a route label"><sem></sem></sem>
     ''');
 
     expect(owner().debugSemanticsTree![0]!.semanticRole?.kind, EngineSemanticsRole.route);
@@ -4579,7 +5872,7 @@ void _testRoute() {
   // Test the scenario of a route coming up and containing non-focusable
   // descendants that can have a11y focus. The expectation is that the first
   // descendant will be auto-focused, even if it's not input-focusable.
-  test('focuses on the first non-focusable descedant', () async {
+  test('focuses on the first non-focusable descendant', () async {
     semantics()
       ..debugOverrideTimestampFunction(() => _testTime)
       ..semanticsEnabled = true;
@@ -4661,6 +5954,186 @@ void _testRoute() {
 
     expect(capturedActions, isEmpty);
     expect(domDocument.activeElement, flutterViewRoot);
+
+    semantics().semanticsEnabled = false;
+  });
+
+  test('skips non-focusable Focusable containers to focus on inner descendant', () async {
+    Future<void> checkContainerRouteDefaultFocus({
+      required SemanticsNodeUpdate Function(
+        SemanticsTester tester,
+        List<SemanticsNodeUpdate> leafChildren,
+      )
+      buildContainer,
+      required Map<int, EngineSemanticsRole> expectedContainerRoles,
+      required int firstLeafId,
+    }) async {
+      // 1. Container wrapping a non-focusable leaf ('Heading') + focusable button:
+      //    route default focus should skip the container and focus the leaf <span>.
+      EngineSemantics.debugResetSemantics();
+      semantics()
+        ..debugOverrideTimestampFunction(() => _testTime)
+        ..semanticsEnabled = true;
+
+      final capturedActions = <CapturedAction>[];
+      EnginePlatformDispatcher.instance.onSemanticsActionEvent = (ui.SemanticsActionEvent event) {
+        capturedActions.add((event.nodeId, event.type, event.arguments));
+      };
+
+      var tester = SemanticsTester(owner());
+      tester.updateNode(
+        id: 0,
+        flags: const ui.SemanticsFlags(scopesRoute: true),
+        transform: Matrix4.identity().toFloat64(),
+        children: <SemanticsNodeUpdate>[
+          buildContainer(tester, <SemanticsNodeUpdate>[
+            tester.updateNode(
+              id: firstLeafId,
+              label: 'Heading',
+              rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+            ),
+            tester.updateNode(
+              id: firstLeafId + 1,
+              label: 'Click me!',
+              flags: const ui.SemanticsFlags(
+                isEnabled: ui.Tristate.isTrue,
+                isButton: true,
+                isFocused: ui.Tristate.isFalse,
+              ),
+              hasTap: true,
+              rect: const ui.Rect.fromLTRB(0, 50, 100, 100),
+            ),
+          ]),
+        ],
+      );
+      tester.apply();
+
+      expect(capturedActions, isEmpty);
+      for (final MapEntry<int, EngineSemanticsRole>(:key, :value)
+          in expectedContainerRoles.entries) {
+        expect(tester.getSemanticsObject(key).semanticRole?.kind, value);
+      }
+      final DomElement span = owner().debugSemanticsTree![firstLeafId]!.element
+          .querySelectorAll('span')
+          .single;
+      expect(span.tabIndex, -1);
+      expect(domDocument.activeElement, span);
+
+      // 2. Container wrapping only a focusable button:
+      //    route default focus should skip the container and focus the button.
+      EngineSemantics.debugResetSemantics();
+      semantics()
+        ..debugOverrideTimestampFunction(() => _testTime)
+        ..semanticsEnabled = true;
+
+      tester = SemanticsTester(owner());
+      tester.updateNode(
+        id: 0,
+        flags: const ui.SemanticsFlags(scopesRoute: true),
+        transform: Matrix4.identity().toFloat64(),
+        children: <SemanticsNodeUpdate>[
+          buildContainer(tester, <SemanticsNodeUpdate>[
+            tester.updateNode(
+              id: firstLeafId,
+              label: 'Click me!',
+              flags: const ui.SemanticsFlags(
+                isEnabled: ui.Tristate.isTrue,
+                isButton: true,
+                isFocused: ui.Tristate.isFalse,
+              ),
+              hasTap: true,
+              rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+            ),
+          ]),
+        ],
+      );
+      tester.apply();
+
+      expect(capturedActions, isEmpty);
+      final DomElement button = tester.getSemanticsObject(firstLeafId).element;
+      expect(button.tabIndex, 0);
+      expect(domDocument.activeElement, button);
+    }
+
+    // SemanticScrollable (hasImplicitScrolling: true)
+    await checkContainerRouteDefaultFocus(
+      buildContainer: (SemanticsTester tester, List<SemanticsNodeUpdate> children) =>
+          tester.updateNode(
+            id: 1,
+            flags: const ui.SemanticsFlags(hasImplicitScrolling: true),
+            rect: const ui.Rect.fromLTRB(0, 0, 100, 100),
+            children: children,
+          ),
+      expectedContainerRoles: <int, EngineSemanticsRole>{1: EngineSemanticsRole.scrollable},
+      firstLeafId: 2,
+    );
+
+    // SemanticForm (ui.SemanticsRole.form)
+    await checkContainerRouteDefaultFocus(
+      buildContainer: (SemanticsTester tester, List<SemanticsNodeUpdate> children) =>
+          tester.updateNode(
+            id: 1,
+            role: ui.SemanticsRole.form,
+            rect: const ui.Rect.fromLTRB(0, 0, 100, 100),
+            children: children,
+          ),
+      expectedContainerRoles: <int, EngineSemanticsRole>{1: EngineSemanticsRole.form},
+      firstLeafId: 2,
+    );
+
+    // SemanticList -> SemanticListItem
+    await checkContainerRouteDefaultFocus(
+      buildContainer: (SemanticsTester tester, List<SemanticsNodeUpdate> children) =>
+          tester.updateNode(
+            id: 1,
+            role: ui.SemanticsRole.list,
+            rect: const ui.Rect.fromLTRB(0, 0, 100, 100),
+            children: <SemanticsNodeUpdate>[
+              tester.updateNode(
+                id: 2,
+                role: ui.SemanticsRole.listItem,
+                rect: const ui.Rect.fromLTRB(0, 0, 100, 100),
+                children: children,
+              ),
+            ],
+          ),
+      expectedContainerRoles: <int, EngineSemanticsRole>{
+        1: EngineSemanticsRole.list,
+        2: EngineSemanticsRole.listItem,
+      },
+      firstLeafId: 3,
+    );
+
+    // SemanticTable -> SemanticRow -> SemanticCell
+    await checkContainerRouteDefaultFocus(
+      buildContainer: (SemanticsTester tester, List<SemanticsNodeUpdate> children) =>
+          tester.updateNode(
+            id: 1,
+            role: ui.SemanticsRole.table,
+            rect: const ui.Rect.fromLTRB(0, 0, 100, 100),
+            children: <SemanticsNodeUpdate>[
+              tester.updateNode(
+                id: 2,
+                role: ui.SemanticsRole.row,
+                rect: const ui.Rect.fromLTRB(0, 0, 100, 100),
+                children: <SemanticsNodeUpdate>[
+                  tester.updateNode(
+                    id: 3,
+                    role: ui.SemanticsRole.cell,
+                    rect: const ui.Rect.fromLTRB(0, 0, 100, 100),
+                    children: children,
+                  ),
+                ],
+              ),
+            ],
+          ),
+      expectedContainerRoles: <int, EngineSemanticsRole>{
+        1: EngineSemanticsRole.table,
+        2: EngineSemanticsRole.row,
+        3: EngineSemanticsRole.cell,
+      },
+      firstLeafId: 4,
+    );
 
     semantics().semanticsEnabled = false;
   });
@@ -5261,7 +6734,7 @@ void _testMenus() {
     expect(object.element.getAttribute('role'), 'menu');
   });
 
-  test('menu can have non-immidiate menu item nodes', () {
+  test('menu can have non-immediate menu item nodes', () {
     semantics()
       ..debugOverrideTimestampFunction(() => _testTime)
       ..semanticsEnabled = true;
@@ -5290,6 +6763,46 @@ void _testMenus() {
       object.element.getAttribute('aria-owns'),
       'flt-semantic-node-2 flt-semantic-node-3 flt-semantic-node-4',
     );
+  });
+
+  test('menu sets role="none" on unlabeled intermediate generic and scrollable containers', () {
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+
+    final tester = SemanticsTester(owner());
+    tester.updateNode(
+      id: 0,
+      role: ui.SemanticsRole.menu,
+      rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+      children: <SemanticsNodeUpdate>[
+        tester.updateNode(
+          id: 1,
+          rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+          children: <SemanticsNodeUpdate>[
+            tester.updateNode(
+              id: 2,
+              flags: const ui.SemanticsFlags(hasImplicitScrolling: true),
+              actions: ui.SemanticsAction.scrollUp.index | ui.SemanticsAction.scrollDown.index,
+              rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+              children: <SemanticsNodeUpdate>[
+                tester.updateNode(id: 3, role: ui.SemanticsRole.menuItem),
+                tester.updateNode(id: 4, role: ui.SemanticsRole.menuItem),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    tester.apply();
+
+    final SemanticsObject menuObject = tester.getSemanticsObject(0);
+    final SemanticsObject outerGenericObject = tester.getSemanticsObject(1);
+    final SemanticsObject scrollableObject = tester.getSemanticsObject(2);
+    expect(menuObject.element.getAttribute('aria-owns'), 'flt-semantic-node-3 flt-semantic-node-4');
+    expect(outerGenericObject.element.getAttribute('role'), 'none');
+    expect(scrollableObject.element.getAttribute('role'), 'none');
+    semantics().semanticsEnabled = false;
   });
 
   test('nested menus have correct menu item nodes', () {
@@ -5344,7 +6857,7 @@ void _testMenus() {
     expect(object1.element.getAttribute('aria-owns'), 'flt-semantic-node-7 flt-semantic-node-8');
   });
 
-  test('menu bar can have non-immidiate menu item nodes', () {
+  test('menu bar can have non-immediate menu item nodes', () {
     semantics()
       ..debugOverrideTimestampFunction(() => _testTime)
       ..semanticsEnabled = true;
@@ -6466,6 +7979,173 @@ void _testLoadingSpinner() {
 
     final SemanticsObject object = pumpSemantics();
     expect(object.semanticRole?.kind, EngineSemanticsRole.loadingSpinner);
+  });
+
+  test('preserves active DOM focus when ancestor role updates (#192792)', () {
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+
+    final tester = SemanticsTester(owner());
+    tester.updateNode(
+      id: 0,
+      children: <SemanticsNodeUpdate>[
+        tester.updateNode(
+          id: 1,
+          flags: const ui.SemanticsFlags(
+            isTextField: true,
+            isFocused: ui.Tristate.isTrue,
+            isEnabled: ui.Tristate.isTrue,
+          ),
+          rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+        ),
+      ],
+    );
+    tester.apply();
+
+    final DomElement textFieldInput = owner().debugSemanticsTree![1]!.element.querySelector(
+      'input',
+    )!;
+    expect(domDocument.activeElement, textFieldInput);
+
+    // Trigger a role change on ancestor node 0 (e.g. GenericRole -> SemanticScrollable).
+    tester.updateNode(
+      id: 0,
+      flags: const ui.SemanticsFlags(hasImplicitScrolling: true),
+      actions: 0 | ui.SemanticsAction.scrollUp.index,
+      children: <SemanticsNodeUpdate>[
+        tester.updateNode(
+          id: 1,
+          flags: const ui.SemanticsFlags(
+            isTextField: true,
+            isFocused: ui.Tristate.isTrue,
+            isEnabled: ui.Tristate.isTrue,
+          ),
+          rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+        ),
+      ],
+    );
+    tester.apply();
+
+    expect(domDocument.activeElement, textFieldInput);
+  });
+
+  test('respects isAccessibilityFocusBlocked on leaf and container nodes and restores label on unblock (#191484)', () {
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+
+    final tester = SemanticsTester(owner());
+    // 1. Start unblocked so leaf text node creates SizedSpanRepresentation (<span>Status ready</span>).
+    tester.updateNode(
+      id: 0,
+      label: 'Blocked container',
+      flags: const ui.SemanticsFlags(isFocused: ui.Tristate.isFalse),
+      children: <SemanticsNodeUpdate>[
+        tester.updateNode(
+          id: 1,
+          label: 'Status ready',
+          flags: const ui.SemanticsFlags(isLiveRegion: true),
+          rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+        ),
+        tester.updateNode(
+          id: 2,
+          label: 'Accessible child',
+          rect: const ui.Rect.fromLTRB(0, 50, 100, 100),
+        ),
+        tester.updateNode(
+          id: 3,
+          label: 'Blocked button',
+          flags: const ui.SemanticsFlags(isButton: true, isFocused: ui.Tristate.isFalse),
+          rect: const ui.Rect.fromLTRB(0, 100, 100, 150),
+        ),
+      ],
+    );
+    tester.apply();
+
+    final SemanticsObject blockedContainer = tester.getSemanticsObject(0);
+    final SemanticsObject blockedLeaf = tester.getSemanticsObject(1);
+    final SemanticsObject blockedButton = tester.getSemanticsObject(3);
+    expect(blockedLeaf.element.text, 'Status ready');
+
+    // 2. Block nodes.
+    tester.updateNode(
+      id: 0,
+      label: 'Blocked container',
+      flags: const ui.SemanticsFlags(
+        isAccessibilityFocusBlocked: true,
+        isFocused: ui.Tristate.isFalse,
+      ),
+      children: <SemanticsNodeUpdate>[
+        tester.updateNode(
+          id: 1,
+          label: 'Status ready',
+          flags: const ui.SemanticsFlags(isAccessibilityFocusBlocked: true, isLiveRegion: true),
+          rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+        ),
+        tester.updateNode(
+          id: 2,
+          label: 'Accessible child',
+          rect: const ui.Rect.fromLTRB(0, 50, 100, 100),
+        ),
+        tester.updateNode(
+          id: 3,
+          label: 'Blocked button',
+          flags: const ui.SemanticsFlags(
+            isButton: true,
+            isAccessibilityFocusBlocked: true,
+            isFocused: ui.Tristate.isFalse,
+          ),
+          rect: const ui.Rect.fromLTRB(0, 100, 100, 150),
+        ),
+      ],
+    );
+    tester.apply();
+
+    expect(blockedContainer.isFocusable, isFalse);
+    expect(blockedContainer.element.getAttribute('role'), 'none');
+    expect(blockedContainer.element.getAttribute('aria-label'), isNull);
+    expect(blockedLeaf.element.getAttribute('aria-hidden'), 'true');
+    expect(blockedLeaf.element.text, isEmpty);
+    expect(blockedButton.isFocusable, isFalse);
+    expect(blockedButton.element.getAttribute('aria-hidden'), 'true');
+    expect(blockedButton.element.getAttribute('tabindex'), isNull);
+
+    // 3. Unblock nodes and verify label and focusability are restored.
+    tester.updateNode(
+      id: 0,
+      label: 'Blocked container',
+      flags: const ui.SemanticsFlags(isFocused: ui.Tristate.isFalse),
+      children: <SemanticsNodeUpdate>[
+        tester.updateNode(
+          id: 1,
+          label: 'Status ready',
+          flags: const ui.SemanticsFlags(isLiveRegion: true),
+          rect: const ui.Rect.fromLTRB(0, 0, 100, 50),
+        ),
+        tester.updateNode(
+          id: 2,
+          label: 'Accessible child',
+          rect: const ui.Rect.fromLTRB(0, 50, 100, 100),
+        ),
+        tester.updateNode(
+          id: 3,
+          label: 'Blocked button',
+          flags: const ui.SemanticsFlags(isButton: true, isFocused: ui.Tristate.isFalse),
+          rect: const ui.Rect.fromLTRB(0, 100, 100, 150),
+        ),
+      ],
+    );
+    tester.apply();
+
+    expect(blockedContainer.isFocusable, isTrue);
+    expect(blockedContainer.element.getAttribute('role'), 'group');
+    expect(blockedContainer.element.getAttribute('aria-label'), 'Blocked container');
+    expect(blockedLeaf.element.getAttribute('aria-hidden'), isNull);
+    expect(blockedLeaf.element.text, 'Status ready');
+    expect(blockedButton.isFocusable, isTrue);
+    expect(blockedButton.element.getAttribute('aria-hidden'), isNull);
+    expect(blockedButton.element.getAttribute('tabindex'), '0');
   });
 
   semantics().semanticsEnabled = false;

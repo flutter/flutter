@@ -553,6 +553,27 @@ enum SemanticsRole {
   /// For more information, see:
   /// https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Roles/region_role
   region,
+
+  /// The slider role is for range input widgets where the user selects a value from within given minimum and maximum values.
+  ///
+  /// For more information, see:
+  /// https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Roles/slider_role
+  slider,
+
+  /// A widget that allows the user to select one or more items from a list of
+  /// choices.
+  ///
+  /// See also:
+  ///
+  /// * [option], which is the role for selectable items inside a [listBox].
+  listBox,
+
+  /// A selectable item in a [listBox].
+  ///
+  /// See also:
+  ///
+  /// * [listBox], which is the container role for [option] items.
+  option,
 }
 
 /// Describe the type of data for an input field.
@@ -1905,8 +1926,12 @@ abstract class SemanticsUpdateBuilder {
   /// The `role` describes the role of this node. Defaults to
   /// [SemanticsRole.none] if not set.
   ///
-  /// The `locale` describes the language of the content in this node. i.e.
-  /// label, value, and hint.
+  /// The `locale` describes the language of the content in this node, i.e.
+  /// label, value, and hint. If null, the node uses the application locale set
+  /// via [PlatformDispatcher.setApplicationLocale], or the platform default if
+  /// none was set. It is not inherited from parent semantics nodes by the
+  /// engine. Substring ranges within `label`, `value`, or `hint` may override
+  /// this locale using [LocaleStringAttribute].
   ///
   /// If `validationResult` is not null, indicates the result of validating a
   /// form field. If null, indicates that the node is not being validated, or

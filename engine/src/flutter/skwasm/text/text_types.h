@@ -20,18 +20,29 @@ struct TextStyle {
 
   void PopulatePaintIds(std::vector<flutter::DlPaint>& paints) {
     if (background) {
-      skia_style.setBackgroundPaintID(paints.size());
-      paints.push_back(*background);
+      skia_style.setBackgroundPaintID(FindOrAddPaint(paints, *background));
     }
     if (foreground) {
-      skia_style.setForegroundPaintID(paints.size());
-      paints.push_back(*foreground);
+      skia_style.setForegroundPaintID(FindOrAddPaint(paints, *foreground));
     } else {
       flutter::DlPaint paint;
       paint.setColor(flutter::DlColor(skia_style.getColor()));
-      skia_style.setForegroundPaintID(paints.size());
-      paints.push_back(std::move(paint));
+      skia_style.setForegroundPaintID(FindOrAddPaint(paints, paint));
     }
+  }
+
+ private:
+  // Reuse existing IDs so SkParagraph can coalesce matching foreground and
+  // background styles across adjacent spans
+  static int FindOrAddPaint(std::vector<flutter::DlPaint>& paints,
+                            const flutter::DlPaint& paint) {
+    for (size_t i = paints.size(); i > 0; --i) {
+      if (paints[i - 1] == paint) {
+        return static_cast<int>(i - 1);
+      }
+    }
+    paints.push_back(paint);
+    return static_cast<int>(paints.size() - 1);
   }
 };
 

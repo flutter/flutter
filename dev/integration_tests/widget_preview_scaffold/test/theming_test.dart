@@ -2,10 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as legacy_material show Theme;
 import 'package:flutter/widget_previews.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:widget_preview_scaffold/src/controls.dart';
 import 'package:widget_preview_scaffold/src/widget_preview.dart';
 import 'package:widget_preview_scaffold/src/widget_preview_rendering.dart';
@@ -170,8 +172,14 @@ void main() {
 
     expectTheme(
       context: key.currentContext!,
-      materialTheme: ThemeData(),
-      cupertinoTheme: CupertinoThemeData(),
+      materialTheme: ThemeData.light(),
+      cupertinoTheme: MaterialBasedCupertinoThemeData(
+        materialTheme: ThemeData.light(),
+      ),
+    );
+    expect(
+      legacy_material.Theme.of(key.currentContext!).brightness,
+      Brightness.light,
     );
 
     // Check that both Material and Cupertino dark themes are available to the previewed widget.
@@ -180,8 +188,14 @@ void main() {
 
     expectTheme(
       context: key.currentContext!,
-      materialTheme: ThemeData(),
-      cupertinoTheme: CupertinoThemeData(),
+      materialTheme: ThemeData.dark(),
+      cupertinoTheme: MaterialBasedCupertinoThemeData(
+        materialTheme: ThemeData.dark(),
+      ),
+    );
+    expect(
+      legacy_material.Theme.of(key.currentContext!).brightness,
+      Brightness.dark,
     );
   });
 
@@ -305,6 +319,99 @@ void main() {
       );
       await tester.pumpWidget(widgetPreview);
       expectDarkMode();
+    },
+  );
+
+  Future<void> pumpPreview(WidgetTester tester, WidgetBuilder builder) async {
+    final controller = FakeWidgetPreviewScaffoldController(
+      previews: [
+        WidgetPreview.test(
+          builder: () => Builder(builder: builder),
+          previewData: Preview(),
+        ),
+      ],
+    );
+
+    await controller.initialize();
+    if (controller.filterBySelectedFileListenable.value) {
+      await controller.toggleFilterBySelectedFile();
+    }
+
+    await tester.pumpWidget(TestWidgetPreviewScaffold(controller: controller));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Previewed MaterialApp ListTileTheme is not overridden', (
+    tester,
+  ) async {
+    Color? tileColor;
+
+    await pumpPreview(
+      tester,
+      (_) => MaterialApp(
+        theme: ThemeData(
+          listTileTheme: const ListTileThemeData(tileColor: Colors.red),
+        ),
+        home: Builder(
+          builder: (context) {
+            tileColor = ListTileTheme.of(context).tileColor;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+
+    expect(tileColor, Colors.red);
+  });
+
+  testWidgets(
+    'ListTileTheme does not leak into previewed widgets without MaterialApp',
+    (tester) async {
+      bool builderRan = false;
+      Color? inheritedTileColor;
+
+      await pumpPreview(tester, (context) {
+        builderRan = true;
+        inheritedTileColor = ListTileTheme.of(context).tileColor;
+        return const SizedBox();
+      });
+
+      expect(builderRan, isTrue);
+      expect(inheritedTileColor, isNull);
+    },
+  );
+
+  testWidgets(
+    'SwitchListTile in preview has transparent background by default',
+    (tester) async {
+      await pumpPreview(
+        tester,
+        (_) => MaterialApp(
+          home: Scaffold(
+            backgroundColor: Colors.green,
+            body: Center(child: SwitchListTile(value: true, onChanged: (_) {})),
+          ),
+        ),
+      );
+
+      final switchListTileFinder = find.byType(SwitchListTile);
+      expect(switchListTileFinder, findsOneWidget);
+
+      final inkFinder = find.descendant(
+        of: switchListTileFinder,
+        matching: find.byType(Ink),
+      );
+      expect(inkFinder, findsOneWidget);
+
+      final ink = tester.widget<Ink>(inkFinder);
+      expect(
+        ink.decoration,
+        isA<ShapeDecoration>().having(
+          (decoration) => decoration.color,
+          'color',
+          Colors.transparent,
+        ),
+      );
     },
   );
 }

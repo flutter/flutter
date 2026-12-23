@@ -70,17 +70,16 @@ class PlatformViewIOS final : public PlatformView {
    *
    * Can be used to perform late initialization after `FlutterViewController`'s
    * init.
+   *
+   * The `previousView` is the Flutter view that was attached before this one, if any.
    */
-  void attachView();
+  void attachView(FlutterView* previousView = nil);
 
   /**
    * Called through when an external texture such as video or camera is
    * given to the `FlutterEngine` or `FlutterViewController`.
    */
   void RegisterExternalTexture(int64_t id, NSObject<FlutterTexture>* texture);
-
-  // |PlatformView|
-  PointerDataDispatcherMaker GetDispatcherMaker() override;
 
   // |PlatformView|
   void SetSemanticsTreeEnabled(bool enabled) override;
@@ -133,6 +132,9 @@ class PlatformViewIOS final : public PlatformView {
 
  private:
   void ApplyLocaleToOwnerController();
+  void EnsureAccessibilityBridge();
+  void PostSemanticsUpdateNotification();
+
   /// Smart pointer for use with objective-c observers.
   /// This guarantees we remove the observer.
   class ScopedObserver {
@@ -153,9 +155,14 @@ class PlatformViewIOS final : public PlatformView {
   // used on the raster thread we need to protect it with a mutex.
   std::mutex ios_surface_mutex_;
   std::unique_ptr<IOSSurface> ios_surface_;
+  // The embedder returned by `CreateExternalViewEmbedder`.
+  // `CreateRenderingSurface` passes it the pixel format of the Flutter view's
+  // surface. Guarded by `ios_surface_mutex_`.
+  std::weak_ptr<IOSExternalViewEmbedder> external_view_embedder_;
   std::shared_ptr<IOSContext> ios_context_;
   __weak FlutterPlatformViewsController* platform_views_controller_;
   std::unique_ptr<AccessibilityBridge> accessibility_bridge_;
+  bool semantics_tree_enabled_ = false;
   ScopedObserver dealloc_view_controller_observer_;
   std::vector<std::string> platform_resolved_locale_;
   std::shared_ptr<PlatformMessageHandlerIos> platform_message_handler_;

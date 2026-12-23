@@ -9,12 +9,15 @@
 
 #include "flutter/common/task_runners.h"
 #include "flutter/display_list/image/dl_image_skia.h"
+#include "flutter/fml/synchronization/sync_switch.h"
 #include "flutter/fml/synchronization/waitable_event.h"
+#include "flutter/fml/thread.h"
 #include "flutter/lib/ui/painting/image.h"
 #include "flutter/lib/ui/painting/testing/mocks.h"
 #include "flutter/runtime/dart_vm.h"
 #include "flutter/shell/common/shell_test.h"
 #include "flutter/shell/common/thread_host.h"
+#include "flutter/testing/post_task_sync.h"
 #include "flutter/testing/testing.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -38,12 +41,12 @@ fml::AutoResetWaitableEvent message_latch;
 class MockSyncSwitch {
  public:
   struct Handlers {
-    Handlers& SetIfTrue(const std::function<void()>& handler) {
-      true_handler = handler;
+    Handlers& SetIfTrue(std::function<void()> handler) {
+      true_handler = std::move(handler);
       return *this;
     }
-    Handlers& SetIfFalse(const std::function<void()>& handler) {
-      false_handler = handler;
+    Handlers& SetIfFalse(std::function<void()> handler) {
+      false_handler = std::move(handler);
       return *this;
     }
     std::function<void()> true_handler = [] {};
@@ -217,7 +220,7 @@ std::shared_ptr<impeller::Context> MakeConvertDlImageToSkImageContext(
   EXPECT_CALL(*command_queue, Submit(_, _))
       .WillRepeatedly(
           DoAll(InvokeArgument<1>(impeller::CommandBuffer::Status::kCompleted),
-                Return(fml::Status())));
+                Return(absl::OkStatus())));
   EXPECT_CALL(*context, GetCommandQueue).WillRepeatedly(Return(command_queue));
   return context;
 }
@@ -507,7 +510,7 @@ TEST(ImageEncodingImpellerTest, ConvertDlImageToSkImage16Float) {
       .WillRepeatedly(Return(true));
   ImageEncodingImpeller::ConvertDlImageToSkImage(
       image,
-      [&did_call](const fml::StatusOr<sk_sp<SkImage>>& image) {
+      [&did_call](const absl::StatusOr<sk_sp<SkImage>>& image) {
         did_call = true;
         ASSERT_TRUE(image.ok());
         ASSERT_TRUE(image.value());
@@ -541,7 +544,7 @@ TEST(ImageEncodingImpellerTest, ConvertDlImageToSkImage10XR) {
       .WillRepeatedly(Return(true));
   ImageEncodingImpeller::ConvertDlImageToSkImage(
       image,
-      [&did_call](const fml::StatusOr<sk_sp<SkImage>>& image) {
+      [&did_call](const absl::StatusOr<sk_sp<SkImage>>& image) {
         did_call = true;
         ASSERT_TRUE(image.ok());
         ASSERT_TRUE(image.value());
@@ -579,7 +582,7 @@ TEST(ImageEncodingImpellerTest, ConvertDlImageToSkImageTextureSizeMismatch) {
       .WillRepeatedly(Return(true));
   ImageEncodingImpeller::ConvertDlImageToSkImage(
       image,
-      [&](const fml::StatusOr<sk_sp<SkImage>>& result) {
+      [&](const absl::StatusOr<sk_sp<SkImage>>& result) {
         did_call = true;
         ASSERT_TRUE(result.ok());
         ASSERT_TRUE(result.value());
@@ -590,6 +593,195 @@ TEST(ImageEncodingImpellerTest, ConvertDlImageToSkImageTextureSizeMismatch) {
       },
       snapshot_delegate.GetWeakPtr(), context);
   EXPECT_TRUE(did_call);
+}
+
+TEST(ImageEncodingImpellerTest,
+     ConvertDlImageToSkImageKeepsContextAliveUntilSkImageReleased) {
+  sk_sp<MockDlImage> image(new MockDlImage());
+  EXPECT_CALL(*image, GetSize)  //
+      .WillRepeatedly(Return(DlISize(16, 16)));
+
+  impeller::TextureDescriptor desc;
+  desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+  desc.size = {16, 16};
+  auto texture = std::make_shared<MockTexture>(desc);
+  EXPECT_CALL(*texture, GetSize)  //
+      .WillRepeatedly(Return(desc.size));
+  EXPECT_CALL(*image, GetImpellerTexture(::testing::_))
+      .WillOnce(Return(texture));
+  std::vector<uint8_t> buffer;
+  buffer.reserve(16 * 16 * 4);
+  auto context = MakeConvertDlImageToSkImageContext(buffer);
+  std::weak_ptr<impeller::Context> weak_context = context;
+
+  sk_sp<SkImage> sk_image;
+  MockSnapshotDelegate snapshot_delegate;
+  EXPECT_CALL(snapshot_delegate, MakeRenderContextCurrent)
+      .WillRepeatedly(Return(true));
+  ImageEncodingImpeller::ConvertDlImageToSkImage(
+      image,
+      [&sk_image](absl::StatusOr<sk_sp<SkImage>> result) {
+        ASSERT_TRUE(result.ok());
+        ASSERT_TRUE(result.value());
+        // Verify completion transferred sole ownership via std::move(sk_image)
+        // so FenceWaiterVK retains no SkImage or Context reference when
+        // encode_task returns.
+        EXPECT_TRUE(result.value()->unique());
+        sk_image = std::move(result.value());
+      },
+      snapshot_delegate.GetWeakPtr(), context);
+  ASSERT_TRUE(sk_image);
+
+  context.reset();
+  EXPECT_FALSE(weak_context.expired());
+
+  sk_image.reset();
+  EXPECT_TRUE(weak_context.expired());
+}
+
+TEST(ImageEncodingImpellerTest,
+     ConvertDlImageToSkImageDoesNotPinContextWhileWaitingOnFence) {
+  sk_sp<MockDlImage> image(new MockDlImage());
+  EXPECT_CALL(*image, GetSize)  //
+      .WillRepeatedly(Return(DlISize(16, 16)));
+
+  impeller::TextureDescriptor desc;
+  desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+  desc.size = {16, 16};
+  auto texture = std::make_shared<MockTexture>(desc);
+  EXPECT_CALL(*texture, GetSize)  //
+      .WillRepeatedly(Return(desc.size));
+  EXPECT_CALL(*image, GetImpellerTexture(::testing::_))
+      .WillOnce(Return(texture));
+
+  std::vector<uint8_t> buffer(16 * 16 * 4, 0);
+  auto context = std::make_shared<MockImpellerContext>();
+  auto command_buffer = std::make_shared<MockCommandBuffer>(context);
+  auto allocator = std::make_shared<MockAllocator>();
+  auto blit_pass = std::make_shared<MockBlitPass>();
+  auto command_queue = std::make_shared<MockCommandQueue>();
+  impeller::DeviceBufferDescriptor device_buffer_desc;
+  device_buffer_desc.size = buffer.size();
+  auto device_buffer = std::make_shared<MockDeviceBuffer>(device_buffer_desc);
+
+  absl::Status encode_status = absl::OkStatus();
+  bool did_call = false;
+  impeller::CommandQueue::CompletionCallback captured_completion;
+  EXPECT_CALL(*allocator, OnCreateBuffer).WillOnce(Return(device_buffer));
+  EXPECT_CALL(*blit_pass, IsValid).WillRepeatedly(Return(true));
+  EXPECT_CALL(*command_buffer, IsValid).WillRepeatedly(Return(true));
+  EXPECT_CALL(*command_buffer, OnCreateBlitPass).WillOnce(Return(blit_pass));
+  EXPECT_CALL(*context, GetResourceAllocator).WillRepeatedly(Return(allocator));
+  EXPECT_CALL(*context, CreateCommandBuffer).WillOnce(Return(command_buffer));
+  EXPECT_CALL(*device_buffer, OnGetContents).WillOnce(Return(buffer.data()));
+  EXPECT_CALL(*command_queue, Submit(_, _))
+      .WillOnce(
+          [&captured_completion](
+              const std::vector<std::shared_ptr<impeller::CommandBuffer>>&,
+              const impeller::CommandQueue::CompletionCallback& completion) {
+            captured_completion = completion;
+            return absl::OkStatus();
+          });
+  EXPECT_CALL(*context, GetCommandQueue).WillRepeatedly(Return(command_queue));
+
+  std::weak_ptr<impeller::Context> weak_context = context;
+  MockSnapshotDelegate snapshot_delegate;
+  EXPECT_CALL(snapshot_delegate, MakeRenderContextCurrent)
+      .WillRepeatedly(Return(true));
+  ImageEncodingImpeller::ConvertDlImageToSkImage(
+      image,
+      [&](const absl::StatusOr<sk_sp<SkImage>>& result) {
+        did_call = true;
+        encode_status = result.status();
+      },
+      snapshot_delegate.GetWeakPtr(), context);
+  ASSERT_TRUE(captured_completion);
+  EXPECT_FALSE(did_call);
+
+  // Dropping context while the fence is pending must not be blocked by the
+  // completion callback (which captures Context weakly).
+  context.reset();
+  EXPECT_TRUE(weak_context.expired());
+
+  // When the fence completes after context teardown, encode_task receives
+  // kUnavailable without touching a dead context.
+  captured_completion(impeller::CommandBuffer::Status::kCompleted);
+  EXPECT_TRUE(did_call);
+  EXPECT_EQ(encode_status.code(), absl::StatusCode::kUnavailable);
+}
+
+namespace {
+// For an IO-owned image and the given context, returns the thread that reads
+// back the image's texture: `raster_thread` or `io_thread`.
+const fml::Thread* GetReadbackThreadForIOImage(
+    const std::shared_ptr<impeller::Context>& context,
+    const fml::Thread& raster_thread,
+    const fml::Thread& io_thread) {
+  fml::RefPtr<fml::TaskRunner> raster_task_runner =
+      raster_thread.GetTaskRunner();
+  fml::RefPtr<fml::TaskRunner> io_task_runner = io_thread.GetTaskRunner();
+
+  sk_sp<MockDlImage> image(new MockDlImage());
+  EXPECT_EQ(image->owning_context(), DlImage::OwningContext::kIO);
+  const fml::Thread* readback_thread = nullptr;
+  EXPECT_CALL(*image, GetImpellerTexture(_))
+      .WillOnce(
+          [&](impeller::ContentContext&) -> std::shared_ptr<impeller::Texture> {
+            if (raster_task_runner->RunsTasksOnCurrentThread()) {
+              readback_thread = &raster_thread;
+            } else if (io_task_runner->RunsTasksOnCurrentThread()) {
+              readback_thread = &io_thread;
+            }
+            // Stop the conversion here. Only the thread matters to this test.
+            return nullptr;
+          });
+
+  // Weak pointers check that they're used on the thread that created them, even
+  // when empty. The raster thread uses `snapshot_delegate`, so create it there.
+  fml::TaskRunnerAffineWeakPtr<SnapshotDelegate> snapshot_delegate;
+  PostTaskSync(raster_task_runner, [&] { snapshot_delegate = {}; });
+
+  // Image encoding starts the conversion on the IO thread.
+  fml::AutoResetWaitableEvent conversion_done;
+  io_task_runner->PostTask([&] {
+    ImageEncodingImpeller::ConvertImageToRaster(
+        image,
+        [&](const absl::StatusOr<sk_sp<SkImage>>&) {
+          conversion_done.Signal();
+        },
+        raster_task_runner, io_task_runner, snapshot_delegate,
+        std::make_shared<fml::SyncSwitch>(false), context);
+  });
+  conversion_done.Wait();
+
+  return readback_thread;
+}
+}  // namespace
+
+TEST(ImageEncodingImpellerTest, ConvertIOImageToRasterOnRasterThreadForGLES) {
+  auto context = std::make_shared<MockImpellerContext>();
+  EXPECT_CALL(*context, GetBackendType)
+      .WillRepeatedly(Return(impeller::Context::BackendType::kOpenGLES));
+  fml::Thread raster_thread("raster");
+  fml::Thread io_thread("io");
+
+  const fml::Thread* readback_thread =
+      GetReadbackThreadForIOImage(context, raster_thread, io_thread);
+
+  EXPECT_EQ(readback_thread, &raster_thread);
+}
+
+TEST(ImageEncodingImpellerTest, ConvertIOImageToRasterOnIOThreadForVulkan) {
+  auto context = std::make_shared<MockImpellerContext>();
+  EXPECT_CALL(*context, GetBackendType)
+      .WillRepeatedly(Return(impeller::Context::BackendType::kVulkan));
+  fml::Thread raster_thread("raster");
+  fml::Thread io_thread("io");
+
+  const fml::Thread* readback_thread =
+      GetReadbackThreadForIOImage(context, raster_thread, io_thread);
+
+  EXPECT_EQ(readback_thread, &io_thread);
 }
 
 TEST(ImageEncodingImpellerTest, PngEncoding10XR) {
@@ -610,7 +802,7 @@ TEST(ImageEncodingImpellerTest, PngEncoding10XR) {
 
   sk_sp<SkImage> image = surface->makeImageSnapshot();
 
-  fml::StatusOr<sk_sp<SkData>> png = EncodeImage(image, ImageByteFormat::kPNG);
+  absl::StatusOr<sk_sp<SkData>> png = EncodeImage(image, ImageByteFormat::kPNG);
   EXPECT_TRUE(png.ok());
 }
 
@@ -634,25 +826,25 @@ void PngMemoryRead(png_structp png_ptr,
   memory_reader->offset += byte_count_to_read;
 }
 
-fml::StatusOr<std::vector<uint32_t>> ReadPngFromMemory(const uint8_t* png_data,
-                                                       size_t png_size) {
+absl::StatusOr<std::vector<uint32_t>> ReadPngFromMemory(const uint8_t* png_data,
+                                                        size_t png_size) {
   png_structp png =
       png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
   if (!png) {
-    return fml::Status(fml::StatusCode::kAborted, "unknown");
+    return absl::Status(absl::StatusCode::kAborted, "unknown");
   }
 
   png_infop info = png_create_info_struct(png);
   if (!info) {
     png_destroy_read_struct(&png, nullptr, nullptr);
-    return fml::Status(fml::StatusCode::kAborted, "unknown");
+    return absl::Status(absl::StatusCode::kAborted, "unknown");
   }
 
   fml::ScopedCleanupClosure png_cleanup(
       [&png, &info]() { png_destroy_read_struct(&png, &info, nullptr); });
 
   if (setjmp(png_jmpbuf(png))) {
-    return fml::Status(fml::StatusCode::kAborted, "unknown");
+    return absl::Status(absl::StatusCode::kAborted, "unknown");
   }
 
   PngMemoryReader memory_reader = {
@@ -707,9 +899,9 @@ TEST(ImageEncodingImpellerTest, PngEncodingBGRA10XR) {
 
   sk_sp<SkImage> image = surface->makeImageSnapshot();
 
-  fml::StatusOr<sk_sp<SkData>> png = EncodeImage(image, ImageByteFormat::kPNG);
+  absl::StatusOr<sk_sp<SkData>> png = EncodeImage(image, ImageByteFormat::kPNG);
   ASSERT_TRUE(png.ok());
-  fml::StatusOr<std::vector<uint32_t>> pixels =
+  absl::StatusOr<std::vector<uint32_t>> pixels =
       ReadPngFromMemory(png.value()->bytes(), png.value()->size());
   ASSERT_TRUE(pixels.ok());
   EXPECT_EQ(pixels.value()[0], 0xff0000ff);

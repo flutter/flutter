@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "flutter/fml/logging.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewController_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/TextInputSemanticsObject.h"
@@ -45,6 +46,7 @@ AccessibilityBridge::AccessibilityBridge(
     __weak FlutterPlatformViewsController* platform_views_controller,
     std::unique_ptr<IosDelegate> ios_delegate)
     : view_controller_(view_controller),
+      accessibility_element_init_container_([[UIView alloc] initWithFrame:CGRectZero]),
       platform_view_(platform_view),
       platform_views_controller_(platform_views_controller),
       objects_([[NSMutableDictionary alloc] init]),
@@ -61,6 +63,7 @@ AccessibilityBridge::AccessibilityBridge(
     if (weak_self) {
       weak_self->HandleEvent((NSDictionary*)message);
     }
+    reply(nil);
   }];
 }
 
@@ -69,8 +72,27 @@ AccessibilityBridge::~AccessibilityBridge() {
   clearState();
 }
 
+void AccessibilityBridge::SetViewController(FlutterViewController* viewController,
+                                            FlutterView* previousView) {
+  if (viewController) {
+    FML_DCHECK(viewController.platformViewsController == platform_views_controller_)
+        << "A reattached FlutterViewController must belong to the same FlutterEngine.";
+  }
+  view_controller_ = viewController;
+  UIView* currentView = ViewIfLoaded();
+  if (previousView != currentView) {
+    ClearAccessibilityElementsIfOwnedByBridge(previousView);
+  }
+  UpdateAccessibilityElementsForCurrentView();
+  NotifySemanticsObjectsViewChanged();
+}
+
 UIView<UITextInput>* AccessibilityBridge::textInputView() {
   return [[platform_view_->GetOwnerViewController().engine textInputPlugin] textInputView];
+}
+
+bool AccessibilityBridge::HasSemantics() const {
+  return objects_[@(kRootNodeId)] != nil;
 }
 
 void AccessibilityBridge::AccessibilityObjectDidBecomeFocused(int32_t id) {
@@ -94,6 +116,12 @@ void AccessibilityBridge::UpdateSemantics(
     const flutter::CustomAccessibilityAction& action = entry.second;
     actions_[action.id] = action;
   }
+  // The semantics cache is updated even while the owner view is not loaded. UIKit
+  // accessibility notifications are only useful once there is a loaded view with
+  // accessibility elements to inspect.
+  BOOL shouldPostAccessibilityNotifications =
+      view_controller_ && ViewIfLoaded() &&
+      !ios_delegate_->IsFlutterViewControllerPresentingModalViewController(view_controller_);
   for (const auto& entry : nodes) {
     const flutter::SemanticsNode& node = entry.second;
     SemanticsObject* object = GetOrCreateObject(node.id, nodes);
@@ -121,7 +149,12 @@ void AccessibilityBridge::UpdateSemantics(
       NSMutableArray<FlutterCustomAccessibilityAction*>* accessibilityCustomActions =
           [[NSMutableArray alloc] init];
       for (int32_t action_id : node.customAccessibilityActions) {
-        flutter::CustomAccessibilityAction& action = actions_[action_id];
+        auto found = actions_.find(action_id);
+        if (found == actions_.end()) {
+          // The framework hasn't sent an action with this ID, so it has no label.
+          continue;
+        }
+        const flutter::CustomAccessibilityAction& action = found->second;
         if (action.overrideId != -1) {
           // iOS does not support overriding standard actions, so we ignore any
           // custom actions that have an override id provided.
@@ -137,16 +170,20 @@ void AccessibilityBridge::UpdateSemantics(
         [accessibilityCustomActions addObject:customAction];
       }
       object.accessibilityCustomActions = accessibilityCustomActions;
+    } else {
+      // The node has no custom actions.
+      // Remove any that a previous update set on the object.
+      object.accessibilityCustomActions = nil;
     }
 
-    if (needsAnnouncement) {
+    if (needsAnnouncement && shouldPostAccessibilityNotifications) {
       // Try to be more polite - iOS 11+ supports
       // UIAccessibilitySpeechAttributeQueueAnnouncement which should avoid
       // interrupting system notifications or other elements.
       // Expectation: roughly match the behavior of polite announcements on
       // Android.
       NSString* announcement = [[NSString alloc] initWithUTF8String:object.node.label.c_str()];
-      UIAccessibilityPostNotification(
+      ios_delegate_->PostAccessibilityNotification(
           UIAccessibilityAnnouncementNotification,
           [[NSAttributedString alloc] initWithString:announcement
                                           attributes:@{
@@ -161,10 +198,7 @@ void AccessibilityBridge::UpdateSemantics(
   SemanticsObject* lastAdded = nil;
 
   if (root) {
-    if (!view_controller_.view.accessibilityElements) {
-      view_controller_.view.accessibilityElements =
-          @[ [root accessibilityContainer] ?: [NSNull null] ];
-    }
+    UpdateAccessibilityElementsForCurrentView();
     NSMutableArray<SemanticsObject*>* newRoutes = [[NSMutableArray alloc] init];
     [root collectRoutes:newRoutes];
     // Finds the last route that is not in the previous routes.
@@ -196,7 +230,8 @@ void AccessibilityBridge::UpdateSemantics(
       previous_routes_.push_back([route uid]);
     }
   } else {
-    view_controller_.viewIfLoaded.accessibilityElements = nil;
+    UIView* view = ViewIfLoaded();
+    ClearAccessibilityElementsIfOwnedByBridge(view);
   }
 
   NSMutableArray<NSNumber*>* doomed_uids = [NSMutableArray arrayWithArray:objects_.allKeys];
@@ -209,32 +244,34 @@ void AccessibilityBridge::UpdateSemantics(
     [object accessibilityBridgeDidFinishUpdate];
   }
 
-  if (!ios_delegate_->IsFlutterViewControllerPresentingModalViewController(view_controller_)) {
-    layoutChanged = layoutChanged || [doomed_uids count] > 0;
+  if (!shouldPostAccessibilityNotifications) {
+    return;
+  }
 
-    if (routeChanged) {
-      NSString* routeName = [lastAdded routeName];
-      ios_delegate_->PostAccessibilityNotification(UIAccessibilityScreenChangedNotification,
-                                                   routeName);
-    }
+  layoutChanged = layoutChanged || [doomed_uids count] > 0;
 
-    if (layoutChanged) {
-      SemanticsObject* next = FindNextFocusableIfNecessary();
-      SemanticsObject* lastFocused = [objects_ objectForKey:@(last_focused_semantics_object_id_)];
-      // Only specify the focus item if the new focus is different, avoiding double focuses on the
-      // same item. See: https://github.com/flutter/flutter/issues/104176. If there is a route
-      // change, we always refocus.
-      ios_delegate_->PostAccessibilityNotification(
-          UIAccessibilityLayoutChangedNotification,
-          (routeChanged || next != lastFocused) ? next.nativeAccessibility : NULL);
-    } else if (scrollOccured) {
-      // TODO(chunhtai): figure out what string to use for notification. At this
-      // point, it is guarantee the previous focused object is still in the tree
-      // so that we don't need to worry about focus lost. (e.g. "Screen 0 of 3")
-      ios_delegate_->PostAccessibilityNotification(
-          UIAccessibilityPageScrolledNotification,
-          FindNextFocusableIfNecessary().nativeAccessibility);
-    }
+  if (routeChanged) {
+    NSString* routeName = [lastAdded routeName];
+    ios_delegate_->PostAccessibilityNotification(UIAccessibilityScreenChangedNotification,
+                                                 routeName);
+  }
+
+  if (layoutChanged) {
+    SemanticsObject* next = FindNextFocusableIfNecessary();
+    SemanticsObject* lastFocused = [objects_ objectForKey:@(last_focused_semantics_object_id_)];
+    // Only specify the focus item if the new focus is different, avoiding double focuses on the
+    // same item. See: https://github.com/flutter/flutter/issues/104176. If there is a route
+    // change, we always refocus.
+    ios_delegate_->PostAccessibilityNotification(
+        UIAccessibilityLayoutChangedNotification,
+        (routeChanged || next != lastFocused) ? next.nativeAccessibility : NULL);
+  } else if (scrollOccured) {
+    // TODO(chunhtai): figure out what string to use for notification. At this
+    // point, it is guarantee the previous focused object is still in the tree
+    // so that we don't need to worry about focus lost. (e.g. "Screen 0 of 3")
+    ios_delegate_->PostAccessibilityNotification(
+        UIAccessibilityPageScrolledNotification,
+        FindNextFocusableIfNecessary().nativeAccessibility);
   }
 }
 
@@ -260,9 +297,13 @@ static void ReplaceSemanticsObject(SemanticsObject* oldObject,
   // `newObject` should represent the same id as `oldObject`.
   FML_DCHECK(oldObject.node.id == newObject.uid);
   NSNumber* nodeId = @(oldObject.node.id);
-  NSUInteger positionInChildlist = [oldObject.parent.children indexOfObject:oldObject];
+  SemanticsObject* parent = oldObject.parent;
+  NSUInteger positionInChildlist = [parent.children indexOfObjectIdenticalTo:oldObject];
   oldObject.children = @[];
-  [oldObject.parent replaceChildAtIndex:positionInChildlist withChild:newObject];
+  oldObject.childrenInHitTestOrder = @[];
+  [parent replaceChildAtIndex:positionInChildlist withChild:newObject];
+  // Hit-test and traversal orders can differ, so match the old object by identity.
+  [parent replaceChildInHitTestOrder:oldObject withChild:newObject];
   [objects removeObjectForKey:nodeId];
   objects[nodeId] = newObject;
 }
@@ -295,12 +336,26 @@ SemanticsObject* AccessibilityBridge::GetOrCreateObject(int32_t uid,
                                                         flutter::SemanticsNodeUpdates& updates) {
   SemanticsObject* object = objects_[@(uid)];
   if (!object) {
-    object = CreateObject(updates[uid], GetWeakPtr());
+    auto newNodeEntry = updates.find(uid);
+    if (newNodeEntry != updates.end()) {
+      object = CreateObject(newNodeEntry->second, GetWeakPtr());
+    } else {
+      // The bridge hasn't received a node with this ID.
+      // Use an empty node that will be updated in a future update.
+      flutter::SemanticsNode node;
+      node.id = uid;
+      object = CreateObject(node, GetWeakPtr());
+      [object setSemanticsNode:&node];
+    }
     objects_[@(uid)] = object;
   } else {
     // Existing node case
-    auto nodeEntry = updates.find(object.node.id);
-    if (nodeEntry != updates.end()) {
+    // Skip the type check for an object created or replaced earlier in this update. It was
+    // created from this update, so it already has the right type. Until `UpdateSemantics`
+    // applies the update, it has no node, so its node ID is still the default of 0.
+    bool hasNode = object.node.id == uid;
+    auto nodeEntry = updates.find(uid);
+    if (hasNode && nodeEntry != updates.end()) {
       // There's an update for this node
       flutter::SemanticsNode node = nodeEntry->second;
       if (object.node.flags.isTextField != node.flags.isTextField ||
@@ -374,6 +429,53 @@ void AccessibilityBridge::HandleEvent(NSDictionary<NSString*, id>* annotatedEven
 
 fml::WeakPtr<AccessibilityBridge> AccessibilityBridge::GetWeakPtr() {
   return weak_factory_.GetWeakPtr();
+}
+
+bool AccessibilityBridge::AccessibilityElementsWereInstalledByBridge(NSArray* elements) const {
+  if (elements.count != 1) {
+    return false;
+  }
+  id element = elements.firstObject;
+  SemanticsObject* semanticsObject = nil;
+  if ([element isKindOfClass:[SemanticsObjectContainer class]]) {
+    semanticsObject = ((SemanticsObjectContainer*)element).semanticsObject;
+  } else if ([element isKindOfClass:[FlutterSemanticsScrollView class]]) {
+    semanticsObject = ((FlutterSemanticsScrollView*)element).semanticsObject;
+  }
+  return semanticsObject && semanticsObject.bridge == this;
+}
+
+void AccessibilityBridge::ClearAccessibilityElementsIfOwnedByBridge(UIView* view) {
+  if (!view) {
+    return;
+  }
+  if (AccessibilityElementsWereInstalledByBridge(view.accessibilityElements)) {
+    view.accessibilityElements = nil;
+  }
+}
+
+void AccessibilityBridge::UpdateAccessibilityElementsForCurrentView() {
+  UIView* view = ViewIfLoaded();
+  if (!view) {
+    return;
+  }
+  SemanticsObject* root = objects_[@(kRootNodeId)];
+  if (!root) {
+    view.accessibilityElements = nil;
+    return;
+  }
+  id accessibilityContainer = [root accessibilityContainer];
+  if (!accessibilityContainer) {
+    view.accessibilityElements = nil;
+    return;
+  }
+  view.accessibilityElements = @[ accessibilityContainer ];
+}
+
+void AccessibilityBridge::NotifySemanticsObjectsViewChanged() {
+  for (SemanticsObject* object in objects_.allValues) {
+    [object accessibilityBridgeDidChangeView];
+  }
 }
 
 void AccessibilityBridge::clearState() {
