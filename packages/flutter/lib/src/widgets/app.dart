@@ -740,7 +740,10 @@ class WidgetsApp extends StatefulWidget {
   /// The callback to use when receiving a [NavigationNotification].
   ///
   /// By default this updates the engine with the navigation status and stops
-  /// bubbling the notification.
+  /// bubbling the notification. While the app is detached or not yet attached
+  /// (for example, in a pre-warmed engine), the update is deferred and flushed
+  /// when the app enters a ready lifecycle state, unless superseded by a newer
+  /// [SystemNavigator.setFrameworkHandlesBack] call.
   ///
   /// See also:
   ///
@@ -1454,22 +1457,36 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
       : widget.initialRoute ?? WidgetsBinding.instance.platformDispatcher.defaultRouteName;
 
   AppLifecycleState? _appLifecycleState;
+  bool? _pendingFrameworkHandlesBack;
+  int? _pendingFrameworkHandlesBackSequence;
+
+  void _clearPendingFrameworkHandlesBack() {
+    _pendingFrameworkHandlesBack = null;
+    _pendingFrameworkHandlesBackSequence = null;
+  }
 
   /// The default value for [WidgetsApp.onNavigationNotification].
   ///
-  /// Does nothing and stops bubbling if the app is detached. Otherwise, updates
-  /// the platform with [NavigationNotification.canHandlePop] and stops
-  /// bubbling.
+  /// Defers updating the platform while the app is detached or not yet attached
+  /// (for example, in a pre-warmed engine), flushing the latest value once the
+  /// app enters a ready lifecycle state unless superseded by a newer
+  /// [SystemNavigator.setFrameworkHandlesBack] call. Otherwise, updates the
+  /// platform immediately with [NavigationNotification.canHandlePop]. Always
+  /// stops bubbling.
   bool _defaultOnNavigationNotification(NavigationNotification notification) {
     switch (_appLifecycleState) {
       case null:
       case AppLifecycleState.detached:
-        // Avoid updating the engine when the app isn't ready.
+        // Avoid updating the engine when the app isn't ready, but remember the
+        // latest value so it can be flushed once the app attaches.
+        _pendingFrameworkHandlesBack = notification.canHandlePop;
+        _pendingFrameworkHandlesBackSequence = SystemNavigator.nextFrameworkHandlesBackSequence();
         return true;
       case AppLifecycleState.inactive:
       case AppLifecycleState.resumed:
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
+        _clearPendingFrameworkHandlesBack();
         SystemNavigator.setFrameworkHandlesBack(notification.canHandlePop);
         return true;
     }
@@ -1478,6 +1495,19 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appLifecycleState = state;
+    final bool? pendingFrameworkHandlesBack = _pendingFrameworkHandlesBack;
+    final int? pendingSequence = _pendingFrameworkHandlesBackSequence;
+    if (mounted &&
+        state != AppLifecycleState.detached &&
+        pendingFrameworkHandlesBack != null &&
+        pendingSequence != null &&
+        widget.onNavigationNotification == null) {
+      _clearPendingFrameworkHandlesBack();
+      SystemNavigator.flushDeferredFrameworkHandlesBack(
+        pendingFrameworkHandlesBack,
+        sequence: pendingSequence,
+      );
+    }
     super.didChangeAppLifecycleState(state);
   }
 
@@ -1492,12 +1522,16 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(WidgetsApp oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.onNavigationNotification != null) {
+      _clearPendingFrameworkHandlesBack();
+    }
     _updateRouting(oldWidget: oldWidget);
     _updateLocalizations(oldWidget: oldWidget);
   }
 
   @override
   void dispose() {
+    _clearPendingFrameworkHandlesBack();
     WidgetsBinding.instance.removeObserver(this);
     _defaultRouteInformationProvider?.dispose();
     _localizationsResolver.dispose();
