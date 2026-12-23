@@ -628,8 +628,17 @@ String? findRunPackageName({
 
   if (projectUri.isScheme(_fileScheme) && packageConfig.packages.isNotEmpty) {
     final String canonicalProjectDir = _canonicalizeUriPath(fileSystem, projectUri);
+    // A package commonly shares its directory's name. Verify its root before
+    // resolving the rest of the package config's roots.
+    final String directoryName = fileSystem.path.basename(fileSystem.path.fromUri(projectUri));
+    final Package? namedCandidate = packageConfig[directoryName];
+    if (namedCandidate != null &&
+        namedCandidate.root.isScheme(_fileScheme) &&
+        _canonicalizeUriPath(fileSystem, namedCandidate.root) == canonicalProjectDir) {
+      return namedCandidate.name;
+    }
     final Package? pathMatch = packageConfig.packages.where((Package p) {
-      if (!p.root.isScheme(_fileScheme)) {
+      if (p == namedCandidate || !p.root.isScheme(_fileScheme)) {
         return false;
       }
       return _canonicalizeUriPath(fileSystem, p.root) == canonicalProjectDir;
@@ -650,14 +659,11 @@ String? findRunPackageName({
 
 String _canonicalizeUriPath(FileSystem fileSystem, Uri uri) {
   final String path = fileSystem.path.fromUri(uri);
-  final Directory directory = fileSystem.directory(path);
   var resolvedPath = path;
-  if (directory.existsSync()) {
-    try {
-      resolvedPath = directory.resolveSymbolicLinksSync();
-    } on FileSystemException {
-      // Fall back to the unresolved path if symlink resolution fails.
-    }
+  try {
+    resolvedPath = fileSystem.directory(path).resolveSymbolicLinksSync();
+  } on FileSystemException {
+    // Fall back to the unresolved path if symlink resolution fails.
   }
   return fileSystem.path.canonicalize(resolvedPath);
 }

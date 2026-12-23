@@ -616,22 +616,19 @@ CMAKE_LINKER:FILEPATH=/usr/bin/ld.ldd
   });
 
   group('findRunPackageName', () {
-    test('prefers direct root URI match over manifestAppName', () {
+    test('prefers the exact root over a directory-name candidate and manifestAppName', () {
       final FileSystem fs = MemoryFileSystem.test();
-      final Uri projectUri = Uri.parse('file:///my_app/');
+      final Directory projectDir = fs.directory('/my_app')..createSync();
+      final Link alias = fs.link('/alias')..createSync(projectDir.path);
+      final Uri projectUri = projectDir.uri;
 
-      // Configure package_config with three competing entries:
-      // 1. 'aaa_first_dep': alphabetically first dependency at a different root URI.
-      // 2. 'direct_pkg': root URI directly matches projectUri (Tier 1).
-      // 3. 'manifest_pkg': name matches manifestAppName (Tier 3), but root URI differs.
       final packageConfig = PackageConfig(<Package>[
         Package('aaa_first_dep', Uri.parse('file:///pub_cache/aaa_first_dep/')),
         Package('direct_pkg', projectUri),
+        Package('my_app', fs.directory(alias.path).uri),
         Package('manifest_pkg', Uri.parse('file:///other_dir/')),
       ]);
 
-      // Tier 1 (direct root URI match) should select 'direct_pkg' before Tier 3
-      // ('manifest_pkg') is considered.
       expect(
         findRunPackageName(
           fileSystem: fs,
@@ -643,7 +640,38 @@ CMAKE_LINKER:FILEPATH=/usr/bin/ld.ldd
       );
     });
 
-    test('matches package root via canonicalized path when URIs differ', () {
+    test('checks only the project and matching directory-name candidate before returning', () {
+      final existenceChecks = <String>[];
+      final FileSystem backingFileSystem = MemoryFileSystem.test(
+        opHandle: (String path, FileSystemOp operation) {
+          if (operation == FileSystemOp.exists) {
+            existenceChecks.add(path);
+          }
+        },
+      );
+      final Directory projectDir = backingFileSystem.directory('/project/app')
+        ..createSync(recursive: true);
+      final Link alias = backingFileSystem.link('/alias')..createSync(projectDir.path);
+      final packageConfig = PackageConfig(<Package>[
+        Package('dependency', Uri.parse('file:///aardvark/')),
+        Package('app', backingFileSystem.directory(alias.path).uri),
+      ]);
+      existenceChecks.clear();
+      final fs = _RecordingDirectoryFileSystem(backingFileSystem);
+
+      expect(
+        findRunPackageName(
+          fileSystem: fs,
+          packageConfig: packageConfig,
+          projectUri: projectDir.uri,
+        ),
+        'app',
+      );
+      expect(fs.directoryPaths, <String>[projectDir.path, alias.path]);
+      expect(existenceChecks, isEmpty);
+    });
+
+    test('finds a symlinked root after rejecting a directory-name candidate elsewhere', () {
       final FileSystem fs = MemoryFileSystem.test();
       // Create the physical project directory at '/real_dir' and a symlink at
       // '/symlink_dir' pointing to '/real_dir'.
@@ -660,6 +688,7 @@ CMAKE_LINKER:FILEPATH=/usr/bin/ld.ldd
       final packageConfig = PackageConfig(<Package>[
         Package('aaa_first_dep', Uri.parse('file:///pub_cache/aaa_first_dep/')),
         Package('symlink_pkg', realDir.uri),
+        Package('symlink_dir', Uri.parse('file:///other_dir/')),
         Package('manifest_pkg', Uri.parse('file:///manifest_dir/')),
       ]);
 
@@ -759,9 +788,7 @@ CMAKE_LINKER:FILEPATH=/usr/bin/ld.ldd
     });
 
     test('catches FileSystemException during symlink resolution and falls back cleanly', () {
-      // Wrap the file system so directory.existsSync() is true but
-      // directory.resolveSymbolicLinksSync() throws a FileSystemException
-      // (simulating a symlink loop or broken link during Tier 2 canonicalization).
+      // Simulate a symlink loop or broken link during canonicalization.
       final FileSystem fs = _ThrowingResolveLinksFileSystem(MemoryFileSystem.test());
       final packageConfig = PackageConfig(<Package>[
         Package('other_pkg', Uri.parse('file:///other_dir/')),
@@ -1005,6 +1032,19 @@ class _SetCCompilerConfigTarget extends FakeFlutterNativeAssetsBuildRunner {
   }
 }
 
+class _RecordingDirectoryFileSystem extends ForwardingFileSystem {
+  _RecordingDirectoryFileSystem(super.delegate);
+
+  final directoryPaths = <String>[];
+
+  @override
+  Directory directory(Object? path) {
+    final Directory directory = super.directory(path);
+    directoryPaths.add(this.path.normalize(directory.path));
+    return directory;
+  }
+}
+
 class _ThrowingResolveLinksFileSystem extends ForwardingFileSystem {
   _ThrowingResolveLinksFileSystem(super.delegate);
 
@@ -1013,9 +1053,6 @@ class _ThrowingResolveLinksFileSystem extends ForwardingFileSystem {
 }
 
 class _ThrowingResolveLinksDirectory extends Fake implements Directory {
-  @override
-  bool existsSync() => true;
-
   @override
   String resolveSymbolicLinksSync() {
     throw const FileSystemException('Cyclic link');
