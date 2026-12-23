@@ -106,9 +106,19 @@ abstract class XcodeBasedProject extends FlutterProjectPlatform {
     return _plugins!;
   }
 
+  /// The directory in [root] that contains the host app's source files.
+  ///
+  /// This is the directory named after the Xcode project, if it exists. Otherwise, it is 'Runner',
+  /// since renaming the Xcode project does not require renaming the source directory.
+  Directory _hostAppSourceDirectory(Directory root) {
+    final Directory renamedDirectory = root.childDirectory(hostAppProjectName);
+    return renamedDirectory.existsSync()
+        ? renamedDirectory
+        : root.childDirectory(_defaultHostAppName);
+  }
+
   /// The default 'Info.plist' file of the host app. The developer can change this location in Xcode.
-  File get defaultHostInfoPlist =>
-      hostAppRoot.childDirectory(_defaultHostAppName).childFile('Info.plist');
+  File get defaultHostInfoPlist => _hostAppSourceDirectory(hostAppRoot).childFile('Info.plist');
 
   /// The Xcode project (.xcodeproj directory) of the host app.
   Directory get xcodeProject => hostAppRoot.childDirectory('$hostAppProjectName.xcodeproj');
@@ -621,17 +631,17 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
 
   /// The 'AppDelegate.swift' file of the host app. This file might not exist if the app project uses Objective-C.
   File get appDelegateSwift =>
-      _editableDirectory.childDirectory('Runner').childFile('AppDelegate.swift');
+      _hostAppSourceDirectory(_editableDirectory).childFile('AppDelegate.swift');
 
   /// The 'AppDelegate.m' file of the host app. This file might not exist if the app project uses Swift.
   File get appDelegateObjcImplementation =>
-      _editableDirectory.childDirectory('Runner').childFile('AppDelegate.m');
+      _hostAppSourceDirectory(_editableDirectory).childFile('AppDelegate.m');
 
   /// The 'AppDelegate.h' file of the host app. This file might not exist if the app project uses Swift.
   File get appDelegateObjcHeader =>
-      _editableDirectory.childDirectory('Runner').childFile('AppDelegate.h');
+      _hostAppSourceDirectory(_editableDirectory).childFile('AppDelegate.h');
 
-  File get infoPlist => _editableDirectory.childDirectory('Runner').childFile('Info.plist');
+  File get infoPlist => _hostAppSourceDirectory(_editableDirectory).childFile('Info.plist');
 
   Directory get symlinks => _flutterLibRoot.childDirectory('.symlinks');
 
@@ -1233,7 +1243,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
   Directory get pluginRegistrantHost {
     return isEphemeralModule
         ? _flutterLibRoot.childDirectory('Flutter').childDirectory('FlutterPluginRegistrant')
-        : hostAppRoot.childDirectory(XcodeBasedProject._defaultHostAppName);
+        : _hostAppSourceDirectory(hostAppRoot);
   }
 
   File get pluginRegistrantHeader {
@@ -1351,7 +1361,7 @@ class MacOSProject extends XcodeBasedProject {
       managedDirectory.childFile('GeneratedPluginRegistrant.swift');
 
   /// The 'AppDelegate.swift' file of the host app. This file might not exist if the app project uses Objective-C.
-  File get appDelegateSwift => hostAppRoot.childDirectory('Runner').childFile('AppDelegate.swift');
+  File get appDelegateSwift => _hostAppSourceDirectory(hostAppRoot).childFile('AppDelegate.swift');
 
   @override
   File xcodeConfigFor(String mode) => managedDirectory.childFile('Flutter-$mode.xcconfig');
