@@ -21,6 +21,7 @@ import 'src/base/logger.dart';
 import 'src/base/os.dart';
 import 'src/base/platform.dart';
 import 'src/base/process.dart';
+import 'src/base/signals.dart';
 import 'src/base/terminal.dart';
 import 'src/base/time.dart';
 import 'src/base/user_messages.dart';
@@ -40,6 +41,7 @@ abstract interface class RunToolContext
         DoctorProvider,
         FlutterCommandRunnerContext,
         ProcessManagerProvider,
+        SignalsProvider,
         TerminalProvider {}
 
 /// Runs the Flutter tool with support for the specified list of [commands].
@@ -73,6 +75,7 @@ Future<int> run(
     :Logger logger,
     :Platform platform,
     :ShutdownHooks shutdownHooks,
+    :Signals signals,
     :AnsiTerminal terminal,
   ) = context;
 
@@ -157,7 +160,8 @@ Future<int> run(
         // we stopped executing the body. See https://github.com/dart-lang/sdk/issues/42150.
         if (firstError == null) {
           return await exitWithHooks(
-            0,
+            // This is 143 if a SIGTERM made the command finish, and 0 otherwise.
+            signals.exitCode,
             analytics: analytics,
             logger: logger,
             shutdownHooks: shutdownHooks,

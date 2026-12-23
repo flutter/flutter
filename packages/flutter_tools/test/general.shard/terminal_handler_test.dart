@@ -1866,6 +1866,9 @@ class _TestSignals implements Signals {
   @override
   Stream<Object> get errors => _errors.stream;
   final _errors = StreamController<Object>();
+
+  @override
+  int get exitCode => 0;
 }
 
 class FakeShaderCompiler implements DevelopmentShaderCompiler {
