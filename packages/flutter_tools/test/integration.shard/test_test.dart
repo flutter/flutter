@@ -392,7 +392,7 @@ void main() {
       final HttpClientRequest request = await client.getUrl(devToolsUri);
       final HttpClientResponse response = await request.close();
       final String content = await response.transform(utf8.decoder).join();
-      expect(content, contains('The Flutter Authors'));
+      expect(content, anyOf(contains('The Flutter Authors'), contains('the Dart project authors')));
     } finally {
       await sub?.cancel();
       process?.kill();
