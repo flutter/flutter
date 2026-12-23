@@ -3152,8 +3152,9 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
   /// [HitTestDispatcher.dispatchEvent] method instead, unless
   /// [shouldPropagateDevicePointerEvents] is true.
   ///
-  /// Events dispatched by [TestGesture] are not affected by this, nor are
-  /// [PointerCancelEvent]s synthesized by [cancelPointer] for such pointers.
+  /// [TestBindingEventSource.test] events are not affected by this, nor are
+  /// [PointerCancelEvent]s synthesized by [cancelPointer] for pointers started
+  /// with [TestBindingEventSource.test].
   HitTestDispatcher? deviceEventDispatcher;
 
   /// Dispatch an event to the targets found by a hit test on its position.
@@ -3180,8 +3181,9 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
     }
   }
 
-  /// The IDs of the pointers that are currently down and whose down event was
-  /// a [TestBindingEventSource.test] event.
+  /// The IDs of the pointers whose down event was a
+  /// [TestBindingEventSource.test] event and whose up or cancel event has not
+  /// been dispatched yet.
   final Set<int> _testSourcedPointers = <int>{};
 
   /// The number of [PointerCancelEvent]s queued by [cancelPointer] that have
@@ -3238,14 +3240,21 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
       } else {
         _testSourcedPointers.remove(event.pointer);
       }
-    } else if (event is PointerUpEvent ||
-        event is PointerCancelEvent ||
-        event is PointerPanZoomEndEvent) {
-      // GestureBinding only forgets the hit test of a pointer on these events.
-      _testSourcedPointers.remove(event.pointer);
     }
 
     _routePointerEvent(event);
+  }
+
+  @override
+  void dispatchEvent(PointerEvent event, HitTestResult? hitTestResult) {
+    // GestureBinding forgets the hit test of a pointer right before it
+    // dispatches one of these events. With resamplingEnabled, that can happen
+    // after handlePointerEvent has returned, so the pointer is only forgotten
+    // here, and a cancelPointer call before then still cancels the test pointer.
+    if (event is PointerUpEvent || event is PointerCancelEvent || event is PointerPanZoomEndEvent) {
+      _testSourcedPointers.remove(event.pointer);
+    }
+    super.dispatchEvent(event, hitTestResult);
   }
 
   void _routePointerEvent(PointerEvent event) {

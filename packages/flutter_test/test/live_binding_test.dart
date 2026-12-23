@@ -567,6 +567,55 @@ void main() {
       expect(dispatcher.events, isEmpty);
     });
 
+    testWidgets('keeps a device pointer apart from a buffered test up during a route push', (
+      WidgetTester tester,
+    ) async {
+      final dispatcher = _RecordingDispatcher();
+      final HitTestDispatcher? previousDispatcher = binding.deviceEventDispatcher;
+      final Duration previousOffset = binding.samplingOffset;
+      addTearDown(() {
+        binding.deviceEventDispatcher = previousDispatcher;
+        binding.resamplingEnabled = false;
+        binding.samplingOffset = previousOffset;
+      });
+      binding.deviceEventDispatcher = dispatcher;
+      binding.resamplingEnabled = true;
+      // A negative offset makes the resampler hold the test events for a while.
+      binding.samplingOffset = const Duration(milliseconds: -200);
+      await tester.pumpWidget(buildTarget());
+      for (var i = 0; i < 5; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+      }
+
+      const pointer = 33;
+      final Offset position = tester.getCenter(find.text('Target'));
+      final TestGesture gesture = await tester.createGesture(pointer: pointer);
+      await gesture.down(position, timeStamp: binding.currentSystemFrameTimeStamp);
+      for (var i = 0; i < 15; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+      }
+      await gesture.up(timeStamp: binding.currentSystemFrameTimeStamp);
+
+      // While the test up is still buffered, a device pointer with the same ID
+      // goes down and stays down across a route push.
+      binding.handlePointerEvent(PointerDownEvent(pointer: pointer, position: position));
+      pushRoute(tester);
+      await tester.pump();
+      binding.handlePointerEvent(PointerUpEvent(pointer: pointer, position: position));
+      for (var i = 0; i < 15; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+      }
+
+      expect(find.text('Next'), findsOneWidget);
+      expect(dispatcher.events.map((PointerEvent e) => (e.runtimeType, e.pointer)), <(Type, int)>[
+        (PointerDownEvent, pointer),
+        (PointerUpEvent, pointer),
+      ]);
+    });
+
     testWidgets('reset clears tracked test pointers and device hit tests', (
       WidgetTester tester,
     ) async {
