@@ -263,19 +263,21 @@ TEST(CanvasGLESTest, AdvancedBlendWithoutOffscreenMSAAHasNoFeedbackLoop) {
   RenderTarget render_target;
   render_target.SetColorAttachment(color0, 0);
 
-  Canvas canvas(content_context, render_target, /*is_onscreen=*/true,
-                /*requires_readback=*/true, Rect::MakeLTRB(0, 0, 100, 100));
-  canvas.Save(/*total_content_depth=*/2);
-  canvas.DrawRect(Rect::MakeXYWH(10, 10, 40, 40),
-                  Paint{.color = Color::Blue()});
+  absl::StatusOr<Canvas> canvas = Canvas::Create(
+      content_context, render_target, /*is_onscreen=*/true,
+      /*requires_readback=*/true, Rect::MakeLTRB(0, 0, 100, 100));
+  ASSERT_TRUE(canvas.ok()) << canvas.status();
+  canvas->Save(/*total_content_depth=*/2);
+  canvas->DrawRect(Rect::MakeXYWH(10, 10, 40, 40),
+                   Paint{.color = Color::Blue()});
   // An advanced blend without framebuffer fetch flips the backdrop. Without
   // offscreen MSAA the pass after the flip renders into the same texture the
   // backdrop is read from.
-  canvas.DrawRect(
+  canvas->DrawRect(
       Rect::MakeXYWH(20, 20, 40, 40),
       Paint{.color = Color::Orange(), .blend_mode = BlendMode::kScreen});
-  canvas.Restore();
-  canvas.EndReplay();
+  canvas->Restore();
+  canvas->EndReplay();
 
   // The blend samples the backdrop, so the detector must have seen it.
   EXPECT_GT(detector.GetSamplingDrawCount(), 0u);

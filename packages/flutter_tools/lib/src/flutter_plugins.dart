@@ -765,7 +765,7 @@ const _dartPluginRegistryTemplate = '''
 // Generated file. Do not edit.
 //
 
-// @dart = 2.13
+// @dart = 3.0
 // ignore_for_file: type=lint
 
 {{#methodChannelPlugins}}
@@ -984,7 +984,7 @@ Future<void> writeIOSPluginRegistrant(
     'framework': FlutterDarwinPlatform.ios.binaryName,
     'methodChannelPlugins': iosPlugins,
   };
-  if (project.isModule) {
+  if (project.ios.isEphemeralModule) {
     final Directory registryDirectory = project.ios.pluginRegistrantHost;
     await _renderTemplateToFile(
       _pluginRegistrantPodspecTemplate,

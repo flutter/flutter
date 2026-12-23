@@ -9,14 +9,11 @@ import 'package:meta/meta.dart';
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
-// This URL was found by using the Google Fonts Developer API to find the URL
-// for Roboto. The API warns that this URL is not stable. In order to update
-// this, list out all of the fonts and find the URL for the regular
-// Roboto font. The API reference is here:
-// https://developers.google.com/fonts/docs/developer_api
+// This URL points to Google Fonts' variable Roboto font (weights 100-900),
+// found via the Google Fonts developer API.
 String get _robotoUrl =>
     Uri.parse(configuration.fontFallbackBaseUrl)
-        .resolve('roboto/v32/KFOmCnqEu92Fr1Me4GZLCzYlKw.woff2')
+        .resolve('roboto/v51/KFOmCnqEu92Fr1Me4GZLCzYlKw.woff2')
         .toString();
 
 /// A font that has been parsed and registered with the backend.
@@ -86,7 +83,7 @@ class EngineFontCollection implements FlutterFontCollection {
       printWarning('Failed to parse font family "$fontFamily"');
       return false;
     }
-    _register(list, fontFamily ?? typeface.familyName, typeface);
+    _register(list, fontFamily, typeface);
     return true;
   }
 
@@ -173,13 +170,22 @@ class EngineFontCollection implements FlutterFontCollection {
     }
   }
 
-  void _register(Uint8List bytes, String family, BackendTypeface typeface) {
-    _backend.registerTypeface(typeface, family);
-    assert(() {
-      _debugRegisteredFonts.add(RegisteredFont(bytes, family, typeface.familyName));
-      return true;
-    }());
-    typeface.dispose();
+  /// Registers `typeface` under `family` and disposes it.
+  ///
+  /// If `family` is null, the typeface's own family name is used. The name is
+  /// resolved inside the `try` so that `typeface` is disposed exactly once,
+  /// even if reading `familyName` or registering throws.
+  void _register(Uint8List bytes, String? family, BackendTypeface typeface) {
+    try {
+      final String resolvedFamily = family ?? typeface.familyName;
+      _backend.registerTypeface(typeface, resolvedFamily);
+      assert(() {
+        _debugRegisteredFonts.add(RegisteredFont(bytes, resolvedFamily, typeface.familyName));
+        return true;
+      }());
+    } finally {
+      typeface.dispose();
+    }
   }
 
   @override

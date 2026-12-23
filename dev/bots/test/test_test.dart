@@ -191,6 +191,35 @@ void main() {
       });
     }
 
+    for (final (String subshard, bool runsApps) in <(String, bool)>[
+      ('1_15', true),
+      ('2_15', false),
+      ('10_15', false),
+    ]) {
+      test('tool_integration_tests $subshard app tests', () async {
+        final ProcessResult result = await runScript(
+          <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': subshard},
+          <String>['--dry-run'],
+        );
+        expectExitCode(result, 0);
+        expect(result.stdout, runsApps ? contains('link_hook') : isNot(contains('link_hook')));
+      });
+    }
+
+    test('tool_tests general includes flutter_tools subpackage tests', () async {
+      final ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'tool_tests', 'SUBSHARD': 'general'},
+        <String>['--dry-run'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains(path.join('test', 'general.shard')));
+      expect(result.stdout, contains(path.join('packages', 'flutter_tools_core', 'test')));
+      expect(
+        result.stdout,
+        contains(path.join('packages', 'flutter_tools_extension_linux_prototype', 'test')),
+      );
+    });
+
     test('exits with code 255 when invalid SUBSHARD name', () async {
       final ProcessResult result = await runScript(<String, String>{
         'SHARD': kTestHarnessShardName,

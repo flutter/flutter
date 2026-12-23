@@ -427,6 +427,13 @@ void fl_keyboard_manager_sync_modifier_if_needed(FlKeyboardManager* self,
       self->key_embedder_responder, state, event_time);
 }
 
+void fl_keyboard_manager_release_pressed_keys(FlKeyboardManager* self,
+                                              double event_time) {
+  g_return_if_fail(FL_IS_KEYBOARD_MANAGER(self));
+  fl_key_embedder_responder_release_pressed_keys(self->key_embedder_responder,
+                                                 event_time);
+}
+
 GHashTable* fl_keyboard_manager_get_pressed_state(FlKeyboardManager* self) {
   g_return_val_if_fail(FL_IS_KEYBOARD_MANAGER(self), nullptr);
   return fl_key_embedder_responder_get_pressed_state(

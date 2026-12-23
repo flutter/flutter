@@ -111,6 +111,71 @@ Future<void> testMain() async {
 
       expect(element.style.lineHeight, '20px');
     });
+
+    EditableTextStyle styleWithFontSize(
+      double? fontSize, {
+      double? letterSpacing,
+      double? wordSpacing,
+      double? lineHeight,
+    }) => EditableTextStyle(
+      textDirection: ui.TextDirection.ltr,
+      fontSize: fontSize,
+      textAlign: ui.TextAlign.left,
+      fontFamily: 'Arial',
+      fontWeight: 'bold',
+      letterSpacing: letterSpacing,
+      wordSpacing: wordSpacing,
+      lineHeight: lineHeight,
+    );
+
+    test('raises font size below 16px on iOS while preserving other style properties', () {
+      debugEmulateIosSafari = true;
+      final DomHTMLInputElement element = createDomHTMLInputElement();
+
+      styleWithFontSize(
+        14.0,
+        letterSpacing: 1.5,
+        wordSpacing: 2.5,
+        lineHeight: 20.0,
+      ).applyToDomElement(element);
+
+      expect(element.style.fontSize, '16px');
+      expect(element.style.fontFamily, contains('Arial'));
+      expect(element.style.fontWeight, anyOf('bold', '700'));
+      expect(element.style.letterSpacing, '1.5px');
+      expect(element.style.wordSpacing, '2.5px');
+      expect(element.style.lineHeight, '20px');
+    });
+
+    test('raises null font size to 16px on iOS', () {
+      debugEmulateIosSafari = true;
+      final DomHTMLInputElement element = createDomHTMLInputElement();
+
+      styleWithFontSize(null).applyToDomElement(element);
+
+      expect(element.style.fontSize, '16px');
+    });
+
+    test('preserves font size at or above 16px on iOS', () {
+      debugEmulateIosSafari = true;
+      final DomHTMLInputElement element = createDomHTMLInputElement();
+
+      styleWithFontSize(16.0).applyToDomElement(element);
+      expect(element.style.fontSize, '16px');
+
+      styleWithFontSize(24.0).applyToDomElement(element);
+      expect(element.style.fontSize, '24px');
+      expect(element.style.fontFamily, contains('Arial'));
+      expect(element.style.fontWeight, anyOf('bold', '700'));
+    });
+
+    test('keeps font size below 16px off iOS', () {
+      final DomHTMLInputElement element = createDomHTMLInputElement();
+
+      styleWithFontSize(14.0).applyToDomElement(element);
+
+      expect(element.style.fontSize, '14px');
+    }, skip: isIosSafari);
   });
 
   group('$GloballyPositionedTextEditingStrategy', () {
@@ -219,14 +284,43 @@ Future<void> testMain() async {
       expect(defaultTextEditingRoot.querySelectorAll('input'), hasLength(1));
       final DomElement input = defaultTextEditingRoot.querySelector('input')!;
       expect(editingStrategy!.domElement, input);
-      if (ui_web.browser.operatingSystem == ui_web.OperatingSystem.iOs ||
-          ui_web.browser.operatingSystem == ui_web.OperatingSystem.android) {
-        expect(input.getAttribute('enterkeyhint'), 'send');
-      } else {
-        expect(input.getAttribute('enterkeyhint'), null);
-      }
+      expect(input.getAttribute('enterkeyhint'), 'send');
+
+      // Reconfiguring to an unmapped action removes the stale attribute.
+      editingStrategy!.applyConfiguration(
+        InputConfiguration(viewId: kImplicitViewId, inputAction: 'TextInputAction.none'),
+      );
+      expect(input.getAttribute('enterkeyhint'), isNull);
 
       editingStrategy!.disable();
+    });
+
+    test('Sets and clears inputmode regardless of detected operating system', () {
+      for (final os in <ui_web.OperatingSystem>[
+        ui_web.OperatingSystem.linux,
+        ui_web.OperatingSystem.windows,
+        ui_web.OperatingSystem.macOs,
+        ui_web.OperatingSystem.android,
+        ui_web.OperatingSystem.iOs,
+      ]) {
+        ui_web.browser.debugOperatingSystemOverride = os;
+        final config = InputConfiguration(
+          viewId: kImplicitViewId,
+          inputType: EngineInputType.emailAddress,
+          inputAction: 'TextInputAction.next',
+        );
+        editingStrategy!.enable(config, onChange: trackEditingState, onAction: trackInputAction);
+        final DomElement input = editingStrategy!.domElement!;
+        expect(input.getAttribute('inputmode'), 'email', reason: 'os=$os');
+        expect(input.getAttribute('enterkeyhint'), 'next', reason: 'os=$os');
+
+        editingStrategy!.applyConfiguration(InputConfiguration(viewId: kImplicitViewId));
+        expect(input.getAttribute('inputmode'), isNull, reason: 'os=$os');
+        expect(input.getAttribute('enterkeyhint'), 'done', reason: 'os=$os');
+
+        editingStrategy!.disable();
+      }
+      ui_web.browser.debugOperatingSystemOverride = null;
     });
 
     test('Knows to turn autocorrect off', () {
@@ -3278,6 +3372,36 @@ Future<void> testMain() async {
       hideKeyboard();
     });
 
+    test('sets correct input type on desktop Linux (e.g. Android Desktop site)', () {
+      ui_web.browser.debugOperatingSystemOverride = ui_web.OperatingSystem.linux;
+      ui_web.browser.debugBrowserEngineOverride = ui_web.BrowserEngine.blink;
+
+      textEditing = HybridTextEditing();
+
+      showKeyboard(inputType: 'text');
+      expect(getEditingInputMode(), isNull);
+
+      showKeyboard(inputType: 'number');
+      expect(getEditingInputMode(), 'numeric');
+
+      showKeyboard(inputType: 'number', decimal: true);
+      expect(getEditingInputMode(), 'decimal');
+
+      showKeyboard(inputType: 'phone');
+      expect(getEditingInputMode(), 'tel');
+
+      showKeyboard(inputType: 'emailAddress');
+      expect(getEditingInputMode(), 'email');
+
+      showKeyboard(inputType: 'url');
+      expect(getEditingInputMode(), 'url');
+
+      showKeyboard(inputType: 'none');
+      expect(getEditingInputMode(), 'none');
+
+      hideKeyboard();
+    });
+
     test('sets correct input type for Firefox on Android', () {
       ui_web.browser.debugOperatingSystemOverride = ui_web.OperatingSystem.android;
       ui_web.browser.debugBrowserEngineOverride = ui_web.BrowserEngine.firefox;
@@ -3696,6 +3820,74 @@ Future<void> testMain() async {
     });
   });
 
+  group('placeElement() when placeForm() disables the strategy', () {
+    late HybridTextEditing owner;
+
+    setUp(() {
+      owner = HybridTextEditing();
+    });
+
+    tearDown(clearForms);
+
+    /// A configuration whose autofill group owns the editing element, which is
+    /// what makes `placeElement()` go through `placeForm()`.
+    InputConfiguration autofillGroupConfig() {
+      final List<Map<String, Object?>> fields = createFieldValues(
+        <String>['username', 'password'],
+        <String>['field1', 'field2'],
+      );
+      final focusedAutofillMap = fields.first['autofill']! as Map<String, Object?>;
+      return InputConfiguration(
+        viewId: kImplicitViewId,
+        autofill: AutofillInfo.fromFrameworkMessage(focusedAutofillMap),
+        autofillGroup: EngineAutofillForm.fromFrameworkMessage(
+          kImplicitViewId,
+          focusedAutofillMap,
+          fields,
+        ),
+      );
+    }
+
+    test('$GloballyPositionedTextEditingStrategy places the element on the first enable', () {
+      // initializeTextEditing() places the element before it sets isEnabled, so
+      // the check after placeForm() must let placeElement() reach the focus.
+      final strategy = GlobalStrategyRecordingFocus(owner);
+      owner.debugTextEditingStrategyOverride = strategy;
+      strategy.enable(autofillGroupConfig(), onChange: (_, _) {}, onAction: (_) {});
+
+      expect(strategy.focusedBeforeEnabled, isTrue);
+      strategy.disable();
+    });
+
+    test('$GloballyPositionedTextEditingStrategy does not throw', () {
+      final strategy = GlobalStrategyDisablingInPlaceForm(owner);
+      owner.debugTextEditingStrategyOverride = strategy;
+      strategy.enable(autofillGroupConfig(), onChange: (_, _) {}, onAction: (_) {});
+      expect(strategy.isEnabled, isTrue);
+
+      strategy.disableOnNextPlaceForm = true;
+      expect(strategy.placeElement, returnsNormally);
+
+      // The blur won: the strategy stays disabled and nothing resurrected the
+      // element behind its back.
+      expect(strategy.isEnabled, isFalse);
+      expect(strategy.domElement, isNull);
+    });
+
+    test('$SafariDesktopTextEditingStrategy does not throw', () {
+      final strategy = SafariDesktopStrategyDisablingInPlaceForm(owner);
+      owner.debugTextEditingStrategyOverride = strategy;
+      strategy.enable(autofillGroupConfig(), onChange: (_, _) {}, onAction: (_) {});
+      expect(strategy.isEnabled, isTrue);
+
+      strategy.disableOnNextPlaceForm = true;
+      expect(strategy.placeElement, returnsNormally);
+
+      expect(strategy.isEnabled, isFalse);
+      expect(strategy.domElement, isNull);
+    });
+  });
+
   group('EngineAutofillForm', () {
     test('applies a programmatic change to a non-focused field instead of reverting it', () {
       // A programmatic framework update to a non-focused autofill field must win
@@ -3826,8 +4018,11 @@ Future<void> testMain() async {
       // Editing state is applied to the element.
       expect(passwordElement.value, 'Test');
       // Without semantics, password manager extensions fill these elements,
-      // and some skip elements hidden from assistive technology.
+      // and some skip elements hidden from assistive technology. Keep them out
+      // of the sequential focus order via tabIndex = -1 so keyboard/IME focus
+      // traversal cannot land on them.
       expect(passwordElement.getAttribute('aria-hidden'), isNull);
+      expect(passwordElement.tabIndex, -1);
       // When we only set the `value` without changing selection, the browser
       // automatically sets the selection to the end of the value.
       expect(passwordElement.selectionStart, 4);
@@ -4753,6 +4948,111 @@ Future<void> testMain() async {
       expect(allowedScrollbarWidthValues, contains(createMultilineTextArea().style.scrollbarWidth));
     });
   });
+
+  // Covers the non-semantics default text editing path on iOS, both before any
+  // framework style arrives and after `setStyle` (in either order relative to
+  // `show`). See: https://github.com/flutter/flutter/issues/196959
+  group('$IOSTextEditingStrategy iOS minimum font size', () {
+    late HybridTextEditing testTextEditing;
+    late IOSTextEditingStrategy strategy;
+
+    setUp(() {
+      debugEmulateIosSafari = true;
+      testTextEditing = HybridTextEditing();
+      strategy = IOSTextEditingStrategy(testTextEditing);
+      testTextEditing.debugTextEditingStrategyOverride = strategy;
+      testTextEditing.configuration = singlelineConfig;
+    });
+
+    tearDown(() {
+      if (strategy.isEnabled) {
+        strategy.disable();
+      }
+      cleanForms();
+      debugEmulateIosSafari = false;
+    });
+
+    EditableTextStyle styleWithFontSize(double? fontSize) => EditableTextStyle(
+      textDirection: ui.TextDirection.ltr,
+      fontSize: fontSize,
+      textAlign: ui.TextAlign.left,
+      fontFamily: 'Arial',
+      fontWeight: 'normal',
+      letterSpacing: null,
+      wordSpacing: null,
+      lineHeight: null,
+    );
+
+    test('seeds a newly created input with 16px before any style arrives', () {
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.tagName.toLowerCase(), 'input');
+      expect(strategy.activeDomElement.style.fontSize, '16px');
+    });
+
+    test('seeds a newly created textarea with 16px before any style arrives', () {
+      testTextEditing.configuration = multilineConfig;
+      strategy.enable(multilineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.tagName.toLowerCase(), 'textarea');
+      expect(strategy.activeDomElement.style.fontSize, '16px');
+    });
+
+    test('raises a framework font below 16px sent after enable', () {
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      strategy.updateElementStyle(styleWithFontSize(14.0));
+
+      expect(strategy.activeDomElement.style.fontSize, '16px');
+      expect(strategy.activeDomElement.style.fontFamily, contains('Arial'));
+    });
+
+    test('raises a framework font below 16px sent before enable', () {
+      strategy.updateElementStyle(styleWithFontSize(14.0));
+
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.style.fontSize, '16px');
+      expect(strategy.activeDomElement.style.fontFamily, contains('Arial'));
+    });
+
+    test('preserves a framework font above 16px', () {
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      strategy.updateElementStyle(styleWithFontSize(24.0));
+
+      expect(strategy.activeDomElement.style.fontSize, '24px');
+      expect(strategy.activeDomElement.style.fontFamily, contains('Arial'));
+      expect(strategy.activeDomElement.style.fontWeight, 'normal');
+    });
+
+    test('preserves a framework font above 16px sent before enable', () {
+      strategy.updateElementStyle(styleWithFontSize(24.0));
+
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.style.fontSize, '24px');
+      expect(strategy.activeDomElement.style.fontFamily, contains('Arial'));
+      expect(strategy.activeDomElement.style.fontWeight, 'normal');
+    });
+  });
+
+  group('$DefaultTextEditingStrategy non-iOS font size', () {
+    test('does not seed 16px before a framework style arrives', () {
+      final testTextEditing = HybridTextEditing();
+      final strategy = GloballyPositionedTextEditingStrategy(testTextEditing);
+      testTextEditing.debugTextEditingStrategyOverride = strategy;
+      addTearDown(() {
+        if (strategy.isEnabled) {
+          strategy.disable();
+        }
+      });
+
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.style.fontSize, isEmpty);
+    });
+  }, skip: isIosSafari);
 }
 
 DomKeyboardEvent dispatchKeyboardEvent(DomEventTarget target, String type, {required int keyCode}) {
@@ -4930,6 +5230,50 @@ void clearForms() {
 /// Waits until the text strategy closes and moves the focus accordingly.
 Future<void> waitForTextStrategyStopPropagation() async {
   await Future<void>.delayed(Duration.zero);
+}
+
+/// Simulates `placeForm()` tearing the strategy down before it returns.
+///
+/// Appending a focused element to a detached form fires a synchronous `blur`
+/// with a null `relatedTarget`, which reaches `strategy.disable()` without
+/// yielding to the event loop. `placeElement()` then resumes on a strategy
+/// whose `domElement` is already null.
+mixin _DisableInsidePlaceFormMixin on DefaultTextEditingStrategy {
+  /// Set after `enable()`, so that only the next `placeForm()` disables.
+  bool disableOnNextPlaceForm = false;
+
+  @override
+  void placeForm() {
+    super.placeForm();
+    if (disableOnNextPlaceForm) {
+      disableOnNextPlaceForm = false;
+      disable();
+    }
+  }
+}
+
+class GlobalStrategyRecordingFocus extends GloballyPositionedTextEditingStrategy {
+  GlobalStrategyRecordingFocus(super.owner);
+
+  /// Whether the element got the focus before [isEnabled] was set, which only
+  /// placeElement() does while the strategy initializes.
+  bool focusedBeforeEnabled = false;
+
+  @override
+  void moveFocusToActiveDomElement() {
+    focusedBeforeEnabled |= !isEnabled;
+    super.moveFocusToActiveDomElement();
+  }
+}
+
+class GlobalStrategyDisablingInPlaceForm extends GloballyPositionedTextEditingStrategy
+    with _DisableInsidePlaceFormMixin {
+  GlobalStrategyDisablingInPlaceForm(super.owner);
+}
+
+class SafariDesktopStrategyDisablingInPlaceForm extends SafariDesktopTextEditingStrategy
+    with _DisableInsidePlaceFormMixin {
+  SafariDesktopStrategyDisablingInPlaceForm(super.owner);
 }
 
 class GlobalTextEditingStrategySpy extends GloballyPositionedTextEditingStrategy {

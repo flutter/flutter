@@ -25,7 +25,11 @@ void main(List<String> args) {
 
   parser.addOption('asset-name', abbr: 'n', help: 'Name to be used for the generated constant.');
 
-  parser.addOption('part-of', abbr: 'p', help: "Library name to add a dart 'part of' clause for.");
+  parser.addOption(
+    'part-of',
+    abbr: 'p',
+    help: "URI of the library to add a dart 'part of' clause for, relative to the output file.",
+  );
 
   parser.addOption(
     'header',
@@ -68,9 +72,7 @@ void main(List<String> args) {
   }
 
   if (argResults.wasParsed('part-of')) {
-    generatedSb.write(
-      'part of ${argResults['part-of']}; // ignore: use_string_in_part_of_directives\n',
-    );
+    generatedSb.write("part of '${argResults['part-of']}';\n");
   }
 
   final animation = Animation.fromFrameData(frames);

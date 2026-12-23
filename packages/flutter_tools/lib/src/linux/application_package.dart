@@ -56,7 +56,14 @@ class BuildableLinuxApp extends LinuxApp {
     final String? binaryName = getCmakeExecutableName(project);
     final FileSystem fileSystem = project.cmakeFile.fileSystem;
     return fileSystem.path.join(
-      getLinuxBuildDirectory(null, flavor: flavor, toolContext: _toolContext),
+      getLinuxBuildDirectory(
+        null,
+        config: _toolContext.config,
+        fileSystem: _toolContext.fs,
+        operatingSystemUtils: _toolContext.os,
+        platform: _toolContext.platform,
+        flavor: flavor,
+      ),
       buildMode.cliName,
       'bundle',
       binaryName,

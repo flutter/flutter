@@ -82,6 +82,7 @@ bool EmbedderTestBackingStoreProducerVulkan::Create(
     return false;
   }
   backing_store_out->type = kFlutterBackingStoreTypeVulkan;
+  backing_store_out->vulkan.struct_size = sizeof(FlutterVulkanBackingStore);
 
   FlutterVulkanImage* image = new FlutterVulkanImage();
   image->struct_size = sizeof(FlutterVulkanImage);

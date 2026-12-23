@@ -12,14 +12,13 @@ import '../device.dart';
 import '../doctor.dart';
 import '../runner/flutter_command.dart';
 
+/// Dependencies required by [DevicesCommand].
+abstract interface class DevicesCommandContext
+    implements DeviceManagerProvider, DoctorProvider, FlutterCommandContext, TerminalProvider {}
+
 /// The `flutter devices` command, which lists all connected devices.
-class DevicesCommand extends FlutterCommand {
-  DevicesCommand({
-    required this._deviceManager,
-    required this._doctor,
-    required super.toolContext,
-    super.verboseHelp,
-  }) {
+class DevicesCommand extends FlutterCommand<DevicesCommandContext> {
+  DevicesCommand({required super.context, super.verboseHelp}) {
     CommonOptions.machine.addTo(argParser, verboseHelp: verboseHelp);
     argParser.addOption(
       'timeout',
@@ -29,9 +28,6 @@ class DevicesCommand extends FlutterCommand {
     );
     registerOptionBundle(const DeviceDiscoveryOptionsBundle());
   }
-
-  final DeviceManager _deviceManager;
-  final Doctor _doctor;
 
   @override
   final name = 'devices';
@@ -57,8 +53,7 @@ class DevicesCommand extends FlutterCommand {
   @override
   Future<void> validateCommand() {
     if (argResults?['timeout'] != null) {
-      final Logger logger = toolContext.logger;
-      final Terminal terminal = toolContext.terminal;
+      final DevicesCommandContext(:Logger logger, :Terminal terminal) = context;
       logger.printWarning(
         '${terminal.warningMark} The "--timeout" argument is deprecated; use "--${FlutterOptions.kDeviceTimeout}" instead.',
       );
@@ -68,7 +63,7 @@ class DevicesCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    if (!_doctor.canListAnything) {
+    if (!context.doctor.canListAnything) {
       throwToolExit(
         "Unable to locate a development device; please run 'flutter doctor' for "
         'information about installing additional components.',
@@ -77,9 +72,9 @@ class DevicesCommand extends FlutterCommand {
     }
 
     final output = DevicesCommandOutput(
-      platform: toolContext.platform,
-      logger: toolContext.logger,
-      deviceManager: _deviceManager,
+      platform: context.platform,
+      logger: context.logger,
+      deviceManager: context.deviceManager,
       deviceDiscoveryTimeout: deviceDiscoveryTimeout,
       deviceConnectionInterface: deviceConnectionInterface,
     );

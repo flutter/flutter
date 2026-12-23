@@ -295,4 +295,25 @@ void main() {
 
     expect(expected.isEmpty, isTrue, reason: 'All expected targets were found');
   });
+
+  test('query targets rejects a malformed target pattern with a hint', () async {
+    final testEnvironment = TestEnvironment.withTestEngine();
+    addTearDown(testEnvironment.cleanup);
+
+    final builders = TestBuilderConfig();
+    builders.addBuild(name: 'linux/host_debug', dimension: TestDroneDimension.linux);
+    final runner = ToolCommandRunner(
+      environment: testEnvironment.environment,
+      configs: {
+        'linux_test_config': builders.buildConfig(path: 'ci/builders/linux_test_config.json'),
+      },
+    );
+    final int result = await runner.run(['query', 'targets', 'flutter/fml']);
+
+    expect(result, equals(1));
+    expect(testEnvironment.processHistory, isEmpty, reason: 'gn should not run for invalid input');
+    expect(stringsFromLogs(testEnvironment.testLogs), [
+      allOf(contains('Invalid target pattern "flutter/fml"'), isNot(contains('#0'))),
+    ]);
+  });
 }

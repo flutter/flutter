@@ -30,6 +30,7 @@ CAPABILITY_TEST(SupportsDeviceTransientTextures, false);
 CAPABILITY_TEST(SupportsTriangleFan, false);
 CAPABILITY_TEST(SupportsExtendedRangeFormats, false);
 CAPABILITY_TEST(NeedsPartitionedHostBuffer, false);
+CAPABILITY_TEST(NeedsTextureGradients, false);
 
 TEST(CapabilitiesTest, DefaultColorFormat) {
   auto defaults = CapabilitiesBuilder().Build();
@@ -111,6 +112,14 @@ TEST(CapabilitiesTest, SupportsTextureCompression) {
       astc_hdr->SupportsTextureCompression(CompressedTextureFamily::kASTC));
   EXPECT_TRUE(
       astc_hdr->SupportsTextureCompression(CompressedTextureFamily::kASTCHDR));
+}
+
+TEST(CapabilitiesTest, SupportsFloat16Formats) {
+  auto defaults = CapabilitiesBuilder().Build();
+  EXPECT_FALSE(defaults->SupportsFloat16Formats());
+
+  auto mutated = CapabilitiesBuilder().SetSupportsFloat16Formats(true).Build();
+  EXPECT_TRUE(mutated->SupportsFloat16Formats());
 }
 
 TEST(CapabilitiesTest, MinUniformAlignment) {
