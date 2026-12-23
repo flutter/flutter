@@ -1097,7 +1097,9 @@ starts no shell script). What a presubmit's Windows framework, tool and
 plugin tests take from the bucket for these three builds is Bazel's from
 there on. The arm64 builds (`windows_arm_host_engine.json`), the Android
 builders' Windows `gen_snapshot` (`windows_android_aot_engine.json`) and the
-test builders' own builds are GN's.
+test builders' own builds are GN's. The arm64 builds have a configuration
+and an install here (`ci/builders/configs.bazelrc`: the arm64 Windows
+platform, `docs/toolchains.md`), and the debug one is on trial (below).
 
 **The trial of a build that ships** is how each of the three came there,
 and how the others will: a test step of `Windows windows_unopt`, right
@@ -1196,7 +1198,18 @@ Bazel's actions 1,993 came from the workers' cache -- 1,995 of the tools'
 2,115 compiles have the command line they had in the profile build -- and
 3,560 ran there. That trial has left the builder again too.
 
-No step tries a build now. The debug build's trial ran in six presubmits
+**The arm64 debug build is on trial now**: `ci\host_debug_arm64` of
+`windows_arm_host_engine.json`, the build an x64 machine makes for Windows
+on arm64 (`tools/gn --windows-cpu arm64`), with 40 minutes. GN's builder
+builds it too, so the bucket holds GN's archives of the same commit, and
+the report says besides which machine each DLL and program is for: arm64,
+but for the `gen_snapshot.exe` beside the engine's DLL, which GN builds with
+its host toolchain and which runs where an application is built. No
+presubmit runs what such a build makes -- none of its test builders is an
+arm64 Windows machine -- so the archives held against GN's are all a
+presubmit shows of it.
+
+The x64 debug build's trial ran in six presubmits
 with one result: GN's entries and modes in every archive, 30 of the 36
 entries of `artifacts.zip` byte for byte, and the differences
 `docs/artifacts.md` lists -- the largest the shell's DLL, 27,648 bytes more

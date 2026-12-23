@@ -161,8 +161,10 @@ sandbox contribute.
 
 ## Known gaps
 
-- No Fuchsia or riscv64 Linux build; of Windows, the toolchain, its test
-  and `fml_unittests` alone.
+- No Fuchsia or riscv64 Linux build. Of Windows, CI's x64 host builds are
+  Bazel's; the arm64 ones are on trial, and the Android builders' Windows
+  `gen_snapshot` and the Windows test builders' own builds are GN's
+  (`ci.md`).
 - Without `gclient sync`, on a Mac, the host build
   (`//engine/src/flutter:flutter`), nineteen of the host's test targets and
   `et` have been built and run, and a first module has been linked with the

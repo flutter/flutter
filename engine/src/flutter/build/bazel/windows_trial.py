@@ -37,9 +37,9 @@ GN's builder really uploaded for the same commit:
     test builders start, to a bucket anyone can read. The report says, for
     each archive, whether the entries are GN's and in GN's order, which
     have other sizes, modes or bytes, and for each DLL and program in an
-    archive what it exports, which DLLs it imports and how its bytes are
-    spread over its sections on either side. The whole lists are kept as
-    files.
+    archive which machine it is for, what it exports, which DLLs it
+    imports and how its bytes are spread over its sections on either
+    side. The whole lists are kept as files.
   * Where both archives hold a binary's PDB, the two links are then held
     against each other piece by piece. A PDB says what its link was made
     of, and llvm-pdbutil lists it: the object files, the pieces of them the
@@ -122,6 +122,15 @@ LISTINGS = (
     ('links', ['--coff-exports', '--coff-imports', '--coff-debug-directory']),
     ('sections', ['--sections']),
 )
+
+# The line of a listing that says what the tool took the file for, the
+# machine in its name: `Format: COFF-ARM64`, `Format: COFF-x86-64`. Every
+# listing begins with the file's name and this line. A build for arm64
+# ships programs for both machines: the ones that run on the target, and
+# the gen_snapshot beside the engine's DLL, which runs on the machine that
+# builds an application.
+FORMAT_LINE = re.compile(r'^Format: (\S+)$')
+NO_FORMAT = 'of a format the listing does not name'
 
 # What a binary's PDB is called in an archive, after the binary's own name.
 PDB = '.pdb'
@@ -356,17 +365,33 @@ def revision(repo_root):
   return text if result.returncode == 0 and re.fullmatch(r'[0-9a-f]{40}', text) else None
 
 
+def binary_format(text):
+  """The format a listing of llvm-readobj names for its file, None where it names none."""
+  for line in text.splitlines():
+    found = FORMAT_LINE.match(line.strip())
+    if found:
+      return found.group(1)
+  return None
+
+
 def binary_lines(label, of_gn, of_bazel):
   """What the report says of a binary both archives have, from each side's facts.
 
-  The facts are (exports, imported DLLs, the PDB's path, sections, size):
-  first how Bazel's names differ from GN's, or that they do not; then each
-  side's size, sections and PDB.
+  The facts are (exports, imported DLLs, the PDB's path, sections, size,
+  format): first that Bazel's is for another machine than GN's, when it
+  is; then how its names differ from GN's, or that they do not; then each
+  side's format, size, sections and PDB.
   """
+  lines = []
+  if of_gn[5] != of_bazel[5]:
+    lines.append(
+        "binary: %s against GN's: %s where GN's is %s" %
+        (label, of_bazel[5] or NO_FORMAT, of_gn[5] or NO_FORMAT)
+    )
   differences = []
   for kind, index in (('export(s)', 0), ('imported DLL(s)', 1)):
     differences += windows_probe.name_differences(kind, of_gn[index], of_bazel[index])
-  lines = ["binary: %s against GN's: %s" % (label, line) for line in differences]
+  lines += ["binary: %s against GN's: %s" % (label, line) for line in differences]
   if not differences:
     lines.append(
         "binary: %s: GN's %d export(s) and %d imported DLL(s), name for name" %
@@ -374,9 +399,11 @@ def binary_lines(label, of_gn, of_bazel):
     )
   for whose, facts in (('GN', of_gn), ('Bazel', of_bazel)):
     sections = ', '.join('%s %d' % pair for pair in facts[3]) or 'none read'
+    machine = facts[5] or NO_FORMAT
+    pdb = windows_probe.pdb_words(facts[2])
     lines.append(
-        'binary: %s (%s): %d bytes; sections: %s; its PDB: %s' %
-        (label, whose, facts[4], sections, windows_probe.pdb_words(facts[2]))
+        'binary: %s (%s): %s, %d bytes; sections: %s; its PDB: %s' %
+        (label, whose, machine, facts[4], sections, pdb)
     )
   return lines
 
@@ -753,8 +780,9 @@ class Trial:
   def binary_facts(self, archive, path, name, whose):
     """What llvm-readobj says of the entry `name` of the archive at `path`.
 
-    (exports, imported DLLs, the PDB's path, sections, size); None when the
-    entry is not unpacked or the tool does not read it, which is said.
+    (exports, imported DLLs, the PDB's path, sections, size, format); None
+    when the entry is not unpacked or the tool does not read it, which is
+    said.
     """
     directory = tempfile.mkdtemp(prefix=whose, dir=self.kept)
     label = '%s in %s (%s)' % (name, archive, whose)
@@ -780,7 +808,8 @@ class Trial:
       return None
     finally:
       windows_probe.remove_tree(directory)
-    return windows_probe.link_facts(texts[0]) + (windows_probe.section_sizes(texts[1]), size)
+    facts = windows_probe.link_facts(texts[0])
+    return facts + (windows_probe.section_sizes(texts[1]), size, binary_format(texts[1]))
 
   def compare_pieces(self):
     """Each binary whose PDB both archives hold: its link held against GN's, piece by piece."""

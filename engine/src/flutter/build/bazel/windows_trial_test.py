@@ -31,6 +31,7 @@ import windows_probe  # pylint: disable=wrong-import-position
 import windows_trial  # pylint: disable=wrong-import-position
 
 BUILDER_FILE = 'flutter/ci/builders/windows_host_engine.json'
+ARM_BUILDER_FILE = 'flutter/ci/builders/windows_arm_host_engine.json'
 
 # A builder file's build as windows_host_engine.json writes its first.
 HOST_DEBUG = {
@@ -116,7 +117,11 @@ DebugDirectory [
   }
 ]
 """
-SECTIONS = """Sections [
+SECTIONS = """File: a.dll
+Format: COFF-x86-64
+Arch: x86_64
+AddressSize: 64bit
+Sections [
   Section {
     Number: 1
     Name: .text (2E 74 65 78 74 00 00 00)
@@ -366,9 +371,26 @@ class BuilderBuildTest(TrialTestCase):
           step['name']
       )
       self.assertEqual(step['max_attempts'], 1, step['name'])
-    # No build is on trial now: the x64 host builds are the builders' own
-    # under Bazel, and the next trials come with the next builds' port.
-    self.assertEqual(tried, [])
+    # The arm64 debug build is on trial. The x64 host builds are the
+    # builders' own under Bazel and are tried no more.
+    self.assertEqual(tried, ['ci/host_debug_arm64'])
+
+  def test_the_checked_in_arm64_builds_are_gns_and_can_be_tried(self):
+    # windows_arm_host_engine.json's three builds are GN's: the bucket holds
+    # GN's archives of them, which is what a trial is held against.
+    engine_src = checked_in_engine_src()
+    if engine_src is None:
+      self.skipTest('no builder files beside the module')
+    directories = []
+    for name in ('ci\\host_debug_arm64', 'ci\\host_profile_arm64', 'ci\\host_release_arm64'):
+      build = windows_trial.builder_build(engine_src, ARM_BUILDER_FILE, name)
+      self.assertIn('--windows-cpu', build['flags'], name)
+      self.assertTrue(build['targets'], name)
+      self.assertTrue(build['uploads'], name)
+      directories.append(build['directory'])
+    self.assertEqual(
+        directories, ['ci/host_debug_arm64', 'ci/host_profile_arm64', 'ci/host_release_arm64']
+    )
 
 
 class BazelFlagsTest(unittest.TestCase):
@@ -556,16 +578,18 @@ class DownloadTest(TrialTestCase):
 
 class BinaryLinesTest(unittest.TestCase):
 
-  FACTS = (['Run', 'Stop'], ['kernel32.dll'], 'a.dll.pdb', [('.text', 512), ('.rdata', 64)], 4096)
+  FACTS = (['Run', 'Stop'], ['kernel32.dll'], 'a.dll.pdb', [('.text', 512),
+                                                            ('.rdata', 64)], 4096, 'COFF-x86-64')
 
   def test_the_same_names_and_each_sides_bytes(self):
-    of_gn = self.FACTS[:2] + ('C:\\b\\out\\a.dll.pdb', [('.text', 1024)], 8192)
+    of_gn = self.FACTS[:2] + ('C:\\b\\out\\a.dll.pdb', [('.text', 1024)], 8192, 'COFF-x86-64')
     self.assertEqual(
         windows_trial.binary_lines('a.dll in a.zip', of_gn, self.FACTS), [
             "binary: a.dll in a.zip: GN's 2 export(s) and 1 imported DLL(s), name for name",
-            'binary: a.dll in a.zip (GN): 8192 bytes; sections: .text 1024; '
+            'binary: a.dll in a.zip (GN): COFF-x86-64, 8192 bytes; sections: .text 1024; '
             'its PDB: a.dll.pdb (after a directory)',
-            'binary: a.dll in a.zip (Bazel): 4096 bytes; sections: .text 512, .rdata 64; '
+            'binary: a.dll in a.zip (Bazel): COFF-x86-64, 4096 bytes; '
+            'sections: .text 512, .rdata 64; '
             'its PDB: a.dll.pdb (no directory)',
         ]
     )
@@ -581,6 +605,45 @@ class BinaryLinesTest(unittest.TestCase):
     )
     self.assertEqual(len(lines), 4)
     self.assertNotIn('name for name', ''.join(lines))
+
+  def test_another_machine_is_said_first(self):
+    # An arm64 build's programs are for arm64, but for the gen_snapshot
+    # beside the engine's DLL: the wrong one in either place shows here.
+    of_bazel = self.FACTS[:5] + ('COFF-ARM64',)
+    lines = windows_trial.binary_lines('a.exe in a.zip', self.FACTS, of_bazel)
+    self.assertEqual(
+        lines[0], "binary: a.exe in a.zip against GN's: COFF-ARM64 where GN's is COFF-x86-64"
+    )
+    self.assertIn('name for name', lines[1])
+    self.assertIn('(GN): COFF-x86-64, 4096 bytes', lines[2])
+    self.assertIn('(Bazel): COFF-ARM64, 4096 bytes', lines[3])
+    self.assertEqual(len(lines), 4)
+
+  def test_a_format_the_listing_does_not_name(self):
+    of_bazel = self.FACTS[:5] + (None,)
+    lines = windows_trial.binary_lines('a.exe in a.zip', self.FACTS, of_bazel)
+    self.assertEqual(
+        lines[0], "binary: a.exe in a.zip against GN's: of a format the listing does not name "
+        "where GN's is COFF-x86-64"
+    )
+    self.assertIn('(Bazel): of a format the listing does not name, 4096 bytes', lines[3])
+
+
+class BinaryFormatTest(unittest.TestCase):
+  """The machine a binary is for, off the first lines of llvm-readobj's listing."""
+
+  def test_the_format_line(self):
+    self.assertEqual(windows_trial.binary_format(SECTIONS % '0x200'), 'COFF-x86-64')
+    self.assertEqual(
+        windows_trial.binary_format('File: a.dll\nFormat: COFF-ARM64\nArch: aarch64\n'),
+        'COFF-ARM64'
+    )
+
+  def test_a_listing_without_one(self):
+    self.assertIsNone(windows_trial.binary_format(''))
+    self.assertIsNone(windows_trial.binary_format('Sections [\n]\n'))
+    # The line itself, not a word like it further down.
+    self.assertIsNone(windows_trial.binary_format('  Name: Format: x\nFormat:\n'))
 
 
 class PdbListingTest(unittest.TestCase):
@@ -994,9 +1057,9 @@ class TrialTest(TrialRun):
         'archive: dart-sdk-windows-x64.zip: not there '
         '(out/ci/host_debug/zip_archives/dart-sdk-windows-x64.zip)',
         "binary: a.dll in artifacts.zip: GN's 1 export(s) and 1 imported DLL(s), name for name",
-        'binary: a.dll in artifacts.zip (GN): 6 bytes; sections: .text 1024; '
+        'binary: a.dll in artifacts.zip (GN): COFF-x86-64, 6 bytes; sections: .text 1024; '
         'its PDB: a.dll.pdb (after a directory)',
-        'binary: a.dll in artifacts.zip (Bazel): 8 bytes; sections: .text 512; '
+        'binary: a.dll in artifacts.zip (Bazel): COFF-x86-64, 8 bytes; sections: .text 512; '
         'its PDB: a.dll.pdb (no directory)',
         "binary: tester.exe in artifacts.zip: GN's 1 export(s) and 1 imported DLL(s), "
         'name for name',
