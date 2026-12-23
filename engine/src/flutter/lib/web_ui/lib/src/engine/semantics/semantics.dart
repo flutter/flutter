@@ -1062,15 +1062,7 @@ abstract class SemanticRole {
     }
     // Clean up aria-owns relationship.
     else if (semanticsObject._previousTraversalParent != -1) {
-      final SemanticsObject? parent =
-          semanticsObject.owner._semanticsTree[semanticsObject._previousTraversalParent];
-      if (parent != null) {
-        final List<String>? children = parent.element.getAttribute('aria-owns')?.split(' ');
-        if (children != null) {
-          children.removeWhere((String child) => child == getIdAttribute(semanticsObject.id));
-          parent.element.setAttribute('aria-owns', children.join(' '));
-        }
-      }
+      semanticsObject._removeFromAriaOwns(semanticsObject._previousTraversalParent);
     }
   }
 
@@ -1824,6 +1816,25 @@ class SemanticsObject {
   int get traversalParent => _traversalParent;
   int _traversalParent = -1;
   int _previousTraversalParent = -1;
+
+  /// Removes this node's ID from the `aria-owns` attribute of the node with the
+  /// given [parentId].
+  ///
+  /// Does nothing if the parent has no role yet, or is no longer in the tree,
+  /// which happens when it is removed together with this node.
+  void _removeFromAriaOwns(int parentId) {
+    final DomElement? parentElement = owner._semanticsTree[parentId]?.semanticRole?.element;
+    final List<String>? children = parentElement?.getAttribute('aria-owns')?.split(' ');
+    if (parentElement == null || children == null) {
+      return;
+    }
+    children.remove(SemanticRole.getIdAttribute(id));
+    if (children.isEmpty) {
+      parentElement.removeAttribute('aria-owns');
+    } else {
+      parentElement.setAttribute('aria-owns', children.join(' '));
+    }
+  }
 
   static const int _traversalParentIndex = 1 << 29;
 
@@ -3332,6 +3343,9 @@ class EngineSemanticsOwner {
     }
 
     for (final removal in removals) {
+      if (removal.traversalParent != -1) {
+        removal._removeFromAriaOwns(removal.traversalParent);
+      }
       _semanticsTree.remove(removal.id);
       removal.dispose();
     }
