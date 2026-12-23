@@ -325,9 +325,9 @@ Assumptions fileAssumptions(Assumptions assumptions, String gnPackage, Converted
 
 /// What ANGLE's files are evaluated under: ANGLE is the hosts' (the GPU
 /// suites' GL implementation), Linux's, a Mac's and Windows' -- its Vulkan
-/// backend on all three, the desktop GL backend on Linux and Windows, the
-/// Metal one on a Mac and the Direct3D 11 one on Windows -- with tools/gn's
-/// arguments for ANGLE.
+/// backend on all three, the desktop GL backend on Linux and on Windows for
+/// x64, the Metal one on a Mac and the Direct3D 11 one on Windows -- with
+/// tools/gn's arguments for ANGLE.
 const Map<String, GnValue> angleHosts = <String, GnValue>{
   'is_android': GnBoolValue(false),
   'is_ios': GnBoolValue(false),
@@ -345,8 +345,21 @@ const Map<String, GnValue> angleHosts = <String, GnValue>{
   // tools/gn's arguments for ANGLE (to_gn_args): nothing beyond the
   // libraries, no X11 or Wayland, no validation layers, the Vulkan trees of
   // vulkan-deps; and no GL backend where the host is a Mac (OpenGL is
-  // deprecated there) -- ANGLE being the host's, where the target is one.
-  'angle_enable_gl': GnConditionValue(ConditionNot(ConditionVariable('is_mac'))),
+  // deprecated there) -- ANGLE being the host's, where the target is one --
+  // nor where Windows is built for arm64 (angle.gni's is_win_arm64, `is_win
+  // && target_cpu == "arm64"`, one of the terms of its angle_enable_gl:
+  // "Currently Windows on Arm doesn't support OpenGL or Vulkan"). The
+  // denied conjunction is written as the evaluator reads one in a GN file,
+  // by its terms' denials: `!is_win || target_cpu != "arm64"`.
+  'angle_enable_gl': GnConditionValue(
+    ConditionAnd(<Condition>[
+      ConditionNot(ConditionVariable('is_mac')),
+      ConditionOr(<Condition>[
+        ConditionNot(ConditionVariable('is_win')),
+        ConditionComparison('target_cpu', false, 'arm64'),
+      ]),
+    ]),
+  ),
   // ... and a context check on every call where the host is Windows
   // (tools/gn: against crashes there; the engine's ANGLE fork holds
   // ANGLE's global mutex in the EGL entry points under the same flag). The

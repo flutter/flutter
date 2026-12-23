@@ -149,7 +149,8 @@ selects.config_setting_group(
 
 # GN's prebuilt_dart_sdk outside the host toolchain (common/config.gni): the
 # prebuilt SDK of the *target* -- the host's own for the host's build,
-# linux-arm64's for the Linux arm64 cross build, the Mac's for the macOS
+# linux-arm64's for the Linux arm64 cross build, windows-arm64's for the
+# Windows one (--windows-cpu arm64), the Mac's for the macOS
 # platforms (a Mac's host build is the platform of its --mac-cpu, x64 or
 # arm64, whichever Mac builds it: ci/builders) -- which build/dart lays
 # into the build directory as dart-sdk/ and build/archives ships as
@@ -158,12 +159,23 @@ selects.config_setting_group(
 # A build for anything but the host's own OS and CPU GN builds in a
 # toolchain other than the host's, whose build-time tools land under
 # clang_<host cpu>/: Linux arm64 and the Android ABIs from a Linux x64 host,
-# the other CPU's build from a Mac (the wasm platform builds no VM).
+# Windows arm64 from a Windows x64 host, the other CPU's build from a Mac
+# (the wasm platform builds no VM).
 selects.config_setting_group(
     name = "host_own",
     match_all = [
         HOST_OS_CONSTRAINT,
         HOST_CPU_CONSTRAINT,
+    ],
+)
+
+# Windows on arm64 (build/bazel/toolchains:windows_arm64): a specialization
+# of its OS's and of its CPU's constraint for select().
+config_setting(
+    name = "windows_arm64",
+    constraint_values = [
+        "@platforms//os:windows",
+        "@platforms//cpu:aarch64",
     ],
 )
 
@@ -301,6 +313,7 @@ filegroup(
         # the host's serves the build-time tools.
         ":ios_arm64": [HOST_DART_SDK + "//:all_files"],
         ":ios_x64": [HOST_DART_SDK + "//:all_files"],
+        ":windows_arm64": ["@dart_sdk_windows_arm64//:all_files"],
         "@platforms//cpu:aarch64": ["@dart_sdk_linux_arm64//:all_files"],
         "//conditions:default": [HOST_DART_SDK + "//:all_files"],
     }),
@@ -606,8 +619,16 @@ gn_build(
         },
     }) | select({
         # A Windows build's executables: GN's toolchain there writes them
-        # with .exe (the host's own build is the only one; the products keep
-        # their names).
+        # with .exe (the products keep their names). In the host's own
+        # build the build-time tools are the target's programs; in the
+        # arm64 build they are the host toolchain's, under its directory,
+        # as in every cross build (out_paths' first select).
+        ":windows_arm64": {
+            "analyze_snapshot": "analyze_snapshot.exe",
+            "analyze_snapshot_host": "clang_%s/analyze_snapshot.exe" % HOST_CPU,
+            "gen_snapshot": "gen_snapshot.exe",
+            "gen_snapshot_host": "clang_%s/gen_snapshot.exe" % HOST_CPU,
+        },
         "@platforms//os:windows": {
             "analyze_snapshot": "analyze_snapshot.exe",
             "analyze_snapshot_host": "analyze_snapshot.exe",

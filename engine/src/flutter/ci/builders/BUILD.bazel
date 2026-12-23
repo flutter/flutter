@@ -2214,9 +2214,7 @@ install(
 )
 
 # windows_arm_host_engine.json: ci\host_debug_arm64
-#   no configuration (configs.bazelrc); the flags would be:
-#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=debug
-# Not built, no Bazel counterpart yet: flutter/shell/platform/windows/client_wrapper:client_wrapper_archive.
+#   bazel run --config=host_debug_arm64 :host_debug_arm64
 install(
     name = "host_debug_arm64",
     testonly = True,
@@ -2226,6 +2224,7 @@ install(
         "//engine/src/flutter/build/archives:embedder",
         "//engine/src/flutter/build/archives:windows_flutter",
         "//engine/src/flutter/impeller/toolkit/interop:sdk",
+        "//engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_archive",
         "//engine/src/flutter/tools/font_subset:font_subset",
     ],
     directory = "ci/host_debug_arm64",
@@ -2236,15 +2235,14 @@ install(
 )
 
 # windows_arm_host_engine.json: ci\host_profile_arm64
-#   no configuration (configs.bazelrc); the flags would be:
-#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:thin_lto
-# Not built, no Bazel counterpart yet: windows.
+#   bazel run --config=windows_host_profile_arm64 :windows_host_profile_arm64
 install(
     name = "windows_host_profile_arm64",
     testonly = True,
     contents = [
         "//engine/src/flutter/build/archives:windows_flutter",
         "//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot",
+        "//engine/src/flutter/shell/platform/windows:windows",
     ],
     directory = "ci/host_profile_arm64",
     target_compatible_with = select({
@@ -2254,15 +2252,14 @@ install(
 )
 
 # windows_arm_host_engine.json: ci\host_release_arm64
-#   no configuration (configs.bazelrc); the flags would be:
-#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:thin_lto
-# Not built, no Bazel counterpart yet: windows.
+#   bazel run --config=windows_host_release_arm64 :windows_host_release_arm64
 install(
     name = "windows_host_release_arm64",
     testonly = True,
     contents = [
         "//engine/src/flutter/build/archives:windows_flutter",
         "//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot",
+        "//engine/src/flutter/shell/platform/windows:windows",
     ],
     directory = "ci/host_release_arm64",
     target_compatible_with = select({

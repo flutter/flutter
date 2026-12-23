@@ -51,3 +51,20 @@ filegroup(
         exclude_directories = 0,
     ),
 )
+
+# The same for a link for arm64 (//build/config/win:sdk_link's directories
+# for that CPU).
+filegroup(
+    name = "link_files_arm64",
+    srcs = glob(
+        [
+            "VC/Tools/MSVC/*/atlmfc/lib/arm64",
+            "VC/Tools/MSVC/*/lib/arm64",
+            "Windows Kits/10/Include/*/ucrt",
+            "Windows Kits/10/Lib/*/ucrt/arm64",
+            "Windows Kits/10/Lib/*/um/arm64",
+        ],
+        allow_empty = True,
+        exclude_directories = 0,
+    ),
+)

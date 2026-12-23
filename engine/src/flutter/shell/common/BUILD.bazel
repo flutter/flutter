@@ -868,6 +868,11 @@ flutter_cc_test(
             "-Wno-redundant-parens",  # from //flutter/third_party/angle:libGLESv2_static
         ],
         "//conditions:default": [],
+    }) + select({
+        ":when_shell_enable_gl_and_target_cpu_not_arm64_and_is_win": [
+            "/wd4530",  # from //flutter/third_party/angle:libGLESv2_static
+        ],
+        "//conditions:default": [],
     }),
     cxxopts = [
         "-Wno-inconsistent-missing-override",  # from :shell_test_fixture_sources
@@ -1158,5 +1163,15 @@ selects.config_setting_group(
     match_all = [
         "//engine/src/flutter/shell:enable_gl",
         ":when_is_win_or_is_linux",
+    ],
+)
+
+# `shell_enable_gl && target_cpu != "arm64" && is_win`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_shell_enable_gl_and_target_cpu_not_arm64_and_is_win",
+    match_all = [
+        "//engine/src/flutter/shell:enable_gl",
+        "//engine/src/flutter/build/bazel:not_cpu_arm64",
+        "@platforms//os:windows",
     ],
 )

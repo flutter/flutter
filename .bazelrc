@@ -133,6 +133,14 @@ build:windows_cross --platforms=//engine/src/flutter/build/bazel/toolchains:wind
 build:windows_cross --extra_toolchains=//engine/src/flutter/build/bazel/toolchains:windows_x64_clang_cross_toolchain
 build:windows_cross --noforce_pic
 
+# The same for Windows on arm64 (build/bazel/toolchains:
+# windows_arm64_clang_cross). A link there wants the package's arm64
+# libraries in that directory; a compile needs the headers alone, which are
+# the same for both CPUs.
+build:windows_arm64_cross --platforms=//engine/src/flutter/build/bazel/toolchains:windows_arm64
+build:windows_arm64_cross --extra_toolchains=//engine/src/flutter/build/bazel/toolchains:windows_arm64_clang_cross_toolchain
+build:windows_arm64_cross --noforce_pic
+
 # The repository cache -- the files repository rules download: Chrome for
 # Testing (@chrome), the browser's Debian sysroot (debian_runtime: 151
 # .debs from snapshot.debian.org), the Dart SDK of a checkout without one

@@ -14231,7 +14231,7 @@ test_suite(
       );
     });
 
-    test('a Windows machine is the third host: its own x64 builds are configured', () {
+    test('a Windows machine is the third host: its own builds are configured, x64 and arm64', () {
       // The files of ci/builders that a Windows machine builds from: names
       // with a backslash, the CPU by --windows-cpu, the Android builders'
       // host tools; and the developer's windows/ builds.
@@ -14245,7 +14245,11 @@ test_suite(
   ${build(r'ci\\host_release', '--target-dir ci/host_release --runtime-mode release --thin-lto --rbe', <String>['flutter/build/archives:artifacts'])}
 ]}''',
         'windows_arm_host_engine.json':
-            '{"builds": [${build(r'ci\\host_debug_arm64', '--target-dir ci/host_debug_arm64 --runtime-mode debug --no-lto --windows-cpu arm64 --rbe', <String>['flutter/build/archives:artifacts'])}]}',
+            '''
+{"builds": [
+  ${build(r'ci\\host_debug_arm64', '--target-dir ci/host_debug_arm64 --runtime-mode debug --no-lto --windows-cpu arm64 --rbe', <String>['flutter/build/archives:artifacts'])},
+  ${build(r'ci\\host_debug_x86', '--target-dir ci/host_debug_x86 --runtime-mode debug --no-lto --windows-cpu x86 --rbe', <String>['flutter/build/archives:artifacts'])}
+]}''',
         'windows_android_aot_engine.json':
             '{"builds": [${build(r'ci\\android_release', '--target-dir ci/android_release --runtime-mode release --android --rbe', <String>['flutter/build/archives:archive_win_gen_snapshot'])}]}',
         'local_engine.json':
@@ -14264,6 +14268,7 @@ test_suite(
         'linux ci/host_debug host_debug',
         r'windows ci\android_release android_release',
         r'windows ci\host_debug_arm64 host_debug_arm64',
+        r'windows ci\host_debug_x86 host_debug_x86',
         r'windows ci\host_debug windows_host_debug',
         r'windows ci\host_release ci_host_release',
         'windows windows/host_debug windows_host_debug',
@@ -14290,10 +14295,19 @@ test_suite(
         '--//engine/src/flutter/build/bazel:lto',
         '--//engine/src/flutter/build/bazel:thin_lto',
       ]);
-      // What has no configuration yet, each with its reason: arm64, and
-      // another platform's build on a Windows machine.
-      expect(named(r'ci\host_debug_arm64').unsupported, <String>[
-        '--windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)',
+      // The arm64 build an x64 machine makes: the arm64 Windows platform of
+      // the mode.
+      expect(named(r'ci\host_debug_arm64').unsupported, isEmpty);
+      expect(named(r'ci\host_debug_arm64').bazelFlags, <String>[
+        '--compilation_mode=opt',
+        '--//engine/src/flutter/common:runtime_mode=debug',
+        '--platforms=//engine/src/flutter/build/bazel/toolchains:windows_arm64_debug',
+      ]);
+      // What has no configuration, each with its reason: a CPU the Bazel
+      // build has no Windows platform of, and another platform's build on a
+      // Windows machine.
+      expect(named(r'ci\host_debug_x86').unsupported, <String>[
+        '--windows-cpu=x86 (the Bazel build has Windows x64 and arm64 platforms only)',
       ]);
       expect(named(r'ci\android_release').unsupported, <String>[
         '--android (a Windows machine builds its own platform alone under Bazel so far)',
@@ -14322,8 +14336,16 @@ build:windows_host_debug --compilation_mode=opt --//engine/src/flutter/common:ru
         contains(r'''
 # windows_arm_host_engine.json: ci\host_debug_arm64
 #   --target-dir ci/host_debug_arm64 --runtime-mode debug --no-lto --windows-cpu arm64 --rbe
+build:host_debug_arm64 --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=debug --platforms=//engine/src/flutter/build/bazel/toolchains:windows_arm64_debug
+'''),
+      );
+      expect(
+        bazelrc,
+        contains(r'''
+# windows_arm_host_engine.json: ci\host_debug_x86
+#   --target-dir ci/host_debug_x86 --runtime-mode debug --no-lto --windows-cpu x86 --rbe
 # No configuration: the Bazel build cannot express
-#   --windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)
+#   --windows-cpu=x86 (the Bazel build has Windows x64 and arm64 platforms only)
 '''),
       );
       expect(
@@ -14340,6 +14362,8 @@ build:ci_host_release --compilation_mode=opt --//engine/src/flutter/common:runti
       // builds; they are no Linux builds.
       expect(fileHolds('is_win', named(r'ci\host_debug')), isTrue);
       expect(fileHolds('is_linux', named(r'ci\host_debug')), isFalse);
+      expect(fileHolds('is_win', named(r'ci\host_debug_arm64')), isTrue);
+      expect(fileHolds('is_linux', named(r'ci\host_debug_arm64')), isFalse);
       expect(fileHolds('is_win', named('ci/host_debug')), isFalse);
       expect(fileHolds('is_linux', named('ci/host_debug')), isTrue);
 
@@ -14367,6 +14391,34 @@ install(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
 )
+'''),
+      );
+      // The arm64 build: an install of its own, on the same machine.
+      expect(
+        buildFile,
+        contains(r'''
+# windows_arm_host_engine.json: ci\host_debug_arm64
+#   bazel run --config=host_debug_arm64 :host_debug_arm64
+install(
+    name = "host_debug_arm64",
+    testonly = True,
+    contents = ["//engine/src/flutter/build/archives:artifacts"],
+    directory = "ci/host_debug_arm64",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+'''),
+      );
+      // The build without a configuration is listed with what its flags
+      // would be.
+      expect(
+        buildFile,
+        contains(r'''
+# windows_arm_host_engine.json: ci\host_debug_x86
+#   no configuration (configs.bazelrc); the flags would be:
+#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=debug
 '''),
       );
       // CI's release build, into its own directory under its own name.
@@ -14399,26 +14451,32 @@ install(
       expect(windows.map((Map<String, Object?> b) => b['name']), <String>[
         r'ci\android_release',
         r'ci\host_debug_arm64',
+        r'ci\host_debug_x86',
         r'ci\host_debug',
         r'ci\host_release',
         'windows/host_debug',
         'windows/host_release',
       ]);
-      final Map<String, Object?> hostDebug = windows[2];
+      final Map<String, Object?> hostDebug = windows[3];
       expect(hostDebug['config'], 'windows_host_debug');
       expect(hostDebug['install'], '//engine/src/flutter/ci/builders:windows_host_debug');
       expect(hostDebug['build_directory'], 'ci/host_debug');
-      final Map<String, Object?> hostRelease = windows[3];
+      final Map<String, Object?> hostRelease = windows[4];
       expect(hostRelease['config'], 'ci_host_release');
       expect(hostRelease['unsupported'], isEmpty);
       expect(hostRelease['install'], '//engine/src/flutter/ci/builders:ci_host_release');
       expect(hostRelease['build_directory'], 'ci/host_release');
       final Map<String, Object?> hostDebugArm64 = windows[1];
-      expect(hostDebugArm64['config'], isNull);
-      expect(hostDebugArm64['unsupported'], <String>[
-        '--windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)',
+      expect(hostDebugArm64['config'], 'host_debug_arm64');
+      expect(hostDebugArm64['unsupported'], isEmpty);
+      expect(hostDebugArm64['install'], '//engine/src/flutter/ci/builders:host_debug_arm64');
+      expect(hostDebugArm64['build_directory'], 'ci/host_debug_arm64');
+      final Map<String, Object?> hostDebugX86 = windows[2];
+      expect(hostDebugX86['config'], isNull);
+      expect(hostDebugX86['unsupported'], <String>[
+        '--windows-cpu=x86 (the Bazel build has Windows x64 and arm64 platforms only)',
       ]);
-      expect(hostDebugArm64['install'], isNull);
+      expect(hostDebugX86['install'], isNull);
       expect(table['mac']! as List<Object?>, isEmpty);
     });
   });
@@ -14661,6 +14719,16 @@ flutter_dart_tests(
       expect(inWindowsPort('${windowsPortTrees.first}_other'), isFalse);
       final Assumptions deferred = fileAssumptions(generation, elsewhere, manifestEntry(elsewhere));
       expect(deferred.apply(const ConditionVariable('is_win')), Condition.never);
+    });
+
+    test('ANGLE has no OpenGL backend on a Mac, nor where Windows is built for arm64', () {
+      // angle.gni's angle_enable_gl as ANGLE's files are given it
+      // (angleHosts): tools/gn's `false` on a Mac, and angle.gni's own
+      // is_win_arm64, `is_win && target_cpu == "arm64"`.
+      final Condition enabled = (angleHosts['angle_enable_gl']! as GnConditionValue).condition;
+      expect(enabled.gnSource, '!is_mac && (!is_win || target_cpu != "arm64")');
+      // A Linux host's build has the backend, whatever it is built for.
+      expect(linuxHostAssumptions().apply(enabled), Condition.always);
     });
 
     test('leaves a file its own assumptions, on top', () {

@@ -488,6 +488,11 @@ cc_library(
             "-Wno-redundant-parens",  # from //flutter/third_party/angle:libGLESv2_static
         ],
         "//conditions:default": [],
+    }) + select({
+        ":when_target_cpu_not_arm64_and_is_win": [
+            "/wd4530",  # from //flutter/third_party/angle:libGLESv2_static
+        ],
+        "//conditions:default": [],
     }),
     local_defines = FLUTTER_LOCAL_DEFINES,
     target_compatible_with = select({
@@ -536,6 +541,11 @@ cc_library(
         ],
         "@platforms//os:linux": [
             "-Wno-redundant-parens",  # from :test_swangle_utils
+        ],
+        "//conditions:default": [],
+    }) + select({
+        ":when_target_cpu_not_arm64_and_is_win": [
+            "/wd4530",  # from :test_swangle_utils
         ],
         "//conditions:default": [],
     }),
@@ -694,6 +704,15 @@ selects.config_setting_group(
     match_all = [
         "//engine/src/flutter/shell:enable_metal",
         ":when_is_mac_or_is_ios",
+    ],
+)
+
+# `target_cpu != "arm64" && is_win`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_target_cpu_not_arm64_and_is_win",
+    match_all = [
+        "//engine/src/flutter/build/bazel:not_cpu_arm64",
+        "@platforms//os:windows",
     ],
 )
 

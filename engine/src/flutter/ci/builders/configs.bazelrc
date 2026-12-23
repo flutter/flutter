@@ -561,18 +561,15 @@ build:ios_debug_sim_unopt_arm64 --compilation_mode=dbg --//engine/src/flutter/co
 
 # windows_arm_host_engine.json: ci\host_debug_arm64
 #   --target-dir ci/host_debug_arm64 --runtime-mode debug --no-lto --windows-cpu arm64 --rbe
-# No configuration: the Bazel build cannot express
-#   --windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)
+build:host_debug_arm64 --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=debug --platforms=//engine/src/flutter/build/bazel/toolchains:windows_arm64_debug
 
 # windows_arm_host_engine.json: ci\host_profile_arm64
 #   --target-dir ci/host_profile_arm64 --runtime-mode profile --thin-lto --windows-cpu arm64 --rbe
-# No configuration: the Bazel build cannot express
-#   --windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)
+build:windows_host_profile_arm64 --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --platforms=//engine/src/flutter/build/bazel/toolchains:windows_arm64_profile --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:thin_lto
 
 # windows_arm_host_engine.json: ci\host_release_arm64
 #   --target-dir ci/host_release_arm64 --runtime-mode release --thin-lto --windows-cpu arm64 --rbe
-# No configuration: the Bazel build cannot express
-#   --windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)
+build:windows_host_release_arm64 --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:windows_arm64_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:thin_lto
 
 # windows_host_engine.json: ci\host_debug
 #   --target-dir ci/host_debug --runtime-mode debug --no-lto --no-rbe --bazel --bazel-rbe
@@ -615,8 +612,7 @@ build:windows_host_debug_unopt --compilation_mode=dbg --//engine/src/flutter/com
 
 # local_engine.json: windows/host_debug_unopt_arm64
 #   --runtime-mode debug --unoptimized --windows-cpu arm64 --no-stripped --no-lto --rbe
-# No configuration: the Bazel build cannot express
-#   --windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)
+build:windows_host_debug_unopt_arm64 --compilation_mode=dbg --//engine/src/flutter/common:runtime_mode=debug --platforms=//engine/src/flutter/build/bazel/toolchains:windows_arm64_debug
 
 # local_engine.json: windows/host_profile
 #   --runtime-mode profile --no-stripped --no-lto --rbe

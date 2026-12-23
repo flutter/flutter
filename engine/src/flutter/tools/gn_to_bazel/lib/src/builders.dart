@@ -34,9 +34,9 @@
 /// A Windows machine's builds (the `windows_*.json` files and
 /// local_engine.json's `windows/` builds) are the Windows platform of
 /// `--windows-cpu`, x64 unless given, and are named the same way:
-/// `windows_host_debug`. So far the Bazel build has that machine's own x64
-/// builds without LTO; its arm64 builds, its builds with LTO and the
-/// Android builders' host tools are listed without a configuration.
+/// `windows_host_debug`. The Bazel build has that machine's own builds, for
+/// x64 and for arm64; the Android builders' host tools are listed without a
+/// configuration.
 library;
 
 import 'dart:convert';
@@ -192,9 +192,11 @@ const Map<String, String> macosPlatforms = <String, String>{
 const String defaultMacCpu = 'x64';
 
 /// The Windows platforms by tools/gn's `--windows-cpu` (build/bazel/toolchains:
-/// the Windows toolchain): a Windows host's own builds. arm64 has none yet.
+/// the Windows toolchains): a Windows host's own builds, and the arm64 ones
+/// that an x64 machine makes.
 const Map<String, String> windowsPlatforms = <String, String>{
   'x64': '//engine/src/flutter/build/bazel/toolchains:windows_x64',
+  'arm64': '//engine/src/flutter/build/bazel/toolchains:windows_arm64',
 };
 
 /// tools/gn's `--windows-cpu` default.
@@ -772,8 +774,8 @@ final class BuilderBuild {
     // costs the build its configuration; --mac --mac-cpu=<cpu>, and a Mac's
     // host build (its CPU is --mac-cpu too, x64 unless given, whatever the
     // Mac), is the macOS platform of that CPU; a Windows machine's host
-    // build is the Windows platform of --windows-cpu (x64 unless given;
-    // arm64 has none yet); any other OS, or Linux CPU, is out of scope.
+    // build is the Windows platform of --windows-cpu (x64 unless given);
+    // any other OS, or Linux CPU, is out of scope.
     if (targetOs == 'android') {
       final String cpu = androidCpu ?? defaultAndroidCpu;
       final String? androidPlatform = androidPlatforms[cpu];
@@ -804,8 +806,8 @@ final class BuilderBuild {
         platform = '--platforms=$windowsPlatform';
       } else {
         unsupported.add(
-          '--windows-cpu=$cpu (the Bazel build has a Windows ${windowsPlatforms.keys.join(' and ')} '
-          'platform only)',
+          '--windows-cpu=$cpu (the Bazel build has Windows ${windowsPlatforms.keys.join(' and ')} '
+          'platforms only)',
         );
       }
     } else if (targetOs == 'ios') {

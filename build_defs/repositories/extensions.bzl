@@ -632,6 +632,15 @@ _TOOL_REPOSITORIES = {
         path = "engine/src/flutter/prebuilts/windows-x64/dart-sdk",
         build_file = _OVERLAYS + ":dart_sdk/BUILD.dart_sdk.bazel",
     ),
+    # The arm64 Windows build's target SDK (DEPS:
+    # prebuilts/windows-arm64/dart-sdk, synced on Windows beside the x64
+    # one): the one that build's dart-sdk/ and dart-sdk-windows-arm64.zip
+    # ship, as the Linux arm64 one above; nothing of it runs on the x64
+    # machine that builds.
+    "dart_sdk_windows_arm64": struct(
+        path = "engine/src/flutter/prebuilts/windows-arm64/dart-sdk",
+        build_file = _OVERLAYS + ":dart_sdk/BUILD.dart_sdk.bazel",
+    ),
     # esbuild, which bundles the web SDK's flutter.js (build/esbuild): the
     # host's (DEPS has one per host under prebuilts/<host>/; {host_prebuilts}
     # is filled in from the machine, host_platform.bzl's HOST_PREBUILTS).

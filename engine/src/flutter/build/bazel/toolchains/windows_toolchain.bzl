@@ -2,7 +2,7 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-"""The Windows C/C++ toolchains: GN's //build/toolchain/win:clang_x64.
+"""The Windows C/C++ toolchains: GN's //build/toolchain/win:clang_x64 and :clang_arm64.
 
 A Windows host's clang (@clang_windows_x64, buildtools/windows-x64/clang:
 clang-cl, lld-link, llvm-lib) over the Visual Studio package depot_tools
@@ -45,6 +45,14 @@ backend's work as actions of its own (and asks the toolchain for an
 
 Every target of a Windows toolchain is incompatible off Windows
 (target_compatible_with), as the macOS toolchains' are off macOS.
+
+Two target CPUs, as GN has two toolchains: x64, and arm64 for the builds of
+tools/gn --windows-cpu arm64, which an x64 machine makes (GN's clang_arm64
+beside its clang_x64, which builds that build's tools; here the tools are
+the exec configuration's, the x64 toolchain's). GN's two toolchains are one
+definition and differ in what `_GN_CPUS` below holds: the compiler's flag
+for the CPU, the linker's machine, an unoptimized link's two flags, and
+the assembler.
 
 The same configuration serves a cross toolchain: another host's clang
 package has the same clang-cl, lld-link and llvm-lib, built for that host
@@ -92,8 +100,11 @@ load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("//build_defs/cc:copts.bzl", "WINDOWS_TOOLCHAIN_WARNING_FLAGS")
 
 # The actions clang-cl runs: C and C++ compiles (and what Bazel derives from
-# a C++ compile). No assembly: GN assembles with the package's ml64.exe,
-# which no converted target needs yet.
+# a C++ compile) -- and, for an arm64 target, the assembly of a file the
+# preprocessor reads first (`.S`): GN's arm64 toolchain assembles with
+# clang-cl (//build/toolchain/win: its `asm` tool). An x64 target assembles
+# nothing: GN's tool there is the package's ml64.exe, which no converted
+# target needs yet.
 _C_COMPILE_ACTIONS = [ACTION_NAMES.c_compile]
 
 _CXX_COMPILE_ACTIONS = [
@@ -105,6 +116,34 @@ _CXX_COMPILE_ACTIONS = [
 ]
 
 _COMPILE_ACTIONS = _C_COMPILE_ACTIONS + _CXX_COMPILE_ACTIONS
+
+_ASSEMBLE_ACTIONS = [ACTION_NAMES.preprocess_assemble]
+
+# What GN's toolchains for the two CPUs differ in, by GN's name of the CPU:
+#   * //build/config/compiler:compiler's flag for the CPU;
+#   * //build/config/win:sdk_link's machine;
+#   * whether a build that is not optimized links differently from one that
+#     is (//build/config/win: an x64 debug link is incremental and without
+#     address space layout randomization; arm64 has neither -- "/DYNAMICBASE:NO
+#     isn't compatible with arm64", and its incremental links are off with
+#     it);
+#   * whether clang-cl assembles (//build/toolchain/win's `asm` tool, and
+#     //build/config/compiler:compiler, which makes its own cflags the
+#     asmflags where the assembler is not Microsoft's).
+_GN_CPUS = {
+    "arm64": struct(
+        compile_flag = "--target=arm64-windows",
+        machine_flag = "/MACHINE:ARM64",
+        debug_links_differ = False,
+        assembles = True,
+    ),
+    "x64": struct(
+        compile_flag = "-m64",
+        machine_flag = "/MACHINE:X64",
+        debug_links_differ = True,
+        assembles = False,
+    ),
+}
 
 # //build/config/compiler:win_thin_lto's cflags.
 _THIN_LTO_COMPILE_FLAGS = ["-flto=thin"]
@@ -157,13 +196,19 @@ _DEFINES = [
 # no_chromium_code config, so every target has them; copts.bzl), then
 # //build/config/clang:extra_warnings. The C runtime's flag (/MT, /MTd)
 # sits between the last two in GN's command lines and is the mode's here.
-_COMPILE_FLAGS = [
-    "/GS",
-    "/FS",
-    "/guard:cf",
-    "-m64",
-    "-fcolor-diagnostics",
-] + WINDOWS_TOOLCHAIN_WARNING_FLAGS
+# The first five are the `compiler` config's own cflags, which are all an
+# assembly gets of the flags (that config's asmflags).
+def _cpu_compile_flags(cpu):
+    return [
+        "/GS",
+        "/FS",
+        "/guard:cf",
+        _GN_CPUS[cpu].compile_flag,
+        "-fcolor-diagnostics",
+    ]
+
+def _compile_flags(cpu):
+    return _cpu_compile_flags(cpu) + WINDOWS_TOOLCHAIN_WARNING_FLAGS
 
 _EXTRA_WARNING_FLAGS = [
     "-Wstring-conversion",
@@ -208,28 +253,41 @@ _OPT_DEFINES = ["NDEBUG", "NVALGRIND", "DYNAMIC_ANNOTATIONS_ENABLED=0"]
 # code) and :symbols; then the first of BUILDCONFIG.gn's
 # _windows_linker_configs, //build/config/win:default_incremental_linking,
 # :sdk_link and :common_linker_setup (:delay_loads and :console, the last
-# two, follow below). The mode decides three of them: an unoptimized build
-# links incrementally and without address space layout randomization, an
-# optimized one does neither. Each entry is the flags and the mode they
-# belong to (None: every mode).
+# two, follow below). The mode decides three of them for x64: an unoptimized
+# build links incrementally and without address space layout randomization,
+# an optimized one does neither; an arm64 build does neither in any mode
+# (`_GN_CPUS`). Each entry is the flags and the mode they belong to (None:
+# every mode).
 _OPT = "opt"
 _NOT_OPT = "not opt"
-_LINK_FLAGS = [
-    (["/OPT:REF"], _OPT),
-    (["/DEBUG"], None),
-    (["/INCREMENTAL"], _NOT_OPT),
-    (["/INCREMENTAL:NO"], _OPT),
-    ([
-        "/MACHINE:X64",
-        "/FIXED:NO",
-        "/ignore:4199",
-        "/ignore:4221",
-        "/NXCOMPAT",
-        "/maxilksize:2147483647",
-    ], None),
-    (["/DYNAMICBASE:NO"], _NOT_OPT),
-    (["/DYNAMICBASE"], _OPT),
-]
+
+def _link_flags(cpu):
+    gn_cpu = _GN_CPUS[cpu]
+    if gn_cpu.debug_links_differ:
+        incremental = [
+            (["/INCREMENTAL"], _NOT_OPT),
+            (["/INCREMENTAL:NO"], _OPT),
+        ]
+        dynamic_base = [
+            (["/DYNAMICBASE:NO"], _NOT_OPT),
+            (["/DYNAMICBASE"], _OPT),
+        ]
+    else:
+        incremental = [(["/INCREMENTAL:NO"], None)]
+        dynamic_base = [(["/DYNAMICBASE"], None)]
+    return [
+        (["/OPT:REF"], _OPT),
+        (["/DEBUG"], None),
+    ] + incremental + [
+        ([
+            gn_cpu.machine_flag,
+            "/FIXED:NO",
+            "/ignore:4199",
+            "/ignore:4221",
+            "/NXCOMPAT",
+            "/maxilksize:2147483647",
+        ], None),
+    ] + dynamic_base
 
 # //build/config/win:delay_loads, next on GN's link line: four DLLs a binary
 # loads at their first use. GN has them as a config of their own so that a
@@ -284,8 +342,17 @@ def _flags(actions, flags):
 def _flag_feature(name, actions, flags, enabled = True):
     return feature(name = name, enabled = enabled, flag_sets = [_flags(actions, flags)])
 
-def _link_flag_sets():
-    # _LINK_FLAGS as flag sets, each under its mode.
+def _mode_feature(name, compile_actions, flags, assemble_actions, defines):
+    # A compilation mode: its flags and defines on the compiles, its defines
+    # alone on an assembly (GN's `asm` tool takes a target's defines and
+    # include directories, and of the flags its asmflags).
+    flag_sets = [_flags(compile_actions, flags + _defines(defines))]
+    if assemble_actions:
+        flag_sets.append(_flags(assemble_actions, _defines(defines)))
+    return feature(name = name, enabled = False, flag_sets = flag_sets)
+
+def _link_flag_sets(cpu):
+    # _link_flags() as flag sets, each under its mode.
     modes = {
         None: [],
         _OPT: [with_feature_set(features = ["opt"])],
@@ -297,7 +364,7 @@ def _link_flag_sets():
             flag_groups = [flag_group(flags = flags)],
             with_features = modes[mode],
         )
-        for flags, mode in _LINK_FLAGS
+        for flags, mode in _link_flags(cpu)
     ]
 
 def _named(kind):
@@ -344,6 +411,13 @@ def _impl(ctx):
     # the `sysroot` feature below as %{sysroot}.
     sysroot = ctx.file.sysroot_marker.dirname
 
+    # GN's CPU of the target; the actions that read a source through the
+    # preprocessor: the compiles and, where clang-cl assembles, the
+    # assembly.
+    cpu = ctx.attr.gn_cpu
+    assemble_actions = _ASSEMBLE_ACTIONS if _GN_CPUS[cpu].assembles else []
+    preprocess_actions = _COMPILE_ACTIONS + assemble_actions
+
     features = [
         # No GCC command lines: every feature a compile, a link or an
         # archive needs is in this list, in the order of its flags.
@@ -351,19 +425,19 @@ def _impl(ctx):
 
         # The compiler runs under its GNU name (the file's comment): this
         # says whose command line follows, ahead of every other argument.
-        _flag_feature("driver_mode", _COMPILE_ACTIONS, ["--driver-mode=cl"]),
+        _flag_feature("driver_mode", preprocess_actions, ["--driver-mode=cl"]),
         _flag_feature("nologo", _COMPILE_ACTIONS + _LINK_ACTIONS + _ARCHIVE_ACTIONS, ["/nologo"]),
 
         # Compile, in the order of GN's `cc` and `cxx` tools: the defines,
         # the include directories, the flags of every target, the mode's,
         # the language's, then a target's own.
-        _flag_feature("flutter_defines", _COMPILE_ACTIONS, _defines(_DEFINES)),
+        _flag_feature("flutter_defines", preprocess_actions, _defines(_DEFINES)),
         feature(
             name = "preprocessor_defines",
             enabled = True,
             flag_sets = [
                 flag_set(
-                    actions = _COMPILE_ACTIONS,
+                    actions = preprocess_actions,
                     flag_groups = [
                         flag_group(
                             flags = ["-D%{preprocessor_defines}"],
@@ -380,7 +454,7 @@ def _impl(ctx):
             enabled = True,
             flag_sets = [
                 flag_set(
-                    actions = _COMPILE_ACTIONS,
+                    actions = preprocess_actions,
                     flag_groups = [
                         flag_group(
                             flags = ["-I%{quote_include_paths}"],
@@ -398,11 +472,17 @@ def _impl(ctx):
                 ),
             ],
         ),
-        _flag_feature("flutter_compile_flags", _COMPILE_ACTIONS, _COMPILE_FLAGS),
+        feature(
+            name = "flutter_compile_flags",
+            enabled = True,
+            flag_sets = [_flags(_COMPILE_ACTIONS, _compile_flags(cpu))] + (
+                [_flags(assemble_actions, _cpu_compile_flags(cpu))] if assemble_actions else []
+            ),
+        ),
         # Compilation modes; Bazel enables exactly one of dbg/opt/fastbuild.
-        _flag_feature("dbg", _COMPILE_ACTIONS, _DBG_COMPILE_FLAGS + _defines(_DBG_DEFINES), enabled = False),
-        _flag_feature("fastbuild", _COMPILE_ACTIONS, _FASTBUILD_COMPILE_FLAGS + _defines(_DBG_DEFINES), enabled = False),
-        _flag_feature("opt", _COMPILE_ACTIONS, _OPT_COMPILE_FLAGS + _defines(_OPT_DEFINES), enabled = False),
+        _mode_feature("dbg", _COMPILE_ACTIONS, _DBG_COMPILE_FLAGS, assemble_actions, _DBG_DEFINES),
+        _mode_feature("fastbuild", _COMPILE_ACTIONS, _FASTBUILD_COMPILE_FLAGS, assemble_actions, _DBG_DEFINES),
+        _mode_feature("opt", _COMPILE_ACTIONS, _OPT_COMPILE_FLAGS, assemble_actions, _OPT_DEFINES),
         # GN's win_thin_lto, which BUILDCONFIG.gn lists right after the
         # optimization's config for every target of a build that is not
         # unoptimized: -flto=thin on the compiles under enable_lto and
@@ -437,14 +517,16 @@ def _impl(ctx):
         # GN's `/showIncludes:user`: the headers a compile read, the
         # package's and the compiler's own aside, on its output, where
         # Bazel reads them (MSVC writes no dependency file). VSLANG keeps
-        # the note's wording English.
+        # the note's wording English. An assembly says them too: GN's `asm`
+        # tool does not ask, and tracks no header of an assembly; Bazel
+        # tracks them, and this is how it learns which.
         feature(
             name = "parse_showincludes",
             enabled = True,
-            flag_sets = [_flags(_COMPILE_ACTIONS, ["/showIncludes:user"])],
+            flag_sets = [_flags(preprocess_actions, ["/showIncludes:user"])],
             env_sets = [
                 env_set(
-                    actions = _COMPILE_ACTIONS,
+                    actions = preprocess_actions,
                     env_entries = [env_entry(key = "VSLANG", value = "1033")],
                 ),
             ],
@@ -452,13 +534,14 @@ def _impl(ctx):
         feature(name = "no_dotd_file", enabled = True),
         # The Visual Studio package: /winsysroot, as GN's compiles name it;
         # a link's is spelled with a colon, and stands where GN's links
-        # have LIB in their environment.
+        # have LIB in their environment -- as an assembly's stands where
+        # GN's `asm` tool has INCLUDE in its.
         feature(
             name = "sysroot",
             enabled = True,
             flag_sets = [
                 flag_set(
-                    actions = _COMPILE_ACTIONS,
+                    actions = preprocess_actions,
                     flag_groups = [
                         flag_group(
                             flags = ["/winsysroot%{sysroot}"],
@@ -482,7 +565,7 @@ def _impl(ctx):
             enabled = True,
             flag_sets = [
                 flag_set(
-                    actions = _COMPILE_ACTIONS,
+                    actions = preprocess_actions,
                     flag_groups = [
                         flag_group(
                             flags = ["/Fo%{output_file}"],
@@ -506,7 +589,7 @@ def _impl(ctx):
             enabled = True,
             flag_sets = [
                 flag_set(
-                    actions = _COMPILE_ACTIONS,
+                    actions = preprocess_actions,
                     flag_groups = [
                         flag_group(
                             flags = ["/c", "%{source_file}"],
@@ -623,7 +706,7 @@ def _impl(ctx):
             ],
         ),
         _flag_feature("flutter_link_libs", _LINK_ACTIONS, _LINK_LIBS),
-        feature(name = "flutter_link_flags", enabled = True, flag_sets = _link_flag_sets()),
+        feature(name = "flutter_link_flags", enabled = True, flag_sets = _link_flag_sets(cpu)),
 
         # GN's delay_loads and console, in their place after the flags
         # above: the first a feature a target can turn off.
@@ -684,7 +767,7 @@ def _impl(ctx):
     linker = tool(tool = ctx.file.lld_link)
     action_configs = [
         action_config(action_name = name, enabled = True, tools = [compiler])
-        for name in _COMPILE_ACTIONS
+        for name in preprocess_actions
     ] + [
         action_config(action_name = name, enabled = True, tools = [linker], implies = ["has_configured_linker_path"])
         for name in _LINK_ACTIONS
@@ -735,6 +818,11 @@ flutter_windows_cc_toolchain_config = rule(
         "toolchain_identifier": attr.string(mandatory = True),
         "target_system_name": attr.string(mandatory = True, doc = "Target triple: x86_64-pc-windows-msvc."),
         "target_cpu": attr.string(mandatory = True, doc = "Bazel's legacy CPU name: x64_windows."),
+        "gn_cpu": attr.string(
+            mandatory = True,
+            values = ["arm64", "x64"],
+            doc = "GN's name of the CPU built for (its current_cpu): what the two CPUs' command lines differ in.",
+        ),
         "clang_cl": attr.label(
             mandatory = True,
             allow_single_file = True,
@@ -766,11 +854,22 @@ flutter_windows_cc_toolchain_config = rule(
     provides = [CcToolchainConfigInfo],
 )
 
+# The CPUs by GN's names: the constraint, the triple (the one GN's snapshot
+# rules give the compiler for a Windows target's assembly,
+# flutter/build/dart/internal/flutter_snapshot.gni), Bazel's legacy name,
+# and the Visual Studio package's libraries a link for it reads.
 _CPUS = {
+    "arm64": struct(
+        constraint = "@platforms//cpu:aarch64",
+        triple = "aarch64-pc-windows-msvc",
+        legacy_cpu = "arm64_windows",
+        link_files = "link_files_arm64",
+    ),
     "x64": struct(
         constraint = "@platforms//cpu:x86_64",
         triple = "x86_64-pc-windows-msvc",
         legacy_cpu = "x64_windows",
+        link_files = "link_files",
     ),
 }
 
@@ -796,7 +895,7 @@ def windows_clang_toolchain(name, exec_cpu, target_cpu, clang, package = "@win_t
     Args:
       name: the cc_toolchain's name (windows_x64_clang).
       exec_cpu: the CPU of the machine that runs the toolchain, "x64".
-      target_cpu: the CPU built for, "x64".
+      target_cpu: the CPU built for, "x64" or "arm64".
       clang: the clang repository of the machine that runs it (@clang_windows_x64).
       package: the repository of the Visual Studio package (headers and
         libraries as directory inputs; its BUILD file marks its root).
@@ -830,7 +929,7 @@ def windows_clang_toolchain(name, exec_cpu, target_cpu, clang, package = "@win_t
         srcs = [
             lld_link,
             clang + "//:linker_files",
-            package + "//:link_files",
+            package + "//:" + target.link_files,
         ],
         target_compatible_with = _WINDOWS,
     )
@@ -855,6 +954,7 @@ def windows_clang_toolchain(name, exec_cpu, target_cpu, clang, package = "@win_t
     flutter_windows_cc_toolchain_config(
         name = name + "_config",
         clang_cl = clang_cl,
+        gn_cpu = target_cpu,
         lld_link = lld_link,
         llvm_lib = llvm_lib,
         lto = select({

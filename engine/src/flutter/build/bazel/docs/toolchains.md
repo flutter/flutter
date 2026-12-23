@@ -783,6 +783,48 @@ rules name on every host (`@cpython3//:bin/python3`,
 `@dart_sdk_windows_x64//:bin/dart`): their overlays alias each label to
 the program.
 
+**Windows on arm64.** GN's `--windows-cpu arm64` builds are made on an x64
+machine, by `//build/toolchain/win:clang_arm64` with `clang_x64` for the
+build's own tools. Here: the platform `toolchains:windows_arm64` and the
+toolchain `windows_arm64_clang` -- the same compiler, package and flags,
+with what GN's two toolchains differ in (`windows_toolchain.bzl`'s
+`_GN_CPUS`):
+
+- `--target=arm64-windows` where x64 has `-m64`;
+- `/MACHINE:ARM64` and the package's arm64 libraries for a link;
+- a link that is not optimized is as an optimized one's in two flags,
+  `/INCREMENTAL:NO` and `/DYNAMICBASE`, where x64's is incremental and
+  without address space layout randomization (`//build/config/win`: the
+  x64 flags are not for arm64);
+- an assembler, clang-cl itself, for a source the preprocessor reads first
+  (`.S`: libpng's NEON file), with the target's defines and include
+  directories and, of the flags, the `compiler` config's own, as GN's
+  `asm` tool has them. Two words more than GN's: `/showIncludes:user`,
+  since Bazel tracks the headers an assembly reads, and `/winsysroot`,
+  where GN's tool finds the package through its environment. An x64 target
+  assembles nothing: GN's tool there is Microsoft's `ml64.exe`.
+
+The build's own tools (flatc, impellerc, the shader archiver, the wrapped
+Dart build's host `gen_snapshot`, which the engine's archive ships) are the
+exec configuration's, the x64 toolchain's; GN builds them in the build's
+own mode, Bazel optimized, as in every cross build here. The target's
+prebuilt Dart SDK is `@dart_sdk_windows_arm64` (what
+`dart-sdk-windows-arm64.zip` holds); nothing of it runs on the machine that
+builds. `toolchains/tests:windows_cpu_test` reads the four differences in
+the command lines of a small program, for both CPUs.
+
+Two things are not as GN has them. GN's arm64 build also links
+`vulkan-1.dll`, `vk_swiftshader.dll` and `VkICD_mock_icd.dll`, which
+ANGLE's Vulkan groups name; no archive of these builds holds them. This
+build links none of the three for arm64: the first two it makes as the
+data of a program that opens them, `flutter_tester_opengles`, which GN
+has for its host toolchain alone and an arm64 build has not; the mock ICD
+it links for no CPU. And ANGLE has no OpenGL backend on arm64 Windows
+(`angle.gni`), which brings one of its configs to a target along two ways
+under different conditions: on x64 the compiles of ANGLE's own libraries
+and of what is built against them, the Windows embedder first, name
+`/wd4530` twice, where GN, which applies a config once, names it once.
+
 **From a Linux host.** `toolchains:windows_x64_clang_cross` is the same
 configuration with the Linux package's programs (`@clang_linux_x64`:
 `clang-cl`, `lld-link` and `llvm-lib` are names of the one LLVM on every
@@ -799,7 +841,9 @@ bazel build --config=windows_cross \
 ```
 
 `--config=windows_cross` is the Windows platform, that toolchain (which
-nothing registers) and no `--force_pic`; the variable makes
+nothing registers) and no `--force_pic` (`--config=windows_arm64_cross` the
+same for arm64, with `windows_arm64_clang_cross`; a link then wants the
+package's arm64 libraries in the directory); the variable makes
 `@win_toolchain` that directory on any host. The actions are the Windows
 build's -- the flags, the response files, `/winsysroot` for compiles and
 links -- so a change to the Windows build can be compiled and linked

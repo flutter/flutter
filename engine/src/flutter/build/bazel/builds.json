@@ -4699,11 +4699,9 @@
           "--rbe"
         ],
         "build_directory": "ci/host_debug_arm64",
-        "config": null,
-        "unsupported": [
-          "--windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)"
-        ],
-        "install": null,
+        "config": "host_debug_arm64",
+        "unsupported": [],
+        "install": "//engine/src/flutter/ci/builders:host_debug_arm64",
         "ninja_targets": [
           "flutter/build/archives:artifacts",
           "flutter/build/archives:embedder",
@@ -4713,9 +4711,7 @@
           "flutter/build/archives:windows_flutter",
           "flutter/impeller/toolkit/interop:sdk"
         ],
-        "ninja_targets_not_built": [
-          "flutter/shell/platform/windows/client_wrapper:client_wrapper_archive"
-        ],
+        "ninja_targets_not_built": [],
         "ninja_targets_tested": [],
         "tests": {
           "suite": null,
@@ -4739,19 +4735,15 @@
           "--rbe"
         ],
         "build_directory": "ci/host_profile_arm64",
-        "config": null,
-        "unsupported": [
-          "--windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)"
-        ],
-        "install": null,
+        "config": "windows_host_profile_arm64",
+        "unsupported": [],
+        "install": "//engine/src/flutter/ci/builders:windows_host_profile_arm64",
         "ninja_targets": [
           "windows",
           "gen_snapshot",
           "flutter/build/archives:windows_flutter"
         ],
-        "ninja_targets_not_built": [
-          "windows"
-        ],
+        "ninja_targets_not_built": [],
         "ninja_targets_tested": [],
         "tests": {
           "suite": null,
@@ -4775,19 +4767,15 @@
           "--rbe"
         ],
         "build_directory": "ci/host_release_arm64",
-        "config": null,
-        "unsupported": [
-          "--windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)"
-        ],
-        "install": null,
+        "config": "windows_host_release_arm64",
+        "unsupported": [],
+        "install": "//engine/src/flutter/ci/builders:windows_host_release_arm64",
         "ninja_targets": [
           "windows",
           "gen_snapshot",
           "flutter/build/archives:windows_flutter"
         ],
-        "ninja_targets_not_built": [
-          "windows"
-        ],
+        "ninja_targets_not_built": [],
         "ninja_targets_tested": [],
         "tests": {
           "suite": null,
@@ -5124,10 +5112,8 @@
           "--rbe"
         ],
         "build_directory": null,
-        "config": null,
-        "unsupported": [
-          "--windows-cpu=arm64 (the Bazel build has a Windows x64 platform only)"
-        ],
+        "config": "windows_host_debug_unopt_arm64",
+        "unsupported": [],
         "install": null,
         "ninja_targets": [],
         "ninja_targets_not_built": [],

@@ -12,6 +12,7 @@ load("//build_defs/cc:objc_library_test.bzl", "objc_library_test_suite")
 load("//build_defs/cc:swift_library.bzl", "flutter_swift_library")
 load("//build_defs/dart:flutter_snapshot.bzl", "aot_assembly_object")
 load(":compile_flags_test.bzl", "compile_flags_test_suite")
+load(":windows_cpu_test.bzl", "windows_cpu_test_suite")
 load(":windows_lto_test.bzl", "windows_lto_test_suite")
 load(":windows_snapshot_test.bzl", "windows_snapshot_test_suite")
 
@@ -106,6 +107,35 @@ windows_lto_test_suite(
     name = "windows_lto_test",
     loader = "@vulkan-loader//:libvulkan",
     opted_out = ":windows_without_thin_lto",
+    program = ":windows_lto_program",
+)
+
+# The Windows toolchains' two CPUs (windows_toolchain.bzl's `_GN_CPUS`: GN's
+# //build/toolchain/win:clang_x64 and :clang_arm64), read in the command
+# lines of the program above and of the same program with an assembly,
+# which an arm64 build alone can have (windows_cpu_test.bzl). Read, not
+# built, and through the cross toolchains: a Linux host's tests.
+cc_binary(
+    name = "windows_arm64_program",
+    srcs = [
+        "smoke_c_source.c",
+        "windows_arm64_assembly.S",
+        "windows_lto_program.cc",
+    ],
+    features = [
+        "-compiler_param_file",
+        "-linker_param_file",
+    ],
+    tags = ["manual"],
+    target_compatible_with = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:windows",
+    ],
+)
+
+windows_cpu_test_suite(
+    name = "windows_cpu_test",
+    arm64_program = ":windows_arm64_program",
     program = ":windows_lto_program",
 )
 

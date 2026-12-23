@@ -5,6 +5,7 @@
 # Generated from //flutter/shell/platform/windows/BUILD.gn by gn_to_bazel; do not edit.
 # Not converted: flutter_windows_glfw, windows_glfw.
 
+load("@bazel_skylib//lib:selects.bzl", "selects")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//build_defs/cc:copts.bzl", "FLUTTER_COPTS", "FLUTTER_LOCAL_DEFINES")
 load("//build_defs/cc:shared_library.bzl", "flutter_shared_library")
@@ -177,7 +178,12 @@ cc_library(
     copts = FLUTTER_COPTS + [
         "/wd4530",  # from //flutter/third_party/angle:libGLESv2_static
         "-Wno-redundant-parens",  # from //flutter/third_party/angle:libGLESv2_static
-    ],
+    ] + select({
+        ":when_target_cpu_not_arm64_and_is_win": [
+            "/wd4530",  # from //flutter/third_party/angle:libGLESv2_static
+        ],
+        "//conditions:default": [],
+    }),
     implementation_deps = [
         "//engine/src/flutter/shell/platform/common:desktop_library_implementation",
         "@angle//:gl_prototypes",
@@ -390,5 +396,14 @@ cc_library(
     deps = [
         ":flutter_windows",
         "//engine/src/flutter/shell/platform/windows/client_wrapper:publish_wrapper_windows",
+    ],
+)
+
+# `target_cpu != "arm64" && is_win`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_target_cpu_not_arm64_and_is_win",
+    match_all = [
+        "//engine/src/flutter/build/bazel:not_cpu_arm64",
+        "@platforms//os:windows",
     ],
 )

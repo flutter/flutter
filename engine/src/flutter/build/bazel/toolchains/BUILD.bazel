@@ -1021,6 +1021,27 @@ windows_clang_toolchain(
     target_cpu = "x64",
 )
 
+# Windows on arm64: GN's `--windows-cpu arm64` builds, which an x64 Windows
+# machine makes (//build/toolchain/win:clang_arm64; the builders of
+# ci/builders/windows_arm_host_engine.json). The same compiler and package
+# with the arm64 triple, machine and libraries (windows_toolchain.bzl says
+# what else differs); the build's own tools are the exec configuration's,
+# which the x64 toolchain above builds.
+runtime_mode_platforms(
+    name = "windows_arm64",
+    constraint_values = [
+        "@platforms//os:windows",
+        "@platforms//cpu:aarch64",
+    ],
+)
+
+windows_clang_toolchain(
+    name = "windows_arm64_clang",
+    clang = "@clang_windows_x64",
+    exec_cpu = "x64",
+    target_cpu = "arm64",
+)
+
 # Windows targets from a Linux x64 host: the same configuration with the
 # Linux package's compiler, lld-link and llvm-lib, over a /winsysroot
 # directory the developer names (FLUTTER_BAZEL_WINSYSROOT:
@@ -1034,6 +1055,15 @@ windows_clang_toolchain(
     exec_cpu = "x64",
     exec_os = "linux",
     target_cpu = "x64",
+)
+
+# The same for arm64 Windows targets (`--config=windows_arm64_cross`).
+windows_clang_toolchain(
+    name = "windows_arm64_clang_cross",
+    clang = "@clang_linux_x64",
+    exec_cpu = "x64",
+    exec_os = "linux",
+    target_cpu = "arm64",
 )
 
 # llvm-rc of the machine that builds, for a Windows target's resource
