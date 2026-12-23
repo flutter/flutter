@@ -418,7 +418,12 @@ class BuilderBuildTest(TrialTestCase):
           step['name']
       )
       self.assertEqual(step['max_attempts'], 1, step['name'])
-    self.assertEqual(tried, ['ci/host_debug', 'ci/host_release', 'ci/host_profile'])
+    # The debug build as a presubmit builds it, and the profile build with
+    # its own flags, which is with link-time optimization.
+    self.assertEqual(tried, ['ci/host_debug', 'ci/host_profile'])
+    self.assertEqual([
+        windows_trial.argument_parser().parse_args(step['parameters']).own_flags for step in steps
+    ], [False, True])
 
 
 class BazelFlagsTest(unittest.TestCase):
@@ -911,11 +916,11 @@ class TrialRun(TrialTestCase):  # pylint: disable=too-many-instance-attributes
       return self.pdb_verdict, output
     return ('exit 0' if name != 'gn' or self.gn_writes else 'exit 1'), output
 
-  def trial(self, budget=3600, name='ci\\host_debug'):
+  def trial(self, budget=3600, name='ci\\host_debug', own_flags=False):
     probe = self.probe(budget)
     with unittest.mock.patch.object(probe, 'run', side_effect=self.run_command), \
         unittest.mock.patch.object(windows_probe, 'find_ninja', return_value='ninja.exe'):
-      probe.stage('trial', windows_trial.trial, probe, BUILDER_FILE, name)
+      probe.stage('trial', windows_trial.trial, probe, BUILDER_FILE, name, own_flags)
     return probe
 
 
@@ -967,6 +972,60 @@ class TrialTest(TrialRun):
     self.trial()
     self.assertEqual(self.started[0][1].count('--no-lto'), 1)
     self.assertNotIn('a presubmit: --no-lto', self.report())
+
+  def test_the_builds_own_flags_in_a_presubmit_are_a_postsubmits(self):
+    self.builder_file([HOST_DEBUG, HOST_RELEASE])
+    self.out = os.path.join(self.engine_src, 'out', 'ci', 'host_release')
+    command = [sys.executable, os.path.join(self.engine_src, 'flutter', 'tools', 'gn')]
+    own = windows_trial.bazel_flags(HOST_RELEASE['gn'])
+    self.trial(name='ci\\host_release', own_flags=True)
+    # The build's flags as the builder file has them, and no --no-lto.
+    self.assertEqual(self.started[0][1], command + own)
+    report = self.report()
+    self.assertIn(
+        "a presubmit, and the build's own flags all the same: no --no-lto after them\n", report
+    )
+    self.assertNotIn('as the recipe has it', report)
+    self.assertIn('the flags: ' + ' '.join(own) + '\n', report)
+    # Off a presubmit the own flags are the only ones there are: no word of them.
+    self.luci_realm.return_value = 'flutter:prod'
+    self.started.clear()
+    self.trial(name='ci\\host_release', own_flags=True)
+    self.assertEqual(self.started[0][1], command + own)
+    self.assertNotIn('all the same', self.report())
+    self.assertIn('the flags: ' + ' '.join(own) + '\n', self.report())
+
+  def test_own_flags_that_have_no_lto_are_the_presubmits(self):
+    # ci\host_debug says --no-lto itself: its own flags are what a presubmit
+    # builds, and the trial is the one without the word.
+    self.trial(own_flags=True)
+    report = self.report()
+    self.assertEqual(self.started[0][1].count('--no-lto'), 1)
+    self.assertNotIn('all the same', report)
+    self.assertNotIn('are not to be compared', report)
+    self.assertIn("archive: artifacts.zip: the 3 names both have are in GN's order\n", report)
+
+  def test_a_build_with_lto_is_held_against_gns_without_its_sizes(self):
+    # The debug build's archives with a release build's flags: what the
+    # bucket of this test has is artifacts.zip.
+    with_lto = dict(HOST_DEBUG, gn=[flag for flag in HOST_DEBUG['gn'] if flag != '--no-lto'])
+    self.builder_file([with_lto])
+    self.trial(own_flags=True)
+    report = self.report()
+    self.assertNotIn('--no-lto', ' '.join(self.started[0][1]))
+    for line in (
+        "archive: artifacts.zip: GN's is a presubmit's, built without link-time optimization, "
+        'and this one is built with it: the sizes are not to be compared',
+        # What compares is said as ever.
+        "archive: artifacts.zip: the 3 names both have are in GN's order",
+        "binary: a.dll in artifacts.zip: GN's 1 export(s) and 1 imported DLL(s), name for name",
+    ):
+      self.assertIn(line + '\n', report)
+    # Without the word the same build is a presubmit's, and nothing is said.
+    self.started.clear()
+    self.trial()
+    self.assertIn('--no-lto', self.started[0][1])
+    self.assertNotIn('are not to be compared', self.report())
 
   def test_the_archives_beside_gns(self):
     self.trial()
@@ -1249,8 +1308,75 @@ class TrialPiecesTest(TrialRun):
     self.trial()
     self.assertEqual(self.pieces_started(), [])
 
+  def test_a_build_with_lto_has_no_pieces_to_hold_against_gns(self):
+    self.with_pdbs()
+    with_lto = dict(HOST_DEBUG, gn=[flag for flag in HOST_DEBUG['gn'] if flag != '--no-lto'])
+    self.builder_file([with_lto])
+    self.trial(own_flags=True)
+    self.assertEqual(self.pieces_started(), [])
+    self.assertIn(
+        "pieces: not compared: this build has link-time optimization, and GN's of a presubmit "
+        'none\n', self.report()
+    )
+    # The same archives without the word: the PDBs are read.
+    self.started.clear()
+    self.trial()
+    self.assertEqual(len(self.pieces_started()), 2)
+
+
+class DeadlineTest(TrialTestCase):
+  """The task's deadline, as LUCI_CONTEXT's file has it."""
+
+  def context(self, content):
+    path = os.path.join(self.logs, 'luci_context.json')
+    with open(path, 'w', encoding='utf-8') as stream:
+      stream.write(content)
+    return {'LUCI_CONTEXT': path}
+
+  def test_the_seconds_to_the_soft_deadline(self):
+    environ = self.context(json.dumps({'deadline': {'soft_deadline': 5000.5, 'grace_period': 30}}))
+    self.assertEqual(windows_trial.deadline_seconds(environ, now=4000.0), 1000.5)
+    # A deadline that has passed is a negative number, not none.
+    self.assertEqual(windows_trial.deadline_seconds(environ, now=6000.5), -1000.0)
+
+  def test_no_deadline_to_read(self):
+    self.assertIsNone(windows_trial.deadline_seconds({}, now=1.0))
+    self.assertIsNone(
+        windows_trial.deadline_seconds({'LUCI_CONTEXT': os.path.join(self.logs, 'none')}, now=1.0)
+    )
+    for content in ('', 'not JSON', '[]', '{}', '{"deadline": null}', '{"deadline": {}}',
+                    '{"deadline": {"soft_deadline": "soon"}}', '{"deadline": {"soft_deadline": 0}}',
+                    '{"deadline": [1]}', '{"realm": {"name": "flutter:try"}}'):
+      with self.subTest(content=content):
+        self.assertIsNone(windows_trial.deadline_seconds(self.context(content), now=1.0))
+
 
 class MainTest(TrialTestCase):
+
+  def main_with(self, arguments, deadline):
+    """Runs main with a trial that does nothing; the mock that stood for the trial."""
+    with unittest.mock.patch.dict(os.environ, {'FLUTTER_LOGS_DIR': self.logs}), \
+        unittest.mock.patch.object(windows_probe.Probe, 'watchdog'), \
+        unittest.mock.patch.object(windows_trial, 'deadline_seconds', return_value=deadline), \
+        unittest.mock.patch.object(windows_trial, 'trial') as trial:
+      status = windows_trial.main(
+          ['windows_trial.py', '--build', 'ci\\host_release', '--engine-src', self.engine_src] +
+          arguments
+      )
+    self.assertEqual(status, 0)
+    return trial
+
+  def test_the_step_s_words_reach_the_trial(self):
+    trial = self.main_with([], None)
+    self.assertEqual(trial.call_args[0][1:], (BUILDER_FILE, 'ci\\host_release', False))
+    trial = self.main_with(['--own-flags'], None)
+    self.assertEqual(trial.call_args[0][1:], (BUILDER_FILE, 'ci\\host_release', True))
+
+  def test_the_report_says_how_far_the_deadline_is(self):
+    self.main_with([], 1234.9)
+    self.assertIn("the task's deadline: in 1234 s\n", self.report())
+    self.main_with([], None)
+    self.assertIn("the task's deadline: none to read\n", self.report())
 
   def test_the_exit_status_is_0_whatever_happens(self):
     with unittest.mock.patch.dict(os.environ, {'FLUTTER_LOGS_DIR': self.logs}), \

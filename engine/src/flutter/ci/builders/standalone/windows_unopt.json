@@ -54,30 +54,18 @@
             "test_timeout_secs": 1800
         },
         {
-            "name": "windows_bazel_trial_release",
-            "language": "python3",
-            "script": "flutter/build/bazel/windows_trial.py",
-            "parameters": [
-                "--build",
-                "ci\\host_release",
-                "--budget",
-                "1200"
-            ],
-            "max_attempts": 1,
-            "test_timeout_secs": 1500
-        },
-        {
-            "name": "windows_bazel_trial_profile",
+            "name": "windows_bazel_trial_thin_lto",
             "language": "python3",
             "script": "flutter/build/bazel/windows_trial.py",
             "parameters": [
                 "--build",
                 "ci\\host_profile",
+                "--own-flags",
                 "--budget",
-                "1500"
+                "2400"
             ],
             "max_attempts": 1,
-            "test_timeout_secs": 1800
+            "test_timeout_secs": 2700
         },
         {
             "language": "python3",

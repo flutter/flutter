@@ -18,7 +18,11 @@ GN's builder really uploaded for the same commit:
     --bazel-rbe`. In a presubmit it puts `--no-lto` after flags that lack
     it, as the recipe does for every engine build of a presubmit: GN's
     archives of a presubmit are built so, whatever the build's own flags
-    say of link-time optimization.
+    say of link-time optimization. With `--own-flags` it does not: the
+    build is then the one a postsubmit makes, with its link-time
+    optimization, which no presubmit builds. GN's archive beside it is
+    still the presubmit's, so the entries, their modes and what a binary
+    exports and imports compare, and the sizes do not.
   * `tools/gn <flags>` writes the build directory -- the build's own, which
     a machine that does not run that build has not got -- and `ninja -C
     <directory> <the build's targets>` runs the build and lays its files
@@ -315,6 +319,29 @@ def download(url, target, limit, opener=urllib.request.urlopen):
     return windows_probe.bounded(str(error))
 
 
+def deadline_seconds(environ=None, now=None):
+  """How far off the task's deadline is, in seconds, or None where there is none to read.
+
+  LUCI_CONTEXT names a file whose `deadline.soft_deadline` is the time, in
+  seconds since the epoch, by which the task's process is to have ended its
+  work. The recipe gives a test step a time limit of its own; whether the
+  deadline a step reads is the step's or the whole build's is what the
+  report's line shows on a CI machine.
+  """
+  environ = os.environ if environ is None else environ
+  path = environ.get('LUCI_CONTEXT')
+  if not path:
+    return None
+  try:
+    with open(path, encoding='utf-8') as context:
+      soft = float(json.load(context)['deadline']['soft_deadline'])
+  except (OSError, ValueError, AttributeError, KeyError, TypeError):
+    return None
+  if soft <= 0:
+    return None
+  return soft - (time.time() if now is None else now)
+
+
 def revision(repo_root):
   """The checkout's revision, which a presubmit's archives are uploaded under, or None."""
   try:
@@ -554,9 +581,10 @@ def piece_differences(of_gn, of_bazel):
 class Trial:
   """One build's trial: the probe's report and clock, and the build."""
 
-  def __init__(self, probe, build):
+  def __init__(self, probe, build, own_flags=False):
     self.probe = probe
     self.build = build
+    self.own_flags = own_flags
     self.out = os.path.join(probe.engine_src, 'out', *build['directory'].split('/'))
     self.kept = os.path.join(probe.scratch, 'kept')
     os.makedirs(self.kept)
@@ -564,22 +592,43 @@ class Trial:
         probe.engine_src, 'flutter', 'buildtools', windows_probe.PREBUILT_HOST, 'clang', 'bin',
         'llvm-readobj' + windows_probe.EXE
     )
-    self.pdbutil = os.path.join(os.path.dirname(self.readobj), 'llvm-pdbutil' + windows_probe.EXE)
     # (archive, binary, GN's archive, Bazel's) where both archives hold the
     # binary's PDB: compare finds them, compare_pieces reads them.
     self.with_pdbs = []
 
+  @property
+  def pdbutil(self):
+    """llvm-pdbutil, beside llvm-readobj in the checkout's clang package."""
+    return os.path.join(os.path.dirname(self.readobj), 'llvm-pdbutil' + windows_probe.EXE)
+
   def say(self, text):
     self.probe.say(text)
+
+  def unlike_gns(self):
+    """Whether the build tried is one that GN's builder does not make in this run.
+
+    A presubmit's GN build has no link-time optimization, whatever its
+    flags say (presubmit_flags); a trial of the build's own flags there
+    builds with what they say.
+    """
+    return (
+        self.own_flags and bazel_ci.luci_realm() == bazel_ci.TRY_REALM and
+        bazel_ci.NO_LTO_FLAG not in self.build['flags']
+    )
 
   def write_directory(self):
     """tools/gn with the build's flags as a Bazel build's; whether it wrote the two files.
 
     In a presubmit the flags are the ones the recipe passes there
-    (presubmit_flags).
+    (presubmit_flags), unless the trial is of the build's own.
     """
     flags = bazel_flags(self.build['flags'])
-    if bazel_ci.luci_realm() == bazel_ci.TRY_REALM:
+    if self.unlike_gns():
+      self.say(
+          "a presubmit, and the build's own flags all the same: no %s after them" %
+          bazel_ci.NO_LTO_FLAG
+      )
+    elif bazel_ci.luci_realm() == bazel_ci.TRY_REALM:
       as_built = presubmit_flags(flags)
       if as_built != flags:
         self.say(
@@ -679,6 +728,11 @@ class Trial:
         "archive: %s: GN's has %d bytes, %d entries" % (name, os.path.getsize(theirs), len(of_gn))
     )
     self.probe.keep('entries_gn_' + name + '.txt', listing_text(of_gn))
+    if self.unlike_gns():
+      self.say(
+          "archive: %s: GN's is a presubmit's, built without link-time optimization, and "
+          'this one is built with it: the sizes are not to be compared' % name
+      )
     for line in listing_differences(of_gn, listing):
       self.say('archive: %s: %s' % (name, line))
     names_of_gn = {entry[0] for entry in of_gn}
@@ -729,6 +783,14 @@ class Trial:
 
   def compare_pieces(self):
     """Each binary whose PDB both archives hold: its link held against GN's, piece by piece."""
+    if self.unlike_gns():
+      # With link-time optimization the linker makes the objects itself,
+      # and GN's archive of a presubmit is built without.
+      self.say(
+          "pieces: not compared: this build has link-time optimization, and GN's of a presubmit "
+          'none'
+      )
+      return
     if not self.with_pdbs:
       self.say("no binary has its PDB in Bazel's archive and in GN's")
     for archive, name, theirs, ours in self.with_pdbs:
@@ -794,14 +856,14 @@ class Trial:
     self.say('out/%s %s' % (self.build['directory'], state))
 
 
-def trial(probe, builder_file, name):
+def trial(probe, builder_file, name, own_flags=False):
   """The trial of one build, start to end."""
   build = builder_build(probe.engine_src, builder_file, name)
   probe.say(
       '%s of %s: out/%s; %d target(s); %d archive(s) to upload' %
       (name, builder_file, build['directory'], len(build['targets']), len(build['uploads']))
   )
-  run = Trial(probe, build)
+  run = Trial(probe, build, own_flags)
   if os.path.lexists(run.out):
     probe.say("out/%s is there already: somebody's build, left alone" % build['directory'])
     return
@@ -826,6 +888,11 @@ def argument_parser():
   )
   parser.add_argument('--budget', type=int, default=BUDGET_SECS, help='Seconds for all of it.')
   parser.add_argument(
+      '--own-flags',
+      action='store_true',
+      help="In a presubmit too, the build's own flags: no --no-lto after them."
+  )
+  parser.add_argument(
       '--engine-src',
       default=os.path.normpath(os.path.join(SCRIPT_DIR, '..', '..', '..')),
       help="The checkout's engine/src; this script's own by default."
@@ -843,7 +910,9 @@ def main(argv):
   )
   probe.watchdog(arguments.budget + WATCHDOG_GRACE_SECS)
   probe.say('windows_trial.py at %s' % time.strftime('%Y-%m-%d %H:%M:%S %z'))
-  probe.stage('trial', trial, probe, arguments.builder_file, arguments.build)
+  left = deadline_seconds()
+  probe.say("the task's deadline: " + ('none to read' if left is None else 'in %d s' % left))
+  probe.stage('trial', trial, probe, arguments.builder_file, arguments.build, arguments.own_flags)
   probe.finish()
   probe.report.close()
   windows_probe.remove_tree(probe.scratch)

@@ -2868,8 +2868,9 @@ def converter(probe):
 # 2026): the install's tests joined the rules' tests then; the two about the
 # modes an archive stores and a params file's lines passed again with the
 # cases they had got since (22 December) and have joined them too. The
-# trial script's has new cases once more, the profile build's. Paths from
-# the checkout's root.
+# trial script's has new cases once more: the profile build's, and after
+# them the ones of a build tried with its own flags and of the task's
+# deadline. Paths from the checkout's root.
 TRIAL_TESTS = ('engine/src/flutter/build/bazel/windows_trial_test.py',)
 
 # Seconds for one file of tests.

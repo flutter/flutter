@@ -1114,34 +1114,62 @@ next presubmit's starts with those -- the directory is removed again, and
 the exit status is 0 whatever was found. A Windows bot's install asks for
 no convenience links, as the builder's other Bazel steps do.
 
-A second trial follows the first, of CI's release build:
-`windows_trial.py --build "ci\host_release" --budget 1200`. The build's own
-flags ask for ThinLTO (`--thin-lto`). A presubmit builds it without: the
-recipe puts `--no-lto` after the flags of every engine build of a presubmit
-that lack it, and GN's archive of a presubmit is built so. The trial does
-there what the recipe does -- `tools/gn` then finds the build by its own
-flags and turns its link-time optimization off (`bazel_ci.match_build`) --
-so what it builds is what the builder would build in that presubmit, and
-what it is held against is GN's `windows-x64-release/windows-x64-flutter.zip`
-of the same commit. It is the first build of the release runtime mode (the
-precompiled runtime, its `gen_snapshot`) that a Windows machine makes under
-Bazel. It built there the first time it was tried (22 December), in
-eleven minutes with nothing of it in the workers' cache. The archive has
-GN's ten entries, in GN's order and with GN's modes, seven of them the same
-bytes; the Windows shell's DLL has GN's 165 exports and 26 imported DLLs
-name for name and is 26,624 bytes larger than GN's, `gen_snapshot.exe` GN's
-nine imported DLLs and is 512 bytes smaller.
+Two more builds were tried the same way, each as a presubmit builds it.
+Their own flags ask for ThinLTO (`--thin-lto`). A presubmit builds without:
+the recipe puts `--no-lto` after the flags of every engine build of a
+presubmit that lack it, and GN's archive of a presubmit is built so. The
+trial does there what the recipe does -- `tools/gn` then finds the build by
+its own flags and turns its link-time optimization off
+(`bazel_ci.match_build`) -- so what it builds is what the builder would
+build in that presubmit, and what it is held against is GN's archive of the
+same commit.
 
-A third trial follows, of CI's profile build: `windows_trial.py --build
-"ci\host_profile" --budget 1500`, built as a presubmit builds it, like the
-release build. Its archive has the release build's entries and one more,
-`libvmservice_snapshot.dll`: the VM service isolate's AOT snapshot, which
-the build's own `gen_snapshot.exe` writes as assembly, so that no other
-host has made the file (`docs/toolchains.md`, "A snapshot's DLL"). No
-Windows machine has built it under Bazel yet. A trial's time is its step's
-word, 25, 20 and 25 minutes at most, and each step's own limit is five
-minutes more: the probe and the trials stand before the builder's own
-tests, which need the rest of the builder's time.
+CI's release build (`ci\host_release`) was the first build of the release
+runtime mode (the precompiled runtime, its `gen_snapshot`) that a Windows
+machine made under Bazel. It built there the first time it was tried (22
+December), in eleven minutes with nothing of it in the workers' cache, and
+in two the next time. The archive has GN's ten entries, in GN's order and
+with GN's modes, seven of them the same bytes; the Windows shell's DLL has
+GN's 165 exports and 26 imported DLLs name for name and is 26,624 bytes
+larger than GN's, `gen_snapshot.exe` GN's nine imported DLLs and is 512
+bytes smaller.
+
+CI's profile build (`ci\host_profile`) was tried after it. Its archive has
+the release build's entries and one more, `libvmservice_snapshot.dll`: the
+VM service isolate's AOT snapshot, which the build's own `gen_snapshot.exe`
+writes as assembly, so that no other host can make the file
+(`docs/toolchains.md`, "A snapshot's DLL"). It built the first time too (22
+December, eleven minutes): GN's eleven entries in GN's order with GN's
+modes, seven of them the same bytes; the snapshot's DLL has GN's two
+exports and no imported DLL, a code section of GN's size, and 1,536 bytes
+less data -- about what the source files' names make, which GN's snapshot
+has with the checkout's absolute path (`docs/artifacts.md`). The two
+trials have left the builder again, for the one below.
+
+The second trial now is the profile build with its own flags:
+`windows_trial.py --build "ci\host_profile" --own-flags --budget 2400`. No
+presubmit builds with link-time optimization, so the toolchain's ThinLTO
+(`docs/toolchains.md`) had been read in command lines and never built. With
+`--own-flags` the trial leaves the recipe's `--no-lto` out, and the build is
+a postsubmit's: every compile with `-flto=thin`, the links lld-link's
+ThinLTO, and the `gen_snapshot.exe` that writes the VM service's snapshot a
+program of that build. GN's archive beside it is still the presubmit's,
+built without: the entries, their modes and what a binary exports and
+imports compare; the sizes do not, and the stage that holds two PDBs
+against each other is left out. The trial is there for that one answer and
+leaves again.
+
+A trial's time is its step's word, 25 and 40 minutes at most, and each
+step's own limit is five minutes more, 75 minutes together: the probe and
+the trials stand before the builder's own tests, which need the rest of the
+builder's time. The build with ThinLTO has most of it. None of its compiles
+is in the workers' cache, since the flag is in every compile's key -- 5,555
+of Bazel's, the build's own and its tools', and the wrapped Dart build's --
+and its links run the ThinLTO backends on the machine. The profile build's
+first run, as a presubmit builds it, took eleven minutes for 3,560 remote
+actions of Bazel's and 1,789 of the wrapped Dart build's.
+Each trial's report says how far off the task's deadline is as the recipe
+hands it to the step (`LUCI_CONTEXT`); nothing uses the number yet.
 
 Where both archives hold a binary's PDB -- the Windows shell's DLL ships
 with its own -- the trial's last stage, `pieces`, holds the two links
