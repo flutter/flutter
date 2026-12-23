@@ -4,8 +4,6 @@
 
 package io.flutter.embedding.android;
 
-import static io.flutter.embedding.android.FlutterFragment.ARG_CACHED_ENGINE_ID;
-import static io.flutter.embedding.android.FlutterFragment.ARG_DESTROY_ENGINE_WITH_FRAGMENT;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -26,6 +24,7 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -40,8 +39,12 @@ import io.flutter.embedding.android.FlutterActivityLaunchConfigs.BackgroundMode;
 import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.embedding.engine.FlutterEngineCache;
 import io.flutter.embedding.engine.FlutterJNI;
+import io.flutter.embedding.engine.dart.PlatformMessageHandler;
 import io.flutter.embedding.engine.loader.FlutterLoader;
+import io.flutter.plugin.common.JSONMethodCodec;
+import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugins.GeneratedPluginRegistrant;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -49,14 +52,17 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.robolectric.Robolectric;
+import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 
 @RunWith(AndroidJUnit4.class)
 public class FlutterFragmentActivityTest {
   private final Context ctx = ApplicationProvider.getApplicationContext();
+  private final List<FlutterEngine> enginesToDestroy = new ArrayList<>();
 
   @Before
   public void setUp() {
@@ -72,6 +78,13 @@ public class FlutterFragmentActivityTest {
 
   @After
   public void tearDown() {
+    for (FlutterEngine engine : enginesToDestroy) {
+      if (FlutterEngine.engineForId(engine.getEngineId()) != null) {
+        engine.destroy();
+      }
+    }
+    enginesToDestroy.clear();
+    FlutterEngineCache.getInstance().clear();
     GeneratedPluginRegistrant.clearRegisteredEngines();
     FlutterInjector.reset();
   }
@@ -399,29 +412,41 @@ public class FlutterFragmentActivityTest {
     }
   }
 
+  private static void sendFrameworkHandlesBack(
+      PlatformMessageHandler messageHandler, boolean frameworkHandlesBack) {
+    ByteBuffer encoded =
+        JSONMethodCodec.INSTANCE.encodeMethodCall(
+            new MethodCall("SystemNavigator.setFrameworkHandlesBack", frameworkHandlesBack));
+    encoded.flip();
+    messageHandler.handleMessageFromDart("flutter/platform", encoded, 0, 0);
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+  }
+
   @Test
   @Config(minSdk = Build.API_LEVELS.API_34)
   @TargetApi(Build.API_LEVELS.API_34)
-  public void whenUsingCachedEngine_predictiveBackStateIsSaved() {
+  public void whenUsingCachedEngine_predictiveBackStateIsPreservedOnRecreate() {
     FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
     FlutterJNI mockFlutterJni = mock(FlutterJNI.class);
     when(mockFlutterJni.isAttached()).thenReturn(true);
     FlutterEngine cachedEngine = new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni);
+    enginesToDestroy.add(cachedEngine);
+    ArgumentCaptor<PlatformMessageHandler> handlerCaptor =
+        ArgumentCaptor.forClass(PlatformMessageHandler.class);
+    verify(mockFlutterJni).setPlatformMessageHandler(handlerCaptor.capture());
+    PlatformMessageHandler messageHandler = handlerCaptor.getValue();
     FlutterEngineCache.getInstance().put("my_cached_engine", cachedEngine);
 
+    Intent intent = FlutterFragmentActivity.withCachedEngine("my_cached_engine").build(ctx);
     ActivityScenario<FlutterFragmentActivity> flutterFragmentActivityActivityScenario =
-        ActivityScenario.launch(FlutterFragmentActivity.class);
+        ActivityScenario.launch(intent);
 
-    // Set to framework handling and then recreate the activity and check the state is preserved.
+    // Set to framework handling via PlatformChannel, recreate, and verify state is preserved.
     flutterFragmentActivityActivityScenario.onActivity(
         activity -> {
           FlutterFragment flutterFragment = activity.retrieveExistingFlutterFragmentIfPossible();
-          flutterFragment.setFrameworkHandlesBack(true);
-          Bundle bundle = flutterFragment.getArguments();
-          bundle.putString(ARG_CACHED_ENGINE_ID, "my_cached_engine");
-          bundle.putBoolean(ARG_DESTROY_ENGINE_WITH_FRAGMENT, false);
-          FlutterEngineCache.getInstance().put("my_cached_engine", cachedEngine);
-          flutterFragment.setArguments(bundle);
+          sendFrameworkHandlesBack(messageHandler, true);
+          assertTrue(flutterFragment.onBackPressedCallback.isEnabled());
         });
 
     flutterFragmentActivityActivityScenario.recreate();
