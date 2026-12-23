@@ -478,6 +478,7 @@ class Visibility extends StatelessWidget {
         return _VisibilityScope(isVisible: true, child: visible ? child : replacement);
       }
     }
+    // The child is kept in the tree, and is hidden when not visible.
     return _VisibilityScope(isVisible: visible, child: result);
   }
 
