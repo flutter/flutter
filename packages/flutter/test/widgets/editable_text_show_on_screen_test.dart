@@ -547,6 +547,48 @@ void main() {
     },
   );
 
+  testWidgets('Requesting focus reveals an offscreen read-only field with scroll padding', (
+    WidgetTester tester,
+  ) async {
+    const scrollPadding = EdgeInsets.only(bottom: 36);
+    final Finder editable = find.byType(EditableText);
+    final Finder scrollView = find.byType(SingleChildScrollView);
+
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: SingleChildScrollView(
+          child: Column(
+            children: <Widget>[
+              const SizedBox(height: 700),
+              EditableText(
+                backgroundCursorColor: kGreyColor,
+                controller: controller,
+                focusNode: focusNode,
+                style: textStyle,
+                cursorColor: cursorColor,
+                readOnly: true,
+                scrollPadding: scrollPadding,
+              ),
+              const SizedBox(height: 100),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final double viewportBottom = tester.getBottomLeft(scrollView).dy;
+    expect(tester.getTopLeft(editable).dy, greaterThan(viewportBottom));
+
+    focusNode.requestFocus();
+    await tester.pumpAndSettle();
+
+    expect(focusNode.hasFocus, isTrue);
+    expect(tester.testTextInput.hasAnyClients, kIsWeb ? isTrue : isFalse);
+    final double fieldBottom = tester.getBottomLeft(editable).dy;
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(fieldBottom, moreOrLessEquals(viewportBottom - scrollPadding.bottom));
+  });
+
   void testShowCaretOnScreen({required bool readOnly}) {
     group('EditableText._showCaretOnScreen, readOnly=$readOnly', () {
       final rejectEverythingFormatter = TextInputFormatter.withFunction(
@@ -595,7 +637,9 @@ void main() {
         );
       }
 
-      testWidgets('focus-triggered showCaretOnScreen', (WidgetTester tester) async {
+      testWidgets('Focus reveals the field and scrolls editable text to its caret', (
+        WidgetTester tester,
+      ) async {
         controller.text = 'a' * 100;
         controller.selection = const TextSelection.collapsed(offset: 100);
         final scrollController = ScrollController();
@@ -622,7 +666,7 @@ void main() {
         // On web, the entire field is selected, and only part of that selection
         // is visible on the screen.
         expect(isCaretOnScreen(tester), !readOnly && !kIsWeb);
-        expect(scrollController.offset, readOnly ? 0.0 : greaterThan(0.0));
+        expect(scrollController.offset, greaterThan(0.0));
         expect(editableScrollController.offset, readOnly ? 0.0 : greaterThan(0.0));
       });
 
