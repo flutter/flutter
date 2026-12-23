@@ -324,9 +324,10 @@ def deadline_seconds(environ=None, now=None):
 
   LUCI_CONTEXT names a file whose `deadline.soft_deadline` is the time, in
   seconds since the epoch, by which the task's process is to have ended its
-  work. The recipe gives a test step a time limit of its own; whether the
-  deadline a step reads is the step's or the whole build's is what the
-  report's line shows on a CI machine.
+  work. The recipe gives a test step a time limit of its own, and the
+  deadline a step reads is that step's: on a CI machine a step limited to
+  1800 s read 1799, and one limited to 2700 s read 2699, with more than an
+  hour of the builder's own time left.
   """
   environ = os.environ if environ is None else environ
   path = environ.get('LUCI_CONTEXT')

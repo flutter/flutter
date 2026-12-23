@@ -1146,9 +1146,7 @@ less data -- about what the source files' names make, which GN's snapshot
 has with the checkout's absolute path (`docs/artifacts.md`). The two
 trials have left the builder again, for the one below.
 
-The second trial now is the profile build with its own flags:
-`windows_trial.py --build "ci\host_profile" --own-flags --budget 2400`. No
-presubmit builds with link-time optimization, so the toolchain's ThinLTO
+No presubmit builds with link-time optimization, so the toolchain's ThinLTO
 (`docs/toolchains.md`) had been read in command lines and never built. With
 `--own-flags` the trial leaves the recipe's `--no-lto` out, and the build is
 a postsubmit's: every compile with `-flto=thin`, the links lld-link's
@@ -1156,20 +1154,41 @@ ThinLTO, and the `gen_snapshot.exe` that writes the VM service's snapshot a
 program of that build. GN's archive beside it is still the presubmit's,
 built without: the entries, their modes and what a binary exports and
 imports compare; the sizes do not, and the stage that holds two PDBs
-against each other is left out. The trial is there for that one answer and
-leaves again.
+against each other is left out.
+
+The profile build was tried so first (`--build "ci\host_profile"
+--own-flags`), and built the first time (22 December, nine minutes): GN's
+eleven entries in GN's order with GN's modes; the Windows shell's DLL with
+GN's 165 exports and 26 imported DLLs name for name, `gen_snapshot.exe`
+with GN's nine imported DLLs, the snapshot's DLL with GN's two exports.
+Beside the archive GN's builder made of the commit the branch stood on --
+a postsubmit's, with ThinLTO, taken by hand from the bucket the engine's
+releases are served from -- the shell's DLL is 24,576 bytes larger in 23.8
+million, `gen_snapshot.exe` 512 bytes smaller and the snapshot's DLL 1,536,
+each section in GN's place. That trial has left the builder again too.
+
+The second trial now is the release build with its own flags:
+`windows_trial.py --build "ci\host_release" --own-flags --budget 2400`. Its
+library is the one an app ships, and no Windows machine has built it with
+link-time optimization under Bazel. The trial is there for that one answer
+and leaves again.
 
 A trial's time is its step's word, 25 and 40 minutes at most, and each
 step's own limit is five minutes more, 75 minutes together: the probe and
 the trials stand before the builder's own tests, which need the rest of the
-builder's time. The build with ThinLTO has most of it. None of its compiles
-is in the workers' cache, since the flag is in every compile's key -- 5,555
-of Bazel's, the build's own and its tools', and the wrapped Dart build's --
-and its links run the ThinLTO backends on the machine. The profile build's
-first run, as a presubmit builds it, took eleven minutes for 3,560 remote
-actions of Bazel's and 1,789 of the wrapped Dart build's.
+builder's time. The build with ThinLTO has most of it. The flag is in every
+compile's key -- 5,555 of Bazel's, the build's own 3,440 and its tools'
+2,115, and the wrapped Dart build's 1,789 -- so the first such build found
+none of them in the workers' cache. The release build finds the profile
+build's tools there (1,995 of the 2,115 have the same command line) and
+compiles its own anew. The links run the ThinLTO backends on the machine.
+The profile build's first run, as a presubmit builds it, took eleven
+minutes for 3,560 remote actions of Bazel's and 1,789 of the wrapped Dart
+build's; its first run with ThinLTO took nine, for 5,553 and 1,789.
 Each trial's report says how far off the task's deadline is as the recipe
-hands it to the step (`LUCI_CONTEXT`); nothing uses the number yet.
+hands it to the step (`LUCI_CONTEXT`). It is the step's own: a step limited
+to 1,800 s read 1,799, with more than an hour of the builder's time left.
+Nothing uses the number yet.
 
 Where both archives hold a binary's PDB -- the Windows shell's DLL ships
 with its own -- the trial's last stage, `pieces`, holds the two links

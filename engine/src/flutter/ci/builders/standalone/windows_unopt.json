@@ -59,7 +59,7 @@
             "script": "flutter/build/bazel/windows_trial.py",
             "parameters": [
                 "--build",
-                "ci\\host_profile",
+                "ci\\host_release",
                 "--own-flags",
                 "--budget",
                 "2400"

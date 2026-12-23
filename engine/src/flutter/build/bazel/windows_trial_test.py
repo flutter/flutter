@@ -418,9 +418,9 @@ class BuilderBuildTest(TrialTestCase):
           step['name']
       )
       self.assertEqual(step['max_attempts'], 1, step['name'])
-    # The debug build as a presubmit builds it, and the profile build with
+    # The debug build as a presubmit builds it, and the release build with
     # its own flags, which is with link-time optimization.
-    self.assertEqual(tried, ['ci/host_debug', 'ci/host_profile'])
+    self.assertEqual(tried, ['ci/host_debug', 'ci/host_release'])
     self.assertEqual([
         windows_trial.argument_parser().parse_args(step['parameters']).own_flags for step in steps
     ], [False, True])
